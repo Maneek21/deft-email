@@ -77,7 +77,7 @@ const icloud = (own: boolean): Known => ({
 
 /**
  * smtp.fastmail.com 465 with TLS or 587 with STARTTLS: https://www.fastmail.help/hc/en-us/articles/1500000278342 (seen). imap.fastmail.com 993: seen on other sites and in the Fastmail blog.
- * App passwords, the way to them, and that the Basic plan has neither IMAP nor app passwords: https://www.fastmail.help/hc/en-us/articles/360058752854 (seen)
+ * App passwords, the way to them, and that a Basic account has neither IMAP nor app passwords: https://www.fastmail.help/hc/en-us/articles/360058752854 (seen)
  * MX: in1-smtp.messagingengine.com and in2-smtp.messagingengine.com (seen).
  * Fastmail files what is sent over SMTP only when the person has switched that on: https://fastmail.com/blog/using-the-bcc-and-smtp-copy-features (seen)
  */
@@ -86,7 +86,7 @@ const fastmail: Known = {
   steps: [
     { text: 'In Fastmail, open Settings, then “Privacy & Security”.', url: 'https://app.fastmail.com/settings/security' },
     { text: 'Press “Manage app passwords and access”, then “New app password”. Name it Deft Email and leave the access as it is.', url: 'https://www.fastmail.help/hc/en-us/articles/360058752854' },
-    { text: 'Copy the password and paste it here. The Basic plan of Fastmail does not let other mail programs in.', url: null },
+    { text: 'Copy the password and paste it here. A Fastmail Basic account does not let other mail programs in.', url: null },
   ],
 };
 

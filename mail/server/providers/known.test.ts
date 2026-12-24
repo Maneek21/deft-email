@@ -20,6 +20,8 @@ const files: Record<string, string> = {
   'https://autoconfig.own.example/mail/config-v1.1.xml': config('own.example'), 'https://known.example/.well-known/autoconfig/mail/config-v1.1.xml': config('known.example'),
   'https://autoconfig.thunderbird.net/v1.1/host.example': config('host.example'), 'https://autoconfig.behind.example/mail/config-v1.1.xml': config('behind.example').replaceAll('imap.behind.example', 'imap.fastmail.com'),
 };
+/** Real providers are needed here, real addresses are not: nobody can have this one. */
+const at = (domain: string) => `(made up)@${domain}`;
 const asked: string[] = [];
 const out: Outside = {
   mx: async (domain) => { if (!mxs[domain]) throw new Error('none'); return mxs[domain].map((exchange, i) => ({ exchange, priority: 10 - i })); },
@@ -31,13 +33,13 @@ const short = async (email: string) => { const it = await guess(email, out); ret
 describe('who is behind an address', () => {
   it('knows the big ones by name, without asking anybody', async () => {
     asked.length = 0;
-    expect(await short('Ana@GMAIL.com')).toBe('Gmail | google | imap.gmail.com:993 smtp.gmail.com:465 tls');
-    expect(await short('ana@hotmail.com')).toBe('Microsoft | microsoft | -');
-    expect(await short('ana@me.com')).toBe('iCloud | password | imap.mail.me.com:993 smtp.mail.me.com:587 starttls');
-    expect(await short('ana@fastmail.com')).toBe('Fastmail | password | imap.fastmail.com:993 smtp.fastmail.com:465 tls');
-    expect(await short('ana@zohomail.eu')).toBe('Zoho Mail | password | imap.zoho.eu:993 smtp.zoho.eu:465 tls');
-    expect(await short('ana@yahoo.co.uk')).toBe('Yahoo | password | imap.mail.yahoo.com:993 smtp.mail.yahoo.com:465 tls');
-    expect(await short('ana@yahoo.co.jp')).toMatch(/servers/);
+    expect(await short(at('GMAIL.com'))).toBe('Gmail | google | imap.gmail.com:993 smtp.gmail.com:465 tls');
+    expect(await short(at('hotmail.com'))).toBe('Microsoft | microsoft | -');
+    expect(await short(at('me.com'))).toBe('iCloud | password | imap.mail.me.com:993 smtp.mail.me.com:587 starttls');
+    expect(await short(at('fastmail.com'))).toBe('Fastmail | password | imap.fastmail.com:993 smtp.fastmail.com:465 tls');
+    expect(await short(at('zohomail.eu'))).toBe('Zoho Mail | password | imap.zoho.eu:993 smtp.zoho.eu:465 tls');
+    expect(await short(at('yahoo.co.uk'))).toBe('Yahoo | password | imap.mail.yahoo.com:993 smtp.mail.yahoo.com:465 tls');
+    expect(await short(at('yahoo.co.jp'))).toMatch(/servers/);
   });
   it('knows them behind an own domain, by where its mail goes', async () => {
     expect(await short('ana@studio.example')).toMatch(/^Google Workspace \| google/);
@@ -67,7 +69,7 @@ describe('who is behind an address', () => {
     expect(readConfig('<html>not found</html>', 'ana@own.example')).toBeNull();
   });
   it('has steps with words and safe addresses, in the shape the page expects', async () => {
-    for (const email of ['ana@gmail.com', 'ana@studio.example', 'ana@outlook.com', 'ana@icloud.com', 'ana@cloud.example', 'ana@fastmail.fm', 'ana@zoho.com', 'ana@yahoo.com', 'ana@own.example', 'ana@nobody.example']) {
+    for (const email of [at('gmail.com'), 'ana@studio.example', at('outlook.com'), at('icloud.com'), 'ana@cloud.example', at('fastmail.fm'), at('zoho.com'), at('yahoo.com'), 'ana@own.example', 'ana@nobody.example']) {
       const page = Guess.parse(forPage(await guess(email, out)));
       if (page.way !== 'microsoft') expect(page.steps.length, email).toBeGreaterThan(0);
       for (const step of page.steps) { expect(step.text).toMatch(/[.]$/); if (step.url) expect(step.url).toMatch(/^https:\/\//); }
@@ -76,7 +78,7 @@ describe('who is behind an address', () => {
     await expect(guess('ana@localhost', out)).rejects.toMatchObject({ code: 'bad-address' });
   });
   it('makes a sign-in from what a person typed', async () => {
-    expect(await signInFor({ kind: 'password', email: 'ana@gmail.com', password: 'abcd efgh ijkl mnop' }, out)).toMatchObject({ user: 'ana@gmail.com', password: 'abcdefghijklmnop', gmail: true, filesSent: 'yes' });
+    expect(await signInFor({ kind: 'password', email: at('gmail.com'), password: 'abcd efgh ijkl mnop' }, out)).toMatchObject({ user: at('gmail.com'), password: 'abcdefghijklmnop', gmail: true, filesSent: 'yes' });
     expect(await signInFor({ kind: 'password', email: 'ana@own.example', password: 'two words', name: ' Ana ' }, out)).toMatchObject({ user: 'ana', password: 'two words', name: 'Ana', gmail: false, filesSent: 'maybe' });
     const servers = { imap: { host: 'mail.inside.example', port: 993, tls: 'tls' as const }, smtp: { host: 'mail.inside.example', port: 465, tls: 'tls' as const }, user: 'ana.k' };
     expect(await signInFor({ kind: 'password', email: 'ana@own.example', password: 'p', servers }, out)).toMatchObject({ user: 'ana.k', imap: servers.imap });
