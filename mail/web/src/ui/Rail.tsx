@@ -22,7 +22,7 @@ export function Rail() {
   return <div className="rail-inside">
     <section aria-label="Contact">{panel ? <>
       <div className="rail-person"><Avatar who={panel.address} size={40} /><div className="grow"><h3 className="ellipsis">{nameOf(panel.address)}</h3><p className="quiet ellipsis" title={panel.address.email}>{panel.address.email}</p></div></div>
-      <p className="rail-about">{panel.team ? 'Works with you in Deft. ' : ''}{panel.count === 0 ? 'Has not written to you yet.' : `${many(panel.count, 'message')} from them${panel.firstAt ? `, the first in ${monthName(panel.firstAt)}` : ''}.`}</p>
+      <p className="rail-about">{panel.team ? 'Works with you in Deft. ' : ''}{panel.count === 0 ? 'Has not written to you yet.' : `${many(panel.count, 'message')} from them${panel.firstAt ? `${panel.count === 1 ? ', in' : ', the first in'} ${monthName(panel.firstAt)}` : ''}.`}</p>
     </> : <div className="rail-wait" aria-hidden={up || undefined}>{up ? <><span className="skeleton" style={{ width: '60%' }} /><span className="skeleton" style={{ width: '80%' }} /></> : <p className="quiet">Details show when you are back online.</p>}</div>}</section>
     <section aria-label="Tasks">
       <div className="rail-title"><h3>Tasks</h3><IconButton icon={Plus} size={14} label="Make a task" keys="T" onClick={() => set({ overlay: { kind: 'task', id } })} /></div>

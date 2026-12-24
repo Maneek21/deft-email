@@ -42,18 +42,18 @@ function InviteCard({ invite, message }: { invite: Invite; message: Message }) {
   </section>;
 }
 
-const MessageView = memo(function MessageView({ message, index, open, only, onToggle }: { message: Message; index: number; open: boolean; only: boolean; onToggle: (id: string) => void }) {
+const MessageView = memo(function MessageView({ message, index, open, only, phone, onToggle }: { message: Message; index: number; open: boolean; only: boolean; phone: boolean; onToggle: (id: string) => void }) {
   const [quoted, setQuoted] = useState(false), [who, setWho] = useState(false), short = useShort();
   // Newer than what this message was fetched with.
   const out = useMail((m) => (message.outgoing ? m.outgoing.get(message.outgoing.id) ?? message.outgoing : null));
-  const { from } = message, name = nameOf(from);
+  const { from } = message, name = nameOf(from), Name = phone ? 'h2' : 'h3';
   if (!open) return <li className="message folded" data-message={index}><button type="button" onClick={() => onToggle(message.id)} aria-expanded={false}><Avatar who={from} size={24} /><span className="folded-name">{message.unread && <span className="sr-only">Unread. </span>}{message.mine ? 'Me' : firstName(from)}</span><span className="folded-text">{gist(message.text)}</span><time dateTime={new Date(message.at).toISOString()}>{when(message.at)}</time></button></li>;
   const list = (all: Address[]) => all.map(short).join(', '), full = (all: Address[]) => all.map((one, i) => <span key={i}>{one.name ? `${one.name} ` : ''}&lt;{one.email}&gt;{i < all.length - 1 ? ', ' : ''}</span>), shown = clean(message.html).files, files = message.files.filter((one) => !shown.includes(one.id));
   return <li className="message" data-message={index}>
     <div className="message-head">
       {only ? <Avatar who={from} size={32} /> : <button type="button" className="face" aria-label={`Fold the message from ${name}`} data-tip="Fold this message" aria-expanded onClick={() => onToggle(message.id)}><Avatar who={from} size={32} /></button>}
-      <div className="grow"><h3 className="message-from"><strong>{name}</strong>{from.name && <span className="message-org">{from.email}</span>}</h3>
-        <p className="message-to"><button type="button" className="plain" aria-expanded={who} aria-label={`${who ? 'Hide' : 'Show'} everyone this went to`} onClick={() => setWho(!who)}>to {list([...message.to, ...message.bcc]) || 'nobody'}{message.cc.length ? `, cc ${list(message.cc)}` : ''}</button>{message.draftedBy && <span> · Written by {message.draftedBy}</span>}</p></div>
+      <div className="grow"><Name className="message-from"><strong>{name}</strong>{from.name && <span className="message-org">{from.email}</span>}</Name>
+        <p className="message-to"><button type="button" className="plain" aria-expanded={who} onClick={() => setWho(!who)}>to {list([...message.to, ...message.bcc]) || 'nobody'}{message.cc.length ? `, cc ${list(message.cc)}` : ''}<span className="sr-only">. All addresses</span></button>{message.draftedBy && <span> · Written by {message.draftedBy}</span>}</p></div>
       {message.unsubscribe && <button type="button" className="btn ghost small leave-list" onClick={() => set({ overlay: { kind: 'leave-list', message: message.id, thread: message.thread, ...message.unsubscribe!, from: name } })}>Unsubscribe</button>}
       <time dateTime={new Date(message.at).toISOString()}>{whenFull(message.at)}</time>
     </div>
@@ -115,7 +115,7 @@ function OneThread({ row, thread }: { row: ThreadRow; thread: ThreadType | undef
 }
 
 function Messages({ thread }: { thread: ThreadType }) {
-  const list = useRef<HTMLOListElement>(null), pane = () => list.current!.closest<HTMLElement>('.thread-scroll')!;
+  const phone = usePhone(), list = useRef<HTMLOListElement>(null), pane = () => list.current!.closest<HTMLElement>('.thread-scroll')!;
   const { messages } = thread, wants = (one: Message) => one.unread || Boolean(one.outgoing && one.outgoing.state !== 'accepted');
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set([messages.at(-1)!.id, ...messages.filter(wants).map((one) => one.id)])), [unfolded, setUnfolded] = useState(messages.length <= 5);
   const known = useRef(new Set(messages.map((one) => one.id)));
@@ -140,7 +140,7 @@ function Messages({ thread }: { thread: ThreadType }) {
   }, [messages]);
 
   const quiet = messages.slice(1, -2), hidden = unfolded || quiet.some(wants) ? 0 : quiet.length;
-  const view = (message: Message) => <MessageView key={message.id} message={message} index={messages.indexOf(message) + 1} open={open.has(message.id)} only={messages.length === 1} onToggle={toggle} />;
+  const view = (message: Message) => <MessageView key={message.id} message={message} index={messages.indexOf(message) + 1} open={open.has(message.id)} only={messages.length === 1} phone={phone} onToggle={toggle} />;
   return <ol className="messages" ref={list}>
     {view(messages[0]!)}
     {hidden > 0 && <li className="fold"><button type="button" onClick={() => setUnfolded(true)}>{many(hidden, 'earlier message')}</button></li>}
@@ -184,7 +184,10 @@ function Nothing({ id }: { id: string | null }) {
   return <div className="nothing"><div><h2 className="place-title">{title}</h2><p>{text}</p><ul className="hints">{inbox && needs > 0 && <Hint id="next" name="Open the first" />}<Hint id="new" /><Hint id="search" /><Hint id="help" /></ul></div></div>;
 }
 /** A thread named in the address that is not in any list here. */
-function Missing({ id }: { id: string }) { return <div className="thread"><div className="thread-scroll"><Waiting id={id} /></div></div>; }
+function Missing({ id }: { id: string }) {
+  const phone = usePhone(), Title = phone ? 'h1' : 'h2';
+  return <div className="thread"><div className="thread-bar">{phone && <IconButton icon={ArrowLeft} size={20} label="Back to the list" onClick={() => { mail.current = null; set({ opened: false }); }} />}</div><div className="thread-scroll"><Title className="sr-only">A thread</Title><Waiting id={id} /></div></div>;
+}
 function Chosen({ n }: { n: number }) {
   return <div className="nothing"><div><h2 className="place-title">{many(n, 'thread')} chosen</h2><p>What should happen to them?</p><ul className="hints">{['archive', 'snooze', 'read', 'unread', 'star', 'label', 'move', 'delete'].map((id) => <Hint key={id} id={id} />)}</ul></div></div>;
 }

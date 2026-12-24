@@ -19,7 +19,7 @@ export function names(row: ThreadRow): string {
 }
 /** The first words that say something: a list has no room for "Hi Ines,". */
 export function gist(text: string): string {
-  const line = text.replace(/\s+/g, ' ').trim(), rest = line.replace(/^(hi|hello|dear|good morning|morning|bonjour|hey)\b[^,.!?]{0,34}[,.!]\s+/i, '');
+  const line = text.replace(/\s+/g, ' ').trim(), rest = line.replace(/^((hi|hello|dear|good morning|morning|bonjour|hey)\b[^,.!?]{0,34}[,.!]\s+)+/i, '');
   return rest.length > 8 ? rest[0]!.toUpperCase() + rest.slice(1) : line;
 }
 export const size = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`);

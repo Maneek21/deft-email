@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react';
 import { Archive, Clock, CornerUpLeft, EllipsisVertical, Inbox, Menu as MenuIcon, PenLine, Search, SquareCheck } from 'lucide-react';
 import { archive, goTo } from '../lib/actions.ts';
 import { back, focusSearch, onKey, runCommand } from '../lib/commands.ts';
-import { framed, get, mail, set, theme, toast, useApp, useMail } from '../lib/store.ts';
+import { framed, get, mail, set, theme, toast, unsay, useApp, useMail } from '../lib/store.ts';
 import { many, names } from '../lib/text.ts';
 import { compose, openDraft } from '../write/index.tsx';
 import { Setup } from '../setup/index.tsx';
@@ -56,8 +56,8 @@ function Home() {
   useEffect(() => { addEventListener('keydown', onKey); return () => removeEventListener('keydown', onKey); }, []);
   useEffect(() => { requestIdleCallback?.(() => { void later.thread(); void later.overlays(); void later.rail(); }, { timeout: 400 }); }, []);
   useEffect(() => {
-    mail.onSay = ({ text, fix }) => toast(text, { fix: fix ?? null });
-    mail.onRestored = ({ lost, kept }) => set({ current: get().current, writing: null, news: { title: 'Email was brought back from a backup.', text: `${lost}${kept ? `${kept === 1 ? 'What you were writing is' : `${kept} things you were writing are`} kept in Drafts. It may have gone out already, so look in Sent before you send it.` : lost ? 'Look at your mail and do it again.' : 'What happened in the last hours before that may be missing.'}` } });
+    mail.onSay = ({ text, fix, not }) => { if (not) unsay(not); toast(text, { fix: fix ?? null }); };
+    mail.onRestored = ({ lost, kept, not }) => { unsay(not); set({ current: get().current, writing: null, news: { title: 'Email was brought back from a backup.', text: `${lost}${kept ? `${kept === 1 ? 'What you were writing is' : `${kept} things you were writing are`} kept in Drafts. It may have gone out already, so look in Sent before you send it.` : lost ? 'Look at your mail and do it again.' : 'What happened in the last hours before that may be missing.'}` } }); };
   }, []);
   // On a phone the system's own back gesture leaves the thread, not the page.
   const inside = phone && opened;

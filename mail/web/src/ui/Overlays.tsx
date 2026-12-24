@@ -139,9 +139,9 @@ function SignOut() {
   const drafts = useMail((m) => m.drafts.unsent()), presses = useMail((m) => m.waiting.length), unsent = drafts + presses, [busy, setBusy] = useState(false);
   const what = [drafts && many(drafts, 'draft that is not saved', 'drafts that are not saved'), presses && many(presses, 'change that has not gone out', 'changes that have not gone out')].filter(Boolean).join(' and ');
   return <Dialog title="Sign out of Email?" onClose={close} width={440} first={unsent ? '.btn.ghost' : '.btn.primary'}><div className="card-form">
-    {unsent > 0 && <div className="notice unsent" data-tone="blocked" role="alert"><p><strong>There {unsent === 1 ? 'is' : 'are'} {what}.</strong> {mail.line.up ? 'Wait a moment, or they are lost.' : 'You are offline. If you sign out now, they are lost.'}</p></div>}
+    {unsent > 0 && <div className="notice unsent" data-tone="blocked" role="alert"><p><strong>There {unsent === 1 ? 'is' : 'are'} {what}.</strong> {mail.line.up ? `Wait a moment, or ${unsent === 1 ? 'it is' : 'they are'} lost.` : `Email cannot be reached. If you sign out now, ${unsent === 1 ? 'it is' : 'they are'} lost.`}</p></div>}
     <p>Everything of your mail is deleted from this device. Your mail itself stays with your provider.</p>
-    <div className="card-foot"><button type="button" className="btn ghost" onClick={close}>Stay signed in</button><button type="button" className={unsent ? 'btn danger' : 'btn primary'} aria-busy={busy} disabled={busy} onClick={() => { setBusy(true); void mail.signOut().finally(close); }}>{unsent ? 'Sign out and lose them' : 'Sign out'}</button></div></div></Dialog>;
+    <div className="card-foot"><button type="button" className="btn ghost" onClick={close}>Stay signed in</button><button type="button" className={unsent ? 'btn danger' : 'btn primary'} aria-busy={busy} disabled={busy} onClick={() => { setBusy(true); void mail.signOut().finally(close); }}>{unsent ? `Sign out and lose ${unsent === 1 ? 'it' : 'them'}` : 'Sign out'}</button></div></div></Dialog>;
 }
 
 // ── Menus for threads ───────────────────────────────────────────

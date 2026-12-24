@@ -1,0 +1,13 @@
+/// <reference types="node" />
+/** A picture of every state, light and dark, into `mail/.dev/pictures`. They are not committed. */
+import { fits, STATES } from './states.ts';
+import { isPhone, open, test } from './page.ts';
+
+for (const theme of ['light', 'dark']) for (const state of STATES) test(`picture ${state.name} ${theme}`, async ({ page }, info) => {
+  test.skip(!process.env.PICTURES || !fits(state, info.project.name === 'phone'));
+  if (state.size) await page.setViewportSize(state.size);
+  await open(page, `theme=${theme}&${state.query ?? ''}`);
+  await state.go?.(page);
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: `.dev/pictures/${state.name}-${isPhone(page) ? 'phone-' : ''}${theme}.png` });
+});

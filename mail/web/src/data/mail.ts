@@ -18,7 +18,7 @@ import { sends, type LaterAsk, type Pressed, type Waiting } from './waiting.ts';
 export type Phase = 'starting' | 'asking' | 'signed-out' | 'in';
 export type Out_ = { why: 'ended' | 'refused' | 'by-hand' | 'new'; locked: Locked | null; problem: { text: string; fix: string | null } | null };
 export type Line = { up: boolean; since: number; /** The device has no network, or the server does not answer. */ why: 'device' | 'server' };
-export type Say = { text: string; fix?: string | null; /** Set for what the person can take back. */ undo?: () => void; action?: { label: string; run: () => void } };
+export type Say = { text: string; fix?: string | null; /** Set for what the person can take back. */ undo?: () => void; action?: { label: string; run: () => void }; /** Actions that did not happen: what was said about them is not true any more. */ not?: string[] };
 export type World = { fetch: typeof fetch; storage: Storage; indexedDB: IDBFactory | null; now: () => number; /** What the browser itself knows about its network. */ online: () => boolean; /** Shorter waits, for tests. */ hurry?: boolean };
 
 const PAGE = 50, MORE = 200, TEXTS = 25, KEEP_IN_MEMORY = 120;
@@ -46,6 +46,8 @@ export class Mail {
   readonly panels = new Map<string, PersonPanel>();
   /** Who is writing an answer, by thread. */
   readonly writers = new Map<string, Set<string>>();
+  /** Threads with mail that came in and was not looked at yet. */
+  readonly arrived = new Set<string>();
   readonly defty = new Map<string, Extract<Numbered['event'], { is: 'defty' }>>();
   rev = 0;
   onSay: (one: Say) => void = () => {};
@@ -205,7 +207,7 @@ export class Mail {
     this.stream?.stop(); this.stream = null;
     clearTimeout(this.retry); clearTimeout(this.recount);
     this.book.clear(); this.drafts.clear();
-    for (const one of [this.threads, this.missing, this.outgoing, this.notes, this.links, this.panels, this.writers, this.defty, this.befores, this.answers]) one.clear();
+    for (const one of [this.threads, this.missing, this.outgoing, this.notes, this.links, this.panels, this.writers, this.defty, this.arrived, this.befores, this.answers]) one.clear();
     this.loading.clear();
     this.waiting = []; this.me = null; this.deft = null; this.event = null; this.current = null; this.running = false; this.tries = 0; this.tooOld = false;
   }
@@ -321,6 +323,7 @@ export class Mail {
         save({ rows: event.rows, gone: event.gone });
         const { current } = this;
         if (current && event.rows.some((row) => row.id === current && row.version > (this.threads.get(current)?.version ?? 0))) void this.fetchThread(current);
+        fresh.forEach((row) => this.arrived.add(row.id));
         if (fresh.length) this.onArrived(fresh);
         void this.fill();
         break;
@@ -376,13 +379,13 @@ export class Mail {
       if (life !== this.life) return;
       this.take(me);
       const lost = [mails && `${many(mails, 'message')} that waited to be sent did not go`, others && `${many(others, 'change')} you made ${others === 1 ? 'was' : 'were'} not done`].filter(Boolean).join(', and ');
-      this.onRestored({ lost: lost ? `${lost[0]!.toUpperCase()}${lost.slice(1)}. ` : '', kept });
+      this.onRestored({ not: dropped.flatMap((one) => (one.what.is === 'act' ? [one.what.id] : [])), lost: lost ? `${lost[0]!.toUpperCase()}${lost.slice(1)}. ` : '', kept });
       this.drafts.saveAll();
       if (this.current) void this.fetchThread(this.current);
       await this.follow();
     } catch { /* asked again with the next answer that says so */ } finally { this.restoring = false; }
   }
-  onRestored: (what: { lost: string; kept: number }) => void = () => {};
+  onRestored: (what: { lost: string; kept: number; not: string[] }) => void = () => {};
 
   // ── Lists ───────────────────────────────────────────────────────
   private wanted = new Map<string, Query>();
@@ -542,8 +545,8 @@ export class Mail {
     void this.run();
     return one;
   }
-  /** One thing done to threads. It shows at once. Gives back the way to undo it. */
-  act(ids: string[], what: Do): (() => void) | null {
+  /** One thing done to threads. It shows at once. Gives back the way to undo it, and the ids of the actions. */
+  act(ids: string[], what: Do): { undo: () => void; acts: string[] } | null {
     const threads: Seen[] = [], back: Record<string, Before> = {};
     for (const id of ids) { const row = this.book.row(id); if (row) { threads.push({ id, seen: this.book.base.get(id)!.version, at: row.at }); back[id] = before(row); } }
     if (!threads.length) return null;
@@ -554,7 +557,7 @@ export class Mail {
       this.befores.set(id, Object.fromEntries(part.map((one) => [one.id, back[one.id]!])));
       this.wait_({ is: 'act', id, do: what, threads: part });
     }
-    return () => acts.reverse().forEach((id) => this.takeBack(id));
+    return { acts, undo: () => [...acts].reverse().forEach((id) => this.takeBack(id)) };
   }
   private takeBack(id: string) {
     const n = this.waiting.findIndex((one) => one.what.is === 'act' && one.what.id === id);
@@ -644,7 +647,7 @@ export class Mail {
   private refused({ n, what }: Waiting, trouble: Trouble) {
     if (what.is === 'act') { this.waiting.filter((one) => one.what.is === 'undo' && one.what.id === what.id).forEach((one) => this.finish_(one)); this.befores.delete(what.id); }
     this.lay(); this.changed();
-    this.onSay({ text: trouble.text, fix: trouble.fix });
+    this.onSay({ text: trouble.text, fix: trouble.fix, ...(what.is === 'act' ? { not: [what.id] } : {}) });
     this.answers.get(n)?.(null);
     this.answers.delete(n);
   }

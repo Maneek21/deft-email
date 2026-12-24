@@ -9,7 +9,7 @@ export type Overlay =
   | { kind: 'files'; files: Attachment[]; at: number; message: string; thread: string }
   | { kind: 'leave-list'; message: string; thread: string; way: 'press' | 'mail' | 'page'; to: string; from: string }
   | { kind: 'task' | 'save'; id: string; text?: string };
-export type Toast = { id: number; text: string; fix?: string | null | undefined; undo?: (() => void) | undefined; action?: { label: string; run: () => void } | undefined };
+export type Toast = { id: number; text: string; fix?: string | null | undefined; undo?: (() => void) | undefined; action?: { label: string; run: () => void } | undefined; /** The actions it speaks of. When one is refused, the message goes. */ acts?: string[] };
 
 export type State = {
   where: Where; box: string | null; label: string | null;
@@ -71,6 +71,8 @@ export function toast(text: string, more: Omit<Toast, 'id' | 'text'> & { ms?: nu
   return id;
 }
 export const dismiss = (id: number) => { clearTimeout(clocks.get(id)); clocks.delete(id); if (state.toasts.some((one) => one.id === id)) set((s) => ({ toasts: s.toasts.filter((one) => one.id !== id) })); };
+/** What was said about these actions is not true any more. */
+export const unsay = (acts: string[]) => state.toasts.filter((one) => one.acts?.some((id) => acts.includes(id))).forEach((one) => dismiss(one.id));
 /** A message stays while a person is on it. */
 export const holdToasts = (on: boolean) => { for (const { id } of state.toasts) { clearTimeout(clocks.get(id)); if (!on) clocks.set(id, setTimeout(() => dismiss(id), 4000)); } };
 

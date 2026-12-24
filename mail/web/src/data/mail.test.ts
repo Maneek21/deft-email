@@ -103,6 +103,7 @@ test('a refusal puts it back and says why', async () => {
   await until(() => said.length);
   expect(ids(mail, NEEDS)).toContain('po');
   expect(said[0]).toMatchObject({ text: 'Accounts is read only.', fix: 'Ask Tomás.' });
+  expect(said[0]!.not).toHaveLength(1);
 });
 
 test('undo: before it left nothing is sent, after it left the server takes it back', async () => {
@@ -112,12 +113,12 @@ test('undo: before it left nothing is sent, after it left the server takes it ba
   await until(() => !mail.line.up);
   mail.act(['ravi'], { do: 'star', star: true });
   await settle(mail);
-  mail.act(['proof'], { do: 'move', to: 'bin' })!();
+  mail.act(['proof'], { do: 'move', to: 'bin' })!.undo();
   expect(mail.waiting).toHaveLength(1);
   expect(ids(mail, NEEDS)).toContain('proof');
   server.turn('offline', false);
   await until(() => !mail.waiting.length);
-  const undo = mail.act(['proof'], { do: 'move', to: 'bin' })!;
+  const { undo } = mail.act(['proof'], { do: 'move', to: 'bin' })!;
   await until(() => !mail.waiting.length);
   expect(ids(mail, NEEDS)).not.toContain('proof');
   undo();
@@ -236,7 +237,7 @@ test('a restored server: waiting work is dropped and said, writing is kept as a 
   server.heard.length = 0;
   server.turn('offline', false);
   await until(() => told.length && mail.book.list(NEEDS).read && !mail.drafts.unsent());
-  expect(told).toEqual([{ lost: '1 message that waited to be sent did not go, and 1 change you made was not done. ', kept: 1 }]);
+  expect(told).toMatchObject([{ lost: '1 message that waited to be sent did not go, and 1 change you made was not done. ', kept: 1 }]);
   expect(ids(mail, NEEDS)).toContain('po');
   // An older server has lower versions. They are taken all the same.
   expect(mail.book.row('ravi')!.starred).toBe(false);

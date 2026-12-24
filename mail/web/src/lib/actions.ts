@@ -18,6 +18,7 @@ export function show(id: string | null, open = false) {
   set({ current: id, writing: null, opened: open || (s.opened && id !== null), asking: s.asking === id ? id : null, setup: null });
   mail.current = id;
   if (!id) return;
+  mail.arrived.delete(id);
   // What is on this device is shown at once. The server is asked when the person stays.
   if (open) void mail.open(id); else { void mail.bring(id); openTimer = setTimeout(() => void mail.open(id), 90); }
   if (mail.book.row(id)?.unread) readTimer = setTimeout(() => { if (get().current === id && mail.book.row(id)?.unread) mail.act([id], { do: 'read', read: true }); }, open ? 300 : 1000);
@@ -52,12 +53,12 @@ export const chooseBy = (is: (row: ThreadRow) => boolean) => set({ selected: new
 // ── Changes that can be taken back ──────────────────────────────
 function change(ids: string[], what: Do, text: string, leaves = false, then: 'next' | 'previous' = 'next') {
   if (!ids.length) return;
-  const s = get(), next = leaves ? after(ids, visible(), then) : undefined, wasOpen = s.current, undo = mail.act(ids, what);
-  if (!undo) return;
+  const s = get(), next = leaves ? after(ids, visible(), then) : undefined, wasOpen = s.current, done = mail.act(ids, what);
+  if (!done) return;
   set({ selected: new Set(), overlay: null });
   // On a phone the list comes back; beside the list, the next thread opens.
   if (leaves && wasOpen && ids.includes(wasOpen)) { if (s.opened && isPhone()) { mail.current = null; set({ current: null, opened: false }); } else show(next ?? null); }
-  toast(text, { undo: () => { undo(); if (wasOpen && ids.includes(wasOpen) && !isPhone()) show(wasOpen); } });
+  toast(text, { acts: done.acts, undo: () => { done.undo(); if (wasOpen && ids.includes(wasOpen) && !isPhone()) show(wasOpen); } });
 }
 function after(ids: string[], list: string[], then: 'next' | 'previous') {
   const gone = new Set(ids), from = Math.max(0, ...ids.map((id) => list.indexOf(id))), below = list.slice(from).find((id) => !gone.has(id)), above = list.slice(0, from).findLast((id) => !gone.has(id));
@@ -78,9 +79,9 @@ export const regroup = (ids: string[], group: Group) => change(ids, { do: 'group
 export function markRead(ids: string[], read: boolean) {
   if (!ids.length) return;
   clearTimeout(readTimer);
-  const undo = mail.act(ids, { do: 'read', read });
+  const done = mail.act(ids, { do: 'read', read });
   set({ selected: new Set(), overlay: null });
-  if (undo) toast(`${threads(ids)} marked ${read ? 'read' : 'unread'}.`, { undo, ms: 4000 });
+  if (done) toast(`${threads(ids)} marked ${read ? 'read' : 'unread'}.`, { ...done, ms: 4000 });
 }
 export const toggleUnread = (ids = targets()) => markRead(ids, ids.some((id) => mail.book.row(id)?.unread));
 export function toggleStar(ids = targets()) {

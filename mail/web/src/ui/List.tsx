@@ -89,7 +89,7 @@ function useSwipe(on: boolean, right: () => void, left: () => void, long: () => 
 }
 
 function DraftRow({ draft, top, height, current }: { draft: Writing; top: number; height: number; current: boolean }) {
-  const { to = [], cc = [], subject, html = '' } = draft.body, text = useMemo(() => new DOMParser().parseFromString(html, 'text/html').body.textContent ?? '', [html]);
+  const { to = [], cc = [], subject, html = '' } = draft.body, text = useMemo(() => new DOMParser().parseFromString(html.replace(/<\/(p|div|li)>|<br\s*\/?>/gi, ' $&'), 'text/html').body.textContent ?? '', [html]);
   return (
     <div role="listitem" className="row" data-row={draft.id} data-current={current} style={{ transform: `translateY(${top}px)`, height }}>
       <div className="row-slide"><button type="button" data-main className="row-main" onClick={() => openDraft(draft.id)}>
@@ -161,7 +161,7 @@ function Rows({ items, flat }: { items: Item[]; flat: boolean }) {
         const move = tops[index.get(anchor.id)!]! - anchor.y - el.scrollTop;
         if (Math.abs(move) > 0.5) {
           el.scrollTop += move;
-          if (move > 0) { const old = new Set(before.map((one) => one.id)), top = index.get(anchor.id)!; let fresh = 0; for (let i = 0; i < top; i++) { const item = items[i]!; if (item.kind === 'thread' && !old.has(item.id) && item.row.unread) fresh++; } if (fresh) set((s) => ({ above: s.above + fresh })); }
+          if (move > 0) { const old = new Set(before.map((one) => one.id)), top = index.get(anchor.id)!; let fresh = 0; for (let i = 0; i < top; i++) { const item = items[i]!; if (item.kind === 'thread' && !old.has(item.id) && mail.arrived.has(item.id)) fresh++; } if (fresh) set((s) => ({ above: s.above + fresh })); }
         }
       }
     }
