@@ -42,7 +42,7 @@ export class Fill {
 
   async page(cursor: string | null, limit: number, signal: AbortSignal): Promise<{ messages: RemoteMessage[]; cursor: string | null; total: number | null }> {
     return this.#lines.use('back', signal, async (line) => {
-      const boxes = await readBoxes(line, true), total = boxes.shown.reduce((sum, box) => sum + (box.status?.messages ?? 0), 0);
+      const boxes = await readBoxes(line, true), open = line.mailbox ? line.mailbox.exists : 0, total = boxes.shown.reduce((sum, box) => sum + (box.status?.messages ?? open), 0);
       let keys: Key[] | null = null, after: Key | null = null, last = false;
       if (cursor === null) { this.drop(); if (total > 2000) keys = await this.#recent(line, boxes, limit); } else after = fromCursor(cursor);
       if (!keys) {

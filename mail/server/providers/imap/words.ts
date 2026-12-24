@@ -17,7 +17,9 @@ export class TooMuch extends SlowDown {
 }
 
 export type Side = 'imap' | 'smtp';
-type Failure = { code?: string; message?: string; response?: unknown; responseText?: string; responseCode?: number; serverResponseCode?: string; authenticationFailed?: boolean; tlsFailed?: boolean; command?: string; throttleReset?: number; byeReason?: string };
+type Failure = { responseStatus?: string; code?: string; message?: string; response?: unknown; responseText?: string; responseCode?: number; serverResponseCode?: string; authenticationFailed?: boolean; tlsFailed?: boolean; command?: string; throttleReset?: number; byeReason?: string };
+
+export const refused = (words: string | undefined) => new Trouble('refused', `Your mail server refused this${words ? `: “${words.slice(0, 200)}”` : ''}.`, 'Try again. If it stays this way, look at the mailbox on the site of your mail provider.');
 
 const said = (error: Failure) => [error.serverResponseCode && `[${error.serverResponseCode}]`, error.responseText, typeof error.response === 'string' ? error.response : '', error.byeReason, error.message].filter(Boolean).join(' ');
 const MINUTE = 60_000;
@@ -37,6 +39,7 @@ export function inWords(error: unknown, side: Side, host: string): Error {
     return new TooMuch(5 * MINUTE, 'Your mail provider says there are too many connections to this mailbox.', 'Close other mail programs that use it, or wait. It is tried again by itself.');
   }
   if (it.code === 'ETHROTTLE') return new TooMuch(Math.max(it.throttleReset ?? 0, MINUTE), 'Your mail provider asks us to slow down.', 'Nothing to do. It goes on by itself.');
+  if (!auth && /\[OVERQUOTA\b|quota exceeded|over quota/i.test(text) && !/exceeded (command|bandwidth)/i.test(text)) return new Trouble('full', 'Your mailbox is full.', 'Delete some mail or get more space from your mail provider.');
   if (/\[(LIMIT|OVERQUOTA|THROTTLED|INUSE|UNAVAILABLE)\b|exceeded (command|bandwidth)|too many (failed )?(login|auth)|rate limit|try again later/i.test(text) && (auth || side === 'imap')) {
     return new TooMuch(10 * MINUTE, 'Your mail provider asks us to wait before we sign in again.', 'Nothing to do. It is tried again by itself.');
   }
@@ -66,5 +69,6 @@ export function inWords(error: unknown, side: Side, host: string): Error {
   if (/^(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|ETIMEDOUT|ETIMEOUT|CONNECT_TIMEOUT|GREETING_TIMEOUT|UPGRADE_TIMEOUT|EDNS)$/.test(code)) {
     return new Trouble('not-reached', `${host} does not answer.`, 'It is tried again by itself. If it stays this way, check the name of the server and its port.');
   }
+  if (side === 'imap' && (it.responseStatus === 'NO' || it.responseStatus === 'BAD')) return refused(it.responseText);
   return new Trouble('line', `The connection to ${host} broke off.`, 'It is tried again by itself.');
 }

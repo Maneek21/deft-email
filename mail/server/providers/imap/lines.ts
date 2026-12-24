@@ -4,7 +4,7 @@
  */
 import { ImapFlow, type MailboxObject } from 'imapflow';
 import { addressesOf, target, within, type Net, type Server } from './net.ts';
-import { inWords, Trouble } from './words.ts';
+import { inWords, refused, Trouble } from './words.ts';
 
 export type Imap = { server: Server; user: string; password: string; net: Net; /** For tests: how long a silent server is waited for. */ silenceMs?: number };
 export type Lane = 'front' | 'back';
@@ -103,8 +103,7 @@ async function untilStopped<T>(line: ImapFlow, signal: AbortSignal, work: Promis
 export function sure<T>(line: ImapFlow, answer: T | false | undefined): T {
   if (answer !== false && answer !== undefined) return answer;
   if (!alive(line)) throw Object.assign(new Error('the line broke'), { code: 'NoConnection' });
-  const said = refusals.get(line);
-  throw new Trouble('refused', `Your mail server refused this${said?.responseText ? `: “${said.responseText.slice(0, 200)}”` : ''}.`, 'Try again. If it stays this way, look at the mailbox on the site of your mail provider.');
+  throw refused(refusals.get(line)?.responseText);
 }
 
 /** A folder that does not open. `certain`: it is not there, or not for us. Otherwise it may open the next time. */

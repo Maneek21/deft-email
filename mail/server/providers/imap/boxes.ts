@@ -14,13 +14,14 @@ export const isGmail = (line: ImapFlow) => line.capabilities.has('X-GM-EXT-1');
 
 /** Reads the folders. The library finds the special ones by what the server says and, where it says nothing, by their usual names in many languages. */
 export async function readBoxes(line: ImapFlow, status = false): Promise<Boxes> {
-  const gmail = isGmail(line);
-  const all = await line.list({ listOnly: true, ...(status ? { statusQuery: { messages: true, uidNext: true, uidValidity: true, unseen: true, ...(line.capabilities.has('CONDSTORE') ? { highestModseq: true } : {}) } } : {}) });
+  const gmail = isGmail(line), open = line.mailbox ? line.mailbox.path : null;
+  const all = await line.list(status ? { statusQuery: { messages: true, uidNext: true, uidValidity: true, unseen: true, ...(line.capabilities.has('CONDSTORE') ? { highestModseq: true } : {}) } } : {});
   // Folders of other people and shared ones are not this mailbox.
   const foreign = [line.namespaces?.other, line.namespaces?.shared].flatMap((one) => one || []).map((one) => one.prefix).filter(Boolean);
   const list = all.filter((one) => !one.flags.has('\\Noselect') && !one.flags.has('\\NonExistent') && !foreign.some((prefix) => one.path.startsWith(prefix))).map((one): Box => ({
     path: one.path, role: one.path.toUpperCase() === 'INBOX' ? 'inbox' : ROLES[one.specialUse ?? ''] ?? 'folder', name: nameOf(line, one),
-    ...(one.status?.uidValidity !== undefined ? { status: { messages: one.status.messages ?? 0, uidNext: one.status.uidNext ?? 0, validity: String(one.status.uidValidity), modseq: String(one.status.highestModseq ?? ''), unseen: one.status.unseen ?? 0 } } : {}),
+    // The numbers of the folder that is open on this line can be old ones, so they are left out.
+    ...(one.path !== open && one.status?.uidValidity !== undefined ? { status: { messages: one.status.messages ?? 0, uidNext: one.status.uidNext ?? 0, validity: String(one.status.uidValidity), modseq: String(one.status.highestModseq ?? ''), unseen: one.status.unseen ?? 0 } } : {}),
   }));
   // Folders that only show mail from others again (\Flagged, \Important, and \All outside Gmail) would double everything.
   const views = new Set(all.filter((one) => one.specialUse === '\\Flagged' || one.flags.has('\\Important') || (!gmail && one.specialUse === '\\All')).map((one) => one.path));
