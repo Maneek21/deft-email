@@ -6,20 +6,22 @@ import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import type { ExpungeEvent, FetchMessageObject, ImapFlow } from 'imapflow';
 import type { Ref, RemoteChange } from '../provider.ts';
 import { openBox } from './lines.ts';
-import { entire, find, load, LOOK, type Room } from './load.ts';
+import { entire, find, load, LOOK, refusal, rowsOf, type Room } from './load.ts';
 import { readRef, refOf, stateOf, type Box, type Boxes } from './boxes.ts';
 import { pack, pieces, unpack, type Uids } from './uids.ts';
 
-/** `n`: everything below this number was told. `m`: the server's change counter. `k`: all numbers, where we must find out ourselves what is gone. `u`, `s`: unread and starred, without CONDSTORE. `h`: there, but not ours to show. `c`: how many. */
-type Point = { v: string; n: number; c: number; m?: string; k?: string; u?: string; s?: string; h?: string };
+/** `n`: everything below this number was told. `m`: the server's change counter. `k`: all numbers, where we must find out ourselves what is gone. `u`, `s`: unread and starred, without CONDSTORE. `h`: there, but not ours to show. `c`: how many. `t`: when labels were last compared, at Gmail without counting. */
+type Point = { v: string; n: number; c: number; m?: string; t?: number; k?: string; u?: string; s?: string; h?: string };
+/** By the names of the folders. They may be any word, so this is made with `pointsOf` and has nothing of its own. */
 export type Points = Record<string, Point>;
+export const pointsOf = (all: [string, Point][] = []): Points => Object.assign(Object.create(null) as Points, Object.fromEntries(all));
 
 export function writeState(points: Points): string {
   const text = JSON.stringify(points);
   return text.length < 2000 ? `1${text}` : `2${deflateRawSync(text).toString('base64')}`;
 }
 export function readState(state: string): Points | null {
-  try { return JSON.parse(state[0] === '2' ? inflateRawSync(Buffer.from(state.slice(1), 'base64')).toString() : state[0] === '1' ? state.slice(1) : '') as Points; } catch { return null; }
+  try { return pointsOf(Object.entries(JSON.parse(state[0] === '2' ? inflateRawSync(Buffer.from(state.slice(1), 'base64')).toString() : state[0] === '1' ? state.slice(1) : '') as Points)); } catch { return null; }
 }
 
 const counts = (line: ImapFlow, box: { highestModseq?: bigint | undefined; noModseq?: boolean | undefined }) => line.enabled.has('CONDSTORE') && !!box.highestModseq && !box.noModseq;
@@ -67,6 +69,7 @@ const draftsIn = async (line: ImapFlow, boxes: Boxes, box: Box, uid: string) => 
 /** The point where a folder is right now, as if all of it had been told. */
 export async function pointNow(line: ImapFlow, boxes: Boxes, box: Box): Promise<Point> {
   const open = await openBox(line, box.path, { fresh: true }), next = open.uidNext, base = { v: open.validity, n: next, c: open.exists };
+  if (boxes.gmail && !counts(line, open)) Object.assign(base, { t: Date.now() });
   if (!open.exists || next <= 1) return counts(line, open) ? { ...base, m: String(open.highestModseq), ...(line.enabled.has('QRESYNC') ? {} : { k: '' }) } : { ...base, k: '', u: '', s: '' };
   const uid = `1:${next - 1}`;
   if (counts(line, open)) {
@@ -80,13 +83,19 @@ export async function pointNow(line: ImapFlow, boxes: Boxes, box: Box): Promise<
 /** How much one answer may carry: this many new messages, and this much of their text. */
 export type Budget = Room & { messages: number };
 export class Lost extends Error {}
+const HOUR = 3_600_000;
 
 /** What changed in one folder. Stops when the budget is used up: `more` is then true, and the new point says how far it came. */
 export async function scan(line: ImapFlow, boxes: Boxes, box: Box, was: Point | undefined, budget: Budget, told: Told): Promise<{ changes: RemoteChange[]; point: Point; more: boolean; said: ReadonlyMap<number, number> }> {
   const open = await openBox(line, box.path, { fresh: true }), { validity } = open, said = told.of(box.path, validity);
   if (was && was.v !== validity) throw new Lost();
+  // A server that was put back to an earlier day counts on from there: what we know would fit other mail.
+  if (was && ((open.named && open.uidNext < was.n) || (was.m && open.highestModseq !== undefined && open.highestModseq < BigInt(was.m)))) throw new Lost();
+  // Where Gmail does not count, marks say nothing about labels. So everything is compared once an hour, and after that it can also begin to count.
+  const blind = boxes.gmail && !!was && was.n > 1 && !was.m;
+  if (blind && Date.now() - (was.t ?? 0) >= HOUR) throw new Lost();
   // A server can begin to count between two looks. Then this one is still done the slow way, and the next one by counting.
-  const counted = counts(line, open), counting = counted && (!was || was.n <= 1 || !!was.m), resync = counting && line.enabled.has('QRESYNC');
+  const counted = counts(line, open) && !blind, counting = counted && (!was || was.n <= 1 || !!was.m), resync = counting && line.enabled.has('QRESYNC');
   if (was && was.n > 1 && (counting ? !resync && was.k === undefined : was.u === undefined || was.k === undefined)) throw new Lost();
   const from = was?.n ?? 1, next = Math.max(open.uidNext, from), below = `1:${from - 1}`, changes: RemoteChange[] = [];
   const ref = (uid: number) => refOf(box.path, validity, uid);
@@ -100,17 +109,21 @@ export async function scan(line: ImapFlow, boxes: Boxes, box: Box, was: Point | 
   };
   if (from > 1 && counting && String(open.highestModseq) !== was!.m) {
     const vanished = (event: ExpungeEvent) => { if (event.path === box.path && event.uid && event.uid < from) gone.add(event.uid); };
+    const since = { uid: true, changedSince: BigInt(was!.m!) }, came = new Set<number>(), rest: number[] = [];
+    const take = (row: FetchMessageObject) => { if (entire(boxes, row) && row.uid < from) { came.add(row.uid); look(row); } };
     line.on('expunge', vanished);
     try {
-      for await (const row of line.fetch(below, LOOK, { uid: true, changedSince: BigInt(was!.m!) })) {
-        if (!entire(boxes, row) || row.uid >= from) continue;
-        look(row);
+      try { for await (const row of line.fetch(below, LOOK, since)) take(row); } catch (error) {
+        refusal(error);
+        // One of them cannot be given. The numbers alone can, and with them what is gone.
+        for await (const row of line.fetch(below, { uid: true }, since)) if (row.uid < from && !came.has(row.uid)) rest.push(row.uid);
       }
     } finally { line.off('expunge', vanished); }
+    for (const some of pieces(rest)) for (const row of (await rowsOf(line, boxes, some, LOOK)).values()) look(row);
   }
   if (from > 1 && counting) {
     const again = [...said].filter(([uid, what]) => what >= LOOK_AGAIN && uid < from && !gone.has(uid)).map(([uid]) => uid), there = new Set<number>();
-    for (const some of pieces(again)) for await (const row of line.fetch(pack(some), LOOK, { uid: true })) if (entire(boxes, row) && row.uid < from) { there.add(row.uid); look(row); }
+    for (const some of pieces(again)) for (const row of (await rowsOf(line, boxes, some, LOOK)).values()) { there.add(row.uid); look(row); }
     for (const uid of again) if (!there.has(uid)) gone.add(uid);
   }
   if (from > 1 && counting && known && (next !== from || open.exists !== known.size)) {
@@ -119,16 +132,19 @@ export async function scan(line: ImapFlow, boxes: Boxes, box: Box, was: Point | 
     known = now;
   }
   if (from > 1 && !counting) {
-    const now = await sets(line, from), seen = without(now.all, now.deleted), nowUnread = both(now.unread, seen), nowStarred = both(now.starred, seen);
+    const now = await sets(line, from), seen = without(now.all, now.deleted), nowUnread = both(now.unread, seen), nowStarred = both(now.starred, seen), differ: number[] = [];
     for (const uid of known!) if (!now.all.has(uid) || (now.deleted.has(uid) && !hidden.has(uid))) gone.add(uid);
     for (const uid of hidden) if (seen.has(uid)) back.add(uid);
     for (const [uid, last] of said) if (uid < from && seen.has(uid) === (last === LEFT_OUT)) (last === LEFT_OUT ? back : gone).add(uid);
     for (const uid of seen) {
       const last = said.get(uid) ?? marksOf({ unread: unread.has(uid), starred: starred.has(uid) });
       if (back.has(uid) || last === marksOf({ unread: nowUnread.has(uid), starred: nowStarred.has(uid) })) continue;
+      if (boxes.gmail) { differ.push(uid); continue; }
       const flags = new Set([...(nowUnread.has(uid) ? [] : ['\\Seen']), ...(nowStarred.has(uid) ? ['\\Flagged'] : [])]);
       changes.push({ is: 'changed', ref: ref(uid), ...stateOf(boxes, box, flags)! });
     }
+    // At Gmail the marks do not say where a mail is, so its labels are asked for with them.
+    for (const some of pieces(differ)) for (const row of (await rowsOf(line, boxes, some, LOOK)).values()) { const state = stateOf(boxes, box, row.flags!, row.labels); if (state) changes.push({ is: 'changed', ref: ref(row.uid), ...state }); }
     hidden.clear();
     for (const uid of now.deleted) hidden.add(uid);
     known = now.all; unread = nowUnread; starred = nowStarred;
@@ -153,6 +169,7 @@ export async function scan(line: ImapFlow, boxes: Boxes, box: Box, was: Point | 
   for (const uid of said.keys()) if (uid >= from && uid < upTo && shown(uid) && !here.has(uid)) changes.push({ is: 'gone', ref: ref(uid) });
   const point: Point = { v: validity, n: upTo, c: open.exists - rest };
   if (counted) point.m = String(open.highestModseq); else Object.assign(point, { u: pack(unread), s: pack(starred) });
+  if (boxes.gmail && !counted) point.t = was?.t ?? Date.now();
   if (known) point.k = pack(known);
   if (hidden.size) point.h = pack(hidden);
   return { changes: [...arrived.map((message): RemoteChange => ({ is: 'new', message })), ...changes], point, more, said: new Map([...said].filter(([uid]) => uid < upTo)) };

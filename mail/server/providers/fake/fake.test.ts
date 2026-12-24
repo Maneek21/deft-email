@@ -89,6 +89,16 @@ describe('the fake mailbox misbehaves as it is told', () => {
     await provider.dropDraft!(ref, signal);
     await expect(provider.raw(ref, signal)).rejects.toMatchObject({ code: 'gone' });
   });
+  test('it finds the newest copy of a draft, also one that another program edited', async () => {
+    const one = box(), provider = one.open(), draft = (id: string, text: string) => new TextEncoder().encode(`X-Deft-Mail-Draft: ${id}\r\nSubject: ${text}\r\n\r\n`);
+    expect(await provider.findDraft!('d', signal)).toBeNull();
+    const ref = await provider.saveDraft!(null, draft('d', 'one'), signal);
+    await provider.saveDraft!(null, draft('e', 'another'), signal);
+    expect(await provider.findDraft!('d', signal)).toBe(ref);
+    one.drafts.delete(ref);
+    one.drafts.set('draft/elsewhere', draft('d', 'edited'));
+    expect(await provider.findDraft!('d', signal)).toBe('draft/elsewhere');
+  });
   test('it wakes whoever watches', async () => {
     const one = box(), provider = one.open(), stop = new AbortController();
     let woken = 0;

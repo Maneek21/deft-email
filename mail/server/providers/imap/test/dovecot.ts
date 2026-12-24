@@ -223,6 +223,8 @@ export const dovecot = (name: string, less: string[]) => describe.skipIf(!realSe
     expect(await found('"blaue fahrräder" from:ben')).toEqual(it);
     expect(await found('subject:rechnung after:2026-03-01 before:2026-04-01')).toEqual(it);
     expect(await found('subject:rechnung from:nobody')).toEqual([]);
+    for (const query of ['fahrräder is:read', 'fahrräder -is:unread', 'fahrräder -nobody', 'fahrräder -from:nobody', 'fahrräder has:attachment in:inbox']) expect(await found(query), query).toEqual(it);
+    for (const query of ['fahrräder is:unread', 'fahrräder is:starred', 'fahrräder -rechnung', 'fahrräder -subject:märz', '-from:ben fahrräder', 'has:attachment']) expect(await found(query), query).toEqual([]);
     expect(await found('letter')).toHaveLength(10);
     expect(await found('   ')).toEqual([]);
   });
@@ -256,8 +258,16 @@ export const dovecot = (name: string, less: string[]) => describe.skipIf(!realSe
     expect(await drafts()).toEqual([...start, 'three']);
     await provider.dropDraft(two, never);
     expect(await drafts()).toEqual([...start, 'three']);
-    await provider.dropDraft(three, never);
-    await provider.dropDraft(three, never);
+    expect(await provider.findDraft('d1', never)).toBe(three);
+    // Another program edited it: there it has a new number and a new Message-ID, and only that one stays.
+    const edited = await on('Drafts', async () => { await other.messageDelete(String(await uid('<d1@far.example>')), { uid: true }); return other.append('Drafts', mime('edited', { subject: 'edited', headers: 'X-Deft-Mail-Draft: d1' }), ['\\Draft']); });
+    expect(edited).toBeTruthy();
+    const four = await provider.findDraft('d1', never), five = await provider.saveDraft(three, write('five'), never);
+    expect(await drafts()).toEqual([...start, 'edited', 'five']);
+    expect(await provider.findDraft('d1', never)).toBe(five);
+    await provider.dropDraft(four!, never);
+    await provider.dropDraft(five, never);
+    await provider.dropDraft(five, never);
     expect(await drafts()).toEqual(start);
   });
 

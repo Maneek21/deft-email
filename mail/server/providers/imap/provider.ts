@@ -2,22 +2,25 @@
 import type { ImapFlow } from 'imapflow';
 import type { Change, ChangeResult, FrozenMail, MailProvider, Ref, RemoteChange, RemoteMessage, SendResult } from '../provider.ts';
 import { SignedOut, SlowDown } from '../provider.ts';
+import { isGoogle } from '../known.ts';
 import { isGmail, readBoxes, readRef, refOf, stateOf, type Boxes } from './boxes.ts';
-import { Lost, looksUntouched, pointNow, readState, scan, sets, Told, untouched, writeState, type Points } from './changes.ts';
-import { dateOf, dropDraft, fileCopy, findSent, saveDraft, type Wanted } from './copies.ts';
+import { Lost, looksUntouched, pointNow, pointsOf, readState, scan, sets, Told, untouched, writeState } from './changes.ts';
+import { dateOf, dropDraft, fileCopy, findDraft, findSent, saveDraft, type Wanted } from './copies.ts';
 import { Fill, ifThere } from './fill.ts';
 import { Lines, openBox, Shut } from './lines.ts';
-import { entire, find, load, LOOK } from './load.ts';
+import { find, load, LOOK, rowsOf } from './load.ts';
 import type { Net, Server } from './net.ts';
 import { search } from './search.ts';
 import { send, signIn, type Smtp } from './send.ts';
-import { pack, pieces } from './uids.ts';
+import { pieces } from './uids.ts';
 import { Gone, inWords, Trouble } from './words.ts';
 import { apply, Moves } from './write.ts';
 
 export type Settings = {
   email: string; name: string; user: string; password: string; imap: Server; smtp: Server; net: Net;
-  /** Whether the provider puts what we send into Sent by itself. With `maybe` we wait a moment before we do it. Gmail is noticed without it. */
+  /** The name for the server that sends, when it wants another one. */
+  smtpUser?: string;
+  /** Whether the provider puts what we send into Sent by itself. With `maybe` we wait a moment before we do it. For a mailbox at Gmail the server for sending decides. */
   filesSent?: 'yes' | 'no' | 'maybe'; gmail?: boolean;
   /** For tests: shorter times. */
   times?: { renew?: number; clock?: number; recheck?: number; silence?: number; back?: number; late?: number; send?: Smtp['waits'] };
@@ -44,15 +47,19 @@ export class ImapProvider implements MailProvider {
     this.#lines = new Lines({ server: settings.imap, user, password, net, ...(times.silence ? { silenceMs: times.silence } : {}) });
     this.#lines.onOpen = (line) => { this.#gmail = isGmail(line); };
     this.#fill = new Fill(this.#lines, this.#told);
-    this.#smtp = { server: settings.smtp, user, password, net, ...(times.send ? { waits: times.send } : {}) };
+    this.#smtp = { server: settings.smtp, user: settings.smtpUser ?? user, password, net, ...(times.send ? { waits: times.send } : {}) };
   }
   /** Known for certain after the first sign-in, and before it from the name of the server. */
   get can() { return { labels: this.#gmail, searchAll: true }; }
-  get filesSent(): boolean { return this.#gmail || this.#is.filesSent === 'yes'; }
+  get filesSent(): boolean { return this.#files === 'yes'; }
+  /** Gmail's own server files the copy. Another one beside a mailbox at Gmail may, and nobody can say. */
+  get #files() { return this.#gmail ? isGoogle(this.#is.smtp.host) ? 'yes' : 'maybe' : this.#is.filesSent ?? 'no'; }
 
   async check(signal: AbortSignal) {
     await this.#lines.fresh('front'); // a line that is still open says nothing about the password
     const both = await Promise.allSettled([this.#lines.use('front', signal, (line) => readBoxes(line)), signIn(this.#smtp, signal)]);
+    const [reading, sending] = both;
+    if (reading.status === 'fulfilled' && sending.status === 'rejected' && sending.reason instanceof SignedOut) throw new SignedOut(sending.reason.text, sending.reason.fix, 'sending');
     // The clearest word first: a password that is wrong is wrong for both.
     const wrong = both.filter((one) => one.status === 'rejected').map((one) => one.reason as unknown);
     if (wrong.length) throw wrong.find((one) => one instanceof SignedOut) ?? wrong[0];
@@ -66,7 +73,7 @@ export class ImapProvider implements MailProvider {
     return this.#lines.use('back', signal, async (line) => {
       const boxes = await readBoxes(line, true), was = state === null ? null : readState(state);
       const start = async (lost: boolean) => {
-        const points: Points = {};
+        const points = pointsOf();
         for (const box of boxes.shown) { const point = await pointNow(line, boxes, box).catch(shut); if (point) points[box.path] = point; }
         return { changes: [], state: writeState(points), more: false, lost };
       };
@@ -74,7 +81,7 @@ export class ImapProvider implements MailProvider {
       const here = new Set(boxes.shown.map((box) => box.path));
       // A folder that had mail and is gone, or has another name: nobody can say what became of each message.
       if (Object.entries(was).some(([path, point]) => !here.has(path) && point.c > 0)) return start(true);
-      const points: Points = Object.fromEntries(Object.entries(was).filter(([path]) => here.has(path))), found: RemoteChange[] = [];
+      const points = pointsOf(Object.entries(was).filter(([path]) => here.has(path))), found: RemoteChange[] = [];
       const budget = { messages: 100, whole: 8 * 1024 * 1024, budget: 24 * 1024 * 1024 };
       const dealt: (() => void)[] = [];
       let more = false;
@@ -154,8 +161,7 @@ export class ImapProvider implements MailProvider {
         yield await this.#lines.use('back', signal, async (line) => {
           if ((await openBox(line, box.path)).validity !== validity) throw new Trouble('reset', 'This folder was made new by the mail server.', 'It is read again by itself.');
           const items: Item[] = [];
-          for await (const row of line.fetch(pack(some), LOOK, { uid: true })) {
-            if (!entire(boxes, row)) continue;
+          for (const row of (await rowsOf(line, boxes, some, LOOK)).values()) {
             const state = stateOf(boxes, box, row.flags!, row.labels), ref = refOf(box.path, validity, row.uid);
             this.#told.note(ref, state);
             if (state) items.push({ ref, ...state });
@@ -167,14 +173,18 @@ export class ImapProvider implements MailProvider {
   }
 
   get(refs: Ref[], signal: AbortSignal): Promise<RemoteMessage[]> {
+    // Somebody opens this mail: the server is asked for it anew, whatever happened before.
+    if (refs.length === 1) this.#lines.suspects.forget(` ${refs[0]}`);
     return this.#lines.use('front', signal, async (line) => {
       const boxes = await readBoxes(line), found = new Map<Ref, RemoteMessage>();
       const at = refs.flatMap((ref) => { try { return [{ ref, ...readRef(ref) }]; } catch { return []; } });
+      // One alone always comes whole. Of several, what is more than this comes with its headers.
+      const room = { whole: Infinity, budget: new Set(at.map((one) => one.ref)).size > 1 ? 32 * 1024 * 1024 : Infinity };
       for (const [path, some] of Map.groupBy(at, (one) => one.path)) {
         const box = boxes.list.find((one) => one.path === path), open = box && await ifThere(null, () => openBox(line, path));
         if (!open) continue;
         const uids = [...new Set(some.filter((one) => one.validity === open.validity).map((one) => one.uid))];
-        for (const message of await load(line, boxes, box, uids, { whole: Infinity, budget: Infinity }, (ref) => this.#told.note(ref, null))) found.set(message.ref, message);
+        for (const message of await load(line, boxes, box, uids, room, (ref) => this.#told.note(ref, null))) found.set(message.ref, message);
       }
       for (const message of found.values()) this.#told.note(message.ref, message, true);
       return refs.flatMap((ref) => found.get(ref) ?? []);
@@ -209,7 +219,7 @@ export class ImapProvider implements MailProvider {
     if (this.filesSent) return undefined;
     return async (mail, signal) => {
       // The provider may be putting it there itself. We look a few times first, and the line is free in between.
-      const end = this.#is.filesSent === 'maybe' ? Date.now() + (this.#is.times?.late ?? 4000) : 0;
+      const end = this.#files === 'maybe' ? Date.now() + (this.#is.times?.late ?? 4000) : 0;
       while (Date.now() < end) {
         const there = await this.findSent(mail, dateOf(mail), signal);
         if (there.is === 'found') return there.ref;
@@ -221,11 +231,14 @@ export class ImapProvider implements MailProvider {
   }
   findSent(what: Wanted, since: number, signal: AbortSignal) { return this.#lines.use('front', signal, async (line) => findSent(line, await readBoxes(line), what, since)); }
   saveDraft(before: Ref | null, mime: Uint8Array, signal: AbortSignal): Promise<Ref> { return this.#lines.use('front', signal, async (line) => saveDraft(line, await readBoxes(line), before, mime), false); }
+  findDraft(draft: string, signal: AbortSignal): Promise<Ref | null> { return this.#lines.use('front', signal, async (line) => findDraft(line, await readBoxes(line), draft)); }
   dropDraft(ref: Ref, signal: AbortSignal): Promise<void> { return this.#lines.use('front', signal, async (line) => dropDraft(line, await readBoxes(line), ref)); }
 
   makeLabel(name: string, signal: AbortSignal): Promise<{ ref: string; name: string }> {
     return this.#lines.use('front', signal, async (line) => {
-      const { path } = await line.mailboxCreate(parts(line, name));
+      const wanted = parts(line, name);
+      free(await readBoxes(line), wanted);
+      const { path } = await line.mailboxCreate(wanted);
       return this.#label(await readBoxes(line), path);
     });
   }
@@ -240,6 +253,9 @@ export class ImapProvider implements MailProvider {
         throw new Trouble('no-folder', 'This folder is not there any more.', 'Nothing to do.');
       }
       if (there.name === wanted.join('/')) return { ref, name: there.name };
+      free(boxes, wanted);
+      // The library closes a folder that is open, and closing one that is open for writing can throw away what others have marked as deleted.
+      await openBox(line, 'INBOX');
       const { newPath } = await line.mailboxRename(ref, wanted);
       await line.mailboxSubscribe(newPath).catch(() => false);
       return this.#label(await readBoxes(line), newPath);
@@ -253,7 +269,7 @@ export class ImapProvider implements MailProvider {
       // On Gmail a label holds nothing: the mail stays where it is.
       if (!boxes.gmail) {
         // Opened anew: a count of a folder that is open already can be old, and mail that has just come would be lost.
-        const { exists: messages } = await openBox(line, ref, { fresh: true });
+        const { exists } = await openBox(line, ref, { fresh: true }), messages = exists ? (await find(line, { deleted: false })).length : 0;
         if (messages) return { ok: false, text: `There ${messages === 1 ? 'is 1 message' : `are ${messages} messages`} in this folder. Move ${messages === 1 ? 'it' : 'them'} first.` };
         if (boxes.list.some((one) => one !== there && one.name.startsWith(`${there.name}/`))) return { ok: false, text: 'There are folders in this folder. Delete them first.' };
       }
@@ -266,7 +282,7 @@ export class ImapProvider implements MailProvider {
   }
   #label(boxes: Boxes, path: string): { ref: string; name: string } {
     const made = boxes.list.find((one) => one.path === path);
-    if (made && made.role !== 'folder') throw new Trouble('taken', `“${made.name}” is a folder of the mailbox itself.`, 'Choose another name.');
+    if (made && made.role !== 'folder') throw taken(made.name);
     return { ref: path, name: made?.name ?? path };
   }
 
@@ -283,6 +299,9 @@ function parts(line: ImapFlow, name: string): string[] {
   if (!all.length) throw new Trouble('no-name', 'A folder needs a name.', 'Give it one.');
   return all;
 }
+const taken = (name: string) => new Trouble('taken', `“${name}” is a folder of the mailbox itself.`, 'Choose another name.');
+/** Asked before anything is made. */
+function free(boxes: Boxes, wanted: string[]): void { if (boxes.belongs(wanted.join('/'))) throw taken(wanted.join('/')); }
 /** One folder that does not open stops only itself. */
 function shut(error: unknown): null { if (error instanceof Shut) return null; throw error; }
 const pause = (ms: number, signal: AbortSignal) => new Promise<void>((done) => {

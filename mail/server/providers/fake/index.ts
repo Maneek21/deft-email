@@ -213,6 +213,7 @@ export class FakeMailbox {
         return found ? { is: 'found', ref: found.ref } : { is: 'absent' };
       }),
       saveDraft: (before, bytes, signal) => call('saveDraft', signal, () => { if (before) this.drafts.delete(before); const ref = `draft/${this.#next++}`; this.drafts.set(ref, bytes); return ref; }),
+      findDraft: (draft, signal) => call('findDraft', signal, () => [...this.drafts].findLast(([, raw]) => header(raw, 'X-Deft-Mail-Draft') === draft)?.[0] ?? null),
       dropDraft: (ref, signal) => call('dropDraft', signal, () => { this.drafts.delete(ref); }),
       makeLabel: (name, signal) => call('makeLabel', signal, () => { const label = { ref: `label/${this.#next++}`, name, color: null }; options.labels.push(label); return label; }),
       renameLabel: (ref, name, signal) => call('renameLabel', signal, () => { const label = options.labels.find((one) => one.ref === ref); if (!label) throw new Error('no such label'); label.name = name; return label; }),

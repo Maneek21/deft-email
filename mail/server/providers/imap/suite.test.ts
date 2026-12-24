@@ -55,13 +55,15 @@ describe.skipIf(!realServers)('Dovecot and Postfix', () => {
 
 providerSuite('Gmail over IMAP', async (): Promise<World> => {
   const gmail = await fakeImap(), smtp = await fakeSmtp({ people: { 'bad@no.example': '550 5.1.1 no such person' } }), email = 'maya@studio.example';
+  // By its name we know Gmail's own server for sending. Here every name leads to this machine.
+  const net = { ...testNet(), lookup: async () => [{ address: '127.0.0.1', family: 4 }], allowPrivate: [HOST, 'smtp.gmail.com'] };
   // Gmail puts what we send into Sent by itself, with the hidden people taken out of the text.
   const push = smtp.taken.push.bind(smtp.taken);
   smtp.taken.push = (...some) => { for (const one of some) gmail.add(Buffer.from(one.body, 'latin1'), { labels: ['\\Sent'], flags: ['\\Seen'] }); return push(...some); };
   const LABELS = { inbox: ['\\Inbox'], sent: ['\\Sent'], archive: [], spam: [], bin: [] }, area = (place: string) => place === 'spam' || place === 'bin' ? place : 'all' as const;
   const deliver = async (one: Outside) => { gmail.add(write(one, email), { labels: LABELS[one.place ?? 'inbox'], area: area(one.place ?? 'inbox'), flags: one.unread === false ? ['\\Seen'] : [], at: new Date(one.at ?? Date.now()) }); };
   return {
-    provider: new ImapProvider({ email, name: 'Maya', user: email, password: 'abcdefghijklmnop', net: testNet(), gmail: true, imap: { host: HOST, port: gmail.port, tls: 'tls' }, smtp: { host: HOST, port: smtp.port, tls: 'tls' }, times: { send: { before: 3000, answer: 3000 } } }),
+    provider: new ImapProvider({ email, name: 'Maya', user: email, password: 'abcdefghijklmnop', net, gmail: true, imap: { host: HOST, port: gmail.port, tls: 'tls' }, smtp: { host: 'smtp.gmail.com', port: smtp.port, tls: 'tls' }, times: { send: { before: 3000, answer: 3000 } } }),
     email, people: { good: 'good@far.example', bad: 'bad@no.example' }, deliver,
     deliverTwice: async (one) => { await deliver(one); await deliver(one); },
     elsewhere: async (subject, change) => {

@@ -6,11 +6,11 @@ import type { FetchMessageObject, ImapFlow } from 'imapflow';
 import type { Change, ChangeResult, Ref } from '../provider.ts';
 import { boxFor, readRef, refOf, stateOf, type Box, type Boxes } from './boxes.ts';
 import { openBox, Shut, sure, type Open } from './lines.ts';
-import { entire, find, LOOK } from './load.ts';
+import { find, LOOK, refusal, rowsOf, time } from './load.ts';
 import { pack, pieces } from './uids.ts';
 import { Gone, Trouble } from './words.ts';
 
-/** Where a message was to go, from which number on it can be there, and how to know it. */
+/** Where a message was to go, from which number on it can be there, and how to know it. It is forgotten when the move is refused. */
 type Mark = { path: string; validity: string; from: number; print: string };
 /** What this process knows about its own moves. Never needed for safety, only so that an old ref still leads to the same message. */
 export class Moves {
@@ -24,20 +24,20 @@ export class Moves {
 }
 function keep<T>(map: Map<Ref, T>, ref: Ref, value: T): void { map.delete(ref); map.set(ref, value); if (map.size > 20_000) map.delete(map.keys().next().value!); }
 
-/** What makes a message that one and no other: its Message-ID with its size, or its time where it has no id. */
+/** What makes a message that one and no other: its Message-ID, its time and its size. */
 const print = (row: FetchMessageObject) => {
   const id = /^message-id:\s*(\S+)/im.exec((row.headers ?? Buffer.alloc(0)).toString('latin1').replace(/\r\n[ \t]+/g, ' '))?.[1];
-  return `${id ?? (row.internalDate instanceof Date ? row.internalDate.getTime() : row.internalDate)}|${row.size}`;
+  return `${id ?? ''}|${time(row)}|${row.size}`;
 };
 const PRINT = { uid: true, size: true, internalDate: true, headers: ['message-id'] };
 
-/** Runs a command for all, or for each one alone when the server refuses all. Gives back the refused ones with its words. */
+/** Runs a command for all, or for each one alone when the server refuses all. Gives back the refused ones with its words. Where there is no room nobody is tried alone. */
 async function each(line: ImapFlow, uids: number[], work: (range: string) => Promise<unknown>): Promise<Map<number, string>> {
   const failed = new Map<number, string>();
   for (const some of pieces(uids)) {
-    try { sure(line, await work(pack(some))); } catch (error) {
-      if (!(error instanceof Trouble) || error.code !== 'refused') throw error;
-      if (some.length === 1) { failed.set(some[0]!, error.text); continue; }
+    try { await sure(line, () => work(pack(some))); } catch (error) {
+      if (!(error instanceof Trouble) || (error.code !== 'refused' && error.code !== 'full')) throw error;
+      if (some.length === 1 || error.code === 'full') { for (const uid of some) failed.set(uid, error.text); continue; }
       for (const uid of some) for (const [one, text] of await each(line, [uid], work)) failed.set(one, text);
     }
   }
@@ -47,7 +47,7 @@ async function each(line: ImapFlow, uids: number[], work: (range: string) => Pro
 /** Puts messages of the open folder into another one and says where each is now. */
 async function move(line: ImapFlow, boxes: Boxes, from: Box, open: Open, rows: Map<number, FetchMessageObject>, to: Box, moves: Moves): Promise<{ now: Map<number, Ref>; failed: Map<number, string> }> {
   const now = new Map<number, Ref>(), uids = [...rows.keys()], ref = (uid: number) => refOf(from.path, open.validity, uid);
-  const target = sure(line, await line.status(to.path, { uidNext: true, uidValidity: true }));
+  const target = await sure(line, () => line.status(to.path, { uidNext: true, uidValidity: true }));
   const validity = String(target.uidValidity ?? 0), next = target.uidNext ?? 1;
   for (const [uid, row] of rows) moves.begin(ref(uid), { path: to.path, validity, from: next, print: print(row) });
   const taken = new Map<number, number>();
@@ -62,7 +62,7 @@ async function move(line: ImapFlow, boxes: Boxes, from: Box, open: Open, rows: M
   const unknown = moved.filter((uid) => !now.has(uid));
   if (unknown.length) {
     const marks = new Map(unknown.map((uid) => [uid, moves.begun(ref(uid))!]));
-    for (const [uid, there] of await look(line, to.path, marks)) now.set(uid, there);
+    for (const [uid, there] of await look(line, boxes, to.path, marks)) now.set(uid, there);
   }
   // What is in neither list left this folder, and nobody can say where to: someone else took it at the same moment.
   for (const uid of uids) { const there = now.get(uid); if (there) moves.done(ref(uid), there); else moves.forget(ref(uid)); }
@@ -70,23 +70,21 @@ async function move(line: ImapFlow, boxes: Boxes, from: Box, open: Open, rows: M
 }
 
 /** Finds messages by what was written down before they were moved. */
-async function look<K>(line: ImapFlow, path: string, marks: Map<K, Mark>): Promise<Map<K, Ref>> {
+async function look<K>(line: ImapFlow, boxes: Boxes, path: string, marks: Map<K, Mark>): Promise<Map<K, Ref>> {
   const found = new Map<K, Ref>();
   if (!marks.size) return found;
   const open = await openBox(line, path, { fresh: true }), from = Math.min(...[...marks.values()].map((one) => one.from));
   if ([...marks.values()].some((one) => one.validity !== open.validity) || from >= open.uidNext) return found;
   const there = new Map<string, number[]>();
-  for await (const row of line.fetch(`${from}:${open.uidNext - 1}`, PRINT, { uid: true })) if (row.size !== undefined) { const key = print(row); there.set(key, [...(there.get(key) ?? []), row.uid]); }
+  for (const some of pieces(await find(line, { uid: `${from}:${open.uidNext - 1}` }))) for (const row of (await rowsOf(line, boxes, some, PRINT)).values()) { const key = print(row); there.set(key, [...(there.get(key) ?? []), row.uid]); }
   for (const [key, mark] of marks) { const uid = there.get(mark.print)?.shift(); if (uid) found.set(key, refOf(path, open.validity, uid)); }
   return found;
 }
 
-/** Deletes messages of the open folder for good, and only these: a plain EXPUNGE would take everything others have marked. */
+/** Takes messages out of the open folder, and only these. Without UIDPLUS they are only marked as deleted, and so not shown any more: a plain EXPUNGE would take everything others have marked. */
 export async function remove(line: ImapFlow, uids: number[]): Promise<void> {
-  if (!uids.length) return;
-  if (line.capabilities.has('UIDPLUS')) { for (const some of pieces(uids)) sure(line, await line.messageDelete(pack(some), { uid: true })); return; }
-  const others = (await find(line, { deleted: true })).filter((uid) => !uids.includes(uid));
-  for (const some of pieces(uids)) sure(line, others.length ? await line.messageFlagsAdd(pack(some), ['\\Deleted'], { uid: true }) : await line.messageDelete(pack(some), { uid: true }));
+  const whole = line.capabilities.has('UIDPLUS');
+  for (const some of pieces(uids)) await sure(line, () => whole ? line.messageDelete(pack(some), { uid: true }) : line.messageFlagsAdd(pack(some), ['\\Deleted'], { uid: true }));
 }
 
 /** Where a message must go, or null when it can stay. */
@@ -118,11 +116,11 @@ export async function apply(line: ImapFlow, boxes: Boxes, refs: Ref[], change: C
     group.uids.set(at.uid, [...(group.uids.get(at.uid) ?? []), ref]);
   };
   const waiting = [...new Set(refs)].filter((ref) => !told.has(ref));
-  await finishMoves(line, waiting.map((ref) => moves.follow(ref)), moves);
+  await finishMoves(line, boxes, waiting.map((ref) => moves.follow(ref)), moves);
   for (const ref of waiting) add(ref, moves.follow(ref));
 
   for (const { path, validity, uids } of groups.values()) {
-    const all = [...uids.keys()], tell = (uid: number, ok: boolean, now: Ref, text: string | null) => { for (const ref of uids.get(uid)!) told.set(ref, { ref, newRef: ok && now !== ref ? now : null, ok, text }); };
+    const all = [...uids.keys()], tell = (uid: number, ok: boolean, now: Ref, text: string | null) => { for (const ref of uids.get(uid)!) told.set(ref, { ref, newRef: ok && now && now !== ref ? now : null, ok, text }); };
     const box = boxes.list.find((one) => one.path === path);
     let open: Open;
     try {
@@ -135,7 +133,7 @@ export async function apply(line: ImapFlow, boxes: Boxes, refs: Ref[], change: C
     }
     if (open.validity !== validity) { for (const uid of all) uids.get(uid)!.forEach(gone); continue; }
     const rows = new Map<number, FetchMessageObject>();
-    for (const some of pieces(all)) for await (const row of line.fetch(pack(some), { ...LOOK, ...PRINT }, { uid: true })) if (uids.has(row.uid) && row.size !== undefined && entire(boxes, row) && stateOf(boxes, box, row.flags!, row.labels)) rows.set(row.uid, row);
+    for (const some of pieces(all)) for (const [uid, row] of await rowsOf(line, boxes, some, { ...LOOK, ...PRINT })) if (stateOf(boxes, box, row.flags!, row.labels)) rows.set(uid, row);
     for (const uid of all) if (!rows.has(uid)) uids.get(uid)!.forEach(gone);
 
     const failed = new Map<number, string>();
@@ -152,7 +150,8 @@ export async function apply(line: ImapFlow, boxes: Boxes, refs: Ref[], change: C
       const store = async (label: string, on: boolean) => mark((row) => has(row, label) !== on, (range) => on ? line.messageFlagsAdd(range, [label], { uid: true, useLabels: true }) : line.messageFlagsRemove(range, [label], { uid: true, useLabels: true }));
       for (const label of change.addLabels ?? []) await store(label, true);
       for (const label of change.removeLabels ?? []) await store(label, false);
-      if (box.role === 'all' && (change.place === 'inbox' || change.place === 'archive')) await store('\\Inbox', change.place === 'inbox');
+      // Our own mail has the label of Sent for good. It goes back there when it leaves the inbox.
+      if (box.role === 'all' && (change.place === 'inbox' || change.place === 'archive' || change.place === 'sent')) await store('\\Inbox', change.place === 'inbox');
     }
     for (const uid of failed.keys()) rows.delete(uid);
 
@@ -163,16 +162,21 @@ export async function apply(line: ImapFlow, boxes: Boxes, refs: Ref[], change: C
         const result = await move(line, boxes, box, open, rows, to, moves);
         now = result.now;
         for (const [uid, text] of result.failed) failed.set(uid, text);
-        // Gmail: from the bin or from spam into the inbox. We name a mail by its place in All Mail, so look there.
-        if (boxes.gmail && to.role === 'inbox') for (const [uid, ref] of now) { const all = await inAllMail(line, boxes, rows.get(uid)!.emailId); if (all) { moves.done(ref, all); now.set(uid, all); } }
       }
     } catch (error) {
       if (!(error instanceof Trouble) || ['line', 'not-reached'].includes(error.code)) throw error;
-      for (const uid of rows.keys()) failed.set(uid, error.text);
+      for (const uid of rows.keys()) { failed.set(uid, error.text); moves.forget(refOf(path, validity, uid)); }
       now.clear();
     }
-    for (const [uid, ref] of now) {
-      const { flags } = rows.get(uid)!;
+    let patient = true;
+    for (const [uid, there] of now) {
+      const { flags, emailId } = rows.get(uid)!;
+      let ref: Ref | null = there;
+      // Gmail: out of the bin or of spam a mail goes to the inbox, and may still be found by its place there. We name it only by its place in All Mail. When it is not shown there yet it has no name, and the next look finds it.
+      if (boxes.gmail && !boxes.shown.some((one) => one.path === readRef(there).path)) {
+        ref = await inAllMail(line, boxes, emailId, patient).catch((error) => { refusal(error); return null; });
+        if (ref) moves.done(there, ref); else { patient = false; tell(uid, true, '', null); continue; }
+      }
       say(ref, { unread: change.unread ?? !flags!.has('\\Seen'), starred: change.starred ?? flags!.has('\\Flagged') });
       tell(uid, true, ref, null);
     }
@@ -182,7 +186,7 @@ export async function apply(line: ImapFlow, boxes: Boxes, refs: Ref[], change: C
 }
 
 /** Moves that began and never had an answer. What is at the new place now is noted as moved. Where moving is copying and deleting, the old one goes only then. */
-async function finishMoves(line: ImapFlow, refs: Ref[], moves: Moves): Promise<void> {
+async function finishMoves(line: ImapFlow, boxes: Boxes, refs: Ref[], moves: Moves): Promise<void> {
   const open = refs.filter((ref) => moves.begun(ref)), atomic = line.capabilities.has('MOVE');
   const bySource = Map.groupBy(open, (ref) => { const { path, validity } = readRef(ref); return `${validity}:${path}`; });
   for (const some of bySource.values()) {
@@ -190,7 +194,7 @@ async function finishMoves(line: ImapFlow, refs: Ref[], moves: Moves): Promise<v
     const still = async () => { const box = await openBox(line, path, { write: true }).catch(quietly(null)); return box?.validity === validity ? new Set(await find(line, { uid: pack(some.map((ref) => readRef(ref).uid)) })) : new Set<number>(); };
     const there = await still(), looking = some.filter((ref) => !atomic || !there.has(readRef(ref).uid)), arrived = new Map<Ref, Ref>();
     for (const [to, group] of Map.groupBy(looking, (ref) => moves.begun(ref)!.path)) {
-      const found = await look(line, to, new Map(group.map((ref) => [ref, moves.begun(ref)!]))).catch(quietly(new Map<Ref, Ref>()));
+      const found = await look(line, boxes, to, new Map(group.map((ref) => [ref, moves.begun(ref)!]))).catch(quietly(new Map<Ref, Ref>()));
       for (const [ref, now] of found) arrived.set(ref, now);
     }
     // The old one goes first and only then the move counts as done: if the line breaks here, the next try finds everything as it was.
@@ -200,11 +204,12 @@ async function finishMoves(line: ImapFlow, refs: Ref[], moves: Moves): Promise<v
   }
 }
 
-export async function inAllMail(line: ImapFlow, boxes: Boxes, emailId: string | undefined): Promise<Ref | null> {
+/** The name of a mail at Gmail: its place in All Mail. */
+export async function inAllMail(line: ImapFlow, boxes: Boxes, emailId: string | undefined, patient = true): Promise<Ref | null> {
   const all = boxes.shown.find((one) => one.role === 'all');
   if (!all || !emailId) return null;
   // Gmail can take a moment to show there what was just moved.
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < (patient ? 4 : 1); i++) {
     if (i) await new Promise((done) => setTimeout(done, 250 * i));
     const open = await openBox(line, all.path, { fresh: true }), [uid] = await find(line, { emailId });
     if (uid) return refOf(all.path, open.validity, uid);

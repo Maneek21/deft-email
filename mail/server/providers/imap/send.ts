@@ -13,14 +13,14 @@ import { inWords, Trouble } from './words.ts';
 export type Smtp = {
   server: Server; user: string; password: string; net: Net;
   /** For tests: how long to wait for everything before the body, and for the answer after it. */
-  waits?: { before: number; answer: number };
+  waits?: { before: number; answer: number; person?: number };
 };
 type Failure = Error & { code?: string; command?: string; response?: string; responseCode?: number };
 type Refusal = Failure & { recipient?: string };
 type Envelope = { from: string; to: string[]; size: number; use8BitMime: boolean; rejectedErrors?: Refusal[] };
 type Line = InstanceType<typeof SMTPConnection>;
 
-const WAITS = { before: 2 * 60_000, answer: 10 * 60_000 }; // RFC 5321, 4.5.3.2: ten minutes for the answer after the body
+const WAITS = { before: 2 * 60_000, answer: 10 * 60_000, person: 2000 }; // RFC 5321, 4.5.3.2: ten minutes for the answer after the body
 const STEP = 60 * 1024;
 
 /** A line that is signed in. The first address of the server that answers is used. */
@@ -69,27 +69,35 @@ export async function signIn(smtp: Smtp, signal: AbortSignal): Promise<void> {
 
 const nothing = (code: string, text: string, fix: string, later: boolean): SendResult => ({ is: 'nothing-went', code, text, fix, later });
 const whole = (address: string) => { const at = address.lastIndexOf('@'); return at < 1 ? address.trim() : `${address.slice(0, at)}@${domainToASCII(address.slice(at + 1)) || address.slice(at + 1)}`.trim(); };
+/** One part before the @, or one in quotes. No control signs, wherever they stand: they could end the line and begin another command. */
+const isAddress = (email: string) => { const wire = whole(email); return !/[\u0000-\u001f\u007f-\u009f]/.test(email) && (/^[^\s<>@"]+@[^\s<>@]+$/.test(wire) || /^"[^<>]*"@[^\s<>@]+$/.test(wire)); };
 const clear = (error: Failure | null, command: string) => error?.command === command && error.responseCode !== undefined && error.responseCode >= 400 && error.responseCode < 600;
 
+/** Throws only a SlowDown, at the door: then nothing has left. Everything else is an answer. */
 export async function send(mail: FrozenMail, smtp: Smtp, signal: AbortSignal): Promise<SendResult> {
   const from = whole(mail.from.email), byWire = new Map<string, string[]>();
   for (const email of mail.to) byWire.set(whole(email), [...(byWire.get(whole(email)) ?? []), email]);
-  const bad = [...byWire.keys()].filter((one) => !/^[^\s<>@"]+@[^\s<>@]+$/.test(one) && !/^"[^\r\n<>]*"@[^\s<>@]+$/.test(one));
+  const bad = mail.to.find((one) => !isAddress(one));
   if (!byWire.size) return nothing('nobody', 'This mail is for nobody.', 'Add an address and send it again.', false);
-  if (bad.length) return nothing('bad-address', `“${byWire.get(bad[0]!)![0]}” is not a mail address.`, 'Correct it and send it again.', false);
+  if (bad !== undefined) return nothing('bad-address', `“${bad}” is not a mail address.`, 'Correct it and send it again.', false);
+  if (!isAddress(mail.from.email)) return nothing('bad-address', `“${mail.from.email}” is not a mail address.`, 'Choose another address to send from.', false);
 
-  const waits = smtp.waits ?? WAITS;
+  const { before, person = WAITS.person } = smtp.waits ?? WAITS;
   // Until the body leaves we may stop at any time, and then it is certain that nothing went.
-  const early = new AbortController(), clock = setTimeout(() => early.abort(new Trouble('not-reached', `${smtp.server.host} takes too long to answer.`, 'It is tried again by itself.')), waits.before);
+  const early = new AbortController(), wait = (ms: number) => setTimeout(() => early.abort(new Trouble('not-reached', `${smtp.server.host} takes too long to answer.`, 'It is tried again by itself.')), ms);
+  let clock = wait(before);
   const stop = AbortSignal.any([signal, early.signal]);
 
   let line: Line;
   try {
     line = await open(smtp, stop);
+    // The sign-in had its time. Now there is an answer to wait for from each person.
+    clearTimeout(clock);
+    clock = wait(before + person * byWire.size);
   } catch (error) {
     clearTimeout(clock);
+    if (error instanceof SlowDown) throw error;
     if (error instanceof SignedOut) return nothing('signed-out', error.text, error.fix, false);
-    if (error instanceof SlowDown) return nothing('slow-down', 'Your mail provider asks us to wait.', 'It is tried again by itself.', true);
     if (error instanceof Trouble) return nothing(error.code, error.text, error.fix, !['bad-host', 'private-host', 'not-safe'].includes(error.code));
     return nothing('stopped', 'Sending was stopped before anything left.', 'Send it again.', true);
   }
@@ -121,36 +129,43 @@ export async function send(mail: FrozenMail, smtp: Smtp, signal: AbortSignal): P
   if (failed) line.close(); else line.quit();
 
   // Everything the server said about a single person stays true, whatever happened to the line later.
-  const refused = new Map((envelope.rejectedErrors ?? []).map((one) => [one.recipient!, inPlainWords(one.response)]));
+  const noes = envelope.rejectedErrors ?? [], refused = new Map(noes.map((one) => [one.recipient!, inPlainWords(one.response)])), temporary = noes.every(isTemporary);
   const everyone = (is: 'accepted' | 'refused' | 'unsure', text: string | null): SendResult => ({
     is: 'answered', ref: null,
     people: mail.to.map((email) => { const no = refused.get(whole(email)); return no === undefined ? { email, is, text } : { email, is: 'refused', text: no }; }),
   });
   if (!failed && ended) return everyone('accepted', null);
-  if (clear(failed, 'DATA')) return everyone('refused', inPlainWords(failed!.response));
-  if (began) return everyone('unsure', 'The line broke before your mail server said whether it took the mail.');
-  if (refused.size === byWire.size) return everyone('refused', null);
-  // Some had a clear no and then the line went, before the body: the others did not get it either.
-  if (refused.size) return everyone('refused', 'The line to your mail server broke before the mail left. It did not go to this person.');
-  if (failed?.code === 'EMESSAGE' || (clear(failed, 'MAIL FROM') && /^552|5\.3\.4|size/i.test(failed!.response ?? ''))) {
-    return nothing('too-big', 'This mail is too big for your mail server.', 'Take out a file, or send it as a link.', false);
-  }
+  // The no to the sender comes first. With PIPELINING the people went along with it, and each of them has a no only because of it.
+  const tooBig = () => nothing('too-big', 'This mail is too big for your mail server.', 'Take out a file, or send it as a link.', false);
+  if (failed?.command === 'MAIL FROM' && (failed.code === 'EMESSAGE' || (clear(failed, 'MAIL FROM') && /^552|5\.3\.4|size/i.test(failed.response ?? '')))) return tooBig();
   if (clear(failed, 'MAIL FROM')) {
-    const later = failed!.responseCode! < 500;
+    const later = isTemporary(failed!);
     return nothing(later ? 'not-now' : 'sender', later ? 'Your mail server does not take mail right now.' : `Your mail server does not let you send as ${mail.from.email}.`, later ? 'It is tried again by itself.' : 'Choose another address to send from.', later);
   }
+  const notNow = (no: Failure) => nothing('not-now', `Your mail server does not take this mail right now. It said: “${words(no.response)}”`, 'It is tried again by itself.', true);
+  if (clear(failed, 'DATA')) {
+    // 552 with 5.2.2 is a full mailbox on the other side.
+    if (/^552(?![ -]5\.2\.2)|^5\d\d[ -]5\.3\.4/.test(failed!.response ?? '')) return tooBig();
+    return isTemporary(failed!) && temporary ? notNow(failed!) : everyone('refused', inPlainWords(failed!.response));
+  }
+  if (began) return everyone('unsure', 'The line broke before your mail server said whether it took the mail.');
+  if (refused.size === byWire.size) return temporary ? notNow(noes[0]!) : everyone('refused', null);
+  // Some had a clear no for good and then the line went, before the body: the others did not get it either.
+  if (!temporary) return everyone('refused', 'The line to your mail server broke before the mail left. It did not go to this person.');
   if (signal.aborted) return nothing('stopped', 'Sending was stopped before anything left.', 'Send it again.', true);
   if (failed instanceof Trouble) return nothing(failed.code, failed.text, failed.fix, true);
   return nothing('line', `The connection to ${smtp.server.host} broke off before the mail left.`, 'It did not go out. It can be sent again.', true);
 }
 
+const isTemporary = (no: Failure) => no.responseCode !== undefined && no.responseCode >= 400 && no.responseCode < 500;
+const words = (response: string | undefined) => (response ?? '').replace(/\r?\n\d{3}[- ]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
 /** A mail server's no, for a person, with its own words behind it. */
 function inPlainWords(response: string | undefined): string {
-  const said = (response ?? '').replace(/\r?\n\d{3}[- ]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300), now = said.startsWith('4');
+  const said = words(response), now = said.startsWith('4');
   const [, kind] = /^\d{3}[ -]([245]\.\d+\.\d+)/.exec(said) ?? [];
-  const words = /5\.1\.[123]\b/.test(kind ?? '') || /no such|unknown (user|recipient)|does not exist|user unknown/i.test(said) ? 'There is no such address.'
+  const plain = /5\.1\.[123]\b/.test(kind ?? '') || /no such|unknown (user|recipient)|does not exist|user unknown/i.test(said) ? 'There is no such address.'
     : /\.2\.2$/.test(kind ?? '') || /mailbox (is )?full|over quota/i.test(said) ? 'This mailbox is full.'
       : /5\.3\.4$/.test(kind ?? '') || /^552/.test(said) ? 'This mail is too big.'
         : now ? 'The mail server does not take it right now. Try again later.' : 'The mail server does not take this mail.';
-  return said ? `${words} It said: “${said}”` : words;
+  return said ? `${plain} It said: “${said}”` : plain;
 }
