@@ -1,5 +1,6 @@
 /** winmail.dat: the packet Outlook sometimes puts a mail's files and text in. */
 import { decodeBytes } from './charset.ts';
+import { withoutNuls } from './ends.ts';
 import { LIMITS } from './limits.ts';
 
 export type Tnef = { files: { name: string; type: string; bytes: Buffer; cid: string | null }[]; html: string | null; text: string | null };
@@ -22,7 +23,7 @@ export function readTnef(bytes: Buffer): Tnef | null {
       else if (id === 0x800f && file) file.bytes = data;
       else if (id === 0x9003 || id === 0x9005) for (const [tag, value] of properties(data)) {
         const kind = tag & 0xffff, which = tag >>> 16;
-        const text = () => kind === 0x1f ? decodeBytes(value, 'utf-16le').replace(/\0+$/, '') : words(value, codepage);
+        const text = () => kind === 0x1f ? withoutNuls(decodeBytes(value, 'utf-16le')) : words(value, codepage);
         if (id === 0x9005 && file) {
           if (which === 0x3707) file.name = text(); else if (which === 0x3001) file.name ||= text();
           else if (which === 0x370e) file.type = text(); else if (which === 0x3712) file.cid = text().replace(/^<|>$/g, '') || null;
@@ -44,9 +45,9 @@ export function readTnef(bytes: Buffer): Tnef | null {
   out.files = out.files.filter((one) => one.bytes.length > 0 || one.name);
   return out.files.length || out.html || out.text ? out : null;
 }
-const words = (data: Buffer, codepage: number): string => decodeBytes(data, codepage === 65001 ? 'utf-8' : `windows-${codepage}`).replace(/\0+$/, '');
+const words = (data: Buffer, codepage: number): string => withoutNuls(decodeBytes(data, codepage === 65001 ? 'utf-8' : `windows-${codepage}`));
 
-const FIXED: Record<number, number> = { 2: 4, 3: 4, 4: 4, 5: 8, 6: 8, 7: 8, 0xa: 4, 0xb: 4, 0x14: 8, 0x40: 8, 0x48: 16 };
+const FIXED = new Map([[2, 4], [3, 4], [4, 4], [5, 8], [6, 8], [7, 8], [0xa, 4], [0xb, 4], [0x14, 8], [0x40, 8], [0x48, 16]]);
 function* properties(data: Buffer): Generator<[number, Buffer]> {
   let at = 4;
   const count = data.readUInt32LE(0);
@@ -62,7 +63,7 @@ function* properties(data: Buffer): Generator<[number, Buffer]> {
     }
     const many = (kind & 0x1000) !== 0;
     kind &= 0xfff;
-    const fixed = FIXED[kind];
+    const fixed = FIXED.get(kind);
     const values = many || fixed === undefined ? data.readUInt32LE(at) : 1;
     if (many || fixed === undefined) at += 4;
     for (let k = 0; k < values && k < 5000; k++) {
@@ -102,6 +103,7 @@ function openRtf(data: Buffer): string {
 /** HTML that Outlook wrapped in RTF ([MS-OXRTFEX]): the pieces in `{\*\htmltag ...}` and what is outside `\htmlrtf`. */
 const htmlInRtf = (rtf: string, codepage: number): string => rtfWords(rtf, codepage, true);
 const textInRtf = (rtf: string, codepage: number): string => rtfWords(rtf, codepage, false).trim();
+const MARKS = new Map([['lquote', '‘'], ['rquote', '’'], ['ldblquote', '“'], ['rdblquote', '”'], ['bullet', '•'], ['endash', '–'], ['emdash', '—']]);
 const SKIPPED = new Set(['fonttbl', 'colortbl', 'stylesheet', 'info', 'pict', 'object', 'header', 'footer', 'generator', 'themedata', 'listtable', 'listoverridetable', 'mhtmltag']);
 function rtfWords(rtf: string, codepage: number, html: boolean): string {
   let out = '', bytes: number[] = [], skipLetters = 0;
@@ -131,7 +133,7 @@ function rtfWords(rtf: string, codepage: number, html: boolean): string {
       else if (open) {
         if (name === 'par' || name === 'line') put('\n'); else if (name === 'tab') put('\t');
         else if (name === 'u') { put(String.fromCharCode(Number(number) & 0xffff)); skipLetters = 1; }
-        else { const mark = ({ lquote: '‘', rquote: '’', ldblquote: '“', rdblquote: '”', bullet: '•', endash: '–', emdash: '—' } as Record<string, string>)[name]; if (mark) put(mark); }
+        else { const mark = MARKS.get(name); if (mark) put(mark); }
       }
     }
   }

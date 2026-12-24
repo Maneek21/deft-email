@@ -14,8 +14,8 @@ export type WayOut = NonNullable<Message['unsubscribe']> & {
 export function wayOut(headers: Headers): WayOut | null {
   const raw = headers.all('list-unsubscribe').join(', ');
   if (!raw) return null;
-  const addresses = [...raw.slice(0, 20_000).matchAll(/<\s*([^<>]+?)\s*>/g)].map((found) => found[1]!.replace(/\s+/g, ''));
-  if (!addresses.length) addresses.push(...raw.split(',').map((one) => one.trim()).filter((one) => /^(https?|mailto):/i.test(one)));
+  let addresses = [...raw.slice(0, 20_000).matchAll(/<([^<>]+)>/g)].map((found) => found[1]!.replace(/\s+/g, '')).filter(Boolean);
+  if (!addresses.length) addresses = raw.slice(0, 20_000).split(',').map((one) => one.trim()).filter((one) => /^(https?|mailto):/i.test(one));
   const pages = addresses.map((one) => /^https?:/i.test(one) ? webAddress(one) : null).filter((one) => one !== null);
   const safe = pages.find((one) => one.startsWith('https:'));
   const press = headers.all('list-unsubscribe-post').some((one) => one.replace(/\s+/g, '').toLowerCase() === 'list-unsubscribe=one-click');

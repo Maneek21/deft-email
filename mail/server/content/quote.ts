@@ -1,33 +1,44 @@
 /** Finding the older mail under an answer, so that the page can fold it away. When it is not certain, everything stays where it is. */
+import { strip } from './ends.ts';
 import { hidden } from './text.ts';
 import { BLOCKS, El } from './tree.ts';
 
 const WROTE = `wrote|writes|schrieb|schreibt|a écrit|a ecrit|escribió|escribio|ha scritto|scrisse|escreveu|schreef|het volgende geschreven|skrev|kirjoitti|napisał\\(a\\)|napisała|napisał|pisze|napsal\\(a\\)|napsala|napsal|napísal\\(a\\)|napísala|napísal|ezt írta|a scris|написала|написал\\(а\\)|написал|написа|пишет|написав|написала|пише|έγραψε|şunu yazdı|yazdı|napisao\\/la|napisao|je napisala|pisal|va escriure|rašė|rakstīja|kirjutas|skrifaði|ने लिखा|लिखा|লিখেছেন|写道|写到|のメール|님이 작성`;
 const ENDS = new RegExp(`(?:^|[\\s,>)"»”])(?:${WROTE})\\s*(?:\\([^()]{0,80}\\))?\\s*[:：]\\s*$`, 'i');
-const MIDDLE = /(?:^|\s)(?:schrieb|schreef|skrev|kirjoitti|escribió|ezt írta|yazdı|heeft)\s[^:：]{1,200}[:：]\s*$/i;
+const MIDDLE = /(?:^|\s)(?:schrieb|schreef|skrev|kirjoitti|escribió|ezt írta|yazdı|heeft)\s./i;
 const STARTS = /^\W{0,3}(on|am|le|el|il|em|op|den|w dniu|dnia|dne|dňa|în|pe|на|в|στις|tarihinde|a|kl|\d|[०-९]|mon|tue|wed|thu|fri|sat|sun|ma|di|wo|do|vr|za|zo|to|ke|pe|la|su|пн|вт|ср|чт|пт|сб|вс)[\s.,\d०-९]/i;
 /** "On 3 March 2026, Pat Doe <pat@a.example> wrote:" and its sisters. */
 export function isAttribution(text: string): boolean {
   const line = text.replace(/[\s\u00a0\u202f]+/g, ' ').replace(/[\u200e\u200f]/g, '').trim();
-  if (line.length < 8 || line.length > 400 || !/[\d०-९@]/.test(line)) return false;
+  if (line.length < 8 || line.length > 400 || !/[:：]$/.test(line) || !/[\d०-९@]/.test(line)) return false;
+  if (ENDS.test(line.slice(-140))) return true;
+  // The verb first, then the name: only what stands between the last two colons can be that.
+  const from = Math.max(line.lastIndexOf(':', line.length - 2), line.lastIndexOf('：', line.length - 2), line.length - 220, 0);
+  if (MIDDLE.test(line.slice(from, -1))) return true;
   // Gmail in Russian and Ukrainian leaves the verb out: a time, a name, an address, a colon.
-  return ENDS.test(line) || MIDDLE.test(line) || /\d[:.]\d\d\D.*<[^<>\s]+@[^<>\s]+>\s*:$/.test(line);
+  const address = /<[^<>\s@]+@[^<>\s@]+> ?:$/.exec(line);
+  return address !== null && /\d[:.]\d\d\D/.test(line.slice(0, address.index));
 }
 
 const FROM = 'from|von|de|da|van|från|fra|lähettäjä|od|feladó|de la|от|от кого|від|από|kimden|gönderen|प्रेषक|से|差出人|发件人|寄件者';
 const DATE = 'sent|date|sent at|gesendet|datum|envoyé|enviado|enviado el|enviada em|fecha|data|data invio|inviato|verzonden|skickat|sendt|dato|lähetetty|päivämäärä|wysłano|odesláno|elküldve|dátum|trimis|отправлено|дата|надіслано|στάλθηκε|ημερομηνία|gönderildi|gönderme tarihi|tarih|भेजा गया|दिनांक|तारीख|日時|送信日時|发送时间|日期';
 const TO = 'to|an|à|a|para|per|aan|till|til|vastaanottaja|do|komu|címzett|către|кому|προς|kime|alıcı|प्रति|को|pour|destinataire|destinatario|宛先|收件人';
 const SUBJECT = 'subject|betreff|objet|asunto|oggetto|assunto|onderwerp|ämne|emne|aihe|temat|předmět|predmet|tárgy|subiect|тема|θέμα|konu|विषय|件名|主题|主旨';
-const field = (names: string) => new RegExp(`^\\s*[*_>\\s]*(?:${names})\\s*[*_]*\\s*[:：]`, 'i');
+/** The names of a field at the start of a line. The signs in front of it are off already, see `headOf`. */
+const field = (names: string) => new RegExp(`^(?:${names})\\s*[*_]*\\s*[:：]`, 'i');
+/** The start of a line, as far as a name of a field can reach. The stars around bold words do not count. */
+const headOf = (line: string | undefined): string => strip((line ?? '').slice(0, 1000), '*_>', '').slice(0, 60).replace(/\*/g, '');
 const [isFrom, isDate, isTo, isSubject] = [field(FROM), field(DATE), field(TO), field(SUBJECT)];
 /** Outlook's four lines: From, Sent, To, Subject. Three of the four, starting with the first, are enough. */
 function isHeadBlock(lines: string[]): boolean {
-  if (!isFrom.test(lines[0] ?? '')) return false;
-  const near = lines.slice(1, 9);
+  if (!isFrom.test(headOf(lines[0]))) return false;
+  const near = lines.slice(1, 9).map(headOf);
   return [isDate, isTo, isSubject].filter((one) => near.some((line) => one.test(line))).length >= 2;
 }
-const ORIGINAL = /^\s*[-_=*]{2,}\s*(original message|original appointment|reply message|ursprüngliche nachricht|ursprünglicher termin|message d[’']origine|message original|mensaje original|messaggio originale|oorspronkelijk bericht|mensagem original|oprindelig meddelelse|ursprungligt meddelande|opprinnelig melding|alkuperäinen viesti|wiadomość oryginalna|původní zpráva|pôvodná správa|eredeti üzenet|mesaj original|исходное сообщение|пересылаемое сообщение|оригинальное сообщение|orijinal mesaj|मूल संदेश)\s*[-_=*]{2,}\s*$/i;
-const PASSED_ON = /^\s*(?:[-_=*]{3,}\s*)?(forwarded message|begin forwarded message|weitergeleitete nachricht|anfang der weitergeleiteten nachricht|message transféré|message transmis|début du message (?:réexpédié|transféré)|mensaje reenviado|inicio del mensaje reenviado|messaggio inoltrato|inizio messaggio inoltrato|doorgestuurd bericht|begin doorgestuurd bericht|mensagem encaminhada|mensagem reencaminhada|vidarebefordrat meddelande|videresendt (?:meddelelse|melding)|välitetty viesti|przekazana wiadomość|přeposlaná zpráva|továbbított üzenet|пересланное сообщение|пересылаемое сообщение|iletilen ileti|अग्रेषित संदेश)\s*:?\s*(?:[-_=*]{3,}\s*)?$/i;
+const ORIGINAL = /^[-_=*]{2,} ?(original message|original appointment|reply message|ursprüngliche nachricht|ursprünglicher termin|message d[’']origine|message original|mensaje original|messaggio originale|oorspronkelijk bericht|mensagem original|oprindelig meddelelse|ursprungligt meddelande|opprinnelig melding|alkuperäinen viesti|wiadomość oryginalna|původní zpráva|pôvodná správa|eredeti üzenet|mesaj original|исходное сообщение|пересылаемое сообщение|оригинальное сообщение|orijinal mesaj|मूल संदेश) ?[-_=*]{2,}$/i;
+const PASSED_ON = /^(?:[-_=*]{3,} ?)?(forwarded message|begin forwarded message|weitergeleitete nachricht|anfang der weitergeleiteten nachricht|message transféré|message transmis|début du message (?:réexpédié|transféré)|mensaje reenviado|inicio del mensaje reenviado|messaggio inoltrato|inizio messaggio inoltrato|doorgestuurd bericht|begin doorgestuurd bericht|mensagem encaminhada|mensagem reencaminhada|vidarebefordrat meddelande|videresendt (?:meddelelse|melding)|välitetty viesti|przekazana wiadomość|přeposlaná zpráva|továbbított üzenet|пересланное сообщение|пересылаемое сообщение|iletilen ileti|अग्रेषित संदेश) ?:? ?(?:[-_=*]{3,})?$/i;
+/** A line that says one thing and nothing else. Longer ones are never that. */
+const says = (what: RegExp, line: string): boolean => { const text = line.trim(); return text.length < 300 && what.test(text.replace(/\s+/g, ' ')); };
 const FORWARD = /^\s*((re|aw|sv|vs|antw|odp|r|rif|res|ynt|отв)\s*:\s*)*(fwd?|wg|tr|rv|i|enc|doorst|vb|pd|vl|vs|továbbítás|ilt|पुनः अग्रेषित)\s*:/i;
 export const isForward = (subject: string): boolean => FORWARD.test(subject);
 
@@ -42,11 +53,11 @@ export function partText(text: string, subject = ''): Parted<string> {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
     if (blank(line)) continue;
-    if (PASSED_ON.test(line)) return whole;
-    const bar = /^\s*_{10,}\s*$/.test(line);
+    if (says(PASSED_ON, line)) return whole;
+    const bar = says(/^_{10,}$/, line);
     let after = i + 1;
     while (bar && after < lines.length && blank(lines[after])) after++;
-    if (ORIGINAL.test(line) || isHeadBlock(lines.slice(i, i + 9).map(unmark)) && !quote(line) || (bar && isHeadBlock(lines.slice(after, after + 9)))) {
+    if (says(ORIGINAL, line) || !quote(line) && isHeadBlock(lines.slice(i, i + 9)) || (bar && isHeadBlock(lines.slice(after, after + 9)))) {
       if (!something(0, i) || (isForward(subject) && i < 40)) return whole;
       return { fresh: lines.slice(0, i).join('\n').trimEnd(), quoted: lines.slice(i).join('\n').trim() };
     }
@@ -54,7 +65,8 @@ export function partText(text: string, subject = ''): Parted<string> {
     if (quote(line)) { start = i; body = i; }
     else for (let size = 1; size <= 4 && start === -1; size++) {
       if (size > 1 && blank(lines[i + size - 1])) break;
-      if (!isAttribution(lines.slice(i, i + size).join(' '))) continue;
+      // The last of its lines ends with a colon. That is quick to see.
+      if (!/[:：]/.test(lines[i + size - 1]?.slice(-10) ?? '') || !isAttribution(lines.slice(i, i + size).join(' '))) continue;
       body = i + size;
       while (body < lines.length && blank(lines[body])) body++;
       if (quote(lines[body])) start = i;
@@ -77,7 +89,6 @@ export function partText(text: string, subject = ''): Parted<string> {
   }
   return whole;
 }
-const unmark = (line: string): string => line.replace(/\*/g, '');
 /** What a mailing list puts under every mail. */
 const isFooter = (text: string): boolean => /^\s*(--\s*\n|_{5,}|-{5,})/.test(text) || /^\s*(you received this|to unsubscribe|unsubscribe|sent from my|get outlook for|von meinem .{1,30} gesendet|envoyé de mon|enviado (desde|do) m|inviato da)/i.test(text);
 
@@ -127,9 +138,9 @@ function find(root: El): Found {
       if (typeof kid === 'string') {
         const text = kid.trim();
         if (!text) continue;
-        if (text.length < 80 && ORIGINAL.test(text)) { result = { how: 'end', ...top(root, el, kid), nodes: [] }; return true; }
-        if (text.length < 80 && PASSED_ON.test(text)) { result = 'forward'; return true; }
-        if (text.length < 60 && isFrom.test(`${text}${text.includes(':') ? '' : ':'}`) && tries-- > 0 && isHeadBlock(linesFrom(root, kid, el))) {
+        if (says(ORIGINAL, text)) { result = { how: 'end', ...top(root, el, kid), nodes: [] }; return true; }
+        if (says(PASSED_ON, text)) { result = 'forward'; return true; }
+        if (text.length < 60 && isFrom.test(headOf(`${text}${text.includes(':') ? '' : ':'}`)) && tries-- > 0 && isHeadBlock(linesFrom(root, kid, el))) {
           const start = top(root, el, kid);
           result = { how: 'end', ...start, nodes: [] };
           return true;
@@ -140,7 +151,7 @@ function find(root: El): Found {
       const cite = kid.tag === 'blockquote' && (/^cite$/i.test(kid.attr('type')) || kid.attrs.cite !== undefined);
       if (holder || cite || kid.tag === 'blockquote') {
         const start = words(kid, 600).trim();
-        if (PASSED_ON.test(start.split('\n')[0] ?? '')) { result = 'forward'; return true; }
+        if (says(PASSED_ON, start.split('\n')[0] ?? '')) { result = 'forward'; return true; }
         const intro = introBefore(el, i);
         if (holder || cite || intro.length || isAttribution(start.split('\n').slice(0, 2).join(' '))) {
           result = { how: 'part', at: el, first: intro[0] ?? kid, nodes: [...intro, kid] };

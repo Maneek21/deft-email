@@ -1,6 +1,7 @@
 /** Who a mail is from and to: reading lists of addresses in every form they come in, and comparing them. */
 import { domainToASCII } from 'node:url';
 import type { Address } from '../../shared/types.ts';
+import { strip } from './ends.ts';
 import { cleanLine, decodeWords } from './headers.ts';
 import { LIMITS } from './limits.ts';
 
@@ -33,58 +34,65 @@ export function readAddresses(raw: string | null): Address[] {
 const localOrName = (text: string): [string, string] => /^[a-z0-9._+-]+$/i.test(text) ? ['', text] : [tidyName(text), ''];
 
 function* pieces(raw: string): Generator<Piece> {
-  let words = '', comment = '', angle: string | null = null, quotedName = false, at = 0, semicolon = 0;
+  // What is far away is looked for once and remembered. `open`: the words end without a space. `named`: they hold an @.
+  let words = '', open = false, named = false, comment = '', angle: string | null = null, quotedName = false, at = 0, comma = -1, semicolon = -1, unclosed = false;
   const lastAngle = raw.lastIndexOf('>');
+  const say = (text: string) => { if (text) { words += text; open = !/\s/.test(text.at(-1)!); named ||= text.includes('@'); } };
+  const silence = () => { words = ''; open = named = false; };
+  const next = (mark: string, from: number) => { const found = raw.indexOf(mark, from); return found === -1 ? Infinity : found; };
   const take = (): Piece | null => {
     // No name and no address is this long. What is longer was made to cost time.
     let name = words.slice(0, 4000).replace(/\s+/g, ' ').trim(), email: string | null = angle?.slice(0, 1000) ?? null;
     const side = decodeWords(comment.slice(0, 4000).trim());
     if (email === null && !quotedName) {
       const plain = decodeWords(name);
-      const found = /(?:^|[\s,;<'"(:])([^\s<>()[\],;:"]+@[^\s<>()[\],;"]+)/.exec(` ${plain}`);
+      const found = /(?<![^\s<>()[\],;:"])[^\s<>()[\],;:"]+@[^\s<>()[\],;"]+/.exec(plain);
       if (found) {
-        email = found[1]!;
-        name = plain.replace(found[1]!, ' ').replace(/\s+/g, ' ').trim().replace(/^mailto:$/i, '');
+        email = found[0];
+        name = plain.replace(found[0], ' ').replace(/\s+/g, ' ').trim().replace(/^mailto:$/i, '');
       }
     } else if (email === null && /^[^\s@]+@[^\s@]+$/.test(name)) { email = name; name = ''; }
     const piece = { name: decodeWords(name) || side, email, angle: angle !== null, quoted: quotedName };
-    words = ''; comment = ''; angle = null; quotedName = false;
+    silence(); comment = ''; angle = null; quotedName = false;
     return piece.name || piece.email ? piece : null;
   };
   while (at < raw.length) {
     const letter = raw[at]!;
     if (letter === '"') {
-      const end = closing(raw, at, '"');
-      if (end === -1) { at++; continue; }
+      // When one never closes, no later one does.
+      const end = unclosed ? -1 : closing(raw, at, '"');
+      if (end === -1) { unclosed = true; at++; continue; }
       const inside = raw.slice(at + 1, end).replace(/\\(.)/g, '$1');
       // `"pat smith"@a.example`: the quotes belong to the address.
-      if (raw[end + 1] === '@') { words += `${words ? ' ' : ''}${raw.slice(at, end + 1)}`; const rest = /^@[^\s,;<>]+/.exec(raw.slice(end + 1, end + 400)); angle = raw.slice(at, end + 1) + (rest?.[0] ?? ''); words = ''; at = end + 1 + (rest?.[0].length ?? 0); continue; }
-      words += (words && !/\s$/.test(words) ? ' ' : '') + inside;
+      if (raw[end + 1] === '@') { const rest = /^@[^\s,;<>]+/.exec(raw.slice(end + 1, end + 400)); angle = raw.slice(at, end + 1) + (rest?.[0] ?? ''); silence(); at = end + 1 + (rest?.[0].length ?? 0); continue; }
+      say((open ? ' ' : '') + inside);
       quotedName = true; at = end + 1;
     } else if (letter === '(') {
       const end = closing(raw, at, ')');
-      if (end === -1) { words += raw.slice(at); at = raw.length; continue; }
+      if (end === -1) { say(raw.slice(at)); at = raw.length; continue; }
       comment += `${comment ? ' ' : ''}${raw.slice(at + 1, end).replace(/\\(.)/g, '$1')}`;
       at = end + 1;
     } else if (letter === '<') {
       let end = at > lastAngle ? -1 : raw.indexOf('>', at);
-      const nextMark = raw.slice(at + 1).search(/[,;]/);
-      if (end === -1) end = nextMark === -1 ? raw.length : at + 1 + nextMark;
+      if (comma < at) comma = next(',', at);
+      if (semicolon < at) semicolon = next(';', at);
+      const mark = Math.min(comma, semicolon);
+      if (end === -1) end = Math.min(mark, raw.length);
       const inside = raw.slice(at + 1, end).replace(/^[<\s]+/, '');
       if (inside.includes('@') || angle === null) angle = inside;
       at = end + 1;
       while (raw[at] === '>') at++;
-      if (raw[at - 1] !== '>' && nextMark !== -1) at = end;
+      if (raw[at - 1] !== '>' && mark !== Infinity) at = end;
     } else if (letter === ',' || letter === ';') {
       const piece = take();
       if (piece) yield piece;
       at++;
-    } else if (letter === ':' && angle === null && !words.includes('@') && !/^\s*mailto$/i.test(words)) {
+    } else if (letter === ':' && angle === null && !named && !(words.length < 100 && /^\s*mailto$/i.test(words))) {
       // `Friends: a@a.example, b@b.example;` is a group. Its people count, its name does not.
-      if (semicolon !== -1 && semicolon <= at) semicolon = raw.indexOf(';', at);
-      if (semicolon !== -1) { words = ''; quotedName = false; }
+      if (semicolon < at) semicolon = next(';', at);
+      if (semicolon !== Infinity) { silence(); quotedName = false; }
       at++;
-    } else { words += letter; at++; }
+    } else { say(letter); at++; }
   }
   const piece = take();
   if (piece) yield piece;
@@ -110,7 +118,7 @@ function cleanEmail(raw: string): string {
   let email = cleanLine(decodeWords(raw)).replace(/^mailto:/i, '');
   // An old route: `<@relay.example:pat@a.example>`.
   if (email.startsWith('@') && email.includes(':')) email = email.slice(email.lastIndexOf(':') + 1);
-  if (!email.startsWith('"')) email = email.replace(/\s+/g, '').replace(/^["']+|["'>.,;]+$/g, '');
+  if (!email.startsWith('"')) email = strip(email.replace(/\s+/g, ''), '"\'', '"\'>.,;');
   const at = email.lastIndexOf('@');
   return at < 0 ? email : `${email.slice(0, at)}@${email.slice(at + 1).toLowerCase()}`;
 }

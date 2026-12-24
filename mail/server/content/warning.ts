@@ -17,7 +17,7 @@ export function senderWarning(mail: Sender, options: WarnOptions = {}): string |
   const dmarc = check && /(?:^|[;\s])dmarc\s*=\s*(\w+)/i.exec(check)?.[1]?.toLowerCase();
   if (dmarc === 'fail' && site) {
     // Lists change mail on its way, and that alone breaks this check. When the sender asks for strictness it counts all the same.
-    const strict = /(?:^|[\s;(])(?:p|policy\.p|sp|action)\s*[=:.]?\s*(?:=\s*)?(reject|quarantine|oreject)/i.test(check!);
+    const strict = /(?:^|[ ;(])(?:p|policy\.p|sp|action) ?[=:.]? ?(?:= ?)?(reject|quarantine|oreject)/i.test(check!.replace(/\s+/g, ' '));
     if (!list || strict) out.push(`This mail says it is from ${email}, but the check of the sender failed. Someone else may have written it.`);
   }
 

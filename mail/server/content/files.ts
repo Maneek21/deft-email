@@ -1,4 +1,5 @@
 /** Files: safe names, what a file really is, what may be shown in the page, and the head of a download. */
+import { strip } from './ends.ts';
 import { cleanLine } from './headers.ts';
 import { LIMITS } from './limits.ts';
 
@@ -33,19 +34,19 @@ const looksText = (bytes: Uint8Array): boolean => !bytes.subarray(0, 4096).inclu
 /** The kinds a page may show. Everything else saves. SVG and HTML can hold scripts and are not here. */
 export const SHOWN = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif', 'image/bmp', 'application/pdf', 'text/plain']);
 
-const BY_END: Record<string, string> = {
+const BY_END = new Map(Object.entries({
   pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp', heic: 'image/heic', svg: 'image/svg+xml', tif: 'image/tiff', tiff: 'image/tiff',
   txt: 'text/plain', log: 'text/plain', md: 'text/markdown', csv: 'text/csv', html: 'text/html', htm: 'text/html', ics: 'text/calendar', vcf: 'text/vcard', json: 'application/json', xml: 'application/xml', eml: 'message/rfc822', rtf: 'application/rtf',
   doc: 'application/msword', xls: 'application/vnd.ms-excel', ppt: 'application/vnd.ms-powerpoint',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   odt: 'application/vnd.oasis.opendocument.text', ods: 'application/vnd.oasis.opendocument.spreadsheet', zip: 'application/zip', gz: 'application/gzip', mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', mp4: 'video/mp4', mov: 'video/quicktime',
-};
-const END_OF: Record<string, string> = { ...Object.fromEntries(Object.entries(BY_END).map(([end, type]) => [type, end])), 'image/jpeg': 'jpg', 'text/plain': 'txt', 'text/html': 'html', 'image/tiff': 'tif' };
+}));
+const END_OF = new Map([...[...BY_END].map(([end, type]) => [type, end] as const), ['image/jpeg', 'jpg'], ['text/plain', 'txt'], ['text/html', 'html'], ['image/tiff', 'tif']]);
 
 /** One name for a file's kind, from its bytes first, then from its name and what the mail said. Never better than the bytes allow. */
 export function typeOf(name: string, said: string, bytes: Uint8Array): string {
   const real = realType(bytes), end = /\.([a-z0-9]{1,8})$/i.exec(name)?.[1]?.toLowerCase() ?? '';
-  const byName = BY_END[end] ?? null;
+  const byName = BY_END.get(end) ?? null;
   const claimed = said.trim().toLowerCase().split(';')[0]!.trim();
   const plain = /^[a-z0-9][\w.+-]{0,100}\/[a-z0-9][\w.+-]{0,100}$/.test(claimed) && !['application/octet-stream', 'application/x-download', 'application/binary', 'application/force-download'].includes(claimed) ? claimed : null;
   const guess = plain ?? byName ?? 'application/octet-stream';
@@ -67,14 +68,16 @@ const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i;
 export function safeName(raw: string | null | undefined, type = 'application/octet-stream', fallback = 'File'): string {
   let name = cleanLine((raw ?? '').replace(/[\u200c\u200d]/g, ''));
   name = name.slice(Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\')) + 1);
-  name = name.replace(/[<>:"|?*\u0000-\u001f]/g, '_').replace(/^[.\s]+/, '').replace(/[.\s]+$/, '');
+  // Of a very long one the front counts, and the end that says what kind of file it is.
+  if (name.length > 2000) name = name.slice(0, 1000) + name.slice(-20);
+  name = strip(name.replace(/[<>:"|?*\u0000-\u001f]/g, '_'), '.');
   if (RESERVED.test(name)) name = `_${name}`;
   if (!name) name = fallback;
-  if (!/\.[a-z0-9]{1,8}$/i.test(name) && END_OF[type]) name = `${name}.${END_OF[type]}`;
+  if (!/\.[a-z0-9]{1,8}$/i.test(name) && END_OF.has(type)) name = `${name}.${END_OF.get(type)}`;
   if (Buffer.byteLength(name) > LIMITS.fileName) {
     const end = /\.[a-z0-9]{1,8}$/i.exec(name)?.[0] ?? '';
-    let front = name.slice(0, name.length - end.length);
-    while (Buffer.byteLength(front) + end.length > LIMITS.fileName) front = Array.from(front).slice(0, -1).join('');
+    let front = '', room = LIMITS.fileName - end.length;
+    for (const letter of name.slice(0, name.length - end.length)) { room -= Buffer.byteLength(letter); if (room < 0) break; front += letter; }
     name = front.trimEnd() + end;
   }
   return name.toWellFormed();
@@ -82,11 +85,14 @@ export function safeName(raw: string | null | undefined, type = 'application/oct
 
 /** Two files with one name get "name (2).pdf", so that saving both loses neither. */
 export function namesApart(names: string[]): string[] {
-  const used = new Set<string>();
+  // For each name the number that comes next, so that hundreds of one name are not counted from the start each time.
+  const used = new Map<string, number>();
   return names.map((name) => {
-    let out = name;
-    for (let i = 2; used.has(out.toLowerCase()); i++) out = name.replace(/(\.[a-z0-9]{1,8})?$/i, (end) => ` (${i})${end}`);
-    used.add(out.toLowerCase());
+    const low = name.toLowerCase(), end = /\.[a-z0-9]{1,8}$/i.exec(name)?.[0] ?? '', front = name.slice(0, name.length - end.length);
+    let out = name, count = used.get(low) ?? 1;
+    while (used.has(out.toLowerCase())) out = `${front} (${++count})${end}`;
+    used.set(low, count);
+    if (out !== name) used.set(out.toLowerCase(), 1);
     return out;
   });
 }

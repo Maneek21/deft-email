@@ -1,5 +1,6 @@
 /** The tree of a mail: which parts it has, where they start and end, and what is in them. Nothing is decoded before someone asks. */
 import { decodeBytes } from './charset.ts';
+import { strip } from './ends.ts';
 import { Headers, base64, cleanLine, decodeWords, readHeaders, readValue } from './headers.ts';
 import { LIMITS } from './limits.ts';
 
@@ -21,13 +22,13 @@ export class Part {
     this.params = type.params;
     const place = readValue(headers.get('content-disposition'));
     this.disposition = place.value;
-    this.encoding = (headers.get('content-transfer-encoding') ?? '').replace(/\([^)]*\)/g, '').replace(/["';\s]/g, '').toLowerCase();
+    this.encoding = (headers.get('content-transfer-encoding') ?? '').replace(/\([^()]*\)/g, '').replace(/["';\s]/g, '').toLowerCase();
     this.named = place.params.get('filename') ?? type.params.get('name') ?? null;
   }
   get charset(): string | null { return this.params.get('charset') ?? null; }
   /** The name of the file as it was written, still without any care for safety. Null when there is none. */
   get name(): string | null { return this.named === null ? null : cleanLine(decodeWords(this.named)) || null; }
-  get cid(): string | null { return (this.headers.get('content-id') ?? '').replace(/^[<\s]+|[>\s]+$/g, '') || null; }
+  get cid(): string | null { return strip(this.headers.get('content-id') ?? '', '<', '>') || null; }
   get location(): string | null { return this.headers.get('content-location')?.replace(/\s+/g, '') || null; }
 
   /** The bytes as they were before the mail was packed. `limit` stops early for long texts. */
@@ -41,7 +42,7 @@ export function decodeTransfer(body: Buffer, encoding: string, limit = Infinity)
     return cut(base64(piece.toString('latin1')), limit);
   }
   if (encoding === 'quoted-printable') return quotedPrintable(body, limit);
-  if (encoding === 'x-uuencode' || encoding === 'uuencode' || encoding === 'x-uue') return cut(uudecode(body.toString('latin1')), limit);
+  if (encoding === 'x-uuencode' || encoding === 'uuencode' || encoding === 'x-uue') return uudecode(body, limit);
   return cut(body, limit);
 }
 const cut = (bytes: Buffer, limit: number): Buffer => bytes.length > limit ? bytes.subarray(0, limit) : bytes;
@@ -75,19 +76,26 @@ function quotedPrintable(body: Buffer, limit: number): Buffer {
   return out.subarray(0, Math.min(to, limit));
 }
 
-function uudecode(text: string): Buffer {
-  const out: Buffer[] = [];
-  for (const line of text.split(/\r?\n/)) {
-    if (/^(begin \d{3} |end\s*$|`?\s*$)/.test(line)) continue;
-    const length = (line.charCodeAt(0) - 32) & 63;
-    const bytes = Buffer.alloc(Math.ceil((line.length - 1) / 4) * 3);
-    for (let i = 1, to = 0; i < line.length; i += 4) {
-      const [a, b, c, d] = [0, 1, 2, 3].map((k) => ((line.charCodeAt(i + k) || 32) - 32) & 63) as [number, number, number, number];
-      bytes[to++] = (a << 2) | (b >> 4); bytes[to++] = ((b & 15) << 4) | (c >> 2); bytes[to++] = ((c & 3) << 6) | d;
+/** Each line says in its first letter how many bytes it holds. */
+function uudecode(body: Buffer, limit: number): Buffer {
+  const out = Buffer.allocUnsafe(Math.min(body.length, limit) + 64);
+  let to = 0;
+  for (let at = 0, next = 0; at < body.length && to < limit; at = next) {
+    let end = body.indexOf(10, at);
+    if (end === -1) end = body.length;
+    next = end + 1;
+    if (body[end - 1] === 13 && end > at) end--;
+    const first = body.subarray(at, Math.min(end, at + 10)).toString('latin1');
+    if (end === at || /^(begin \d{3} |end\s*$|`?\s*$)/.test(first)) continue;
+    const stop = to + ((body[at]! - 32) & 63), six = (i: number) => ((i < end ? body[i]! : 32) - 32) & 63;
+    for (let i = at + 1; i < end && to < stop; i += 4) {
+      const [a, b, c, d] = [six(i), six(i + 1), six(i + 2), six(i + 3)];
+      if (to < stop) out[to++] = (a << 2) | (b >> 4);
+      if (to < stop) out[to++] = ((b & 15) << 4) | (c >> 2);
+      if (to < stop) out[to++] = ((c & 3) << 6) | d;
     }
-    out.push(bytes.subarray(0, length));
   }
-  return Buffer.concat(out);
+  return out.subarray(0, Math.min(to, limit));
 }
 
 export type Tree = { root: Part; /** True when a limit stopped the reading, and parts may be missing. */ cut: boolean };

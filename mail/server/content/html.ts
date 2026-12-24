@@ -4,22 +4,24 @@
  */
 import { domainOf, siteOf } from './addresses.ts';
 import { cleanLooks, cleanSheet, isHidden, looksText, type Look } from './css.ts';
+import { strip } from './ends.ts';
 import { LIMITS } from './limits.ts';
 import { El, escapeHtml } from './tree.ts';
 
 const KEPT = new Set(`a abbr acronym address article aside b bdi big blockquote br caption center cite code col colgroup dd del details dfn dir div dl dt em figcaption figure font footer
 h1 h2 h3 h4 h5 h6 header hr i img ins kbd li main mark menu nav ol p pre q rp rt ruby s samp section small span strike strong sub summary sup table tbody td tfoot th thead time tr tt u ul var wbr`.split(/\s+/));
-const RENAMED: Record<string, string> = { xmp: 'pre', listing: 'pre', plaintext: 'pre', image: 'img', body: 'div' };
+const RENAMED = new Map([['xmp', 'pre'], ['listing', 'pre'], ['plaintext', 'pre'], ['image', 'img'], ['body', 'div']]);
 /** Left out with everything in them. What is in no list here is taken off, and its content stays. */
 const DROPPED = new Set(['input', 'link', 'meta', 'base', 'basefont', 'bgsound', 'source', 'track', 'param', 'keygen', 'isindex', 'portal', 'area', 'map']);
 const VOID = new Set(['br', 'hr', 'img', 'col', 'wbr']);
-const SIZE = /^\s*\d{1,4}(?:\.\d{1,4})?\s*(?:%|px)?\s*$/;
-const COLOUR = /^\s*(?:#?[0-9a-f]{3,8}|[a-z]{3,25}|rgba?\([\d\s.,%]{5,40}\))\s*$/i;
-const PLAIN: Record<string, RegExp> = {
+// All of these look at a value without the spaces around it.
+const SIZE = /^\d{1,4}(?:\.\d{1,4})?\s*(?:%|px)?$/;
+const COLOUR = /^(?:#?[0-9a-f]{3,8}|[a-z]{3,25}|rgba?\([\d\s.,%]{5,40}\))$/i;
+const PLAIN = new Map(Object.entries({
   align: /^(left|right|center|justify|middle|top|bottom)$/i, valign: /^(top|middle|bottom|baseline)$/i, width: SIZE, height: SIZE, border: SIZE, cellpadding: SIZE, cellspacing: SIZE, hspace: SIZE, vspace: SIZE,
   colspan: /^\d{1,3}$/, rowspan: /^\d{1,4}$/, span: /^\d{1,3}$/, start: /^-?\d{1,6}$/, value: /^-?\d{1,6}$/, bgcolor: COLOUR, color: COLOUR, bordercolor: COLOUR, nowrap: /^/, dir: /^(ltr|rtl|auto)$/i, lang: /^[a-z0-9-]{1,35}$/i,
   size: /^[+-]?\d{1,2}$/, face: /^[\w\s,'"-]{1,200}$/u, title: /^[^<]{0,1000}$/, type: /^(1|a|i|disc|circle|square)$/i, role: /^(presentation|none)$/i, reversed: /^/, noshade: /^/, open: /^/, class: /^[^<>&"]{1,2000}$/, id: /^[\w.:-]{1,200}$/, scope: /^(row|col|rowgroup|colgroup)$/i,
-};
+}));
 
 const NOTE_LOOK = 'all:initial!important;font:12px system-ui,sans-serif!important;color:#5c3b00!important;background:#fff3cd!important';
 
@@ -100,7 +102,7 @@ export class Cleaner {
     if (this.cut) return;
     if (typeof node === 'string') { this.out.push(escapeHtml(plainWay(node))); return; }
     if ((++this.steps & 511) === 0 && this.options.until && Date.now() > this.options.until) { this.cut = true; return; }
-    const tag = RENAMED[node.tag] ?? node.tag;
+    const tag = RENAMED.get(node.tag) ?? node.tag;
     if (DROPPED.has(tag)) return;
     if (!KEPT.has(tag)) { for (const kid of node.kids) this.write(kid, onColour, depth); return; }
     if (tag === 'img') { this.image(node); return; }
@@ -112,8 +114,8 @@ export class Cleaner {
     }
     if (node.tag === 'body') {
       // These two only work on a body, and this is a div now.
-      if (node.attrs.text && COLOUR.test(node.attrs.text)) looks = [['color', node.attrs.text.trim()], ...looks];
-      if (node.attrs.bgcolor && COLOUR.test(node.attrs.bgcolor)) looks = [['background-color', node.attrs.bgcolor.trim()], ...looks];
+      if (node.attrs.text && COLOUR.test(node.attrs.text.trim())) looks = [['color', node.attrs.text.trim()], ...looks];
+      if (node.attrs.bgcolor && COLOUR.test(node.attrs.bgcolor.trim())) looks = [['background-color', node.attrs.bgcolor.trim()], ...looks];
     }
     if (node.attrs.hidden !== undefined) looks = [...looks, ['display', 'none']];
     const own = onColour || Boolean(node.attrs.bgcolor) || looks.some(([name, value]) => name.startsWith('background') && !/^(none|transparent|inherit|initial|unset|0(px)?|repeat|no-repeat)$/i.test(value));
@@ -121,12 +123,12 @@ export class Cleaner {
     if (!own && looks.some(isPlainBlack)) looks = looks.filter((look) => !isPlainBlack(look));
 
     let open = `<${tag}`;
-    for (const [name, value] of Object.entries(node.attrs)) {
-      const rule = PLAIN[name];
+    for (const [name, raw] of Object.entries(node.attrs)) {
+      const rule = PLAIN.get(name), value = raw.trim();
       if (!rule || !rule.test(value) || (name === 'type' && tag !== 'ol' && tag !== 'ul' && tag !== 'li') || (name === 'value' && tag !== 'li')) continue;
       if (name === 'color' && !own && isPlainBlack([name, value])) continue;
       if ((name === 'class' || name === 'id') && !this.sheet && !(this.options.sending && (value === QUOTE_CLASS || value === SIGNATURE_CLASS))) continue;
-      open += ` ${name}="${escapeHtml(value.trim())}"`;
+      open += ` ${name}="${escapeHtml(value)}"`;
     }
     if (looks.length) open += ` style="${escapeHtml(looksText(looks))}"`;
     let note = '';
@@ -150,7 +152,7 @@ export class Cleaner {
     if (!src && node.attrs.srcset) src = node.attrs.srcset.trim().split(/[\s,]/, 1)[0]!;
     const looks = this.styleOf(node);
     // A picture nobody can see is there to tell the sender that the mail was opened. It is not fetched, also not when the person asks for pictures.
-    const small = (value: string | undefined) => value !== undefined && /^\s*[012]?(px)?\s*$/.test(value);
+    const small = (value: string | undefined) => value !== undefined && /^[012]?(px)?$/.test(value.trim());
     const size = (name: string) => looks.find(([one]) => one === name)?.[1] ?? node.attrs[name];
     const from = /^(https?:)?\/\//i.test(src);
     if (from && (isHidden(looks) || node.attrs.hidden !== undefined || (small(size('width')) && small(size('height'))))) return;
@@ -160,8 +162,8 @@ export class Cleaner {
     let open = '<img';
     if (marker) open += ` src="${escapeHtml(marker)}"`;
     if (node.attrs.alt !== undefined) open += ` alt="${escapeHtml(node.attrs.alt.slice(0, 1000))}"`; else open += ' alt=""';
-    for (const name of ['width', 'height', 'align', 'border', 'hspace', 'vspace', 'title'] as const) { const value = node.attrs[name]; if (value !== undefined && PLAIN[name]!.test(value)) open += ` ${name}="${escapeHtml(value.trim())}"`; }
-    if (this.sheet && node.attrs.class && PLAIN.class!.test(node.attrs.class)) open += ` class="${escapeHtml(node.attrs.class)}"`;
+    for (const name of ['width', 'height', 'align', 'border', 'hspace', 'vspace', 'title'] as const) { const value = node.attrs[name]?.trim(); if (value !== undefined && PLAIN.get(name)!.test(value)) open += ` ${name}="${escapeHtml(value)}"`; }
+    if (this.sheet && node.attrs.class && PLAIN.get('class')!.test(node.attrs.class)) open += ` class="${escapeHtml(node.attrs.class)}"`;
     if (looks.length) open += ` style="${escapeHtml(looksText(looks))}"`;
     this.out.push(`${open}>`);
   }
@@ -194,15 +196,22 @@ export function linkAddress(raw: string): string | null {
 
 /** Two marks turn letters around whatever they are, so that `elpmaxe.knab` reads as an address. No language needs them. */
 const plainWay = (text: string): string => /[\0\u202d\u202e]/.test(text) ? text.replace(/[\0\u202d\u202e]/g, '') : text;
-export const plainText = (node: El | string): string => typeof node === 'string' ? plainWay(node) : node.kids.map(plainText).join('');
+/** The words in it, and no more of them than somebody looks at. */
+export function plainText(node: El | string, limit = 4000): string {
+  if (typeof node === 'string') return plainWay(node.slice(0, limit));
+  let out = '';
+  for (const kid of node.kids) { if (out.length >= limit) break; out += plainText(kid, limit - out.length); }
+  return out;
+}
 
 const FILE_ENDS = new Set(['md', 'js', 'ts', 'py', 'pl', 'rs', 'sh', 'so', 'ps', 'zip', 'mov', 'cc', 'mm', 'sc', 'st', 'ml', 'pm', 'gz', 'ai', 'app', 'doc', 'docx', 'pdf', 'txt', 'xls', 'xlsx', 'csv', 'png', 'jpg', 'jpeg', 'gif', 'html', 'htm', 'php', 'json', 'xml', 'eml', 'ics', 'ppt', 'pptx', 'mp3', 'mp4', 'exe', 'net', 'cab']);
+const isEmail = (word: string): boolean => { const at = word.lastIndexOf('@'); return at > 0 && /.\../.test(word.slice(at + 1)); };
 /** Words behind a link whose text shows one address while it goes to another. Empty when nothing is wrong. */
 export function elsewhere(text: string, href: string): string {
   let shown = text.replace(/[\u200b-\u200f\u00ad\u2060-\u2069\ufeff]/g, '').trim();
   if (!shown || shown.length > 2000) return '';
   // Among other words only what is surely an address counts.
-  if (/\s/.test(shown)) shown = /(?:https?:\/\/|www\.)[^\s<>"')]+|[^\s<>"'()]+@[^\s<>"'()]+\.[^\s<>"'()]+/i.exec(shown)?.[0].replace(/[.,;:!?]+$/, '') ?? '';
+  if (/\s/.test(shown)) shown = strip(shown.split(/[\s<>"'()]+/).map((word) => /(?:https?:\/\/|www\.).+/i.exec(word)?.[0] ?? (isEmail(word) ? word : '')).find(Boolean) ?? '', '', '.,;:!?');
   if (!shown) return '';
   const url = new URL(href);
   if (url.protocol === 'mailto:') {
@@ -211,7 +220,7 @@ export function elsewhere(text: string, href: string): string {
   }
   if (url.protocol === 'tel:') return '';
   let host = '';
-  if (/^[^@\s/]+@[^@\s/]+\.[^@\s/]+$/.test(shown)) host = domainOf(shown.replace(/[.,;:)]+$/, ''));
+  if (/^[^@\s/]+@[^@\s/]+\.[^@\s/]+$/.test(shown)) host = domainOf(strip(shown, '', '.,;:)'));
   else {
     const found = /^(https?:\/\/)?([\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+)(:\d+)?([/?#].*)?[.,;:…)]*$/iu.exec(shown);
     if (!found) return '';

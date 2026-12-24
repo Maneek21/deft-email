@@ -1,4 +1,5 @@
 /** Styles of a mail: only looks stay. Nothing in them can load, cover, move or run anything. */
+import { strip } from './ends.ts';
 
 /** Gives back the marker for a picture from outside, or null when it is not wanted. */
 export type Picture = (address: string) => string | null;
@@ -74,7 +75,7 @@ function cleanValue(name: string, raw: string, picture: Picture): string | null 
       if (!PICTURED.has(name)) return null;
       let fine = true;
       const made = new Set<string>();
-      value = value.replace(/url\s*\(\s*(?:"([^"]*)"|'([^']*)'|([^)"']*))\s*\)/gi, (_all, a?: string, b?: string, c?: string) => {
+      value = value.replace(/url\s*\(\s*(?:"([^"]*)"|'([^']*)'|([^()"']*))\s*\)/gi, (_all, a?: string, b?: string, c?: string) => {
         const marker = picture((a ?? b ?? c ?? '').trim());
         if (marker === null) { fine = false; return ''; }
         const safe = `url(${marker.replace(/[()'"\\\s]/g, (letter) => `%${letter.charCodeAt(0).toString(16)}`)})`;
@@ -82,14 +83,14 @@ function cleanValue(name: string, raw: string, picture: Picture): string | null 
         return safe;
       });
       if ((value.match(/url\s*\(/gi)?.length ?? 0) !== (value.match(/url\([^()\s]*\)/g) ?? []).filter((one) => made.has(one)).length) return null;
-      if (!fine) { value = value.replace(/\s+/g, ' ').replace(/^[\s,]+|[\s,]+$/g, ''); if (value === '' || name === 'background-image') return null; }
+      if (!fine) { value = strip(value.replace(/\s+/g, ' '), ','); if (value === '' || name === 'background-image') return null; }
     }
-    for (const found of value.matchAll(/([\w-]*)\s*\(/g)) if (!FUNCTIONS.has(found[1]!.toLowerCase())) return null;
+    for (const found of value.matchAll(/(?<![\w-])([\w-]*)\s*\(/g)) if (!FUNCTIONS.has(found[1]!.toLowerCase())) return null;
   }
   const quotes = value.match(/["']/g);
   if (quotes && (quotes.filter((one) => one === '"').length % 2 || quotes.filter((one) => one === "'").length % 2)) return null;
   // Sizes that depend on the height of the window would make the frame grow without end. Giant ones only hide things.
-  if (/\d(?:\.\d+)?(?:[sld]?v(?:h|min|max|b))\b/i.test(value) || /\d{5,}(?:\.\d+)?(?:px|pt|em|rem|ex|ch|in|cm|mm|pc|%)/i.test(value)) return null;
+  if (/\d(?:\.\d+)?(?:[sld]?v(?:h|min|max|b))\b/i.test(value) || /(?<!\d)\d{5,}(?:\.\d+)?(?:px|pt|em|rem|ex|ch|in|cm|mm|pc|%)/i.test(value)) return null;
   if (name.startsWith('margin') && /(^|\s)-\s*[\d.]/.test(value)) return null;
   if (name === 'color' && /^(windowtext|inherit|initial|unset)(\s*!\s*important)?$/i.test(value)) return null;
   if (name === 'display' && !/^(none|block|inline|inline-block|table|table-[a-z-]+|inline-table|flex|inline-flex|grid|inline-grid|list-item|contents|flow-root)(\s*!\s*important)?$/i.test(value)) return null;

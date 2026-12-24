@@ -16,6 +16,7 @@ function formatOf(zone: string): Intl.DateTimeFormat | null {
 
 /** The name every computer knows for a zone a calendar names, or null. */
 export function zoneName(raw: string): string | null {
+  if (raw.length > 200) return null;
   const name = raw.trim().replace(/^["']|["']$/g, '');
   const known = WINDOWS.get(name) ?? name;
   // Some programs put a path in front: `/freeassociation.sourceforge.net/Europe/Berlin`.

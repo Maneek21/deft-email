@@ -75,5 +75,8 @@ test('a calendar that would never end is done at once', () => {
   const from = Date.now();
   expect(readInvite(zone)?.start).toBe(Date.UTC(2027, 6, 15, 7));
   expect(readInvite(zone.replace('SECONDLY', 'YEARLY').replace('19700101', '00010101'))?.start).toBe(Date.UTC(2027, 6, 15, 7));
+  // Every day of every month since the year 1, and a hundred rules at once.
+  expect(readInvite(zone.replace('SECONDLY', 'YEARLY;BYDAY=MO,TU,WE,TH,FR,SA,SU;BYMONTH=1,2,3,4,5,6,7,8,9,10,11,12').replace('19700101', '00010101'))?.start).toBe(Date.UTC(2027, 6, 15, 7));
+  expect(readInvite(zone.replace('RRULE:FREQ=SECONDLY\r\n', 'RRULE:FREQ=YEARLY;BYMONTH=1;BYDAY=SU\r\n'.repeat(180)).replace('19700101', '16010101'))?.start).toBe(Date.UTC(2027, 6, 15, 7));
   expect(Date.now() - from).toBeLessThan(500);
 });

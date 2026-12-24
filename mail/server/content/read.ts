@@ -6,6 +6,7 @@ import type { Address, Attachment, Message } from '../../shared/types.ts';
 import { readAddresses } from './addresses.ts';
 import { decodeBytes, wellFormed } from './charset.ts';
 import { hiddenNames } from './css.ts';
+import { strip } from './ends.ts';
 import { namesApart, SHOWN, safeName, typeOf } from './files.ts';
 import { Headers, cleanLine, readHeaders } from './headers.ts';
 import { Cleaner } from './html.ts';
@@ -88,7 +89,7 @@ function read(raw: Uint8Array, options: ReadOptions, level: number): ReadMail {
     for (const piece of pieces) {
       const page = readHtml(piece.html ? piece.text : textToHtml(piece.text), until);
       cut ||= page.cut;
-      styles.push(...page.styles);
+      if (page.styles.length) styles.push(page.styles.join(''));
       if (pieces.length === 1) { whole.attrs = page.root.attrs; whole.kids = page.root.kids; for (const kid of whole.kids) if (typeof kid !== 'string') kid.parent = whole; }
       else { page.root.tag = 'div'; whole.add(page.root); }
     }
@@ -124,7 +125,7 @@ function read(raw: Uint8Array, options: ReadOptions, level: number): ReadMail {
   return {
     from, to, cc, bcc, replyTo, subject,
     html, quoted, text: wellFormed(text),
-    snippet: snippet(text) || snippet(notes[0] ?? '') || (invite ? invite.title : '') || attachments.filter((file) => !file.inline).map((file) => file.name).join(', ').slice(0, LIMITS.snippet),
+    snippet: snippet(text) || snippet(notes[0] ?? '') || (invite ? snippet(invite.title) || invite.title.slice(0, LIMITS.snippet).toWellFormed() : '') || attachments.filter((file) => !file.inline).map((file) => file.name).join(', ').slice(0, LIMITS.snippet),
     files: attachments, invite: invite && plainInvite(invite), pictures: cleaner.outside.length, outside: cleaner.outside,
     unsubscribe: out && { way: out.way, to: out.to }, warning: senderWarning({ headers, from, replyTo, to, cc }, { receiver: options.receiver }),
     date: readDate(headers, options.now ?? Date.now()), messageId: ids(headers.get('message-id'))[0] ?? null, inReplyTo: ids(headers.get('in-reply-to')), references: ids(headers.all('references').join(' ')),
@@ -180,7 +181,7 @@ function visit(part: Part, found: Found, related: boolean): void {
     if (type === 'multipart/signed') { visit(kids[0]!, found, related); for (const kid of kids.slice(1)) if (!/signature/.test(kid.type)) visit(kid, found, related); return; }
     if (type === 'multipart/encrypted') { found.notes.push(NOTE.sealed); for (const kid of kids.slice(1)) found.files.push(fileOf(kid)); return; }
     if (type === 'multipart/related') {
-      const start = (part.params.get('start') ?? '').replace(/^[<\s]+|[>\s]+$/g, '');
+      const start = strip(part.params.get('start') ?? '', '<', '>');
       const first = (start && kids.find((kid) => kid.cid === start)) || kids.find((kid) => kid.type === 'text/html' || kid.type.startsWith('multipart/')) || kids[0]!;
       visit(first, found, related);
       for (const kid of kids) if (kid !== first) visit(kid, found, true);
@@ -301,7 +302,7 @@ export function readDate(headers: Headers, now: number): number | null {
   const other = arrived();
   return other !== null && other <= now + 86_400_000 ? other : null;
 }
-const ZONES: Record<string, string> = { ist: '+0530', cet: '+0100', cest: '+0200', bst: '+0100', wet: '+0000', west: '+0100', eet: '+0200', eest: '+0300', msk: '+0300', jst: '+0900', kst: '+0900', sgt: '+0800', aest: '+1000', aedt: '+1100', nzst: '+1200', nzdt: '+1300', sast: '+0200', brt: '-0300', ut: '+0000', z: '+0000' };
+const ZONES = new Map(Object.entries({ ist: '+0530', cet: '+0100', cest: '+0200', bst: '+0100', wet: '+0000', west: '+0100', eet: '+0200', eest: '+0300', msk: '+0300', jst: '+0900', kst: '+0900', sgt: '+0800', aest: '+1000', aedt: '+1100', nzst: '+1200', nzdt: '+1300', sast: '+0200', brt: '-0300', ut: '+0000', z: '+0000', est: '-0500', edt: '-0400', cst: '-0600', cdt: '-0500', mst: '-0700', mdt: '-0600', pst: '-0800', pdt: '-0700' }));
 export function parseDate(raw: string | null): number | null {
   if (!raw) return null;
   const text = raw.slice(0, 200).replace(/\([^()]*\)/g, ' ').replace(/\s+/g, ' ').trim();
@@ -313,7 +314,7 @@ export function parseDate(raw: string | null): number | null {
     if (year < 100) year += year < 70 ? 2000 : 1900;
     if (found[7]) hour = (hour % 12) + (/pm/i.test(found[7]) ? 12 : 0);
     const named = (found[8] ?? '').replace(/[\s:]/g, '').toLowerCase();
-    const zone = /^[+-]\d{3,4}$/.test(named) ? named : ZONES[named] ?? ({ est: '-0500', edt: '-0400', cst: '-0600', cdt: '-0500', mst: '-0700', mdt: '-0600', pst: '-0800', pdt: '-0700' } as Record<string, string>)[named] ?? '+0000';
+    const zone = /^[+-]\d{3,4}$/.test(named) ? named : ZONES.get(named) ?? '+0000';
     const digits = zone.slice(1).padStart(4, '0'), offset = (zone[0] === '-' ? -1 : 1) * (Number(digits.slice(0, 2)) * 60 + Number(digits.slice(2)));
     if (month >= 0 && hour < 25) at = Date.UTC(year, month, Number(found[1]), hour, Number(found[5]), Number(found[6] ?? 0)) - (Math.abs(offset) > 14 * 60 ? 0 : offset) * 60_000;
   } else at = Date.parse(text);

@@ -1,14 +1,15 @@
 /** Bytes to words, in every character set mail still comes in. */
 import { TextDecoder } from 'node:util';
+import { strip } from './ends.ts';
 
-const ALIASES: Record<string, string> = {
+const ALIASES = new Map(Object.entries({
   'cp932': 'shift_jis', 'x-ms-cp932': 'shift_jis', 'cp936': 'gbk', 'ms936': 'gbk', 'cp949': 'euc-kr', 'ms949': 'euc-kr', 'cp950': 'big5', 'ms950': 'big5',
   'utf': 'utf-8', 'utf_8': 'utf-8', 'cp65001': 'utf-8', 'x-utf-8': 'utf-8', 'utf-8-sig': 'utf-8', 'utf8mb4': 'utf-8',
   'latin-1': 'windows-1252', 'iso8859_1': 'windows-1252', 'iso-8859': 'windows-1252', 'x-iso-8859-1': 'windows-1252',
   'iso-8859-16': 'iso-8859-2', 'unicode-1-1-utf-7': 'utf-7', 'x-unicode-2-0-utf-7': 'utf-7', 'utf7': 'utf-7', 'csutf7': 'utf-7',
   'x-sjis-jisx0213': 'shift_jis', 'jis': 'iso-2022-jp', 'iso-2022-jp-ms': 'iso-2022-jp', 'iso-2022-jp-1': 'iso-2022-jp', 'iso-2022-jp-2': 'iso-2022-jp',
   'cp50220': 'iso-2022-jp', 'cp50221': 'iso-2022-jp', 'eucjp': 'euc-jp', 'eucjp-win': 'euc-jp', 'cp51932': 'euc-jp', 'eucgb2312-cn': 'gbk',
-};
+}));
 /** Labels that say nothing, or that are wrong so often that the bytes are asked first. */
 const VAGUE = new Set(['', 'us-ascii', 'ascii', 'ansi_x3.4-1968', 'x-unknown', 'unknown', 'unknown-8bit', '8bit', '7bit', 'default', 'default_charset', 'none', 'binary', 'x-user-defined', 'us']);
 
@@ -30,8 +31,9 @@ function utf8OrNull(bytes: Uint8Array): string | null {
 
 /** The name `TextDecoder` knows, `utf-7`, or null when the label says nothing. */
 export function charsetName(label: string | null | undefined): string | null {
-  let name = (label ?? '').trim().toLowerCase().replace(/^["']+|["']+$/g, '').replace(/\*.*$/, '').replace(/^(cs|x-)(?=(windows|cp|iso|utf))/, '');
-  name = ALIASES[name] ?? name;
+  // No name of a character set is this long.
+  let name = strip((label ?? '').slice(0, 100).toLowerCase(), '"\'').replace(/\*.*$/, '').replace(/^(cs|x-)(?=(windows|cp|iso|utf))/, '');
+  name = ALIASES.get(name) ?? name;
   const numbered = /^(?:cp|win|windows)[-_ ]?(125\d|874)$/.exec(name);
   if (numbered) name = `windows-${numbered[1]}`;
   const iso = /^iso[-_ ]?8859[-_ ]?(\d{1,2})(?:[-_][ie])?$/.exec(name);

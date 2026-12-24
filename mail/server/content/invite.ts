@@ -35,8 +35,8 @@ export function readInvite(ics: string, options: { mine?: string[]; method?: str
   // A whole day ends at the start of the next one. Some programs write the same day twice.
   if (start.day && end <= start.at) end = start.at + 86_400_000;
 
-  const answers = event.lines.filter((one) => one.name === 'ATTENDEE');
-  const ours = method === 'REPLY' ? answers[0] : answers.find((one) => (options.mine ?? []).some((email) => sameEmail(email, mailbox(one).email)));
+  const answers = event.lines.filter((one) => one.name === 'ATTENDEE'), mine = options.mine ?? [];
+  const ours = method === 'REPLY' ? answers[0] : answers.find((one) => { const { email } = mailbox(one); return mine.some((other) => sameEmail(other, email)); });
   const said = ours?.params.get('PARTSTAT')?.toUpperCase();
   const cancelled = method === 'CANCEL' || (method !== 'REPLY' && value(event, 'STATUS').toUpperCase() === 'CANCELLED');
   const organiser = line(event, 'ORGANIZER');
@@ -112,12 +112,16 @@ function readTime(one: Line, zones: Box[], floating: string): { at: number; day:
   return { at: asUtc(clock) - ownOffset(clock, named, zones) * 1000, day: false };
 }
 
-/** A zone nobody knows by name, but whose rules are in the file. Only yearly rules are read: others would never end. */
+/** The rules that real zones have: one day of one month in each year. Every other rule could go on for days before it says anything. */
+const YEARLY = /^(FREQ=YEARLY|INTERVAL=1|WKST=[A-Z]{2}|UNTIL=\w{1,20}|COUNT=\d{1,4}|BYMONTH=\d{1,2}|BYDAY=[+-]?\d?[A-Z]{2}|BYMONTHDAY=-?\d{1,2}(,-?\d{1,2}){0,6})?$/;
+const isYearly = (rule: string): boolean => /FREQ=YEARLY/.test(rule) && rule.split(';', 20).every((one) => YEARLY.test(one.trim())) && (/BYMONTH=/.test(rule) || !/BY/.test(rule));
+/** A zone nobody knows by name, but whose rules are in the file. */
 function ownOffset(clock: Clock, named: string, zones: Box[]): number {
   const box = zones.find((one) => value(one, 'TZID').trim() === named) ?? zones[0];
   if (!box || box.raw.length > 200 || clock.year < 1970 || clock.year > 2200) return 0;
   const rules = box.boxes.flatMap((one) => one.lines.filter((rule) => rule.name === 'RRULE'));
-  if (rules.some((rule) => !/(^|;)\s*FREQ=YEARLY/i.test(rule.value) || /BY(HOUR|MINUTE|SECOND|SETPOS|YEARDAY|WEEKNO)/i.test(rule.value))) return simpleOffset(box);
+  const early = box.boxes.some((one) => Number(value(one, 'DTSTART').trim().slice(0, 4)) < 1600);
+  if (early || rules.length > 10 || !rules.every((rule) => isYearly(rule.value.toUpperCase()))) return simpleOffset(box);
   try {
     const zone = new ICAL.Timezone(new ICAL.Component(ICAL.parse(box.raw.join('\r\n'))));
     const offset = zone.utcOffset(ICAL.Time.fromData({ ...clock, isDate: false }));
@@ -136,36 +140,38 @@ function duration(text: string): number | null {
 }
 
 // ── Repeats in words ────────────────────────────────────────────
-const DAYS: Record<string, string> = { MO: 'Monday', TU: 'Tuesday', WE: 'Wednesday', TH: 'Thursday', FR: 'Friday', SA: 'Saturday', SU: 'Sunday' };
+const DAYS = new Map([['MO', 'Monday'], ['TU', 'Tuesday'], ['WE', 'Wednesday'], ['TH', 'Thursday'], ['FR', 'Friday'], ['SA', 'Saturday'], ['SU', 'Sunday']]);
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const NTH: Record<string, string> = { '1': 'first', '2': 'second', '3': 'third', '4': 'fourth', '5': 'fifth', '-1': 'last', '-2': 'second to last' };
+const NTH = new Map([[1, 'first'], [2, 'second'], [3, 'third'], [4, 'fourth'], [5, 'fifth'], [-1, 'last'], [-2, 'second to last']]);
+const UNITS = new Map([['DAILY', 'day'], ['WEEKLY', 'week'], ['MONTHLY', 'month'], ['YEARLY', 'year'], ['HOURLY', 'hour'], ['MINUTELY', 'minute'], ['SECONDLY', 'second']]);
 const and = (list: string[]): string => list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`;
 
 export function ruleInWords(rule: string, zones: Box[] = [], floating = 'UTC'): string {
   const part = new Map(rule.split(';').map((one) => one.trim().toUpperCase().split('=', 2) as [string, string]));
-  const unit = ({ DAILY: 'day', WEEKLY: 'week', MONTHLY: 'month', YEARLY: 'year', HOURLY: 'hour', MINUTELY: 'minute', SECONDLY: 'second' } as Record<string, string>)[part.get('FREQ') ?? ''];
+  const unit = UNITS.get(part.get('FREQ') ?? '');
   if (!unit) return 'Repeats';
-  const every = Number(part.get('INTERVAL') ?? 1);
-  let out = every > 1 && Number.isInteger(every) ? `Every ${every} ${unit}s` : `Every ${unit}`;
+  const number = (name: string) => { const said = part.get(name) ?? ''; return /^\d{1,5}$/.test(said) ? Number(said) : 0; };
+  const every = number('INTERVAL') || 1;
+  let out = every > 1 ? `Every ${every} ${unit}s` : `Every ${unit}`;
   const list = (name: string) => (part.get(name) ?? '').split(',').map((one) => one.trim()).filter(Boolean).slice(0, 40);
   const days = list('BYDAY').map((one) => /^([+-]?\d{1,2})?(MO|TU|WE|TH|FR|SA|SU)$/.exec(one)).filter((one) => one !== null);
-  const place = list('BYSETPOS')[0], months = list('BYMONTH').map((one) => MONTHS[Number(one) - 1]).filter((one) => one !== undefined), dates = list('BYMONTHDAY');
-  const names = days.map((one) => DAYS[one[2]!]!), set = new Set(days.map((one) => one[2]!));
+  const place = list('BYSETPOS')[0], months = list('BYMONTH').map((one) => MONTHS[Number(one) - 1]).filter((one) => one !== undefined), dates = list('BYMONTHDAY').filter((one) => /^-?\d{1,2}$/.test(one));
+  const names = days.map((one) => DAYS.get(one[2]!)!), set = new Set(days.map((one) => one[2]!));
   const week = set.size === 5 && !set.has('SA') && !set.has('SU');
-  const nth = (raw: string | undefined) => NTH[String(Number(raw ?? 0))];
+  const nth = (raw: string | undefined) => NTH.get(Number(raw ?? 0));
   if (days.length && days.every((one) => !one[1])) {
     if (place && nth(place)) out += ` on the ${nth(place)} ${week ? 'weekday' : set.size === 7 ? 'day' : and(names).replace(/ and /, ' or ')}`;
     else if (week && every === 1 && unit !== 'month' && unit !== 'year') out = 'Every weekday, Monday to Friday';
     else if (set.size < 7) out += ` on ${and(names)}`;
-  } else if (days.length) out += ` on the ${and(days.map((one) => `${nth(one[1]) ?? `${one[1]}th`} ${DAYS[one[2]!]}`))}`;
+  } else if (days.length) out += ` on the ${and(days.map((one) => `${nth(one[1]) ?? `${one[1]}th`} ${DAYS.get(one[2]!)}`))}`;
   if (dates.length) {
     const said = dates.map((one) => one === '-1' ? 'the last day' : one);
     out += unit === 'year' && months.length === 1 && dates.length === 1 && dates[0] !== '-1' ? ` on ${dates[0]} ${months[0]}` : ` on ${said[0] === 'the last day' && said.length === 1 ? '' : dates.length > 1 ? 'days ' : 'day '}${and(said)}`;
     if (unit === 'year' && months.length === 1 && dates.length === 1 && dates[0] !== '-1') months.length = 0;
   }
   if (months.length) out += ` ${days.length ? 'of' : 'in'} ${and(months)}`;
-  const times = Number(part.get('COUNT') ?? 0);
-  if (Number.isInteger(times) && times > 0) return `${out}, ${times === 1 ? 'once' : `${times} times`}`;
+  const times = number('COUNT');
+  if (times > 0) return `${out}, ${times === 1 ? 'once' : `${times} times`}`;
   const until = part.get('UNTIL');
   const last = until ? readTime({ name: 'UNTIL', params: new Map(), value: until, raw: '' }, zones, floating) : null;
   if (last) { const day = new Date(last.at); out += `, until ${day.getUTCDate()} ${MONTHS[day.getUTCMonth()]} ${day.getUTCFullYear()}`; }
