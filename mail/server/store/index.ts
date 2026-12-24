@@ -6,6 +6,7 @@ import type { Label, Mailbox, MailboxHealth, ProviderKind } from '../../shared/t
 import { CannotStart, type Config } from '../config.ts';
 import { hasData, masterKey, newId, secret, vault, type Vault } from './cipher.ts';
 import { migrate, openFile, TooNew, Unreadable, type Db, type Migration } from './file.ts';
+import { COPY } from './copy.ts';
 import { lock } from './lock.ts';
 import { MailFile, mailboxSteps, total } from './mailbox.ts';
 import { workspaceSteps } from './workspace.ts';
@@ -92,6 +93,7 @@ export function openStore(config: Pick<Config, 'data' | 'key' | 'keyFile'>, opti
     if (!existsSync(path) && hasData(config.data)) throw new CannotStart(`${path} is missing, but there is other data in ${config.data}. Put back a backup with "npm run restore -- <file>". To begin with nothing, choose an empty folder.`);
     mkdirSync(mailboxFolder(config.data), { recursive: true, mode: 0o700 });
     db = openWorkspace(path, keys, { parts: options.parts });
+    if (db.prepare('SELECT 1 FROM meta WHERE key = ?').get(COPY)) throw new CannotStart(`${path} is a backup that was put here by hand. What was waiting in it may have gone out since, and nobody has looked after that. Put it back with "npm run restore -- <file>", then start again.`);
     if (!db.prepare("SELECT 1 FROM meta WHERE key = 'server'").get()) db.transaction(() => newServer(db!, now()))();
     return storeOver(db, keys, config.data, now, say, release);
   } catch (error) {

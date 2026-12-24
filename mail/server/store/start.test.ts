@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { withDisk } from '../../test/help/disk.ts';
 import { addMailbox, addPerson, filesIn, folder, newMail, storeIn } from '../../test/help/store.ts';
 import { CannotStart, readConfig } from '../config.ts';
 import { vault } from './cipher.ts';
@@ -65,6 +66,15 @@ describe('the master key', () => {
     start({ say: (line) => lines.push(line) });
     expect(lines).toHaveLength(1);
     expect(readFileSync(keyFile, 'utf8')).toBe(key);
+  });
+  test('is on the disk, with its folder, before anything is written with it', async () => {
+    const settings = { ...filesIn(place.path), keyFile: join(place.path, 'keys', 'mail', 'master.key') }, open_ = new Map<number, string>(), flushed: string[] = [];
+    await withDisk({
+      openSync: (real) => (...args) => { const file = (real as (...all: unknown[]) => number)(...args); open_.set(file, String(args[0])); return file; },
+      fsyncSync: (real) => (file: number) => { expect(existsSync(workspacePath(settings.data))).toBe(false); flushed.push(open_.get(file)!); real(file); },
+    }, () => { open.push(openStore(settings)); });
+    const folders = [join(place.path, 'keys', 'mail'), join(place.path, 'keys'), place.path];
+    expect(flushed).toEqual([settings.keyFile, ...(process.platform === 'win32' ? [] : folders)]);
   });
   test('missing over data that is there: the start stops and makes no new one', () => {
     start().close();

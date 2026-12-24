@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import type { DraftBody } from '../../shared/types.ts';
 import { frozen } from '../../test/provider-suite.ts';
+import { failing, withDisk } from '../../test/help/disk.ts';
 import { filesIn, folder, newMail } from '../../test/help/store.ts';
 import { rig, type Page, type Rig } from '../../test/help/server.ts';
 import { startFakeDeft, type FakeDeft } from '../../test/fake-deft/index.ts';
@@ -207,6 +208,23 @@ describe('the backup', () => {
     expect(copy.prepare("SELECT value FROM meta WHERE key = 'mark'").pluck().get()).toBe('written');
     copy.close();
   });
+  test('a folder that can not be read is a warning, and the server starts all the same', async () => {
+    const unreadable = { readdirSync: (real: typeof readdirSync) => (...args: unknown[]) => { if (args[0] === backups) throw failing('EACCES'); return (real as (...all: unknown[]) => unknown)(...args); } };
+    await withDisk(unreadable, async () => {
+      await begin();
+      expect(one!.lines.filter((line) => line.includes(`may not write to ${backups}`))).toHaveLength(1);
+      expect(one!.deps.backup.status().backup.problem).toContain('Give it the right to');
+    });
+    await one!.deps.backup.run();
+    expect(one!.deps.backup.status().backup.problem).not.toContain('Give it the right to');
+  });
+  test('clears away only unfinished copies with a name of ours', async () => {
+    const theirs = ['photos.backup.part', 'email.backup.part', 'email-2026-01-02T03-04-05-678Z.backup.part.part', 'email-2026-01-02T03-04-05-678Z.backup.party'], ours = ['email-2026-01-02T03-04-05-678Z.backup.part', 'email-2026-01-02T03-04-05-678Z.backup.part-wal'];
+    for (const name of [...theirs, ...ours]) writeFileSync(join(backups, name), 'x');
+    await begin();
+    await one!.deps.backup.run();
+    expect(readdirSync(backups).filter((name) => timeOf(name) === null).sort()).toEqual([...theirs].sort());
+  });
   test('says in plain words when it fails, does not make the folder itself, and says when it works again', async () => {
     await begin();
     await one!.deps.backup.run();
@@ -254,6 +272,63 @@ describe('restore', () => {
     expect(bring()).toContain('is kept as');
     expect(readdirSync(settings.data).some((name) => name.startsWith('workspace.before-restore-'))).toBe(true);
     await begin();
+  });
+  test('stopped in the middle: the start refuses, the next try cleans up, and nothing of the old file is lost', async () => {
+    await begin();
+    await one!.deps.backup.run();
+    const file = newest(), { data } = filesIn(place.path), path = workspacePath(data);
+    // As after a crash: what was written last is only in the file beside it.
+    one!.store.setMeta('mark', 'written last');
+    const left = ['', '-wal', '-shm'].map((end) => [path + end, readFileSync(path + end)] as const);
+    await one!.running.stop();
+    for (const [name, bytes] of left) writeFileSync(name, bytes);
+    let moves = 0;
+    await expect(withDisk({ renameSync: (real) => (...args) => { if (++moves === 2) throw failing('EIO'); return (real as (...all: unknown[]) => unknown)(...args); } }, () => bring(file))).rejects.toThrow('EIO');
+    expect(readdirSync(data).filter((name) => name.includes('restoring'))).toEqual([]);
+    await expect(begin()).rejects.toThrow(/workspace.db is missing.*npm run restore/);
+    bring(file);
+    expect(existsSync(`${path}-wal`)).toBe(false);
+    const aside = readdirSync(data).filter((name) => /^workspace\.before-restore-[^.]*Z$/.test(name));
+    expect(aside).toHaveLength(1);
+    const kept = openFile(join(data, aside[0]!), workspaceKey(vault(Buffer.from(readFileSync(filesIn(place.path).keyFile, 'utf8'), 'base64'))));
+    expect(kept.prepare("SELECT value FROM meta WHERE key = 'mark'").pluck().get()).toBe('written last');
+    kept.close();
+    await begin();
+  });
+  test('takes only what is a backup of ours, and leaves nothing half done', async () => {
+    await begin();
+    await one!.deps.backup.run();
+    const good = newest(), key = workspaceKey(one!.store.vault), { data } = filesIn(place.path), at = (name: string) => join(backups, name);
+    await one!.running.stop();
+    writeFileSync(at('empty'), '');
+    const other = openFile(at('other'), key);
+    other.exec('CREATE TABLE meta (key TEXT, value TEXT)');
+    other.close();
+    copyFileSync(good, at('numberless'));
+    const numberless = openFile(at('numberless'), key);
+    numberless.exec("DELETE FROM meta WHERE key = 'server'");
+    numberless.close();
+    copyFileSync(good, at('newer'));
+    const newer = openFile(at('newer'), key);
+    newer.pragma('user_version = 99');
+    newer.close();
+    const before = readFileSync(workspacePath(data));
+    for (const name of ['empty', 'other', 'numberless']) expect(() => bring(at(name)), name).toThrow(/is not a backup of this server.*Nothing was changed/);
+    expect(() => bring(at('newer'))).toThrow(/newer version/);
+    expect(readdirSync(data).filter((name) => name.includes('restoring') || name.includes('before'))).toEqual([]);
+    expect(readFileSync(workspacePath(data)).equals(before)).toBe(true);
+  });
+  test('a copy that somebody put back by hand does not start: nobody has looked after what was waiting in it', async () => {
+    await begin();
+    await one!.deps.backup.run();
+    const { data } = filesIn(place.path), file = newest();
+    await one!.running.stop();
+    copyFileSync(file, workspacePath(data));
+    await expect(begin()).rejects.toThrow(/is a backup.*npm run restore -- <file>/);
+    bring(file);
+    await begin();
+    // What comes out of a restore is no copy any more, and the next copy is one.
+    await one!.restart();
   });
   test('works from the command line and says what is wrong without a stack', { timeout: 30_000 }, async () => {
     await begin();
