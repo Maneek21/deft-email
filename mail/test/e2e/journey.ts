@@ -28,6 +28,8 @@ const row = (page: Page, subject: string): Locator => page.locator('.row[data-ro
 const toasts = (page: Page) => page.getByRole('region', { name: 'What just happened' });
 const waits = (page: Page) => page.locator('.message').getByText('Goes out in a moment');
 const frames = (page: Page) => page.locator('.mail-frame');
+/** What stands in the editor, line by line. */
+const lines = (editor: Locator) => editor.evaluate((field) => [...field.children].map((line) => line.textContent));
 const toList = async (page: Page) => { if (isPhone(page)) await page.getByRole('button', { name: 'Back to the list' }).click(); };
 const goTo = async (page: Page, place: string) => {
   if (isPhone(page)) { await page.getByRole('navigation', { name: 'Main actions' }).getByRole('button', { name: 'Places' }).click(); await page.getByRole('dialog').getByRole('button', { name: new RegExp(`^${place}`) }).first().click(); }
@@ -93,12 +95,19 @@ export async function journey({ one, page, browser, outside, look = async () => 
   await expect(waits(page)).toBeVisible();
   await look('7-sending', page);
   await toasts(page).getByRole('button', { name: 'Undo' }).click();
-  await expect(editor).toHaveValue('Hi Bea,\n\nNumber 14 is cooler <than> this one.\n\nMaya');
+  await expect(editor).toBeFocused();
+  expect(await lines(editor)).toEqual(['Hi Bea,', '', 'Number 14 is cooler <than> this one.', '', 'Maya']);
   await expect(waits(page)).toHaveCount(0);
   await look('8-taken-back', page);
 
-  // Send again. This time it goes, once.
-  await editor.fill('Hi Bea,\n\nNumber 14 is cooler. I send you a sheet.\n\nMaya');
+  // Send again, with other words and looks. This time it goes, once.
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('Hi Bea,\n\nNumber 14 is ');
+  await page.keyboard.press('ControlOrMeta+b');
+  await page.keyboard.type('cooler');
+  await page.keyboard.press('ControlOrMeta+b');
+  await page.keyboard.type('. I send you a sheet.\n\nMaya');
+  await expect(page.getByText(/^Saved \d/)).toBeVisible();
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(waits(page)).toBeVisible();
   expect(await outside.went()).toEqual([]);
@@ -107,6 +116,7 @@ export async function journey({ one, page, browser, outside, look = async () => 
   const went = await outside.went();
   expect(went.map((mail) => mail.to)).toEqual([['bea@lanternbooks.example']]);
   expect(went[0]!.wire).toMatch(new RegExp(`^In-Reply-To: <${FIRST}>\\r?$`, 'm'));
+  expect(went[0]!.wire).toContain('<b>cooler</b>');
   const sent = /^Message-ID: <(.+)>\r?$/im.exec(went[0]!.wire)![1]!;
   await until(async () => String(await outside.places(sent)) === 'sent', 'there is not one copy in Sent');
   await until(() => one.store.db.prepare("SELECT state || ' ' || copy FROM outgoing WHERE message_id = ?").pluck().get(`<${sent}>`) === 'accepted filed', 'the copy was not noted');

@@ -7,7 +7,7 @@ import { dismiss, get, idle, isPhone, mail, set, toast, type State } from './sto
 import { whenIn } from './time.ts';
 import { firstName, many } from './text.ts';
 
-export const visible = () => threadIds(onScreen(mail, get()));
+export const visible = () => { const s = get(); return s.search?.trim() ? [...s.found?.keys() ?? []] : threadIds(onScreen(mail, s)); };
 
 // ── Moving through mail ─────────────────────────────────────────
 let readTimer: ReturnType<typeof setTimeout> | undefined, openTimer: ReturnType<typeof setTimeout> | undefined;
@@ -70,7 +70,7 @@ const threads = (ids: string[]) => (ids.length === 1 ? 'Thread' : many(ids.lengt
 const DONE = { archive: 'archived', bin: 'moved to the bin', spam: 'marked as spam', inbox: 'back in the inbox' };
 export function moveTo(ids: string[], to: keyof typeof DONE, then?: 'next' | 'previous') { change(ids, { do: 'move', to }, `${threads(ids)} ${DONE[to]}.`, stillHere(to) ? false : true, then); }
 /** In a list that shows mail wherever it is, a moved thread stays on the screen. */
-const stillHere = (to: string) => { const { where, label } = get(); return (Boolean(label) || ['starred', 'all', 'sent'].includes(where)) && to !== 'bin' && to !== 'spam'; };
+const stillHere = (to: string) => { const { where, label, search } = get(); return (Boolean(label) || Boolean(search) || ['starred', 'all', 'sent'].includes(where)) && to !== 'bin' && to !== 'spam'; };
 const isIn = (id: string, place: 'inbox' | 'archive') => mail.book.row(id)?.places.includes(place);
 /** Away from the inbox. What is not there comes back to it. */
 export const archive = (ids = targets(), then?: 'next' | 'previous') => moveTo(ids, ids.every((id) => !isIn(id, 'inbox')) ? 'inbox' : 'archive', then);
@@ -103,21 +103,12 @@ export async function ask<T>(what: Promise<T>): Promise<T | null> {
 }
 export function block(row: ThreadRow, email: string, name: string) {
   const turn = (on: boolean) => mail.later({ name: 'block', at: { id: row.mailbox }, in: { email, on } });
-  void turn(true).then((done) => { if (done) toast(`From now on mail from ${name} goes to the bin.`, { undo: () => void turn(false) }); });
+  // A name can be anybody's: the address says who it is.
+  void turn(true).then((done) => { if (done) toast(`From now on mail from ${name === email ? email : `${name} (${email})`} goes to the bin.`, { undo: () => void turn(false) }); });
 }
 /** Saves something behind a signed address. */
 export function download(url: string, name = '') { const link = document.createElement('a'); link.href = url; link.download = name; link.rel = 'noopener'; document.body.append(link); link.click(); link.remove(); }
 export async function original(message: string) { const one = await ask(mail.call('source', { at: { id: message } })); if (one) download(one.save, 'message.eml'); }
-export function answerInvite(thread: string, message: Message, answer: 'yes' | 'maybe' | 'no') {
-  void mail.later({ name: 'answerInvite', at: { id: message.id }, in: { key: crypto.randomUUID(), answer } }, thread).then((done) => { if (done) toast(`${{ yes: 'You said yes', maybe: 'You said maybe', no: 'You said no' }[answer]}. ${firstName(message.invite!.organiser)} gets your answer by mail.`); });
-}
-export async function leaveList(message: string, thread: string, to: string) {
-  set({ overlay: null });
-  const done = await mail.later({ name: 'unsubscribe', at: { id: message }, in: { key: crypto.randomUUID(), to } }, thread);
-  if (!done) return;
-  if ('goTo' in done) toast('This list wants you to leave on its own page.', { action: { label: 'Open page', run: () => window.open(done.goTo, '_blank', 'noopener,noreferrer') } });
-  else toast('done' in done ? 'You have left this list. It can take a few days.' : `A mail goes to ${to}. It can take a few days.`);
-}
 export const addNote = (thread: string, text: string) => void mail.later({ name: 'addNote', at: { id: thread }, in: { key: crypto.randomUUID(), text, mentions: [] } }, thread);
 
 export async function checkMail() {

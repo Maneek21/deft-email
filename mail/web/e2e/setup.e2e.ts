@@ -1,0 +1,190 @@
+/** From nothing to a filled list, and the settings, on the stand-in. */
+import { expect, type Page } from '@playwright/test';
+import { asked, openSettings, toasts } from './hand.ts';
+import { isPhone, open, openRow, row, settled, test, turn } from './page.ts';
+
+const box = (page: Page, name: string) => page.locator('.set-box', { has: page.getByRole('button', { name: new RegExp(`^${name}`) }) });
+
+test('from the first page to a filled list in three steps', async ({ page }) => {
+  await open(page, 'state=first-run');
+  await expect(page.getByRole('heading', { name: 'Bring in your mail' })).toBeVisible();
+  // One: the address.
+  await expect(page.getByLabel('Email address')).toBeFocused();
+  await page.keyboard.type('ines@saltmarsh');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('alert')).toContainText('That does not look like an email address.');
+  await page.keyboard.type('.example');
+  await page.keyboard.press('Enter');
+  // Two: how to sign in there.
+  await expect(page.getByRole('heading', { name: 'Connect saltmarsh.example' })).toBeFocused();
+  await expect(page.getByText('Mail comes from imap.saltmarsh.example and goes out over smtp.saltmarsh.example.')).toBeVisible();
+  await page.getByLabel('Password', { exact: true }).fill('wrong');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('alert')).toContainText('The mail server did not take this password. Many providers ask you to make one just for apps.');
+  await expect(page.getByLabel('Password', { exact: true })).toBeFocused();
+  await page.getByLabel('Password', { exact: true }).fill('right one');
+  await page.keyboard.press('Enter');
+  // Three: the mail comes in, and can be read while it does.
+  await expect(page.getByText('messages. Newest first, so you can start now.')).toBeVisible();
+  await expect(page.locator('.row[data-row]').first()).toBeVisible();
+  await expect(toasts(page)).toContainText('ines@saltmarsh.example is connected.');
+  await expect(page.getByText('Newest first')).toHaveCount(0, { timeout: 15_000 });
+  await expect(row(page, 'proof')).toBeVisible();
+  const [connect] = await asked(page, /POST \/api\/mailboxes$/);
+  expect(connect!.body).toEqual({ kind: 'password', email: 'ines@saltmarsh.example', password: 'wrong' });
+});
+
+test('Google: over its own page and back, or with an app password and its steps', async ({ page }) => {
+  await open(page, 'state=first-run');
+  await page.getByLabel('Email address').fill('ines@gmail.example');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Connect Gmail' })).toBeVisible();
+  await expect(page.getByLabel(/password/i)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Use an app password instead' }).click();
+  await expect(page.locator('.steps li')).toHaveCount(3);
+  await expect(page.locator('.steps a').first()).toHaveAttribute('href', 'https://account.gmail.example/two-step');
+  await expect(page.getByLabel('The password you made')).toBeVisible();
+  await page.getByRole('button', { name: 'Sign in with Google instead' }).click();
+  await page.getByRole('button', { name: 'Continue with Google' }).click();
+  await page.waitForURL((url) => !url.search.includes('code='));
+  await expect(toasts(page)).toContainText('ines@gmail.example is connected.');
+  await expect(page.locator('.row[data-row]').first()).toBeVisible();
+  expect(page.url()).not.toMatch(/state|code/);
+  expect(await page.evaluate(() => localStorage.getItem('deft-email:connecting'))).toBeNull();
+});
+
+test('somebody said no on the page of Google', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => localStorage.setItem('deft-email:connecting', JSON.stringify({ browser: 'x'.repeat(30), state: 'abc', at: Date.now(), provider: 'Gmail', again: null })));
+  await page.goto('/stand-in.html?error=access_denied&state=abc');
+  await expect(page.getByRole('alert')).toContainText('Gmail did not let us in. Try again, or use another way to sign in.');
+  await expect(page.getByLabel('Email address')).toBeVisible();
+});
+
+test('servers of one\'s own, typed by hand', async ({ page }) => {
+  await open(page);
+  await openSettings(page);
+  await page.getByRole('button', { name: 'Connect a mailbox' }).click();
+  await expect(page.getByRole('heading', { name: 'Connect another mailbox' })).toBeVisible();
+  await page.getByLabel('Email address').fill('ines@own.example');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByText('We do not know this mail provider.')).toBeVisible();
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('The server for incoming mail needs a name and a port.');
+  const imap = page.getByRole('group', { name: 'Incoming mail (IMAP)' }), smtp = page.getByRole('group', { name: 'Outgoing mail (SMTP)' });
+  await imap.getByLabel('Server').fill('mail.own.example');
+  await smtp.getByLabel('Server').fill('mail.own.example');
+  await smtp.getByLabel('Security').selectOption('starttls');
+  await expect(smtp.getByLabel('Port')).toHaveValue('587');
+  await page.getByLabel('User name, if it is not your address').fill('ines');
+  await page.getByLabel('Password', { exact: true }).fill('right');
+  await page.getByRole('button', { name: 'Show the password' }).click();
+  await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('type', 'text');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect(toasts(page)).toContainText('ines@own.example is connected.');
+  expect((await asked(page, /POST \/api\/mailboxes$/))[0]!.body).toEqual({ kind: 'password', email: 'ines@own.example', password: 'right', servers: { imap: { host: 'mail.own.example', port: 993, tls: 'tls' }, smtp: { host: 'mail.own.example', port: 587, tls: 'starttls' }, user: 'ines' } });
+});
+
+test('a mailbox that was signed out is signed in again, and nothing is lost', async ({ page }) => {
+  await open(page, 'state=expired');
+  await page.getByRole('button', { name: 'Sign in again' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in to Accounts again' })).toBeVisible();
+  await expect(page.locator('.first-box').getByText('The password was changed.')).toBeVisible();
+  await page.getByLabel('Password', { exact: true }).fill('the new one');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(toasts(page)).toContainText('Accounts is connected again. Nothing was lost.');
+  await expect(page.getByText('Accounts is signed out.')).toHaveCount(0);
+  expect((await asked(page, /reconnect$/))[0]!.line).toBe('POST /api/mailboxes/accounts/reconnect');
+});
+
+test('name, signature and addresses of a mailbox', async ({ page }) => {
+  await open(page);
+  await openSettings(page);
+  await box(page, 'Ines').getByRole('button', { name: /^Ines/ }).click();
+  await box(page, 'Ines').getByLabel('Name in the menu').fill('Studio');
+  await page.keyboard.press('Enter');
+  const mine = box(page, 'Studio');
+  await expect(mine).toBeVisible();
+  const signature = mine.getByRole('textbox', { name: 'Signature' });
+  await signature.press('ControlOrMeta+a');
+  await page.keyboard.type('Ines Marlow, Saltmarsh');
+  await mine.locator('.signature-field').getByRole('button', { name: 'Save' }).click();
+  await expect.poll(async () => (await asked(page, /PATCH .*mailboxes\/ines/)).at(-1)?.body?.signature).toMatch(/^<(p|div)>Ines Marlow, Saltmarsh<\/\1>$/);
+  await mine.getByRole('button', { name: 'Add an address' }).click();
+  await mine.getByLabel('Email address').fill('ines.marlow@saltmarsh.example');
+  await mine.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(mine.getByRole('button', { name: 'Remove ines.marlow@saltmarsh.example' })).toBeVisible();
+  // The new address can be chosen where a mail is written.
+  if (isPhone(page)) await page.getByRole('button', { name: 'Back to your mail' }).click(); else await page.getByRole('button', { name: 'Close the settings' }).click();
+  await openRow(page, 'proof');
+  await page.getByRole('button', { name: 'Reply', exact: true }).click();
+  await page.locator('.who-line').click();
+  await page.getByLabel('From', { exact: true }).selectOption('ines ines.marlow@saltmarsh.example');
+  await expect(page.locator('.signature')).toHaveText('Ines Marlow, Saltmarsh');
+});
+
+test('what is chosen counts at once, and is still so after a reload', async ({ page }) => {
+  await open(page);
+  await openSettings(page);
+  await page.getByRole('radio', { name: '20 s' }).check({ force: true });
+  await page.getByRole('radio', { name: 'Always show' }).check({ force: true });
+  await page.getByRole('radio', { name: 'Dark' }).check({ force: true });
+  await expect(page.locator('html')).toHaveClass('dark');
+  await settled(page);
+  expect((await asked(page, /settings$/)).map((one) => one.body)).toEqual([{ undoSeconds: 20 }, { pictures: 'show' }, { theme: 'dark' }]);
+  await page.reload();
+  await openSettings(page);
+  await expect(page.getByRole('radio', { name: '20 s' })).toBeChecked();
+  await expect(page.locator('html')).toHaveClass('dark');
+});
+
+test('new mail is told outside of the page, when it was allowed and nobody looks', async ({ page, context }) => {
+  test.skip(isPhone(page));
+  await context.grantPermissions(['notifications']);
+  await page.addInitScript(() => { const told: string[] = []; Object.assign(window, { told, Notification: class { static permission = 'granted'; static requestPermission = async () => 'granted'; onclick = null; constructor(title: string, more: { body: string }) { told.push(`${title}: ${more.body}`); } close() {} } }); document.hasFocus = () => false; });
+  await open(page);
+  await openSettings(page);
+  await page.getByRole('radio', { name: 'Always', exact: true }).check({ force: true });
+  await turn(page, 'arrive');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { told: string[] }).told)).toEqual(['Wren Calloway: Re: Agreement for brand and signs']);
+  await page.getByRole('radio', { name: 'Never' }).check({ force: true });
+  await turn(page, 'arrive');
+  await settled(page);
+  expect(await page.evaluate(() => (window as unknown as { told: string[] }).told)).toHaveLength(1);
+});
+
+test('the backup: well, and what is wrong with it', async ({ page }) => {
+  await open(page);
+  await openSettings(page);
+  await expect(page.getByText('Everything is backed up.')).toBeVisible();
+  await expect(page.locator('.settings')).toContainText('Today, 10:20 AM');
+  for (const [wrong, words] of [[{ to: null, lastAt: null }, 'There is no backup.'], [{ problem: 'The folder is full.' }, 'The backup does not work. The folder is full.'], [{ sameDisk: true }, 'The backup lies on the same disk as the data.']] as const) {
+    await page.evaluate((one) => { window.standIn.backup = one; }, wrong);
+    if (isPhone(page)) await page.getByRole('button', { name: 'Back to your mail' }).click(); else await page.getByRole('button', { name: 'Close the settings' }).click();
+    await openSettings(page);
+    await expect(page.locator('.settings [role="alert"]')).toContainText(words);
+  }
+});
+
+test('disconnecting asks first, and only then the mail goes from here', async ({ page }) => {
+  await open(page);
+  await openSettings(page);
+  await box(page, 'Accounts').getByRole('button', { name: /^Accounts/ }).click();
+  await page.getByRole('button', { name: 'Disconnect this mailbox' }).click();
+  await expect(page.getByRole('button', { name: 'Keep it' })).toBeFocused();
+  await page.getByRole('button', { name: 'Keep it' }).click();
+  expect(await asked(page, /^DELETE/)).toHaveLength(0);
+  await page.getByRole('button', { name: 'Disconnect this mailbox' }).click();
+  await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
+  await expect(toasts(page)).toContainText('Accounts is disconnected.');
+  await expect(box(page, 'Accounts')).toHaveCount(0);
+});
+
+test('signing out from the settings', async ({ page }) => {
+  await open(page);
+  await settled(page);
+  await openSettings(page);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'You are signed out' })).toBeVisible();
+});

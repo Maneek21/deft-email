@@ -5,8 +5,8 @@ import type { Query } from '../data/rows.ts';
 import type { State } from './store.ts';
 
 export type Item =
-  | { kind: 'head'; id: string; group: Group; count: number; unread: number } | { kind: 'thread'; id: string; row: ThreadRow } | { kind: 'draft'; id: string; draft: Writing } | { kind: 'out'; id: string; out: Outgoing }
-  | { kind: 'none'; id: string; group: Group } | { kind: 'more'; id: string; q: Query; rows: number };
+  | { kind: 'head'; id: string; group: Group; count: number; unread: number } | { kind: 'thread'; id: string; row: ThreadRow; /** The words a search found, marked. */ found?: string } | { kind: 'draft'; id: string; draft: Writing } | { kind: 'out'; id: string; out: Outgoing }
+  | { kind: 'none'; id: string; group: Group } | { kind: 'more'; id: string; q: Query; rows: number; /** How more is read, when it is not a list of the server. */ run?: () => void };
 export const GROUPS: { id: Group; name: string; none: string }[] = [
   { id: 'needs', name: 'Needs you', none: 'Nothing needs you right now.' },
   { id: 'waiting', name: 'Waiting on others', none: 'You are not waiting for anyone.' },
@@ -37,11 +37,16 @@ export function queries({ where, box, label }: View): Query[] {
 const ORDER: Record<Outgoing['state'], number> = { 'on-hold': 0, unsure: 0, partly: 0, refused: 0, queued: 1, held: 1, sending: 1, scheduled: 2, accepted: 9 };
 export const outgoing = (mail: Mail, box: string | null) => [...mail.outgoing.values()].filter((one) => one.state !== 'accepted' && (!box || one.mailbox === box)).sort((a, b) => ORDER[a.state] - ORDER[b.state] || a.goesAt - b.goesAt);
 
+/** What is written, and what of it was sent already but still waits on this device. */
+export const draftsOf = (mail: Mail, box: string | null) => mail.drafts.list().filter((one) => !mail.sending(one.id) && (!box || one.body.mailbox === box));
+export const waitingOf = (mail: Mail, box: string | null) => mail.drafts.list().filter((one) => mail.sending(one.id) && (!box || one.body.mailbox === box));
+
 /** Room for rows that are not read yet. Not for all of them: a list of 100,000 would have a scroll bar that says nothing. */
 const AHEAD = 200;
 export function itemsOf(mail: Mail, view: View, collapsed: State['collapsed']): Item[] {
-  if (view.where === 'drafts') return mail.drafts.list().filter((one) => !view.box || one.body.mailbox === view.box).map((draft) => ({ kind: 'draft', id: draft.id, draft }));
-  if (view.where === 'scheduled') return outgoing(mail, view.box).map((out) => ({ kind: 'out', id: out.id, out }));
+  const written = (draft: Writing): Item => ({ kind: 'draft', id: draft.id, draft });
+  if (view.where === 'drafts') return draftsOf(mail, view.box).map(written);
+  if (view.where === 'scheduled') return [...waitingOf(mail, view.box).map(written), ...outgoing(mail, view.box).map((out): Item => ({ kind: 'out', id: out.id, out }))];
   const items: Item[] = [];
   let all = 0;
   for (const q of queries(view)) {

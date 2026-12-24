@@ -15,13 +15,14 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 
 | Folder | What is in it |
 | --- | --- |
-| `src/data/` | The mail as the page knows it. `mail.ts` holds it together, `book.ts` rows and lists, `rows.ts` what a press does to a row, `drafts.ts` what is written, `waiting.ts` what waits, `copy.ts` the local copy, `stream.ts` the events, `session.ts` who is signed in, `start.ts` and `frame.ts` the two homes |
+| `src/data/` | The mail as the page knows it. `mail.ts` holds it together, `book.ts` rows and lists, `rows.ts` what a press does to a row, `drafts.ts` what is written, `uploads.ts` the files that go up, `waiting.ts` what waits, `copy.ts` the local copy, `stream.ts` the events, `session.ts` who is signed in, `start.ts` and `frame.ts` the two homes |
 | `src/data/stand-in/` | A made-up server inside the page that answers the whole contract. Not in the built client |
 | `src/lib/` | State of the screen, keys, words, times, the page of one message |
 | `src/ui/` | The screens |
-| `src/write/` | Writing an answer. Thin, see below |
-| `src/search/`, `src/setup/` | Places for the next sessions, see below |
-| `e2e/` | Tests in a browser. `states.ts` lists every state |
+| `src/write/` | Writing, sending, and everything a mail of ours can become on its way |
+| `src/search/` | Looking for mail |
+| `src/setup/` | The first run, connecting and signing in again, the settings |
+| `e2e/` | Tests in a browser. `states.ts` lists every state (`write-states.ts` those of writing, search and setup), `hand.ts` what a hand does when it writes |
 
 ## How the data works
 
@@ -36,13 +37,24 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 
 `src/lib/html.ts` cleans the server's HTML once more and writes it into a frame that runs no script and loads nothing from outside. The page inside the frame, the settings of the second cleaning and the measuring are in `shared/message-page.ts`, where the server's tests send hostile mail at them too. It is measured in the same moment, so the text is there with the first paint. A mail without colours of its own takes ours, also in the dark. Everything else stands on white paper, as its sender expects.
 
-## Clean places
+## Writing
 
-Each has the names the screens already call. Keep the names, build what is behind them.
+- **`src/write/index.tsx`** is what the rest of the page calls: `compose(mode, { to })`, `openDraft(id)`, `sendDraft(id, { sure, goAt })`, `stopSending(id)`, `takeBack(out)`, `changeTime(out, at)`, `discard(id)`, `answerInvite(…)`, `leaveList(…)`. The editor (`Writing.tsx`) comes with the thread and is not part of the first load. It is shown when `writing` in the store is the id of a draft in `mail.drafts`: at the foot of its thread, in place of a thread for a new message, over the whole page on a phone.
+- **`RichText.tsx`** is the field, on Squire. What is pasted or dropped is built anew by `clean.ts`: words, bold, italic, lists, links, quotes, tables and pictures that came with it, nothing else. A saved draft keeps the looks it has. A picture in the text is an upload whose place is `mail-file:<id>`, as the contract says.
+- **`mail.drafts.write(id, change)`** keeps every change on the device at once and saves it a moment later. `mail.drafts.state(id)` is what the small word beside Send says: `saved`, `saving`, `here` (on this device only) or `not`. `mail.drafts.twins(id)` are other versions of the same draft: both are shown and the person chooses.
+- **`check.ts`** decides what stands in the way of sending, one thing after the other. Only some of it can be passed with "Send anyway".
+- **A press waits** in `mail.waiting` with its own key until the server answers. `mail.unsend(draft)` and `mail.stop(one)` take it away only while nothing can have left (`Waiting.left`).
+- **`ui/Sending.tsx`** has the words and the buttons for each `SendState` and `hold`. What nobody can say was sent never gets a button that sends it again.
+- Mark every field that takes keys for itself with `data-editor`, so that the shortcuts rest there.
 
-- **`src/write/`**: an answer in plain text is there, all the way. In `index.tsx`: `compose(mode, { to })`, `openDraft(id)`, `sendDraft(id, { sure })` and `takeBack(out)`. New messages and forwarding only say that they are not built. `Writing.tsx` is the editor, `<Writing draft thread />`; it is loaded with the thread and shown when `writing` in the store is the id of a draft in `mail.drafts`: at the foot of its thread, or in place of a thread for a new message. `text.ts` makes HTML of what is typed and back, so a draft with looks of its own loses them at the first change: that ends with the real editor. `mail.drafts.write(id, change)` keeps every change on the device at once and saves it a moment later. `mail.send(id, { goAt, sure })` sends, also offline. `one.mayHaveGone` must be shown before sending; then send with `sure`. Times for later: `timeItems` in `ui/Overlays.tsx`. Mark the editor with `data-editor`, so that Ctrl K stays its own.
-- **`src/search/index.tsx`**: `<Results text />` stands in place of the list while `search` in the store is not null. The field and `/` are there.
-- **`src/setup/index.tsx`**: `<Setup what />` for `'settings'`, `'connect'` (also shown by itself when there is no mailbox) and `{ reconnect: id }`. A sign-in at Google or Microsoft comes back with a `code` and a `state` that this browser did not ask Deft for: `mail.asked(state)` is false then.
+## Search and setup
+
+- `<Results text />` stands in place of the list while `search` in the store is not null. `found` in the store maps each hit to the message where the words stand. While the server answers `more: 'asking'` it is asked again by itself.
+- `<Setup what />` is for `'settings'`, `'connect'` (also shown by itself when there is no mailbox) and `{ reconnect: id }`. A sign-in at Google or Microsoft comes back with a `code` and a `state` that this browser did not ask Deft for: `arrive.ts` keeps the other half for an hour and hands both in.
+
+## The stand-in
+
+`standIn.turn(name, …)` in the console of `stand-in.html` changes the made-up world: `offline`, `arrive`, `restore`, `nextSend` (how the next mail ends), `onItsWay` (a mail in any state), `draftBy` (a draft of an agent), `changeDraft` (the same draft from another device), `askProvider` (the provider is still looking). Fields: `refuseNext`, `refuseFile`, `fileMs`, `backup`. Addresses at `gmail.example`, `outlook.example` and `own.example` show the other ways to connect; the password `wrong` is refused.
 
 ## What the page needs from the server
 
@@ -54,7 +66,8 @@ Each has the names the screens already call. Keep the names, build what is behin
 
 ![The inbox in three groups](docs/inbox.webp)
 ![A thread, dark, with what Deft knows beside it](docs/thread-dark.webp)
+![An answer with a list and a file](docs/writing.webp)
 
-More in [docs/](docs/): an [invitation](docs/invitation.webp), a [mail with looks of its own](docs/mail-with-looks.webp), [many chosen](docs/chosen.webp), the [keyboard map](docs/keys.webp), the [wide menu](docs/menu-wide.webp), [offline](docs/offline.webp), the [end of a session](docs/session-ended.webp), and on a phone the [inbox](docs/phone-inbox.webp), a [thread](docs/phone-thread-dark.webp) and the [places](docs/phone-places.webp). All people and mail in them are made up.
+More in [docs/](docs/): [search](docs/search.webp), [connecting a mailbox](docs/connect.webp), the [settings](docs/settings-dark.webp), an [invitation](docs/invitation.webp), a [mail with looks of its own](docs/mail-with-looks.webp), [many chosen](docs/chosen.webp), the [keyboard map](docs/keys.webp), the [wide menu](docs/menu-wide.webp), [offline](docs/offline.webp), the [end of a session](docs/session-ended.webp), and on a phone the [inbox](docs/phone-inbox.webp), a [thread](docs/phone-thread-dark.webp), the [editor](docs/phone-writing.webp) and the [places](docs/phone-places.webp). All people and mail in them are made up.
 
-The design is the clickable prototype on the branch `claude/email-screens`. Colours, pictures of the made-up colleagues and the logo come from [Deft](https://github.com/Maneek21/Deft), AGPL-3.0-only. Fonts: Instrument Sans, Literata and JetBrains Mono, SIL Open Font License 1.1. Icons: Lucide, ISC. DOMPurify: Apache-2.0 or MPL-2.0. React: MIT.
+The design is the clickable prototype on the branch `claude/email-screens`. Colours, pictures of the made-up colleagues and the logo come from [Deft](https://github.com/Maneek21/Deft), AGPL-3.0-only. Fonts: Instrument Sans, Literata and JetBrains Mono, SIL Open Font License 1.1. Icons: Lucide, ISC. DOMPurify: Apache-2.0 or MPL-2.0. React and Squire: MIT.

@@ -2,9 +2,11 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react';
 import { Archive, Clock, CornerUpLeft, EllipsisVertical, Inbox, Menu as MenuIcon, PenLine, Search, SquareCheck } from 'lucide-react';
 import { archive, goTo } from '../lib/actions.ts';
 import { back, focusSearch, onKey, runCommand } from '../lib/commands.ts';
+import { useBackStep } from '../lib/back.ts';
+import { notify } from '../lib/notify.ts';
 import { framed, get, idle, mail, set, theme, toast, unsay, useApp, useMail } from '../lib/store.ts';
 import { many, names } from '../lib/text.ts';
-import { compose, openDraft } from '../write/index.tsx';
+import { closeWriting, compose, openDraft } from '../write/index.tsx';
 import { Setup } from '../setup/index.tsx';
 import { Tooltips, useMedia, usePhone } from './bits.tsx';
 import { List } from './List.tsx';
@@ -28,6 +30,7 @@ function Announcer() {
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined, waiting = new Map<string, string>();
     mail.onArrived = (rows) => {
+      notify(rows);
       for (const row of rows) waiting.set(row.id, `${names(row)}: ${row.subject}`);
       clearTimeout(timer);
       timer = setTimeout(() => { const all = [...waiting.values()]; waiting = new Map(); setText(all.length === 1 ? `New mail from ${all[0]}` : `${many(all.length, 'new thread')}. The newest from ${all.at(-1)}`); }, 600);
@@ -56,19 +59,13 @@ function Home() {
   useEffect(() => { addEventListener('keydown', onKey); return () => removeEventListener('keydown', onKey); }, []);
   useEffect(() => { idle(() => { void later.thread(); void later.overlays(); void later.rail(); }); }, []);
   useEffect(() => {
-    mail.onSay = ({ text, fix, not, needs }) => { if (not) unsay(not); toast(text, { fix: fix ?? null, action: needs ? { label: 'Allow in Deft', run: () => void import('../deft/cards.tsx').then((one) => one.allowNow(needs)) } : undefined }); };
+    mail.onSay = ({ text, fix, not, needs, draft }) => { if (not) unsay(not); if (draft && draft === get().writing) return; toast(text, { fix: fix ?? null, action: needs ? { label: 'Allow in Deft', run: () => void import('../deft/cards.tsx').then((one) => one.allowNow(needs)) } : undefined }); };
     mail.onRestored = ({ lost, kept, not }) => { unsay(not); set({ current: get().current, writing: null, news: { title: 'Email was brought back from a backup.', text: `${lost}${kept ? `${kept === 1 ? 'What you were writing is' : `${kept} things you were writing are`} kept in Drafts. It may have gone out already, so look in Sent before you send it.` : lost ? 'Look at your mail and do it again.' : 'What happened in the last hours before that may be missing.'}` } }); };
   }, []);
-  // On a phone the system's own back gesture leaves the thread, not the page.
-  const inside = phone && opened;
-  useEffect(() => {
-    if (!inside) return;
-    let gone = false;
-    history.pushState({ thread: true }, '');
-    const pop = () => { gone = true; if (get().overlay) set({ overlay: null }); else back(); };
-    addEventListener('popstate', pop);
-    return () => { removeEventListener('popstate', pop); if (!gone && (history.state as { thread?: boolean } | null)?.thread) history.back(); };
-  }, [inside]);
+  // On a phone the system's own back gesture leaves a menu, the editor, then the thread, not the page.
+  useBackStep(phone && opened && !(writing && fresh), () => { if (get().setup) set({ setup: null, opened: false }); else back(); });
+  useBackStep(phone && writing !== null, closeWriting);
+  useBackStep(phone && overlay, () => set({ overlay: null }));
 
   return (
     <div className="app" data-phone={phone || undefined} data-frame={framed || undefined}>
@@ -79,8 +76,7 @@ function Home() {
           {(!phone || opened) && <div className="reader">{setup ? <Setup what={setup} /> : <Suspense fallback={null}><Thread /></Suspense>}</div>}
           {wide && rail && known && !several && !fresh && !setup && <aside className="rail" aria-label="Details"><Suspense fallback={null}><Rail /></Suspense></aside>}
         </>}
-        {phone && !writing && !(setup && !empty) && <BottomBar inThread={opened && Boolean(current)} />}
-        {phone && setup && !empty && <button type="button" className="btn secondary setup-back" onClick={() => set({ setup: null, opened: false })}>Back to your mail</button>}
+        {phone && !writing && !setup && <BottomBar inThread={opened && Boolean(current)} />}
       </main>
       <Toasts />{overlay && <Suspense fallback={null}><Overlays /></Suspense>}<Tooltips /><Announcer />
     </div>

@@ -16,9 +16,11 @@ export type Waiting = {
   n: number;
   /** The server's number when the person pressed. It never changes, also not after a new sign-in. */
   server: string; at: number; offline: boolean; what: Pressed;
+  /** Something that goes out as mail and was handed to the server, and no answer came. It may be there, so it cannot be stopped here any more. */
+  left?: boolean;
 };
 /** Things that leave as mail. After a restore from a backup nobody knows whether they went. */
-export const sends = (one: Waiting) => one.what.is === 'send' || (one.what.is === 'ask' && ['answerInvite', 'unsubscribe', 'settle'].includes(one.what.ask.name));
+export const sends = (one: Pick<Waiting, 'what'>) => one.what.is === 'send' || (one.what.is === 'ask' && ['answerInvite', 'unsubscribe', 'settle'].includes(one.what.ask.name));
 /** What goes to Deft waits in a line of its own: Deft can be slow, and no mail waits for that. */
 export type Lane = 'mail' | 'deft';
 export const laneOf = (one: Waiting): Lane => (one.what.is === 'ask' && ['makeTask', 'makePage', 'keepFile', 'makeEvent', 'askDefty'].includes(one.what.ask.name) ? 'deft' : 'mail');

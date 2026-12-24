@@ -57,3 +57,16 @@ export const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) <= 720;
 export const heard = (page: Page) => page.evaluate(() => window.standIn.heard.filter((one) => !one.line.startsWith('GET')).map((one) => ({ line: one.line, server: one.server, body: one.body as Record<string, unknown> | null })));
 /** Nothing waits any more. */
 export const settled = async (page: Page) => { await page.waitForTimeout(250); };
+/** Everything a finger could press that is smaller than 44 px. */
+export const small = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('button, a[href], input, textarea, select')].filter((el) => el.checkVisibility() && el.closest('main, .dialog, .menu, .toasts')).flatMap((el) => {
+  const box = el.getBoundingClientRect(); if (!box.width || !box.height) return [];
+  // A target may reach further than it looks: what counts is where a finger still hits it.
+  const x = box.left + box.width / 2, y = box.top + box.height / 2, hits = (dx: number, dy: number) => { const at = document.elementFromPoint(x + dx, y + dy); return Boolean(at && (at === el || el.contains(at) || at.closest('label')?.contains(el))); };
+  const reach = (dx: number, dy: number) => { let n = 0; while (n < 60 && hits(dx * (n + 1), dy * (n + 1))) n++; return n; };
+  // What is half out of view is met whole after a little scrolling.
+  if (y < 44 && el.closest('.thread-scroll, .rows, .settings-body, .first-run, .writing') || y > innerHeight - 100 && el.closest('.thread-scroll, .rows, .settings-body, .first-run, .writing') || !hits(0, 0)) return [];
+  const high = 1 + reach(0, -1) + reach(0, 1), wide = 1 + reach(-1, 0) + reach(1, 0);
+  return high >= 43 && wide >= 43 ? [] : [`${el.getAttribute('aria-label') ?? el.textContent!.trim().slice(0, 30)} ${wide}x${high}`];
+}));
+/** What reaches out of the page to the side, where nobody finds it. */
+export const sideways = (page: Page) => page.evaluate(() => [...(document.documentElement.scrollWidth > innerWidth ? ['the page itself'] : []), ...[...document.querySelectorAll<HTMLElement>('main button, main a, main input, main textarea, main select, .dialog button, .menu button, .menu input, .toasts button')].filter((el) => { const box = el.getBoundingClientRect(); return el.checkVisibility() && box.width > 0 && (box.right > innerWidth + 1 || box.left < -1); }).map((el) => el.getAttribute('aria-label') ?? el.textContent ?? '')]);

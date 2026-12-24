@@ -6,6 +6,7 @@ import type { Message, Thread, ThreadRow } from '../../../shared/types.ts';
 import type { Out } from './routes.ts';
 import type { Waiting } from './waiting.ts';
 import type { Writing } from './drafts.ts';
+import type { Upload } from './uploads.ts';
 
 export type Me = Out<'me'>;
 export type Who = { deft: string; workspace: string; person: string };
@@ -18,8 +19,8 @@ export const DAYS = 30 * 86_400_000, THREADS = 1000;
 type RowKept = { id: string; row: ThreadRow; opened: number };
 type TextKept = { id: string; thread: Thread };
 type PictureKept = { key: string; thread: string; blob: Blob };
-export type Kept = { me: Me | null; event: number | null; rows: ThreadRow[]; waiting: Waiting[]; writing: Writing[]; /** Too long without the server: the mail in it was thrown away. */ tooOld: boolean };
-const STORES = ['about', 'rows', 'threads', 'pictures', 'waiting', 'writing'] as const;
+export type Kept = { me: Me | null; event: number | null; rows: ThreadRow[]; waiting: Waiting[]; writing: Writing[]; files: Upload[]; /** Too long without the server: the mail in it was thrown away. */ tooOld: boolean };
+const STORES = ['about', 'rows', 'threads', 'pictures', 'waiting', 'writing', 'files'] as const;
 type Store = (typeof STORES)[number];
 
 const answer = <T>(ask: IDBRequest<T>) => new Promise<T>((done, fail) => { ask.onsuccess = () => done(ask.result); ask.onerror = () => fail(ask.error!); });
@@ -38,9 +39,11 @@ export class Copy {
   static async open(who: Who, factory: IDBFactory | null = globalThis.indexedDB ?? null): Promise<Copy> {
     if (!factory) return new Copy(null, null, who);
     try {
-      const ask = factory.open(nameOf(who), 1);
-      ask.onupgradeneeded = () => {
+      const ask = factory.open(nameOf(who), 2);
+      ask.onupgradeneeded = ({ oldVersion }) => {
         const db = ask.result;
+        db.createObjectStore('files', { keyPath: 'id' });
+        if (oldVersion) return;
         db.createObjectStore('about');
         for (const [name, key] of [['rows', 'id'], ['threads', 'id'], ['pictures', 'key'], ['waiting', 'n'], ['writing', 'id']] as const) db.createObjectStore(name, { keyPath: key });
         ask.transaction!.objectStore('pictures').createIndex('thread', 'thread');
@@ -67,19 +70,19 @@ export class Copy {
 
   /** Everything the first picture needs, in one go. */
   async read(now: number): Promise<Kept> {
-    const none: Kept = { me: null, event: null, rows: [], waiting: [], writing: [], tooOld: false };
+    const none: Kept = { me: null, event: null, rows: [], waiting: [], writing: [], files: [], tooOld: false };
     const all = await this.in(STORES, 'readonly', (store) => Promise.all([
       answer(store('about').get('me')) as Promise<Me | undefined>, answer(store('about').get('event')) as Promise<number | undefined>, answer(store('about').get('seenAt')) as Promise<number | undefined>,
-      answer(store('rows').getAll()) as Promise<RowKept[]>, answer(store('waiting').getAll()) as Promise<Waiting[]>, answer(store('writing').getAll()) as Promise<Writing[]>, answer(store('about').get('texts')) as Promise<Map<string, number> | undefined>,
+      answer(store('rows').getAll()) as Promise<RowKept[]>, answer(store('waiting').getAll()) as Promise<Waiting[]>, answer(store('writing').getAll()) as Promise<Writing[]>, answer(store('about').get('texts')) as Promise<Map<string, number> | undefined>, answer(store('files').getAll()) as Promise<Upload[]>,
     ]));
     if (!all) return none;
-    const [me, event, seenAt = 0, rows, waiting, writing, texts] = all;
+    const [me, event, seenAt = 0, rows, waiting, writing, texts, files] = all;
     this.seenAt = seenAt;
     // A clock that was turned back must not make old mail look new, so the distance counts in both directions.
-    if (me && Math.abs(now - seenAt) > DAYS) { await this.forgetMail(); return { ...none, waiting, writing: writing.filter((one) => one.unsaved), tooOld: true }; }
+    if (me && Math.abs(now - seenAt) > DAYS) { await this.forgetMail(); return { ...none, waiting, writing: writing.filter((one) => one.unsaved), files, tooOld: true }; }
     for (const one of rows) if (one.opened) this.opened.set(one.id, one.opened);
     texts?.forEach((version, id) => this.texts.set(id, version));
-    return { me: me ?? null, event: event ?? null, rows: rows.map((one) => one.row), waiting, writing, tooOld: false };
+    return { me: me ?? null, event: event ?? null, rows: rows.map((one) => one.row), waiting, writing, files, tooOld: false };
   }
   /** Too long since the server last answered. */
   tooOld(now: number) { return this.seenAt > 0 && Math.abs(now - this.seenAt) > DAYS; }
@@ -151,8 +154,12 @@ export class Copy {
   async keepWaiting(one: Waiting) { await this.in(['waiting'], 'readwrite', (store) => { store('waiting').put(one); }); }
   async dropWaiting(...ns: number[]) { await this.in(['waiting'], 'readwrite', (store) => { for (const n of ns) store('waiting').delete(n); }); }
   async stillWaiting(n: number): Promise<boolean> { return (await this.in(['waiting'], 'readonly', (store) => answer(store('waiting').count(n)))) !== 0; }
-  async keepWriting(one: Writing) { await this.in(['writing'], 'readwrite', (store) => { store('writing').put(one); }); }
+  /** False when this browser keeps nothing. */
+  async keepWriting(one: Writing): Promise<boolean> { return (await this.in(['writing'], 'readwrite', (store) => { store('writing').put(one); return true; })) ?? false; }
   async dropWriting(id: string) { await this.in(['writing'], 'readwrite', (store) => { store('writing').delete(id); }); }
+
+  async keepFile(one: Upload) { await this.in(['files'], 'readwrite', (store) => { store('files').put(one); }); }
+  async dropFiles(ids: string[]) { await this.in(['files'], 'readwrite', (store) => { for (const id of ids) store('files').delete(id); }); }
 
   /** The mail goes, what the person wrote and pressed stays. */
   async forgetMail() {

@@ -12,16 +12,19 @@ import type { Name, Out } from './routes.ts';
 import { before, keyOf, type Before, type Do, type Query, type Seen } from './rows.ts';
 import { Keeper, secret, type Locked, type Session } from './session.ts';
 import { listen, type Listening } from './stream.ts';
+import { Uploads, type UploadHost } from './uploads.ts';
 import { laneOf, sends, type Lane, type LaterAsk, type Pressed, type Waiting } from './waiting.ts';
 
 /** `asking`: in a frame, before Deft has said who is there. Nothing of the mail is shown in any phase but `in`. */
 export type Phase = 'starting' | 'asking' | 'signed-out' | 'in';
 export type Out_ = { why: 'ended' | 'refused' | 'by-hand' | 'new'; locked: Locked | null; problem: { text: string; fix: string | null } | null };
 export type Line = { up: boolean; since: number; /** The device has no network, or the server does not answer. */ why: 'device' | 'server' };
-export type Say = { text: string; fix?: string | null; /** Deft must give one more permission first. */ needs?: 'files' | 'events'; /** Set for what the person can take back. */ undo?: () => void; action?: { label: string; run: () => void }; /** Actions that did not happen: what was said about them is not true any more. */ not?: string[] };
-export type World = { fetch: typeof fetch; storage: Storage; indexedDB: IDBFactory | null; now: () => number; /** What the browser itself knows about its network. */ online: () => boolean; /** Shorter waits, for tests. */ hurry?: boolean };
+export type Say = { text: string; fix?: string | null; /** Deft must give one more permission first. */ needs?: 'files' | 'events'; /** Set for what the person can take back. */ undo?: () => void; action?: { label: string; run: () => void }; /** Actions that did not happen: what was said about them is not true any more. */ not?: string[]; /** About this draft: its editor says the same when it is open. */ draft?: string };
+export type World = { fetch: typeof fetch; /** Sends a file and says how far it is. Without it `fetch` does. */ upload?: Wire['upload']; storage: Storage; indexedDB: IDBFactory | null; now: () => number; /** What the browser itself knows about its network. */ online: () => boolean; /** Shorter waits, for tests. */ hurry?: boolean };
 
 const PAGE = 50, MORE = 200, TEXTS = 25, KEEP_IN_MEMORY = 120;
+/** Pressed this long ago, the world may have moved on, whether the line was gone or only seemed to be there. */
+const OLD_PRESS = 60_000;
 const uuid = () => crypto.randomUUID();
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 
@@ -29,6 +32,7 @@ export class Mail {
   readonly world: World;
   readonly book = new Book();
   readonly drafts: Drafts;
+  readonly uploads: Uploads;
   phase: Phase = 'starting';
   out: Out_ = { why: 'new', locked: null, problem: null };
   me: Me | null = null;
@@ -83,12 +87,19 @@ export class Mail {
     this.world = world;
     this.keeper = new Keeper(world.storage);
     this.line = { up: world.online(), since: world.now(), why: 'device' };
-    this.wire = { fetch: (...args) => world.fetch(...args), session: () => this.session?.session ?? null, heard: (trouble, session) => { if (session === (this.session?.session ?? null)) this.heard(trouble); } };
+    this.wire = { fetch: (...args) => world.fetch(...args), ...(world.upload ? { upload: world.upload } : {}), session: () => this.session?.session ?? null, heard: (trouble, session) => { if (session === (this.session?.session ?? null)) this.heard(trouble); } };
     const host: DraftHost = {
-      call: (name, ask) => this.call(name, ask), keep: (one) => void this.copy?.keepWriting(one), forget: (id) => void this.copy?.dropWriting(id),
-      server: () => this.me?.server ?? '', now: world.now, up: () => this.line.up && this.phase === 'in', changed: () => this.changed(), say: (text, fix) => this.onSay({ text, fix }),
+      call: (name, ask) => this.call(name, ask), keep: async (one) => await this.copy?.keepWriting(one) ?? false, forget: (id) => { void this.copy?.dropWriting(id); this.uploads.forget(id); }, busy: (id) => this.uploads.of(id).length > 0,
+      gap: world.hurry ? 30 : 800, server: () => this.me?.server ?? '', now: world.now, up: () => this.line.up && this.phase === 'in', changed: () => this.changed(), say: (text, fix, draft) => this.onSay({ text, fix, ...(draft ? { draft } : {}) }),
     };
     this.drafts = new Drafts(host);
+    const files: UploadHost = {
+      draft: async (id) => (await this.drafts.save(id) === 'gone' ? null : this.drafts.all.get(id)?.draft?.id ?? null),
+      send: (id, file, signal, sent) => this.call('addFile', { at: { id }, file, signal, sent }),
+      body: (id) => this.drafts.all.get(id)?.body, write: (id, change) => void this.drafts.write(id, change),
+      keep: (one) => void this.copy?.keepFile(one), forget: (ids) => void this.copy?.dropFiles(ids), up: host.up, changed: host.changed, wait: (n) => this.wait(n),
+    };
+    this.uploads = new Uploads(files);
   }
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   changed() { this.rev++; this.listeners.forEach((one) => one()); }
@@ -149,6 +160,7 @@ export class Mail {
     const kept = await copy.read(this.world.now());
     this.waiting = kept.waiting.sort((a, b) => a.n - b.n);
     this.drafts.recall(kept.writing);
+    this.uploads.recall(kept.files.filter((one) => this.drafts.all.has(one.draft)));
     this.tooOld = kept.tooOld;
     if (kept.me) {
       this.me = kept.me; this.event = kept.event; this.phase = 'in';
@@ -180,7 +192,7 @@ export class Mail {
       ...(this.world.hurry ? { wait: () => 5 } : {}),
     });
     void this.run();
-    this.drafts.saveAll();
+    this.drafts.saveAll(); this.uploads.run();
     this.countAgain();
     await Promise.all([...[...this.wanted.values()].map((q) => this.load(q)), this.others()]);
     void this.fill();
@@ -218,7 +230,7 @@ export class Mail {
   private clear() {
     this.stream?.stop(); this.stream = null;
     clearTimeout(this.retry.mail); clearTimeout(this.retry.deft); clearTimeout(this.recount);
-    this.book.clear(); this.drafts.clear();
+    this.book.clear(); this.drafts.clear(); this.uploads.clear();
     for (const one of [this.threads, this.missing, this.outgoing, this.notes, this.links, this.panels, this.unknown, this.writers, this.defty, this.arrived, this.befores, this.answers]) one.clear();
     this.loading.clear();
     this.waiting = []; this.me = null; this.deft = null; this.event = null; this.current = null; this.running = new Set(); this.tries = { mail: 0, deft: 0 }; this.tooOld = false;
@@ -263,6 +275,7 @@ export class Mail {
   async signOut() {
     const who = this.session?.who ?? null;
     // The server ends the stream too, and says so. That is not a session that ran out, here or in another page.
+    this.drafts.dropNow();
     this.leaving = true; this.keeper.leaving();
     this.stream?.stop();
     try { await Promise.race([this.call('signOut').catch(() => {}), new Promise((go) => setTimeout(go, 3000))]); } finally { this.leaving = false; }
@@ -318,7 +331,7 @@ export class Mail {
     const down = trouble?.silent ?? false;
     if (down === !this.line.up) return;
     this.line = { up: !down, since: this.world.now(), why: down && this.world.online() ? 'server' : 'device' };
-    if (!down) { this.stream?.now(); queueMicrotask(() => { void this.run(); this.drafts.saveAll(); }); }
+    if (!down) { this.stream?.now(); queueMicrotask(() => { void this.run(); this.drafts.saveAll(); this.uploads.run(); }); }
     this.changed();
   }
   /** What the browser says about its network. */
@@ -346,13 +359,8 @@ export class Mail {
         void this.fill();
         break;
       }
-      case 'mailbox': this.patchMe((me) => ({ mailboxes: me.mailboxes.some((one) => one.id === event.mailbox.id) ? me.mailboxes.map((one) => (one.id === event.mailbox.id ? event.mailbox : one)) : [...me.mailboxes, event.mailbox] })); break;
-      case 'mailbox-gone': {
-        this.patchMe((me) => ({ mailboxes: me.mailboxes.filter((one) => one.id !== event.id), labels: me.labels.filter((one) => one.mailbox !== event.id) }));
-        const gone = [...this.book.base.values()].filter((row) => row.mailbox === event.id).map((row) => row.id);
-        this.book.tell([], gone); save({ gone }); this.countAgain();
-        break;
-      }
+      case 'mailbox': this.connected(event.mailbox); break;
+      case 'mailbox-gone': save({ gone: this.disconnected(event.id) }); break;
       case 'labels': this.patchMe((me) => ({ labels: [...me.labels.filter((one) => one.mailbox !== event.mailbox), ...event.labels] })); break;
       case 'draft': this.drafts.told(event.draft); break;
       case 'draft-gone': this.drafts.gone(event.id); break;
@@ -372,6 +380,15 @@ export class Mail {
     }
     if (event.is !== 'threads') save(this.me && ['mailbox', 'mailbox-gone', 'labels'].includes(event.is) ? { me: this.me } : {});
     this.changed();
+  }
+  /** A mailbox as it is now: a new one, or one with other settings. */
+  connected(box: Mailbox) { this.patchMe((me) => ({ mailboxes: me.mailboxes.some((one) => one.id === box.id) ? me.mailboxes.map((one) => (one.id === box.id ? box : one)) : [...me.mailboxes, box] })); this.changed(); }
+  /** Gives back the threads that went with it. */
+  disconnected(id: string): string[] {
+    this.patchMe((me) => ({ mailboxes: me.mailboxes.filter((one) => one.id !== id), labels: me.labels.filter((one) => one.mailbox !== id) }));
+    const gone = [...this.book.base.values()].filter((row) => row.mailbox === id).map((row) => row.id);
+    this.book.tell([], gone); this.countAgain(); this.changed();
+    return gone;
   }
   private patchMe(change: (me: Me) => Partial<Me>) { if (this.me) { this.me = { ...this.me, ...change(this.me) }; this.book.setLabels(this.me.labels); } }
   private addNoteRow(note: Note) { const old = this.notes.get(note.thread); if (old && !old.some((one) => one.id === note.id)) this.notes.set(note.thread, [...old, note].sort((a, b) => a.at - b.at)); }
@@ -561,6 +578,20 @@ export class Mail {
     }));
   }
 
+  /** A picture that stands in the text of a draft. */
+  async draftPicture(draft: string, file: string): Promise<string | null> {
+    const { urls } = this.uploads, id = this.drafts.all.get(draft)?.draft?.id, name = this.uploads.names.get(file) ?? file, known = urls.get(file) ?? urls.get(name), life = this.life;
+    if (known || !id) return known ?? null;
+    try {
+      const { show } = await this.call('draftFile', { at: { id, file: name } }), answer = show ? await this.world.fetch(show) : null;
+      if (!answer?.ok) return null;
+      const url = URL.createObjectURL(await answer.blob());
+      if (life !== this.life) { URL.revokeObjectURL(url); return null; }
+      urls.set(name, url);
+      return url;
+    } catch { return null; }
+  }
+
   // ── What the person presses ─────────────────────────────────────
   private lay() {
     const presses: Press[] = [];
@@ -607,6 +638,16 @@ export class Mail {
     const one = this.wait_({ is: 'send', draft, key: uuid(), goAt: how.goAt ?? null, sure: how.sure ?? false, seen: row?.version ?? null });
     return new Promise<Outgoing | null>((done) => { this.answers.set(one.n, done as (one: unknown) => void); });
   }
+  /** A send that has no answer yet: the line is away, or a file still goes up. */
+  sending(draft: string): Waiting | undefined { return this.waiting.find((one) => one.what.is === 'send' && one.what.draft === draft); }
+  unsend(draft: string): boolean { return this.stop(this.sending(draft)); }
+  /** Stops something that still waits here. False when it may have reached the server: then only taking it back helps. */
+  stop(one: Waiting | undefined): boolean {
+    if (!one || one.left) return false;
+    this.finish_(one); this.changed();
+    this.answers.get(one.n)?.(null); this.answers.delete(one.n);
+    return true;
+  }
   waitingFor(thread: string, name: LaterAsk['name']) { return this.waiting.filter((one) => one.what.is === 'ask' && one.what.thread === thread && one.what.ask.name === name); }
 
   private async run(): Promise<void> { await Promise.all([this.runLane('mail'), this.runLane('deft')]); }
@@ -631,6 +672,8 @@ export class Mail {
           this.answered(one, answer);
         } catch (error) {
           if (life !== this.life) return;
+          // Stopped by the person while it got ready.
+          if (!this.waiting.some((x) => x.n === one.n)) { this.tries[lane] = 0; continue; }
           if (!(error instanceof Trouble)) throw error;
           if (error.code === 'server-restored') return;
           // Without a line it waits as long as it takes. A server that answers but cannot do it is asked a few times, so that it does not hold up the rest for ever.
@@ -647,18 +690,34 @@ export class Mail {
   }
   private finish_(one: Waiting) { this.waiting = this.waiting.filter((x) => x.n !== one.n); void this.copy?.dropWaiting(one.n); this.lay(); }
 
-  private async doIt({ what, server, offline, at }: Waiting): Promise<unknown> {
+  private async doIt({ n, what, server, offline, at }: Waiting): Promise<unknown> {
     switch (what.is) {
       case 'act': return this.call('act', { in: { id: what.id, threads: what.threads.map(({ id, seen }) => ({ id, seen })), ...what.do }, server });
       case 'undo': return this.call('undo', { at: { id: what.id }, server });
-      case 'ask': return this.call(what.ask.name, { at: what.ask.at, in: what.ask.in, server } as Ask<typeof what.ask.name>);
+      case 'ask': {
+        // What goes out as mail must prove the line first, so that it can be stopped for as long as nothing left.
+        if (sends({ what })) { if (!this.line.up) await this.call('me'); await this.leaves(n); }
+        return this.call(what.ask.name, { at: what.ask.at, in: what.ask.in, server } as Ask<typeof what.ask.name>);
+      }
       case 'send': {
+        await this.uploads.ready(what.draft);
+        this.drafts.tidy(what.draft);
         const saved = await this.drafts.save(what.draft), draft = this.drafts.all.get(what.draft)?.draft;
         if (saved === 'two') throw new Trouble('two-drafts', 'Not sent. This draft was also changed somewhere else.', 'Both are kept in Drafts. Choose one, then send it.', 409);
         if (saved === 'gone' || !draft) throw new Trouble('gone', 'Not sent. The draft was deleted.', null, 404);
-        return this.call('send', { at: { id: draft.id }, server, in: { revision: draft.revision, key: what.key, ...(what.goAt ? { at: what.goAt } : {}), ...(offline ? { pressedAt: at } : {}), ...(what.seen !== null ? { seen: what.seen } : {}), ...(what.sure ? { sureItDidNotGo: true } : {}), zone: Intl.DateTimeFormat().resolvedOptions().timeZone } });
+        await this.leaves(n);
+        return this.call('send', { at: { id: draft.id }, server, in: { revision: draft.revision, key: what.key, ...(what.goAt ? { at: what.goAt } : {}), ...(offline || this.world.now() - at > OLD_PRESS ? { pressedAt: at } : {}), ...(what.seen !== null ? { seen: what.seen } : {}), ...(what.sure ? { sureItDidNotGo: true } : {}), zone: Intl.DateTimeFormat().resolvedOptions().timeZone } });
       }
     }
+  }
+  /** Written down before it leaves: also after a reload nobody may believe that it can still be stopped here. */
+  private async leaves(n: number) {
+    const here = this.waiting.find((one) => one.n === n);
+    if (!here) throw new Trouble('stopped', '', null, 409);
+    if (here.left) return;
+    const left = { ...here, left: true };
+    this.waiting = this.waiting.map((one) => (one.n === n ? left : one));
+    await this.copy?.keepWaiting(left); this.changed();
   }
   private answered({ n, what }: Waiting, answer: unknown) {
     if (what.is === 'act' || what.is === 'undo') {

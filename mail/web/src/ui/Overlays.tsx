@@ -2,14 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, Ban, BookPlus, CalendarPlus, ChevronLeft, ChevronRight, Clock, CornerUpLeft, Download, FileCode, FolderPlus, Forward, Mail, MailOpen, MoveRight, Printer, ReplyAll, Search, ShieldAlert, SquareCheck, Star, Tag, Trash2 } from 'lucide-react';
 import type { Attachment, ThreadRow } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
-import { ask, block, download, goTo, leaveList, moveTo, original, putLabel, regroup, show, snooze, toggleStar, toggleUnread } from '../lib/actions.ts';
+import { ask, block, download, goTo, moveTo, original, putLabel, regroup, show, snooze, toggleStar, toggleUnread } from '../lib/actions.ts';
 import { boxCommands, caps, COMMANDS, labelCommands, type Command, type CommandGroup } from '../lib/commands.ts';
 import { GROUPS, placeOf } from '../lib/lists.ts';
 import { printThread } from '../lib/print.ts';
 import { get, isPhone, mail, set, useApp, useMail, type Overlay } from '../lib/store.ts';
 import { at, fromField, now, toField, whenFull } from '../lib/time.ts';
 import { fileKind, many, nameOf, names, size } from '../lib/text.ts';
-import { compose } from '../write/index.tsx';
+import { compose, leaveList } from '../write/index.tsx';
 import { Dialog, IconButton, Kbd, KindIcon, Menu, type MenuItem } from './bits.tsx';
 import { EventCard, SaveCard, TaskCard, useKeepFile } from '../deft/cards.tsx';
 import { lastFrom } from '../deft/guess.ts';
@@ -28,7 +28,8 @@ function PickTime({ verb, run }: { verb: string; run: (at: number) => void }) {
 /** Snooze and send later ask the same way. */
 export function timeItems(run: (at: number) => void, verb: string): MenuItem[] {
   const today = new Date(now()), monday = (8 - today.getDay()) % 7 || 7;
-  const options: [string, number][] = [...(today.getHours() < 14 ? [['Later today', at(0, 15)] as [string, number]] : []), ['Tomorrow morning', at(1, 8)], ['Monday morning', at(monday, 8)]];
+  // On a Sunday, Monday is tomorrow.
+  const options: [string, number][] = [...(today.getHours() < 14 ? [['Later today', at(0, 15)] as [string, number]] : []), ['Tomorrow morning', at(1, 8)], ...(monday > 1 ? [['Monday morning', at(monday, 8)] as [string, number]] : [])];
   return [...options.map(([label, t]) => ({ label, note: whenFull(t).replace(/^(Today|Tomorrow), /, ''), icon: Clock, run: () => run(t) })), { custom: <PickTime verb={verb} run={(t) => { close(); run(t); }} /> }];
 }
 
@@ -156,6 +157,7 @@ export function Overlays() {
   switch (overlay.kind) {
     case 'palette': return <Palette />;
     case 'help': return <Help />;
+    case 'later': return <Menu label={overlay.title} anchor={overlay.anchor} align="end" onClose={() => set((s) => (s.overlay === overlay ? { overlay: null } : {}))} items={timeItems(overlay.run, overlay.verb)} />;
     case 'task': return <TaskCard id={overlay.id} {...(overlay.kept ? { kept: overlay.kept } : {})} />;
     case 'save': return <SaveCard id={overlay.id} {...(overlay.text ? { picked: overlay.text } : {})} {...(overlay.kept ? { kept: overlay.kept } : {})} />;
     case 'event': return <EventCard id={overlay.id} {...(overlay.invite ? { invite: overlay.invite } : {})} {...(overlay.kept ? { kept: overlay.kept } : {})} {...(overlay.told ? { told: overlay.told } : {})} />;

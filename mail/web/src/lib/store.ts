@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from 'react';
 import type { Attachment, Group, Invite, Where } from '../../../shared/types.ts';
 import { Mail } from '../data/mail.ts';
+import { upload } from '../data/upload.ts';
 import type { EventDraft, PageDraft, TaskDraft } from '../deft/drafts.ts';
 
 export type Overlay =
@@ -10,7 +11,9 @@ export type Overlay =
   | { kind: 'files'; files: Attachment[]; at: number; message: string; thread: string; /** What Deft had to say, when the person comes back from there. */ told?: string }
   | { kind: 'leave-list'; message: string; thread: string; way: 'press' | 'mail' | 'page'; to: string; from: string }
   /** `kept`: what stood in the card before, when it is opened again. */
-  | { kind: 'task'; id: string; kept?: TaskDraft } | { kind: 'save'; id: string; text?: string; kept?: PageDraft } | { kind: 'event'; id: string; invite?: Invite; kept?: EventDraft; told?: string };
+  | { kind: 'task'; id: string; kept?: TaskDraft } | { kind: 'save'; id: string; text?: string; kept?: PageDraft } | { kind: 'event'; id: string; invite?: Invite; kept?: EventDraft; told?: string }
+  /** A time for a mail to go out. */
+  | { kind: 'later'; title: string; verb: string; anchor: DOMRect | null; run: (at: number) => void };
 export type Toast = { id: number; text: string; fix?: string | null | undefined; undo?: (() => void) | undefined; action?: { label: string; run: () => void } | undefined; /** The actions it speaks of. When one is refused, the message goes. */ acts?: string[]; /** Counts down to this moment behind the text. */ until?: number };
 
 export type State = {
@@ -19,7 +22,7 @@ export type State = {
   /** The draft in the editor, by its id in `mail.drafts`. */
   writing: string | null;
   selected: ReadonlySet<string>; anchor: string | null; collapsed: Record<Group, boolean>;
-  search: string | null; overlay: Overlay | null; toasts: Toast[]; asking: string | null;
+  search: string | null; /** The threads a search found, in their order, each with the message where the words stand. */ found: ReadonlyMap<string, string> | null; overlay: Overlay | null; toasts: Toast[]; asking: string | null;
   rail: boolean; /** The menu with names, not only pictures. */ wide: boolean; dark: boolean;
   /** Settings, or connecting a mailbox. */
   setup: 'settings' | 'connect' | { reconnect: string } | null;
@@ -38,7 +41,7 @@ const isDark = () => (look.theme === 'system' ? system.matches : look.theme === 
 
 let state: State = {
   where: 'inbox', box: null, label: null, current: null, opened: false, writing: null, selected: new Set(), anchor: null, collapsed: look.collapsed,
-  search: null, overlay: null, toasts: [], asking: null, rail: look.rail, wide: look.wide, dark: isDark(), setup: null, above: 0, checking: false, news: null,
+  search: null, found: null, overlay: null, toasts: [], asking: null, rail: look.rail, wide: look.wide, dark: isDark(), setup: null, above: 0, checking: false, news: null,
 };
 const listeners = new Set<() => void>();
 export const get = () => state;
@@ -58,7 +61,7 @@ system.addEventListener('change', () => theme(look.theme));
 
 export const mail = new Mail({
   // Looked up at each call: the stand-in puts itself in the way.
-  fetch: (...args) => window.fetch(...args), storage: localStorage, indexedDB: (() => { try { return window.indexedDB; } catch { return null; } })(), now: () => Date.now(), online: () => navigator.onLine,
+  fetch: (...args) => window.fetch(...args), upload, storage: localStorage, indexedDB: (() => { try { return window.indexedDB; } catch { return null; } })(), now: () => Date.now(), online: () => navigator.onLine,
 });
 /** One value out of the mail, under the same rule. */
 export const useMail = <T>(select: (m: Mail) => T): T => useSyncExternalStore(mail.subscribe, () => select(mail));
