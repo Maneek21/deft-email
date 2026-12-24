@@ -11,7 +11,7 @@ npx playwright test -c web/playwright.config.ts journeys      # one of them
 PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every state, light and dark, into test-results/pictures
 ```
 
-`npm run e2e` runs the same journeys. It leaves out the speed test, which is measured alone.
+`npm run e2e` runs the same journeys, and the whole way through the real server (`test/e2e`). It leaves out the speed test, which is measured alone.
 
 | Folder | What is in it |
 | --- | --- |
@@ -19,7 +19,8 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 | `src/data/stand-in/` | A made-up server inside the page that answers the whole contract. Not in the built client |
 | `src/lib/` | State of the screen, keys, words, times, the page of one message |
 | `src/ui/` | The screens |
-| `src/write/`, `src/search/`, `src/setup/` | Places for the next sessions, see below |
+| `src/write/` | Writing an answer. Thin, see below |
+| `src/search/`, `src/setup/` | Places for the next sessions, see below |
 | `e2e/` | Tests in a browser. `states.ts` lists every state |
 
 ## How the data works
@@ -37,9 +38,9 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 
 ## Clean places
 
-Each is a small file with the names the screens already call. Keep the names, build what is behind them.
+Each has the names the screens already call. Keep the names, build what is behind them.
 
-- **`src/write/index.tsx`**: `compose(mode, { to })`, `openDraft(id)`, `<Writing draft thread />`. Set `writing` in the store to the id of a draft in `mail.drafts` and `Writing` is shown: at the foot of its thread, or in place of a thread for a new message. `mail.drafts.write(id, change)` keeps every change on the device at once and saves it a moment later. `mail.send(id, { goAt, sure })` sends, also offline. `one.mayHaveGone` must be shown before sending; then send with `sure`. Times for later: `timeItems` in `ui/Overlays.tsx`. Mark the editor with `data-editor`, so that Ctrl K stays its own.
+- **`src/write/`**: an answer in plain text is there, all the way. In `index.tsx`: `compose(mode, { to })`, `openDraft(id)`, `sendDraft(id, { sure })` and `takeBack(out)`. New messages and forwarding only say that they are not built. `Writing.tsx` is the editor, `<Writing draft thread />`; it is loaded with the thread and shown when `writing` in the store is the id of a draft in `mail.drafts`: at the foot of its thread, or in place of a thread for a new message. `text.ts` makes HTML of what is typed and back, so a draft with looks of its own loses them at the first change: that ends with the real editor. `mail.drafts.write(id, change)` keeps every change on the device at once and saves it a moment later. `mail.send(id, { goAt, sure })` sends, also offline. `one.mayHaveGone` must be shown before sending; then send with `sure`. Times for later: `timeItems` in `ui/Overlays.tsx`. Mark the editor with `data-editor`, so that Ctrl K stays its own.
 - **`src/search/index.tsx`**: `<Results text />` stands in place of the list while `search` in the store is not null. The field and `/` are there.
 - **`src/setup/index.tsx`**: `<Setup what />` for `'settings'`, `'connect'` (also shown by itself when there is no mailbox) and `{ reconnect: id }`. A sign-in at Google or Microsoft comes back with a `code` and a `state` that this browser did not ask Deft for: `mail.asked(state)` is false then.
 

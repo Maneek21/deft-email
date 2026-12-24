@@ -51,6 +51,27 @@ A refresh token works once. That is written down before it is used, and Deft is 
 
 `auth/access.ts` answers one question: may this person, or this agent, read, reply in or manage this mailbox? The one who connected a mailbox manages it. Others need a line in its list. An owner or admin of the workspace has no right of their own. What is somebody else's looks the same as what does not exist. An agent never may more than its person.
 
+## Sync
+
+Each mailbox has one keeper, and the keeper does everything in rounds, one thing after the other: ask whether Deft still lets the person in, tell the provider what people did, fetch what is older, look what is new. Between two rounds it waits for a word of the provider, of a person, or for a minute. After a fault it waits longer each time, and says so on the screen from the third one on.
+
+What a person does is written down first, together with how each mail stood before. The page shows it at once, the provider hears it in the next round, and until then it lies over everything the provider says. So nothing jumps back. An undo is the same thing the other way round, for an hour.
+
+When a provider no longer knows what has changed, everything it has is compared with everything here, and nothing is dropped before that is done.
+
+## Sending
+
+One press of Send makes one row, frozen: the bytes, the people, the time. A second press with the same key gets the same row.
+
+1. The row waits for the time to undo, or for its hour. Taking it back closes the row, and the draft is there again.
+2. When its time has come, Deft is asked once more. Then `sending` is written to the disk, and only then the first byte leaves. Taking back and sending ask the same row, so only one of them can win.
+3. There is one try. What the mail server says about each person is written down. If certainly nothing left, it is tried again for a day or goes back to a draft, with the reason.
+4. If the answer is lost, or the server stops in between, nobody knows. The mail is `unsure`, is never sent again by itself, and the person says what is true.
+
+The copy in Sent comes after that. A copy that is missing never means that the mail did not go.
+
+An address with other than plain letters before the @ goes only to a server that knows them (SMTPUTF8). Otherwise it is refused before anything leaves.
+
 ## Events
 
 Each event has a number and is written down for two days. A page that was away says its last number and gets the rest, or `start-again`. Access is checked when an event is sent. The server keeps no queue for a slow page.
