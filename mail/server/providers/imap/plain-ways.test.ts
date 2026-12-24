@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { FrozenMail } from '../provider.ts';
+import { SignedOut, type FrozenMail } from '../provider.ts';
 import { readState, writeState } from './changes.ts';
 import { ImapProvider } from './provider.ts';
 import { readQuery } from './search.ts';
 import { fakeImap, type FakeImap, type Letter } from './test/fake-imap.ts';
+import { fakeSmtp } from './test/fake-smtp.ts';
 import { mime, Mirror } from './test/other.ts';
 import { HOST, testNet } from './test/rig.ts';
 
@@ -163,6 +164,38 @@ describe('the point of a folder', () => {
     expect(mirror.lost).toBe(0);
     for (const name of names) server.folders.delete(name);
     expect((await provider.changes(mirror.state, never)).lost).toBe(true);
+  });
+});
+
+describe('who refused', () => {
+  const refuse = 'NO [AUTHENTICATIONFAILED] no';
+  it.each([[null, '535 5.7.8 no', 'sending', 'for sending mail'], [refuse, '535 5.7.8 no', undefined, 'for reading mail'], [refuse, '235 ok', undefined, 'for reading mail']] as const)('reading %s, sending %s: only %s', async (login, auth, only, text) => {
+    const smtp = await fakeSmtp({ auth });
+    server = await fakeImap();
+    server.login = login;
+    provider = new ImapProvider({ email: 'ana@home.example', name: 'Ana', user: 'ana', smtpUser: 'ana-out', password: 'x', net: testNet(), imap: { host: HOST, port: server.port, tls: 'tls' }, smtp: { host: HOST, port: smtp.port, tls: 'tls' } });
+    const error = await provider.check(never).catch((one: unknown) => one) as SignedOut;
+    expect(error).toBeInstanceOf(SignedOut);
+    expect(error.only).toBe(only);
+    expect(error.text).toContain(text);
+    // Each side heard its own name.
+    expect(Buffer.from(smtp.heard.find((line) => line.startsWith('AUTH PLAIN'))!.split(' ')[2]!, 'base64').toString()).toBe('\0ana-out\0x');
+    await smtp.close();
+  });
+});
+
+describe('a mailbox with much mail', () => {
+  it('names no more numbers in one command than a server takes', async () => {
+    await plain();
+    const at = new Date(Date.now() - DAY);
+    for (let i = 0; i < 4400; i++) server.letters.push({ id: String(i), thread: String(i), labels: new Set(['\\Inbox']), flags: new Set(), raw: mime(`n${i}`), at, area: 'all', modseq: 1 });
+    const box = server.folders.get('INBOX')!;
+    // Every second number is gone, so nothing can be said as a range.
+    server.letters.forEach((letter, i) => box.uids.set(100_000 + 2 * i, letter));
+    box.next = 200_000;
+    expect((await provider.page(null, 20, never)).messages).toHaveLength(20);
+    expect(heard(/SINCE/).length).toBeGreaterThan(0);
+    expect(Math.max(...server.heard.map((line) => line.length))).toBeLessThan(8000);
   });
 });
 

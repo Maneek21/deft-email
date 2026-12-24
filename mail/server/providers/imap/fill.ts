@@ -33,7 +33,7 @@ async function times(line: ImapFlow, boxes: Boxes, box: Box, uids?: number[]): P
     try { for await (const row of line.fetch('1:*', query, { uid: true })) take(row); } catch (error) { refusal(error); }
     uids = (await find(line, { all: true })).filter((uid) => !out.has(uid));
   }
-  for (const some of pieces(uids, 1000)) for (const uid of await bring(line, boxes, some, query, take)) out.set(uid, { at: 0, path: box.path, uid });
+  for (const some of pieces(uids, 500)) for (const uid of await bring(line, boxes, some, query, take)) out.set(uid, { at: 0, path: box.path, uid });
   return [...out.values()];
 }
 

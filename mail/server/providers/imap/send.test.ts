@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { FrozenMail, SendResult } from '../provider.ts';
+import { SlowDown, type FrozenMail, type SendResult } from '../provider.ts';
 import { send, signIn, type Smtp } from './send.ts';
 import { CUTS, fakeSmtp, type FakeSmtp, type Plan } from './test/fake-smtp.ts';
 import { HOST, testNet } from './test/rig.ts';
@@ -11,7 +11,7 @@ afterAll(() => fake.close());
 const never = new AbortController().signal;
 const smtp = (plan: Plan = {}): Smtp => {
   Object.assign(fake, { plan, taken: [], heard: [], plainHeard: [] });
-  return { server: { host: HOST, port: fake.port, tls: plan.tls?.startsWith('starttls') ? 'starttls' : 'tls' }, user: 'ana@home.example', password: 'secret', net: testNet(), waits: { before: 1500, answer: 600 } };
+  return { server: { host: HOST, port: fake.port, tls: plan.tls?.startsWith('starttls') ? 'starttls' : 'tls' }, user: 'ana@home.example', password: 'secret', net: testNet(), waits: { before: 1500, answer: 600, person: 10 } };
 };
 let count = 0;
 export const letter = (to: string[], size = 100): FrozenMail => {
@@ -45,12 +45,27 @@ describe('sending', () => {
     for (const pipelining of [false, true]) {
       expect(states(await send(letter([ben, cleo]), smtp({ pipelining, people: { [ben]: '550 no', [cleo]: '550 no' } }), never))).toBe('refused refused');
       expect(states(await send(letter([ben, cleo]), smtp({ pipelining, end: '554 5.7.1 spam' }), never))).toBe('refused refused');
-      expect(states(await send(letter([ben, cleo]), smtp({ pipelining, end: '451 4.3.0 later' }), never))).toBe('refused refused');
-      expect(states(await send(letter([ben, cleo]), smtp({ pipelining, end: '421 4.3.0 closing' }), never))).toBe('refused refused');
-      expect(states(await send(letter([ben, cleo]), smtp({ pipelining, data: '451 4.3.0 later' }), never))).toBe('refused refused');
-      expect(states(await send(letter([ben]), smtp({ pipelining, mail: '550 5.7.1 not you' }), never))).toBe('nothing-went sender');
-      expect(states(await send(letter([ben]), smtp({ pipelining, mail: '451 4.7.1 slow' }), never))).toBe('nothing-went not-now later');
+      for (const mail of [letter([ben]), letter([ben, cleo])]) {
+        expect(states(await send(mail, smtp({ pipelining, mail: '550 5.7.1 not you' }), never))).toBe('nothing-went sender');
+        expect(states(await send(mail, smtp({ pipelining, mail: '451 4.7.1 slow' }), never))).toBe('nothing-went not-now later');
+        expect(states(await send(mail, smtp({ pipelining, mail: '552 5.3.4 too big' }), never))).toBe('nothing-went too-big');
+      }
       expect(fake.taken).toHaveLength(0);
+    }
+  });
+  it('tries again later when nobody was accepted and every no is a temporary one', async () => {
+    const busy = { [ben]: '450 4.2.0 busy', [cleo]: '451 4.7.1 come back in five minutes' };
+    for (const pipelining of [false, true]) {
+      expect(await send(letter([ben, cleo]), smtp({ pipelining, people: busy }), never)).toEqual({ is: 'nothing-went', code: 'not-now', text: 'Your mail server does not take this mail right now. It said: “450 4.2.0 busy”', fix: 'It is tried again by itself.', later: true });
+      for (const plan of [{ data: '451 4.3.0 later' }, { end: '451 4.3.0 later' }, { end: '421 4.3.0 closing' }, { end: '452 4.3.1 no room now', people: { [cleo]: '450 busy' } }]) expect(states(await send(letter([ben, cleo]), smtp({ pipelining, ...plan }), never)), JSON.stringify(plan)).toBe('nothing-went not-now later');
+      // The line went after the only no, and that was a temporary one.
+      expect(states(await send(letter([ben, cleo]), smtp({ pipelining, people: { [ben]: '450 busy' }, cut: 'no-data' }), never))).toBe('nothing-went line later');
+      // One clear no for good, and the person must hear of it.
+      expect(states(await send(letter([ben, cleo]), smtp({ pipelining, people: { ...busy, [ben]: '550 5.1.1 nobody' } }), never))).toBe('refused refused');
+      expect(states(await send(letter([ben, cleo]), smtp({ pipelining, people: { [ben]: '550 5.1.1 nobody' }, end: '451 later' }), never))).toBe('refused refused');
+      expect(fake.taken).toHaveLength(0);
+      // Somebody has it: then it is never sent again by itself.
+      expect(states(await send(letter([ben, cleo]), smtp({ pipelining, people: { [ben]: '450 busy' } }), never))).toBe('refused accepted');
     }
   });
   it('does not trust a yes that came too early or is no answer at all', async () => {
@@ -59,11 +74,23 @@ describe('sending', () => {
   });
   it('says too big before anything leaves', async () => {
     expect(states(await send(letter([ben], 5000), smtp({ size: 1000 }), never))).toBe('nothing-went too-big');
-    expect(states(await send(letter([ben], 5000), smtp({ mail: '552 5.3.4 too big' }), never))).toBe('nothing-went too-big');
+    for (const pipelining of [false, true]) for (const plan of [{ mail: '552 5.3.4 too big' }, { data: '552 5.3.4 too big' }]) expect(states(await send(letter([ben, cleo], 5000), smtp({ pipelining, ...plan }), never))).toBe('nothing-went too-big');
+  });
+  it('says too big also when the server finds out at the end', async () => {
+    for (const pipelining of [false, true]) {
+      for (const end of ['552 message too large', '552 5.3.4 too big', '554 5.3.4 too big']) expect(states(await send(letter([ben, cleo], 5000), smtp({ pipelining, end }), never)), end).toBe('nothing-went too-big');
+      // That is the mailbox of the other side, and no smaller mail helps.
+      expect(await send(letter([ben]), smtp({ pipelining, end: '552 5.2.2 mailbox full' }), never)).toMatchObject({ is: 'answered', people: [{ is: 'refused', text: expect.stringContaining('This mailbox is full.') }] });
+    }
   });
   it('refuses broken addresses and nobody', async () => {
     expect(states(await send(letter([]), smtp(), never))).toBe('nothing-went nobody');
-    for (const one of ['ben', 'ben@', 'b n@far.example', 'ben@far.example>\r\nRCPT TO:<eve@far.example']) expect(states(await send(letter([ben, one]), smtp(), never)), one).toBe('nothing-went bad-address');
+    for (const one of ['ben', 'ben@', 'b n@far.example', 'ben@far.example>\r\nRCPT TO:<eve@far.example', '"ben\0"@far.example', '"b\ten"@far.example', 'ben@far.example\r\n', 'ben\u0085@far.example']) {
+      expect(states(await send(letter([ben, one]), smtp(), never)), one).toBe('nothing-went bad-address');
+      const result = await send({ ...letter([ben]), from: { name: 'Ana', email: one } }, smtp(), never);
+      expect(result, one).toMatchObject({ is: 'nothing-went', code: 'bad-address', later: false, fix: 'Choose another address to send from.' });
+    }
+    expect(states(await send({ ...letter([ben]), from: { name: '', email: '' } }, smtp(), never))).toBe('nothing-went bad-address');
     expect(fake.heard).toEqual([]);
   });
   it('sends an address in other letters only to a server that knows them', async () => {
@@ -86,7 +113,7 @@ describe('sending', () => {
   });
 
   const before = new Set(['connect', 'half-greeting', 'no-ehlo', 'then-ehlo', 'no-auth', 'then-auth', 'no-mail', 'then-mail', 'no-rcpt', 'then-rcpt', 'no-last-rcpt', 'no-data', 'then-data']);
-  const word = (cut: string) => before.has(cut) ? 'nothing-went line later' : cut === 'then-yes' ? 'accepted accepted' : cut === 'then-no' || cut === 'then-later' ? 'refused refused' : 'unsure unsure';
+  const word = (cut: string) => before.has(cut) ? 'nothing-went line later' : cut === 'then-yes' ? 'accepted accepted' : cut === 'then-no' ? 'refused refused' : cut === 'then-later' ? 'nothing-went not-now later' : 'unsure unsure';
   it.each(CUTS)('says what is true when the line is cut at %s', async (cut) => {
     for (const pipelining of [false, true]) {
       const said = states(await send(letter([ben, cleo], 200_000), smtp({ cut, pipelining }), never));
@@ -138,7 +165,18 @@ describe('sending', () => {
     expect(await words('535 5.7.139 Authentication unsuccessful, SmtpClientAuthentication is disabled for the Tenant')).toBe('SignedOut: Your company does not let mail programs in for sending mail.');
     expect(await words('454 4.7.0 Too many login attempts, please try again later')).toMatch(/^TooMuch: /);
     expect(states(await send(letter([ben]), smtp({ auth: '535 5.7.8 no' }), never))).toBe('nothing-went signed-out');
-    expect(states(await send(letter([ben]), smtp({ auth: '454 4.7.0 busy' }), never))).toBe('nothing-went slow-down later');
+  });
+  it('throws at the door when the server asks us to wait, with the time', async () => {
+    const error = await send(letter([ben]), smtp({ auth: '454 4.7.0 busy' }), never).catch((one: unknown) => one);
+    expect(error).toBeInstanceOf(SlowDown);
+    expect((error as SlowDown).waitMs).toBe(5 * 60_000);
+    expect(fake.heard.join('\n')).not.toMatch(/MAIL|RCPT|DATA/);
+  });
+  it('begins its time anew after the sign-in, with more of it for each person', async () => {
+    // Each answer takes 100 ms: a greeting, EHLO and AUTH, then MAIL, ten people and DATA.
+    const people = Array.from({ length: 10 }, (_, i) => `p${i}@far.example`), slow = (before: number, person: number) => ({ ...smtp({ slowMs: 100 }), waits: { before, answer: 1000, person } });
+    expect(states(await send(letter(people), slow(500, 100), never))).toBe(people.map(() => 'accepted').join(' '));
+    expect(states(await send(letter(people), slow(500, 0), never))).toBe('nothing-went not-reached later');
   });
   it('waits for a slow server', async () => {
     expect(states(await send(letter([ben]), smtp({ slowMs: 100 }), never))).toBe('accepted');

@@ -18,6 +18,8 @@ import { apply, Moves } from './write.ts';
 
 export type Settings = {
   email: string; name: string; user: string; password: string; imap: Server; smtp: Server; net: Net;
+  /** The name for the server that sends, when it wants another one. */
+  smtpUser?: string;
   /** Whether the provider puts what we send into Sent by itself. With `maybe` we wait a moment before we do it. For a mailbox at Gmail the server for sending decides. */
   filesSent?: 'yes' | 'no' | 'maybe'; gmail?: boolean;
   /** For tests: shorter times. */
@@ -45,7 +47,7 @@ export class ImapProvider implements MailProvider {
     this.#lines = new Lines({ server: settings.imap, user, password, net, ...(times.silence ? { silenceMs: times.silence } : {}) });
     this.#lines.onOpen = (line) => { this.#gmail = isGmail(line); };
     this.#fill = new Fill(this.#lines, this.#told);
-    this.#smtp = { server: settings.smtp, user, password, net, ...(times.send ? { waits: times.send } : {}) };
+    this.#smtp = { server: settings.smtp, user: settings.smtpUser ?? user, password, net, ...(times.send ? { waits: times.send } : {}) };
   }
   /** Known for certain after the first sign-in, and before it from the name of the server. */
   get can() { return { labels: this.#gmail, searchAll: true }; }
@@ -56,6 +58,8 @@ export class ImapProvider implements MailProvider {
   async check(signal: AbortSignal) {
     await this.#lines.fresh('front'); // a line that is still open says nothing about the password
     const both = await Promise.allSettled([this.#lines.use('front', signal, (line) => readBoxes(line)), signIn(this.#smtp, signal)]);
+    const [reading, sending] = both;
+    if (reading.status === 'fulfilled' && sending.status === 'rejected' && sending.reason instanceof SignedOut) throw new SignedOut(sending.reason.text, sending.reason.fix, 'sending');
     // The clearest word first: a password that is wrong is wrong for both.
     const wrong = both.filter((one) => one.status === 'rejected').map((one) => one.reason as unknown);
     if (wrong.length) throw wrong.find((one) => one instanceof SignedOut) ?? wrong[0];

@@ -24,7 +24,7 @@ export async function fakeSmtp(plan: Plan = {}): Promise<FakeSmtp> {
 
   const talk = (first: Socket, secure: boolean) => {
     const now = it.plan;
-    let socket = first, text = '', safe = secure, inBody = false, body = '', from = '', to: string[] = [], asked = 0, stopped = false;
+    let socket = first, text = '', safe = secure, inBody = false, body = '', from: string | null = null, to: string[] = [], asked = 0, stopped = false;
     const cut = (last?: string) => {
       stopped = true;
       // What was said before still arrives, then the line is gone.
@@ -68,23 +68,25 @@ export async function fakeSmtp(plan: Plan = {}): Promise<FakeSmtp> {
         from = /<(.*?)>/.exec(line)![1]!;
         to = [];
         const answer = now.mail ?? '250 2.1.0 ok';
+        // Without a sender there is nobody to send for: every person and the mail itself are out of order, also when they came along with it.
+        if (!answer.startsWith('2')) from = null;
         if (!dies('then-mail', `${answer}\r\n`)) say(answer);
       } else if (verb === 'RCPT') {
         asked++;
         if (dies('no-rcpt') || (asked > 1 && dies('no-last-rcpt'))) return;
-        const person = /<(.*?)>/.exec(line)![1]!, answer = now.people?.[person] ?? '250 2.1.5 ok';
+        const person = /<(.*?)>/.exec(line)![1]!, answer = from === null ? '503 5.5.1 need MAIL first' : now.people?.[person] ?? '250 2.1.5 ok';
         if (answer.startsWith('2')) to.push(person);
         if (!dies('then-rcpt', `${answer}\r\n`)) say(answer);
       } else if (verb === 'DATA') {
         if (dies('no-data')) return;
-        const answer = now.data ?? (to.length ? '354 go' : '554 5.5.1 no valid recipients');
+        const answer = from === null ? '503 5.5.1 need MAIL first' : now.data ?? (to.length ? '354 go' : '554 5.5.1 no valid recipients');
         inBody = answer.startsWith('3');
         if (dies('then-data', `${answer}\r\n`)) return;
         say(answer);
       } else if (verb === 'QUIT') { say('221 bye'); socket.end(); } else if (verb === 'RSET') say('250 ok'); else say('502 5.5.2 what?');
     };
     const bodyDone = () => {
-      const take = () => it.taken.push({ from, to: [...to], body });
+      const take = () => it.taken.push({ from: from!, to: [...to], body });
       if (now.cut === 'taken-no-answer' || now.silent === 'taken-no-answer') { take(); dies('taken-no-answer'); return; }
       if (dies('refused-no-answer')) return;
       const at = now.cut ?? now.silent;

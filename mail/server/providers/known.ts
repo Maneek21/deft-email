@@ -21,14 +21,14 @@ export type Known = {
   /** The password must be one made for this program. Spaces in it are only there to make it easy to read. */
   appPassword: boolean; steps: Step[];
   servers: { imap: Server; smtp: Server } | null;
-  /** The name to sign in with, when it is not the address. */
-  user: string | null;
+  /** The name to sign in with, when it is not the address, and the one for the server that sends. */
+  user: string | null; smtpUser: string | null;
   /** Whether the provider puts what we send into Sent by itself. `maybe`: it can, or people say that it does. */
   filesSent: 'yes' | 'no' | 'maybe';
 };
 
 const tls = (host: string, port: number): Server => ({ host, port, tls: 'tls' });
-const base = { alsoPassword: false, appPassword: true, user: null, filesSent: 'no' } as const;
+const base = { alsoPassword: false, appPassword: true, user: null, smtpUser: null, filesSent: 'no' } as const;
 
 /**
  * Servers and ports: imap.gmail.com 993, smtp.gmail.com 465 or 587. https://support.google.com/mail/answer/7126229 (seen)
@@ -95,13 +95,14 @@ const fastmail: Known = {
  * App passwords under Security, shown once, to be typed without spaces: https://help.zoho.com/portal/en/kb/bigin/channels/email/articles/generate-an-app-specific-password (seen)
  * MX: mx.zoho.com, and other endings for other regions: https://www.zoho.com/mail/help/adminconsole/configure-email-delivery.html (seen)
  * IMAP must be switched on under Settings, Mail Accounts, IMAP Access, and an admin can forbid it: https://www.zoho.com/mail/help/foxmail-imap-access.html (seen)
+ * Some free accounts have no IMAP: https://help.zoho.com/portal/en/community/topic/no-more-imap-pop-smtp-on-free-plans-even-on-referrals-with-no-notice (seen, said by users only)
  * imap.zoho.eu and imappro.zoho.eu: only on pages of others (seen). The servers of the other regions: NOT CONFIRMED.
  * That Zoho files what is sent over SMTP: people ask how to stop it (seen).
  */
 const zoho = (region: string, own: boolean): Known => ({
   ...base, provider: 'Zoho Mail', way: 'password', filesSent: 'maybe', servers: { imap: tls(`imap${own ? 'pro' : ''}.zoho.${region}`, 993), smtp: tls(`smtp${own ? 'pro' : ''}.zoho.${region}`, 465) },
   steps: [
-    { text: 'In Zoho Mail, open Settings, then “Mail Accounts”, choose your address, and tick “IMAP Access”.', url: `https://mail.zoho.${region}` },
+    { text: 'In Zoho Mail, open Settings, then “Mail Accounts”, choose your address, and tick “IMAP Access”. Some free accounts have no IMAP, and then this does not work.', url: `https://mail.zoho.${region}` },
     { text: 'Open your Zoho account, then Security, then “App Passwords”. Press “Generate New Password” and name it Deft Email.', url: `https://accounts.zoho.${region}` },
     { text: 'Copy the password right away, Zoho shows it only once, and paste it here.', url: null },
   ],
@@ -213,7 +214,7 @@ function withoutComments(text: string): string {
 }
 
 /** Reads the small file that mail programs use to set themselves up (https://wiki.mozilla.org/Thunderbird:Autoconfiguration:ConfigFileFormat). Servers without TLS are passed over. */
-export function readConfig(xml: string, email: string): { imap: Server; smtp: Server; user: string | null; name: string | null } | null {
+export function readConfig(xml: string, email: string): { imap: Server; smtp: Server; user: string | null; smtpUser: string | null; name: string | null } | null {
   if (xml.length > LIMIT) return null;
   const text = withoutComments(xml), [local, domain] = [email.slice(0, email.lastIndexOf('@')), email.slice(email.lastIndexOf('@') + 1)];
   const all = (tag: string) => { const out: { marks: string; inside: string }[] = []; for (let one = next(text, tag); one; one = next(text, tag, one.end)) out.push(one); return out; };
@@ -225,8 +226,8 @@ export function readConfig(xml: string, email: string): { imap: Server; smtp: Se
   }).sort((a, b) => Number(b.server.tls === 'tls') - Number(a.server.tls === 'tls'));
   const [imap] = read('incomingServer', 'imap'), [smtp] = read('outgoingServer', 'smtp');
   if (!imap || !smtp) return null;
-  const name = valueOf(text, 'displayName');
-  return { imap: imap.server, smtp: smtp.server, user: imap.user && imap.user !== email && !imap.user.includes('%') ? imap.user : null, name: name && name.length <= 60 && !name.includes('%') ? name : null };
+  const name = valueOf(text, 'displayName'), other = (user: string) => (user && user !== email && !user.includes('%') ? user : null);
+  return { imap: imap.server, smtp: smtp.server, user: other(imap.user), smtpUser: other(smtp.user), name: name && name.length <= 60 && !name.includes('%') ? name : null };
 }
 
 /** RFC 6186, and RFC 8314 for `_submissions` (its text could not be opened: NOT CONFIRMED). A dot as the target means: not offered here. */
@@ -240,8 +241,8 @@ async function bySrv(domain: string, out: Outside): Promise<{ imap: Server; smtp
   return read && write ? { imap: read, smtp: write } : null;
 }
 
-const found = (it: { imap: Server; smtp: Server; user?: string | null; name?: string | null }, domain: string): Known => byServer(it.imap.host) ?? {
-  ...base, provider: it.name ?? domain, way: 'password', appPassword: false, user: it.user ?? null, servers: { imap: it.imap, smtp: it.smtp }, filesSent: 'maybe',
+const found = (it: { imap: Server; smtp: Server; user?: string | null; smtpUser?: string | null; name?: string | null }, domain: string): Known => byServer(it.imap.host) ?? {
+  ...base, provider: it.name ?? domain, way: 'password', appPassword: false, user: it.user ?? null, smtpUser: it.smtpUser ?? null, servers: { imap: it.imap, smtp: it.smtp }, filesSent: 'maybe',
   steps: [{ text: 'Use the password of your mailbox. If your mail provider has app passwords, make one and use that.', url: null }],
 };
 
@@ -262,8 +263,13 @@ export async function guess(email: string, out: Outside = outside(), signal: Abo
     ...(behind && behind !== domain && HOST.test(behind) ? [`https://autoconfig.thunderbird.net/v1.1/${behind}`] : [])];
   const [srv, ...texts] = await Promise.all([bySrv(domain, out), ...files.map((url) => quiet(out.file(url, signal)))]);
   for (const text of texts) { const it = text && readConfig(text, address); if (it) return found(it, domain); }
-  if (srv) return found(srv, domain);
-  return { ...base, provider: domain, way: 'servers', appPassword: false, servers: null, filesSent: 'maybe', steps: [{ text: 'We do not know this mail provider. Ask it for the names of its IMAP and SMTP servers and type them here.', url: null }] };
+  // Nobody signs what DNS says. So it is believed only about servers of the domain itself, and about those we know: then we use our own names. Others are shown to the person first.
+  const own = ({ host }: Server) => host === domain || host.endsWith(`.${domain}`);
+  if (srv && ((own(srv.imap) && own(srv.smtp)) || byServer(srv.imap.host))) return found(srv, domain);
+  return {
+    ...base, provider: domain, way: 'servers', appPassword: false, servers: srv, filesSent: 'maybe',
+    steps: [{ text: srv ? 'We found these servers, but cannot be sure that they belong to your mail provider. Compare them with what it says, and correct them here.' : 'We do not know this mail provider. Ask it for the names of its IMAP and SMTP servers and type them here.', url: null }],
+  };
 }
 
 /** What the page shows. */

@@ -40,8 +40,10 @@ export type FrozenMail = {
   thread: { threadRef: string | null; answers: Ref | null };
 };
 /**
- * `nothing-went` only when it is certain that the mail went to nobody. `later` says that trying again can help.
+ * `nothing-went` only when it is certain that the mail went to nobody. `later` says that trying again can help. It is also the word when the mail server took nobody and every no
+ * was a temporary one (SMTP 4xx to the sender, to all people, or to the mail itself), with `later`, and when the mail is too big for it (552), whenever it says so.
  * `answered` has one answer for each person. A complete answer of the mail server is clear, also a no after the body (SMTP 4xx or 5xx to DATA).
+ * When one person was accepted, everybody else has their own answer beside it, also a temporary no: the mail is never sent again by itself then.
  * `unsure` is for a missing answer after the body began to leave: a cut line, a timeout, an HTTP 5xx. A clear no that came before a cut line stays a clear no.
  */
 export type SendResult =
@@ -55,7 +57,9 @@ export type ChangeResult = { ref: Ref; newRef: Ref | null; ok: boolean; text: st
 /** The person has to sign in again. Every other error may pass by itself. */
 export class SignedOut extends Error {
   readonly text: string; readonly fix: string;
-  constructor(text: string, fix: string) { super(text); this.text = text; this.fix = fix; }
+  /** Set by `check` when reading works, and only the server that sends refused. */
+  readonly only?: 'sending';
+  constructor(text: string, fix: string, only?: 'sending') { super(text); this.text = text; this.fix = fix; if (only) this.only = only; }
 }
 /** The provider asked us to slow down. */
 export class SlowDown extends Error {
