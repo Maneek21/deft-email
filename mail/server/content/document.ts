@@ -1,6 +1,7 @@
 /**
  * The document that shows one mail, for the `srcdoc` of a frame. The page and the server can both use this file: it needs nothing around it.
  * It runs no script and loads nothing from outside, whatever the HTML in it says: the HTML is cleaned first (`html.ts`), and this is the wall behind that.
+ * The page around it must have a policy of its own as a header (`img-src 'self'` and so on, as `http.ts` sends it). The frame takes it over from its first moment, before it reads the one in here.
  *
  *   frame.sandbox = FRAME_SANDBOX;
  *   frame.srcdoc = frameDocument({ html, theme, origin: location.origin, files, pictures });
@@ -48,7 +49,7 @@ img{max-width:100%;box-sizing:border-box}
 img:not([src]):not([alt=""]){display:inline-block;padding:2px 6px;border:1px dashed #9a988f;font-size:12px;height:auto}
 @media (max-width:600px){table{max-width:100%!important;min-width:0!important;table-layout:auto!important}td,th,div,p,center,section{max-width:100%!important;min-width:0!important;box-sizing:border-box!important}
 :is(table,td,th,col):is([width],[style*="width:"]):not([width$="%"],[style*="%"]){width:auto!important}img{max-width:100%!important;height:auto!important}}
-</style></head><body style="${BARE}"><div id="mail" style="${WRAP}">${withAddresses(breakLongWords(mail.html), mail.files ?? {}, mail.pictures ?? {})}</div></body></html>`;
+</style></head><body style="${BARE}"><div id="mail" style="${WRAP}">${withAddresses(breakLongWords(withoutSets(mail.html)), mail.files ?? {}, mail.pictures ?? {})}</div></body></html>`;
 }
 
 /** How high the frame has to be to show everything. */
@@ -87,6 +88,12 @@ export function withAddresses(html: string, files: Record<string, string>, pictu
       return address ? `url(${address.replaceAll('&', '\\26 ')})` : 'none';
     });
 }
+
+/**
+ * Firefox fetches the pictures of a `srcset` before it has read the policy in the head, so the policy cannot stop them. Cleaned HTML has none.
+ * Should one ever get here, its name is broken: written like this it is no attribute any more, and as a word in the text it still reads the same.
+ */
+const withoutSets = (html: string): string => html.replace(/srcset/gi, (word) => `${word.slice(0, 3)}&#${word.charCodeAt(3)};${word.slice(4)}`);
 
 /** A word of forty letters and more, mostly an address, gets places where it may be broken. Without them one word makes the whole mail wide. */
 function breakLongWords(html: string): string {

@@ -33,7 +33,7 @@ afterAll(() => { for (const one of [outside, ours]) { one.closeAllConnections();
 /** Each one asks for `OUT/<its own name>`. */
 const tricks: Record<string, string> = {
   image: '<img src="OUT/image">', imageNoScheme: '<img src="NOSCHEME/imageNoScheme">', imageCapitals: '<IMG SRC=" OUT/imageCapitals ">', imageTag: '<image src="OUT/imageTag">', imageEntity: '<img src="&#104;ttp&#58;REST/imageEntity">',
-  srcset: '<img srcset="OUT/srcset 1x, OUT/srcset2 2x">', picture: '<picture><source srcset="OUT/picture"><img src="x"></picture>', lazy: '<img loading="eager" src="OUT/lazy" onerror="fetch(\'OUT/lazy2\')">', lowsrc: '<img src="data:image/png;base64,AA" lowsrc="OUT/lowsrc" dynsrc="OUT/lowsrc2">',
+  srcset: '<img srcset="OUT/srcset 1x, OUT/srcset2 2x">', preloadSet: '<link rel="preload" as="image" imagesrcset="OUT/preloadSet 1x"><img sizes="100vw" srcSet="OUT/preloadSet2 100w">', picture: '<picture><source srcset="OUT/picture"><img src="x"></picture>', lazy: '<img loading="eager" src="OUT/lazy" onerror="fetch(\'OUT/lazy2\')">', lowsrc: '<img src="data:image/png;base64,AA" lowsrc="OUT/lowsrc" dynsrc="OUT/lowsrc2">',
   background: '<table background="OUT/background"><tr><td background="OUT/background2">x</td></tr></table>', bodyBackground: '<body background="OUT/bodyBackground">x</body>',
   styleUrl: '<div style="background:url(OUT/styleUrl)">x</div>', styleQuoted: '<div style="background-image:url(&quot;OUT/styleQuoted&quot;)">x</div>', styleEscaped: '<div style="background:\\75\\72\\6c(OUT/styleEscaped)">x</div>', styleComment: '<div style="background:u/**/rl(OUT/styleComment);background:url/**/(OUT/styleComment2)">x</div>', styleImageSet: '<div style="background-image:image-set(\'OUT/styleImageSet\' 1x)">x</div><div style="background-image:-webkit-image-set(url(OUT/styleImageSet2) 1x)">x</div>',
   styleBroken: '<div style="background:url(OUT/styleBroken">x</div>', styleList: '<ul><li style="list-style-image:url(OUT/styleList)">x</li></ul>', styleBorder: '<div style="border:9px solid;border-image:url(OUT/styleBorder) 1">x</div>', styleMask: '<div style="mask-image:url(OUT/styleMask);-webkit-mask-image:url(OUT/styleMask2)">x</div>', styleCursor: '<div style="cursor:url(OUT/styleCursor),auto">x</div>', styleFilter: '<div style="filter:url(OUT/styleFilter.svg#a);clip-path:url(OUT/styleFilter2.svg#a)">x</div>', styleContent: '<style>.c:before{content:url(OUT/styleContent)}</style><p class="c">x</p>', styleVariable: '<div style="--a:url(OUT/styleVariable);background:var(--a)">x</div>',
@@ -50,7 +50,7 @@ const hostile = (html: string) => html.replaceAll('NOSCHEME', O.replace('http:',
 const mailOf = (html: string) => readMail(Buffer.from(`From: x@evil.example\r\nSubject: x\r\nContent-Type: text/html; charset=utf-8\r\n\r\n${html}`));
 
 /** Written as text, because it runs in the browser and nothing else here knows a browser's names. */
-const IN_PAGE = `async ([doc, sandbox, measure]) => {
+const IN_PAGE = `async ([doc, sandbox, measure, wait]) => {
   document.body.replaceChildren();
   const frame = document.createElement('iframe');
   if (sandbox !== null) frame.setAttribute('sandbox', sandbox);
@@ -59,7 +59,7 @@ const IN_PAGE = `async ([doc, sandbox, measure]) => {
   frame.srcdoc = doc;
   document.body.append(frame);
   await loaded;
-  await new Promise((go) => setTimeout(go, 60));
+  await new Promise((go) => setTimeout(go, wait));
   const inside = frame.contentDocument, mail = inside?.getElementById('mail');
   const height = (0, eval)('(' + measure + ')')(inside);
   frame.style.height = height + 'px';
@@ -68,8 +68,8 @@ const IN_PAGE = `async ([doc, sandbox, measure]) => {
 }`;
 
 /** The page puts the document in a frame, waits until it stands, and measures it. The height is worked out by our own function, in the browser. */
-async function show(page: Page, doc: string, sandbox: string | null = FRAME_SANDBOX): Promise<{ height: number; wide: number; width: number; pictures: number[]; colour: string; paper: string }> {
-  return page.evaluate(`(${IN_PAGE})(${JSON.stringify([doc, sandbox, frameHeight.toString()])})`);
+async function show(page: Page, doc: string, sandbox: string | null = FRAME_SANDBOX, wait = 60): Promise<{ height: number; wide: number; width: number; pictures: number[]; colour: string; paper: string }> {
+  return page.evaluate(`(${IN_PAGE})(${JSON.stringify([doc, sandbox, frameHeight.toString(), wait])})`);
 }
 
 const lent = process.env.BROWSER_SERVER;
@@ -100,9 +100,12 @@ for (const [name, kind] of kinds) {
     test('the second wall alone holds too: the same tricks, not cleaned at all', { timeout: 180_000 }, async () => {
       arrived = [];
       for (const [trick, html] of Object.entries(tricks)) {
-        // The page's own quotes around an address would stop some tricks, so here they go in as they are.
-        await show(page, frameDocument({ html: '<!--here-->', theme: 'light', origin: home }).replace('<!--here-->', () => hostile(html)));
+        await show(page, frameDocument({ html: hostile(html), theme: 'light', origin: home }));
         expect([trick, arrived]).toEqual([trick, []]);
+      }
+      // What a browser fetches ahead of its own reading is a race, so the pictures are tried many times.
+      for (let round = 0; round < 25; round++) for (const trick of ['srcset', 'picture', 'preloadSet', 'image']) {
+        await show(page, frameDocument({ html: hostile(tricks[trick]!), theme: 'light', origin: home }), FRAME_SANDBOX, 5);
       }
       await page.waitForTimeout(300);
       expect(arrived).toEqual([]);
