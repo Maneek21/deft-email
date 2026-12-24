@@ -16,7 +16,7 @@ export const LIES_IN_SENT = 'This has gone out already: it lies in Sent. Sending
 type Wanted = { id: string; mailbox: string; from: number; look(provider: MailProvider): Promise<boolean> };
 
 export function startLooking(deps: Deps): () => Promise<void> {
-  const { store, inside, stopping } = deps, { db, now } = store, begun = new Map<string, { at: number; looks: number }>();
+  const { store, inside, stopping } = deps, { db, now } = store, begun = new Map<string, { at: number; looks: number; rest: number }>();
   let timer: NodeJS.Timeout | undefined, running: Promise<void> | null = null, again = false, over = false;
 
   const unsure = db.prepare("SELECT * FROM outgoing WHERE closed_at IS NULL AND (state = 'unsure' OR hold = 'restored')"), warned = db.prepare('SELECT * FROM drafts WHERE sent_at IS NULL AND may_have_gone IS NOT NULL AND may_have_gone <> ?');
@@ -35,16 +35,16 @@ export function startLooking(deps: Deps): () => Promise<void> {
     } })),
   ];
   /** When it is looked for next. Counted from when it was first missed here, also after a restart: a new look costs little. */
-  const next = (one: Wanted): number => { const it = begun.get(one.id) ?? { at: now(), looks: 0 }; begun.set(one.id, it); const wait = LOOKS[it.looks]; return wait === undefined ? Infinity : it.at + wait; };
+  const next = (one: Wanted): number => { const it = begun.get(one.id) ?? { at: now(), looks: 0, rest: 0 }; begun.set(one.id, it); const wait = LOOKS[it.looks]; return wait === undefined ? Infinity : Math.max(it.at + wait, it.rest); };
 
   const round = async () => {
     for (const one of wanted().filter((one) => next(one) <= now())) {
       if (over) return;
-      begun.get(one.id)!.looks++;
+      const it = begun.get(one.id)!;
       try {
         await deps.auth.check(store.mailbox(one.mailbox)!.person, 'work');
-        if (await one.look(deps.providers.of(one.mailbox))) begun.delete(one.id);
-      } catch { /* It could not be asked. There is another look. */ }
+        if (await one.look(deps.providers.of(one.mailbox))) begun.delete(one.id); else it.looks++;
+      } catch { it.rest = now() + 5 * MINUTE; /* It could not be asked, so that was no look. */ }
     }
   };
   const look = () => {
@@ -60,9 +60,11 @@ export function startLooking(deps: Deps): () => Promise<void> {
       if (Number.isFinite(at)) timer = setTimeout(look, Math.min(MINUTE, Math.max(SECOND / 4, at - now())));
     });
   };
-  inside.on('check', look);
+  /** After a restore nobody is let in before they have signed in again. */
+  const allowed = () => { for (const it of begun.values()) it.rest = 0; look(); };
+  inside.on('check', look).on('allowed', allowed);
   look();
-  return async () => { over = true; clearTimeout(timer); inside.off('check', look); await running; };
+  return async () => { over = true; clearTimeout(timer); inside.off('check', look).off('allowed', allowed); await running; };
 }
 
 /** It was found in Sent. Everybody who had no clear no has it. */
