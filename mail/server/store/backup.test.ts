@@ -134,7 +134,7 @@ describe('the drill', () => {
     const file = newest();
     await one!.running.stop();
     bring(file);
-    deft.remove('u_maya');
+    deft.removeButKeepTokens('u_maya');
     await begin();
     const person = one!.person('u_maya');
     expect(await one!.deps.auth.check(person, 'work').then(() => 'fine', (error: Refusal) => error.code)).toBe('refused');

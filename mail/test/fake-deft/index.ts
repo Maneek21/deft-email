@@ -333,7 +333,7 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
     url, people, calls, behaviour, tasks, pages, documents, events, files, grants,
     agree,
     /** The owner takes a person out of the workspace. As in Deft, their grants and tokens end in the same step. */
-    remove(id: string) { must(id).active = false; },
+    remove(id: string) { must(id).active = false; end(id); },
     /** Out of the workspace, but the token still lives: Deft then says so in words, with 403. */
     removeButKeepTokens(id: string) { must(id).active = false; },
     letIn(id: string) { must(id).active = true; },

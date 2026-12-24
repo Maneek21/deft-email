@@ -75,8 +75,8 @@ async function* conversation(deps: Deps, who: Who, after: number, stop: AbortSig
   // The page sees at once that the line is open.
   yield ': hello\n\n';
   while (!stop.aborted) {
-    // The check comes before each batch, so nothing is sent on an old yes.
-    try { if (!auth.alive(who)) throw new Refusal(401, 'sign-in', '', null); await auth.check(who.person.id, 'read'); }
+    // The check comes before each batch, so nothing is sent on an old yes. It takes time, so the session is looked at before and after it.
+    try { if (!auth.alive(who)) throw new Refusal(401, 'sign-in', '', null); await auth.check(who.person.id, 'read'); who = auth.still(who); }
     catch (error) {
       const code = error instanceof Refusal ? error.code : '';
       const refused = code === 'refused' || auth.standing(who.person.id) === 'refused';

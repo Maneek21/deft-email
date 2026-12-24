@@ -71,6 +71,35 @@ test('everything but reading needs the number of this server', async () => {
   expect((await maya.ask('settings', { in: { theme: 'dark' } })).status).toBe(200);
 });
 
+test('after a body has come in, the session is looked at once more before anything is done', async () => {
+  const taken: number[] = [];
+  one = await rig({ parts: { send: { routes: (): Routes<'send'> => ({ async addFile({ request }) { taken.push((await readBytes(request, 100)).length); return { id: 'f', name: 'x', type: 'x', size: 1, inline: false }; } }) } } });
+  const maya = await one.signIn('u_maya'), person = one.person('u_maya'), { id } = one.connect('u_maya', 'maya@studio.example');
+  one.store.db.prepare("INSERT INTO drafts (id, person, mailbox, key, body, revision, saved_at, started_at) VALUES ('d', ?, ?, 'k', '{}', 1, 1, 1)").run(person, id);
+  /** Sends half of the body, does something, and sends the rest. */
+  const slowly = async (path: string, method: string, body: string, type: string, between: () => unknown) => {
+    const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>(), out = writable.getWriter(), bytes = new TextEncoder().encode(body);
+    const answer = fetch(one.running.url + path, { method, body: readable, duplex: 'half', headers: { Authorization: `Bearer ${maya.session}`, 'X-Email-Server': maya.server!, 'Content-Type': type } });
+    await out.write(bytes.subarray(0, 5));
+    await new Promise((done) => setTimeout(done, 50));
+    await between();
+    await out.write(bytes.subarray(5));
+    await out.close();
+    return (await answer).json() as Promise<{ error?: { code: string } }>;
+  };
+  const settings = (between: () => unknown) => slowly('/api/me/settings', 'PATCH', '{"theme":"dark"}', 'application/json', between), file = (between: () => unknown) => slowly('/api/drafts/d/files', 'POST', 'some bytes', 'application/octet-stream', between);
+  const kept = one.store.db.prepare('SELECT * FROM sessions').get() as Record<string, unknown>, out = () => maya.ask('signOut');
+  const back = () => { one.store.db.prepare('DELETE FROM sessions').run(); one.store.db.prepare(`INSERT INTO sessions VALUES (${Object.keys(kept).map(() => '?').join(', ')})`).run(...Object.values(kept)); };
+  expect([(await file(() => {})).error, taken]).toEqual([undefined, [10]]);
+  expect((await file(out)).error?.code).toBe('sign-in');
+  expect(taken).toEqual([10]);
+  back();
+  expect((await settings(out)).error?.code).toBe('sign-in');
+  back();
+  expect((await settings(() => one.store.db.prepare("UPDATE people SET standing = 'signed-out'").run())).error?.code).toBe('sign-in-again');
+  expect(one.deps.auth.settings(person).theme).toBe('system');
+});
+
 test('the page: a strict policy, one address that may frame it, no cookies, and files that may be kept', async () => {
   const place = folder(), page = join(place.path, 'web');
   mkdirSync(join(page, 'assets'), { recursive: true });
