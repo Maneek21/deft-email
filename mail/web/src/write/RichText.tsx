@@ -55,7 +55,9 @@ export function RichText({ start, label, placeholder, className = '', api, ...ho
   useLayoutEffect(() => {
     const root = box.current!;
     // A new line is as bold as the end of the last one was, also when bold was only just switched off there. Asked before Squire makes the line, and put right after it.
-    let off: string[] = [];
+    let off: string[] = [], dropped = false;
+    // What is dragged in from another page goes straight to Squire. It is as foreign as what is pasted.
+    root.addEventListener('drop', () => { dropped = true; setTimeout(() => { dropped = false; }, 0); }, true);
     root.addEventListener('beforeinput', (event) => {
       off = event.inputType === 'insertParagraph' ? ['B', 'I'].filter((tag) => !one.hasFormat(tag)) : [];
     }, true);
@@ -63,8 +65,8 @@ export function RichText({ start, label, placeholder, className = '', api, ...ho
       blockTag: 'DIV',
       // A long mail keeps its last steps only, so that it does not fill the memory.
       undo: { documentSizeThreshold: 100_000, undoLimit: 40 },
-      // What comes from elsewhere is made plain; what the editor itself wrote keeps its looks.
-      sanitizeToDOMFragment: (html) => fragment(forEditor(html.startsWith(OURS) ? html : cleanPaste(html).html)),
+      // What the editor itself wrote keeps its looks.
+      sanitizeToDOMFragment: (html) => fragment(forEditor(dropped && !html.startsWith(OURS) ? cleanPaste(html).html : html)),
       didError: (error: unknown) => { throw error; },
     });
     squire.current = one;
@@ -122,10 +124,13 @@ export function RichText({ start, label, placeholder, className = '', api, ...ho
       // What is written next stands after the link, not in its place.
       const range = one.getSelection();
       range.collapse(false);
-      const last = (range.endContainer instanceof Element ? range.endContainer : range.endContainer.parentElement)?.closest('a');
-      if (last) { range.setStartAfter(last); range.collapse(true); }
+      const node = range.endContainer, before = node.childNodes[range.endOffset - 1], last = (node instanceof Element ? node : node.parentElement)?.closest('a') ?? (before instanceof HTMLAnchorElement ? before : null);
+      if (last) {
+        const space = document.createTextNode('\u00a0');
+        if (address && alone) { last.after(space); range.setStartAfter(space); } else range.setStartAfter(last);
+        range.collapse(true);
+      }
       one.setSelection(range);
-      if (address && alone) one.insertPlainText('\u00a0', false);
       one.focus();
     },
     show(pictures) {

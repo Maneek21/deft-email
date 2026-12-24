@@ -19,7 +19,7 @@ import { sends, type LaterAsk, type Pressed, type Waiting } from './waiting.ts';
 export type Phase = 'starting' | 'asking' | 'signed-out' | 'in';
 export type Out_ = { why: 'ended' | 'refused' | 'by-hand' | 'new'; locked: Locked | null; problem: { text: string; fix: string | null } | null };
 export type Line = { up: boolean; since: number; /** The device has no network, or the server does not answer. */ why: 'device' | 'server' };
-export type Say = { text: string; fix?: string | null; /** Deft must give one more permission first. */ needs?: 'files' | 'events'; /** Set for what the person can take back. */ undo?: () => void; action?: { label: string; run: () => void }; /** Actions that did not happen: what was said about them is not true any more. */ not?: string[] };
+export type Say = { text: string; fix?: string | null; /** Deft must give one more permission first. */ needs?: 'files' | 'events'; /** Set for what the person can take back. */ undo?: () => void; action?: { label: string; run: () => void }; /** Actions that did not happen: what was said about them is not true any more. */ not?: string[]; /** About this draft: its editor says the same when it is open. */ draft?: string };
 export type World = { fetch: typeof fetch; /** Sends a file and says how far it is. Without it `fetch` does. */ upload?: Wire['upload']; storage: Storage; indexedDB: IDBFactory | null; now: () => number; /** What the browser itself knows about its network. */ online: () => boolean; /** Shorter waits, for tests. */ hurry?: boolean };
 
 const PAGE = 50, MORE = 200, TEXTS = 25, KEEP_IN_MEMORY = 120;
@@ -89,7 +89,7 @@ export class Mail {
     this.wire = { fetch: (...args) => world.fetch(...args), ...(world.upload ? { upload: world.upload } : {}), session: () => this.session?.session ?? null, heard: (trouble, session) => { if (session === (this.session?.session ?? null)) this.heard(trouble); } };
     const host: DraftHost = {
       call: (name, ask) => this.call(name, ask), keep: async (one) => await this.copy?.keepWriting(one) ?? false, forget: (id) => { void this.copy?.dropWriting(id); this.uploads.forget(id); }, busy: (id) => this.uploads.of(id).length > 0,
-      gap: world.hurry ? 30 : 800, server: () => this.me?.server ?? '', now: world.now, up: () => this.line.up && this.phase === 'in', changed: () => this.changed(), say: (text, fix) => this.onSay({ text, fix }),
+      gap: world.hurry ? 30 : 800, server: () => this.me?.server ?? '', now: world.now, up: () => this.line.up && this.phase === 'in', changed: () => this.changed(), say: (text, fix, draft) => this.onSay({ text, fix, ...(draft ? { draft } : {}) }),
     };
     this.drafts = new Drafts(host);
     const files: UploadHost = {

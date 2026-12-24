@@ -42,7 +42,7 @@ export function usePeople(text: string): Known[] {
   return [...all.values()].filter((one) => !mine.has(one.email.toLowerCase())).sort((a, b) => Number(fits(b, q)) - Number(fits(a, q)) || Number(b.team) - Number(a.team) || b.count - a.count || nameOf(a).localeCompare(nameOf(b)));
 }
 
-export function People({ label, value, others, focus, onChange }: { label: string; value: Address[]; /** Who stands in the other lines. */ others: Address[]; focus?: boolean; onChange: (people: Address[]) => void }) {
+export function People({ label, value, others, focus, onChange }: { label: string; value: Address[]; /** Who stands in the other lines. */ others: Address[]; /** Goes up when the field should take the keyboard. */ focus: number; onChange: (people: Address[]) => void }) {
   const [text, setText] = useState(''), [at, setAt] = useState(0), [open, setOpen] = useState(false), [said, setSaid] = useState(''), id = useId(), field = useRef<HTMLInputElement>(null), line = useRef<HTMLDivElement>(null);
   useEffect(() => { if (focus) field.current?.focus(); }, [focus]);
   const offers = usePeople(open ? text : '').filter((one) => ![...value, ...others].some((x) => same(x.email, one.email))).slice(0, 6), shown = open && offers.length > 0;

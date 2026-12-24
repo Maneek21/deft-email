@@ -23,7 +23,7 @@ export type DraftHost = {
   /** Files of it are still on their way. */
   busy: (id: string) => boolean;
   /** How long it waits for the next key before it saves. */
-  gap: number; server: () => string; now: () => number; up: () => boolean; changed: () => void; say: (text: string, fix?: string | null) => void;
+  gap: number; server: () => string; now: () => number; up: () => boolean; changed: () => void; say: (text: string, fix?: string | null, /** The draft it speaks of. */ draft?: string) => void;
 };
 export const MAY_HAVE_GONE = 'This may have gone out already. Look in Sent before you send it.';
 /** Everything a person wrote is the same in both. Files count by their names: a second version has its own copies of them. */
@@ -129,7 +129,7 @@ export class Drafts {
       this.put({ ...now, draft, unsaved: now.at !== at || !whole });
       // A file that came up raises the number too. The other version then has the words of before, and nobody has to choose.
       if (also && one.draft && sameWords(also, one.draft) && also.files.every((file) => (now.body.files ?? []).some((x) => x.name === file.name && x.size === file.size))) { const old = also; also = null; this.gone(old.id); void this.host.call('dropDraft', { at: { id: old.id }, server: one.server }).catch(() => {}); }
-      if (also) { two = true; this.told(also); this.host.say('This draft was also changed somewhere else. Both are kept in Drafts.', 'Choose one, then send it.'); }
+      if (also) { two = true; this.told(also); this.host.say('This draft was also changed somewhere else. Both are kept in Drafts.', 'Choose one, then send it.', id); }
     }
   }
 

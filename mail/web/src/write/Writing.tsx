@@ -35,11 +35,11 @@ export function Writing({ draft: id, thread }: { draft: string; thread: Thread |
 
 const NO_STOP = { id: 'two', text: 'This draft was also changed somewhere else.', anyway: false } as const;
 function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: Thread | null; onBoth: () => void }) {
-  const phone = usePhone(), up = useMail((m) => m.line.up), state = useMail((m) => m.drafts.state(id)), two = useMail((m) => m.drafts.twins(id).length > 0), box = useMail((m) => m.mailbox(one.body.mailbox)), boxes = useMail((m) => m.me?.mailboxes);
+  const phone = usePhone(), state = useMail((m) => m.drafts.state(id)), two = useMail((m) => m.drafts.twins(id).length > 0), box = useMail((m) => m.mailbox(one.body.mailbox)), boxes = useMail((m) => m.me?.mailboxes);
   const { to = [], cc = [], bcc = [], files = [], subject = '', signature = true, mode, html = '', from = '', answers = null } = one.body, fresh = !one.body.thread;
   const section = useRef<HTMLElement>(null), rich = useRef<Rich>(null!), pick = useRef<HTMLInputElement>(null), pickPicture = useRef<HTMLInputElement>(null), later = useRef<HTMLButtonElement>(null);
   const [typing, setTyping] = useState(false), [marks, setMarks] = useState(''), [link, setLink] = useState<string | null>(null), [drop, setDrop] = useState(false), [stop, setStop] = useState<Stop | typeof NO_STOP | null>(null);
-  const [full, setFull] = useState(fresh || mode === 'forward' || !to.length), [copies, setCopies] = useState(cc.length + bcc.length > 0), [blind, setBlind] = useState(bcc.length > 0), [focus, setFocus] = useState(!to.length);
+  const [full, setFull] = useState(fresh || mode === 'forward' || !to.length), [copies, setCopies] = useState(cc.length + bcc.length > 0), [blind, setBlind] = useState(bcc.length > 0), [focus, setFocus] = useState(to.length ? 0 : 1);
 
   // ── What is written ──
   const mine = useRef(html), dirty = useRef(0), timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -56,7 +56,11 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   const accepted = useRef(new Set<string>()), goAt = useRef<number | undefined>(undefined);
   /** Runs with every key, so it does next to nothing. */
   const onType = useCallback(() => {
-    if (!dirty.current) { dirty.current = performance.now(); setTyping(true); setStop(null); accepted.current.clear(); }
+    if (!dirty.current) {
+      dirty.current = performance.now(); setTyping(true); setStop(null); accepted.current.clear();
+      // From the first letter on it is not saved, so that a version from somewhere else cannot take its place.
+      setTimeout(() => { if (dirty.current && mail.drafts.all.has(id)) mail.drafts.write(id, {}); }, 0);
+    }
     clearTimeout(timer.current);
     timer.current = setTimeout(keep, performance.now() - dirty.current > LONGEST ? 0 : PAUSE);
   }, [keep]);
@@ -137,7 +141,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
     const first = all.find((x) => !x.anyway || !accepted.current.has(x.id)) ?? null;
     if (!first) return void sendDraft(id, { sure: now.mayHaveGone !== null, ...(at ? { goAt: at } : {}) });
     setStop(first);
-    if (first.id === 'nobody' || first.id === 'wrong') { setFull(true); setFocus(true); }
+    if (first.id === 'nobody' || first.id === 'wrong') { setFull(true); setFocus((n) => n + 1); }
   };
   const anyway = () => { if (stop && stop.id !== 'two') accepted.current.add(stop.id); go(goAt.current); };
   const pickTime = () => set({ overlay: { kind: 'later', title: 'Send later', verb: 'Send', anchor: later.current!.getBoundingClientRect(), run: (at) => go(at) } });
@@ -153,14 +157,14 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   // ── What is seen ──
   const senders = (fresh ? boxes ?? [] : box ? [box] : []).flatMap((x) => x.sendAs.map((address) => ({ mailbox: x.id, name: address.name, email: address.email }))), sender = `${one.body.mailbox} ${from}`;
   const saved = one.draft?.savedAt, words = typing || state === 'saving' ? (isBlank(one) && !typing ? 'Nothing to save yet' : 'Saving') : state === 'saved' ? (saved && !isBlank(one) ? `Saved ${dayDiff(saved) === 0 ? clock(saved) : when(saved)}` : 'Nothing to save yet') : state === 'here' ? 'Saved on this device' : 'Not saved', wrong = state === 'not' && !typing;
-  const savedLine = <span className="saved" data-wrong={wrong || undefined}>{words}<span className="sr-only" role="status">{state === 'here' || wrong ? words : ''}</span></span>;
+  const savedLine = <span className="saved" data-wrong={wrong || undefined}>{words}</span>;
   const names = (all: Address[]) => all.map(nameOf).join(', '), short = box && (box.shared || box.sendAs.length > 1) ? `, from ${box.shared ? `${from.split('@')[0]}@` : from}` : '';
-  const who = <button type="button" className="who-line" data-tip="Change who gets this" onClick={() => { setCopies(cc.length + bcc.length > 0); setBlind(bcc.length > 0); setFocus(true); setFull(true); }}><span className="quiet">to</span> {names(to)}{cc.length > 0 && <><span className="quiet">, cc</span> {names(cc)}</>}{bcc.length > 0 && <><span className="quiet">, bcc</span> {names(bcc)}</>}{short && <span className="quiet">{short}</span>}<span className="sr-only">. Change</span></button>;
-  const kinds = (): MenuItem[] => (['reply', 'all', 'forward'] as const).map((kind) => ({ label: TITLES[kind], on: mode === kind, run: () => { if (kind === mode || !thread) return; keep(); turnInto(id, kind, thread); const next = mail.drafts.all.get(id)!.body; setFull(kind === 'forward'); setFocus(kind === 'forward'); setCopies((next.cc ?? []).length > 0); setBlind(false); setStop(null); } }));
+  const who = <button type="button" className="who-line" data-tip="Change who gets this" onClick={() => { setCopies(cc.length + bcc.length > 0); setBlind(bcc.length > 0); setFocus((n) => n + 1); setFull(true); }}><span className="quiet">to</span> {names(to)}{cc.length > 0 && <><span className="quiet">, cc</span> {names(cc)}</>}{bcc.length > 0 && <><span className="quiet">, bcc</span> {names(bcc)}</>}{short && <span className="quiet">{short}</span>}<span className="sr-only">. Change</span></button>;
+  const kinds = (): MenuItem[] => (['reply', 'all', 'forward'] as const).map((kind) => ({ label: TITLES[kind], on: mode === kind, run: () => { if (kind === mode || !thread) return; keep(); turnInto(id, kind, thread); const next = mail.drafts.all.get(id)!.body; setFull(kind === 'forward'); if (kind === 'forward') setFocus((n) => n + 1); setCopies((next.cc ?? []).length > 0); setBlind(false); setStop(null); } }));
   const kind = thread && mode !== 'new' ? <MenuButton label="Kind of answer" items={kinds} className="mode-button">{TITLES[mode]}<ChevronDown size={12} aria-hidden="true" /></MenuButton> : TITLES[mode];
   const sendButton = <span className="split"><button type="button" className="btn primary" data-tip="Send" data-keys={`${MOD} Enter`} onClick={() => go()}><Send size={14} aria-hidden="true" />Send</button><button type="button" ref={later} className="btn primary split-more" aria-label="Send later" aria-haspopup="dialog" data-tip="Send later" data-keys={`${MOD} Shift Enter`} onClick={pickTime}>{phone ? <Clock size={16} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}</button></span>;
   const own = box?.signature.trim() ? box.signature : '';
-  const people = (line: 'to' | 'cc' | 'bcc', label: string, value: Address[]) => <People label={label} value={value} others={[...to, ...cc, ...bcc].filter((x) => !value.includes(x))} focus={focus && line === 'to'} onChange={(next) => write({ [line]: next })} />;
+  const people = (line: 'to' | 'cc' | 'bcc', label: string, value: Address[]) => <People label={label} value={value} others={[...to, ...cc, ...bcc].filter((x) => !value.includes(x))} focus={line === 'to' ? focus : 0} onChange={(next) => write({ [line]: next })} />;
 
   return (
     <section ref={leaving} className={`composer${fresh ? ' fresh' : ''}`} aria-label={TITLES[mode]} onKeyDown={keys}
@@ -193,7 +197,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
         <IconButton icon={Trash2} size={phone ? 20 : 15} label="Delete this draft" onClick={() => { keep(); discard(id); }} />{!phone && sendButton}
       </div>
       {drop && <p className="drop">Let go to attach</p>}
-      {!up && <span className="sr-only" role="status">You are offline. What you write is kept on this device.</span>}
+      <span className="sr-only" role="status">{state === 'here' || wrong ? words : ''}</span>
     </section>
   );
 }
