@@ -116,7 +116,8 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
     },
     dropSendAs({ who, params: { id, email } }) {
       const { sendAs } = row(id), one = sendAs.find((address) => same(address.email, email));
-      if (!one) throw notFound();
+      // Taken away already: that is what was wanted.
+      if (!one) return shown(who, id);
       if (one.from === 'provider') throw new Refusal(409, 'provider-decides', 'This address comes from your mail provider.', 'Take it away there.');
       change(id, { sendAs: sendAs.filter((address) => address !== one) });
       ours(id, one.email, false);

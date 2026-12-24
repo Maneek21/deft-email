@@ -84,7 +84,8 @@ test('addresses to send from are added by hand where the provider has no list, a
   expect((await drop('maya@one.example')).body.error.code).toBe('provider-decides');
   expect((await drop('old@maya.example')).body.sendAs.length).toBe(1);
   expect(one.store.mail(id).list({ list: 'inbox', limit: 1 })[0]).toMatchObject({ group: 'needs', people: [{ me: false }] });
-  expect((await drop('old@maya.example')).status).toBe(404);
+  // Once more changes nothing.
+  expect((await drop('old@maya.example')).body.sendAs.length).toBe(1);
   const listed = one.connect('u_maya', 'maya@two.example', { sendAs: [{ name: 'Maya', email: 'maya@two.example' }, { name: 'Studio', email: 'hello@two.example' }] });
   await one.live(listed.id);
   expect((await maya.ask('addSendAs', { params: { id: listed.id }, in: { address: { name: '', email: 'new@two.example' } } })).body.error.code).toBe('provider-decides');
