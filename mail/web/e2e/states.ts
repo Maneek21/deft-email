@@ -1,0 +1,67 @@
+import { expect, type Page } from '@playwright/test';
+import { isPhone, openRow, row, turn } from './page.ts';
+
+export type State = { name: string; query?: string; on?: 'desk' | 'phone'; size?: { width: number; height: number }; go?: (page: Page) => Promise<void> };
+const press = (...keys: string[]) => async (page: Page) => { for (const key of keys) await page.keyboard.press(key); };
+const thread = (id: string, then?: (page: Page) => Promise<void>) => async (page: Page) => { await openRow(page, id); await then?.(page); };
+const more = (name: string) => async (page: Page) => { await page.getByRole('button', { name: 'More', exact: true }).last().click(); await page.getByRole('menuitem', { name }).click(); };
+
+/** Every state a person can come to. Pictures and the accessibility check both walk through them. */
+export const STATES: State[] = [
+  { name: '01-inbox' },
+  { name: '02-thread', go: thread('proof') },
+  { name: '03-thread-long', go: thread('home') },
+  { name: '04-thread-unfolded', on: 'desk', go: thread('home', press(';')) },
+  { name: '05-quoted', go: thread('home', async (page) => { await page.getByRole('button', { name: 'Show quoted text' }).click(); }) },
+  { name: '06-invitation', go: thread('walk') },
+  { name: '07-invitation-answered', go: thread('walk', async (page) => { await page.getByRole('button', { name: 'Maybe' }).click(); }) },
+  { name: '08-mail-with-looks', go: thread('gutter') },
+  { name: '09-pictures-shown', go: thread('gutter', async (page) => { await page.getByRole('button', { name: 'Show pictures' }).click(); await page.waitForTimeout(300); }) },
+  { name: '10-own-picture', go: thread('lena') },
+  { name: '11-sender-warning', go: thread('bank') },
+  { name: '12-leave-list', go: thread('gutter', async (page) => { await page.getByRole('button', { name: 'Unsubscribe' }).click(); }) },
+  { name: '13-file', go: thread('home', async (page) => { await page.locator('.folded button').last().click(); await page.getByRole('button', { name: /homepage-round-3/ }).click(); await expect(page.locator('.files-stage img')).toBeVisible(); }) },
+  { name: '14-not-sent', go: thread('labels') },
+  { name: '15-chosen', go: async (page) => { if (isPhone(page)) { await row(page, 'po').locator('[data-main]').click({ delay: 600 }); await row(page, 'lead').locator('[data-main]').click(); } else await press('j', 'x', 'Shift+J', 'Shift+J')(page); } },
+  { name: '16-row-hover', on: 'desk', go: async (page) => { await row(page, 'lead').hover(); } },
+  { name: '17-snooze', go: thread('proof', async (page) => { await page.getByRole('button', { name: 'Snooze' }).last().click(); }) },
+  { name: '18-move', on: 'desk', go: thread('proof', press('v')) },
+  { name: '19-label', on: 'desk', go: thread('proof', press('l')) },
+  { name: '20-more', go: thread('proof', async (page) => { await page.getByRole('button', { name: 'More', exact: true }).last().click(); }) },
+  { name: '21-undo', go: async (page) => { if (isPhone(page)) { await openRow(page, 'proof'); await page.getByRole('button', { name: 'Archive' }).click(); } else await press('j', 'e')(page); await expect(page.locator('.toast')).toBeVisible(); } },
+  { name: '22-task', go: thread('home', async (page) => { await page.getByRole('button', { name: isPhone(page) ? 'Task' : 'Make a task' }).first().click(); }) },
+  { name: '23-save', go: thread('home', async (page) => { if (isPhone(page)) await more('Save to Knowledge')(page); else await press('Shift+S')(page); }) },
+  { name: '24-commands', on: 'desk', go: press('Control+k') },
+  { name: '25-commands-typed', on: 'desk', go: async (page) => { await press('Control+k')(page); await page.keyboard.type('in'); } },
+  { name: '26-keyboard-map', on: 'desk', go: press('?') },
+  { name: '27-details', on: 'phone', go: thread('home', async (page) => { await page.getByRole('button', { name: 'Show details' }).click(); await expect(page.getByText('messages from them')).toBeVisible(); }) },
+  { name: '28-places', go: async (page) => { if (isPhone(page)) await page.getByRole('button', { name: 'Places' }).click(); else await page.getByRole('button', { name: /places and mailboxes/ }).click(); } },
+  { name: '29-mailboxes', on: 'phone', go: async (page) => { await page.getByRole('button', { name: /change mailbox/ }).click(); } },
+  { name: '30-one-mailbox', on: 'desk', go: press('3') },
+  { name: '31-menu-wide', on: 'desk', size: { width: 1440, height: 900 }, go: async (page) => { await page.getByRole('button', { name: 'Wide menu' }).click(); await openRow(page, 'home'); } },
+  { name: '32-label-list', on: 'desk', size: { width: 1440, height: 900 }, go: async (page) => { await page.getByRole('button', { name: 'Wide menu' }).click(); await page.getByRole('button', { name: /^Clients/ }).click(); } },
+  { name: '33-snoozed', go: async (page) => { if (isPhone(page)) { await page.getByRole('button', { name: 'Places' }).click(); await page.getByRole('button', { name: /^Snoozed/ }).click(); } else await press('g', 'b')(page); await expect(row(page, 'snooze1')).toBeVisible(); } },
+  { name: '34-drafts', on: 'desk', go: press('g', 'd') },
+  { name: '35-scheduled', on: 'desk', go: async (page) => { await page.getByRole('button', { name: /^Scheduled/ }).click(); } },
+  { name: '36-nothing-here', on: 'desk', go: async (page) => { await press('g', 'b')(page); await expect(row(page, 'snooze1')).toBeVisible(); await press('Control+a', 'e')(page); await expect(page.getByText('Nothing in Snoozed')).toBeVisible(); } },
+  { name: '37-long-list', query: 'rows=5000', go: async (page) => { await page.locator('.rows').evaluate((el) => { el.scrollTop = 9000; }); await page.waitForTimeout(300); } },
+  { name: '38-offline', go: async (page) => { await turn(page, 'offline', true); await expect(page.getByText('You are offline.').or(page.getByText('Email does not answer.'))).toBeVisible(); } },
+  { name: '39-mailbox-signed-out', query: 'state=expired' },
+  { name: '40-mailbox-trouble', on: 'desk', query: 'state=trouble' },
+  { name: '41-first-fill', query: 'state=filling&steps=5', go: async (page) => { await expect(page.getByText('Newest first')).toBeVisible(); await page.waitForTimeout(1500); } },
+  { name: '42-empty', query: 'state=empty', go: async (page) => { await expect(page.getByText('Your inbox is empty')).toBeVisible(); } },
+  { name: '43-new-mail', go: async (page) => { await page.locator('.rows').evaluate((el) => { el.scrollTop = 300; }); await page.waitForTimeout(100); await turn(page, 'arrive'); await expect(page.getByRole('button', { name: '1 new' })).toBeVisible(); } },
+  { name: '44-colleague-writes', query: 'state=writing', go: thread('po', async (page) => { await expect(page.getByText('writing a reply')).toBeVisible(); }) },
+  { name: '45-refused-change', go: async (page) => { await page.evaluate(() => { window.standIn.refuseNext = { text: 'Accounts is read only for you.', fix: 'Ask Tomás for more.' }; }); if (isPhone(page)) { await openRow(page, 'po'); await page.getByRole('button', { name: 'Archive' }).click(); } else await press('j', 'e')(page); await expect(page.getByText('Accounts is read only')).toBeVisible(); } },
+  { name: '46-restored', go: async (page) => { await turn(page, 'offline', true); await page.waitForTimeout(150); await page.evaluate(() => document.querySelector<HTMLElement>('.row[data-row="po"] [data-main]')!.click()); await page.waitForTimeout(200); if (isPhone(page)) await page.getByRole('button', { name: 'Archive' }).click(); else await page.keyboard.press('e'); await turn(page, 'restore'); await turn(page, 'offline', false); await expect(page.getByText('brought back from a backup')).toBeVisible({ timeout: 40_000 }); } },
+  { name: '47-text-not-here', go: async (page) => { await turn(page, 'offline', true); await page.evaluate(() => { location.hash = '#/t/arch4'; }); await expect(page.getByText('is not on this device')).toBeVisible(); } },
+  { name: '48-defty', query: 'defty', go: thread('home', async (page) => { await page.getByRole('button', { name: 'Ask Defty' }).click(); await page.getByRole('button', { name: 'What was agreed?' }).click(); await expect(page.getByText('You asked')).toBeVisible(); }) },
+  { name: '49-sign-in', query: 'state=signed-out', go: async (page) => { await expect(page.getByRole('button', { name: 'Sign in with Deft' })).toBeVisible(); } },
+  { name: '50-session-ended', go: async (page) => { await page.waitForTimeout(300); await turn(page, 'signOutAll', 'ended'); await expect(page.getByText('Welcome back, Ines')).toBeVisible(); } },
+  { name: '51-refused-by-deft', go: async (page) => { await page.waitForTimeout(300); await turn(page, 'signOutAll', 'refused'); await expect(page.getByText('You cannot use Email here any more')).toBeVisible(); } },
+  { name: '52-sign-out', on: 'desk', go: async (page) => { await turn(page, 'offline', true); await page.waitForTimeout(150); await press('j', 'e')(page); await page.getByRole('button', { name: /more options/ }).click(); await page.getByRole('menuitem', { name: 'Sign out' }).click(); } },
+  { name: '53-one-column', on: 'desk', size: { width: 760, height: 800 }, go: thread('home') },
+  { name: '54-small-phone', on: 'phone', size: { width: 320, height: 640 }, go: thread('home') },
+  { name: '55-small-phone-list', on: 'phone', size: { width: 320, height: 640 } },
+];
+export const fits = (state: State, phone: boolean) => !state.on || (state.on === 'phone') === phone;

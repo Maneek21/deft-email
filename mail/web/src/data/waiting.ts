@@ -1,0 +1,22 @@
+/** What a person pressed and the server has not answered yet. It is kept in the local copy, goes out one after the other, and survives a reload. */
+import type { In, Name, Out, Places } from './routes.ts';
+import type { Before, Do, Seen } from './rows.ts';
+
+/** What may wait besides changes to threads and sending. Each carries its own key, so that twice is once. */
+export type Later = 'addNote' | 'block' | 'answerInvite' | 'unsubscribe' | 'makeTask' | 'makePage' | 'keepFile' | 'makeEvent' | 'askDefty' | 'settle';
+export type LaterAsk = { [K in Later]: { name: K; at: Places<K>; in: In<K> } }[Later];
+export type Pressed =
+  | { is: 'act'; id: string; do: Do; threads: Seen[] }
+  /** Takes back an action that the server already has. `back` is how the rows were. */
+  | { is: 'undo'; id: string; back: Record<string, Before> }
+  | { is: 'ask'; ask: LaterAsk; thread: string | null }
+  | { is: 'send'; draft: string; key: string; goAt: number | null; sure: boolean; seen: number | null };
+export type Waiting = {
+  /** The order, also over two pages of the same person. */
+  n: number;
+  /** The server's number when the person pressed. It never changes, also not after a new sign-in. */
+  server: string; at: number; offline: boolean; what: Pressed;
+};
+/** Things that leave as mail. After a restore from a backup nobody knows whether they went. */
+export const sends = (one: Waiting) => one.what.is === 'send' || (one.what.is === 'ask' && ['answerInvite', 'unsubscribe', 'settle'].includes(one.what.ask.name));
+export type Answer<K extends Name> = Out<K>;

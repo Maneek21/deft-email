@@ -1,0 +1,14 @@
+/** The client in a browser, on made-up mail: `npx playwright test -c web/playwright.config.ts`. The tests bring their own site, see e2e/page.ts. */
+import { defineConfig } from '@playwright/test';
+import { join } from 'node:path';
+
+const desk = { browserName: 'chromium', viewport: { width: 1280, height: 800 } } as const, phone = { browserName: 'chromium', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } as const;
+export default defineConfig({
+  testDir: join(import.meta.dirname, 'e2e'), testMatch: '*.e2e.ts', outputDir: join(import.meta.dirname, '../test-results/web'),
+  forbidOnly: !!process.env.CI, fullyParallel: true, workers: 4, reporter: 'list', timeout: 20_000, expect: { timeout: 4000 }, use: { actionTimeout: 5000 },
+  projects: [
+    { name: 'desk', use: desk, testIgnore: '*speed*' }, { name: 'phone', use: phone, testIgnore: '*speed*' },
+    // Alone, and after the others: a busy machine would be measured, not the page.
+    { name: 'speed', use: desk, testMatch: '*speed*', dependencies: ['desk', 'phone'], workers: 1 },
+  ],
+});
