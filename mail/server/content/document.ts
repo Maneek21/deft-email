@@ -37,9 +37,10 @@ p{margin:0 0 1em}p:last-child{margin-bottom:0}
 blockquote{margin:0 0 0 .6em;padding-left:.8em;border-left:2px solid #9a988f}
 pre{white-space:pre-wrap}
 table{max-width:100%;font-size:inherit}
-img{max-width:100%}
+img{max-width:100%;box-sizing:border-box}
 img:not([src]):not([alt=""]){display:inline-block;padding:2px 6px;border:1px dashed #9a988f;font-size:12px;height:auto}
-@media (max-width:600px){table{max-width:100%!important;min-width:0!important;table-layout:auto!important}td,th,div,p,center,section{max-width:100%!important;min-width:0!important}img{max-width:100%!important;height:auto!important}}
+@media (max-width:600px){table{max-width:100%!important;min-width:0!important;table-layout:auto!important}td,th,div,p,center,section{max-width:100%!important;min-width:0!important;box-sizing:border-box!important}
+:is(table,td,th,col):is([width],[style*="width:"]):not([width$="%"],[style*="%"]){width:auto!important}img{max-width:100%!important;height:auto!important}}
 </style></head><body style="${BARE}"><div id="mail" style="${WRAP}">${withAddresses(breakLongWords(mail.html), mail.files ?? {}, mail.pictures ?? {})}</div></body></html>`;
 }
 
