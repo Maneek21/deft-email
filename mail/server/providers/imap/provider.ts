@@ -173,6 +173,8 @@ export class ImapProvider implements MailProvider {
   }
 
   get(refs: Ref[], signal: AbortSignal): Promise<RemoteMessage[]> {
+    // Somebody opens this mail: the server is asked for it anew, whatever happened before.
+    if (refs.length === 1) this.#lines.suspects.forget(` ${refs[0]}`);
     return this.#lines.use('front', signal, async (line) => {
       const boxes = await readBoxes(line), found = new Map<Ref, RemoteMessage>();
       const at = refs.flatMap((ref) => { try { return [{ ref, ...readRef(ref) }]; } catch { return []; } });

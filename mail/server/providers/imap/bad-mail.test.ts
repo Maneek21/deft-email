@@ -1,10 +1,11 @@
+import { execFileSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { RemoteMessage } from '../provider.ts';
 import { SlowDown } from '../provider.ts';
 import { ImapProvider } from './provider.ts';
 import { fakeImap, type FakeImap, type Letter } from './test/fake-imap.ts';
-import { messageId, mime } from './test/other.ts';
-import { HOST, testNet } from './test/rig.ts';
+import { messageId, mime, otherClient, provide } from './test/other.ts';
+import { HOST, mailServers, realServers, testNet } from './test/rig.ts';
 
 const never = new AbortController().signal, ALL = '[Gmail]/All Mail';
 let gmail: FakeImap, provider: ImapProvider;
@@ -16,19 +17,19 @@ const ago = (days: number) => new Date(Math.floor(Date.now() / 1000) * 1000 - da
 const ref = (letter: Letter) => `${gmail.folders.get(ALL)!.validity}:${gmail.uid(ALL, letter)}:${ALL}`;
 const TEXT = /BODY\.PEEK\[\]/, HEAD = /BODY\.PEEK\[HEADER/, CONTENT = /BODY\.PEEK\[/, ANY = /./;
 /** Which mails are damaged, and what the server cannot give of them. */
-const damage = (letters: Letter[], what: RegExp, how: 'no' | 'stop' | 'silent' = 'no') => { gmail.sick = (one, asked) => letters.includes(one) && what.test(asked.replace(/^\S+ UID FETCH \S+ /, '')) ? how : null; };
+const damage = (letters: Letter[], what: RegExp, how: 'no' | 'stop' | 'silent' | 'cut' = 'no') => { gmail.sick = (one, asked) => letters.includes(one) && what.test(asked.replace(/^\S+ UID FETCH \S+ /, '')) ? how : null; };
 const add = (count: number) => Array.from({ length: count }, (_, i) => gmail.add(mime(`m${i + 1}`), { at: ago(i + 1), flags: i === 1 ? ['\\Flagged'] : [] }));
 const short = (one: RemoteMessage) => `${one.raw ? 'whole' : one.headers!.length ? 'head' : 'bare'}${one.raw || one.headers!.length ? ` ${messageId(one)}` : ''}`;
 const page = async () => (await provider.page(null, 50, never)).messages;
 
 describe('a mail that the server cannot give', () => {
-  it.each(['no', 'stop', 'silent'] as const)('comes with its head when its text does not (%s), and the others come whole', async (how) => {
+  it.each(['no', 'stop', 'silent', 'cut'] as const)('comes with its head when its text does not (%s), and the others come whole', async (how) => {
     const [, bad] = add(4);
     damage([bad!], TEXT, how);
     expect((await page()).map(short)).toEqual(['whole <m1@far.example>', 'head <m2@far.example>', 'whole <m3@far.example>', 'whole <m4@far.example>']);
   });
 
-  it.each(['no', 'stop', 'silent'] as const)('comes with what is known when its head does not come either (%s), and nothing is made up', async (how) => {
+  it.each(['no', 'stop', 'silent', 'cut'] as const)('comes with what is known when its head does not come either (%s), and nothing is made up', async (how) => {
     const [, bad] = add(3);
     damage([bad!], CONTENT, how);
     const [, message] = await page();
@@ -91,7 +92,7 @@ describe('a mail that the server cannot give', () => {
   it('is named when everything is compared, so that nobody takes it for gone', async () => {
     const [, bad] = add(3);
     await page();
-    for (const how of ['no', 'stop', 'silent'] as const) {
+    for (const how of ['no', 'stop', 'silent', 'cut'] as const) {
       damage([bad!], ANY, how);
       const all = [];
       for await (const some of provider.all(never)) all.push(...some);
@@ -114,6 +115,37 @@ describe('a mail that the server cannot give', () => {
     gmail.relabel(first!, () => first!.labels.add('\\Sent'));
     gmail.relabel(bad!, () => bad!.labels.add('\\Sent'));
     expect(await provider.findSent({ operation: 'none', messageId: '<m1@far.example>' }, 0, never)).toEqual({ is: 'found', ref: ref(first!) });
+  });
+});
+
+describe('a server that cuts the line at a mail it cannot read', () => {
+  it('stops at none of several, in a page and in a look, and does not begin again for the others', async () => {
+    const letters = add(60), bad = [letters[7]!, letters[8]!, letters[40]!];
+    damage(bad, CONTENT, 'cut');
+    // The first tries may not be enough for three of them. What was learned is kept.
+    const patient = async <T>(work: () => Promise<T>): Promise<T> => { for (let i = 0; ; i++) try { return await work(); } catch (error) { if (i === 3 || (error as { code?: string }).code !== 'line') throw error; } };
+    const messages = (await patient(() => provider.page(null, 60, never))).messages;
+    expect(messages.map((one) => short(one).split(' ')[0])).toEqual(letters.map((one) => bad.includes(one) ? 'bare' : 'whole'));
+    const { state } = await provider.changes(null, never), fresh = [1, 2, 3].map((n) => gmail.add(mime(`new${n}`)));
+    damage([...bad, fresh[1]!], TEXT, 'cut');
+    expect((await patient(() => provider.changes(state, never))).changes.map((one) => one.is === 'new' && short(one.message))).toEqual(['whole <new1@far.example>', 'head <new2@far.example>', 'whole <new3@far.example>']);
+  });
+  it('is still moved and marked', async () => {
+    const letters = add(3), refs = letters.map(ref);
+    damage([letters[1]!], CONTENT, 'cut');
+    expect((await provider.apply(refs, { unread: false, place: 'bin' }, never)).map((one) => one.ok)).toEqual([true, true, true]);
+    expect(letters.map((one) => one.area)).toEqual(['bin', 'bin', 'bin']);
+  });
+  it('is asked again when somebody opens the mail, and when it had trouble with all of them', async () => {
+    const letters = add(4);
+    damage([letters[1]!], TEXT, 'cut');
+    expect((await page()).map((one) => short(one).split(' ')[0])).toEqual(['whole', 'head', 'whole', 'whole']);
+    gmail.sick = null;
+    expect((await provider.get([ref(letters[1]!)], never)).map(short)).toEqual(['whole <m2@far.example>']);
+    damage(letters, CONTENT, 'cut');
+    for (let i = 0; i < 3; i++) await expect(page()).rejects.toMatchObject({ code: expect.stringMatching(/line|refused/) });
+    gmail.sick = null;
+    expect((await page()).filter((one) => one.raw)).toHaveLength(4);
   });
 });
 
@@ -151,6 +183,22 @@ describe('a no of the server', () => {
     no = false;
     expect(await provider.apply(refs, { starred: true }, never)).toEqual(refs.map((one) => ({ ref: one, newRef: null, ok: false, text: 'This folder does not keep stars.' })));
     expect((await provider.apply(refs, { unread: false }, never)).map((one) => one.ok)).toEqual([true, true]);
+  });
+});
+
+describe.skipIf(!realServers)('a damaged mail on a real server', () => {
+  it.each([['may not be read', 'chown root "$F"; chmod 000 "$F"'], ['was cut short', 'head -c 100 "$F" > "$F.x"; mv "$F.x" "$F"; chown mail "$F"'], ['is empty', ': > "$F"']])('does not stop the others when its file %s', async (_, how) => {
+    const mail = await mailServers(), other = await otherClient(mail), real = provide(mail, { times: { recheck: 0 } });
+    try {
+      const { state } = await real.changes(null, never);
+      for (const id of ['a', 'b', 'c']) await other.append('INBOX', mime(id, { size: 3000 }), []);
+      execFileSync('sh', ['-c', `F=$(grep -rl 'letter b' ${mail.dir}/home/ana/mail | grep -v dovecot); test -f "$F"; ${how}`]);
+      const seen = (messages: RemoteMessage[]) => messages.map((one) => one.raw ? messageId(one) : 'not whole').sort();
+      expect(seen((await real.changes(state, never)).changes.flatMap((one) => one.is === 'new' ? [one.message] : []))).toEqual(['<a@far.example>', '<c@far.example>', 'not whole']);
+      const { messages } = await real.page(null, 10, never);
+      expect(seen(messages)).toEqual(['<a@far.example>', '<c@far.example>', 'not whole']);
+      expect((await real.apply(messages.map((one) => one.ref), { starred: true }, never)).map((one) => one.ok)).toEqual([true, true, true]);
+    } finally { await real.close(); await other.logout().catch(() => {}); await mail.stop(); }
   });
 });
 

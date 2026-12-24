@@ -4,6 +4,7 @@
  */
 import { ImapFlow, type MailboxObject } from 'imapflow';
 import { addressesOf, target, within, type Net, type Server } from './net.ts';
+import { share, Suspects } from './suspects.ts';
 import { inWords, refused, Trouble } from './words.ts';
 
 export type Imap = { server: Server; user: string; password: string; net: Net; /** For tests: how long a silent server is waited for. */ silenceMs?: number };
@@ -45,7 +46,7 @@ export async function openLine(imap: Imap, signal: AbortSignal, options: { silen
 }
 
 /** The socket dies a moment before the library says that the line is closed. In that moment every command fails, and it is not the server that refuses. */
-const alive = (line: ImapFlow) => line.usable && !line.isClosed && (line as { socket?: { destroyed?: boolean } | false }).socket !== false && !(line as { socket?: { destroyed?: boolean } }).socket?.destroyed;
+export const alive = (line: ImapFlow) => line.usable && !line.isClosed && (line as { socket?: { destroyed?: boolean } | false }).socket !== false && !(line as { socket?: { destroyed?: boolean } }).socket?.destroyed;
 
 export class Lines {
   readonly #imap: Imap;
@@ -53,31 +54,36 @@ export class Lines {
   readonly #lanes: Record<Lane, { line: ImapFlow | null; last: Promise<unknown>; usedAt: number }> = {
     front: { line: null, last: Promise.resolve(), usedAt: 0 }, back: { line: null, last: Promise.resolve(), usedAt: 0 },
   };
+  /** What was asked for when a line broke, for all lines of this mailbox. */
+  readonly suspects = new Suspects();
   /** Called with each new line, before its first work. */
   onOpen: (line: ImapFlow) => void = () => {};
   constructor(imap: Imap) { this.#imap = imap; }
 
   /**
-   * Does one piece of work on a lane. When a line that was opened earlier turns out to be dead, the work is done again on a new one.
+   * Does one piece of work on a lane. When a line that was opened earlier turns out to be dead, the work is done again on a new one. So it is when a line broke while messages
+   * were asked for: the next try asks in another way, and finds the one the server cannot read.
    * That is only for work that may be done twice (`again`). For the rest the line is tried first.
    */
   async use<T>(lane: Lane, signal: AbortSignal, work: (line: ImapFlow) => Promise<T>, again = true): Promise<T> {
     const place = this.#lanes[lane], stop = AbortSignal.any([signal, this.#stop.signal]);
     const turn = place.last.then(async () => {
+      const began = Date.now();
       for (let round = 0; ; round++) {
         stop.throwIfAborted();
         const used = place.line && alive(place.line) ? place.line : null;
         if (used && !again && Date.now() - place.usedAt > 5000) await within(10_000, used.noop(), stop).catch(() => used.close());
         const old = used && alive(used);
         const line = old ? used : place.line = await openLine(this.#imap, stop);
-        if (!old) this.onOpen(line);
+        if (!old) { share(line, this.suspects); this.onOpen(line); }
         try {
           return await untilStopped(line, stop, work(line));
         } catch (error) {
           stop.throwIfAborted();
           const words = inWords(error, 'imap', this.#imap.server.host), broken = !alive(line) || (words instanceof Trouble && ['line', 'not-reached'].includes(words.code));
           if (broken) line.close();
-          if (broken && old && again && round === 0) continue;
+          const learned = broken && this.suspects.broke(line);
+          if (again && ((broken && old && round === 0) || (learned && round < 12 && Date.now() - began < 60_000))) continue;
           throw words;
         } finally { place.usedAt = Date.now(); }
       }

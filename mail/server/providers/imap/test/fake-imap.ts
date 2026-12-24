@@ -15,8 +15,8 @@ export type FakeImap = {
   port: number; letters: Letter[]; folders: Map<string, Folder>; heard: string[]; live: number; most: number;
   /** Answer `true` when the command was dealt with. */
   script: ((heard: Heard) => boolean | void) | null; greeting: string | null; login: string | null; slowMs: number; labelsHidden: boolean;
-  /** A mail that cannot be given: `no` gives the others and then refuses, as Gmail does. `stop` refuses at once and gives nothing after it. `silent` leaves it out. `what` is the list of things asked for. */
-  sick: ((letter: Letter, what: string) => 'no' | 'stop' | 'silent' | null) | null;
+  /** A mail that cannot be given: `no` gives the others and then refuses, as Gmail does. `stop` refuses at once and gives nothing after it. `silent` leaves it out. `cut` cuts the line, as Dovecot does. `what` is the list of things asked for. */
+  sick: ((letter: Letter, what: string) => 'no' | 'stop' | 'silent' | 'cut' | null) | null;
   /** The marks a folder keeps. */
   flags: string;
   /** What it names as its abilities, and its answer to ENABLE. Null: only OK. */
@@ -150,6 +150,7 @@ export async function fakeImap(labels: string[] = []): Promise<FakeImap> {
           for (const [uid, one] of some) {
             if (one.modseq <= since) continue;
             const how = it.sick?.(one, items) ?? null;
+            if (how === 'cut') return cut();
             if (how) { refused ||= how !== 'silent'; if (how === 'stop') break; continue; }
             const parts = [`UID ${uid}`, ...(counted ? [`MODSEQ (${one.modseq})`] : []), `X-GM-MSGID ${one.id}`];
             if (/\bFLAGS\b/.test(items)) parts.push(`FLAGS (${[...one.flags].join(' ')})`);
