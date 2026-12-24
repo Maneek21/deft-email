@@ -195,8 +195,8 @@ test('a file: Deft is asked for one more permission, and the person comes back t
   expect(new URL(page.url()).searchParams.get('scope')).toContain('write:workspace');
   // Deft's own page says no: nothing was saved, nobody is signed out, and the file is open as before.
   await page.goto(`${url}/signed-in?error=access_denied&state=${new URL(page.url()).searchParams.get('state')}`);
-  await expect(toasts(page)).toContainText('Deft did not give the permission.');
-  await expect(files).toBeVisible();
+  await expect(files.getByRole('alert')).toContainText('Deft did not give the permission. Nothing was saved.');
+  await expect(toasts(page)).not.toContainText('Deft');
   await expect(page).toHaveURL(`${url}/`);
   // And now it says yes.
   await ask();

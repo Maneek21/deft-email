@@ -6,9 +6,9 @@ import type { Kind } from './rows.ts';
 
 /**
  * Who sees it, as Deft's own rules have it. Every member sees every project and its tasks, a guest only the projects of their rooms.
- * A page for the whole workspace is not shown to guests. A page, a file or an event of one person is seen by that person alone.
+ * A page for the whole workspace is not shown to guests. A page or an event of one person is seen by that person alone. A person can let others into their own drive.
  */
-export const seenBy = { project: (workspace: string) => `Everyone in ${workspace}, and guests of the project`, team: (workspace: string) => `Everyone in ${workspace}, but no guests`, me: 'Only you' };
+export const seenBy = { project: (workspace: string) => `Everyone in ${workspace}, and guests of the project`, team: (workspace: string) => `Everyone in ${workspace}, but no guests`, me: 'Only you', drive: 'You, and people you share your drive with' };
 
 const STATUS: Record<string, string> = { backlog: 'Backlog', todo: 'To do', in_progress: 'In progress', in_review: 'In review', done: 'Done', cancelled: 'Cancelled' };
 export const statusOf = (said: unknown): string => STATUS[String(said)] ?? String(said ?? '');
@@ -36,6 +36,9 @@ export const squeezed = (text: string) => text.replace(/\s+/g, ' ').trim();
 /** A day in Deft has no hour. Here it is noon, so that it is the same day nearly everywhere. */
 export const dayOf = (time: number) => new Date(time).toISOString().slice(0, 10);
 export const noonOf = (due: unknown): number | null => { const at = typeof due === 'string' ? Date.parse(`${due.slice(0, 10)}T12:00:00Z`) : NaN; return Number.isNaN(at) ? null : at; };
+
+/** Deft gives some times without their zone, "2026-12-24 21:50:27.123". They are UTC, wherever this server stands. NaN when it is no time. */
+export const momentOf = (said: string) => Date.parse(/(z|[+-]\d\d(:?\d\d)?)$/i.test(said) || said.length <= 10 ? said : `${said.replace(' ', 'T')}Z`);
 
 const KNOWN: [RegExp, string, string][] = [
   [/project not found|deleted project|project is (archived|deleted)/i, 'This project is not in Deft any more.', 'Choose another one.'],

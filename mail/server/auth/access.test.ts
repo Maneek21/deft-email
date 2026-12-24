@@ -97,7 +97,8 @@ const cases: { [K in keyof Api]: (it: typeof ids & { mailbox: string }) => Kind 
   notes: ({ thread }) => ({ needs: 'read', asking: { params: { id: thread } } }),
   addNote: ({ thread }) => ({ needs: 'read', asking: { params: { id: thread }, in: { key: uuid(), text: 'x', mentions: [] } } }),
   access: ({ mailbox }) => ({ needs: 'read', asking: { params: { id: mailbox } } }),
-  setAccess: ({ mailbox }) => ({ needs: 'manage', asking: { params: { id: mailbox }, in: { people: [] } } }),
+  // Who has access already keeps it, for the cases after this one.
+  setAccess: ({ mailbox }) => ({ needs: 'manage', asking: { params: { id: mailbox }, in: { people: mailbox === shared ? [{ id: 'u_reader', may: 'read' }, { id: 'u_replier', may: 'reply' }, { id: 'u_manager', may: 'manage' }] : [] } } }),
   writing: ({ thread }) => ({ needs: 'reply', asking: { params: { id: thread }, in: { on: true } } }),
   agents: () => ({ needs: 'anyone', asking: {} }),
   newAgent: ({ mailbox }) => ({ needs: 'manage', asking: { in: { name: 'x', mailboxes: [mailbox], may: ['read'] } } }),

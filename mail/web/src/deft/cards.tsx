@@ -83,7 +83,7 @@ export function SaveCard({ id, picked, kept }: { id: string; picked?: string; ke
     </form></Dialog>;
 }
 
-export function EventCard({ id, invite, kept }: { id: string; invite?: Invite; kept?: EventDraft }) {
+export function EventCard({ id, invite, kept, told }: { id: string; invite?: Invite; kept?: EventDraft; told?: string }) {
   const row = mail.book.row(id), asks = useMail((m) => m.deft?.eventsAsk ?? false);
   const [it, setIt] = useState<EventDraft>(() => {
     if (kept) return kept;
@@ -108,7 +108,7 @@ export function EventCard({ id, invite, kept }: { id: string; invite?: Invite; k
       <div className="goes"><div className="goes-head"><span>Text of the event</span></div><p className="goes-text">{linkBack(id)}</p></div>
       {wrong && <div className="notice" data-tone="review" role="alert"><p>It ends before it begins.</p></div>}
       <p className="source"><Mail size={14} strokeWidth={1.5} aria-hidden="true" /><span>Who sees it: <strong>Only you</strong>. Nobody is invited.{invite?.repeats && ' Only the first time is saved, without the later ones.'}</span></p>
-      {asks && <div className="notice" data-tone="progress" role="note"><p>{WHY.events}</p></div>}
+      {asks && <div className="notice" data-tone="progress" role={told ? 'alert' : 'note'}><p>{told ?? WHY.events}</p></div>}
       <div className="card-foot"><button type="button" className="btn ghost" onClick={close}>Cancel</button><button type="submit" className="btn primary" disabled={!ready}>{asks ? 'Allow in Deft' : <>Save<Kbd keys={['Enter']} /></>}</button></div>
     </form></Dialog>;
 }
@@ -116,19 +116,19 @@ export function EventCard({ id, invite, kept }: { id: string; invite?: Invite; k
 /** One key for one file, until it is saved: when Deft did not answer and the person presses again, it is still the same wish. */
 const keys = new Map<string, string>();
 /** Under a file: into the person's own drive. The first time it says what Deft must allow. */
-export function useKeepFile(thread: string, message: string, file: { id: string; name: string }) {
+export function useKeepFile(thread: string, message: string, file: { id: string; name: string }, said?: string) {
   const asks = useMail((m) => m.deft?.filesAsk ?? false), waits = useMail((m) => m.waitingFor(thread, 'keepFile').some((one) => one.what.is === 'ask' && one.what.ask.name === 'keepFile' && one.what.ask.in.file === file.id && one.what.ask.in.message === message));
-  const [asking, setAsking] = useState(false);
+  const [told, setTold] = useState(said), [asking, setAsking] = useState(said !== undefined);
   useEffect(() => { void askPlaces(); }, []);
   const keep = async () => {
-    if (asks) { setAsking(true); return; }
+    if (asks) { setTold(undefined); setAsking(true); return; }
     const what = `${message} ${file.id}`, key = keys.get(what) ?? uuid();
     keys.set(what, key);
     const link = await mail.later({ name: 'keepFile', at: { id: thread }, in: { key, message, file: file.id } }, thread);
     if (link) keys.delete(what);
     if (link) toast(`${file.name} is in your drive.`, { action: { label: 'Open', run: () => openInDeft(link.url) } });
   };
-  return { keep, waits, asking: asking && asks, stop: () => setAsking(false), go: () => void allow('files', { is: 'file', message, file: file.id }) };
+  return { keep, waits, says: told ?? WHY.files, asking: asking && asks, stop: () => setAsking(false), go: () => void allow('files', { is: 'file', message, file: file.id }) };
 }
 /** Deft took the permission back, or never gave it: the person is sent there, and comes back to where they are now. */
 export function allowNow(need: 'files' | 'events'): void {

@@ -503,7 +503,7 @@ export class StandIn {
       return this.once(`task ${key}`, () => this.link('task', id!, title, 'Everyone in Saltmarsh Studio, and guests of the project', who && person(who).name, due && new Date(due).setUTCHours(12, 0, 0, 0)));
     },
     makePage: ({ id }, { key, title, audience }) => this.once(`page ${key}`, () => this.link('page', id!, title, audience === 'me' ? 'Only you' : 'Everyone in Saltmarsh Studio, but no guests')),
-    keepFile: ({ id }, { key, file }) => { this.need('files'); return this.once(`keep ${key}`, () => this.link('file', id!, this.get(id!).messages.flatMap((one) => one.files).find((one) => one.id === file)?.name ?? 'File', 'Only you')); },
+    keepFile: ({ id }, { key, file }) => { this.need('files'); return this.once(`keep ${key}`, () => this.link('file', id!, this.get(id!).messages.flatMap((one) => one.files).find((one) => one.id === file)?.name ?? 'File', 'You, and people you share your drive with')); },
     makeEvent: ({ id }, { key, title, start }) => { this.need('events'); return this.once(`event ${key}`, () => this.link('event', id!, title, 'Only you', null, start)); },
     links: ({ id }) => ({ links: this.links.filter((one) => one.thread === id).reverse() }),
     panel: ({ id }) => {

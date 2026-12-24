@@ -35,16 +35,18 @@ export async function allow(need: Need, over: Over | null = null): Promise<void>
 export function comeBack(state: string | null, problem: { text: string; fix: string | null } | null): void {
   let place: Place | null = null;
   try { place = JSON.parse(sessionStorage.getItem(KEY) ?? 'null') as Place | null; sessionStorage.removeItem(KEY); } catch { /* nothing was kept */ }
-  if (problem) toast(problem.text, { fix: problem.fix });
-  if (!place || !state || place.state !== state || (place.person !== null && place.person !== mail.me?.person.id)) return;
+  const said = problem ? { told: `${problem.text} ${problem.fix ?? ''}`.trim() } : {}, mine = place !== null && state !== null && place.state === state && (place.person === null || place.person === mail.me?.person.id);
+  // In the window that is opened again, not over its buttons.
+  if (problem && !(mine && place?.over)) toast(problem.text, { fix: problem.fix });
+  if (!mine || !place) return;
   const { thread, over } = place;
   if (place.person !== null) goTo(place.where, { box: place.box, label: place.label });
   if (!thread) return;
   show(thread, true);
-  if (over?.is === 'event') set({ overlay: { kind: 'event', id: thread, kept: over.kept } });
+  if (over?.is === 'event') set({ overlay: { kind: 'event', id: thread, kept: over.kept, ...said } });
   if (over?.is === 'file') void mail.open(thread).then(() => {
     const message = mail.threads.get(thread)?.messages.find((one) => one.id === over.message), files = message?.files.filter((one) => !one.inline || one.id === over.file) ?? [], at = files.findIndex((one) => one.id === over.file);
-    if (message && at >= 0 && get().current === thread) set({ overlay: { kind: 'files', files, at, message: message.id, thread } });
+    if (message && at >= 0 && get().current === thread) set({ overlay: { kind: 'files', files, at, message: message.id, thread, ...said } });
   });
 }
 

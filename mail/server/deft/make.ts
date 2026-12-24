@@ -10,7 +10,7 @@ import { notAllowed, notFound, Refusal, type Deps } from '../http.ts';
 import { newId, sha256 } from '../store/cipher.ts';
 import { mailboxOf } from '../store/names.ts';
 import { linkOf, linksWhere, settle, workspaceName, type Kind, type LinkRow, type Stands } from './rows.ts';
-import { asRichText, dayOf, inWords, linkBack, noonOf, seenBy, squeezed, statusOf } from './words.ts';
+import { asRichText, dayOf, inWords, linkBack, momentOf, noonOf, seenBy, squeezed, statusOf } from './words.ts';
 import type { DeftLink } from '../../shared/types.ts';
 
 /** How long a page waits for an answer. The work goes on after that, and the same key asked again finds it. */
@@ -97,7 +97,7 @@ const isKnown = (deps: Deps, kind: Kind, ref: string) => linksWhere(deps, 'l.kin
 type Task = { id: string; title: string; description: string | null; status: string; created_by?: string; created_at: string; due_date: string | null; assignee_name: string | null };
 export const taskStands = (task: Task): Stands => ({ ref: task.id, title: task.title, status: statusOf(task.status), who: task.assignee_name ?? null, due: noonOf(task.due_date) });
 type EventRow = { id: string; title: string; timestamp: string; metadata: { start?: string; end?: string; status?: string } | null };
-export const eventStands = (event: EventRow): Stands => ({ ref: event.id, title: event.title, due: Date.parse(event.metadata?.start ?? event.timestamp) || null });
+export const eventStands = (event: EventRow): Stands => ({ ref: event.id, title: event.title, due: momentOf(event.metadata?.start ?? event.timestamp) || null });
 
 const LOOK: Record<Kind, Lookup> = {
   // The list has no texts, so what has the same title is opened: it must have the same text, and this person must have made it since.
@@ -105,7 +105,7 @@ const LOOK: Record<Kind, Lookup> = {
     const me = deps.auth.person(person.id)!.deftPerson, rows = await given<{ id: string; title: string }[]>(deps, person, 'task_query', { project_id: asked.project, sort: { field: 'updated_at', direction: 'desc' }, limit: 100 });
     for (const { id } of rows.filter((row) => row.title === asked.title && !isKnown(deps, 'task', row.id)).slice(0, 5)) {
       const { task } = await given<{ task: Task }>(deps, person, 'task_get', { task_id: id });
-      if (task.created_by === me && Date.parse(task.created_at) > since - CLOCKS && mark(task.description ?? '') === asked.mark) return taskStands(task);
+      if (task.created_by === me && momentOf(task.created_at) > since - CLOCKS && mark(task.description ?? '') === asked.mark) return taskStands(task);
     }
     return null;
   },
@@ -128,7 +128,7 @@ const LOOK: Record<Kind, Lookup> = {
     const found = await given<{ id: string; type: string; title: string }[]>(deps, person, 'search', { query: asked.back, limit: 20 });
     for (const { id } of found.filter((one) => one.type === 'event' && one.title === asked.title)) {
       const event = await given<EventRow>(deps, person, 'fetch', { id });
-      if (Date.parse(event.metadata?.start ?? '') === asked.start && Date.parse(event.metadata?.end ?? '') === asked.end && !isKnown(deps, 'event', event.id)) return eventStands(event);
+      if (momentOf(event.metadata?.start ?? '') === asked.start && momentOf(event.metadata?.end ?? '') === asked.end && !isKnown(deps, 'event', event.id)) return eventStands(event);
     }
     return null;
   },
@@ -176,17 +176,19 @@ function need({ auth }: Deps, person: Person, kind: 'files' | 'events'): void {
   if (!auth.has(person.id, kind)) throw new Refusal(403, `needs-${kind}`, kind === 'files' ? 'Deft must first allow Email to save files.' : 'Deft must first allow Email to make events.', 'Give the permission in Deft, then try again.');
 }
 
+const noFile = () => new Refusal(404, 'no-file', 'This file is not in the mail.', 'Open the mail again.');
 type Finished = { file: { id: string; name: string } };
 const fileStands = ({ file }: Finished): Stands => ({ ref: file.id, title: file.name });
 export async function keepFile(deps: Deps, who: Who, thread: string, { key, message: id, file: fileId }: Given<'keepFile'>): Promise<DeftLink> {
   const { person } = who, message = deps.store.mail(mailboxOf(id)).message(id), name = message?.files.find((one) => one.id === fileId)?.name;
-  if (!message || message.thread !== thread || !name) throw notFound();
+  if (!message || message.thread !== thread) throw notFound();
+  if (!name) throw noFile();
   need(deps, person, 'files');
   return make(deps, person, thread, key, {
-    kind: 'file', title: name, private: true, seenBy: seenBy.me, due: null, asked: { title: name },
+    kind: 'file', title: name, private: true, seenBy: seenBy.drive, due: null, asked: { title: name },
     async ask(_, keep) {
       const drive = await ownDrive(deps, person), file = readFile(await rawOf(deps, message), fileId);
-      if (!file) throw notFound();
+      if (!file) throw noFile();
       if (file.bytes.length === 0) throw new Refusal(409, 'file-empty', 'This file is empty.', 'There is nothing to save.');
       const ticket = await given<{ upload_id: string; upload_url: string; headers: Record<string, string> }>(deps, person, 'drive_upload_prepare', {
         mode: 'create', drive_id: drive, name, mime_type: file.type, size_bytes: file.bytes.length, expected_sha256: sha256(file.bytes).toString('hex'),
@@ -200,15 +202,23 @@ export async function keepFile(deps: Deps, who: Who, thread: string, { key, mess
     },
   });
 }
-/** The person's own drive, where nobody else looks. Deft makes it with their first document: somebody without one gets a page that says why it is there. */
+/**
+ * The person's own drive, and no other. Deft's list does not say whose a drive is: one that a colleague shared looks the same. But a page that is made without
+ * naming a drive always goes to the person's own, and makes that drive when there is none yet. So one page is made, once, that says why it is there, and where it lies is remembered.
+ */
 async function ownDrive(deps: Deps, person: Person): Promise<string> {
-  const find = async () => (await given<{ drives: { id: string; kind: string }[] }>(deps, person, 'drive_list', {})).drives.find((one) => one.kind === 'personal')?.id;
-  const there = await find();
-  if (there) return there;
-  await given(deps, person, 'document_create', { title: 'Files from mail', markdown: 'Files that you save from Email are in this drive. You can delete this page.', idempotency_key: 'email: my drive' });
-  const made = await find();
-  if (!made) throw new Refusal(409, 'no-drive', 'You have no drive in Deft.', 'Ask the owner of your workspace.');
-  return made;
+  const { db, now } = deps.store, known = db.prepare('SELECT drive FROM deft_drives WHERE person = ?').pluck().get(person.id) as string | undefined;
+  // It may have been handed on since.
+  if (known && (await given<{ drives: { id: string; kind: string; role: string }[] }>(deps, person, 'drive_list', {})).drives.some((one) => one.id === known && one.kind === 'personal' && one.role === 'full')) return known;
+  const page = async (key: string) => {
+    const { document_id } = await given<{ document_id: string }>(deps, person, 'document_create', { title: 'Files from mail', markdown: 'Files that you save from Email are in this drive. You can delete this page.', idempotency_key: key });
+    return given<{ drive: { id: string } | null }>(deps, person, 'document_get', { document_id });
+  };
+  // The key was used before and that page was deleted since: another one.
+  const made = await page('email: my drive').catch((error: unknown) => { if (error instanceof DeftSaysNo && error.why === 'DOCUMENT_NOT_FOUND') return page(`email: my drive ${now()}`); throw error; });
+  if (!made.drive) throw new Refusal(409, 'no-drive', 'You have no drive in Deft.', 'Ask the owner of your workspace.');
+  db.prepare('INSERT INTO deft_drives VALUES (?, ?) ON CONFLICT DO UPDATE SET drive = excluded.drive').run(person.id, made.drive.id);
+  return made.drive.id;
 }
 
 export function makeEvent(deps: Deps, who: Who, thread: string, { key, start, end, ...one }: Given<'makeEvent'>): Promise<DeftLink> {

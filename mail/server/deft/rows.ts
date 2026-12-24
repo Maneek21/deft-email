@@ -15,6 +15,8 @@ CREATE TABLE link_state (
   -- When Deft was last asked how it stands, and whether it was gone.
   checked_at INTEGER, gone INTEGER NOT NULL DEFAULT 0 CHECK (gone IN (0, 1))
 ) STRICT;
+-- Which drive in Deft is the person's own. Deft lists a colleague's drive that was shared with them in the same words.
+CREATE TABLE deft_drives (person TEXT PRIMARY KEY REFERENCES people ON DELETE CASCADE, drive TEXT NOT NULL) STRICT;
 -- The projects a person can choose from, as Deft last listed them.
 CREATE TABLE deft_projects (person TEXT PRIMARY KEY REFERENCES people ON DELETE CASCADE, projects TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
 `];

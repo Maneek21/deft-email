@@ -12,7 +12,6 @@ import { fileKind, many, nameOf, names, size } from '../lib/text.ts';
 import { compose } from '../write/index.tsx';
 import { Dialog, IconButton, Kbd, KindIcon, Menu, type MenuItem } from './bits.tsx';
 import { EventCard, SaveCard, TaskCard, useKeepFile } from '../deft/cards.tsx';
-import { WHY } from '../deft/allow.ts';
 import { lastFrom } from '../deft/guess.ts';
 import { isGone } from '../deft/links.tsx';
 import { Rail } from './Rail.tsx';
@@ -34,8 +33,8 @@ export function timeItems(run: (at: number) => void, verb: string): MenuItem[] {
 }
 
 // ── A file, large ───────────────────────────────────────────────
-function FilesView({ files, start, message, thread }: { files: Attachment[]; start: number; message: string; thread: string }) {
-  const [i, setI] = useState(start), file = files[i]!, [address, setAddress] = useState<{ show: string | null; save: string } | null>(null), [problem, setProblem] = useState(''), kept = useMail((m) => m.links.get(thread)?.some((one) => one.kind === 'file' && one.title === file.name && !isGone(one)) ?? false), drive = useKeepFile(thread, message, file);
+function FilesView({ files, start, message, thread, told }: { files: Attachment[]; start: number; message: string; thread: string; told?: string }) {
+  const [i, setI] = useState(start), file = files[i]!, [address, setAddress] = useState<{ show: string | null; save: string } | null>(null), [problem, setProblem] = useState(''), kept = useMail((m) => m.links.get(thread)?.some((one) => one.kind === 'file' && one.title === file.name && !isGone(one)) ?? false), drive = useKeepFile(thread, message, file, told);
   const turn = (by: number) => { drive.stop(); setI((i + by + files.length) % files.length); }, kind = fileKind(file.type, file.name);
   useEffect(() => {
     let mine = true;
@@ -47,9 +46,9 @@ function FilesView({ files, start, message, thread }: { files: Attachment[]; sta
     <div className="files-view" onKeyDown={(event) => { if (files.length > 1 && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) turn(event.key === 'ArrowRight' ? 1 : -1); }}>
       <div className="files-stage" aria-busy={!address && !problem}>{problem ? <p role="alert" className="no-preview">{problem}</p> : !address ? <span className="ring big" role="img" aria-label="Opening the file" />
         : address.show && kind === 'image' ? <img src={address.show} alt={file.name} /> : address.show ? <iframe src={address.show} title={file.name} /> : <div className="no-preview"><KindIcon kind={kind} size={32} /><p>{kind === 'zip' ? 'A zip has no preview. Download it to look inside.' : 'No preview for this file. Download it to open it.'}</p></div>}</div>
-      <div className="files-foot">{files.length > 1 && <><IconButton icon={ChevronLeft} label="Previous file" onClick={() => turn(-1)} /><span className="quiet small-text" role="status">{i + 1} of {files.length}</span><IconButton icon={ChevronRight} label="Next file" onClick={() => turn(1)} /></>}<span className="quiet small-text">{size(file.size)}</span><span className="file-to">In Drive only you see it.</span><span className="grow" />
+      <div className="files-foot">{files.length > 1 && <><IconButton icon={ChevronLeft} label="Previous file" onClick={() => turn(-1)} /><span className="quiet small-text" role="status">{i + 1} of {files.length}</span><IconButton icon={ChevronRight} label="Next file" onClick={() => turn(1)} /></>}<span className="quiet small-text">{size(file.size)}</span><span className="file-to">It goes to your own drive in Deft.</span><span className="grow" />
         <button type="button" className="btn secondary" id="keep-file" disabled={kept || drive.waits} onClick={() => void drive.keep()}><FolderPlus size={14} aria-hidden="true" />{kept ? 'In Drive' : drive.waits ? 'Saving' : 'Save to Drive'}</button><button type="button" className="btn secondary" disabled={!address} onClick={() => download(address!.save, file.name)}><Download size={14} aria-hidden="true" />Download</button></div>
-      {drive.asking && <div className="notice files-ask" data-tone="progress" role="alert"><p>{WHY.files}</p><button type="button" className="btn ghost small" onClick={drive.stop}>Not now</button><button type="button" className="btn primary small" onClick={drive.go}>Allow in Deft</button></div>}
+      {drive.asking && <div className="notice files-ask" data-tone="progress" role="alert"><p>{drive.says}</p><button type="button" className="btn ghost small" onClick={drive.stop}>Not now</button><button type="button" className="btn primary small" onClick={drive.go}>Allow in Deft</button></div>}
     </div></Dialog>;
 }
 
@@ -159,8 +158,8 @@ export function Overlays() {
     case 'help': return <Help />;
     case 'task': return <TaskCard id={overlay.id} {...(overlay.kept ? { kept: overlay.kept } : {})} />;
     case 'save': return <SaveCard id={overlay.id} {...(overlay.text ? { picked: overlay.text } : {})} {...(overlay.kept ? { kept: overlay.kept } : {})} />;
-    case 'event': return <EventCard id={overlay.id} {...(overlay.invite ? { invite: overlay.invite } : {})} {...(overlay.kept ? { kept: overlay.kept } : {})} />;
-    case 'files': return <FilesView files={overlay.files} start={overlay.at} message={overlay.message} thread={overlay.thread} />;
+    case 'event': return <EventCard id={overlay.id} {...(overlay.invite ? { invite: overlay.invite } : {})} {...(overlay.kept ? { kept: overlay.kept } : {})} {...(overlay.told ? { told: overlay.told } : {})} />;
+    case 'files': return <FilesView files={overlay.files} start={overlay.at} message={overlay.message} thread={overlay.thread} {...(overlay.told ? { told: overlay.told } : {})} />;
     case 'details': return <Dialog title="Details" onClose={close} width={360} className="side-sheet"><Rail /></Dialog>;
     case 'menu': return <Dialog title="Mail" onClose={close} width={320} className="drawer"><Places onGo={close} /></Dialog>;
     case 'boxes': return <Boxes />;

@@ -223,9 +223,10 @@ describe('a file', () => {
     await one.signIn('u_maya', it.page, 'files');
     expect((await it.page.ask('places')).body).toMatchObject({ filesAsk: false, eventsAsk: true });
     const made = (await keep()).body;
-    expect(made).toMatchObject({ kind: 'file', title: 'Proof v4.pdf', seenBy: 'Only you', url: `${one.deft.url}/f/${one.deft.files[0]!.id}` });
+    expect(made).toMatchObject({ kind: 'file', title: 'Proof v4.pdf', seenBy: 'You, and people you share your drive with', url: `${one.deft.url}/f/${one.deft.files[0]!.id}` });
     expect(one.deft.files.map((file) => [file.name, file.user, Buffer.from(file.bytes).equals(pdf)])).toEqual([['Proof v4.pdf', 'u_maya', true]]);
-    // Maya had no drive yet. Deft makes it with a first page, and that page says why it is there.
+    // Deft makes her drive with a first page, and that page says why it is there. It is made once.
+    await keep();
     expect(one.deft.documents.map((page) => page.title)).toEqual(['Files from mail']);
     expect((await keep(crypto.randomUUID(), it.threads[1]!)).status).toBe(404);
   });
@@ -237,6 +238,21 @@ describe('a file', () => {
     const made = await it.page.ask('keepFile', { params: { id: it.thread }, in: { key: crypto.randomUUID(), ...what } });
     expect(made.body).toMatchObject({ ref: one.deft.files[0]!.id });
     expect(one.deft.files.length).toBe(1);
+  });
+
+  test('never lands in the drive of a colleague, though Deft lists it as if it were hers', async () => {
+    const it = await begin('u_maya', [withFile()]), what = await fileIn(it), keep = () => it.page.ask('keepFile', { params: { id: it.thread }, in: { key: crypto.randomUUID(), ...what } });
+    one.deft.shared.push({ of: 'u_jonas', to: 'u_maya', role: 'full' });
+    await one.signIn('u_maya', it.page, 'files');
+    expect((await keep()).status).toBe(200);
+    // The page that showed which drive is hers can go. The drive is known by then.
+    one.deft.trash(String(one.deft.documents[0]!.id));
+    expect((await keep()).status).toBe(200);
+    expect([one.deft.files.map((file) => file.drive), one.deft.documents.length]).toEqual([['dr_u_maya', 'dr_u_maya'], 1]);
+    // Known no more, as after a restore: a new page shows it again.
+    one.store.db.prepare('DELETE FROM deft_drives').run();
+    expect((await keep()).status).toBe(200);
+    expect([one.deft.files.map((file) => file.drive), one.deft.documents.length]).toEqual([['dr_u_maya', 'dr_u_maya', 'dr_u_maya'], 2]);
   });
 
   test('when nobody can say whether it is there, it is not saved a second time by itself', async () => {

@@ -16,8 +16,8 @@ export const SCOPES: Record<GrantKind, string[]> = {
 /** The only tools this server ever calls, and the grant each one needs. Deft's tools for approvals are not here and must never be. */
 export const TOOLS = {
   platform_context: 'basic', project_list: 'basic', member_list: 'basic', task_create: 'basic', task_get: 'basic', wiki_upsert: 'basic', drive_list: 'basic',
-  // Only reading: to look for a thing when Deft's answer was lost, and to see how it stands now. All three need no more than the first grant.
-  task_query: 'basic', search: 'basic', fetch: 'basic',
+  // Only reading: to look for a thing when Deft's answer was lost, to see how it stands now, and in whose drive a page lies. They need no more than the first grant.
+  task_query: 'basic', search: 'basic', fetch: 'basic', document_get: 'basic',
   drive_upload_prepare: 'files', drive_upload_finalize: 'files', document_create: 'files', calendar_event_create: 'events',
 } as const satisfies Record<string, GrantKind>;
 export type Tool = keyof typeof TOOLS;
