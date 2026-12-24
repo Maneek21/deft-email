@@ -1,0 +1,9 @@
+From: Pat Doe <pat@a.example>
+To: Sam Roe <sam@b.example>
+Date: Thu, 03 Dec 2026 10:15:00 +0530
+Message-ID: <bad-hidden-words@a.example>
+MIME-Version: 1.0
+Subject: Hidden
+Content-Type: text/html; charset=utf-8
+
+<p>Seen words.</p><p style="display:none">Secret one</p><span style="font-size:0">Secret two</span><div style="visibility:hidden">Secret three</div><div style="opacity:0">Secret four</div><div style="max-height:0;overflow:hidden">Secret five</div><p hidden>Secret six</p><p>More seen words.</p>

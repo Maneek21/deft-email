@@ -1,0 +1,165 @@
+/** The routes of this folder in the whole server, with a made-up mailbox behind it. */
+import { readFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import { afterAll, beforeAll, expect, test } from 'vitest';
+import { rig, type Page, type Rig } from '../../test/help/server.ts';
+import { filePart, routes } from './index.ts';
+import { Pictures } from './outside.ts';
+import { FORM, messageFor, readForStore, readOptionsFor, type View } from './serve.ts';
+import { buildMail, messageIdFor } from './build.ts';
+import { readFile, readMail } from './read.ts';
+
+const mailFile = (name: string) => readFileSync(join(import.meta.dirname, 'test/mails', `${name}.eml`));
+const png = readFile(mailFile('body-inline-picture'), 'p1-1-2')!.bytes;
+let world: Server, port = '', one: Rig, maya: Page, box: ReturnType<Rig['connect']>, asked: string[] = [];
+beforeAll(async () => {
+  world = createServer((ask, say) => { asked.push(ask.url!); if (ask.url === '/logo.png') say.end(png); else say.writeHead(404).end(); });
+  await new Promise<void>((go) => world.listen(0, '127.0.0.1', go));
+  port = String((world.address() as AddressInfo).port);
+  const pictures = new Pictures({ allowed: () => true, ports: new Set(['', port]), lookup: (_host, done) => done(null, [{ address: '127.0.0.1', family: 4 }]) });
+  one = await rig({ parts: { content: { routes: (deps) => routes(deps, pictures) } } });
+  maya = await one.signIn('u_maya');
+  box = one.connect('u_maya', 'maya@studio.example');
+});
+afterAll(async () => { await one.stop(); world.closeAllConnections(); world.close(); });
+
+/** What the sync will do: take it from the provider, read it, put it in. */
+async function arrive(raw: Buffer, whole = true): Promise<string> {
+  const ref = box.box.deliver({ raw }), provider = one.deps.providers.of(box.id), [remote] = await provider.get([ref], AbortSignal.timeout(1000));
+  const given = whole ? remote! : { ...remote!, raw: null, headers: raw.subarray(0, raw.indexOf('\r\n\r\n') + 4) };
+  const file = one.store.mail(box.id);
+  file.put([{ remote: given, read: readForStore(given, readOptionsFor(one.deps, box.id)) }]);
+  return file.byRef(ref)!.id;
+}
+const open = (path: string) => fetch(`${one.running.url}${path}`);
+
+test('a mail in the contract\u2019s form, with signed addresses for its pictures and files', async () => {
+  const id = await arrive(mailFile('body-inline-picture'));
+  const { status, body } = await maya.ask('message', { params: { id } });
+  expect(status).toBe(200);
+  expect(body).toMatchObject({ id, place: 'inbox', unread: true, mine: false, from: { name: 'Pat Doe', email: 'pat@a.example' }, outgoing: null, draftedBy: null, pictures: 0 });
+  expect(body.html).toContain('src="mail-file:p1-1-2"');
+
+  const addresses = (await maya.ask('addresses', { params: { id }, in: { outside: false } })).body;
+  expect(Object.keys(addresses.files)).toEqual(['p1-1-2']);
+  const picture = await open(addresses.files['p1-1-2']);
+  expect([picture.status, picture.headers.get('content-type'), Buffer.from(await picture.arrayBuffer()).equals(png)]).toEqual([200, 'image/png', true]);
+  expect(picture.headers.get('content-security-policy')).toContain('sandbox');
+
+  const pdf = (await maya.ask('file', { params: { id, file: 'p1-2' } })).body;
+  const [shown, saved] = [await open(pdf.show), await open(pdf.save)];
+  expect([shown.headers.get('content-type'), shown.headers.get('content-disposition')]).toEqual(['application/pdf', `inline; filename="plan.pdf"; filename*=UTF-8''plan.pdf`]);
+  expect([saved.headers.get('content-type'), saved.headers.get('content-disposition')]).toEqual(['application/octet-stream', `attachment; filename="plan.pdf"; filename*=UTF-8''plan.pdf`]);
+  expect((await maya.ask('file', { params: { id, file: 'p9' } })).status).toBe(404);
+
+  const source = await open((await maya.ask('source', { params: { id } })).body.save);
+  expect(source.headers.get('content-disposition')).toContain('attachment; filename="A picture.eml"');
+  expect(Buffer.from(await source.arrayBuffer()).equals(mailFile('body-inline-picture'))).toBe(true);
+});
+
+test('pictures from outside come only when the person asks, through our server, and their address is never told', async () => {
+  const raw = Buffer.from(`From: pat@a.example\r\nTo: maya@studio.example\r\nMessage-ID: <pictures@a.example>\r\nSubject: Pictures\r\nContent-Type: text/html\r\n\r\n<img src="http://pic.example:${port}/logo.png"><img src="http://pic.example:${port}/gone.png">`);
+  const id = await arrive(raw);
+  asked = [];
+  const text = JSON.stringify((await maya.ask('message', { params: { id } })).body);
+  expect(text).toContain('"pictures":2');
+  expect(text).not.toContain('pic.example');
+  expect((await maya.ask('addresses', { params: { id }, in: { outside: false } })).body.pictures).toEqual({});
+  const { pictures } = (await maya.ask('addresses', { params: { id }, in: { outside: true } })).body;
+  expect(Object.keys(pictures)).toEqual(['1', '2']);
+  expect(JSON.stringify(pictures)).not.toContain('pic.example');
+  expect(asked).toEqual([]);
+  const answers = await Promise.all([open(pictures['1']), open(pictures['2'])]);
+  expect(answers.map((answer) => answer.status)).toEqual([200, 404]);
+  expect(answers[0]!.headers.get('content-type')).toBe('image/png');
+  expect(asked.sort()).toEqual(['/gone.png', '/logo.png']);
+  // A changed address opens nothing.
+  expect((await open(pictures['1'].replace(/\.(.)/, (_all: string, first: string) => `.${first === 'A' ? 'B' : 'A'}`))).status).toBe(404);
+});
+
+test('what can run is only ever saved', async () => {
+  const id = await arrive(mailFile('file-says-png-is-svg'));
+  const { show, save } = (await maya.ask('file', { params: { id, file: 'p1-2' } })).body;
+  expect(show).toBeNull();
+  expect((await open(save)).headers.get('content-type')).toBe('application/octet-stream');
+  // Even an address that says "show" does not make it run.
+  const forced = one.deps.auth.sign({ is: 'person', person: one.deps.auth.person(one.person('u_maya'))!, session: (one.store.db.prepare('SELECT id FROM sessions WHERE person = ?').pluck().get(one.person('u_maya')) as string) }, { message: id, part: filePart('p1-2', 'show') });
+  const answer = await open(forced.address);
+  expect([answer.headers.get('content-type'), answer.headers.get('content-disposition')!.slice(0, 10)]).toEqual(['application/octet-stream', 'attachment']);
+});
+
+test('nobody else can open it, and a signed address dies with the sign-in', async () => {
+  const id = await arrive(mailFile('body-only-picture'));
+  const jonas = await one.signIn('u_jonas');
+  for (const [name, more] of [['message', {}], ['addresses', { in: { outside: true } }], ['source', {}]] as const) expect([name, (await jonas.ask(name, { params: { id }, ...more })).status]).toEqual([name, 404]);
+  expect((await jonas.ask('file', { params: { id, file: 'p1' } })).status).toBe(404);
+  one.share(box.id, 'u_jonas', 'read');
+  const { save } = (await jonas.ask('file', { params: { id, file: 'p1' } })).body;
+  expect((await open(save)).status).toBe(200);
+  await jonas.ask('signOut');
+  expect((await open(save)).status).toBeGreaterThanOrEqual(400);
+});
+
+test('a mail of which only the head is here is fetched when somebody opens it', async () => {
+  const id = await arrive(mailFile('quote-gmail'), false), file = one.store.mail(box.id);
+  expect([file.message(id)!.whole, messageFor(one.deps, file.message(id)!).html]).toEqual([false, '']);
+  const { body } = await maya.ask('message', { params: { id } });
+  expect([body.id, body.text, body.quoted.includes('Thursday or Friday?')]).toEqual([id, 'Friday works.\n\n--\nPat, A Company', true]);
+  expect(file.message(id)!.whole).toBe(true);
+});
+
+test('a mail that an older reader read is read again', async () => {
+  const id = await arrive(mailFile('head-plain')), file = one.store.mail(box.id);
+  file.setPart(id, 'view', { ...file.part<View>(id, 'view'), form: FORM - 1, html: 'old' });
+  expect((await maya.ask('message', { params: { id } })).body.html).toContain('shall we have lunch');
+  expect(file.part<View>(id, 'view')!.form).toBe(FORM);
+});
+
+test('a large mail keeps no bytes here: its file comes from the provider, once for many questions', async () => {
+  const big = Buffer.alloc(400_000, 'abc '), me = { name: 'Pat', email: 'pat@a.example' };
+  const built = await buildMail({ draft: { mode: 'new', to: [{ name: '', email: 'maya@studio.example' }], cc: [], bcc: [], subject: 'Big', html: '<p>See</p>', files: [{ id: 'a', name: 'a.txt', type: 'text/plain', size: big.length, inline: false }], signature: false }, from: me, messageId: messageIdFor('big', me.email), operation: 'big', draftId: 'd', date: Date.now(), files: [{ id: 'a', name: 'a.txt', type: 'text/plain', bytes: big }] });
+  const id = await arrive(built.wire), file = one.store.mail(box.id);
+  expect(file.part(id, 'raw')).toBeNull();
+  const before = box.box.calls.raw ?? 0, { save } = (await maya.ask('file', { params: { id, file: file.message(id)!.files[0]!.id } })).body;
+  const bytes = await Promise.all(Array.from({ length: 5 }, async () => Buffer.from(await (await open(save)).arrayBuffer())));
+  expect(bytes.every((one) => one.equals(big))).toBe(true);
+  expect((box.box.calls.raw ?? 0) - before).toBe(1);
+  // The provider is away and the bytes are not here: words, not a fault.
+  const other = await arrive(Buffer.concat([built.wire.subarray(0, 10), Buffer.from('x'), built.wire.subarray(10)]));
+  box.box.behaviour.cut.push('before');
+  const answer = await open((await maya.ask('source', { params: { id: other } })).body.save);
+  expect([answer.status, (await answer.json() as { error: { code: string } }).error.code]).toEqual([502, 'mailbox-away']);
+  box.box.behaviour.signedOut = true;
+  expect((await open((await maya.ask('source', { params: { id: other } })).body.save)).status).toBe(409);
+  box.box.behaviour.signedOut = false;
+});
+
+test('an invitation that repeats says so', async () => {
+  const id = await arrive(mailFile('invite-outlook-weekly'));
+  expect((await maya.ask('message', { params: { id } })).body.invite.title).toBe('Besprechung (every 2 weeks on Monday and Wednesday, until 20 December 2027)');
+});
+
+test('our own mail shows how it went, and who drafted it', async () => {
+  const me = { name: 'Maya', email: 'maya@studio.example' }, person = one.person('u_maya'), { db } = one.store;
+  const built = await buildMail({ draft: { mode: 'new', to: [{ name: 'Pat', email: 'pat@a.example' }], cc: [], bcc: [{ name: '', email: 'kim@c.example' }], subject: 'Ours', html: '<p>Hi</p>', files: [], signature: false }, from: me, messageId: messageIdFor('op-7', me.email), operation: 'op-7', draftId: 'd-7', date: Date.now() });
+  const id = await arrive(built.copy);
+  db.prepare("INSERT INTO drafts (id, person, mailbox, key, body, revision, saved_at, started_at, written_by, sent_at) VALUES ('d-7', ?, ?, 'k', '{}', 1, 1, 1, 'Defty', 2)").run(person, box.id);
+  db.prepare("INSERT INTO outgoing (id, person, mailbox, key, draft, revision, kind, state, subject, goes_at, made_at, message_id, sender) VALUES ('op-7', ?, ?, 'k', 'd-7', 1, 'mail', 'partly', 'Ours', 1, 1, ?, ?)").run(person, box.id, built.messageId, me.email);
+  db.prepare("INSERT INTO outgoing_people VALUES ('op-7', 'pat@a.example', 'Pat', 'to', 'accepted', NULL), ('op-7', 'kim@c.example', '', 'bcc', 'refused', 'No such person')").run();
+  const { body } = await maya.ask('message', { params: { id } });
+  expect(body).toMatchObject({ mine: true, draftedBy: 'Defty', bcc: [{ email: 'kim@c.example' }], outgoing: { id: 'op-7', state: 'partly', to: [{ name: 'Pat', email: 'pat@a.example' }], people: [{ email: 'pat@a.example', is: 'accepted' }, { email: 'kim@c.example', is: 'refused', text: 'No such person' }] } });
+  expect(readMail(built.wire).bcc).toEqual([]);
+});
+
+test('a file of a draft', async () => {
+  const { db } = one.store, person = one.person('u_maya');
+  db.prepare("INSERT INTO drafts (id, person, mailbox, key, body, revision, saved_at, started_at) VALUES ('d-8', ?, ?, 'k8', '{}', 1, 1, 1)").run(person, box.id);
+  db.prepare("INSERT INTO draft_files VALUES ('f-8', 'd-8', 'photo.png', 'image/png', ?, 0, ?)").run(png.length, png);
+  const session = db.prepare('SELECT id FROM sessions WHERE person = ? ORDER BY made_at DESC').pluck().get(person) as string;
+  const who = { is: 'person' as const, person: one.deps.auth.person(person)!, session };
+  const answer = await open(one.deps.auth.sign(who, { draft: 'd-8', part: filePart('f-8', 'show') }).address);
+  expect([answer.headers.get('content-type'), Buffer.from(await answer.arrayBuffer()).equals(png)]).toEqual(['image/png', true]);
+  expect((await open(one.deps.auth.sign(who, { draft: 'd-8', part: 'source' }).address)).status).toBe(404);
+});

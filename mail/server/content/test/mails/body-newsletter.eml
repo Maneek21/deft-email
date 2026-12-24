@@ -1,0 +1,27 @@
+From: Pat Doe <pat@a.example>
+To: Sam Roe <sam@b.example>
+Date: Thu, 03 Dec 2026 10:15:00 +0530
+Message-ID: <body-newsletter@a.example>
+MIME-Version: 1.0
+Subject: Spring offers
+List-Unsubscribe: <https://news.shop.example/out?u=1>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+Precedence: bulk
+Content-Type: text/html; charset=utf-8
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html><head><title>Spring</title><link rel="stylesheet" href="https://fonts.shop.example/a.css">
+<style type="text/css">
+<!--
+@import url("https://fonts.shop.example/b.css");
+@font-face { font-family: Own; src: url(https://fonts.shop.example/own.woff2) }
+.wrap { width: 600px; background-color: #ffffff; position: absolute; top: 0 }
+@media only screen and (max-width: 600px) { .wrap { width: 100% !important } }
+-->
+</style></head>
+<body bgcolor="#f4f4f4" style="margin:0;padding:0">
+<div style="display:none;font-size:1px;color:#f4f4f4;max-height:0;overflow:hidden">Everything 20% off this week &zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>
+<center><table class="wrap" width="600" cellpadding="0" cellspacing="0" border="0" align="center"><tr><td align="center" style="font-size:11px"><a href="https://news.shop.example/view?u=1">View this email in your browser</a></td></tr>
+<tr><td background="https://img.shop.example/back.jpg" height="200" style="color:#222222"><img src="https://img.shop.example/logo.png" srcset="https://img.shop.example/logo2.png 2x" alt="Shop" width="120" height="40"></td></tr>
+<tr><td style="font-family:Own,Arial,sans-serif;font-size:16px;color:#333333"><h1>New shoes are here</h1><p>Take a look at the first pairs of spring.</p><a href="https://news.shop.example/go?id=7" style="background:#0a7;color:#fff;padding:12px 24px;display:inline-block">See them</a></td></tr></table></center>
+<img src="https://track.shop.example/open.gif?u=1" width="1" height="1" alt=""><img src="https://track.shop.example/o2.gif" style="display:none"></body></html>

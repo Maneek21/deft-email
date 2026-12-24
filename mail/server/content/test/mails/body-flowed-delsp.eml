@@ -1,0 +1,10 @@
+From: Pat Doe <pat@a.example>
+To: Sam Roe <sam@b.example>
+Date: Thu, 03 Dec 2026 10:15:00 +0530
+Message-ID: <body-flowed-delsp@a.example>
+MIME-Version: 1.0
+Subject: Letters
+Content-Type: text/plain; charset=utf-8; format=flowed; delsp=yes
+
+長い文 
+です。

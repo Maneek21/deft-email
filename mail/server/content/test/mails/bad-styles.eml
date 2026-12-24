@@ -1,0 +1,10 @@
+From: Pat Doe <pat@a.example>
+To: Sam Roe <sam@b.example>
+Date: Thu, 03 Dec 2026 10:15:00 +0530
+Message-ID: <bad-styles@a.example>
+MIME-Version: 1.0
+Subject: Bad
+Content-Type: text/html; charset=utf-8
+
+<style>@import "https://evil.example/a.css"; body{background:url(//evil.example/1)} .x{position:fixed;top:0;left:0;width:100%;height:100%;z-index:9999;background:#fff} .y{background-image:\75rl(https://evil.example/2)} .z{color:red;behavior:url(#default)} a:after{content:url(https://evil.example/3)} .q{width:expression(alert(1))} @font-face{font-family:e;src:url(https://evil.example/4)} @media print{.p{background:image-set("https://evil.example/5" 1x)}} .ok{color:green;font-weight:bold}</style>
+<div class="x" style="position:absolute;top:-100px;left:0;width:9999999px;height:100vh;z-index:5;color:blue">Cover</div><div style="background:u\rl(https://evil.example/6)">a</div><div style="background:url('https://evil.example/7')">b</div><div style="list-style:url(https://evil.example/8)">c</div><div style="cursor:url(https://evil.example/9),auto;color:/**/red">d</div><div style="margin-top:-500px;transform:scale(100)">e</div><div style="color:red;}body{display:none">f</div>

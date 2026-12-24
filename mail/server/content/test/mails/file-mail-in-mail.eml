@@ -1,0 +1,23 @@
+From: Pat Doe <pat@a.example>
+To: Sam Roe <sam@b.example>
+Date: Thu, 03 Dec 2026 10:15:00 +0530
+Message-ID: <file-mail-in-mail@a.example>
+MIME-Version: 1.0
+Subject: Fwd: Plans
+Content-Type: multipart/mixed; boundary=b
+
+--b
+Content-Type: text/plain; charset=utf-8
+
+See the mail inside.
+--b
+Content-Type: message/rfc822
+Content-Disposition: attachment
+
+From: Kim Lee <kim@c.example>
+To: pat@a.example
+Subject: =?utf-8?Q?Pl=C3=A4ne?=
+Content-Type: text/plain; charset=utf-8
+
+The plans are ready.
+--b--

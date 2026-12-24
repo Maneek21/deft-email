@@ -1,0 +1,46 @@
+From: Pat Doe <pat@a.example>
+To: Sam Roe <sam@b.example>
+Date: Thu, 03 Dec 2026 10:15:00 +0530
+Message-ID: <invite-reply@a.example>
+MIME-Version: 1.0
+Subject: Accepted: Team lunch
+Content-Type: multipart/mixed; boundary=b
+
+--b
+Content-Type: multipart/alternative; boundary=c
+
+--c
+Content-Type: text/plain; charset=utf-8
+
+You are invited.
+--c
+Content-Type: text/calendar; charset=utf-8; method=REPLY
+Content-Transfer-Encoding: 8bit
+
+BEGIN:VCALENDAR
+PRODID:-//Made up//EN
+VERSION:2.0
+METHOD:REPLY
+BEGIN:VEVENT
+UID:lunch@a.example
+DTSTAMP:20261201T080000Z
+ORGANIZER;CN=Pat Doe:mailto:pat@a.example
+DTSTART:20261211T073000Z
+DTEND:20261211T083000Z
+SUMMARY:Team lunch
+ATTENDEE;PARTSTAT=DECLINED;CN=Sam Roe:mailto:sam@b.example
+END:VEVENT
+END:VCALENDAR
+--c--
+--b
+Content-Transfer-Encoding: base64
+Content-Type: application/ics; name="invite.ics"
+Content-Disposition: attachment; filename="invite.ics"
+
+QkVHSU46VkNBTEVOREFSDQpQUk9ESUQ6LS8vTWFkZSB1cC8vRU4NClZFUlNJT046Mi4wDQpNRVRI
+T0Q6UkVQTFkNCkJFR0lOOlZFVkVOVA0KVUlEOmx1bmNoQGEuZXhhbXBsZQ0KRFRTVEFNUDoyMDI2
+MTIwMVQwODAwMDBaDQpPUkdBTklaRVI7Q049UGF0IERvZTptYWlsdG86cGF0QGEuZXhhbXBsZQ0K
+RFRTVEFSVDoyMDI2MTIxMVQwNzMwMDBaDQpEVEVORDoyMDI2MTIxMVQwODMwMDBaDQpTVU1NQVJZ
+OlRlYW0gbHVuY2gNCkFUVEVOREVFO1BBUlRTVEFUPURFQ0xJTkVEO0NOPVNhbSBSb2U6bWFpbHRv
+OnNhbUBiLmV4YW1wbGUNCkVORDpWRVZFTlQNCkVORDpWQ0FMRU5EQVINCg==
+--b--

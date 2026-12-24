@@ -1,0 +1,143 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import createPurify from 'dompurify';
+// @ts-expect-error jsdom brings no types, and the package file is not ours.
+import { JSDOM } from 'jsdom';
+import { describe, expect, test } from 'vitest';
+import { cleanLooks, cleanSheet, looksText } from './css.ts';
+import { CLEAN_AGAIN, frameDocument } from './document.ts';
+import { Cleaner, elsewhere, linkAddress } from './html.ts';
+import { readMail } from './read.ts';
+import { snippet, textOf, textToHtml } from './text.ts';
+import { readHtml } from './tree.ts';
+
+const clean = (html: string) => { const page = readHtml(html); return new Cleaner({ file: (address) => address === 'cid:a' ? 'p1' : null }, page.styles).clean(page.root); };
+const body = (html: string) => clean(html).replace(/^<div>|<\/div>$/g, '');
+
+const tricks = [
+  '<img src=x onerror=alert(1)>', '<IMG SRC="javascript:alert(1)">', '<img src=`javascript:alert(1)`>', '<img """><script>alert(1)</script>">', '<img src=x:x onerror\n=alert(1)>', '<img/src/onerror=alert(1)>',
+  '<a href="javascript:alert(1)">a</a>', '<a href="JaVaScRiPt:alert(1)">a</a>', '<a href=" javascript:alert(1)">a</a>', '<a href="jav&#x09;ascript:alert(1)">a</a>', '<a href="&#106;&#97;&#118;&#97;&#115;&#99;&#114;&#105;&#112;&#116;&#58;alert(1)">a</a>', '<a href="java\0script:alert(1)">a</a>', '<a href="data:text/html;base64,PHNjcmlwdD4=">a</a>', '<a href="blob:https://a.example/1">a</a>', '<a href="mail-file:p1">a</a>', '<a href="about:blank">a</a>', '<a xlink:href="javascript:alert(1)">a</a>', '<a href="https://a.example/" ping="https://evil.example/">a</a>', '<a href="https://a.example" onclick=alert(1) target=_top>a</a>',
+  '<svg/onload=alert(1)>', '<svg><script>alert(1)</script></svg>', '<svg><style><img src=x onerror=alert(1)></style></svg>', '<svg><image href="https://evil.example/a"/></svg>', '<svg><use href="https://evil.example/a#b"/></svg>', '<svg><animate attributeName=href values=javascript:alert(1) /></svg>', '<svg></p><style><a id="</style><img src=1 onerror=alert(1)>">',
+  '<math><mtext><table><mglyph><style><!--</style><img title="--&gt;&lt;img src=1 onerror=alert(1)&gt;">', '<math><mi//xlink:href="data:x,<script>alert(1)</script>">', '<form><math><mtext></form><form><mglyph><style></math><img src onerror=alert(1)>',
+  '<noscript><p title="</noscript><img src=x onerror=alert(1)>">', '<textarea><img src=x onerror=alert(1)></textarea>', '<title><img src=x onerror=alert(1)></title>', '<xmp><img src=x onerror=alert(1)></xmp>', '<plaintext><img src=x onerror=alert(1)>', '<listing>&lt;img src=x onerror=alert(1)&gt;</listing>',
+  '<style><img src=x onerror=alert(1)></style>', '<style>a{}</style ><img src=x onerror=alert(1)>', '<style>@import "https://evil.example/a.css";</style>', '<style>*{background:url(https://evil.example/a)}</style>', '<style>a{color:red}</sty</style>le><script>alert(1)</script>', '<style>\\3c /style><img src=x onerror=alert(1)></style>',
+  '<iframe srcdoc="<script>alert(1)</script>"></iframe>', '<iframe src=https://evil.example>', '<object data=https://evil.example>', '<embed src=https://evil.example>', '<applet code=x>', '<frameset><frame src=https://evil.example></frameset>', '<portal src=https://evil.example>', '<fencedframe>',
+  '<form action=https://evil.example><input name=a><button formaction=javascript:alert(1)>b</button></form>', '<isindex action=javascript:alert(1)>', '<input type=image src=https://evil.example/a>', '<select><option>x</select>', '<keygen>',
+  '<meta http-equiv=refresh content="0;url=https://evil.example">', '<base href=https://evil.example/>', '<link rel=stylesheet href=https://evil.example/a.css>', '<link rel=prefetch href=https://evil.example>', '<link rel=dns-prefetch href=//evil.example>',
+  '<video src=https://evil.example/a poster=https://evil.example/b><source src=https://evil.example/c></video>', '<audio src=https://evil.example/a autoplay>', '<picture><source srcset=https://evil.example/a><img src=x></picture>', '<img srcset="https://evil.example/a 1x, https://evil.example/b 2x">', '<img lowsrc=https://evil.example/a>', '<img src=x longdesc=https://evil.example/a>', '<input src=x>',
+  '<table background="javascript:alert(1)"><tr><td background="https://evil.example/a">x</table>', '<body background="https://evil.example/a" onload=alert(1)>x', '<div style="background:url(https://evil.example/a)">x</div>', '<div style="width:expression(alert(1))">x</div>', '<div style="behavior:url(#a)">x</div>', '<div style="-moz-binding:url(https://evil.example/a)">x</div>', '<div style="background:\\75 rl(https://evil.example/a)">x</div>', '<div style="background:url(https://evil.example/a">x</div>', '<div style="background:u/**/rl(https://evil.example/a)">x</div>', '<div style="background-image:image-set(\'https://evil.example/a\' 1x)">x</div>', '<div style="background:image(https://evil.example/a)">x</div>', '<div style="--x:url(https://evil.example/a);background:var(--x)">x</div>', '<div style="content:url(https://evil.example/a)">x</div>', '<div style="border-image:url(https://evil.example/a)">x</div>', '<div style="mask:url(https://evil.example/a)">x</div>', '<div style="filter:url(https://evil.example/a#b)">x</div>', '<div style="shape-outside:url(https://evil.example/a)">x</div>', '<div style="position:fixed;inset:0;z-index:99">x</div>',
+  '<!--<img src="--><img src=x onerror=alert(1)//">', '<!--[if IE]><script>alert(1)</script><![endif]-->', '<![CDATA[<img src=x onerror=alert(1)>]]>', '<?xml version="1.0"?><script>alert(1)</script>', '<!DOCTYPE x [<!ENTITY a "<script>alert(1)</script>">]>&a;', '</p><script>alert(1)', '<scr<script>ipt>alert(1)</scr</script>ipt>', '<<script>alert(1)//<</script>', '<script src=//evil.example/a.js>', '<ScRiPt>alert(1)</sCrIpT>', '<a href="https://a.example/&quot; onmouseover=&quot;alert(1)">a</a>', '<p title=\'"><img src=x onerror=alert(1)>\'>x</p>', '<div id="mail" name="x" is="x-y" slot="z" contenteditable autofocus tabindex=1 accesskey=x>x</div>', '<custom-el onclick=alert(1)>x</custom-el>', '<template><img src=x onerror=alert(1)></template>', '<dialog open>x</dialog>', '<marquee onstart=alert(1)>x</marquee>', '<details open ontoggle=alert(1)>x</details>', '<map name=m><area href=javascript:alert(1)></map><img usemap=#m src=x>',
+];
+const TAGS = /^(html|head|body|a|abbr|b|blockquote|br|code|details|div|font|i|img|li|p|pre|small|span|style|table|tbody|tr|td|ul|summary)$/;
+const NAMES = /^(href|target|rel|src|alt|title|style|class|id|open|width|height|align|bgcolor|color|border|dir|lang)$/;
+test.each(tricks)('%s', (trick) => {
+  for (const html of [clean(trick), clean(`<table><tr><td>${trick}</td></tr></table>`), clean(`<style>.a{color:red}</style>${trick}`)]) {
+    // What counts is what a browser makes of it.
+    const page = new JSDOM(html);
+    for (const el of page.window.document.querySelectorAll('*')) {
+      expect(el.localName).toMatch(TAGS);
+      expect(el.namespaceURI).toBe('http://www.w3.org/1999/xhtml');
+      for (const { name, value } of el.attributes) {
+        expect(name).toMatch(NAMES);
+        if (name === 'href') expect(value).toMatch(/^(https?:|mailto:|tel:)/);
+        if (name === 'src') expect(value).toMatch(/^(mail-file:[\w.-]+|mail-picture:\d+|data:image\/(png|jpeg|gif|webp|bmp);)/);
+        if (name === 'style') expect(value).not.toMatch(/https?:|evil|position|expression|behavior/i);
+      }
+      if (el.localName === 'style') expect(el.textContent).not.toMatch(/https?:|@import|evil|</);
+    }
+    // Clean twice is clean once.
+    const again = readHtml(html.replace(/mail-picture:\d+/g, 'https://evil.example/a')), bare = (one: string) => one.replace(/<\/?div>|<style>[^]*?<\/style>/g, '').replace(/mail-picture:\d+/g, 'mail-picture:1');
+    expect(bare(new Cleaner({ file: () => null }, again.styles).clean(again.root))).toBe(bare(html));
+  }
+});
+
+test('the second cleaner, the one a page has, finds nothing left to take out, and the markers survive it', () => {
+  const window = new JSDOM('').window, page = createPurify(window);
+  const folder = join(import.meta.dirname, 'test/mails');
+  const mails = readdirSync(folder).filter((name) => name.endsWith('.eml')).flatMap((name) => { const mail = readMail(readFileSync(join(folder, name))); return [mail.html, mail.quoted ?? '']; });
+  for (const html of [...tricks.map(clean), ...mails]) {
+    // `<remove>` is what FORCE_BODY itself puts in front and takes out again.
+    const again = page.sanitize(html, CLEAN_AGAIN);
+    expect(page.removed.map((one: { element?: { outerHTML?: string }; attribute?: { name: string } | null }) => one.attribute?.name ?? one.element?.outerHTML).filter((one) => one !== '<remove></remove>')).toEqual([]);
+    const shown = frameDocument({ html: again, theme: 'light', origin: 'https://mail.example', files: { 'p1-1-2': '/api/signed/a' }, pictures: { 1: '/api/signed/b' } });
+    expect(shown).not.toMatch(/(?:src="|url\()["']?mail-/);
+    if (html.includes('mail-file:p1-1-2')) expect(shown).toContain('src="/api/signed/a"');
+    if (/url\(mail-picture:1\)/.test(html)) expect(shown).toContain('url(/api/signed/b)');
+  }
+});
+
+test('styles: what stays and what goes', () => {
+  const one = (css: string) => looksText(cleanLooks(css, (url) => url === 'https://a.example/b' ? 'mail-picture:1' : null));
+  expect(one('COLOR : Red !important; font-family: "Segoe UI", Arial; padding:1px 2px')).toBe('color:Red !important;font-family:"Segoe UI", Arial;padding:1px 2px');
+  expect(one('background:#fff url("https://a.example/b") no-repeat center; background-color:#eee')).toBe('background:#fff url(mail-picture:1) no-repeat center;background-color:#eee');
+  expect(one('background:#fff url(https://other.example/b) no-repeat')).toBe('background:#fff no-repeat');
+  expect(one('background-image:linear-gradient(to right, rgba(0,0,0,.5), #fff)')).toBe('background-image:linear-gradient(to right, rgba(0,0,0,.5), #fff)');
+  expect(one('width:calc(100% - 20px);height:100vh;margin:-10px;margin-left:5px;display:none;position:absolute')).toBe('width:calc(100% - 20px);margin-left:5px;display:none');
+  expect(one('mso-hide:all;color:red;;:;x;font-size')).toBe('color:red');
+  expect(cleanSheet('a{color:red}@media screen and (max-width:600px){.b,.c > td{width:100%}}@media (prefers-color-scheme:dark){a{color:#fff}}@keyframes x{from{top:0}}.d{', () => null)).toBe('a{color:red}@media screen and (max-width:600px){.b,.c > td{width:100%}}');
+  expect(cleanSheet('a{color:red}}}} b{color:blue} c{color:"</style>"} [x="]{}"]{color:green}', () => null)).not.toMatch(/</);
+});
+
+test('links', () => {
+  expect(linkAddress('https://a.example/?q=ü b')).toBe('https://a.example/?q=%C3%BC%20b');
+  expect([linkAddress('mailto:a@b.example?subject=x'), linkAddress('tel:+91 12'), linkAddress('sms:12'), linkAddress('#top'), linkAddress('')]).toEqual(['mailto:a@b.example?subject=x', 'tel:+91%2012', null, null, null]);
+  const goes = (text: string, href: string) => elsewhere(text, href);
+  expect(goes('https://bank.example', 'https://evil.example/')).toBe('goes to evil.example');
+  expect(goes('www.bank.example/login', 'https://login.bank.example/x')).toBe('');
+  expect(goes('bank.co.in', 'https://evil.co.in/')).toBe('goes to evil.co.in');
+  expect(goes('bänk.example', 'https://xn--bnk-qla.example/')).toBe('');
+  expect(goes('b\u200bank.example', 'https://evil.example/')).toBe('goes to evil.example');
+  expect(goes('Go to https://www.bank.example/login now.', 'https://evil.example/')).toBe('goes to evil.example');
+  expect(goes('Write to pat@bank.example', 'mailto:thief@evil.example')).toBe('writes to thief@evil.example');
+  expect(goes('Go to https://www.bank.example', 'https://bank.example/')).toBe('');
+  expect(clean('<a href="https://bank.example/">\u202eelpmaxe.live</a><bdo dir="rtl">abc</bdo>')).not.toMatch(/\u202e|bdo/);
+  for (const text of ['Read more', 'plan.pdf', 'node.js', '1.2.3', 'v2.0', 'e.g.', 'a b.example']) expect([text, goes(text, 'https://evil.example/')]).toEqual([text, '']);
+});
+
+test('the note behind a link that lies cannot be hidden by the mail', () => {
+  const html = clean('<style>small{display:none!important;font-size:0!important}</style><a href="https://evil.example/">bank.example</a>');
+  expect(html).toContain('<small style="all:initial!important;');
+  expect(html).toContain('(goes to evil.example)');
+});
+
+test('pictures that only tell that a mail was opened are not there', () => {
+  for (const img of ['<img src="https://t.example/a" width=1 height=1>', '<img src="https://t.example/a" style="width:1px;height:1px">', '<img src="https://t.example/a" style="display:none">', '<img src="https://t.example/a" width="0" height="0">', '<img src="https://t.example/a" hidden>']) expect([img, body(img)]).toEqual([img, '']);
+  expect(body('<img src="https://t.example/a" width=1 height=20>')).toContain('mail-picture:1');
+  expect(body('<img src="cid:a"><img src="cid:b"><img src="//t.example/a"><img src="http://t.example/a">')).toBe('<img src="mail-file:p1" alt=""><img alt=""><img src="mail-picture:1" alt=""><img src="mail-picture:2" alt="">');
+});
+
+test('words the sender hid are not read out', () => {
+  const mail = (styles: string, html: string) => readMail(Buffer.from(`Content-Type: text/html\r\n\r\n<style>${styles}</style><p>Seen</p>${html}`)).text;
+  expect(mail('.pre, span.x{display:none!important} #y{font-size:0}', '<p class="a pre">One</p><span class="x">Two</span><div id="y">Three</div>')).toBe('Seen');
+  expect(mail('@media print{.pre{display:none}} .q .pre{display:none}', '<p class="pre">One</p>')).toBe('Seen\n\nOne');
+  expect(mail('.pre{display:none}', '<p class="pre" style="display:block">One</p>')).toBe('Seen\n\nOne');
+});
+
+test('plain text becomes HTML', () => {
+  expect(textToHtml('See https://a.example/x_(y). Or (www.b.example), or mail me@c.example!')).toBe('<div style="white-space:pre-wrap">See <a href="https://a.example/x_(y)" target="_blank" rel="noopener noreferrer nofollow">https://a.example/x_(y)</a>. Or (<a href="https://www.b.example/" target="_blank" rel="noopener noreferrer nofollow">www.b.example</a>), or mail <a href="mailto:me@c.example" target="_blank" rel="noopener noreferrer nofollow">me@c.example</a>!</div>');
+  expect(textToHtml('a <b> & "c"')).toBe('<div style="white-space:pre-wrap">a &lt;b&gt; &amp; &quot;c&quot;</div>');
+  expect(textToHtml('x\n> a\n>> b\ny')).toBe('<div style="white-space:pre-wrap">x</div><blockquote><div style="white-space:pre-wrap">a</div><blockquote><div style="white-space:pre-wrap">b</div></blockquote></blockquote><div style="white-space:pre-wrap">y</div>');
+});
+
+test('HTML becomes plain text', () => {
+  const text = (html: string) => textOf(readHtml(html).root, { links: true });
+  expect(text('<h1>Title</h1><p>One<br>two</p><ul><li>a</li><li>b <b>c</b></li></ul><ol><li>x</li><li>y</li></ol>')).toBe('Title\n\nOne\ntwo\n\n- a\n- b c\n\n1. x\n2. y');
+  expect(text('<p><a href="https://a.example/">here</a> <a href="https://a.example/">https://a.example</a> <a href="mailto:x@a.example">x@a.example</a></p>')).toBe('here <https://a.example/> https://a.example x@a.example');
+  expect(text('<div>a</div><div>b</div><div><br></div><div>c</div><blockquote>q<br>r</blockquote><pre>  p\n    q</pre>')).toBe('a\nb\n\nc\n\n> q\n> r\n\n  p\n    q');
+});
+
+describe('the short line', () => {
+  test.each([
+    ['View this email in your browser\n\nBig news', 'Big news'],
+    ['https://a.example/very/long\n==========\nHello', 'Hello'],
+    ['\u200b\u200c \u034f\u00a0\nHello  there', 'Hello there'],
+    ['Im Browser ansehen\nNeue Schuhe', 'Neue Schuhe'],
+    ['> old\nnew', 'new'], ['', ''], ['क्\u200dष और 👩‍👧', 'क्\u200dष और 👩‍👧'],
+  ])('%j', (text, short) => expect(snippet(text)).toBe(short));
+  test('has at most 200 letters and ends at a word', () => {
+    const long = snippet('word '.repeat(100));
+    expect(long.length).toBeLessThanOrEqual(200);
+    expect(long).toMatch(/word…$/);
+    expect(snippet('👩‍👩‍👧'.repeat(100)).isWellFormed()).toBe(true);
+  });
+});

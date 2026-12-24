@@ -1,0 +1,9 @@
+From: pat@a.example (Pat Doe)
+To: Friends: a@a.example, "Bo" <b@b.example>;, <@relay.example:c@c.example>, "d@d.example" <d@d.example>,,
+ mailto:e@e.example; Fay <<f@f.example>>
+Cc: "'Gil'" <g@g.example>, Hal h@h.example, root, "Ivy \"I\" Yu" <i@i.example
+Reply-To: <pat@a.example>
+Subject: Many forms
+Content-Type: text/plain; charset=utf-8
+
+Hi

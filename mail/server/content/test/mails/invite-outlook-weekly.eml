@@ -1,0 +1,50 @@
+From: Pat Doe <pat@a.example>
+To: Sam Roe <sam@b.example>
+Date: Thu, 03 Dec 2026 10:15:00 +0530
+Message-ID: <invite-outlook-weekly@a.example>
+MIME-Version: 1.0
+Subject: Weekly call
+Content-Type: multipart/mixed; boundary=b
+
+--b
+Content-Type: multipart/alternative; boundary=c
+
+--c
+Content-Type: text/plain; charset=utf-8
+
+You are invited.
+--c
+Content-Type: text/calendar; charset=utf-8; method=REQUEST
+Content-Transfer-Encoding: 8bit
+
+BEGIN:VCALENDAR
+PRODID:-//Made up//EN
+VERSION:2.0
+METHOD:REQUEST
+BEGIN:VEVENT
+UID:weekly@a.example
+DTSTAMP:20261201T080000Z
+ORGANIZER;CN=Pat Doe:mailto:pat@a.example
+DTSTART;TZID="W. Europe Standard Time":20270705T090000
+DTEND;TZID="W. Europe Standard Time":20270705T093000
+RRULE:FREQ=WEEKLY;INTERVAL=2;UNTIL=20271220T080000Z;BYDAY=MO,WE;WKST=MO
+SUMMARY;LANGUAGE=de-DE:Besprechung
+ATTENDEE;PARTSTAT=TENTATIVE:MAILTO:Sam@B.example
+END:VEVENT
+END:VCALENDAR
+--c--
+--b
+Content-Transfer-Encoding: base64
+Content-Type: application/ics; name="invite.ics"
+Content-Disposition: attachment; filename="invite.ics"
+
+QkVHSU46VkNBTEVOREFSDQpQUk9ESUQ6LS8vTWFkZSB1cC8vRU4NClZFUlNJT046Mi4wDQpNRVRI
+T0Q6UkVRVUVTVA0KQkVHSU46VkVWRU5UDQpVSUQ6d2Vla2x5QGEuZXhhbXBsZQ0KRFRTVEFNUDoy
+MDI2MTIwMVQwODAwMDBaDQpPUkdBTklaRVI7Q049UGF0IERvZTptYWlsdG86cGF0QGEuZXhhbXBs
+ZQ0KRFRTVEFSVDtUWklEPSJXLiBFdXJvcGUgU3RhbmRhcmQgVGltZSI6MjAyNzA3MDVUMDkwMDAw
+DQpEVEVORDtUWklEPSJXLiBFdXJvcGUgU3RhbmRhcmQgVGltZSI6MjAyNzA3MDVUMDkzMDAwDQpS
+UlVMRTpGUkVRPVdFRUtMWTtJTlRFUlZBTD0yO1VOVElMPTIwMjcxMjIwVDA4MDAwMFo7QllEQVk9
+TU8sV0U7V0tTVD1NTw0KU1VNTUFSWTtMQU5HVUFHRT1kZS1ERTpCZXNwcmVjaHVuZw0KQVRURU5E
+RUU7UEFSVFNUQVQ9VEVOVEFUSVZFOk1BSUxUTzpTYW1AQi5leGFtcGxlDQpFTkQ6VkVWRU5UDQpF
+TkQ6VkNBTEVOREFSDQo=
+--b--

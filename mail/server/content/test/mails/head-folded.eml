@@ -1,0 +1,11 @@
+From: Pat
+ <pat@a.example>
+To:
+ sam@b.example,
+	kim@c.example
+Subject: A subject
+	that goes
+  over three lines
+Content-Type: text/plain; charset=utf-8
+
+Hi
