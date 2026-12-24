@@ -1,0 +1,272 @@
+/** Walks every route of the contract as everybody who might knock. A new route without a line in `cases` fails here. */
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { api, type Api } from '../../shared/api.ts';
+import { newMail } from '../../test/help/store.ts';
+import { rig, type Asking, type Page, type Rig } from '../../test/help/server.ts';
+import { guards, type AgentRight, type Right } from './access.ts';
+
+type Kind = { asking: Asking; needs: Right | 'anyone' | 'open' | 'admin' };
+let one: Rig;
+let pages: Record<'maya' | 'jonas' | 'reader' | 'replier' | 'manager' | 'hanne' | 'priya', Page>;
+let personal: string, shared: string, elsewhere: string;
+const uuid = () => crypto.randomUUID();
+const ids = { thread: '', message: '', label: '', draft: '', outgoing: '', action: '', agent: '' };
+
+/** Things of the mailbox `personal`, which is Maya's alone. */
+beforeAll(async () => {
+  one = await rig();
+  const names = { maya: 'u_maya', jonas: 'u_jonas', hanne: 'u_hanne', priya: 'u_priya' } as const;
+  const signed = Object.fromEntries(await Promise.all(Object.entries(names).map(async ([name, id]) => [name, await one.signIn(id)] as const))) as Record<keyof typeof names, Page>;
+  // More colleagues, for each kind of access to the shared mailbox.
+  for (const name of ['reader', 'replier', 'manager']) one.deft.people.push({ id: `u_${name}`, workspace: 'w_studio', name, email: `${name}@studio.example`, role: 'member', active: true });
+  pages = { ...signed, reader: await one.signIn('u_reader'), replier: await one.signIn('u_replier'), manager: await one.signIn('u_manager') };
+  personal = one.connect('u_maya', 'maya@studio.example').id;
+  shared = one.connect('u_jonas', 'hello@studio.example').id;
+  elsewhere = one.connect('u_priya', 'priya@harbour.example').id;
+  for (const may of ['read', 'reply', 'manage'] as const) one.share(shared, { read: 'u_reader', reply: 'u_replier', manage: 'u_manager' }[may], may);
+});
+afterAll(async () => { await one.stop(); });
+
+/** Fills a mailbox with one of each thing, all of them of `person`. */
+function furnish(mailbox: string, deftPerson: string): typeof ids {
+  const { store } = one, { db } = store, file = store.mail(mailbox), person = one.person(deftPerson);
+  file.setLabels([{ ref: 'work', name: 'Work', color: null }], 'label');
+  const ref = `ref/${mailbox}/${uuid()}`;
+  file.put([newMail({ ref })]);
+  const { id: message, thread } = file.byRef(ref)!, draft = `d_${uuid()}`, outgoing = `o_${uuid()}`, action = uuid();
+  db.prepare("INSERT INTO drafts (id, person, mailbox, key, thread, body, revision, saved_at, started_at) VALUES (?, ?, ?, ?, ?, '{}', 1, 1, 1)").run(draft, person, mailbox, uuid(), thread);
+  db.prepare("INSERT INTO outgoing (id, person, mailbox, key, draft, revision, kind, state, subject, goes_at, made_at, message_id, sender) VALUES (?, ?, ?, ?, ?, 1, 'mail', 'held', 'Hi', 1, 1, 'x', 'x')").run(outgoing, person, mailbox, uuid(), draft);
+  db.prepare("INSERT INTO actions (id, person, what, answer, at) VALUES (?, ?, '{}', '{}', 1)").run(action, person);
+  db.prepare("INSERT INTO action_messages (action, message, mailbox, thread, before) VALUES (?, ?, ?, ?, '{}')").run(action, message, mailbox, thread);
+  return { thread, message, label: file.labels()[0]!.id, draft, outgoing, action, agent: one.agent(deftPerson, ['read'], [mailbox]).id };
+}
+
+/** One request for each route, about the things in `it`. `needs` is what a person must have in the mailbox. */
+const cases: { [K in keyof Api]: (it: typeof ids & { mailbox: string }) => Kind } = {
+  signInStart: () => ({ needs: 'open', asking: { in: { way: 'frame', browser: 'b'.repeat(30) } } }),
+  signInFinish: () => ({ needs: 'open', asking: { in: { code: 'x', state: 'x', browser: 'b'.repeat(30) } } }),
+  signed: () => ({ needs: 'open', asking: { params: { what: 'nonsense' } } }),
+  signOut: () => ({ needs: 'anyone', asking: {} }),
+  me: () => ({ needs: 'anyone', asking: {} }),
+  settings: () => ({ needs: 'anyone', asking: { in: {} } }),
+  server: () => ({ needs: 'admin', asking: {} }),
+  guess: () => ({ needs: 'anyone', asking: { in: { email: 'a@b.example' } } }),
+  connect: () => ({ needs: 'anyone', asking: { in: { kind: 'password', email: 'a@b.example', password: 'x' } } }),
+  connectFinish: () => ({ needs: 'anyone', asking: { in: { code: 'x', state: 'x', browser: 'b'.repeat(30) } } }),
+  reconnect: ({ mailbox }) => ({ needs: 'manage', asking: { params: { id: mailbox }, in: { kind: 'password', email: 'a@b.example', password: 'x' } } }),
+  changeMailbox: ({ mailbox }) => ({ needs: 'manage', asking: { params: { id: mailbox }, in: { name: 'x' } } }),
+  removeMailbox: ({ mailbox }) => ({ needs: 'manage', asking: { params: { id: mailbox } } }),
+  addSendAs: ({ mailbox }) => ({ needs: 'manage', asking: { params: { id: mailbox }, in: { address: { name: '', email: 'a@b.example' } } } }),
+  dropSendAs: ({ mailbox }) => ({ needs: 'manage', asking: { params: { id: mailbox, email: 'a@b.example' } } }),
+  makeLabel: ({ mailbox }) => ({ needs: 'reply', asking: { params: { id: mailbox }, in: { name: 'x', color: null } } }),
+  changeLabel: ({ label }) => ({ needs: 'manage', asking: { params: { id: label }, in: { name: 'x' } } }),
+  dropLabel: ({ label }) => ({ needs: 'manage', asking: { params: { id: label } } }),
+  checkNow: ({ mailbox }) => ({ needs: 'read', asking: { params: { id: mailbox } } }),
+  threads: ({ mailbox }) => ({ needs: 'read', asking: { in: { where: 'inbox', mailbox } } }),
+  thread: ({ thread }) => ({ needs: 'read', asking: { params: { id: thread } } }),
+  threadsById: ({ thread }) => ({ needs: 'read', asking: { in: { ids: [thread] } } }),
+  act: ({ thread }) => ({ needs: 'reply', asking: { in: { id: uuid(), threads: [{ id: thread, seen: 1 }], do: 'move', to: 'archive' } } }),
+  undo: ({ action }) => ({ needs: 'reply', asking: { params: { id: action } } }),
+  block: ({ mailbox }) => ({ needs: 'manage', asking: { params: { id: mailbox }, in: { email: 'a@b.example', on: true } } }),
+  search: ({ mailbox }) => ({ needs: 'read', asking: { in: { q: 'x', mailbox } } }),
+  people: () => ({ needs: 'anyone', asking: { in: { q: 'x' } } }),
+  drafts: () => ({ needs: 'anyone', asking: {} }),
+  newDraft: ({ mailbox, thread, message }) => ({ needs: 'reply', asking: { in: { mode: 'reply', mailbox, thread, answers: message, key: uuid() } } }),
+  saveDraft: ({ draft }) => ({ needs: 'reply', asking: { params: { id: draft }, in: { revision: 1 } } }),
+  dropDraft: ({ draft }) => ({ needs: 'reply', asking: { params: { id: draft } } }),
+  send: ({ draft }) => ({ needs: 'reply', asking: { params: { id: draft }, in: { revision: 1, key: uuid() } } }),
+  outgoing: () => ({ needs: 'anyone', asking: {} }),
+  takeBack: ({ outgoing }) => ({ needs: 'reply', asking: { params: { id: outgoing } } }),
+  settle: ({ outgoing }) => ({ needs: 'reply', asking: { params: { id: outgoing }, in: { key: uuid(), say: 'it-went' } } }),
+  addFile: ({ draft }) => ({ needs: 'reply', asking: { params: { id: draft }, body: 'bytes' } }),
+  draftFile: ({ draft }) => ({ needs: 'read', asking: { params: { id: draft, file: '1' } } }),
+  file: ({ message }) => ({ needs: 'read', asking: { params: { id: message, file: '1' } } }),
+  message: ({ message }) => ({ needs: 'read', asking: { params: { id: message } } }),
+  addresses: ({ message }) => ({ needs: 'read', asking: { params: { id: message }, in: { outside: false } } }),
+  source: ({ message }) => ({ needs: 'read', asking: { params: { id: message } } }),
+  unsubscribe: ({ message }) => ({ needs: 'reply', asking: { params: { id: message }, in: { key: uuid(), to: 'x' } } }),
+  answerInvite: ({ message }) => ({ needs: 'reply', asking: { params: { id: message }, in: { key: uuid(), answer: 'yes' } } }),
+  places: () => ({ needs: 'anyone', asking: {} }),
+  makeTask: ({ thread }) => ({ needs: 'read', asking: { params: { id: thread }, in: { key: uuid(), title: 'x', text: '', project: null, who: null, due: null } } }),
+  makePage: ({ thread }) => ({ needs: 'read', asking: { params: { id: thread }, in: { key: uuid(), title: 'x', text: '', audience: 'me' } } }),
+  keepFile: ({ thread, message }) => ({ needs: 'read', asking: { params: { id: thread }, in: { key: uuid(), message, file: '1' } } }),
+  makeEvent: ({ thread }) => ({ needs: 'read', asking: { params: { id: thread }, in: { key: uuid(), title: 'x', start: 1, end: 2, place: '' } } }),
+  links: ({ thread }) => ({ needs: 'read', asking: { params: { id: thread } } }),
+  panel: ({ thread }) => ({ needs: 'read', asking: { params: { id: thread } } }),
+  askDefty: ({ thread, message }) => ({ needs: 'reply', asking: { params: { id: thread }, in: { key: uuid(), messages: [message], want: 'reply', text: '' } } }),
+  notes: ({ thread }) => ({ needs: 'read', asking: { params: { id: thread } } }),
+  addNote: ({ thread }) => ({ needs: 'read', asking: { params: { id: thread }, in: { key: uuid(), text: 'x', mentions: [] } } }),
+  access: ({ mailbox }) => ({ needs: 'read', asking: { params: { id: mailbox } } }),
+  setAccess: ({ mailbox }) => ({ needs: 'manage', asking: { params: { id: mailbox }, in: { people: [] } } }),
+  writing: ({ thread }) => ({ needs: 'reply', asking: { params: { id: thread }, in: { on: true } } }),
+  agents: () => ({ needs: 'anyone', asking: {} }),
+  newAgent: ({ mailbox }) => ({ needs: 'manage', asking: { in: { name: 'x', mailboxes: [mailbox], may: ['read'] } } }),
+  dropAgent: ({ agent }) => ({ needs: 'manage', asking: { params: { id: agent } } }),
+  agentLog: () => ({ needs: 'anyone', asking: { in: {} } }),
+  events: () => ({ needs: 'anyone', asking: { in: { after: 0 } } }),
+};
+/** What belongs to one person, whoever else may use the mailbox. */
+const OWN = new Set<keyof Api>(['undo', 'saveDraft', 'dropDraft', 'send', 'addFile', 'draftFile', 'dropAgent']);
+/** Not walked with success, because it would end the session or the mailbox of the others. */
+const ENDS = new Set<keyof Api>(['signOut']);
+const names = Object.keys(api) as (keyof Api)[];
+
+/** "In": the person came through all checks. What the part then says does not matter here. */
+const said = async (page: Page, name: keyof Api, asking: Asking) => {
+  const stop = new AbortController(), answer = await page.request(name, asking);
+  if (answer.headers.get('content-type')?.startsWith('text/event-stream')) { await answer.body!.cancel(); stop.abort(); return 'in'; }
+  const { error } = await answer.json() as { error?: { code: string; text: string } };
+  if (answer.status === 401 && error?.code === 'sign-in') return 'sign in';
+  if (answer.status === 404 && error?.code === 'not-found') return `not here: ${error.text}`;
+  if (answer.status === 403 && error?.code === 'not-allowed') return 'not allowed';
+  if (answer.status === 400 && error?.code === 'not-understood') throw new Error(`the test sends a wrong request to ${name}: ${error.text}`);
+  return 'in';
+};
+const HIDDEN = 'not here: This is not here.';
+/** An id that has never been, in the form of a real one. */
+const nowhere = () => ({ mailbox: 'mb_nowhere', thread: `${personal}.tnowhere`, message: `${personal}.mnowhere`, label: `${personal}.lnowhere`, draft: 'd_nowhere', outgoing: 'o_nowhere', action: uuid(), agent: 'a_nowhere' });
+
+test('every route of the contract has its guard and its case', () => {
+  expect(Object.keys(guards).sort()).toEqual([...names].sort());
+  expect(Object.keys(cases).sort()).toEqual([...names].sort());
+});
+
+describe.each(names)('%s', (name) => {
+  const route = api[name] as { open?: true; agent?: AgentRight };
+  const about = (mailbox: string, person: string) => cases[name]({ mailbox, ...furnish(mailbox, person) });
+
+  test('without a session, and with a made-up one', async () => {
+    const { needs, asking } = about(personal, 'u_maya');
+    expect(needs === 'open').toBe(route.open === true);
+    for (const session of [null, `es_${'x'.repeat(43)}`, `ea_${'x'.repeat(43)}`]) {
+      const got = await said(one.page(session), name, asking);
+      if (needs === 'open') expect(got).toBe(name === 'signed' ? 'not here: This address has run out.' : 'in'); else expect(got).toBe('sign in');
+    }
+  });
+
+  test('people without access get the same answer as for something that does not exist', async () => {
+    const { needs, asking } = about(personal, 'u_maya');
+    if (needs === 'open' || needs === 'anyone' || needs === 'admin') return;
+    // A colleague, an owner of the workspace (an admin has no more right), and somebody of another workspace.
+    for (const page of [pages.jonas, pages.hanne, pages.priya]) {
+      expect(await said(page, name, asking)).toBe(HIDDEN);
+      const [real, none] = await Promise.all([page.ask(name, asking), page.ask(name, cases[name](nowhere()).asking)]);
+      expect([none.status, none.body]).toEqual([real.status, real.body]);
+    }
+  });
+
+  test('people with access may do what their right allows and no more', async () => {
+    const mine = about(personal, 'u_maya');
+    if (mine.needs === 'open' || ENDS.has(name)) return;
+    if (mine.needs === 'admin') {
+      expect([await said(pages.maya, name, mine.asking), await said(pages.hanne, name, mine.asking)]).toEqual(['not allowed', 'in']);
+      return;
+    }
+    expect(await said(pages.maya, name, mine.asking)).toBe('in');
+    if (mine.needs === 'anyone') return;
+    // The things of Jonas in the mailbox he shares.
+    const { needs, asking } = about(shared, 'u_jonas'), rank = { read: 1, reply: 2, manage: 3 };
+    expect(await said(pages.jonas, name, asking)).toBe('in');
+    for (const [page, has] of [[pages.reader, 'read'], [pages.replier, 'reply'], [pages.manager, 'manage']] as const) {
+      const ownOnly = OWN.has(name) || ((name === 'takeBack' || name === 'settle') && has !== 'manage');
+      expect(await said(page, name, asking), `${has} for ${name}`).toBe(!ownOnly && rank[has] >= rank[needs as Right] ? 'in' : HIDDEN);
+    }
+    expect(await said(pages.hanne, name, asking)).toBe(HIDDEN);
+    expect(await said(pages.priya, name, asking)).toBe(HIDDEN);
+  });
+
+  test('an agent’s key: without the right, with it, and for another mailbox', async () => {
+    const { needs, asking } = about(personal, 'u_maya');
+    if (needs === 'open') return;
+    const all: AgentRight[] = ['read', 'file', 'draft'], server = pages.maya.server;
+    const say = (may: AgentRight[], mailbox: string, more: Asking = asking) => said(one.page(one.agent('u_maya', may, [mailbox]).key), name, { ...more, server });
+    if (!route.agent) { expect(await say(all, personal)).toBe('not allowed'); return; }
+    expect(await say(all.filter((right) => right !== route.agent), personal)).toBe('not allowed');
+    if (name === 'saveDraft' || name === 'undo') {
+      // It reaches only what it made itself, and a draft only until the person has touched it.
+      const things = furnish(personal, 'u_maya'), { id, key } = one.agent('u_maya', [route.agent], [personal]), page = one.page(key), own = { ...cases[name]({ mailbox: personal, ...things }).asking, server };
+      expect(await said(page, name, own)).toBe(HIDDEN);
+      one.store.db.prepare(`UPDATE ${name === 'undo' ? 'actions' : 'drafts'} SET agent = ? WHERE id = ?`).run(id, name === 'undo' ? things.action : things.draft);
+      expect(await said(page, name, own)).toBe('in');
+      if (name === 'saveDraft') {
+        one.store.db.prepare('UPDATE drafts SET edited = 1 WHERE id = ?').run(things.draft);
+        expect((await page.ask(name, own)).body.error.code).toBe('person-has-it');
+      }
+      return;
+    }
+    expect(await say([route.agent], personal)).toBe('in');
+    if (needs !== 'anyone') {
+      expect(await say([route.agent], shared)).toBe(HIDDEN);
+      expect(await say([route.agent], elsewhere, about(elsewhere, 'u_priya').asking)).toBe(HIDDEN);
+    }
+  });
+});
+
+describe('what the walk does not show', () => {
+  const page = () => pages.maya;
+  test('an agent can not use the bin, spam or `own`', async () => {
+    const { thread } = furnish(personal, 'u_maya'), key = one.page(one.agent('u_maya', ['file'], [personal]).key);
+    const act = (what: object) => said(key, 'act', { server: page().server, in: { id: uuid(), threads: [{ id: thread, seen: 1 }], ...what } });
+    expect([await act({ do: 'move', to: 'bin' }), await act({ do: 'move', to: 'spam' }), await act({ do: 'own', person: null }), await act({ do: 'move', to: 'archive' }), await act({ do: 'star', star: true })]).toEqual(['not allowed', 'not allowed', 'not allowed', 'in', 'in']);
+  });
+  test('an agent never may more than its person, also when the person loses access later', async () => {
+    const { thread } = furnish(shared, 'u_jonas'), { key } = one.agent('u_replier', ['read', 'file'], [shared]), agent = one.page(key), { server } = page();
+    const act = () => said(agent, 'act', { server, in: { id: uuid(), threads: [{ id: thread, seen: 1 }], do: 'star', star: true } });
+    expect(await act()).toBe('in');
+    one.share(shared, 'u_replier', 'read');
+    expect([await act(), await said(agent, 'thread', { params: { id: thread } })]).toEqual([HIDDEN, 'in']);
+    one.store.db.prepare('DELETE FROM access WHERE mailbox = ? AND person = ?').run(shared, one.person('u_replier'));
+    expect(await said(agent, 'thread', { params: { id: thread } })).toBe(HIDDEN);
+    one.share(shared, 'u_replier', 'reply');
+  });
+  test('a mailbox that is no longer shared is closed to all but its owner', async () => {
+    const { thread } = furnish(shared, 'u_jonas');
+    one.store.changeMailbox(shared, { shared: false });
+    expect([await said(pages.manager, 'thread', { params: { id: thread } }), await said(pages.jonas, 'thread', { params: { id: thread } })]).toEqual([HIDDEN, 'in']);
+    one.store.changeMailbox(shared, { shared: true });
+  });
+  test('of several threads only the open ones reach the part, and it is told which are missing', async () => {
+    const mine = furnish(personal, 'u_maya').thread, theirs = furnish(shared, 'u_jonas').thread;
+    const asked = { who: (await one.deps.auth.who(new Request('http://x/', { headers: { Authorization: `Bearer ${page().session}` } }), 'me', {}))!, in: { ids: [mine, theirs] }, params: {}, missing: [] as string[] };
+    one.deps.access.guard('threadsById', asked);
+    expect(asked).toMatchObject({ in: { ids: [mine] }, missing: [theirs] });
+  });
+  test('an answer can not mix two mailboxes', async () => {
+    const both = one.connect('u_maya', 'second@studio.example').id, first = furnish(personal, 'u_maya');
+    const answer = await page().ask('newDraft', { in: { mode: 'reply', mailbox: both, thread: first.thread, key: uuid() } });
+    expect([answer.status, answer.body.error.code]).toEqual([400, 'not-understood']);
+  });
+  test('a signed address opens one thing for one session, for minutes', async () => {
+    const { message, thread: _ } = furnish(shared, 'u_jonas'), { auth } = one.deps;
+    const who = (await auth.who(new Request('http://x/', { headers: { Authorization: `Bearer ${pages.replier.session}` } }), 'me', {}))!;
+    const { address, until } = auth.sign(who, { message, part: 'file:1' });
+    const open = async (path: string) => (await fetch(one.running.url + path)).status;
+    expect(until - one.now()).toBeLessThanOrEqual(10 * 60_000);
+    expect(await open(address)).toBe(501);
+    expect(auth.signed(address.split('/').at(-1)!)).toEqual({ message, part: 'file:1' });
+    const [payload, mark] = address.split('/').at(-1)!.split('.') as [string, string];
+    const other = Buffer.from(Buffer.from(payload, 'base64url').toString().replace('file:1', 'file:2')).toString('base64url');
+    expect([await open(`/api/signed/${other}.${mark}`), await open(`/api/signed/${payload}`), await open(`/api/signed/${payload}.x`)]).toEqual([404, 404, 404]);
+    // Access is asked for when it is used, not only when it was made.
+    one.store.db.prepare('DELETE FROM access WHERE mailbox = ? AND person = ?').run(shared, one.person('u_replier'));
+    expect(await open(address)).toBe(404);
+    one.share(shared, 'u_replier', 'reply');
+    expect(await open(address)).toBe(501);
+    one.clock.ahead += 11 * 60_000;
+    expect(await open(address)).toBe(404);
+    const fresh = auth.sign(who, { message, part: 'file:1' }).address;
+    expect(await open(fresh)).toBe(501);
+    await pages.replier.ask('signOut');
+    expect(await open(fresh)).toBe(401);
+    await one.signIn('u_replier', pages.replier);
+  });
+});
+
+test('a person’s own mailboxes come first, then the shared ones', async () => {
+  const { mailboxes } = (await pages.maya.ask('me')).body as { mailboxes: { id: string; mine: boolean }[] };
+  one.share(shared, 'u_maya', 'read');
+  const after = (await pages.maya.ask('me')).body.mailboxes as { id: string; mine: boolean }[];
+  expect(after.map((box) => box.id)).toEqual([...mailboxes.map((box) => box.id), shared]);
+  expect(after.at(-1)!.mine).toBe(false);
+  expect(after[0]!.id).toBe(personal);
+});

@@ -135,7 +135,8 @@ export function createAccess(store: Store): Access {
     'SELECT m.workspace, p.deft, m.person, m.shared FROM mailboxes m JOIN people p ON p.id = m.person WHERE m.id = ?');
   const shareRow = db.prepare<[string, string], { may: Right }>('SELECT may FROM access WHERE mailbox = ? AND person = ?');
   const agentMailbox = db.prepare<[string, string], { mailbox: string }>('SELECT mailbox FROM agent_mailboxes WHERE agent = ? AND mailbox = ?');
-  const near = db.prepare<[string, string], { id: string }>('SELECT id FROM mailboxes WHERE person = ? UNION SELECT a.mailbox FROM access a JOIN mailboxes m ON m.id = a.mailbox WHERE a.person = ? AND m.shared = 1');
+  // A person's own mailboxes first, then the shared ones, each in the order they came.
+  const near = db.prepare<{ person: string }, { id: string }>(`SELECT id FROM mailboxes WHERE person = @person OR (shared = 1 AND id IN (SELECT mailbox FROM access WHERE person = @person)) ORDER BY person <> @person, made_at, id`);
   const draftRow = db.prepare<[string], { person: string; mailbox: string; agent: string | null; edited: number }>('SELECT person, mailbox, agent, edited FROM drafts WHERE id = ? AND sent_at IS NULL');
   const outgoingRow = db.prepare<[string], { person: string; mailbox: string }>('SELECT person, mailbox FROM outgoing WHERE id = ?');
   const actionRow = db.prepare<[string], { person: string; agent: string | null }>('SELECT person, agent FROM actions WHERE id = ?');
@@ -181,7 +182,7 @@ export function createAccess(store: Store): Access {
       return who.is === 'person' && agentRow.get(thing.agent)?.person === who.person.id;
     },
     must(who, right, thing) { if (!access.may(who, right, thing)) throw notFound(); },
-    mailboxes: (who, right = 'read') => near.all(who.person.id, who.person.id).map((row) => row.id).filter((id) => mailbox(who, right, id)),
+    mailboxes: (who, right = 'read') => near.all({ person: who.person.id }).map((row) => row.id).filter((id) => mailbox(who, right, id)),
     guard(name, asked) {
       const check = guards[name];
       if (check === 'open') return;

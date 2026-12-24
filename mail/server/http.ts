@@ -232,8 +232,8 @@ export function createApp(deps: Deps, options: AppOptions): Hono {
     if (!page || !index) return finish(new Response('The page is not built. Run: npm run build\n', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }), head.api);
     const path = c.req.path;
     const file = page.get(path);
-    // An address inside the page (a thread, the way back from Deft) is the page itself. A missing file is missing.
-    if (!file && extname(path)) return finish(new Response('Not here.\n', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }), head.api);
+    // An address inside the page (a thread, the way back from Deft) is the page itself. Ids have a dot in them, so only what looks like a file of ours is missing.
+    if (!file && (path.startsWith('/assets/') || extname(path) in TYPES)) return finish(new Response('Not here.\n', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }), head.api);
     const { bytes, br, type } = file ?? index;
     const small = br && /\bbr\b/.test(c.req.header('accept-encoding') ?? '');
     return finish(new Response(small ? br : bytes, {

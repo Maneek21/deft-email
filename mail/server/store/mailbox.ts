@@ -79,6 +79,13 @@ type Row = {
   labels: string; since: number; mine: number; whole: number; body_mark: string | null; size: number; head: string;
 };
 
+/** What people did with a thread, as the workspace file has it. */
+type Ours = {
+  snoozes: Map<string, { until: number; back_at: number | null }>; chosen: Guess | undefined; owner: string | null; drafts: { id: string; person: string }[];
+  sending: SendState | null; links: number; notes: number;
+};
+const NOTHING: Ours = { snoozes: new Map(), chosen: undefined, owner: null, drafts: [], sending: null, links: 0, notes: 0 };
+
 const pack = (value: unknown): Buffer => {
   const bytes = value instanceof Uint8Array;
   const packed = brotliCompressSync(bytes ? value : JSON.stringify(value), { params: { [constants.BROTLI_PARAM_QUALITY]: 4 } });
@@ -207,7 +214,7 @@ export class MailFile {
   /** Mails with this Message-ID, true copies too. */
   byMessageId(messageId: string): StoredMessage[] { return (this.#here('SELECT * FROM messages WHERE message_id = ? ORDER BY name').all(messageId) as Row[]).map(stored); }
   /** The messages of a thread, the oldest first. */
-  messages(thread: string): StoredMessage[] { return (this.#here('SELECT * FROM messages WHERE thread = ? ORDER BY at, id').all(thread) as Row[]).map(stored); }
+  messages(thread: string): StoredMessage[] { return (this.#here('SELECT * FROM messages WHERE thread = ? ORDER BY at, name').all(thread) as Row[]).map(stored); }
   /** One kept part of a message, unpacked. */
   part<T>(message: string, part: string): T | null {
     const row = this.#here('SELECT b.data FROM bodies b JOIN messages m ON m.id = b.message WHERE m.name = ? AND b.part = ?').get(message, part) as { data: Buffer } | undefined;
@@ -296,7 +303,7 @@ export class MailFile {
   /** The lowest free number for a name. A number that one of our rows holds for a mail with another text stays free for that mail. */
   #freeName(plain: string, body: string | null): string {
     const taken = new Set((this.#here('SELECT name FROM messages WHERE plain = ?').all(plain) as { name: string }[]).map((row) => row.name));
-    const held = this.#there("SELECT message, body FROM pins WHERE message = ? OR (message > ? AND message < ?) ORDER BY length(message), message").all(plain, `${plain}~`, `${plain}\u007f`) as { message: string; body: string | null }[];
+    const held = this.#there('SELECT message, body FROM pins WHERE message >= ? AND message < ? ORDER BY length(message), message').all(plain, `${plain}\u007f`) as { message: string; body: string | null }[];
     const own = held.find((pin) => body !== null && pin.body === body && !taken.has(pin.message));
     if (own) return own.message;
     const others = new Set(held.filter((pin) => body !== null && pin.body !== null && pin.body !== body).map((pin) => pin.message));
@@ -339,7 +346,7 @@ export class MailFile {
     const own = this.#ownAddresses();
     for (const thread of new Set([...asked, ...asked.map((id) => this.#standing(id)), ...this.#joined.keys()])) {
       if (!this.hasThread(thread)) { if (asked.includes(thread)) changed.gone.push(thread); continue; }
-      const rows = this.#here('SELECT * FROM messages WHERE thread = ? ORDER BY at, id').all(thread) as Row[];
+      const rows = this.#here('SELECT * FROM messages WHERE thread = ? ORDER BY at, name').all(thread) as Row[];
       if (rows.length === 0) {
         this.#here('DELETE FROM lists WHERE thread = ?').run(thread);
         this.#here('DELETE FROM thread_keys WHERE thread = ?').run(thread);
@@ -356,15 +363,12 @@ export class MailFile {
   }
 
   #build(thread: string, rows: Row[], own: Set<string>): StoredRow {
-    // What people did with it, from the workspace file.
-    const snoozes = new Map((this.#there('SELECT message, until, back_at FROM snoozes WHERE thread = ?').all(thread) as { message: string; until: number; back_at: number | null }[]).map((one) => [one.message, one]));
-    const chosen = this.#there('SELECT grp AS "group", why, due FROM groups WHERE thread = ?').get(thread) as Guess | undefined;
-    const owner = this.#there('SELECT p.person FROM owners o JOIN people p ON p.id = o.person WHERE o.thread = ?').get(thread) as { person: string } | undefined;
-    const drafts = this.#there('SELECT id, person FROM drafts WHERE thread = ? AND sent_at IS NULL ORDER BY saved_at DESC').all(thread) as { id: string; person: string }[];
-    const sending = this.#there("SELECT state FROM outgoing WHERE thread = ? AND closed_at IS NULL AND state <> 'accepted' ORDER BY made_at DESC LIMIT 1").get(thread) as { state: SendState } | undefined;
-    const { links, notes, sent } = this.#there(`SELECT (SELECT count(*) FROM links WHERE thread = ?1 AND state = 'made') AS links, (SELECT count(*) FROM notes WHERE thread = ?1) AS notes,
-      (SELECT count(*) FROM outgoing WHERE thread = ?1) AS sent`).get(thread) as { links: number; notes: number; sent: number };
-    if (chosen || owner || snoozes.size || drafts.length || links || notes || sent) this.#pin(thread, rows);
+    // What people did with it, from the workspace file. Most threads have nothing there, and one question shows that.
+    const ours = this.#there(`SELECT 1 FROM snoozes WHERE thread = @thread UNION ALL SELECT 1 FROM groups WHERE thread = @thread UNION ALL SELECT 1 FROM owners WHERE thread = @thread
+      UNION ALL SELECT 1 FROM drafts WHERE thread = @thread UNION ALL SELECT 1 FROM outgoing WHERE thread = @thread UNION ALL SELECT 1 FROM links WHERE thread = @thread
+      UNION ALL SELECT 1 FROM notes WHERE thread = @thread LIMIT 1`).get({ thread }) ? this.#ours(thread) : NOTHING;
+    if (ours !== NOTHING) this.#pin(thread, rows);
+    const { snoozes, chosen, owner, drafts, sending, links, notes } = ours;
 
     const lists = new Map<string, number>();
     const stand = (list: string, unread: number) => lists.set(list, Math.max(lists.get(list) ?? 0, unread));
@@ -389,7 +393,7 @@ export class MailFile {
       for (const label of JSON.parse(row.labels) as string[]) { labels.add(label); if (place !== 'spam' && place !== 'bin') stand(`label:${label}`, row.unread); }
     }
     for (const draft of drafts) stand(`drafts:${draft.person}`, 0);
-    if (sending?.state === 'scheduled') stand('scheduled', 0);
+    if (sending === 'scheduled') stand('scheduled', 0);
     const guess = JSON.parse((this.#here('SELECT guess FROM threads WHERE id = ?').get(thread) as { guess: string | null }).guess ?? 'null') as Guess | null;
     const { group, why, due } = chosen ?? guess ?? { group: 'rest' as const, why: null, due: null };
 
@@ -406,7 +410,18 @@ export class MailFile {
     return {
       id: thread, mailbox: this.mailbox, subject: first.subject, snippet: last.snippet, at, people: [...people.values()], count: rows.length,
       unread: rows.some((row) => row.unread === 1), starred: rows.some((row) => row.starred === 1), files, places: [...places], labels: [...labels],
-      group, why, due, snoozedUntil, owner: owner?.person ?? null, drafts, sending: sending?.state ?? null, links, notes, version: this.#nextVersion(thread),
+      group, why, due, snoozedUntil, owner, drafts, sending, links, notes, version: this.#nextVersion(thread),
+    };
+  }
+  #ours(thread: string): Ours {
+    const count = (table: string, also = '') => (this.#there(`SELECT count(*) AS n FROM ${table} WHERE thread = ? ${also}`).get(thread) as { n: number }).n;
+    return {
+      snoozes: new Map((this.#there('SELECT message, until, back_at FROM snoozes WHERE thread = ?').all(thread) as { message: string; until: number; back_at: number | null }[]).map((one) => [one.message, one])),
+      chosen: this.#there('SELECT grp AS "group", why, due FROM groups WHERE thread = ?').get(thread) as Guess | undefined,
+      owner: (this.#there('SELECT p.person FROM owners o JOIN people p ON p.id = o.person WHERE o.thread = ?').get(thread) as { person: string } | undefined)?.person ?? null,
+      drafts: this.#there('SELECT id, person FROM drafts WHERE thread = ? AND sent_at IS NULL ORDER BY saved_at DESC').all(thread) as { id: string; person: string }[],
+      sending: (this.#there("SELECT state FROM outgoing WHERE thread = ? AND closed_at IS NULL AND state <> 'accepted' ORDER BY made_at DESC LIMIT 1").get(thread) as { state: SendState } | undefined)?.state ?? null,
+      links: count('links', "AND state = 'made'"), notes: count('notes'),
     };
   }
   #pin(thread: string, rows: Row[]): void {

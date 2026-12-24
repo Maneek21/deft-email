@@ -1,0 +1,73 @@
+import { describe, expect, test } from 'vitest';
+import { frozen, providerSuite, type World } from '../../../test/provider-suite.ts';
+import { SlowDown } from '../provider.ts';
+import { FakeMailbox, type FakeOptions } from './index.ts';
+
+const world = (style: FakeOptions['style']) => async (): Promise<World> => {
+  const box = new FakeMailbox({ email: 'maya@studio.example', name: 'Maya Lindqvist', style });
+  box.behaviour.people['nobody@northwind.example'] = 'refused';
+  const refOf = (subject: string) => box.mails().find((one) => Buffer.from(one.raw).toString('latin1').includes(`Subject: ${subject}\r\n`))!.ref;
+  return {
+    provider: box.open(), email: 'maya@studio.example', people: { good: 'ines@northwind.example', bad: 'nobody@northwind.example' },
+    deliver: async ({ from, ...mail }) => { box.deliver({ ...mail, ...(from ? { from: { name: '', email: from } } : {}) }); },
+    deliverTwice: async ({ from: _, ...mail }) => { box.copy(box.deliver(mail)); },
+    elsewhere: async (subject, change) => { if (change === 'delete') box.removeElsewhere(refOf(subject)); else box.elsewhere(refOf(subject), change); },
+    went: async () => box.went.map((one) => ({ to: one.to, wire: Buffer.from(one.wire).toString('utf8') })),
+    signOut: async () => { box.behaviour.signedOut = true; }, loseState: async () => box.loseState(), loseSendAnswer: async () => { box.behaviour.loseSendAnswer = true; },
+    close: async () => {},
+  };
+};
+providerSuite('the fake one, like Gmail', world('labels'));
+providerSuite('the fake one, like IMAP', world('folders'));
+
+describe('the fake mailbox misbehaves as it is told', () => {
+  const signal = AbortSignal.timeout(10_000);
+  const box = (style: FakeOptions['style'] = 'folders') => new FakeMailbox({ email: 'maya@studio.example', style });
+
+  test('a cut line before the mail left: nothing went. After it: unsure, and it did go', async () => {
+    const one = box(), provider = one.open();
+    one.behaviour.cut.push('before');
+    expect(await provider.send(frozen(one.options, ['ines@northwind.example']), signal)).toMatchObject({ is: 'nothing-went', later: true });
+    expect(one.went.length).toBe(0);
+    one.behaviour.cut.push('after');
+    expect(await provider.send(frozen(one.options, ['ines@northwind.example']), signal)).toMatchObject({ is: 'answered', people: [{ is: 'unsure' }] });
+    expect(one.went.length).toBe(1);
+  });
+  test('it is slow, asks to wait, and gives no copy in Sent', async () => {
+    const one = box('labels'), provider = one.open();
+    one.behaviour.slowMs = 30;
+    const at = performance.now();
+    await provider.check(signal);
+    expect(performance.now() - at).toBeGreaterThan(25);
+    one.behaviour.slowMs = 0;
+    one.behaviour.slowDown.push(1500);
+    await expect(provider.check(signal)).rejects.toEqual(new SlowDown(1500));
+    one.behaviour.noSentCopy = true;
+    const mail = frozen(one.options, ['ines@northwind.example']);
+    await provider.send(mail, signal);
+    expect(one.went.length).toBe(1);
+    expect(await provider.findSent({ operation: mail.operation, messageId: mail.messageId }, 0, signal)).toEqual({ is: 'absent' });
+    one.behaviour.cannotSearchSent = true;
+    expect(await provider.findSent({ draft: mail.draft }, 0, signal)).toEqual({ is: 'cannot-tell' });
+  });
+  test('a folder that is reset gives every mail in it a new ref and forgets what has changed', async () => {
+    const one = box(), provider = one.open();
+    const ref = one.deliver({ subject: 'Here' });
+    const { state } = await provider.changes(null, signal);
+    one.resetFolder('inbox');
+    expect((await provider.changes(state, signal)).lost).toBe(true);
+    expect(await provider.get([ref], signal)).toEqual([]);
+    expect(one.mails()[0]!.ref).not.toBe(ref);
+  });
+  test('it wakes whoever watches', async () => {
+    const one = box(), provider = one.open(), stop = new AbortController();
+    let woken = 0;
+    const watching = provider.watch!(() => { woken++; }, stop.signal);
+    one.deliver();
+    expect(woken).toBe(1);
+    stop.abort();
+    await watching;
+    one.deliver();
+    expect(woken).toBe(1);
+  });
+});

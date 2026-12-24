@@ -134,11 +134,11 @@ function storeOver(db: Db, keys: Vault, data: string, now: () => number, say: (l
       file = openFile(path, key);
       migrate(file, mailboxSteps);
     }
-    file.pragma('cache_size = -16000');
+    file.pragma('cache_size = -8000');
     const made = new MailFile(mailbox, file, db, now);
     open.set(mailbox, made);
     if (unclean) {
-      const ours = db.prepare(['snoozes', 'groups', 'owners', 'notes', 'links', 'drafts', 'outgoing'].map((table) => `SELECT thread FROM ${table} WHERE mailbox = ?1 AND thread IS NOT NULL`).join(' UNION ')).all(mailbox) as { thread: string }[];
+      const ours = db.prepare(['snoozes', 'groups', 'owners', 'notes', 'links', 'drafts', 'outgoing'].map((table) => `SELECT thread FROM ${table} WHERE mailbox = @mailbox AND thread IS NOT NULL`).join(' UNION ')).all({ mailbox }) as { thread: string }[];
       made.refresh(ours.map((one) => one.thread));
     }
     return made;

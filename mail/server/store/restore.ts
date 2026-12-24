@@ -68,7 +68,8 @@ export function restore(config: Pick<Config, 'data' | 'key' | 'keyFile'>, file: 
     mkdirSync(mailboxFolder(config.data), { recursive: true, mode: 0o700 });
     removeFile(path);
     renameSync(next, path);
-    say(`Restored from ${from}. ${done.waiting} mails were waiting to go out: each person must say what is true about them. ${done.drafts} drafts carry a warning. Everybody signs in again. Start the server now.`);
+    say([`Restored from ${from}.`, done.waiting ? `Mails that were waiting to go out: ${done.waiting}. They stay here until each person has said what is true about them.` : '', done.drafts ? `Drafts that now carry a warning: ${done.drafts}.` : '',
+      'Everybody signs in again. Start the server now.'].filter(Boolean).join(' '));
   } finally { release(); }
 }
 

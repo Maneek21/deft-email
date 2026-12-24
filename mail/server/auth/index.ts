@@ -45,9 +45,12 @@ export type Auth = {
   /** 'in': let in when Deft was last asked. 'signed-out': must sign in at Deft again. 'refused': Deft does not let them in. */
   standing(person: string): 'known' | 'in' | 'signed-out' | 'refused';
   person(id: string): (Person & { deftPerson: string; picture: string | null }) | null;
-  /** Finds or makes the row of a colleague by the id Deft gave them. Null when Deft's list of members does not have them. */
+  /** A colleague by the id Deft gave them. Null when they are not in Deft's list of members. */
   colleague(of: Person, deftPerson: string): (Person & { deftPerson: string; picture: string | null }) | null;
-  /** Everybody in the workspace, as Deft lists them. */
+  /**
+   * Everybody in the workspace, as Deft lists them. Deft gives at most 200 at once: `call(person, 'member_list', { query })` finds the others, and then they are here too.
+   * For a guest it is only themselves.
+   */
   colleagues(of: Person): (Person & { deftPerson: string; picture: string | null })[];
   /** Calls one tool of Deft for a person. Throws DeftSaysNo or DeftAway. `needs-files` and `needs-events` mean that the person must be asked for one more permission. */
   call(person: string, tool: Tool, args: Record<string, unknown>): Promise<unknown>;
@@ -137,7 +140,14 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
       const row = grantGet.get(person, kind);
       if (!row || row.state !== 'good') throw again();
       const held = openGrant(person, kind, row);
-      db.prepare("UPDATE grants SET state = 'refreshing' WHERE id = ?").run(row.id);
+      // Is Deft there at all? A token that is thrown into the dark would sign the person out for nothing.
+      await deft.ping(held.access).catch((error: unknown) => { if (error instanceof DeftAway) throw error; });
+      if (db.prepare("UPDATE grants SET state = 'refreshing' WHERE id = ?").run(row.id).changes === 0) {
+        // Signed in again while we asked.
+        const newer = grantGet.get(person, kind);
+        if (!newer) throw again();
+        return openGrant(person, kind, newer);
+      }
       try {
         const fresh = { ...await deft.refresh(held.client, held.refresh), client: held.client };
         // Signed in again meanwhile: the newer grant stays.
@@ -286,6 +296,8 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
       const route = api[name] as { method: string; open?: boolean; agent?: AgentRight };
       const token = /^Bearer ([A-Za-z0-9_-]{20,200})$/.exec(request.headers.get('authorization') ?? '')?.[1];
       if (!token) { if (route.open) return null; throw signIn(); }
+      // Somebody whose session has ended signs in again with the old one still in the header.
+      if (route.open) try { const who = bySession(hash(token)); await check(who.person.id, 'work'); return who; } catch (error) { if (error instanceof Refusal && error.status === 401) return null; throw error; }
       const need: Need = route.method === 'GET' || READS.has(name) ? 'read' : 'work';
       if (token.startsWith('ea_')) {
         const who = byKey(token);
@@ -311,14 +323,19 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
     },
     standing: (id) => here(byId.get(id))?.standing ?? 'known',
     person: (id) => here(byId.get(id)),
-    colleague: (of, deftPerson) => { const row = byDeft.get(of.deft, of.workspace, deftPerson); return row && listed.all(of.deft, of.workspace).some((one) => one.id === row.id) ? row : null; },
-    colleagues: (of) => listed.all(of.deft, of.workspace),
+    colleague: (of, deftPerson) => auth.colleagues(of).find((one) => one.deftPerson === deftPerson) ?? null,
+    // Deft shows a guest only some people, and this server can not tell which.
+    colleagues: (of) => listed.all(of.deft, of.workspace).filter((one) => of.role !== 'guest' || one.id === of.id),
     async call(person, tool, args) {
       const kind: GrantKind = TOOLS[tool];
       if (!kind) throw new Error('this tool is not on the list');
       await check(person, 'work');
-      try { return await withToken(person, kind, (access) => deft.call(access, tool, args)); }
-      catch (error) {
+      try {
+        const answer = await withToken(person, kind, (access) => deft.call(access, tool, args));
+        // Deft lists at most 200 people. Somebody found by their name is known from then on.
+        if (tool === 'member_list') { const { workspace, workspaceName } = byId.get(person)!; for (const one of answer as Told[]) save({ id: workspace, name: workspaceName }, one, now()); }
+        return answer;
+      } catch (error) {
         if (error instanceof DeftSaysNo && error.answered === 403) {
           if (kind !== 'basic' && error.why === 'insufficient_scope') { lose(person, kind); throw needs(kind); }
           // Perhaps the person was removed a moment ago. This asks, and ends everything if it is so.
@@ -332,7 +349,8 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
     begin({ purpose, browser, person, data }) {
       const state = secret(), at = now();
       db.prepare('DELETE FROM begun WHERE until < ?').run(at);
-      if ((db.prepare('SELECT count(*) AS n FROM begun').get() as { n: number }).n > 5000) throw new Refusal(429, 'slow-down', 'Too many sign-ins are under way.', 'Wait ten minutes and try again.');
+      // Anybody can begin one. Only the newest are kept, so nobody can fill the file or lock the others out.
+      db.prepare('DELETE FROM begun WHERE rowid <= (SELECT rowid FROM begun ORDER BY rowid DESC LIMIT 1 OFFSET 5000)').run();
       db.prepare('INSERT INTO begun VALUES (?, ?, ?, ?, ?, ?)').run(hash(state), purpose, hash(browser), person, vault.seal(data, `begun ${hash(state)}`), at + 10 * MINUTE);
       return state;
     },
