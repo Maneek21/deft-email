@@ -1,4 +1,5 @@
 /** Bytes to words, in every character set mail still comes in. */
+import { TextDecoder } from 'node:util';
 
 const ALIASES: Record<string, string> = {
   'cp932': 'shift_jis', 'x-ms-cp932': 'shift_jis', 'cp936': 'gbk', 'ms936': 'gbk', 'cp949': 'euc-kr', 'ms949': 'euc-kr', 'cp950': 'big5', 'ms950': 'big5',

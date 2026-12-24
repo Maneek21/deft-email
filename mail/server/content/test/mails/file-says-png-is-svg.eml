@@ -1,0 +1,20 @@
+From: Pat Doe <pat@a.example>
+To: Sam Roe <sam@b.example>
+Date: Thu, 03 Dec 2026 10:15:00 +0530
+Message-ID: <file-says-png-is-svg@a.example>
+MIME-Version: 1.0
+Subject: Files
+Content-Type: multipart/mixed; boundary=b
+
+--b
+Content-Type: text/html; charset=utf-8
+
+<p>Hi <img src="cid:x"></p>
+--b
+Content-Transfer-Encoding: base64
+Content-Type: image/png; name=x.png
+Content-ID: <x>
+
+PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjxzY3JpcHQ+YWxlcnQoMSk8
+L3NjcmlwdD48L3N2Zz4=
+--b--

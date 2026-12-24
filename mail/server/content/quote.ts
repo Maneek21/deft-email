@@ -1,0 +1,257 @@
+/** Finding the older mail under an answer, so that the page can fold it away. When it is not certain, everything stays where it is. */
+import { hidden } from './text.ts';
+import { BLOCKS, El } from './tree.ts';
+
+const WROTE = `wrote|writes|schrieb|schreibt|a écrit|a ecrit|escribió|escribio|ha scritto|scrisse|escreveu|schreef|het volgende geschreven|skrev|kirjoitti|napisał\\(a\\)|napisała|napisał|pisze|napsal\\(a\\)|napsala|napsal|napísal\\(a\\)|napísala|napísal|ezt írta|a scris|написала|написал\\(а\\)|написал|написа|пишет|написав|написала|пише|έγραψε|şunu yazdı|yazdı|napisao\\/la|napisao|je napisala|pisal|va escriure|rašė|rakstīja|kirjutas|skrifaði|ने लिखा|लिखा|লিখেছেন|写道|写到|のメール|님이 작성`;
+const ENDS = new RegExp(`(?:^|[\\s,>)"»”])(?:${WROTE})\\s*(?:\\([^()]{0,80}\\))?\\s*[:：]\\s*$`, 'i');
+const MIDDLE = /(?:^|\s)(?:schrieb|schreef|skrev|kirjoitti|escribió|ezt írta|yazdı|heeft)\s[^:：]{1,200}[:：]\s*$/i;
+const STARTS = /^\W{0,3}(on|am|le|el|il|em|op|den|w dniu|dnia|dne|dňa|în|pe|на|в|στις|tarihinde|a|kl|\d|[०-९]|mon|tue|wed|thu|fri|sat|sun|ma|di|wo|do|vr|za|zo|to|ke|pe|la|su|пн|вт|ср|чт|пт|сб|вс)[\s.,\d०-९]/i;
+/** "On 3 March 2026, Pat Doe <pat@a.example> wrote:" and its sisters. */
+export function isAttribution(text: string): boolean {
+  const line = text.replace(/[\s\u00a0\u202f]+/g, ' ').replace(/[\u200e\u200f]/g, '').trim();
+  if (line.length < 8 || line.length > 400 || !/[\d०-९@]/.test(line)) return false;
+  // Gmail in Russian and Ukrainian leaves the verb out: a time, a name, an address, a colon.
+  return ENDS.test(line) || MIDDLE.test(line) || /\d[:.]\d\d\D.*<[^<>\s]+@[^<>\s]+>\s*:$/.test(line);
+}
+
+const FROM = 'from|von|de|da|van|från|fra|lähettäjä|od|feladó|de la|от|от кого|від|από|kimden|gönderen|प्रेषक|से|差出人|发件人|寄件者';
+const DATE = 'sent|date|sent at|gesendet|datum|envoyé|enviado|enviado el|enviada em|fecha|data|data invio|inviato|verzonden|skickat|sendt|dato|lähetetty|päivämäärä|wysłano|odesláno|elküldve|dátum|trimis|отправлено|дата|надіслано|στάλθηκε|ημερομηνία|gönderildi|gönderme tarihi|tarih|भेजा गया|दिनांक|तारीख|日時|送信日時|发送时间|日期';
+const TO = 'to|an|à|a|para|per|aan|till|til|vastaanottaja|do|komu|címzett|către|кому|προς|kime|alıcı|प्रति|को|pour|destinataire|destinatario|宛先|收件人';
+const SUBJECT = 'subject|betreff|objet|asunto|oggetto|assunto|onderwerp|ämne|emne|aihe|temat|předmět|predmet|tárgy|subiect|тема|θέμα|konu|विषय|件名|主题|主旨';
+const field = (names: string) => new RegExp(`^\\s*[*_>\\s]*(?:${names})\\s*[*_]*\\s*[:：]`, 'i');
+const [isFrom, isDate, isTo, isSubject] = [field(FROM), field(DATE), field(TO), field(SUBJECT)];
+/** Outlook's four lines: From, Sent, To, Subject. Three of the four, starting with the first, are enough. */
+function isHeadBlock(lines: string[]): boolean {
+  if (!isFrom.test(lines[0] ?? '')) return false;
+  const near = lines.slice(1, 9);
+  return [isDate, isTo, isSubject].filter((one) => near.some((line) => one.test(line))).length >= 2;
+}
+const ORIGINAL = /^\s*[-_=*]{2,}\s*(original message|original appointment|reply message|ursprüngliche nachricht|ursprünglicher termin|message d[’']origine|message original|mensaje original|messaggio originale|oorspronkelijk bericht|mensagem original|oprindelig meddelelse|ursprungligt meddelande|opprinnelig melding|alkuperäinen viesti|wiadomość oryginalna|původní zpráva|pôvodná správa|eredeti üzenet|mesaj original|исходное сообщение|пересылаемое сообщение|оригинальное сообщение|orijinal mesaj|मूल संदेश)\s*[-_=*]{2,}\s*$/i;
+const PASSED_ON = /^\s*(?:[-_=*]{3,}\s*)?(forwarded message|begin forwarded message|weitergeleitete nachricht|anfang der weitergeleiteten nachricht|message transféré|message transmis|début du message (?:réexpédié|transféré)|mensaje reenviado|inicio del mensaje reenviado|messaggio inoltrato|inizio messaggio inoltrato|doorgestuurd bericht|begin doorgestuurd bericht|mensagem encaminhada|mensagem reencaminhada|vidarebefordrat meddelande|videresendt (?:meddelelse|melding)|välitetty viesti|przekazana wiadomość|přeposlaná zpráva|továbbított üzenet|пересланное сообщение|пересылаемое сообщение|iletilen ileti|अग्रेषित संदेश)\s*:?\s*(?:[-_=*]{3,}\s*)?$/i;
+const FORWARD = /^\s*((re|aw|sv|vs|antw|odp|r|rif|res|ynt|отв)\s*:\s*)*(fwd?|wg|tr|rv|i|enc|doorst|vb|pd|vl|vs|továbbítás|ilt|पुनः अग्रेषित)\s*:/i;
+export const isForward = (subject: string): boolean => FORWARD.test(subject);
+
+export type Parted<T> = { fresh: T; quoted: T | null };
+
+// ── Plain text ──────────────────────────────────────────────────
+export function partText(text: string, subject = ''): Parted<string> {
+  const lines = text.split('\n'), whole = { fresh: text, quoted: null };
+  const quote = (line: string | undefined) => /^\s?>/.test(line ?? '');
+  const blank = (line: string | undefined) => (line ?? '').trim() === '';
+  const something = (from: number, to: number) => { for (let i = from; i < to; i++) if (!blank(lines[i])) return true; return false; };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (blank(line)) continue;
+    if (PASSED_ON.test(line)) return whole;
+    const bar = /^\s*_{10,}\s*$/.test(line);
+    let after = i + 1;
+    while (bar && after < lines.length && blank(lines[after])) after++;
+    if (ORIGINAL.test(line) || isHeadBlock(lines.slice(i, i + 9).map(unmark)) && !quote(line) || (bar && isHeadBlock(lines.slice(after, after + 9)))) {
+      if (!something(0, i) || (isForward(subject) && i < 40)) return whole;
+      return { fresh: lines.slice(0, i).join('\n').trimEnd(), quoted: lines.slice(i).join('\n').trim() };
+    }
+    let start = -1, body = -1;
+    if (quote(line)) { start = i; body = i; }
+    else for (let size = 1; size <= 4 && start === -1; size++) {
+      if (size > 1 && blank(lines[i + size - 1])) break;
+      if (!isAttribution(lines.slice(i, i + size).join(' '))) continue;
+      body = i + size;
+      while (body < lines.length && blank(lines[body])) body++;
+      if (quote(lines[body])) start = i;
+      else if (STARTS.test(line) && line.length < 200 && body < lines.length && /[@:]\S/.test(lines.slice(i, i + size).join(' ')) && something(0, i)) return { fresh: lines.slice(0, i).join('\n').trimEnd(), quoted: lines.slice(i).join('\n').trim() };
+      break;
+    }
+    if (start === -1) continue;
+    let end = body;
+    for (let k = body; k < lines.length; k++) if (quote(lines[k])) end = k + 1; else if (!blank(lines[k])) break;
+    const quoted = lines.slice(start, end).join('\n').trim();
+    const [before, behind] = [something(0, start), something(end, lines.length)];
+    if (!before && !behind) return whole;
+    if (!behind) return { fresh: lines.slice(0, start).join('\n').trimEnd(), quoted };
+    const rest = lines.slice(end);
+    // Answers between the lines: folding the quotes away would leave answers without questions.
+    if (rest.some(quote)) return whole;
+    if (!before) return { fresh: rest.join('\n').trim(), quoted };
+    if (isFooter(rest.join('\n'))) return { fresh: `${lines.slice(0, start).join('\n').trimEnd()}\n\n${rest.join('\n').trim()}`, quoted };
+    return whole;
+  }
+  return whole;
+}
+const unmark = (line: string): string => line.replace(/\*/g, '');
+/** What a mailing list puts under every mail. */
+const isFooter = (text: string): boolean => /^\s*(--\s*\n|_{5,}|-{5,})/.test(text) || /^\s*(you received this|to unsubscribe|unsubscribe|sent from my|get outlook for|von meinem .{1,30} gesendet|envoyé de mon|enviado (desde|do) m|inviato da)/i.test(text);
+
+// ── HTML ────────────────────────────────────────────────────────
+const HOLDERS = new Set(['gmail_quote', 'gmail_quote_container', 'gmail_extra', 'yahoo_quoted', 'protonmail_quote', 'zmail_extra', 'tutanota_quote', 'ms-outlook-mobile-reference-message', 'moz-forward-container', 'mail_quote', 'quoted_mail', 'hey-quote', 'x_gmail_quote']);
+const HOLDER_IDS = /^(x_)*(mail-editor-reference-message-container|olk_src_body_section|yahoo_quoted_\d+|isforwardcontent|isreplycontent)$/i;
+const CUT_IDS = /^(x_)*(divrplyfwdmsg|appendonsend|stopspelling|reply-intro|orighead)$/i;
+
+type Found = { how: 'part' | 'end'; first: El | string; at: El; nodes: (El | string)[] } | 'forward' | null;
+
+export function partHtml(root: El, subject = ''): Parted<El> {
+  const whole = { fresh: root, quoted: null };
+  const found = find(root);
+  if (!found || found === 'forward') return whole;
+  if (found.how === 'end') {
+    if (isForward(subject) || !seen(root, found.first, 'before')) return whole;
+    return { fresh: root, quoted: cutFrom(root, found.at, found.first) };
+  }
+  const last = found.nodes.at(-1)!;
+  const [before, behind] = [seen(root, found.first, 'before'), seen(root, last, 'behind')];
+  if (!before && !behind) return whole;
+  if (behind && before && !isFooter(wordsBehind(root, last))) return whole;
+  if (behind && hasQuote(root, last)) return whole;
+  const quoted = new El('body', { ...root.attrs });
+  found.at.kids = found.at.kids.filter((kid) => !found.nodes.includes(kid));
+  for (const node of found.nodes) quoted.add(node);
+  return { fresh: root, quoted };
+}
+
+function find(root: El): Found {
+  let result: Found = null, letters = 0;
+  const visit = (el: El): boolean => {
+    for (let i = 0; i < el.kids.length; i++) {
+      const kid = el.kids[i]!;
+      if (typeof kid === 'string') {
+        const text = kid.trim();
+        if (!text) continue;
+        letters += text.length;
+        if (text.length < 80 && ORIGINAL.test(text)) { result = { how: 'end', ...top(root, el, kid), nodes: [] }; return true; }
+        if (text.length < 80 && PASSED_ON.test(text)) { result = 'forward'; return true; }
+        if (text.length < 60 && isFrom.test(`${text}${text.includes(':') ? '' : ':'}`) && isHeadBlock(linesFrom(root, kid, el))) {
+          const start = top(root, el, kid);
+          result = { how: 'end', ...start, nodes: [] };
+          return true;
+        }
+        continue;
+      }
+      const holder = kid.classes().some((name) => HOLDERS.has(name)) || HOLDER_IDS.test(kid.attr('id')) || /^messageReplySection$/i.test(kid.attr('name'));
+      const cite = kid.tag === 'blockquote' && (/^cite$/i.test(kid.attr('type')) || kid.attrs.cite !== undefined);
+      if (holder || cite || kid.tag === 'blockquote') {
+        const start = words(kid, 600).trim();
+        if (PASSED_ON.test(start.split('\n')[0] ?? '')) { result = 'forward'; return true; }
+        const intro = introBefore(el, i);
+        if (holder || cite || intro.length || isAttribution(start.split('\n').slice(0, 2).join(' '))) {
+          result = { how: 'part', at: el, first: intro[0] ?? kid, nodes: [...intro, kid] };
+          return true;
+        }
+      }
+      if (CUT_IDS.test(kid.attr('id')) || kid.classes().includes('OutlookMessageHeader')) {
+        const from = i > 0 && isRule(el.kids[i - 1]) ? el.kids[i - 1]! : kid;
+        result = { how: 'end', ...top(root, el, from), nodes: [] };
+        return true;
+      }
+      if (visit(kid)) return true;
+    }
+    return false;
+  };
+  visit(root);
+  return result;
+}
+const isRule = (node: El | string | undefined): boolean => typeof node === 'object' && node.tag === 'hr';
+
+/** The line "On ... wrote:" that stands before a quote, also when it is made of several pieces. */
+function introBefore(el: El, index: number): (El | string)[] {
+  let text = '';
+  const nodes: (El | string)[] = [];
+  for (let i = index - 1; i >= 0 && nodes.length < 12; i--) {
+    const kid = el.kids[i]!;
+    const own = typeof kid === 'string' ? kid : words(kid, 500);
+    if (typeof kid !== 'string' && (kid.tag === 'br' || BLOCKS.has(kid.tag)) && text.trim()) break;
+    nodes.unshift(kid); text = own + text;
+    if (text.length > 450) return [];
+    if (typeof kid !== 'string' && BLOCKS.has(kid.tag) && text.trim()) break;
+    if (isAttribution(text) && STARTS.test(text.trim())) break;
+  }
+  return isAttribution(text) ? nodes : [];
+}
+
+/** Climbs as long as nothing stands before it in the same element, so that borders and empty lines go along. */
+function top(root: El, at: El, first: El | string): { at: El; first: El | string } {
+  while (at !== root && at.parent) {
+    const index = at.kids.indexOf(first);
+    if (at.kids.slice(0, index).some((kid) => typeof kid === 'string' ? kid.trim() : !isRule(kid) && words(kid, 50).trim())) break;
+    first = at; at = at.parent;
+  }
+  const index = at.kids.indexOf(first);
+  for (let i = index - 1; i >= 0 && i >= index - 3; i--) { const kid = at.kids[i]!; if (isRule(kid)) return { at, first: kid }; if (typeof kid === 'string' ? kid.trim() : words(kid, 50).trim()) break; }
+  return { at, first };
+}
+
+/** Everything from `first` on moves into a new tree. The elements around it are made again, so that a table stays a table. */
+function cutFrom(root: El, at: El, first: El | string): El {
+  let index = at.kids.indexOf(first), here = at;
+  let moved = new El(at.tag, { ...at.attrs }, at.kids.slice(index));
+  at.kids.length = index;
+  while (here !== root && here.parent) {
+    const parent = here.parent;
+    index = parent.kids.indexOf(here);
+    moved = new El(parent.tag, { ...parent.attrs }, [moved, ...parent.kids.slice(index + 1)]);
+    parent.kids.length = index + 1;
+    here = parent;
+  }
+  return moved;
+}
+
+/** Is there anything for a person before or behind this node? A picture counts too. */
+function seen(root: El, mark: El | string, side: 'before' | 'behind'): boolean {
+  let passed = false, any = false;
+  const visit = (node: El | string): boolean => {
+    if (node === mark) { passed = true; return side === 'before'; }
+    if (side === 'behind' && !passed) { if (typeof node === 'string') return false; }
+    else if (typeof node === 'string') { if (/[^\s\u00a0\u200b-\u200f\ufeff]/.test(node)) { any = true; return true; } return false; }
+    else if (node.tag === 'img' && node.attrs.src && !/^\s*[012]\s*$/.test(node.attrs.width ?? '9')) { any = true; return true; }
+    if (typeof node !== 'string') { if (hidden(node)) return false; for (const kid of node.kids) if (visit(kid)) return true; }
+    return false;
+  };
+  visit(root);
+  return any;
+}
+function wordsBehind(root: El, mark: El | string): string {
+  let passed = false, out = '';
+  const visit = (node: El | string): void => {
+    if (node === mark) { passed = true; return; }
+    if (typeof node === 'string') { if (passed) out += node; return; }
+    if (passed && (node.tag === 'br' || BLOCKS.has(node.tag))) out += '\n';
+    for (const kid of node.kids) if (out.length < 500) visit(kid);
+  };
+  visit(root);
+  return out;
+}
+function hasQuote(root: El, mark: El | string): boolean {
+  let passed = false;
+  const visit = (node: El | string): boolean => {
+    if (node === mark) { passed = true; return false; }
+    if (typeof node === 'string') return false;
+    return (passed && node.tag === 'blockquote') || node.kids.some(visit);
+  };
+  return visit(root);
+}
+
+/** The first words in an element, with line ends where a person sees them. */
+function words(node: El | string, limit: number): string {
+  let out = '';
+  const visit = (one: El | string): void => {
+    if (out.length >= limit) return;
+    if (typeof one === 'string') { out += one.replace(/[\s\u00a0]+/g, ' '); return; }
+    if (one.tag === 'br') { out += '\n'; return; }
+    const block = BLOCKS.has(one.tag);
+    if (block && !out.endsWith('\n') && out) out += '\n';
+    for (const kid of one.kids) visit(kid);
+    if (block && !out.endsWith('\n') && out) out += '\n';
+  };
+  visit(node);
+  return out.slice(0, limit);
+}
+/** The lines that begin with this text, across the borders of elements. */
+function linesFrom(root: El, start: string, within: El): string[] {
+  let here: El = within;
+  for (let i = 0; i < 6 && here !== root && here.parent; i++) {
+    const text = words(here, 1500);
+    const at = text.indexOf(start.replace(/[\s\u00a0]+/g, ' ').trimStart());
+    if (at !== -1) { const lines = text.slice(at).split('\n').filter((line) => line.trim()); if (lines.length >= 4 || isHeadBlock(lines)) return lines; }
+    here = here.parent;
+  }
+  const text = words(here, 6000), at = text.indexOf(start.trim());
+  return at === -1 ? [] : text.slice(at).split('\n').filter((line) => line.trim());
+}

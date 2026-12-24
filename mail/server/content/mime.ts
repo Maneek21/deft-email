@@ -100,7 +100,7 @@ export function readTree(raw: Uint8Array): Tree {
 
 function readPart(bytes: Buffer, from: number, to: number, path: string, depth: number, fallback: string, state: { count: number; cut: boolean }): Part {
   state.count++;
-  const { headers, body } = readHeaders(bytes, from, to);
+  const { headers, body } = readHeaders(bytes, from, to, depth === 0);
   const part = new Part(headers, bytes.subarray(body, to), path, depth, fallback);
   if (!part.type.startsWith('multipart/')) return part;
   if (depth >= LIMITS.depth) { state.cut = true; return part; }

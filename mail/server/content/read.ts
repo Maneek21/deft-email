@@ -1,0 +1,317 @@
+/**
+ * Reading a mail: bytes in, the parts of the contract's `Message` out. It never throws, however broken the mail is.
+ * What belongs to the mailbox (id, thread, place, unread, outgoing) is added by whoever stores it.
+ */
+import type { Address, Attachment, Message } from '../../shared/types.ts';
+import { readAddresses } from './addresses.ts';
+import { decodeBytes, wellFormed } from './charset.ts';
+import { namesApart, SHOWN, safeName, typeOf } from './files.ts';
+import { Headers, cleanLine, readHeaders } from './headers.ts';
+import { Cleaner } from './html.ts';
+import { readInvite, type ReadInvite } from './invite.ts';
+import { LIMITS } from './limits.ts';
+import { Part, readTree, walk } from './mime.ts';
+import { partHtml, partText } from './quote.ts';
+import { snippet, textOf, textToHtml, unflow } from './text.ts';
+import { readTnef, type Tnef } from './tnef.ts';
+import { El, escapeHtml, readHtml } from './tree.ts';
+import { wayOut, type WayOut } from './unsubscribe.ts';
+import { senderWarning } from './warning.ts';
+
+export type ReadMail = Pick<Message, 'from' | 'to' | 'cc' | 'bcc' | 'replyTo' | 'html' | 'quoted' | 'text' | 'files' | 'invite' | 'pictures' | 'warning'> & {
+  unsubscribe: Message['unsubscribe'];
+  subject: string; snippet: string;
+  /** What the mail says about when it was written. Null when it says nothing that can be true. */
+  date: number | null;
+  /** With their < >, as they came. */
+  messageId: string | null; inReplyTo: string[]; references: string[];
+  /** Pictures from outside: `mail-picture:1` is `outside[0]`. They never go to the page by themselves. */
+  outside: string[];
+  /** Sent by a machine or to a list. */
+  list: boolean; automatic: boolean;
+  /** The marks our own mail carries. */
+  operation: string | null; draft: string | null;
+  /** True when something was too long, too deep or too slow and was left out. The text says so. */
+  cut: boolean;
+};
+export type ReadOptions = {
+  /** The addresses of the mailbox. */
+  mine?: string[];
+  /** The names the receiving server signs its checks with. */
+  receiver?: string[];
+  /** For invitations that name no place. */
+  zone?: string;
+  now?: number;
+};
+
+export const OPERATION_HEADER = 'x-deft-mail-operation';
+export const DRAFT_HEADER = 'x-deft-mail-draft';
+
+type FileSource = { id: string; name: string | null; type: string; cid: string | null; location: string | null; bytes: (limit?: number) => Buffer; size: () => number };
+type Piece = { html: boolean; text: string };
+/** `room` is how many bytes of text may still be read. */
+type Found = { room: number; pieces: Piece[]; files: FileSource[]; calendars: { text: string; method: string | null }[]; notes: string[]; plain: Piece[] };
+
+const NOTE = {
+  long: 'A part of this mail is not shown, because it is too long or broken. Save the original to read all of it.',
+  sealed: 'This mail is locked with a key (encrypted). It can only be opened with that key, in the program that has it.',
+  packet: 'The files of this mail came in an Outlook packet (winmail.dat) that could not be opened. Ask the sender to send them as normal files.',
+};
+
+export function readMail(raw: Uint8Array, options: ReadOptions = {}): ReadMail { return read(raw, options, 0); }
+
+function read(raw: Uint8Array, options: ReadOptions, level: number): ReadMail {
+  const until = Date.now() + LIMITS.readMs;
+  const { root, cut: treeCut } = readTree(raw);
+  const headers = root.headers;
+  const found = collect(root);
+  let cut = treeCut;
+
+  let pieces = found.pieces;
+  // A mail that holds only another mail shows that one.
+  if (!pieces.length && level < 3) {
+    const inner = [...walk(root)].find((part) => part.type === 'message/rfc822' || part.type === 'message/global');
+    if (inner) pieces = [insideMail(inner, level + 1)];
+  }
+
+  const subject = headers.text('subject').slice(0, LIMITS.subject);
+  const files = found.files.slice(0, LIMITS.files);
+  const file = finder(files);
+  let cleaner = new Cleaner({ file, until });
+  let html = '', quoted: string | null = null, text = '', trees = false;
+
+  if (pieces.some((piece) => piece.html)) {
+    const whole = new El('body');
+    const styles: string[] = [];
+    for (const piece of pieces) {
+      const page = readHtml(piece.html ? piece.text : textToHtml(piece.text), until);
+      cut ||= page.cut;
+      styles.push(...page.styles);
+      if (pieces.length === 1) { whole.attrs = page.root.attrs; whole.kids = page.root.kids; for (const kid of whole.kids) if (typeof kid !== 'string') kid.parent = whole; }
+      else { page.root.tag = 'div'; whole.add(page.root); }
+    }
+    const words = textOf(whole);
+    if (words || hasPicture(whole) || !found.plain.length) {
+      trees = true;
+      if (styles.length) cleaner = new Cleaner({ file, until }, styles);
+      const parted = partHtml(whole, subject);
+      html = cleaner.clean(parted.fresh);
+      quoted = parted.quoted ? cleaner.clean(parted.quoted) : null;
+      text = parted.quoted ? textOf(parted.fresh) : words;
+      cut ||= cleaner.cut;
+    } else pieces = found.plain;
+  }
+  if (!trees) {
+    const parted = partText(pieces.map((piece) => piece.text).join('\n\n').trim(), subject);
+    html = textToHtml(parted.fresh);
+    quoted = parted.quoted === null ? null : textToHtml(parted.quoted);
+    text = parted.fresh;
+  }
+  if (found.room <= 0) cut = true;
+  const notes = [...found.notes, ...(cut ? [NOTE.long] : [])];
+  html += notes.map((note) => `<p><em>${escapeHtml(note)}</em></p>`).join('');
+
+  const names = namesApart(files.map((file) => nameOf(file)));
+  const attachments: Attachment[] = files.map((file, i) => ({ id: file.id, name: names[i]!, type: typeOf(names[i]!, file.type, file.bytes(4096)), size: file.size(), inline: cleaner.shown.has(file.id) }));
+
+  const from = readAddresses(headers.get('from'))[0] ?? readAddresses(headers.get('sender'))[0] ?? { name: '', email: (headers.get('return-path') ?? '').replace(/[<>\s]/g, '').slice(0, 320) };
+  const [to, cc, bcc, replyTo] = ['to', 'cc', 'bcc', 'reply-to'].map((name) => readAddresses(headers.all(name).join(', '))) as [Address[], Address[], Address[], Address[]];
+  const out = wayOut(headers);
+  const invite = firstInvite(found.calendars, options);
+  const precedence = (headers.get('precedence') ?? '').toLowerCase(), auto = (headers.get('auto-submitted') ?? 'no').toLowerCase();
+  return {
+    from, to, cc, bcc, replyTo, subject,
+    html, quoted, text: wellFormed(text),
+    snippet: snippet(text) || snippet(notes[0] ?? '') || (invite ? invite.title : '') || attachments.filter((file) => !file.inline).map((file) => file.name).join(', ').slice(0, LIMITS.snippet),
+    files: attachments, invite: invite && plainInvite(invite), pictures: cleaner.outside.length, outside: cleaner.outside,
+    unsubscribe: out && { way: out.way, to: out.to }, warning: senderWarning({ headers, from, replyTo, to, cc }, { receiver: options.receiver }),
+    date: readDate(headers, options.now ?? Date.now()), messageId: ids(headers.get('message-id'))[0] ?? null, inReplyTo: ids(headers.get('in-reply-to')), references: ids(headers.all('references').join(' ')),
+    list: headers.get('list-id') !== null || headers.get('list-unsubscribe') !== null || precedence === 'list' || precedence === 'bulk', automatic: !auto.startsWith('no') || headers.get('x-autoreply') !== null || precedence === 'auto_reply',
+    operation: mark(headers.get(OPERATION_HEADER)), draft: mark(headers.get(DRAFT_HEADER)), cut,
+  };
+}
+const mark = (value: string | null): string | null => value && /^[\w.:-]{1,200}$/.test(value) ? value : null;
+/** The contract's part of it. */
+const plainInvite = ({ uid, title, start, end, allDay, place, organiser, method, answer }: ReadInvite): Message['invite'] => ({ uid, title, start, end, allDay, place, organiser, method, answer });
+
+/** The bytes of one file by its id from `files`. Null when this mail has no such file. */
+export function readFile(raw: Uint8Array, id: string): { name: string; type: string; bytes: Buffer } | null {
+  const files = collect(readTree(raw).root).files.slice(0, LIMITS.files);
+  const index = files.findIndex((file) => file.id === id);
+  if (index === -1) return null;
+  const bytes = files[index]!.bytes(), name = namesApart(files.map((file) => nameOf(file)))[index]!;
+  return { name, type: typeOf(name, files[index]!.type, bytes), bytes };
+}
+
+/** The invitation with everything the answer needs. */
+export function mailInvite(raw: Uint8Array, options: ReadOptions = {}): ReadInvite | null {
+  return firstInvite(collect(readTree(raw).root).calendars, options);
+}
+/** The way out of the list, with the address or the mail that does it. */
+export const mailWayOut = (raw: Uint8Array): WayOut | null => wayOut(readHeaders(Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength)).headers);
+
+function firstInvite(calendars: Found['calendars'], options: ReadOptions): ReadInvite | null {
+  for (const one of calendars.slice(0, 5)) { const invite = readInvite(one.text, { method: one.method, mine: options.mine, zone: options.zone }); if (invite) return invite; }
+  return null;
+}
+
+// ── Which part is what ──────────────────────────────────────────
+const nothing = (room: number): Found => ({ room, pieces: [], files: [], calendars: [], notes: [], plain: [] });
+function collect(root: Part): Found {
+  const found = nothing(LIMITS.bodyBytes);
+  visit(root, found, false);
+  return found;
+}
+
+function visit(part: Part, found: Found, related: boolean): void {
+  const type = part.type;
+  if (type.startsWith('multipart/')) {
+    const kids = part.children;
+    if (!kids.length) {
+      if (part.depth >= LIMITS.depth) return;
+      // The line between the parts never came. What is there is shown as it is.
+      const text = words(part, found).trim();
+      if (text) found.pieces.push({ html: /^\s*<(!doctype|html|body|div|table)/i.test(text), text });
+      return;
+    }
+    if (type === 'multipart/alternative') { alternative(part, found, related); return; }
+    if (type === 'multipart/signed') { visit(kids[0]!, found, related); for (const kid of kids.slice(1)) if (!/signature/.test(kid.type)) visit(kid, found, related); return; }
+    if (type === 'multipart/encrypted') { found.notes.push(NOTE.sealed); for (const kid of kids.slice(1)) found.files.push(fileOf(kid)); return; }
+    if (type === 'multipart/related') {
+      const start = (part.params.get('start') ?? '').replace(/^[<\s]+|[>\s]+$/g, '');
+      const first = (start && kids.find((kid) => kid.cid === start)) || kids.find((kid) => kid.type === 'text/html' || kid.type.startsWith('multipart/')) || kids[0]!;
+      visit(first, found, related);
+      for (const kid of kids) if (kid !== first) visit(kid, found, true);
+      return;
+    }
+    for (const kid of kids) visit(kid, found, related);
+    return;
+  }
+  if (type === 'application/applefile' || type === 'text/x-amp-html' || type === 'text/watch-html') return;
+  const name = part.name, attached = part.disposition === 'attachment';
+  if (type === 'text/calendar' || type === 'application/ics' || /\.ics$/i.test(name ?? '')) {
+    if (found.calendars.length < 5) found.calendars.push({ text: part.text(LIMITS.calendarBytes), method: part.params.get('method') ?? null });
+    if (attached || name) found.files.push(fileOf(part));
+    return;
+  }
+  if (type === 'application/ms-tnef' || type === 'application/vnd.ms-tnef' || /^winmail\.dat$/i.test(name ?? '')) { outlookPacket(part, found); return; }
+  if (/^application\/(x-)?pkcs7-mime$/.test(type)) { found.notes.push(NOTE.sealed); found.files.push(fileOf(part)); return; }
+  const readable = /^text\/(plain|html|enriched|richtext|markdown|x-markdown)$/.test(type);
+  if (readable && !attached && !(related && part.cid) && (!name || (!found.pieces.length && part.disposition !== 'inline'))) {
+    const text = words(part, found);
+    if (!text.trim()) return;
+    if (type === 'text/html') found.pieces.push({ html: true, text });
+    else if (type === 'text/enriched' || type === 'text/richtext') found.pieces.push({ html: false, text: text.replace(/<param>[^<]*<\/param>/gi, '').replace(/<[^<>]{1,60}>/g, '') });
+    else found.pieces.push({ html: false, text: /^flowed$/i.test(part.params.get('format') ?? '') ? unflow(text, /^yes$/i.test(part.params.get('delsp') ?? '')) : text });
+    return;
+  }
+  found.files.push(fileOf(part));
+}
+
+function words(part: Part, found: Found): string {
+  if (found.room <= 0) return '';
+  const bytes = part.bytes(found.room);
+  found.room -= bytes.length;
+  return decodeBytes(bytes, part.charset ?? (part.type === 'text/html' ? charsetInside(bytes) : null)).replace(/\r\n?/g, '\n');
+}
+/** HTML can name its own character set. It counts when the mail names none. */
+const charsetInside = (bytes: Buffer): string | null => /<meta[^>]{0,200}charset\s*=\s*["']?([\w-]{2,40})/i.exec(bytes.toString('latin1', 0, 2048))?.[1] ?? null;
+
+/** Several forms of the same words. The last one is the best; the plain one is kept for when the best says nothing. */
+function alternative(part: Part, found: Found, related: boolean): void {
+  const forms = part.children.map((kid) => { const one = nothing(found.room); visit(kid, one, related); return one; });
+  const html = forms.findLast((one) => one.pieces.some((piece) => piece.html)), plain = forms.find((one) => one.pieces.length && one.pieces.every((piece) => !piece.html));
+  const best = html ?? forms.findLast((one) => one.pieces.length);
+  if (best) { found.pieces.push(...best.pieces); found.room = best.room; }
+  if (plain && plain !== best) found.plain.push(...plain.pieces);
+  for (const one of forms) { found.files.push(...one.files); found.calendars.push(...one.calendars); found.notes.push(...one.notes); found.plain.push(...one.plain); }
+}
+
+function outlookPacket(part: Part, found: Found): void {
+  const bytes = part.bytes();
+  let packet: Tnef | null = null;
+  try { packet = readTnef(bytes); } catch { /* Named honestly below. */ }
+  if (!packet) { found.files.push(fileOf(part)); found.notes.push(NOTE.packet); return; }
+  if (!found.pieces.length) {
+    if (packet.html?.trim()) found.pieces.push({ html: true, text: packet.html.slice(0, LIMITS.bodyBytes) });
+    else if (packet.text?.trim()) found.pieces.push({ html: false, text: packet.text.slice(0, LIMITS.bodyBytes).replace(/\r\n?/g, '\n') });
+  }
+  packet.files.forEach((file, i) => found.files.push({
+    id: `${idOf(part)}-${i + 1}`, name: cleanLine(file.name) || null, type: file.type || 'application/octet-stream', cid: file.cid, location: null,
+    bytes: (limit = Infinity) => file.bytes.subarray(0, Math.min(limit, file.bytes.length)), size: () => file.bytes.length,
+  }));
+}
+
+const idOf = (part: Part): string => `p${part.path.replaceAll('.', '-')}`;
+function fileOf(part: Part): FileSource {
+  let name = part.name;
+  if (!name && (part.type === 'message/rfc822' || part.type === 'message/global')) name = `${readHeaders(part.bytes(LIMITS.headerBytes)).headers.text('subject').slice(0, 120) || 'Mail'}.eml`;
+  if (!name && part.type === 'message/delivery-status') name = 'Delivery details.txt';
+  return { id: idOf(part), name, type: part.type, cid: part.cid, location: part.location, bytes: (limit) => part.bytes(limit), size: () => part.bytes().length };
+}
+function nameOf(file: FileSource): string {
+  const type = typeOf(file.name ?? '', file.type, file.bytes(4096));
+  return safeName(file.name, type, type.startsWith('image/') ? 'Picture' : type === 'text/calendar' ? 'Invitation' : 'File');
+}
+
+/** From `cid:...`, or from the address a part was saved under, to the id of a file that a page may show as a picture. */
+function finder(files: FileSource[]): (address: string) => string | null {
+  const byCid = new Map<string, FileSource>(), byPlace = new Map<string, FileSource>(), fine = new Map<FileSource, boolean>();
+  for (const file of files) { if (file.cid && !byCid.has(file.cid.toLowerCase())) byCid.set(file.cid.toLowerCase(), file); if (file.location) byPlace.set(file.location, file); }
+  if (!byCid.size && !byPlace.size) return () => null;
+  return (address) => {
+    let file: FileSource | undefined;
+    if (/^cid:/i.test(address)) {
+      const id = address.slice(4).trim().replace(/^<|>$/g, '').toLowerCase();
+      file = byCid.get(id);
+      if (!file && id.includes('%')) try { file = byCid.get(decodeURIComponent(id)); } catch { /* Not a coded one. */ }
+    } else file = byPlace.get(address);
+    if (!file) return null;
+    let is = fine.get(file);
+    if (is === undefined) { const type = typeOf(file.name ?? '', file.type, file.bytes(4096)); is = type.startsWith('image/') && SHOWN.has(type); fine.set(file, is); }
+    return is ? file.id : null;
+  };
+}
+
+function insideMail(part: Part, level: number): Piece {
+  const inner = read(part.bytes(LIMITS.bodyBytes * 2), {}, level);
+  const who = [inner.from.name, inner.from.email && `<${inner.from.email}>`].filter(Boolean).join(' ');
+  return { html: false, text: `From: ${who}\nSubject: ${inner.subject}\n\n${inner.text}` };
+}
+const hasPicture = (node: El): boolean => node.kids.some((kid) => typeof kid !== 'string' && ((kid.tag === 'img' && Boolean(kid.attrs.src)) || hasPicture(kid)));
+
+// ── Small readings of the head ──────────────────────────────────
+/** Message ids with their < >. One without them gets them; words that are no id are left out. */
+export function ids(raw: string | null): string[] {
+  if (!raw) return [];
+  const out = [...raw.matchAll(/<([^<>]{1,900})>/g)].map((found) => `<${found[1]!.replace(/\s+/g, '')}>`);
+  if (!out.length) { const bare = raw.trim().split(/\s+/)[0]!; if (/^[^\s<>]+@[^\s<>]+$/.test(bare)) out.push(`<${bare}>`); }
+  return [...new Set(out.filter((id) => id.length > 2 && id.length <= 900))].slice(0, 5000);
+}
+
+export function readDate(headers: Headers, now: number): number | null {
+  const said = parseDate(headers.get('date'));
+  const arrived = () => parseDate(headers.all('received')[0]?.split(';').at(-1) ?? null);
+  // A clock that is wrong by more than a day into the future would keep the mail at the top for ever.
+  if (said !== null && said <= now + 86_400_000) return said;
+  const other = arrived();
+  return other !== null && other <= now + 86_400_000 ? other : null;
+}
+const ZONES: Record<string, string> = { ist: '+0530', cet: '+0100', cest: '+0200', bst: '+0100', wet: '+0000', west: '+0100', eet: '+0200', eest: '+0300', msk: '+0300', jst: '+0900', kst: '+0900', sgt: '+0800', aest: '+1000', aedt: '+1100', nzst: '+1200', nzdt: '+1300', sast: '+0200', brt: '-0300', ut: '+0000', z: '+0000' };
+export function parseDate(raw: string | null): number | null {
+  if (!raw) return null;
+  const text = raw.slice(0, 200).replace(/\([^()]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+  const found = /(\d{1,2})[\s-]+([a-z]{3})[a-z]*\.?[\s-]+(\d{4}|\d{2})[\s,]+(\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?(?:\.\d+)?\s*(am|pm)?\s*([+-]\s?\d{1,2}:?\d{2}|[a-z]{1,5})?/i.exec(text);
+  let at = NaN;
+  if (found) {
+    const month = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(found[2]!.toLowerCase());
+    let year = Number(found[3]), hour = Number(found[4]);
+    if (year < 100) year += year < 70 ? 2000 : 1900;
+    if (found[7]) hour = (hour % 12) + (/pm/i.test(found[7]) ? 12 : 0);
+    const named = (found[8] ?? '').replace(/[\s:]/g, '').toLowerCase();
+    const zone = /^[+-]\d{3,4}$/.test(named) ? named : ZONES[named] ?? ({ est: '-0500', edt: '-0400', cst: '-0600', cdt: '-0500', mst: '-0700', mdt: '-0600', pst: '-0800', pdt: '-0700' } as Record<string, string>)[named] ?? '+0000';
+    const digits = zone.slice(1).padStart(4, '0'), offset = (zone[0] === '-' ? -1 : 1) * (Number(digits.slice(0, 2)) * 60 + Number(digits.slice(2)));
+    if (month >= 0 && hour < 25) at = Date.UTC(year, month, Number(found[1]), hour, Number(found[5]), Number(found[6] ?? 0)) - (Math.abs(offset) > 14 * 60 ? 0 : offset) * 60_000;
+  } else at = Date.parse(text);
+  return Number.isFinite(at) && at >= 0 && at < 4e12 ? at : null;
+}

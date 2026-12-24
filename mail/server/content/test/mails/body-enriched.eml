@@ -1,0 +1,9 @@
+From: Pat Doe <pat@a.example>
+To: Sam Roe <sam@b.example>
+Date: Thu, 03 Dec 2026 10:15:00 +0530
+Message-ID: <body-enriched@a.example>
+MIME-Version: 1.0
+Subject: Rich
+Content-Type: text/enriched; charset=utf-8
+
+<bold>Now</bold> is <color><param>red</param>the</color> time.

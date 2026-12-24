@@ -4,7 +4,7 @@ import type { Address } from '../../shared/types.ts';
 import { cleanLine, decodeWords } from './headers.ts';
 import { LIMITS } from './limits.ts';
 
-type Piece = { name: string; email: string | null; angle: boolean };
+type Piece = { name: string; email: string | null; angle: boolean; quoted: boolean };
 
 /** Reads a raw header value (folds already joined). Never throws; what is no address is kept as a name, so that nothing disappears in silence. */
 export function readAddresses(raw: string | null): Address[] {
@@ -17,7 +17,7 @@ export function readAddresses(raw: string | null): Address[] {
   for (const piece of pieces(raw)) {
     if (piece.email === null) { if (piece.name) waiting.push(piece.name); continue; }
     // `Doe, Pat <pat@a.example>` without quotes: the comma belongs to the name.
-    if (waiting.length && piece.angle && piece.name) { piece.name = [...waiting, piece.name].join(', '); waiting = []; }
+    if (waiting.length && piece.angle && piece.name && !piece.quoted) { piece.name = [...waiting, piece.name].join(', '); waiting = []; }
     for (const name of waiting) add(...localOrName(name));
     waiting = [];
     const email = cleanEmail(piece.email);
@@ -46,7 +46,7 @@ function* pieces(raw: string): Generator<Piece> {
         name = plain.replace(found[1]!, ' ').replace(/\s+/g, ' ').trim().replace(/^mailto:$/i, '');
       }
     } else if (email === null && /^[^\s@]+@[^\s@]+$/.test(name)) { email = name; name = ''; }
-    const piece = { name: decodeWords(name) || side, email, angle: angle !== null };
+    const piece = { name: decodeWords(name) || side, email, angle: angle !== null, quoted: quotedName };
     words = ''; comment = ''; angle = null; quotedName = false;
     return piece.name || piece.email ? piece : null;
   };

@@ -21,6 +21,8 @@ const PLAIN: Record<string, RegExp> = {
   size: /^[+-]?\d{1,2}$/, face: /^[\w\s,'"-]{1,200}$/u, title: /^[^]{0,1000}$/, type: /^(1|a|i|disc|circle|square)$/i, role: /^(presentation|none)$/i, reversed: /^/, noshade: /^/, open: /^/, class: /^[^<>&"]{1,2000}$/, id: /^[\w.:-]{1,200}$/, scope: /^(row|col|rowgroup|colgroup)$/i,
 };
 
+const NOTE_LOOK = 'all:initial!important;font:12px system-ui,sans-serif!important;color:#5c3b00!important;background:#fff3cd!important';
+
 export type CleanOptions = {
   /** The id of the file a `cid:` or a Content-Location names, or null. */
   file: (address: string) => string | null;
@@ -102,6 +104,11 @@ export class Cleaner {
       const marker = this.picture(node.attrs.background);
       if (marker && !/[()'"\s\\]/.test(marker)) looks = [...looks, ['background-image', `url(${marker})`]];
     }
+    if (node.tag === 'body') {
+      // These two only work on a body, and this is a div now.
+      if (node.attrs.text && COLOUR.test(node.attrs.text)) looks = [['color', node.attrs.text.trim()], ...looks];
+      if (node.attrs.bgcolor && COLOUR.test(node.attrs.bgcolor)) looks = [['background-color', node.attrs.bgcolor.trim()], ...looks];
+    }
     if (node.attrs.hidden !== undefined) looks = [...looks, ['display', 'none']];
     const own = onColour || Boolean(node.attrs.bgcolor) || looks.some(([name, value]) => name.startsWith('background') && !/^(none|transparent|inherit|initial|unset|0(px)?|repeat|no-repeat)$/i.test(value));
     // Black on nothing is what a mail program writes when nobody chose a colour. Without it the text is readable on dark too.
@@ -128,7 +135,8 @@ export class Cleaner {
     if (VOID.has(tag)) return;
     for (const kid of node.kids) this.write(kid, own, depth + 1);
     this.out.push(`</${tag}>`);
-    if (note) this.out.push(`<small> (${escapeHtml(note)})</small>`);
+    // The mail's own styles must not be able to hide this.
+    if (note) this.out.push(`<small style="${NOTE_LOOK}"> (${escapeHtml(note)})</small>`);
   }
 
   private image(node: El): void {

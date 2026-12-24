@@ -14,8 +14,8 @@ export class Headers {
 
 const NAME = /^([!-9;-~]{1,200})[ \t]*:/;
 
-/** Reads the head that starts at `from`. `body` is where the rest begins. */
-export function readHeaders(bytes: Buffer, from = 0, to = bytes.length): { headers: Headers; body: number } {
+/** Reads the head that starts at `from`. `body` is where the rest begins. Empty lines before a whole mail are stepped over; in a part they mean that it has no head. */
+export function readHeaders(bytes: Buffer, from = 0, to = bytes.length, whole = true): { headers: Headers; body: number } {
   const list: { name: string; value: string }[] = [];
   const stop = Math.min(to, from + LIMITS.headerBytes);
   let at = from, current: { name: string; parts: string[] } | null = null;
@@ -34,7 +34,7 @@ export function readHeaders(bytes: Buffer, from = 0, to = bytes.length): { heade
       if (stopText !== end - 1) next = stopText + 1;
     }
     if (stopText === at) {
-      if (list.length === 0 && current === null && next < stop) { at = next; if (at - from < 100) continue; }
+      if (whole && list.length === 0 && current === null && next < stop) { at = next; if (at - from < 100) continue; }
       close();
       return { headers: new Headers(list), body: next };
     }
