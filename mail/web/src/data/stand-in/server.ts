@@ -39,6 +39,8 @@ export class StandIn {
   refuseNext: { text: string; fix: string | null } | null = null;
   /** Every file is refused with these words. */
   refuseFile: { text: string; fix: string | null } | null = null;
+  /** What is wrong with the backup. */
+  backup: Partial<Out<'server'>['backup']> = {};
   /** A search still asks the provider this many times. After that these threads are here too. */
   provider: { asks: number; shows: string[] } | null = null;
   /** Milliseconds a file takes to go up, on the page. */
@@ -62,6 +64,21 @@ export class StandIn {
   private outcomes: Partial<Outgoing>[] = [];
   /** The number of its draft that each file came with. A save that does not know of it yet is no second version. */
   private filedAt = new Map<string, number>();
+  /** The address that was asked about last, and who went to the page of a provider. */
+  private asked = '';
+  private away = new Map<string, { browser: string; email: string; again: string | null }>();
+  private tryPassword(password: string) { if (password === 'wrong') throw new Refuse(400, 'signed-out', 'The mail server did not take this password.', 'Many providers ask you to make one just for apps.'); }
+  /** A new mailbox. The first one brings the made-up mail with it, a little at a time. */
+  private bring(email: string): Mailbox {
+    if (this.boxes.some((one) => one.email === email)) throw new Refuse(409, 'have-it', 'This mailbox is here already.', 'Look for it in the menu.');
+    const first = !this.boxes.length, id = first ? 'ines' : this.id('box');
+    this.boxes.push({ id, name: email, email, shared: false, folders: true, signature: '', sendAs: [{ name: 'Ines Marlow', email, from: 'provider' }] });
+    this.health.set(id, first ? { state: 'filling', done: 0, total: TOTAL } : { state: 'live', checkedAt: this.now() });
+    if (first) for (const seed of seeds(this.at)) if (!seed.box || seed.box === 'ines') this.plant(seed).hidden = !this.clock;
+    this.tell({ is: 'mailbox', mailbox: this.box(id) });
+    if (first && !this.clock) { const go = () => { if (!this.offline) this.turned('fillStep', [3]); if (this.health.get('ines')?.state === 'filling') setTimeout(go, 170); }; setTimeout(go, 400); } else if (first) this.health.set(id, { state: 'live', checkedAt: this.now() });
+    return this.box(id);
+  }
   /** The draft of each mail, for the way back. */
   private sent = new Map<string, Draft>();
   private outgoing = new Map<string, Outgoing>();
@@ -209,7 +226,7 @@ export class StandIn {
       case 'empty': for (const held of this.threads.values()) if (held.messages.some((one) => one.place === 'inbox')) held.messages.forEach((one) => { if (one.place === 'inbox') one.place = 'archive'; }); return;
       /** A mail with this HTML in it, exactly as given: no server has cleaned it. */
       case 'plant': { const held = this.plant({ id: args[0] as string, subject: args[0] as string, m: [['dana', this.now(), 'Planted.', { page: args[1] as string }]] }); this.changed([held], []); return; }
-      case 'noMailboxes': this.threads.clear(); this.drafts.clear(); this.boxes = []; return;
+      case 'noMailboxes': this.threads.clear(); this.drafts.clear(); this.outgoing.clear(); this.boxes = []; return;
       case 'writingOn': this.tell({ is: 'writing', thread: args[0] as string, who: args[1] as string, on: args[2] !== false }); return;
       case 'signInAs': this.deftPerson = args[0] as string; return;
       case 'askProvider': this.provider = { asks: args[0] as number, shows: args.slice(1) as string[] }; for (const id of this.provider.shows) this.threads.get(id)!.hidden = true; this.tell({ is: 'threads', rows: [], gone: this.provider.shows, arrived: [] }); return;
@@ -369,23 +386,38 @@ export class StandIn {
       mailboxes: this.boxes.map((one) => this.box(one.id)), labels: this.labels.filter((one) => this.boxes.some((box) => box.id === one.mailbox)).map((one) => this.label(one)), settings: this.settings, server: String(this.number), event: this.n,
     }),
     settings: (_, change) => { this.settings = { ...this.settings, ...change }; return this.settings; },
-    server: () => ({ version: '0.1.0', backup: { to: 'Another disk', lastAt: this.at(0, '03:00'), sameDisk: false, problem: null }, restoredAt: null }),
+    server: () => ({ version: '0.1.0', backup: { to: '/backups/email', lastAt: this.at(0, '10:20'), sameDisk: false, problem: null, ...this.backup }, restoredAt: null }),
 
-    guess: (_, { email }) => /@(gmail|mail)\.example$/.test(email) ? { provider: 'Google', way: 'google', alsoPassword: true, steps: [{ text: 'Sign in on Google\'s own page.', url: null }], servers: null } : { provider: email.split('@')[1] ?? '', way: 'password', alsoPassword: false, steps: [{ text: 'Make a password for apps in the settings of your provider.', url: null }], servers: { imap: `imap.${email.split('@')[1]}`, smtp: `smtp.${email.split('@')[1]}` } },
-    connect: (_, how) => {
-      if (how.kind !== 'password') return { goTo: `${this.options.home ?? 'https://email.example/'}?code=${this.id('code')}&state=${this.id('state')}` };
-      if (how.password === 'wrong') throw new Refuse(400, 'wrong-password', 'The mail server did not take this password.', 'Many providers ask you to make one just for apps.');
-      const id = this.id('box');
-      this.boxes.push({ id, name: how.name ?? how.email.split('@')[0]!, email: how.email, shared: false, folders: true, signature: '', sendAs: [{ name: 'Ines Marlow', email: how.email, from: 'provider' }] });
-      this.health.set(id, { state: 'live', checkedAt: this.now() });
-      this.tell({ is: 'mailbox', mailbox: this.box(id) });
-      return { mailbox: this.box(id) };
+    guess: (_, { email }) => {
+      const host = email.split('@')[1]?.toLowerCase() ?? '';
+      this.asked = email;
+      if (host === 'gmail.example') return { provider: 'Gmail', way: 'google', alsoPassword: true, steps: [{ text: 'Switch on 2-Step Verification for your Google account, if it is not on yet.', url: 'https://account.gmail.example/two-step' }, { text: 'Open “App passwords”, type a name such as Deft Email, and press Create.', url: 'https://account.gmail.example/app-passwords' }, { text: 'Copy the 16 letters Google shows and paste them here.', url: null }], servers: { imap: 'imap.gmail.example', smtp: 'smtp.gmail.example' } };
+      if (host === 'outlook.example') return { provider: 'Microsoft', way: 'microsoft', alsoPassword: false, steps: [], servers: null };
+      if (host.startsWith('own')) return { provider: host, way: 'servers', alsoPassword: false, steps: [{ text: 'We do not know this mail provider. Ask it for the names of its IMAP and SMTP servers and type them here.', url: null }], servers: null };
+      return { provider: host, way: 'password', alsoPassword: false, steps: [{ text: 'Use the password of your mailbox. If your mail provider has app passwords, make one and use that.', url: null }], servers: { imap: `imap.${host}`, smtp: `smtp.${host}` } };
     },
-    connectFinish: () => ({ mailbox: this.box(this.boxes[0]!.id) }),
-    reconnect: ({ id }) => { this.setHealth(id!, { state: 'live', checkedAt: this.now() }); return { mailbox: this.box(id!) }; },
+    connect: (_, how) => {
+      if (how.kind !== 'password') { const url = new URL(this.options.home ?? 'https://email.example/'), state = this.id('their-state'); url.searchParams.set('code', this.id('their-code')); url.searchParams.set('state', state); this.away.set(state, { browser: how.browser, email: this.asked, again: null }); return { goTo: url.href }; }
+      this.tryPassword(how.password);
+      return { mailbox: this.bring(how.email) };
+    },
+    connectFinish: (_, { state, browser }) => {
+      const one = this.away.get(state);
+      this.away.delete(state);
+      if (!one || one.browser !== browser) throw new Refuse(400, 'used', 'This sign-in is over.', 'Start again.');
+      if (!one.again) return { mailbox: this.bring(one.email) };
+      this.setHealth(one.again, { state: 'live', checkedAt: this.now() });
+      return { mailbox: this.box(one.again) };
+    },
+    reconnect: ({ id }, how) => {
+      if (how.kind !== 'password') { const url = new URL(this.options.home ?? 'https://email.example/'), state = this.id('their-state'); url.searchParams.set('code', this.id('their-code')); url.searchParams.set('state', state); this.away.set(state, { browser: how.browser, email: '', again: id! }); return { goTo: url.href }; }
+      this.tryPassword(how.password);
+      this.setHealth(id!, { state: 'live', checkedAt: this.now() });
+      return { mailbox: this.box(id!) };
+    },
     changeMailbox: ({ id }, change) => { this.patch(this.boxes.find((one) => one.id === id)!, change); this.tell({ is: 'mailbox', mailbox: this.box(id!) }); return this.box(id!); },
     removeMailbox: ({ id }) => { this.boxes = this.boxes.filter((one) => one.id !== id); for (const held of this.threads.values()) if (held.mailbox === id) this.threads.delete(held.id); this.tell({ is: 'mailbox-gone', id: id! }); return { ok: true }; },
-    addSendAs: ({ id }, { address: one }) => { this.boxes.find((x) => x.id === id)!.sendAs.push({ ...one, from: 'person' }); return this.box(id!); },
+    addSendAs: ({ id }, { address: one }) => { if (this.boxes.find((x) => x.id === id)!.sendAs.some((x) => x.email === one.email)) throw new Refuse(409, 'have-it', 'This address is here already.'); this.boxes.find((x) => x.id === id)!.sendAs.push({ ...one, from: 'person' }); return this.box(id!); },
     dropSendAs: ({ id, email }) => { const box = this.boxes.find((x) => x.id === id)!; box.sendAs = box.sendAs.filter((one) => one.email !== email); return this.box(id!); },
     makeLabel: ({ id }, { name, color }) => { const label = { id: this.id('label'), mailbox: id!, kind: this.boxes.find((one) => one.id === id)!.folders ? 'folder' as const : 'label' as const, name, color }; this.labels.push(label); this.tellLabels(id!); return this.label(label); },
     changeLabel: ({ id }, change) => { const label = this.labels.find((one) => one.id === id)!; this.patch(label, change); this.tellLabels(label.mailbox); return this.label(label); },

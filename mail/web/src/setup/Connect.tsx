@@ -1,0 +1,123 @@
+/** Bringing in a mailbox: the address, how to sign in there, and then the mail itself. One question at a time, and the way back is always there. */
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ExternalLink } from 'lucide-react';
+import type { Mailbox } from '../../../shared/types.ts';
+import { Trouble } from '../data/client.ts';
+import type { In, Out } from '../data/routes.ts';
+import { goTo } from '../lib/actions.ts';
+import { framed, mail, set, toast, useMail } from '../lib/store.ts';
+import { isAddress } from '../write/address.ts';
+import { arriving, goThere, handIn } from './arrive.ts';
+import './setup.css';
+
+type Guess = Out<'guess'>;
+type Door = { host: string; port: string; tls: 'tls' | 'starttls' };
+type Said = { text: string; fix: string | null };
+const PORTS = { imap: { tls: '993', starttls: '143' }, smtp: { tls: '465', starttls: '587' } };
+const said = (error: unknown): Said => { if (!(error instanceof Trouble)) throw error; return error; };
+
+/** `again`: a mailbox that was signed out. Its address is known. */
+export function Connect({ again }: { again?: Mailbox }) {
+  const [email, setEmail] = useState(again?.email ?? ''), [known, setKnown] = useState<Guess | null>(null), [busy, setBusy] = useState<'asking' | 'signing' | 'arriving' | null>(() => (arriving() ? 'arriving' : again ? 'asking' : null)), [wrong, setWrong] = useState<Said | null>(null);
+  const others = useMail((m) => (m.me?.mailboxes.length ?? 0) > 0), stop = useRef<AbortController | null>(null), top = useRef<HTMLHeadingElement>(null), provider = useRef(arriving()?.provider ?? '');
+  const leave = () => { stop.current?.abort(); set({ setup: again || !others ? null : 'settings', ...(again ? { opened: false } : {}) }); };
+  const cancel = () => { stop.current?.abort(); setBusy(null); };
+  /** The mailbox is there, and its mail comes in while one looks. */
+  const done = (box: Mailbox) => {
+    const first = !others && !again;
+    mail.connected(box);
+    goTo('inbox', { box: first ? null : box.id });
+    toast(again ? `${box.name} is connected again. Nothing was lost.` : `${box.email} is connected.`, { ms: 5000 });
+  };
+  const run = async (what: 'asking' | 'signing' | 'arriving', work: (signal: AbortSignal) => Promise<void>) => {
+    const mine = stop.current = new AbortController();
+    setBusy(what); setWrong(null);
+    try { await work(mine.signal); if (!mine.signal.aborted) setBusy(null); } catch (error) { if (mine.signal.aborted) return; setBusy(null); setWrong(said(error)); }
+  };
+  const ask = (address: string) => run('asking', async (signal) => {
+    try { setKnown(await mail.call('guess', { in: { email: address }, signal })); }
+    // A server that cannot say whose mail this is still takes a password, and finds the servers by itself.
+    catch (error) { if (!(error instanceof Trouble) || error.status !== 501) throw error; setKnown({ provider: address.split('@')[1] ?? '', way: 'password', alsoPassword: false, steps: [], servers: null }); }
+  });
+  useEffect(() => {
+    if (arriving()) void run('arriving', async () => { const box = await handIn(); if (box) done(box); else setWrong({ text: `${provider.current} did not let us in.`, fix: 'Try again, or use another way to sign in.' }); });
+    else if (again) void ask(again.email);
+    return () => stop.current?.abort();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (known) top.current?.focus(); }, [known]);
+
+  const signIn = (given: Extract<In<'connect'>, { kind: 'password' }>) => run('signing', async (signal) => {
+    const answer = again ? await mail.call('reconnect', { at: { id: again.id }, in: given, signal }) : await mail.call('connect', { in: given, signal });
+    if ('mailbox' in answer) done(answer.mailbox);
+  });
+  const away = (kind: 'google' | 'microsoft') => run('signing', async (signal) => {
+    const url = await goThere(kind, known!.provider, again?.id ?? null, signal);
+    // Their page does not open inside of Deft's.
+    if (framed) { window.open(url, '_blank', 'noopener'); setWrong({ text: 'Go on in the new tab.', fix: 'Your mail shows up here when you are done there.' }); } else location.assign(url);
+    await new Promise((go) => setTimeout(go, 1500));
+  });
+
+  if (busy === 'arriving') return <div className="first-run"><div className="first-box center" role="status"><span className="ring big" aria-hidden="true" /><h1 className="page-title">Coming back from {provider.current}</h1><p className="lede">This takes a few seconds.</p></div></div>;
+  if (!known) {
+    const go = (event: React.FormEvent) => { event.preventDefault(); const address = email.trim(); if (!isAddress(address)) { setWrong({ text: 'That does not look like an email address.', fix: 'Write it like ines@studio.example.' }); return; } void ask(address); };
+    return <div className="first-run"><form className="first-box" onSubmit={go} noValidate aria-label="Your address">
+      {(others || again) && <button type="button" className="btn ghost back" onClick={leave}><ArrowLeft size={14} aria-hidden="true" />Back</button>}
+      <div className="first-words"><h1 className="page-title">{again ? `Sign in to ${again.name} again` : others ? 'Connect another mailbox' : 'Bring in your mail'}</h1><p className="lede">{again ? 'Nothing that is here is lost.' : 'Read and answer it here, next to your work. Your mail stays with your provider too.'}</p></div>
+      <div className="card-form"><label>Email address<input className="input big-input" type="email" name="email" autoComplete="email" autoCapitalize="off" spellCheck={false} autoFocus={!again} readOnly={Boolean(again)} value={email} aria-invalid={wrong !== null || undefined} aria-describedby={wrong ? 'connect-wrong' : undefined} onChange={(event) => { setEmail(event.target.value); setWrong(null); }} /></label></div>
+      <Wrong said={wrong} />
+      <button type="submit" className="btn primary wide" disabled={busy !== null} aria-busy={busy !== null}>{busy ? 'Looking up your provider' : 'Continue'}</button>
+      {!others && !again && <ul className="can"><li>Email can read, sort and file your mail.</li><li>It sends a message only when you press Send.</li><li>You can disconnect at any time.</li></ul>}
+    </form></div>;
+  }
+  return <How key={email} email={email.trim()} known={known} again={again} busy={busy === 'signing'} wrong={wrong} top={top} onBack={() => { cancel(); setWrong(null); if (again) leave(); else setKnown(null); }} onCancel={cancel} onPassword={signIn} onAway={away} onClear={() => setWrong(null)} />;
+}
+
+const Wrong = ({ said: one }: { said: Said | null }) => <p id="connect-wrong" className="wrong" role="alert">{one && <>{one.text} {one.fix}</>}</p>;
+const BRAND = { google: 'Google', microsoft: 'Microsoft' };
+/** How one signs in there, with the steps of that provider. */
+function How({ email, known, again, busy, wrong, top, onBack, onCancel, onPassword, onAway, onClear }: { email: string; known: Guess; again: Mailbox | undefined; busy: boolean; wrong: Said | null; top: React.RefObject<HTMLHeadingElement | null>; onBack: () => void; onCancel: () => void; onPassword: (given: Extract<In<'connect'>, { kind: 'password' }>) => void; onAway: (kind: 'google' | 'microsoft') => void; onClear: () => void }) {
+  const page = known.way === 'google' || known.way === 'microsoft' ? known.way : null, [byPassword, setByPassword] = useState(!page), [byHand, setByHand] = useState(known.way === 'servers');
+  const [password, setPassword] = useState(''), [seen, setSeen] = useState(false), [user, setUser] = useState(''), [missing, setMissing] = useState<{ text: string; at: 'imap' | 'smtp' | 'password' } | null>(null), field = useRef<HTMLInputElement>(null);
+  const [imap, setImap] = useState<Door>({ host: known.servers?.imap ?? '', port: '993', tls: 'tls' }), [smtp, setSmtp] = useState<Door>({ host: known.servers?.smtp ?? '', port: '465', tls: 'tls' });
+  const change = <T,>(put: (value: T) => void) => (value: T) => { put(value); setMissing(null); onClear(); };
+  const go = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    const doors = [['imap', imap], ['smtp', smtp]] as const, empty = byHand ? doors.find(([, one]) => !one.host.trim() || !(Number(one.port) > 0 && Number(one.port) < 65_536)) : undefined;
+    if (empty) { setMissing({ at: empty[0], text: `The server for ${empty[0] === 'imap' ? 'incoming' : 'outgoing'} mail needs a name and a port.` }); document.querySelector<HTMLInputElement>(`#${empty[0]}-server`)?.focus(); return; }
+    if (!password) { setMissing({ at: 'password', text: 'Type the password for this mailbox.' }); field.current?.focus(); return; }
+    const door = ({ host, port, tls }: Door) => ({ host: host.trim(), port: Number(port), tls });
+    onPassword({ kind: 'password', email, password, ...(byHand ? { servers: { imap: door(imap), smtp: door(smtp), ...(user.trim() ? { user: user.trim() } : {}) } } : {}) });
+  };
+  // What went wrong is mostly the password. It is put right where the cursor already stands.
+  useEffect(() => { if (wrong && byPassword) field.current?.focus(); }, [wrong]); // eslint-disable-line react-hooks/exhaustive-deps
+  const problem = missing ? { text: missing.text, fix: null } : wrong, steps = byPassword ? known.steps : known.way === 'microsoft' ? known.steps : [];
+  const cannot = page === 'microsoft' && known.steps.length > 0;
+  return <div className="first-run"><form className="first-box" onSubmit={go} noValidate aria-label={`Sign in at ${known.provider}`}>
+    <button type="button" className="btn ghost back" onClick={onBack}><ArrowLeft size={14} aria-hidden="true" />Back</button>
+    <div className="first-words"><h1 className="page-title" ref={top} tabIndex={-1}>{again ? `Sign in to ${again.name} again` : byHand ? 'Connect your mailbox' : `Connect ${known.provider}`}</h1><p className="lede address">{email}</p></div>
+    {again && again.health.state === 'signed-out' && <p>{again.health.text} {page ? '' : again.health.fix}</p>}
+    {steps.length > 0 && <ol className="steps">{steps.map((one, i) => <li key={i}>{one.text}{one.url && <> <a className="text-link" href={/^https:\/\//.test(one.url) ? one.url : undefined} target="_blank" rel="noopener noreferrer">Open<ExternalLink size={12} aria-hidden="true" /><span className="sr-only"> step {i + 1} in a new tab</span></a></>}</li>)}</ol>}
+    {byPassword && <div className="card-form">
+      {byHand && <><Doors name="Incoming mail (IMAP)" kind="imap" door={imap} wrong={missing?.at === 'imap'} onChange={change(setImap)} /><Doors name="Outgoing mail (SMTP)" kind="smtp" door={smtp} wrong={missing?.at === 'smtp'} onChange={change(setSmtp)} />
+        <label>User name, if it is not your address<input className="input" autoCapitalize="off" autoComplete="off" spellCheck={false} value={user} onChange={(event) => change(setUser)(event.target.value)} /></label></>}
+      {/* So that a password manager knows whose password this is. */}
+      <input className="sr-only" type="text" name="username" autoComplete="username" tabIndex={-1} aria-hidden="true" readOnly value={email} />
+      <div className="field"><label htmlFor="connect-password">{known.steps.length > 1 ? 'The password you made' : 'Password'}</label><span className="with-button"><input ref={field} id="connect-password" className="input" type={seen ? 'text' : 'password'} name="password" autoComplete="current-password" autoCapitalize="off" spellCheck={false} value={password} aria-invalid={(missing ? missing.at === 'password' : wrong !== null) || undefined} aria-describedby={problem ? 'connect-wrong' : undefined} onChange={(event) => change(setPassword)(event.target.value)} /><button type="button" className="btn ghost small" aria-pressed={seen} onClick={() => setSeen(!seen)}>{seen ? 'Hide' : 'Show'}<span className="sr-only"> the password</span></button></span></div>
+      {!byHand && known.servers && <p className="server-line">Mail comes from {known.servers.imap} and goes out over {known.servers.smtp}. <button type="button" className="text-link" onClick={() => setByHand(true)}>Use other servers</button></p>}
+      {!byHand && !known.servers && <p className="server-line">The servers are found from your address. <button type="button" className="text-link" onClick={() => setByHand(true)}>Type them by hand</button></p>}</div>}
+    <Wrong said={problem} />
+    {byPassword ? <button type="submit" className="btn primary wide" aria-busy={busy} disabled={busy}>{busy ? `Asking ${byHand ? imap.host : known.servers?.imap ?? 'your mail server'}` : again ? 'Sign in' : 'Connect'}</button>
+      : !cannot && page && <button type="button" className="btn primary wide" aria-busy={busy} disabled={busy} onClick={() => onAway(page)}>{busy ? `Going to ${BRAND[page]}` : `Continue with ${BRAND[page]}`}</button>}
+    {busy && <p className="center-line" role="status">This takes a few seconds. <button type="button" className="text-link" onClick={onCancel}>Cancel</button></p>}
+    {!busy && page && known.alsoPassword && <p className="center-line"><button type="button" className="text-link" onClick={() => { setByPassword(!byPassword); setMissing(null); onClear(); }}>{byPassword ? `Sign in with ${BRAND[page]} instead` : 'Use an app password instead'}</button></p>}
+    {byPassword && <p className="kept-safe">The password is kept locked on your Email server and is used for this mailbox only.</p>}
+  </form></div>;
+}
+function Doors({ name, kind, door, wrong, onChange }: { name: string; kind: 'imap' | 'smtp'; door: Door; wrong: boolean; onChange: (door: Door) => void }) {
+  return <fieldset className="doors"><legend>{name}</legend>
+    <label>Server<input id={`${kind}-server`} className="input" aria-invalid={wrong || undefined} aria-describedby={wrong ? 'connect-wrong' : undefined} autoCapitalize="off" autoComplete="off" spellCheck={false} placeholder={`${kind}.studio.example`} value={door.host} onChange={(event) => onChange({ ...door, host: event.target.value })} /></label>
+    <label>Port<input className="input" inputMode="numeric" value={door.port} onChange={(event) => onChange({ ...door, port: event.target.value.replace(/\D/g, '') })} /></label>
+    <label>Security<select className="input" value={door.tls} onChange={(event) => { const tls = event.target.value as Door['tls']; onChange({ ...door, tls, port: Object.values(PORTS[kind]).includes(door.port) ? PORTS[kind][tls] : door.port }); }}><option value="tls">TLS</option><option value="starttls">STARTTLS</option></select></label>
+  </fieldset>;
+}

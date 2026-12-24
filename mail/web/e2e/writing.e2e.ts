@@ -97,7 +97,7 @@ test('a new message: people are offered, another address sends it, and it lies i
   await page.keyboard.type('ama');
   await page.getByRole('option', { name: /Amara Oduya/ }).click();
   await expect(composer(page).locator('.to-chip')).toHaveText(['Felix Brandt', 'Amara Oduya']);
-  await page.getByLabel('From').selectOption({ label: 'hello@saltmarsh.example' });
+  await page.getByLabel('From', { exact: true }).selectOption({ label: 'hello@saltmarsh.example' });
   await expect(composer(page).locator('.signature')).toContainText('Saltmarsh Studio');
   await page.getByLabel('Subject').fill('Lunch on Friday');
   await editor(page).click();

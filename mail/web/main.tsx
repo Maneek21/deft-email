@@ -7,7 +7,8 @@ import { Trouble } from './src/data/client.ts';
 import { SESSION } from './src/data/session.ts';
 import { addressOf, start, startInFrame } from './src/data/start.ts';
 import { show } from './src/lib/actions.ts';
-import { framed, get, mail } from './src/lib/store.ts';
+import { framed, get, mail, set } from './src/lib/store.ts';
+import { arriving, comesBack } from './src/setup/arrive.ts';
 import { App } from './src/ui/App.tsx';
 
 document.documentElement.className = get().dark ? 'dark' : 'light';
@@ -22,7 +23,7 @@ setInterval(() => mail.checkAge(), 3_600_000);
 /** `/t/<id>` and `#/t/<id>` open one thread: a link from a task, or from Deft. */
 const openNamed = () => { const id = /^#?\/t\/(.+)$/.exec(location.hash || location.pathname)?.[1]; if (!id || mail.phase !== 'in') return; history.replaceState(history.state, '', (location.hash ? location.pathname : '/') + location.search); show(decodeURIComponent(id), true); };
 addEventListener('hashchange', openNamed);
-const stop = mail.subscribe(() => { if (mail.phase === 'in' && mail.me) { stop(); setTimeout(openNamed, 0); } });
+const stop = mail.subscribe(() => { if (mail.phase === 'in' && mail.me) { stop(); setTimeout(() => { if (arriving()) set({ setup: 'connect' }); else openNamed(); }, 0); } });
 
 if (framed) {
   const written = document.querySelector<HTMLMetaElement>('meta[name="deft-address"]')?.content || null;
@@ -31,6 +32,8 @@ if (framed) {
 } else {
   const clean = () => { const url = new URL(location.href); for (const one of ['code', 'state', 'error', 'error_description', 'iss']) url.searchParams.delete(one); if (url.pathname === '/signed-in') url.pathname = '/'; history.replaceState(null, '', url); };
   // A way back from Deft that nobody here asked for.
-  if (location.pathname === '/signed-in' && !mail.asked(new URLSearchParams(location.search).get('state') ?? '')) clean();
+  // From the page of a mail provider, to a mailbox that is being connected.
+  if (comesBack(location.search)) clean();
+  else if (location.pathname === '/signed-in' && !mail.asked(new URLSearchParams(location.search).get('state') ?? '')) clean();
   void start(mail, { search: location.search, clean, go: (url) => location.assign(url) });
 }

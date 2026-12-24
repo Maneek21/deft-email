@@ -357,13 +357,8 @@ export class Mail {
         void this.fill();
         break;
       }
-      case 'mailbox': this.patchMe((me) => ({ mailboxes: me.mailboxes.some((one) => one.id === event.mailbox.id) ? me.mailboxes.map((one) => (one.id === event.mailbox.id ? event.mailbox : one)) : [...me.mailboxes, event.mailbox] })); break;
-      case 'mailbox-gone': {
-        this.patchMe((me) => ({ mailboxes: me.mailboxes.filter((one) => one.id !== event.id), labels: me.labels.filter((one) => one.mailbox !== event.id) }));
-        const gone = [...this.book.base.values()].filter((row) => row.mailbox === event.id).map((row) => row.id);
-        this.book.tell([], gone); save({ gone }); this.countAgain();
-        break;
-      }
+      case 'mailbox': this.connected(event.mailbox); break;
+      case 'mailbox-gone': save({ gone: this.disconnected(event.id) }); break;
       case 'labels': this.patchMe((me) => ({ labels: [...me.labels.filter((one) => one.mailbox !== event.mailbox), ...event.labels] })); break;
       case 'draft': this.drafts.told(event.draft); break;
       case 'draft-gone': this.drafts.gone(event.id); break;
@@ -377,6 +372,15 @@ export class Mail {
     }
     if (event.is !== 'threads') save(this.me && ['mailbox', 'mailbox-gone', 'labels'].includes(event.is) ? { me: this.me } : {});
     this.changed();
+  }
+  /** A mailbox as it is now: a new one, or one with other settings. */
+  connected(box: Mailbox) { this.patchMe((me) => ({ mailboxes: me.mailboxes.some((one) => one.id === box.id) ? me.mailboxes.map((one) => (one.id === box.id ? box : one)) : [...me.mailboxes, box] })); this.changed(); }
+  /** Gives back the threads that went with it. */
+  disconnected(id: string): string[] {
+    this.patchMe((me) => ({ mailboxes: me.mailboxes.filter((one) => one.id !== id), labels: me.labels.filter((one) => one.mailbox !== id) }));
+    const gone = [...this.book.base.values()].filter((row) => row.mailbox === id).map((row) => row.id);
+    this.book.tell([], gone); this.countAgain(); this.changed();
+    return gone;
   }
   private patchMe(change: (me: Me) => Partial<Me>) { if (this.me) { this.me = { ...this.me, ...change(this.me) }; this.book.setLabels(this.me.labels); } }
   private addNoteRow(note: Note) { const old = this.notes.get(note.thread); if (old && !old.some((one) => one.id === note.id)) this.notes.set(note.thread, [...old, note].sort((a, b) => a.at - b.at)); }

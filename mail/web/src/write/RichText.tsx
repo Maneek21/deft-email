@@ -1,5 +1,5 @@
 /** The field a mail is written in, on Squire, and the tools beside it. It keeps its own text; whoever shows it asks for the HTML when something was typed. */
-import { useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Bold, Ellipsis, Italic, Link, List, ListOrdered, RemoveFormatting, TextQuote, type LucideIcon } from 'lucide-react';
 import Squire from 'squire-rte';
 import { isMac, MOD } from '../lib/commands.ts';
@@ -32,11 +32,12 @@ const still = document.implementation.createHTMLDocument('');
 const inside = (squire: Squire, what: string) => { const node = squire.getSelection().commonAncestorContainer, el = (node instanceof Element ? node : node.parentElement)?.closest(what); return el && squire.getRoot().contains(el) ? el : null; };
 const toBlob = (data: string) => { const [head = '', body = ''] = data.split(','), bytes = Uint8Array.from(atob(body), (one) => one.charCodeAt(0)), type = head.slice(5, head.indexOf(';')); return new File([bytes], `picture.${type.split('/')[1] === 'jpeg' ? 'jpg' : type.split('/')[1]}`, { type }); };
 
-export function RichText({ start, label, placeholder, className = '', api, ...host }: { start: string; label: string; placeholder: string; className?: string; api: Ref<Rich> } & Host) {
+export function RichText({ start, label, placeholder, api, ...host }: { start: string; label: string; placeholder: string; api: Ref<Rich> } & Host) {
   const box = useRef<HTMLDivElement>(null), squire = useRef<Squire>(null!), asked = useRef(host);
   asked.current = host;
 
-  const show = () => { const root = box.current!; root.toggleAttribute('data-empty', root.childElementCount < 2 && !root.textContent!.replace(/\u200b/g, '') && !root.querySelector('img, li, blockquote')); };
+  // On the element around it: Squire takes every change of its own for something that was written.
+  const show = () => { const root = box.current!; root.parentElement!.toggleAttribute('data-empty', root.childElementCount < 2 && !root.textContent!.replace(/\u200b/g, '') && !root.querySelector('img, li, blockquote')); };
   /** Pictures of the draft get their bytes. Nothing was written by that. */
   const fill = () => {
     for (const img of box.current!.querySelectorAll<HTMLImageElement>('img[data-file]:not([src])')) void asked.current.picture?.(img.dataset.file!).then((url) => { if (url && img.isConnected && squire.current) squire.current.modifyDocument(() => { img.src = url; }); });
@@ -151,7 +152,7 @@ export function RichText({ start, label, placeholder, className = '', api, ...ho
     else if (html && text !== '') paste(html);
     else if (text) squire.current.insertPlainText(text, true);
   };
-  return <div ref={box} className={`editor ${className}`} data-editor role="textbox" aria-multiline="true" aria-label={label} data-placeholder={placeholder} spellCheck onPasteCapture={onPaste} />;
+  return <div className="rich" data-placeholder={placeholder}><div ref={box} className="editor" data-editor role="textbox" aria-multiline="true" aria-label={label} spellCheck onPasteCapture={onPaste} /></div>;
 }
 
 const TOOLS: { id: Tool; icon: LucideIcon; label: string; keys: string; /** Not where there is little room: then it stands in the menu. */ wide?: boolean }[] = [
@@ -176,4 +177,14 @@ export function Tools({ marks, run, others = [], phone, children }: { marks: str
     <MenuButton label="More tools" className="icon-button more-tools" aria-label="More tools" data-tip="More tools" data-tool="more" tabIndex={at === 'more' ? 0 : -1} {...stay} items={() => all.filter((one) => one.wide).map((one): MenuItem => ({ label: one.label, icon: one.icon, on: on.includes(one.id), run: one.run }))}><Ellipsis size={phone ? 20 : 15} strokeWidth={1.5} aria-hidden="true" /></MenuButton>
     {children}
   </div>;
+}
+
+/** What a person types for an address: `deft.example`, `ana@studio.example`, or the whole of it. */
+const addressOf = (typed: string): string => { const text = typed.trim(); return !text ? '' : /^(https?:\/\/|mailto:|tel:)/i.test(text) ? text : /^[^\s/]+@[^\s/]+$/.test(text) ? `mailto:${text}` : `https://${text.replace(/^\w+:\/*/, '')}`; };
+/** `onDone` gets the address, nothing for a link that goes, or null when nothing changes. */
+export function LinkForm({ start, onDone }: { start: string; onDone: (address: string | null) => void }) {
+  const [text, setText] = useState(start), field = useRef<HTMLInputElement>(null);
+  useEffect(() => { field.current!.focus(); field.current!.select(); }, []);
+  return <form className="link-form" onSubmit={(event) => { event.preventDefault(); onDone(addressOf(text)); }}><input ref={field} className="input" type="text" inputMode="url" autoCapitalize="off" spellCheck={false} aria-label="Address of the link" placeholder="Paste or type an address" value={text} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onDone(null); } }} />
+    <button type="submit" className="btn secondary small" disabled={!text.trim() && !start}>{start ? 'Change' : 'Add link'}</button>{start && <button type="button" className="btn ghost small" onClick={() => onDone('')}>Remove</button>}</form>;
 }

@@ -16,7 +16,7 @@ import { stops, type Stop } from './check.ts';
 import { closeWriting, discard, isBlank, sendDraft, turnInto } from './index.tsx';
 import { People } from './People.tsx';
 import { Quoted } from './Quoted.tsx';
-import { RichText, Tools, type Rich, type Tool } from './RichText.tsx';
+import { LinkForm, RichText, Tools, type Rich, type Tool } from './RichText.tsx';
 import { Choose, OnItsWay, Waits } from './Underway.tsx';
 import './write.css';
 
@@ -120,9 +120,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   const startLink = () => { if (link !== null) return setLink(null); setLink(rich.current.link() ?? ''); };
   const endLink = (typed: string | null) => {
     setLink(null);
-    if (typed === null) return rich.current.focus();
-    const text = typed.trim();
-    rich.current.setLink(!text ? '' : /^(https?:\/\/|mailto:|tel:)/i.test(text) ? text : /^[^\s/]+@[^\s/]+$/.test(text) ? `mailto:${text}` : `https://${text.replace(/^\w+:\/*/, '')}`);
+    if (typed === null) rich.current.focus(); else rich.current.setLink(typed);
   };
   const run = (tool: Tool) => { if (tool === 'link') startLink(); else rich.current.run(tool); };
 
@@ -213,12 +211,6 @@ function Signature({ html, onLeave }: { html: string; onLeave: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { box.current!.replaceChildren(/<[a-z][^>]*>/i.test(html) ? document.importNode(clean(html).body, true) : html); }, [html]);
   return <div className="signature"><div ref={box} className="signature-text" role="group" aria-label="Your signature" /><IconButton icon={X} size={12} className="tiny" label="Leave the signature out" onClick={onLeave} /></div>;
-}
-function LinkForm({ start, onDone }: { start: string; onDone: (address: string | null) => void }) {
-  const [text, setText] = useState(start), field = useRef<HTMLInputElement>(null);
-  useEffect(() => { field.current!.focus(); field.current!.select(); }, []);
-  return <form className="link-form" onSubmit={(event) => { event.preventDefault(); onDone(text); }}><input ref={field} className="input" type="text" inputMode="url" autoCapitalize="off" spellCheck={false} aria-label="Address of the link" placeholder="Paste or type an address" value={text} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onDone(null); } }} />
-    <button type="submit" className="btn secondary small" disabled={!text.trim() && !start}>{start ? 'Change' : 'Add link'}</button>{start && <button type="button" className="btn ghost small" onClick={() => onDone('')}>Remove</button>}</form>;
 }
 /** What stands in the way, once, beside Send. `grab`: the keyboard goes to the answer. */
 function StopLine({ text, button, press, other, grab }: { text: string; button: string | null; press: () => void; other: { name: string; run: () => void } | null; grab: boolean }) {

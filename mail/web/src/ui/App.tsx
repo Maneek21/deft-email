@@ -3,6 +3,7 @@ import { Archive, Clock, CornerUpLeft, EllipsisVertical, Inbox, Menu as MenuIcon
 import { archive, ask, goTo } from '../lib/actions.ts';
 import { back, focusSearch, onKey, runCommand } from '../lib/commands.ts';
 import { useBackStep } from '../lib/back.ts';
+import { notify } from '../lib/notify.ts';
 import { framed, get, idle, mail, set, theme, toast, unsay, useApp, useMail } from '../lib/store.ts';
 import { many, names } from '../lib/text.ts';
 import { closeWriting, compose, openDraft } from '../write/index.tsx';
@@ -29,6 +30,7 @@ function Announcer() {
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined, waiting = new Map<string, string>();
     mail.onArrived = (rows) => {
+      notify(rows);
       for (const row of rows) waiting.set(row.id, `${names(row)}: ${row.subject}`);
       clearTimeout(timer);
       timer = setTimeout(() => { const all = [...waiting.values()]; waiting = new Map(); setText(all.length === 1 ? `New mail from ${all[0]}` : `${many(all.length, 'new thread')}. The newest from ${all.at(-1)}`); }, 600);
@@ -75,7 +77,6 @@ function Home() {
           {wide && rail && known && !several && !fresh && !setup && <aside className="rail" aria-label="Details"><Suspense fallback={null}><Rail /></Suspense></aside>}
         </>}
         {phone && !writing && !(setup && !empty) && <BottomBar inThread={opened && Boolean(current)} />}
-        {phone && setup && !empty && <button type="button" className="btn secondary setup-back" onClick={() => set({ setup: null, opened: false })}>Back to your mail</button>}
       </main>
       <Toasts />{overlay && <Suspense fallback={null}><Overlays /></Suspense>}<Tooltips /><Announcer />
     </div>

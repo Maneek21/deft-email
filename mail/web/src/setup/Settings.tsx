@@ -1,0 +1,102 @@
+/** The settings: the mailboxes first, then how Email behaves, how the server is doing, and the way out. What is chosen counts at once. */
+import { useEffect, useId, useRef, useState } from 'react';
+import { ArrowLeft, ChevronDown, ChevronRight, Plus, X } from 'lucide-react';
+import type { Mailbox } from '../../../shared/types.ts';
+import { Trouble } from '../data/client.ts';
+import type { Out } from '../data/routes.ts';
+import { ask } from '../lib/actions.ts';
+import { allowed, askToNotify, canNotify } from '../lib/notify.ts';
+import { framed, isPhone, mail, set, toast, useMail } from '../lib/store.ts';
+import { whenIn } from '../lib/time.ts';
+import { IconButton, usePhone } from '../ui/bits.tsx';
+import { BoxMark } from '../ui/Shell.tsx';
+import { isAddress } from '../write/address.ts';
+import { LinkForm, RichText, Tools, type Rich } from '../write/RichText.tsx';
+import '../write/write.css';
+import './setup.css';
+
+type Choices = Out<'me'>['settings'];
+/** Some choices in a row, of which one is on. They are radio buttons underneath, so the arrow keys work. */
+function Choice<T extends string | number>({ legend, note, value, options, onChange }: { legend: string; note?: string; value: T; options: [T, string][]; onChange: (value: T) => void }) {
+  const id = useId();
+  return <fieldset className="choice" aria-describedby={note ? `${id}-note` : undefined}><legend>{legend}</legend>{note && <p id={`${id}-note`} className="quiet small-text">{note}</p>}<div className="segments">{options.map(([one, name]) => <label key={one} data-on={one === value || undefined}><input type="radio" name={id} checked={one === value} onChange={() => onChange(one)} />{name}</label>)}</div></fieldset>;
+}
+
+export function Settings() {
+  const me = useMail((m) => m.me), phone = usePhone(), top = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { top.current?.focus(); }, []);
+  if (!me) return null;
+  const { settings, mailboxes } = me, put = (change: Partial<Choices>) => void mail.setting(change), close = () => set({ setup: null, ...(isPhone() ? { opened: false } : {}) });
+  return <section className="settings" aria-label="Settings" onKeyDown={(event) => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); close(); } }}>
+    <div className="settings-top">{phone && <IconButton icon={ArrowLeft} size={20} label="Back to your mail" onClick={close} />}<h1 className="page-title" ref={top} tabIndex={-1}>Settings</h1>{!phone && <IconButton icon={X} label="Close the settings" keys="Esc" onClick={close} />}</div>
+    <div className="settings-body">
+      <section aria-labelledby="set-boxes"><h2 id="set-boxes">Mailboxes</h2><ul className="set-boxes">{mailboxes.map((one) => <Box key={one.id} box={one} open={mailboxes.length === 1} />)}</ul>
+        <button type="button" className="btn secondary" onClick={() => set({ setup: 'connect' })}><Plus size={14} aria-hidden="true" />Connect a mailbox</button></section>
+      <section aria-labelledby="set-ways"><h2 id="set-ways">How it works for you</h2>
+        <Choice legend="Time to undo a send" value={settings.undoSeconds} options={[...new Set([5, 10, 20, 30, settings.undoSeconds])].sort((a, b) => a - b).map((n): [number, string] => [n, `${n} s`])} onChange={(undoSeconds) => put({ undoSeconds })} />
+        <Choice legend="Pictures from outside" note="Whoever sent them learns from it that you opened the mail." value={settings.pictures} options={[['ask', 'Ask me'], ['show', 'Always show']]} onChange={(pictures) => put({ pictures })} />
+        <Choice legend="Colours" value={settings.theme} options={[['system', 'As the device'], ['light', 'Light'], ['dark', 'Dark']]} onChange={(theme) => put({ theme })} />
+        <Notifications value={settings.notify} onChange={(notify) => put({ notify })} /></section>
+      {(me.role === 'owner' || me.role === 'admin') && <Server />}
+      <section aria-labelledby="set-you"><h2 id="set-you">You</h2><p>{me.person.name}, {me.person.email}, in {me.workspace.name}.</p>
+        {framed ? <p className="quiet">Here you are signed in as long as you are signed in to Deft.</p> : <button type="button" className="btn secondary" onClick={() => set({ overlay: { kind: 'sign-out' } })}>Sign out</button>}</section>
+    </div></section>;
+}
+
+function Notifications({ value, onChange }: { value: Choices['notify']; onChange: (value: Choices['notify']) => void }) {
+  const [may, setMay] = useState(allowed), pick = (next: Choices['notify']) => { onChange(next); if (next !== 'none' && may === 'default') void askToNotify().then(setMay); };
+  return <><Choice legend="Tell me about new mail" value={value} options={[['needs', 'When it needs me'], ['all', 'Always'], ['none', 'Never']]} onChange={pick} />
+    {value !== 'none' && may !== 'granted' && <p className="set-note" role="status">{!canNotify() ? (framed ? 'Inside of Deft a page cannot do that. Open Email in its own tab.' : 'This browser cannot do that.') : may === 'denied' ? 'This browser does not allow it. You can change that beside the address of this page.' : <>This browser has to allow it first. <button type="button" className="text-link" onClick={() => void askToNotify().then(setMay)}>Allow it</button></>}</p>}</>;
+}
+
+const HEALTH = (box: Mailbox): { text: string; tone?: 'review' } => (box.health.state === 'signed-out' ? { text: 'Signed out', tone: 'review' } : box.health.state === 'trouble' ? { text: box.health.text, tone: 'review' } : box.health.state === 'filling' ? { text: 'Your mail is coming in' } : { text: `Checked ${whenIn(box.health.checkedAt)}` });
+function Box({ box, open: first }: { box: Mailbox; open: boolean }) {
+  const [open, setOpen] = useState(first), [asking, setAsking] = useState(false), { text, tone } = HEALTH(box), id = useId();
+  const remove = async () => { if (await ask(mail.call('removeMailbox', { at: { id: box.id } }))) { mail.disconnected(box.id); toast(`${box.name} is disconnected. Your mail is still with your provider.`); } setAsking(false); };
+  return <li className="set-box"><h3><button type="button" className="set-box-head" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}><BoxMark id={box.id} name={box.name} /><span className="grow"><strong className="ellipsis">{box.name}</strong><span className="quiet ellipsis">{box.email}{box.shared ? ', shared' : ''}</span></span><span className={`small-text ${tone ? 'tone-review' : 'quiet'}`}>{text}</span>{open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}</button></h3>
+    <div id={id} hidden={!open}>{open && <div className="set-box-body">
+      {box.health.state === 'signed-out' && <div className="notice" data-tone="review"><p>{box.health.text}</p><button type="button" className="btn primary small" onClick={() => set({ setup: { reconnect: box.id } })}>Sign in again</button></div>}
+      <Name box={box} /><Signature box={box} /><Addresses box={box} />
+      {asking ? <div className="notice" data-tone="blocked" role="alert"><p><strong>Disconnect {box.name}?</strong> Its mail, its drafts and its snoozes go from Email. Nothing changes at your provider.</p><span className="set-row"><button type="button" className="btn ghost small" autoFocus onClick={() => setAsking(false)}>Keep it</button><button type="button" className="btn danger small" onClick={() => void remove()}>Disconnect</button></span></div>
+        : <button type="button" className="btn ghost small set-remove" onClick={() => setAsking(true)}>Disconnect this mailbox</button>}</div>}</div></li>;
+}
+function Name({ box }: { box: Mailbox }) {
+  const [name, setName] = useState(box.name), changed = name.trim() !== box.name;
+  return <form className="card-form set-line" onSubmit={(event) => { event.preventDefault(); if (name.trim() && changed) void ask(mail.call('changeMailbox', { at: { id: box.id }, in: { name: name.trim() } })).then((now) => { if (now) { mail.connected(now); toast('Saved.', { ms: 2500 }); } }); }}><label className="grow">Name in the menu<input className="input" value={name} maxLength={200} onChange={(event) => setName(event.target.value)} /></label><button type="submit" className="btn secondary" disabled={!changed || !name.trim()}>Save</button></form>;
+}
+/** Written with the same tools as a mail. */
+function Signature({ box }: { box: Mailbox }) {
+  const rich = useRef<Rich>(null), phone = usePhone(), start = useRef(/<[a-z][^>]*>/i.test(box.signature) ? box.signature : box.signature.split('\n').map((line) => { const one = document.createElement('div'); one.textContent = line; return one.outerHTML; }).join('')), [marks, setMarks] = useState(''), [changed, setChanged] = useState(false), id = useId();
+  const save = async () => { const now = await ask(mail.call('changeMailbox', { at: { id: box.id }, in: { signature: rich.current!.html() } })); if (now) { mail.connected(now); setChanged(false); toast('Saved.', { ms: 2500 }); } };
+  const [link, setLink] = useState<string | null>(null);
+  return <div className="set-signature" role="group" aria-labelledby={id}><p id={id} className="set-label">Signature</p>
+    <div className="signature-field"><RichText start={start.current} label="Signature" placeholder="Your name, and how to reach you" api={rich} onType={() => setChanged(true)} onMarks={setMarks} />
+      {link !== null && <LinkForm start={link} onDone={(address) => { setLink(null); if (address === null) rich.current!.focus(); else rich.current!.setLink(address); }} />}
+      <div className="composer-foot"><Tools marks={marks} run={(tool) => { if (tool === 'link') setLink(link === null ? rich.current!.link() ?? '' : null); else rich.current!.run(tool); }} phone={phone} /><span className="grow" /><button type="button" className="btn secondary small" disabled={!changed} onClick={() => void save()}>Save</button></div></div></div>;
+}
+function Addresses({ box }: { box: Mailbox }) {
+  const [adding, setAdding] = useState(false), [name, setName] = useState(box.sendAs[0]?.name ?? ''), [email, setEmail] = useState(''), [wrong, setWrong] = useState(''), field = useRef<HTMLInputElement>(null), more = useRef<HTMLButtonElement>(null);
+  const add = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!isAddress(email.trim())) { setWrong('That does not look like an email address.'); field.current!.focus(); return; }
+    try { mail.connected(await mail.call('addSendAs', { at: { id: box.id }, in: { address: { name: name.trim(), email: email.trim() } } })); setAdding(false); setEmail(''); setTimeout(() => more.current?.focus(), 0); }
+    catch (error) { if (!(error instanceof Trouble)) throw error; setWrong(`${error.text} ${error.fix ?? ''}`.trim()); }
+  };
+  const drop = async (address: string) => { const now = await ask(mail.call('dropSendAs', { at: { id: box.id, email: address } })); if (now) { mail.connected(now); more.current?.focus(); } };
+  return <div role="group" aria-label="Addresses you send from"><p className="set-label">Addresses you send from</p>
+    <ul className="set-addresses">{box.sendAs.map((one, i) => <li key={one.email}><span className="grow"><span className="address">{one.email}</span>{one.name && <span className="quiet"> {one.name}</span>}</span>{i === 0 && <span className="quiet small-text">The first choice</span>}{one.from === 'person' && <IconButton icon={X} size={13} className="tiny" label={`Remove ${one.email}`} onClick={() => void drop(one.email)} />}</li>)}</ul>
+    {adding ? <form className="card-form" onSubmit={(event) => void add(event)} noValidate><div className="two"><label>Name<input className="input" value={name} maxLength={300} onChange={(event) => setName(event.target.value)} /></label><label>Email address<input ref={field} className="input" type="email" autoFocus autoCapitalize="off" value={email} aria-invalid={wrong ? true : undefined} aria-describedby={wrong ? 'send-as-wrong' : undefined} onChange={(event) => { setEmail(event.target.value); setWrong(''); }} /></label></div>
+      <p className="quiet small-text">Your mail server decides whether it lets you send from it.</p><p id="send-as-wrong" className="wrong" role="alert">{wrong}</p><div className="card-foot"><button type="button" className="btn ghost small" onClick={() => { setAdding(false); setWrong(''); }}>Cancel</button><button type="submit" className="btn secondary small">Add</button></div></form>
+      : <button ref={more} type="button" className="btn ghost small set-more" onClick={() => setAdding(true)}><Plus size={13} aria-hidden="true" />Add an address</button>}</div>;
+}
+
+/** For whoever runs the workspace: is everything kept twice, and where. */
+function Server() {
+  const [one, setOne] = useState<Out<'server'> | null>(null), [wrong, setWrong] = useState('');
+  useEffect(() => { let mine = true; mail.call('server').then((now) => { if (mine) setOne(now); }, (error: unknown) => { if (!(error instanceof Trouble)) throw error; if (mine) setWrong(error.text); }); return () => { mine = false; }; }, []);
+  const backup = one?.backup, late = backup?.lastAt != null && Date.now() - backup.lastAt > 86_400_000, bad = backup && (backup.problem ?? (!backup.to ? 'There is no backup. If the disk of the server breaks, drafts, notes and waiting mail are lost.' : backup.lastAt === null ? 'No backup has been made yet.' : late ? 'The last backup is more than a day old.' : backup.sameDisk ? 'The backup lies on the same disk as the data. If that disk breaks, both are lost.' : null));
+  return <section aria-labelledby="set-server"><h2 id="set-server">Backup and server</h2><p className="quiet small-text">Only the owner and admins see this.</p>
+    {wrong ? <p role="alert">{wrong}</p> : !one ? <p className="quiet" role="status">Asking the server</p> : <>
+      {bad ? <div className="notice" data-tone="blocked" role="alert"><p><strong>{backup!.problem ? 'The backup does not work.' : 'Look at the backup.'}</strong> {bad}{!backup!.to && ' Whoever runs the server can choose a folder for it.'}</p></div> : <p className="set-good" role="status">Everything is backed up.</p>}
+      <dl className="who"><dt>Last backup</dt><dd>{backup!.lastAt ? whenIn(backup!.lastAt).replace(/^./, (letter) => letter.toUpperCase()) : 'None'}</dd><dt>Where</dt><dd className="address">{backup!.to ?? 'Nowhere'}</dd>{one.restoredAt && <><dt>Brought back</dt><dd>From a backup, {whenIn(one.restoredAt)}</dd></>}<dt>Version</dt><dd>{one.version}</dd></dl></>}</section>;
+}
