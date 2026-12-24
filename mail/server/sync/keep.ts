@@ -79,6 +79,8 @@ export function keep(deps: Deps, mailbox: string): Keeper {
   };
 
   // ── The steps of a round ──────────────────────────────────────
+  /** Every open file keeps some megabytes of itself at hand. Whoever has nothing to do gives them back, so that fifty mailboxes need little more than one. Reading them again takes no time worth naming. */
+  const rest = (here: Here) => { here.file.db.pragma('shrink_memory'); };
   /** Who is this, and what can it do. */
   const meet = async (here: Here) => {
     const { file, provider } = here, row = store.mailbox(mailbox)!, known = file.state<boolean>('met') === true;
@@ -144,6 +146,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
         const now = { cursor: page.cursor, done: at.done + page.messages.length, over: page.cursor === null };
         file.setState('fill', now);
         if (!now.over) health({ state: 'filling', done: now.done, total: page.total }, true);
+        rest(here);
       } finally { end(); }
       slow = 0;
       await between(here);
@@ -195,6 +198,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     if (refused && store.now() - refused.since >= MINUTE) refused = null;
     health(refused ? { state: 'trouble', since: refused.since, text: refused.text, fix: 'It is shown as it is there. Try it again, or do it on the site of your mail provider.', retryAt: null } : { state: 'live', checkedAt: store.now() }, news || loud);
     await deepen(here);
+    rest(here);
   };
   /** Until the next look, or sooner when something is to be told once more. */
   const pauseNow = (): number => {

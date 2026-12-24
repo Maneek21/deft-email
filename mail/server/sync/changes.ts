@@ -21,8 +21,9 @@ export type Here = {
 };
 
 const DAY = 86_400_000;
-/** The server does nothing else while mail is read and stored, so it is done in small pieces: this long, then others have their turn. */
-const PIECE_MS = 8, PIECE = 40;
+/** The server does nothing else while mail is read and stored, so it is done in small pieces: about this long, then others have their turn. How many mails that are is learned on the way. */
+const PIECE_MS = 12, PIECE = 40;
+let each = 1;
 const breathe = () => new Promise<void>((done) => { setImmediate(done); });
 const NOTHING: Changed = { threads: [], gone: [], arrived: [] };
 const samePlace = (here: Here): void => { if (here.deps.store.mail(here.mailbox) !== here.file) throw new Error('the file of this mailbox was thrown away meanwhile'); };
@@ -36,13 +37,14 @@ export async function put(here: Here, messages: RemoteMessage[], coming: Coming 
   const { file, mailbox, deps } = here, options = readOptionsFor(deps, mailbox), all: Changed[] = [], known = sql(file, 'SELECT whole FROM messages WHERE ref = ?');
   for (let at = 0; at < messages.length;) {
     samePlace(here);
-    const some: Ready[] = [], until = performance.now() + PIECE_MS;
+    const some: Ready[] = [], began = performance.now(), most = Math.max(1, Math.min(PIECE, Math.floor(PIECE_MS / each)));
     do {
       const remote = messages[at++]!, marks = marksOf(remote), plain = messageName(mailbox, marks), was = coming.gone?.size ? twin(file, plain, marks.body, coming.gone) : null, there = known.get(was ?? remote.ref) as { whole: number } | undefined;
       if (was) coming.gone!.delete(was);
       some.push({ remote, marks, plain, was, read: there && (there.whole === 1 || !remote.raw) ? null : readForStore(remote, options) });
-    } while (at < messages.length && some.length < PIECE && performance.now() < until);
+    } while (at < messages.length && some.length < most && performance.now() - began < PIECE_MS / 2);
     all.push(whole(deps, [mailbox], () => store(here, some, coming.old ?? false)));
+    each = each * 0.8 + ((performance.now() - began) / some.length) * 0.2;
     await breathe();
   }
   return together(all);
