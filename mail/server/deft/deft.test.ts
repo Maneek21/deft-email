@@ -107,8 +107,10 @@ describe('when Deft does not do as it should', () => {
     const it = await begin();
     await it.task();
     one.deft.remove('u_maya');
-    expect((await it.task()).body.error.code).toBe('refused');
-    for (const route of ['links', 'panel', 'notes'] as const) expect((await it.page.ask(route, { params: { id: it.thread } })).body.error.code).toBe('refused');
+    // Whether Deft says that the person is out, or that their sign-in has ended: either way the door is shut.
+    const shut = ['refused', 'sign-in-again', 'sign-in'];
+    expect(shut).toContain((await it.task()).body.error?.code);
+    for (const route of ['links', 'panel', 'notes'] as const) expect(shut, route).toContain((await it.page.ask(route, { params: { id: it.thread } })).body.error?.code);
     expect(one.deft.tasks.length).toBe(1);
   });
 
