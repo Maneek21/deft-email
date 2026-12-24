@@ -201,4 +201,8 @@ CREATE TABLE events (
   -- Only for people who may read this mailbox, or only for this person. Checked when it is sent.
   mailbox TEXT, person TEXT, at INTEGER NOT NULL, event TEXT NOT NULL
 ) STRICT;
+`, `
+-- When Deft refused this person. Thirty days later what is kept for them is thrown away. Null: they were let in again, or it was thrown away already.
+ALTER TABLE people ADD refused_at INTEGER;
+UPDATE people SET refused_at = unixepoch() * 1000 WHERE standing = 'refused';
 `];

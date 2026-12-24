@@ -12,6 +12,7 @@ import { newId, secret, sha256 } from '../store/cipher.ts';
 import type { Store } from '../store/index.ts';
 import type { Access, AgentRight, Person, Thing, Who } from './access.ts';
 import { createDeft, DeftAway, DeftSaysNo, notAMember, SCOPES, TOOLS, WrongAddress, type GrantKind, type Tokens, type Tool } from './deft.ts';
+import { KEPT, tidying } from './tidy.ts';
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 /** The longest time the server believes an answer of Deft. */
@@ -83,7 +84,7 @@ const hash = (value: string) => sha256(value).toString('hex');
 /** Changing requests that only read. They go on while Deft cannot be reached. */
 const READS = new Set<keyof Api>(['threadsById', 'addresses']);
 
-export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'config' | 'store' | 'access' | 'inside' | 'log'>): Auth & { signInParts: SignInParts } {
+export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'config' | 'store' | 'access' | 'inside' | 'log'>): Auth & Inner {
   const { db, vault, now } = store;
   const deft = createDeft(config, now);
   const redirect = `${config.url}/signed-in`;
@@ -115,7 +116,9 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
   const ROLES = ['owner', 'admin', 'member', 'guest'];
   const remember = db.prepare(`INSERT INTO people (id, deft, workspace, person, name, email, role, workspace_name, listed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (deft, workspace, person) DO UPDATE SET name = excluded.name, email = CASE excluded.email WHEN '' THEN email ELSE excluded.email END, role = excluded.role,
-      workspace_name = excluded.workspace_name, listed_at = coalesce(excluded.listed_at, listed_at)`);
+      workspace_name = excluded.workspace_name, listed_at = coalesce(excluded.listed_at, listed_at),
+      -- Deft lists somebody again whom it had refused: they were let in again, and must only sign in.
+      standing = CASE WHEN standing = 'refused' AND excluded.listed_at IS NOT NULL THEN 'signed-out' ELSE standing END, refused_at = CASE WHEN excluded.listed_at IS NULL THEN refused_at END`);
   const save = (workspace: { id: string; name: string }, told: Told, listedAt: number | null): PersonRow => {
     remember.run(newId('p'), config.deft.url, workspace.id, told.id, told.name || told.email || 'Somebody', told.email ?? '', ROLES.includes(told.role) ? told.role : 'guest', workspace.name, listedAt);
     return byDeft.get(config.deft.url, workspace.id, told.id)!;
@@ -166,7 +169,7 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
   /** Deft does not let them in any more. */
   const refuse = (person: string) => {
     db.transaction(() => {
-      db.prepare("UPDATE people SET standing = 'refused', checked_at = NULL WHERE id = ?").run(person);
+      db.prepare("UPDATE people SET standing = 'refused', refused_at = ?, checked_at = NULL WHERE id = ?").run(now(), person);
       db.prepare('DELETE FROM grants WHERE person = ?').run(person);
       db.prepare('UPDATE sessions SET refused = 1 WHERE person = ?').run(person);
       db.prepare('UPDATE agents SET ended_at = ? WHERE person = ? AND ended_at IS NULL').run(now(), person);
@@ -213,6 +216,17 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
       lookedFor.set(person.id, now());
       if (await lookUp(colleague, person) === 'out' && byId.get(person.id)?.standing === 'signed-out') refuse(person.id);
     }
+  };
+
+  /** Who was refused so long ago that what is kept for them must go. Whoever Deft has let in again since is not among them. */
+  const due = async (): Promise<string[]> => {
+    const all: string[] = [], refusedOn = db.prepare<[number], PersonRow>(`SELECT ${COLUMNS} FROM people WHERE standing = 'refused' AND refused_at <= ?`);
+    for (const person of refusedOn.all(now() - KEPT)) {
+      const is = await whereIs(person);
+      if (is === 'in') db.prepare("UPDATE people SET standing = 'signed-out', refused_at = NULL WHERE id = ? AND standing = 'refused'").run(person.id);
+      else if (is !== 'no answer' && byId.get(person.id)?.standing === 'refused') all.push(person.id);
+    }
+    return all;
   };
 
   // ── Tokens ────────────────────────────────────────────────────
@@ -414,14 +428,14 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
       }
       const { id } = person, before = grantGet.get(id, kind), old = before && openGrant(id, kind, before);
       putGrant(id, kind, { ...held, client });
-      if (kind === 'basic') db.prepare("UPDATE people SET standing = 'in', checked_at = ? WHERE id = ?").run(at, id);
+      if (kind === 'basic') db.prepare("UPDATE people SET standing = 'in', refused_at = NULL, checked_at = ? WHERE id = ?").run(at, id);
       return { person: id, old, ...newSession(id) };
     }).immediate();
     if (done.old) void deft.drop(done.old);
     return done;
   };
 
-  const auth: Auth & { signInParts: SignInParts } = {
+  const auth: Auth & Inner = {
     check,
     async who(request, name, params) {
       if (name === 'signed') {
@@ -507,6 +521,7 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
     },
     signed: (what) => readSigned(what).t,
     newKey() { const key = `ea_${secret()}`; return { key, hash: hash(key) }; },
+    due,
     settings: (id) => ({ ...DEFAULTS, ...JSON.parse(byId.get(id)?.settings ?? '{}') as Partial<Settings> }),
 
     signInParts: {
@@ -541,6 +556,8 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
   return auth;
 }
 
+/** What only this folder uses. */
+type Inner = { signInParts: SignInParts; due(): Promise<string[]> };
 type SignInParts = {
   start(it: { browser: string; alsoFor?: 'files' | 'events' }, who: Who | null): Promise<{ url: string }>;
   finish(it: { code: string; state: string; browser: string }): Promise<{ session: string; until: number }>;
@@ -549,9 +566,12 @@ type SignInParts = {
 
 const DEFAULTS: Settings = { undoSeconds: 10, pictures: 'ask', theme: 'system', notify: 'needs' };
 
+/** Once a day, and at the start. */
+export const start = (deps: Deps) => tidying(deps, (deps.auth as Auth & Inner).due);
+
 export const routes = (deps: Deps): Routes<'auth'> => {
   const { config, store, access, events, backup } = deps;
-  const { signInParts } = deps.auth as Auth & { signInParts: SignInParts };
+  const { signInParts } = deps.auth as Auth & Inner;
   const row = store.db.prepare<[string], { person: string; picture: string | null; workspace_name: string }>('SELECT person, picture, workspace_name FROM people WHERE id = ?');
   return {
     signInStart({ in: given, who }) {

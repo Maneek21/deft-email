@@ -159,6 +159,7 @@ describe('the drill', () => {
       file.prepare("INSERT INTO drafts (id, person, mailbox, key, body, revision, saved_at, started_at, sent_at) VALUES (?, ?, ?, ?, '{}', 1, 1, 1, ?)").run(`d${i}`, person, mailbox, `k${i}`, state === 'accepted' ? 1 : null);
       file.prepare("INSERT INTO outgoing (id, person, mailbox, key, draft, revision, kind, state, hold, subject, goes_at, made_at, message_id, sender) VALUES (?, ?, ?, ?, ?, 1, 'mail', ?, ?, '', 9e15, 1, 'x', 'x')").run(`o${i}`, person, mailbox, `k${i}`, `d${i}`, state, hold);
     });
+    file.prepare("INSERT INTO people (id, deft, workspace, person, name, email, role, workspace_name, standing, refused_at) VALUES ('p_out', 'x', 'w_studio', 'u_out', 'x', '', 'member', 'Studio', 'refused', 5)").run();
     file.close();
     expect(db.open).toBe(false);
     copyFileSync(workspacePath(filesIn(place.path).data), join(backups, 'by-hand'));
@@ -168,6 +169,9 @@ describe('the drill', () => {
     expect(after.prepare('SELECT count(*) FROM drafts WHERE may_have_gone IS NOT NULL').pluck().get()).toBe(9);
     expect(after.prepare("SELECT may_have_gone FROM drafts WHERE id = 'd9'").pluck().get()).toBeNull();
     expect(after.prepare('SELECT (SELECT count(*) FROM sessions) + (SELECT count(*) FROM people WHERE checked_at IS NOT NULL)').pluck().get()).toBe(0);
+    // Thirty days after a refusal things are thrown away. They begin again, because nobody knows what Deft has said since.
+    expect(after.prepare("SELECT refused_at FROM people WHERE id = 'p_out'").pluck().get()).toBeGreaterThan(5);
+    expect(after.prepare('SELECT count(*) FROM people WHERE refused_at IS NOT NULL').pluck().get()).toBe(1);
     after.close();
   });
 });

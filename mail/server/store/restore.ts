@@ -30,6 +30,8 @@ export function settleAfterRestore(db: Db, now: number): { waiting: number; draf
     db.prepare('UPDATE agents SET ended_at = ? WHERE ended_at IS NULL').run(now);
     // Nobody is believed on an old yes: Deft is asked before anything is done for them.
     db.exec('UPDATE people SET checked_at = NULL, profile_at = NULL');
+    // Somebody who was refused then may have been let in again since: their thirty days begin again.
+    db.prepare('UPDATE people SET refused_at = ? WHERE refused_at IS NOT NULL').run(now);
     newServer(db, now);
     db.prepare('INSERT INTO meta VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value').run('restored at', String(now));
     return { waiting, drafts };
