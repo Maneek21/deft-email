@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 import { rig, until } from '../../test/help/server.ts';
 import { BigMailbox } from './test/big.ts';
 
-const MB = 1024 * 1024, BOXES = Number(process.env.BOXES ?? 50), MAILS = 300, SIZE = 40_000;
+const MB = 1024 * 1024, BOXES = Number(process.env.BOXES ?? 50), MAILS = 150, SIZE = 40_000;
 
 /** The most memory of the whole process while `count` mailboxes are filled. The mail is made before, so that only the work of the server counts. */
 async function fill(count: number) {

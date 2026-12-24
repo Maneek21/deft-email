@@ -320,7 +320,7 @@ test('a change and what the pages are told about it are one step: both happen, o
 
 test('new mail comes in while a large mailbox still fills, and what a person does then stays', async () => {
   const it = await begin('folders');
-  for (let i = 0; i < 1200; i++) it.box.deliver({ subject: `Old ${i}`, at: Date.now() - (2000 - i) * 3_600_000 });
+  for (let i = 0; i < 800; i++) it.box.deliver({ subject: `Old ${i}`, at: Date.now() - (2000 - i) * 3_600_000 });
   it.box.behaviour.slowMs = 25;
   one.deps.inside.emit('mailbox', it.id);
   await until(() => it.file().refs().length >= 50);

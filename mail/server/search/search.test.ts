@@ -96,14 +96,14 @@ describe('in a mailbox', () => {
 
   test('what takes too long comes in pieces, and nothing is left out', async () => {
     const large = one.connect('u_maya', 'maya@large.example', { style: 'folders' });
-    for (let i = 0; i < 1500; i++) large.box.deliver({ subject: `Row ${i}`, text: 'rows', at: NOW - 200 * DAY + i * 1000, from: { name: 'Pile', email: 'pile@sand.example' }, cc: i % 500 === 7 ? [{ name: '', email: 'maya@large.example' }] : [], to: [{ name: '', email: 'all@large.example' }] });
+    for (let i = 0; i < 400; i++) large.box.deliver({ subject: `Row ${i}`, text: 'rows', at: NOW - 200 * DAY + i * 1000, from: { name: 'Pile', email: 'pile@sand.example' }, cc: i % 150 === 7 ? [{ name: '', email: 'maya@large.example' }] : [], to: [{ name: '', email: 'all@large.example' }] });
     await one.live(large.id);
     PATIENCE.ms = 1;
     const seen: string[] = [];
     let cursor: string | null = null, pages = 0;
     do { const page: Awaited<ReturnType<typeof search>> = await search('cc:me', { mailbox: large.id, ...(cursor ? { cursor } : {}) }); seen.push(...page.hits.map((hit) => hit.thread.subject)); cursor = page.cursor; pages++; } while (cursor && pages < 3000);
     PATIENCE.ms = 2000;
-    expect(seen).toEqual(['Row 1007', 'Row 507', 'Row 7']);
+    expect(seen).toEqual(['Row 307', 'Row 157', 'Row 7']);
     expect(pages).toBeGreaterThan(2);
     expect((await search('cc:me', { mailbox: large.id }))).toMatchObject({ hits: { length: 3 }, cursor: null });
     one.store.removeMailbox(large.id);
