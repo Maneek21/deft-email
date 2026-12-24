@@ -8,7 +8,7 @@ import { HOST, testNet } from './test/rig.ts';
 const never = new AbortController().signal, ALL = '[Gmail]/All Mail', BIN = '[Gmail]/Trash', SPAM = '[Gmail]/Spam', HOUR = 3_600_000;
 let gmail: FakeImap, provider: ImapProvider, mirror: Mirror;
 const connect = (smtp = 'smtp.gmail.com', more = {}) => new ImapProvider({ email: 'ana@home.example', name: 'Ana', user: 'ana@home.example', password: 'x', net: testNet(), times: { recheck: 0, late: 0 }, imap: { host: HOST, port: gmail.port, tls: 'tls' }, smtp: { host: smtp, port: 1, tls: 'tls' }, ...more });
-beforeEach(async () => { gmail = await fakeImap(['Work', 'Archive', 'Starred', 'Trash']); provider = connect(); mirror = new Mirror(provider); });
+beforeEach(async () => { gmail = await fakeImap(['Work', 'Räder', 'Archive', 'Starred', 'Trash']); provider = connect(); mirror = new Mirror(provider); });
 afterEach(async () => { vi.useRealTimers(); await provider.close(); await gmail.close(); });
 
 const ref = (path: string, letter: Letter) => `${gmail.folders.get(path)!.validity}:${gmail.uid(path, letter)}:${path}`;
@@ -51,18 +51,20 @@ describe('changes at Gmail', () => {
   });
   it('are compared in full, with labels, at most once an hour in a folder where they are not counted', async () => {
     gmail.uncounted.add(ALL);
-    const [a, b] = ['a', 'b'].map((id) => gmail.add(mime(id))) as [Letter, Letter];
+    const [a, b] = ['a', 'b'].map((id) => gmail.add(mime(id), { labels: ['\\Inbox', 'Räder'] })) as [Letter, Letter], draft = gmail.add(mime('draft'), { labels: ['\\Draft'] });
     const start = Date.now();
     vi.useFakeTimers({ toFake: ['Date'], now: start });
     await begin();
     gmail.relabel(a, () => a.labels.add('Work'));
     gmail.relabel(b, () => b.flags.add('\\Seen'));
+    gmail.relabel(draft, () => draft.flags.add('\\Seen'));
     gmail.add(mime('c'));
     await mirror.follow();
     // Marks and new mail are seen at once.
-    expect(mirror.view().get('<b@far.example>')!.unread).toBe(false);
+    expect(mirror.view().get('<b@far.example>')).toEqual({ place: 'inbox', labels: 'Räder', unread: false, starred: false });
     expect(mirror.view().has('<c@far.example>')).toBe(true);
-    expect(mirror.view().get('<a@far.example>')!.labels).toBe('');
+    expect(mirror.view().get('<a@far.example>')!.labels).toBe('Räder');
+    expect(mirror.view().has('<draft@far.example>')).toBe(false);
     for (const [passed, lost] of [[HOUR - 1000, 0], [HOUR, 1], [HOUR + 60_000, 1], [2 * HOUR - 1000, 1], [2 * HOUR, 2]] as const) {
       vi.setSystemTime(start + passed);
       await mirror.follow();

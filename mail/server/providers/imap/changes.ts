@@ -132,16 +132,19 @@ export async function scan(line: ImapFlow, boxes: Boxes, box: Box, was: Point | 
     known = now;
   }
   if (from > 1 && !counting) {
-    const now = await sets(line, from), seen = without(now.all, now.deleted), nowUnread = both(now.unread, seen), nowStarred = both(now.starred, seen);
+    const now = await sets(line, from), seen = without(now.all, now.deleted), nowUnread = both(now.unread, seen), nowStarred = both(now.starred, seen), differ: number[] = [];
     for (const uid of known!) if (!now.all.has(uid) || (now.deleted.has(uid) && !hidden.has(uid))) gone.add(uid);
     for (const uid of hidden) if (seen.has(uid)) back.add(uid);
     for (const [uid, last] of said) if (uid < from && seen.has(uid) === (last === LEFT_OUT)) (last === LEFT_OUT ? back : gone).add(uid);
     for (const uid of seen) {
       const last = said.get(uid) ?? marksOf({ unread: unread.has(uid), starred: starred.has(uid) });
       if (back.has(uid) || last === marksOf({ unread: nowUnread.has(uid), starred: nowStarred.has(uid) })) continue;
+      if (boxes.gmail) { differ.push(uid); continue; }
       const flags = new Set([...(nowUnread.has(uid) ? [] : ['\\Seen']), ...(nowStarred.has(uid) ? ['\\Flagged'] : [])]);
       changes.push({ is: 'changed', ref: ref(uid), ...stateOf(boxes, box, flags)! });
     }
+    // At Gmail the marks do not say where a mail is, so its labels are asked for with them.
+    for (const some of pieces(differ)) for (const row of (await rowsOf(line, boxes, some, LOOK)).values()) { const state = stateOf(boxes, box, row.flags!, row.labels); if (state) changes.push({ is: 'changed', ref: ref(row.uid), ...state }); }
     hidden.clear();
     for (const uid of now.deleted) hidden.add(uid);
     known = now.all; unread = nowUnread; starred = nowStarred;
