@@ -194,7 +194,7 @@ export class ImapProvider implements MailProvider {
     const told = new Map<Ref, ChangeResult>();
     for (let round = 0; ; round++) {
       try {
-        await this.#lines.use('front', signal, async (line) => apply(line, await readBoxes(line), refs, change, this.#moves, told));
+        await this.#lines.use('front', signal, async (line) => apply(line, await readBoxes(line), refs, change, this.#moves, told, (ref, state) => this.#told.note(ref, state, true)));
         return refs.map((ref) => told.get(ref)!);
       } catch (error) {
         // The line broke in the middle. What was done is known or can be found, so the rest is done on a new one.
@@ -259,7 +259,8 @@ export class ImapProvider implements MailProvider {
     return { ref: path, name: made?.name ?? path };
   }
 
-  search(query: string, limit: number, signal: AbortSignal): Promise<Ref[]> { return this.#lines.use('front', signal, async (line) => search(line, await readBoxes(line), query, limit)); }
+  /** On the line for filling: a slow search must not hold up what the person does. */
+  search(query: string, limit: number, signal: AbortSignal): Promise<Ref[]> { return this.#lines.use('back', signal, async (line) => search(line, await readBoxes(line), query, limit)); }
 
   async close(): Promise<void> { this.#fill.drop(); await this.#lines.close(); }
 }

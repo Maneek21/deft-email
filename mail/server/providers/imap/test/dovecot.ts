@@ -99,6 +99,14 @@ export const dovecot = (name: string, less: string[]) => describe.skipIf(!realSe
     }
   });
 
+  it('says that a mail is gone that came and went between two looks, when a page showed it', async () => {
+    await same();
+    const id = await put('INBOX'), shown = (await provider.page(null, 100, never)).messages.find((message) => messageId(message) === id)!;
+    mirror.refs.set(shown.ref, { id, place: 'inbox', labels: '', unread: true, starred: false });
+    await on('INBOX', async () => other.messageMove(String(await uid(id)), 'Archive', { uid: true }));
+    await same();
+  });
+
   it('tells about folders that come and go', async () => {
     await other.mailboxCreate('Short');
     const id = await put('Short');
@@ -137,6 +145,20 @@ export const dovecot = (name: string, less: string[]) => describe.skipIf(!realSe
       expect(mirror.view().get(ids[1]!)!.place).toBe(place);
     }
     expect((await provider.apply([refs[1]!], { addLabels: ['Nowhere'] }, never))[0]).toMatchObject({ ok: false, text: 'This folder is not there any more.' });
+  });
+
+  it('notices when another program undoes our change before the next look', async () => {
+    const a = await put('INBOX'), b = await put('INBOX'), refs = [await refOf(a), await refOf(b)];
+    const [marked, moved] = [(await provider.apply([refs[0]!], { unread: false }, never))[0]!, (await provider.apply([refs[1]!], { place: 'archive' }, never))[0]!];
+    // The first of the two came while the folder stood open on this line: it must not look gone.
+    expect([marked.ok, moved.ok]).toEqual([true, true]);
+    // The caller believes our answers.
+    mirror.refs.get(marked.ref)!.unread = false;
+    mirror.refs.set(moved.newRef!, { ...mirror.refs.get(moved.ref)!, place: 'archive' });
+    mirror.refs.delete(moved.ref);
+    await on('INBOX', async () => other.messageFlagsRemove(String(await uid(a)), ['\\Seen'], { uid: true }));
+    await on('Archive', async () => other.messageDelete(String(await uid(b)), { uid: true }));
+    await same();
   });
 
   it('does not touch what others have marked as deleted', async () => {

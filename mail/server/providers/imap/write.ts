@@ -108,7 +108,7 @@ async function goal(line: ImapFlow, boxes: Boxes, box: Box, change: Change): Pro
 }
 
 /** Applies one change. `told` holds the answers so far, also when the line breaks: then the next try does the rest. */
-export async function apply(line: ImapFlow, boxes: Boxes, refs: Ref[], change: Change, moves: Moves, told: Map<Ref, ChangeResult>): Promise<void> {
+export async function apply(line: ImapFlow, boxes: Boxes, refs: Ref[], change: Change, moves: Moves, told: Map<Ref, ChangeResult>, say: (ref: Ref, state: { unread: boolean; starred: boolean }) => void): Promise<void> {
   const gone = (ref: Ref) => told.set(ref, { ref, newRef: null, ok: false, text: new Gone().text });
   const groups = new Map<string, { path: string; validity: string; uids: Map<number, Ref[]> }>();
   const add = (ref: Ref, where: Ref) => {
@@ -171,7 +171,11 @@ export async function apply(line: ImapFlow, boxes: Boxes, refs: Ref[], change: C
       for (const uid of rows.keys()) failed.set(uid, error.text);
       now.clear();
     }
-    for (const [uid, ref] of now) tell(uid, true, ref, null);
+    for (const [uid, ref] of now) {
+      const { flags } = rows.get(uid)!;
+      say(ref, { unread: change.unread ?? !flags!.has('\\Seen'), starred: change.starred ?? flags!.has('\\Flagged') });
+      tell(uid, true, ref, null);
+    }
     for (const [uid, text] of failed) tell(uid, false, '', text);
     for (const uid of rows.keys()) if (!now.has(uid) && !failed.has(uid)) uids.get(uid)!.forEach(gone);
   }

@@ -15,6 +15,8 @@ export const longRun = (name: string, less: string[]) => describe.skipIf(!realSe
   it('ends with the same mail in the same place on both sides', async () => {
     const { below, one, chance } = dice(), boxes = ['INBOX', 'Archive', 'Sent', 'Junk', 'Trash', 'Work', 'Work/Plans', 'Räder'];
     for (const box of boxes.slice(5)) await other.mailboxCreate(box);
+    // One after another: Dovecot can lock itself out for a minute when several sessions make its first folders at once.
+    for (const box of boxes) await other.mailboxOpen(box);
     const helpers = await Promise.all([0, 1, 2, 3].map(() => otherClient(mail)));
     await Promise.all(helpers.map(async (helper, h) => {
       for (let i = h; i < MESSAGES; i += helpers.length) await helper.append(boxes[i % boxes.length]!, mime(`big-${i}`), i % 3 ? ['\\Seen'] : [], new Date(Date.now() - i * 600_000));
@@ -49,12 +51,23 @@ export const longRun = (name: string, less: string[]) => describe.skipIf(!realSe
     };
 
     await persist(() => mirror.begin());
-    let done = 0;
+    let done = 0, waits = '';
+    // When nothing moves for ten seconds the test says what it was waiting for.
+    let stuck!: (error: Error) => void, last = '', still = 0;
+    const stall = new Promise<never>((_, reject) => { stuck = reject; }), looking = setInterval(() => {
+      const now = `${done} changes, ${mirror.refs.size} here, ${broke} begun again, ${mirror.lost} lost`;
+      still = now === last ? still + 1 : 0;
+      last = now;
+      if (still >= 10) stuck(new Error(`nothing moves: ${now}, filled ${mirror.filled}, waits for ${waits}, ${cable.live()} lines, other: ${(other as unknown as { currentRequest?: { command: string } }).currentRequest?.command ?? 'idle'}`));
+    }, 1000);
+    stall.catch(() => {});
     const changing = (async () => { for (; done < CHANGES; done++) { await change(); if (done === CHANGES / 2) { await other.mailboxRename('Räder', 'Räder 2'); boxes[7] = 'Räder 2'; uids.delete('Räder'); } } })();
     const filling = (async () => { let first = true; while (await persist(() => mirror.fill(first ? 25 : 250))) first = false; })();
-    while (done < CHANGES || !mirror.filled) await persist(() => mirror.follow());
-    await Promise.all([changing, filling]);
-    over = true;
+    try {
+      while (done < CHANGES || !mirror.filled) { waits = 'changes'; await Promise.race([stall, persist(() => mirror.follow())]); }
+      waits = 'the other program and the filling';
+      await Promise.race([stall, Promise.all([changing, filling])]);
+    } finally { clearInterval(looking); over = true; }
     await cutting;
     await persist(() => mirror.follow());
 

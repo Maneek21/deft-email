@@ -78,7 +78,8 @@ export class Lines {
       }
     });
     place.last = turn.catch(() => {});
-    return turn;
+    // Whoever stops waiting is told at once, also when the turn has not come yet.
+    return within(0, turn, stop);
   }
 
   /** Forgets the open line of a lane, so that the next work signs in again. */
@@ -128,6 +129,8 @@ export async function openBox(line: ImapFlow, path: string, how: { write?: boole
   const now = line.mailbox;
   let box = now && now.path === path && !how.fresh && (!how.write || !now.readOnly) ? now : null;
   try {
+    // In a folder that stays open the server shows mail that has just come only after it was asked. Without this a new mail would look gone.
+    if (box) { await line.noop(); box = line.mailbox || null; }
     box ??= await line.mailboxOpen(path, { readOnly: !how.write });
   } catch (error) {
     const { responseStatus, serverResponseCode = '', mailboxMissing } = error as { responseStatus?: string; serverResponseCode?: string; mailboxMissing?: boolean };
@@ -136,5 +139,7 @@ export async function openBox(line: ImapFlow, path: string, how: { write?: boole
   }
   if (!box) throw Object.assign(new Error('the line broke'), { code: 'NoConnection' });
   if (how.write && box.readOnly) throw new Trouble('read-only', 'Your mail server lets us only read this folder.', 'Change it on the site of your mail provider.');
-  return { exists: box.exists ?? 0, uidNext: box.uidNext ?? 1, highestModseq: box.highestModseq, noModseq: box.noModseq, readOnly: box.readOnly, validity: String(box.uidValidity ?? 0) };
+  // A few servers do not name the next number. Then it is one above the highest.
+  const uidNext = box.uidNext ?? (box.exists ? Math.max(0, ...sure(line, await line.search({ all: true }, { uid: true }))) + 1 : 1);
+  return { exists: box.exists ?? 0, uidNext, highestModseq: box.highestModseq, noModseq: box.noModseq, readOnly: box.readOnly, validity: String(box.uidValidity ?? 0) };
 }

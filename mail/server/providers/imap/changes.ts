@@ -34,7 +34,7 @@ export const looksUntouched = (box: Box, was: Point | undefined) => !!box.status
  */
 export class Told {
   readonly #of = new Map<string, Map<number, number>>();
-  /** `null`: it was left out. `look`: it was brought on another line, so what was said may be older than what the last look saw. */
+  /** `null`: it was left out. `look`: it was said on another line, so it may be older than what the last look saw. The next one names the message again in any case. */
   note(ref: Ref, state: { unread: boolean; starred: boolean } | null, look = false): void {
     const { path, validity, uid } = readRef(ref), key = `${validity}:${path}`, all = this.#of.get(key) ?? this.#of.set(key, new Map()).get(key)!;
     all.set(uid, state ? marksOf(state) + (look ? LOOK_AGAIN : 0) : LEFT_OUT);
@@ -125,7 +125,7 @@ export async function scan(line: ImapFlow, boxes: Boxes, box: Box, was: Point | 
     for (const [uid, last] of said) if (uid < from && seen.has(uid) === (last === LEFT_OUT)) (last === LEFT_OUT ? back : gone).add(uid);
     for (const uid of seen) {
       const last = said.get(uid) ?? marksOf({ unread: unread.has(uid), starred: starred.has(uid) });
-      if (back.has(uid) || last % LOOK_AGAIN === marksOf({ unread: nowUnread.has(uid), starred: nowStarred.has(uid) })) continue;
+      if (back.has(uid) || last === marksOf({ unread: nowUnread.has(uid), starred: nowStarred.has(uid) })) continue;
       const flags = new Set([...(nowUnread.has(uid) ? [] : ['\\Seen']), ...(nowStarred.has(uid) ? ['\\Flagged'] : [])]);
       changes.push({ is: 'changed', ref: ref(uid), ...stateOf(boxes, box, flags)! });
     }
@@ -133,7 +133,8 @@ export async function scan(line: ImapFlow, boxes: Boxes, box: Box, was: Point | 
     for (const uid of now.deleted) hidden.add(uid);
     known = now.all; unread = nowUnread; starred = nowStarred;
   }
-  for (const uid of gone) if (!hidden.has(uid) || !counting) changes.push({ is: 'gone', ref: ref(uid) });
+  const shown = (uid: number) => (said.get(uid) ?? LEFT_OUT) !== LEFT_OUT;
+  for (const uid of gone) if (!hidden.has(uid) || !counting || shown(uid)) changes.push({ is: 'gone', ref: ref(uid) });
   if (counting) for (const uid of gone) hidden.delete(uid);
 
   // New messages, and those that were marked as deleted and are not any more.
@@ -142,14 +143,17 @@ export async function scan(line: ImapFlow, boxes: Boxes, box: Box, was: Point | 
   budget.messages -= take.length;
   for (const message of arrived) {
     const { uid } = readRef(message.ref);
-    if (message.unread) unread.add(uid);
-    if (message.starred) starred.add(uid);
+    if (message.unread) unread.add(uid); else unread.delete(uid);
+    if (message.starred) starred.add(uid); else starred.delete(uid);
   }
   for (const uid of take) known?.add(uid);
   const upTo = more ? (take.at(-1) !== undefined && take.length > back.size ? take.at(-1)! + 1 : from) : next, rest = wanted.length - take.length;
+  // It came after the last point, a page showed it, and it left again before this look.
+  const here = new Set(fresh);
+  for (const uid of said.keys()) if (uid >= from && uid < upTo && shown(uid) && !here.has(uid)) changes.push({ is: 'gone', ref: ref(uid) });
   const point: Point = { v: validity, n: upTo, c: open.exists - rest };
   if (counted) point.m = String(open.highestModseq); else Object.assign(point, { u: pack(unread), s: pack(starred) });
   if (known) point.k = pack(known);
   if (hidden.size) point.h = pack(hidden);
-  return { changes: [...arrived.map((message): RemoteChange => ({ is: 'new', message })), ...changes], point, more, said };
+  return { changes: [...arrived.map((message): RemoteChange => ({ is: 'new', message })), ...changes], point, more, said: new Map([...said].filter(([uid]) => uid < upTo)) };
 }

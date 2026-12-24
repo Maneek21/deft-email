@@ -66,12 +66,12 @@ export function target(server: Server, address: string, net: Net) {
   };
 }
 
-/** The promise, or an error after `ms` or when the caller stops waiting. */
+/** The promise, or an error after `ms` (0: no clock) or when the caller stops waiting. */
 export function within<T>(ms: number, work: Promise<T>, signal?: AbortSignal, stop: () => void = () => {}): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const end = () => { clearTimeout(timer); signal?.removeEventListener('abort', abort); };
     const abort = () => { end(); stop(); reject(signal!.reason); };
-    const timer = setTimeout(() => { end(); stop(); reject(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' })); }, ms);
+    const timer = ms ? setTimeout(() => { end(); stop(); reject(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' })); }, ms) : undefined;
     work.then((value) => { end(); resolve(value); }, (error) => { end(); reject(error); });
     if (signal?.aborted) abort(); else signal?.addEventListener('abort', abort, { once: true });
   });

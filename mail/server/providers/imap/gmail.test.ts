@@ -213,6 +213,14 @@ describe('a server that behaves badly', () => {
     gmail.slowMs = 0;
     expect((await provider.page(null, 5, never)).messages).toHaveLength(3);
   });
+  it('lets a caller go at once who waits behind others', async () => {
+    gmail.add(mime('m'));
+    gmail.slowMs = 200;
+    const long = provider.page(null, 5, never), began = Date.now();
+    await expect(provider.search('letter', 5, AbortSignal.timeout(50))).rejects.toMatchObject({ name: 'TimeoutError' });
+    expect(Date.now() - began).toBeLessThan(190);
+    expect((await long).messages).toHaveLength(1);
+  });
   it('gives up on a server that went quiet, and works again after it', async () => {
     gmail.add(mime('m'));
     const one = connect({ silence: 300 });
