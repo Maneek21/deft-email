@@ -85,7 +85,7 @@ function read(raw: Uint8Array, options: ReadOptions, level: number): ReadMail {
 
   const tree = treeOf(pieces, found.plain, file, until);
   if (tree) {
-    cleaner = new Cleaner({ file, until }, tree.styles);
+    cleaner = new Cleaner({ file, until }, tree.styles, tree.hidden);
     const parted = partHtml(tree.root, subject);
     html = cleaner.clean(parted.fresh);
     quoted = parted.quoted ? cleaner.clean(parted.quoted) : null;

@@ -70,6 +70,9 @@ describe('a link that shows another address than it opens', () => {
     for (const end of ['net', 'app', 'ai', 'pl', 'cc', 'so', 'com.py']) expect([end, elsewhere(`bank.${end}`, evil)]).toEqual([end, 'goes to evil.example']);
     for (const file of ['plan.pdf', 'node.js', 'README.md', 'invoice.zip', 'run.sh', 'a.py', 'jquery.min.js', 'backup.tar.gz']) expect([file, elsewhere(file, evil)]).toEqual([file, '']);
   });
+  test('what is no address that could be opened says nothing', () => {
+    for (const text of ['pat@bank_\u00a0.example', 'a..b', 'pat@ba%nk.example', '-.-', 'x.y/z']) expect([text, elsewhere(text, evil)]).toEqual([text, '']);
+  });
   test('to a person', () => {
     expect(elsewhere('pat@bank.example', 'mailto:pat@bank.example?subject=a@b.example')).toBe('');
     expect(elsewhere('pat@bank.example', 'mailto:pat@bank.example,thief@evil.example')).toBe('writes to pat@bank.example, thief@evil.example');

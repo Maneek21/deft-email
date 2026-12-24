@@ -3,7 +3,7 @@
  * The page puts the result in a frame that cannot run scripts and cannot load from outside (`shared/message-page.ts`), so there are more walls than this one.
  */
 import { mailtoOf } from '../../shared/message-page.ts';
-import { domainOf, sameEmail, siteOf } from './addresses.ts';
+import { domainOf, hostName, sameEmail, siteOf } from './addresses.ts';
 import { cleanLooks, cleanSheet, hidden, hiddenNames, isHidden, looksText, type Look } from './css.ts';
 import { strip, TURNED } from './ends.ts';
 import { LIMITS } from './limits.ts';
@@ -57,12 +57,13 @@ export class Cleaner {
   private out: string[] = [];
   private steps = 0;
   private sheet = '';
-  private names = new Set<string>();
+  private readonly names: Set<string>;
   private readonly notes = new Set<string>();
 
-  constructor(options: CleanOptions, styles: string[] = []) {
-    this.options = options;
-    if (styles.length) { const css = styles.join(''); this.sheet = cleanSheet(css, this.picture); this.names = hiddenNames(css); }
+  /** `names`: what the sheet hides, when somebody has looked already. */
+  constructor(options: CleanOptions, styles: string[] = [], names = hiddenNames(styles.join(''))) {
+    this.options = options; this.names = names;
+    if (styles.length) this.sheet = cleanSheet(styles.join(''), this.picture);
   }
 
   /** The marker for a picture, whoever names it. */
@@ -226,16 +227,18 @@ const FILES = new Set(['js', 'ts', 'doc', 'docx', 'pdf', 'txt', 'xls', 'xlsx', '
 /** The addresses a person sees in a text. A line that is one word can be an address without more; among other words only what is surely one counts. */
 function addressesIn(text: string): { host: string; email: string | null }[] {
   const out: { host: string; email: string | null }[] = [];
+  // What no browser could open is no address.
+  const add = (host: string, email: string | null = null) => { if (host) out.push({ host, email }); };
   for (const line of text.replace(/[\u200b-\u200f\u00ad\u2060-\u2069\ufeff]/g, '').split('\n')) {
     const all = line.trim().split(/\s+/), alone = all.length === 1;
     for (const one of alone ? all : all.flatMap((word) => word.split(/[<>"'()]+/))) {
       const word = strip(one, '(<["\'', '.,;:!?)…>]"\''), at = word.lastIndexOf('@');
       if (!/.[.@]./.test(word)) continue;
       const web = /(?:https?:\/\/|www\.).+/i.exec(word)?.[0];
-      if (web) { const address = webAddress(/^http/i.test(web) ? web : `https://${web}`); if (address) out.push({ host: new URL(address).hostname, email: null }); continue; }
-      if (at > 0 && /^[^@/]+$/.test(word.slice(0, at)) && /.\../.test(word.slice(at + 1))) { out.push({ host: domainOf(word), email: word.replace(/^mailto:/i, '') }); continue; }
+      if (web) { const address = webAddress(/^http/i.test(web) ? web : `https://${web}`); if (address) add(new URL(address).hostname); continue; }
+      if (at > 0 && /^[^@/]+$/.test(word.slice(0, at)) && /.\../.test(word.slice(at + 1))) { add(domainOf(word), word.replace(/^mailto:/i, '')); continue; }
       const labels = alone ? /^([\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+)(?::\d+)?(?:[/?#].*)?$/u.exec(word)?.[1]?.split('.') : undefined, last = labels?.at(-1)?.toLowerCase() ?? '';
-      if (labels && last.length > 1 && !/^\d+$/.test(last) && !FILES.has(last) && !(labels.length === 2 && OFTEN_FILES.has(last))) out.push({ host: labels.join('.'), email: null });
+      if (labels && last.length > 1 && !/^\d+$/.test(last) && !FILES.has(last) && !(labels.length === 2 && OFTEN_FILES.has(last))) add(hostName(labels.join('.')));
     }
   }
   return out;
