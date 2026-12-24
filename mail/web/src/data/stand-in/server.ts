@@ -165,7 +165,7 @@ export class StandIn {
   private turned(turn: Turn, args: unknown[]) {
     switch (turn) {
       case 'offline': this.offline = Boolean(args[0]); if (this.offline) this.cutAll(); return;
-      case 'signOutAll': { const why = args[0] as 'ended' | 'refused'; this.tell({ is: 'signed-out', why }); for (const one of this.sessions.values()) one.over = why; this.cutAll(); return; }
+      case 'signOutAll': { const why = args[0] as 'ended' | 'refused'; for (const one of this.sessions.values()) one.over = why; this.streams.forEach((one) => one.send({ n: this.n, event: { is: 'signed-out', why } })); this.cutAll(); return; }
       case 'restore': { this.number++; this.n = 400; this.begin(); for (const one of this.drafts.values()) one.mayHaveGone = 'This may have gone out already. Look in Sent before you send it.'; this.cutAll(); return; }
       case 'arrive': { const seed = arrivals(this.at)[this.came++]; if (seed) { const held = this.plant({ ...seed, m: seed.m.map(([from, , text, more]) => [from, this.now(), text, more]) }); this.changed([held], [held.id]); } return; }
       case 'arriveOn': {

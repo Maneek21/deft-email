@@ -18,7 +18,7 @@ import { sends, type LaterAsk, type Pressed, type Waiting } from './waiting.ts';
 export type Phase = 'starting' | 'asking' | 'signed-out' | 'in';
 export type Out_ = { why: 'ended' | 'refused' | 'by-hand' | 'new'; locked: Locked | null; problem: { text: string; fix: string | null } | null };
 export type Line = { up: boolean; since: number; /** The device has no network, or the server does not answer. */ why: 'device' | 'server' };
-export type Say = { text: string; fix?: string | null; /** Set for what the person can take back. */ undo?: () => void; action?: { label: string; run: () => void }; /** Actions that did not happen: what was said about them is not true any more. */ not?: string[] };
+export type Say = { text: string; fix?: string | null; /** Deft must give one more permission first. */ needs?: 'files' | 'events'; /** Set for what the person can take back. */ undo?: () => void; action?: { label: string; run: () => void }; /** Actions that did not happen: what was said about them is not true any more. */ not?: string[] };
 export type World = { fetch: typeof fetch; storage: Storage; indexedDB: IDBFactory | null; now: () => number; /** What the browser itself knows about its network. */ online: () => boolean; /** Shorter waits, for tests. */ hurry?: boolean };
 
 const PAGE = 50, MORE = 200, TEXTS = 25, KEEP_IN_MEMORY = 120;
@@ -132,12 +132,15 @@ export class Mail {
       } catch (error) {
         if (life !== this.life || !(error instanceof Trouble) || !error.passing) { if (life === this.life && this.phase !== 'signed-out') this.leave('ended', error instanceof Trouble ? error : null); return; }
         // Not reached: what is here can be read and changed, and the server is asked again.
-        await new Promise((go) => setTimeout(go, this.wait(n)));
+        await new Promise<void>((go) => { const timer = setTimeout(go, this.wait(n)); this.nudge = () => { clearTimeout(timer); go(); }; });
+        this.nudge = null;
         if (life !== this.life) return;
       }
     }
   }
-  private wait(n: number) { return this.world.hurry ? 5 : Math.min(30_000, 1000 * 2 ** n); }
+  private wait(n: number) { return this.world.hurry ? 5 : Math.min(15_000, 1000 * 2 ** n); }
+  /** Ends a wait: the network is back. */
+  private nudge: (() => void) | null = null;
 
   private async recall(copy: Copy) {
     const kept = await copy.read(this.world.now());
@@ -308,7 +311,7 @@ export class Mail {
   /** What the browser says about its network. */
   network(up: boolean) {
     if (!up && this.line.up) { this.line = { up: false, since: this.world.now(), why: 'device' }; this.changed(); }
-    if (up) { this.stream?.now(); void this.call('me').then((me) => { if (this.me && me.server === this.me.server) this.take(me); }).catch(() => {}); }
+    if (up) { this.nudge?.(); this.stream?.now(); void this.call('me').then((me) => { if (this.me && me.server === this.me.server) this.take(me); }).catch(() => {}); }
   }
 
   // ── What the server tells ───────────────────────────────────────
@@ -344,7 +347,7 @@ export class Mail {
       case 'note': this.addNoteRow(event.note); break;
       case 'writing': { const who = new Set(this.writers.get(event.thread)); if (event.on) who.add(event.who); else who.delete(event.who); this.writers.set(event.thread, who); break; }
       case 'defty': this.defty.set(event.thread, event); break;
-      case 'signed-out': if (n <= this.began) break; if (event.why === 'refused') void this.wipe('refused'); else this.leave('ended'); return;
+      case 'signed-out': if (n < this.began) break; if (event.why === 'refused') void this.wipe('refused'); else this.leave('ended'); return;
     }
     if (event.is !== 'threads') save(this.me && ['mailbox', 'mailbox-gone', 'labels'].includes(event.is) ? { me: this.me } : {});
     this.changed();
@@ -384,7 +387,10 @@ export class Mail {
       this.drafts.saveAll();
       if (this.current) void this.fetchThread(this.current);
       await this.follow();
-    } catch { /* asked again with the next answer that says so */ } finally { this.restoring = false; }
+    } catch {
+      // The line was cut in the middle. Nothing was changed here yet.
+      if (life === this.life) setTimeout(() => { if (life === this.life) void this.restored(); }, this.wait(2));
+    } finally { this.restoring = false; }
   }
   onRestored: (what: { lost: string; kept: number; not: string[] }) => void = () => {};
 
@@ -649,7 +655,7 @@ export class Mail {
   private refused({ n, what }: Waiting, trouble: Trouble) {
     if (what.is === 'act') { this.waiting.filter((one) => one.what.is === 'undo' && one.what.id === what.id).forEach((one) => this.finish_(one)); this.befores.delete(what.id); }
     this.lay(); this.changed();
-    this.onSay({ text: trouble.text, fix: trouble.fix, ...(what.is === 'act' ? { not: [what.id] } : {}) });
+    this.onSay({ text: trouble.text, fix: trouble.fix, ...(trouble.code === 'needs-files' ? { needs: 'files' as const } : trouble.code === 'needs-events' ? { needs: 'events' as const } : {}), ...(what.is === 'act' ? { not: [what.id] } : {}) });
     this.answers.get(n)?.(null);
     this.answers.delete(n);
   }

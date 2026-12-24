@@ -42,7 +42,7 @@ export type Listen = {
 export type Listening = { stop: () => void; /** Try now, do not wait. */ now: () => void };
 
 export function listen(how: Listen): Listening {
-  const wait = how.wait ?? ((n) => Math.min(30_000, 500 * 2 ** n) * (0.75 + Math.random() / 2)), silence = how.silence ?? 90_000;
+  const wait = how.wait ?? ((n) => Math.min(15_000, 500 * 2 ** n) * (0.75 + Math.random() / 2)), silence = how.silence ?? 90_000;
   let stopped = false, current = new AbortController(), wake: (() => void) | null = null;
   void (async () => {
     let tries = 0, before = false;

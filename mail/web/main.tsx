@@ -30,5 +30,7 @@ if (framed) {
   addressOf(mail, written).then((deft) => startInFrame(mail, deft, { self: window, parent: window.parent })).catch((error: unknown) => { mail.signInAgain = () => location.reload(); if (error instanceof Trouble) mail.leave('new', error); else mail.hide('Email cannot be reached.', 'Open it again in a moment.'); });
 } else {
   const clean = () => { const url = new URL(location.href); for (const one of ['code', 'state', 'error', 'error_description', 'iss']) url.searchParams.delete(one); if (url.pathname === '/signed-in') url.pathname = '/'; history.replaceState(null, '', url); };
+  // A way back from Deft that nobody here asked for.
+  if (location.pathname === '/signed-in' && !mail.asked(new URLSearchParams(location.search).get('state') ?? '')) clean();
   void start(mail, { search: location.search, clean, go: (url) => location.assign(url) });
 }

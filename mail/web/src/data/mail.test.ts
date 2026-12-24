@@ -271,6 +271,46 @@ test('after a very long time away, old presses for a restored server are dropped
   await until(() => next.book.total(NEEDS).count === 7);
 });
 
+test('a restore that is cut in the middle is done again', async () => {
+  const mail = await start(), told: { lost: string }[] = [];
+  mail.onRestored = (one) => told.push(one);
+  await read(mail);
+  await settle(mail);
+  server.turn('restore');
+  const real = server.fetch;
+  let cuts = 2;
+  server.fetch = async (url, init) => { if (String(url) === '/api/drafts' && cuts-- > 0) throw new TypeError('cut'); return real(url, init); };
+  await until(() => told.length);
+  expect(cuts).toBeLessThan(1);
+  await until(() => mail.me!.server === '2' && ids(mail, NEEDS).length === 7);
+  // The stream runs again too.
+  server.turn('arrive');
+  await until(() => ids(mail, NEEDS).includes('new1'));
+});
+
+test('a permission that is missing in Deft is named', async () => {
+  const mail = await start();
+  await read(mail);
+  const real = server.fetch;
+  server.fetch = async (url, init) => (String(url).endsWith('/file') ? Response.json({ error: { code: 'needs-files', text: 'Deft must first allow Email to save files.', fix: null } }, { status: 403 }) : real(url, init));
+  expect(await mail.later({ name: 'keepFile', at: { id: 'proof' }, in: { key: crypto.randomUUID(), message: 'proof-3', file: 'f-proof' } }, 'proof')).toBeNull();
+  expect(said.at(-1)).toMatchObject({ needs: 'files' });
+  expect(mail.phase).toBe('in');
+});
+
+test('a server that answers but cannot do it does not hold up the rest for ever', async () => {
+  const mail = await start();
+  await read(mail);
+  const real = server.fetch;
+  server.fetch = async (url, init) => (String(url).endsWith('/task') ? Response.json({ error: { code: 'deft-away', text: 'Deft does not answer.', fix: 'Try again later.' } }, { status: 502 }) : real(url, init));
+  void mail.later({ name: 'makeTask', at: { id: 'proof' }, in: { key: crypto.randomUUID(), title: 'x', text: '', project: null, who: null, due: null } }, 'proof');
+  mail.act(['po'], { do: 'move', to: 'archive' });
+  await until(() => !mail.waiting.length);
+  expect(mail.line.up).toBe(true);
+  expect(said.map((one) => one.text)).toEqual(['Deft does not answer.']);
+  expect(posts()).toHaveLength(1);
+});
+
 test('a restore is also noticed when nothing waits, after a reload', async () => {
   const mail = await start();
   await read(mail);
