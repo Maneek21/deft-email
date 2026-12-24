@@ -39,8 +39,10 @@ describe('the lock', () => {
     start();
   });
   test('it holds against another process, and is let go when that process dies', { timeout: 30_000 }, async () => {
-    const { data } = filesIn(place.path), code = `import(${JSON.stringify(new URL('./lock.ts', import.meta.url).href)}).then(({ lock }) => { lock(${JSON.stringify(data)}); console.log('held'); setInterval(() => {}, 1000); })`;
-    const other = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'inherit'] });
+    // The other process throws away what `lock` gave back and clears its memory: the lock must stay all the same.
+    const { data } = filesIn(place.path), code = `const { lock } = await import(${JSON.stringify(new URL('./lock.ts', import.meta.url).href)}); lock(${JSON.stringify(data)});
+      for (let i = 0; i < 5; i++) { gc(); await new Promise((done) => setTimeout(done, 10)); } console.log('held'); setInterval(() => {}, 1000);`;
+    const other = spawn(process.execPath, ['--expose-gc', '--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'inherit'] });
     await new Promise((done) => other.stdout.once('data', done));
     expect(() => lock(data)).toThrow(CannotStart);
     const ended = new Promise((done) => other.once('exit', done));

@@ -7,6 +7,9 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3-multiple-ciphers';
 import { CannotStart } from '../config.ts';
 
+// A file that nobody holds any more is closed by the garbage collector, and the lock would go with it.
+const held = new Set<InstanceType<typeof Database>>();
+
 export function lock(folder: string): () => void {
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   const path = join(folder, '.lock');
@@ -21,5 +24,6 @@ export function lock(folder: string): () => void {
     if (/^SQLITE_(BUSY|LOCKED)/.test((error as { code?: string }).code ?? '')) throw new CannotStart(`Another server already works with ${folder}. Stop it first, or give this one its own folder (DEFT_EMAIL_DATA).`);
     throw error;
   }
-  return () => file.close();
+  held.add(file);
+  return () => { held.delete(file); file.close(); };
 }
