@@ -30,6 +30,9 @@ export class Drafts {
   private readonly host: DraftHost;
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
   private saving = new Map<string, Promise<'saved' | 'two' | 'gone'>>();
+  /** When each draft of the server was last told or left, counted in steps of `clock`. */
+  private last = new Map<string, number>();
+  private clock = 0;
   constructor(host: DraftHost) { this.host = host; }
 
   /** Newest first. */
@@ -37,7 +40,7 @@ export class Drafts {
   unsent() { return [...this.all.values()].filter((one) => one.unsaved).length; }
   ofThread(thread: string) { return [...this.all.values()].find((one) => one.body.thread === thread); }
   private byDraft(id: string) { return [...this.all.values()].find((one) => one.draft?.id === id); }
-  private put(one: Writing) { this.all.set(one.id, one); this.host.keep(one); this.host.changed(); }
+  private put(one: Writing) { this.all.set(one.id, one); if (one.draft) this.last.set(one.draft.id, ++this.clock); this.host.keep(one); this.host.changed(); }
 
   /** From the local copy. */
   recall(kept: Writing[]) { for (const one of kept) this.all.set(one.id, one); }
@@ -62,7 +65,7 @@ export class Drafts {
   save(id: string): Promise<'saved' | 'two' | 'gone'> {
     const going = this.saving.get(id);
     if (going) return going;
-    const run = this.saveNow(id).finally(() => this.saving.delete(id));
+    const run = this.saveNow(id).finally(() => { if (this.saving.get(id) === run) this.saving.delete(id); });
     this.saving.set(id, run);
     return run;
   }
@@ -92,6 +95,8 @@ export class Drafts {
         throw error;
       }
       const now = this.all.get(id);
+      // The server came back from a backup meanwhile. The writing has a new key now and is saved again under it.
+      if (now && now.key !== one.key) return 'saved';
       if (!now) { void this.host.call('dropDraft', { at: { id: draft.id }, server: one.server }).catch(() => {}); return 'gone'; }
       if (draft.id !== id && this.all.has(draft.id)) this.all.delete(draft.id);
       this.put({ ...now, draft, unsaved: now.at !== at || !whole });
@@ -106,7 +111,7 @@ export class Drafts {
     this.forget(id);
     if (one.draft) void this.host.call('dropDraft', { at: { id: one.draft.id }, server: this.host.server() }).catch((error: unknown) => { if (error instanceof Trouble && error.passing) { this.put(one); this.host.say('The draft is still there. Email could not be reached.', 'Delete it again when you are back online.'); } });
   }
-  forget(id: string) { clearTimeout(this.timers.get(id)); this.all.delete(id); this.host.forget(id); this.host.changed(); }
+  forget(id: string) { clearTimeout(this.timers.get(id)); const draft = this.all.get(id)?.draft; if (draft) this.last.set(draft.id, ++this.clock); this.all.delete(id); this.host.forget(id); this.host.changed(); }
 
   /** The server says how a draft is now. What is written here and not saved yet is never replaced. */
   told(draft: Draft) {
@@ -114,10 +119,12 @@ export class Drafts {
     if (mine && (mine.unsaved || (mine.draft && mine.draft.revision > draft.revision))) return;
     this.put({ id: mine?.id ?? draft.id, key: mine?.key ?? draft.id, asked: true, draft, body: bodyOf(draft), unsaved: false, server: this.host.server(), at: draft.savedAt, mayHaveGone: draft.mayHaveGone ?? mine?.mayHaveGone ?? null });
   }
-  toldAll(drafts: Draft[]) {
-    const here = new Set(drafts.map((one) => one.id));
-    for (const one of [...this.all.values()]) if (one.draft && !one.unsaved && !here.has(one.draft.id)) this.forget(one.id);
-    drafts.forEach((one) => this.told(one));
+  /** The moment the list is asked for: what is saved, told or sent after it is newer than the list. */
+  asking() { return this.clock; }
+  toldAll(drafts: Draft[], asked: number) {
+    const here = new Set(drafts.map((one) => one.id)), newer = (id: string) => (this.last.get(id) ?? 0) > asked;
+    for (const one of [...this.all.values()]) if (one.draft && !one.unsaved && !here.has(one.draft.id) && !newer(one.draft.id)) this.forget(one.id);
+    drafts.filter((one) => !newer(one.id)).forEach((one) => this.told(one));
   }
   gone(id: string) { const one = this.byDraft(id); if (one && !one.unsaved) this.forget(one.id); }
 
@@ -128,6 +135,8 @@ export class Drafts {
   restored(waited: ReadonlySet<string>, drafts: Draft[]): number {
     const there = new Set(drafts.map((one) => one.id));
     let kept = 0;
+    // A save that is still on its way was meant for the server as it was. Nothing waits for it.
+    this.saving.clear();
     for (const one of [...this.all.values()]) {
       if (one.unsaved && one.server === this.host.server()) continue;
       if (!one.unsaved && !waited.has(one.id) && one.draft && there.has(one.draft.id)) { this.all.delete(one.id); this.host.forget(one.id); continue; }
@@ -137,5 +146,5 @@ export class Drafts {
     drafts.forEach((one) => this.told(one));
     return kept;
   }
-  clear() { this.timers.forEach((one) => clearTimeout(one)); this.timers.clear(); this.all.clear(); this.saving.clear(); }
+  clear() { this.timers.forEach((one) => clearTimeout(one)); this.timers.clear(); this.all.clear(); this.saving.clear(); this.last.clear(); }
 }

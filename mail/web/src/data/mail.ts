@@ -80,7 +80,7 @@ export class Mail {
     this.world = world;
     this.keeper = new Keeper(world.storage);
     this.line = { up: world.online(), since: world.now(), why: 'device' };
-    this.wire = { fetch: (...args) => world.fetch(...args), session: () => this.session?.session ?? null, heard: (trouble) => this.heard(trouble) };
+    this.wire = { fetch: (...args) => world.fetch(...args), session: () => this.session?.session ?? null, heard: (trouble, session) => { if (session === (this.session?.session ?? null)) this.heard(trouble); } };
     const host: DraftHost = {
       call: (name, ask) => this.call(name, ask), keep: (one) => void this.copy?.keepWriting(one), forget: (id) => void this.copy?.dropWriting(id),
       server: () => this.me?.server ?? '', now: world.now, up: () => this.line.up && this.phase === 'in', changed: () => this.changed(), say: (text, fix) => this.onSay({ text, fix }),
@@ -184,11 +184,16 @@ export class Mail {
     if (this.copy && this.world.indexedDB) void Copy.sweep(this.world.indexedDB, this.copy.who, this.world.now());
   }
   private async others() {
-    const life = this.life;
+    // What is told, saved or sent while these lists are on their way is newer than they are.
+    const life = this.life, asked = this.drafts.asking(), was = new Map(this.outgoing);
     const quiet = async <T>(ask: Promise<T>, take: (one: T) => void) => { try { const one = await ask; if (life === this.life) { take(one); this.changed(); } } catch { /* the screen says when there is no line */ } };
     await Promise.all([
-      quiet(this.call('drafts'), ({ drafts }) => this.drafts.toldAll(drafts)),
-      quiet(this.call('outgoing'), ({ outgoing }) => { this.outgoing.clear(); outgoing.forEach((one) => this.outgoing.set(one.id, one)); }),
+      quiet(this.call('drafts'), ({ drafts }) => this.drafts.toldAll(drafts, asked)),
+      quiet(this.call('outgoing'), ({ outgoing }) => {
+        const same = (id: string) => this.outgoing.get(id) === was.get(id);
+        for (const id of was.keys()) if (same(id) && !outgoing.some((one) => one.id === id)) this.outgoing.delete(id);
+        for (const one of outgoing) if (same(one.id)) this.outgoing.set(one.id, one);
+      }),
       quiet(this.call('places'), (one) => { this.deft = one; }),
     ]);
   }
@@ -602,7 +607,10 @@ export class Mail {
       while (life === this.life && this.phase === 'in' && this.session && this.waiting.length && !this.restoring) {
         const one = this.waiting[0]!;
         // Another page of the same person may have done it.
-        if (this.tries > 0 && this.copy && !(await this.copy.stillWaiting(one.n))) { this.finish_(one); this.answers.get(one.n)?.(null); this.answers.delete(one.n); continue; }
+        const there = this.tries === 0 || !this.copy || await this.copy.stillWaiting(one.n);
+        // Signed out meanwhile: what waited belongs to that session and not to the next one.
+        if (life !== this.life) return;
+        if (!there) { this.finish_(one); this.answers.get(one.n)?.(null); this.answers.delete(one.n); continue; }
         try {
           const answer = await this.doIt(one);
           if (life !== this.life) return;

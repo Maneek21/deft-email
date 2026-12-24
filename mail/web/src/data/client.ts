@@ -24,8 +24,8 @@ export type Ask<K extends Name> = {
 export type Wire = {
   fetch: typeof fetch;
   session: () => string | null;
-  /** Every answer and every silence, so that one place knows how the line is. */
-  heard: (trouble: Trouble | null) => void;
+  /** Every answer and every silence, so that one place knows how the line is. With the session it was asked with: that one can be over by now. */
+  heard: (trouble: Trouble | null, session: string | null) => void;
 };
 
 const PATIENCE = 30_000;
@@ -50,19 +50,20 @@ export async function request<K extends Name>(wire: Wire, name: K, ask: Ask<K> =
   catch (error) {
     if (ask.signal?.aborted) throw error;
     const trouble = new Trouble('offline', 'Email could not be reached.', 'Check your connection. It tries again by itself.');
-    wire.heard(trouble);
+    wire.heard(trouble, session);
     throw trouble;
   }
-  if (answer.ok) { wire.heard(null); return answer; }
+  if (answer.ok) { wire.heard(null, session); return answer; }
   const trouble = await readTrouble(answer);
-  wire.heard(trouble);
+  wire.heard(trouble, session);
   throw trouble;
 }
 
 export async function call<K extends Name>(wire: Wire, name: K, ask: Ask<K> = {}): Promise<Out<K>> {
+  const session = wire.session();
   const answer = await request(wire, name, ask);
   try { return await answer.json() as Out<K>; }
-  catch { if (ask.signal?.aborted) throw ask.signal.reason; const trouble = new Trouble('offline', 'The answer was cut off.', 'It tries again by itself.'); wire.heard(trouble); throw trouble; }
+  catch { if (ask.signal?.aborted) throw ask.signal.reason; const trouble = new Trouble('offline', 'The answer was cut off.', 'It tries again by itself.'); wire.heard(trouble, session); throw trouble; }
 }
 
 async function readTrouble(answer: Response): Promise<Trouble> {

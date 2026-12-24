@@ -183,6 +183,77 @@ test('an ended session locks the copy; the same person gets unsent writing and p
   expect(mail.drafts.all.get(draft)!.draft!.html).toBe('<p>Not saved yet</p>');
 });
 
+/** Holds back the answers to these requests until `go` is called. The server has worked on them at once. */
+function hold(what: RegExp) {
+  const real = server.fetch;
+  let go = () => {}, held = 0;
+  const wait = new Promise<void>((done) => { go = done; });
+  server.fetch = async (url, init) => { const answer = await real(url, init); if (what.test(`${init?.method ?? 'GET'} ${String(url)}`)) { held++; await wait; } return answer; };
+  return { go: () => { server.fetch = real; go(); }, get held() { return held; } };
+}
+async function signInAgain(mail: Mail) {
+  const url = new URL(await mail.signIn('page'));
+  expect(await mail.finish(url.searchParams.get('code')!, url.searchParams.get('state')!)).toBe(true);
+  void mail.enter();
+  mail.look([NEEDS, REST]);
+  await until(() => mail.phase === 'in' && mail.me);
+}
+
+test('a late answer to the old session does not end the new one', async () => {
+  const mail = await start();
+  await read(mail);
+  await settle(mail);
+  const late = hold(/checkNow|\/check$/);
+  server.turn('signOutAll', 'ended');
+  void mail.check([mail.me!.mailboxes[0]!]).catch(() => {});
+  await until(() => mail.phase === 'signed-out' && late.held);
+  await signInAgain(mail);
+  late.go();
+  await settle(mail);
+  expect(mail.phase).toBe('in');
+});
+
+test('what waited in the old session is not sent by it with the next one', async () => {
+  const mail = await start();
+  await read(mail);
+  server.turn('offline', true);
+  await until(() => !mail.line.up);
+  const { copy } = mail as unknown as { copy: Copy }, real = copy.stillWaiting.bind(copy);
+  let go = () => {}, asked = false;
+  // The disk is slow, and the session ends meanwhile.
+  copy.stillWaiting = async (n) => { asked = true; await new Promise<void>((done) => { go = done; }); return real(n).then(() => true); };
+  mail.act(['po'], { do: 'move', to: 'archive' });
+  await until(() => asked);
+  server.turn('signOutAll', 'ended');
+  server.turn('offline', false);
+  await until(() => mail.phase === 'signed-out');
+  server.heard.length = 0;
+  await signInAgain(mail);
+  go();
+  await until(() => !mail.waiting.length);
+  await settle(mail);
+  expect(posts()).toHaveLength(1);
+});
+
+test('a list of drafts that was asked for before a save does not take the saved one away, nor bring a dropped one back', async () => {
+  const mail = await start();
+  await read(mail);
+  await until(() => mail.drafts.list().length === 1);
+  const [old] = mail.drafts.list(), late = hold(/^GET \/api\/drafts$/);
+  server.turn('offline', true);
+  await until(() => !mail.line.up);
+  server.turn('offline', false);
+  // The server lost the thread of the events, so the page reads everything again.
+  void (mail as unknown as { again: (all: boolean) => Promise<void> }).again(true);
+  await until(() => late.held);
+  const id = mail.drafts.write(null, { mode: 'new', mailbox: 'ines', html: '<p>New</p>' });
+  await mail.drafts.save(id);
+  mail.drafts.drop(old!.id);
+  late.go();
+  await settle(mail);
+  expect(mail.drafts.list().map((one) => one.body.html)).toEqual(['<p>New</p>']);
+});
+
 test('another person never sees the locked copy', async () => {
   const mail = await start();
   await read(mail);
@@ -257,9 +328,25 @@ test('a restored server: waiting work is dropped and said, writing is kept as a 
   const kept = mail.drafts.list().find((one) => one.body.subject === 'Trees')!;
   expect(kept.mayHaveGone).toMatch(/may have gone out already/);
   expect(kept.draft).not.toBeNull();
-  // What was pressed before the restore kept its old number, so the server did not do it.
-  const numbers = server.heard.filter((one) => /^POST \/api\/(drafts|actions)/.test(one.line)).map((one) => one.server).join('');
-  expect(numbers).toMatch(/^1+2+$/);
+  // What was pressed before the restore was not sent any more, or with its old number, so the server did not do it.
+  const numbers = server.heard.filter((one) => /^POST \/api\/(drafts|actions)/.test(one.line));
+  expect(numbers.map((one) => one.server).join('')).toMatch(/^1*2+$/);
+  expect(posts().some((one) => one.server === '2')).toBe(false);
+});
+
+test('writing that was on its way when the server was restored is saved on the new one', async () => {
+  const mail = await start(), told: { kept: number }[] = [];
+  mail.onRestored = (one) => told.push(one);
+  await read(mail);
+  await settle(mail);
+  const late = hold(/^POST \/api\/drafts$/), draft = mail.drafts.write(null, { mode: 'new', mailbox: 'ines', html: '<p>On its way</p>' });
+  void mail.drafts.save(draft).catch(() => {});
+  await until(() => late.held);
+  server.turn('restore');
+  await until(() => told.length);
+  late.go();
+  await until(() => !mail.drafts.unsent());
+  expect((await mail.call('drafts')).drafts.map((one) => one.html)).toContain('<p>On its way</p>');
 });
 
 test('after a very long time away, old presses for a restored server are dropped too', async () => {
