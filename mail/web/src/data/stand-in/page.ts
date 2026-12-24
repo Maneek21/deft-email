@@ -5,6 +5,7 @@
  */
 import { SESSION } from '../session.ts';
 import { StandIn, type Entry, type Turn } from './server.ts';
+import { through } from './xhr.ts';
 
 const query = new URLSearchParams(location.search), KEY = 'stand-in';
 const entries = JSON.parse(sessionStorage.getItem(KEY) ?? 'null') as Entry[] | null, journal = entries ?? [];
@@ -25,7 +26,7 @@ export const standIn = new StandIn({
 standIn.replay(journal);
 const real = window.fetch.bind(window);
 window.fetch = (input, init) => (/^\/api\//.test(String(input)) ? standIn.fetch(input, init) : real(input, init));
-Object.assign(window, { standIn });
+Object.assign(window, { standIn, XMLHttpRequest: through(() => standIn) });
 
 const fill = (steps: number) => { standIn.turn('fillStart'); let n = 0; const go = () => { standIn.turn('fillStep', 2); if (++n < steps) setTimeout(go, 170); }; setTimeout(go, 350); };
 const STATES: Record<string, () => void> = {

@@ -274,6 +274,7 @@ export class Mail {
   async signOut() {
     const who = this.session?.who ?? null;
     // The server ends the stream too, and says so. That is not a session that ran out, here or in another page.
+    this.drafts.dropNow();
     this.leaving = true; this.keeper.leaving();
     this.stream?.stop();
     try { await Promise.race([this.call('signOut').catch(() => {}), new Promise((go) => setTimeout(go, 3000))]); } finally { this.leaving = false; }
@@ -563,6 +564,20 @@ export class Mail {
       show(file, blob);
       await this.copy?.keepPicture(message, file, blob);
     }));
+  }
+
+  /** A picture that stands in the text of a draft. */
+  async draftPicture(draft: string, file: string): Promise<string | null> {
+    const { urls } = this.uploads, id = this.drafts.all.get(draft)?.draft?.id, name = this.uploads.names.get(file) ?? file, known = urls.get(file) ?? urls.get(name), life = this.life;
+    if (known || !id) return known ?? null;
+    try {
+      const { show } = await this.call('draftFile', { at: { id, file: name } }), answer = show ? await this.world.fetch(show) : null;
+      if (!answer?.ok) return null;
+      const url = URL.createObjectURL(await answer.blob());
+      if (life !== this.life) { URL.revokeObjectURL(url); return null; }
+      urls.set(name, url);
+      return url;
+    } catch { return null; }
   }
 
   // ── What the person presses ─────────────────────────────────────

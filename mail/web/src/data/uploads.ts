@@ -81,6 +81,8 @@ export class Uploads {
       const at = await this.host.draft(draft);
       if (!here()) return;
       if (at === null) { this.forget(draft); return; }
+      // A file that was moved or changed since it was chosen would look like a line that was cut.
+      try { await bytes.slice(0, 1).arrayBuffer(); } catch { throw new Trouble('unreadable', `${name} can not be read any more.`, 'Take it out and choose it again.', 409); }
       let shown = 0;
       const file = await this.host.send(at, { name, bytes }, stop.signal, (sent) => {
         const now = here();

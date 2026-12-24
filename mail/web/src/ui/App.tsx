@@ -2,9 +2,10 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react';
 import { Archive, Clock, CornerUpLeft, EllipsisVertical, Inbox, Menu as MenuIcon, PenLine, Search, SquareCheck } from 'lucide-react';
 import { archive, ask, goTo } from '../lib/actions.ts';
 import { back, focusSearch, onKey, runCommand } from '../lib/commands.ts';
+import { useBackStep } from '../lib/back.ts';
 import { framed, get, idle, mail, set, theme, toast, unsay, useApp, useMail } from '../lib/store.ts';
 import { many, names } from '../lib/text.ts';
-import { compose, openDraft } from '../write/index.tsx';
+import { closeWriting, compose, openDraft } from '../write/index.tsx';
 import { Setup } from '../setup/index.tsx';
 import { Tooltips, useMedia, usePhone } from './bits.tsx';
 import { List } from './List.tsx';
@@ -59,16 +60,10 @@ function Home() {
     mail.onSay = ({ text, fix, not, needs }) => { if (not) unsay(not); toast(text, { fix: fix ?? null, action: needs ? { label: 'Allow in Deft', run: () => void ask(mail.signIn('page', needs)).then((url) => { if (url) window.open(url, framed ? '_blank' : '_self'); }) } : undefined }); };
     mail.onRestored = ({ lost, kept, not }) => { unsay(not); set({ current: get().current, writing: null, news: { title: 'Email was brought back from a backup.', text: `${lost}${kept ? `${kept === 1 ? 'What you were writing is' : `${kept} things you were writing are`} kept in Drafts. It may have gone out already, so look in Sent before you send it.` : lost ? 'Look at your mail and do it again.' : 'What happened in the last hours before that may be missing.'}` } }); };
   }, []);
-  // On a phone the system's own back gesture leaves the thread, not the page.
-  const inside = phone && opened;
-  useEffect(() => {
-    if (!inside) return;
-    let gone = false;
-    history.pushState({ thread: true }, '');
-    const pop = () => { gone = true; if (get().overlay) set({ overlay: null }); else back(); };
-    addEventListener('popstate', pop);
-    return () => { removeEventListener('popstate', pop); if (!gone && (history.state as { thread?: boolean } | null)?.thread) history.back(); };
-  }, [inside]);
+  // On a phone the system's own back gesture leaves a menu, the editor, then the thread, not the page.
+  useBackStep(phone && opened && !(writing && fresh), () => { if (get().setup) set({ setup: null, opened: false }); else back(); });
+  useBackStep(phone && writing !== null, closeWriting);
+  useBackStep(phone && overlay, () => set({ overlay: null }));
 
   return (
     <div className="app" data-phone={phone || undefined} data-frame={framed || undefined}>

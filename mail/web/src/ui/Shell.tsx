@@ -3,7 +3,7 @@ import { Archive, CalendarClock, ChevronDown, ChevronRight, Clock, FileText, Fol
 import type { Label, Where } from '../../../shared/types.ts';
 import { goTo, setTheme } from '../lib/actions.ts';
 import { MOD } from '../lib/commands.ts';
-import { outgoing, WHERE } from '../lib/lists.ts';
+import { draftsOf, outgoing, waitingOf, WHERE } from '../lib/lists.ts';
 import { dismiss, framed, holdToasts, mail, set, useApp, useMail } from '../lib/store.ts';
 import { Avatar, IconButton, Kbd, LOGO, MenuButton, useMedia, usePhone, type MenuItem } from './bits.tsx';
 
@@ -16,7 +16,7 @@ function useCounts(): Partial<Record<Where, number>> {
   const ready = useMail((m) => m.phase === 'in');
   useEffect(() => { if (ready) mail.count([{ where: 'inbox', ...(box ? { mailbox: box } : {}), group: 'needs' }, { where: 'snoozed', ...(box ? { mailbox: box } : {}) }]); }, [ready, box]);
   const needs = useMail((m) => m.book.total({ where: 'inbox', ...(box ? { mailbox: box } : {}), group: 'needs' }).count), snoozed = useMail((m) => m.book.total({ where: 'snoozed', ...(box ? { mailbox: box } : {}) }).count);
-  const drafts = useMail((m) => m.drafts.list().filter((one) => !box || one.body.mailbox === box).length), scheduled = useMail((m) => outgoing(m, box ?? null).filter((one) => one.state !== 'held' && one.state !== 'sending').length);
+  const drafts = useMail((m) => draftsOf(m, box ?? null).length), scheduled = useMail((m) => outgoing(m, box ?? null).filter((one) => one.state !== 'held' && one.state !== 'sending').length + waitingOf(m, box ?? null).length);
   return { inbox: needs, snoozed, drafts, scheduled };
 }
 /** The letter of a mailbox, in a tint of its own. */

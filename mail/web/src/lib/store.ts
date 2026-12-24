@@ -9,7 +9,9 @@ export type Overlay =
   | { kind: 'snooze' | 'move' | 'label' | 'more'; ids: string[] }
   | { kind: 'files'; files: Attachment[]; at: number; message: string; thread: string }
   | { kind: 'leave-list'; message: string; thread: string; way: 'press' | 'mail' | 'page'; to: string; from: string }
-  | { kind: 'task' | 'save'; id: string; text?: string };
+  | { kind: 'task' | 'save'; id: string; text?: string }
+  /** A time for a mail to go out. */
+  | { kind: 'later'; title: string; verb: string; anchor: DOMRect | null; run: (at: number) => void };
 export type Toast = { id: number; text: string; fix?: string | null | undefined; undo?: (() => void) | undefined; action?: { label: string; run: () => void } | undefined; /** The actions it speaks of. When one is refused, the message goes. */ acts?: string[]; /** Counts down to this moment behind the text. */ until?: number };
 
 export type State = {

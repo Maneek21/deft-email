@@ -133,17 +133,31 @@ export class Drafts {
     }
   }
 
-  /** The person throws it away. */
-  drop(id: string) {
+  /** The person throws it away. After `wait` the server hears of it; until then what is given back brings it here again. */
+  drop(id: string, wait = 0): () => boolean {
     const one = this.all.get(id);
-    if (!one) return;
+    if (!one) return () => false;
     this.forget(id);
-    if (one.draft) void this.host.call('dropDraft', { at: { id: one.draft.id }, server: this.host.server() }).catch((error: unknown) => { if (error instanceof Trouble && error.passing) { this.put(one); this.host.say('The draft is still there. Email could not be reached.', 'Delete it again when you are back online.'); } });
+    const back = () => { if (one.draft) this.leaving.delete(one.draft.id); if (!this.all.has(id)) this.put(one); };
+    const go = () => {
+      this.dropping.delete(id);
+      if (one.draft) void this.host.call('dropDraft', { at: { id: one.draft.id }, server: this.host.server() }).then(() => this.leaving.delete(one.draft!.id), (error: unknown) => { if (error instanceof Trouble && error.passing) { back(); this.host.say('The draft is still there. Email could not be reached.', 'Delete it again when you are back online.'); } });
+    };
+    if (one.draft) this.leaving.add(one.draft.id);
+    if (!wait) { go(); return () => false; }
+    this.dropping.set(id, { go, timer: setTimeout(go, wait) });
+    return () => { if (!this.dropping.has(id)) return false; clearTimeout(this.dropping.get(id)!.timer); this.dropping.delete(id); back(); if (one.unsaved) this.soon(id); return true; };
   }
+  /** Drafts that were thrown away and that the server may still name. */
+  readonly leaving = new Set<string>();
+  private dropping = new Map<string, { go: () => void; timer: ReturnType<typeof setTimeout> }>();
+  /** The session ends: what was thrown away goes now. */
+  dropNow() { for (const { go, timer } of [...this.dropping.values()]) { clearTimeout(timer); go(); } }
   forget(id: string) { clearTimeout(this.timers.get(id)); const draft = this.all.get(id)?.draft; if (draft) this.last.set(draft.id, ++this.clock); this.all.delete(id); this.troubled.delete(id); this.loose.delete(id); this.host.forget(id); this.host.changed(); }
 
   /** The server says how a draft is now. What is written here and not saved yet is never replaced. */
   told(draft: Draft) {
+    if (this.leaving.has(draft.id)) return;
     const mine = this.byDraft(draft.id), known = mine?.draft;
     if (mine && known) {
       if (known.revision > draft.revision) return;
@@ -181,5 +195,5 @@ export class Drafts {
     drafts.forEach((one) => this.told(one));
     return kept;
   }
-  clear() { this.timers.forEach((one) => clearTimeout(one)); this.timers.clear(); this.all.clear(); this.saving.clear(); this.last.clear(); this.troubled.clear(); this.loose.clear(); }
+  clear() { this.timers.forEach((one) => clearTimeout(one)); this.timers.clear(); this.all.clear(); this.saving.clear(); this.last.clear(); this.troubled.clear(); this.loose.clear(); this.dropping.forEach((one) => clearTimeout(one.timer)); this.dropping.clear(); this.leaving.clear(); }
 }

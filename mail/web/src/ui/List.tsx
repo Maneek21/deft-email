@@ -7,7 +7,7 @@ import { GROUPS, isRead, itemsOf, placeOf, queries, type Item } from '../lib/lis
 import { framed, get, mail, set, useApp, useMail } from '../lib/store.ts';
 import { clock, dayDiff, dueWord, when, whenFull, whenIn } from '../lib/time.ts';
 import { firstName, gist, nameOf, names } from '../lib/text.ts';
-import { compose, openDraft } from '../write/index.tsx';
+import { compose, openDraft, openOut } from '../write/index.tsx';
 import { Results } from '../search/index.tsx';
 import { IconButton, usePhone } from './bits.tsx';
 import { LabelMark, useWideMenu } from './Shell.tsx';
@@ -42,7 +42,7 @@ const Row = memo(function Row({ row, top, height, current, chosen, choosing, fla
           <span className="row-1"><span className="row-names"><span className="sr-only">{row.unread ? 'Unread. ' : ''}</span>{names_}{row.count > 1 && <span className="row-count"><span className="sr-only">, </span>{row.count}<span className="sr-only"> messages. </span></span>}</span>
             {row.starred && <Star size={12} strokeWidth={1.7} className="row-star" role="img" aria-label="Starred" />}{row.files > 0 && <Paperclip size={12} strokeWidth={1.7} className="row-clip" role="img" aria-label="Has a file" />}<time dateTime={new Date(row.at).toISOString()}>{when(row.at)}</time></span>
           <span className="row-2"><span className="row-subject">{row.subject || '(no subject)'}{!tall && <span className="row-snippet"> {line ?? snippet}</span>}</span>
-            {(draft || row.draft) && <span className="row-draft">Draft</span>}<Labels ids={row.labels} not={label} />{mailbox?.shared && <span className="row-box">{mailbox.name}</span>}</span>
+            {(draft || (row.draft && !mail.drafts.leaving.has(row.draft))) && <span className="row-draft">Draft</span>}<Labels ids={row.labels} not={label} />{mailbox?.shared && <span className="row-box">{mailbox.name}</span>}</span>
           {tall && <span className="row-3"><span className="row-why">{line ?? snippet}</span>{row.due && !wrong ? <span className="due" data-soon={dayDiff(row.due) <= 1 || undefined}><Clock size={11} strokeWidth={2} aria-hidden="true" /><span className="sr-only">Due </span>{dueWord(row.due)}</span> : null}</span>}
         </button>
         <label className="row-check"><input type="checkbox" checked={chosen} tabIndex={tab ? 0 : -1} aria-label={`Choose ${row.subject}`} onChange={() => {}} onClick={(event) => toggleSelect(id, event.shiftKey)} /></label>
@@ -89,12 +89,12 @@ function useSwipe(on: boolean, right: () => void, left: () => void, long: () => 
 }
 
 function DraftRow({ draft, top, height, current }: { draft: Writing; top: number; height: number; current: boolean }) {
-  const { to = [], cc = [], subject, html = '' } = draft.body, text = useMemo(() => new DOMParser().parseFromString(html.replace(/<\/(p|div|li)>|<br\s*\/?>/gi, ' $&'), 'text/html').body.textContent ?? '', [html]);
+  const { to = [], cc = [], subject, html = '' } = draft.body, waits = useMail((m) => Boolean(m.sending(draft.id))), two = useMail((m) => m.drafts.twins(draft.id).length > 0), text = useMemo(() => new DOMParser().parseFromString(html.replace(/<\/(p|div|li)>|<br\s*\/?>/gi, ' $&'), 'text/html').body.textContent ?? '', [html]);
   return (
     <div role="listitem" className="row" data-row={draft.id} data-current={current} style={{ transform: `translateY(${top}px)`, height }}>
       <div className="row-slide"><button type="button" data-main className="row-main" onClick={() => openDraft(draft.id)}>
         <span className="row-1"><span className="row-names">{to.length + cc.length ? `To ${[...to, ...cc].map(nameOf).join(', ')}` : 'To no one yet'}</span><time dateTime={new Date(draft.at).toISOString()}>{when(draft.at)}</time></span>
-        <span className="row-2"><span className="row-subject">{subject || '(no subject)'}<span className="row-snippet"> {gist(text)}</span></span>{draft.mayHaveGone ? <span className="row-draft">May have gone</span> : draft.unsaved ? <span className="row-box">Only on this device</span> : draft.draft?.writtenBy && !draft.draft.edited ? <span className="row-box">{draft.draft.writtenBy}</span> : null}</span>
+        <span className="row-2"><span className="row-subject">{subject || '(no subject)'}<span className="row-snippet"> {gist(text)}</span></span>{waits ? <span className="row-box">Waits to go out</span> : two ? <span className="row-draft">Two versions</span> : draft.mayHaveGone ? <span className="row-draft">May have gone</span> : draft.unsaved ? <span className="row-box">Only on this device</span> : draft.draft?.writtenBy && !draft.draft.edited ? <span className="row-box">{draft.draft.writtenBy}</span> : null}</span>
       </button></div>
     </div>
   );
@@ -103,9 +103,9 @@ function OutRow({ out, top, height, current }: { out: Outgoing; top: number; hei
   const say = STATE[out.state];
   return (
     <div role="listitem" className="row" data-row={out.id} data-current={current} style={{ transform: `translateY(${top}px)`, height }}>
-      <div className="row-slide"><button type="button" data-main className="row-main" onClick={() => { if (out.thread) show(out.thread, true); }}>
+      <div className="row-slide"><button type="button" data-main className="row-main" onClick={() => openOut(out)}>
         <span className="row-1"><span className="row-names">To {out.to.map(nameOf).join(', ')}</span><time dateTime={new Date(out.goesAt).toISOString()}>{out.state === 'scheduled' ? whenFull(out.goesAt) : when(out.goesAt)}</time></span>
-        <span className="row-2"><span className="row-subject">{out.subject || '(no subject)'}<span className={`row-snippet${say.wrong ? ' tone-blocked' : ''}`}> {out.text ?? say.row}</span></span></span>
+        <span className="row-2"><span className="row-subject">{out.subject || '(no subject)'}<span className={`row-snippet${say.wrong ? ' tone-blocked' : ''}`}> {out.text ?? say.row}</span></span>{out.kind !== 'mail' && <span className="row-box">{out.kind === 'unsubscribe' ? 'Leaves a list' : 'Answer to an invitation'}</span>}</span>
       </button></div>
     </div>
   );
@@ -192,7 +192,7 @@ function Rows({ items, flat }: { items: Item[]; flat: boolean }) {
     else if (item.kind === 'none') shown.push(<p key={item.id} role="listitem" className="group-none" style={{ transform: `translateY(${top}px)`, height }}>{filling ? 'Nothing here yet.' : GROUPS.find((one) => one.id === item.group)!.none}</p>);
     else if (item.kind === 'more') shown.push(<More key={item.id} top={top} rows={item.rows} row={size.small} scroll={scroll} />);
     else if (item.kind === 'draft') shown.push(<DraftRow key={item.id} draft={item.draft} top={top} height={height} current={writing === item.id} />);
-    else if (item.kind === 'out') shown.push(<OutRow key={item.id} out={item.out} top={top} height={height} current={current === item.out.thread && current !== null} />);
+    else if (item.kind === 'out') shown.push(<OutRow key={item.id} out={item.out} top={top} height={height} current={(current === item.out.thread && current !== null) || writing === item.id} />);
     else shown.push(<Row key={item.id} row={item.row} top={top} height={height} current={current === item.id} chosen={selected.has(item.id)} choosing={selected.size > 0} flat={flat} box={box} label={label} draft={drafts.has(item.id)} index={i + 1} count={items.length} phone={phone} tab={tabOn === item.id} />);
   }
   return (

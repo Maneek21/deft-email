@@ -62,6 +62,9 @@ export const COMMANDS: Command[] = [
   { id: 'reply', name: 'Reply', keys: ['r'], icon: CornerUpLeft, group: 'Write', run: () => compose('reply'), ready: open },
   { id: 'replyall', name: 'Reply all', keys: ['a'], icon: ReplyAll, group: 'Write', run: () => compose('all'), ready: open },
   { id: 'forward', name: 'Forward', keys: ['f'], icon: Forward, group: 'Write', run: () => compose('forward'), ready: open },
+  // The editor has its own keys. They stand here for the map.
+  { id: 'send', name: 'Send', keys: ['mod+Enter'], icon: Send, group: 'Write', run: () => {}, ready: () => false, hidden: true },
+  { id: 'send-later', name: 'Send later', keys: ['mod+shift+Enter'], icon: Clock, group: 'Write', run: () => {}, ready: () => false, hidden: true },
 
   { id: 'defty', name: 'Ask Defty', keys: ['d'], icon: Sparkles, group: 'With Deft', run: askDefty, ready: () => open() && Boolean(mail.deft?.canAskDefty) },
   { id: 'task', name: 'Make a task', keys: ['t'], icon: SquareCheck, group: 'With Deft', run: () => { const [id] = targets(); if (id) set({ overlay: { kind: 'task', id } }); }, ready: any },

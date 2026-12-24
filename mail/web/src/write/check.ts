@@ -3,7 +3,7 @@ import type { Address, DraftBody, Message } from '../../../shared/types.ts';
 import { nameOf } from '../lib/text.ts';
 import { isAddress } from './address.ts';
 
-export type Stop = { id: 'nobody' | 'wrong' | 'file-failed' | 'may-have-gone' | 'gap' | 'writer' | 'no-file' | 'new-people' | 'no-subject'; text: string; /** The person may send it all the same. */ anyway: boolean };
+export type Stop = { id: 'nobody' | 'wrong' | 'empty' | 'file-failed' | 'may-have-gone' | 'gap' | 'writer' | 'no-file' | 'new-people' | 'no-subject'; text: string; /** The person may send it all the same. */ anyway: boolean };
 export type ToCheck = Pick<DraftBody, 'mode' | 'to' | 'cc' | 'bcc' | 'subject'> & {
   /** The words, without the signature and the quoted mail. */
   text: string; files: number;
@@ -30,6 +30,7 @@ export function stops({ mode, to, cc, bcc, subject, text, files, thread, mine, w
     const fresh = people.filter((one) => !known.has(one.email.toLowerCase()));
     if (fresh.length) add('new-people', `${list(fresh.map(nameOf))} ${fresh.length === 1 ? 'was' : 'were'} not in this thread, and ${fresh.length === 1 ? 'gets' : 'get'} the mail quoted below too.`);
   }
+  if (mode !== 'forward' && !files && !text.trim()) add('empty', 'Nothing is written yet.');
   if (mode === 'new' && !subject.trim()) add('no-subject', 'There is no subject.');
   return out;
 }

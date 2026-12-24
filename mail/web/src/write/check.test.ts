@@ -25,6 +25,11 @@ test('an answer to someone who was not in the thread is said, with the name', ()
   // Passing it on is what a forward is for.
   expect(says({ mode: 'forward', to: [felix] })).toEqual([]);
 });
+test('an empty answer is asked about, passing something on without a word is not', () => {
+  expect(says({ text: ' ' })).toEqual(['empty']);
+  expect(says({ text: ' ', files: 1 })).toEqual([]);
+  expect(says({ mode: 'forward', text: '' })).toEqual([]);
+});
 test('a new message without a subject, a gap in the text, a colleague who answers too', () => {
   expect(says({ mode: 'new', subject: ' ', thread: [] })).toEqual(['no-subject']);
   expect(says({ text: 'We can do it for [Your answer].' })).toEqual(['gap']);

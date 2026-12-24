@@ -24,7 +24,8 @@ function PickTime({ verb, run }: { verb: string; run: (at: number) => void }) {
 /** Snooze and send later ask the same way. */
 export function timeItems(run: (at: number) => void, verb: string): MenuItem[] {
   const today = new Date(now()), monday = (8 - today.getDay()) % 7 || 7;
-  const options: [string, number][] = [...(today.getHours() < 14 ? [['Later today', at(0, 15)] as [string, number]] : []), ['Tomorrow morning', at(1, 8)], ['Monday morning', at(monday, 8)]];
+  // On a Sunday, Monday is tomorrow.
+  const options: [string, number][] = [...(today.getHours() < 14 ? [['Later today', at(0, 15)] as [string, number]] : []), ['Tomorrow morning', at(1, 8)], ...(monday > 1 ? [['Monday morning', at(monday, 8)] as [string, number]] : [])];
   return [...options.map(([label, t]) => ({ label, note: whenFull(t).replace(/^(Today|Tomorrow), /, ''), icon: Clock, run: () => run(t) })), { custom: <PickTime verb={verb} run={(t) => { close(); run(t); }} /> }];
 }
 
@@ -196,6 +197,7 @@ export function Overlays() {
   switch (overlay.kind) {
     case 'palette': return <Palette />;
     case 'help': return <Help />;
+    case 'later': return <Menu label={overlay.title} anchor={overlay.anchor} align="end" onClose={() => set((s) => (s.overlay === overlay ? { overlay: null } : {}))} items={timeItems(overlay.run, overlay.verb)} />;
     case 'task': return <TaskCard id={overlay.id} />;
     case 'save': return <SaveCard id={overlay.id} {...(overlay.text ? { picked: overlay.text } : {})} />;
     case 'files': return <FilesView files={overlay.files} start={overlay.at} message={overlay.message} thread={overlay.thread} />;

@@ -189,8 +189,17 @@ export function cleanPaste(html: string): { html: string; lost: number } {
   return { html: builder.done(), lost: builder.lost };
 }
 
+/** Looks that change letters and lines, and nothing that could lie over the page around the text. */
+const LOOKS = /^(color|background-color|font(-(family|size|style|weight|variant))?|line-height|letter-spacing|text-(align|decoration|decoration-line|indent|transform)|vertical-align|white-space|list-style(-type)?|(margin|padding|border)(-(left|right|top|bottom))?(-(width|style|color))?|border-(collapse|spacing|radius)|(max-)?width|height)$/;
 /** A draft as it was saved, for the editor: it keeps its looks. A picture of the draft becomes a place that waits for its bytes. */
 export function forEditor(html: string): string {
-  const marked = html.replace(/\ssrc="mail-file:([\w.-]+)"/g, ' data-file="$1"');
-  return DOMPurify.sanitize(marked, CLEAN_AGAIN);
+  const marked = html.replace(/\ssrc="mail-file:([\w.-]+)"/g, ' data-file="$1"'), body = DOMPurify.sanitize(marked, { ...CLEAN_AGAIN, RETURN_DOM_FRAGMENT: true }) ?? document.createDocumentFragment(), box = document.createElement('div');
+  for (const el of body.querySelectorAll<HTMLElement>('[style], [class], [id]')) {
+    const looks = (el.getAttribute('style') ?? '').split(';').map((one) => one.split(':')).filter(([name = '', ...value]) => LOOKS.test(name.trim().toLowerCase()) && value.length && !/url|expression|var\(|-\d/i.test(value.join(':'))).map((one) => one.join(':').trim()), names = [...el.classList].filter((one) => /^gmail_(quote|signature)$/.test(one));
+    if (looks.length) el.setAttribute('style', looks.join(';')); else el.removeAttribute('style');
+    if (names.length) el.className = names.join(' '); else el.removeAttribute('class');
+    if (el.id && !/^squire-/.test(el.id)) el.removeAttribute('id');
+  }
+  box.append(body);
+  return box.innerHTML;
 }

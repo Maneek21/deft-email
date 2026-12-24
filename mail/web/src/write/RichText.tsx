@@ -1,0 +1,174 @@
+/** The field a mail is written in, on Squire, and the tools beside it. It keeps its own text; whoever shows it asks for the HTML when something was typed. */
+import { useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { Bold, Ellipsis, Italic, Link, List, ListOrdered, RemoveFormatting, TextQuote, type LucideIcon } from 'lucide-react';
+import Squire from 'squire-rte';
+import { isMac, MOD } from '../lib/commands.ts';
+import { toast } from '../lib/store.ts';
+import { many } from '../lib/text.ts';
+import { IconButton, MenuButton, type MenuItem } from '../ui/bits.tsx';
+import { cleanPaste, forEditor } from './clean.ts';
+
+export type Tool = 'bold' | 'italic' | 'ul' | 'ol' | 'quote' | 'clear' | 'link';
+export type Rich = {
+  /** As it goes to the server: a picture is named by its file. Empty when nothing is written. */
+  html: () => string; words: () => string; set: (html: string) => void; focus: (where?: 'end') => void; run: (tool: Tool) => void;
+  /** The address of the link the cursor is in, or null. */
+  link: () => string | null; setLink: (address: string) => void;
+  /** Puts pictures where the cursor is. */
+  show: (pictures: { id: string; name: string; url: string }[]) => void; takeOut: (picture: string) => void;
+};
+/** What the editor asks of whoever shows it. */
+type Host = {
+  onType: () => void; onMarks: (marks: string) => void;
+  /** Pictures out of the clipboard. Without it only words can be pasted. */
+  onPictures?: (files: File[]) => void; onFiles?: (files: File[]) => void;
+  /** Where the picture of a file can be seen. */
+  picture?: (file: string) => Promise<string | null>;
+};
+const OURS = '<!-- squire -->', KEY = isMac ? 'Meta-' : 'Ctrl-';
+const fragment = (html: string) => { const box = document.createElement('template'); box.innerHTML = html; return document.importNode(box.content, true); };
+/** A page of its own that shows and loads nothing. */
+const still = document.implementation.createHTMLDocument('');
+const inside = (squire: Squire, what: string) => { const node = squire.getSelection().commonAncestorContainer, el = (node instanceof Element ? node : node.parentElement)?.closest(what); return el && squire.getRoot().contains(el) ? el : null; };
+const toBlob = (data: string) => { const [head = '', body = ''] = data.split(','), bytes = Uint8Array.from(atob(body), (one) => one.charCodeAt(0)), type = head.slice(5, head.indexOf(';')); return new File([bytes], `picture.${type.split('/')[1] === 'jpeg' ? 'jpg' : type.split('/')[1]}`, { type }); };
+
+export function RichText({ start, label, placeholder, className = '', api, ...host }: { start: string; label: string; placeholder: string; className?: string; api: Ref<Rich> } & Host) {
+  const box = useRef<HTMLDivElement>(null), squire = useRef<Squire>(null!), asked = useRef(host);
+  asked.current = host;
+
+  const show = () => { const root = box.current!; root.toggleAttribute('data-empty', root.childElementCount < 2 && !root.textContent!.replace(/\u200b/g, '') && !root.querySelector('img, li, blockquote')); };
+  /** Pictures of the draft get their bytes. Nothing was written by that. */
+  const fill = () => {
+    for (const img of box.current!.querySelectorAll<HTMLImageElement>('img[data-file]:not([src])')) void asked.current.picture?.(img.dataset.file!).then((url) => { if (url && img.isConnected && squire.current) squire.current.modifyDocument(() => { img.src = url; }); });
+  };
+  const paste = (html: string) => {
+    const { html: clean, lost } = cleanPaste(html), data: File[] = [];
+    const found = fragment(clean);
+    for (const img of found.querySelectorAll('img')) { data.push(toBlob(img.src)); img.remove(); }
+    const words = document.createElement('div');
+    words.append(found);
+    if (words.innerHTML) squire.current.insertHTML(OURS + words.innerHTML, true);
+    if (data.length) asked.current.onPictures?.(data);
+    if (lost) toast(`${many(lost, 'picture')} of that page could not come along.`, { fix: 'Copy a picture by itself, then paste it here.' });
+  };
+
+  useLayoutEffect(() => {
+    const root = box.current!;
+    // A new line is as bold as the end of the last one was, also when bold was only just switched off there. Asked before Squire makes the line, and put right after it.
+    let off: string[] = [];
+    root.addEventListener('beforeinput', (event) => {
+      off = event.inputType === 'insertParagraph' ? ['B', 'I'].filter((tag) => !one.hasFormat(tag)) : [];
+    }, true);
+    const one = new Squire(root, {
+      blockTag: 'DIV',
+      // A long mail keeps its last steps only, so that it does not fill the memory.
+      undo: { documentSizeThreshold: 100_000, undoLimit: 40 },
+      // What comes from elsewhere is made plain; what the editor itself wrote keeps its looks.
+      sanitizeToDOMFragment: (html) => fragment(forEditor(html.startsWith(OURS) ? html : cleanPaste(html).html)),
+      didError: (error: unknown) => { throw error; },
+    });
+    squire.current = one;
+    one.setHTML(OURS + start);
+    const does = (tool: Tool) => (_: Squire, event: KeyboardEvent) => { event.preventDefault(); run(tool); };
+    // The keys of Gmail. Page up and down are the browser's own, and code and small letters have none here.
+    for (const [key, tool] of [['Shift-7', 'ol'], ['Shift-8', 'ul'], ['Shift-9', 'quote'], ['\\', 'clear']] as const) one.setKeyHandler(KEY + key, does(tool));
+    for (const key of ['PageUp', 'PageDown', `${KEY}d`, `${KEY}Shift-5`, `${KEY}Shift-6`]) one.setKeyHandler(key, null);
+    let marks = '';
+    const look = () => {
+      const now = [['bold', one.hasFormat('B')], ['italic', one.hasFormat('I')], ['ul', inside(one, 'ul, ol')?.tagName === 'UL'], ['ol', inside(one, 'ul, ol')?.tagName === 'OL'], ['quote', Boolean(inside(one, 'blockquote'))], ['link', Boolean(inside(one, 'a'))]].filter(([, on]) => on).map(([name]) => name).join(' ');
+      if (now !== marks) { marks = now; asked.current.onMarks(now); }
+    };
+    one.addEventListener('beforeinput', () => { for (const tag of off) if (one.getSelection().collapsed && one.hasFormat(tag)) one.changeFormat(null, { tag }); off = []; });
+    one.addEventListener('pathChange', look); one.addEventListener('select', look);
+    one.addEventListener('input', () => { show(); asked.current.onType(); });
+    show(); fill();
+    return () => one.destroy();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const run = (tool: Tool) => {
+    const one = squire.current, list = inside(one, 'ul, ol')?.tagName;
+    if (tool === 'bold') { if (one.hasFormat('B')) one.removeBold(); else one.bold(); }
+    else if (tool === 'italic') { if (one.hasFormat('I')) one.removeItalic(); else one.italic(); }
+    else if (tool === 'ul') { if (list === 'UL') one.removeList(); else one.makeUnorderedList(); }
+    else if (tool === 'ol') { if (list === 'OL') one.removeList(); else one.makeOrderedList(); }
+    else if (tool === 'quote') { if (inside(one, 'blockquote')) one.removeQuote(); else one.increaseQuoteLevel(); }
+    else if (tool === 'clear') {
+      const range = one.getSelection();
+      // Nothing is marked: the line where the cursor stands.
+      if (range.collapsed) { const node = range.startContainer, line = (node instanceof Element ? node : node.parentElement)?.closest('li, div, p, h1, h2, h3, h4, h5, h6, td'); if (line && line !== box.current) { range.selectNodeContents(line); one.setSelection(range); } }
+      one.removeAllFormatting();
+    }
+    one.focus();
+  };
+
+  useImperativeHandle(api, (): Rich => ({
+    html() {
+      const copy = still.importNode(box.current!, true);
+      copy.querySelectorAll('.squire-image-resize-container').forEach((el) => el.remove());
+      for (const img of copy.querySelectorAll('img')) { if (img.dataset.file) { img.setAttribute('src', `mail-file:${img.dataset.file}`); img.removeAttribute('data-file'); } img.removeAttribute('tabindex'); }
+      const html = copy.innerHTML.replace(/\u200b/g, '');
+      return copy.textContent!.replace(/[\s\u200b]/g, '') || copy.querySelector('img') ? html : '';
+    },
+    words: () => box.current!.innerHTML.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&'),
+    set(html) { squire.current.setHTML(OURS + html); show(); fill(); },
+    focus(where) { if (where) squire.current.moveCursorToEnd(); squire.current.focus(); },
+    run,
+    link: () => inside(squire.current, 'a')?.getAttribute('href') ?? null,
+    setLink(address) {
+      const one = squire.current, link = inside(one, 'a');
+      if (link) { const range = one.getSelection(); range.selectNodeContents(link); one.setSelection(range); }
+      const alone = one.getSelection().collapsed;
+      if (address) one.makeLink(address); else one.removeLink();
+      // What is written next stands after the link, not in its place.
+      const range = one.getSelection();
+      range.collapse(false);
+      const last = (range.endContainer instanceof Element ? range.endContainer : range.endContainer.parentElement)?.closest('a');
+      if (last) { range.setStartAfter(last); range.collapse(true); }
+      one.setSelection(range);
+      if (address && alone) one.insertPlainText('\u00a0', false);
+      one.focus();
+    },
+    show(pictures) {
+      const one = squire.current;
+      for (const { id, name, url } of pictures) one.insertImage(url, { 'data-file': id, alt: /^(image|picture)\.\w+$/i.test(name) ? '' : name, style: 'max-width:100%' });
+      one.focus();
+    },
+    takeOut(picture) { box.current!.querySelectorAll(`img[data-file="${picture}"]`).forEach((img) => img.remove()); },
+  }), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const onPaste = (event: React.ClipboardEvent) => {
+    const data = event.clipboardData, files = [...data.files], html = data.getData('text/html'), text = data.getData('text/plain');
+    // Squire would paste by itself.
+    event.preventDefault(); event.stopPropagation();
+    // A picture copied in a browser comes with a little HTML that only names it. Word and Excel put a picture of their words beside the words.
+    if (files.length && (!html || (!text.trim() && /<img/i.test(html)))) { const pictures = files.filter((one) => /^image\/(png|jpe?g|gif|webp)$/.test(one.type)), rest = files.filter((one) => !pictures.includes(one)); if (pictures.length) asked.current.onPictures?.(pictures); if (rest.length) asked.current.onFiles?.(rest); }
+    else if (html.startsWith(OURS) || html.includes(OURS)) { squire.current.insertHTML(OURS + html.slice(html.indexOf(OURS) + OURS.length).replace(/<!--EndFragment-->[^]*$/, ''), true); fill(); }
+    else if (html && text !== '') paste(html);
+    else if (text) squire.current.insertPlainText(text, true);
+  };
+  return <div ref={box} className={`editor ${className}`} data-editor role="textbox" aria-multiline="true" aria-label={label} data-placeholder={placeholder} spellCheck onPasteCapture={onPaste} />;
+}
+
+const TOOLS: { id: Tool; icon: LucideIcon; label: string; keys: string; /** Not where there is little room: then it stands in the menu. */ wide?: boolean }[] = [
+  { id: 'bold', icon: Bold, label: 'Bold', keys: `${MOD} B` }, { id: 'italic', icon: Italic, label: 'Italic', keys: `${MOD} I` }, { id: 'ul', icon: List, label: 'List', keys: `${MOD} Shift 8` },
+  { id: 'ol', icon: ListOrdered, label: 'Numbered list', keys: `${MOD} Shift 7`, wide: true }, { id: 'quote', icon: TextQuote, label: 'Quote', keys: `${MOD} Shift 9`, wide: true }, { id: 'clear', icon: RemoveFormatting, label: 'Clear formatting', keys: `${MOD} \\`, wide: true }, { id: 'link', icon: Link, label: 'Link', keys: `${MOD} K` },
+];
+export type OtherTool = { id: string; icon: LucideIcon; label: string; run: () => void; wide?: boolean };
+/** One stop for the Tab key; the arrows go from tool to tool. */
+export function Tools({ marks, run, others = [], phone, children }: { marks: string; run: (tool: Tool) => void; others?: OtherTool[]; phone: boolean; children?: ReactNode }) {
+  const [at, setAt] = useState('bold'), on = marks.split(' '), all = [...TOOLS.map((one) => ({ ...one, run: () => run(one.id) })), ...others.map((one) => ({ ...one, keys: undefined }))];
+  const move = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    const buttons = [...event.currentTarget.querySelectorAll<HTMLElement>('button')].filter((one) => one.getClientRects().length), here = buttons.indexOf(document.activeElement as HTMLElement);
+    if (here < 0) return;
+    event.preventDefault();
+    buttons[event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (here + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length]!.focus();
+  };
+  // The words stay marked while a tool is pressed.
+  const stay = { onMouseDown: (event: React.MouseEvent) => event.preventDefault() };
+  return <div className="tools" role="toolbar" aria-label="Writing tools" onKeyDown={move} onFocus={(event) => setAt((event.target as HTMLElement).dataset.tool ?? 'bold')}>
+    {all.map((one) => <IconButton key={one.id} icon={one.icon} size={phone ? 20 : 15} label={one.label} keys={one.keys} data-tool={one.id} tabIndex={at === one.id ? 0 : -1} className={one.wide ? 'wide-tool' : ''} aria-pressed={['bold', 'italic', 'ul', 'ol', 'quote'].includes(one.id) ? on.includes(one.id) : undefined} {...stay} onClick={one.run} />)}
+    <MenuButton label="More tools" className="icon-button more-tools" aria-label="More tools" data-tip="More tools" data-tool="more" tabIndex={at === 'more' ? 0 : -1} {...stay} items={() => all.filter((one) => one.wide).map((one): MenuItem => ({ label: one.label, icon: one.icon, on: on.includes(one.id), run: one.run }))}><Ellipsis size={phone ? 20 : 15} strokeWidth={1.5} aria-hidden="true" /></MenuButton>
+    {children}
+  </div>;
+}

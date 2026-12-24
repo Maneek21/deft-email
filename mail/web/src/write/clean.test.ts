@@ -55,3 +55,7 @@ test('a draft keeps its looks, and its own pictures wait for their bytes', () =>
   expect(html).toContain('<img data-file="f_1" alt="x">');
   expect(html).not.toMatch(/script|onclick/);
 });
+test('a draft that somebody else wrote cannot lay itself over the page', () => {
+  const html = forEditor('<div class="scrim gmail_quote" id="root" style="position:fixed;inset:0;z-index:99;color:red;margin-top:-900px;background-color:#fff;background:url(https://t.example)">x</div>');
+  expect(html).toBe('<div class="gmail_quote" style="color:red;background-color:#fff">x</div>');
+});

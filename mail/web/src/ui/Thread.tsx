@@ -9,6 +9,7 @@ import { clock, dayDiff, dayName, monthShort, when, whenFull } from '../lib/time
 import { fileKind, firstName, gist, many, nameOf, size } from '../lib/text.ts';
 import { compose, openDraft } from '../write/index.tsx';
 import { Writing } from '../write/Writing.tsx';
+import { WaitsLine } from '../write/Underway.tsx';
 import { Avatar, DeftyMark, IconButton, Kbd, KindIcon, usePhone } from './bits.tsx';
 import { Defty } from './Defty.tsx';
 import { MessageFrame } from './MessageFrame.tsx';
@@ -82,7 +83,7 @@ export function Thread() {
 
 function OneThread({ row, thread }: { row: ThreadRow; thread: ThreadType | undefined }) {
   const phone = usePhone(), Title = phone ? 'h1' : 'h2', scroll = useRef<HTMLDivElement>(null), bar = useRef<HTMLElement>(null), { id } = row, inbox = row.places.includes('inbox');
-  const writing = useApp((s) => s.writing), waiting = useMail((m) => m.drafts.ofThread(id)?.id), asking = useApp((s) => s.asking === id), rail = useApp((s) => s.rail), canAsk = useMail((m) => m.deft?.canAskDefty ?? false);
+  const writing = useApp((s) => s.writing), waiting = useMail((m) => m.drafts.ofThread(id)?.id), sent = useMail((m) => Boolean(waiting && m.sending(waiting))), asking = useApp((s) => s.asking === id), rail = useApp((s) => s.rail), canAsk = useMail((m) => m.deft?.canAskDefty ?? false);
   const last = thread?.messages.at(-1), everyone = last ? new Set([...last.to, ...last.cc, last.from].map((one) => one.email)).size > 2 : false;
   useEffect(() => { if (asking) scroll.current?.scrollTo({ top: 1e6 }); }, [asking]);
   return (
@@ -106,7 +107,7 @@ function OneThread({ row, thread }: { row: ThreadRow; thread: ThreadType | undef
       </div>
       <div className="thread-foot">
         <Colleagues id={id} />
-        {writing ? <Writing draft={writing} thread={thread ?? null} /> : asking ? <Defty id={id} />
+        {writing ? <Writing draft={writing} thread={thread ?? null} /> : asking ? <Defty id={id} /> : sent && waiting ? <WaitsLine id={waiting} />
           : !phone && <div className="reply-row">{waiting ? <button type="button" className="btn primary" onClick={() => openDraft(waiting)}><PenLine size={14} aria-hidden="true" />Go on with your reply</button> : <>
             <button type="button" className="btn secondary" data-tip="Reply" data-keys="R" onClick={() => compose('reply')}><CornerUpLeft size={14} aria-hidden="true" />Reply</button>
             {everyone && <button type="button" className="btn secondary" data-tip="Reply all" data-keys="A" onClick={() => compose('all')}><ReplyAll size={14} aria-hidden="true" />Reply all</button>}
