@@ -333,6 +333,29 @@ describe('taken out of the workspace, or only signed out', () => {
     expect([await ask('u_maya'), stand('u_maya'), (await maya.ask('me')).status]).toEqual(['fine', 'in', 200]);
   });
 
+  test('the same when it was not a refresh that failed, but the question itself', async () => {
+    const maya = await one.signIn('u_maya');
+    await one.signIn('u_jonas');
+    // The access token is good for a refresh, and then it is not good for anything: the second question fails like the first.
+    one.deft.behaviour.meanwhile = async (what, user) => {
+      if (what === 'refresh') one.deft.expireAccess('u_maya');
+      if (what !== 'member_get' || user !== 'u_jonas') return;
+      one.deft.behaviour.meanwhile = null;
+      await one.signIn('u_maya', maya);
+    };
+    one.deft.expireAccess('u_maya');
+    expect([await ask('u_maya'), stand('u_maya')]).toEqual(['fine', 'in']);
+  });
+  test('a tool that is broken says nothing about the person', async () => {
+    const maya = await one.signIn('u_maya');
+    one.deft.behaviour.brokenTools = true;
+    expect([await ask('u_maya'), stand('u_maya')]).toEqual(['deft-away', 'in']);
+    later();
+    expect((await maya.ask('me')).status).toBe(200);
+    one.deft.behaviour.brokenTools = false;
+    expect(await ask('u_maya')).toBe('fine');
+  });
+
   test('a refusal takes all grants of the person along', async () => {
     const maya = await one.signIn('u_maya');
     await one.signIn('u_maya', maya, 'files');

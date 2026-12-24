@@ -63,6 +63,8 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
     plainWords: false,
     /** Deft knows itself under another address than the one it is asked at: every token is for somebody else. */
     otherAddress: false,
+    /** Every tool says that something went wrong. That is no word about anybody. */
+    brokenTools: false,
     /** Each answer takes this long. */
     slowMs: 0,
     /** Runs when an answer is ready and before it leaves: what happens while it is on its way. `what` is the name in `calls`. */
@@ -300,6 +302,7 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
     const tool = tools[name ?? ''];
     if (!tool) return c.json(text(`Unknown tool: ${name}`, true));
     if (!grant.scopes.includes(tool.scope)) return refuse(c, 403, 'insufficient_scope', `Missing MCP scope: ${tool.scope}`);
+    if (behaviour.brokenTools) return c.json(text('Something went wrong', true));
     const result = tool.run(args, grant);
     if (behaviour.loseToolAnswer) { behaviour.loseToolAnswer = false; return cut(c); }
     return c.json(result);

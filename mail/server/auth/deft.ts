@@ -36,6 +36,8 @@ export class WrongAddress extends Refusal {
 }
 /** Deft's words for somebody who is not in the workspace any more. Deft uses 403 for other things too, and those say nothing of the kind. */
 export const notAMember = (error: unknown): boolean => error instanceof DeftSaysNo && error.answered === 403 && /not an active .*member/i.test(error.said);
+/** What `member_get` says about somebody who is not in the workspace. */
+export const notFoundThere = (error: unknown): boolean => error instanceof DeftSaysNo && error.answered === 200 && /member not found/i.test(error.said);
 export type Tokens = { access: string; refresh: string; until: number; scopes: string[] };
 
 // The question did not leave this machine.

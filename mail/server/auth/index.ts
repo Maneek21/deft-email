@@ -11,7 +11,7 @@ import { notAllowed, Refusal, signIn, type Deps, type Routes } from '../http.ts'
 import { newId, secret, sha256 } from '../store/cipher.ts';
 import type { Store } from '../store/index.ts';
 import type { Access, AgentRight, Person, Thing, Who } from './access.ts';
-import { createDeft, DeftAway, DeftSaysNo, notAMember, SCOPES, TOOLS, WrongAddress, type GrantKind, type Tokens, type Tool } from './deft.ts';
+import { createDeft, DeftAway, DeftSaysNo, notAMember, notFoundThere, SCOPES, TOOLS, WrongAddress, type GrantKind, type Tokens, type Tool } from './deft.ts';
 import { KEPT, tidying } from './tidy.ts';
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
@@ -188,7 +188,7 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
   const lookUp = (colleague: PersonRow, person: PersonRow): Promise<'in' | 'out' | null> => withToken(colleague.id, 'basic', async (access) => {
     try { await deft.call(access, 'member_get', { user_id: person.deftPerson }); return 'in'; }
     catch (error) {
-      if (!(error instanceof DeftSaysNo) || error.answered !== 200 || !/member not found/i.test(error.said)) throw error;
+      if (!notFoundThere(error)) throw error;
       // Deft shows a guest only some people, and this colleague may have become one a moment ago.
       return (await deft.call(access, 'member_get', { user_id: colleague.deftPerson }) as Told).role === 'guest' ? null : 'out';
     }
@@ -211,6 +211,7 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
   const lookedFor = new Map<string, number>();
   /** Deft has just let this colleague in, so they are the one to ask about everybody who is signed out: they may have been taken out since. */
   const lookForOthers = async (colleague: PersonRow) => {
+    if (colleague.role === 'guest') return;
     for (const person of signedOut.all(colleague.deft, colleague.workspace)) {
       if (!old(lookedFor.get(person.id), ASK_EARLY)) continue;
       lookedFor.set(person.id, now());
@@ -325,9 +326,11 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
           }
           if (!(error instanceof DeftSaysNo)) throw error;
           const newest = grantGet.get(person.id, 'basic')?.id;
+          // A tool that says that something went wrong says nothing about this person. That Deft does not find them does.
+          if (error.answered !== 401 && error.answered !== 403 && !notFoundThere(error)) { away = now(); return 'away'; }
+          if (newest !== undefined && newest === grant) { if (notAMember(error)) refuse(person.id); else await ended(person.id, newest); }
           // Signed in again while the old grant was asked: now the new one is.
-          if (grant !== undefined && newest !== undefined && newest !== grant) continue;
-          if (newest !== undefined) { if (notAMember(error)) refuse(person.id); else await ended(person.id, newest); }
+          if (byId.get(person.id)?.standing === 'in' && grantGet.get(person.id, 'basic')) continue;
           throw without(person.id, 'basic');
         }
       }
