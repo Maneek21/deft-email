@@ -19,14 +19,14 @@ export const lookup: Lookup = async (host) => {
 
 export type Papers = { dir: string; ca: string; cert: string; key: string; wrongCert: string; wrongKey: string };
 let papers: Papers | undefined;
-/** An authority and two servers signed by it: one is called mail.example, the other has another name. */
+/** An authority and two servers signed by it: one is called mail.example, and also like Gmail's server for sending, the other has another name. */
 export function certificates(): Papers {
   if (papers) return papers;
   const dir = mkdtempSync(join(tmpdir(), 'deft-mail-ca-'));
   const run = (...args: string[]) => execFileSync('openssl', args, { cwd: dir, stdio: 'pipe' });
   run('req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-days', '2', '-subj', '/CN=Test authority', '-keyout', 'ca.key', '-out', 'ca.crt');
   for (const [file, name] of [['good', HOST], ['wrong', 'other.example']] as const) {
-    writeFileSync(join(dir, `${file}.ext`), `subjectAltName=DNS:${name}\n`);
+    writeFileSync(join(dir, `${file}.ext`), `subjectAltName=DNS:${name}${file === 'good' ? ',DNS:smtp.gmail.com' : ''}\n`);
     run('req', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-subj', `/CN=${name}`, '-keyout', `${file}.key`, '-out', `${file}.csr`);
     run('x509', '-req', '-in', `${file}.csr`, '-CA', 'ca.crt', '-CAkey', 'ca.key', '-CAcreateserial', '-days', '2', '-extfile', `${file}.ext`, '-out', `${file}.crt`);
   }
