@@ -48,7 +48,8 @@ export type SendResult =
   | { is: 'answered'; ref: Ref | null; people: { email: string; is: 'accepted' | 'refused' | 'unsure'; text: string | null }[] }
   | { is: 'nothing-went'; code: string; text: string; fix: string; later: boolean };
 
-export type Change = { place?: Exclude<Place, 'snoozed' | 'sent'>; unread?: boolean; starred?: boolean; addLabels?: string[]; removeLabels?: string[] };
+/** `place: 'sent'` only brings our own mail back to where it lay, for an undo. */
+export type Change = { place?: Exclude<Place, 'snoozed'>; unread?: boolean; starred?: boolean; addLabels?: string[]; removeLabels?: string[] };
 export type ChangeResult = { ref: Ref; newRef: Ref | null; ok: boolean; text: string | null };
 
 /** The person has to sign in again. Every other error may pass by itself. */
@@ -78,6 +79,7 @@ export interface MailProvider {
   /** Whole messages by their refs, for a search hit or a gap. What is gone is left out. */
   get(refs: Ref[], signal: AbortSignal): Promise<RemoteMessage[]>;
   raw(ref: Ref, signal: AbortSignal): Promise<Uint8Array>;
+  /** One answer for each mail. What the provider refuses, or what is not there any more, is `ok: false` with words. It throws only when it could not ask; then the same call comes again. */
   apply(refs: Ref[], change: Change, signal: AbortSignal): Promise<ChangeResult[]>;
   send(mail: FrozenMail, signal: AbortSignal): Promise<SendResult>;
   /** True when the provider files the copy in Sent by itself. Otherwise `fileCopy` is called after the send, as a step of its own. */

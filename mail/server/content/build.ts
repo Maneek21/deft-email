@@ -34,8 +34,8 @@ export type BuiltMail = {
   wire: Buffer;
   /** The same bytes with the Bcc line in front, for our own Sent. */
   copy: Buffer;
-  /** Everyone it goes to, each once: the envelope. */
-  to: string[];
+  /** Everyone it goes to, each once: the envelope. `people` says where each one stands. */
+  to: string[]; people: { email: string; name: string; field: 'to' | 'cc' | 'bcc' }[];
   messageId: string;
   /** True when a name before the @ is not in plain letters. The mail server must know SMTPUTF8 for that. */
   utf8: boolean;
@@ -64,7 +64,7 @@ export function referencesFor(answered: { messageId: string | null; references: 
 export async function buildMail(mail: MailToBuild): Promise<BuiltMail> {
   const { draft } = mail, people = { to: checked(draft.to), cc: checked(draft.cc), bcc: checked(draft.bcc) };
   const from = checked([mail.from])[0]!;
-  const to = everyone([...people.to, ...people.cc, ...people.bcc]);
+  const all = everyone(people), to = all.map((one) => one.email);
   if (!to.length) throw new CannotBuild('no-people', 'This mail has nobody to go to.', 'Add an address.');
 
   const answered = mail.answers && draft.mode !== 'new' ? readForQuote(mail.answers) : null;
@@ -120,8 +120,11 @@ export async function buildMail(mail: MailToBuild): Promise<BuiltMail> {
   const wire = await composer.compile().build();
   if (wire.length > LIMITS.mail) throw new CannotBuild('mail-too-big', `This mail is ${Math.ceil(wire.length / 1024 / 1024)} MB. Most mail servers take ${Math.floor(LIMITS.mail / 1024 / 1024)} MB.`, 'Take a file out, or put it online and send a link.');
   const copy = people.bcc.length ? Buffer.concat([await bccLine(people.bcc), wire]) : wire;
-  return { wire, copy, to, messageId: mail.messageId, utf8: to.concat(from.email).some((email) => /[^\x00-\x7f]/.test(email)) };
+  return { wire, copy, to, people: all, messageId: mail.messageId, utf8: needsUtf8([from.email, ...to]) };
 }
+
+/** True when one of these addresses can only go to a server that knows SMTPUTF8. */
+export const needsUtf8 = (emails: string[]): boolean => emails.some((email) => /[^\x00-\x7f]/.test(email));
 
 /** A draft for a mail we write ourselves: to leave a list, or to answer an invitation. */
 export const plainDraft = (to: Address, subject: string, text: string): MailToBuild['draft'] => ({ mode: 'new', to: [to], cc: [], bcc: [], subject, html: textToHtml(text), files: [], signature: false });
@@ -138,9 +141,9 @@ function wireEmail(email: string): string {
   const at = email.lastIndexOf('@'), local = email.slice(0, at);
   return /^[\x21-\x7e]+$/.test(local) ? `${local}@${hostName(email.slice(at + 1))}` : `${local}@${email.slice(at + 1).toLowerCase()}`;
 }
-function everyone(people: Address[]): string[] {
-  const seen = new Map<string, string>();
-  for (const one of people) if (!seen.has(emailKey(one.email))) seen.set(emailKey(one.email), one.email);
+function everyone(people: Record<'to' | 'cc' | 'bcc', Address[]>): BuiltMail['people'] {
+  const seen = new Map<string, BuiltMail['people'][number]>();
+  for (const field of ['to', 'cc', 'bcc'] as const) for (const one of people[field]) if (!seen.has(emailKey(one.email))) seen.set(emailKey(one.email), { ...one, field });
   return [...seen.values()];
 }
 const asPerson = (one: Address) => ({ name: one.name, address: one.email });

@@ -14,7 +14,9 @@ export type Who =
   /** An agent works for one person and never may more than that person. */
   | { is: 'agent'; person: Person; agent: string; name: string; may: AgentRight[] };
 export type Right = 'read' | 'reply' | 'manage';
-export type Thing = { mailbox: string } | { thread: string } | { message: string } | { label: string } | { draft: string } | { outgoing: string } | { action: string } | { agent: string };
+export type Thing = { mailbox: string } | { thread: string } | { message: string } | { label: string } | { draft: string } | { outgoing: string } | { action: string } | { agent: string }
+  /** The mail that one press of Send made, by the key of that press. */
+  | { pressed: string };
 
 const RANK: Record<Right, number> = { read: 1, reply: 2, manage: 3 };
 
@@ -78,7 +80,8 @@ export const guards: { [K in keyof Api]: 'open' | Check<K> } = {
   newDraft: (asked, access, who) => named(asked.in, access, who),
   saveDraft: (asked, access, who) => { access.must(who, 'reply', { draft: asked.params.id }); named(asked.in, access, who); },
   dropDraft: ({ params }, access, who) => access.must(who, 'reply', { draft: params.id }),
-  send: ({ params }, access, who) => access.must(who, 'reply', { draft: params.id }),
+  // A press whose answer was lost comes again when the draft is on its way already. It gets the same answer.
+  send: ({ params, in: { key } }, access, who) => { if (!access.may(who, 'reply', { pressed: key })) access.must(who, 'reply', { draft: params.id }); },
   outgoing: nothing,
   takeBack: ({ params }, access, who) => access.must(who, 'reply', { outgoing: params.id }),
   settle: ({ params }, access, who) => access.must(who, 'reply', { outgoing: params.id }),
@@ -139,6 +142,7 @@ export function createAccess(store: Store): Access {
   const near = db.prepare<{ person: string }, { id: string }>(`SELECT id FROM mailboxes WHERE person = @person OR (shared = 1 AND id IN (SELECT mailbox FROM access WHERE person = @person)) ORDER BY person <> @person, made_at, id`);
   const draftRow = db.prepare<[string], { person: string; mailbox: string; agent: string | null; edited: number }>('SELECT person, mailbox, agent, edited FROM drafts WHERE id = ? AND sent_at IS NULL');
   const outgoingRow = db.prepare<[string], { person: string; mailbox: string }>('SELECT person, mailbox FROM outgoing WHERE id = ?');
+  const pressedRow = db.prepare<[string, string], { mailbox: string }>('SELECT mailbox FROM outgoing WHERE person = ? AND key = ?');
   const actionRow = db.prepare<[string], { person: string; agent: string | null }>('SELECT person, agent FROM actions WHERE id = ?');
   const actionMailboxes = db.prepare<[string], { mailbox: string }>('SELECT DISTINCT mailbox FROM action_messages WHERE action = ?');
   const agentRow = db.prepare<[string], { person: string }>('SELECT person FROM agents WHERE id = ? AND ended_at IS NULL');
@@ -174,6 +178,7 @@ export function createAccess(store: Store): Access {
         if (right === 'read') return mailbox(who, 'read', out.mailbox);
         return out.person === who.person.id ? mailbox(who, 'reply', out.mailbox) : mailbox(who, 'manage', out.mailbox);
       }
+      if ('pressed' in thing) { const out = pressedRow.get(who.person.id, thing.pressed); return who.is === 'person' && out !== undefined && mailbox(who, right, out.mailbox); }
       if ('action' in thing) {
         const action = actionRow.get(thing.action);
         if (!action || action.person !== who.person.id || (who.is === 'agent' && action.agent !== who.agent)) return false;

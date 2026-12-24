@@ -4,6 +4,7 @@ import { notFound, Refusal, type Deps } from '../http.ts';
 import { SignedOut, SlowDown, type RemoteMessage } from '../providers/provider.ts';
 import type { ReadMail as KeptMail, StoredMessage } from '../store/mailbox.ts';
 import { mailboxOf } from '../store/names.ts';
+import { outgoingWhere } from '../store/outgoing.ts';
 import { readMail, type ReadOptions } from './read.ts';
 
 /** Goes up when reading or cleaning gets better. A message that was kept with a lower number is read again from its bytes when somebody opens it. */
@@ -109,17 +110,7 @@ export function messageFor(deps: Pick<Deps, 'store'>, message: StoredMessage): M
 }
 
 function sentByUs({ store }: Pick<Deps, 'store'>, message: StoredMessage): { outgoing: Outgoing | null; draftedBy: string | null } {
-  if (!message.messageId) return { outgoing: null, draftedBy: null };
-  type Row = { id: string; draft: string; thread: string | null; mailbox: string; state: Outgoing['state']; hold: Outgoing['hold']; kind: Outgoing['kind']; subject: string; goes_at: number; started_at: number | null; settled_at: number | null; copy: Outgoing['copy']; text: string | null; fix: string | null; written_by: string | null };
-  const row = store.db.prepare(`SELECT o.*, d.written_by FROM outgoing o LEFT JOIN drafts d ON d.id = o.draft WHERE o.mailbox = ? AND o.message_id IN (?, ?) ORDER BY o.made_at DESC LIMIT 1`)
-    .get(mailboxOf(message.id), message.messageId, `<${message.messageId}>`) as Row | undefined;
-  if (!row) return { outgoing: null, draftedBy: null };
-  const people = store.db.prepare('SELECT email, name, field, state, text FROM outgoing_people WHERE outgoing = ? ORDER BY field DESC, email').all(row.id) as { email: string; name: string; field: string; state: Outgoing['people'][number]['is']; text: string | null }[];
-  return {
-    draftedBy: row.written_by,
-    outgoing: {
-      id: row.id, draft: row.draft, thread: row.thread, mailbox: row.mailbox, state: row.state, hold: row.hold, kind: row.kind, to: people.filter((one) => one.field === 'to').map(({ name, email }) => ({ name, email })), subject: row.subject,
-      goesAt: row.goes_at, startedAt: row.started_at, settledAt: row.settled_at, people: people.map((one) => ({ email: one.email, is: one.state, text: one.text })), copy: row.copy, text: row.text, fix: row.fix,
-    },
-  };
+  // One Message-ID belongs to one operation. It was written down with its < >.
+  const outgoing = message.messageId ? outgoingWhere(store, 'mailbox = ? AND message_id IN (?, ?) ORDER BY made_at DESC LIMIT 1', mailboxOf(message.id), message.messageId, `<${message.messageId}>`)[0] ?? null : null;
+  return { outgoing, draftedBy: outgoing && ((store.db.prepare('SELECT written_by FROM drafts WHERE id = ?').pluck().get(outgoing.draft) as string | null | undefined) ?? null) };
 }

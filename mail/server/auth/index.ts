@@ -65,7 +65,10 @@ export type Auth = {
   /** What a signed address opens. http.ts has checked it already when the route is called. */
   signed(what: string): SignedThing;
   newKey(): { key: string; hash: string };
+  /** What the person chose, with our own choice for the rest. */
+  settings(person: string): Settings;
 };
+export type Settings = z.infer<typeof Me>['settings'];
 
 const refused = () => new Refusal(401, 'refused', 'Deft no longer lets you in.', 'Ask the owner of your workspace.');
 const again = () => new Refusal(401, 'sign-in-again', 'Your sign-in at Deft has ended. Reading, new mail and scheduled mail wait until you sign in again.', 'Sign in with Deft again. Nothing is lost.');
@@ -367,6 +370,7 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
     },
     signed: (what) => readSigned(what).t,
     newKey() { const key = `ea_${secret()}`; return { key, hash: hash(key) }; },
+    settings: (id) => ({ ...DEFAULTS, ...JSON.parse(byId.get(id)?.settings ?? '{}') as Partial<Settings> }),
 
     signInParts: {
       async start({ browser, alsoFor }, who) {
@@ -427,13 +431,12 @@ type SignInParts = {
   out(who: Who): void;
 };
 
-const DEFAULTS: z.infer<typeof Me>['settings'] = { undoSeconds: 10, pictures: 'ask', theme: 'system', notify: 'needs' };
+const DEFAULTS: Settings = { undoSeconds: 10, pictures: 'ask', theme: 'system', notify: 'needs' };
 
 export const routes = (deps: Deps): Routes<'auth'> => {
   const { config, store, access, events, backup } = deps;
   const { signInParts } = deps.auth as Auth & { signInParts: SignInParts };
-  const row = store.db.prepare<[string], { person: string; picture: string | null; workspace_name: string; settings: string }>('SELECT person, picture, workspace_name, settings FROM people WHERE id = ?');
-  const settings = (person: string) => ({ ...DEFAULTS, ...JSON.parse(row.get(person)!.settings) as Partial<typeof DEFAULTS> });
+  const row = store.db.prepare<[string], { person: string; picture: string | null; workspace_name: string }>('SELECT person, picture, workspace_name FROM people WHERE id = ?');
   return {
     signInStart({ in: given, who }) {
       if (given.way === 'frame') throw new Refusal(409, 'not-yet', 'Deft can not sign you in inside its own page yet.', 'Open Email in its own tab to sign in.');
@@ -447,12 +450,12 @@ export const routes = (deps: Deps): Routes<'auth'> => {
       return {
         person: { id: person, name: who.person.name, email: who.person.email, picture }, workspace: { id: who.person.workspace, name: workspace_name, url: config.deft.url }, role: who.person.role,
         // Read before the rest: what changes meanwhile comes again over the stream.
-        event: events.newest(), server: store.server(), settings: settings(who.person.id),
+        event: events.newest(), server: store.server(), settings: deps.auth.settings(who.person.id),
         mailboxes: mailboxes.map((id) => store.mailboxFor(who.person.id, id)!), labels: mailboxes.flatMap((id) => store.labels(id)),
       };
     },
     settings({ who, in: given }) {
-      const next = { ...settings(who.person.id), ...given };
+      const next = { ...deps.auth.settings(who.person.id), ...given };
       store.db.prepare('UPDATE people SET settings = ? WHERE id = ?').run(JSON.stringify(next), who.person.id);
       return next;
     },

@@ -143,6 +143,16 @@ export function providerSuite(name: string, make: () => Promise<World>): void {
       expect((await find('Move me')).place).toBe('inbox');
     });
 
+    test('puts our own mail into the bin, and brings it back to Sent', async () => {
+      await world.deliver({ subject: 'Ours', from: world.email, place: 'sent', unread: false });
+      const { ref } = await find('Ours');
+      const [binned] = await provider.apply([ref], { place: 'bin' }, signal());
+      expect((await find('Ours')).place).toBe('bin');
+      const [back] = await provider.apply([binned!.newRef ?? ref], { place: 'sent' }, signal());
+      expect(back!.ok).toBe(true);
+      expect((await find('Ours')).place).toBe('sent');
+    });
+
     test('a ref of a mail that is gone never touches another mail', async () => {
       await world.deliver({ subject: 'Gone soon' });
       await world.deliver({ subject: 'Stays' });

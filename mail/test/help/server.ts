@@ -8,6 +8,10 @@ import { FakeMailbox, fakeMailboxes, type FakeOptions } from '../../server/provi
 import { startFakeDeft, type FakeDeft } from '../fake-deft/index.ts';
 import { filesIn, folder } from './store.ts';
 
+/** Waits until something is so. The last answer is given back. */
+export async function until<T>(look: () => T | Promise<T>, why = 'it did not happen', ms = 10_000): Promise<Exclude<T, false | 0 | '' | null | undefined>> {
+  for (const end = Date.now() + ms; ;) { const found = await look(); if (found) return found as Exclude<T, false | 0 | '' | null | undefined>; if (Date.now() > end) throw new Error(why); await new Promise((done) => setTimeout(done, 10)); }
+}
 export type Answered = { status: number; body: any; headers: Headers };
 export type Asking = { params?: Record<string, string>; in?: unknown; server?: string | null; session?: string | null; body?: string | Uint8Array<ArrayBuffer>; headers?: Record<string, string> };
 
@@ -82,12 +86,17 @@ export async function rig(options: Options & { path?: string; deft?: FakeDeft; c
     get running() { return running; }, get deps() { return running.deps; }, get store() { return running.deps.store; },
     /** Our own id of a person by the id Deft has for them. */
     person: (deftPerson: string) => running.deps.store.db.prepare('SELECT id FROM people WHERE person = ?').pluck().get(deftPerson) as string,
-    /** Connects a made-up mailbox, as the part `mailboxes` will. */
+    /** Connects a made-up mailbox. Nothing is fetched yet: `live` begins that. */
     connect(deftPerson: string, email: string, more: Partial<FakeOptions> = {}) {
       const person = running.deps.store.db.prepare('SELECT id, name FROM people WHERE person = ?').get(deftPerson) as { id: string; name: string };
       const box = new FakeMailbox({ email, name: person.name, ...more });
       fakeMailboxes.set(email, box);
       return { box, id: running.deps.store.addMailbox({ person: person.id, kind: 'fake', name: person.name, email, signIn: { box: email } }) };
+    },
+    /** Begins the sync of a mailbox and waits until all of its mail is here. */
+    async live(mailbox: string) {
+      running.deps.inside.emit('mailbox', mailbox);
+      await until(() => { const { health } = running.deps.store.mailbox(mailbox)!; if (health.state === 'signed-out' || health.state === 'trouble') throw new Error(health.text); return health.state === 'live' && running.deps.store.mail(mailbox).state('fill') !== null; }, 'the mailbox did not fill');
     },
     share(mailbox: string, deftPerson: string, may: 'read' | 'reply' | 'manage') {
       const { store } = running.deps;

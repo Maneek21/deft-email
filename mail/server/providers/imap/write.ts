@@ -92,7 +92,7 @@ export async function remove(line: ImapFlow, uids: number[]): Promise<void> {
 /** Where a message must go, or null when it can stay. */
 async function goal(line: ImapFlow, boxes: Boxes, box: Box, change: Change): Promise<Box | null> {
   const { place, addLabels = [], removeLabels = [] } = change;
-  const to = (role: 'inbox' | 'archive' | 'spam' | 'bin' | 'all') => box.role === role ? null : boxFor(line, boxes, role);
+  const to = (role: 'inbox' | 'archive' | 'spam' | 'bin' | 'sent' | 'all') => box.role === role ? null : boxFor(line, boxes, role);
   if (place === 'bin' || place === 'spam') return to(place);
   if (boxes.gmail) return place && box.role !== 'all' ? to(place === 'inbox' ? 'inbox' : 'all') : null;
   const folder = addLabels.at(-1);
@@ -102,7 +102,7 @@ async function goal(line: ImapFlow, boxes: Boxes, box: Box, change: Change): Pro
     return there.path === box.path ? null : there;
   }
   const leaves = box.role === 'folder' && removeLabels.includes(box.path);
-  if (place === 'inbox') return to('inbox');
+  if (place === 'inbox' || place === 'sent') return to(place);
   if (place === 'archive') return box.role === 'folder' && !leaves ? null : to('archive');
   return leaves ? to('inbox') : null;
 }

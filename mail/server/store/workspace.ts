@@ -91,7 +91,7 @@ CREATE TABLE drafts (
   may_have_gone TEXT, asked_to_send TEXT,
   -- Where the provider keeps its copy.
   remote TEXT,
-  -- When it went out. It is kept for a while for the outgoing rows that name it, and shown nowhere.
+  -- When the person pressed Send. From then on the outgoing row speaks for it and it is shown nowhere. Null again when that mail was taken back or refused.
   sent_at INTEGER,
   UNIQUE (person, key)
 ) STRICT;

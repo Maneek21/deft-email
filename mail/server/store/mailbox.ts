@@ -149,8 +149,8 @@ export class MailFile {
     return { ...changed, arrived: [...arrived].map((thread) => this.#standing(thread)).filter((thread) => changed.threads.includes(thread)) };
   }
 
-  /** What the provider says about messages that are here already. A ref that is not here is left out. */
-  change(changes: ({ ref: string } & RemoteState)[]): Changed {
+  /** What the provider says about messages that are here already, or what a person just did to them. What is left out stays as it is. A ref that is not here is passed over. */
+  change(changes: ({ ref: string } & Partial<RemoteState>)[]): Changed {
     return this.db.transaction(() => {
       const touched = new Set<string>();
       for (const change of changes) {
@@ -215,6 +215,8 @@ export class MailFile {
   byMessageId(messageId: string): StoredMessage[] { return (this.#here('SELECT * FROM messages WHERE message_id = ? ORDER BY name').all(messageId) as Row[]).map(stored); }
   /** The messages of a thread, the oldest first. */
   messages(thread: string): StoredMessage[] { return (this.#here('SELECT * FROM messages WHERE thread = ? ORDER BY at, name').all(thread) as Row[]).map(stored); }
+  /** The provider's own id of a thread, when it has one. An answer is sent with it. */
+  threadRef(thread: string): string | null { return (this.#here("SELECT substr(key, 3) AS ref FROM thread_keys WHERE thread = ? AND key LIKE 'r:%' LIMIT 1").get(thread) as { ref: string } | undefined)?.ref ?? null; }
   /** One kept part of a message, unpacked. */
   part<T>(message: string, part: string): T | null {
     const row = this.#here('SELECT b.data FROM bodies b JOIN messages m ON m.id = b.message WHERE m.name = ? AND b.part = ?').get(message, part) as { data: Buffer } | undefined;
@@ -278,10 +280,10 @@ export class MailFile {
   #nextVersion(thread: string): number {
     return Math.max(((this.#here('SELECT version FROM threads WHERE id = ?').get(thread) as { version: number } | undefined)?.version ?? 0) + 1, this.#now());
   }
-  #setState(row: Row, state: RemoteState): boolean {
-    const labels = JSON.stringify(state.labels.map((ref) => labelName(this.mailbox, ref)));
-    if (row.remote_place === state.place && row.unread === Number(state.unread) && row.starred === Number(state.starred) && row.labels === labels) return false;
-    this.#here('UPDATE messages SET remote_place = ?, unread = ?, starred = ?, labels = ? WHERE id = ?').run(state.place, Number(state.unread), Number(state.starred), labels, row.id);
+  #setState(row: Row, state: Partial<RemoteState>): boolean {
+    const labels = state.labels ? JSON.stringify(state.labels.map((ref) => labelName(this.mailbox, ref))) : row.labels, place = state.place ?? row.remote_place, unread = Number(state.unread ?? row.unread), starred = Number(state.starred ?? row.starred);
+    if (row.remote_place === place && row.unread === unread && row.starred === starred && row.labels === labels) return false;
+    this.#here('UPDATE messages SET remote_place = ?, unread = ?, starred = ?, labels = ? WHERE id = ?').run(place, unread, starred, labels, row.id);
     return true;
   }
   #fill(id: number, read: ReadMail, bodyMark: string | null, whole = true): void {
