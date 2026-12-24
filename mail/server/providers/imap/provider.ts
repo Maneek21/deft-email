@@ -2,6 +2,7 @@
 import type { ImapFlow } from 'imapflow';
 import type { Change, ChangeResult, FrozenMail, MailProvider, Ref, RemoteChange, RemoteMessage, SendResult } from '../provider.ts';
 import { SignedOut, SlowDown } from '../provider.ts';
+import { isGoogle } from '../known.ts';
 import { isGmail, readBoxes, readRef, refOf, stateOf, type Boxes } from './boxes.ts';
 import { Lost, looksUntouched, pointNow, readState, scan, sets, Told, untouched, writeState, type Points } from './changes.ts';
 import { dateOf, dropDraft, fileCopy, findSent, saveDraft, type Wanted } from './copies.ts';
@@ -17,7 +18,7 @@ import { apply, Moves } from './write.ts';
 
 export type Settings = {
   email: string; name: string; user: string; password: string; imap: Server; smtp: Server; net: Net;
-  /** Whether the provider puts what we send into Sent by itself. With `maybe` we wait a moment before we do it. Gmail is noticed without it. */
+  /** Whether the provider puts what we send into Sent by itself. With `maybe` we wait a moment before we do it. For a mailbox at Gmail the server for sending decides. */
   filesSent?: 'yes' | 'no' | 'maybe'; gmail?: boolean;
   /** For tests: shorter times. */
   times?: { renew?: number; clock?: number; recheck?: number; silence?: number; back?: number; late?: number; send?: Smtp['waits'] };
@@ -48,7 +49,9 @@ export class ImapProvider implements MailProvider {
   }
   /** Known for certain after the first sign-in, and before it from the name of the server. */
   get can() { return { labels: this.#gmail, searchAll: true }; }
-  get filesSent(): boolean { return this.#gmail || this.#is.filesSent === 'yes'; }
+  get filesSent(): boolean { return this.#files === 'yes'; }
+  /** Gmail's own server files the copy. Another one beside a mailbox at Gmail may, and nobody can say. */
+  get #files() { return this.#gmail ? isGoogle(this.#is.smtp.host) ? 'yes' : 'maybe' : this.#is.filesSent ?? 'no'; }
 
   async check(signal: AbortSignal) {
     await this.#lines.fresh('front'); // a line that is still open says nothing about the password
@@ -210,7 +213,7 @@ export class ImapProvider implements MailProvider {
     if (this.filesSent) return undefined;
     return async (mail, signal) => {
       // The provider may be putting it there itself. We look a few times first, and the line is free in between.
-      const end = this.#is.filesSent === 'maybe' ? Date.now() + (this.#is.times?.late ?? 4000) : 0;
+      const end = this.#files === 'maybe' ? Date.now() + (this.#is.times?.late ?? 4000) : 0;
       while (Date.now() < end) {
         const there = await this.findSent(mail, dateOf(mail), signal);
         if (there.is === 'found') return there.ref;

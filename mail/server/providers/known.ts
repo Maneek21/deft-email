@@ -66,7 +66,7 @@ const microsoft: Known = { ...base, provider: 'Microsoft', way: 'microsoft', app
  * That an address on an own domain signs in with the iCloud address: https://discussions.apple.com/thread/254288371 (seen, said by users only). That Apple does not file what is sent over SMTP: NOT CONFIRMED.
  */
 const icloud = (own: boolean): Known => ({
-  ...base, provider: 'iCloud', way: 'password', servers: { imap: tls('imap.mail.me.com', 993), smtp: { host: 'smtp.mail.me.com', port: 587, tls: 'starttls' } },
+  ...base, provider: 'iCloud', way: 'password', filesSent: 'maybe', servers: { imap: tls('imap.mail.me.com', 993), smtp: { host: 'smtp.mail.me.com', port: 587, tls: 'starttls' } },
   steps: [
     { text: 'Sign in to your Apple Account. Two-factor authentication must be on.', url: 'https://account.apple.com' },
     { text: 'Open “Sign-In and Security”, then “App-Specific Passwords”, and make a new one named Deft Email.', url: 'https://support.apple.com/en-us/102654' },
@@ -121,6 +121,9 @@ const yahoo: Known = {
   ],
 };
 
+/** One of Gmail's own servers for reading or sending. Each has two names. */
+export const isGoogle = (host: string): boolean => /^(imap|smtp)\.(gmail|googlemail)\.com$/.test(host.trim().toLowerCase().replace(/\.$/, ''));
+
 const REGIONS = '(com|eu|in|jp|com\\.au|com\\.cn|sa)';
 function byName(domain: string): Known | null {
   if (/^(gmail|googlemail)\.com$/.test(domain)) return google(false);
@@ -146,7 +149,7 @@ function byMx(hosts: string[]): Known | null {
 }
 /** A server's name tells whose it is, also when somebody else's file named it. */
 function byServer(host: string): Known | null {
-  if (/^imap\.(gmail|googlemail)\.com$/.test(host)) return google(true);
+  if (isGoogle(host)) return google(true);
   if (/(^|\.)(office365|outlook)\.com$/.test(host)) return microsoft;
   return ({ 'imap.mail.me.com': icloud(true), 'imap.fastmail.com': fastmail, 'imap.mail.yahoo.com': yahoo } as Record<string, Known>)[host] ?? null;
 }

@@ -74,7 +74,11 @@ export async function fileCopy(line: ImapFlow, boxes: Boxes, mail: FrozenMail): 
   if (there.is === 'found') return there.ref;
   // Not being able to look is no reason to put a second one there.
   if (there.is === 'cannot-tell') throw new Trouble('refused', 'We could not look into your Sent folder.', 'It is tried again by itself.');
-  return put(line, sent, mail.copy, ['\\Seen'], new Date(at));
+  const ref = await put(line, sent, mail.copy, ['\\Seen'], new Date(at));
+  if (!boxes.gmail) return ref;
+  const now = await findSent(line, boxes, mail, at);
+  if (now.is !== 'found') throw new Trouble('not-shown', 'The copy is in Sent, but your mail server does not show it yet.', 'It is looked for again by itself.');
+  return now.ref;
 }
 
 /** The new copy first, then the old one goes. If the line breaks between the two there are two for a while, never none. */

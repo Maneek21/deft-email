@@ -7,7 +7,7 @@ import { HOST, testNet, until } from './test/rig.ts';
 
 const never = new AbortController().signal, ALL = '[Gmail]/All Mail', BIN = '[Gmail]/Trash', SPAM = '[Gmail]/Spam';
 let gmail: FakeImap, provider: ImapProvider, mirror: Mirror;
-const connect = (times = {}) => new ImapProvider({ email: 'ana@home.example', name: 'Ana', user: 'ana@home.example', password: 'abcdabcdabcdabcd', net: testNet(), times, imap: { host: HOST, port: gmail.port, tls: 'tls' }, smtp: { host: HOST, port: 1, tls: 'tls' } });
+const connect = (times = {}) => new ImapProvider({ email: 'ana@home.example', name: 'Ana', user: 'ana@home.example', password: 'abcdabcdabcdabcd', net: testNet(), times, imap: { host: HOST, port: gmail.port, tls: 'tls' }, smtp: { host: 'smtp.gmail.com', port: 1, tls: 'tls' } });
 beforeEach(async () => { gmail = await fakeImap(['Work', 'Räder', 'Work/Plans']); provider = connect(); mirror = new Mirror(provider); });
 afterEach(async () => { await provider.close(); await gmail.close(); });
 

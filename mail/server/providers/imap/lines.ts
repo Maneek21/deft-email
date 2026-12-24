@@ -17,17 +17,21 @@ export async function openLine(imap: Imap, signal: AbortSignal, options: { silen
   const { server } = imap, addresses = await addressesOf(server.host, imap.net, signal);
   for (const [i, address] of addresses.entries()) {
     const to = target(server, address, imap.net);
-    let line!: ImapFlow;
+    let line!: ImapFlow, opening = true, named = false;
     line = new ImapFlow({
       ...to, ...(to.secure ? {} : { doSTARTTLS: true }), auth: { user: imap.user, pass: imap.password }, qresync: true, disableAutoIdle: true, disableCompression: true, disableIMAP4rev2: true,
       clientInfo: { name: 'Deft Email', version: false, os: false, vendor: false, 'support-url': false }, connectionTimeout: 20_000, greetingTimeout: 20_000,
       socketTimeout: options.silenceMs ?? imap.silenceMs ?? 120_000, maxLiteralSize: 256 * 1024 * 1024, maxResponseSize: 260 * 1024 * 1024, ...(options.renewMs ? { maxIdleTime: options.renewMs } : {}),
-      logger: { debug() {}, info() {}, warn: (entry: { err?: No; dropped?: string[] }) => { if (entry?.err) refusals.set(line, entry.err); else if (entry?.dropped) refusals.set(line, { dropped: entry.dropped }); }, error() {}, isLevelEnabled: (level: string) => level === 'warn' } as never,
+      // Until the line is open we listen to what the server says to ENABLE.
+      logger: { debug: (entry: { src?: string; msg?: string }) => { if (entry?.src === 's' && /^\* ENABLED\b.*\bQRESYNC\b/i.test(entry.msg ?? '')) named = true; }, info() {}, warn: (entry: { err?: No; dropped?: string[] }) => { if (entry?.err) refusals.set(line, entry.err); else if (entry?.dropped) refusals.set(line, { dropped: entry.dropped }); }, error() {}, isLevelEnabled: (level: string) => level === 'warn' || (opening && level === 'debug') } as never,
     });
     line.on('error', () => {}); // the work that was running is told, that is enough
     try {
       await within(60_000, line.connect(), signal, () => line.close());
       if (!line.secureConnection || !line.tls || line.tls.authorized !== true) throw Object.assign(new Error('no TLS'), { tlsFailed: true });
+      opening = false;
+      // The library believes in it also when the server only says OK. Then nobody would tell us what is gone, so we look ourselves.
+      if (!named) line.enabled.delete('QRESYNC');
       return line;
     } catch (error) {
       line.close();
@@ -148,6 +152,8 @@ export async function openBox(line: ImapFlow, path: string, how: { write?: boole
     throw error;
   }
   if (!box) throw Object.assign(new Error('the line broke'), { code: 'NoConnection' });
+  // It counts changes here, whatever it said to ENABLE: STATUS (HIGHESTMODSEQ) and CHANGEDSINCE switch that on by themselves (RFC 7162, 3.1). The library asks this set.
+  if (line.capabilities.has('CONDSTORE') && box.highestModseq && !box.noModseq) line.enabled.add('CONDSTORE');
   if (how.write && box.readOnly) throw new Trouble('read-only', 'Your mail server lets us only read this folder.', 'Change it on the site of your mail provider.');
   // A few servers do not name the next number. Then it is one above the highest.
   const uidNext = box.uidNext ?? (box.exists ? ((await sure(line, () => line.search({ all: true }, { uid: true }))).at(-1) ?? 0) + 1 : 1);

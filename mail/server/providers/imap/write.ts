@@ -6,7 +6,7 @@ import type { FetchMessageObject, ImapFlow } from 'imapflow';
 import type { Change, ChangeResult, Ref } from '../provider.ts';
 import { boxFor, readRef, refOf, stateOf, type Box, type Boxes } from './boxes.ts';
 import { openBox, Shut, sure, type Open } from './lines.ts';
-import { find, LOOK, rowsOf } from './load.ts';
+import { find, LOOK, refusal, rowsOf } from './load.ts';
 import { pack, pieces } from './uids.ts';
 import { Gone, Trouble } from './words.ts';
 
@@ -122,7 +122,7 @@ export async function apply(line: ImapFlow, boxes: Boxes, refs: Ref[], change: C
   for (const ref of waiting) add(ref, moves.follow(ref));
 
   for (const { path, validity, uids } of groups.values()) {
-    const all = [...uids.keys()], tell = (uid: number, ok: boolean, now: Ref, text: string | null) => { for (const ref of uids.get(uid)!) told.set(ref, { ref, newRef: ok && now !== ref ? now : null, ok, text }); };
+    const all = [...uids.keys()], tell = (uid: number, ok: boolean, now: Ref, text: string | null) => { for (const ref of uids.get(uid)!) told.set(ref, { ref, newRef: ok && now && now !== ref ? now : null, ok, text }); };
     const box = boxes.list.find((one) => one.path === path);
     let open: Open;
     try {
@@ -152,7 +152,8 @@ export async function apply(line: ImapFlow, boxes: Boxes, refs: Ref[], change: C
       const store = async (label: string, on: boolean) => mark((row) => has(row, label) !== on, (range) => on ? line.messageFlagsAdd(range, [label], { uid: true, useLabels: true }) : line.messageFlagsRemove(range, [label], { uid: true, useLabels: true }));
       for (const label of change.addLabels ?? []) await store(label, true);
       for (const label of change.removeLabels ?? []) await store(label, false);
-      if (box.role === 'all' && (change.place === 'inbox' || change.place === 'archive')) await store('\\Inbox', change.place === 'inbox');
+      // Our own mail has the label of Sent for good. It goes back there when it leaves the inbox.
+      if (box.role === 'all' && (change.place === 'inbox' || change.place === 'archive' || change.place === 'sent')) await store('\\Inbox', change.place === 'inbox');
     }
     for (const uid of failed.keys()) rows.delete(uid);
 
@@ -163,16 +164,21 @@ export async function apply(line: ImapFlow, boxes: Boxes, refs: Ref[], change: C
         const result = await move(line, boxes, box, open, rows, to, moves);
         now = result.now;
         for (const [uid, text] of result.failed) failed.set(uid, text);
-        // Gmail: from the bin or from spam into the inbox. We name a mail by its place in All Mail, so look there.
-        if (boxes.gmail && to.role === 'inbox') for (const [uid, ref] of now) { const all = await inAllMail(line, boxes, rows.get(uid)!.emailId); if (all) { moves.done(ref, all); now.set(uid, all); } }
       }
     } catch (error) {
       if (!(error instanceof Trouble) || ['line', 'not-reached'].includes(error.code)) throw error;
       for (const uid of rows.keys()) failed.set(uid, error.text);
       now.clear();
     }
-    for (const [uid, ref] of now) {
-      const { flags } = rows.get(uid)!;
+    let patient = true;
+    for (const [uid, there] of now) {
+      const { flags, emailId } = rows.get(uid)!;
+      let ref: Ref | null = there;
+      // Gmail: out of the bin or of spam a mail goes to the inbox, and may still be found by its place there. We name it only by its place in All Mail. When it is not shown there yet it has no name, and the next look finds it.
+      if (boxes.gmail && !boxes.shown.some((one) => one.path === readRef(there).path)) {
+        ref = await inAllMail(line, boxes, emailId, patient).catch((error) => { refusal(error); return null; });
+        if (ref) moves.done(there, ref); else { patient = false; tell(uid, true, '', null); continue; }
+      }
       say(ref, { unread: change.unread ?? !flags!.has('\\Seen'), starred: change.starred ?? flags!.has('\\Flagged') });
       tell(uid, true, ref, null);
     }
@@ -200,11 +206,12 @@ async function finishMoves(line: ImapFlow, boxes: Boxes, refs: Ref[], moves: Mov
   }
 }
 
-export async function inAllMail(line: ImapFlow, boxes: Boxes, emailId: string | undefined): Promise<Ref | null> {
+/** The name of a mail at Gmail: its place in All Mail. */
+export async function inAllMail(line: ImapFlow, boxes: Boxes, emailId: string | undefined, patient = true): Promise<Ref | null> {
   const all = boxes.shown.find((one) => one.role === 'all');
   if (!all || !emailId) return null;
   // Gmail can take a moment to show there what was just moved.
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < (patient ? 4 : 1); i++) {
     if (i) await new Promise((done) => setTimeout(done, 250 * i));
     const open = await openBox(line, all.path, { fresh: true }), [uid] = await find(line, { emailId });
     if (uid) return refOf(all.path, open.validity, uid);

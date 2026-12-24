@@ -10,8 +10,8 @@ import { entire, find, load, LOOK, refusal, rowsOf, type Room } from './load.ts'
 import { readRef, refOf, stateOf, type Box, type Boxes } from './boxes.ts';
 import { pack, pieces, unpack, type Uids } from './uids.ts';
 
-/** `n`: everything below this number was told. `m`: the server's change counter. `k`: all numbers, where we must find out ourselves what is gone. `u`, `s`: unread and starred, without CONDSTORE. `h`: there, but not ours to show. `c`: how many. */
-type Point = { v: string; n: number; c: number; m?: string; k?: string; u?: string; s?: string; h?: string };
+/** `n`: everything below this number was told. `m`: the server's change counter. `k`: all numbers, where we must find out ourselves what is gone. `u`, `s`: unread and starred, without CONDSTORE. `h`: there, but not ours to show. `c`: how many. `t`: when labels were last compared, at Gmail without counting. */
+type Point = { v: string; n: number; c: number; m?: string; t?: number; k?: string; u?: string; s?: string; h?: string };
 export type Points = Record<string, Point>;
 
 export function writeState(points: Points): string {
@@ -67,6 +67,7 @@ const draftsIn = async (line: ImapFlow, boxes: Boxes, box: Box, uid: string) => 
 /** The point where a folder is right now, as if all of it had been told. */
 export async function pointNow(line: ImapFlow, boxes: Boxes, box: Box): Promise<Point> {
   const open = await openBox(line, box.path, { fresh: true }), next = open.uidNext, base = { v: open.validity, n: next, c: open.exists };
+  if (boxes.gmail && !counts(line, open)) Object.assign(base, { t: Date.now() });
   if (!open.exists || next <= 1) return counts(line, open) ? { ...base, m: String(open.highestModseq), ...(line.enabled.has('QRESYNC') ? {} : { k: '' }) } : { ...base, k: '', u: '', s: '' };
   const uid = `1:${next - 1}`;
   if (counts(line, open)) {
@@ -80,13 +81,17 @@ export async function pointNow(line: ImapFlow, boxes: Boxes, box: Box): Promise<
 /** How much one answer may carry: this many new messages, and this much of their text. */
 export type Budget = Room & { messages: number };
 export class Lost extends Error {}
+const HOUR = 3_600_000;
 
 /** What changed in one folder. Stops when the budget is used up: `more` is then true, and the new point says how far it came. */
 export async function scan(line: ImapFlow, boxes: Boxes, box: Box, was: Point | undefined, budget: Budget, told: Told): Promise<{ changes: RemoteChange[]; point: Point; more: boolean; said: ReadonlyMap<number, number> }> {
   const open = await openBox(line, box.path, { fresh: true }), { validity } = open, said = told.of(box.path, validity);
   if (was && was.v !== validity) throw new Lost();
+  // Where Gmail does not count, marks say nothing about labels. So everything is compared once an hour, and after that it can also begin to count.
+  const blind = boxes.gmail && !!was && was.n > 1 && !was.m;
+  if (blind && Date.now() - (was.t ?? 0) >= HOUR) throw new Lost();
   // A server can begin to count between two looks. Then this one is still done the slow way, and the next one by counting.
-  const counted = counts(line, open), counting = counted && (!was || was.n <= 1 || !!was.m), resync = counting && line.enabled.has('QRESYNC');
+  const counted = counts(line, open) && !blind, counting = counted && (!was || was.n <= 1 || !!was.m), resync = counting && line.enabled.has('QRESYNC');
   if (was && was.n > 1 && (counting ? !resync && was.k === undefined : was.u === undefined || was.k === undefined)) throw new Lost();
   const from = was?.n ?? 1, next = Math.max(open.uidNext, from), below = `1:${from - 1}`, changes: RemoteChange[] = [];
   const ref = (uid: number) => refOf(box.path, validity, uid);
@@ -157,6 +162,7 @@ export async function scan(line: ImapFlow, boxes: Boxes, box: Box, was: Point | 
   for (const uid of said.keys()) if (uid >= from && uid < upTo && shown(uid) && !here.has(uid)) changes.push({ is: 'gone', ref: ref(uid) });
   const point: Point = { v: validity, n: upTo, c: open.exists - rest };
   if (counted) point.m = String(open.highestModseq); else Object.assign(point, { u: pack(unread), s: pack(starred) });
+  if (boxes.gmail && !counted) point.t = was?.t ?? Date.now();
   if (known) point.k = pack(known);
   if (hidden.size) point.h = pack(hidden);
   return { changes: [...arrived.map((message): RemoteChange => ({ is: 'new', message })), ...changes], point, more, said: new Map([...said].filter(([uid]) => uid < upTo)) };

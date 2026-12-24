@@ -98,6 +98,13 @@ describe('who is behind an address', () => {
     expect(await signInFor({ kind: 'password', email: 'ana@own.example', password: 'two words', name: ' Ana ' }, out)).toMatchObject({ user: 'ana', password: 'two words', name: 'Ana', gmail: false, filesSent: 'maybe' });
     const servers = { imap: { host: 'mail.inside.example', port: 993, tls: 'tls' as const }, smtp: { host: 'mail.inside.example', port: 465, tls: 'tls' as const }, user: 'ana.k' };
     expect(await signInFor({ kind: 'password', email: 'ana@own.example', password: 'p', servers }, out)).toMatchObject({ user: 'ana.k', imap: servers.imap });
+    // The other name of Gmail's servers is Gmail too.
+    const tls = (host: string, port: number) => ({ host, port, tls: 'tls' as const }), google = { imap: tls('IMAP.googlemail.com', 993), smtp: tls('smtp.googlemail.com', 465) };
+    for (const email of [at('gmail.com'), 'ana@nobody.example']) expect(await signInFor({ kind: 'password', email, password: 'abcd efgh ijkl mnop', servers: google }, out)).toMatchObject({ user: email, password: 'abcdefghijklmnop', gmail: true });
+    // Who files the copy depends on the server that sends.
+    expect(await signInFor({ kind: 'password', email: at('gmail.com'), password: 'p', servers: google }, out)).toMatchObject({ filesSent: 'yes' });
+    expect(await signInFor({ kind: 'password', email: at('gmail.com'), password: 'p', servers: { imap: google.imap, smtp: tls('smtp.host.example', 465) } }, out)).toMatchObject({ gmail: true, filesSent: 'maybe' });
+    expect(await signInFor({ kind: 'password', email: at('icloud.com'), password: 'p' }, out)).toMatchObject({ filesSent: 'maybe' });
     await expect(signInFor({ kind: 'password', email: 'ana@firm.example', password: 'p' }, out)).rejects.toMatchObject({ code: 'microsoft' });
     await expect(signInFor({ kind: 'password', email: 'ana@nobody.example', password: 'p' }, out)).rejects.toMatchObject({ code: 'no-servers' });
   });

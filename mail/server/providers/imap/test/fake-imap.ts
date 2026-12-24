@@ -18,6 +18,10 @@ export type FakeImap = {
   sick: ((letter: Letter, what: string) => 'no' | 'stop' | 'silent' | null) | null;
   /** The marks a folder keeps. */
   flags: string;
+  /** What it names as its abilities, and its answer to ENABLE. Null: only OK. */
+  can: string; enabled: string | null;
+  /** Changes are not counted in this folder (NOMODSEQ). */
+  uncounted: Set<string>;
   add(raw: Buffer, more?: Partial<Pick<Letter, 'area' | 'at' | 'thread'>> & { labels?: string[]; flags?: string[] }): Letter;
   relabel(letter: Letter, change: () => void): void; uid(path: string, letter: Letter): number | undefined; renew(path: string): void; cutAll(): void; close(): Promise<void>;
 };
@@ -68,7 +72,7 @@ export async function fakeImap(labels: string[] = []): Promise<FakeImap> {
     }
   };
   const it: FakeImap = {
-    port: 0, letters, folders, heard: [], live: 0, most: 0, script: null, greeting: null, login: null, slowMs: 0, labelsHidden: false, sick: null, flags: '\\Answered \\Flagged \\Draft \\Deleted \\Seen \\*',
+    port: 0, letters, folders, heard: [], live: 0, most: 0, script: null, greeting: null, login: null, slowMs: 0, labelsHidden: false, sick: null, flags: '\\Answered \\Flagged \\Draft \\Deleted \\Seen \\*', can: CAN, enabled: 'CONDSTORE', uncounted: new Set(),
     add(raw, more = {}) {
       const letter: Letter = { id: String(1700000000000000 + ++ids), thread: more.thread ?? String(1700000000000000 + ids), labels: new Set(more.labels ?? ['\\Inbox']), flags: new Set(more.flags), raw, at: more.at ?? new Date(), area: more.area ?? 'all', modseq: ++modseq };
       letters.push(letter);
@@ -104,7 +108,7 @@ export async function fakeImap(labels: string[] = []): Promise<FakeImap> {
     const run = (heard: Heard): void => {
       const { tag, name, words } = heard, ok = (text = 'done') => say(`${tag} OK ${text}`), no = (text: string) => say(`${tag} NO ${text}`);
       const path = () => { const given = dec(String(words[0])); return given.toUpperCase() === 'INBOX' ? 'INBOX' : given; };
-      if (name === 'CAPABILITY') { say(`* CAPABILITY ${CAN}`); ok(); } else if (name === 'AUTHENTICATE') { sasl = tag; say('+ '); } else if (name === 'LOGIN') { if (it.login) say(`${tag} ${it.login}`); else ok(); } else if (name === 'ID') { say('* ID ("name" "GImap")'); ok(); } else if (name === 'NAMESPACE') { say('* NAMESPACE (("" "/")) NIL NIL'); ok(); } else if (name === 'ENABLE') { say('* ENABLED CONDSTORE'); ok(); } else if (name === 'NOOP') ok(); else if (name === 'LOGOUT') { say('* BYE'); ok(); socket.end(); } else if (name === 'IDLE') { idle = tag; say('+ idling'); } else if (name === 'SUBSCRIBE' || name === 'UNSUBSCRIBE') ok(); else if (name === 'LIST' || name === 'LSUB') {
+      if (name === 'CAPABILITY') { say(`* CAPABILITY ${it.can}`); ok(); } else if (name === 'AUTHENTICATE') { sasl = tag; say('+ '); } else if (name === 'LOGIN') { if (it.login) say(`${tag} ${it.login}`); else ok(); } else if (name === 'ID') { say('* ID ("name" "GImap")'); ok(); } else if (name === 'NAMESPACE') { say('* NAMESPACE (("" "/")) NIL NIL'); ok(); } else if (name === 'ENABLE') { if (it.enabled !== null) say(`* ENABLED ${it.enabled}`.trimEnd()); ok(); } else if (name === 'NOOP') ok(); else if (name === 'LOGOUT') { say('* BYE'); ok(); socket.end(); } else if (name === 'IDLE') { idle = tag; say('+ idling'); } else if (name === 'SUBSCRIBE' || name === 'UNSUBSCRIBE') ok(); else if (name === 'LIST' || name === 'LSUB') {
         const wanted = dec(String(words.filter((one) => typeof one === 'string')[1] ?? '*')).toLowerCase();
         for (const [one, box] of folders) {
           if ((it.labelsHidden && one === ALL) || (wanted !== '*' && wanted !== '%' && one.toLowerCase() !== wanted)) continue;
@@ -118,7 +122,7 @@ export async function fakeImap(labels: string[] = []): Promise<FakeImap> {
         openPath = path();
         if (!open) return no('[NONEXISTENT] Unknown Mailbox');
         say('* FLAGS (\\Answered \\Flagged \\Draft \\Deleted \\Seen)'); say(`* OK [PERMANENTFLAGS (${it.flags})] ok`);
-        say(`* ${open.uids.size} EXISTS`); say(`* OK [UIDVALIDITY ${open.validity}] ok`); say(`* OK [UIDNEXT ${open.next}] ok`); say(`* OK [HIGHESTMODSEQ ${modseq}] ok`);
+        say(`* ${open.uids.size} EXISTS`); say(`* OK [UIDVALIDITY ${open.validity}] ok`); say(`* OK [UIDNEXT ${open.next}] ok`); say(it.uncounted.has(openPath) ? '* OK [NOMODSEQ] not here' : `* OK [HIGHESTMODSEQ ${modseq}] ok`);
         ok(`[READ-${name === 'SELECT' ? 'WRITE' : 'ONLY'}] open`);
       } else if (name === 'CREATE') { if (folders.has(path())) no('[ALREADYEXISTS] Duplicate folder name'); else { folder(path()); ok(); } } else if (name === 'RENAME') {
         const to = dec(String(words[1])), box = folders.get(path());
@@ -136,13 +140,15 @@ export async function fakeImap(labels: string[] = []): Promise<FakeImap> {
         if (verb === 'SEARCH') { say(`* SEARCH ${rows.filter(([uid, one]) => match(words, uid, one)).map(([uid]) => uid).join(' ')}`.trimEnd()); return ok(); }
         const set = String(words[0]), some = rows.filter(([uid]) => inSet(set, uid, top()));
         if (verb === 'FETCH') {
-          const items = heard.line, since = Number(/CHANGEDSINCE (\d+)/.exec(items)?.[1] ?? -1);
+          const items = heard.line, counted = !it.uncounted.has(openPath);
+          if (!counted && /MODSEQ|CHANGEDSINCE/.test(items)) return say(`${tag} BAD not counted here`);
+          const since = Number(/CHANGEDSINCE (\d+)/.exec(items)?.[1] ?? -1);
           let refused = false;
           for (const [uid, one] of some) {
             if (one.modseq <= since) continue;
             const how = it.sick?.(one, items) ?? null;
             if (how) { refused ||= how !== 'silent'; if (how === 'stop') break; continue; }
-            const parts = [`UID ${uid}`, `MODSEQ (${one.modseq})`, `X-GM-MSGID ${one.id}`];
+            const parts = [`UID ${uid}`, ...(counted ? [`MODSEQ (${one.modseq})`] : []), `X-GM-MSGID ${one.id}`];
             if (/\bFLAGS\b/.test(items)) parts.push(`FLAGS (${[...one.flags].join(' ')})`);
             if (items.includes('INTERNALDATE')) parts.push(`INTERNALDATE "${day(one.at)}"`);
             if (items.includes('RFC822.SIZE')) parts.push(`RFC822.SIZE ${one.raw.length}`);
@@ -183,11 +189,11 @@ export async function fakeImap(labels: string[] = []): Promise<FakeImap> {
         } else if (verb === 'EXPUNGE') { for (const [, one] of some) if (one.flags.has('\\Deleted')) { letters.splice(letters.indexOf(one), 1); settle(one); } ok(); } else say(`${tag} BAD ${name}`);
       } else say(`${tag} BAD ${name}`);
     };
-    const status = (path: string, box: Folder) => `* STATUS ${quote(enc(path))} (MESSAGES ${box.uids.size} UIDNEXT ${box.next} UIDVALIDITY ${box.validity} UNSEEN ${[...box.uids.values()].filter((one) => !one.flags.has('\\Seen')).length} HIGHESTMODSEQ ${modseq})`;
+    const status = (path: string, box: Folder) => `* STATUS ${quote(enc(path))} (MESSAGES ${box.uids.size} UIDNEXT ${box.next} UIDVALIDITY ${box.validity} UNSEEN ${[...box.uids.values()].filter((one) => !one.flags.has('\\Seen')).length} HIGHESTMODSEQ ${it.uncounted.has(path) ? 0 : modseq})`;
     const line = async (text: string) => {
       if (it.slowMs) await new Promise((done) => setTimeout(done, it.slowMs));
       if (idle) { if (text === 'DONE') { say(`${idle} OK done`); idle = ''; } return; }
-      if (sasl) { const tag = sasl; sasl = ''; say(`${tag} ${it.login ?? `OK [CAPABILITY ${CAN}] welcome`}`); return; }
+      if (sasl) { const tag = sasl; sasl = ''; say(`${tag} ${it.login ?? `OK [CAPABILITY ${it.can}] welcome`}`); return; }
       it.heard.push(text);
       const words = parse(text), tag = String(words.shift()), first = String(words.shift()).toUpperCase(), name = first === 'UID' ? `UID ${String(words.shift()).toUpperCase()}` : first;
       const heard: Heard = { tag, name, line: text, words, say, cut };
