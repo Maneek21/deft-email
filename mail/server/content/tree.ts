@@ -24,7 +24,7 @@ export function readHtml(html: string, until = Infinity): Page {
     onopentag(tag, attrs) {
       if (cut) return;
       if (silent || SILENT.has(tag)) { silent++; return; }
-      if (tag === 'style') { styling = true; return; }
+      if (tag === 'style') { styling = !full(); return; }
       if (tag === 'body' || tag === 'html') { for (const [name, value] of Object.entries(attrs)) if (tag === 'body' || name === 'dir' || name === 'lang') root.attrs[name] ??= value; return; }
       if (tag === 'head' || full()) return;
       // Deeper ones are left out, their words stay. A mail that goes on and on into the deep is stopped.

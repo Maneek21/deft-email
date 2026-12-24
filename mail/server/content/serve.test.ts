@@ -4,18 +4,19 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { rig, type Page, type Rig } from '../../test/help/server.ts';
+import { rig, until, type Page, type Rig } from '../../test/help/server.ts';
 import { filePart, routes } from './index.ts';
 import { Pictures } from './outside.ts';
-import { FORM, messageFor, readForStore, readOptionsFor, type View } from './serve.ts';
+import { FORM, readForStore, type View } from './kept.ts';
+import { messageFor, readOptionsFor } from './serve.ts';
 import { buildMail, messageIdFor } from './build.ts';
 import { readFile, readMail } from './read.ts';
 
 const mailFile = (name: string) => readFileSync(join(import.meta.dirname, 'test/mails', `${name}.eml`));
 const png = readFile(mailFile('body-inline-picture'), 'p1-1-2')!.bytes;
-let world: Server, port = '', one: Rig, maya: Page, box: ReturnType<Rig['connect']>, asked: string[] = [];
+let world: Server, port = '', one: Rig, maya: Page, box: ReturnType<Rig['connect']>, asked: string[] = [], waiting = false;
 beforeAll(async () => {
-  world = createServer((ask, say) => { asked.push(ask.url!); if (ask.url === '/logo.png') say.end(png); else say.writeHead(404).end(); });
+  world = createServer((ask, say) => { asked.push(ask.url!); if (ask.url === '/logo.png') say.end(png); else if (ask.url === '/never.png') { waiting = true; say.on('close', () => { waiting = false; }); } else say.writeHead(404).end(); });
   await new Promise<void>((go) => world.listen(0, '127.0.0.1', go));
   port = String((world.address() as AddressInfo).port);
   const pictures = new Pictures({ allowed: () => true, ports: new Set(['', port]), lookup: (_host, done) => done(null, [{ address: '127.0.0.1', family: 4 }]) });
@@ -79,6 +80,16 @@ test('pictures from outside come only when the person asks, through our server, 
   expect((await open(pictures['1'].replace(/\.(.)/, (_all: string, first: string) => `.${first === 'A' ? 'B' : 'A'}`))).status).toBe(404);
 });
 
+test('a picture that the page no longer waits for is not fetched on', async () => {
+  const id = await arrive(Buffer.from(`From: pat@a.example\r\nMessage-ID: <never@a.example>\r\nContent-Type: text/html\r\n\r\n<img src="http://pic.example:${port}/never.png">`));
+  const { pictures } = (await maya.ask('addresses', { params: { id }, in: { outside: true } })).body, stop = new AbortController();
+  const answer = fetch(`${one.running.url}${pictures['1']}`, { signal: stop.signal }).catch(() => 'left');
+  await until(() => waiting, 'the picture was not asked for');
+  stop.abort();
+  expect(await answer).toBe('left');
+  await until(() => !waiting, 'it is still fetched');
+});
+
 test('what can run is only ever saved', async () => {
   const id = await arrive(mailFile('file-says-png-is-svg'));
   const { show, save } = (await maya.ask('file', { params: { id, file: 'p1-2' } })).body;
@@ -115,6 +126,28 @@ test('a mail that an older reader read is read again', async () => {
   file.setPart(id, 'view', { ...file.part<View>(id, 'view'), form: FORM - 1, html: 'old' });
   expect((await maya.ask('message', { params: { id } })).body.html).toContain('shall we have lunch');
   expect(file.part<View>(id, 'view')!.form).toBe(FORM);
+});
+
+test('its files are renewed too, and a whole thread looks at each of its mails', async () => {
+  const id = await arrive(mailFile('invite-request')), file = one.store.mail(box.id), thread = file.message(id)!.thread;
+  const older = () => {
+    file.setPart(id, 'view', { ...file.part<View>(id, 'view'), form: FORM - 1, html: 'old' });
+    file.db.prepare("UPDATE messages SET head = json_set(head, '$.files', json('[]')) WHERE name = ?").run(id);
+    file.refresh([thread]);
+    expect([file.message(id)!.files, file.row(thread)!.files]).toEqual([[], 0]);
+  };
+  older();
+  const { body } = await maya.ask('thread', { params: { id: thread } });
+  expect([body.messages[0].html.includes('You are invited.'), body.messages[0].files.map((one: { name: string }) => one.name), body.files]).toEqual([true, ['invite.ics'], 1]);
+  expect(file.part<View>(id, 'view')!.form).toBe(FORM);
+  older();
+  expect((await maya.ask('threadsById', { in: { ids: [thread] } })).body.threads[0].messages[0].files).toHaveLength(1);
+  // A mail that cannot be had now is shown as it is here.
+  older();
+  file.db.prepare("DELETE FROM bodies WHERE part = 'raw' AND message = (SELECT id FROM messages WHERE name = ?)").run(id);
+  box.box.behaviour.signedOut = true;
+  expect((await maya.ask('thread', { params: { id: thread } })).body.messages[0].html).toBe('old');
+  box.box.behaviour.signedOut = false;
 });
 
 test('a large mail keeps no bytes here: its file comes from the provider, once for many questions', async () => {

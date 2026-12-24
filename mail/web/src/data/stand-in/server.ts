@@ -66,7 +66,7 @@ export class StandIn {
   private filedAt = new Map<string, number>();
   /** The address that was asked about last, and who went to the page of a provider. */
   private asked = '';
-  private away = new Map<string, { browser: string; email: string; again: string | null }>();
+  private atProvider = new Map<string, { browser: string; email: string; again: string | null }>();
   private tryPassword(password: string) { if (password === 'wrong') throw new Refuse(400, 'signed-out', 'The mail server did not take this password.', 'Many providers ask you to make one just for apps.'); }
   /** A new mailbox. The first one brings the made-up mail with it, a little at a time. */
   private bring(email: string): Mailbox {
@@ -402,20 +402,20 @@ export class StandIn {
       return { provider: host, way: 'password', alsoPassword: false, steps: [{ text: 'Use the password of your mailbox. If your mail provider has app passwords, make one and use that.', url: null }], servers: { imap: `imap.${host}`, smtp: `smtp.${host}` } };
     },
     connect: (_, how) => {
-      if (how.kind !== 'password') { const url = new URL(this.options.home ?? 'https://email.example/'), state = this.id('their-state'); url.searchParams.set('code', this.id('their-code')); url.searchParams.set('state', state); this.away.set(state, { browser: how.browser, email: this.asked, again: null }); return { goTo: url.href }; }
+      if (how.kind !== 'password') { const url = new URL(this.options.home ?? 'https://email.example/'), state = this.id('their-state'); url.searchParams.set('code', this.id('their-code')); url.searchParams.set('state', state); this.atProvider.set(state, { browser: how.browser, email: this.asked, again: null }); return { goTo: url.href }; }
       this.tryPassword(how.password);
       return { mailbox: this.bring(how.email) };
     },
     connectFinish: (_, { state, browser }) => {
-      const one = this.away.get(state);
-      this.away.delete(state);
+      const one = this.atProvider.get(state);
+      this.atProvider.delete(state);
       if (!one || one.browser !== browser) throw new Refuse(400, 'used', 'This sign-in is over.', 'Start again.');
       if (!one.again) return { mailbox: this.bring(one.email) };
       this.setHealth(one.again, { state: 'live', checkedAt: this.now() });
       return { mailbox: this.box(one.again) };
     },
     reconnect: ({ id }, how) => {
-      if (how.kind !== 'password') { const url = new URL(this.options.home ?? 'https://email.example/'), state = this.id('their-state'); url.searchParams.set('code', this.id('their-code')); url.searchParams.set('state', state); this.away.set(state, { browser: how.browser, email: '', again: id! }); return { goTo: url.href }; }
+      if (how.kind !== 'password') { const url = new URL(this.options.home ?? 'https://email.example/'), state = this.id('their-state'); url.searchParams.set('code', this.id('their-code')); url.searchParams.set('state', state); this.atProvider.set(state, { browser: how.browser, email: '', again: id! }); return { goTo: url.href }; }
       this.tryPassword(how.password);
       this.setHealth(id!, { state: 'live', checkedAt: this.now() });
       return { mailbox: this.box(id!) };

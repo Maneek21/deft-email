@@ -1,4 +1,6 @@
 /** Styles of a mail: only looks stay. Nothing in them can load, cover, move or run anything. */
+import { strip } from './ends.ts';
+import type { El } from './tree.ts';
 
 /** Gives back the marker for a picture from outside, or null when it is not wanted. */
 export type Picture = (address: string) => string | null;
@@ -74,7 +76,7 @@ function cleanValue(name: string, raw: string, picture: Picture): string | null 
       if (!PICTURED.has(name)) return null;
       let fine = true;
       const made = new Set<string>();
-      value = value.replace(/url\s*\(\s*(?:"([^"]*)"|'([^']*)'|([^)"']*))\s*\)/gi, (_all, a?: string, b?: string, c?: string) => {
+      value = value.replace(/url\s*\(\s*(?:"([^"]*)"|'([^']*)'|([^()"']*))\s*\)/gi, (_all, a?: string, b?: string, c?: string) => {
         const marker = picture((a ?? b ?? c ?? '').trim());
         if (marker === null) { fine = false; return ''; }
         const safe = `url(${marker.replace(/[()'"\\\s]/g, (letter) => `%${letter.charCodeAt(0).toString(16)}`)})`;
@@ -82,16 +84,17 @@ function cleanValue(name: string, raw: string, picture: Picture): string | null 
         return safe;
       });
       if ((value.match(/url\s*\(/gi)?.length ?? 0) !== (value.match(/url\([^()\s]*\)/g) ?? []).filter((one) => made.has(one)).length) return null;
-      if (!fine) { value = value.replace(/\s+/g, ' ').replace(/^[\s,]+|[\s,]+$/g, ''); if (value === '' || name === 'background-image') return null; }
+      if (!fine) { value = strip(value.replace(/\s+/g, ' '), ','); if (value === '' || name === 'background-image') return null; }
     }
-    for (const found of value.matchAll(/([\w-]*)\s*\(/g)) if (!FUNCTIONS.has(found[1]!.toLowerCase())) return null;
+    for (const found of value.matchAll(/(?<![\w-])([\w-]*)\s*\(/g)) if (!FUNCTIONS.has(found[1]!.toLowerCase())) return null;
   }
   const quotes = value.match(/["']/g);
   if (quotes && (quotes.filter((one) => one === '"').length % 2 || quotes.filter((one) => one === "'").length % 2)) return null;
   // Sizes that depend on the height of the window would make the frame grow without end. Giant ones only hide things.
-  if (/\d(?:\.\d+)?(?:[sld]?v(?:h|min|max|b))\b/i.test(value) || /\d{5,}(?:\.\d+)?(?:px|pt|em|rem|ex|ch|in|cm|mm|pc|%)/i.test(value)) return null;
+  if (/\d(?:\.\d+)?(?:[sld]?v(?:h|min|max|b))\b/i.test(value) || /(?<!\d)\d{5,}(?:\.\d+)?(?:px|pt|em|rem|ex|ch|in|cm|mm|pc|%)/i.test(value)) return null;
   if (name.startsWith('margin') && /(^|\s)-\s*[\d.]/.test(value)) return null;
   if (name === 'color' && /^(windowtext|inherit|initial|unset)(\s*!\s*important)?$/i.test(value)) return null;
+  if (name === 'unicode-bidi' && /override/i.test(value)) return null;
   if (name === 'display' && !/^(none|block|inline|inline-block|table|table-[a-z-]+|inline-table|flex|inline-flex|grid|inline-grid|list-item|contents|flow-root)(\s*!\s*important)?$/i.test(value)) return null;
   return value;
 }
@@ -111,6 +114,22 @@ export function isHidden(looks: Look[]): boolean {
     if (name === 'overflow' && value === 'hidden' && looks.some(([other, size]) => (other === 'max-height' || other === 'height') && /^0(px|pt|em)?(\s*!\s*important)?$/i.test(size))) return true;
   }
   return still && looks.some(([name]) => name === 'overflow');
+}
+
+const hiddenStyles = new Map<string, boolean>();
+/** Text the sender made invisible. Nobody reads it here: not a person, not the search, not an agent. */
+export function hidden(el: El, names?: Set<string>): boolean {
+  if (el.attrs.hidden !== undefined) return true;
+  if (names?.size && !/display\s*:\s*(?!none)/i.test(el.attrs.style ?? '') && (names.has(`#${el.attr('id')}`) || el.classes().some((name) => names.has(`.${name}`)))) return true;
+  const style = el.attrs.style;
+  if (!style || !/none|hidden|collapse|opacity|font-size|hide/i.test(style)) return false;
+  let is = hiddenStyles.get(style);
+  if (is === undefined) {
+    is = /mso-hide\s*:\s*all/i.test(style) || isHidden(cleanLooks(style, () => null));
+    if (hiddenStyles.size > 2000) hiddenStyles.clear();
+    hiddenStyles.set(style, is);
+  }
+  return is;
 }
 
 /** The classes and ids that a sheet hides outright: `.pre`, `span.pre`, `#pre`. Rules for special windows do not count. */
@@ -137,10 +156,11 @@ export function cleanSheet(css: string, picture: Picture, nested = false): strin
     const inside = text.slice(open + 1, close);
     at = close + 1;
     if (head.startsWith('@')) {
-      const media = /^@media\s+([\w\s():,.<>=/-]{1,500})$/i.exec(head);
-      if (!media || nested || /prefers-|[<]/i.test(media[1]!)) continue;
+      // A question about the height of the window has no good answer: the frame grows with its mail, and the two would push each other for ever.
+      const media = /^@media\s+([\w\s():,.<>=/-]{1,500})$/i.exec(head)?.[1]!.split(',').map((one) => one.trim()).filter((one) => one && !/prefers-|<|orientation|aspect-ratio|(?<!device-)\bheight|block-size|\d[sld]?v(?:h|b|min|max)\b/i.test(one)).join(', ');
+      if (!media || nested) continue;
       const rules = cleanSheet(inside, picture, true);
-      if (rules) out += `@media ${media[1]!.trim()}{${rules}}`;
+      if (rules) out += `@media ${media}{${rules}}`;
       continue;
     }
     if (inside.includes('{')) continue;

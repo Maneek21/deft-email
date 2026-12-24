@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { Attachment } from '../../shared/types.ts';
 import { buildMail, CannotBuild, messageIdFor, plainDraft, referencesFor, type MailToBuild } from './build.ts';
 import { safeName } from './files.ts';
-import { readFile, readMail } from './read.ts';
+import { readFile, readForQuote, readMail } from './read.ts';
 import { subjectFor, tidySubject } from './subject.ts';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -129,11 +129,14 @@ test('a mail that is passed on has its files, and the person can take one out', 
 
 test('a mail inside a mail comes out as it went in', async () => {
   const inner = Buffer.from('From: a@a.example\r\nSubject: x\r\n\r\nHello\r\n'), wild = Buffer.from('From: a@a.example\nSubject: \xfc\n\nHello\n', 'latin1');
-  for (const bytes of [inner, wild]) {
+  // A bare line end at the very start or the very end has nothing beside it that shows it.
+  const [first, last] = [Buffer.concat([Buffer.from('\n'), inner]), Buffer.concat([inner, Buffer.from('\r')])];
+  for (const bytes of [inner, wild, first, last]) {
     const built = await buildMail(mail({ files: [file('m', 'old.eml', 'message/rfc822', bytes.length)] }, { files: [{ id: 'm', name: 'old.eml', type: 'message/rfc822', bytes }] }));
     safeForSmtp(built.wire);
     const back = readMail(built.wire);
     expect(readFile(built.wire, back.files[0]!.id)!.bytes.equals(bytes)).toBe(true);
+    expect(/Content-Type: message\/rfc822/.test(built.wire.toString('latin1'))).toBe(bytes === inner);
   }
 });
 
@@ -156,11 +159,79 @@ test('nothing a person types can add a line to the head', async () => {
 });
 
 test('it says what is wrong in words', async () => {
-  const code = (promise: Promise<unknown>) => promise.then(() => 'built', (error: unknown) => error instanceof CannotBuild ? error.code : String(error));
   expect(await code(buildMail(mail({ to: [] })))).toBe('no-people');
   for (const email of ['sam', 'sam@', 'sam@b example', 'sam@b.example\r\nBcc: x@x.example', '<sam@b.example>', 'a@b@c']) expect(await code(buildMail(mail({ to: [{ name: '', email }] })))).toBe('bad-address');
   expect(await code(buildMail(mail({ files: [file('gone', 'a.pdf', 'application/pdf', 1)] })))).toBe('file-gone');
   expect(await code(buildMail(mail({ files: [file('big', 'a.bin', '', 1)] }, { files: [{ id: 'big', name: 'a.bin', type: '', bytes: Buffer.alloc(28 * 1024 * 1024, 1) }] })))).toBe('mail-too-big');
+});
+
+const code = (promise: Promise<unknown>) => promise.then(() => 'built', (error: unknown) => error instanceof CannotBuild ? error.code : String(error));
+describe('nothing of what we send gets lost in silence', () => {
+  test('a draft or a signature that is too long for the reader is refused', async () => {
+    const long = '<i></i>'.repeat(130_000), deep = '<div>'.repeat(2500);
+    for (const html of [`${long}The end`, `${deep}The end`]) expect(await code(buildMail(mail({ html })))).toBe('too-long');
+    expect(await code(buildMail(mail({ signature: true }, { signature: `${long}The end` })))).toBe('too-long');
+    // Deep, but not too deep: every word is there.
+    expect(readMail((await buildMail(mail({ html: `${'<div>'.repeat(300)}The end` }))).wire).text).toBe('The end');
+  });
+  test('a forwarded mail that is too long for the text goes along whole, and the text says so', async () => {
+    const long = old('', `${'A long line of words.\r\n'.repeat(90_000)}The very end.`), before = Buffer.from(long);
+    const built = await buildMail(mail({ mode: 'forward', html: '<div>For you.</div>' }, { answers: long })), back = readMail(built.wire);
+    expect(back.text).toMatch(/^For you\.[^]*From: Sam Roe <sam@b\.example>[^]*Subject: Plans\nTo: pat@a\.example\n\nThis mail is too long to stand here whole\. All of it is in the file “Plans\.eml”\.\n\nA long line of words\./);
+    expect(back.text).not.toContain('The very end.');
+    expect((await PostalMime.parse(built.wire)).text).toContain('All of it is in the file “Plans.eml”.');
+    expect(back.files.map((one) => [one.name, one.type])).toEqual([['Plans.eml', 'message/rfc822']]);
+    expect(readFile(built.wire, back.files[0]!.id)!.bytes.equals(before)).toBe(true);
+    expect(built.wire.toString()).toMatch(/Content-Type: message\/rfc822/);
+    // One that fits stands in the text and brings no file.
+    expect(readMail((await buildMail(mail({ mode: 'forward' }, { answers: old() }))).wire).files).toEqual([]);
+  });
+  test('an answer to a mail that is too long says that a part of it is left out', async () => {
+    const built = await buildMail(mail({ mode: 'reply' }, { answers: old('', `${'A long line of words.\r\n'.repeat(90_000)}The very end.`) }));
+    expect((await PostalMime.parse(built.wire)).text).toMatch(/> A long line of words\.\n[^]*> \[The rest of this mail is left out, because it is too long\.\]\s*$/);
+    expect(readMail(built.wire).quoted).toContain('The rest of this mail is left out');
+  });
+  test('a picture whose bytes are gone is refused like a file', async () => {
+    const html = '<p>Look</p><img src="mail-file:pic1">';
+    expect(await code(buildMail(mail({ html, files: [file('pic1', 'photo.png', 'image/png', 9, true)] })))).toBe('file-gone');
+    expect(await code(buildMail(mail({ html })))).toBe('file-gone');
+    expect(await code(buildMail(mail({ html: '<table background="mail-file:pic1"><tr><td>x</td></tr></table>' })))).toBe('file-gone');
+    await expect(buildMail(mail({ html, files: [file('pic1', 'photo.png', 'image/png', 9, true)] }))).rejects.toMatchObject({ text: expect.stringContaining('photo.png') });
+  });
+});
+
+describe('the text part', () => {
+  const plain = async (one: MailToBuild) => (await PostalMime.parse((await buildMail(one)).wire)).text!.replace(/\n$/, '');
+  test('of a mail we write ourselves is its own text', async () => {
+    const text = 'Pat will come:  Team lunch\n\n  1. https://a.example/x\n> not a quote\n<pat@a.example>';
+    expect(await plain({ ...mail({}), draft: plainDraft(sam, 'Accepted', text) })).toBe(text);
+  });
+  test('of a plain signature is its own text, and an address in < > does not make it HTML', async () => {
+    const signature = 'Pat <pat@a.example>\nA Company\n  +49 30 1234', built = await buildMail(mail({ signature: true }, { signature }));
+    expect(await plain(mail({ signature: true }, { signature }))).toBe(`Hello\n\n-- \n${signature}`);
+    expect(readMail(built.wire).text).toBe(`Hello\n\n${signature}`);
+    for (const one of ['Pat <b@a.example>', 'a < b > c', '<3 Pat', 'Pat <https://a.example/>']) expect([one, await plain(mail({ signature: true }, { signature: one }))]).toEqual([one, `Hello\n\n-- \n${one}`]);
+    for (const [html, text] of [['<b>Pat</b><br>A', 'Pat\nA'], ['Pat<br/>A', 'Pat\nA'], ['<div class="x">Pat</div>', 'Pat']]) expect([html, await plain(mail({ signature: true }, { signature: html }))]).toEqual([html, `Hello\n\n-- \n${text}`]);
+  });
+});
+
+test('only files that stand in an address go along, not ones that are named in words', async () => {
+  const files = ['a', 'b', 'c', 'd'].map((id) => ({ id, name: `${id}.png`, type: 'image/png', bytes: png })), html = '<p title="url(mail-file:a)">See url(mail-file:b) and src="mail-file:b"</p><img alt="mail-file:a" src="mail-file:c"><div style="background-image:url(mail-file:d)">x</div>';
+  const built = await buildMail(mail({ html }, { files })), back = readMail(built.wire);
+  expect(back.files.map((one) => one.name)).toEqual(['c.png', 'd.png']);
+  expect(built.wire.toString()).toMatch(/background-image:url\(cid:d\./);
+  expect(back.text).toContain('See url(mail-file:b) and src="mail-file:b"');
+  expect(back.html).toContain('title="url(mail-file:a)"');
+  // The same in the older mail that goes along.
+  const quoted = await buildMail(mail({ mode: 'reply' }, { answers: Buffer.from(mails('body-inline-picture').toString('latin1').replace('Look:', 'Look: url(mail-file:p1-2)'), 'latin1') }));
+  expect(readMail(quoted.wire).files.map((one) => one.name)).toEqual(['photo.png']);
+  expect(readMail(quoted.wire).quoted).toContain('url(mail-file:p1-2)');
+});
+
+test('a forwarded mail stays in its thread', async () => {
+  const back = readMail((await buildMail(mail({ mode: 'forward' }, { answers: old('References: <first@b.example>\r\n') }))).wire);
+  expect([back.inReplyTo, back.references]).toEqual([['<last@b.example>'], ['<first@b.example>', '<last@b.example>']]);
+  expect(readForQuote(old()).short).toBe(false);
 });
 
 test('what we send is cleaned too', async () => {

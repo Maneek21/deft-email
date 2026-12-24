@@ -5,7 +5,8 @@
 import type { Address, Attachment, Message } from '../../shared/types.ts';
 import { readAddresses } from './addresses.ts';
 import { decodeBytes, wellFormed } from './charset.ts';
-import { hiddenNames } from './css.ts';
+import { hidden, hiddenNames } from './css.ts';
+import { strip, TURNED } from './ends.ts';
 import { namesApart, SHOWN, safeName, typeOf } from './files.ts';
 import { Headers, cleanLine, readHeaders } from './headers.ts';
 import { Cleaner } from './html.ts';
@@ -48,12 +49,13 @@ export type ReadOptions = {
 export const OPERATION_HEADER = 'x-deft-mail-operation';
 export const DRAFT_HEADER = 'x-deft-mail-draft';
 
-type FileSource = { id: string; name: string | null; type: string; cid: string | null; location: string | null; bytes: (limit?: number) => Buffer; size: () => number };
+type FileSource = { id: string; name: string | null; type: string; calendar?: 'named' | 'unnamed'; cid: string | null; location: string | null; bytes: (limit?: number) => Buffer; size: () => number };
 type Piece = { html: boolean; text: string };
-/** `room` is how many bytes of text may still be read. */
-type Found = { room: number; pieces: Piece[]; files: FileSource[]; calendars: { text: string; method: string | null }[]; notes: string[]; plain: Piece[] };
+/** `room` is how many bytes of text may still be read. `named` are parts that can be read but look like files: they have a name and stand `inline`. */
+type Found = { room: number; named: Part[]; pieces: Piece[]; files: FileSource[]; calendars: { text: string; method: string | null }[]; notes: string[]; plain: Piece[] };
 
 const NOTE = {
+  unread: 'This mail could not be read. Save the original to see what is in it.',
   long: 'A part of this mail is not shown, because it is too long or broken. Save the original to read all of it.',
   sealed: 'This mail is locked with a key (encrypted). It can only be opened with that key, in the program that has it.',
   closed: 'This mail is packed with a signature (S/MIME) in a way that cannot be opened here. The program of the sender, or Outlook, can open the file.',
@@ -76,35 +78,21 @@ function read(raw: Uint8Array, options: ReadOptions, level: number): ReadMail {
     if (inner) pieces = [insideMail(inner, level + 1)];
   }
 
-  const subject = headers.text('subject').slice(0, LIMITS.subject);
-  const files = found.files.slice(0, LIMITS.files);
+  const subject = headers.text('subject').slice(0, LIMITS.subject), files = found.files.slice(0, LIMITS.files);
   const file = finder(files);
   let cleaner = new Cleaner({ file, until });
-  let html = '', quoted: string | null = null, text = '', trees = false;
+  let html = '', quoted: string | null = null, text = '';
 
-  if (pieces.some((piece) => piece.html)) {
-    const whole = new El('body');
-    const styles: string[] = [];
-    for (const piece of pieces) {
-      const page = readHtml(piece.html ? piece.text : textToHtml(piece.text), until);
-      cut ||= page.cut;
-      styles.push(...page.styles);
-      if (pieces.length === 1) { whole.attrs = page.root.attrs; whole.kids = page.root.kids; for (const kid of whole.kids) if (typeof kid !== 'string') kid.parent = whole; }
-      else { page.root.tag = 'div'; whole.add(page.root); }
-    }
-    const unseen = { hidden: hiddenNames(styles.join('')) }, words = textOf(whole, unseen);
-    if (words || hasPicture(whole) || !found.plain.length) {
-      trees = true;
-      if (styles.length) cleaner = new Cleaner({ file, until }, styles);
-      const parted = partHtml(whole, subject);
-      html = cleaner.clean(parted.fresh);
-      quoted = parted.quoted ? cleaner.clean(parted.quoted) : null;
-      text = parted.quoted ? textOf(parted.fresh, unseen) : words;
-      cut ||= cleaner.cut;
-    } else pieces = found.plain;
-  }
-  if (!trees) {
-    const parted = partText(pieces.map((piece) => piece.text).join('\n\n').trim(), subject);
+  const tree = treeOf(pieces, found.plain, file, until);
+  if (tree) {
+    cleaner = new Cleaner({ file, until }, tree.styles, tree.hidden);
+    const parted = partHtml(tree.root, subject);
+    html = cleaner.clean(parted.fresh);
+    quoted = parted.quoted ? cleaner.clean(parted.quoted) : null;
+    text = parted.quoted ? textOf(parted.fresh, tree) : tree.words;
+    cut ||= tree.cut || cleaner.cut;
+  } else {
+    const parted = partText(plainOf(pieces, found.plain), subject);
     html = textToHtml(parted.fresh);
     quoted = parted.quoted === null ? null : textToHtml(parted.quoted);
     text = parted.fresh;
@@ -116,33 +104,70 @@ function read(raw: Uint8Array, options: ReadOptions, level: number): ReadMail {
   const names = namesApart(files.map((file) => nameOf(file)));
   const attachments: Attachment[] = files.map((file, i) => ({ id: file.id, name: names[i]!, type: typeOf(names[i]!, file.type, file.bytes(4096)), size: file.size(), inline: cleaner.shown.has(file.id) }));
 
-  const from = readAddresses(headers.get('from'))[0] ?? readAddresses(headers.get('sender'))[0] ?? { name: '', email: (headers.get('return-path') ?? '').replace(/[<>\s]/g, '').slice(0, 320) };
-  const [to, cc, bcc, replyTo] = ['to', 'cc', 'bcc', 'reply-to'].map((name) => readAddresses(headers.all(name).join(', '))) as [Address[], Address[], Address[], Address[]];
-  const out = wayOut(headers);
-  const invite = firstInvite(found.calendars, options);
-  const precedence = (headers.get('precedence') ?? '').toLowerCase(), auto = (headers.get('auto-submitted') ?? 'no').toLowerCase();
+  const head = readHead(headers, options), invite = firstInvite(found.calendars, options);
   return {
-    from, to, cc, bcc, replyTo, subject,
-    html, quoted, text: wellFormed(text),
-    snippet: snippet(text) || snippet(notes[0] ?? '') || (invite ? invite.title : '') || attachments.filter((file) => !file.inline).map((file) => file.name).join(', ').slice(0, LIMITS.snippet),
-    files: attachments, invite: invite && plainInvite(invite), pictures: cleaner.outside.length, outside: cleaner.outside,
-    unsubscribe: out && { way: out.way, to: out.to }, warning: senderWarning({ headers, from, replyTo, to, cc }, { receiver: options.receiver }),
+    ...head, html, quoted, text: wellFormed(text),
+    snippet: snippet(text) || snippet(notes[0] ?? '') || (invite ? snippet(invite.title) || invite.title.slice(0, LIMITS.snippet).toWellFormed() : '') || attachments.filter((file) => !file.inline).map((file) => file.name).join(', ').slice(0, LIMITS.snippet),
+    files: attachments, invite: invite && plainInvite(invite), pictures: cleaner.outside.length, outside: cleaner.outside, cut,
+  };
+}
+
+type Tree = { root: El; styles: string[]; /** What the sheet hides. */ hidden: Set<string>; words: string; cut: boolean };
+/** The text of a mail as one tree. Null when it is plain text, and also when its HTML says nothing and a plain text beside it does. */
+function treeOf(pieces: Piece[], plain: Piece[], file: (address: string) => string | null, until: number): Tree | null {
+  if (!pieces.some((piece) => piece.html)) return null;
+  const root = new El('body'), styles: string[] = [];
+  let cut = false;
+  for (const piece of pieces) {
+    const page = readHtml(piece.html ? piece.text : textToHtml(piece.text), until);
+    cut ||= page.cut;
+    if (page.styles.length) styles.push(page.styles.join(''));
+    if (pieces.length === 1) { root.attrs = page.root.attrs; for (const kid of page.root.kids) root.add(kid); }
+    else { page.root.tag = 'div'; root.add(page.root); }
+  }
+  const hidden = hiddenNames(styles.join('')), words = textOf(root, { hidden });
+  // A picture says something too, but not one that only tells the sender that the mail was opened.
+  return words || !plain.length || new Cleaner({ file, until }).clean(root).includes('<img src=') ? { root, styles, hidden, words, cut } : null;
+}
+/** The plain text: of the parts themselves, or of what stood beside HTML that says nothing. */
+const plainOf = (pieces: Piece[], plain: Piece[]): string => (pieces.some((piece) => piece.html) ? plain : pieces).map((piece) => piece.text).join('\n\n').trim();
+
+type Head = Omit<ReadMail, 'html' | 'quoted' | 'text' | 'snippet' | 'files' | 'invite' | 'pictures' | 'outside' | 'cut'>;
+function readHead(headers: Headers, options: ReadOptions): Head {
+  const named = readAddresses(headers.all('from').join(', ')), withAddress = (all: Address[]) => all.find((one) => one.email.includes('@')) ?? all[0];
+  const from = withAddress(named) ?? withAddress(readAddresses(headers.get('sender'))) ?? { name: '', email: (headers.get('return-path') ?? '').replace(/[<>\s]/g, '').slice(0, 320) };
+  const [to, cc, bcc, replyTo] = ['to', 'cc', 'bcc', 'reply-to'].map((name) => readAddresses(headers.all(name).join(', '))) as [Address[], Address[], Address[], Address[]];
+  const out = wayOut(headers), precedence = (headers.get('precedence') ?? '').toLowerCase(), auto = (headers.get('auto-submitted') ?? 'no').toLowerCase();
+  return {
+    from, to, cc, bcc, replyTo, subject: headers.text('subject').slice(0, LIMITS.subject),
+    unsubscribe: out && { way: out.way, to: out.to }, warning: senderWarning({ headers, from, senders: named, replyTo, to, cc }, { receiver: options.receiver }),
     date: readDate(headers, options.now ?? Date.now()), messageId: ids(headers.get('message-id'))[0] ?? null, inReplyTo: ids(headers.get('in-reply-to')), references: ids(headers.all('references').join(' ')),
     list: headers.get('list-id') !== null || headers.get('list-unsubscribe') !== null || precedence === 'list' || precedence === 'bulk', automatic: !auto.startsWith('no') || headers.get('x-autoreply') !== null || precedence === 'auto_reply',
-    operation: mark(headers.get(OPERATION_HEADER)), draft: mark(headers.get(DRAFT_HEADER)), cut,
+    operation: mark(headers.get(OPERATION_HEADER)), draft: mark(headers.get(DRAFT_HEADER)),
   };
+}
+/** What is kept of a mail that could not be read: what its head says, when that can be had, and one line in place of the text. */
+export function unreadable(raw: Uint8Array | null, options: ReadOptions = {}): ReadMail {
+  let head: Head = { from: { name: '', email: '' }, to: [], cc: [], bcc: [], replyTo: [], subject: '', unsubscribe: null, warning: null, date: null, messageId: null, inReplyTo: [], references: [], list: false, automatic: false, operation: null, draft: null };
+  if (raw) try { head = readHead(readHeaders(Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength)).headers, options); } catch { /* Then the line alone. */ }
+  return { ...head, html: `<p><em>${escapeHtml(NOTE.unread)}</em></p>`, quoted: null, text: NOTE.unread, snippet: NOTE.unread, files: [], invite: null, pictures: 0, outside: [], cut: true };
 }
 const mark = (value: string | null): string | null => value && /^[\w.:-]{1,200}$/.test(value) ? value : null;
 /** The contract's part of it. */
 const plainInvite = ({ source: _, ...invite }: ReadInvite): Message['invite'] => invite;
 
 /** The bytes of one file by its id from `files`. Null when this mail has no such file. */
-export function readFile(raw: Uint8Array, id: string): { name: string; type: string; bytes: Buffer } | null {
-  const files = collect(readTree(raw).root).files.slice(0, LIMITS.files);
-  const index = files.findIndex((file) => file.id === id);
-  if (index === -1) return null;
-  const bytes = files[index]!.bytes(), name = namesApart(files.map((file) => nameOf(file)))[index]!;
-  return { name, type: typeOf(name, files[index]!.type, bytes), bytes };
+export const readFile = (raw: Uint8Array, id: string): ReadFile | null => filesOf(raw)(id);
+export type ReadFile = { name: string; type: string; bytes: Buffer };
+/** The same for many files of one mail, which is opened once. */
+export function filesOf(raw: Uint8Array): (id: string) => ReadFile | null {
+  const files = collect(readTree(raw).root).files.slice(0, LIMITS.files), names = namesApart(files.map((file) => nameOf(file)));
+  return (id) => {
+    const index = files.findIndex((file) => file.id === id);
+    if (index === -1) return null;
+    const bytes = files[index]!.bytes(), name = names[index]!;
+    return { name, type: typeOf(name, files[index]!.type, bytes), bytes };
+  };
 }
 
 /** The invitation with everything the answer needs. */
@@ -158,10 +183,16 @@ function firstInvite(calendars: Found['calendars'], options: ReadOptions): ReadI
 }
 
 // ── Which part is what ──────────────────────────────────────────
-const nothing = (room: number): Found => ({ room, pieces: [], files: [], calendars: [], notes: [], plain: [] });
+const nothing = (room: number): Found => ({ room, named: [], pieces: [], files: [], calendars: [], notes: [], plain: [] });
 function collect(root: Part): Found {
   const found = nothing(LIMITS.bodyBytes);
   visit(root, found, false);
+  // Nothing else to read: then the text of the mail is in one of them. It stays among the files too.
+  const only = found.named.findLast((part) => part.type === 'text/html') ?? found.named[0];
+  if (only && !found.pieces.length) readable(only, found);
+  // Many programs send an invitation twice: once without a name to be read, and once as a file. One of them is enough.
+  const letters = (file: FileSource) => file.bytes(LIMITS.calendarBytes).toString('latin1').replace(/\s+/g, ''), named = found.files.filter((file) => file.calendar === 'named').slice(0, 5).map(letters);
+  if (named.length) found.files = found.files.filter((file) => file.calendar !== 'unnamed' || !named.includes(letters(file)));
   return found;
 }
 
@@ -180,7 +211,7 @@ function visit(part: Part, found: Found, related: boolean): void {
     if (type === 'multipart/signed') { visit(kids[0]!, found, related); for (const kid of kids.slice(1)) if (!/signature/.test(kid.type)) visit(kid, found, related); return; }
     if (type === 'multipart/encrypted') { found.notes.push(NOTE.sealed); for (const kid of kids.slice(1)) found.files.push(fileOf(kid)); return; }
     if (type === 'multipart/related') {
-      const start = (part.params.get('start') ?? '').replace(/^[<\s]+|[>\s]+$/g, '');
+      const start = strip(part.params.get('start') ?? '', '<', '>');
       const first = (start && kids.find((kid) => kid.cid === start)) || kids.find((kid) => kid.type === 'text/html' || kid.type.startsWith('multipart/')) || kids[0]!;
       visit(first, found, related);
       for (const kid of kids) if (kid !== first) visit(kid, found, true);
@@ -193,21 +224,24 @@ function visit(part: Part, found: Found, related: boolean): void {
   const name = part.name, attached = part.disposition === 'attachment';
   if (type === 'text/calendar' || type === 'application/ics' || /\.ics$/i.test(name ?? '')) {
     if (found.calendars.length < 5) found.calendars.push({ text: part.text(LIMITS.calendarBytes), method: part.params.get('method') ?? null });
-    if (attached || name) found.files.push(fileOf(part));
+    found.files.push({ ...fileOf(part), calendar: name ? 'named' : 'unnamed' });
     return;
   }
   if (type === 'application/ms-tnef' || type === 'application/vnd.ms-tnef' || /^winmail\.dat$/i.test(name ?? '')) { outlookPacket(part, found); return; }
   if (/^application\/(x-)?pkcs7-mime$/.test(type)) { found.notes.push(/signed/i.test(part.params.get('smime-type') ?? '') ? NOTE.closed : NOTE.sealed); found.files.push(fileOf(part)); return; }
-  const readable = /^text\/(plain|html|enriched|richtext|markdown|x-markdown)$/.test(type);
-  if (readable && !attached && !(related && part.cid) && (!name || (!found.pieces.length && part.disposition !== 'inline'))) {
-    const text = words(part, found);
-    if (!text.trim()) return;
-    if (type === 'text/html') found.pieces.push({ html: true, text });
-    else if (type === 'text/enriched' || type === 'text/richtext') found.pieces.push({ html: false, text: text.replace(/<param>[^<]*<\/param>/gi, '').replace(/<[^<>]{1,60}>/g, '') });
-    else found.pieces.push({ html: false, text: /^flowed$/i.test(part.params.get('format') ?? '') ? unflow(text, /^yes$/i.test(part.params.get('delsp') ?? '')) : text });
-    return;
+  if (/^text\/(plain|html|enriched|richtext|markdown|x-markdown)$/.test(type) && !attached && !(related && part.cid)) {
+    if (!name || (!found.pieces.length && part.disposition !== 'inline')) { readable(part, found); return; }
+    if (part.disposition === 'inline') found.named.push(part);
   }
   found.files.push(fileOf(part));
+}
+
+function readable(part: Part, found: Found): void {
+  const { type } = part, text = words(part, found);
+  if (!text.trim()) return;
+  if (type === 'text/html') found.pieces.push({ html: true, text });
+  else if (type === 'text/enriched' || type === 'text/richtext') found.pieces.push({ html: false, text: text.replace(/<param>[^<]*<\/param>/gi, '').replace(/<[^<>]{1,60}>/g, '') });
+  else found.pieces.push({ html: false, text: /^flowed$/i.test(part.params.get('format') ?? '') ? unflow(text, /^yes$/i.test(part.params.get('delsp') ?? '')) : text });
 }
 
 function words(part: Part, found: Found): string {
@@ -216,10 +250,10 @@ function words(part: Part, found: Found): string {
   found.room -= bytes.length;
   return tidy(decodeBytes(bytes, part.charset ?? (part.type === 'text/html' ? charsetInside(bytes) : null)));
 }
-/** One kind of line end, and no signs that are none. */
-const tidy = (text: string): string => wellFormed(text.replace(/\r\n?/g, '\n').replace(/[\0-\x08\x0b\x0e-\x1f\x7f]/g, ''));
-/** HTML can name its own character set. It counts when the mail names none. */
-const charsetInside = (bytes: Buffer): string | null => /<meta[^>]{0,200}charset\s*=\s*["']?([\w-]{2,40})/i.exec(bytes.toString('latin1', 0, 2048))?.[1] ?? null;
+/** One kind of line end, and no signs that are none or that turn the others around. */
+const tidy = (text: string): string => wellFormed(text.replace(/\r\n?/g, '\n').replace(TURNED, '').replace(/[\0-\x08\x0b\x0e-\x1f\x7f]/g, ''));
+/** HTML can name its own character set. It counts when the mail names none. Whoever could read this name in single bytes knows that UTF-16 is not true: browsers take UTF-8 then. */
+const charsetInside = (bytes: Buffer): string | null => /<meta[^>]{0,200}charset\s*=\s*["']?([\w-]{2,40})/i.exec(bytes.toString('latin1', 0, 2048))?.[1]?.replace(/^utf-?16.*$/i, 'utf-8') ?? null;
 
 /** Several forms of the same words. The last one is the best; the plain one is kept for when the best says nothing. */
 function alternative(part: Part, found: Found, related: boolean): void {
@@ -228,7 +262,7 @@ function alternative(part: Part, found: Found, related: boolean): void {
   const best = html ?? forms.findLast((one) => one.pieces.length);
   if (best) { found.pieces.push(...best.pieces); found.room = best.room; }
   if (plain && plain !== best) found.plain.push(...plain.pieces);
-  for (const one of forms) { found.files.push(...one.files); found.calendars.push(...one.calendars); found.notes.push(...one.notes); found.plain.push(...one.plain); }
+  for (const one of forms) { found.files = found.files.concat(one.files); found.calendars.push(...one.calendars); found.notes.push(...one.notes); found.plain.push(...one.plain); found.named.push(...one.named); }
 }
 
 function outlookPacket(part: Part, found: Found): void {
@@ -237,8 +271,9 @@ function outlookPacket(part: Part, found: Found): void {
   try { packet = readTnef(bytes); } catch { /* Named honestly below. */ }
   if (!packet) { found.files.push(fileOf(part)); found.notes.push(NOTE.packet); return; }
   if (!found.pieces.length) {
-    if (packet.html?.trim()) found.pieces.push({ html: true, text: tidy(packet.html.slice(0, LIMITS.bodyBytes)) });
-    else if (packet.text?.trim()) found.pieces.push({ html: false, text: tidy(packet.text.slice(0, LIMITS.bodyBytes)) });
+    const html = Boolean(packet.html?.trim()), said = html ? packet.html! : packet.text ?? '';
+    if (said.trim() && found.room > 0) found.pieces.push({ html, text: tidy(said.slice(0, found.room)) });
+    found.room -= said.length;
   }
   packet.files.forEach((file, i) => found.files.push({
     id: `${idOf(part)}-${i + 1}`, name: cleanLine(file.name) || null, type: file.type || 'application/octet-stream', cid: file.cid, location: null,
@@ -251,6 +286,7 @@ function fileOf(part: Part): FileSource {
   let name = part.name;
   if (!name && (part.type === 'message/rfc822' || part.type === 'message/global')) name = `${readHeaders(part.bytes(LIMITS.headerBytes)).headers.text('subject').slice(0, 120) || 'Mail'}.eml`;
   if (!name && part.type === 'message/delivery-status') name = 'Delivery details.txt';
+  if (!name && (part.type === 'text/calendar' || part.type === 'application/ics')) name = 'invite.ics';
   return { id: idOf(part), name, type: part.type, cid: part.cid, location: part.location, bytes: (limit) => part.bytes(limit), size: () => part.bytes().length };
 }
 function nameOf(file: FileSource): string {
@@ -282,7 +318,6 @@ function insideMail(part: Part, level: number): Piece {
   const who = [inner.from.name, inner.from.email && `<${inner.from.email}>`].filter(Boolean).join(' ');
   return { html: false, text: `From: ${who}\nSubject: ${inner.subject}\n\n${inner.text}` };
 }
-const hasPicture = (node: El): boolean => node.kids.some((kid) => typeof kid !== 'string' && ((kid.tag === 'img' && Boolean(kid.attrs.src)) || hasPicture(kid)));
 
 // ── Small readings of the head ──────────────────────────────────
 /** Message ids with their < >. One without them gets them; words that are no id are left out. */
@@ -301,7 +336,7 @@ export function readDate(headers: Headers, now: number): number | null {
   const other = arrived();
   return other !== null && other <= now + 86_400_000 ? other : null;
 }
-const ZONES: Record<string, string> = { ist: '+0530', cet: '+0100', cest: '+0200', bst: '+0100', wet: '+0000', west: '+0100', eet: '+0200', eest: '+0300', msk: '+0300', jst: '+0900', kst: '+0900', sgt: '+0800', aest: '+1000', aedt: '+1100', nzst: '+1200', nzdt: '+1300', sast: '+0200', brt: '-0300', ut: '+0000', z: '+0000' };
+const ZONES = new Map(Object.entries({ ist: '+0530', cet: '+0100', cest: '+0200', bst: '+0100', wet: '+0000', west: '+0100', eet: '+0200', eest: '+0300', msk: '+0300', jst: '+0900', kst: '+0900', sgt: '+0800', aest: '+1000', aedt: '+1100', nzst: '+1200', nzdt: '+1300', sast: '+0200', brt: '-0300', ut: '+0000', z: '+0000', est: '-0500', edt: '-0400', cst: '-0600', cdt: '-0500', mst: '-0700', mdt: '-0600', pst: '-0800', pdt: '-0700' }));
 export function parseDate(raw: string | null): number | null {
   if (!raw) return null;
   const text = raw.slice(0, 200).replace(/\([^()]*\)/g, ' ').replace(/\s+/g, ' ').trim();
@@ -313,7 +348,7 @@ export function parseDate(raw: string | null): number | null {
     if (year < 100) year += year < 70 ? 2000 : 1900;
     if (found[7]) hour = (hour % 12) + (/pm/i.test(found[7]) ? 12 : 0);
     const named = (found[8] ?? '').replace(/[\s:]/g, '').toLowerCase();
-    const zone = /^[+-]\d{3,4}$/.test(named) ? named : ZONES[named] ?? ({ est: '-0500', edt: '-0400', cst: '-0600', cdt: '-0500', mst: '-0700', mdt: '-0600', pst: '-0800', pdt: '-0700' } as Record<string, string>)[named] ?? '+0000';
+    const zone = /^[+-]\d{3,4}$/.test(named) ? named : ZONES.get(named) ?? '+0000';
     const digits = zone.slice(1).padStart(4, '0'), offset = (zone[0] === '-' ? -1 : 1) * (Number(digits.slice(0, 2)) * 60 + Number(digits.slice(2)));
     if (month >= 0 && hour < 25) at = Date.UTC(year, month, Number(found[1]), hour, Number(found[5]), Number(found[6] ?? 0)) - (Math.abs(offset) > 14 * 60 ? 0 : offset) * 60_000;
   } else at = Date.parse(text);
@@ -324,21 +359,31 @@ export function parseDate(raw: string | null): number | null {
 export type QuoteSource = Pick<ReadMail, 'from' | 'to' | 'cc' | 'subject' | 'date' | 'messageId' | 'inReplyTo' | 'references' | 'text' | 'outside'> & {
   /** Everything it said, with the older mail in it, ready to be sent on: outside pictures keep their address, its own are `mail-file:<id>`. */
   html: string; fileIds: string[];
+  /** Its own pictures that stand in `html`. */
+  shown: string[];
+  /** True when not everything it said is in here, because it is too long. */
+  short: boolean;
 };
 export function readForQuote(raw: Uint8Array): QuoteSource {
-  const mail = readMail(raw), found = collect(readTree(raw).root), files = found.files.slice(0, LIMITS.files);
-  const make = (whole: boolean): { html: string; text: string } => {
-    if (!found.pieces.some((piece) => piece.html)) { const text = found.pieces.map((piece) => piece.text).join('\n\n').trim() || mail.text; return { html: textToHtml(whole ? text : mail.text), text: whole ? text : mail.text }; }
-    // The styles of the old mail would reach the words of the new one, so only what is written on the elements goes along.
-    const cleaner = new Cleaner({ file: finder(files), sending: true, until: Date.now() + LIMITS.readMs });
-    const roots = found.pieces.map((piece) => readHtml(piece.html ? piece.text : textToHtml(piece.text), Date.now() + LIMITS.readMs).root).map((root) => whole ? root : partHtml(root, mail.subject).fresh);
-    return { html: roots.map((root) => cleaner.clean(root)).join(''), text: roots.map((root) => textOf(root)).join('\n\n') };
+  const mail = readMail(raw), found = collect(readTree(raw).root), files = found.files.slice(0, LIMITS.files), file = finder(files);
+  const make = (whole: boolean): Pick<QuoteSource, 'html' | 'text' | 'shown'> => {
+    const until = Date.now() + LIMITS.readMs, tree = treeOf(found.pieces, found.plain, file, until);
+    if (!tree) { const text = whole ? plainOf(found.pieces, found.plain) || mail.text : mail.text; return { html: textToHtml(text), text, shown: [] }; }
+    // The sheet of the old mail would reach the words of the new one. It stays behind, and so does what it hid.
+    withoutHidden(tree.root, tree.hidden);
+    const root = whole ? tree.root : partHtml(tree.root, mail.subject).fresh;
+    const cleaner = new Cleaner({ file, sending: true, until }), html = cleaner.clean(root);
+    return { html, text: textOf(root), shown: [...cleaner.shown] };
   };
-  let old = make(true);
+  let old = make(true), short = mail.cut;
   // A thread that quotes itself again and again grows without end. Then only the newest words go along.
-  if (old.html.length > 600_000) old = make(false);
-  if (old.html.length > 1_500_000) old = { html: textToHtml(`${mail.text.slice(0, 100_000)}\n…`), text: `${mail.text.slice(0, 100_000)}\n…` };
-  return { from: mail.from, to: mail.to, cc: mail.cc, subject: mail.subject, date: mail.date, messageId: mail.messageId, inReplyTo: mail.inReplyTo, references: mail.references, outside: mail.outside, fileIds: files.map((file) => file.id), ...old };
+  if (old.html.length > 600_000) { old = make(false); short = true; }
+  if (old.html.length > 1_500_000) { const text = `${mail.text.slice(0, 100_000).toWellFormed()}…`; old = { html: textToHtml(text), text, shown: [] }; }
+  return { from: mail.from, to: mail.to, cc: mail.cc, subject: mail.subject, date: mail.date, messageId: mail.messageId, inReplyTo: mail.inReplyTo, references: mail.references, outside: mail.outside, fileIds: files.map((file) => file.id), short, ...old };
+}
+function withoutHidden(el: El, names: Set<string>): void {
+  el.kids = el.kids.filter((kid) => typeof kid === 'string' || !hidden(kid, names));
+  for (const kid of el.kids) if (typeof kid !== 'string') withoutHidden(kid, names);
 }
 /** The files a forwarded mail takes along. The person sees them in the draft and can take one out. */
 export const originalFiles = (raw: Uint8Array): Attachment[] => readMail(raw).files.filter((file) => !file.inline);

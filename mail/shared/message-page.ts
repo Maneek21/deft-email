@@ -45,15 +45,18 @@ export type Kind = 'file' | 'picture';
 const ID = /^[\w.-]+$/;
 /** The name under which a picture in a look waits for its address. */
 const waiting = (kind: string, id: string) => `--mail-${kind}-${id.replace(/\W/g, '_')}`;
+/** A style with everything in it, or one tag. */
+const TAGS = /<style[^]*?<\/style>|<(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
 /**
  * Makes cleaned HTML ready for the page: a marker becomes a place that waits for its address (`fillIn`) and is nothing until then,
  * and a word of forty letters and more, mostly an address, gets places where it may be broken. Without them one word makes the whole mail wide.
  */
 export function ready(html: string): { html: string; /** The mail's own pictures that are shown in it. */ files: string[] } {
   const files = new Set<string>(), note = (kind: string, id: string) => { if (kind === 'file') files.add(id); };
-  const marked = html
-    .replace(/\ssrc="mail-(file|picture):([\w.-]+)"/g, (_all, kind: string, id: string) => { note(kind, id); return ` data-${kind}="${id}"`; })
-    .replace(/url\(\s*(?:&quot;|["'])?mail-(file|picture):([\w.-]+)(?:&quot;|["'])?\s*\)/g, (_all, kind: string, id: string) => { note(kind, id); return `var(${waiting(kind, id)},none)`; });
+  const looks = (css: string) => css.replace(/url\(\s*(?:&quot;|["'])?mail-(file|picture):([\w.-]+)(?:&quot;|["'])?\s*\)/g, (_all, kind: string, id: string) => { note(kind, id); return `var(${waiting(kind, id)},none)`; });
+  // Only in a tag and in a style. A person can write such words too, and they would hide a file from the list.
+  const marked = html.replace(TAGS, (piece) => /^<style/i.test(piece) ? looks(piece) : piece
+    .replace(/\ssrc="mail-(file|picture):([\w.-]+)"/g, (_all, kind: string, id: string) => { note(kind, id); return ` data-${kind}="${id}"`; }).replace(/\sstyle="[^"]*"/g, looks));
   return { html: breakLongWords(withoutSets(marked)), files: [...files] };
 }
 /**
@@ -99,8 +102,8 @@ ${looks}
 }
 
 // On the elements themselves, because the styles of the mail come later and must not hide the page, or move it out of the measure.
-const STILL = 'display:block!important;position:static!important;margin:0!important;padding:0!important;width:auto!important;height:auto!important;min-height:0!important;max-height:none!important;float:none!important;opacity:1!important;visibility:visible!important;transform:none!important';
-const INSIDE = 'display:flow-root!important;position:relative!important;margin:0!important;width:auto!important;max-width:none!important;height:auto!important;min-height:0!important;max-height:none!important;float:none!important;box-sizing:border-box!important;opacity:1!important;visibility:visible!important;transform:none!important';
+const STILL = 'display:block!important;position:static!important;margin:0!important;padding:0!important;width:auto!important;min-width:0!important;max-width:none!important;height:auto!important;min-height:0!important;max-height:none!important;float:none!important;opacity:1!important;visibility:visible!important;transform:none!important';
+const INSIDE = 'display:flow-root!important;position:relative!important;margin:0!important;width:auto!important;min-width:0!important;max-width:none!important;overflow:visible!important;height:auto!important;min-height:0!important;max-height:none!important;float:none!important;box-sizing:border-box!important;opacity:1!important;visibility:visible!important;transform:none!important';
 
 function policy(origin: string): string {
   const own = /^https?:\/\/[\w.:[\]-]+$/.test(origin) ? `${origin}/api/signed/ ` : '';
@@ -116,12 +119,12 @@ type Doc = {
   getElementById(id: string): (Styled & { getBoundingClientRect(): { height: number } }) | null;
   querySelectorAll(what: string): Iterable<unknown>;
 };
-/** Puts an address where a marker was. Anything but a plain address is not taken. */
-export function fillIn(doc: Doc, kind: Kind, id: string, address: string): void {
+/** Puts an address where a marker was. Anything but a plain address is not taken. `at`: the element whose looks wait for it, when the page holds more than one mail. */
+export function fillIn(doc: Doc, kind: Kind, id: string, address: string, at: Styled = doc.documentElement): void {
   const url = safeAddress(address);
   if (!url || !ID.test(id)) return;
   for (const img of doc.querySelectorAll(`img[data-${kind}="${id}"]`) as Iterable<{ src: string }>) img.src = url;
-  doc.documentElement.style.setProperty(waiting(kind, id), `url("${url}")`);
+  at.style.setProperty(waiting(kind, id), `url("${url}")`);
 }
 /**
  * Fits the mail into its frame and says how high the frame has to be. A mail made for a wide screen is drawn smaller, down to half; what is wider still can be moved sideways.
@@ -137,4 +140,20 @@ export function fit(doc: Doc | null, anew = true): number {
     if (width && needs > width + 1) mail.style.setProperty('zoom', String(Math.max(0.5, width / needs)), 'important');
   }
   return Math.ceil(mail.getBoundingClientRect().height) + (doc.body.scrollWidth > width + 1 ? 16 : 0);
+}
+
+/**
+ * What a `mailto:` address says: everyone in it, the subject and the text. It is read by hand, because a plus is a plus here, and because nothing
+ * that is written badly may stop anything: it stays as it is.
+ */
+export function mailtoOf(address: string): { to: string[]; subject: string; text: string } | null {
+  if (!/^mailto:/i.test(address)) return null;
+  const read = (text: string) => text.replace(/(?:%[0-9a-f]{2})+/gi, (coded) => { try { return decodeURIComponent(coded); } catch { return coded; } });
+  const [people = '', ...rest] = address.slice(7, 20_000).split('?'), fields = new Map<string, string>();
+  for (const field of rest.join('?').split('&')) {
+    const at = field.indexOf('='), name = read(field.slice(0, Math.max(at, 0))).trim().toLowerCase();
+    if (name && !fields.has(name)) fields.set(name, field.slice(at + 1));
+  }
+  const to = [people, fields.get('to') ?? ''].flatMap((list) => list.split(',')).map((one) => read(one).trim()).filter(Boolean).slice(0, 100);
+  return { to, subject: read(fields.get('subject') ?? ''), text: read(fields.get('body') ?? '').replace(/\r\n?/g, '\n') };
 }

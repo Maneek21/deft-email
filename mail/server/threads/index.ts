@@ -1,6 +1,6 @@
 /** Lists, threads, and what a person does to them. */
 import type { Message, Thread } from '../../shared/types.ts';
-import { messageFor, wholeMessage } from '../content/index.ts';
+import { wholeMessage } from '../content/index.ts';
 import { notFound, type Deps, type Routes } from '../http.ts';
 import { onTheirWay } from '../send/index.ts';
 import { labelList, listName, listPage, rowFor, teamOf } from '../store/lists.ts';
@@ -31,7 +31,7 @@ export const routes = (deps: Deps): Routes<'threads'> => {
 /** A thread with its messages, the oldest first, and with our own that is still on its way. */
 export async function wholeThread(deps: Deps, person: Person, id: string): Promise<Thread | null> {
   const { store } = deps, file = store.mail(mailboxOf(id));
-  const messages: Message[] = await Promise.all(file.messages(id).map((one) => (one.whole ? messageFor(deps, one) : wholeMessage(deps, one.id))));
+  const messages: Message[] = await Promise.all(file.messages(id).map((one) => wholeMessage(deps, one.id)));
   // Read after the messages: fetching one whole changes the row.
   const row = file.row(id);
   return row && { ...rowFor(row, person.id, teamOf(store, person)), messages: [...messages, ...onTheirWay(deps, id)].sort((a, b) => a.at - b.at) };

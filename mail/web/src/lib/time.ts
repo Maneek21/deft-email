@@ -28,6 +28,8 @@ export function dueWord(t: number): string {
 export const dayName = (t: number) => { const d = dayDiff(t); return d === 0 ? 'Today' : d === 1 ? 'Tomorrow' : d === -1 ? 'Yesterday' : `${LONG.format(t)}, ${DATE.format(t)}`; };
 export const monthName = (t: number) => MONTH.format(t);
 export const monthShort = (t: number) => f({ month: 'short' }).format(t);
+/** A whole day is a date and no moment: this is the start of the same date here. The server gives it as midnight in UTC. */
+export const dateHere = (t: number) => { const day = new Date(t); return new Date(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate()).getTime(); };
 /** `days` from today, at `hour`. */
 export function at(days: number, hour: number): number { const d = new Date(now()); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, hour).getTime(); }
 /** Value of a datetime-local field, and back. */

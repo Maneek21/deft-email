@@ -1,24 +1,32 @@
 /**
- * Everything about what is inside a mail. Other parts take what they need from here:
+ * Everything about what is inside a mail. Other parts take what they need from here.
  *
+ * Mail is opened and built in a thread of its own, so that no mail can hold up the server: the functions that end in `Apart` do that and return a promise.
+ * They give what the ones without it give. Of a mail that cannot be read, or not in time, `readForStoreApart` and `readMailApart` give its head and an honest line;
+ * all the others then fail with `CannotBuild`, which has words for a person. The ones without `Apart` hold up the server for as long as they take.
+ *
+ * - `readForStoreApart`, `readMailApart`, `readFileApart`, `originalFilesApart`, `mailInviteApart`, `mailWayOutApart`, `readForQuoteApart`, `buildMailApart`.
  * - sync and threads: `readForStore`, `readOptionsFor` (into the store), `messageFor`, `wholeMessage` (out of it).
  * - send: `buildMail`, `messageIdFor`, `needsUtf8`, `subjectFor`, `quoteBlock`, `originalFiles`, `checkFile`, `rawOf`, `filePart`; for lists `mailWayOut` and `pressOut`; for invitations `mailInvite`, `inviteAnswer`; `plainDraft` for both.
  * - the page of one message: `shared/message-page.ts`. It needs nothing of the server.
  */
 import { notFound, Refusal, type Deps, type Routes } from '../http.ts';
 import { mailboxOf } from '../store/names.ts';
+import { readFileApart } from './apart.ts';
+import { CannotBuild } from './build.ts';
 import { downloadHeaders, SHOWN } from './files.ts';
 import { Pictures, Refused } from './outside.ts';
-import { readFile } from './read.ts';
 import { rawOf, wholeMessage } from './serve.ts';
 
+export { buildMailApart, mailInviteApart, mailWayOutApart, originalFilesApart, readFileApart, readForQuoteApart, readForStoreApart, readMailApart } from './apart.ts';
 export { buildMail, CannotBuild, messageIdFor, needsUtf8, plainDraft, quoteBlock, referencesFor, type BuiltMail, type FileBytes, type MailToBuild } from './build.ts';
 export { checkFile, downloadHeaders, realType, safeName, SHOWN, typeOf, type FileCheck } from './files.ts';
 export { inviteAnswer, readInvite, type Answer, type ReadInvite } from './invite.ts';
 export { LIMITS } from './limits.ts';
 export { pressOut } from './outside.ts';
 export { DRAFT_HEADER, mailInvite, mailWayOut, OPERATION_HEADER, originalFiles, readFile, readForQuote, readMail, type ReadMail, type ReadOptions } from './read.ts';
-export { FORM, messageFor, rawOf, readForStore, readOptionsFor, wholeMessage, type View } from './serve.ts';
+export { FORM, readForStore, type View } from './kept.ts';
+export { messageFor, rawOf, readOptionsFor, wholeMessage } from './serve.ts';
 export { bareSubject, subjectFor, tidySubject } from './subject.ts';
 export { snippet, textToHtml } from './text.ts';
 
@@ -58,7 +66,7 @@ export function routes(deps: Deps, pictures = new Pictures()): Routes<'content'>
     source({ who, params }) { const one = auth.sign(who, { message: params.id, part: SOURCE }); return { save: one.address, until: one.until }; },
 
     /** auth.who() has checked the address, its time and the right of the person behind it. Here it is only opened. */
-    async signed({ params }) {
+    async signed({ params, request }) {
       const thing = auth.signed(params.what), [kind = '', ...rest] = thing.part.split(':'), id = rest.join(':');
       if (!['show', 'save', 'picture', SOURCE].includes(kind)) throw new Refusal(501, 'not-built', 'This server does not know this kind of address.');
       if ('draft' in thing) {
@@ -70,12 +78,12 @@ export function routes(deps: Deps, pictures = new Pictures()): Routes<'content'>
       if (kind === 'picture') {
         const address = store.mail(mailboxOf(message.id)).part<string[]>(message.id, 'outside')?.[Number(id) - 1];
         if (!address) throw noFile();
-        try { const picture = await pictures.get(address); return bytes({ name: `Picture ${id}`, ...picture }, true); }
+        try { const picture = await pictures.get(address, { signal: request.signal, mail: message.id }); return bytes({ name: `Picture ${id}`, ...picture }, true); }
         catch (error) { if (error instanceof Refused) throw new Refusal(404, 'no-picture', 'This picture could not be shown.', error.message); throw error; }
       }
       const raw = await rawOf(deps, message);
       if (kind === 'source') return bytes({ name: `${message.subject || 'Mail'}.eml`, type: 'message/rfc822', bytes: raw }, false);
-      const file = readFile(raw, id);
+      const file = await readFileApart(raw, id).catch((error: unknown) => { throw error instanceof CannotBuild ? new Refusal(422, error.code, error.text, error.fix) : error; });
       if (!file) throw noFile();
       return bytes(file, kind === 'show');
     },

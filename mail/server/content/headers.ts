@@ -18,15 +18,17 @@ const NAME = /^([!-9;-~]{1,200})[ \t]*:/;
 export function readHeaders(bytes: Buffer, from = 0, to = bytes.length, whole = true): { headers: Headers; body: number } {
   const list: { name: string; value: string }[] = [];
   const stop = Math.min(to, from + LIMITS.headerBytes);
-  let at = from, current: { name: string; parts: string[] } | null = null;
+  const head = bytes.subarray(0, stop);
+  let at = from, lf = -1, current: { name: string; parts: string[] } | null = null;
   const close = () => {
     if (current && list.length < LIMITS.headers) list.push({ name: current.name, value: current.parts.join('').trim() });
     current = null;
   };
   while (at < stop) {
     // A line ends with CRLF, with LF, or in very old mail with CR alone.
-    let end = bytes.indexOf(10, at);
-    if (end === -1 || end > stop) end = stop;
+    // The next LF is looked for once, and not behind the head: with CR alone it may be far away.
+    if (lf < at) { lf = head.indexOf(10, at); if (lf === -1) lf = stop; }
+    const end = lf;
     const cr = bytes.subarray(at, end).indexOf(13);
     let next = Math.min(end + 1, to), stopText = end;
     if (cr !== -1) {
@@ -100,8 +102,19 @@ export function decodeWords(value: string): string {
 export function base64(text: string): Buffer {
   const pad = text.indexOf('=');
   if (pad === -1 || !/=[^=\s]/.test(text.slice(pad))) return Buffer.from(text, 'base64');
-  return Buffer.concat(text.split(/=+/).filter((part) => part.trim() !== '').map((part) => Buffer.from(part, 'base64')));
+  const out = Buffer.allocUnsafe(Math.ceil(text.length * 0.75));
+  let to = 0, held = 0, bits = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i), six = code < 128 ? SIX[code]! : -1;
+    if (code === 61) { held = 0; bits = 0; }
+    if (six < 0) continue;
+    held = (held << 6) | six; bits += 6;
+    if (bits >= 8) { bits -= 8; out[to++] = held >> bits; held &= (1 << bits) - 1; }
+  }
+  return out.subarray(0, to);
 }
+/** The six bits of each letter of base64, in both of its spellings. */
+const SIX = Array.from({ length: 128 }, (_one, code) => { const at = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/-_'.indexOf(String.fromCharCode(code)); return at > 63 ? at - 2 : at; });
 
 function quoted(text: string): Buffer {
   if (/[^\x00-\xff]/.test(text)) text = Buffer.from(text, 'utf8').toString('latin1');

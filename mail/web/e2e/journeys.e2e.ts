@@ -320,3 +320,35 @@ test('printing puts every message on the paper, unfolded', async ({ page }) => {
   await page.getByRole('menuitem', { name: 'Print' }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { printed?: number }).printed)).toBe(12);
 });
+
+test('on paper stands the older mail under the first message too, and each message keeps its own background', async ({ page }) => {
+  test.skip(isPhone(page));
+  await open(page);
+  await page.evaluate(() => {
+    const real = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentWindow')!;
+    Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', { get(this: HTMLIFrameElement) {
+      const view = (real.get as () => Window | null).call(this);
+      if (view && this.className === 'print-frame') view.print = () => {
+        const all = [...view.document.querySelectorAll('section')].map((one) => [...one.querySelectorAll('div')].flatMap((part) => part.shadowRoot ? [part.shadowRoot] : []));
+        Object.assign(window, { printed: all.map((roots) => ({ text: roots.map((one) => one.textContent).join(' | '), behind: roots.flatMap((one) => [...one.querySelectorAll('td')].map((cell) => view.getComputedStyle(cell).backgroundImage)) })) });
+      };
+      return view;
+    } });
+    // Two messages whose files have the same id, as the first file of many mails has. Both quote what came before them.
+    window.standIn.turn('plant', 'paper', '<p>First</p>');
+    const held = (window.standIn as unknown as { threads: Map<string, { messages: { id: string; html: string; quoted: string | null; files: unknown[] }[] }> }).threads.get('paper')!, [first] = held.messages;
+    const cell = '<table><tr><td style="background-image:url(mail-file:p1)">x</td></tr></table>', file = { id: 'p1', name: 'p1.png', type: 'image/png', size: 9, inline: true };
+    held.messages = ['First', 'Second'].map((name, i) => ({ ...first!, id: `paper-${i + 1}`, html: `<p>${name}</p>${cell}`, quoted: `<p>Under ${name}</p>`, files: [file] }));
+  });
+  await openRow(page, 'paper');
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Print' }).click();
+  const printed = () => page.evaluate(() => (window as unknown as { printed?: { text: string; behind: string[] }[] }).printed);
+  await expect.poll(async () => (await printed())?.length).toBe(2);
+  const [first, second] = (await printed())!;
+  expect(first!.text).toMatch(/First[^]*Under First/);
+  // Everything under the later ones stands above them already.
+  expect(second!.text).not.toContain('Under Second');
+  expect([first!.behind[0], second!.behind[0]]).toEqual([expect.stringMatching(/^url\("blob:/), expect.stringMatching(/^url\("blob:/)]);
+  expect(first!.behind[0]).not.toBe(second!.behind[0]);
+});

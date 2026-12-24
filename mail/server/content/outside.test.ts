@@ -102,6 +102,78 @@ test('two at once ask once, and later ones come from the cache', async () => {
   expect(seen.length).toBe(101);
 });
 
+/** A server that answers only when it is told to, and says who is still waiting. */
+async function slow(): Promise<{ port: string; open: Set<string>; asked: string[]; go(path: string): void; close(): void }> {
+  const open = new Set<string>(), asked: string[] = [], waiting = new Map<string, () => void>();
+  const one = createServer((ask, say) => { const path = ask.url!; asked.push(path); open.add(path); waiting.set(path, () => say.end(png)); say.on('close', () => { open.delete(path); }); });
+  await new Promise<void>((go) => one.listen(0, '127.0.0.1', go));
+  return { port: String((one.address() as AddressInfo).port), open, asked, go: (path) => waiting.get(path)!(), close: () => { one.closeAllConnections(); one.close(); } };
+}
+const soon = () => new Promise((go) => setTimeout(go, 60));
+
+test('one mail holds a third of the places at most', async () => {
+  const far = await slow(), pictures = new Pictures({ ...doors(), ports: new Set([far.port]) }), stop = new AbortController(), third = Math.floor(LIMITS.atOnce / 3);
+  const ask = (mail: string, i: number) => pictures.get(`http://pic.example:${far.port}/${mail}${i}`, { mail, signal: stop.signal }).catch(() => 'gone');
+  const all = Array.from({ length: 100 }, (_one, i) => ask('a', i));
+  await soon();
+  expect(far.open.size).toBe(third);
+  // Another mail finds a place at once, and all of them together never have more than there are.
+  all.push(ask('b', 0));
+  await soon();
+  expect(far.open.has('/b0')).toBe(true);
+  for (const mail of ['c', 'd', 'e']) all.push(...Array.from({ length: 20 }, (_one, i) => ask(mail, i)));
+  await soon();
+  expect(far.open.size).toBe(LIMITS.atOnce);
+  // When one of its pictures is there, the next one of the same mail goes.
+  far.go('/a0');
+  await soon();
+  expect(far.asked.filter((path) => path.startsWith('/a'))).toHaveLength(third + 1);
+  stop.abort(); await Promise.all(all); far.close();
+});
+
+test('what nobody waits for any more is dropped, in the line and on its way', async () => {
+  const far = await slow(), pictures = new Pictures({ ...doors(), ports: new Set([far.port]) }), address = (path: string) => `http://pic.example:${far.port}/${path}`;
+  const [one, two, line] = [new AbortController(), new AbortController(), new AbortController()];
+  const first = code(pictures.get(address('x'), { mail: 'm', signal: one.signal })), second = pictures.get(address('x'), { mail: 'm', signal: two.signal });
+  await soon();
+  // Two pages wait for the same picture. One goes away: it still comes for the other.
+  one.abort();
+  expect(await first).toBe('time');
+  expect(far.open.has('/x')).toBe(true);
+  far.go('/x');
+  expect(await second).toMatchObject({ type: 'image/png' });
+
+  const many = Array.from({ length: LIMITS.atOnce }, (_one, i) => code(pictures.get(address(`y${i}`), { mail: 'm', signal: two.signal }))), waits = code(pictures.get(address('z'), { mail: 'm', signal: line.signal }));
+  await soon();
+  line.abort();
+  expect(await waits).toBe('time');
+  two.abort();
+  expect(await Promise.all(many)).toEqual(many.map(() => 'time'));
+  await soon();
+  expect([far.open.size, far.asked.includes('/z')]).toEqual([0, false]);
+  // The places are free again.
+  const later = pictures.get(address('w'), { mail: 'm' });
+  await soon(); far.go('/w');
+  expect(await later).toMatchObject({ type: 'image/png' });
+  expect(await code(pictures.get(address('v'), { signal: AbortSignal.abort() }))).toBe('time');
+  far.close();
+});
+
+test('the time begins when a picture is asked for, not when its turn comes', async () => {
+  const far = await slow(), pictures = new Pictures({ ...doors(), ports: new Set([far.port]) }, 300), from = performance.now();
+  const all = await Promise.all(Array.from({ length: LIMITS.atOnce * 2 }, (_one, i) => code(pictures.get(`http://pic.example:${far.port}/${i}`, { mail: 'm' }))));
+  expect(new Set(all)).toEqual(new Set(['time']));
+  expect(performance.now() - from).toBeLessThan(550);
+  far.close();
+});
+
+test('AVIF is not asked for and not taken: nobody here knows how large it is', async () => {
+  answers['/a.avif'] = (_ask, say) => { say.setHeader('content-type', 'image/avif'); say.end(Buffer.concat([Buffer.from([0, 0, 0, 32]), Buffer.from('ftypavif'), Buffer.alloc(100)])); };
+  seen = [];
+  expect(await code(get('/a.avif'))).toBe('type');
+  expect(seen[0]!.headers.accept).not.toMatch(/avif|\*/);
+});
+
 test('one press leaves a list, and only over https to a public address', async () => {
   for (const address of ['http://club.example/out', 'https://127.0.0.1/out', 'https://169.254.169.254/out', 'mailto:a@b.example']) expect(await pressOut(address)).toMatchObject({ done: false, page: null });
 

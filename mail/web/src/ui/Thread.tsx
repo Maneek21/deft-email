@@ -5,7 +5,7 @@ import { archive, moveTo, toggleStar } from '../lib/actions.ts';
 import { askDefty, caps, command, runCommand, showDetails } from '../lib/commands.ts';
 import { clean } from '../lib/html.ts';
 import { get, mail, set, useApp, useMail } from '../lib/store.ts';
-import { clock, dayDiff, dayName, monthShort, when, whenFull } from '../lib/time.ts';
+import { clock, dateHere, dayDiff, dayName, monthShort, when, whenFull } from '../lib/time.ts';
 import { fileKind, firstName, gist, many, nameOf, size } from '../lib/text.ts';
 import { answerInvite, compose, openDraft, stopPress } from '../write/index.tsx';
 import { LinkChips } from '../deft/links.tsx';
@@ -34,17 +34,18 @@ export function Files({ files, message }: { files: Attachment[]; message: Messag
 function InviteCard({ invite, message }: { invite: Invite; message: Message }) {
   // The answer shows at once, and goes back when it was refused.
   const waiting = useMail((m) => m.waitingFor(message.thread, 'answerInvite').at(-1)), what = waiting?.what, pressed = what?.is === 'ask' && what.ask.name === 'answerInvite' && what.ask.at.id === message.id ? what.ask.in.answer : null, answer = pressed ?? invite.answer, up = useMail((m) => m.line.up);
-  const to = invite.organiser.email, asks = invite.method === 'request' && !message.mine && Boolean(to);
-  const one = dayDiff(invite.start, invite.end) === 0;
+  // It ends when the next day begins, so the last day is the one before.
+  const start = invite.allDay ? dateHere(invite.start) : invite.start, end = invite.allDay ? dateHere(Math.max(invite.start, invite.end - 86_400_000)) : invite.end, one = dayDiff(start, end) === 0;
+  const to = invite.organiser.email, name = nameOf(invite.organiser), asks = invite.method === 'request' && !message.mine;
   return <section className="invite" aria-label="Invitation">
-    <span className="invite-day" aria-hidden="true"><span>{monthShort(invite.start)}</span><strong>{new Date(invite.start).getDate()}</strong></span>
+    <span className="invite-day" aria-hidden="true"><span>{monthShort(start)}</span><strong>{new Date(start).getDate()}</strong></span>
     <div className="grow"><p className="invite-title" data-off={invite.method === 'cancel' || undefined}>{invite.title}</p>
-      <p><CalendarDays size={13} strokeWidth={1.5} aria-hidden="true" />{invite.allDay ? `${dayName(invite.start)}, all day` : `${dayName(invite.start)}, ${clock(invite.start)} to ${one ? '' : `${dayName(invite.end)}, `}${clock(invite.end)}`}</p>
+      <p><CalendarDays size={13} strokeWidth={1.5} aria-hidden="true" />{invite.allDay ? `${dayName(start)}${one ? '' : ` to ${dayName(end)}`}, all day` : `${dayName(start)}, ${clock(start)} to ${one ? '' : `${dayName(end)}, `}${clock(end)}`}</p>
       {invite.repeats && <p><Repeat size={13} strokeWidth={1.5} aria-hidden="true" />{invite.repeats}</p>}
       {invite.place && <p><MapPin size={13} strokeWidth={1.5} aria-hidden="true" />{invite.place}</p>}
-      <p className="quiet">From {nameOf(invite.organiser)}</p></div>
-    {invite.method === 'cancel' ? <p className="invite-off">This was cancelled.</p> : asks && <div className="segments" role="group" aria-label="Your answer" aria-describedby={`goes-${message.id}`}>{([['yes', 'Yes'], ['maybe', 'Maybe'], ['no', 'No']] as const).map(([id, name]) => <button key={id} type="button" aria-pressed={answer === id} onClick={() => { if (answer !== id) answerInvite(message.thread, message, id); }}>{name}</button>)}</div>}
-    {asks && <p className="invite-goes" id={`goes-${message.id}`}>{pressed && !up ? <><Clock size={13} strokeWidth={1.5} aria-hidden="true" /><span className="grow">Your answer goes to {to} when you are back online.</span><button type="button" className="btn ghost small" onClick={() => stopPress(waiting!)}>Stop</button></>
+      <p className="quiet">{[name && `From ${name}`, asks && !to && 'It names no address for an answer'].filter(Boolean).join('. ')}</p></div>
+    {invite.method === 'cancel' ? <p className="invite-off">This was cancelled.</p> : asks && to && <div className="segments" role="group" aria-label="Your answer" aria-describedby={`goes-${message.id}`}>{([['yes', 'Yes'], ['maybe', 'Maybe'], ['no', 'No']] as const).map(([id, name]) => <button key={id} type="button" aria-pressed={answer === id} onClick={() => { if (answer !== id) answerInvite(message.thread, message, id); }}>{name}</button>)}</div>}
+    {asks && to && <p className="invite-goes" id={`goes-${message.id}`}>{pressed && !up ? <><Clock size={13} strokeWidth={1.5} aria-hidden="true" /><span className="grow">Your answer goes to {to} when you are back online.</span><button type="button" className="btn ghost small" onClick={() => stopPress(waiting!)}>Stop</button></>
       : <span>{answer ? 'Another answer goes' : 'Your answer goes'} by mail to <strong>{to}</strong>{to.toLowerCase() === message.from.email.toLowerCase() ? '' : ', who is not the sender of this mail'}.</span>}</p>}
     {invite.method !== 'cancel' && <p className="invite-keep"><button type="button" className="btn ghost small" onClick={() => set({ overlay: { kind: 'event', id: message.thread, invite } })}><CalendarDays size={14} strokeWidth={1.5} aria-hidden="true" />Put it in my calendar</button></p>}
   </section>;

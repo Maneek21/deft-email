@@ -23,6 +23,7 @@
     "imapflow": "2.15.2",
     "nodemailer": "11.1.0",
     "postal-mime": "4.3.0",
+    "tldts": "7.6.10",
     "zod": "4.6.7"
   },
   "devDependencies": {

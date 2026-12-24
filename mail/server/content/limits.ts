@@ -9,6 +9,10 @@ export const LIMITS = {
   bodyBytes: 4 * MB,
   /** Time for one mail, looked at between steps. */
   readMs: 3000,
+  /** One job in a thread of its own (apart.ts): then the thread is ended, whatever it does. The second one is for a head alone. */
+  workMs: 10_000, workHeadMs: 2000,
+  /** How many of these threads there are, and how many MB of memory each may use for what is not plain bytes. `--max-old-space-size` for the whole server wins over it. */
+  workers: 2, workMemory: 512,
   /** Cleaning. */
   nodes: 120_000, nesting: 160, overNesting: 2000, styleBytes: 512 * 1024, pictures: 1000,
   snippet: 200,

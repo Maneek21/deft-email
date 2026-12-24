@@ -3,12 +3,9 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { messagePage } from '../../shared/message-page.ts';
-import { readAddresses } from './addresses.ts';
-import { cleanSheet } from './css.ts';
-import { decodeWords, readValue } from './headers.ts';
-import { readInvite } from './invite.ts';
 import { LIMITS } from './limits.ts';
 import { mailInvite, readFile, readForQuote, readMail, type ReadMail } from './read.ts';
+import { giants, html } from './test/giants.ts';
 import { readTnef } from './tnef.ts';
 
 const folder = join(import.meta.dirname, 'test/mails');
@@ -64,34 +61,6 @@ test('bytes that are no mail at all', () => {
   }
 });
 
-const head = 'From: a@a.example\r\nSubject: x\r\n', html = `${head}Content-Type: text/html; charset=utf-8\r\n\r\n`;
-const giants: [string, () => Buffer][] = [
-  ['a head that never ends', () => Buffer.from(`${head}X: ${'a'.repeat(5_000_000)}`)],
-  ['a hundred thousand lines of head', () => Buffer.from(head + 'X: y\r\n'.repeat(100_000) + '\r\nHi')],
-  ['a subject of coded words', () => Buffer.from(`Subject: ${'=?utf-8?Q?a?= '.repeat(60_000)}\r\n\r\nHi`)],
-  ['a subject that only begins coded words', () => Buffer.from(`Subject: ${'=?x?q?'.repeat(150_000)}\r\n\r\nHi`)],
-  ['thirty thousand people', () => Buffer.from(`To: ${'Pat <pat@a.example>, '.repeat(30_000)}\r\n\r\nHi`)],
-  ['open brackets for people', () => Buffer.from(`To: ${'<('.repeat(400_000)}\r\nCc: ${'",'.repeat(400_000)}\r\nBcc: ${':<'.repeat(400_000)}\r\n\r\nHi`)],
-  ['ten thousand parts', () => Buffer.from(`${head}Content-Type: multipart/mixed; boundary=b\r\n\r\n${'--b\r\nContent-Type: text/plain\r\n\r\nx\r\n'.repeat(10_000)}--b--`)],
-  ['parts in parts in parts', () => Buffer.from(head + Array.from({ length: 3000 }, (_one, i) => `Content-Type: multipart/mixed; boundary=b${i}\r\n\r\n--b${i}\r\n`).join(''))],
-  ['mails in mails in mails', () => Buffer.from(head + 'Content-Type: message/rfc822\r\n\r\n'.repeat(5000) + 'Hi')],
-  ['HTML a hundred thousand elements deep', () => Buffer.from(html + '<div>'.repeat(100_000) + 'x')],
-  ['tables in tables', () => Buffer.from(html + '<table><tr><td>'.repeat(30_000) + 'x')],
-  ['a million elements', () => Buffer.from(html + '<b>x</b>'.repeat(600_000))],
-  ['formatting that never closes', () => Buffer.from(html + '<b><i><a href=x><font>'.repeat(50_000))],
-  ['one tag with a hundred thousand attributes', () => Buffer.from(`${html}<p ${Array.from({ length: 100_000 }, (_one, i) => `a${i}=b`).join(' ')}>x</p>`)],
-  ['a comment and quotes that never close', () => Buffer.from(html + '<!-- <p title="'.repeat(100_000))],
-  ['a giant style', () => Buffer.from(`${html}<style>${'a{color:red}'.repeat(200_000)}</style><p>x</p>`)],
-  ['styles that never close', () => Buffer.from(`${html}<style>${'@media x{a{b:"'.repeat(50_000)}</style><style>${'/*'.repeat(100_000)}</style><p style="${'('.repeat(100_000)}">x</p>`)],
-  ['a giant line', () => Buffer.from(html + 'x'.repeat(10_000_000))],
-  ['a giant plain text', () => Buffer.from(`${head}\r\n${'> On 1 2 a@a.example wrote:\n'.repeat(200_000)}`)],
-  ['words that look like the start of quotes', () => Buffer.from(`${head}\r\n${'On 1 Jan 2026 at 10:00 someone a@a.example\n'.repeat(100_000)}`)],
-  ['quotes in quotes', () => Buffer.from(html + 'On 1 Jan 2026 x wrote:<blockquote>'.repeat(20_000))],
-  ['heads of older mail', () => Buffer.from(html + '<p>x</p><p>From: a</p><p>To: b</p>'.repeat(20_000))],
-  ['a wide soup of addresses', () => Buffer.from(`${head}\r\n${'a.b+c-'.repeat(300_000)}@${'www.'.repeat(200_000)}`)],
-  ['quoted-printable of nothing', () => Buffer.from(`${head}Content-Transfer-Encoding: quoted-printable\r\n\r\n${'='.repeat(5_000_000)}`)],
-  ['forty megabytes of file', () => Buffer.concat([Buffer.from(`${head}Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\n\r\nHi\r\n--b\r\nContent-Type: application/octet-stream; name=a.bin\r\nContent-Transfer-Encoding: base64\r\n\r\n`), Buffer.from(`${'QUJD'.repeat(19)}\r\n`.repeat(500_000)), Buffer.from('--b--')])],
-];
 test.each(giants)('%s', { timeout: 30_000 }, (_name, make) => {
   const bytes = make(), start = performance.now();
   const mail = readMail(bytes);
@@ -100,14 +69,6 @@ test.each(giants)('%s', { timeout: 30_000 }, (_name, make) => {
   messagePage({ html: mail.html, dark: false, origin: 'https://mail.example' });
   readForQuote(bytes);
   expect(time).toBeLessThan(LIMITS.readMs * 1.5);
-});
-
-test('small readers on long nonsense', () => {
-  const start = performance.now(), n = 200_000;
-  for (const piece of ['"', '<', '(', '\\', ',', ';', '=?', '?=', "'", '*0*=', '%', ':', ' ', 'a@', '@a,']) { readAddresses(piece.repeat(n)); decodeWords(piece.repeat(n)); readValue(piece.repeat(n)); }
-  for (const piece of ['BEGIN:VEVENT\n', 'A;', '"', ' x\n', 'BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART:20270101\n']) readInvite(`BEGIN:VCALENDAR\n${piece.repeat(20_000)}`);
-  for (const piece of ['{', '}', 'a{', '@media x{', '"', '/*', 'url(', 'a,']) cleanSheet(piece.repeat(50_000), () => null);
-  expect(performance.now() - start).toBeLessThan(5000);
 });
 
 test('a normal mail is read and cleaned in under 10 ms', () => {

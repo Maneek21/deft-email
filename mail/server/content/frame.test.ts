@@ -151,6 +151,26 @@ for (const [name, kind] of kinds) {
       expect((await show(page, messagePage({ html: mailOf('<div style="float:left;height:300px">x</div>').html, dark: false, origin: home }))).height).toBeGreaterThanOrEqual(300);
     });
 
+    test('what we say about a link that lies can always be read, whatever the mail does to hide it', async () => {
+      const link = '<a href="https://evil.example/">https://bank.example</a>', box = 'height:0;overflow:hidden';
+      const hidden: Record<string, string> = {
+        box: `<div style="${box}">${link}</div>`, boxes: `<table width="10" height="1" style="${box}"><tr><td><div style="max-height:1px;overflow:hidden">${link}</div></td></tr></table>`, body: `<body style="${box}">${link}</body>`,
+        sheet: `<style>small{display:none!important;font-size:0!important;opacity:0!important;visibility:hidden!important}</style>${link}`, everything: `<style>*{display:none!important;height:0!important;overflow:hidden!important;opacity:0!important}</style>${link}`,
+        around: `<style>#mail,body,html{overflow:hidden!important;max-height:1px!important;height:1px!important;opacity:0!important;width:1px!important;max-width:1px!important}</style>${link}`, white: `<style>small{color:#fff!important;background:#fff!important}</style>${link}`,
+        cover: `<div style="float:left;width:100%;height:900px;background:#fff">${link}</div>`, over: `<body style="height:1px"><div style="background:#fff;height:300px">${link}<br>${'words '.repeat(400)}</div></body>`, aside: `<div style="width:1px;overflow:hidden;text-indent:-9999px;direction:rtl">${link}</div>`,
+      };
+      for (const [name, html] of Object.entries(hidden)) for (const dark of [false, true]) {
+        await show(page, messagePage({ html: mailOf(html).html, dark, origin: home }));
+        // What stands on top in the middle of the last words, and how they look.
+        const seen = await page.evaluate(`(() => {
+          const doc = document.querySelector('iframe').contentDocument, note = [...doc.querySelectorAll('small')].at(-1), at = note.getBoundingClientRect(), look = doc.defaultView.getComputedStyle(note);
+          const top = doc.elementFromPoint(Math.min(at.left + 20, doc.documentElement.clientWidth - 1), at.top + at.height / 2);
+          return { text: note.textContent, tall: at.height > 12, wide: at.width > 100, inside: at.bottom <= doc.getElementById('mail').getBoundingClientRect().bottom + 1, onTop: top === note, look: [look.color, look.backgroundColor, look.opacity, look.visibility].join(' ') };
+        })()`);
+        expect([name, seen]).toEqual([name, { text: expect.stringContaining('(goes to evil.example)'), tall: true, wide: true, inside: true, onTop: true, look: 'rgb(92, 59, 0) rgb(255, 243, 205) 1 visible' }]);
+      }
+    });
+
     test('light and dark: a mail without colours follows the page, one with colours keeps its paper', async () => {
       const doc = (html: string, theme: 'light' | 'dark') => messagePage({ html: mailOf(html).html, dark: theme === 'dark', origin: home });
       const plain = '<p style="color:black">Hello</p>', own = '<div style="background:#fff;color:#333">Hello</div>';

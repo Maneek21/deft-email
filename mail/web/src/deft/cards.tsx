@@ -5,7 +5,7 @@ import type { DeftLink, Invite } from '../../../shared/types.ts';
 import { openInDeft } from '../lib/actions.ts';
 import { get, mail, set, toast, useMail, type Overlay } from '../lib/store.ts';
 import { bare, guessEvent, guessTask, lastFrom, quoteOf } from './guess.ts';
-import { fromField, now, toField } from '../lib/time.ts';
+import { dateHere, fromField, now, toField } from '../lib/time.ts';
 import { Dialog, Kbd } from '../ui/bits.tsx';
 import { allow, askPlaces, WHY } from './allow.ts';
 import type { EventDraft, PageDraft, TaskDraft } from './drafts.ts';
@@ -87,7 +87,7 @@ export function EventCard({ id, invite, kept, told }: { id: string; invite?: Inv
   const row = mail.book.row(id), asks = useMail((m) => m.deft?.eventsAsk ?? false);
   const [it, setIt] = useState<EventDraft>(() => {
     if (kept) return kept;
-    const from = invite ?? (row ? guessEvent(row, mail.threads.get(id)?.messages ?? [], now()) : { title: '', start: now(), end: now() + 3_600_000, place: '' });
+    const from = invite ? (invite.allDay ? { ...invite, start: dateHere(invite.start), end: dateHere(invite.end) } : invite) : (row ? guessEvent(row, mail.threads.get(id)?.messages ?? [], now()) : { title: '', start: now(), end: now() + 3_600_000, place: '' });
     return { key: uuid(), title: from.title, start: toField(from.start), end: toField(from.end), place: from.place };
   });
   const start = fromField(it.start), end = fromField(it.end), wrong = !(end > start), ready = it.title.trim() !== '' && !wrong;

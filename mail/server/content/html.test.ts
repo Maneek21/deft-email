@@ -4,7 +4,7 @@ import createPurify from 'dompurify';
 // @ts-expect-error jsdom brings no types, and the package file is not ours.
 import { JSDOM } from 'jsdom';
 import { describe, expect, test } from 'vitest';
-import { CLEAN_AGAIN, coloursOf, messagePage } from '../../shared/message-page.ts';
+import { CLEAN_AGAIN, coloursOf, messagePage, ready } from '../../shared/message-page.ts';
 import { cleanLooks, cleanSheet, looksText } from './css.ts';
 import { Cleaner, elsewhere, linkAddress } from './html.ts';
 import { readMail } from './read.ts';
@@ -93,6 +93,27 @@ test('styles: what stays and what goes', () => {
   expect(cleanSheet('a{color:red}}}} b{color:blue} c{color:"</style>"} [x="]{}"]{color:green}', () => null)).not.toMatch(/</);
 });
 
+test('a sheet cannot ask how high its window is: the frame grows with its mail, and the two would push each other for ever', () => {
+  const sheet = (query: string) => cleanSheet(`@media ${query}{a{color:red}}`, () => null);
+  for (const query of ['(min-height:500px)', 'screen and (max-height: 9999px)', '(height > 400px)', '(orientation:portrait)', '(min-aspect-ratio:1/1)', '(aspect-ratio:1)', '(MIN-HEIGHT:1px)', '(max-width:50vh)', '(min-width:10dvmax)', '(min-block-size:1px)', 'not all and (min-height:1px)']) expect([query, sheet(query)]).toEqual([query, '']);
+  for (const query of ['(max-width:600px)', 'only screen and (min-device-height:600px) and (max-device-height:900px)', 'print', '(min-width:20em)', '(-webkit-min-device-pixel-ratio:2)']) expect([query, sheet(query)]).toEqual([query, `@media ${query}{a{color:red}}`]);
+  // Of several the harmless ones stay.
+  expect(sheet('(max-width:600px), (orientation:portrait)')).toBe('@media (max-width:600px){a{color:red}}');
+});
+
+test('a picture in the text counts however its address is spelled', () => {
+  expect(body('<img src="DATA:image/PNG;base64,iVBORw0KGgo=">')).toBe('<img src="data:image/png;base64,iVBORw0KGgo=" alt="">');
+  expect(body('<img src="Data:image/svg+xml;base64,AA">')).toBe('<img alt="">');
+});
+
+test('only markers in tags and styles wait for an address, words are left alone', () => {
+  const words = '<p title="url(mail-file:a) src=&quot;mail-file:a&quot;">See url(mail-file:b) and src=&quot;mail-file:c&quot;, or data-file</p>';
+  expect(ready(words)).toEqual({ html: words, files: [] });
+  const marked = ready('<style>.x{background:url(mail-file:s)}</style><img alt="url(mail-file:a)" src="mail-file:i"><td style="color:red;background:url(&quot;mail-file:t&quot;)">url(mail-file:b)</td>');
+  expect(marked.files.sort()).toEqual(['i', 's', 't']);
+  expect(marked.html).toBe('<style>.x{background:var(--mail-file-s,none)}</style><img alt="url(mail-file:a)" data-file="i"><td style="color:red;background:var(--mail-file-t,none)">url(mail-file:b)</td>');
+});
+
 test('links', () => {
   expect(linkAddress('https://a.example/?q=ü b')).toBe('https://a.example/?q=%C3%BC%20b');
   expect([linkAddress('mailto:a@b.example?subject=x'), linkAddress('tel:+91 12'), linkAddress('sms:12'), linkAddress('#top'), linkAddress('')]).toEqual(['mailto:a@b.example?subject=x', 'tel:+91%2012', null, null, null]);
@@ -139,6 +160,18 @@ test('HTML becomes plain text', () => {
   expect(text('<h1>Title</h1><p>One<br>two</p><ul><li>a</li><li>b <b>c</b></li></ul><ol><li>x</li><li>y</li></ol>')).toBe('Title\n\nOne\ntwo\n\n- a\n- b c\n\n1. x\n2. y');
   expect(text('<p><a href="https://a.example/">here</a> <a href="https://a.example/">https://a.example</a> <a href="mailto:x@a.example">x@a.example</a></p>')).toBe('here <https://a.example/> https://a.example x@a.example');
   expect(text('<div>a</div><div>b</div><div><br></div><div>c</div><blockquote>q<br>r</blockquote><pre>  p\n    q</pre>')).toBe('a\nb\n\nc\n\n> q\n> r\n\n  p\n    q');
+});
+
+test('lines and spaces stay where the style keeps them', () => {
+  const text = (html: string) => textOf(readHtml(html).root);
+  expect(text('<div style="white-space:pre-wrap">One\n  two  three\n\nfour</div>')).toBe('One\n  two  three\n\nfour');
+  expect(text('<div style="WHITE-SPACE : pre !important">One\n<b>two\nthree</b></div>')).toBe('One\ntwo\nthree');
+  expect(text('<div style="white-space:pre-line">One\n  two  three</div>')).toBe('One\ntwo three');
+  expect(text('<div style="white-space:pre">a\n<p style="white-space:normal">b\nc</p></div>')).toBe('a\n\nb c');
+  expect(text('<div>One\n  two</div>')).toBe('One two');
+  expect(text('<pre>a <b>b</b>\n  c</pre>')).toBe('a b\n  c');
+  // What we make of plain text comes back as it was.
+  for (const one of ['a\n\n  b  c\nhttps://a.example/x', 'x\n1\n2']) expect(text(textToHtml(one))).toBe(one);
 });
 
 describe('the short line', () => {

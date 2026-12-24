@@ -16,16 +16,17 @@ export async function printThread(thread: Thread): Promise<void> {
   page.remove();
   doc.documentElement.style.cssText = ''; doc.body.style.cssText = 'margin:0;font:14px/1.5 Arial,Helvetica,sans-serif;color:#222';
   doc.body.append(el('h1', thread.subject, 'font:400 22px/1.3 Georgia,serif;margin:0 0 8px'));
-  for (const message of thread.messages) {
-    const box = doc.createElement('section'), inside = doc.createElement('div'), part = clean(message.html);
+  for (const [i, message] of thread.messages.entries()) {
+    // What the first one quotes stands nowhere else in the thread. Under the later ones it is what stands above them.
+    const parts = [message.html, ...(i === 0 && message.quoted ? [message.quoted] : [])].map(clean), box = doc.createElement('section');
     box.style.cssText = 'border-top:1px solid #bbb;padding:10px 0 14px';
-    box.append(el('p', people([message.from]), 'margin:0;font-weight:700'), el('p', `${whenFull(message.at)}. To ${people(message.to)}${message.cc.length ? `. Cc ${people(message.cc)}` : ''}`, 'margin:0 0 10px;font-size:12px;color:#555'), inside);
-    const shadow = inside.attachShadow({ mode: 'open' });
-    shadow.append(doc.importNode(part.body, true));
-    const files = message.files.filter((one) => !part.files.includes(one.id));
+    box.append(el('p', people([message.from]), 'margin:0;font-weight:700'), el('p', `${whenFull(message.at)}. To ${people(message.to)}${message.cc.length ? `. Cc ${people(message.cc)}` : ''}`, 'margin:0 0 10px;font-size:12px;color:#555'));
+    const pages = parts.map((part, n) => { const inside = el('div', '', n ? 'margin-top:10px;padding-left:10px;border-left:2px solid #ccc' : ''), shadow = inside.attachShadow({ mode: 'open' }); shadow.append(doc.importNode(part.body, true)); box.append(inside); return shadow; });
+    const shown = [...new Set(parts.flatMap((part) => part.files))], files = message.files.filter((one) => !shown.includes(one.id));
     if (files.length) box.append(el('p', `Files: ${files.map((one) => one.name).join(', ')}`, 'margin:10px 0 0;font-size:12px;color:#555'));
     doc.body.append(box);
-    if (part.files.length) await mail.pictures(message, part.files, (file, blob) => { const url = URL.createObjectURL(blob); urls.push(url); for (const img of shadow.querySelectorAll<HTMLImageElement>('img[data-file]')) if (img.dataset.file === file) img.src = url; fillIn(doc, 'file', file, url); }).catch(() => {});
+    // The files of two mails can have the same name, so an address counts only inside of its own message.
+    if (shown.length) await mail.pictures(message, shown, (file, blob) => { const url = URL.createObjectURL(blob); urls.push(url); for (const one of pages) for (const img of one.querySelectorAll<HTMLImageElement>('img[data-file]')) if (img.dataset.file === file) img.src = url; fillIn(doc, 'file', file, url, box); }).catch(() => {});
   }
   await Promise.all([...doc.querySelectorAll('section > div')].flatMap((one) => [...one.shadowRoot?.querySelectorAll('img[src]') ?? []].map((img) => (img as HTMLImageElement).decode().catch(() => {}))));
   const view = frame.contentWindow!, away = () => { frame.remove(); urls.forEach((url) => URL.revokeObjectURL(url)); };
