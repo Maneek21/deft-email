@@ -37,6 +37,8 @@ export const migrations = [`CREATE TABLE …`];                                 
 - `store.db` is the workspace file; its tables are in `store/workspace.ts`. **After every change to a row there that names a thread, call `store.mail(mailbox).refresh([thread])`.** It brings the row, the lists and the counts up to date and gives the thread a new version.
 - `listPage` and `rowFor` in `store/lists.ts` make a page of a list and the `ThreadRow` of one person.
 - The group of a thread: `mail.guess(thread, …)` for what the server thinks, a row in `groups` for what a person chose.
+- When the provider gave a mail a new ref, call `moved` before `change`, so that it stays the same mail.
+- A row of `outgoing` that is `sending` when the server starts was cut off in the middle: its answer is lost.
 - `wishes` is what a provider has not been told yet. It outlives a mailbox file.
 
 ## Rules worth knowing
@@ -54,6 +56,7 @@ export const migrations = [`CREATE TABLE …`];                                 
 - No state of a mailbox says "waits because its person must sign in to Deft again". The page learns it from the code `sign-in-again`.
 - `ThreadRow.draft` differs from person to person in a shared mailbox. The server takes care of it; a page must not share rows between people.
 - `SendState` has no word for a mail that was taken back. It leaves `outgoing`.
+- Deft lists at most 200 people at once. `auth.colleagues` has those; the others are found by name with `member_list`.
 - To keep a file in Deft one more tool is needed, `drive_list`, for the drive it goes to. It is on the list of tools.
 
 ## Tests

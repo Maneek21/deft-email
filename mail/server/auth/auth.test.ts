@@ -51,6 +51,14 @@ describe('signing in with Deft', () => {
     expect((await page.ask('signInFinish', { in: late })).body.error.code).toBe('sign-in-over');
     expect((await page.ask('signInFinish', { in: { ...late, state: 'made-up' } })).body.error.code).toBe('sign-in-over');
   });
+  test('nobody can fill the server with sign-ins that never end', async () => {
+    const { auth } = one.deps, begin = (browser: string) => auth.begin({ purpose: 'x', browser, person: null, data: 1 });
+    const first = begin('first');
+    one.store.db.transaction(() => { for (let i = 0; i < 5010; i++) begin('many'); })();
+    expect(one.store.db.prepare('SELECT count(*) FROM begun').pluck().get()).toBeLessThanOrEqual(5001);
+    expect(() => auth.end({ purpose: 'x', browser: 'first', state: first })).toThrow();
+    expect(auth.end({ purpose: 'x', browser: 'last', state: begin('last') })).toEqual({ person: null, data: 1 });
+  });
   test('inside Deft’s own page it says that this is not possible yet', async () => {
     const page = one.page();
     expect((await page.ask('signInStart', { in: { way: 'frame', browser: page.browser } })).body.error.code).toBe('not-yet');
@@ -62,6 +70,17 @@ describe('signing in with Deft', () => {
     const people = (deftPerson: string) => one.deps.auth.colleagues(one.deps.auth.person(one.person(deftPerson))!).map((person) => person.deftPerson).sort();
     expect(people('u_priya')).toEqual(['u_priya']);
     expect(people('u_maya')).toEqual(['u_gil', 'u_hanne', 'u_jonas', 'u_maya']);
+    // Deft shows a guest only some people. This server does not show them more.
+    await one.signIn('u_gil');
+    expect(people('u_gil')).toEqual(['u_gil']);
+  });
+  test('somebody Deft no longer lists is no colleague any more', async () => {
+    await one.signIn('u_maya');
+    const maya = one.deps.auth.person(one.person('u_maya'))!;
+    expect(one.deps.auth.colleague(maya, 'u_jonas')).toMatchObject({ name: 'Jonas Weber' });
+    one.deft.remove('u_jonas');
+    await one.signIn('u_maya');
+    expect(one.deps.auth.colleague(maya, 'u_jonas')).toBeNull();
   });
 });
 

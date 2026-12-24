@@ -17,7 +17,9 @@ export type Events = {
   newest(): number;
 };
 
-const BATCH = 100, HEARTBEAT = 20_000;
+const BATCH = 100;
+/** A line without an event, so that nobody between the page and the server thinks the stream is dead. */
+export const HEARTBEAT = { ms: 20_000 };
 /** How much is kept for pages that were away. */
 export const KEPT = { events: 20_000, ms: 2 * 24 * 60 * 60_000, bytes: 50_000_000 };
 type Row = { n: number; mailbox: string | null; person: string | null; event: string };
@@ -119,7 +121,7 @@ function something(inside: Deps['inside'], person: string, stop: AbortSignal): P
       done(news);
     };
     const heard = () => end(true), about = (one: string) => { if (one === person) end(true); };
-    const timer = setTimeout(() => end(false), HEARTBEAT);
+    const timer = setTimeout(() => end(false), HEARTBEAT.ms);
     inside.on('said', heard); inside.on('stopped', about); inside.on('session-ended', about); stop.addEventListener('abort', heard);
   });
 }

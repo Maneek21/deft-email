@@ -134,7 +134,7 @@ function storeOver(db: Db, keys: Vault, data: string, now: () => number, say: (l
       file = openFile(path, key);
       migrate(file, mailboxSteps);
     }
-    file.pragma('cache_size = -16000');
+    file.pragma('cache_size = -8000');
     const made = new MailFile(mailbox, file, db, now);
     open.set(mailbox, made);
     if (unclean) {
