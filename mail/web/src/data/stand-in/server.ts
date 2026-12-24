@@ -22,7 +22,7 @@ type No = { status: number; code: string; text: string; fix: string | null };
 class Refuse extends Error { readonly no: No; constructor(status: number, code: string, text: string, fix: string | null = null) { super(text); this.no = { status, code, text, fix }; } }
 /** What was done, so that a reload brings the same state back. */
 export type Entry = { at: number } & ({ method: string; url: string; body: string | null; session: string | null } | { turn: Turn; args: unknown[] });
-export type Turn = 'offline' | 'signOutAll' | 'restore' | 'arrive' | 'arriveOn' | 'mailboxOut' | 'mailboxBack' | 'fillStart' | 'fillStep' | 'empty' | 'writingOn' | 'signInAs' | 'changeDraft' | 'noMailboxes' | 'trouble';
+export type Turn = 'offline' | 'signOutAll' | 'restore' | 'arrive' | 'arriveOn' | 'mailboxOut' | 'mailboxBack' | 'fillStart' | 'fillStep' | 'empty' | 'writingOn' | 'signInAs' | 'changeDraft' | 'noMailboxes' | 'trouble' | 'plant';
 export type Options = { now?: () => number; rows?: number; slow?: number; canAskDefty?: boolean; theme?: 'light' | 'dark'; /** Deft's address. */ deft?: string; /** Where a sign-in on Deft's page comes back to. */ home?: string; note?: (entry: Entry) => void };
 
 const TYPES = { pdf: 'application/pdf', image: 'image/jpeg', doc: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', sheet: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', zip: 'application/zip' };
@@ -188,6 +188,8 @@ export class StandIn {
         return;
       }
       case 'empty': for (const held of this.threads.values()) if (held.messages.some((one) => one.place === 'inbox')) held.messages.forEach((one) => { if (one.place === 'inbox') one.place = 'archive'; }); return;
+      /** A mail with this HTML in it, exactly as given: no server has cleaned it. */
+      case 'plant': { const held = this.plant({ id: args[0] as string, subject: args[0] as string, m: [['dana', this.now(), 'Planted.', { page: args[1] as string }]] }); this.changed([held], []); return; }
       case 'noMailboxes': this.threads.clear(); this.drafts.clear(); this.boxes = []; return;
       case 'writingOn': this.tell({ is: 'writing', thread: args[0] as string, who: args[1] as string, on: args[2] !== false }); return;
       case 'signInAs': this.deftPerson = args[0] as string; return;

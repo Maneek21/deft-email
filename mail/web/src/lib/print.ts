@@ -10,9 +10,11 @@ export async function printThread(thread: Thread): Promise<void> {
   frame.setAttribute('sandbox', 'allow-same-origin allow-modals');
   frame.className = 'print-frame'; frame.title = 'For the printer'; frame.setAttribute('aria-hidden', 'true'); frame.tabIndex = -1;
   document.body.append(frame);
-  const doc = prepare(frame, false, false, true), el = (tag: string, text: string, style: string) => { const one = doc.createElement(tag); one.textContent = text; one.style.cssText = style; return one; };
+  const { doc, page } = prepare(frame, false, false, true), el = (tag: string, text: string, style: string) => { const one = doc.createElement(tag); one.textContent = text; one.style.cssText = style; return one; };
   doc.title = thread.subject;
-  doc.documentElement.style.overflow = 'visible';
+  // On paper it runs over as many pages as it needs.
+  page.remove();
+  doc.documentElement.style.cssText = ''; doc.body.style.cssText = 'margin:0;font:14px/1.5 Arial,Helvetica,sans-serif;color:#222';
   doc.body.append(el('h1', thread.subject, 'font:400 22px/1.3 Georgia,serif;margin:0 0 8px'));
   for (const message of thread.messages) {
     const box = doc.createElement('section'), inside = doc.createElement('div'), part = clean(message.html);

@@ -25,6 +25,8 @@ export function clean(html: string): Clean {
   let colours = false, grounds = false;
   for (const el of body.querySelectorAll<HTMLElement>('*')) {
     const style = el.getAttribute('style');
+    // The server's own note behind a link that lies. It brings its colours and says nothing about the mail.
+    if (el.tagName === 'SMALL' && style?.startsWith('all:')) continue;
     if (style) { if (/background/i.test(style)) grounds = true; if (/(^|[\s;])color\s*:/i.test(style)) colours = true; if (style.includes('mail-')) el.setAttribute('style', later(style)); }
     if (el.hasAttribute('bgcolor')) grounds = true;
     if (el.hasAttribute('color')) colours = true;
@@ -55,21 +57,25 @@ export const facesReady = Promise.all([[regular, '400'], [bold, '600']].map(asyn
 export const lend = (doc: Document) => { for (const face of faces) try { doc.fonts.add(face); } catch { /* another face will do */ } };
 
 const LOOK = ['--on-surface', '--on-surface-variant', '--outline', '--primary', '--quote-bg', '--ghost-border', '--surface-container-high'];
-/** Empties the frame and gives it its head. `ours`: our colours and type. Without it: white paper, as the sender expects. */
-export function prepare(frame: HTMLIFrameElement, ours: boolean, dark: boolean, bleed = false): Document {
+// Written on the elements themselves: the styles of the mail come later and must not hide the page, or move it out of the measure.
+const STILL = 'display:block!important;position:static!important;margin:0!important;padding:0!important;width:auto!important;height:auto!important;min-height:0!important;max-height:none!important;float:none!important;opacity:1!important;visibility:visible!important;transform:none!important';
+const INSIDE = 'display:flow-root!important;position:relative!important;margin:0!important;width:auto!important;max-width:none!important;height:auto!important;min-height:0!important;max-height:none!important;float:none!important;opacity:1!important;visibility:visible!important;transform:none!important';
+/** Empties the frame and gives it its head. `ours`: our colours and type. Without it: white paper, as the sender expects. The mail goes into `page`. */
+export function prepare(frame: HTMLIFrameElement, ours: boolean, dark: boolean, bleed = false): { doc: Document; page: HTMLElement } {
   const doc = frame.contentDocument!, look = getComputedStyle(document.documentElement), scheme = ours && dark ? 'dark' : 'light';
   const values = ours ? LOOK.map((name) => `${name}:${look.getPropertyValue(name)}`).join(';') : '';
   doc.open();
-  doc.write(`<!doctype html><html lang=""><head><meta charset="utf-8"><title>Message</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob: ${location.origin}; style-src 'unsafe-inline'"><meta name="color-scheme" content="${scheme}"><meta name="referrer" content="no-referrer">
-<style>:root{${values}}html{overflow-x:auto;overflow-y:hidden;-webkit-text-size-adjust:100%}body{margin:0;overflow-wrap:anywhere;display:flow-root}
+  doc.write(`<!doctype html><html lang="" style="${STILL};overflow:hidden!important"><head><meta charset="utf-8"><title>Message</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; img-src ${location.origin}/api/signed/ data: blob:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"><meta name="color-scheme" content="${scheme}"><meta name="referrer" content="no-referrer"><meta http-equiv="x-dns-prefetch-control" content="off">
+<style>:root{${values};-webkit-text-size-adjust:100%}#mail{overflow-wrap:anywhere}
 img{max-width:100%}img[data-file],img[data-picture]{height:auto}img:not([src]){display:inline-block;box-sizing:border-box;min-height:28px;overflow:hidden;padding:4px 8px;border-radius:6px;background:rgba(127,120,110,.16);font:12px/18px Arial,sans-serif;color:inherit}img:not([src])[alt=""]{background:rgba(127,120,110,.1)}
-${ours ? `body{font:400 ${matchMedia('(max-width: 720px)').matches ? '16px/1.5' : '14.5px/1.58'} 'Instrument Sans',-apple-system,BlinkMacSystemFont,sans-serif;color:var(--on-surface);-webkit-font-smoothing:antialiased}
+${ours ? `#mail{font:400 ${matchMedia('(max-width: 720px)').matches ? '16px/1.5' : '14.5px/1.58'} 'Instrument Sans',-apple-system,BlinkMacSystemFont,sans-serif;color:var(--on-surface);-webkit-font-smoothing:antialiased}
 p,ul,ol,blockquote,pre{margin:0}p+*,ul+*,ol+*,blockquote+*,*+blockquote,pre+*{margin-top:11px}ul,ol{padding-left:20px}li+li{margin-top:3px}a{color:var(--primary);text-underline-offset:2px}strong,b{font-weight:600}
-blockquote{padding:8px 12px;border-radius:10px;background:var(--quote-bg);color:var(--on-surface-variant)}hr{border:0;border-top:1px solid var(--ghost-border);margin:14px 0}pre,code{font-size:13px;white-space:pre-wrap}img{border-radius:8px}` : `html{background:#fff;color:#222}body{font:14px/1.5 Arial,Helvetica,sans-serif;${bleed ? '' : 'padding:14px 16px'}}`}</style></head><body></body></html>`);
+blockquote{padding:8px 12px;border-radius:10px;background:var(--quote-bg);color:var(--on-surface-variant)}hr{border:0;border-top:1px solid var(--ghost-border);margin:14px 0}pre,code{font-size:13px;white-space:pre-wrap}img{border-radius:8px}` : `html{background:#fff}#mail{font:14px/1.5 Arial,Helvetica,sans-serif;color:#222;${bleed ? '' : 'padding:14px 16px'}}
+@media (max-width:600px){table{max-width:100%!important;min-width:0!important;table-layout:auto!important}td,th,div,p,center,section{max-width:100%!important;min-width:0!important;box-sizing:border-box!important}:is(table,td,th,col):is([width],[style*="width:"]):not([width$="%"],[style*="%"]){width:auto!important}img{height:auto!important}}`}</style></head><body style="${STILL};overflow-x:auto!important;overflow-y:hidden!important"><div id="mail" style="${INSIDE}"></div></body></html>`);
   doc.close();
   lend(doc);
-  return doc;
+  return { doc, page: doc.getElementById('mail')! };
 }
 /** Puts an address where a marker was. */
 export function fillIn(doc: Document, kind: 'file' | 'picture', id: string, address: string) {

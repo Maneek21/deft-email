@@ -216,7 +216,7 @@ test('what is marked in a mail is what goes to Knowledge', async ({ page }) => {
   test.skip(isPhone(page));
   await open(page);
   await openRow(page, 'proof');
-  await page.locator('.mail-frame').last().contentFrame().getByText('Morning both').dblclick();
+  await page.locator('.mail-frame').last().contentFrame().getByText('Morning both').dblclick({ position: { x: 12, y: 10 } });
   await page.keyboard.press('Shift+S');
   await expect(page.getByLabel('What to keep')).toHaveValue('Morning');
 });

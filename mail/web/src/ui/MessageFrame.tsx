@@ -18,25 +18,25 @@ export function MessageFrame({ message, html, title }: { message: Message; html:
 
   useLayoutEffect(() => {
     const el = frame.current!, first = part.body.firstElementChild, bleed = !ours && Boolean((first?.matches('table') ? first : first?.querySelector(':scope > table'))?.matches('[width="100%"], [bgcolor]'));
-    const doc = prepare(el, ours, dark, bleed), urls: string[] = [];
+    const { doc, page: inside } = prepare(el, ours, dark, bleed), urls: string[] = [];
     let width = 0, height = 0, going = true;
     page.current = doc;
-    doc.body.append(doc.importNode(part.body, true));
+    inside.append(doc.importNode(part.body, true));
     const fit = () => {
-      if (!el.isConnected || !doc.body) return;
+      if (!el.isConnected || !inside.isConnected) return;
       if (el.clientWidth !== width) {
         // A mail made for a wide screen is drawn smaller, down to half. What is wider still can be moved sideways.
         width = el.clientWidth;
-        doc.body.style.zoom = '';
-        const needs = doc.documentElement.scrollWidth;
-        if (width && needs > width + 1) doc.body.style.zoom = String(Math.max(0.5, width / needs));
+        inside.style.removeProperty('zoom');
+        const needs = doc.body.scrollWidth;
+        if (width && needs > width + 1) inside.style.setProperty('zoom', String(Math.max(0.5, width / needs)), 'important');
       }
-      const next = Math.ceil(doc.body.getBoundingClientRect().height) + (doc.documentElement.scrollWidth > width + 1 ? 16 : 0);
+      const next = Math.ceil(inside.getBoundingClientRect().height) + (doc.body.scrollWidth > width + 1 ? 16 : 0);
       if (next !== height) { height = next; el.style.height = `${next}px`; }
     };
     fit();
     const watch = new ResizeObserver(fit);
-    watch.observe(doc.body); watch.observe(el);
+    watch.observe(inside); watch.observe(el);
     if (!doc.fonts.size) void facesReady.then(() => { if (going) { lend(doc); fit(); } });
     doc.addEventListener('load', fit, true);
     // Keys work here too, and a mail address opens the editor. Other links are the browser's own.
