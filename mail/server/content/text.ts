@@ -24,7 +24,8 @@ export function hidden(el: El, names?: Set<string>): boolean {
 /** What a person sees of it, as plain text. `links` writes the address behind a link when its text does not show it: for the text part of mail we send. */
 export function textOf(root: El, options: { links?: boolean; hidden?: Set<string> } = {}): string {
   const out: string[] = [], numbers = new Map<El, number>();
-  let line = '', indent = '', gap = false;
+  // `keep`: the style says that lines, or lines and spaces, stand as they are written. Such spaces are marked until the end.
+  let line = '', indent = '', gap = false, keep: 'lines' | 'all' | null = null;
   const flush = (empty = false) => {
     const text = line.replace(/[ \t\n\r\f]+/g, ' ').trim();
     line = '';
@@ -32,7 +33,14 @@ export function textOf(root: El, options: { links?: boolean; hidden?: Set<string
     if (empty) gap = true;
   };
   const visit = (node: El | string): void => {
-    if (typeof node === 'string') { line += node; return; }
+    if (typeof node === 'string') {
+      if (!keep) { line += node; return; }
+      for (const [i, one] of node.split('\n').entries()) {
+        if (i > 0) { if (/[^\s\x01\x02]/.test(line)) flush(); else { line = ''; gap = true; } }
+        line += keep === 'all' ? one.replace(/ /g, '\x01').replace(/\t/g, '\x02') : one;
+      }
+      return;
+    }
     if (node.tag === 'br') { line = line.trim() ? line : line + '\u00a0'; const blank = line === '\u00a0' || !line.replace(/[ \t\n\r\f]/g, ''); if (blank) { line = ''; gap = true; } else flush(); return; }
     if (node.tag === 'img') { const alt = (node.attrs.alt ?? '').trim(); if (alt && options.links) line += ` [${alt}] `; return; }
     if (hidden(node, options.hidden)) return;
@@ -40,7 +48,8 @@ export function textOf(root: El, options: { links?: boolean; hidden?: Set<string
     if (node.tag === 'pre' && !node.kids.some((kid) => typeof kid !== 'string')) { flush(); if (gap && out.length) out.push(indent.trimEnd()); gap = true; for (const one of node.kids.join('').trimEnd().split('\n')) out.push(indent + one); return; }
     const block = BLOCKS.has(node.tag);
     if (block) flush(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'ul', 'ol', 'table'].includes(node.tag) && !(node.tag === 'table' && !options.links));
-    const before = indent;
+    const before = indent, kept = keep, white = /white-space\s*:\s*([a-z-]+)/i.exec(node.attrs.style ?? '')?.[1]?.toLowerCase();
+    if (white) keep = white === 'pre-line' ? 'lines' : /^(pre|pre-wrap|break-spaces)$/.test(white) ? 'all' : null; else if (node.tag === 'pre') keep = 'all';
     if (node.tag === 'li') {
       const list = node.parent?.tag === 'ol' ? node.parent : null;
       if (list) numbers.set(list, (numbers.get(list) ?? 0) + 1);
@@ -58,11 +67,11 @@ export function textOf(root: El, options: { links?: boolean; hidden?: Set<string
     }
     if (node.tag === 'td' || node.tag === 'th') line += ' ';
     if (block) flush(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'ul', 'ol'].includes(node.tag));
-    indent = before;
+    indent = before; keep = kept;
   };
   visit(root);
   flush();
-  return out.join('\n').replace(/\u00a0/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+  return out.join('\n').replace(/[\u00a0\x01]/g, ' ').replace(/\x02/g, '\t').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 /** RFC 3676: lines that end with a space go on. Gives back plain lines, quotes still marked with ">". */

@@ -141,6 +141,18 @@ test('HTML becomes plain text', () => {
   expect(text('<div>a</div><div>b</div><div><br></div><div>c</div><blockquote>q<br>r</blockquote><pre>  p\n    q</pre>')).toBe('a\nb\n\nc\n\n> q\n> r\n\n  p\n    q');
 });
 
+test('lines and spaces stay where the style keeps them', () => {
+  const text = (html: string) => textOf(readHtml(html).root);
+  expect(text('<div style="white-space:pre-wrap">One\n  two  three\n\nfour</div>')).toBe('One\n  two  three\n\nfour');
+  expect(text('<div style="WHITE-SPACE : pre !important">One\n<b>two\nthree</b></div>')).toBe('One\ntwo\nthree');
+  expect(text('<div style="white-space:pre-line">One\n  two  three</div>')).toBe('One\ntwo three');
+  expect(text('<div style="white-space:pre">a\n<p style="white-space:normal">b\nc</p></div>')).toBe('a\n\nb c');
+  expect(text('<div>One\n  two</div>')).toBe('One two');
+  expect(text('<pre>a <b>b</b>\n  c</pre>')).toBe('a b\n  c');
+  // What we make of plain text comes back as it was.
+  for (const one of ['a\n\n  b  c\nhttps://a.example/x', 'x\n1\n2']) expect(text(textToHtml(one))).toBe(one);
+});
+
 describe('the short line', () => {
   test.each([
     ['View this email in your browser\n\nBig news', 'Big news'],

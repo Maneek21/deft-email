@@ -4,7 +4,7 @@ import type { Address, DraftBody } from '../../shared/types.ts';
 import { domainOf, emailKey, hostName, looksLikeEmail } from './addresses.ts';
 import { safeName, typeOf } from './files.ts';
 import { cleanLine } from './headers.ts';
-import { Cleaner, QUOTE_CLASS, SIGNATURE_CLASS } from './html.ts';
+import { Cleaner, isHtml, QUOTE_CLASS, SIGNATURE_CLASS } from './html.ts';
 import { LIMITS } from './limits.ts';
 import { DRAFT_HEADER, filesOf, OPERATION_HEADER, readForQuote, type QuoteSource } from './read.ts';
 import { tidySubject } from './subject.ts';
@@ -13,7 +13,7 @@ import { El, escapeHtml, readHtml } from './tree.ts';
 
 export type FileBytes = { id: string; name: string; type: string; bytes: Uint8Array };
 export type MailToBuild = {
-  draft: Pick<DraftBody, 'mode' | 'to' | 'cc' | 'bcc' | 'subject' | 'html' | 'files' | 'signature'>;
+  draft: Pick<DraftBody, 'mode' | 'to' | 'cc' | 'bcc' | 'subject' | 'html' | 'files' | 'signature'> & { /** Its words, when it was written as plain text (`plainDraft`). */ text?: string };
   /** The address the person chose, with its name. */
   from: Address;
   /** From `messageIdFor`. It stays the same for as long as this is the same send. */
@@ -79,34 +79,46 @@ export async function buildMail(mail: MailToBuild): Promise<BuiltMail> {
   };
 
   // The words, the signature, the older mail: one tree each, cleaned like any other HTML. What we send never holds more than what we would show.
-  const page = readHtml(draft.html).root;
+  const page = readWhole(draft.html);
   const known = new Set([...draft.files.map((file) => file.id), ...added.keys(), ...(answered?.fileIds ?? [])]);
-  const cleaner = new Cleaner({ sending: true, outside: answered?.outside, file: (address) => { const id = /^mail-file:([\w.-]+)$/.exec(address)?.[1]; return id && known.has(id) ? id : null; } });
-  let html = cleaner.clean(page), text = textOf(page, { links: true });
+  const cleaner = new Cleaner({ sending: true, outside: answered?.outside, file: (address) => {
+    const id = /^mail-file:([\w.-]+)$/.exec(address)?.[1];
+    if (id && !known.has(id)) throw gone('A picture in the text');
+    return id ?? null;
+  } });
+  let html = cleaner.clean(page), text = draft.text ?? textOf(page, { links: true });
   if (draft.signature && mail.signature?.trim() && !hasClass(page, SIGNATURE_CLASS)) {
-    const own = readHtml(/<[a-z][^>]*>/i.test(mail.signature) ? mail.signature : textToHtml(mail.signature)).root;
+    const plain = isHtml(mail.signature) ? null : mail.signature.trim(), own = readWhole(plain === null ? mail.signature : textToHtml(plain));
     html += `<br><div class="${SIGNATURE_CLASS}">${cleaner.clean(own)}</div>`;
-    text += `\n\n-- \n${textOf(own, { links: true })}`;
+    text += `\n\n-- \n${plain ?? textOf(own, { links: true })}`;
   }
+  // Only pictures that stand in an address go along. A name of a file among the words is only words.
+  const inText = new Set(cleaner.shown);
+  let whole: FileBytes | null = null;
   if (answered && !hasClass(page, QUOTE_CLASS)) {
-    const quote = quoteBlock(answered, draft.mode === 'forward' ? 'forward' : 'reply', mail.zone ?? 'UTC');
+    const passedOn = draft.mode === 'forward';
+    if (passedOn && answered.short) whole = { id: '', name: safeName(`${answered.subject || 'Mail'}.eml`, 'message/rfc822'), type: 'message/rfc822', bytes: mail.answers! };
+    const quote = quoteBlock(answered, passedOn ? 'forward' : 'reply', mail.zone ?? 'UTC', whole?.name);
     html += `<br>${quote.html}`; text += `\n\n${quote.text}`;
+    for (const id of answered.shown) inText.add(id);
   }
 
   // A picture in the text travels as a part with a name, and the text points to that name.
-  const attachments: MailComposerAttachment[] = [], inText = new Set<string>();
-  html = html.replace(/(src="|url\()mail-file:([\w.-]+)/g, (_all, before: string, id: string) => { inText.add(id); return `${before}cid:${cidOf(id, mail)}`; });
+  const attachments: MailComposerAttachment[] = whole ? [asPart(whole)] : [];
+  html = pointTo(html, (id) => `cid:${cidOf(id, mail)}`);
   for (const id of inText) {
     const file = fileOf(id);
-    if (file) attachments.push({ ...asPart(file), cid: cidOf(id, mail), contentDisposition: 'inline' });
+    if (!file) throw gone(`The picture ${draft.files.find((one) => one.id === id)?.name ?? ''}`.trim());
+    attachments.push({ ...asPart(file), cid: cidOf(id, mail), contentDisposition: 'inline' });
   }
   for (const one of draft.files) {
     if (inText.has(one.id)) continue;
     const file = fileOf(one.id);
-    if (!file) throw new CannotBuild('file-gone', `The file ${one.name} is no longer here.`, 'Take it out of the mail and add it again.');
+    if (!file) throw gone(`The file ${one.name}`);
     attachments.push(asPart({ ...file, name: one.name || file.name }));
   }
 
+  // A forwarded mail names the one it passes on too. Most programs leave that out, but our own threads are made from these lines, and it belongs to its thread.
   const references = answered ? referencesFor(answered) : [];
   const composer = new MailComposer({
     from: asPerson(from), to: people.to.map(asPerson), cc: people.cc.map(asPerson), date: new Date(mail.date), messageId: mail.messageId,
@@ -129,7 +141,17 @@ export async function buildMail(mail: MailToBuild): Promise<BuiltMail> {
 export const needsUtf8 = (emails: string[]): boolean => emails.some((email) => /[^\x00-\x7f]/.test(email));
 
 /** A draft for a mail we write ourselves: to leave a list, or to answer an invitation. */
-export const plainDraft = (to: Address, subject: string, text: string): MailToBuild['draft'] => ({ mode: 'new', to: [to], cc: [], bcc: [], subject, html: textToHtml(text), files: [], signature: false });
+export const plainDraft = (to: Address, subject: string, text: string): MailToBuild['draft'] => ({ mode: 'new', to: [to], cc: [], bcc: [], subject, html: textToHtml(text), text, files: [], signature: false });
+
+const gone = (what: string) => new CannotBuild('file-gone', `${what} is no longer here.`, 'Take it out of the mail and add it again.');
+/** What a person wrote is read whole or not at all. */
+function readWhole(html: string): El {
+  const { root, cut } = readHtml(html);
+  if (cut) throw new CannotBuild('too-long', 'This mail is too long to be sent as it is.', 'Put a part of it into a file and add that, or send two mails.');
+  return root;
+}
+/** Where the cleaner wrote a file of the mail into an address, and only there, the address becomes another one. */
+const pointTo = (html: string, address: (id: string) => string): string => html.replace(/ src="mail-file:([\w.-]+)"| style="[^"]*"/g, (all, id?: string) => id ? ` src="${address(id)}"` : all.replace(/url\(mail-file:([\w.-]+)/g, (_all, one: string) => `url(${address(one)}`));
 
 function checked(people: Address[]): Address[] {
   return people.map((one) => {
@@ -191,21 +213,22 @@ async function bccLine(people: Address[]): Promise<Buffer> {
 
 // ── The older mail under an answer ──────────────────────────────
 /** What stands under an answer or in a forwarded mail. The page can show the same before it is sent. */
-export function quoteBlock(old: QuoteSource, how: 'reply' | 'forward', zone: string): { html: string; text: string } {
+export function quoteBlock(old: QuoteSource, how: 'reply' | 'forward', zone: string, /** The name of the file that has all of it. */ whole = ''): { html: string; text: string } {
   const who = (one: Address) => one.name ? `${one.name} <${one.email}>` : one.email;
   const when = old.date === null ? null : dateWords(old.date, zone);
   if (how === 'reply') {
-    const intro = `${when ? `On ${when}, ` : ''}${who(old.from) || 'someone'} wrote:`;
+    const intro = `${when ? `On ${when}, ` : ''}${who(old.from) || 'someone'} wrote:`, rest = old.short ? '[The rest of this mail is left out, because it is too long.]' : '';
     return {
-      html: `<div class="${QUOTE_CLASS}"><div>${escapeHtml(intro)}</div><blockquote style="margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex">${old.html}</blockquote></div>`,
-      text: `${intro}\n${old.text.split('\n').map((line) => line.startsWith('>') ? `>${line}` : `> ${line}`.trimEnd()).join('\n')}`,
+      html: `<div class="${QUOTE_CLASS}"><div>${escapeHtml(intro)}</div><blockquote style="margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex">${old.html}${rest && `<div>${rest}</div>`}</blockquote></div>`,
+      text: `${intro}\n${old.text.split('\n').map((line) => line.startsWith('>') ? `>${line}` : `> ${line}`.trimEnd()).join('\n')}${rest && `\n> ${rest}`}`,
     };
   }
+  const note = whole ? `This mail is too long to stand here whole. All of it is in the file “${whole}”.` : '';
   const people = (list: Address[]) => list.slice(0, 100).map(who).join(', ') + (list.length > 100 ? ` and ${list.length - 100} more` : '');
   const head = [['From', who(old.from)], ['Date', when ?? ''], ['Subject', old.subject], ['To', people(old.to)], ['Cc', people(old.cc)]].filter(([, value]) => value);
   return {
-    html: `<div class="${QUOTE_CLASS}"><div>---------- Forwarded message ---------<br>${head.map(([name, value]) => `${name}: ${escapeHtml(value!)}`).join('<br>')}</div><br>${old.html}</div>`,
-    text: `---------- Forwarded message ---------\n${head.map(([name, value]) => `${name}: ${value}`).join('\n')}\n\n${old.text}`,
+    html: `<div class="${QUOTE_CLASS}"><div>---------- Forwarded message ---------<br>${head.map(([name, value]) => `${name}: ${escapeHtml(value!)}`).join('<br>')}</div><br>${note && `<div>${escapeHtml(note)}</div><br>`}${old.html}</div>`,
+    text: `---------- Forwarded message ---------\n${head.map(([name, value]) => `${name}: ${value}`).join('\n')}\n\n${note && `${note}\n\n`}${old.text}`,
   };
 }
 function dateWords(at: number, zone: string): string {

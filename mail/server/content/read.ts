@@ -358,22 +358,27 @@ export function parseDate(raw: string | null): number | null {
 export type QuoteSource = Pick<ReadMail, 'from' | 'to' | 'cc' | 'subject' | 'date' | 'messageId' | 'inReplyTo' | 'references' | 'text' | 'outside'> & {
   /** Everything it said, with the older mail in it, ready to be sent on: outside pictures keep their address, its own are `mail-file:<id>`. */
   html: string; fileIds: string[];
+  /** Its own pictures that stand in `html`. */
+  shown: string[];
+  /** True when not everything it said is in here, because it is too long. */
+  short: boolean;
 };
 export function readForQuote(raw: Uint8Array): QuoteSource {
   const mail = readMail(raw), found = collect(readTree(raw).root), files = found.files.slice(0, LIMITS.files), file = finder(files);
-  const make = (whole: boolean): { html: string; text: string } => {
+  const make = (whole: boolean): Pick<QuoteSource, 'html' | 'text' | 'shown'> => {
     const until = Date.now() + LIMITS.readMs, tree = treeOf(found.pieces, found.plain, file, until);
-    if (!tree) { const text = whole ? plainOf(found.pieces, found.plain) || mail.text : mail.text; return { html: textToHtml(text), text }; }
+    if (!tree) { const text = whole ? plainOf(found.pieces, found.plain) || mail.text : mail.text; return { html: textToHtml(text), text, shown: [] }; }
     // The sheet of the old mail would reach the words of the new one. It stays behind, and so does what it hid.
     withoutHidden(tree.root, tree.hidden);
     const root = whole ? tree.root : partHtml(tree.root, mail.subject).fresh;
-    return { html: new Cleaner({ file, sending: true, until }).clean(root), text: textOf(root) };
+    const cleaner = new Cleaner({ file, sending: true, until }), html = cleaner.clean(root);
+    return { html, text: textOf(root), shown: [...cleaner.shown] };
   };
-  let old = make(true);
+  let old = make(true), short = mail.cut;
   // A thread that quotes itself again and again grows without end. Then only the newest words go along.
-  if (old.html.length > 600_000) old = make(false);
-  if (old.html.length > 1_500_000) old = { html: textToHtml(`${mail.text.slice(0, 100_000)}\n…`), text: `${mail.text.slice(0, 100_000)}\n…` };
-  return { from: mail.from, to: mail.to, cc: mail.cc, subject: mail.subject, date: mail.date, messageId: mail.messageId, inReplyTo: mail.inReplyTo, references: mail.references, outside: mail.outside, fileIds: files.map((file) => file.id), ...old };
+  if (old.html.length > 600_000) { old = make(false); short = true; }
+  if (old.html.length > 1_500_000) { const text = `${mail.text.slice(0, 100_000).toWellFormed()}…`; old = { html: textToHtml(text), text, shown: [] }; }
+  return { from: mail.from, to: mail.to, cc: mail.cc, subject: mail.subject, date: mail.date, messageId: mail.messageId, inReplyTo: mail.inReplyTo, references: mail.references, outside: mail.outside, fileIds: files.map((file) => file.id), short, ...old };
 }
 function withoutHidden(el: El, names: Set<string>): void {
   el.kids = el.kids.filter((kid) => typeof kid === 'string' || !hidden(kid, names));

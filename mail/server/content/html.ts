@@ -11,6 +11,8 @@ import { El, escapeHtml } from './tree.ts';
 const KEPT = new Set(`a abbr acronym address article aside b bdi big blockquote br caption center cite code col colgroup dd del details dfn dir div dl dt em figcaption figure font footer
 h1 h2 h3 h4 h5 h6 header hr i img ins kbd li main mark menu nav ol p pre q rp rt ruby s samp section small span strike strong sub summary sup table tbody td tfoot th thead time tr tt u ul var wbr`.split(/\s+/));
 const RENAMED = new Map([['xmp', 'pre'], ['listing', 'pre'], ['plaintext', 'pre'], ['image', 'img'], ['body', 'div']]);
+/** Is it HTML, or words with a < in them? `Pat <pat@a.example>` holds no element that we know. */
+export const isHtml = (text: string): boolean => [...text.matchAll(/<\/?([a-z][a-z0-9]*)(?:\s[^<>]*|\/)?>/gi)].some(([, name]) => KEPT.has(name!.toLowerCase()) || RENAMED.has(name!.toLowerCase()) || /^(html|head|style)$/i.test(name!));
 /** Left out with everything in them. What is in no list here is taken off, and its content stays. */
 const DROPPED = new Set(['input', 'link', 'meta', 'base', 'basefont', 'bgsound', 'source', 'track', 'param', 'keygen', 'isindex', 'portal', 'area', 'map']);
 const VOID = new Set(['br', 'hr', 'img', 'col', 'wbr']);
