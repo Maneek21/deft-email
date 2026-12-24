@@ -19,8 +19,9 @@ function numbers(seed: number): (below: number) => number {
 }
 function whole(mail: ReadMail): void {
   expect(mail.html).not.toMatch(/<(script|iframe|object|embed|form|input|meta|base|link|svg)\b/i);
-  // Outside a link no address of the outside is left.
-  expect(mail.html.replace(/ href="[^"]*"/g, '')).not.toMatch(/(?:src|background)="https?:|url\(["'&a-z;]*https?:/i);
+  // Outside a link no address of the outside is left in a tag or a style. As words for the person it may stand there.
+  const tags = (mail.html.match(/<style>[^<]*<\/style>|<(?:[^>"]|"[^"]*")*>/g) ?? []).join('').replace(/ (?:href|alt|title)="[^"]*"/g, '');
+  expect(tags).not.toMatch(/https?:|url\((?!mail-)| on\w+=/i);
   for (const text of [mail.html, mail.text, mail.subject, mail.snippet, mail.quoted ?? '', mail.from.name]) { expect(text.isWellFormed()).toBe(true); expect(text).not.toContain('\0'); }
   expect(mail.snippet.length).toBeLessThanOrEqual(LIMITS.snippet);
 }
