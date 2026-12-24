@@ -6,8 +6,10 @@
  * Every route is for signed-in people only, unless `agent` names the right that an agent's key needs for it. Then it works only for the mailboxes of that key.
  * No route that sends, that puts something in Deft, or that writes a note has `agent`. With `file`, an agent can archive, bring back, snooze,
  * star, label, group and mark as read. It cannot use the bin, spam, `own` or `block`, and it sees and changes only drafts it made itself.
- * Every request that changes something carries `X-Email-Server: <number>` from `me`. The number is new after a restore from a backup:
- * an older one is answered with code `server-restored`, nothing is done, and the page drops its waiting work and reads everything again.
+ * Every request that changes something carries `X-Email-Server: <number>`: the number the page had from `me` WHEN THE PERSON PRESSED. Waiting work keeps
+ * that number, also over a new sign-in. The number is new after a restore from a backup: an older one is answered with code `server-restored` and
+ * nothing is done. The page then drops waiting sends and actions, says so, keeps writing that was not saved as a new draft with `mayHaveGone`,
+ * and reads everything again.
  */
 import { z } from 'zod';
 import {
@@ -39,7 +41,8 @@ export const Connect = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('password'), email: z.string().max(320), password: z.string().max(500), name: z.string().max(200).optional(),
     /** Left out for the providers we know: found from the address. */
     servers: z.object({ imap: z.object({ host: z.string(), port: z.number().int(), tls: z.enum(['tls', 'starttls']) }), smtp: z.object({ host: z.string(), port: z.number().int(), tls: z.enum(['tls', 'starttls']) }), user: z.string().optional() }).optional() }),
-  z.object({ kind: z.literal('google') }), z.object({ kind: z.literal('microsoft') }),
+  /** `browser`: a secret this browser made and keeps. `connectFinish` takes the answer only with the same one. */
+  z.object({ kind: z.literal('google'), browser: z.string().min(20).max(200) }), z.object({ kind: z.literal('microsoft'), browser: z.string().min(20).max(200) }),
 ]);
 /** What the setup screen shows once an address is typed: whose mail it is, how to sign in, and the steps to get an app password. */
 export const Guess = z.object({
@@ -72,8 +75,8 @@ export const api = {
   changeMailbox: route({ method: 'PATCH', path: '/api/mailboxes/:id', by: 'mailboxes', in: z.object({ name: z.string().max(200), signature: z.string().max(50_000) }).partial(), out: Mailbox }),
   /** Forgets the mailbox here. Nothing at the provider changes. Refused while something is on its way out. */
   removeMailbox: route({ method: 'DELETE', path: '/api/mailboxes/:id', by: 'mailboxes', out: Ok }),
-  /** Mails a code to the address, and adds it once the code comes back. IMAP cannot tell which other addresses are the person's. */
-  addSendAs: route({ method: 'POST', path: '/api/mailboxes/:id/send-as', by: 'mailboxes', in: z.object({ address: Address, code: z.string().max(20).optional() }), out: Mailbox }),
+  /** Adds an address by hand for a mailbox whose provider has no list of them. Refused when the provider has one. Only who may manage the mailbox. */
+  addSendAs: route({ method: 'POST', path: '/api/mailboxes/:id/send-as', by: 'mailboxes', in: z.object({ address: Address }), out: Mailbox }),
   dropSendAs: route({ method: 'DELETE', path: '/api/mailboxes/:id/send-as/:email', by: 'mailboxes', out: Mailbox }),
   makeLabel: route({ method: 'POST', path: '/api/mailboxes/:id/labels', by: 'mailboxes', in: z.object({ name: z.string().min(1).max(200), color: z.string().max(20).nullable() }), out: Label }),
   changeLabel: route({ method: 'PATCH', path: '/api/labels/:id', by: 'mailboxes', in: z.object({ name: z.string().min(1).max(200), color: z.string().max(20).nullable() }).partial(), out: Label }),
@@ -110,7 +113,9 @@ export const api = {
   /**
    * For `unsure`, `partly` and `on-hold`: the person looked and says what is true, or wants more done.
    * `send-again` makes a new operation for the people whose answer was a clear `refused`, and for nobody else.
-   * `back-to-draft` for `unsure` gives a draft with `mayHaveGone`. `release` lets an `on-hold` one go that never started.
+   * `back-to-draft` for `unsure` and for `restored` gives a draft with `mayHaveGone`.
+   * `release` is only for `late` and `newer-mail`, which certainly never started. It is refused for `restored`, whatever the backup says
+   * and even when Sent is empty: there the person says it went, or takes it back as a draft that warns.
    */
   settle: route({ method: 'POST', path: '/api/outgoing/:id/settle', by: 'send', in: z.object({ key: z.uuid(), say: z.enum(['it-went', 'send-again', 'back-to-draft', 'release']) }), out: z.union([z.object({ outgoing: Outgoing }), z.object({ draft: Draft })]) }),
 
@@ -126,7 +131,7 @@ export const api = {
   /** What a signed address gives: a file, a source, or one picture from outside that the server fetched. */
   signed: route({ method: 'GET', path: '/api/signed/:what', by: 'content', open: true, out: 'bytes' }),
   /** By one press where the list allows it (https and public addresses only), by a mail through the one way out (the page shows first who it goes to), or by a page to open. */
-  unsubscribe: route({ method: 'POST', path: '/api/messages/:id/unsubscribe', by: 'send', in: z.object({ key: z.uuid() }), out: z.union([z.object({ done: z.literal(true) }), z.object({ goTo: z.string() }), z.object({ outgoing: Outgoing })]) }),
+  unsubscribe: route({ method: 'POST', path: '/api/messages/:id/unsubscribe', by: 'send', in: z.object({ key: z.uuid(), /** What the page showed as `to`. Refused when it is not the same. */ to: z.string() }), out: z.union([z.object({ done: z.literal(true) }), z.object({ goTo: z.string() }), z.object({ outgoing: Outgoing })]) }),
   answerInvite: route({ method: 'POST', path: '/api/messages/:id/invite', by: 'send', in: z.object({ key: z.uuid(), answer: z.enum(['yes', 'maybe', 'no']) }), out: Outgoing }),
 
   places: route({ method: 'GET', path: '/api/deft/places', by: 'deft', out: z.object({ projects: z.array(z.object({ id: Id, name: z.string(), seenBy: z.string() })), people: z.array(DeftPerson), pages: z.array(z.object({ audience: z.enum(['me', 'team']), seenBy: z.string() })), /** False until this Deft can run Defty without tools. The button is then not shown. */ canAskDefty: z.boolean(), /** True when Deft must be asked for one more permission first: `signInStart` with `alsoFor`. */ filesAsk: z.boolean(), eventsAsk: z.boolean() }) }),

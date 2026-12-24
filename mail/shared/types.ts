@@ -26,8 +26,11 @@ export type MailboxHealth = z.infer<typeof MailboxHealth>;
 
 export const Mailbox = z.object({
   id: Id, kind: ProviderKind, name: z.string(), email: z.string(),
-  /** Every address this mailbox may send from, the main one first. `checked` is false until the person has entered the code we mailed to it. */
-  sendAs: z.array(Address.extend({ checked: z.boolean() })), signature: z.string(),
+  /**
+   * The addresses the person can choose from, the main one first. `from: 'provider'`: the provider says it may be used.
+   * `from: 'person'`: added by hand. Nothing here proves that it is theirs: their mail server decides whether it lets them send from it, as with any mail program.
+   */
+  sendAs: z.array(Address.extend({ from: z.enum(['provider', 'person']) })), signature: z.string(),
   /** False: private to the person who connected it. True: open to the people in its access list. */
   shared: z.boolean(), mine: z.boolean(), health: MailboxHealth,
   /** What the provider can do. The page hides what is not there. */
@@ -75,11 +78,13 @@ export const SendState = z.enum([
   'partly',     // yes for some people, a clear no for others: see `people`
   'refused',    // a clear no for everyone: nothing went out, the draft is back
   'unsure',     // no clear answer: never sent again by itself, the person decides
-  'on-hold',    // the server was restored from a backup: nothing goes out until the person says so
+  'on-hold',    // waits for the person: restored from a backup (it may have gone out already), or pressed offline and the world has moved on
 ]);
 export type SendState = z.infer<typeof SendState>;
 export const Outgoing = z.object({
   id: Id, draft: Id, thread: Id.nullable(), mailbox: Id, state: SendState,
+  /** Why it is `on-hold`. */
+  hold: z.enum(['restored', 'late', 'newer-mail']).nullable(),
   /** An answer to an invitation and a mail to leave a list go the same way as any other mail. */
   kind: z.enum(['mail', 'invite-answer', 'unsubscribe']), to: z.array(Address), subject: z.string(),
   /** When the hold ends, or when a scheduled one goes. */
@@ -104,8 +109,8 @@ export const Message = z.object({
   quoted: z.string().nullable(), text: z.string(), files: z.array(Attachment), invite: Invite.nullable(),
   /** How many pictures from outside it has. They are shown only when the person asks. */
   pictures: z.number().int(),
-  /** A list a person can leave: by one press, by mail, or by a page. */
-  unsubscribe: z.enum(['press', 'mail', 'page']).nullable(),
+  /** A list a person can leave: by one press, by mail, or by a page. `to` is the mail address or the site it goes to; the page shows it before the person agrees. */
+  unsubscribe: z.object({ way: z.enum(['press', 'mail', 'page']), to: z.string() }).nullable(),
   /** Set when something about the sender does not add up, in words for a person. */
   warning: z.string().nullable(),
   mine: z.boolean(), draftedBy: z.string().nullable(), outgoing: Outgoing.nullable(),
@@ -164,7 +169,8 @@ export const Draft = DraftBody.extend({
   revision: z.number().int(), savedAt: Time, startedAt: Time,
   /** Who wrote the first version, when it was not the person: Defty or a named agent. */
   writtenBy: z.string().nullable(), edited: z.boolean(),
-  /** Set after a restore, or when a send of it ended as `unsure`: words that say it may have gone out already. The person must agree before it is sent. */
+  /** Words that say it may have gone out already. Set on every unsent draft after a restore, and when a send of it ended as `unsure`.
+   * Not finding it in Sent does not take the words away. The person must agree before it is sent. */
   mayHaveGone: z.string().nullable(),
   /** An agent asks the person to send it. Only the person can. */
   askedToSend: z.object({ by: z.string(), at: Time, note: z.string() }).nullable(),

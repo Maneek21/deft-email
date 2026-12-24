@@ -25,7 +25,8 @@ export const Event = z.discriminatedUnion('is', [
     /** For a reply: a draft that waits in the editor. For the rest: text, with the messages it rests on. */
     draft: Id.nullable(), text: z.string().nullable(), from: z.array(Id), problem: z.string().nullable(),
   }),
-  z.object({ is: z.literal('signed-out') }),
+  /** `ended`: the session or Deft's grant ran out: the page locks its copy and keeps unsent writing for the same person. `refused`: Deft no longer lets this person in: the page wipes everything. */
+  z.object({ is: z.literal('signed-out'), why: z.enum(['ended', 'refused']) }),
 ]);
 export type Event = z.infer<typeof Event>;
 export type Numbered = { n: number; event: Event };
