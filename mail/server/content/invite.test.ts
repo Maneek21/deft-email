@@ -37,6 +37,25 @@ describe('times', () => {
   });
 });
 
+describe('a time without a zone', () => {
+  const zone = (id: string, to: string) => `BEGIN:VTIMEZONE\r\nTZID:${id}\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:${to}\r\nTZOFFSETTO:${to}\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n`;
+  const at = (before: string, line: string, own?: string) => readInvite(event(line).replace('BEGIN:VEVENT', `${before}BEGIN:VEVENT`), { zone: own })?.start, nine = 'DTSTART:20270715T090000', utc = (hour: number, minute = 0) => Date.UTC(2027, 6, 15, hour, minute);
+  test('takes the zone the file itself names', () => {
+    expect(at('X-WR-TIMEZONE:Asia/Kolkata\r\n', nine, 'Europe/Berlin')).toBe(utc(3, 30));
+    expect(at(zone('Europe/Berlin', '+0100'), nine, 'Asia/Kolkata')).toBe(utc(7));
+    // Its only one, also when nobody knows its name.
+    expect(at(zone('Our office', '+0300'), nine, 'Asia/Kolkata')).toBe(utc(6));
+    expect(at(`X-WR-TIMEZONE:Our office\r\n${zone('Other', '+0100')}${zone('Our office', '+0300')}`, nine)).toBe(utc(6));
+    // Of two nobody can say which, so it is the zone of the person.
+    expect(at(zone('A', '+0100') + zone('B', '+0300'), nine, 'Asia/Kolkata')).toBe(utc(3, 30));
+  });
+  test('an unknown zone is the only one of the file, never the first of several', () => {
+    expect(at(zone('Our office', '+0300'), 'DTSTART;TZID=Elsewhere:20270715T090000')).toBe(utc(6));
+    expect(at(zone('A', '+0100') + zone('B', '+0300'), 'DTSTART;TZID=B:20270715T090000')).toBe(utc(6));
+    expect(at(zone('A', '+0100') + zone('B', '+0300'), 'DTSTART;TZID=Elsewhere:20270715T090000')).toBe(utc(9));
+  });
+});
+
 test('repeats in words', () => {
   expect(ruleInWords('FREQ=DAILY')).toBe('Every day');
   expect(ruleInWords('FREQ=DAILY;INTERVAL=3;COUNT=5')).toBe('Every 3 days, 5 times');

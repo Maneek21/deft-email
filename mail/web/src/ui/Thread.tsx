@@ -29,18 +29,23 @@ export function Files({ files, message }: { files: Attachment[]; message: Messag
     </button></li>); })}</ul>;
 }
 
+/** A whole day is a date and no moment: this is the start of the same date here. The server gives it as midnight in UTC. */
+const dateHere = (t: number) => { const day = new Date(t); return new Date(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate()).getTime(); };
+
 function InviteCard({ invite, message }: { invite: Invite; message: Message }) {
   // The answer shows at once, and goes back when it was refused.
   const waiting = useMail((m) => m.waitingFor(message.thread, 'answerInvite').at(-1)?.what), pressed = waiting?.is === 'ask' && waiting.ask.name === 'answerInvite' && waiting.ask.at.id === message.id ? waiting.ask.in.answer : null, answer = pressed ?? invite.answer;
-  const one = dayDiff(invite.start, invite.end) === 0;
+  // It ends when the next day begins, so the last day is the one before.
+  const start = invite.allDay ? dateHere(invite.start) : invite.start, end = invite.allDay ? dateHere(Math.max(invite.start, invite.end - 86_400_000)) : invite.end, one = dayDiff(start, end) === 0;
+  const { email } = invite.organiser, name = nameOf(invite.organiser), asks = invite.method === 'request';
   return <section className="invite" aria-label="Invitation">
-    <span className="invite-day" aria-hidden="true"><span>{monthShort(invite.start)}</span><strong>{new Date(invite.start).getDate()}</strong></span>
+    <span className="invite-day" aria-hidden="true"><span>{monthShort(start)}</span><strong>{new Date(start).getDate()}</strong></span>
     <div className="grow"><p className="invite-title" data-off={invite.method === 'cancel' || undefined}>{invite.title}</p>
-      <p><CalendarDays size={13} strokeWidth={1.5} aria-hidden="true" />{invite.allDay ? `${dayName(invite.start)}, all day` : `${dayName(invite.start)}, ${clock(invite.start)} to ${one ? '' : `${dayName(invite.end)}, `}${clock(invite.end)}`}</p>
+      <p><CalendarDays size={13} strokeWidth={1.5} aria-hidden="true" />{invite.allDay ? `${dayName(start)}${one ? '' : ` to ${dayName(end)}`}, all day` : `${dayName(start)}, ${clock(start)} to ${one ? '' : `${dayName(end)}, `}${clock(end)}`}</p>
       {invite.repeats && <p><Repeat size={13} strokeWidth={1.5} aria-hidden="true" />{invite.repeats}</p>}
       {invite.place && <p><MapPin size={13} strokeWidth={1.5} aria-hidden="true" />{invite.place}</p>}
-      <p className="quiet">From {nameOf(invite.organiser)}</p></div>
-    {invite.method === 'cancel' ? <p className="invite-off">This was cancelled.</p> : invite.method === 'request' && <div className="segments" role="group" aria-label="Your answer">{([['yes', 'Yes'], ['maybe', 'Maybe'], ['no', 'No']] as const).map(([id, name]) => <button key={id} type="button" aria-pressed={answer === id} onClick={() => { if (answer !== id) answerInvite(message.thread, message, id); }}>{name}</button>)}</div>}
+      <p className="quiet">{[name && `From ${name}${asks ? '.' : ''}`, asks && (email ? `Your answer goes to ${email}.` : 'It names no address for an answer.')].filter(Boolean).join(' ')}</p></div>
+    {invite.method === 'cancel' ? <p className="invite-off">This was cancelled.</p> : asks && email && <div className="segments" role="group" aria-label="Your answer">{([['yes', 'Yes'], ['maybe', 'Maybe'], ['no', 'No']] as const).map(([id, name]) => <button key={id} type="button" aria-pressed={answer === id} onClick={() => { if (answer !== id) answerInvite(message.thread, message, id); }}>{name}</button>)}</div>}
   </section>;
 }
 

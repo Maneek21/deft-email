@@ -25,7 +25,9 @@ export function readInvite(ics: string, options: { mine?: string[]; method?: str
   if (!event || !['REQUEST', 'CANCEL', 'REPLY', 'PUBLISH', 'ADD'].includes(method)) return null;
 
   const zones = calendar.boxes.filter((box) => box.name === 'VTIMEZONE');
-  const floating = zoneName(value(calendar, 'X-WR-TIMEZONE')) ?? options.zone ?? 'UTC';
+  // A time without any zone means the zone the file itself names: in a line of its own, or as its only one.
+  const named = [value(calendar, 'X-WR-TIMEZONE').trim(), zones.length === 1 ? value(zones[0]!, 'TZID').trim() : ''];
+  const floating = named.find((one) => one && (zoneName(one) !== null || zones.some((box) => value(box, 'TZID').trim() === one))) ?? options.zone ?? 'UTC';
   const starts = line(event, 'DTSTART');
   const start = starts && readTime(starts, zones, floating);
   if (!start) return null;
@@ -105,8 +107,7 @@ function readTime(one: Line, zones: Box[], floating: string): { at: number; day:
   if (clock.month < 1 || clock.month > 12 || clock.day < 1 || clock.day > 31 || clock.hour > 24 || clock.minute > 59) return null;
   if (hour === undefined || one.params.get('VALUE')?.toUpperCase() === 'DATE') return { at: Date.UTC(clock.year, clock.month - 1, clock.day), day: true };
   if (utc) return { at: asUtc(clock), day: false };
-  const named = one.params.get('TZID');
-  if (!named) return { at: momentIn(clock, floating), day: false };
+  const named = one.params.get('TZID') || floating;
   const zone = zoneName(named);
   if (zone) return { at: momentIn(clock, zone), day: false };
   return { at: asUtc(clock) - ownOffset(clock, named, zones) * 1000, day: false };
@@ -117,7 +118,8 @@ const YEARLY = /^(FREQ=YEARLY|INTERVAL=1|WKST=[A-Z]{2}|UNTIL=\w{1,20}|COUNT=\d{1
 const isYearly = (rule: string): boolean => /FREQ=YEARLY/.test(rule) && rule.split(';', 20).every((one) => YEARLY.test(one.trim())) && (/BYMONTH=/.test(rule) || !/BY/.test(rule));
 /** A zone nobody knows by name, but whose rules are in the file. */
 function ownOffset(clock: Clock, named: string, zones: Box[]): number {
-  const box = zones.find((one) => value(one, 'TZID').trim() === named) ?? zones[0];
+  // An unknown name can only mean the one zone that is there. Of several nobody can say which.
+  const box = zones.find((one) => value(one, 'TZID').trim() === named) ?? (zones.length === 1 ? zones[0] : undefined);
   if (!box || box.raw.length > 200 || clock.year < 1970 || clock.year > 2200) return 0;
   const rules = box.boxes.flatMap((one) => one.lines.filter((rule) => rule.name === 'RRULE'));
   const early = box.boxes.some((one) => Number(value(one, 'DTSTART').trim().slice(0, 4)) < 1600);
