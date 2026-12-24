@@ -1,0 +1,131 @@
+/**
+ * The lines to the IMAP server: at most three for one mailbox. One for what the person does, one for filling and comparing, one that waits for news.
+ * Work on a line goes one after another. A line that broke is opened again for the next piece of work.
+ */
+import { ImapFlow, type MailboxObject } from 'imapflow';
+import { addressesOf, target, within, type Net, type Server } from './net.ts';
+import { inWords, Trouble } from './words.ts';
+
+export type Imap = { server: Server; user: string; password: string; net: Net; /** For tests: how long a silent server is waited for. */ silenceMs?: number };
+export type Lane = 'front' | 'back';
+
+/** What the server said when it refused something. The library writes it to its log and answers only `false`. */
+const refusals = new WeakMap<ImapFlow, { responseText?: string; serverResponseCode?: string }>();
+
+export async function openLine(imap: Imap, signal: AbortSignal, options: { silenceMs?: number; renewMs?: number } = {}): Promise<ImapFlow> {
+  const { server } = imap, addresses = await addressesOf(server.host, imap.net, signal);
+  for (const [i, address] of addresses.entries()) {
+    const to = target(server, address, imap.net);
+    let line!: ImapFlow;
+    line = new ImapFlow({
+      ...to, ...(to.secure ? {} : { doSTARTTLS: true }), auth: { user: imap.user, pass: imap.password }, qresync: true, disableAutoIdle: true, disableCompression: true, disableIMAP4rev2: true,
+      clientInfo: { name: 'Deft Email', version: false, os: false, vendor: false, 'support-url': false }, connectionTimeout: 20_000, greetingTimeout: 20_000,
+      socketTimeout: options.silenceMs ?? imap.silenceMs ?? 120_000, maxLiteralSize: 256 * 1024 * 1024, maxResponseSize: 260 * 1024 * 1024, ...(options.renewMs ? { maxIdleTime: options.renewMs } : {}),
+      logger: { debug() {}, info() {}, warn: (entry: { err?: object }) => { if (entry?.err) refusals.set(line, entry.err); }, error() {}, isLevelEnabled: (level: string) => level === 'warn' } as never,
+    });
+    line.on('error', () => {}); // the work that was running is told, that is enough
+    try {
+      await within(60_000, line.connect(), signal, () => line.close());
+      if (!line.secureConnection || !line.tls || line.tls.authorized !== true) throw Object.assign(new Error('no TLS'), { tlsFailed: true });
+      return line;
+    } catch (error) {
+      line.close();
+      signal.throwIfAborted();
+      const words = inWords(error, 'imap', server.host);
+      if (words instanceof Trouble && words.code === 'not-reached' && i < addresses.length - 1) continue;
+      throw words;
+    }
+  }
+  throw new Trouble('not-reached', `${server.host} does not answer.`, 'It is tried again by itself.');
+}
+
+const alive = (line: ImapFlow) => line.usable && !line.isClosed;
+
+export class Lines {
+  readonly #imap: Imap;
+  readonly #stop = new AbortController();
+  readonly #lanes: Record<Lane, { line: ImapFlow | null; last: Promise<unknown>; usedAt: number }> = {
+    front: { line: null, last: Promise.resolve(), usedAt: 0 }, back: { line: null, last: Promise.resolve(), usedAt: 0 },
+  };
+  /** Called with each new line, before its first work. */
+  onOpen: (line: ImapFlow) => void = () => {};
+  constructor(imap: Imap) { this.#imap = imap; }
+
+  /**
+   * Does one piece of work on a lane. When a line that was opened earlier turns out to be dead, the work is done again on a new one.
+   * That is only for work that may be done twice (`again`). For the rest the line is tried first.
+   */
+  async use<T>(lane: Lane, signal: AbortSignal, work: (line: ImapFlow) => Promise<T>, again = true): Promise<T> {
+    const place = this.#lanes[lane], stop = AbortSignal.any([signal, this.#stop.signal]);
+    const turn = place.last.then(async () => {
+      for (let round = 0; ; round++) {
+        stop.throwIfAborted();
+        const used = place.line && alive(place.line) ? place.line : null;
+        if (used && !again && Date.now() - place.usedAt > 5000) await within(10_000, used.noop(), stop).catch(() => used.close());
+        const old = used && alive(used);
+        const line = old ? used : place.line = await openLine(this.#imap, stop);
+        if (!old) this.onOpen(line);
+        try {
+          return await untilStopped(line, stop, work(line));
+        } catch (error) {
+          stop.throwIfAborted();
+          if (!alive(line) && old && again && round === 0) continue;
+          throw inWords(error, 'imap', this.#imap.server.host);
+        } finally { place.usedAt = Date.now(); }
+      }
+    });
+    place.last = turn.catch(() => {});
+    return turn;
+  }
+
+  /** The line that waits for news. It belongs to the caller. */
+  async listen(signal: AbortSignal, renewMs: number): Promise<ImapFlow> {
+    return openLine(this.#imap, AbortSignal.any([signal, this.#stop.signal]), { renewMs, silenceMs: this.#imap.silenceMs ?? 10 * 60_000 });
+  }
+  get closed(): AbortSignal { return this.#stop.signal; }
+
+  async close(): Promise<void> {
+    const lines = Object.values(this.#lanes).map((one) => one.line).filter((one) => one !== null && alive(one)) as ImapFlow[];
+    this.#stop.abort(new Trouble('closed', 'This mailbox was closed.', 'Nothing to do.'));
+    await Promise.all(lines.map((line) => within(2000, line.logout()).catch(() => {}).finally(() => line.close())));
+  }
+}
+
+/** When nobody waits any more the line is closed: that is the only way to stop a server in the middle of an answer. */
+async function untilStopped<T>(line: ImapFlow, signal: AbortSignal, work: Promise<T>): Promise<T> {
+  let stopped!: () => void;
+  const stop = new Promise<never>((_, reject) => { stopped = () => { line.close(); reject(signal.reason); }; });
+  signal.addEventListener('abort', stopped, { once: true });
+  try { return await Promise.race([work, stop]); } finally { signal.removeEventListener('abort', stopped); work.catch(() => {}); }
+}
+
+/** The library says `false` both when the server said no and when the line broke. This tells them apart. */
+export function sure<T>(line: ImapFlow, answer: T | false | undefined): T {
+  if (answer !== false && answer !== undefined) return answer;
+  if (!alive(line)) throw Object.assign(new Error('the line broke'), { code: 'NoConnection' });
+  const said = refusals.get(line);
+  throw new Trouble('refused', `Your mail server refused this${said?.responseText ? `: “${said.responseText.slice(0, 200)}”` : ''}.`, 'Try again. If it stays this way, look at the mailbox on the site of your mail provider.');
+}
+
+/** A folder that does not open. `certain`: it is not there, or not for us. Otherwise it may open the next time. */
+export class Shut extends Trouble {
+  readonly certain: boolean;
+  constructor(path: string, certain: boolean) { super('shut', `The folder “${path}” does not open.`, 'It is tried again by itself.'); this.certain = certain; }
+}
+/** The numbers of a folder as they were when it was opened. */
+export type Open = Pick<MailboxObject, 'exists' | 'uidNext' | 'highestModseq' | 'noModseq' | 'readOnly'> & { validity: string };
+/** Opens a folder. For reading only unless `write`. `fresh` asks again even when it is open already, for its newest numbers. */
+export async function openBox(line: ImapFlow, path: string, how: { write?: boolean; fresh?: boolean } = {}): Promise<Open> {
+  const now = line.mailbox;
+  let box = now && now.path === path && !how.fresh && (!how.write || !now.readOnly) ? now : null;
+  try {
+    box ??= await line.mailboxOpen(path, { readOnly: !how.write });
+  } catch (error) {
+    const { responseStatus, serverResponseCode = '', mailboxMissing } = error as { responseStatus?: string; serverResponseCode?: string; mailboxMissing?: boolean };
+    if (alive(line) && (responseStatus === 'NO' || responseStatus === 'BAD')) throw new Shut(path, !!mailboxMissing || /NONEXISTENT|NOPERM|CANNOT/i.test(serverResponseCode));
+    throw error;
+  }
+  if (!box) throw Object.assign(new Error('the line broke'), { code: 'NoConnection' });
+  if (how.write && box.readOnly) throw new Trouble('read-only', 'Your mail server lets us only read this folder.', 'Change it on the site of your mail provider.');
+  return { exists: box.exists ?? 0, uidNext: box.uidNext ?? 1, highestModseq: box.highestModseq, noModseq: box.noModseq, readOnly: box.readOnly, validity: String(box.uidValidity ?? 0) };
+}
