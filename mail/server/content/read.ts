@@ -5,6 +5,7 @@
 import type { Address, Attachment, Message } from '../../shared/types.ts';
 import { readAddresses } from './addresses.ts';
 import { decodeBytes, wellFormed } from './charset.ts';
+import { hiddenNames } from './css.ts';
 import { namesApart, SHOWN, safeName, typeOf } from './files.ts';
 import { Headers, cleanLine, readHeaders } from './headers.ts';
 import { Cleaner } from './html.ts';
@@ -57,6 +58,7 @@ type Found = { room: number; pieces: Piece[]; files: FileSource[]; calendars: { 
 const NOTE = {
   long: 'A part of this mail is not shown, because it is too long or broken. Save the original to read all of it.',
   sealed: 'This mail is locked with a key (encrypted). It can only be opened with that key, in the program that has it.',
+  closed: 'This mail is packed with a signature (S/MIME) in a way that cannot be opened here. The program of the sender, or Outlook, can open the file.',
   packet: 'The files of this mail came in an Outlook packet (winmail.dat) that could not be opened. Ask the sender to send them as normal files.',
 };
 
@@ -92,14 +94,14 @@ function read(raw: Uint8Array, options: ReadOptions, level: number): ReadMail {
       if (pieces.length === 1) { whole.attrs = page.root.attrs; whole.kids = page.root.kids; for (const kid of whole.kids) if (typeof kid !== 'string') kid.parent = whole; }
       else { page.root.tag = 'div'; whole.add(page.root); }
     }
-    const words = textOf(whole);
+    const unseen = { hidden: hiddenNames(styles.join('')) }, words = textOf(whole, unseen);
     if (words || hasPicture(whole) || !found.plain.length) {
       trees = true;
       if (styles.length) cleaner = new Cleaner({ file, until }, styles);
       const parted = partHtml(whole, subject);
       html = cleaner.clean(parted.fresh);
       quoted = parted.quoted ? cleaner.clean(parted.quoted) : null;
-      text = parted.quoted ? textOf(parted.fresh) : words;
+      text = parted.quoted ? textOf(parted.fresh, unseen) : words;
       cut ||= cleaner.cut;
     } else pieces = found.plain;
   }
@@ -109,7 +111,7 @@ function read(raw: Uint8Array, options: ReadOptions, level: number): ReadMail {
     quoted = parted.quoted === null ? null : textToHtml(parted.quoted);
     text = parted.fresh;
   }
-  if (found.room <= 0) cut = true;
+  if (found.room <= 0 || found.files.length > files.length) cut = true;
   const notes = [...found.notes, ...(cut ? [NOTE.long] : [])];
   html += notes.map((note) => `<p><em>${escapeHtml(note)}</em></p>`).join('');
 
@@ -197,7 +199,7 @@ function visit(part: Part, found: Found, related: boolean): void {
     return;
   }
   if (type === 'application/ms-tnef' || type === 'application/vnd.ms-tnef' || /^winmail\.dat$/i.test(name ?? '')) { outlookPacket(part, found); return; }
-  if (/^application\/(x-)?pkcs7-mime$/.test(type)) { found.notes.push(NOTE.sealed); found.files.push(fileOf(part)); return; }
+  if (/^application\/(x-)?pkcs7-mime$/.test(type)) { found.notes.push(/signed/i.test(part.params.get('smime-type') ?? '') ? NOTE.closed : NOTE.sealed); found.files.push(fileOf(part)); return; }
   const readable = /^text\/(plain|html|enriched|richtext|markdown|x-markdown)$/.test(type);
   if (readable && !attached && !(related && part.cid) && (!name || (!found.pieces.length && part.disposition !== 'inline'))) {
     const text = words(part, found);
@@ -214,9 +216,10 @@ function words(part: Part, found: Found): string {
   if (found.room <= 0) return '';
   const bytes = part.bytes(found.room);
   found.room -= bytes.length;
-  const text = decodeBytes(bytes, part.charset ?? (part.type === 'text/html' ? charsetInside(bytes) : null)).replace(/\r\n?/g, '\n');
-  return wellFormed(text.replace(/[\0-\x08\x0b\x0e-\x1f\x7f]/g, ''));
+  return tidy(decodeBytes(bytes, part.charset ?? (part.type === 'text/html' ? charsetInside(bytes) : null)));
 }
+/** One kind of line end, and no signs that are none. */
+const tidy = (text: string): string => wellFormed(text.replace(/\r\n?/g, '\n').replace(/[\0-\x08\x0b\x0e-\x1f\x7f]/g, ''));
 /** HTML can name its own character set. It counts when the mail names none. */
 const charsetInside = (bytes: Buffer): string | null => /<meta[^>]{0,200}charset\s*=\s*["']?([\w-]{2,40})/i.exec(bytes.toString('latin1', 0, 2048))?.[1] ?? null;
 
@@ -236,8 +239,8 @@ function outlookPacket(part: Part, found: Found): void {
   try { packet = readTnef(bytes); } catch { /* Named honestly below. */ }
   if (!packet) { found.files.push(fileOf(part)); found.notes.push(NOTE.packet); return; }
   if (!found.pieces.length) {
-    if (packet.html?.trim()) found.pieces.push({ html: true, text: packet.html.slice(0, LIMITS.bodyBytes) });
-    else if (packet.text?.trim()) found.pieces.push({ html: false, text: packet.text.slice(0, LIMITS.bodyBytes).replace(/\r\n?/g, '\n') });
+    if (packet.html?.trim()) found.pieces.push({ html: true, text: tidy(packet.html.slice(0, LIMITS.bodyBytes)) });
+    else if (packet.text?.trim()) found.pieces.push({ html: false, text: tidy(packet.text.slice(0, LIMITS.bodyBytes)) });
   }
   packet.files.forEach((file, i) => found.files.push({
     id: `${idOf(part)}-${i + 1}`, name: cleanLine(file.name) || null, type: file.type || 'application/octet-stream', cid: file.cid, location: null,

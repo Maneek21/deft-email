@@ -6,8 +6,9 @@ import { BLOCKS, El, escapeHtml } from './tree.ts';
 
 const hiddenStyles = new Map<string, boolean>();
 /** Text the sender made invisible. Nobody reads it here: not a person, not the search, not an agent. */
-export function hidden(el: El): boolean {
+export function hidden(el: El, names?: Set<string>): boolean {
   if (el.attrs.hidden !== undefined) return true;
+  if (names?.size && !/display\s*:\s*(?!none)/i.test(el.attrs.style ?? '') && (names.has(`#${el.attr('id')}`) || el.classes().some((name) => names.has(`.${name}`)))) return true;
   const style = el.attrs.style;
   if (!style || !/none|hidden|collapse|opacity|font-size|hide/i.test(style)) return false;
   let is = hiddenStyles.get(style);
@@ -20,7 +21,7 @@ export function hidden(el: El): boolean {
 }
 
 /** What a person sees of it, as plain text. `links` writes the address behind a link when its text does not show it: for the text part of mail we send. */
-export function textOf(root: El, options: { links?: boolean; quotes?: boolean } = {}): string {
+export function textOf(root: El, options: { links?: boolean; hidden?: Set<string> } = {}): string {
   const out: string[] = [];
   let line = '', indent = '', gap = false;
   const flush = (empty = false) => {
@@ -33,7 +34,7 @@ export function textOf(root: El, options: { links?: boolean; quotes?: boolean } 
     if (typeof node === 'string') { line += node; return; }
     if (node.tag === 'br') { line = line.trim() ? line : line + '\u00a0'; const blank = line === '\u00a0' || !line.replace(/[ \t\n\r\f]/g, ''); if (blank) { line = ''; gap = true; } else flush(); return; }
     if (node.tag === 'img') { const alt = (node.attrs.alt ?? '').trim(); if (alt && options.links) line += ` [${alt}] `; return; }
-    if (hidden(node)) return;
+    if (hidden(node, options.hidden)) return;
     if (node.tag === 'hr') { flush(); if (options.links) out.push(`${indent}---`); return; }
     if (node.tag === 'pre' && !node.kids.some((kid) => typeof kid !== 'string')) { flush(); if (gap && out.length) out.push(indent.trimEnd()); gap = true; out.push(...node.kids.join('').replace(/\s+$/, '').split('\n').map((one) => indent + one)); return; }
     const block = BLOCKS.has(node.tag);
@@ -43,7 +44,7 @@ export function textOf(root: El, options: { links?: boolean; quotes?: boolean } 
       const list = node.parent?.tag === 'ol' ? `${node.parent.kids.filter((kid) => typeof kid !== 'string' && kid.tag === 'li').indexOf(node) + 1}. ` : '- ';
       line = list;
     }
-    if (node.tag === 'blockquote' && options.quotes !== false && options.links) { if (gap && out.length) out.push(indent.trimEnd()); gap = false; indent += '> '; }
+    if (node.tag === 'blockquote' && options.links) { if (gap && out.length) out.push(indent.trimEnd()); gap = false; indent += '> '; }
     for (const kid of node.kids) visit(kid);
     if (node.tag === 'a' && options.links) {
       const href = linkAddress(node.attrs.href ?? ''), shown = node.kids.map((kid) => typeof kid === 'string' ? kid : '').join('');

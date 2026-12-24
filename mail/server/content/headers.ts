@@ -109,7 +109,7 @@ function quoted(text: string): Buffer {
 }
 
 /** Marks that turn the direction of a line, or that nobody can see. In names they are only used to deceive. */
-const HIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\ufff9-\uffff]/g;
+const HIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\ufff9-\ufffb\ufffe\uffff]/g;
 export const cleanLine = (text: string): string => wellFormed(text.replace(HIDDEN, '').replace(/\s+/g, ' ').trim());
 
 export type Value = { value: string; params: Map<string, string> };

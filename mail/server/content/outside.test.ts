@@ -79,7 +79,8 @@ test('with the real rules our own server is out of reach', async () => {
   seen = [];
   const real = new Pictures({ ports: new Set([port]) });
   expect(await code(real.get(`http://127.0.0.1:${port}/ok.png`))).toBe('address');
-  expect(await code(real.get(`http://localhost:${port}/ok.png`))).toBe('address');
+  // The name servers either know nothing of `localhost` or give an address that is refused.
+  expect(['address', 'answer']).toContain(await code(real.get(`http://localhost:${port}/ok.png`)));
   expect(seen).toEqual([]);
 });
 

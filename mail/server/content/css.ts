@@ -113,6 +113,17 @@ export function isHidden(looks: Look[]): boolean {
   return still && looks.some(([name]) => name === 'overflow');
 }
 
+/** The classes and ids that a sheet hides outright: `.pre`, `span.pre`, `#pre`. Rules for special windows do not count. */
+export function hiddenNames(css: string): Set<string> {
+  const out = new Set<string>();
+  if (!/none|hidden|collapse|opacity|font-size/i.test(css)) return out;
+  for (const rule of cleanSheet(css, () => null).replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*\}/g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!isHidden(cleanLooks(rule[2]!, () => null))) continue;
+    for (const one of rule[1]!.split(',')) { const name = /^\s*\w*([.#][\w-]+)\s*$/.exec(one)?.[1]; if (name) out.add(name); }
+  }
+  return out;
+}
+
 /** A whole `<style>`: plain rules and `@media` by size. Fonts, imports, movement and everything unknown are left out. */
 export function cleanSheet(css: string, picture: Picture, nested = false): string {
   const text = noComments(css).replace(/<!--|-->/g, ' ');

@@ -4,11 +4,18 @@
  *
  *   frame.sandbox = FRAME_SANDBOX;
  *   frame.srcdoc = frameDocument({ html, theme, origin: location.origin, files, pictures });
+ *   // Give the page itself the same `color-scheme` as the theme, otherwise browsers put a plain colour behind the frame.
  *   frame.onload = () => frame.style.height = `${frameHeight(frame.contentDocument)}px`;   // again when a picture arrives and when the width changes
  */
 
 /** Same origin, so that the page can measure and catch clicks. Never add `allow-scripts`: the two together open the frame. */
 export const FRAME_SANDBOX = 'allow-same-origin allow-popups allow-popups-to-escape-sandbox';
+
+/**
+ * Settings for DOMPurify, for a page that cleans the HTML once more: `purify.sanitize(html, CLEAN_AGAIN)`. Tested: it finds nothing to take out, and our markers stay.
+ * Its rule for addresses is asked about every attribute, so the last part of it lets plain values like `_blank` through.
+ */
+export const CLEAN_AGAIN = { FORCE_BODY: true, ADD_ATTR: ['target'], ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|tel|mail-file|mail-picture):|data:image\/|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))/i };
 
 export type FrameMail = {
   /** Cleaned HTML with the markers of the contract. */

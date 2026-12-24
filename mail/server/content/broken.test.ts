@@ -26,11 +26,11 @@ function whole(mail: ReadMail): void {
   expect(mail.snippet.length).toBeLessThanOrEqual(LIMITS.snippet);
 }
 
-const ROUNDS = Number(process.env.FUZZ_ROUNDS ?? 3000);
+const ROUNDS = Number(process.env.FUZZ_ROUNDS ?? 3000), FROM = Number(process.env.FUZZ_FROM ?? 0);
 test(`${ROUNDS} broken mails`, { timeout: 600_000 }, () => {
   const spice = ['=?utf-8?Q?', '?=', '"', '<', '>', '(', '\r\n', '\n', '\r', '\r\n\r\n', '--', '--b\r\n', '--b--', 'Content-Type: multipart/mixed; boundary=b\r\n', 'Content-Transfer-Encoding: base64\r\n', '\0', '\x1b$B', '\xff\xfe', '\xc3', '<style>', '</style>', '<!--', '<table>', '<a href="', '<blockquote>', 'url(', '/*', '{', '}', '\\', '&#0;', '&#x110000;', 'BEGIN:VEVENT\r\n', 'END:VCALENDAR\r\n', ':', ';', ',', ' ', '\u202e'].map((one) => Buffer.from(one, 'latin1'));
   let slowest = 0;
-  for (let round = 0; round < ROUNDS; round++) {
+  for (let round = FROM; round < FROM + ROUNDS; round++) {
     const next = numbers(round);
     let bytes = Buffer.from(mails[next(mails.length)]!);
     for (let change = 0, count = 1 + next(12); change < count; change++) {

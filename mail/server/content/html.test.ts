@@ -1,8 +1,13 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import createPurify from 'dompurify';
 // @ts-expect-error jsdom brings no types, and the package file is not ours.
 import { JSDOM } from 'jsdom';
 import { describe, expect, test } from 'vitest';
 import { cleanLooks, cleanSheet, looksText } from './css.ts';
+import { CLEAN_AGAIN, frameDocument } from './document.ts';
 import { Cleaner, elsewhere, linkAddress } from './html.ts';
+import { readMail } from './read.ts';
 import { snippet, textOf, textToHtml } from './text.ts';
 import { readHtml } from './tree.ts';
 
@@ -46,6 +51,21 @@ test.each(tricks)('%s', (trick) => {
   }
 });
 
+test('the second cleaner, the one a page has, finds nothing left to take out, and the markers survive it', () => {
+  const window = new JSDOM('').window, page = createPurify(window);
+  const folder = join(import.meta.dirname, 'test/mails');
+  const mails = readdirSync(folder).filter((name) => name.endsWith('.eml')).flatMap((name) => { const mail = readMail(readFileSync(join(folder, name))); return [mail.html, mail.quoted ?? '']; });
+  for (const html of [...tricks.map(clean), ...mails]) {
+    // `<remove>` is what FORCE_BODY itself puts in front and takes out again.
+    const again = page.sanitize(html, CLEAN_AGAIN);
+    expect(page.removed.map((one: { element?: { outerHTML?: string }; attribute?: { name: string } | null }) => one.attribute?.name ?? one.element?.outerHTML).filter((one) => one !== '<remove></remove>')).toEqual([]);
+    const shown = frameDocument({ html: again, theme: 'light', origin: 'https://mail.example', files: { 'p1-1-2': '/api/signed/a' }, pictures: { 1: '/api/signed/b' } });
+    expect(shown).not.toMatch(/(?:src="|url\()["']?mail-/);
+    if (html.includes('mail-file:p1-1-2')) expect(shown).toContain('src="/api/signed/a"');
+    if (/url\(mail-picture:1\)/.test(html)) expect(shown).toContain('url(/api/signed/b)');
+  }
+});
+
 test('styles: what stays and what goes', () => {
   const one = (css: string) => looksText(cleanLooks(css, (url) => url === 'https://a.example/b' ? 'mail-picture:1' : null));
   expect(one('COLOR : Red !important; font-family: "Segoe UI", Arial; padding:1px 2px')).toBe('color:Red !important;font-family:"Segoe UI", Arial;padding:1px 2px');
@@ -67,6 +87,10 @@ test('links', () => {
   expect(goes('bank.co.in', 'https://evil.co.in/')).toBe('goes to evil.co.in');
   expect(goes('bänk.example', 'https://xn--bnk-qla.example/')).toBe('');
   expect(goes('b\u200bank.example', 'https://evil.example/')).toBe('goes to evil.example');
+  expect(goes('Go to https://www.bank.example/login now.', 'https://evil.example/')).toBe('goes to evil.example');
+  expect(goes('Write to pat@bank.example', 'mailto:thief@evil.example')).toBe('writes to thief@evil.example');
+  expect(goes('Go to https://www.bank.example', 'https://bank.example/')).toBe('');
+  expect(clean('<a href="https://bank.example/">\u202eelpmaxe.live</a><bdo dir="rtl">abc</bdo>')).not.toMatch(/\u202e|bdo/);
   for (const text of ['Read more', 'plan.pdf', 'node.js', '1.2.3', 'v2.0', 'e.g.', 'a b.example']) expect([text, goes(text, 'https://evil.example/')]).toEqual([text, '']);
 });
 
@@ -80,6 +104,13 @@ test('pictures that only tell that a mail was opened are not there', () => {
   for (const img of ['<img src="https://t.example/a" width=1 height=1>', '<img src="https://t.example/a" style="width:1px;height:1px">', '<img src="https://t.example/a" style="display:none">', '<img src="https://t.example/a" width="0" height="0">', '<img src="https://t.example/a" hidden>']) expect([img, body(img)]).toEqual([img, '']);
   expect(body('<img src="https://t.example/a" width=1 height=20>')).toContain('mail-picture:1');
   expect(body('<img src="cid:a"><img src="cid:b"><img src="//t.example/a"><img src="http://t.example/a">')).toBe('<img src="mail-file:p1" alt=""><img alt=""><img src="mail-picture:1" alt=""><img src="mail-picture:2" alt="">');
+});
+
+test('words the sender hid are not read out', () => {
+  const mail = (styles: string, html: string) => readMail(Buffer.from(`Content-Type: text/html\r\n\r\n<style>${styles}</style><p>Seen</p>${html}`)).text;
+  expect(mail('.pre, span.x{display:none!important} #y{font-size:0}', '<p class="a pre">One</p><span class="x">Two</span><div id="y">Three</div>')).toBe('Seen');
+  expect(mail('@media print{.pre{display:none}} .q .pre{display:none}', '<p class="pre">One</p>')).toBe('Seen\n\nOne');
+  expect(mail('.pre{display:none}', '<p class="pre" style="display:block">One</p>')).toBe('Seen\n\nOne');
 });
 
 test('plain text becomes HTML', () => {

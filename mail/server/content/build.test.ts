@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Attachment } from '../../shared/types.ts';
 import { buildMail, CannotBuild, messageIdFor, plainDraft, referencesFor, type MailToBuild } from './build.ts';
+import { safeName } from './files.ts';
 import { readFile, readMail } from './read.ts';
 import { subjectFor, tidySubject } from './subject.ts';
 
@@ -174,6 +175,26 @@ test('a long line of letters is cut on the way and whole at the end', async () =
   safeForSmtp(built.wire);
   expect(readMail(built.wire).text).toBe(word);
   expect(readMail(built.wire).subject.replaceAll(' ', '')).toBe(word.slice(0, 1500));
+});
+
+test('three hundred made-up drafts come back as they went', async () => {
+  let seed = 11;
+  const next = (below: number) => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return Math.floor(seed / 0x80000000 * below); };
+  const signs = ['a', 'b', 'Z', '9', ' ', ' ', '.', ',', ';', ':', '"', "'", '\\', '(', ')', '<', '>', '@', '=', '?', '=?', '?=', '_', '%', '&', '&amp;', '-', '--', 'ü', 'ß', 'é', 'ж', 'ا', 'ש', 'न', 'मस्ते', 'क्ष', '中', '文', '안', '👩‍👩‍👧', '🇮🇳', '\u00a0', '\u200d', '\ud800', '\t', '\r\n', '\0'];
+  const words = (most: number) => Array.from({ length: next(most) }, () => signs[next(signs.length)]).join('');
+  const line = (text: string) => text.replace(/[\0\u200d]/g, (one) => one === '\0' ? '' : one).toWellFormed().replace(/\s+/g, ' ').trim();
+  for (let round = 0; round < 300; round++) {
+    const text = words(120), subject = words(80), name = words(20), fileName = words(30), bytes = Buffer.from(words(200));
+    const built = await buildMail(mail({ subject, to: [{ name, email: 'sam@b.example' }], html: `<div>${text.replaceAll('&', '&amp;').replaceAll('<', '&lt;')}</div>`, files: [file('f', `x${fileName}.bin`, 'application/octet-stream', bytes.length)] }, { files: [{ id: 'f', name: 'x', type: 'application/octet-stream', bytes }] }));
+    safeForSmtp(built.wire);
+    const back = readMail(built.wire), where = `round ${round}`;
+    expect([where, back.subject]).toEqual([where, tidySubject(line(subject))]);
+    expect([where, back.to[0]!.email]).toEqual([where, 'sam@b.example']);
+    expect([where, back.to[0]!.name.replace(/["'\s]/g, '')]).toEqual([where, line(name).replace(/["'\s]/g, '')]);
+    expect([where, back.text.replace(/\s+/g, '')]).toEqual([where, line(text).replace(/\s+/g, '')]);
+    expect([where, back.files.length, readFile(built.wire, back.files[0]!.id)!.bytes.equals(bytes)]).toEqual([where, 1, true]);
+    expect(back.files[0]!.name).toBe(safeName(`x${fileName}.bin`));
+  }
 });
 
 test('a mail we write ourselves', async () => {

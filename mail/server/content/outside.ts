@@ -2,7 +2,7 @@
  * The only door to the outside for things a mail names: pictures, and the one press that leaves a list.
  * A mail can name any address, so none is believed. Each one, and each one it leads on to, is looked up and checked at the moment of connecting.
  */
-import { lookup as systemLookup, type LookupAddress } from 'node:dns';
+import { Resolver, type LookupAddress } from 'node:dns';
 import { request as httpRequest, type IncomingMessage, type RequestOptions } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { BlockList, isIP, type LookupFunction, type Socket } from 'node:net';
@@ -36,7 +36,19 @@ export type Doors = {
   /** The maker of a certificate to believe as well. */
   ca?: string;
 };
-const doors: Doors = { allowed: isPublic, lookup: (host, done) => systemLookup(host, { all: true, verbatim: true }, done), ports: new Set(['', '80', '443', '8080', '8443']) };
+/** Asks the name servers directly. The system's own way blocks one of few threads for each slow name, and a mail can hold hundreds of them. */
+const names = new Resolver({ timeout: 3000, tries: 2 });
+function lookUp(host: string, done: Parameters<Doors['lookup']>[1]): void {
+  const found: LookupAddress[] = [];
+  let open = 2, wrong: Error | null = null;
+  const one = (family: 4 | 6) => (error: Error | null, addresses: string[] = []) => {
+    wrong ??= error;
+    for (const address of addresses) if (family === 4) found.unshift({ address, family }); else found.push({ address, family });
+    if (--open === 0) done(found.length ? null : wrong ?? new Error('no address'), found);
+  };
+  names.resolve4(host, one(4)); names.resolve6(host, one(6));
+}
+const doors: Doors = { allowed: isPublic, lookup: lookUp, ports: new Set(['', '80', '443', '8080', '8443']) };
 
 function checkUrl(raw: string, own: Doors, onlyHttps: boolean): URL {
   let url: URL;

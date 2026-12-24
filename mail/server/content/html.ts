@@ -7,7 +7,7 @@ import { cleanLooks, cleanSheet, isHidden, looksText, type Look } from './css.ts
 import { LIMITS } from './limits.ts';
 import { El, escapeHtml } from './tree.ts';
 
-const KEPT = new Set(`a abbr acronym address article aside b bdi bdo big blockquote br caption center cite code col colgroup dd del details dfn dir div dl dt em figcaption figure font footer
+const KEPT = new Set(`a abbr acronym address article aside b bdi big blockquote br caption center cite code col colgroup dd del details dfn dir div dl dt em figcaption figure font footer
 h1 h2 h3 h4 h5 h6 header hr i img ins kbd li main mark menu nav ol p pre q rp rt ruby s samp section small span strike strong sub summary sup table tbody td tfoot th thead time tr tt u ul var wbr`.split(/\s+/));
 const RENAMED: Record<string, string> = { xmp: 'pre', listing: 'pre', plaintext: 'pre', image: 'img', body: 'div' };
 /** Left out with everything in them. What is in no list here is taken off, and its content stays. */
@@ -18,7 +18,7 @@ const COLOUR = /^\s*(?:#?[0-9a-f]{3,8}|[a-z]{3,25}|rgba?\([\d\s.,%]{5,40}\))\s*$
 const PLAIN: Record<string, RegExp> = {
   align: /^(left|right|center|justify|middle|top|bottom)$/i, valign: /^(top|middle|bottom|baseline)$/i, width: SIZE, height: SIZE, border: SIZE, cellpadding: SIZE, cellspacing: SIZE, hspace: SIZE, vspace: SIZE,
   colspan: /^\d{1,3}$/, rowspan: /^\d{1,4}$/, span: /^\d{1,3}$/, start: /^-?\d{1,6}$/, value: /^-?\d{1,6}$/, bgcolor: COLOUR, color: COLOUR, bordercolor: COLOUR, nowrap: /^/, dir: /^(ltr|rtl|auto)$/i, lang: /^[a-z0-9-]{1,35}$/i,
-  size: /^[+-]?\d{1,2}$/, face: /^[\w\s,'"-]{1,200}$/u, title: /^[^]{0,1000}$/, type: /^(1|a|i|disc|circle|square)$/i, role: /^(presentation|none)$/i, reversed: /^/, noshade: /^/, open: /^/, class: /^[^<>&"]{1,2000}$/, id: /^[\w.:-]{1,200}$/, scope: /^(row|col|rowgroup|colgroup)$/i,
+  size: /^[+-]?\d{1,2}$/, face: /^[\w\s,'"-]{1,200}$/u, title: /^[^<]{0,1000}$/, type: /^(1|a|i|disc|circle|square)$/i, role: /^(presentation|none)$/i, reversed: /^/, noshade: /^/, open: /^/, class: /^[^<>&"]{1,2000}$/, id: /^[\w.:-]{1,200}$/, scope: /^(row|col|rowgroup|colgroup)$/i,
 };
 
 const NOTE_LOOK = 'all:initial!important;font:12px system-ui,sans-serif!important;color:#5c3b00!important;background:#fff3cd!important';
@@ -98,7 +98,7 @@ export class Cleaner {
 
   private write(node: El | string, onColour: boolean, depth: number): void {
     if (this.cut) return;
-    if (typeof node === 'string') { this.out.push(escapeHtml(node.includes('\0') ? node.replaceAll('\0', '') : node)); return; }
+    if (typeof node === 'string') { this.out.push(escapeHtml(plainWay(node))); return; }
     if ((++this.steps & 511) === 0 && this.options.until && Date.now() > this.options.until) { this.cut = true; return; }
     const tag = RENAMED[node.tag] ?? node.tag;
     if (DROPPED.has(tag)) return;
@@ -192,13 +192,18 @@ export function linkAddress(raw: string): string | null {
   return null;
 }
 
-export const plainText = (node: El | string): string => typeof node === 'string' ? node : node.kids.map(plainText).join('');
+/** Two marks turn letters around whatever they are, so that `elpmaxe.knab` reads as an address. No language needs them. */
+const plainWay = (text: string): string => /[\0\u202d\u202e]/.test(text) ? text.replace(/[\0\u202d\u202e]/g, '') : text;
+export const plainText = (node: El | string): string => typeof node === 'string' ? plainWay(node) : node.kids.map(plainText).join('');
 
 const FILE_ENDS = new Set(['md', 'js', 'ts', 'py', 'pl', 'rs', 'sh', 'so', 'ps', 'zip', 'mov', 'cc', 'mm', 'sc', 'st', 'ml', 'pm', 'gz', 'ai', 'app', 'doc', 'docx', 'pdf', 'txt', 'xls', 'xlsx', 'csv', 'png', 'jpg', 'jpeg', 'gif', 'html', 'htm', 'php', 'json', 'xml', 'eml', 'ics', 'ppt', 'pptx', 'mp3', 'mp4', 'exe', 'net', 'cab']);
 /** Words behind a link whose text shows one address while it goes to another. Empty when nothing is wrong. */
 export function elsewhere(text: string, href: string): string {
-  const shown = text.replace(/[\u200b-\u200f\u00ad\ufeff]/g, '').trim();
-  if (!shown || shown.length > 2000 || /\s/.test(shown)) return '';
+  let shown = text.replace(/[\u200b-\u200f\u00ad\u2060-\u2069\ufeff]/g, '').trim();
+  if (!shown || shown.length > 2000) return '';
+  // Among other words only what is surely an address counts.
+  if (/\s/.test(shown)) shown = /(?:https?:\/\/|www\.)[^\s<>"')]+|[^\s<>"'()]+@[^\s<>"'()]+\.[^\s<>"'()]+/i.exec(shown)?.[0].replace(/[.,;:!?]+$/, '') ?? '';
+  if (!shown) return '';
   const url = new URL(href);
   if (url.protocol === 'mailto:') {
     const to = decodeSafe(url.pathname).split(',')[0]!.trim();
