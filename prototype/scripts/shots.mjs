@@ -99,7 +99,7 @@ async function shot([name, query, steps], theme, size, tag) {
   const context = await browser.newContext({ viewport: size, deviceScaleFactor: Number(process.env.SCALE ?? 1), hasTouch: phone, isMobile: phone, reducedMotion: 'reduce' });
   const page = await context.newPage();
   page.on('pageerror', (error) => errors.push(`${file}: ${error.message}`)); page.on('console', (one) => { if (one.type() === 'error') errors.push(`${file}: ${one.text()}`); });
-  try { await page.goto(`${page_}?theme=${theme}&${query}`); await page.waitForSelector('.panel > *'); await page.evaluate(() => document.fonts.ready); await steps(page); await page.screenshot({ path: join(out, `${file}.png`) }); } catch (error) { errors.push(`${file}: ${error.message.split('\n')[0]}`); await page.screenshot({ path: join(out, `${file}.png`) }).catch(() => {}); }
+  try { await page.goto(`${page_}?theme=${theme}&${query}`); await page.waitForSelector('.panel > *'); await page.evaluate(() => document.fonts.ready); await steps(page); if (!/hover|swipe/.test(name)) await page.mouse.move(0, 0); await page.screenshot({ path: join(out, `${file}.png`) }); } catch (error) { errors.push(`${file}: ${error.message.split('\n')[0]}`); await page.screenshot({ path: join(out, `${file}.png`) }).catch(() => {}); }
   await context.close();
 }
 const themes = (process.env.THEMES ?? 'light,dark').split(','), work = [];
@@ -109,6 +109,6 @@ const left = work.filter(([[name], , , tag]) => `${name}-${tag}`.includes(only))
 // As many at once as there are processors, up to four: more would make the waits above too short.
 await Promise.all(Array.from({ length: Math.min(4, cpus().length) }, async () => { for (let next = left.shift(); next; next = left.shift()) await shot(...next); }));
 await browser.close();
-// Fewer colours make the files a third as big; to the eye they are the same.
-if (!process.env.FULL) try { execFileSync('python3', ['-c', `import sys\nfrom PIL import Image\nfor f in sys.argv[1:]:\n    im = Image.open(f).convert('RGB'); im.quantize(256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).save(f, optimize=True)`, ...work.map(([[name], , , tag]) => join(out, `${name}-${tag}.png`)).filter((file) => file.includes(only) && existsSync(file))]); } catch { /* Without Pillow the pictures stay as they are. */ }
+const taken = work.map(([[name], , , tag]) => join(out, `${name}-${tag}.png`)).filter((file) => file.includes(only) && existsSync(file));
+if (!process.env.FULL && taken.length) try { console.log(execFileSync('python3', [join(root, 'scripts/fewer.py'), ...taken], { encoding: 'utf8' }).trim()); } catch { console.log('Pillow and numpy are not here, so the pictures stay large.'); }
 console.log(errors.length ? errors.join('\n') : 'no errors');

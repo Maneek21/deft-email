@@ -28,11 +28,12 @@ npm run dev        # with reload
 npm run build      # checks types, builds, writes dist-single/index.html
 npm run flows      # walks through every task a person has, with keys and with clicks
 npm run shots      # pictures of every state into shots/
+npm run controls   # presses every control and names any that does nothing
 npm run axe        # accessibility
 npm run measure    # opening a thread, moving through 5,000 rows
 ```
 
-The last four need Playwright and Chromium.
+The last five need Playwright and Chromium.
 
 ## What stands in for the real thing
 

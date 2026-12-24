@@ -121,7 +121,7 @@ function Head({ group, count, unread, top, height, float }: { group: Group; coun
 
 /** Draws only the rows in view and a few around them, so 5,000 rows cost the same as 50. */
 function Rows({ items, flat, words }: { items: Item[]; flat: boolean; words: string[] }) {
-  const phone = usePhone(), scroll = useRef<HTMLDivElement>(null), float = useRef<HTMLDivElement>(null);
+  const phone = usePhone(), importing = useApp((s) => s.sync.state === 'importing'), scroll = useRef<HTMLDivElement>(null), float = useRef<HTMLDivElement>(null);
   const threads = useApp((s) => s.threads), drafts = useApp((s) => s.drafts), current = useApp((s) => s.current), draftOpen = useApp((s) => s.draftOpen), selected = useApp((s) => s.selected), box = useApp((s) => s.box);
   const size = phone ? SIZE.phone : SIZE.desk;
   const drafted = useMemo(() => new Set(Object.values(drafts).map((one) => one.thread)), [drafts]);
@@ -168,7 +168,7 @@ function Rows({ items, flat, words }: { items: Item[]; flat: boolean; words: str
   for (let i = range.from; i < Math.min(range.to, items.length); i++) {
     const item = items[i], top = tops[i], height = heights[i];
     if (item.kind === 'head') shown.push(<Head key={item.group} {...item} top={top} height={height} />);
-    else if (item.kind === 'none') shown.push(<p key={`none-${item.group}`} role="listitem" className="group-none" style={{ transform: `translateY(${top}px)`, height }}>{GROUPS.find((one) => one.id === item.group)!.none}</p>);
+    else if (item.kind === 'none') shown.push(<p key={`none-${item.group}`} role="listitem" className="group-none" style={{ transform: `translateY(${top}px)`, height }}>{importing ? 'Nothing here yet.' : GROUPS.find((one) => one.id === item.group)!.none}</p>);
     else if (item.kind === 'draft') { if (drafts[item.id]) shown.push(<DraftRow key={item.id} draft={drafts[item.id]} top={top} height={height} current={draftOpen === item.id} />); }
     else if (threads[item.id]) shown.push(<Row key={item.id} thread={threads[item.id]} top={top} height={height} current={current === item.id} chosen={selected.has(item.id)} choosing={selected.size > 0} flat={flat} showBox={box === 'all'} words={words} draft={drafted.has(item.id)} index={i + 1} count={items.length} phone={phone} tab={tabOn === item.id} />);
   }
@@ -182,7 +182,7 @@ function Rows({ items, flat, words }: { items: Item[]; flat: boolean; words: str
 
 function SyncLine() {
   const sync = useApp((s) => s.sync), online = useApp((s) => s.online), since = useApp((s) => s.offlineSince), box = useApp((s) => s.box);
-  const searching = useApp((s) => Boolean(s.search?.trim())), name = searching ? 'All mail' : box === 'all' ? 'All mailboxes' : mailbox(box).email;
+  const searching = useApp((s) => Boolean(s.search?.trim())), name = searching ? 'All mail' : box === 'all' ? 'All mailboxes' : `${mailbox(box).email.split('@')[0]}@`;
   const text = !online ? `Offline since ${clock(since)}` : sync.state === 'checking' ? 'Checking for new mail' : sync.state === 'importing' ? 'Your mail is coming in' : `Checked ${clock(sync.at)}`;
   return <p className="list-note"><span className="ellipsis">{name}</span><span aria-hidden="true">·</span><span role="status" className="keep">{text}</span>
     {online && sync.state !== 'importing' && <IconButton icon={RefreshCw} size={13} label="Check for new mail" className={`tiny${sync.state === 'checking' ? ' spin' : ''}`} onClick={checkMail} />}</p>;
