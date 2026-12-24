@@ -59,6 +59,12 @@ describe('the fake mailbox misbehaves as it is told', () => {
     expect(await provider.get([ref], signal)).toEqual([]);
     expect(one.mails()[0]!.ref).not.toBe(ref);
   });
+  test('the copy of a draft can be read back, and one that is not there is gone', async () => {
+    const provider = box().open(), words = new TextEncoder().encode('Subject: Not done yet\r\n\r\nHello'), ref = await provider.saveDraft!(null, words, signal);
+    expect(await provider.raw(ref, signal)).toEqual(words);
+    await provider.dropDraft!(ref, signal);
+    await expect(provider.raw(ref, signal)).rejects.toMatchObject({ code: 'gone' });
+  });
   test('it wakes whoever watches', async () => {
     const one = box(), provider = one.open(), stop = new AbortController();
     let woken = 0;
