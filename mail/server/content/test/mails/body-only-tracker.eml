@@ -1,0 +1,17 @@
+From: Pat Doe <pat@a.example>
+To: Sam Roe <sam@b.example>
+Date: Thu, 03 Dec 2026 10:15:00 +0530
+Message-ID: <body-only-tracker@a.example>
+MIME-Version: 1.0
+Subject: Hello
+Content-Type: multipart/alternative; boundary=b
+
+--b
+Content-Type: text/plain; charset=utf-8
+
+The words are only here.
+--b
+Content-Type: text/html; charset=utf-8
+
+<html><body><div>&nbsp;</div><img src="https://track.shop.example/open?id=1" width="1" height="1"></body></html>
+--b--
