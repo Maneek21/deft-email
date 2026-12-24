@@ -278,6 +278,19 @@ describe('the tools of Deft', () => {
     expect(await make()).toMatchObject({ title: 'Send samples', task_key: 'WEB-1' });
     expect(one.deft.tasks.length).toBe(1);
   });
+  test('things made in Deft can be read again with the first grant alone, also an event', async () => {
+    const maya = await one.signIn('u_maya'), person = one.person('u_maya'), { auth } = one.deps;
+    await one.signIn('u_maya', maya, 'events');
+    const task = await auth.call(person, 'task_create', { title: 'Send samples', description: 'Two <b> sheets\n\nof grey' }) as { id: string };
+    const { event } = await auth.call(person, 'calendar_event_create', { title: 'Review', start: '2026-12-28T10:00:00Z', end: '2026-12-28T11:00:00Z' }) as { event: { id: string } };
+    one.store.db.prepare("DELETE FROM grants WHERE kind = 'events'").run();
+    expect(await auth.call(person, 'task_query', { project_id: 'pr_site' })).toMatchObject([{ id: task.id, title: 'Send samples' }]);
+    expect(await auth.call(person, 'task_get', { task_id: task.id })).toMatchObject({ task: { description: 'Two <b> sheets\nof grey', created_by: 'u_maya' } });
+    expect(await auth.call(person, 'search', { query: 'review' })).toMatchObject([{ id: `event:${event.id}` }]);
+    expect(await auth.call(person, 'fetch', { id: `event:${event.id}` })).toMatchObject({ title: 'Review' });
+    one.deft.trash(event.id);
+    await expect(auth.call(person, 'fetch', { id: `event:${event.id}` })).rejects.toMatchObject({ said: 'fetch: event not found' });
+  });
   test('Deft’s own refusal comes through with its words', async () => {
     await one.signIn('u_maya');
     await expect(one.deps.auth.call(one.person('u_maya'), 'task_create', { title: ' ' })).rejects.toMatchObject({ code: 'deft-said-no', said: 'task_create requires title' });

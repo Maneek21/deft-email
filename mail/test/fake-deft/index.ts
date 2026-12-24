@@ -23,12 +23,16 @@ const READ = ['read:workspace', 'read:wiki', 'read:tasks', 'read:messages', 'rea
 const KNOWN = new Set([...READ, 'write:tasks', 'write:messages', 'write:wiki', 'write:calendar', 'write:modules', 'write:workspace', 'approve:actions', 'read:apps', 'invoke:apps', 'read:app-runs', 'offline_access']);
 
 type Grant = { id: string; user: DeftUser; client: string; scopes: string[]; resource: string; revoked: boolean };
-type Page = { id: string; workspace: string; slug: string; title: string; content: string; scope: string; user: string; version: number };
-type Ticket = { id: string; token: string; user: DeftUser; args: Record<string, unknown>; state: 'pending' | 'uploaded' | 'finalized'; bytes: Uint8Array; file: Record<string, unknown> | null };
+type Page = { id: string; workspace: string; slug: string; title: string; content: string; scope: string; user: string; version: number; is_deleted?: boolean };
+type DriveFile = { id: string; name: string; bytes: Uint8Array; user: string; is_deleted?: boolean };
+type Ticket = { id: string; token: string; user: DeftUser; args: Record<string, unknown>; state: 'pending' | 'uploaded' | 'finalized'; bytes: Uint8Array; file: Record<string, unknown> | null; until: number };
 export type FakeDeft = Awaited<ReturnType<typeof startFakeDeft>>;
 
 const sha = (text: string, as: 'hex' | 'base64url' = 'hex') => createHash('sha256').update(text).digest(as);
 const text = (value: unknown, isError = false) => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) }], isError });
+/** How Deft keeps the text of a task: rich text stays, plain text becomes paragraphs. And how it gives it back: as plain text. */
+const kept = (value: string) => (/^<(p|h[1-6]|ul|ol)>/.test(value) ? value : value.split(/\n\s*\n/).map((one) => `<p>${one.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>')}</p>`).join(''));
+const plain = (html: string) => html.replace(/<br>|<\/p>/g, '\n').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').trim();
 const slugify = (value: string) => value.toLowerCase().replace(/[^a-z0-9\s-]/g, '').trim().replace(/\s+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
 
 /** The person agrees on the page of Deft. Gives the address the browser is sent back to. */
@@ -48,15 +52,15 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
   const grants: Grant[] = [], tasks: Record<string, unknown>[] = [], pages: Page[] = [], documents: Record<string, unknown>[] = [], events: Record<string, unknown>[] = [], receipts = new Map<string, unknown>();
   /** People who have a drive of their own. As in Deft it is made with their first document, and before that there is none to put a file in. */
   const drives = new Set(['u_jonas', 'u_hanne']);
-  const tickets = new Map<string, Ticket>(), files: { name: string; bytes: Uint8Array; user: string }[] = [];
+  const tickets = new Map<string, Ticket>(), files: DriveFile[] = [];
   /** Every call that reached it, with the person. */
   const calls: { what: string; user: string | null; args?: Record<string, unknown> }[] = [];
   /** How it misbehaves. */
   const behaviour = {
     /** The next refresh is done and its answer is lost. */
     loseRefreshAnswer: false,
-    /** The next tool call is done and its answer is lost. */
-    loseToolAnswer: false,
+    /** The next tool call is done and its answer is lost. With the name of a tool (or `upload`): the next call of that one. */
+    loseToolAnswer: false as boolean | string,
     /** Everything is answered with 429 or 503. */
     status: null as 429 | 503 | null,
     /** Each answer takes this long. */
@@ -188,9 +192,13 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
     const key = said(args.idempotency_key);
     if (!key) return work();
     const place = JSON.stringify([grant.user.id, grant.client, tool, key.slice(0, 160)]);
-    if (!receipts.has(place)) { const result = work(); if (result.isError) return result; receipts.set(place, result); }
-    return receipts.get(place) as ReturnType<typeof text>;
+    if (!receipts.has(place)) { const result = work(); if (!result.isError) receipts.set(place, result); return result; }
+    // A guest is told only that it is done.
+    return grant.user.role === 'guest' ? text({ status: 'already_completed', replayed: true, message: 'This request was already completed. Read the current state with the matching read tool.' }) : receipts.get(place) as ReturnType<typeof text>;
   };
+  const mayRead = (user: DeftUser, one: Page) => one.workspace === user.workspace && !one.is_deleted && (one.scope === 'user' ? one.user === user.id : user.role !== 'guest');
+  const taskOf = (user: DeftUser, id: unknown) => tasks.find((one) => one.id === id && one.org_id === user.workspace && !one.is_deleted);
+  const eventsOf = (user: DeftUser) => events.filter((one) => one.org_id === user.workspace && one.user_id === user.id && !one.is_deleted);
   const tools: Record<string, { scope: string; run(args: Args, grant: Grant): ReturnType<typeof text> }> = {
     platform_context: { scope: 'read:workspace', run: (_, { user }) => text({
       generated_at: new Date(now()).toISOString(), org: { id: user.workspace, name: WORKSPACES[user.workspace] }, user: { id: user.id, name: user.name, email: user.email, role: user.role },
@@ -203,17 +211,33 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
     task_create: { scope: 'write:tasks', run: (args, grant) => once('task_create', grant, args, () => {
       const title = said(args.title), project = PROJECTS.find((one) => one.workspace === grant.user.workspace && (args.project_id ? one.id === args.project_id : true));
       if (!title) return text('task_create requires title', true);
-      if (!project) return text('task_create: no project available', true);
+      // Without a project Deft takes the one that was changed last.
+      if (!project) return text(args.project_id ? 'task_create: project not found' : 'task_create: no project available', true);
       const assignee = said(args.assignee_id) ? inWorkspace(grant.user).find((one) => one.id === args.assignee_id) : undefined;
-      if (said(args.assignee_id) && !assignee) return text('task_create assignee not found', true);
+      if (said(args.assignee_id) && !assignee) return text('task_create assignee: member not found', true);
       const number = tasks.filter((task) => task.project_id === project.id).length + 1, id = randomUUID();
-      const task = { id, task_id: id, project_id: project.id, number, identifier: `${project.prefix}-${number}`, title, description: said(args.description) && `<p>${said(args.description)}</p>`, status: 'backlog', priority: said(args.priority) ?? 'p2', assignee_id: assignee?.id ?? null,
+      const task = { id, task_id: id, org_id: grant.user.workspace, created_by: grant.user.id, is_deleted: false, project_id: project.id, number, identifier: `${project.prefix}-${number}`, title, description: said(args.description) && kept(said(args.description)!), status: 'backlog', priority: said(args.priority) ?? 'p2', assignee_id: assignee?.id ?? null,
         due_date: said(args.due_date) && new Date(said(args.due_date)!).toISOString(),
         start_date: null, estimation: null, source_message_id: null, created_at: new Date(now()).toISOString(), parent_task_id: null, task_key: `${project.prefix}-${number}`, project_name: project.name, assignee_name: assignee?.name ?? null, assignee_email: assignee?.email ?? null, subtasks: [] };
       tasks.push(task);
       return text(task);
     }) },
-    task_get: { scope: 'read:tasks', run: (args) => { const task = tasks.find((one) => one.id === args.task_id); return task ? text({ task, recent_comments: [], recent_activity: [] }) : text('task_get: task not found', true); } },
+    task_get: { scope: 'read:tasks', run: (args, { user }) => { const task = taskOf(user, args.task_id); return task ? text({ task: { ...task, description: task.description ? plain(String(task.description)) : null }, recent_comments: [], recent_activity: [] }) : text('task_get: task not found', true); } },
+    // The newest first, without the text and without who made it.
+    task_query: { scope: 'read:tasks', run: (args, { user }) => text(tasks.filter((one) => one.org_id === user.workspace && !one.is_deleted && (!args.project_id || one.project_id === args.project_id)).reverse().slice(0, Math.min(Math.max(1, Number(args.limit ?? 20)), 100))
+      .map(({ id, task_key, title, status, priority, assignee_id, assignee_name, due_date, project_id, project_name, created_at }) => ({ id, task_key, title, status, priority, assignee_id, assignee_name, start_date: null, due_date, estimation: null, project_id, project_name, updated_at: created_at, allowed_next_statuses: [], labels: [] }))) },
+    fetch: { scope: 'read:workspace', run: (args, { user }) => {
+      const [, kind, id] = /^(\w+):(.+)$/.exec(String(args.id ?? '')) ?? [];
+      if (kind === 'wiki') { const one = pages.find((page) => page.slug === id && mayRead(user, page)); return one ? text({ id: one.id, slug: one.slug, title: one.title, summary: one.content.slice(0, 240), content: one.content, type: 'fact', updated_at: new Date(now()).toISOString() }) : text('fetch: wiki page not found', true); }
+      if (kind === 'event') { const one = eventsOf(user).find((event) => event.id === id); return one ? text(one) : text('fetch: event not found', true); }
+      if (kind === 'task') { const one = taskOf(user, id); return one ? text(one) : text('fetch: task not found', true); }
+      return text(`fetch: unsupported id type ${kind}`, true);
+    } },
+    // Only events are found here: nothing else is looked for this way.
+    search: { scope: 'read:workspace', run: (args, { user }) => {
+      const query = (said(args.query) ?? '').toLowerCase();
+      return query ? text(eventsOf(user).filter((one) => `${one.title} ${one.body ?? ''}`.toLowerCase().includes(query)).slice(0, 20).map((one) => ({ id: `event:${one.id}`, type: 'event', title: one.title, snippet: one.body ?? 'native calendar event', url: `/calendar?event=${one.id}`, updated_at: one.timestamp }))) : text('search requires query', true);
+    } },
     // As in Deft: a page with the same address, or else the same title, is overwritten.
     wiki_upsert: { scope: 'write:wiki', run: (args, grant) => once('wiki_upsert', grant, args, () => {
       const title = said(args.title), content = said(args.content ?? args.body), scope = ['org', 'space', 'user'].includes(String(args.scope)) ? String(args.scope) : 'org';
@@ -221,7 +245,7 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
       if (!content) return text('wiki_upsert requires content', true);
       if (scope === 'org' && grant.user.role === 'guest') return text('wiki_upsert: Guests cannot write team-wide knowledge.', true);
       const slug = said(args.slug) ? slugify(said(args.slug)!) : null;
-      const there = pages.find((one) => one.workspace === grant.user.workspace && one.scope === scope && (scope !== 'user' || one.user === grant.user.id) && (slug ? one.slug === slug : one.title.toLowerCase() === title.toLowerCase()));
+      const there = pages.find((one) => mayRead(grant.user, one) && one.scope === scope && (slug ? one.slug === slug : one.title.toLowerCase() === title.toLowerCase()));
       if (there) Object.assign(there, { title, content, version: there.version + 1 });
       let free = slug ?? (slugify(title) || 'knowledge');
       while (!there && pages.some((one) => one.workspace === grant.user.workspace && one.slug === free)) free = `${slug ?? (slugify(title) || 'knowledge')}-${randomUUID().replace(/-/g, '').slice(0, 6)}`;
@@ -238,21 +262,23 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
       if (args.mode === 'create' && !said(args.drive_id)) return text("drive_id is required when mode is 'create'", true);
       if (args.mode === 'create' && (args.drive_id !== `dr_${user.id}` || !drives.has(user.id))) return text('Drive not found', true);
       if (args.mode === 'create' && !said(args.name)) return text('Give the file a name of 1 to 255 characters', true);
+      if (args.mode === 'new_version' && !files.some((one) => one.id === args.file_id && one.user === user.id && !one.is_deleted)) return text('File not found', true);
       const id = randomUUID(), token = `du1.${sha(id, 'base64url')}`;
-      tickets.set(id, { id, token, user, args, state: 'pending', bytes: new Uint8Array(), file: null });
+      tickets.set(id, { id, token, user, args, state: 'pending', bytes: new Uint8Array(), file: null, until: now() + 600_000 });
       return text({ upload_id: id, upload_token: token, upload_url: `${url}/api/mcp-drive-upload/${id}`, method: 'PUT', headers: { 'X-Deft-Upload-Token': token, 'Content-Type': args.mime_type, 'Content-Length': String(args.size_bytes) },
         expires_at: new Date(now() + 600_000).toISOString(), max_bytes: 52_428_800, size_bytes: args.size_bytes, mode: args.mode, auth_note: 'Upload raw binary bytes directly via HTTP PUT to upload_url with the single-use X-Deft-Upload-Token header (no web JWT required), then call drive_upload_finalize.' });
     } },
     drive_upload_finalize: { scope: 'write:workspace', run: (args, { user }) => {
       const ticket = tickets.get(String(args.upload_id ?? ''));
       if (!ticket) return text('Upload ticket not found or expired', true);
+      if (ticket.until < now()) { tickets.delete(ticket.id); return text('Upload ticket has expired', true); }
       if (ticket.user.id !== user.id) return text('You cannot finalize an upload created by another user or workspace', true);
       if (ticket.state === 'pending') return text('Binary payload has not been uploaded to upload_url yet', true);
       const replay = ticket.state === 'finalized', at = new Date(now()).toISOString();
       if (!replay) {
         ticket.state = 'finalized';
         ticket.file = { id: randomUUID(), drive_id: ticket.args.drive_id, folder_id: null, name: ticket.args.name, size_bytes: ticket.bytes.length, mime_type: ticket.args.mime_type, kind: 'document', version_count: 1, preview: 'none', download_only: false, created_by: user.id, created_at: at, updated_by: user.id, updated_at: at };
-        files.push({ name: String(ticket.args.name), bytes: ticket.bytes, user: user.id });
+        files.push({ id: String(ticket.file.id), name: String(ticket.args.name), bytes: ticket.bytes, user: user.id });
       }
       return text({ finalized: true, idempotent_replay: replay, mode: ticket.args.mode, upload_id: ticket.id, file: ticket.file });
     } },
@@ -269,7 +295,7 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
       if (!title) return text('title is required', true);
       if (!Number.isFinite(start) || !Number.isFinite(end)) return text('start must be a valid ISO date string', true);
       if (end <= start) return text('end must be after start', true);
-      const event = { id: randomUUID(), org_id: grant.user.workspace, source: 'native', title, timestamp: new Date(start).toISOString(), metadata: { start: new Date(start).toISOString(), end: new Date(end).toISOString(), location: said(args.location), attendees: [], status: 'confirmed', allDay: args.all_day === true }, user_id: grant.user.id };
+      const event = { id: randomUUID(), org_id: grant.user.workspace, source: 'native', event_type: 'calendar_event', title, body: said(args.description), timestamp: new Date(start).toISOString(), metadata: { start: new Date(start).toISOString(), end: new Date(end).toISOString(), location: said(args.location), attendees: [], status: 'confirmed', allDay: args.all_day === true }, user_id: grant.user.id };
       events.push(event);
       return text({ created: true, when: {}, invitations: 'This tool cannot invite people, so nobody was invited.', event, url: `/calendar?event=${event.id}` });
     }) },
@@ -283,7 +309,7 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
     if (!tool) return c.json(text(`Unknown tool: ${name}`, true));
     if (!grant.scopes.includes(tool.scope)) return refuse(c, 403, 'insufficient_scope', `Missing MCP scope: ${tool.scope}`);
     const result = tool.run(args, grant);
-    if (behaviour.loseToolAnswer) { behaviour.loseToolAnswer = false; return cut(c); }
+    if (behaviour.loseToolAnswer === true || behaviour.loseToolAnswer === name) { behaviour.loseToolAnswer = false; return cut(c); }
     return c.json(result);
   });
   app.put('/api/mcp-drive-upload/:id', async (c) => {
@@ -296,6 +322,8 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
     if (bytes.length !== ticket.args.size_bytes) return no(400, 'SIZE_MISMATCH', 'Content-Length does not match the prepared size_bytes');
     ticket.bytes = bytes;
     ticket.state = 'uploaded';
+    calls.push({ what: 'upload', user: ticket.user.id });
+    if (behaviour.loseToolAnswer === 'upload') { behaviour.loseToolAnswer = false; return cut(c); }
     return c.json({ upload: { upload_id: ticket.id, received: true, size_bytes: bytes.length, content_sha256: `sha256:${createHash('sha256').update(bytes).digest('hex')}`, detected_mime_type: ticket.args.mime_type, expires_at: new Date(now() + 600_000).toISOString() } });
   });
 
@@ -317,6 +345,10 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
       for (const grant of grants) if (grant.user.id === id) grant.revoked = true;
       for (const row of [...access.values(), ...refresh.values()]) if (row.grant.user.id === id) row.revoked = true;
     },
+    /** It was restarted: what it knew about finished requests and tickets for files is gone. What was made stays. */
+    forget() { receipts.clear(); tickets.clear(); },
+    /** Somebody deletes a thing in Deft, by its id or by the address of a page. `back`: out of the bin again. */
+    trash(id: string, back = false) { const one = [...tasks, ...events, ...files].find((it) => it.id === id) ?? pages.find((it) => it.slug === id); if (!one) throw new Error(`no such thing: ${id}`); one.is_deleted = !back; },
     /** The hour of every access token is over. */
     expireAccess(id: string) { for (const row of access.values()) if (row.grant.user.id === id) row.until = 0; },
     /** Nobody listens at its address, and back again. */
