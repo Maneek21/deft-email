@@ -137,7 +137,14 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
       const row = grantGet.get(person, kind);
       if (!row || row.state !== 'good') throw again();
       const held = openGrant(person, kind, row);
-      db.prepare("UPDATE grants SET state = 'refreshing' WHERE id = ?").run(row.id);
+      // Is Deft there at all? A token that is thrown into the dark would sign the person out for nothing.
+      await deft.ping(held.access).catch((error: unknown) => { if (error instanceof DeftAway) throw error; });
+      if (db.prepare("UPDATE grants SET state = 'refreshing' WHERE id = ?").run(row.id).changes === 0) {
+        // Signed in again while we asked.
+        const newer = grantGet.get(person, kind);
+        if (!newer) throw again();
+        return openGrant(person, kind, newer);
+      }
       try {
         const fresh = { ...await deft.refresh(held.client, held.refresh), client: held.client };
         // Signed in again meanwhile: the newer grant stays.
