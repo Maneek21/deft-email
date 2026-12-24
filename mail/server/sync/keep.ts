@@ -43,7 +43,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
   let refused: { text: string; since: number } | null = null, thrownAway: number[] = [];
   /** Whether the last look came to its end. While it did not, nobody can say that a mail is gone. */
   let looked = false, lookedAt = 0;
-  const queries = new Map<string, 'asking' | 'known'>(), tooLong = new Set<string>();
+  const queries = new Map<string, 'asking' | 'known'>(), tooLong = new Set<string>(), strangers = new Set<string>();
   const wait = (ms: number, bell = true) => new Promise<void>((done) => {
     if (signal.aborted || (bell && rung)) return done();
     const end = () => { clearTimeout(timer); signal.removeEventListener('abort', end); wake = () => {}; done(); }, timer = setTimeout(end, ms);
@@ -198,7 +198,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     // Deft's yes counts for minutes, so this costs nothing most of the time.
     const may = async () => { signal.throwIfAborted(); if (Date.now() - checked < SECOND) return; await deps.auth.check(row.person, 'work'); checked = Date.now(); signal.throwIfAborted(); };
     await may();
-    const file = fileOf(deps, mailbox), provider = deps.providers.of(mailbox), here: Here = { deps, mailbox, provider, signal, file, may, relabel: false }, loud = asked;
+    const file = fileOf(deps, mailbox), provider = deps.providers.of(mailbox), here: Here = { deps, mailbox, provider, signal, file, may, relabel: false, strangers }, loud = asked;
     rung = false; asked = false;
     if (loud) for (const [query, state] of queries) if (state === 'known') queries.delete(query);
     if (!met || store.now() - met > MEET || (loud && store.now() - met > MINUTE)) await meet(here);

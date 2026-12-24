@@ -18,6 +18,8 @@ export type Here = {
   may(): Promise<void>;
   /** A mail has a label nobody told us about, or a folder went away: the labels are asked for again. */
   relabel: boolean;
+  /** Labels nobody knows, also after they were asked for: some providers hide a label from us and still name it on a mail. They are not asked for again and again. */
+  strangers: Set<string>;
 };
 
 const DAY = 86_400_000;
@@ -133,7 +135,7 @@ async function drop(here: Here, refs: Ref[]): Promise<Changed> {
 const watchLabels = (here: Here, some: { labels: string[] }[]): void => {
   if (here.relabel) return;
   const known = sql(here.file, 'SELECT 1 FROM labels WHERE ref = ?');
-  here.relabel = [...new Set(some.flatMap((one) => one.labels))].some((ref) => known.get(ref) === undefined);
+  for (const ref of new Set(some.flatMap((one) => one.labels))) if (!here.strangers.has(ref) && known.get(ref) === undefined) { here.strangers.add(ref); here.relabel = true; }
 };
 
 // ── What has changed ────────────────────────────────────────────

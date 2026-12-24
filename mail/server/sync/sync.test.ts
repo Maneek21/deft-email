@@ -366,3 +366,12 @@ test('mail that was read by older rules gets its group and its people once more'
   one.deps.inside.emit('check', it.id);
   await until(() => it.file().row(row!.id)!.group === 'needs' && db.prepare('SELECT sum(got) FROM core_people').pluck().get() === 1);
 });
+
+test('a label the provider names on a mail and does not list is asked for once, and not with every mail', async () => {
+  const it = await begin('labels');
+  await one.live(it.id);
+  const calls = it.box.calls.check!;
+  for (let i = 0; i < 3; i++) { it.box.deliver({ subject: `Hidden ${i}`, labels: ['hidden'] }); await until(() => it.subjects('inbox').length === i + 1); }
+  await new Promise((done) => setTimeout(done, 50));
+  expect(it.box.calls.check).toBe(calls + 1);
+});
