@@ -2,11 +2,11 @@
 import { readForStore, readOptionsFor } from '../content/index.ts';
 import type { Deps } from '../http.ts';
 import type { MailProvider, Ref, RemoteChange, RemoteMessage } from '../providers/provider.ts';
-import type { Changed, MailFile, NewMail, RemoteState } from '../store/mailbox.ts';
+import { total, type Changed, type MailFile, type NewMail, type RemoteState } from '../store/mailbox.ts';
 import { marksOf, messageName, type Marks } from '../store/names.ts';
 import { wake } from '../threads/snooze.ts';
 import { calledOf, isAnswer, kinOf, looseKey, note, ownOf, saidBy, sort } from '../threads/sort.ts';
-import { door } from './gate.ts';
+import { door, type Which } from './gate.ts';
 import { keepNames, sql, whole } from './file.ts';
 import { lay, wish } from './wishes.ts';
 
@@ -142,8 +142,10 @@ export async function look(here: Here, filled: boolean): Promise<boolean> {
   const { provider, signal, file } = here, all: Changed[] = [];
   for (;;) {
     await here.may();
-    const next = await provider.changes(file.state<string>('changes'), signal);
-    all.push(...(next.lost ? await compare(here, filled) : await take(here, next.changes)));
+    const end = await door(here.deps.store, 'look').turn(signal);
+    let next: Awaited<ReturnType<MailProvider['changes']>>;
+    try { next = await provider.changes(file.state<string>('changes'), signal); if (!next.lost) all.push(...await take(here, next.changes)); } finally { end(); }
+    if (next.lost) all.push(...await compare(here, filled));
     samePlace(here);
     // Written down last: when the server stops before this, the same is read once more and changes nothing.
     file.setState('changes', next.state);
@@ -162,11 +164,11 @@ async function take(here: Here, changes: RemoteChange[]): Promise<Changed[]> {
 
 /** How much mail is fetched by name in one go. The sizes are not known before, so it feels its way. */
 const ROOM = 12 * 1024 * 1024;
-export async function fetchAll(here: Here, refs: Ref[], coming: Coming): Promise<Changed> {
+export async function fetchAll(here: Here, refs: Ref[], coming: Coming, which: Which = 'rest'): Promise<Changed> {
   const { provider, signal, deps } = here, all: Changed[] = [];
   for (let at = 0, count = 8; at < refs.length;) {
     await here.may();
-    const end = await door(deps.store).turn(signal);
+    const end = await door(deps.store, which).turn(signal);
     try {
       const some = await provider.get(refs.slice(at, at + count), signal), bytes = some.reduce((sum, one) => sum + (one.raw?.length ?? 0), 0);
       watchLabels(here, some);
@@ -205,4 +207,13 @@ export function together(all: Changed[]): Changed {
 export function tellPages(deps: Pick<Deps, 'store' | 'events'>, mailbox: string, changed: Changed): void {
   const file = deps.store.mail(mailbox), ids = [...new Set([...changed.threads, ...changed.gone])], rows = ids.flatMap((id) => file.row(id) ?? []), here = new Set(rows.map((row) => row.id));
   if (ids.length) deps.events.say({ is: 'threads', rows, gone: ids.filter((id) => !here.has(id)), arrived: changed.arrived.filter((id) => here.has(id)) }, { mailbox });
+}
+
+const lastSaid = new WeakMap<MailFile, string>();
+/** The numbers of the labels and of the inbox, when they are others than the last time. Call it after a step that may have changed them. */
+export function tellNumbers(deps: Pick<Deps, 'store' | 'events'>, mailbox: string, withInbox = true): void {
+  const { store, events } = deps, file = store.mail(mailbox), labels = file.labels(), unread = withInbox ? total(file.counts('inbox')).unread : -1, before = JSON.parse(lastSaid.get(file) ?? '["",-1]') as [string, number], now = JSON.stringify(labels);
+  if (before[0] !== now && labels.length) events.say({ is: 'labels', mailbox, labels }, { mailbox });
+  if (withInbox && before[1] !== unread) events.say({ is: 'mailbox', mailbox: store.mailboxFor(store.mailbox(mailbox)!.person, mailbox)! }, { mailbox });
+  lastSaid.set(file, JSON.stringify([now, withInbox ? unread : before[1]]));
 }

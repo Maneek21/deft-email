@@ -1,6 +1,6 @@
 /** Keeps the mailbox files like the mailboxes at the providers: one keeper for each mailbox, for as long as its person is let in. */
 import type { Deps } from '../http.ts';
-import { isDamaged } from './file.ts';
+import { isDamaged, isSick } from './file.ts';
 import { keep, type Keeper } from './keep.ts';
 
 export { wish, type Wish } from './wishes.ts';
@@ -48,7 +48,7 @@ export function askProvider({ store }: Pick<Deps, 'store'>, mailbox: string, que
 
 /** For whoever reads a mailbox file: when it is damaged it is thrown away and filled again, and the person is told so instead of "something went wrong". */
 export function mended<T>(deps: Pick<Deps, 'store' | 'inside' | 'log'>, mailbox: string, error: unknown, otherwise: () => T): T {
-  if (!isDamaged(error)) throw error;
+  if (!isDamaged(error) || !isSick(deps.store, mailbox, error)) throw error;
   deps.log('The file of one mailbox was damaged. It was thrown away and is filled again.');
   deps.store.emptyMailbox(mailbox);
   deps.store.changeMailbox(mailbox, { health: { state: 'filling', done: 0, total: null } });

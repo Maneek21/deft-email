@@ -1,12 +1,15 @@
-/** The same story as with the made-up provider, on a real mail server: Dovecot, a second mail program, and a line that is cut again and again. */
+/**
+ * The same story as with the made-up provider (sync/test/same.ts), on a real mail server: Dovecot, a second mail program, and a line that is cut again and again.
+ * It stands in this folder because CI runs the tests of this folder where real mail servers are installed.
+ */
 import type { ImapFlow } from 'imapflow';
 import { expect, test } from 'vitest';
 import { rig } from '../../test/help/server.ts';
 import { fakeSmtp } from '../providers/imap/test/fake-smtp.ts';
 import { mime, otherClient } from '../providers/imap/test/other.ts';
 import { HOST, mailServers, realServers, testNet, wire } from '../providers/imap/test/rig.ts';
-import { PAUSE } from './keep.ts';
-import { story, type There, type World } from './test/same.ts';
+import { PAUSE } from '../sync/keep.ts';
+import { story, type There, type World } from '../sync/test/same.ts';
 
 const CHANGES = Number(process.env.CHANGES ?? 10_000), MAILS = 1500;
 const PLACE: Record<string, string> = { INBOX: 'inbox', Sent: 'sent', Archive: 'archive', Junk: 'spam', Trash: 'bin' }, BOX = Object.fromEntries(Object.entries(PLACE).map(([box, place]) => [place, box]));

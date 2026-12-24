@@ -12,7 +12,7 @@ import type { Change } from '../providers/provider.ts';
 import { rowFor, teamOf } from '../store/lists.ts';
 import type { MailFile, StoredMessage } from '../store/mailbox.ts';
 import { mailboxOf } from '../store/names.ts';
-import { tellPages, together } from '../sync/changes.ts';
+import { tellNumbers, tellPages, together } from '../sync/changes.ts';
 import { whole } from '../sync/file.ts';
 import { wish } from '../sync/index.ts';
 import { after, labelRefs } from '../sync/wishes.ts';
@@ -129,6 +129,7 @@ function show(deps: Deps, action: string, { mailbox, steps, threads }: Shown): v
   const hidden = steps.filter(({ message, change }) => change.place && [message.remotePlace, change.place].some((place) => place === 'spam' || place === 'bin')).map((one) => one.message.thread);
   if (hidden.length) all.push(sort(deps, mailbox, hidden));
   tellPages(deps, mailbox, together(all));
+  tellNumbers(deps, mailbox);
 }
 
 export function act(deps: Deps, who: Who, action: z.output<typeof Action>, missing: string[]): Done {

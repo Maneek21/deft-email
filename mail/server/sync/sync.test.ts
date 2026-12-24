@@ -277,3 +277,58 @@ test('it goes on where it was after the server was stopped in the middle, and on
   await new Promise((done) => setTimeout(done, 100));
   expect(JSON.stringify(it.box.calls)).toBe(calls);
 });
+
+test('a change and what the pages are told about it are one step: both happen, or neither', async () => {
+  const it = await begin('labels'), { events, store } = one.deps, say = events.say.bind(events);
+  it.box.deliver({ subject: 'Before' });
+  await one.live(it.id);
+  const rows = () => store.db.prepare("SELECT count(*) FROM events WHERE event LIKE '%\"is\":\"threads\"%'").pluck().get() as number, before = rows();
+  let broken = 0;
+  events.say = (event, to) => { say(event, to); if (event.is === 'threads' && broken < 2) { broken++; throw new Error('stopped in the middle'); } };
+  it.box.deliver({ subject: 'After' });
+  await until(() => broken === 1);
+  expect([it.subjects('inbox'), rows()]).toEqual([['Before'], before]);
+  await until(() => it.subjects('inbox').length === 2);
+  expect([rows(), broken]).toEqual([before + 1, 2]);
+  // The same for what a person does.
+  broken = 0;
+  const [row] = it.file().list({ list: 'inbox', limit: 1 }), press = { id: crypto.randomUUID(), threads: [{ id: row!.id, seen: row!.version }], do: 'move', to: 'archive' };
+  broken = 1;
+  expect((await it.maya.ask('act', { in: press })).status).toBe(500);
+  expect([it.subjects('inbox').length, store.db.prepare('SELECT count(*) FROM actions').pluck().get(), store.db.prepare('SELECT count(*) FROM wishes').pluck().get()]).toEqual([2, 0, 0]);
+  expect((await it.maya.ask('act', { in: press })).body.rows[0].places).toEqual(['archive']);
+});
+
+test('new mail comes in while a large mailbox still fills, and what a person does then stays', async () => {
+  const it = await begin('folders');
+  for (let i = 0; i < 1200; i++) it.box.deliver({ subject: `Old ${i}`, at: Date.now() - (2000 - i) * 3_600_000 });
+  it.box.behaviour.slowMs = 25;
+  one.deps.inside.emit('mailbox', it.id);
+  await until(() => it.file().refs().length >= 50);
+  it.box.deliver({ subject: 'Just now' });
+  await until(() => it.subjects('inbox')[0] === 'Just now', 'the new mail waited');
+  expect(one.store.mailbox(it.id)!.health.state).toBe('filling');
+  const row = it.file().list({ list: 'inbox', limit: 1 })[0]!;
+  await it.maya.ask('act', { in: { id: crypto.randomUUID(), threads: [{ id: row.id, seen: row.version }], do: 'move', to: 'archive' } });
+  await until(() => it.box.mails('archive').length === 1, 'the provider was not told while it filled');
+  expect(one.store.mailbox(it.id)!.health.state).toBe('filling');
+  it.box.behaviour.slowMs = 0;
+  await until(() => one.store.mailbox(it.id)!.health.state === 'live' && same(it));
+});
+
+test('nothing is asked of the provider while Deft does not say yes, and it goes on by itself after that', async () => {
+  const it = await begin('labels');
+  it.box.deliver({ subject: 'First' });
+  await one.live(it.id);
+  one.deft.behaviour.status = 503;
+  one.clock.ahead += 6 * 60_000;
+  const calls = JSON.stringify(it.box.calls);
+  it.box.deliver({ subject: 'Second' });
+  one.deps.inside.emit('check', it.id);
+  await new Promise((done) => setTimeout(done, 200));
+  expect([JSON.stringify(it.box.calls), it.subjects('inbox')]).toEqual([calls, ['First']]);
+  one.deft.behaviour.status = null;
+  one.clock.ahead += 60_000;
+  one.deps.inside.emit('check', it.id);
+  await until(() => it.subjects('inbox').length === 2);
+});

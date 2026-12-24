@@ -1,12 +1,13 @@
 /**
- * A hundred thousand mails, and a mail server that takes 50 ms longer for every answer. How long a page waits for a list, a thread, an archive and a search, measured over HTTP on this machine,
+ * A large mailbox, and a mail server that takes 50 ms longer for every answer. How long a page waits for a list, a thread, an archive and a search, measured over HTTP on this machine,
  * so with a little more than the server's own time. Nobody waits for the mail server, also while new mail comes in and while the mailbox still fills.
+ * `MAILS=100000 npx vitest run server/sync/speed.test.ts` is the whole measurement and takes about three minutes. Without it a smaller mailbox watches that nothing gets slow.
  */
 import { expect, test } from 'vitest';
 import { rig, until } from '../../test/help/server.ts';
 import { BigMailbox, share, show } from './test/big.ts';
 
-const MAILS = Number(process.env.MAILS ?? 100_000), LIMIT = 30;
+const MAILS = Number(process.env.MAILS ?? 12_000), LIMIT = 30;
 
 test(`lists, threads and archiving out of ${MAILS} mails`, { timeout: 600_000 }, async () => {
   const one = await rig({ checkAnswers: false });

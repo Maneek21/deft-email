@@ -38,8 +38,8 @@ export const routes = (deps: Deps): Routes<'threads'> => {
         return one;
       } catch (error) { if (error instanceof Refusal) throw error; return mended(deps, mailboxOf(params.id), error, () => { throw new Refusal(503, 'filling-again', 'This mailbox is being fetched again.', 'Try again in a minute.'); }); }
     },
-    /** For the copy the page keeps. What is not here whole is left out: the page asks for it when somebody opens it. */
-    async threadsById({ who, in: { ids } }) { return { threads: (await Promise.all(ids.map((id) => wholeThread(deps, who.person, id, false).catch(() => null)))).filter((one) => one !== null) }; },
+    /** For the copy the page keeps. What cannot be had whole right now is left out: the page asks for it when somebody opens it. */
+    async threadsById({ who, in: { ids } }) { return { threads: (await Promise.all(ids.map((id) => wholeThread(deps, who.person, id, true).catch(() => null)))).filter((one) => one !== null) }; },
     act: ({ who, in: action, missing }) => act(deps, who, action, missing),
     undo: ({ who, params }) => undo(deps, who, params.id),
     block({ who, params: { id }, in: { email, on } }) {
@@ -64,21 +64,24 @@ function once(file: MailFile, thread: string, all: StoredMessage[]): StoredMessa
   });
 }
 
-/** A thread with its messages, the oldest first, and with our own that is still on its way. `fetch`: what is not here whole is fetched. Without it such a thread is null. */
-export async function wholeThread(deps: Deps, person: Person, id: string, fetch = true): Promise<Thread | null> {
-  const { store } = deps, mailbox = mailboxOf(id), file = store.mail(mailbox), shown = once(file, id, file.messages(id)), missing = shown.filter((one) => !one.whole);
-  if (missing.length && !fetch) return null;
+/**
+ * A thread with its messages, the oldest first, and with our own that is still on its way. A mail of which only the head is here is fetched now.
+ * When one cannot be had, the others are shown and it says why. The number of such a thread is one lower than that of its row: so the page knows that there is more to fetch, and asks again.
+ * `complete`: then it throws instead.
+ */
+export async function wholeThread(deps: Deps, person: Person, id: string, complete = false): Promise<Thread | null> {
+  const { store } = deps, mailbox = mailboxOf(id), file = store.mail(mailbox), shown = once(file, id, file.messages(id)), fetched = shown.filter((one) => !one.whole);
+  let missing = 0;
   const messages: Message[] = await Promise.all(shown.map(async (one) => {
     if (one.whole) return messageFor(deps, one);
     try { return { ...await wholeMessage(deps, one.id), unread: one.unread }; }
-    // One mail that cannot be had right now does not hide the others.
-    catch (error) { if (!(error instanceof Refusal)) throw error; return without(messageFor(deps, one), error); }
+    catch (error) { if (complete || !(error instanceof Refusal)) throw error; missing++; return without(messageFor(deps, one), error); }
   }));
   // Now that their words are here, the group may be another one.
-  if (missing.some((one) => file.message(one.id)?.whole)) whole(deps, [mailbox], () => { const changed = sort(deps, mailbox, [id]); tellPages(deps, mailbox, { ...changed, threads: [id] }); });
+  if (fetched.length > missing && file.hasThread(id)) whole(deps, [mailbox], () => { sort(deps, mailbox, [id]); tellPages(deps, mailbox, { threads: [id], gone: [], arrived: [] }); });
   // Read after the messages: fetching one whole changes the row.
   const row = file.row(id);
-  return row && { ...rowFor(row, person.id, teamOf(store, person)), messages: [...messages, ...onTheirWay(deps, id)].sort((a, b) => a.at - b.at) };
+  return row && { ...rowFor(row, person.id, teamOf(store, person)), ...(missing ? { version: row.version - 1 } : {}), messages: [...messages, ...onTheirWay(deps, id)].sort((a, b) => a.at - b.at) };
 }
 function without(message: Message, { text, fix }: Refusal): Message {
   const words = `${text} ${fix ?? 'Open it again in a minute.'}`;

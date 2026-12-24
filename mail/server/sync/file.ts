@@ -94,3 +94,8 @@ export function keepNames<T>({ store }: Pick<Deps, 'store'>, file: MailFile, ref
 
 /** SQLite says that a file is damaged. */
 export const isDamaged = (error: unknown): boolean => /^SQLITE_(CORRUPT|NOTADB|IOERR_SHORT_READ)/.test((error as { code?: string } | null)?.code ?? '');
+/** Whether it is the file of this mailbox. The workspace file says the same words, and nothing here may be thrown away because of it. */
+export function isSick({ mail }: Pick<Deps['store'], 'mail'>, mailbox: string, error: unknown): boolean {
+  if ((error as { code?: string }).code === 'SQLITE_CORRUPT_VTAB') return true;
+  try { return mail(mailbox).db.pragma('quick_check(1)', { simple: true }) !== 'ok'; } catch (other) { return isDamaged(other); }
+}

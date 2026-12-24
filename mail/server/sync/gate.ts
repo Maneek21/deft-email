@@ -1,11 +1,14 @@
 /**
  * Few mailboxes do heavy work at the same time: fetching, reading and storing mail takes memory, so fifty mailboxes must not do it all at once.
- * A turn is one page. After it the next one in the row gets its turn, so all of them move on. The first screen of a mailbox has a door of its own and never waits for the rest of another.
+ * A turn is one page. After it the next one in the row gets its turn, so all of them move on. There are three doors, so that nobody waits behind something longer:
+ * `first` for the first screen of a mailbox and for what somebody looks for, `look` for new mail, `rest` for everything that is older.
  */
-const AT_ONCE = 3;
+const AT_ONCE = { first: 3, look: 10, rest: 3 };
+export type Which = keyof typeof AT_ONCE;
 
 class Door {
-  #free = AT_ONCE;
+  #free: number;
+  constructor(places: number) { this.#free = places; }
   readonly #row: (() => void)[] = [];
   /** Waits for a turn. What comes back ends it. */
   async turn(signal: AbortSignal): Promise<() => void> {
@@ -21,9 +24,9 @@ class Door {
     return () => { if (over) return; over = true; const next = this.#row.shift(); if (next) next(); else this.#free++; };
   }
 }
-const doors = new WeakMap<object, { first: Door; rest: Door }>();
-export function door(store: object, first = false): Door {
-  let both = doors.get(store);
-  if (!both) doors.set(store, both = { first: new Door(), rest: new Door() });
-  return first ? both.first : both.rest;
+const doors = new WeakMap<object, Record<Which, Door>>();
+export function door(store: object, which: Which): Door {
+  let all = doors.get(store);
+  if (!all) doors.set(store, all = { first: new Door(AT_ONCE.first), look: new Door(AT_ONCE.look), rest: new Door(AT_ONCE.rest) });
+  return all[which];
 }

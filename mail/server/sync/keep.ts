@@ -8,8 +8,8 @@ import { DeftAway } from '../auth/deft.ts';
 import { Refusal, type Deps } from '../http.ts';
 import { SignedOut, SlowDown, type MailProvider } from '../providers/provider.ts';
 import { nextToWake, wakeDue } from '../threads/snooze.ts';
-import { fetchAll, look, put, tellPages, type Here } from './changes.ts';
-import { fileOf, isDamaged, whole } from './file.ts';
+import { fetchAll, look, put, tellNumbers, tellPages, type Here } from './changes.ts';
+import { fileOf, isDamaged, isSick, whole } from './file.ts';
 import { door } from './gate.ts';
 import { lay, PAUSE, struck, tell, type Told } from './wishes.ts';
 
@@ -40,7 +40,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
   /** What the provider did not do stays on the screen for a moment. */
   let refused: { text: string; since: number } | null = null, thrownAway: number[] = [];
   /** Whether the last look came to its end. While it did not, nobody can say that a mail is gone. */
-  let looked = false;
+  let looked = false, lookedAt = 0;
   const queries = new Map<string, 'asking' | 'known'>(), tooLong = new Set<string>();
   const wait = (ms: number, bell = true) => new Promise<void>((done) => {
     if (signal.aborted || (bell && rung)) return done();
@@ -116,29 +116,29 @@ export function keep(deps: Deps, mailbox: string): Keeper {
       try {
         await here.may();
         const refs = await here.provider.search?.(query, 100, signal) ?? [];
-        await fetchAll(here, refs.filter((ref) => here.file.byRef(ref) === null), { old: true });
+        await fetchAll(here, refs.filter((ref) => here.file.byRef(ref) === null), { old: true }, 'first');
       } catch (error) { if (error instanceof SignedOut || error instanceof SlowDown || signal.aborted || isDamaged(error)) throw error; }
       queries.set(query, 'known');
       health(store.mailbox(mailbox)!.health, true);
     }
   };
-  const lookNow = async (here: Here, all: boolean): Promise<boolean> => { looked = false; const news = await look(here, all); looked = true; return news; };
+  const lookNow = async (here: Here, all: boolean): Promise<boolean> => { looked = false; const news = await look(here, all); looked = true; lookedAt = Date.now(); if (news) tellNumbers(deps, mailbox, false); return news; };
   /** Between two long steps: what people did, what is new, what somebody looks for. */
   const between = async (here: Here) => {
     await hear(here);
     await search(here);
-    if (rung) { rung = false; await lookNow(here, filled()); }
+    if (rung || Date.now() - lookedAt > CLOCK) { rung = false; await lookNow(here, filled()); }
   };
+  /** The point from which changes count. It is taken before the first page, so that nothing falls between the two. */
+  const begin = async ({ file, provider, may }: Here) => { if (file.state('changes') === null) { await may(); file.setState('changes', (await provider.changes(null, signal)).state); lookedAt = Date.now(); } };
   /** The mailbox from the newest backwards. It goes on where it was. */
   const fill = async (here: Here) => {
     const { file, provider } = here;
-    // The point from which changes count is taken before the first page, so that nothing falls between the two.
-    if (file.state('changes') === null) { await here.may(); file.setState('changes', (await provider.changes(null, signal)).state); }
     const count = file.db.prepare('SELECT count(*) FROM (SELECT 1 FROM threads LIMIT ?)').pluck();
     while (!signal.aborted) {
       const at = file.state<Filled>('fill') ?? { cursor: null, done: 0, over: false };
       if (at.over) return;
-      const first = (count.get(SCREEN) as number) < SCREEN, end = await door(store, first).turn(signal);
+      const first = (count.get(SCREEN) as number) < SCREEN, end = await door(store, first ? 'first' : 'rest').turn(signal);
       try {
         await here.may();
         const page = await provider.page(at.cursor, first ? FIRST : PAGE, signal);
@@ -146,6 +146,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
         const now = { cursor: page.cursor, done: at.done + page.messages.length, over: page.cursor === null };
         file.setState('fill', now);
         if (!now.over) health({ state: 'filling', done: now.done, total: page.total }, true);
+        tellNumbers(deps, mailbox, false);
         rest(here);
       } finally { end(); }
       slow = 0;
@@ -187,14 +188,16 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     if (!met || store.now() - met > MEET || (loud && store.now() - met > MINUTE)) await meet(here);
     const told = await hear(here);
     await search(here);
-    await fill(here);
+    await begin(here);
+    // A large mailbox fills for a long time, and new mail comes in meanwhile.
     watch(provider);
+    await fill(here);
     const news = await lookNow(here, true);
     // Everything else was answered, so it is this one thing that does not work.
     if (told.broke) { await struck(here, told.broke, told); if (told.refused.length) say(told); }
     if (told.again) rung = true;
     if (here.relabel) await meet(here);
-    failed = 0; slow = 0; thrownAway = [];
+    failed = 0; slow = 0;
     if (refused && store.now() - refused.since >= MINUTE) refused = null;
     health(refused ? { state: 'trouble', since: refused.since, text: refused.text, fix: 'It is shown as it is there. Try it again, or do it on the site of your mail provider.', retryAt: null } : { state: 'live', checkedAt: store.now() }, news || loud);
     await deepen(here);
@@ -210,7 +213,10 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     const row = store.mailbox(mailbox);
     if (!row) return;
     const since = row.health.state === 'signed-out' || row.health.state === 'trouble' ? row.health.since : store.now();
-    if (isDamaged(error) && mend()) return;
+    if (isDamaged(error)) {
+      if (mend(error)) return;
+      error = Object.assign(new Error('damaged'), { text: 'The files of this server are damaged.', fix: 'Ask the person who runs this server to look at its disk.' });
+    }
     if (error instanceof SlowDown) {
       // Asked again and again to slow down: each time it waits twice as long as it was told.
       const pause = Math.min(30 * MINUTE, error.waitMs * 2 ** slow++), { text, fix } = error as { text?: string; fix?: string };
@@ -227,10 +233,10 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     return wait(pause);
   };
   /** The file of this mailbox is damaged. It holds nothing that cannot be fetched again, so it is thrown away. What people did lies in the other file. */
-  const mend = (): boolean => {
+  const mend = (error: unknown): boolean => {
     thrownAway = [...thrownAway.filter((at) => Date.now() - at < 60 * MINUTE), Date.now()];
-    // Again and again means that the disk is broken, or that it is not this file. Then the words of `wrong` are the right ones.
-    if (thrownAway.length > 3) return false;
+    // Again and again means that the disk is broken.
+    if (thrownAway.length > 3 || !isSick(store, mailbox, error)) return false;
     deps.log('The file of one mailbox was damaged. It was thrown away and is filled again.');
     store.emptyMailbox(mailbox);
     met = 0; looked = false; tooLong.clear();
@@ -240,7 +246,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
 
   const running = (async () => {
     // What a person did right before the server stopped may be missing in the file.
-    try { if (store.mailbox(mailbox)) { fileOf(deps, mailbox); whole(deps, [mailbox], () => tellPages(deps, mailbox, lay(deps, mailbox))); sleepers(); } } catch (error) { if (isDamaged(error)) mend(); }
+    try { if (store.mailbox(mailbox)) { fileOf(deps, mailbox); whole(deps, [mailbox], () => tellPages(deps, mailbox, lay(deps, mailbox))); sleepers(); } } catch (error) { if (isDamaged(error)) mend(error); }
     while (!signal.aborted && store.mailbox(mailbox)) {
       try { await round(); await wait(pauseNow()); }
       catch (error) { if (signal.aborted) break; await wrong(error); }
