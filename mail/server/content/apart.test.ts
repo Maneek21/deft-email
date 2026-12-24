@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { rig, type Page, type Rig } from '../../test/help/server.ts';
-import { buildMailApart, mailInviteApart, mailWayOutApart, originalFilesApart, readFileApart, readForQuoteApart, readForStoreApart, Threads, threads } from './apart.ts';
+import { buildMailApart, mailInviteApart, mailWayOutApart, originalFilesApart, readFileApart, readForQuoteApart, readForStoreApart, readMailApart, Threads, threads } from './apart.ts';
 import { buildMail, CannotBuild, messageIdFor, plainDraft, type MailToBuild } from './build.ts';
 import { readForStore, type View } from './kept.ts';
 import { LIMITS } from './limits.ts';
@@ -19,6 +19,7 @@ const said = (promise: Promise<unknown>) => promise.then(() => 'it was done', (e
 test('in the other thread everything is as it is here', async () => {
   const picture = mailFile('body-inline-picture'), before = Buffer.from(picture), options = { mine: ['sam@b.example'], now: 5 };
   expect(await readForStoreApart({ raw: picture, headers: null }, options)).toEqual(readForStore({ raw: picture, headers: null }, options));
+  expect(await readMailApart(picture, options)).toEqual(readMail(picture, options));
   expect(await readForQuoteApart(picture)).toEqual(readForQuote(picture));
   expect(await originalFilesApart(picture)).toEqual(originalFiles(picture));
   const file = await readFileApart(picture, 'p1-2');
@@ -66,6 +67,7 @@ describe('a mail that never ends', () => {
     expect(performance.now() - from).toBeGreaterThan(690);
     expect(kept).toMatchObject({ subject: 'Endless', from: { email: 'pat@a.example' }, snippet: expect.stringMatching(/^This mail could not be read\./) });
     expect([view.cut, kept.parts.raw]).toEqual([true, raw]);
+    expect(await readMailApart(raw)).toMatchObject({ subject: 'Endless', cut: true, text: view.text });
     // When its head does not end either, only the line and the original are left.
     expect(await readForStoreApart({ raw: Buffer.concat([raw, Buffer.from('Not even its head')]), headers: null })).toMatchObject({ subject: '', snippet: expect.stringMatching(/^This mail could not be read\./) });
     expect(await said(readFileApart(raw, 'p1'))).toBe('cannot-read');

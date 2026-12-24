@@ -2,10 +2,10 @@
  * Everything about what is inside a mail. Other parts take what they need from here.
  *
  * Mail is opened and built in a thread of its own, so that no mail can hold up the server: the functions that end in `Apart` do that and return a promise.
- * They give what the ones without it give. A mail that cannot be read, or not in time, is kept by `readForStoreApart` with its head and an honest line;
+ * They give what the ones without it give. Of a mail that cannot be read, or not in time, `readForStoreApart` and `readMailApart` give its head and an honest line;
  * all the others then fail with `CannotBuild`, which has words for a person. The ones without `Apart` hold up the server for as long as they take.
  *
- * - `readForStoreApart`, `readFileApart`, `originalFilesApart`, `mailInviteApart`, `mailWayOutApart`, `readForQuoteApart`, `buildMailApart`.
+ * - `readForStoreApart`, `readMailApart`, `readFileApart`, `originalFilesApart`, `mailInviteApart`, `mailWayOutApart`, `readForQuoteApart`, `buildMailApart`.
  * - sync and threads: `readForStore`, `readOptionsFor` (into the store), `messageFor`, `wholeMessage` (out of it).
  * - send: `buildMail`, `messageIdFor`, `needsUtf8`, `subjectFor`, `quoteBlock`, `originalFiles`, `checkFile`, `rawOf`, `filePart`; for lists `mailWayOut` and `pressOut`; for invitations `mailInvite`, `inviteAnswer`; `plainDraft` for both.
  * - the page of one message: `shared/message-page.ts`. It needs nothing of the server.
@@ -18,7 +18,7 @@ import { downloadHeaders, SHOWN } from './files.ts';
 import { Pictures, Refused } from './outside.ts';
 import { rawOf, wholeMessage } from './serve.ts';
 
-export { buildMailApart, mailInviteApart, mailWayOutApart, originalFilesApart, readFileApart, readForQuoteApart, readForStoreApart } from './apart.ts';
+export { buildMailApart, mailInviteApart, mailWayOutApart, originalFilesApart, readFileApart, readForQuoteApart, readForStoreApart, readMailApart } from './apart.ts';
 export { buildMail, CannotBuild, messageIdFor, needsUtf8, plainDraft, quoteBlock, referencesFor, type BuiltMail, type FileBytes, type MailToBuild } from './build.ts';
 export { checkFile, downloadHeaders, realType, safeName, SHOWN, typeOf, type FileCheck } from './files.ts';
 export { inviteAnswer, readInvite, type Answer, type ReadInvite } from './invite.ts';

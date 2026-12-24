@@ -71,12 +71,14 @@ const cannotRead = () => new CannotBuild('cannot-read', 'This mail could not be 
 const orSay = <T>(work: Promise<T>, error: () => CannotBuild): Promise<T> => work.catch((why: unknown) => { throw why instanceof CannotBuild ? why : error(); });
 const buffer = (bytes: Uint8Array): Buffer => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
-/** Like `readForStore`. A mail whose reading was stopped is kept with what its head says. It never fails. */
-export async function readForStoreApart(remote: Pick<RemoteMessage, 'raw' | 'headers'>, options: ReadOptions = {}): Promise<KeptMail> {
-  const bytes = remote.raw ?? remote.headers ?? new Uint8Array(), { own } = threads;
-  const read: ReadMail = await own.do('read', [bytes, options]).catch(() => own.do('head', [bytes, options], own.headMs)).catch(() => unreadable(null));
-  return keptOf(read, remote);
+/** Like `readMail`. When the reading was stopped there is what its head says, and an honest line in place of the text. It never fails. */
+export function readMailApart(raw: Uint8Array, options: ReadOptions = {}): Promise<ReadMail> {
+  const { own } = threads;
+  return own.do('read', [raw, options]).catch(() => own.do('head', [raw, options], own.headMs)).catch(() => unreadable(null));
 }
+/** Like `readForStore`, and like the one above: it never fails. */
+export const readForStoreApart = async (remote: Pick<RemoteMessage, 'raw' | 'headers'>, options: ReadOptions = {}): Promise<KeptMail> =>
+  keptOf(await readMailApart(remote.raw ?? remote.headers ?? new Uint8Array(), options), remote);
 /** Like `buildMail`. It fails with `CannotBuild` only. */
 export async function buildMailApart(mail: MailToBuild): Promise<BuiltMail> {
   const built = await orSay(threads.own.do('build', [mail]), () => new CannotBuild('cannot-build', 'This mail could not be made ready to send.', 'Make it shorter or take a file out, then send it again.'));
