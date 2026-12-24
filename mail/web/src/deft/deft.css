@@ -1,0 +1,17 @@
+/* What goes to Deft: the text itself, as it goes. */
+.goes { display: grid; gap: 8px; }
+.goes-text { padding: 9px 11px; border: 1px solid var(--outline-variant); border-radius: var(--radius-md); font-size: 13px; line-height: 19px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--on-surface); }
+.goes-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; font-weight: 500; line-height: 16px; }
+.card-form .goes-head > span { color: var(--on-surface-variant); }
+.card-form label.check:not(.sr-only) { display: inline-flex; align-items: center; gap: 7px; min-height: 24px; color: var(--on-surface); cursor: pointer; }
+.check input { width: 15px; height: 15px; margin: 0; accent-color: var(--primary); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .two .input { min-width: 0; padding: 0 8px; font-size: 13px; }
+.card-form .notice { margin: 0; }
+.files-foot + .notice, .files-foot .file-to { margin: 0; } .file-to { font-size: 12px; color: var(--on-surface-variant); }
+.files-ask { margin: 0; border-radius: 0; }
+.gone-chip { border-style: dashed; } .gone-word { flex: none; color: var(--on-surface-variant); font-weight: 400; } .gone-word::before { content: "· "; }
+.rail-row[data-gone] { cursor: default; } .rail-row[data-gone]:hover { background: none; } .rail-row[data-gone] > .grow { text-decoration: line-through; text-decoration-thickness: 1px; color: var(--on-surface-variant); }
+.invite-keep { flex-basis: 100%; }
+@media (max-width: 720px) { .card-form label.check:not(.sr-only) { min-height: 44px; } .two { grid-template-columns: 1fr; } .files-foot .file-to { flex-basis: 100%; } }
+/* Private notes are never on paper, also when the page itself is printed. */
+@media print { .notes, .note-chip { display: none !important; } }

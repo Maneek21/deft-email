@@ -6,6 +6,15 @@ const press = (...keys: string[]) => async (page: Page) => { for (const key of k
 const thread = (id: string, then?: (page: Page) => Promise<void>) => async (page: Page) => { await openRow(page, id); await then?.(page); };
 const more = (name: string) => async (page: Page) => { await page.getByRole('button', { name: 'More', exact: true }).last().click(); await page.getByRole('menuitem', { name }).click(); };
 
+const task = async (page: Page) => { await page.getByRole('button', { name: isPhone(page) ? 'Task' : 'Make a task' }).first().click(); await expect(page.getByRole('dialog', { name: 'New task' })).toBeVisible(); };
+/** A task, two pages and a file came out of it. One page was deleted in Deft since. */
+const linked = async (page: Page) => {
+  await task(page); await page.getByRole('button', { name: 'Create task' }).click(); await expect(page.locator('a.chip')).toHaveCount(1);
+  for (const [title, audience] of [['What we agreed', 'me'], ['Paper for reports', 'team']] as const) { if (isPhone(page)) await more('Save to Knowledge')(page); else await page.keyboard.press('Shift+S'); await page.locator('#save-title').fill(title); await page.getByLabel('Who reads it').selectOption(audience); await page.locator('.dialog button[type=submit]').click(); await expect(page.locator('a.chip', { hasText: title })).toBeVisible(); }
+  await page.evaluate(() => { const [link] = (window.standIn as unknown as { links: { id: string; title: string }[] }).links.filter((one) => one.title === 'What we agreed'); window.standIn.turn('stands', link!.id, 'Gone from Deft'); });
+  await expect(page.locator('.gone-chip')).toBeVisible();
+};
+
 /** Every state a person can come to. Pictures and the accessibility check both walk through them. */
 export const STATES: State[] = [
   { name: '01-inbox' },
@@ -62,6 +71,12 @@ export const STATES: State[] = [
   { name: '52-sign-out', on: 'desk', go: async (page) => { await turn(page, 'offline', true); await page.waitForTimeout(150); await press('j', 'e')(page); await page.getByRole('button', { name: /more options/ }).click(); await page.getByRole('menuitem', { name: 'Sign out' }).click(); } },
   { name: '53-one-column', on: 'desk', size: { width: 760, height: 800 }, go: thread('home') },
   { name: '54-small-phone', on: 'phone', size: { width: 320, height: 640 }, go: thread('home') },
+  { name: '56-task-quoted', go: thread('home', async (page) => { await task(page); await page.getByLabel('Quote the mail').check(); }) },
+  { name: '57-task-without-deft', query: 'away', go: thread('home', async (page) => { await task(page); await expect(page.getByText('Deft can not be reached right now.')).toBeVisible(); }) },
+  { name: '58-event', go: thread('walk', async (page) => { await page.getByRole('button', { name: 'Put it in my calendar' }).click(); }) },
+  { name: '59-event-asks', query: 'asks', go: thread('proof', async (page) => { await more('Make an event')(page); await expect(page.getByText('To put events in your calendar')).toBeVisible(); }) },
+  { name: '60-file-asks', query: 'asks', go: thread('proof', async (page) => { await page.getByRole('button', { name: /report-proof/ }).click(); await page.getByRole('button', { name: 'Save to Drive' }).click(); await expect(page.getByText('To save files')).toBeVisible(); }) },
+  { name: '61-links', go: thread('proof', async (page) => { await linked(page); if (isPhone(page)) await page.getByRole('button', { name: 'Show details' }).click(); }) },
   { name: '55-small-phone-list', on: 'phone', size: { width: 320, height: 640 } },
 ];
 export const fits = (state: State, phone: boolean) => !state.on || (state.on === 'phone') === phone;

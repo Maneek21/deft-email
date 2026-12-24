@@ -1,6 +1,6 @@
 /**
  * The page with made-up mail and no server: `/stand-in.html`. Not in the built client.
- * What it shows is chosen in the address: `?rows=5000`, `?slow=50`, `?theme=dark`, `?defty`, `?state=` with one of the names below.
+ * What it shows is chosen in the address: `?rows=5000`, `?slow=50`, `?theme=dark`, `?defty`, `?asks` (permissions are asked for first), `?away` (Deft can not be reached), `?state=` with one of the names below.
  * In the console and in tests `standIn` has the switches: `standIn.turn('offline', true)`, `standIn.turn('arrive')`, `standIn.slow = 500`, `standIn.refuseNext = {...}`.
  */
 import { SESSION } from '../session.ts';
@@ -19,7 +19,7 @@ if (!entries) {
 const home = new URL(location.href);
 home.searchParams.delete('state'); home.hash = '';
 export const standIn = new StandIn({
-  rows: Number(query.get('rows') ?? 0), slow: Number(query.get('slow') ?? 0), canAskDefty: query.has('defty'), home: home.href, ...(query.has('deft') ? { deft: query.get('deft')! } : {}), ...(theme === 'dark' || theme === 'light' ? { theme } : {}),
+  rows: Number(query.get('rows') ?? 0), slow: Number(query.get('slow') ?? 0), canAskDefty: query.has('defty'), asks: query.has('asks'), away: query.has('away'), home: home.href, ...(query.has('deft') ? { deft: query.get('deft')! } : {}), ...(theme === 'dark' || theme === 'light' ? { theme } : {}),
   note: (entry) => { journal.push(entry); sessionStorage.setItem(KEY, JSON.stringify(journal)); },
 });
 standIn.replay(journal);

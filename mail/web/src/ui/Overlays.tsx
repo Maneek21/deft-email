@@ -1,20 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, Ban, BookPlus, ChevronLeft, ChevronRight, Clock, CornerUpLeft, Download, FileCode, FolderPlus, Forward, Mail, MailOpen, MoveRight, Printer, ReplyAll, Search, ShieldAlert, SquareCheck, Star, Tag, Trash2 } from 'lucide-react';
+import { Archive, Ban, BookPlus, CalendarPlus, ChevronLeft, ChevronRight, Clock, CornerUpLeft, Download, FileCode, FolderPlus, Forward, Mail, MailOpen, MoveRight, Printer, ReplyAll, Search, ShieldAlert, SquareCheck, Star, Tag, Trash2 } from 'lucide-react';
 import type { Attachment, ThreadRow } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
-import { ask, block, download, goTo, keepFile, leaveList, moveTo, openInDeft, original, putLabel, regroup, show, snooze, toggleStar, toggleUnread } from '../lib/actions.ts';
+import { ask, block, download, goTo, leaveList, moveTo, original, putLabel, regroup, show, snooze, toggleStar, toggleUnread } from '../lib/actions.ts';
 import { boxCommands, caps, COMMANDS, labelCommands, type Command, type CommandGroup } from '../lib/commands.ts';
 import { GROUPS, placeOf } from '../lib/lists.ts';
 import { printThread } from '../lib/print.ts';
-import { get, isPhone, mail, set, toast, useApp, useMail, type Overlay } from '../lib/store.ts';
+import { get, isPhone, mail, set, useApp, useMail, type Overlay } from '../lib/store.ts';
 import { at, fromField, now, toField, whenFull } from '../lib/time.ts';
-import { fileKind, gist, many, nameOf, names, size } from '../lib/text.ts';
+import { fileKind, many, nameOf, names, size } from '../lib/text.ts';
 import { compose } from '../write/index.tsx';
 import { Dialog, IconButton, Kbd, KindIcon, Menu, type MenuItem } from './bits.tsx';
+import { EventCard, SaveCard, TaskCard, useKeepFile } from '../deft/cards.tsx';
+import { lastFrom } from '../deft/guess.ts';
+import { isGone } from '../deft/links.tsx';
 import { Rail } from './Rail.tsx';
 import { BoxMark, LabelMark, Places } from './Shell.tsx';
 
 const close = () => set({ overlay: null });
+const failed = (error: unknown) => (error instanceof Trouble ? `${error.text} ${error.fix ?? ''}` : '');
 
 // ── A time later on ─────────────────────────────────────────────
 function PickTime({ verb, run }: { verb: string; run: (at: number) => void }) {
@@ -28,56 +32,10 @@ export function timeItems(run: (at: number) => void, verb: string): MenuItem[] {
   return [...options.map(([label, t]) => ({ label, note: whenFull(t).replace(/^(Today|Tomorrow), /, ''), icon: Clock, run: () => run(t) })), { custom: <PickTime verb={verb} run={(t) => { close(); run(t); }} /> }];
 }
 
-// ── What goes to Deft ───────────────────────────────────────────
-const without = (subject: string) => subject.replace(/^((re|fwd?|aw|wg)\s*:\s*)+/i, '');
-const lastFrom = (id: string) => { const messages = mail.threads.get(id)?.messages ?? []; return messages.findLast((one) => !one.mine) ?? messages.at(-1); };
-const failed = (error: unknown) => (error instanceof Trouble ? `${error.text} ${error.fix ?? ''}` : '');
-/** Exactly what is in the fields goes to Deft, and the card says who sees it there. */
-function TaskCard({ id }: { id: string }) {
-  const row = mail.book.row(id), places = useMail((m) => m.deft), me = useMail((m) => m.me?.person), from = lastFrom(id);
-  const [title, setTitle] = useState(() => (row ? `Answer ${names(row).split(',')[0]}: ${without(row.subject)}` : '')), [text, setText] = useState(() => (from ? `${nameOf(from.from)} wrote: ${gist(from.text).slice(0, 400)}` : '')), [who, setWho] = useState(me?.id ?? ''), [due, setDue] = useState(() => (row?.due ? toField(row.due).slice(0, 10) : '')), [project, setProject] = useState('');
-  const seenBy = project ? places?.projects.find((one) => one.id === project)?.seenBy : who && who !== me?.id ? 'You and the person who gets it' : 'Only you';
-  const save = async () => {
-    if (!title.trim()) return;
-    close();
-    const link = await mail.later({ name: 'makeTask', at: { id }, in: { key: crypto.randomUUID(), title: title.trim(), text: text.trim(), project: project || null, who: who || null, due: due ? fromField(`${due}T17:00`) : null } }, id);
-    if (link) toast(`The task is in Deft. ${link.seenBy} can see it.`, { action: { label: 'Open task', run: () => openInDeft(link.url) } });
-  };
-  return <Dialog title="New task" onClose={close} width={460} first="#task-title">
-    <form className="card-form" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-      <label>Title<input id="task-title" className="input big-input" value={title} maxLength={500} onChange={(event) => setTitle(event.target.value)} onFocus={(event) => event.target.select()} /></label>
-      <label>Text<textarea className="input" rows={4} value={text} maxLength={20000} onChange={(event) => setText(event.target.value)} /></label>
-      <div className="three"><label>Person<select className="input" value={who} onChange={(event) => setWho(event.target.value)}>{places ? places.people.map((one) => <option key={one.id} value={one.id}>{one.name}{one.id === me?.id ? ' (me)' : ''}</option>) : me && <option value={me.id}>{me.name} (me)</option>}</select></label>
-        <label>Due<input type="date" className="input" value={due} onChange={(event) => setDue(event.target.value)} /></label>
-        <label>Project<select className="input" value={project} onChange={(event) => setProject(event.target.value)}><option value="">None</option>{places?.projects.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}</select></label></div>
-      <p className="source"><Mail size={14} strokeWidth={1.5} aria-hidden="true" /><span>Who sees it: <strong>{seenBy}</strong>. It links back to <strong>{row?.subject}</strong>. The mail itself stays yours.</span></p>
-      <div className="card-foot"><button type="button" className="btn ghost" onClick={close}>Cancel</button><button type="submit" className="btn primary" disabled={!title.trim()}>Create task<Kbd keys={['Enter']} /></button></div>
-    </form>
-  </Dialog>;
-}
-function SaveCard({ id, picked }: { id: string; picked?: string }) {
-  const row = mail.book.row(id), pages = useMail((m) => m.deft?.pages) ?? [];
-  const [title, setTitle] = useState(() => without(row?.subject ?? '')), [text, setText] = useState(() => picked ?? lastFrom(id)?.text.trim() ?? ''), [audience, setAudience] = useState<'me' | 'team'>(pages[0]?.audience ?? 'me');
-  const save = async () => {
-    if (!title.trim() || !text.trim()) return;
-    close();
-    const link = await mail.later({ name: 'makePage', at: { id }, in: { key: crypto.randomUUID(), title: title.trim(), text: text.trim(), audience } }, id);
-    if (link) toast(`Saved in Knowledge. ${link.seenBy} can read it.`, { action: { label: 'Open', run: () => openInDeft(link.url) } });
-  };
-  return <Dialog title="Save to Knowledge" onClose={close} width={500} first="#save-title">
-    <form className="card-form" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-      <label>Title<input id="save-title" className="input big-input" value={title} maxLength={500} onChange={(event) => setTitle(event.target.value)} onFocus={(event) => event.target.select()} /></label>
-      <label>What to keep<textarea className="input" rows={7} value={text} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) void save(); }} /></label>
-      <label>Who reads it<select className="input" value={audience} onChange={(event) => setAudience(event.target.value as 'me' | 'team')}>{pages.length ? pages.map((one) => <option key={one.audience} value={one.audience}>{one.seenBy}</option>) : <option value="me">Only you</option>}</select></label>
-      <p className="source"><Mail size={14} strokeWidth={1.5} aria-hidden="true" /><span>Exactly this text goes to Deft. The mail itself stays yours.</span></p>
-      <div className="card-foot"><button type="button" className="btn ghost" onClick={close}>Cancel</button><button type="submit" className="btn primary" disabled={!title.trim() || !text.trim()}>Save<Kbd keys={['Enter']} /></button></div>
-    </form></Dialog>;
-}
-
 // ── A file, large ───────────────────────────────────────────────
-function FilesView({ files, start, message, thread }: { files: Attachment[]; start: number; message: string; thread: string }) {
-  const [i, setI] = useState(start), file = files[i]!, [address, setAddress] = useState<{ show: string | null; save: string } | null>(null), [problem, setProblem] = useState(''), kept = useMail((m) => m.links.get(thread)?.some((one) => one.kind === 'file' && one.title === file.name) ?? false);
-  const turn = (by: number) => setI((i + by + files.length) % files.length), kind = fileKind(file.type, file.name);
+function FilesView({ files, start, message, thread, told }: { files: Attachment[]; start: number; message: string; thread: string; told?: string }) {
+  const [i, setI] = useState(start), file = files[i]!, [address, setAddress] = useState<{ show: string | null; save: string } | null>(null), [problem, setProblem] = useState(''), kept = useMail((m) => m.links.get(thread)?.some((one) => one.kind === 'file' && one.title === file.name && !isGone(one)) ?? false), drive = useKeepFile(thread, message, file, told);
+  const turn = (by: number) => { drive.stop(); setI((i + by + files.length) % files.length); }, kind = fileKind(file.type, file.name);
   useEffect(() => {
     let mine = true;
     setAddress(null); setProblem('');
@@ -88,8 +46,9 @@ function FilesView({ files, start, message, thread }: { files: Attachment[]; sta
     <div className="files-view" onKeyDown={(event) => { if (files.length > 1 && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) turn(event.key === 'ArrowRight' ? 1 : -1); }}>
       <div className="files-stage" aria-busy={!address && !problem}>{problem ? <p role="alert" className="no-preview">{problem}</p> : !address ? <span className="ring big" role="img" aria-label="Opening the file" />
         : address.show && kind === 'image' ? <img src={address.show} alt={file.name} /> : address.show ? <iframe src={address.show} title={file.name} /> : <div className="no-preview"><KindIcon kind={kind} size={32} /><p>{kind === 'zip' ? 'A zip has no preview. Download it to look inside.' : 'No preview for this file. Download it to open it.'}</p></div>}</div>
-      <div className="files-foot">{files.length > 1 && <><IconButton icon={ChevronLeft} label="Previous file" onClick={() => turn(-1)} /><span className="quiet small-text" role="status">{i + 1} of {files.length}</span><IconButton icon={ChevronRight} label="Next file" onClick={() => turn(1)} /></>}<span className="quiet small-text">{size(file.size)}</span><span className="grow" />
-        <button type="button" className="btn secondary" disabled={kept} onClick={() => void keepFile(thread, message, file)}><FolderPlus size={14} aria-hidden="true" />{kept ? 'In Drive' : 'Save to Drive'}</button><button type="button" className="btn secondary" disabled={!address} onClick={() => download(address!.save, file.name)}><Download size={14} aria-hidden="true" />Download</button></div>
+      <div className="files-foot">{files.length > 1 && <><IconButton icon={ChevronLeft} label="Previous file" onClick={() => turn(-1)} /><span className="quiet small-text" role="status">{i + 1} of {files.length}</span><IconButton icon={ChevronRight} label="Next file" onClick={() => turn(1)} /></>}<span className="quiet small-text">{size(file.size)}</span><span className="file-to">It goes to your own drive in Deft.</span><span className="grow" />
+        <button type="button" className="btn secondary" id="keep-file" disabled={kept || drive.waits} onClick={() => void drive.keep()}><FolderPlus size={14} aria-hidden="true" />{kept ? 'In Drive' : drive.waits ? 'Saving' : 'Save to Drive'}</button><button type="button" className="btn secondary" disabled={!address} onClick={() => download(address!.save, file.name)}><Download size={14} aria-hidden="true" />Download</button></div>
+      {drive.asking && <div className="notice files-ask" data-tone="progress" role="alert"><p>{drive.says}</p><button type="button" className="btn ghost small" onClick={drive.stop}>Not now</button><button type="button" className="btn primary small" onClick={drive.go}>Allow in Deft</button></div>}
     </div></Dialog>;
 }
 
@@ -171,13 +130,14 @@ function MenuFor({ overlay }: { overlay: Extract<Overlay, { ids: string[] }> }) 
   return <Menu label="More" anchor={anchor} onClose={away} items={moreItems(ids, first)} />;
 }
 function moreItems(ids: string[], first: ThreadRow): MenuItem[] {
-  const phone = isPhone(), one = ids.length === 1 ? mail.threads.get(ids[0]!) : undefined, them = one && lastFrom(one.id), over = (kind: 'move' | 'label') => () => setTimeout(() => set({ overlay: { kind, ids } }), 0);
+  const phone = isPhone(), one = ids.length === 1 ? mail.threads.get(ids[0]!) : undefined, them = one && lastFrom(one.messages), over = (kind: 'move' | 'label') => () => setTimeout(() => set({ overlay: { kind, ids } }), 0);
   return [
     ...(phone && one ? [{ label: 'Reply all', icon: ReplyAll, run: () => compose('all') }, { label: 'Forward', icon: Forward, run: () => compose('forward') }, { label: 'Save to Knowledge', icon: BookPlus, run: () => setTimeout(() => set({ overlay: { kind: 'save', id: ids[0]! } }), 0) }] as MenuItem[] : []),
     { label: first.unread ? 'Mark read' : 'Mark unread', icon: first.unread ? MailOpen : Mail, keys: caps(first.unread ? 'shift+i' : 'shift+u'), run: () => { toggleUnread(ids); if (phone) set({ opened: false }); } },
     ...(phone ? [] : [{ label: first.starred ? 'Take the star off' : 'Star', icon: Star, keys: ['S'], run: () => toggleStar(ids) }]),
     { label: 'Label', icon: Tag, keys: ['L'], run: over('label') }, { label: 'Move to', icon: MoveRight, keys: ['V'], run: over('move') },
     ...(first.places.includes('inbox') ? [] : [{ label: 'Back to the inbox', icon: CornerUpLeft, run: () => moveTo(ids, 'inbox') }]),
+    ...(one ? [{ label: 'Make an event', icon: CalendarPlus, run: () => setTimeout(() => set({ overlay: { kind: 'event', id: one.id } }), 0) }] : []),
     ...(one ? [{ label: 'Print', icon: Printer, run: () => void printThread(one) }] : []),
     ...(them ? [{ label: 'Save the original', icon: FileCode, run: () => void original(them.id) }] : []),
     { label: first.places.includes('spam') ? 'Not spam' : 'Mark as spam', icon: ShieldAlert, keys: ['!'], run: () => moveTo(ids, first.places.includes('spam') ? 'inbox' : 'spam') },
@@ -196,9 +156,10 @@ export function Overlays() {
   switch (overlay.kind) {
     case 'palette': return <Palette />;
     case 'help': return <Help />;
-    case 'task': return <TaskCard id={overlay.id} />;
-    case 'save': return <SaveCard id={overlay.id} {...(overlay.text ? { picked: overlay.text } : {})} />;
-    case 'files': return <FilesView files={overlay.files} start={overlay.at} message={overlay.message} thread={overlay.thread} />;
+    case 'task': return <TaskCard id={overlay.id} {...(overlay.kept ? { kept: overlay.kept } : {})} />;
+    case 'save': return <SaveCard id={overlay.id} {...(overlay.text ? { picked: overlay.text } : {})} {...(overlay.kept ? { kept: overlay.kept } : {})} />;
+    case 'event': return <EventCard id={overlay.id} {...(overlay.invite ? { invite: overlay.invite } : {})} {...(overlay.kept ? { kept: overlay.kept } : {})} {...(overlay.told ? { told: overlay.told } : {})} />;
+    case 'files': return <FilesView files={overlay.files} start={overlay.at} message={overlay.message} thread={overlay.thread} {...(overlay.told ? { told: overlay.told } : {})} />;
     case 'details': return <Dialog title="Details" onClose={close} width={360} className="side-sheet"><Rail /></Dialog>;
     case 'menu': return <Dialog title="Mail" onClose={close} width={320} className="drawer"><Places onGo={close} /></Dialog>;
     case 'boxes': return <Boxes />;

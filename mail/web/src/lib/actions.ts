@@ -130,10 +130,6 @@ export async function checkMail() {
   set({ checking: false });
   if (mail.line.up && mail.book.base.size === before) toast('No new mail.', { ms: 2500 });
 }
-export async function keepFile(thread: string, message: string, file: { id: string; name: string }) {
-  const link = await mail.later({ name: 'keepFile', at: { id: thread }, in: { key: crypto.randomUUID(), message, file: file.id } }, thread);
-  if (link) toast(`${file.name} is in Drive.`, { action: { label: 'Open', run: () => openInDeft(link.url) } });
-}
 /** Deft opens where it is: around the frame, or beside this page. */
 export const openInDeft = (url: string) => { if (window.parent !== window) window.open(url, '_top'); else window.open(url, '_blank', 'noopener'); };
 export function setTheme() { void mail.setting({ theme: get().dark ? 'light' : 'dark' }); }

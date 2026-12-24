@@ -1,13 +1,14 @@
 import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Archive, ArrowLeft, BookOpen, CalendarDays, Clock, CornerUpLeft, EllipsisVertical, FileText, Forward, Lock, MapPin, PanelRight, PenLine, Repeat, ReplyAll, ShieldAlert, SquareCheck, Star, Trash2 } from 'lucide-react';
-import type { Address, Attachment, DeftLink, Invite, Message, Thread as ThreadType, ThreadRow } from '../../../shared/types.ts';
+import { Archive, ArrowLeft, BookOpen, CalendarDays, Clock, CornerUpLeft, EllipsisVertical, Forward, Lock, MapPin, PanelRight, PenLine, Repeat, ReplyAll, ShieldAlert, SquareCheck, Star, Trash2 } from 'lucide-react';
+import type { Address, Attachment, Invite, Message, Thread as ThreadType, ThreadRow } from '../../../shared/types.ts';
 import { answerInvite, archive, moveTo, toggleStar } from '../lib/actions.ts';
 import { askDefty, caps, command, runCommand, showDetails } from '../lib/commands.ts';
 import { clean } from '../lib/html.ts';
-import { framed, mail, set, useApp, useMail } from '../lib/store.ts';
+import { mail, set, useApp, useMail } from '../lib/store.ts';
 import { clock, dayDiff, dayName, monthShort, when, whenFull } from '../lib/time.ts';
 import { fileKind, firstName, gist, many, nameOf, size } from '../lib/text.ts';
 import { compose, openDraft } from '../write/index.tsx';
+import { LinkChips } from '../deft/links.tsx';
 import { Writing } from '../write/Writing.tsx';
 import { Avatar, DeftyMark, IconButton, Kbd, KindIcon, usePhone } from './bits.tsx';
 import { Defty } from './Defty.tsx';
@@ -41,6 +42,7 @@ function InviteCard({ invite, message }: { invite: Invite; message: Message }) {
       {invite.place && <p><MapPin size={13} strokeWidth={1.5} aria-hidden="true" />{invite.place}</p>}
       <p className="quiet">From {nameOf(invite.organiser)}</p></div>
     {invite.method === 'cancel' ? <p className="invite-off">This was cancelled.</p> : invite.method === 'request' && <div className="segments" role="group" aria-label="Your answer">{([['yes', 'Yes'], ['maybe', 'Maybe'], ['no', 'No']] as const).map(([id, name]) => <button key={id} type="button" aria-pressed={answer === id} onClick={() => { if (answer !== id) answerInvite(message.thread, message, id); }}>{name}</button>)}</div>}
+    {invite.method !== 'cancel' && <p className="invite-keep"><button type="button" className="btn ghost small" onClick={() => set({ overlay: { kind: 'event', id: message.thread, invite } })}><CalendarDays size={14} strokeWidth={1.5} aria-hidden="true" />Put it in my calendar</button></p>}
   </section>;
 }
 
@@ -163,16 +165,14 @@ function Colleagues({ id }: { id: string }) {
   return <div className="colleague" data-tone="progress" role="status">{people.slice(0, 3).map((one) => <Avatar key={one.id} who={one} size={24} />)}<p className="grow"><strong>{people.map(firstName).join(' and ')} {people.length === 1 ? 'is' : 'are'} writing a reply</strong></p></div>;
 }
 
-const LINK_ICON = { task: SquareCheck, page: BookOpen, file: FileText, event: CalendarDays };
-export const linkTarget = framed ? { target: '_top' } : { target: '_blank', rel: 'noopener' };
 /** What this thread belongs to, and what came out of it. Each opens the thing itself. */
 function Links({ row }: { row: ThreadRow }) {
-  const mailbox = useMail((m) => m.mailbox(row.mailbox)), labels = useMail((m) => m.book.labels), links = useMail((m) => m.links.get(row.id)), notes = useMail((m) => m.notes.get(row.id)?.length ?? row.notes);
+  const mailbox = useMail((m) => m.mailbox(row.mailbox)), labels = useMail((m) => m.book.labels), notes = useMail((m) => m.notes.get(row.id)?.length ?? row.notes);
   const mine = row.labels.flatMap((id) => labels.get(id) ?? []);
   return <div className="links">
     {mailbox?.shared && <span className="chip">{mailbox.email}</span>}
     {mine.map((one) => <button key={one.id} type="button" className="chip" aria-label={`${one.kind === 'folder' ? 'Folder' : 'Label'} ${one.name}, change`} onClick={() => set({ overlay: { kind: 'label', ids: [row.id] } })}><LabelMark label={one} size={12} />{one.name}</button>)}
-    {links?.map((one: DeftLink) => { const Icon = LINK_ICON[one.kind]; return <a key={one.id} className="chip" href={one.url} {...linkTarget}><Icon size={12} aria-hidden="true" /><span className="ellipsis">{one.title}</span></a>; })}
+    <LinkChips id={row.id} />
     {notes > 0 && <button type="button" className="chip note-chip" onClick={() => runCommand('note')}><Lock size={12} aria-hidden="true" />{many(notes, 'private note')}</button>}
   </div>;
 }
