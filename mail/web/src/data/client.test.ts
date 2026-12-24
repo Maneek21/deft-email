@@ -1,0 +1,34 @@
+import { expect, test } from 'vitest';
+import { call, Trouble, type Wire } from './client.ts';
+
+function wire(answer: () => Response | Promise<Response>) {
+  const asked: { url: string; init: RequestInit }[] = [], heard: (string | null)[] = [];
+  const one: Wire = { fetch: async (url, init) => { asked.push({ url: String(url), init: init! }); return answer(); }, session: () => 'abc', heard: (trouble) => heard.push(trouble && trouble.code) };
+  return { one, asked, heard };
+}
+const headers = (init: RequestInit) => init.headers as Record<string, string>;
+
+test('fills in the path, the query, the session and the server number', async () => {
+  const { one, asked, heard } = wire(() => Response.json({}));
+  await call(one, 'threads', { in: { where: 'inbox', group: 'needs', limit: 50, cursor: undefined }, server: '7' });
+  await call(one, 'dropSendAs', { at: { id: 'a/b', email: 'x@y.example' }, server: '7' });
+  await call(one, 'act', { in: { id: '4f9c1a5e-2f0e-4d3e-9a3e-0e6f6f1d2c3b', threads: [{ id: 't', seen: 1 }], do: 'star', star: true }, server: '7' });
+  expect(asked.map((x) => `${x.init.method} ${x.url}`)).toEqual(['GET /api/threads?where=inbox&group=needs&limit=50', 'DELETE /api/mailboxes/a%2Fb/send-as/x%40y.example', 'POST /api/actions']);
+  expect(headers(asked[0]!.init)).toEqual({ authorization: 'Bearer abc' });
+  expect(headers(asked[2]!.init)['x-email-server']).toBe('7');
+  expect(heard).toEqual([null, null, null]);
+});
+
+test('a problem keeps its words', async () => {
+  const { one, heard } = wire(() => Response.json({ error: { code: 'full', text: 'The folder is full.', fix: 'Empty it.' } }, { status: 409 }));
+  const trouble = await call(one, 'me').catch((error: unknown) => error) as Trouble;
+  expect(trouble).toMatchObject({ code: 'full', text: 'The folder is full.', fix: 'Empty it.', status: 409, passing: false });
+  expect(heard).toEqual(['full']);
+});
+
+test('no line and a server that cannot answer now both pass', async () => {
+  const cut = await call(wire(() => { throw new TypeError('Failed to fetch'); }).one, 'me').catch((error: unknown) => error) as Trouble;
+  expect(cut).toMatchObject({ code: 'offline', passing: true });
+  const busy = await call(wire(() => new Response('<html>bad gateway', { status: 502 })).one, 'me').catch((error: unknown) => error) as Trouble;
+  expect(busy).toMatchObject({ code: 'later', passing: true });
+});

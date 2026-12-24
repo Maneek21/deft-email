@@ -1,0 +1,361 @@
+/** The whole data layer against the stand-in: what a person sees and what reaches the server. */
+import { IDBFactory } from 'fake-indexeddb';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { Copy, nameOf } from './copy.ts';
+import { Mail, type Say } from './mail.ts';
+import type { Query } from './rows.ts';
+import { StandIn, type Options } from './stand-in/server.ts';
+
+const store = () => { const all = new Map<string, string>(); return { getItem: (key: string) => all.get(key) ?? null, setItem: (key: string, value: string) => void all.set(key, value), removeItem: (key: string) => void all.delete(key), clear: () => all.clear(), key: () => null, get length() { return all.size; } } as Storage; };
+const NEEDS: Query = { where: 'inbox', group: 'needs' }, REST: Query = { where: 'inbox', group: 'rest' }, ARCHIVE: Query = { where: 'archive' };
+const DAY = 86_400_000;
+
+let server: StandIn, storage: Storage, indexedDB: IDBFactory, clock: number, open: Mail[], said: Say[];
+const until = (what: () => unknown) => vi.waitFor(() => { if (!what()) throw new Error(`not yet: ${what}`); }, { timeout: 3000, interval: 2 });
+function page(): Mail {
+  const mail = new Mail({ fetch: (...args) => server.fetch(...args), storage, indexedDB, now: () => clock, online: () => true, hurry: true });
+  mail.onSay = (one) => said.push(one);
+  open.push(mail);
+  return mail;
+}
+async function start(signed = true): Promise<Mail> {
+  const mail = page();
+  if (signed) mail.keeper.keep({ session: 'stand-in', until: clock + 90 * DAY, who: null, name: '' });
+  void mail.enter();
+  mail.look([NEEDS, REST]);
+  await until(() => mail.phase === 'in' && mail.me);
+  mail.look([NEEDS, REST]);
+  return mail;
+}
+/** The page is closed and opened again. */
+async function reload(mail: Mail): Promise<Mail> {
+  await settle(mail);
+  open = open.filter((one) => one !== mail);
+  stop(mail);
+  const next = page();
+  void next.enter();
+  await until(() => next.phase !== 'starting');
+  next.look([NEEDS, REST]);
+  return next;
+}
+const stop = (mail: Mail) => { const inside = mail as unknown as { life: number; stream: { stop: () => void } | null }; inside.life++; inside.stream?.stop(); mail.phase = 'signed-out'; };
+const settle = async (_: Mail) => { await new Promise((go) => setTimeout(go, 30)); };
+const read = (mail: Mail) => until(() => mail.book.list(NEEDS).read && mail.book.list(REST).read);
+const ids = (mail: Mail, q: Query) => mail.book.rows(q).map((one) => one.id);
+const posts = () => server.heard.filter((one) => /^POST \/api\/actions/.test(one.line));
+const make = (options: Options = {}) => { server = new StandIn({ now: () => clock, ...options }); };
+
+beforeEach(() => { clock = new Date(2026, 11, 8, 10, 24).getTime(); storage = store(); indexedDB = new IDBFactory(); open = []; said = []; make(); });
+afterEach(() => { open.forEach(stop); });
+
+test('shows the three groups with their numbers, and keeps them in the copy', async () => {
+  const mail = await start();
+  await read(mail);
+  expect(ids(mail, NEEDS)).toEqual(['proof', 'po', 'lead', 'walk', 'home', 'ravi', 'labels'].sort((a, b) => ids(mail, NEEDS).indexOf(a) - ids(mail, NEEDS).indexOf(b)));
+  expect(mail.book.total(NEEDS).count).toBe(7);
+  await until(() => (mail as unknown as { copy: Copy }).copy.texts.size > 30);
+  // The next time the list is there before the server has answered.
+  server.offline = true;
+  const next = await reload(mail);
+  expect(ids(next, NEEDS)).toHaveLength(7);
+  await next.open('home');
+  expect(next.threads.get('home')!.messages).toHaveLength(12);
+});
+
+test('a press shows at once, carries the server number, and stays after a reload', async () => {
+  const mail = await start();
+  await read(mail);
+  mail.act(['proof'], { do: 'move', to: 'archive' });
+  expect(ids(mail, NEEDS)).not.toContain('proof');
+  await until(() => !mail.waiting.length);
+  expect(posts()).toHaveLength(1);
+  expect(posts()[0]!.server).toBe('1');
+  expect(ids(await reload(mail), NEEDS)).not.toContain('proof');
+});
+
+test('offline presses wait in order, survive a reload, and go out when the line is back', async () => {
+  let mail = await start();
+  await read(mail);
+  server.turn('offline', true);
+  await until(() => !mail.line.up);
+  mail.act(['proof'], { do: 'star', star: true });
+  mail.act(['proof', 'po'], { do: 'move', to: 'archive' });
+  mail.act(['home'], { do: 'snooze', until: clock + DAY });
+  mail = await reload(mail);
+  expect(mail.waiting).toHaveLength(3);
+  expect(ids(mail, NEEDS)).not.toContain('home');
+  expect(mail.book.row('proof')).toMatchObject({ starred: true, places: ['archive'] });
+  server.heard.length = 0;
+  server.turn('offline', false);
+  await until(() => !mail.waiting.length);
+  expect(posts().map((one) => (one.body as { do: string }).do)).toEqual(['star', 'move', 'snooze']);
+  await until(() => mail.line.up);
+  mail.look([ARCHIVE]);
+  await until(() => ids(mail, ARCHIVE).includes('po'));
+});
+
+test('a refusal puts it back and says why', async () => {
+  const mail = await start();
+  await read(mail);
+  server.refuseNext = { text: 'Accounts is read only.', fix: 'Ask Tomás.' };
+  mail.act(['po'], { do: 'move', to: 'archive' });
+  expect(ids(mail, NEEDS)).not.toContain('po');
+  await until(() => said.length);
+  expect(ids(mail, NEEDS)).toContain('po');
+  expect(said[0]).toMatchObject({ text: 'Accounts is read only.', fix: 'Ask Tomás.' });
+});
+
+test('undo: before it left nothing is sent, after it left the server takes it back', async () => {
+  const mail = await start();
+  await read(mail);
+  server.turn('offline', true);
+  await until(() => !mail.line.up);
+  mail.act(['ravi'], { do: 'star', star: true });
+  await settle(mail);
+  mail.act(['proof'], { do: 'move', to: 'bin' })!();
+  expect(mail.waiting).toHaveLength(1);
+  expect(ids(mail, NEEDS)).toContain('proof');
+  server.turn('offline', false);
+  await until(() => !mail.waiting.length);
+  const undo = mail.act(['proof'], { do: 'move', to: 'bin' })!;
+  await until(() => !mail.waiting.length);
+  expect(ids(mail, NEEDS)).not.toContain('proof');
+  undo();
+  expect(ids(mail, NEEDS)).toContain('proof');
+  await until(() => !mail.waiting.length);
+  expect(mail.book.row('proof')!.places).toContain('inbox');
+});
+
+test('new mail comes over the stream, and after a cut line nothing is missing', async () => {
+  const mail = await start(), arrived: string[] = [];
+  mail.onArrived = (rows) => arrived.push(...rows.map((one) => one.id));
+  await read(mail);
+  await settle(mail);
+  server.turn('arrive');
+  await until(() => ids(mail, NEEDS).includes('new1'));
+  expect(mail.book.total(NEEDS).count).toBe(8);
+  server.turn('offline', true);
+  await until(() => !mail.line.up);
+  server.turn('arrive');
+  server.turn('offline', false);
+  await until(() => ids(mail, REST).includes('new2'));
+  expect(arrived).toEqual(['new1', 'new2']);
+});
+
+test('mail that comes while an archive waits stays in the inbox', async () => {
+  const mail = await start();
+  await read(mail);
+  server.turn('offline', true);
+  await until(() => !mail.line.up);
+  clock += 60_000;
+  mail.act(['ravi'], { do: 'move', to: 'archive' });
+  clock += 60_000;
+  server.turn('arriveOn', 'ravi', 'One more thing: may I sign the drawings?');
+  expect(ids(mail, NEEDS)).not.toContain('ravi');
+  server.turn('offline', false);
+  await until(() => !mail.waiting.length && mail.book.row('ravi')!.places.includes('archive'));
+  expect(ids(mail, NEEDS)).toContain('ravi');
+});
+
+test('an ended session locks the copy; the same person gets unsent writing and presses back', async () => {
+  const mail = await start();
+  await read(mail);
+  server.turn('offline', true);
+  await until(() => !mail.line.up);
+  mail.act(['po'], { do: 'move', to: 'archive' });
+  const draft = mail.drafts.write(null, { mode: 'new', mailbox: 'ines', html: '<p>Not saved yet</p>' });
+  await settle(mail);
+  server.turn('signOutAll', 'ended');
+  server.turn('offline', false);
+  await until(() => mail.phase === 'signed-out');
+  expect(mail.out).toMatchObject({ why: 'ended', locked: { name: 'Ines Marlow', unsent: 2 } });
+  expect(mail.book.base.size + mail.threads.size + mail.drafts.all.size + mail.waiting.length).toBe(0);
+  expect(mail.kept()).toBeNull();
+  // The same person, a new session.
+  const url = new URL(await mail.signIn('page'));
+  expect(await mail.finish(url.searchParams.get('code')!, url.searchParams.get('state')!)).toBe(true);
+  server.heard.length = 0;
+  void mail.enter();
+  mail.look([NEEDS, REST]);
+  await until(() => mail.phase === 'in' && !mail.waiting.length && !mail.drafts.unsent());
+  expect(posts().map((one) => one.server)).toEqual(['1']);
+  expect(mail.drafts.all.get(draft)!.draft!.html).toBe('<p>Not saved yet</p>');
+});
+
+test('another person never sees the locked copy', async () => {
+  const mail = await start();
+  await read(mail);
+  await settle(mail);
+  server.turn('signOutAll', 'ended');
+  await until(() => mail.phase === 'signed-out');
+  server.turn('signInAs', 'tomas');
+  const url = new URL(await mail.signIn('page'));
+  await mail.finish(url.searchParams.get('code')!, url.searchParams.get('state')!);
+  server.offline = true;
+  void mail.enter();
+  await settle(mail);
+  expect(mail.phase).not.toBe('in');
+  expect(mail.book.base.size).toBe(0);
+  server.offline = false;
+  await until(() => mail.phase === 'in');
+  expect(mail.me!.person.name).toBe('Tomás Rey');
+  expect((await indexedDB.databases()).map((one) => one.name)).toHaveLength(2);
+});
+
+test('a refusal by Deft and a sign-out by hand leave nothing on this device', async () => {
+  for (const way of ['refused', 'by-hand']) {
+    make(); indexedDB = new IDBFactory(); storage = store();
+    const mail = await start();
+    await read(mail);
+    await settle(mail);
+    expect(await indexedDB.databases()).toHaveLength(1);
+    if (way === 'refused') server.turn('signOutAll', 'refused'); else await mail.signOut();
+    await until(() => mail.phase === 'signed-out');
+    await settle(mail);
+    expect(mail.out).toMatchObject({ why: way, locked: null });
+    expect(await indexedDB.databases()).toHaveLength(0);
+    expect(mail.keeper.locked()).toBeNull();
+    expect(mail.kept()).toBeNull();
+    stop(mail);
+  }
+});
+
+test('a restored server: waiting work is dropped and said, writing is kept as a new draft that warns', async () => {
+  const mail = await start(), told: { lost: string; kept: number }[] = [];
+  mail.onRestored = (one) => told.push(one);
+  await read(mail);
+  mail.act(['ravi'], { do: 'star', star: true });
+  await until(() => !mail.waiting.length && mail.book.row('ravi')!.starred);
+  server.turn('offline', true);
+  await until(() => !mail.line.up);
+  mail.act(['po'], { do: 'move', to: 'archive' });
+  const draft = mail.drafts.write(null, { mode: 'new', mailbox: 'ines', to: [{ name: '', email: 'wren@maplerownursery.example' }], subject: 'Trees', html: '<p>How many?</p>' });
+  void mail.send(draft);
+  await settle(mail);
+  server.turn('restore');
+  server.heard.length = 0;
+  server.turn('offline', false);
+  await until(() => told.length && mail.book.list(NEEDS).read && !mail.drafts.unsent());
+  expect(told).toEqual([{ lost: '1 message that waited to be sent did not go, and 1 change you made was not done. ', kept: 1 }]);
+  expect(ids(mail, NEEDS)).toContain('po');
+  // An older server has lower versions. They are taken all the same.
+  expect(mail.book.row('ravi')!.starred).toBe(false);
+  expect(server.heard.some((one) => /\/send$/.test(one.line))).toBe(false);
+  const kept = mail.drafts.list().find((one) => one.body.subject === 'Trees')!;
+  expect(kept.mayHaveGone).toMatch(/may have gone out already/);
+  expect(kept.draft).not.toBeNull();
+  // What was pressed before the restore kept its old number, so the server did not do it.
+  const numbers = server.heard.filter((one) => /^POST \/api\/(drafts|actions)/.test(one.line)).map((one) => one.server).join('');
+  expect(numbers).toMatch(/^1+2+$/);
+});
+
+test('after a very long time away, old presses for a restored server are dropped too', async () => {
+  const mail = await start(), told: { lost: string; kept: number }[] = [];
+  await read(mail);
+  server.turn('offline', true);
+  await until(() => !mail.line.up);
+  mail.act(['po'], { do: 'move', to: 'archive' });
+  await settle(mail);
+  stop(mail);
+  clock += 40 * DAY;
+  server.turn('restore');
+  server.turn('offline', false);
+  const next = page();
+  next.onRestored = (one) => told.push(one);
+  void next.enter();
+  next.look([NEEDS, REST]);
+  await until(() => told.length);
+  expect(told[0]!.lost).toBe('1 change you made was not done. ');
+  expect(next.waiting).toHaveLength(0);
+  await until(() => next.book.total(NEEDS).count === 7);
+});
+
+test('a restore is also noticed when nothing waits, after a reload', async () => {
+  const mail = await start();
+  await read(mail);
+  await settle(mail);
+  server.turn('restore');
+  const next = await reload(mail);
+  await read(next);
+  await until(() => next.me!.server === '2' && ids(next, NEEDS).length === 7);
+});
+
+test('after 30 days without the server the copy shows nothing, but unsent writing stays', async () => {
+  const mail = await start();
+  await read(mail);
+  await until(() => (mail as unknown as { copy: Copy }).copy.texts.size > 5);
+  server.offline = true;
+  await until(() => { void mail.call('me').catch(() => {}); return !mail.line.up; });
+  mail.drafts.write(null, { mode: 'new', mailbox: 'ines', html: '<p>Kept</p>' });
+  clock += 31 * DAY;
+  const next = page();
+  await settle(mail);
+  stop(mail);
+  void next.enter();
+  await until(() => next.tooOld);
+  expect(next.phase).toBe('starting');
+  expect(next.book.base.size).toBe(0);
+  expect(next.drafts.unsent()).toBe(1);
+  server.offline = false;
+  await until(() => next.phase === 'in');
+  expect(next.tooOld).toBe(false);
+});
+
+test('the copy holds the inbox and opened threads of 30 days, never more than 1,000', async () => {
+  make({ rows: 1800 });
+  const mail = await start();
+  await read(mail);
+  while (mail.book.list(REST).cursor) await mail.load(REST, true);
+  await mail.open('arch1');
+  const { copy } = mail as unknown as { copy: Copy };
+  await until(() => mail.threads.has('arch1'));
+  await copy.trim(clock);
+  const kept = await copy.read(clock);
+  expect(kept.rows.length).toBe(1000);
+  expect(kept.rows.some((one) => one.id === 'arch1')).toBe(true);
+  expect(kept.rows.filter((one) => one.id !== 'arch1').every((one) => one.places.includes('inbox') && one.at > clock - 30 * DAY)).toBe(true);
+});
+
+test('copies are apart for each Deft address, workspace and person', () => {
+  const who = { deft: 'https://a.example', workspace: 'w', person: 'p' };
+  expect(new Set([who, { ...who, deft: 'https://b.example' }, { ...who, workspace: 'x' }, { ...who, person: 'q' }, { ...who, workspace: 'w","p', person: '' }].map(nameOf)).size).toBe(5);
+});
+
+test('a code is taken only by the browser that asked for it', async () => {
+  const mail = page();
+  await mail.enter();
+  expect(mail.phase).toBe('signed-out');
+  const url = new URL(await mail.signIn('page')), code = url.searchParams.get('code')!, state = url.searchParams.get('state')!;
+  expect(await mail.finish(code, 'another')).toBe(false);
+  storage.removeItem('deft-email:asked');
+  expect(await mail.finish(code, state)).toBe(false);
+});
+
+test('a draft changed in two places is kept twice, and is not sent by itself', async () => {
+  const mail = await start();
+  await until(() => mail.drafts.list().length === 1);
+  const [mine] = mail.drafts.list();
+  mail.drafts.write(mine!.id, { html: '<p>Mine</p>' });
+  server.turn('changeDraft', mine!.draft!.id, '<p>From my phone</p>');
+  expect(await mail.send(mine!.id)).toBeNull();
+  await until(() => mail.drafts.list().length === 2);
+  expect(mail.drafts.list().map((one) => one.body.html).sort()).toEqual(['<p>From my phone</p>', '<p>Mine</p>']);
+  expect(said.map((one) => one.text)).toContain('Not sent. This draft was also changed somewhere else.');
+  expect(server.heard.some((one) => /\/send$/.test(one.line))).toBe(false);
+});
+
+test('pressed offline, a send says when it was pressed and what the person saw', async () => {
+  const mail = await start();
+  await read(mail);
+  const draft = mail.drafts.write(null, { mode: 'reply', mailbox: 'ines', thread: 'ravi', to: [{ name: 'Ravi', email: 'ravi@anandillustration.example' }], html: '<p>Yes.</p>' });
+  await until(() => !mail.drafts.unsent());
+  server.turn('offline', true);
+  await until(() => !mail.line.up);
+  const pressed = clock, out = mail.send(draft);
+  clock += 5000;
+  server.turn('offline', false);
+  expect((await out)!.state).toBe('held');
+  const sent = server.heard.find((one) => /\/send$/.test(one.line))!;
+  expect(sent.body).toMatchObject({ pressedAt: pressed, seen: 11 });
+  await until(() => !mail.drafts.all.has(draft));
+});
