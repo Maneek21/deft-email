@@ -13,6 +13,8 @@ const low = (email: string) => email.trim().toLowerCase();
 /** Deft lists no more people than this at once. */
 const LISTED = 200;
 const THREADS = 5, LINKS = 20;
+/** Somebody can have written for years. The newest mails are looked at one by one, and what is older is only counted. */
+const LOOKED_AT = 4000;
 
 /** The one from outside who wrote last. Without one: whoever wrote last, or whom we wrote to. */
 function withWhom(deps: Deps, who: Who, thread: string, team: Set<string>): Address {
@@ -25,22 +27,23 @@ export function panel(deps: Deps, who: Who, thread: string): PersonPanel {
   const colleagues = auth.colleagues(who.person), colleague = colleagues.find((one) => one.email !== '' && low(one.email) === email);
   let count = 0, firstAt: number | null = null, lastAt: number | null = null;
   const rows: StoredRow[] = [];
+  /** The threads they are in. Where that would be thousands, the threads of our links are asked one by one. */
+  const theirs = new Set([thread]), often = new Map<string, { get(...of: string[]): unknown }>();
   for (const mailbox of mailboxes) {
     const file = store.mail(mailbox);
-    const wrote = file.db.prepare("SELECT count(*) AS n, min(m.at) AS first, max(m.at) AS last FROM message_people p JOIN messages m ON m.id = p.message WHERE p.email = ? AND m.mine = 0 AND lower(m.head ->> '$.from.email') = ?").get(email, email) as { n: number; first: number | null; last: number | null };
-    if (wrote.n) { count += wrote.n; firstAt = Math.min(firstAt ?? Infinity, wrote.first!); lastAt = Math.max(lastAt ?? 0, wrote.last!); }
+    const all = file.db.prepare('SELECT count(*) AS n, min(at) AS first FROM message_people WHERE email = ?').get(email) as { n: number; first: number | null };
+    if (!all.n) continue;
+    const wrote = file.db.prepare(`SELECT count(*) AS n, min(m.at) AS first, max(m.at) AS last FROM (SELECT message FROM message_people WHERE email = ? ORDER BY at DESC LIMIT ${LOOKED_AT}) p JOIN messages m ON m.id = p.message WHERE m.mine = 0 AND lower(m.head ->> '$.from.email') = ?`).get(email, email) as { n: number; first: number | null; last: number | null };
+    if (wrote.n) { count += wrote.n + Math.max(0, all.n - LOOKED_AT); firstAt = Math.min(firstAt ?? Infinity, all.n > LOOKED_AT ? all.first! : wrote.first!); lastAt = Math.max(lastAt ?? 0, wrote.last!); }
+    if (all.n <= LOOKED_AT) for (const id of file.db.prepare('SELECT DISTINCT m.thread FROM message_people p JOIN messages m ON m.id = p.message WHERE p.email = ?').pluck().all(email) as string[]) theirs.add(id);
+    else often.set(mailbox, file.db.prepare('SELECT 1 FROM messages m JOIN message_people p ON p.message = m.id WHERE m.thread = ? AND p.email = ? LIMIT 1').pluck());
     // The threads of the newest mails with them. Somebody who writes every day does not make this slow.
     const threads = file.db.prepare("SELECT m.thread FROM (SELECT message, at FROM message_people WHERE email = ? ORDER BY at DESC LIMIT 300) p JOIN messages m ON m.id = p.message WHERE m.thread <> ? AND m.place NOT IN ('spam', 'bin') GROUP BY m.thread ORDER BY max(p.at) DESC LIMIT ?").pluck().all(email, thread, THREADS) as string[];
     rows.push(...threads.flatMap((id) => file.row(id) ?? []));
   }
 
-  const inIt = new Map<string, boolean>([[thread, true]]);
-  const isWith = (id: string) => {
-    let is = inIt.get(id);
-    if (is === undefined) inIt.set(id, is = store.mail(mailboxOf(id)).db.prepare('SELECT 1 FROM messages m JOIN message_people p ON p.message = m.id WHERE m.thread = ? AND p.email = ? LIMIT 1').get(id, email) !== undefined);
-    return is;
-  };
-  const links = linksWhere(deps, `${SHOWN} AND x.gone = 0 AND l.mailbox IN (${mailboxes.map(() => '?').join(', ')}) ORDER BY l.at DESC LIMIT 2000`, who.person.id, ...mailboxes).filter((row) => isWith(row.thread));
+  const isWith = (id: string) => theirs.has(id) || often.get(mailboxOf(id))?.get(id, email) !== undefined;
+  const links = linksWhere(deps, `${SHOWN} AND x.gone = 0 AND l.mailbox IN (${mailboxes.map(() => '?').join(', ')}) ORDER BY l.at DESC LIMIT 1000`, who.person.id, ...mailboxes).filter((row) => isWith(row.thread));
   const of = (kind: LinkRow['kind']) => links.filter((row) => row.kind === kind && (kind !== 'task' || isOpen(row.status))).slice(0, LINKS), tasks = of('task'), pages = of('page'), files = of('file');
 
   refresh(deps, who, [...tasks, ...pages, ...files]);
