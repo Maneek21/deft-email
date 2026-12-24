@@ -66,7 +66,7 @@ export function routes(deps: Deps, pictures = new Pictures()): Routes<'content'>
     source({ who, params }) { const one = auth.sign(who, { message: params.id, part: SOURCE }); return { save: one.address, until: one.until }; },
 
     /** auth.who() has checked the address, its time and the right of the person behind it. Here it is only opened. */
-    async signed({ params }) {
+    async signed({ params, request }) {
       const thing = auth.signed(params.what), [kind = '', ...rest] = thing.part.split(':'), id = rest.join(':');
       if (!['show', 'save', 'picture', SOURCE].includes(kind)) throw new Refusal(501, 'not-built', 'This server does not know this kind of address.');
       if ('draft' in thing) {
@@ -78,7 +78,7 @@ export function routes(deps: Deps, pictures = new Pictures()): Routes<'content'>
       if (kind === 'picture') {
         const address = store.mail(mailboxOf(message.id)).part<string[]>(message.id, 'outside')?.[Number(id) - 1];
         if (!address) throw noFile();
-        try { const picture = await pictures.get(address); return bytes({ name: `Picture ${id}`, ...picture }, true); }
+        try { const picture = await pictures.get(address, { signal: request.signal, mail: message.id }); return bytes({ name: `Picture ${id}`, ...picture }, true); }
         catch (error) { if (error instanceof Refused) throw new Refusal(404, 'no-picture', 'This picture could not be shown.', error.message); throw error; }
       }
       const raw = await rawOf(deps, message);

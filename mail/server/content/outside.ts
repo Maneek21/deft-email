@@ -104,14 +104,15 @@ function unpack(bytes: Buffer, how: string | undefined, limit: number): Buffer {
 }
 
 export type PictureBytes = { type: string; bytes: Buffer };
-const PICTURES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif', 'image/bmp']);
+/** Not AVIF: how large such a picture is cannot be seen from its first bytes, and a small file can hold a giant one. */
+const PICTURES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp']);
+const tooLate = () => new Refused('time', 'The other server took too long.');
 
-async function fetchPicture(address: string, own: Doors): Promise<PictureBytes> {
-  const signal = AbortSignal.timeout(LIMITS.pictureMs);
+async function fetchPicture(address: string, own: Doors, signal: AbortSignal): Promise<PictureBytes> {
   let url = checkUrl(address, own, false);
   try {
     for (let step = 0; step <= LIMITS.redirects; step++) {
-      const answer = await ask(url, own, signal, { method: 'GET', headers: { accept: 'image/avif,image/webp,image/png,image/jpeg,image/gif,image/*;q=0.5', 'accept-encoding': 'identity', 'user-agent': 'Mozilla/5.0 (compatible; MailPictures/1.0)' } });
+      const answer = await ask(url, own, signal, { method: 'GET', headers: { accept: 'image/webp,image/png,image/jpeg,image/gif,image/bmp;q=0.5', 'accept-encoding': 'identity', 'user-agent': 'Mozilla/5.0 (compatible; MailPictures/1.0)' } });
       const status = answer.statusCode ?? 0;
       if ([301, 302, 303, 307, 308].includes(status) && answer.headers.location) {
         answer.destroy();
@@ -131,38 +132,76 @@ async function fetchPicture(address: string, own: Doors): Promise<PictureBytes> 
     }
     throw new Refused('redirects', 'The address leads on and on.');
   } catch (error) {
-    if (signal.aborted) throw new Refused('time', 'The other server took too long.');
+    if (signal.aborted) throw tooLate();
     throw error instanceof Refused ? error : new Refused('answer', 'The other server could not be reached.');
   }
 }
 
+/** One picture on its way, and how many wait for it. */
+type Run = { waiting: number; stop: AbortController; picture: Promise<PictureBytes> };
 /** Fetches pictures, a few at a time, and keeps the last ones for an hour, so that opening a mail twice does not ask twice. */
 export class Pictures {
   private readonly own: Doors;
+  private readonly ms: number;
   private readonly kept = new Map<string, { at: number; picture: PictureBytes }>();
-  private readonly running = new Map<string, Promise<PictureBytes>>();
-  private readonly line: (() => void)[] = [];
+  private readonly running = new Map<string, Run>();
+  private readonly line: { mail: string; go: () => void }[] = [];
+  /** How many places each mail holds. One mail with a thousand slow pictures leaves room for the others. */
+  private readonly held = new Map<string, number>();
   private busy = 0;
   private size = 0;
-  constructor(own: Partial<Doors> = {}) { this.own = { ...doors, ...own }; }
+  constructor(own: Partial<Doors> = {}, ms: number = LIMITS.pictureMs) { this.own = { ...doors, ...own }; this.ms = ms; }
 
-  get(address: string): Promise<PictureBytes> {
+  /** `signal` says that nobody waits any more, and `mail` which one asks. The time a picture has begins now, also when it has to wait for its turn. */
+  get(address: string, { signal, mail = '' }: { signal?: AbortSignal; mail?: string } = {}): Promise<PictureBytes> {
     const have = this.kept.get(address);
     if (have && Date.now() - have.at < LIMITS.pictureCacheMs) {
       this.kept.delete(address); this.kept.set(address, have);
       return Promise.resolve(have.picture);
     }
-    let run = this.running.get(address);
-    if (!run) {
-      run = this.wait().then(() => fetchPicture(address, this.own)).then((picture) => { this.keep(address, picture); return picture; })
-        .finally(() => { this.running.delete(address); this.busy--; this.line.shift()?.(); });
-      this.running.set(address, run);
-    }
+    if (signal?.aborted) return Promise.reject(tooLate());
+    const known = this.running.get(address), run = known ?? this.run(address, mail);
+    if (!known) this.running.set(address, run);
+    run.waiting++;
+    if (!signal) return run.picture;
+    return new Promise((done, fail) => {
+      const leave = () => {
+        fail(tooLate());
+        if (--run.waiting > 0) return;
+        // The last one has gone. Who asks for it later begins anew.
+        if (this.running.get(address) === run) this.running.delete(address);
+        run.stop.abort();
+      };
+      signal.addEventListener('abort', leave, { once: true });
+      void run.picture.then(done, fail).finally(() => signal.removeEventListener('abort', leave));
+    });
+  }
+  private run(address: string, mail: string): Run {
+    const stop = new AbortController(), signal = AbortSignal.any([stop.signal, AbortSignal.timeout(this.ms)]);
+    const run: Run = { waiting: 0, stop, picture: this.place(mail, signal).then(() => fetchPicture(address, this.own, signal).finally(() => this.leave(mail)))
+      .then((picture) => { this.keep(address, picture); return picture; }).finally(() => { if (this.running.get(address) === run) this.running.delete(address); }) };
     return run;
   }
-  private wait(): Promise<void> {
-    if (this.busy < LIMITS.atOnce) { this.busy++; return Promise.resolve(); }
-    return new Promise((go) => this.line.push(() => { this.busy++; go(); }));
+  private place(mail: string, signal: AbortSignal): Promise<void> {
+    return new Promise((done, fail) => {
+      const over = () => { this.line.splice(this.line.indexOf(one), 1); fail(tooLate()); };
+      const one = { mail, go: () => { signal.removeEventListener('abort', over); done(); } };
+      signal.addEventListener('abort', over, { once: true });
+      this.line.push(one); this.next();
+    });
+  }
+  private next(): void {
+    for (let i = 0; i < this.line.length && this.busy < LIMITS.atOnce;) {
+      const { mail, go } = this.line[i]!, held = this.held.get(mail) ?? 0;
+      if (held >= Math.floor(LIMITS.atOnce / 3)) { i++; continue; }
+      this.line.splice(i, 1); this.busy++; this.held.set(mail, held + 1);
+      go();
+    }
+  }
+  private leave(mail: string): void {
+    const held = this.held.get(mail)! - 1;
+    if (held) this.held.set(mail, held); else this.held.delete(mail);
+    this.busy--; this.next();
   }
   private keep(address: string, picture: PictureBytes): void {
     const before = this.kept.get(address);
