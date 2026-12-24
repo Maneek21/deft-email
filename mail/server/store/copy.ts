@@ -15,8 +15,8 @@ export function copyFile({ from, to, key }: Copy): void {
   const source = openFile(from, secret, { readonly: true });
   try { source.prepare('VACUUM INTO ?').run(part); } finally { source.close(); }
   // A copy says that it is one. A server does not start on it: only `restore` knows what must happen to it first.
-  const made = openFile(part, secret);
-  try { made.prepare('INSERT INTO meta VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value').run(COPY, '1'); made.pragma('journal_mode = DELETE'); } finally { made.close(); }
+  const made = openFile(part, secret, { full: true, wal: false });
+  try { made.prepare('INSERT INTO meta VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value').run(COPY, '1'); } finally { made.close(); }
   const copy = openFile(part, secret, { readonly: true });
   try { if (copy.pragma('quick_check', { simple: true }) !== 'ok') throw new Error('the copy is not whole'); } finally { copy.close(); }
   const file = openSync(part, 'r+');
