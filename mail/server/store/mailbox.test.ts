@@ -273,6 +273,20 @@ describe('two copies of one mail', () => {
     expect([file().byRef('archive/1')!.thread, file().row(threads[0]!)]).toMatchObject([threads[0], { count: 1, notes: 1, places: ['archive'] }]);
     expect(changed).toMatchObject({ threads: [threads[0]], gone: [expect.any(String)] });
   });
+  test('the same headers in two threads of the provider: they stay two, and each keeps its note', () => {
+    const mail = (ref: string, text: string, threadRef: string) => copy(ref, 'inbox', { text, threadRef }), one = mail('1', 'the first', 't1'), two = mail('2', 'the second', 't2');
+    file().put([one, two]);
+    const names = [name('1'), name('2')], threads = ['1', '2'].map((ref) => file().byRef(ref)!.thread);
+    note(threads[0]!, 'on the first');
+    note(threads[1]!, 'on the second');
+    for (const [texts, later] of [[[one, two], [two, one]], [[two, one], [one, two]]] as const) {
+      again([head(later[0]!), head(later[1]!)]);
+      for (const mail_ of texts) file().put([mail_], { filling: true });
+      expect([name('1'), name('2')]).toEqual(names);
+      expect(['1', '2'].map((ref) => file().byRef(ref)!.thread)).toEqual(threads);
+      expect(threads.map((thread) => file().row(thread))).toMatchObject([{ count: 1, notes: 1 }, { count: 1, notes: 1 }]);
+    }
+  });
   test('a mail with a wish that waits, or with an action that can be undone, finds its name again', () => {
     file().put([copy('in'), copy('out', 'sent'), newMail({ ref: 'plain', messageId: 'plain@x.example' })]);
     const names = [name('in'), name('out')], thread = file().byRef('in')!.thread, { db } = store;

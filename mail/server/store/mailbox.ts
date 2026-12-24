@@ -519,10 +519,10 @@ export class MailFile {
     };
   }
   #lies(name: string, place: Place): void { this.#there('UPDATE pins SET sent = ? WHERE message = ?').run(Number(place === 'sent'), name); }
-  /** A pin keeps what it says about Sent: while a mailbox fills, a copy can have the name for a while that belongs to another one. */
+  /** While a mailbox fills, a mail can have the name for a while that belongs to another one. So a pin learns only from a mail that is surely its own, and what it says about Sent stays. */
   #pin(thread: string, rows: Row[], waiting: Map<string, Place | null>): void {
     for (const row of rows) {
-      this.#there('INSERT INTO pins (mailbox, message, thread, body, sent) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET thread = excluded.thread, body = coalesce(excluded.body, body) WHERE thread <> excluded.thread OR body IS NULL')
+      this.#there('INSERT INTO pins (mailbox, message, thread, body, sent) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET thread = excluded.thread, body = coalesce(excluded.body, body) WHERE body IS NULL OR (thread <> excluded.thread AND body = excluded.body)')
         .run(this.mailbox, row.name, thread, row.body_mark, Number((waiting.get(row.name) ?? row.remote_place) === 'sent'));
     }
   }
