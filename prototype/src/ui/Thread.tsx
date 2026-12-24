@@ -73,8 +73,8 @@ const MessageView = memo(function MessageView({ message, thread, index, open, on
   const to = message.to.map(short), cc = message.cc?.map(short);
   return <li className="message" data-message={index} data-flash={flash || undefined}>
     <div className="message-head">
-      <Avatar id={message.from} size={32} />
-      <div className="grow"><p className="message-from">{only ? <strong>{from.name}</strong> : <button type="button" className="plain" onClick={() => onToggle(message.id)} aria-expanded><strong>{from.name}</strong></button>}{from.org && !from.team && from.org !== from.name && <span className="message-org">{from.org}</span>}</p>
+      {only ? <Avatar id={message.from} size={32} /> : <button type="button" className="face" aria-label="Fold this message" data-tip="Fold this message" aria-expanded onClick={() => onToggle(message.id)}><Avatar id={message.from} size={32} /></button>}
+      <div className="grow"><p className="message-from"><strong>{from.name}</strong>{from.org && !from.team && from.org !== from.name && <span className="message-org">{from.org}</span>}</p>
         <p className="message-to"><button type="button" className="plain" aria-expanded={who} onClick={() => setWho(!who)}>to {to.join(', ')}{cc ? `, cc ${cc.join(', ')}` : ''}</button></p></div>
       <time>{whenFull(message.at)}</time>
     </div>
@@ -109,7 +109,7 @@ export function Thread() {
 }
 
 function OneThread({ thread }: { thread: ThreadType }) {
-  const phone = usePhone(), scroll = useRef<HTMLDivElement>(null), msgs = thread.msgs;
+  const phone = usePhone(), Title = phone ? 'h1' : 'h2', scroll = useRef<HTMLDivElement>(null), msgs = thread.msgs;
   const draft = useApp((s) => (s.draftOpen && s.drafts[s.draftOpen]?.thread === thread.id ? s.drafts[s.draftOpen] : undefined));
   const waiting = useApp((s) => Object.values(s.drafts).find((one) => one.thread === thread.id)), defty = useApp((s) => (s.defty?.thread === thread.id ? s.defty : null)), rail = useApp((s) => s.rail);
   const [open, setOpen] = useState<Set<string>>(() => new Set([msgs[msgs.length - 1].id, ...msgs.filter((one) => one.delivery).map((one) => one.id)]));
@@ -119,11 +119,11 @@ function OneThread({ thread }: { thread: ThreadType }) {
   useEffect(() => { if (msgs.length > count.current) setOpen((old) => new Set(old).add(msgs[msgs.length - 1].id)); count.current = msgs.length; }, [msgs]);
   // The newest message starts at the top of what is seen, not its last line.
   const settled = useRef(false);
-  useLayoutEffect(() => { if (settled.current) return; settled.current = true; const el = scroll.current!, last = el.querySelector<HTMLElement>('.message:last-child'); if (last && last.offsetTop + last.offsetHeight > el.clientHeight) el.scrollTop = Math.max(0, last.offsetTop - 60); }, []);
+  useLayoutEffect(() => { if (settled.current) return; settled.current = true; const el = scroll.current!, last = el.querySelector<HTMLElement>('.message:last-child'); if (last && last.offsetTop + last.offsetHeight > el.clientHeight && last.offsetTop > el.clientHeight * 0.4) el.scrollTop = Math.max(0, last.offsetTop - 60); }, []);
   useEffect(() => { if (msgs[msgs.length - 1].from === 'ines' && msgs[msgs.length - 1].delivery) scroll.current?.scrollTo({ top: 1e6 }); }, [msgs]);
   // While the person writes or asks, the message they answer stays in sight above the editor.
   const busy = draft?.id ?? (defty ? defty.phase === 'answer' ? 'answer' : 'ask' : '');
-  useLayoutEffect(() => { if (!busy) return; const el = scroll.current!, theirs = [...el.querySelectorAll<HTMLElement>('.message:not(.folded)')].pop(); if (theirs) el.scrollTop = theirs.offsetTop + 1; }, [busy]);
+  useLayoutEffect(() => { if (!busy) return; const el = scroll.current!, theirs = [...el.querySelectorAll<HTMLElement>('.message:not(.folded)')].pop(); if (theirs && theirs.offsetTop + theirs.offsetHeight > el.scrollTop + el.clientHeight) el.scrollTop = theirs.offsetTop + 1; }, [busy]);
   const goTo = (n: number) => { setUnfolded(true); setOpen((old) => new Set(old).add(msgs[n - 1].id)); setFlash(n); requestAnimationFrame(() => requestAnimationFrame(() => scroll.current?.querySelector(`[data-message="${n}"]`)?.scrollIntoView({ block: 'center' }))); setTimeout(() => setFlash(0), 1800); };
   useEffect(() => { const on = (event: Event) => goTo((event as CustomEvent<number>).detail); addEventListener('go-to-message', on); return () => removeEventListener('go-to-message', on); }); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -144,8 +144,8 @@ function OneThread({ thread }: { thread: ThreadType }) {
         <button type="button" className="pill" data-tip="Ask Defty" data-keys="D" aria-pressed={Boolean(defty)} onClick={startDefty}><DeftyMark size={16} />Ask Defty</button>
         <IconButton icon={PanelRight} size={phone ? 20 : 16} label={rail && !phone ? 'Hide details' : 'Show details'} keys="I" onClick={showDetails} />
       </div>
-      <div ref={scroll} className="thread-scroll" data-thread-scroll tabIndex={0} role="region" aria-label="Messages">
-        <header className="thread-head"><h2 className="place-title">{thread.subject}</h2><Links thread={thread} /></header>
+      <div ref={scroll} className="thread-scroll" data-thread-scroll tabIndex={0} role="region" aria-label="Messages" onScroll={(event) => event.currentTarget.parentElement!.toggleAttribute('data-scrolled', event.currentTarget.scrollTop > 2)}>
+        <header className="thread-head"><Title className="place-title">{thread.subject}</Title><Links thread={thread} /></header>
         <ol className="messages">
           {view(msgs[0])}
           {!unfolded && hidden > 0 && <li className="fold"><button type="button" onClick={() => setUnfolded(true)}>{many(hidden, 'earlier message')}</button></li>}

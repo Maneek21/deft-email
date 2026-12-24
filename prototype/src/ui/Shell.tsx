@@ -5,7 +5,7 @@ import { inPlace, WHERE } from '../lib/lists';
 import { goTo, STATES } from '../lib/actions';
 import { MOD } from '../lib/commands';
 import { MAILBOXES } from '../data/people';
-import { asset, Avatar, IconButton, Kbd, MenuButton, usePhone } from './bits';
+import { asset, Avatar, IconButton, Kbd, MenuButton, useNarrow, usePhone, type MenuItem } from './bits';
 
 const NAV: { view: View; name: string; icon: LucideIcon }[] = [
   { view: 'mail', name: 'Email', icon: Mail }, { view: 'tasks', name: 'Tasks', icon: CheckSquare }, { view: 'knowledge', name: 'Knowledge', icon: BookOpen },
@@ -31,25 +31,26 @@ export function Places({ onGo }: { onGo?: () => void }) {
     <button type="button" className="nav-row" aria-expanded={open} onClick={() => setMore(!open)}>{open ? <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" /> : <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />}<span className="grow">More</span></button>{open && WHERE.slice(5).map(row)}
     <p className="nav-label">Mailboxes</p>
     {[{ id: 'all', name: 'All mailboxes', shared: false }, ...MAILBOXES].map((one) => <button key={one.id} type="button" className="nav-row" aria-current={box === one.id ? 'true' : undefined} data-all={one.id === 'all' || undefined} onClick={() => { set({ box: one.id, view: 'mail', selected: new Set() }); onGo?.(); }}><span className="box-mark" data-box={one.id} aria-hidden="true">{one.id === 'all' ? '' : one.name[0]}</span><span className="grow">{one.name}</span>{expired === one.id ? <span className="small-text tone-review">Signed out</span> : one.shared ? <Users size={13} strokeWidth={1.5} role="img" aria-label="Shared" /> : null}</button>)}
-    {phone && <><p className="nav-label">Deft</p>{NAV.slice(1).map((one) => <button key={one.view} type="button" className="nav-row" aria-current={view === one.view ? 'page' : undefined} onClick={() => { set({ view: one.view }); onGo?.(); }}><one.icon size={16} strokeWidth={1.5} aria-hidden="true" /><span className="grow">{one.name}</span></button>)}<PersonRow /></>}
+    {phone && onGo && <><p className="nav-label">Deft</p>{NAV.slice(1).map((one) => <button key={one.view} type="button" className="nav-row" aria-current={view === one.view ? 'page' : undefined} onClick={() => { set({ view: one.view }); onGo?.(); }}><one.icon size={16} strokeWidth={1.5} aria-hidden="true" /><span className="grow">{one.name}</span></button>)}<PersonRow /></>}
   </nav>;
 }
+const personItems = (dark: boolean): MenuItem[] => [
+  { label: dark ? 'Light mode' : 'Dark mode', icon: dark ? Sun : Moon, run: () => set({ dark: !dark }) }, { label: 'Keyboard shortcuts', icon: Keyboard, keys: ['?'], run: () => set({ overlay: { kind: 'help' } }) },
+  { heading: 'Prototype: show a state' }, ...STATES.map((one) => ({ label: one.name, run: one.run }))];
 export function PersonRow() {
   const dark = useApp((s) => s.dark);
   return <div className="person-row"><span className="online"><Avatar id="ines" size={32} /></span><div className="grow"><p>Ines Marlow</p><p className="quiet small-text">Online</p></div>
-    <MenuButton label="More options" className="icon-button" aria-label="More options" data-tip="More options" align="start" items={() => [
-      { label: dark ? 'Light mode' : 'Dark mode', icon: dark ? Sun : Moon, run: () => set({ dark: !dark }) }, { label: 'Keyboard shortcuts', icon: Keyboard, keys: ['?'], run: () => set({ overlay: { kind: 'help' } }) },
-      { heading: 'Prototype: show a state' }, ...STATES.map((one) => ({ label: one.name, run: one.run }))]}><MoreHorizontal size={16} strokeWidth={1.5} aria-hidden="true" /></MenuButton></div>;
+    <MenuButton label="More options" className="icon-button" aria-label="More options" data-tip="More options" align="start" items={() => personItems(dark)}><MoreHorizontal size={16} strokeWidth={1.5} aria-hidden="true" /></MenuButton></div>;
 }
 export function Sidebar() {
-  const view = useApp((s) => s.view), narrow = useApp((s) => s.narrowMenu), dark = useApp((s) => s.dark), first = useApp((s) => s.firstRun);
+  const view = useApp((s) => s.view), { narrow, small } = useNarrow(), dark = useApp((s) => s.dark), first = useApp((s) => s.firstRun);
   const toggle = <IconButton icon={narrow ? PanelLeftOpen : PanelLeftClose} label={narrow ? 'Wide menu' : 'Narrow menu'} onClick={() => set({ narrowMenu: !narrow })} />;
   return <aside className="sidebar" data-narrow={narrow || undefined} aria-label="Deft">
-    <div className="brand">{narrow ? <img src={asset('icon')} alt="Deft" height={22} /> : <img src={asset(dark ? 'wordmark-dark' : 'wordmark-light')} alt="Deft" height={28} />}{toggle}</div>
-    <button type="button" className={narrow ? 'icon-button' : 'side-search'} aria-label="Search and commands" data-tip={narrow ? 'Search and commands' : undefined} data-keys={`${MOD} K`} onClick={() => set({ overlay: { kind: 'palette' } })}><Search size={16} strokeWidth={1.5} aria-hidden="true" />{!narrow && <><span className="grow">Search</span><Kbd keys={[MOD, 'K']} /></>}</button>
+    <div className="brand">{narrow ? <img src={asset('icon')} alt="Deft" height={22} /> : <img src={asset(dark ? 'wordmark-dark' : 'wordmark-light')} alt="Deft" height={28} />}{!small && toggle}</div>
+    <button type="button" className={narrow ? 'icon-button' : 'side-search'} aria-label={narrow ? 'Search and commands' : undefined} data-tip={narrow ? 'Search and commands' : undefined} data-keys={`${MOD} K`} onClick={() => set({ overlay: { kind: 'palette' } })}><Search size={16} strokeWidth={1.5} aria-hidden="true" />{!narrow && <><span className="grow">Search</span><Kbd keys={[MOD, 'K']} /></>}</button>
     <div className="side-scroll"><nav aria-label="Deft places" className="places">{NAV.map((one) => <button key={one.view} type="button" className="nav-row" aria-current={view === one.view ? 'page' : undefined} aria-label={narrow ? one.name : undefined} data-tip={narrow ? one.name : undefined} onClick={() => (one.view === 'mail' && view === 'mail' ? goTo('inbox') : set({ view: one.view, openTask: null }))}><one.icon size={16} strokeWidth={1.5} aria-hidden="true" />{!narrow && <span className="grow">{one.name}</span>}</button>)}</nav>
       {view === 'mail' && !narrow && !first && <Places />}</div>
-    {narrow ? <span className="online narrow"><Avatar id="ines" size={32} label /></span> : <PersonRow />}
+    {narrow ? <MenuButton label="More options" className="online narrow" aria-label="Ines Marlow, more options" data-tip="More options" items={() => personItems(dark)}><Avatar id="ines" size={32} /></MenuButton> : <PersonRow />}
   </aside>;
 }
 
@@ -60,7 +61,7 @@ function Countdown({ until }: { until: number }) {
 }
 export function Toasts() {
   const toasts = useApp((s) => s.toasts), phone = usePhone();
-  return <div className="toasts" role="region" aria-label="Messages" aria-live="polite">{toasts.map((one, i) => <div key={one.id} className="toast"><p className="grow">{one.text}{one.sending && <Countdown until={one.until} />}</p>
+  return <div className="toasts" role="region" aria-label="What just happened" aria-live="polite">{toasts.map((one, i) => <div key={one.id} className="toast"><p className="grow">{one.text}{one.sending && <Countdown until={one.until} />}</p>
     {one.action && <button type="button" className="toast-do" onClick={() => { dismiss(one.id); one.action!.run(); }}>{one.action.label}</button>}
     {one.undo && <button type="button" className="toast-do" onClick={() => { dismiss(one.id); one.undo!(); }}><Undo2 size={14} aria-hidden="true" />Undo{!phone && i === toasts.length - 1 && <kbd>Z</kbd>}</button>}
     <IconButton icon={X} size={14} label="Close this message" className="tiny" onClick={() => dismiss(one.id)} /></div>)}</div>;

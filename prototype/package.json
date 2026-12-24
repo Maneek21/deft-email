@@ -11,7 +11,8 @@
     "shots": "node scripts/shots.mjs",
     "axe": "node scripts/axe.mjs",
     "measure": "node scripts/measure.mjs",
-    "flows": "node scripts/flows.mjs"
+    "flows": "node scripts/flows.mjs",
+    "controls": "node scripts/controls.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.96.0",

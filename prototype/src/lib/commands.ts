@@ -77,7 +77,7 @@ export function onKey(event: KeyboardEvent) {
   if (event.defaultPrevented || event.isComposing) return;
   const s = get(), target = event.target as HTMLElement, mod = isMac ? event.metaKey : event.ctrlKey, key = event.key.toLowerCase();
   if (mod && key === 'k' && !target.closest('[data-editor]')) { event.preventDefault(); set({ overlay: s.overlay?.kind === 'palette' ? null : { kind: 'palette' } }); return; }
-  if (s.overlay || s.firstRun || document.querySelector('[role="menu"]')) return;
+  if (s.overlay || s.firstRun || document.querySelector('.menu')) return;
   const typing = target.matches('input:not([type="checkbox"]), textarea, select') || target.isContentEditable;
   if (event.key === 'Escape') { if (!typing) back(); return; }
   if (typing || event.altKey) return;

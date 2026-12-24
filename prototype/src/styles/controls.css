@@ -1,5 +1,6 @@
 /* Deft's controls: pills with round ends, 13 px labels, one violet button for each decision, no bar on any edge. */
 *, *::before, *::after { box-sizing: border-box; }
+.dark { color-scheme: dark; } .light { color-scheme: light; }
 html, body, #root { height: 100%; margin: 0; }
 body { background: var(--surface-lowest); color: var(--on-surface); font: 400 14px/1.5 var(--font-sans); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; overflow: hidden; -webkit-tap-highlight-color: transparent; }
 button, input, select, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
@@ -40,7 +41,7 @@ select.input { appearance: none; padding-right: 26px !important; background-imag
 .btn.ghost:hover:not(:disabled) { background: var(--surface-container-high); color: var(--on-surface); }
 .btn:active:not(:disabled):not(.primary) { background: var(--surface-container-highest); }
 .btn:disabled { cursor: not-allowed; } .btn:disabled:not([aria-busy="true"]) { background: var(--surface-container-high); border-color: transparent; color: var(--outline); box-shadow: none; }
-.btn .keys kbd { background: rgba(255,255,255,.16); color: inherit; border-color: transparent; }
+.btn .keys kbd { background: transparent; color: inherit; border-color: color-mix(in srgb, currentColor 40%, transparent); }
 .btn[aria-busy="true"]::before, .ring { content: ""; flex: none; display: inline-block; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 999px; animation: turn 800ms linear infinite; }
 .ring.big { width: 26px; height: 26px; border-width: 3px; color: var(--primary); }
 @keyframes turn { to { transform: rotate(1turn); } }

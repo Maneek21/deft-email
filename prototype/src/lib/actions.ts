@@ -3,7 +3,7 @@ import { get, keep, patchThread, set, toast, type State, type Where, type Provid
 import { itemsOf, lastAt, rowIds } from './lists';
 import { ARRIVALS, THREADS } from '../data/threads';
 import { byEmail, client, firstName, mailbox, ME, person } from '../data/people';
-import { ago, at, now, whenFull } from './time';
+import { ago, at, now, stamp, whenFull } from './time';
 import { isEmpty, md, oneLine, toText } from './html';
 import { answer, asksForDraft, draftFor, readBy } from './defty';
 
@@ -108,7 +108,7 @@ export function compose(mode: Draft['mode'], over: Partial<Draft> = {}) {
     const draft: Draft = {
       id, thread: thread.id, mode, box: thread.box, bcc: [], subject: `${forward ? 'Fwd' : 'Re'}: ${thread.subject.replace(/^(Re|Fwd): /, '')}`,
       ...(forward ? { to: [], cc: [] } : recipients(thread, mode)), files: forward ? last.files ?? [] : [], signature: true, savedAt: 0, startedAt: now(),
-      html: forward ? `<p></p><p>Forwarded from ${person(last.from).name}, ${whenFull(last.at)}:</p><blockquote>${last.html}</blockquote>` : '', ...over,
+      html: forward ? `<p></p><p>Forwarded from ${person(last.from).name}, ${stamp(last.at)}:</p><blockquote>${last.html}</blockquote>` : '', ...over,
     };
     set({ drafts: { ...s.drafts, [id]: draft }, draftOpen: id, opened: true, defty: null });
     return;

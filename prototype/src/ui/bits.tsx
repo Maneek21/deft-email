@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { CircleCheck, CircleDashed, CircleDotDashed, Circle, FileArchive, FileSpreadsheet, FileText, Image as ImageIcon, X, type LucideIcon } from 'lucide-react';
 import type { Kind, TaskStatus } from '../lib/types';
 import { person } from '../data/people';
+import { useApp } from '../lib/store';
 
 const faces = import.meta.glob<string>('../assets/*.webp', { eager: true, import: 'default' });
 export const asset = (name: string) => faces[`../assets/${name}.webp`];
@@ -13,6 +14,8 @@ export function useMedia(query: string): boolean {
   return is;
 }
 export const usePhone = () => useMedia('(max-width: 720px)');
+/** The side menu as icons only: by choice, or because the window has no room for it. */
+export function useNarrow() { const chosen = useApp((s) => s.narrowMenu), small = useMedia('(max-width: 1000px)'); return { narrow: chosen || small, small }; }
 
 /** A person is a circle: a colleague with their picture, anyone else with a letter in the tint of their name. */
 export function Avatar({ id, size = 32, label }: { id: string; size?: number; label?: boolean }) {
@@ -81,7 +84,7 @@ export function Dialog({ title, onClose, children, width = 440, hideTitle, first
 export type MenuItem = { label: string; note?: string; icon?: LucideIcon; keys?: string[]; run: () => void; danger?: boolean; on?: boolean } | { heading: string } | { custom: ReactNode };
 /** A list of things to do, beside what opened it. On a phone it comes from below. */
 export function Menu({ items, onClose, anchor, label, align = 'start' }: { items: MenuItem[]; onClose: () => void; anchor?: DOMRect | null; label: string; align?: 'start' | 'end' }) {
-  const box = useRef<HTMLDivElement>(null), phone = usePhone();
+  const box = useRef<HTMLDivElement>(null), phone = usePhone(), form = items.some((one) => 'custom' in one);
   const [place, setPlace] = useState<CSSProperties>({ visibility: 'hidden' });
   useFocusInside(box, onClose);
   useLayoutEffect(() => {
@@ -95,21 +98,21 @@ export function Menu({ items, onClose, anchor, label, align = 'start' }: { items
   const move = (event: React.KeyboardEvent) => {
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) || (event.target as HTMLElement).matches('input')) return;
     event.preventDefault();
-    const all = [...box.current!.querySelectorAll<HTMLElement>('[role="menuitem"]')], here = all.indexOf(document.activeElement as HTMLElement);
+    const all = [...box.current!.querySelectorAll<HTMLElement>('.menu-item')], here = all.indexOf(document.activeElement as HTMLElement);
     all[event.key === 'Home' ? 0 : event.key === 'End' ? all.length - 1 : (here + (event.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]?.focus();
   };
   return createPortal(
     <div className={phone ? 'scrim' : 'menu-back'} onPointerDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div ref={box} role="menu" aria-label={label} className="menu" style={place} onKeyDown={move}>
+      <div ref={box} role={form ? 'dialog' : 'menu'} aria-modal={form || undefined} aria-label={label} className="menu" style={place} onKeyDown={move}>
         {phone && <p className="menu-title" aria-hidden="true">{label}</p>}
-        {items.map((item, i) => 'heading' in item ? <p key={i} role="presentation" className="menu-heading">{item.heading}</p>
-          : 'custom' in item ? <div key={i} role="none" className="menu-custom">{item.custom}</div>
-            : <button key={i} type="button" role="menuitem" className={`menu-item${item.danger ? ' danger' : ''}`} data-on={item.on || undefined} onClick={() => { onClose(); item.run(); }}>
+        {items.map((item, i) => 'heading' in item ? <p key={i} role={form ? undefined : 'presentation'} className="menu-heading">{item.heading}</p>
+          : 'custom' in item ? <div key={i} className="menu-custom">{item.custom}</div>
+            : <button key={i} type="button" role={form ? undefined : 'menuitem'} className={`menu-item${item.danger ? ' danger' : ''}`} data-on={item.on || undefined} onClick={() => { onClose(); item.run(); }}>
               {item.icon && <item.icon size={16} strokeWidth={1.5} aria-hidden="true" />}<span className="grow">{item.label}{item.on && <span className="sr-only">, chosen</span>}</span>
               {item.note && <span className="menu-note">{item.note}</span>}{item.keys && !phone && <Kbd keys={item.keys} />}
             </button>)}
       </div>
-    </div>, document.body);
+    </div>, document.querySelector('main') ?? document.body);
 }
 /** A button that opens a Menu. */
 export function MenuButton({ items, label, children, align, ...rest }: { items: () => MenuItem[]; label: string; children: ReactNode; align?: 'start' | 'end' } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & { 'data-tip'?: string; 'data-keys'?: string }) {

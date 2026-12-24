@@ -3,7 +3,7 @@ import { Archive, BookPlus, ChevronLeft, ChevronRight, Clock, CornerUpLeft, Down
 import type { Attachment, Thread } from '../lib/types';
 import { get, set, toast, useApp, type Overlay } from '../lib/store';
 import { addKnowledge, addTask, archive, compose, keepFile, many, moveTo, regroup, setTask, show, snooze, toggleUnread } from '../lib/actions';
-import { COMMANDS, MOD, type Command } from '../lib/commands';
+import { COMMANDS, type Command } from '../lib/commands';
 import { client, person, TEAM } from '../data/people';
 import { at, dateField, dateIn, dayDiff, fromField, now, toField, whenFull } from '../lib/time';
 import { oneLine, size, toText } from '../lib/html';
@@ -126,7 +126,7 @@ function Palette() {
 }
 function Help() {
   const groups = ['Move', 'Sort', 'Write', 'With Deft', 'Go to'] as const;
-  return <Dialog title="Keyboard shortcuts" onClose={() => set({ overlay: null })} width={760}><div className="help">{groups.map((group) => <section key={group}><h3>{group}</h3><ul>{COMMANDS.filter((one) => one.group === group && one.keys).map((one) => <li key={one.id}><span>{one.name}</span><Kbd keys={one.keys!} /></li>)}</ul></section>)}</div><p className="help-note quiet">{MOD} means the {MOD === '⌘' ? 'Command' : 'Ctrl'} key. Shortcuts rest while you type.</p></Dialog>;
+  return <Dialog title="Keyboard shortcuts" onClose={() => set({ overlay: null })} width={760}><div className="help">{groups.map((group) => <section key={group}><h3>{group}</h3><ul>{COMMANDS.filter((one) => one.group === group && one.keys).map((one) => <li key={one.id}><span>{one.name}</span><Kbd keys={one.keys!} /></li>)}</ul></section>)}</div><p className="help-note quiet">Shortcuts rest while you type.</p></Dialog>;
 }
 
 function MenuFor({ overlay }: { overlay: Extract<Overlay, { ids: string[] }> }) {

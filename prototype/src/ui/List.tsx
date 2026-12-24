@@ -8,7 +8,7 @@ import { client, firstName, MAILBOXES, mailbox, person, TEAM } from '../data/peo
 import { clock, dayDiff, dueWord, now, when, whenFull } from '../lib/time';
 import { gist, oneLine } from '../lib/html';
 import { OPERATORS, parse } from '../lib/search';
-import { IconButton, MenuButton, usePhone } from './bits';
+import { IconButton, MenuButton, useNarrow, usePhone } from './bits';
 
 const SIZE = { desk: { big: 80, small: 60, head: 38, none: 40 }, phone: { big: 92, small: 70, head: 46, none: 48 } };
 
@@ -182,7 +182,7 @@ function Rows({ items, flat, words }: { items: Item[]; flat: boolean; words: str
 
 function SyncLine() {
   const sync = useApp((s) => s.sync), online = useApp((s) => s.online), since = useApp((s) => s.offlineSince), box = useApp((s) => s.box);
-  const name = box === 'all' ? 'All mailboxes' : mailbox(box).email;
+  const searching = useApp((s) => Boolean(s.search?.trim())), name = searching ? 'All mail' : box === 'all' ? 'All mailboxes' : mailbox(box).email;
   const text = !online ? `Offline since ${clock(since)}` : sync.state === 'checking' ? 'Checking for new mail' : sync.state === 'importing' ? 'Your mail is coming in' : `Checked ${clock(sync.at)}`;
   return <p className="list-note"><span className="ellipsis">{name}</span><span aria-hidden="true">·</span><span role="status" className="keep">{text}</span>
     {online && sync.state !== 'importing' && <IconButton icon={RefreshCw} size={13} label="Check for new mail" className={`tiny${sync.state === 'checking' ? ' spin' : ''}`} onClick={checkMail} />}</p>;
@@ -199,7 +199,7 @@ function Notices() {
 
 function ChosenBar() {
   const n = useApp((s) => s.selected.size);
-  return <div className="list-top chosen-bar"><IconButton icon={X} label="Stop choosing" keys="Esc" onClick={() => set({ selected: new Set() })} /><p className="grow" role="status"><strong>{n}</strong> chosen</p>
+  return <div className="list-top chosen-bar"><h1 className="sr-only">Mail</h1><IconButton icon={X} label="Stop choosing" keys="Esc" onClick={() => set({ selected: new Set() })} /><p className="grow" role="status"><strong>{n}</strong> chosen</p>
     <IconButton icon={Archive} label="Archive" keys="E" onClick={() => archive()} /><IconButton icon={Clock} label="Snooze" keys="B" onClick={() => set({ overlay: { kind: 'snooze', ids: targets() } })} /><IconButton icon={Mail} label="Mark read or unread" keys="U" onClick={() => toggleUnread()} /><IconButton icon={SquareCheck} label="Make one task" keys="T" onClick={() => set({ overlay: { kind: 'task', ids: targets() } })} /><IconButton icon={MoveRight} label="Move to another group" keys="V" onClick={() => set({ overlay: { kind: 'move', ids: targets() } })} /><IconButton icon={Trash2} label="Delete" keys="#" onClick={() => moveTo(targets(), 'bin')} /></div>;
 }
 
@@ -224,7 +224,7 @@ export function boxItems(s: State) {
 }
 
 export function List() {
-  const phone = usePhone();
+  const phone = usePhone(), { narrow } = useNarrow();
   const threads = useApp((s) => s.threads), where = useApp((s) => s.where), box = useApp((s) => s.box), collapsed = useApp((s) => s.collapsed), drafts = useApp((s) => s.drafts), search = useApp((s) => s.search), choosing = useApp((s) => s.selected.size > 0), sync = useApp((s) => s.sync.state);
   const items = useMemo(() => itemsOf({ threads, where, box, collapsed, drafts, search }), [threads, where, box, collapsed, drafts, search]);
   const words = useMemo(() => { const query = search ? parse(search) : null; return query ? [...query.words, ...query.tests.filter((one) => ['from', 'subject'].includes(one.key) && !one.not).map((one) => one.value)] : NO_WORDS; }, [search]);
@@ -242,8 +242,8 @@ export function List() {
     <section className="list" aria-label="Mail list">
       {choosing ? <ChosenBar /> : (
         <div className="list-top">
-          <div className="grow">{phone ? <button type="button" className="title-button" aria-label={`${place.name}, change mailbox`} onClick={() => set({ overlay: { kind: 'boxes' } })}>{title}<ChevronDown size={16} aria-hidden="true" /></button> : title}<SyncLine /></div>
-          {!phone && <button type="button" className="btn primary" data-tip="New message" data-keys="C" onClick={() => compose('new')}><PenLine size={14} aria-hidden="true" />New message</button>}
+          <div className="grow">{(phone || narrow) && search === null ? <button type="button" className="title-button" aria-label={`${place.name}, ${phone ? 'change mailbox' : 'places and mailboxes'}`} onClick={() => set({ overlay: { kind: phone ? 'boxes' : 'menu' } })}>{title}<ChevronDown size={16} aria-hidden="true" /></button> : title}<SyncLine /></div>
+          {!phone && <button type="button" className="btn primary" data-tip="New message" data-keys="C" onClick={() => compose('new')}><PenLine size={14} aria-hidden="true" />New<span className="long-word">message</span></button>}
         </div>
       )}
       {field && <div className="search-wrap">{field}</div>}

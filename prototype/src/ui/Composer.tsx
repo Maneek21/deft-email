@@ -5,7 +5,7 @@ import { get, set, useApp } from '../lib/store';
 import { check, closeDraft, compose, discardDraft, editDraft, redraft, send, signature } from '../lib/actions';
 import { addPerson, byEmail, MAILBOXES, mailbox, person, PEOPLE } from '../data/people';
 import { clean, isEmpty, size } from '../lib/html';
-import { MOD } from '../lib/commands';
+import { MOD, writeNote } from '../lib/commands';
 import { clock, dayDiff, now, when } from '../lib/time';
 import { DeftyMark, IconButton, KindIcon, Menu, MenuButton, usePhone, type MenuItem } from './bits';
 import { timeItems } from './Overlays';
@@ -92,7 +92,7 @@ export function Composer({ draft, thread }: { draft: Draft; thread?: Thread }) {
   const modes: MenuItem[] = (['reply', 'all', 'forward'] as const).map((mode) => ({ label: TITLES[mode], on: draft.mode === mode, run: () => { save(); compose(mode); if (mode === 'forward') setFull(true); } }));
   useEffect(() => { if (stop && !stop.anyway) setFull(true); }, [stop]);
   const names = (ids: string[]) => ids.map((one) => person(one).name).join(', ');
-  const who = <button type="button" className="who-line" data-tip="Change who gets this" aria-label={`To ${names(draft.to)}${draft.cc.length ? `, cc ${names(draft.cc)}` : ''}. Change`} onClick={() => { setCopies(draft.cc.length > 0 || draft.bcc.length > 0); setFull(true); }}><span className="quiet">to</span> {names(draft.to)}{draft.cc.length > 0 && <><span className="quiet">, cc</span> {names(draft.cc)}</>}{draft.bcc.length > 0 && <><span className="quiet">, bcc</span> {names(draft.bcc)}</>}{mailbox(draft.box).shared && <span className="quiet">, from {mailbox(draft.box).email.split('@')[0]}@</span>}</button>;
+  const who = <button type="button" className="who-line" data-tip="Change who gets this" aria-label={`To ${names(draft.to)}${draft.cc.length ? `, cc ${names(draft.cc)}` : ''}${draft.bcc.length ? `, bcc ${names(draft.bcc)}` : ''}${mailbox(draft.box).shared ? `, from ${mailbox(draft.box).email.split('@')[0]}@` : ''}. Change`} onClick={() => { setCopies(draft.cc.length > 0 || draft.bcc.length > 0); setFull(true); }}><span className="quiet">to</span> {names(draft.to)}{draft.cc.length > 0 && <><span className="quiet">, cc</span> {names(draft.cc)}</>}{draft.bcc.length > 0 && <><span className="quiet">, bcc</span> {names(draft.bcc)}</>}{mailbox(draft.box).shared && <span className="quiet">, from {mailbox(draft.box).email.split('@')[0]}@</span>}</button>;
   const laterItems = timeItems(tryLater, 'Send');
   const tool = (icon: LucideIcon, label: string, name: string, run: () => void, tipKeys?: string) => <IconButton icon={icon} size={phone ? 20 : 15} label={label} keys={tipKeys} aria-pressed={['bold', 'italic', 'insertUnorderedList', 'insertOrderedList'].includes(name) ? marks.split(' ').includes(name) : undefined} onPointerDown={(event) => event.preventDefault()} onClick={run} />;
   const saved = <span className="saved" role="status">{savedText}</span>;
@@ -105,7 +105,7 @@ export function Composer({ draft, thread }: { draft: Draft; thread?: Thread }) {
       {defty && <div className="defty-draft"><div className="defty-line"><DeftyMark size={20} /><p className="grow"><strong>{defty.edited ? 'Defty\'s draft, changed by you.' : 'Defty\'s draft.'}</strong> {!defty.edited && 'Read it before you send it.'}</p>
         {!defty.edited && <><button type="button" className="btn ghost small" onClick={() => redraft(id, 'short')}>Shorter</button>{known?.warm && <button type="button" className="btn ghost small" onClick={() => redraft(id, 'warm')}>Warmer</button>}</>}</div>
         <p className="defty-read"><span>It read</span>{defty.read.map((one) => <button key={one.label} type="button" className="text-link" onClick={() => {
-          if (one.kind === 'messages') jumpTo(1); else if (one.kind === 'task') set({ overlay: { kind: 'taskview', key: one.ref! } }); else if (one.kind === 'knowledge') set({ overlay: { kind: 'knowledge', id: one.ref! } });
+          if (one.kind === 'messages') jumpTo(1); else if (one.kind === 'note') writeNote(); else if (one.kind === 'task') set({ overlay: { kind: 'taskview', key: one.ref! } }); else if (one.kind === 'knowledge') set({ overlay: { kind: 'knowledge', id: one.ref! } });
           else if (one.kind === 'file') { const file = thread?.msgs.flatMap((m) => m.files ?? []).find((f) => f.id === one.ref); if (file) set({ overlay: { kind: 'files', files: [file], at: 0, thread: thread!.id } }); } else if (/calendar/i.test(one.label)) { save(); set({ view: 'calendar' }); } else { save(); set({ view: 'contacts', openTask: one.ref! }); }
         }}>{one.label}</button>)}</p></div>}
       <div className="composer-fields">

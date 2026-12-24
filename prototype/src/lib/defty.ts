@@ -6,7 +6,8 @@ import { oneLine, toText } from './html';
 // from the thread's own sentences, so what it says can always be found in the mail.
 const sentences = (text: string) => text.replace(/\n+/g, ' ').split(/(?<=[.!?])\s+/).map((one) => one.trim()).filter((one) => one.length > 8);
 const theirs = (thread: Thread) => [...thread.msgs].reverse().find((one) => !person(one.from).team) ?? thread.msgs[thread.msgs.length - 1];
-export const threadWith = (thread: Thread) => theirs(thread).from;
+/** Who the thread is with: the last person from outside who wrote, or else who we wrote to. */
+export const threadWith = (thread: Thread) => { const { from, to } = theirs(thread); return person(from).team ? to.find((id) => !person(id).team) ?? from : from; };
 
 export function readBy(thread: Thread): DeftyRead[] {
   return thread.defty?.read ?? [{ label: `${thread.msgs.length} message${thread.msgs.length === 1 ? '' : 's'} in this thread`, kind: 'messages' }];

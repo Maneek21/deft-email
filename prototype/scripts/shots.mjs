@@ -1,6 +1,7 @@
 // Takes a picture of every state, from the single file. `node scripts/shots.mjs [part of a name] [folder]`
 import { createRequire } from 'node:module';
-import { mkdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,10 +29,10 @@ const DESK = [
   ['08-thread-invitation', 'thread=walk', all(click('.segments button:first-child'), wait(300))],
   ['09-thread-html-mail', 'thread=gutter', all(wait(500), click('.html-mail button'), wait(300))],
   ['10-file-open', 'thread=proof', all(wait(200), click('.file'), wait(300))],
-  ['11-reply', 'thread=lead', all(key('r'), type('Dear Mr. Stone,'), key('Enter'), type('Thank you for writing. A site for nine people is the size of work we do most. Would Thursday at 11 AM suit you for a call?'), wait(800))],
+  ['11-reply', 'thread=lead', all(key('r'), type('Dear Mr. Stone,'), key('Enter'), type('Thank you for writing. A site for nine people is the size of work we do most. Would Thursday at 10 AM suit you for a call?'), wait(800))],
   ['12-reply-colleague', 'thread=po', all(click('.colleague button'), key('r'), type('Hi Gita, the new copy is on its way.'), key('Control+Enter'), wait(300))],
-  ['13-reply-sending', 'thread=lead', all(key('r'), type('Dear Mr. Stone, would Thursday at 11 AM suit you?'), key('Control+Enter'), wait(400))],
-  ['14-send-later', 'thread=lead', all(key('r'), type('Dear Mr. Stone, would Thursday at 11 AM suit you?'), wait(700), click('[data-later]'), wait(200))],
+  ['13-reply-sending', 'thread=lead', all(key('r'), type('Dear Mr. Stone, would Thursday at 10 AM suit you?'), key('Control+Enter'), wait(400))],
+  ['14-send-later', 'thread=lead', all(key('r'), type('Dear Mr. Stone, would Thursday at 10 AM suit you?'), wait(700), click('[data-later]'), wait(200))],
   ['15-new-message', '', all(key('c'), type('fel'), wait(100), key('Enter'), type('am'), wait(300))],
   ['16-task-card', 'thread=proof', all(wait(200), key('t'), wait(250))],
   ['17-task-linked', 'thread=proof', all(wait(200), key('t', 'Enter'), wait(300))],
@@ -60,6 +61,10 @@ const DESK = [
   ['40-drafts', '', all(click('.places .nav-row:has-text("Drafts")'), wait(200))],
   ['41-contacts', '', all(click('.sidebar .nav-row:has-text("Contacts")'), wait(200))],
   ['42-narrow-menu', 'thread=three', all(click('[aria-label="Narrow menu"]'), key('i'), wait(300))],
+  ['44-row-hover', 'thread=home', all((p) => p.hover('[data-row="ravi"]'), wait(100), (p) => p.hover('[data-row="ravi"] .row-actions button >> nth=1'), wait(700))],
+  ['45-forward', 'thread=proof', all(key('f'), wait(400))],
+  ['46-recipients', 'thread=home', all(key('a'), click('.who-line'), wait(400))],
+  ['47-scheduled', '', all(click('.places .nav-row:has-text("Scheduled")'), key('j'), wait(500))],
   ['43-calendar', 'thread=walk', all(click('.segments button:first-child'), key('g', 'l'), wait(300))],
 ];
 const drag = (id, by) => async (p) => { const b = await p.locator(`[data-row="${id}"]`).boundingBox(); await p.mouse.move(b.x + (by > 0 ? 60 : 320), b.y + 30); await p.mouse.down(); await p.mouse.move(b.x + (by > 0 ? 80 : 300), b.y + 31, { steps: 3 }); await p.mouse.move(b.x + (by > 0 ? 60 : 320) + by, b.y + 31, { steps: 6 }); await p.waitForTimeout(100); };
@@ -71,7 +76,7 @@ const PHONE = [
   ['54-selected', '', all((p) => p.locator('[data-row="proof"]').boundingBox().then(async (b) => { await p.mouse.move(b.x + 100, b.y + 30); await p.mouse.down(); await p.waitForTimeout(600); await p.mouse.up(); await p.waitForTimeout(450); }), click(row('lead')), wait(200))],
   ['55-thread', 'thread=lead', wait(400)],
   ['56-thread-long', 'thread=home', wait(400)],
-  ['57-reply-keyboard', 'thread=lead&keyboard', all(click('.bottom-main'), type('Dear Mr. Stone, thank you for writing. Would Thursday at 11 AM'), wait(800))],
+  ['57-reply-keyboard', 'thread=lead&keyboard', all(click('.bottom-main'), type('Dear Mr. Stone, thank you for writing. Would Thursday at 10 AM'), wait(800))],
   ['58-defty-draft', 'thread=home', all(click('.thread-bar .pill'), click('.defty-asks button:first-child'), wait(1300))],
   ['59-task', 'thread=proof', all(click('.bottom button:nth-child(4)'), wait(400))],
   ['60-details', 'thread=home', all(click('[aria-label="Show details"]'), wait(400))],
@@ -104,4 +109,6 @@ const left = work.filter(([[name], , , tag]) => `${name}-${tag}`.includes(only))
 // As many at once as there are processors, up to four: more would make the waits above too short.
 await Promise.all(Array.from({ length: Math.min(4, cpus().length) }, async () => { for (let next = left.shift(); next; next = left.shift()) await shot(...next); }));
 await browser.close();
+// Fewer colours make the files a third as big; to the eye they are the same.
+if (!process.env.FULL) try { execFileSync('python3', ['-c', `import sys\nfrom PIL import Image\nfor f in sys.argv[1:]:\n    im = Image.open(f).convert('RGB'); im.quantize(256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).save(f, optimize=True)`, ...work.map(([[name], , , tag]) => join(out, `${name}-${tag}.png`)).filter((file) => file.includes(only) && existsSync(file))]); } catch { /* Without Pillow the pictures stay as they are. */ }
 console.log(errors.length ? errors.join('\n') : 'no errors');

@@ -26,6 +26,8 @@ export function whenFull(t: number): string {
   const word = d === 0 ? 'Today' : d === -1 ? 'Yesterday' : d === 1 ? 'Tomorrow' : FULL.format(t);
   return `${word}, ${clock(t)}`;
 }
+/** Reads right on any day: "Tue, Dec 8, 9:31 AM". */
+export const stamp = (t: number) => `${FULL.format(t)}, ${clock(t)}`;
 export function dueWord(t: number): string {
   const d = dayDiff(t);
   if (d === 0) return 'Today';
