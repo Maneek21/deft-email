@@ -176,11 +176,8 @@ describe('the backup', () => {
   test('is whole, encrypted, and made while others write', async () => {
     await begin();
     await one!.signIn('u_maya');
-    const { db } = one!.store, person = one!.person('u_maya'), { id: mailbox } = one!.connect('u_maya', 'maya@studio.example');
-    db.prepare("INSERT INTO drafts (id, person, mailbox, key, body, revision, saved_at, started_at) VALUES ('d', ?, ?, 'k', '{}', 1, 1, 1)").run(person, mailbox);
-    const add = db.prepare("INSERT INTO draft_files (id, draft, name, type, size, data) VALUES (?, 'd', 'a', 'b', 1, ?)");
     let count = 0;
-    const writing = setInterval(() => { add.run(`f${count++}`, new Uint8Array(200_000)); }, 1);
+    const writing = setInterval(() => { one!.store.setMeta(`f${count++}`, 'x'.repeat(200_000)); }, 1);
     await one!.deps.backup.run();
     clearInterval(writing);
     const status = one!.deps.backup.status();

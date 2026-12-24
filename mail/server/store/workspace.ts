@@ -201,4 +201,27 @@ CREATE TABLE events (
   -- Only for people who may read this mailbox, or only for this person. Checked when it is sent.
   mailbox TEXT, person TEXT, at INTEGER NOT NULL, event TEXT NOT NULL
 ) STRICT;
+`, `
+-- What is too big for a row lies beside this file, each sealed with its own key (files.ts). This file only names it, so its copy every five minutes stays small.
+CREATE TABLE files (name TEXT PRIMARY KEY, key BLOB NOT NULL, size INTEGER NOT NULL) WITHOUT ROWID, STRICT;
+-- Nothing could add a file to a draft before this step, so nothing is lost here.
+DROP TABLE draft_files;
+CREATE TABLE draft_files (
+  draft TEXT NOT NULL REFERENCES drafts ON DELETE CASCADE, id TEXT NOT NULL, name TEXT NOT NULL, type TEXT NOT NULL, size INTEGER NOT NULL,
+  -- Two versions of one draft can name the same file. The mark tells whether the same bytes came twice.
+  file TEXT NOT NULL REFERENCES files, mark TEXT NOT NULL,
+  -- The revision of the draft it came with.
+  revision INTEGER NOT NULL, PRIMARY KEY (draft, id)
+) WITHOUT ROWID, STRICT;
+CREATE INDEX draft_files_file ON draft_files (file);
+-- The finished bytes were in the rows. What had not begun to go out is a draft again.
+UPDATE drafts SET sent_at = NULL WHERE id IN (SELECT draft FROM outgoing WHERE closed_at IS NULL AND state IN ('held', 'scheduled', 'queued', 'on-hold') AND hold IS NOT 'restored');
+UPDATE outgoing SET closed_at = made_at WHERE closed_at IS NULL AND state IN ('held', 'scheduled', 'queued', 'on-hold') AND hold IS NOT 'restored';
+UPDATE outgoing SET copy = 'failed' WHERE copy = 'waiting' AND state IN ('accepted', 'partly');
+ALTER TABLE outgoing DROP COLUMN wire;
+ALTER TABLE outgoing DROP COLUMN filed;
+ALTER TABLE outgoing ADD COLUMN mail TEXT REFERENCES files;
+-- Where in it the bytes begin that go over the line. Before them stands the line with the Bcc people, for our own Sent only.
+ALTER TABLE outgoing ADD COLUMN wire_at INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX outgoing_mail ON outgoing (mail) WHERE mail IS NOT NULL;
 `];
