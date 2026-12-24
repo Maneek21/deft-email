@@ -62,9 +62,11 @@ export const small = (page: Page) => page.evaluate(() => [...document.querySelec
   const box = el.getBoundingClientRect(); if (!box.width || !box.height) return [];
   // A target may reach further than it looks: what counts is where a finger still hits it.
   const x = box.left + box.width / 2, y = box.top + box.height / 2, hits = (dx: number, dy: number) => { const at = document.elementFromPoint(x + dx, y + dy); return Boolean(at && (at === el || el.contains(at) || at.closest('label')?.contains(el))); };
+  // So is what lies under a message about something that just happened: it goes away by itself.
+  const foot = Math.min(innerHeight - 100, (document.querySelector('.toasts > *')?.getBoundingClientRect().top ?? innerHeight) - 24);
   const reach = (dx: number, dy: number) => { let n = 0; while (n < 60 && hits(dx * (n + 1), dy * (n + 1))) n++; return n; };
   // What is half out of view is met whole after a little scrolling.
-  if (y < 44 && el.closest('.thread-scroll, .rows, .settings-body, .first-run, .writing') || y > innerHeight - 100 && el.closest('.thread-scroll, .rows, .settings-body, .first-run, .writing') || !hits(0, 0)) return [];
+  if (y < 44 && el.closest('.thread-scroll, .rows, .settings-body, .first-run, .writing') || y > foot && el.closest('.thread-scroll, .rows, .settings-body, .first-run, .writing') || !hits(0, 0)) return [];
   const high = 1 + reach(0, -1) + reach(0, 1), wide = 1 + reach(-1, 0) + reach(1, 0);
   return high >= 43 && wide >= 43 ? [] : [`${el.getAttribute('aria-label') ?? el.textContent!.trim().slice(0, 30)} ${wide}x${high}`];
 }));

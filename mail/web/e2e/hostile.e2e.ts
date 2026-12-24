@@ -41,7 +41,7 @@ test('a mail address that is written badly opens the editor like any other, and 
   // The page listens for faults by itself, see `quiet`.
   await page.waitForTimeout(200);
   expect(page.url()).toBe(before);
-  await expect(page.locator('.mail-frame').first()).toBeAttached();
+  await expect(page.getByRole('region', { name: 'New message' })).toContainText('pat%zz@a.example');
 });
 
 test('a mail cannot hide, move or stretch the frame it is in', async ({ page }) => {
