@@ -14,7 +14,7 @@ const low = (email: string) => email.trim().toLowerCase();
 const LISTED = 200;
 const THREADS = 5, LINKS = 20;
 /** Somebody can have written for years. The newest mails are looked at one by one, and what is older is only counted. */
-const LOOKED_AT = 4000;
+const LOOKED_AT = 2000;
 
 /** The one from outside who wrote last. Without one: whoever wrote last, or whom we wrote to. */
 function withWhom(deps: Deps, who: Who, thread: string, team: Set<string>): Address {
@@ -43,7 +43,7 @@ export function panel(deps: Deps, who: Who, thread: string): PersonPanel {
   }
 
   const isWith = (id: string) => theirs.has(id) || often.get(mailboxOf(id))?.get(id, email) !== undefined;
-  const links = linksWhere(deps, `${SHOWN} AND x.gone = 0 AND l.mailbox IN (${mailboxes.map(() => '?').join(', ')}) ORDER BY l.at DESC LIMIT 1000`, who.person.id, ...mailboxes).filter((row) => isWith(row.thread));
+  const links = linksWhere(deps, `${SHOWN} AND x.gone = 0 AND l.mailbox IN (${mailboxes.map(() => '?').join(', ')}) ORDER BY l.at DESC LIMIT 500`, who.person.id, ...mailboxes).filter((row) => isWith(row.thread));
   const of = (kind: LinkRow['kind']) => links.filter((row) => row.kind === kind && (kind !== 'task' || isOpen(row.status))).slice(0, LINKS), tasks = of('task'), pages = of('page'), files = of('file');
 
   refresh(deps, who, [...tasks, ...pages, ...files]);
