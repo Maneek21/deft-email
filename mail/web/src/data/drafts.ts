@@ -18,11 +18,16 @@ export type Writing = {
 };
 export type DraftHost = {
   call: <K extends Name>(name: K, ask: Ask<K>) => Promise<Out<K>>;
-  keep: (one: Writing) => void; forget: (id: string) => void;
-  server: () => string; now: () => number; up: () => boolean; changed: () => void; say: (text: string, fix?: string | null) => void;
+  /** Says whether this device has it now. */
+  keep: (one: Writing) => Promise<boolean>; forget: (id: string) => void;
+  /** Files of it are still on their way. */
+  busy: (id: string) => boolean;
+  /** How long it waits for the next key before it saves. */
+  gap: number; server: () => string; now: () => number; up: () => boolean; changed: () => void; say: (text: string, fix?: string | null) => void;
 };
-const GAP = 800;
 export const MAY_HAVE_GONE = 'This may have gone out already. Look in Sent before you send it.';
+/** Everything a person wrote is the same in both. Files count by their names: a second version has its own copies of them. */
+const sameWords = (a: DraftBody, b: DraftBody) => (['mode', 'from', 'subject', 'html', 'signature'] as const).every((one) => a[one] === b[one]) && (['to', 'cc', 'bcc'] as const).every((one) => JSON.stringify(a[one]) === JSON.stringify(b[one]));
 const bodyOf = ({ mode, mailbox, from, thread, answers, to, cc, bcc, subject, html, files, signature }: Draft): DraftBody => ({ mode, mailbox, from, thread, answers, to, cc, bcc, subject, html, files, signature });
 
 export class Drafts {
@@ -33,14 +38,33 @@ export class Drafts {
   /** When each draft of the server was last told or left, counted in steps of `clock`. */
   private last = new Map<string, number>();
   private clock = 0;
+  /** The server did not take the last save, and why. */
+  private troubled = new Set<string>();
+  /** This device could not keep it either. */
+  private loose = new Set<string>();
   constructor(host: DraftHost) { this.host = host; }
 
   /** Newest first. */
   list() { return [...this.all.values()].sort((a, b) => b.at - a.at); }
-  unsent() { return [...this.all.values()].filter((one) => one.unsaved).length; }
+  unsent() { return [...this.all.values()].filter((one) => one.unsaved || this.host.busy(one.id)).length; }
+  /** How the writing is kept: by the server, on its way there, only on this device, or not at all beyond this page. */
+  state(id: string): 'saved' | 'saving' | 'here' | 'not' {
+    const one = this.all.get(id);
+    if (!one) return 'not';
+    if (!one.unsaved) return 'saved';
+    return this.host.up() ? (this.troubled.has(id) ? 'not' : 'saving') : this.loose.has(id) ? 'not' : 'here';
+  }
+  /** Other versions of the same draft: somebody saved it in two places. They began in the same moment. */
+  twins(id: string): Writing[] {
+    const one = this.all.get(id);
+    return one?.draft ? [...this.all.values()].filter((x) => x.id !== id && x.draft && x.draft.startedAt === one.draft!.startedAt && (x.body.thread ?? null) === (one.body.thread ?? null) && (x.body.answers ?? null) === (one.body.answers ?? null) && (x.body.mode === 'new') === (one.body.mode === 'new')) : [];
+  }
+  /** A picture that was taken out of the text again is not part of the mail. */
+  tidy(id: string) { const body = this.all.get(id)?.body, files = body?.files?.filter((one) => !one.inline || body.html?.includes(`mail-file:${one.id}`)); if (files && files.length < body!.files!.length) this.write(id, { files }); }
   ofThread(thread: string) { return [...this.all.values()].find((one) => one.body.thread === thread); }
   private byDraft(id: string) { return [...this.all.values()].find((one) => one.draft?.id === id); }
-  private put(one: Writing) { this.all.set(one.id, one); if (one.draft) this.last.set(one.draft.id, ++this.clock); this.host.keep(one); this.host.changed(); }
+  private put(one: Writing) { this.all.set(one.id, one); if (one.draft) this.last.set(one.draft.id, ++this.clock); this.keep(one); this.host.changed(); }
+  private keep({ id, at }: Writing) { void this.host.keep(this.all.get(id)!).then((kept) => { if (kept !== this.loose.has(id) || (this.all.get(id)?.at ?? at) !== at) return; if (kept) this.loose.delete(id); else this.loose.add(id); this.host.changed(); }); }
 
   /** From the local copy. */
   recall(kept: Writing[]) { for (const one of kept) this.all.set(one.id, one); }
@@ -57,7 +81,7 @@ export class Drafts {
     this.soon(one.id);
     return one.id;
   }
-  private soon(id: string, wait = GAP) { clearTimeout(this.timers.get(id)); this.timers.set(id, setTimeout(() => { if (this.host.up()) void this.save(id).catch((error: unknown) => { if (error instanceof Trouble && error.passing && !error.silent && this.all.get(id)?.unsaved) this.soon(id, 10_000); }); }, wait)); }
+  private soon(id: string, wait = this.host.gap) { clearTimeout(this.timers.get(id)); this.timers.set(id, setTimeout(() => { if (this.host.up()) void this.save(id).catch((error: unknown) => { if (error instanceof Trouble && error.passing && !error.silent && this.all.get(id)?.unsaved) this.soon(id, 10_000); }); }, wait)); }
   /** The line is back: everything that is only here goes to the server. */
   saveAll() { for (const one of this.all.values()) if (one.unsaved) this.soon(one.id, 0); }
 
@@ -87,6 +111,7 @@ export class Drafts {
           draft = await this.host.call('newDraft', { in: { ...body, key: one.key }, server: one.server });
         }
       } catch (error) {
+        if (error instanceof Trouble && !error.silent) { this.troubled.add(id); this.host.changed(); }
         if (!(error instanceof Trouble) || error.passing || ['signed-out', 'refused', 'server-restored'].includes(error.code)) throw error;
         // Deleted somewhere else, or not taken: what is written here stays, as a draft of its own.
         const still = this.all.get(id);
@@ -98,8 +123,12 @@ export class Drafts {
       // The server came back from a backup meanwhile. The writing has a new key now and is saved again under it.
       if (now && now.key !== one.key) return 'saved';
       if (!now) { void this.host.call('dropDraft', { at: { id: draft.id }, server: one.server }).catch(() => {}); return 'gone'; }
-      if (draft.id !== id && this.all.has(draft.id)) this.all.delete(draft.id);
+      // The event of it came before the answer, as if it were another one.
+      if (draft.id !== id && this.all.has(draft.id)) { this.all.delete(draft.id); this.host.forget(draft.id); }
+      this.troubled.delete(id);
       this.put({ ...now, draft, unsaved: now.at !== at || !whole });
+      // A file that came up raises the number too. The other version then has the words of before, and nobody has to choose.
+      if (also && one.draft && sameWords(also, one.draft) && also.files.every((file) => (now.body.files ?? []).some((x) => x.name === file.name && x.size === file.size))) { const old = also; also = null; this.gone(old.id); void this.host.call('dropDraft', { at: { id: old.id }, server: one.server }).catch(() => {}); }
       if (also) { two = true; this.told(also); this.host.say('This draft was also changed somewhere else. Both are kept in Drafts.', 'Choose one, then send it.'); }
     }
   }
@@ -111,12 +140,18 @@ export class Drafts {
     this.forget(id);
     if (one.draft) void this.host.call('dropDraft', { at: { id: one.draft.id }, server: this.host.server() }).catch((error: unknown) => { if (error instanceof Trouble && error.passing) { this.put(one); this.host.say('The draft is still there. Email could not be reached.', 'Delete it again when you are back online.'); } });
   }
-  forget(id: string) { clearTimeout(this.timers.get(id)); const draft = this.all.get(id)?.draft; if (draft) this.last.set(draft.id, ++this.clock); this.all.delete(id); this.host.forget(id); this.host.changed(); }
+  forget(id: string) { clearTimeout(this.timers.get(id)); const draft = this.all.get(id)?.draft; if (draft) this.last.set(draft.id, ++this.clock); this.all.delete(id); this.troubled.delete(id); this.loose.delete(id); this.host.forget(id); this.host.changed(); }
 
   /** The server says how a draft is now. What is written here and not saved yet is never replaced. */
   told(draft: Draft) {
-    const mine = this.byDraft(draft.id);
-    if (mine && (mine.unsaved || (mine.draft && mine.draft.revision > draft.revision))) return;
+    const mine = this.byDraft(draft.id), known = mine?.draft;
+    if (mine && known) {
+      if (known.revision > draft.revision) return;
+      // Only its number or its files are new. What stands here stays, and the next save names the right number.
+      if (mine.unsaved) { if (known.revision < draft.revision && sameWords(known, draft)) this.put({ ...mine, draft }); return; }
+      // Our own save coming back. The words here are the ones that were saved, whatever the server made of them.
+      if (known.revision === draft.revision) { if (JSON.stringify(known.files) !== JSON.stringify(draft.files)) this.put({ ...mine, draft, body: { ...mine.body, files: draft.files } }); return; }
+    }
     this.put({ id: mine?.id ?? draft.id, key: mine?.key ?? draft.id, asked: true, draft, body: bodyOf(draft), unsaved: false, server: this.host.server(), at: draft.savedAt, mayHaveGone: draft.mayHaveGone ?? mine?.mayHaveGone ?? null });
   }
   /** The moment the list is asked for: what is saved, told or sent after it is newer than the list. */
@@ -146,5 +181,5 @@ export class Drafts {
     drafts.forEach((one) => this.told(one));
     return kept;
   }
-  clear() { this.timers.forEach((one) => clearTimeout(one)); this.timers.clear(); this.all.clear(); this.saving.clear(); this.last.clear(); }
+  clear() { this.timers.forEach((one) => clearTimeout(one)); this.timers.clear(); this.all.clear(); this.saving.clear(); this.last.clear(); this.troubled.clear(); this.loose.clear(); }
 }

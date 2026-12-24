@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from 'react';
 import type { Attachment, Group, Where } from '../../../shared/types.ts';
 import { Mail } from '../data/mail.ts';
+import { upload } from '../data/upload.ts';
 
 export type Overlay =
   | { kind: 'palette' } | { kind: 'help' } | { kind: 'details' } | { kind: 'menu' } | { kind: 'boxes' } | { kind: 'sign-out' }
@@ -56,7 +57,7 @@ system.addEventListener('change', () => theme(look.theme));
 
 export const mail = new Mail({
   // Looked up at each call: the stand-in puts itself in the way.
-  fetch: (...args) => window.fetch(...args), storage: localStorage, indexedDB: (() => { try { return window.indexedDB; } catch { return null; } })(), now: () => Date.now(), online: () => navigator.onLine,
+  fetch: (...args) => window.fetch(...args), upload, storage: localStorage, indexedDB: (() => { try { return window.indexedDB; } catch { return null; } })(), now: () => Date.now(), online: () => navigator.onLine,
 });
 /** One value out of the mail, under the same rule. */
 export const useMail = <T>(select: (m: Mail) => T): T => useSyncExternalStore(mail.subscribe, () => select(mail));

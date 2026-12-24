@@ -20,9 +20,13 @@ export type Ask<K extends Name> = {
   signal?: AbortSignal;
   /** Raw bytes in place of `in`, with their name. */
   file?: { name: string; bytes: Blob };
+  /** How much of the file has left. */
+  sent?: (bytes: number) => void;
 };
 export type Wire = {
   fetch: typeof fetch;
+  /** For files: `fetch` cannot say how much of them has left. */
+  upload?: (url: string, init: RequestInit, sent: (bytes: number) => void) => Promise<Response>;
   session: () => string | null;
   /** Every answer and every silence, so that one place knows how the line is. With the session it was asked with: that one can be over by now. */
   heard: (trouble: Trouble | null, session: string | null) => void;
@@ -46,7 +50,8 @@ export async function request<K extends Name>(wire: Wire, name: K, ask: Ask<K> =
   } else if (ask.in !== undefined) { headers['content-type'] = 'application/json'; body = JSON.stringify(ask.in); }
   const signals = [ask.signal, patience === null ? undefined : AbortSignal.timeout(patience)].filter((one) => one !== undefined);
   let answer: Response;
-  try { answer = await wire.fetch(url, { method, headers, body, signal: signals.length ? AbortSignal.any(signals) : undefined, cache: 'no-store' }); }
+  const init: RequestInit = { method, headers, body, signal: signals.length ? AbortSignal.any(signals) : undefined, cache: 'no-store' };
+  try { answer = await (ask.file && wire.upload ? wire.upload(url, init, ask.sent ?? (() => {})) : wire.fetch(url, init)); }
   catch (error) {
     if (ask.signal?.aborted) throw error;
     const trouble = new Trouble('offline', 'Email could not be reached.', 'Check your connection. It tries again by itself.');
@@ -61,7 +66,8 @@ export async function request<K extends Name>(wire: Wire, name: K, ask: Ask<K> =
 
 export async function call<K extends Name>(wire: Wire, name: K, ask: Ask<K> = {}): Promise<Out<K>> {
   const session = wire.session();
-  const answer = await request(wire, name, ask);
+  // A large file takes its time. `upload` itself notices when nothing moves any more.
+  const answer = await (ask.file ? request(wire, name, ask, null) : request(wire, name, ask));
   try { return await answer.json() as Out<K>; }
   catch { if (ask.signal?.aborted) throw ask.signal.reason; const trouble = new Trouble('offline', 'The answer was cut off.', 'It tries again by itself.'); wire.heard(trouble, session); throw trouble; }
 }

@@ -37,6 +37,10 @@ export class StandIn {
   slow: number;
   /** The next changing request is refused with these words. */
   refuseNext: { text: string; fix: string | null } | null = null;
+  /** Every file is refused with these words. */
+  refuseFile: { text: string; fix: string | null } | null = null;
+  /** A new file raises the number of its draft, as a server may do it. */
+  fileRaises = false;
   readonly now: () => number;
   /** The number of this server, and of its last event. */
   number = 1; n = 1000;
@@ -48,6 +52,8 @@ export class StandIn {
   private clock = 0;
   private threads = new Map<string, Held>();
   private drafts = new Map<string, Draft>();
+  /** The bytes of small pictures in drafts, to show them again. */
+  private pictures = new Map<string, string>();
   private outgoing = new Map<string, Outgoing>();
   private notes: Note[] = [];
   private links: DeftLink[] = [];
@@ -131,6 +137,9 @@ export class StandIn {
       links: this.links.filter((one) => one.thread === held.id).length, notes: this.notes.filter((one) => one.thread === held.id).length, version: held.version,
     };
   }
+  /** For tests: what the server holds, without asking it over the line. */
+  draftList(): Draft[] { return [...this.drafts.values()]; }
+  messageOf(out: string): Message | undefined { for (const held of this.threads.values()) { const one = held.messages.find((x) => x.outgoing?.id === out); if (one) return one; } return undefined; }
   private whole(held: Held): Thread { return { ...this.row(held), messages: held.messages.map(({ since: _, ...one }) => one) }; }
   private standsIn(row: ThreadRow, where: string) {
     if (where === 'starred') return row.starred && !row.places.every((one) => one === 'bin' || one === 'spam');
@@ -218,11 +227,13 @@ export class StandIn {
     aborted();
     if (this.offline) throw new TypeError('Failed to fetch');
     const headers = new Headers(init.headers), session = headers.get('authorization')?.replace('Bearer ', '') ?? null, server = headers.get('x-email-server'), method = init.method ?? 'GET';
-    const body = typeof init.body === 'string' ? init.body : init.body ? JSON.stringify({ size: (init.body as Blob).size, type: (init.body as Blob).type, name: decodeURIComponent(headers.get('x-file-name') ?? 'file') }) : null;
+    const file = init.body instanceof Blob ? init.body : null, body = typeof init.body === 'string' ? init.body : file ? JSON.stringify({ size: file.size, type: file.type, name: decodeURIComponent(headers.get('x-file-name') ?? 'file'), ...(file.type.startsWith('image/') && file.size < 400_000 ? { data: `data:${file.type};base64,${btoa(Array.from(new Uint8Array(await file.arrayBuffer()), (byte) => String.fromCharCode(byte)).join(''))}` } : {}) }) : null;
     this.heard.push({ line: `${method} ${url}`, server, body: body && JSON.parse(body) as unknown });
     try {
       const name = this.check(method, url, session, server);
       if (name === 'events') return this.open(Number(new URL(url, 'http://x').searchParams.get('after')), signal);
+      const kept = name === 'signed' && this.pictures.get(url.split('/').at(-1)!);
+      if (kept) return new Response(Uint8Array.from(atob(kept.split(',')[1]!), (one) => one.charCodeAt(0)), { headers: { 'content-type': kept.slice(5, kept.indexOf(';')) } });
       if (name === 'signed') return new Response(drawn(decodeURIComponent(url.split('/').at(-1)!)), { headers: { 'content-type': 'image/svg+xml' } });
       const answer = this.answer(method, url, body, session);
       if (method !== 'GET') this.options.note?.({ at: this.now(), method, url, body, session });
@@ -464,8 +475,17 @@ export class StandIn {
       this.outgoing.set(id!, next); this.tell({ is: 'outgoing', outgoing: next }); setTimeout(() => this.settleAll(), 20);
       return { outgoing: next };
     }),
-    addFile: ({ id }, _) => { const file = { id: this.id('file'), name: 'file', type: 'application/octet-stream', size: 0, inline: false }; this.drafts.get(id!)?.files.push(file); return file; },
-    draftFile: () => ({ show: null, save: 'data:text/plain,Stand-in', until: this.now() + 300_000 }),
+    addFile: ({ id }, given) => {
+      const { name, type, size, data } = given as unknown as { name: string; type: string; size: number; data?: string }, draft = this.drafts.get(id!), file = { id: this.id('file'), name, type: type || 'application/octet-stream', size, inline: false };
+      if (!draft) throw new Refuse(404, 'gone', 'This draft is not here any more.');
+      if (this.refuseFile) throw new Refuse(409, 'no-file', this.refuseFile.text, this.refuseFile.fix);
+      if (size > 25 * 1024 * 1024) throw new Refuse(413, 'too-large', `${name} is too big.`, 'Put it online and send a link.');
+      if (data) this.pictures.set(file.id, data);
+      draft.files = [...draft.files, file];
+      if (this.fileRaises) { draft.revision++; this.tell({ is: 'draft', draft: { ...draft } }); }
+      return file;
+    },
+    draftFile: ({ id, file }) => { const one = this.drafts.get(id!)?.files.find((x) => x.id === file); if (!one) throw new Refuse(404, 'gone', 'This file is not here any more.'); return { show: this.pictures.has(one.id) ? `/api/signed/${one.id}` : null, save: 'data:text/plain,Stand-in', until: this.now() + 300_000 }; },
 
     file: ({ id, file }) => { const one = this.message(id!).message.files.find((x) => x.id === file); if (!one) throw new Refuse(404, 'gone', 'This file is not here any more.'); return { show: one.type.startsWith('image/') ? photo(one.name) : null, save: `data:text/plain,${encodeURIComponent(`${one.name}\n\nA stand-in. There is no real file here.`)}`, until: this.now() + 300_000 }; },
     message: ({ id }) => { const { since: _, ...one } = this.message(id!).message; return one; },
