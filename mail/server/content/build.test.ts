@@ -129,11 +129,14 @@ test('a mail that is passed on has its files, and the person can take one out', 
 
 test('a mail inside a mail comes out as it went in', async () => {
   const inner = Buffer.from('From: a@a.example\r\nSubject: x\r\n\r\nHello\r\n'), wild = Buffer.from('From: a@a.example\nSubject: \xfc\n\nHello\n', 'latin1');
-  for (const bytes of [inner, wild]) {
+  // A bare line end at the very start or the very end has nothing beside it that shows it.
+  const [first, last] = [Buffer.concat([Buffer.from('\n'), inner]), Buffer.concat([inner, Buffer.from('\r')])];
+  for (const bytes of [inner, wild, first, last]) {
     const built = await buildMail(mail({ files: [file('m', 'old.eml', 'message/rfc822', bytes.length)] }, { files: [{ id: 'm', name: 'old.eml', type: 'message/rfc822', bytes }] }));
     safeForSmtp(built.wire);
     const back = readMail(built.wire);
     expect(readFile(built.wire, back.files[0]!.id)!.bytes.equals(bytes)).toBe(true);
+    expect(/Content-Type: message\/rfc822/.test(built.wire.toString('latin1'))).toBe(bytes === inner);
   }
 });
 

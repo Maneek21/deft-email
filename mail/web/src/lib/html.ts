@@ -22,7 +22,7 @@ export function clean(html: string): Clean {
       continue;
     }
     const marker = el.dataset.file ?? el.dataset.picture;
-    if (marker || !el.getAttribute('src')?.startsWith('data:')) el.removeAttribute('src');
+    if (marker || !/^data:/i.test(el.getAttribute('src') ?? '')) el.removeAttribute('src');
     const width = el.getAttribute('width') ?? '', wide = parseInt(width, 10), high = parseInt(el.getAttribute('height') ?? '', 10);
     if (!marker || !(wide > 2) || width.includes('%')) continue;
     // Room for a picture that is still on its way, so that nothing jumps.
@@ -54,4 +54,4 @@ export function prepare(frame: HTMLIFrameElement, ours: boolean, dark: boolean, 
   return { doc, page: doc.getElementById('mail')! };
 }
 /** Puts an address where a marker was. */
-export const fillIn = (doc: Document, kind: Kind, id: string, address: string) => fillPlace(doc, kind, id, new URL(address, location.href).href);
+export const fillIn = (doc: Document, kind: Kind, id: string, address: string, at?: HTMLElement) => fillPlace(doc, kind, id, new URL(address, location.href).href, at);

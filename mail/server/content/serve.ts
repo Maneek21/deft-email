@@ -66,7 +66,7 @@ export async function wholeMessage(deps: Needs, id: string): Promise<Message> {
   const message = file.message(id);
   if (!message) throw notFound();
   const view = file.part<View>(id, 'view');
-  if (message.whole && view?.form === FORM) return messageFor(deps, message);
+  if (message.whole && view?.form === FORM) return messageFor(deps, message, view);
   const mailbox = mailboxOf(id), options = readOptionsFor(deps, mailbox);
   if (!message.whole) {
     const [remote] = await atProvider(deps, mailbox, (provider, signal) => provider.get([message.ref], signal));
@@ -78,16 +78,21 @@ export async function wholeMessage(deps: Needs, id: string): Promise<Message> {
     file.put([{ remote, read }], { filling: true });
   } else {
     try {
-      const { parts } = await readForStoreApart({ raw: await rawOf(deps, message), headers: null }, options);
+      const { parts, files } = await readForStoreApart({ raw: await rawOf(deps, message), headers: null }, options);
       for (const [name, value] of Object.entries(parts)) file.setPart(id, name, value);
-    } catch (error) { if (!(error instanceof Refusal) || !view) throw error; }
+      if (JSON.stringify(files) !== JSON.stringify(message.files)) {
+        // The store takes the head of a mail once, when it comes in. Its files are found by the reader, so they change with it.
+        file.db.prepare("UPDATE messages SET head = json_set(head, '$.files', json(?)) WHERE name = ?").run(JSON.stringify(files), id);
+        file.refresh([message.thread]);
+      }
+      // It cannot be had right now: then it is shown as it is here, and read again the next time.
+    } catch (error) { if (!view) throw error; }
   }
   return messageFor(deps, file.message(id) ?? message);
 }
 
 /** The same without waiting: what is here now. For lists of messages, by whoever serves threads. */
-export function messageFor(deps: Pick<Deps, 'store'>, message: StoredMessage): Message {
-  const view = deps.store.mail(mailboxOf(message.id)).part<View>(message.id, 'view');
+export function messageFor(deps: Pick<Deps, 'store'>, message: StoredMessage, view = deps.store.mail(mailboxOf(message.id)).part<View>(message.id, 'view')): Message {
   const { outgoing, draftedBy } = message.mine ? sentByUs(deps, message) : { outgoing: null, draftedBy: null };
   return {
     id: message.id, thread: message.thread, place: message.place, unread: message.unread, from: message.from, to: message.to, cc: message.cc, bcc: message.bcc, replyTo: message.replyTo, at: message.at,

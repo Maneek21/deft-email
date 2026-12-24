@@ -197,7 +197,7 @@ function asPart(file: FileBytes): MailComposerAttachment {
   const content = Buffer.from(file.bytes.buffer, file.bytes.byteOffset, file.bytes.byteLength);
   let type = typeOf(file.name, file.type, content);
   // A mail inside a mail may not be packed. When its lines are not safe as they are, it goes as a plain file, and no letter of it changes.
-  const whole = type === 'message/rfc822' && /^[\x01-\x7f]*$/.test(content.toString('latin1')) && !/[^\r]\n|\r[^\n]|(?:^|[\r\n])[^\r\n]{999}/.test(content.toString('latin1'));
+  const whole = type === 'message/rfc822' && /^[\x01-\x7f]*$/.test(content.toString('latin1')) && !/(?:^|[^\r])\n|\r(?:[^\n]|$)|(?:^|[\r\n])[^\r\n]{999}/.test(content.toString('latin1'));
   if (type.startsWith('message/') && !whole) type = 'application/octet-stream';
   if (type.startsWith('multipart/')) type = 'application/octet-stream';
   return { filename: safeName(file.name, type), content, contentType: type, contentDisposition: 'attachment', ...(whole ? { contentTransferEncoding: '7bit' } : {}) };

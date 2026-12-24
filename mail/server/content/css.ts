@@ -156,10 +156,11 @@ export function cleanSheet(css: string, picture: Picture, nested = false): strin
     const inside = text.slice(open + 1, close);
     at = close + 1;
     if (head.startsWith('@')) {
-      const media = /^@media\s+([\w\s():,.<>=/-]{1,500})$/i.exec(head);
-      if (!media || nested || /prefers-|[<]/i.test(media[1]!)) continue;
+      // A question about the height of the window has no good answer: the frame grows with its mail, and the two would push each other for ever.
+      const media = /^@media\s+([\w\s():,.<>=/-]{1,500})$/i.exec(head)?.[1]!.split(',').map((one) => one.trim()).filter((one) => one && !/prefers-|<|orientation|aspect-ratio|(?<!device-)\bheight|block-size|\d[sld]?v(?:h|b|min|max)\b/i.test(one)).join(', ');
+      if (!media || nested) continue;
       const rules = cleanSheet(inside, picture, true);
-      if (rules) out += `@media ${media[1]!.trim()}{${rules}}`;
+      if (rules) out += `@media ${media}{${rules}}`;
       continue;
     }
     if (inside.includes('{')) continue;

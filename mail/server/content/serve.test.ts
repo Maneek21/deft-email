@@ -128,6 +128,28 @@ test('a mail that an older reader read is read again', async () => {
   expect(file.part<View>(id, 'view')!.form).toBe(FORM);
 });
 
+test('its files are renewed too, and a whole thread looks at each of its mails', async () => {
+  const id = await arrive(mailFile('invite-request')), file = one.store.mail(box.id), thread = file.message(id)!.thread;
+  const older = () => {
+    file.setPart(id, 'view', { ...file.part<View>(id, 'view'), form: FORM - 1, html: 'old' });
+    file.db.prepare("UPDATE messages SET head = json_set(head, '$.files', json('[]')) WHERE name = ?").run(id);
+    file.refresh([thread]);
+    expect([file.message(id)!.files, file.row(thread)!.files]).toEqual([[], 0]);
+  };
+  older();
+  const { body } = await maya.ask('thread', { params: { id: thread } });
+  expect([body.messages[0].html.includes('You are invited.'), body.messages[0].files.map((one: { name: string }) => one.name), body.files]).toEqual([true, ['invite.ics'], 1]);
+  expect(file.part<View>(id, 'view')!.form).toBe(FORM);
+  older();
+  expect((await maya.ask('threadsById', { in: { ids: [thread] } })).body.threads[0].messages[0].files).toHaveLength(1);
+  // A mail that cannot be had now is shown as it is here.
+  older();
+  file.db.prepare("DELETE FROM bodies WHERE part = 'raw' AND message = (SELECT id FROM messages WHERE name = ?)").run(id);
+  box.box.behaviour.signedOut = true;
+  expect((await maya.ask('thread', { params: { id: thread } })).body.messages[0].html).toBe('old');
+  box.box.behaviour.signedOut = false;
+});
+
 test('a large mail keeps no bytes here: its file comes from the provider, once for many questions', async () => {
   const big = Buffer.alloc(400_000, 'abc '), me = { name: 'Pat', email: 'pat@a.example' };
   const built = await buildMail({ draft: { mode: 'new', to: [{ name: '', email: 'maya@studio.example' }], cc: [], bcc: [], subject: 'Big', html: '<p>See</p>', files: [{ id: 'a', name: 'a.txt', type: 'text/plain', size: big.length, inline: false }], signature: false }, from: me, messageId: messageIdFor('big', me.email), operation: 'big', draftId: 'd', date: Date.now(), files: [{ id: 'a', name: 'a.txt', type: 'text/plain', bytes: big }] });

@@ -182,7 +182,7 @@ export class Cleaner {
     const from = /^(https?:)?\/\//i.test(src);
     if (from && (isHidden(looks) || node.attrs.hidden !== undefined || (small(size('width')) && small(size('height'))))) return;
     let marker: string | null = null;
-    if (/^data:/i.test(src)) marker = /^data:image\/(png|jpe?g|gif|webp|bmp);base64,[a-z0-9+/=\s]+$/i.test(src) ? src.replace(/\s+/g, '') : null;
+    if (/^data:/i.test(src)) { const [, kind, bytes] = /^data:image\/(png|jpe?g|gif|webp|bmp);base64,([a-z0-9+/=\s]+)$/i.exec(src) ?? []; marker = kind && bytes ? `data:image/${kind.toLowerCase()};base64,${bytes.replace(/\s+/g, '')}` : null; }
     else if (src) marker = this.picture(src);
     let open = '<img';
     if (marker) open += ` src="${escapeHtml(marker)}"`;

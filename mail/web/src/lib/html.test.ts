@@ -21,6 +21,11 @@ test('markers wait, in pictures and in looks', () => {
   expect(text).toContain('var(--mail-picture-2,none)');
   expect(text).not.toContain('src=');
 });
+test('a name of a file among the words hides no file, and a picture in the text stays', () => {
+  expect(clean('<p>See url(mail-file:f-1)</p>').files).toEqual([]);
+  expect(html('<p>See url(mail-file:f-1)</p>')).toContain('See url(mail-file:f-1)');
+  expect(html('<img src="DATA:image/png;base64,iVBORw0KGgo=">')).toMatch(/src="data:image\/png/i);
+});
 test('a mail without looks of its own takes ours', () => {
   expect(clean('<p>Hello <b>there</b></p>').plain).toBe('always');
   expect(clean('<p style="color:#1f497d">Hello</p>').plain).toBe('light');

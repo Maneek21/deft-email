@@ -45,15 +45,18 @@ export type Kind = 'file' | 'picture';
 const ID = /^[\w.-]+$/;
 /** The name under which a picture in a look waits for its address. */
 const waiting = (kind: string, id: string) => `--mail-${kind}-${id.replace(/\W/g, '_')}`;
+/** A style with everything in it, or one tag. */
+const TAGS = /<style[^]*?<\/style>|<(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
 /**
  * Makes cleaned HTML ready for the page: a marker becomes a place that waits for its address (`fillIn`) and is nothing until then,
  * and a word of forty letters and more, mostly an address, gets places where it may be broken. Without them one word makes the whole mail wide.
  */
 export function ready(html: string): { html: string; /** The mail's own pictures that are shown in it. */ files: string[] } {
   const files = new Set<string>(), note = (kind: string, id: string) => { if (kind === 'file') files.add(id); };
-  const marked = html
-    .replace(/\ssrc="mail-(file|picture):([\w.-]+)"/g, (_all, kind: string, id: string) => { note(kind, id); return ` data-${kind}="${id}"`; })
-    .replace(/url\(\s*(?:&quot;|["'])?mail-(file|picture):([\w.-]+)(?:&quot;|["'])?\s*\)/g, (_all, kind: string, id: string) => { note(kind, id); return `var(${waiting(kind, id)},none)`; });
+  const looks = (css: string) => css.replace(/url\(\s*(?:&quot;|["'])?mail-(file|picture):([\w.-]+)(?:&quot;|["'])?\s*\)/g, (_all, kind: string, id: string) => { note(kind, id); return `var(${waiting(kind, id)},none)`; });
+  // Only in a tag and in a style. A person can write such words too, and they would hide a file from the list.
+  const marked = html.replace(TAGS, (piece) => /^<style/i.test(piece) ? looks(piece) : piece
+    .replace(/\ssrc="mail-(file|picture):([\w.-]+)"/g, (_all, kind: string, id: string) => { note(kind, id); return ` data-${kind}="${id}"`; }).replace(/\sstyle="[^"]*"/g, looks));
   return { html: breakLongWords(withoutSets(marked)), files: [...files] };
 }
 /**
@@ -116,12 +119,12 @@ type Doc = {
   getElementById(id: string): (Styled & { getBoundingClientRect(): { height: number } }) | null;
   querySelectorAll(what: string): Iterable<unknown>;
 };
-/** Puts an address where a marker was. Anything but a plain address is not taken. */
-export function fillIn(doc: Doc, kind: Kind, id: string, address: string): void {
+/** Puts an address where a marker was. Anything but a plain address is not taken. `at`: the element whose looks wait for it, when the page holds more than one mail. */
+export function fillIn(doc: Doc, kind: Kind, id: string, address: string, at: Styled = doc.documentElement): void {
   const url = safeAddress(address);
   if (!url || !ID.test(id)) return;
   for (const img of doc.querySelectorAll(`img[data-${kind}="${id}"]`) as Iterable<{ src: string }>) img.src = url;
-  doc.documentElement.style.setProperty(waiting(kind, id), `url("${url}")`);
+  at.style.setProperty(waiting(kind, id), `url("${url}")`);
 }
 /**
  * Fits the mail into its frame and says how high the frame has to be. A mail made for a wide screen is drawn smaller, down to half; what is wider still can be moved sideways.

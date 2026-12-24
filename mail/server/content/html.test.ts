@@ -4,7 +4,7 @@ import createPurify from 'dompurify';
 // @ts-expect-error jsdom brings no types, and the package file is not ours.
 import { JSDOM } from 'jsdom';
 import { describe, expect, test } from 'vitest';
-import { CLEAN_AGAIN, coloursOf, messagePage } from '../../shared/message-page.ts';
+import { CLEAN_AGAIN, coloursOf, messagePage, ready } from '../../shared/message-page.ts';
 import { cleanLooks, cleanSheet, looksText } from './css.ts';
 import { Cleaner, elsewhere, linkAddress } from './html.ts';
 import { readMail } from './read.ts';
@@ -91,6 +91,27 @@ test('styles: what stays and what goes', () => {
   expect(one('mso-hide:all;color:red;;:;x;font-size')).toBe('color:red');
   expect(cleanSheet('a{color:red}@media screen and (max-width:600px){.b,.c > td{width:100%}}@media (prefers-color-scheme:dark){a{color:#fff}}@keyframes x{from{top:0}}.d{', () => null)).toBe('a{color:red}@media screen and (max-width:600px){.b,.c > td{width:100%}}');
   expect(cleanSheet('a{color:red}}}} b{color:blue} c{color:"</style>"} [x="]{}"]{color:green}', () => null)).not.toMatch(/</);
+});
+
+test('a sheet cannot ask how high its window is: the frame grows with its mail, and the two would push each other for ever', () => {
+  const sheet = (query: string) => cleanSheet(`@media ${query}{a{color:red}}`, () => null);
+  for (const query of ['(min-height:500px)', 'screen and (max-height: 9999px)', '(height > 400px)', '(orientation:portrait)', '(min-aspect-ratio:1/1)', '(aspect-ratio:1)', '(MIN-HEIGHT:1px)', '(max-width:50vh)', '(min-width:10dvmax)', '(min-block-size:1px)', 'not all and (min-height:1px)']) expect([query, sheet(query)]).toEqual([query, '']);
+  for (const query of ['(max-width:600px)', 'only screen and (min-device-height:600px) and (max-device-height:900px)', 'print', '(min-width:20em)', '(-webkit-min-device-pixel-ratio:2)']) expect([query, sheet(query)]).toEqual([query, `@media ${query}{a{color:red}}`]);
+  // Of several the harmless ones stay.
+  expect(sheet('(max-width:600px), (orientation:portrait)')).toBe('@media (max-width:600px){a{color:red}}');
+});
+
+test('a picture in the text counts however its address is spelled', () => {
+  expect(body('<img src="DATA:image/PNG;base64,iVBORw0KGgo=">')).toBe('<img src="data:image/png;base64,iVBORw0KGgo=" alt="">');
+  expect(body('<img src="Data:image/svg+xml;base64,AA">')).toBe('<img alt="">');
+});
+
+test('only markers in tags and styles wait for an address, words are left alone', () => {
+  const words = '<p title="url(mail-file:a) src=&quot;mail-file:a&quot;">See url(mail-file:b) and src=&quot;mail-file:c&quot;, or data-file</p>';
+  expect(ready(words)).toEqual({ html: words, files: [] });
+  const marked = ready('<style>.x{background:url(mail-file:s)}</style><img alt="url(mail-file:a)" src="mail-file:i"><td style="color:red;background:url(&quot;mail-file:t&quot;)">url(mail-file:b)</td>');
+  expect(marked.files.sort()).toEqual(['i', 's', 't']);
+  expect(marked.html).toBe('<style>.x{background:var(--mail-file-s,none)}</style><img alt="url(mail-file:a)" data-file="i"><td style="color:red;background:var(--mail-file-t,none)">url(mail-file:b)</td>');
 });
 
 test('links', () => {
