@@ -1,6 +1,6 @@
 /**
  * The whole way once more, with real mail servers: Dovecot and Postfix on this machine. Maya connects the mailbox with its password, over the same route as the setup screen.
- * They want to start as root and must be installed; without them this is left out and says so. With REAL_SERVERS=1 it fails instead.
+ * They want to start as root and must be installed; without them this is left out and says so.
  */
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -13,7 +13,7 @@ import { rig, until, type Rig } from '../help/server.ts';
 import { FIRST, journey, SUBJECT, type Outside } from './journey.ts';
 import { expect, test } from './site.ts';
 
-test.skip(!realServers && !process.env.REAL_SERVERS, 'Dovecot and Postfix are not installed, or this is not root');
+test.skip(!realServers, 'Dovecot and Postfix are not installed, or this is not root');
 const PLACES: Record<string, Place> = { INBOX: 'inbox', Sent: 'sent', Archive: 'archive', Junk: 'spam', Trash: 'bin' };
 
 let one: Rig, mail: Mail, sink: FakeSmtp, other: ImapFlow;

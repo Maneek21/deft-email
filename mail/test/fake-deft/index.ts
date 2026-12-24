@@ -31,6 +31,14 @@ const sha = (text: string, as: 'hex' | 'base64url' = 'hex') => createHash('sha25
 const text = (value: unknown, isError = false) => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) }], isError });
 const slugify = (value: string) => value.toLowerCase().replace(/[^a-z0-9\s-]/g, '').trim().replace(/\s+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
 
+/** The person agrees on the page of Deft. Gives the address the browser is sent back to. */
+export async function agree(consent: string, as: string): Promise<URL> {
+  const asked = new URL(consent);
+  const answer = await fetch(`${asked.origin}/api/oauth/authorize`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...Object.fromEntries(asked.searchParams), as }) });
+  const body = await answer.json() as { redirect_to?: string; error?: string };
+  if (!body.redirect_to) throw new Error(`Deft did not agree: ${body.error}`);
+  return new URL(body.redirect_to);
+}
 export async function startFakeDeft(options: { port?: number; now?: () => number; emailUrl?: string } = {}) {
   const now = options.now ?? Date.now;
   const people = PEOPLE.map((one) => ({ ...one }));
@@ -301,13 +309,7 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
   const must = (id: string) => { const one = people.find((person) => person.id === id); if (!one) throw new Error(`no such person: ${id}`); return one; };
   return {
     url, people, calls, behaviour, tasks, pages, documents, events, files, grants,
-    /** The person agrees on the page of Deft. Gives the address the browser is sent back to. */
-    async agree(consent: string, as: string): Promise<URL> {
-      const answer = await fetch(`${url}/api/oauth/authorize`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...Object.fromEntries(new URL(consent).searchParams), as }) });
-      const body = await answer.json() as { redirect_to?: string; error?: string };
-      if (!body.redirect_to) throw new Error(`Deft did not agree: ${body.error}`);
-      return new URL(body.redirect_to);
-    },
+    agree,
     /** The owner takes a person out of the workspace, or lets them in again. */
     remove(id: string) { must(id).active = false; }, letIn(id: string) { must(id).active = true; },
     /** The person disconnects Email in the settings of Deft. */

@@ -7,8 +7,9 @@ import { join } from 'node:path';
 import type { Lookup, Net } from '../net.ts';
 
 const has = (program: string) => spawnSync('sh', ['-c', `command -v ${program}`]).status === 0;
-/** The real servers want to start as root, and must be installed. Without them those tests are left out, and say so. */
+/** The real servers want to start as root, and must be installed. Without them those tests are left out, and say so. With REAL_SERVERS=1 (CI) they fail instead. */
 export const realServers = process.getuid?.() === 0 && has('dovecot') && has('postfix') && has('openssl');
+if (process.env.REAL_SERVERS && !realServers) throw new Error('REAL_SERVERS is set, but Dovecot and Postfix are not installed, or this is not root');
 
 export const HOST = 'mail.example';
 export const lookup: Lookup = async (host) => {
