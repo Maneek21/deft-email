@@ -22,7 +22,7 @@ export type Asked = { name: string; args: unknown[] };
 export type Told = { value: unknown } | { gone: string };
 
 export type World = Awaited<ReturnType<typeof world>>;
-export async function world(chance: ReturnType<typeof dice>, now: () => number, options: { filesSent: boolean; faults: number }) {
+export async function world(chance: ReturnType<typeof dice>, now: () => number, options: { filesSent: boolean; faults: number; /** What was taken, for whoever keeps a trace. */ heard?: (subject: string, words: string) => void }) {
   /** The truth: how often each person got each mail. By the subject, which stays the same for one mail a person wrote, and by the operation. */
   const got = new Map<string, Map<string, number>>(), byOperation = new Map<string, { people: Set<string>; at: number; times: number; words: string }>();
   /** Lines that broke at a moment that leaves the sender in doubt, by the operation. */
@@ -109,6 +109,7 @@ export async function world(chance: ReturnType<typeof dice>, now: () => number, 
         const one = got.get(subject) ?? new Map<string, number>();
         for (const person of people) one.set(person, (one.get(person) ?? 0) + 1);
         got.set(subject, one);
+        options.heard?.(subject, `TAKEN ${operation} for ${people.map((person) => person.split('@')[0]).join(' ')}${fault ? `, and the line: ${fault}` : ''}`);
         const before = byOperation.get(operation);
         byOperation.set(operation, { people: new Set([...before?.people ?? [], ...people]), at: before?.at ?? performance.now(), times: (before?.times ?? 0) + 1, words: /W\d+-\d+-/.exec(raw.toString('latin1'))?.[0] ?? '' });
         if (options.filesSent) file(raw);

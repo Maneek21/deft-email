@@ -9,7 +9,7 @@ import { SignedOut, SlowDown, type FrozenMail, type MailProvider, type SendResul
 import { readKept, sweepFiles } from '../store/files.ts';
 import { showAnswer } from './answers.ts';
 import { tellDraft } from './drafts.ts';
-import { startLooking } from './look.ts';
+import { BY_WORD, startLooking } from './look.ts';
 import { outgoingRow, peopleOf, QUIETLY, tellOutgoing, type OutgoingRow } from './outgoing.ts';
 
 const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
@@ -192,6 +192,8 @@ async function file(deps: Deps, row: OutgoingRow): Promise<void> {
   try {
     await deps.auth.check(deps.store.mailbox(row.mailbox)!.person, 'work');
     const provider = deps.providers.of(row.mailbox), mail = await frozen(deps, row);
+    // Nobody but the person says that this one went. Its copy carries that along, so that it is never taken for the word of the mail server (look.ts).
+    if (mail && peopleOf(deps, row.id).some((one) => one.state === 'unsure' || one.state === 'waiting')) mail.copy = Buffer.concat([Buffer.from(`${BY_WORD}: person\r\n`), mail.copy]);
     done.run(mail ? 'filed' : 'failed', mail && provider.fileCopy ? await provider.fileCopy(mail, deps.stopping) : row.copy_ref, null, row.id);
     deps.inside.emit('check', row.mailbox);
   } catch (error) {

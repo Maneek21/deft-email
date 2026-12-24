@@ -360,6 +360,27 @@ test('the database itself: the people with a clear no are offered again only onc
 });
 
 describe('after a restore', () => {
+  test('the word of the person is not taken for the word of the mail server', async () => {
+    const place = folder(), backups = join(place.path, 'backups');
+    mkdirSync(backups);
+    it = await start('folders', { rig: { path: place.path, config: { backups } } });
+    it.box.behaviour.loseSendAnswer = true;
+    const { id } = (await it.send(await it.draft())).body;
+    it.go();
+    await it.state(id, 'unsure');
+    await it.one.deps.backup.run();
+    // The person says that it went, so a copy of it is put into Sent. Then the disk is lost, and the question is open again.
+    await it.settle(id, 'it-went');
+    await until(() => it.box.mails('sent').length === 1);
+    expect(Buffer.from(it.box.mails('sent')[0]!.raw).toString()).toMatch(/^X-Deft-Mail-Said: person\r\n/);
+    await it.one.restart(() => restore(filesIn(place.path), newest(backups), () => {}));
+    const maya = await it.one.signIn('u_maya', it.one.page()), looks = () => (it.box.calls.findSent ?? 0) + (it.box.calls.raw ?? 0), before = looks();
+    for (let round = 0; round < 5; round++) { it.go(6000); await quiet(30); }
+    expect(looks()).toBeGreaterThan(before);
+    expect((await maya.ask('outgoing')).body.outgoing).toMatchObject([{ id, state: 'unsure', people: [{ is: 'unsure' }] }]);
+    await it.one.running.stop();
+    place.remove();
+  });
   test('nothing goes by itself, and what lies in Sent is said for certain', async () => {
     const place = folder(), backups = join(place.path, 'backups');
     mkdirSync(backups);

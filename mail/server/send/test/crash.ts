@@ -36,15 +36,17 @@ export type Result = {
   doubles: number; wrong: string[]; unsureWithoutFault: string[]; mostUnsurePerKill: number;
   unsure: { byKill: number; byLine: number }; found: number; faults: Record<string, number>; did: Record<string, number>;
 };
-export type Options = { operations: number; seed: number; /** How many people write at once. */ people?: number; /** The mean time between two kills. */ pause?: number; /** Nothing new is begun after this, when enough has happened. On a busy machine it goes on a little, up to twice as long. */ seconds?: number; filesSent?: boolean; say?: (line: string) => void };
+export type Options = { operations: number; seed: number; /** How many people write at once. */ people?: number; /** The mean time between two kills. */ pause?: number; /** How often a backup comes back after a kill, from 0 to 1. */ restores?: number; /** Nothing new is begun after this, when enough has happened. On a busy machine it goes on a little, up to twice as long. */ seconds?: number; filesSent?: boolean; say?: (line: string) => void };
 
-export async function run({ operations, seed, people = 24, pause = 1200, seconds = Infinity, filesSent = seed % 2 === 0, say = () => {} }: Options): Promise<Result> {
+export async function run({ operations, seed, people = 24, pause = 1200, restores = 0.09, seconds = Infinity, filesSent = seed % 2 === 0, say = () => {} }: Options): Promise<Result> {
   const chance = dice(seed), place = folder(), backups = join(place.path, 'backups'), zero = Date.now(), began = performance.now(), now = () => Math.round(zero + (Date.now() - zero) * SPEED);
   mkdirSync(backups);
-  const deft = await startFakeDeft({ now }), outside = await world(chance, now, { filesSent, faults: 0.2 });
+  const deft = await startFakeDeft({ now }), outside = await world(chance, now, { filesSent, faults: 0.2, heard: (subject, words) => note(subject, words) });
   const config: Config = { url: 'http://localhost:8790', deft: { url: deft.url, api: deft.url }, host: '127.0.0.1', port: await freePort(), ...filesIn(place.path), backups, google: null, microsoft: null, net: {} };
   const result: Result = { operations, presses: 0, mails: 0, people: 0, kills: 0, stops: 0, restores: 0, twins: 0, backups: 0, seconds: 0, doubles: 0, wrong: [], unsureWithoutFault: [], mostUnsurePerKill: 0, unsure: { byKill: 0, byLine: 0 }, found: 0, faults: outside.faults, did: {} };
-  const wrong = (words: string) => { if (result.wrong.length < 50 && !result.wrong.includes(words)) { result.wrong.push(words); say(`WRONG ${words}`); } }, did = (what: string) => add(result.did, what);
+  /** What happened to each mail, to be read when something is wrong with it. */
+  const trace = new Map<string, string[]>(), note = (subject: string, words: string) => { const all = trace.get(subject) ?? []; if (all.at(-1)?.split(' ms ')[1] !== words) all.push(`${Math.round(performance.now() - began)} ms ${words}`); trace.set(subject, all); };
+  const wrong = (words: string) => { if (result.wrong.length < 50 && !result.wrong.includes(words)) { result.wrong.push(words); say([`WRONG ${words}`, ...trace.get(/M\d+-\d+/.exec(words)?.[0] ?? '') ?? []].join('\n    ')); } }, did = (what: string) => add(result.did, what);
 
   // ── The server, and its end ───────────────────────────────────
   let child: ChildProcess | null = null, epoch = 0, births = 0;
@@ -104,6 +106,7 @@ export async function run({ operations, seed, people = 24, pause = 1200, seconds
   const STOPPED = 'The server stopped while this was going out.';
   const hold = (out: Outgoing, asked: number) => {
     seen.add(out.id);
+    note(out.subject, `says ${out.id} ${out.state} ${out.hold ?? ''} ${out.copy} ${out.people.map((one) => `${one.email.split('@')[0]}:${one.is}`).join(' ')} (${out.text ?? ''})`);
     const truth = outside.byOperation.get(out.id), has = (email: string) => truth?.people.has(email) ?? false;
     for (const one of out.people) {
       if (one.is === 'accepted' && !has(one.email)) wrong(`${out.subject} ${out.id}: says ${one.email} has it, and that is not true`);
@@ -154,7 +157,9 @@ export async function run({ operations, seed, people = 24, pause = 1200, seconds
     /** What was pressed and had no answer. It is pressed again exactly as it was, also with the old number of the server. */
     let open: { name: keyof Api; asking: Asking; done?: (answer: Answered) => void } | null = null, saved: { id: string; revision: number; epoch: number } | null = null;
     const press = async (name: keyof Api, asking: Asking, done?: (answer: Answered) => void) => {
-      const whole = { ...asking, server: asking.server ?? page.server }, answer = await ask(name, whole);
+      const whole = { ...asking, server: asking.server ?? page.server };
+      const answer = await ask(name, whole);
+      note(subject, `${name} ${JSON.stringify({ ...asking.params, ...(asking.in as object), html: undefined, mailbox: undefined })} → ${answer ? `${answer.status} ${answer.body.error?.code ?? ''}` : 'no answer'}`);
       if (!answer) { open = { name, asking: whole, ...(done ? { done } : {}) }; return null; }
       open = null;
       if (answer.body.error?.code === 'server-restored') { did('refused after a restore'); return null; }
@@ -280,7 +285,7 @@ export async function run({ operations, seed, people = 24, pause = 1200, seconds
     await kill();
     // A backup is a picture of an earlier moment. What went out since is not in it.
     const copies = readdirSync(backups).filter((name) => name.endsWith('.backup')).sort().slice(-4);
-    if (copies.length > 1 && chance.chance(0.09)) { epoch++; restore(config, join(backups, chance.one(copies)), () => {}, now()); result.restores++; }
+    if (copies.length > 1 && chance.chance(restores)) { epoch++; for (const subject of trace.keys()) note(subject, 'a backup came back'); restore(config, join(backups, chance.one(copies)), () => {}, now()); result.restores++; }
     await birth();
   }
   outside.calm();

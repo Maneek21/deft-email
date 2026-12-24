@@ -4,6 +4,7 @@
  */
 import type { Deps } from '../http.ts';
 import type { MailProvider } from '../providers/provider.ts';
+import { headerPart, headersOf } from '../store/names.ts';
 import type { DraftRow } from './drafts.ts';
 import { tellDraft } from './drafts.ts';
 import { LIES_IN_SENT, NOT_TO_WHOM, outgoingRow, tellOutgoing, type OutgoingRow } from './outgoing.ts';
@@ -12,6 +13,9 @@ const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 /** The copy of the provider can come late. After the last look the person is on their own. */
 const LOOKS = [0, 5 * SECOND, 30 * SECOND, 2 * MINUTE, 10 * MINUTE, HOUR, 6 * HOUR, DAY];
 
+/** In the head of a copy that we put into Sent because the person said that the mail went. */
+export const BY_WORD = 'X-Deft-Mail-Said';
+
 type Wanted = { id: string; mailbox: string; from: number; look(provider: MailProvider): Promise<boolean> };
 
 export function startLooking(deps: Deps): () => Promise<void> {
@@ -19,16 +23,19 @@ export function startLooking(deps: Deps): () => Promise<void> {
   let timer: NodeJS.Timeout | undefined, running: Promise<void> | null = null, again = false, over = false;
 
   const unsure = db.prepare("SELECT * FROM outgoing WHERE closed_at IS NULL AND (state = 'unsure' OR hold = 'restored') AND text IS NOT ?"), warned = db.prepare('SELECT * FROM drafts WHERE sent_at IS NULL AND may_have_gone IS NOT NULL AND may_have_gone <> ?');
+  /** What we put there ourselves on the word of the person proves nothing. After a restore it would come back as an answer of the mail server. */
+  const proof = async (provider: MailProvider, ref: string) => !provider.fileCopy || !headersOf(headerPart(await provider.raw(ref, stopping))).has(BY_WORD.toLowerCase());
   const wanted = (): Wanted[] => [
     ...(unsure.all(NOT_TO_WHOM) as OutgoingRow[]).map((row) => ({ id: row.id, mailbox: row.mailbox, from: row.made_at, look: async (provider: MailProvider) => {
       const here = store.mail(row.mailbox).byMessageId(row.message_id.replace(/[<>]/g, '')).find((one) => one.place === 'sent');
       const found = here ? { is: 'found' as const, ref: here.ref } : await provider.findSent({ operation: row.id, messageId: row.message_id }, row.made_at - DAY, stopping);
-      if (found.is === 'found') itWent(deps, row.id, found.ref);
-      return found.is === 'found';
+      if (found.is !== 'found' || !await proof(provider, found.ref)) return false;
+      itWent(deps, row.id, found.ref);
+      return true;
     } })),
     // After a restore: a draft that was sent since the backup. Its mail carries its name.
     ...(warned.all(LIES_IN_SENT) as DraftRow[]).map((row) => ({ id: row.id, mailbox: row.mailbox, from: row.started_at, look: async (provider: MailProvider) => {
-      const found = (await provider.findSent({ draft: row.id }, row.started_at - DAY, stopping)).is === 'found';
+      const sent = await provider.findSent({ draft: row.id }, row.started_at - DAY, stopping), found = sent.is === 'found' && await proof(provider, sent.ref);
       if (found && db.prepare('UPDATE drafts SET may_have_gone = ? WHERE id = ? AND sent_at IS NULL AND may_have_gone IS NOT NULL').run(LIES_IN_SENT, row.id).changes) tellDraft(deps, row.id);
       return found;
     } })),

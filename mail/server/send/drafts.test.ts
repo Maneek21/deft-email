@@ -99,6 +99,8 @@ describe('files', () => {
     expect((await it.addFile(draft, 'film.mov', new Uint8Array(27_000_000))).body.error).toMatchObject({ code: 'file-too-big', text: expect.stringContaining('25 MB') });
     expect((await it.addFile(draft, 'one.bin', new Uint8Array(15_000_000).fill(1))).status).toBe(200);
     expect((await it.addFile(draft, 'two.bin', new Uint8Array(15_000_000).fill(2))).body.error).toMatchObject({ code: 'files-too-big', fix: 'Take another file out, or send two mails.' });
+    // The large one again: its answer was lost, and it is there already.
+    expect([(await it.addFile(draft, 'one.bin', new Uint8Array(15_000_000).fill(1))).status, (await it.drafts())[0].files.length]).toEqual([200, 2]);
     // Nothing of the refused ones stays.
     expect(it.one.store.db.prepare('SELECT count(*) FROM draft_files').pluck().get()).toBe(2);
     expect((await it.addFile({ id: 'd_none' }, 'a.txt', 'a')).status).toBe(404);

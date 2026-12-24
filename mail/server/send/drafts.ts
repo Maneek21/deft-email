@@ -166,10 +166,11 @@ export async function putFile(deps: Deps, who: Who, id: string, given: { name: s
   const { db, now } = deps.store, mark = markOf(given.bytes);
   const row = () => { const one = draftRow(deps, id); if (!one || one.sent_at !== null) throw notFound(); return one; };
   const check = () => {
-    const { files } = bodyOf(row()), one = checkFile(given, files.reduce((sum, file) => sum + file.size, 0));
-    // The same file once more, because the answer was lost.
-    const same = filesOf(deps, id).find((file) => file.mark === mark && one.ok && file.name === one.name), there = same && files.find((file) => file.id === same.id);
+    const { files } = bodyOf(row()), alone = checkFile(given);
+    // The same file once more, because the answer was lost. It is in the draft already and takes no more room.
+    const same = filesOf(deps, id).find((file) => file.mark === mark && alone.ok && file.name === alone.name), there = same && files.find((file) => file.id === same.id);
     if (there) return there;
+    const one = checkFile(given, files.reduce((sum, file) => sum + file.size, 0));
     if (!one.ok) throw new Refusal(one.code === 'file-empty' ? 400 : 413, one.code, one.text, one.fix);
     return one;
   };
