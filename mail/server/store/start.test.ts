@@ -190,6 +190,58 @@ describe('the form of the files', () => {
   });
 });
 
+describe('after a stop that was not clean', () => {
+  let person: string, first: string, second: string;
+  const note = (store: Store, mailbox: string, key: string) => {
+    const { thread } = store.mail(mailbox).byRef('x')!;
+    store.db.prepare('INSERT INTO notes (id, mailbox, thread, person, key, text, at) VALUES (?, ?, ?, ?, ?, ?, 1)').run(key, mailbox, thread, person, key, 'x');
+    return thread;
+  };
+  const notes = (store: Store, mailbox: string) => { const file = store.mail(mailbox); return file.row(file.byRef('x')!.thread)!.notes; };
+  /** The server dies: nothing says that it has closed well. */
+  const die = (store: Store) => { store.close(); const { data, keyFile } = filesIn(place.path), db = openWorkspace(workspacePath(data), vault(Buffer.from(readFileSync(keyFile, 'utf8'), 'base64'))); db.prepare("DELETE FROM meta WHERE key = 'closed well'").run(); db.close(); };
+  beforeEach(() => {
+    const store = start();
+    person = addPerson(store);
+    [first, second] = [addMailbox(store, person), addMailbox(store, person)];
+    for (const mailbox of [first, second]) { store.mail(mailbox).put([newMail({ ref: 'x' })]); store.mail(mailbox).refresh([note(store, mailbox, `old ${mailbox}`)]); }
+    for (const mailbox of [first, second]) note(store, mailbox, `new ${mailbox}`);
+    die(store);
+  });
+
+  test('a mailbox nobody opened is still brought up to date at the start after that', () => {
+    const one = start();
+    expect(notes(one, first)).toBe(2);
+    one.close();
+    const two = start();
+    expect([notes(two, first), notes(two, second)]).toEqual([2, 2]);
+    two.close();
+    expect(start().meta('closed well')).toBeNull();
+  });
+  test('a start that fails does not lose it either', () => {
+    start().close();
+    const store = start();
+    expect([notes(store, first), notes(store, second)]).toEqual([2, 2]);
+  });
+  test('when the last thing somebody did to a thread was to take it away, its row learns that too', () => {
+    const store = start();
+    for (const mailbox of [first, second]) store.mail(mailbox);
+    store.db.exec('DELETE FROM notes');
+    die(store);
+    const again = start();
+    expect([notes(again, first), notes(again, second)]).toEqual([0, 0]);
+  });
+  test('a mailbox that is removed needs nothing any more', () => {
+    const store = start();
+    store.mail(first);
+    store.removeMailbox(second);
+    store.close();
+    const { data, keyFile } = filesIn(place.path), db = openWorkspace(workspacePath(data), vault(Buffer.from(readFileSync(keyFile, 'utf8'), 'base64')));
+    expect(db.prepare("SELECT value FROM meta WHERE key = 'closed well'").pluck().get()).toBe('1');
+    db.close();
+  });
+});
+
 describe('the database itself', () => {
   let store: Store, person: string, mailbox: string;
   beforeEach(() => { store = start(); person = addPerson(store); mailbox = addMailbox(store, person); });
