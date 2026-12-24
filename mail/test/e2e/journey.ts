@@ -144,4 +144,6 @@ export async function journey({ one, page, browser, outside, look = async () => 
   const { mailboxes } = (await one.page(await other.evaluate(() => (JSON.parse(localStorage.getItem('deft-email:session')!) as { session: string }).session)).ask('me')).body;
   expect(mailboxes.map((box: { email: string }) => box.email)).toEqual(['hanne@studio.example']);
   await others.close();
+  // The server is stopped next. A page that is still open would rightly complain about that.
+  await page.goto('about:blank');
 }
