@@ -7,7 +7,9 @@ import type { MailboxHealth } from '../../shared/types.ts';
 import { DeftAway } from '../auth/deft.ts';
 import { Refusal, type Deps } from '../http.ts';
 import { SignedOut, SlowDown, type MailProvider } from '../providers/provider.ts';
+import { FORM } from '../threads/signs.ts';
 import { nextToWake, wakeDue } from '../threads/snooze.ts';
+import { sort } from '../threads/sort.ts';
 import { fetchAll, look, put, tellNumbers, tellPages, type Here } from './changes.ts';
 import { fileOf, isDamaged, isSick, whole } from './file.ts';
 import { door } from './gate.ts';
@@ -130,7 +132,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     if (rung || Date.now() - lookedAt > CLOCK) { rung = false; await lookNow(here, filled()); }
   };
   /** The point from which changes count. It is taken before the first page, so that nothing falls between the two. */
-  const begin = async ({ file, provider, may }: Here) => { if (file.state('changes') === null) { await may(); file.setState('changes', (await provider.changes(null, signal)).state); lookedAt = Date.now(); } };
+  const begin = async ({ file, provider, may }: Here) => { if (file.state('changes') === null) { if (!file.refs().length) file.setState('signs', FORM); await may(); file.setState('changes', (await provider.changes(null, signal)).state); lookedAt = Date.now(); } };
   /** The mailbox from the newest backwards. It goes on where it was. */
   const fill = async (here: Here) => {
     const { file, provider } = here;
@@ -167,6 +169,20 @@ export function keep(deps: Deps, mailbox: string): Keeper {
       await between(here);
     }
   };
+  /** Mail that was read by older rules, or before there were any, gets its signs and its group anew. Once for each file and each set of rules. */
+  const renew = async (here: Here) => {
+    const { file } = here;
+    if (file.state<number>('signs') === FORM) return;
+    const next = file.db.prepare("SELECT m.id, m.thread FROM messages m LEFT JOIN core_signs s ON s.message = m.id WHERE m.id > ? AND (s.message IS NULL OR json_extract(s.signs, '$.form') <> ?) ORDER BY m.id LIMIT 25");
+    for (let last = 0; !signal.aborted;) {
+      const some = next.all(last, FORM) as { id: number; thread: string }[];
+      if (!some.length) { file.setState('signs', FORM); return; }
+      last = some.at(-1)!.id;
+      whole(deps, [mailbox], () => tellPages(deps, mailbox, sort(deps, mailbox, some.map((one) => one.thread))));
+      await new Promise<void>((done) => { setImmediate(done); });
+      if (deps.store.mail(mailbox) !== file) return;
+    }
+  };
   const watch = (provider: MailProvider) => {
     if (watching || !provider.watch) return;
     const began = Date.now();
@@ -201,6 +217,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     if (refused && store.now() - refused.since >= MINUTE) refused = null;
     health(refused ? { state: 'trouble', since: refused.since, text: refused.text, fix: 'It is shown as it is there. Try it again, or do it on the site of your mail provider.', retryAt: null } : { state: 'live', checkedAt: store.now() }, news || loud);
     await deepen(here);
+    await renew(here);
     rest(here);
   };
   /** Until the next look, or sooner when something is to be told once more. */

@@ -1,7 +1,10 @@
-/** Looks in one mailbox file. The words come from the index, everything else from the mails themselves, the newest first and only as many as are asked for. */
+/**
+ * Looks in one mailbox file. The words come from the index, everything else from the mails themselves, the newest first and only as many as are asked for.
+ * Something that is rare in a large mailbox can take a while to find. Others have their turn meanwhile, and after `PATIENCE` it says how far it came, so that the page can ask on from there.
+ */
 import type { View } from '../content/index.ts';
 import type { Deps } from '../http.ts';
-import type { MailFile, StoredMessage } from '../store/mailbox.ts';
+import { total, type MailFile, type StoredMessage } from '../store/mailbox.ts';
 import { fileOf, sql } from '../sync/file.ts';
 import { ownOf } from '../threads/sort.ts';
 import type { Term } from './query.ts';
@@ -20,24 +23,31 @@ function match({ is, text, exact }: Of<'words' | 'from' | 'to' | 'cc' | 'subject
   return is === 'words' ? phrase : `${is === 'subject' ? 'subject' : 'people'} : ${phrase}`;
 }
 const SOME = 2000, STEP = 1000, HIDDEN = new Set(['spam', 'bin']);
+/** How long one search may look, and how long it holds the server without a pause. */
+export const PATIENCE = { ms: 2000 };
+const HOLD = 10;
+export type Found = { hits: Hit[]; /** Set when it stopped before the end for want of time: everything newer than this was looked at. */ until: Point | null };
 
 /** At most `limit` mails, one for each thread: the newest one that fits. `after`: go on behind this point. */
-export function find(deps: Pick<Deps, 'store'>, mailbox: string, terms: Term[], limit: number, after: Point | null): Hit[] {
+export async function find(deps: Pick<Deps, 'store'>, mailbox: string, terms: Term[], limit: number, after: Point | null): Promise<Found> {
   const file = fileOf(deps, mailbox), own = ownOf(deps, mailbox), words = terms.filter(isWords).filter((one) => !isMe(one) && tokens(one.text).length);
   const labels = new Map(terms.flatMap((one) => (one.is === 'label' ? [[one.name, labelIds(file, one.name)] as const] : [])));
-  if (terms.some((one) => one.is === 'label' && !one.not && !labels.get(one.name)!.length)) return [];
+  if (terms.some((one) => one.is === 'label' && !one.not && !labels.get(one.name)!.length)) return NOTHING;
   const ids = (query: string) => sql(file, 'SELECT rowid AS id FROM words WHERE words MATCH ?').all(query) as { id: number }[];
 
   // What must be there, and what must not. A field of an address is looked at once more below: the index has all people of a mail in one place.
-  const wanted = words.filter((one) => !one.not).map(match), here = wanted.length ? new Set(ids(wanted.join(' AND ')).map((one) => one.id)) : null;
-  if (here && !here.size) return [];
+  const wanted = words.filter((one) => !one.not).map(match), text = wanted.length ? new Set(ids(wanted.join(' AND ')).map((one) => one.id)) : null;
+  const open = terms.some((one) => one.is === 'place' && !one.not);
+  // A place or a label with few threads in it says quicker where to look than the time does.
+  const here = [text, ...terms.filter((one) => !one.not).map((one) => (one.is === 'place' && one.place !== 'anywhere' ? inList(file, [one.place]) : one.is === 'label' && !open ? inList(file, labels.get(one.name)!.map((id) => `label:${id}`)) : null))]
+    .filter((one) => one !== null).reduce<Set<number> | null>((all, one) => (all ? new Set([...all].filter((id) => one.has(id))) : one), null);
+  if (here && !here.size) return NOTHING;
   const not = new Set(words.filter((one) => one.not && (one.is === 'words' || one.is === 'subject')).flatMap((one) => ids(match(one)).map((it) => it.id)));
 
   const at = (is: 'before' | 'after', turned: 'before' | 'after') => terms.flatMap((one) => ((one.is === 'before' || one.is === 'after') && one.is === (one.not ? turned : is) ? [one.at] : []));
   const from = Math.max(0, ...at('after', 'before')), to = Math.min(Number.MAX_SAFE_INTEGER, ...at('before', 'after'));
-  const unread = terms.find((one) => one.is === 'unread'), starred = terms.find((one) => one.is === 'starred'), withFile = terms.find((one) => one.is === 'file'), places = terms.filter((one) => one.is === 'place');
-  const where = [...(unread ? [`unread = ${Number(unread.on !== unread.not)}`] : []), ...(starred ? [`starred = ${Number(!starred.not)}`] : []), ...(withFile ? [`json_array_length(head, '$.files') ${withFile.not ? '>= 0' : '> 0'}`] : [])].join(' AND ');
-  const open = places.some((one) => !one.not);
+  const unread = terms.find((one) => one.is === 'unread'), starred = terms.find((one) => one.is === 'starred'), withFile = terms.find((one) => one.is === 'file'), mine = terms.some((one) => one.is === 'from' && !one.not && isMe(one));
+  const where = [...(unread ? [`unread = ${Number(unread.on !== unread.not)}`] : []), ...(starred ? [`starred = ${Number(!starred.not)}`] : []), ...(withFile ? [`json_array_length(head, '$.files') ${withFile.not ? '>= 0' : '> 0'}`] : []), ...(mine ? ['mine = 1'] : [])].join(' AND ');
 
   const people = (message: StoredMessage, term: Of<'words' | 'from' | 'to' | 'cc' | 'subject'>): boolean => {
     const all = term.is === 'from' ? [message.from] : term.is === 'to' ? message.to : [...message.cc, ...message.bcc];
@@ -79,20 +89,31 @@ export function find(deps: Pick<Deps, 'store'>, mailbox: string, terms: Term[], 
     }
   };
   const behind = (one: { id: number; at: number }) => !after || one.at < after.at || (one.at === after.at && (mailbox > after.mailbox || (mailbox === after.mailbox && one.id > after.id)));
-  const seen = new Set<string>(), hits: Hit[] = [];
+  const seen = new Set<string>(), hits: Hit[] = [], began = performance.now();
+  let held = began;
   for (const step of steps()) {
     for (const one of step) {
       if (!allowed(one.id) || !behind(one)) continue;
+      const now = performance.now();
+      if (now - began > PATIENCE.ms) return { hits, until: { ...one, mailbox, id: one.id - 1 } };
+      if (now - held > HOLD) { await new Promise<void>((done) => { setImmediate(done); }); held = performance.now(); }
       const message = load(one.id);
       if (!message || seen.has(message.thread) || !fits(message)) continue;
       seen.add(message.thread);
       // On a later page: a newer mail of this thread was shown before.
       if (after && (sql(file, 'SELECT id, at FROM messages WHERE thread = ? AND at >= ?').all(message.thread, one.at) as { id: number; at: number }[]).some((other) => !behind(other) && allowed(other.id) && other.at >= from && other.at < to && fits(load(other.id)!))) continue;
       hits.push({ ...one, mailbox, message, text: shown(file, message, words.filter((term) => !term.not)) });
-      if (hits.length >= limit) return hits;
+      if (hits.length >= limit) return { hits, until: null };
     }
   }
-  return hits;
+  return { hits, until: null };
+}
+const NOTHING: Found = { hits: [], until: null };
+
+/** The mails of the threads in these lists, when they are few. Null means: too many to be of help. */
+function inList(file: MailFile, lists: string[]): Set<number> | null {
+  const few = lists.reduce((sum, list) => sum + total(file.counts(list)).count, 0) <= 5000;
+  return few ? new Set(lists.flatMap((list) => (sql(file, 'SELECT m.id FROM lists l JOIN messages m ON m.thread = l.thread WHERE l.list = ?').all(list) as { id: number }[]).map((one) => one.id))) : null;
 }
 
 /** The words around what was found. When that is only in the subject, a name or a file, the beginning of the mail, or the name of the file. */

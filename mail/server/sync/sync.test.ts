@@ -1,5 +1,5 @@
 /** A mailbox file stays like the mailbox at its provider, whatever the line does. Against both kinds of made-up mailbox. */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, writeFileSync, writeSync } from 'node:fs';
 import { afterEach, describe, expect, test } from 'vitest';
 import type { FakeOptions } from '../providers/fake/index.ts';
 import type { MailProvider } from '../providers/provider.ts';
@@ -220,6 +220,25 @@ describe.each(['labels', 'folders'] as const)('trouble in a mailbox with %s', (s
     expect(it.subjects('archive')).toEqual(['Mail 7']);
   });
 
+  test.each(['the sync', 'a page'] as const)('a file that breaks while the server runs is noticed by %s', async (first) => {
+    const it = await begin(style);
+    for (let i = 0; i < 300; i++) it.box.deliver({ subject: `Mail ${i}`, text: 'word '.repeat(400) + i, at: Date.now() - (400 - i) * 60_000 });
+    await one.live(it.id);
+    await act(it, 'Mail 5', { do: 'group', group: 'needs' });
+    await until(() => (one.store.db.prepare('SELECT count(*) FROM wishes').pluck().get() as number) === 0);
+    const { db } = it.file();
+    db.pragma('wal_checkpoint(TRUNCATE)');
+    const bytes = readFileSync(db.name), disk = openSync(db.name, 'r+');
+    for (let at = 2 * 4096; at < bytes.length; at += 4096) writeSync(disk, Buffer.alloc(500, 0xa5), 0, 500, at + 50);
+    closeSync(disk);
+    db.pragma('shrink_memory');
+    if (first === 'a page') expect((await it.maya.ask('threads', { in: { where: 'inbox' } })).status).toBe(200);
+    else { it.box.deliver({ subject: 'Comes in' }); one.deps.inside.emit('check', it.id); }
+    await until(() => one.lines.some((line) => line.includes('was damaged')), 'nobody noticed');
+    await until(() => one.store.mailbox(it.id)!.health.state === 'live' && same(it), 'it was not filled again');
+    expect(it.file().list({ list: 'inbox', group: 'needs', limit: 5 }).map((row) => row.subject)).toEqual(['Mail 5']);
+  });
+
   test('when it is asked to slow down it waits longer each time, and says so when that takes long', async () => {
     const it = await begin(style), at: number[] = [];
     it.box.deliver({ subject: 'Slow' });
@@ -331,4 +350,19 @@ test('nothing is asked of the provider while Deft does not say yes, and it goes 
   one.clock.ahead += 60_000;
   one.deps.inside.emit('check', it.id);
   await until(() => it.subjects('inbox').length === 2);
+});
+
+test('mail that was read by older rules gets its group and its people once more', async () => {
+  const it = await begin('labels');
+  it.box.deliver({ subject: 'Old rules', text: 'Hi Maya, which one do you want?' });
+  await one.live(it.id);
+  const [row] = it.file().list({ list: 'inbox', limit: 1 }), { db } = it.file();
+  expect(row!.group).toBe('needs');
+  // As a file looks that was filled before.
+  db.exec("DELETE FROM core_signs; UPDATE threads SET guess = NULL");
+  it.file().refresh([row!.id]);
+  it.file().setState('signs', 0);
+  expect([it.file().row(row!.id)!.group, db.prepare('SELECT sum(got) FROM core_people').pluck().get()]).toEqual(['rest', 0]);
+  one.deps.inside.emit('check', it.id);
+  await until(() => it.file().row(row!.id)!.group === 'needs' && db.prepare('SELECT sum(got) FROM core_people').pluck().get() === 1);
 });
