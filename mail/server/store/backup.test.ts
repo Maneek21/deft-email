@@ -120,7 +120,7 @@ describe('the drill', () => {
 
     // What people did is there again as soon as the mail is, and an old place in the stream begins again.
     one!.store.mail(mailbox).put([newMail({ ref: 'new', messageId: 'x@x.example' })], { filling: true });
-    expect(one!.store.mail(mailbox).row(thread)?.notes ?? 'no thread').not.toBe('no thread');
+    expect(one!.store.mail(mailbox).row(thread)?.notes).toBe(1);
     expect((await (await back.listen(event)).next())!.event.is).toBe('start-again');
     expect(one!.deps.backup.status().restoredAt).toBeGreaterThan(0);
     // Only the person can send it now, knowing what they do.

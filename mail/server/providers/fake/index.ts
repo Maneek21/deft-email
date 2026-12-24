@@ -135,14 +135,17 @@ export class FakeMailbox {
       const people = mail.to.map((email) => ({ email, is: behaviour.people[email] ?? 'accepted' as Verdict }));
       // `unsure` people got it here: that is the worse of the two cases, and the one a test must be able to see.
       const reached = people.filter((one) => one.is !== 'refused').map((one) => one.email);
+      let ref: Ref | null = null;
       if (reached.length) {
         this.went.push({ operation: mail.operation, draft: mail.draft, messageId: mail.messageId, to: reached, wire: mail.wire });
-        if (!folders && !behaviour.noSentCopy) this.deliver({ raw: mail.copy, place: 'sent', ...(mail.thread.threadRef ? { threadRef: mail.thread.threadRef } : {}) });
+        if (!folders && !behaviour.noSentCopy) ref = this.deliver({ raw: mail.copy, place: 'sent', ...(mail.thread.threadRef ? { threadRef: mail.thread.threadRef } : {}) });
       }
-      const ref = !folders && reached.length && !behaviour.noSentCopy ? this.#newest()[0]?.ref ?? null : null;
-      if (behaviour.loseSendAnswer) return { is: 'answered', ref: null, people: people.map(({ email }) => ({ email, is: 'unsure', text: 'The answer was lost.' })) };
-      return { is: 'answered', ref, people: people.map((one) => ({ ...one, text: one.is === 'accepted' ? null : one.is === 'refused' ? 'There is no such mailbox.' : 'The answer was lost.' })) };
+      if (behaviour.loseSendAnswer) return lost(mail);
+      return { is: 'answered', ref, people: people.map((one) => ({ ...one, text: one.is === 'accepted' ? null : one.is === 'refused' ? REFUSED : LOST })) };
     };
+    const REFUSED = 'There is no such mailbox.', LOST = 'The answer was lost.';
+    /** The line is cut after the body. The mail server has said its no to single people before that, and a no stays a no. */
+    const lost = (mail: FrozenMail): SendResult => ({ is: 'answered', ref: null, people: mail.to.map((email) => (behaviour.people[email] === 'refused' ? { email, is: 'refused', text: REFUSED } : { email, is: 'unsure', text: LOST })) });
     const inSent = (fits: (raw: Uint8Array) => boolean, since: number) => this.#newest().find((one) => one.place === 'sent' && one.at >= since && fits(one.raw));
 
     return {
@@ -193,7 +196,7 @@ export class FakeMailbox {
         catch (error) {
           if (error instanceof SignedOut || error instanceof SlowDown) throw error;
           // Cut before the body began to leave: certainly nothing went. After it: nobody knows.
-          return cut === 'after' ? { is: 'answered', ref: null, people: mail.to.map((email) => ({ email, is: 'unsure', text: 'The line was cut.' })) }
+          return cut === 'after' ? lost(mail)
             : { is: 'nothing-went', code: 'line', text: 'The mail server could not be reached.', fix: 'It is tried again by itself.', later: true };
         }
       },
@@ -216,7 +219,7 @@ export class FakeMailbox {
         const inside = this.#newest().filter((one) => one.labels.includes(ref));
         if (folders && inside.length) return { ok: false, text: `There are ${inside.length} mails in this folder.` };
         for (const one of inside) this.#change(one, { removeLabels: [ref] });
-        options.labels.splice(options.labels.findIndex((one) => one.ref === ref), 1);
+        options.labels.splice(0, Infinity, ...options.labels.filter((one) => one.ref !== ref));
         return { ok: true };
       }),
       search: (query, limit, signal) => call('search', signal, () => this.#newest().filter((one) => words(one.raw).includes(query.toLowerCase())).slice(0, limit).map((one) => one.ref)),
