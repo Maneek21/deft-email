@@ -9,7 +9,7 @@ export type Overlay =
   | { kind: 'files'; files: Attachment[]; at: number; message: string; thread: string }
   | { kind: 'leave-list'; message: string; thread: string; way: 'press' | 'mail' | 'page'; to: string; from: string }
   | { kind: 'task' | 'save'; id: string; text?: string };
-export type Toast = { id: number; text: string; fix?: string | null | undefined; undo?: (() => void) | undefined; action?: { label: string; run: () => void } | undefined; /** The actions it speaks of. When one is refused, the message goes. */ acts?: string[] };
+export type Toast = { id: number; text: string; fix?: string | null | undefined; undo?: (() => void) | undefined; action?: { label: string; run: () => void } | undefined; /** The actions it speaks of. When one is refused, the message goes. */ acts?: string[]; /** Counts down to this moment behind the text. */ until?: number };
 
 export type State = {
   where: Where; box: string | null; label: string | null;

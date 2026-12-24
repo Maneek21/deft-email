@@ -51,7 +51,7 @@ export function App() {
 
 function Home() {
   const phone = usePhone(), wide = useMedia('(min-width: 1181px)'), empty = useMail((m) => m.me !== null && m.me.mailboxes.length === 0);
-  const opened = useApp((s) => s.opened), current = useApp((s) => s.current), writing = useApp((s) => s.writing), rail = useApp((s) => s.rail), several = useApp((s) => s.selected.size > 1), known = useMail((m) => Boolean(current && m.book.row(current))), overlay = useApp((s) => s.overlay !== null), chosen = useApp((s) => s.setup);
+  const opened = useApp((s) => s.opened), current = useApp((s) => s.current), writing = useApp((s) => s.writing), rail = useApp((s) => s.rail), several = useApp((s) => s.selected.size > 1), known = useMail((m) => Boolean(current && m.book.row(current))), fresh = useMail((m) => writing !== null && !m.drafts.all.get(writing)?.body.thread), overlay = useApp((s) => s.overlay !== null), chosen = useApp((s) => s.setup);
   const setup = chosen ?? (empty ? 'connect' : null);
   useEffect(() => { addEventListener('keydown', onKey); return () => removeEventListener('keydown', onKey); }, []);
   useEffect(() => { idle(() => { void later.thread(); void later.overlays(); void later.rail(); }); }, []);
@@ -77,7 +77,7 @@ function Home() {
         {setup && (phone || empty) ? <Setup what={setup} /> : <>
           {(!phone || !opened) && <List />}
           {(!phone || opened) && <div className="reader">{setup ? <Setup what={setup} /> : <Suspense fallback={null}><Thread /></Suspense>}</div>}
-          {wide && rail && known && !several && !writing && !setup && <aside className="rail" aria-label="Details"><Suspense fallback={null}><Rail /></Suspense></aside>}
+          {wide && rail && known && !several && !fresh && !setup && <aside className="rail" aria-label="Details"><Suspense fallback={null}><Rail /></Suspense></aside>}
         </>}
         {phone && !writing && !(setup && !empty) && <BottomBar inThread={opened && Boolean(current)} />}
         {phone && setup && !empty && <button type="button" className="btn secondary setup-back" onClick={() => set({ setup: null, opened: false })}>Back to your mail</button>}

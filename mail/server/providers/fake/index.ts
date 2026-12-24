@@ -83,8 +83,10 @@ export class FakeMailbox {
     const at = mail.at ?? Date.now(), place = mail.place ?? 'inbox', me = { name: this.options.name, email: this.options.email }, other = { name: 'Ines Duarte', email: 'ines@northwind.example' };
     const raw = mail.raw ?? mime({ ...mail, at, from: mail.from ?? (place === 'sent' ? me : other), to: mail.to ?? [place === 'sent' ? other : me] });
     const key = this.#next++;
-    const root = /<([^>]+)>/.exec(header(raw, 'References') ?? header(raw, 'In-Reply-To') ?? header(raw, 'Message-ID') ?? '')?.[1] ?? String(key);
-    const kept: Kept = { key, ref: '', place, labels: mail.labels ?? [], unread: mail.unread ?? place !== 'sent', starred: mail.starred ?? false, at, raw, threadRef: mail.threadRef ?? `thread:${root}` };
+    // An answer goes to the thread of any mail it names, and otherwise the first name in it begins one.
+    const named = [...`${header(raw, 'References') ?? ''} ${header(raw, 'In-Reply-To') ?? ''}`.matchAll(/<([^>]+)>/g)].map((one) => one[1]!), root = named[0] ?? /<([^>]+)>/.exec(header(raw, 'Message-ID') ?? '')?.[1] ?? String(key);
+    const answered = named.length ? [...this.#mails.values()].find((one) => named.includes(header(one.raw, 'Message-ID')?.replace(/[<>]/g, '') ?? '')) : undefined;
+    const kept: Kept = { key, ref: '', place, labels: mail.labels ?? [], unread: mail.unread ?? place !== 'sent', starred: mail.starred ?? false, at, raw, threadRef: mail.threadRef ?? answered?.threadRef ?? `thread:${root}` };
     kept.ref = this.#refOf(kept);
     this.#mails.set(key, kept);
     this.#note(kept, 'new');

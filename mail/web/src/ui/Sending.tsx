@@ -1,11 +1,10 @@
 /** What a message of ours is doing on its way out, in words, with the one thing a person can do about it. */
 import { AlertCircle, Clock } from 'lucide-react';
 import type { Outgoing, SendState } from '../../../shared/types.ts';
-import { ask } from '../lib/actions.ts';
-import { mail, toast } from '../lib/store.ts';
+import { mail } from '../lib/store.ts';
 import { whenIn } from '../lib/time.ts';
 import { many } from '../lib/text.ts';
-import { openDraft } from '../write/index.tsx';
+import { openDraft, takeBack } from '../write/index.tsx';
 
 export const STATE: Record<SendState, { row: string; wrong?: boolean }> = {
   held: { row: 'Goes out in a moment' }, scheduled: { row: 'Goes out later' }, queued: { row: 'Waits to go out' }, sending: { row: 'Sending' }, accepted: { row: 'Sent' },
@@ -15,10 +14,6 @@ type Say = 'it-went' | 'send-again' | 'back-to-draft' | 'release';
 async function settle(out: Outgoing, say: Say) {
   const done = await mail.later({ name: 'settle', at: { id: out.id }, in: { key: crypto.randomUUID(), say } }, out.thread);
   if (done && 'draft' in done) { mail.drafts.told(done.draft); openDraft(done.draft.id); }
-}
-async function takeBack(out: Outgoing) {
-  const draft = await ask(mail.call('takeBack', { at: { id: out.id } }));
-  if (draft) { mail.drafts.told(draft); mail.outgoing.delete(out.id); mail.changed(); openDraft(draft.id); toast('Not sent. It is in Drafts.'); }
 }
 
 export function Sending({ out }: { out: Outgoing }) {
