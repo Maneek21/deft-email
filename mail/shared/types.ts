@@ -65,6 +65,8 @@ export type Attachment = z.infer<typeof Attachment>;
 export const Invite = z.object({
   uid: z.string(), title: z.string(), start: Time, end: Time, allDay: z.boolean(), place: z.string(), organiser: Address,
   method: z.enum(['request', 'cancel', 'reply', 'publish']), answer: z.enum(['yes', 'maybe', 'no']).nullable(),
+  /** How it repeats, in words: "Every week on Monday, until 3 March 2027". Null when it is once. `start` and `end` are the first time. */
+  repeats: z.string().nullable(),
 });
 export type Invite = z.infer<typeof Invite>;
 
@@ -86,7 +88,7 @@ export const Outgoing = z.object({
   /** Why it is `on-hold`. */
   hold: z.enum(['restored', 'late', 'newer-mail']).nullable(),
   /** An answer to an invitation and a mail to leave a list go the same way as any other mail. */
-  kind: z.enum(['mail', 'invite-answer', 'unsubscribe']), to: z.array(Address), subject: z.string(),
+  kind: z.enum(['mail', 'invite-answer', 'unsubscribe']), /** The people of its To line. `people` below has everyone. */ to: z.array(Address), subject: z.string(),
   /** When the hold ends, or when a scheduled one goes. */
   goesAt: Time, startedAt: Time.nullable(), settledAt: Time.nullable(),
   /** One answer for each person it goes to. Only `refused` ones can be offered again, and only the person can do it. All of them stay as they were answered. */
@@ -106,14 +108,21 @@ export const Message = z.object({
    */
   html: z.string(),
   /** The older mail quoted under it, cleaned, folded away by the page. */
-  quoted: z.string().nullable(), text: z.string(), files: z.array(Attachment), invite: Invite.nullable(),
+  quoted: z.string().nullable(),
+  /** The words of `html` without any looks. The older mail quoted under it is left out here too: it is only in `quoted`. */
+  text: z.string(), files: z.array(Attachment), invite: Invite.nullable(),
   /** How many pictures from outside it has. They are shown only when the person asks. */
   pictures: z.number().int(),
   /** A list a person can leave: by one press, by mail, or by a page. `to` is the mail address or the site it goes to; the page shows it before the person agrees. */
   unsubscribe: z.object({ way: z.enum(['press', 'mail', 'page']), to: z.string() }).nullable(),
   /** Set when something about the sender does not add up, in words for a person. */
   warning: z.string().nullable(),
-  mine: z.boolean(), draftedBy: z.string().nullable(), outgoing: Outgoing.nullable(),
+  mine: z.boolean(), draftedBy: z.string().nullable(),
+  /**
+   * Set on a mail of ours that this server sent or is about to send. An answer that is still on its way stands in its thread too, with place `sent`, before the mailbox has it.
+   * When its copy in Sent comes in, that one takes its place, under another id. Until then its files, pictures and source cannot be asked for by the message.
+   */
+  outgoing: Outgoing.nullable(),
 });
 export type Message = z.infer<typeof Message>;
 

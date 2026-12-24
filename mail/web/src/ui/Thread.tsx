@@ -1,5 +1,5 @@
 import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Archive, ArrowLeft, BookOpen, CalendarDays, Clock, CornerUpLeft, EllipsisVertical, FileText, Forward, Lock, MapPin, PanelRight, PenLine, ReplyAll, ShieldAlert, SquareCheck, Star, Trash2 } from 'lucide-react';
+import { Archive, ArrowLeft, BookOpen, CalendarDays, Clock, CornerUpLeft, EllipsisVertical, FileText, Forward, Lock, MapPin, PanelRight, PenLine, Repeat, ReplyAll, ShieldAlert, SquareCheck, Star, Trash2 } from 'lucide-react';
 import type { Address, Attachment, DeftLink, Invite, Message, Thread as ThreadType, ThreadRow } from '../../../shared/types.ts';
 import { answerInvite, archive, moveTo, toggleStar } from '../lib/actions.ts';
 import { askDefty, caps, command, runCommand, showDetails } from '../lib/commands.ts';
@@ -36,6 +36,7 @@ function InviteCard({ invite, message }: { invite: Invite; message: Message }) {
     <span className="invite-day" aria-hidden="true"><span>{monthShort(invite.start)}</span><strong>{new Date(invite.start).getDate()}</strong></span>
     <div className="grow"><p className="invite-title" data-off={invite.method === 'cancel' || undefined}>{invite.title}</p>
       <p><CalendarDays size={13} strokeWidth={1.5} aria-hidden="true" />{invite.allDay ? `${dayName(invite.start)}, all day` : `${dayName(invite.start)}, ${clock(invite.start)} to ${one ? '' : `${dayName(invite.end)}, `}${clock(invite.end)}`}</p>
+      {invite.repeats && <p><Repeat size={13} strokeWidth={1.5} aria-hidden="true" />{invite.repeats}</p>}
       {invite.place && <p><MapPin size={13} strokeWidth={1.5} aria-hidden="true" />{invite.place}</p>}
       <p className="quiet">From {nameOf(invite.organiser)}</p></div>
     {invite.method === 'cancel' ? <p className="invite-off">This was cancelled.</p> : invite.method === 'request' && <div className="segments" role="group" aria-label="Your answer">{([['yes', 'Yes'], ['maybe', 'Maybe'], ['no', 'No']] as const).map(([id, name]) => <button key={id} type="button" aria-pressed={answer === id} onClick={() => { if (answer !== id) answerInvite(message.thread, message, id); }}>{name}</button>)}</div>}

@@ -17,7 +17,7 @@ let count = 0;
 export const letter = (to: string[], size = 100): FrozenMail => {
   const operation = `op-${++count}`, head = `From: Ana <ana@home.example>\r\nTo: ${to[0]}\r\nSubject: Hello\r\nMessage-ID: <${operation}@home.example>\r\nX-Deft-Operation: ${operation}\r\n`;
   const body = `\r\n.starts with a dot\r\n${'line of text\r\n'.repeat(Math.ceil(size / 14))}`;
-  return { operation, draft: `draft-${count}`, messageId: `<${operation}@home.example>`, from: { name: 'Ana', email: 'ana@home.example' }, to, wire: Buffer.from(head + body), copy: Buffer.from(`${head}Bcc: ${to.at(-1)}\r\n${body}`), thread: { threadRef: null, answers: null } };
+  return { operation, draft: `draft-${count}`, messageId: `<${operation}@home.example>`, from: { name: 'Ana', email: 'ana@home.example' }, to, wire: Buffer.from(head + body), copy: Buffer.from(`${head}Bcc: ${to.at(-1)}\r\n${body}`), utf8: false, thread: { threadRef: null, answers: null } };
 };
 const ben = 'ben@far.example', cleo = 'cleo@far.example', dan = 'dan@far.example';
 const states = (result: SendResult) => result.is === 'answered' ? result.people.map((one) => one.is).join(' ') : `${result.is} ${result.code}${result.later ? ' later' : ''}`;
@@ -65,6 +65,20 @@ describe('sending', () => {
     expect(states(await send(letter([]), smtp(), never))).toBe('nothing-went nobody');
     for (const one of ['ben', 'ben@', 'b n@far.example', 'ben@far.example>\r\nRCPT TO:<eve@far.example']) expect(states(await send(letter([ben, one]), smtp(), never)), one).toBe('nothing-went bad-address');
     expect(fake.heard).toEqual([]);
+  });
+  it('sends an address in other letters only to a server that knows them', async () => {
+    const people = ['दीप्ति@far.example', ben], mail = { ...letter(people), utf8: true };
+    expect(states(await send(mail, smtp(), never))).toBe('accepted accepted');
+    expect(fake.heard.find((line) => line.startsWith('MAIL'))).toContain('SMTPUTF8');
+    expect(Buffer.from(fake.taken[0]!.to[0]!, 'latin1').toString()).toBe(people[0]);
+    // Also when whoever froze it forgot to say so.
+    for (const utf8 of [true, false]) {
+      expect(await send({ ...mail, utf8 }, smtp({ utf8: false }), never)).toMatchObject({ is: 'nothing-went', code: 'no-utf8', text: expect.stringContaining(people[0]!), later: false });
+      expect(fake.heard.join('\n')).not.toMatch(/MAIL|RCPT|DATA/);
+    }
+    // A name of a host in other letters has a plain form that every server knows.
+    expect(states(await send(letter(['ben@bücher.example']), smtp({ utf8: false }), never))).toBe('accepted');
+    expect(fake.taken[0]!.to).toEqual(['ben@xn--bcher-kva.example']);
   });
   it('sends once to someone who is named twice, and answers for both', async () => {
     expect(states(await send(letter([ben, ben]), smtp(), never))).toBe('accepted accepted');

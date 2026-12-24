@@ -159,7 +159,7 @@ describe('a server that behaves badly', () => {
   });
 
   it('puts one copy into Sent when the answer to it was lost', async () => {
-    const copy = mime('s', { headers: 'X-Deft-Mail-Operation: op-s' }), mail: FrozenMail = { operation: 'op-s', draft: 'd', messageId: '<s@far.example>', from: { name: '', email: 'ana@home.example' }, to: [], wire: copy, copy, thread: { threadRef: null, answers: null } };
+    const copy = mime('s', { headers: 'X-Deft-Mail-Operation: op-s' }), mail: FrozenMail = { operation: 'op-s', draft: 'd', messageId: '<s@far.example>', from: { name: '', email: 'ana@home.example' }, to: [], wire: copy, copy, utf8: false, thread: { threadRef: null, answers: null } };
     let cuts = 0;
     gmail.script = ({ name, words, cut }) => { if (name !== 'APPEND' || cuts++) return false; gmail.add(Buffer.from(String(words.at(-1)), 'latin1'), { labels: ['\\Sent'] }); cut(); return true; };
     // As on a server of which we do not know yet that it is Gmail.
@@ -170,7 +170,7 @@ describe('a server that behaves badly', () => {
   });
 
   it('waits for a copy that the provider puts there itself, and does not hold up the person', async () => {
-    const copy = mime('late', { headers: 'X-Deft-Mail-Operation: op-late' }), mail: FrozenMail = { operation: 'op-late', draft: 'd', messageId: '<late@far.example>', from: { name: '', email: 'ana@home.example' }, to: [], wire: copy, copy, thread: { threadRef: null, answers: null } };
+    const copy = mime('late', { headers: 'X-Deft-Mail-Operation: op-late' }), mail: FrozenMail = { operation: 'op-late', draft: 'd', messageId: '<late@far.example>', from: { name: '', email: 'ana@home.example' }, to: [], wire: copy, copy, utf8: false, thread: { threadRef: null, answers: null } };
     const maybe = new ImapProvider({ email: 'ana@home.example', name: 'Ana', user: 'ana@home.example', password: 'x', net: testNet(), filesSent: 'maybe', imap: { host: HOST, port: gmail.port, tls: 'tls' }, smtp: { host: HOST, port: 1, tls: 'tls' } });
     const other = gmail.add(mime('m')), filing = maybe.fileCopy!(mail, never), began = Date.now();
     setTimeout(() => gmail.add(copy, { labels: ['\\Sent'] }), 300);

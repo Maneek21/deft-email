@@ -4,7 +4,13 @@ The contract is `shared/types.ts`, `shared/api.ts`, `shared/events.ts` and `serv
 
 ## Changes to the contract files
 
-None. All four compile as they are.
+Made once, when the first four parts were joined:
+
+- `Invite.repeats`: how it repeats, in words, or null. The title is only the title.
+- `FrozenMail.utf8`: a name before an @ is not in plain letters. A provider whose server does not know SMTPUTF8 answers `nothing-went` before anything leaves.
+- `Message.text` leaves the quoted older mail out, as `html` does. `Outgoing.to` is the To line, `people` is everyone. `Message.outgoing` says that an answer stands in its thread before the mailbox has it.
+- The event `outgoing-gone`: a mail was taken back or put back to a draft.
+- `send` takes `zone`, the person's time zone, for the line over the quoted mail.
 
 ## Your folder
 

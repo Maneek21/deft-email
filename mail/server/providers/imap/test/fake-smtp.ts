@@ -12,7 +12,7 @@ export type Cut = (typeof CUTS)[number];
 export type Plan = {
   cut?: Cut; tls?: 'tls' | 'starttls' | 'starttls-missing' | 'starttls-refused' | 'wrong-name'; pipelining?: boolean; size?: number; greeting?: string;
   /** Answers for single people, by address. Without one: 250. */
-  people?: Record<string, string>; auth?: string; mail?: string; data?: string; end?: string; silent?: Cut; slowMs?: number;
+  people?: Record<string, string>; auth?: string; mail?: string; data?: string; end?: string; silent?: Cut; slowMs?: number; /** False: only plain letters in addresses. */ utf8?: boolean;
 };
 export type Taken = { from: string; to: string[]; body: string };
 export type FakeSmtp = { port: number; taken: Taken[]; plan: Plan; heard: string[]; plainHeard: string[]; opened: number; close(): Promise<void> };
@@ -47,7 +47,7 @@ export async function fakeSmtp(plan: Plan = {}): Promise<FakeSmtp> {
       const verb = line.split(/[ :]/)[0]!.toUpperCase();
       if (verb === 'EHLO' || verb === 'HELO') {
         if (dies('no-ehlo')) return;
-        const can = ['mail.example', '8BITMIME', 'SMTPUTF8', ...(now.pipelining ? ['PIPELINING'] : []), ...(now.size ? [`SIZE ${now.size}`] : []),
+        const can = ['mail.example', '8BITMIME', ...(now.utf8 === false ? [] : ['SMTPUTF8']), ...(now.pipelining ? ['PIPELINING'] : []), ...(now.size ? [`SIZE ${now.size}`] : []),
           ...(safe ? ['AUTH PLAIN LOGIN'] : now.tls === 'starttls-missing' ? ['AUTH PLAIN LOGIN'] : ['STARTTLS'])];
         const answer = can.map((one, i) => `250${i === can.length - 1 ? ' ' : '-'}${one}`).join('\r\n');
         if (!dies('then-ehlo', `${answer}\r\n`)) say(answer);

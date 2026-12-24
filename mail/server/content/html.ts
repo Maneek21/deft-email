@@ -1,6 +1,6 @@
 /**
  * Cleaning the HTML of a mail. A short list of elements and attributes stays, everything else is left out.
- * The page puts the result in a frame that cannot run scripts and cannot load from outside (`document.ts`), so there are two walls, not one.
+ * The page puts the result in a frame that cannot run scripts and cannot load from outside (`shared/message-page.ts`), so there are more walls than this one.
  */
 import { domainOf, siteOf } from './addresses.ts';
 import { cleanLooks, cleanSheet, isHidden, looksText, type Look } from './css.ts';

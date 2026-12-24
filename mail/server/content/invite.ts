@@ -10,8 +10,6 @@ type Line = { name: string; params: Map<string, string>; value: string; raw: str
 type Box = { name: string; lines: Line[]; boxes: Box[]; raw: string[] };
 
 export type ReadInvite = Invite & {
-  /** How it repeats, in words: "Every week on Monday, until 3 March 2027". The contract has no place for it yet. */
-  repeats: string | null;
   /** Kept for the answer. */
   source: { event: Box; zones: string[] };
 };

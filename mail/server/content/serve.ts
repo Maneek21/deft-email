@@ -1,5 +1,5 @@
 /** Mail in the store and on its way to the page: what is kept of each message, the message as the contract has it, and the bytes of its files. */
-import type { Invite, Message, Outgoing } from '../../shared/types.ts';
+import type { Message, Outgoing } from '../../shared/types.ts';
 import { notFound, Refusal, type Deps } from '../http.ts';
 import { SignedOut, SlowDown, type RemoteMessage } from '../providers/provider.ts';
 import type { ReadMail as KeptMail, StoredMessage } from '../store/mailbox.ts';
@@ -7,9 +7,9 @@ import { mailboxOf } from '../store/names.ts';
 import { readMail, type ReadOptions } from './read.ts';
 
 /** Goes up when reading or cleaning gets better. A message that was kept with a lower number is read again from its bytes when somebody opens it. */
-export const FORM = 1;
+export const FORM = 2;
 /** What is kept for the page under the name `view`. `list` and `automatic` help to sort: a mail to many people, a mail a machine wrote by itself. */
-export type View = Pick<Message, 'html' | 'quoted' | 'text' | 'invite' | 'pictures' | 'unsubscribe' | 'warning'> & { form: number; repeats: string | null; list: boolean; automatic: boolean; operation: string | null; draft: string | null; cut: boolean };
+export type View = Pick<Message, 'html' | 'quoted' | 'text' | 'invite' | 'pictures' | 'unsubscribe' | 'warning'> & { form: number; list: boolean; automatic: boolean; operation: string | null; draft: string | null; cut: boolean };
 
 /** Small mails keep their bytes here, so that answering, saving and pictures work at once. The bytes of larger ones come from the provider when they are asked for. */
 const KEEP_RAW = 128 * 1024;
@@ -19,7 +19,7 @@ export function readForStore(remote: Pick<RemoteMessage, 'raw' | 'headers'>, opt
   const read = readMail(remote.raw ?? remote.headers ?? new Uint8Array(), options);
   const { from, to, cc, bcc, replyTo, subject, snippet, files, text } = read;
   const view: View = {
-    form: FORM, html: read.html, quoted: read.quoted, text, invite: read.invite, repeats: read.repeats, pictures: read.pictures, unsubscribe: read.unsubscribe, warning: read.warning,
+    form: FORM, html: read.html, quoted: read.quoted, text, invite: read.invite, pictures: read.pictures, unsubscribe: read.unsubscribe, warning: read.warning,
     list: read.list, automatic: read.automatic, operation: read.operation, draft: read.draft, cut: read.cut,
   };
   return { from, to, cc, bcc, replyTo, subject, snippet, files, text, parts: { view, outside: read.outside, ...(remote.raw && remote.raw.length <= KEEP_RAW ? { raw: remote.raw } : {}) } };
@@ -103,13 +103,9 @@ export function messageFor(deps: Pick<Deps, 'store'>, message: StoredMessage): M
   const { outgoing, draftedBy } = message.mine ? sentByUs(deps, message) : { outgoing: null, draftedBy: null };
   return {
     id: message.id, thread: message.thread, place: message.place, unread: message.unread, from: message.from, to: message.to, cc: message.cc, bcc: message.bcc, replyTo: message.replyTo, at: message.at,
-    html: view?.html ?? '', quoted: view?.quoted ?? null, text: view?.text ?? '', files: message.files, invite: view ? inviteFor(view) : null, pictures: view?.pictures ?? 0,
+    html: view?.html ?? '', quoted: view?.quoted ?? null, text: view?.text ?? '', files: message.files, invite: view?.invite ?? null, pictures: view?.pictures ?? 0,
     unsubscribe: message.mine ? null : view?.unsubscribe ?? null, warning: message.mine ? null : view?.warning ?? null, mine: message.mine, draftedBy, outgoing,
   };
-}
-/** The contract has no place for how an event repeats. A person who says yes must know it, so it stands behind the title. */
-function inviteFor({ invite, repeats }: View): Invite | null {
-  return invite && repeats ? { ...invite, title: `${invite.title} (${repeats[0]!.toLowerCase()}${repeats.slice(1)})` } : invite;
 }
 
 function sentByUs({ store }: Pick<Deps, 'store'>, message: StoredMessage): { outgoing: Outgoing | null; draftedBy: string | null } {

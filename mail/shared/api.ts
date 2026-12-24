@@ -107,7 +107,7 @@ export const api = {
    * Pressed offline (`pressedAt`): it ends as `on-hold`, with the reason, when more than an hour has passed or the thread has mail newer than `seen`.
    * When a save of the same draft answered with `also`, the page does not send by itself: the person chooses first.
    */
-  send: route({ method: 'POST', path: '/api/drafts/:id/send', by: 'send', in: z.object({ revision: z.number().int(), key: z.uuid(), at: Time.optional(), /** When the person pressed Send, if that was offline. */ pressedAt: Time.optional(), /** The version of the thread the person was looking at. */ seen: z.number().int().optional(), /** The person read `mayHaveGone` and sends it all the same. */ sureItDidNotGo: z.boolean().optional() }), out: Outgoing }),
+  send: route({ method: 'POST', path: '/api/drafts/:id/send', by: 'send', in: z.object({ revision: z.number().int(), key: z.uuid(), at: Time.optional(), /** When the person pressed Send, if that was offline. */ pressedAt: Time.optional(), /** The version of the thread the person was looking at. */ seen: z.number().int().optional(), /** The person read `mayHaveGone` and sends it all the same. */ sureItDidNotGo: z.boolean().optional(), /** The person's time zone, `Europe/Berlin`: for the line over the quoted mail, "On 3 March 2026 at 10:15". */ zone: z.string().max(100).optional() }), out: Outgoing }),
   outgoing: route({ method: 'GET', path: '/api/outgoing', by: 'send', out: z.object({ outgoing: z.array(Outgoing) }) }),
   takeBack: route({ method: 'POST', path: '/api/outgoing/:id/take-back', by: 'send', out: Draft }),
   /**

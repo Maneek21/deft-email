@@ -4,8 +4,8 @@ import createPurify from 'dompurify';
 // @ts-expect-error jsdom brings no types, and the package file is not ours.
 import { JSDOM } from 'jsdom';
 import { describe, expect, test } from 'vitest';
+import { CLEAN_AGAIN, coloursOf, messagePage } from '../../shared/message-page.ts';
 import { cleanLooks, cleanSheet, looksText } from './css.ts';
-import { CLEAN_AGAIN, frameDocument } from './document.ts';
 import { Cleaner, elsewhere, linkAddress } from './html.ts';
 import { readMail } from './read.ts';
 import { snippet, textOf, textToHtml } from './text.ts';
@@ -59,11 +59,19 @@ test('the second cleaner, the one a page has, finds nothing left to take out, an
     // `<remove>` is what FORCE_BODY itself puts in front and takes out again.
     const again = page.sanitize(html, CLEAN_AGAIN);
     expect(page.removed.map((one: { element?: { outerHTML?: string }; attribute?: { name: string } | null }) => one.attribute?.name ?? one.element?.outerHTML).filter((one) => one !== '<remove></remove>')).toEqual([]);
-    const shown = frameDocument({ html: again, theme: 'light', origin: 'https://mail.example', files: { 'p1-1-2': '/api/signed/a' }, pictures: { 1: '/api/signed/b' } });
+    const shown = messagePage({ html: again, dark: false, origin: 'https://mail.example', files: { 'p1-1-2': '/api/signed/a' }, pictures: { 1: '/api/signed/b' } });
     expect(shown).not.toMatch(/(?:src="|url\()["']?mail-/);
     if (html.includes('mail-file:p1-1-2')) expect(shown).toContain('src="/api/signed/a"');
-    if (/url\(mail-picture:1\)/.test(html)) expect(shown).toContain('url(/api/signed/b)');
+    if (/url\(mail-picture:1\)/.test(html)) expect(shown).toMatch(/--mail-picture-1:url\("\/api\/signed\/b"\).*var\(--mail-picture-1,none\)/s);
   }
+});
+
+test('a mail takes the look of the page when it brings none of its own', () => {
+  const said = (html: string) => coloursOf(clean(html));
+  // Black is what a program writes when nobody chose a colour, and our own note behind a link says nothing about the mail.
+  for (const html of ['<p>Hello <b>there</b></p>', '<p style="color:#000">Hello</p>', '<p><a href="https://evil.example/">https://bank.example</a> background:red</p>', '<p title="color: red">x</p>']) expect([html, said(html)]).toEqual([html, 'always']);
+  for (const html of ['<p style="color:#1f497d">Hello</p>', '<font color="red">Hello</font>', '<p style="margin:0;color:red">x</p>']) expect([html, said(html)]).toEqual([html, 'light']);
+  for (const html of ['<table bgcolor="#fff"><tr><td>x</td></tr></table>', '<div style="background-color:#eee">x</div>', '<style>p{margin:0}</style><p>x</p>']) expect([html, said(html)]).toEqual([html, 'never']);
 });
 
 test('styles: what stays and what goes', () => {

@@ -5,7 +5,7 @@ export type Kind = 'pdf' | 'image' | 'doc' | 'sheet' | 'zip';
 export type SeedFile = { id: string; name: string; size: number; kind: Kind; preview?: string; inline?: boolean };
 type More = {
   to?: string[]; cc?: string[]; quoted?: string; files?: SeedFile[]; page?: string; pictures?: number; warning?: string;
-  invite?: { title: string; start: number; end: number; place: string; organiser: string };
+  invite?: { title: string; start: number; end: number; place: string; organiser: string; repeats?: string };
   leave?: { way: 'press' | 'mail' | 'page'; to: string };
   out?: { state: 'refused'; text: string; fix: string } | { state: 'scheduled'; goesAt: number };
 };
@@ -54,7 +54,7 @@ export const seeds = (at: At): Seed[] => [
   },
   {
     id: 'walk', subject: 'Invitation: Salt and Light walkthrough', group: 'needs', unread: true, client: 'tidewater', why: 'Invitation for Thursday, 2 PM', due: at(2, '14:00'),
-    m: [['sofia', at(0, '07:48'), 'Dear Ines,\n\nThe walls in gallery 2 are painted, so this is a good moment to see the room before the posters are final. Can you and Hanne come on Thursday?\n\nBring comfortable shoes, the lift is out.\n\nSofia', { to: ['ines', 'hanne'], invite: { title: 'Salt and Light walkthrough', start: at(2, '14:00'), end: at(2, '14:45'), place: 'Tidewater Museum, gallery 2', organiser: 'sofia' } }]],
+    m: [['sofia', at(0, '07:48'), 'Dear Ines,\n\nThe walls in gallery 2 are painted, so this is a good moment to see the room before the posters are final. Can you and Hanne come on Thursday?\n\nBring comfortable shoes, the lift is out.\n\nSofia', { to: ['ines', 'hanne'], invite: { title: 'Salt and Light walkthrough', repeats: 'Every week on Thursday, 3 times', start: at(2, '14:00'), end: at(2, '14:45'), place: 'Tidewater Museum, gallery 2', organiser: 'sofia' } }]],
   },
   {
     id: 'lead', subject: 'New website for a law firm', box: 'hello', group: 'needs', unread: true, client: 'palisade', why: 'New enquiry, asks for a call this week',

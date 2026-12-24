@@ -94,6 +94,14 @@ export async function send(mail: FrozenMail, smtp: Smtp, signal: AbortSignal): P
     return nothing('stopped', 'Sending was stopped before anything left.', 'Send it again.', true);
   }
 
+  // The library would send such an address to a server that does not know it, and nobody could say where it ends up.
+  const special = [mail.from.email, ...mail.to].find((one) => /[^\x00-\x7f]/.test(one.slice(0, one.lastIndexOf('@'))));
+  if ((mail.utf8 || special) && !(line as unknown as { _supportedExtensions: string[] })._supportedExtensions.includes('SMTPUTF8')) {
+    clearTimeout(clock);
+    line.quit();
+    return nothing('no-utf8', `Your mail server cannot send ${special ? `to or from “${special}”` : 'to one of these addresses'}: it only knows addresses in plain letters.`, 'Use another address of this person, or send it from another mailbox.', false);
+  }
+
   let began = false, ended = false, at = 0;
   const wire = Buffer.from(mail.wire.buffer, mail.wire.byteOffset, mail.wire.byteLength);
   const body = new Readable({

@@ -3,7 +3,7 @@
  *
  * - sync and threads: `readForStore`, `readOptionsFor` (into the store), `messageFor`, `wholeMessage` (out of it).
  * - send: `buildMail`, `messageIdFor`, `subjectFor`, `quoteBlock`, `originalFiles`, `checkFile`, `rawOf`, `filePart`; for lists `mailWayOut` and `pressOut`; for invitations `mailInvite`, `inviteAnswer`; `plainDraft` for both.
- * - the page: `document.ts` directly. It needs nothing of the server.
+ * - the page of one message: `shared/message-page.ts`. It needs nothing of the server.
  */
 import { notFound, Refusal, type Deps, type Routes } from '../http.ts';
 import { mailboxOf } from '../store/names.ts';

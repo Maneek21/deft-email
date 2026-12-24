@@ -107,7 +107,7 @@ export class StandIn {
       held.messages.push({
         id, thread: seed.id, place, unread: Boolean(seed.unread) && i === seed.m.length - 1 && !ours, from: address(from), to: to.map(address), cc: (more.cc ?? []).map(address), bcc: [], replyTo: [], at: Math.min(when, this.now()),
         html, quoted: more.quoted ? `<p>${esc(more.quoted).replace(/\n/g, '<br>')}</p>` : null, text: plain(md(text.replace(/\[picture:.*?\]\s*/g, ''))), files: (more.files ?? []).map((one) => this.attach(one)),
-        invite: more.invite ? { uid: id, title: more.invite.title, start: more.invite.start, end: more.invite.end, allDay: false, place: more.invite.place, organiser: address(more.invite.organiser), method: 'request', answer: null } : null,
+        invite: more.invite ? { uid: id, title: more.invite.title, start: more.invite.start, end: more.invite.end, allDay: false, place: more.invite.place, organiser: address(more.invite.organiser), method: 'request', answer: null, repeats: more.invite.repeats ?? null } : null,
         pictures: more.pictures ?? 0, unsubscribe: more.leave ?? null, warning: more.warning ?? null, mine: ours, draftedBy: null, outgoing: out, since: held.version,
       });
     });
@@ -524,6 +524,7 @@ export class StandIn {
   private toDraft(out: Outgoing, mayHaveGone: string | null): Draft {
     const held = out.thread ? this.threads.get(out.thread) : undefined, message = held?.messages.find((one) => one.outgoing?.id === out.id);
     this.outgoing.delete(out.id);
+    this.tell({ is: 'outgoing-gone', id: out.id });
     const alone = held?.messages.length === 1, draft = this.addDraft({ mode: alone || !held ? 'new' : 'reply', mailbox: out.mailbox, thread: alone ? null : held?.id ?? null, to: message?.to ?? out.to, cc: message?.cc ?? [], subject: out.subject, html: message?.html ?? '', files: message?.files ?? [] });
     draft.mayHaveGone = mayHaveGone;
     if (held && message) { held.messages = held.messages.filter((one) => one !== message); if (held.messages.length) { held.version++; held.draft = draft.id; this.changed([held]); } else { this.threads.delete(held.id); this.tell({ is: 'threads', rows: [], gone: [held.id], arrived: [] }); } }

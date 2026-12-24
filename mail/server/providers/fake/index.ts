@@ -67,6 +67,8 @@ export class FakeMailbox {
     noSentCopy: false,
     /** Looking in Sent gives no usable answer. */
     cannotSearchSent: false,
+    /** The mail server does not know SMTPUTF8: addresses in other letters are refused before anything leaves. */
+    plainLettersOnly: false,
   };
   readonly #mails = new Map<number, Kept>();
   #log: { seq: number; key: number; change: RemoteChange['is']; ref: Ref }[] = [];
@@ -127,6 +129,7 @@ export class FakeMailbox {
       return answer;
     };
     const send = (mail: FrozenMail): SendResult => {
+      if (mail.utf8 && behaviour.plainLettersOnly) return { is: 'nothing-went', code: 'no-utf8', text: 'Your mail server only knows addresses in plain letters.', fix: 'Use another address of this person.', later: false };
       const people = mail.to.map((email) => ({ email, is: behaviour.people[email] ?? 'accepted' as Verdict }));
       // `unsure` people got it here: that is the worse of the two cases, and the one a test must be able to see.
       const reached = people.filter((one) => one.is !== 'refused').map((one) => one.email);

@@ -138,7 +138,7 @@ test('a large mail keeps no bytes here: its file comes from the provider, once f
 
 test('an invitation that repeats says so', async () => {
   const id = await arrive(mailFile('invite-outlook-weekly'));
-  expect((await maya.ask('message', { params: { id } })).body.invite.title).toBe('Besprechung (every 2 weeks on Monday and Wednesday, until 20 December 2027)');
+  expect((await maya.ask('message', { params: { id } })).body.invite).toMatchObject({ title: 'Besprechung', repeats: 'Every 2 weeks on Monday and Wednesday, until 20 December 2027' });
 });
 
 test('our own mail shows how it went, and who drafted it', async () => {

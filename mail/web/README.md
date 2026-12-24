@@ -33,7 +33,7 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 
 ## A message on the screen
 
-`src/lib/html.ts` cleans the server's HTML once more and writes it into a frame that runs no script and loads nothing from outside. It is measured in the same moment, so the text is there with the first paint. A mail without colours of its own takes ours, also in the dark. Everything else stands on white paper, as its sender expects.
+`src/lib/html.ts` cleans the server's HTML once more and writes it into a frame that runs no script and loads nothing from outside. The page inside the frame, the settings of the second cleaning and the measuring are in `shared/message-page.ts`, where the server's tests send hostile mail at them too. It is measured in the same moment, so the text is there with the first paint. A mail without colours of its own takes ours, also in the dark. Everything else stands on white paper, as its sender expects.
 
 ## Clean places
 

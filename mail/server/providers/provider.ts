@@ -32,6 +32,11 @@ export type FrozenMail = {
   wire: Uint8Array;
   /** The same mail with its Bcc line, for our own Sent. A provider whose API reads the people from the mail and takes the Bcc line out by itself (Gmail) is given this one. */
   copy: Uint8Array;
+  /**
+   * True when a name before an @ is not in plain letters. Then the mail server must know SMTPUTF8. A provider that finds that its server does not know it
+   * answers `nothing-went` in words before anything leaves. It never sends such an address some other way.
+   */
+  utf8: boolean;
   thread: { threadRef: string | null; answers: Ref | null };
 };
 /**

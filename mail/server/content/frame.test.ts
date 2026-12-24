@@ -8,7 +8,7 @@ import type { AddressInfo } from 'node:net';
 import { existsSync } from 'node:fs';
 import { chromium, firefox, webkit, type Browser, type BrowserType, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { FRAME_SANDBOX, frameDocument, frameHeight, type FrameMail } from './document.ts';
+import { fit, FRAME_SANDBOX, messagePage } from '../../shared/message-page.ts';
 import { readMail } from './read.ts';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -64,12 +64,12 @@ const IN_PAGE = `async ([doc, sandbox, measure, wait]) => {
   const height = (0, eval)('(' + measure + ')')(inside);
   frame.style.height = height + 'px';
   const look = mail ? getComputedStyle(mail) : null;
-  return { height, wide: mail?.scrollWidth ?? 0, width: mail?.clientWidth ?? 0, pictures: [...inside?.images ?? []].map((one) => one.naturalWidth), colour: look?.color ?? '', paper: look?.backgroundColor ?? '' };
+  return { height, wide: inside?.body.scrollWidth ?? 0, width: inside?.documentElement.clientWidth ?? 0, zoom: mail?.style.zoom ?? '', pictures: [...inside?.images ?? []].map((one) => one.naturalWidth), colour: look?.color ?? '', paper: look?.backgroundColor ?? '' };
 }`;
 
 /** The page puts the document in a frame, waits until it stands, and measures it. The height is worked out by our own function, in the browser. */
-async function show(page: Page, doc: string, sandbox: string | null = FRAME_SANDBOX, wait = 60): Promise<{ height: number; wide: number; width: number; pictures: number[]; colour: string; paper: string }> {
-  return page.evaluate(`(${IN_PAGE})(${JSON.stringify([doc, sandbox, frameHeight.toString(), wait])})`);
+async function show(page: Page, doc: string, sandbox: string | null = FRAME_SANDBOX, wait = 60): Promise<{ height: number; wide: number; width: number; zoom: string; pictures: number[]; colour: string; paper: string }> {
+  return page.evaluate(`(${IN_PAGE})(${JSON.stringify([doc, sandbox, fit.toString(), wait])})`);
 }
 
 const lent = process.env.BROWSER_SERVER;
@@ -87,11 +87,11 @@ for (const [name, kind] of kinds) {
       for (const [trick, html] of Object.entries(tricks)) {
         const mail = mailOf(hostile(html));
         const pictures = Object.fromEntries(mail.outside.map((_one, i) => [String(i + 1), `/api/signed/${trick}.${i}`]));
-        for (const theme of ['light', 'dark'] as const) await show(page, frameDocument({ html: mail.html, theme, origin: home, pictures }));
+        for (const dark of [false, true]) await show(page, messagePage({ html: mail.html, dark, origin: home, pictures }));
         expect([trick, arrived]).toEqual([trick, []]);
       }
       // All in one mail, without the person asking for pictures.
-      await show(page, frameDocument({ html: mailOf(hostile(Object.values(tricks).join('\n'))).html, theme: 'light', origin: home }));
+      await show(page, messagePage({ html: mailOf(hostile(Object.values(tricks).join('\n'))).html, dark: false, origin: home }));
       await page.waitForTimeout(500);
       expect(arrived).toEqual([]);
       expect(page.url()).toBe(`${home}/`);
@@ -100,12 +100,12 @@ for (const [name, kind] of kinds) {
     test('the second wall alone holds too: the same tricks, not cleaned at all', { timeout: 180_000 }, async () => {
       arrived = [];
       for (const [trick, html] of Object.entries(tricks)) {
-        await show(page, frameDocument({ html: hostile(html), theme: 'light', origin: home }));
+        await show(page, messagePage({ html: hostile(html), dark: false, origin: home }));
         expect([trick, arrived]).toEqual([trick, []]);
       }
       // What a browser fetches ahead of its own reading is a race, so the pictures are tried many times.
       for (let round = 0; round < 25; round++) for (const trick of ['srcset', 'picture', 'preloadSet', 'image']) {
-        await show(page, frameDocument({ html: hostile(tricks[trick]!), theme: 'light', origin: home }), FRAME_SANDBOX, 5);
+        await show(page, messagePage({ html: hostile(tricks[trick]!), dark: false, origin: home }), FRAME_SANDBOX, 5);
       }
       await page.waitForTimeout(300);
       expect(arrived).toEqual([]);
@@ -129,9 +129,9 @@ for (const [name, kind] of kinds) {
     test('pictures come from our server when they are given, and only then', async () => {
       const mail = mailOf(`<img src="${O}/a"><div style="background:url(${O}/b?x=1&amp;y=2)">x</div><img alt="Shop" src="${O}/c">`);
       asked = []; arrived = [];
-      expect((await show(page, frameDocument({ html: mail.html, theme: 'light', origin: home }))).pictures).toEqual([0, 0]);
+      expect((await show(page, messagePage({ html: mail.html, dark: false, origin: home }))).pictures).toEqual([0, 0]);
       expect(asked).toEqual([]);
-      const seen = await show(page, frameDocument({ html: mail.html, theme: 'light', origin: home, pictures: { 1: '/api/signed/a.a', 2: `${home}/api/signed/b?x=1&y=2`, 3: `${home}/elsewhere/c` } }));
+      const seen = await show(page, messagePage({ html: mail.html, dark: false, origin: home, pictures: { 1: '/api/signed/a.a', 2: `${home}/api/signed/b?x=1&y=2`, 3: `${home}/elsewhere/c` } }));
       // The third is on our server but not among the signed addresses, so the policy stops it.
       expect(seen.pictures).toEqual([1, 0]);
       expect(asked.sort()).toEqual(['/api/signed/a.a', '/api/signed/b?x=1&y=2']);
@@ -139,20 +139,20 @@ for (const [name, kind] of kinds) {
     });
 
     test('it tells its height, and grows and shrinks with its content', async () => {
-      const tall = (count: number) => frameDocument({ html: mailOf('<p>line</p>'.repeat(count)).html, theme: 'light', origin: home });
+      const tall = (count: number) => messagePage({ html: mailOf('<p>line</p>'.repeat(count)).html, dark: false, origin: home });
       const [one, ten] = [await show(page, tall(1)), await show(page, tall(10))];
       expect(one.height).toBeGreaterThan(15);
       expect(ten.height).toBeGreaterThan(one.height * 8);
       expect((await show(page, tall(1))).height).toBe(one.height);
       // Sizes that follow the window, and tricks with the height, do not make it endless or empty.
-      const odd = await show(page, frameDocument({ html: mailOf('<style>html,body,#mail{height:5000px!important;display:none!important;position:fixed!important}</style><div style="min-height:100vh;height:100%">x</div>').html, theme: 'light', origin: home }));
+      const odd = await show(page, messagePage({ html: mailOf('<style>html,body,#mail{height:5000px!important;display:none!important;position:fixed!important}</style><div style="min-height:100vh;height:100%">x</div>').html, dark: false, origin: home }));
       expect(odd.height).toBeGreaterThan(15);
       expect(odd.height).toBeLessThan(200);
-      expect((await show(page, frameDocument({ html: mailOf('<div style="float:left;height:300px">x</div>').html, theme: 'light', origin: home }))).height).toBeGreaterThanOrEqual(300);
+      expect((await show(page, messagePage({ html: mailOf('<div style="float:left;height:300px">x</div>').html, dark: false, origin: home }))).height).toBeGreaterThanOrEqual(300);
     });
 
     test('light and dark: a mail without colours follows the page, one with colours keeps its paper', async () => {
-      const doc = (html: string, theme: FrameMail['theme']) => frameDocument({ html: mailOf(html).html, theme, origin: home });
+      const doc = (html: string, theme: 'light' | 'dark') => messagePage({ html: mailOf(html).html, dark: theme === 'dark', origin: home });
       const plain = '<p style="color:black">Hello</p>', own = '<div style="background:#fff;color:#333">Hello</div>';
       expect((await show(page, doc(plain, 'light'))).colour).toBe('rgb(28, 28, 26)');
       expect(await show(page, doc(plain, 'dark'))).toMatchObject({ colour: 'rgb(233, 231, 226)', paper: 'rgba(0, 0, 0, 0)' });
@@ -162,8 +162,8 @@ for (const [name, kind] of kinds) {
     test('on a phone: long words and wide letters fit, a table of data scrolls inside', async () => {
       const phone = await browser.newPage({ viewport: { width: 360, height: 740 } });
       await phone.goto(home);
-      const doc = (html: string) => frameDocument({ html: mailOf(html).html, theme: 'light', origin: home });
-      const fits = async (html: string) => { const seen = await show(phone, doc(html)); expect([html.slice(0, 40), seen.wide <= seen.width + 1]).toEqual([html.slice(0, 40), true]); };
+      const doc = (html: string) => messagePage({ html: mailOf(html).html, dark: false, origin: home });
+      const fits = async (html: string) => { const seen = await show(phone, doc(html)); expect([html.slice(0, 40), seen.wide <= seen.width + 1, seen.zoom]).toEqual([html.slice(0, 40), true, '']); };
       await fits(`<p>${'x'.repeat(3000)}</p>`);
       await fits(`<table width="600"><tr><td width="600"><p>https://a.example/${'y'.repeat(500)}</p></td></tr></table>`);
       await fits('<table width="600" style="width:600px;min-width:600px"><tr><td width="300" style="width:300px"><p>Words that can be broken in lines</p></td><td width="300"><p>and more of them</p></td></tr></table>');
@@ -171,6 +171,7 @@ for (const [name, kind] of kinds) {
       await fits(`<pre>${'code '.repeat(100)}</pre>`);
       const data = await show(phone, doc(`<table><tr>${'<td>Amount</td>'.repeat(20)}</tr></table>`));
       expect(data.width).toBeLessThanOrEqual(360);
+      expect(data.zoom).toBe('0.5');
       expect(data.wide).toBeGreaterThan(360);
       expect(await phone.evaluate('document.documentElement.scrollWidth')).toBe(360);
       await phone.close();
@@ -180,7 +181,7 @@ for (const [name, kind] of kinds) {
       const seen: (string | undefined)[] = [];
       const watch = (ask: { headers: { referer?: string } }) => { seen.push(ask.headers.referer); };
       outside.on('request', watch);
-      await show(page, frameDocument({ html: mailOf(`<p><a href="${O}/page.html">Read more</a></p>`).html, theme: 'light', origin: home }));
+      await show(page, messagePage({ html: mailOf(`<p><a href="${O}/page.html">Read more</a></p>`).html, dark: false, origin: home }));
       const [opened] = await Promise.all([page.waitForEvent('popup'), page.frameLocator('iframe').getByText('Read more').click()]);
       await opened.waitForURL(`${O}/page.html`);
       expect(await opened.evaluate('window.opener')).toBeNull();

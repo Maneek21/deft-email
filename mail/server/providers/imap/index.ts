@@ -3,15 +3,12 @@ import type { z } from 'zod';
 import type { Connect } from '../../../shared/api.ts';
 import type { OpenProvider } from '../../http.ts';
 import { guess, outside, type Known, type Outside } from '../known.ts';
-import type { Net, Server } from './net.ts';
+import type { Server } from './net.ts';
 import { ImapProvider } from './provider.ts';
 import { Trouble } from './words.ts';
 
 /** What is kept to get in again. It holds the password, so it is only ever stored sealed. */
 export type SignIn = { user: string; password: string; name: string; imap: Server; smtp: Server; filesSent: Known['filesSent']; gmail: boolean };
-
-/** Private hosts that the owner of this server allows, by name, with commas between: DEFT_EMAIL_PRIVATE_HOSTS=mail.office.example */
-const net = (): Net => ({ allowPrivate: (process.env.DEFT_EMAIL_PRIVATE_HOSTS ?? '').split(',').map((one) => one.trim()).filter(Boolean) });
 
 /** From what a person typed to a sign-in. The servers are found from the address when the person did not name them. Nothing is tried yet: that is what `check` does. */
 export async function signInFor(it: Extract<z.infer<typeof Connect>, { kind: 'password' }>, out: Outside = outside(), signal?: AbortSignal): Promise<SignIn> {
@@ -25,4 +22,4 @@ export async function signInFor(it: Extract<z.infer<typeof Connect>, { kind: 'pa
   };
 }
 
-export const open: OpenProvider = ({ email, signIn }) => new ImapProvider({ email, net: net(), ...signIn as SignIn });
+export const open: OpenProvider = ({ email, signIn, config }) => new ImapProvider({ email, net: config.net, ...signIn as SignIn });

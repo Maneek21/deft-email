@@ -42,7 +42,7 @@ export function frozen(world: { email: string }, to: string[], more: Partial<Fro
     `Message-ID: ${messageId}`, `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`, `From: ${world.email}`, `To: ${to[0]}`, ...(bcc ? [`Bcc: ${bcc}`] : []), `Subject: ${subject}`,
     `X-Deft-Mail-Operation: ${operation}`, `X-Deft-Mail-Draft: ${draft}`, 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', '', 'Hello.', '',
   ].join('\r\n'));
-  return { operation, draft, messageId, from: { name: '', email: world.email }, to, wire: mail(''), copy: mail(to.slice(1).join(', ')), thread: { threadRef: null, answers: null }, ...rest };
+  return { operation, draft, messageId, from: { name: '', email: world.email }, to, wire: mail(''), copy: mail(to.slice(1).join(', ')), utf8: false, thread: { threadRef: null, answers: null }, ...rest };
 }
 
 export function providerSuite(name: string, make: () => Promise<World>): void {
@@ -185,6 +185,17 @@ export function providerSuite(name: string, make: () => Promise<World>): void {
       expect(result.people.map((one) => [one.email, one.is])).toEqual([[world.people.good, 'accepted'], [world.people.bad, 'refused']]);
       expect(result.people[1]!.text).toBeTruthy();
       expect((await world.went()).map((one) => one.to)).toEqual([[world.people.good]]);
+    });
+
+    test('an address that is not in plain letters goes out as it is, or is refused in words', async () => {
+      const email = 'दीप्ति@northwind.example', result = await provider.send(frozen(world, [email], { utf8: true }), signal());
+      if (result.is === 'answered') {
+        expect(result.people).toMatchObject([{ email, is: 'accepted' }]);
+        expect((await world.went()).map((one) => one.to)).toEqual([[email]]);
+      } else {
+        expect(result).toMatchObject({ later: false, text: expect.stringMatching(/\w/), fix: expect.stringMatching(/\w/) });
+        expect(await world.went()).toEqual([]);
+      }
     });
 
     test('nobody accepted: nothing went', async () => {

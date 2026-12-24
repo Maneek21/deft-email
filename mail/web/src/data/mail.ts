@@ -353,6 +353,7 @@ export class Mail {
       case 'draft': this.drafts.told(event.draft); break;
       case 'draft-gone': this.drafts.gone(event.id); break;
       case 'outgoing': this.outgoing.set(event.outgoing.id, event.outgoing); break;
+      case 'outgoing-gone': this.outgoing.delete(event.id); break;
       case 'link': { const old = this.links.get(event.link.thread); if (old) this.links.set(event.link.thread, [event.link, ...old.filter((one) => one.id !== event.link.id)]); break; }
       case 'note': this.addNoteRow(event.note); break;
       case 'writing': { const who = new Set(this.writers.get(event.thread)); if (event.on) who.add(event.who); else who.delete(event.who); this.writers.set(event.thread, who); break; }
@@ -645,7 +646,7 @@ export class Mail {
         const saved = await this.drafts.save(what.draft), draft = this.drafts.all.get(what.draft)?.draft;
         if (saved === 'two') throw new Trouble('two-drafts', 'Not sent. This draft was also changed somewhere else.', 'Both are kept in Drafts. Choose one, then send it.', 409);
         if (saved === 'gone' || !draft) throw new Trouble('gone', 'Not sent. The draft was deleted.', null, 404);
-        return this.call('send', { at: { id: draft.id }, server, in: { revision: draft.revision, key: what.key, ...(what.goAt ? { at: what.goAt } : {}), ...(offline ? { pressedAt: at } : {}), ...(what.seen !== null ? { seen: what.seen } : {}), ...(what.sure ? { sureItDidNotGo: true } : {}) } });
+        return this.call('send', { at: { id: draft.id }, server, in: { revision: draft.revision, key: what.key, ...(what.goAt ? { at: what.goAt } : {}), ...(offline ? { pressedAt: at } : {}), ...(what.seen !== null ? { seen: what.seen } : {}), ...(what.sure ? { sureItDidNotGo: true } : {}), zone: Intl.DateTimeFormat().resolvedOptions().timeZone } });
       }
     }
   }

@@ -14,6 +14,7 @@ One process, one Deft. It serves the page, `/api/*` and `/mcp`. A lock on the da
 | `DEFT_EMAIL_DATA` | The data folder. Default `.deft-email/data` in your home folder. |
 | `DEFT_EMAIL_KEY_FILE` or `DEFT_EMAIL_KEY` | The master key. Default file `.deft-email/master.key`. |
 | `DEFT_EMAIL_BACKUPS` | The folder for backups, on another disk. |
+| `DEFT_EMAIL_PRIVATE_HOSTS` | Mail servers inside your own network that may be used, by name, with commas between. Others must have a public address. |
 | `DEFT_API_URL` | Only when Deft's API has another address than its pages. |
 | `DEFT_EMAIL_GOOGLE_ID`, `…_SECRET`, `DEFT_EMAIL_MICROSOFT_ID`, `…_SECRET` | Your app at Google or Microsoft. |
 

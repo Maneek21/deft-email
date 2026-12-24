@@ -229,7 +229,7 @@ export const dovecot = (name: string, less: string[]) => describe.skipIf(!realSe
 
   const frozen = (operation: string, draft: string): FrozenMail => {
     const head = `From: Ana <ana@home.example>\r\nTo: ben@far.example\r\nSubject: Mine\r\nMessage-ID: <${operation}@home.example>\r\nDate: ${new Date().toUTCString()}\r\nX-Deft-Mail-Operation: ${operation}\r\nX-Deft-Mail-Draft: ${draft}\r\n`;
-    return { operation, draft, messageId: `<${operation}@home.example>`, from: { name: 'Ana', email: 'ana@home.example' }, to: ['ben@far.example', 'eve@far.example'], wire: Buffer.from(`${head}\r\nhi\r\n`), copy: Buffer.from(`${head}Bcc: eve@far.example\r\n\r\nhi\r\n`), thread: { threadRef: null, answers: null } };
+    return { operation, draft, messageId: `<${operation}@home.example>`, from: { name: 'Ana', email: 'ana@home.example' }, to: ['ben@far.example', 'eve@far.example'], wire: Buffer.from(`${head}\r\nhi\r\n`), copy: Buffer.from(`${head}Bcc: eve@far.example\r\n\r\nhi\r\n`), utf8: false, thread: { threadRef: null, answers: null } };
   };
   it('puts one copy into Sent, however often it is asked', async () => {
     const mine = frozen('op-1', 'draft-1'), now = Date.now();

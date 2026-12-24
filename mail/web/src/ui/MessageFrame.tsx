@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ImageOff } from 'lucide-react';
+import { fit as fitted, FRAME_SANDBOX, takesOurs } from '../../../shared/message-page.ts';
 import type { Message } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
 import { ask } from '../lib/actions.ts';
@@ -13,7 +14,7 @@ import { compose } from '../write/index.tsx';
  */
 export function MessageFrame({ message, html, title }: { message: Message; html: string; title: string }) {
   const frame = useRef<HTMLIFrameElement>(null), dark = useApp((s) => s.dark), always = useMail((m) => m.me?.settings.pictures === 'show'), [asked, setAsked] = useState(false);
-  const part = useMemo(() => clean(html), [html]), ours = part.plain === 'always' || (part.plain === 'light' && !dark), outside = html.includes('mail-picture:'), show = outside && (always || asked);
+  const part = useMemo(() => clean(html), [html]), ours = takesOurs(part.plain, dark), outside = html.includes('mail-picture:'), show = outside && (always || asked);
   const page = useRef<Document | null>(null);
 
   useLayoutEffect(() => {
@@ -24,14 +25,8 @@ export function MessageFrame({ message, html, title }: { message: Message; html:
     inside.append(doc.importNode(part.body, true));
     const fit = () => {
       if (!el.isConnected || !inside.isConnected) return;
-      if (el.clientWidth !== width) {
-        // A mail made for a wide screen is drawn smaller, down to half. What is wider still can be moved sideways.
-        width = el.clientWidth;
-        inside.style.removeProperty('zoom');
-        const needs = doc.body.scrollWidth;
-        if (width && needs > width + 1) inside.style.setProperty('zoom', String(Math.max(0.5, width / needs)), 'important');
-      }
-      const next = Math.ceil(inside.getBoundingClientRect().height) + (doc.body.scrollWidth > width + 1 ? 16 : 0);
+      const next = fitted(doc, el.clientWidth !== width);
+      width = el.clientWidth;
       if (next !== height) { height = next; el.style.height = `${next}px`; }
     };
     fit();
@@ -61,6 +56,6 @@ export function MessageFrame({ message, html, title }: { message: Message; html:
 
   return <div className="html-mail" data-paper={!ours || undefined}>
     {outside && !show && <div className="line-note"><ImageOff size={14} strokeWidth={1.5} aria-hidden="true" /><span className="grow">Pictures are off, so the sender does not learn that you opened this.</span><button type="button" className="btn ghost small" onClick={() => setAsked(true)}>Show pictures</button></div>}
-    <iframe ref={frame} title={title} className="mail-frame" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" />
+    <iframe ref={frame} title={title} className="mail-frame" sandbox={FRAME_SANDBOX} />
   </div>;
 }

@@ -1,6 +1,7 @@
 /** Everything the owner of the server can set, read once at the start. Nothing here can be changed over the web. */
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import type { Net } from './providers/imap/net.ts';
 
 export type Config = {
   /** Where people open this server, without a slash at the end. */
@@ -13,6 +14,8 @@ export type Config = {
   /** Our own app at Google and Microsoft. Without it that way of connecting is not offered. */
   google: { id: string; secret: string } | null;
   microsoft: { id: string; secret: string } | null;
+  /** Mail servers in a private network that may be used, by name. Every other one must have a public address. Tests also bring their own names and authority here. */
+  net: Net;
 };
 
 /** The start stops with these words. They are for the owner of the server. */
@@ -48,5 +51,6 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     keyFile: resolve(env.DEFT_EMAIL_KEY_FILE ?? join(home, 'master.key')), key: env.DEFT_EMAIL_KEY || null,
     backups: env.DEFT_EMAIL_BACKUPS ? resolve(env.DEFT_EMAIL_BACKUPS) : null,
     google: app('GOOGLE'), microsoft: app('MICROSOFT'),
+    net: { allowPrivate: (env.DEFT_EMAIL_PRIVATE_HOSTS ?? '').split(',').map((one) => one.trim()).filter(Boolean) },
   };
 }

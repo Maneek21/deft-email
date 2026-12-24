@@ -19,7 +19,7 @@ it('300 sends with the line cut at every step: nothing is taken twice, and no wo
     const plan: Plan = { people, pipelining: chance(0.5), tls: chance(0.2) ? 'starttls' : 'tls', ...(cut ? { cut } : {}), ...(!cut && chance(0.3) ? { end: one(['554 5.7.1 no', '451 4.3.0 later']) } : {}) };
     Object.assign(fake, { plan, taken: [], opened: 0 });
     const operation = `many-${i}`, wire = Buffer.from(`From: ana@home.example\r\nMessage-ID: <${operation}@home.example>\r\n\r\n${'text of the mail\r\n'.repeat(1 + below(12_000))}`);
-    const mail: FrozenMail = { operation, draft: `d${i}`, messageId: `<${operation}@home.example>`, from: { name: '', email: 'ana@home.example' }, to, wire, copy: wire, thread: { threadRef: null, answers: null } };
+    const mail: FrozenMail = { operation, draft: `d${i}`, messageId: `<${operation}@home.example>`, from: { name: '', email: 'ana@home.example' }, to, wire, copy: wire, utf8: false, thread: { threadRef: null, answers: null } };
     const result = await send(mail, { server: { host: HOST, port: fake.port, tls: plan.tls === 'starttls' ? 'starttls' : 'tls' }, user: 'ana', password: 'x', net: testNet(), waits: { before: 5000, answer: 5000 } }, new AbortController().signal);
     // Let the server finish what it has.
     await new Promise((done) => setTimeout(done, 3));

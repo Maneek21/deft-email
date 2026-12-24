@@ -109,7 +109,7 @@ const truth: Record<string, Truth> = {
   'sealed-signed': { text: 'Signed words.', files: [] },
   'sealed-encrypted': { files: ['encrypted.asc'], also: (mail) => expect(mail.html).toContain('locked with a key') },
   // Invitations: more in invite.test.ts
-  'invite-request': { also: (mail) => expect(mail.invite).toEqual({ uid: 'lunch@a.example', title: 'Team lunch, with cake', start: Date.UTC(2026, 11, 11, 7, 30), end: Date.UTC(2026, 11, 11, 8, 30), allDay: false, place: 'The garden, table 4', organiser: { name: 'Pat Doe', email: 'pat@a.example' }, method: 'request', answer: null }) },
+  'invite-request': { also: (mail) => expect(mail.invite).toEqual({ uid: 'lunch@a.example', title: 'Team lunch, with cake', start: Date.UTC(2026, 11, 11, 7, 30), end: Date.UTC(2026, 11, 11, 8, 30), allDay: false, place: 'The garden, table 4', organiser: { name: 'Pat Doe', email: 'pat@a.example' }, method: 'request', answer: null, repeats: null }) },
   'invite-outlook-weekly': { also: (mail) => expect(mail.invite).toMatchObject({ start: Date.UTC(2027, 6, 5, 7), end: Date.UTC(2027, 6, 5, 7, 30), answer: 'maybe' }) },
   'invite-whole-day': { also: (mail) => expect(mail.invite).toMatchObject({ allDay: true, start: Date.UTC(2026, 11, 24), end: Date.UTC(2026, 11, 27) }) },
   'invite-cancel': { also: (mail) => expect(mail.invite).toMatchObject({ method: 'cancel', end: Date.UTC(2026, 11, 11, 9) }) },

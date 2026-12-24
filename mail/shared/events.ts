@@ -17,6 +17,8 @@ export const Event = z.discriminatedUnion('is', [
   z.object({ is: z.literal('draft'), draft: Draft }),
   z.object({ is: z.literal('draft-gone'), id: Id }),
   z.object({ is: z.literal('outgoing'), outgoing: Outgoing }),
+  /** Taken back, or put back to a draft: it is on its way no more. */
+  z.object({ is: z.literal('outgoing-gone'), id: Id }),
   z.object({ is: z.literal('link'), link: DeftLink }),
   z.object({ is: z.literal('note'), note: Note }),
   z.object({ is: z.literal('writing'), thread: Id, who: Id, on: z.boolean() }),

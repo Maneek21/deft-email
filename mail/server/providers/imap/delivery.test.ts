@@ -15,7 +15,7 @@ describe.skipIf(!realServers)('a real mail server from end to end', () => {
   const letter = (to: string[], size = 10): FrozenMail => {
     const operation = `real-${++count}`, head = `From: Ana <ana@home.example>\r\nTo: ${to[0]}\r\nSubject: =?utf-8?Q?Gr=C3=BC=C3=9Fe?=\r\nMessage-ID: <${operation}@home.example>\r\nDate: ${new Date().toUTCString()}\r\nX-Deft-Mail-Operation: ${operation}\r\nX-Deft-Mail-Draft: d-${count}\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n`;
     const body = `\r\n.dots stay\r\n..\r\nGrüße\r\n${'line\r\n'.repeat(size)}`;
-    return { operation, draft: `d-${count}`, messageId: `<${operation}@home.example>`, from: { name: 'Ana', email: 'ana@home.example' }, to, wire: Buffer.from(head + body), copy: Buffer.from(`${head}Bcc: hidden@home.example\r\n${body}`), thread: { threadRef: null, answers: null } };
+    return { operation, draft: `d-${count}`, messageId: `<${operation}@home.example>`, from: { name: 'Ana', email: 'ana@home.example' }, to, wire: Buffer.from(head + body), copy: Buffer.from(`${head}Bcc: hidden@home.example\r\n${body}`), utf8: false, thread: { threadRef: null, answers: null } };
   };
   const states = async (one: FrozenMail, by = provider) => { const result = await by.send(one, never); return result.is === 'answered' ? result.people.map((person) => person.is).join(' ') : `${result.is} ${result.code}`; };
 
@@ -50,6 +50,11 @@ describe.skipIf(!realServers)('a real mail server from end to end', () => {
     expect(text).not.toMatch(/bcc/i);
     stop.abort();
     await watching;
+  });
+  it('sends to an address in other letters', async () => {
+    const one = { ...letter(['दीप्ति@far.example']), utf8: true };
+    one.wire = Buffer.from(Buffer.from(one.wire).toString().replace('To: ', 'To: Dipti '));
+    expect(await states(one)).toBe('accepted');
   });
   it('gives each person the answer of the server', async () => {
     const result = await provider.send(letter(['ben@far.example', 'gone@no.example', 'soon@later.example']), never);

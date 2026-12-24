@@ -14,7 +14,7 @@ import { join } from 'node:path';
 const write = ({ subject, from = 'Ines <ines@northwind.example>', text = 'Hello.', at = Date.now(), messageId = `${crypto.randomUUID()}@made-up.example` }: Outside, to: string) =>
   Buffer.from([`Message-ID: <${messageId}>`, `Date: ${new Date(at).toUTCString()}`, `From: ${from}`, `To: ${to}`, `Subject: ${subject}`, 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', '', text, ''].join('\r\n'));
 /** Our server hands a mail on in one piece or several. What was one mail is one mail here. */
-const together = (taken: Taken[]) => [...Map.groupBy(taken, (one) => /^message-id: (.*)$/im.exec(one.body)![1])].map(([, some]) => ({ to: some.flatMap((one) => one.to), wire: some[0]!.body }));
+const together = (taken: Taken[]) => [...Map.groupBy(taken, (one) => /^message-id: (.*)$/im.exec(one.body)![1])].map(([, some]) => ({ to: some.flatMap((one) => one.to).map((one) => Buffer.from(one, 'latin1').toString()), wire: some[0]!.body }));
 
 describe.skipIf(!realServers)('Dovecot and Postfix', () => {
   let mail: Mail, sink: FakeSmtp, count = 0;

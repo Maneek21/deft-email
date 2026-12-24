@@ -62,7 +62,7 @@ export async function rig(options: Options & { path?: string; deft?: FakeDeft; c
   /** Set `clock.ahead` to let time pass for the server and for Deft. */
   const clock = { ahead: 0 }, now = () => Date.now() + clock.ahead;
   const deft = options.deft ?? await startFakeDeft({ now });
-  const config: Config = { url: 'http://localhost:8790', deft: { url: deft.url, api: deft.url }, host: '127.0.0.1', port: 0, ...filesIn(place.path), backups: null, google: null, microsoft: null, ...options.config };
+  const config: Config = { url: 'http://localhost:8790', deft: { url: deft.url, api: deft.url }, host: '127.0.0.1', port: 0, ...filesIn(place.path), backups: null, google: null, microsoft: null, net: {}, ...options.config };
   const lines: string[] = [];
   const begin = () => start(config, { now, checkAnswers: true, fake: true, page: null, log: (line) => lines.push(line), ...options });
   let running: Running = await begin();

@@ -2,9 +2,9 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
+import { messagePage } from '../../shared/message-page.ts';
 import { readAddresses } from './addresses.ts';
 import { cleanSheet } from './css.ts';
-import { frameDocument } from './document.ts';
 import { decodeWords, readValue } from './headers.ts';
 import { readInvite } from './invite.ts';
 import { LIMITS } from './limits.ts';
@@ -49,7 +49,7 @@ test(`${ROUNDS} broken mails`, { timeout: 600_000 }, () => {
       whole(mail);
       for (const file of mail.files.slice(0, 5)) expect(readFile(bytes, file.id)?.bytes.length).toBe(file.size);
       mailInvite(bytes); readForQuote(bytes);
-      frameDocument({ html: mail.html, theme: 'dark', origin: 'https://mail.example' });
+      messagePage({ html: mail.html, dark: true, origin: 'https://mail.example' });
     } catch (error) { throw new Error(`round ${round}: ${error instanceof Error ? error.stack : error}`); }
     slowest = Math.max(slowest, performance.now() - start);
   }
@@ -97,7 +97,7 @@ test.each(giants)('%s', { timeout: 30_000 }, (_name, make) => {
   const mail = readMail(bytes);
   const time = performance.now() - start;
   whole(mail);
-  frameDocument({ html: mail.html, theme: 'light', origin: 'https://mail.example' });
+  messagePage({ html: mail.html, dark: false, origin: 'https://mail.example' });
   readForQuote(bytes);
   expect(time).toBeLessThan(LIMITS.readMs * 1.5);
 });
