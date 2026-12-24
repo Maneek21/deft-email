@@ -1,6 +1,8 @@
 /** A mailbox file stays like the mailbox at its provider, whatever the line does. Against both kinds of made-up mailbox. */
+import { readFileSync, writeFileSync } from 'node:fs';
 import { afterEach, describe, expect, test } from 'vitest';
 import type { FakeOptions } from '../providers/fake/index.ts';
+import type { MailProvider } from '../providers/provider.ts';
 import { rig, until, type Rig } from '../../test/help/server.ts';
 import { PAUSE } from './keep.ts';
 
@@ -27,7 +29,8 @@ describe.each(['labels', 'folders'] as const)('a mailbox with %s', (style) => {
     expect(same(it)).toBe(true);
     const told: string[] = [];
     for (let next = await events.next(); next; next = await events.next()) { if (next.event.is !== 'mailbox') continue; const { health } = next.event.mailbox; told.push(health.state === 'filling' ? `${health.done} of ${health.total}` : health.state); if (health.state === 'live') break; }
-    expect(told).toEqual(['40 of 260', '140 of 260', '240 of 260', 'live']);
+    // Fifty threads fill the first screen, so the first page has fifty mails.
+    expect(told).toEqual(['50 of 260', '150 of 260', '250 of 260', 'live']);
     await events.stop();
   });
 
@@ -96,6 +99,120 @@ describe.each(['labels', 'folders'] as const)('a mailbox with %s', (style) => {
     expect(it.subjects('inbox').sort()).toEqual(['Came in the gap', 'Changes', 'Stays']);
     expect(it.file().messages(name).map((one_) => one_.id)).toEqual([message]);
   });
+});
+
+describe.each(['labels', 'folders'] as const)('trouble in a mailbox with %s', (style) => {
+  const seen = (it: Awaited<ReturnType<typeof begin>>, subject: string) => { const row = it.file().list({ list: 'all', limit: 200 }).find((one_) => one_.subject === subject)!; return { id: row.id, seen: row.version }; };
+  const act = async (it: Awaited<ReturnType<typeof begin>>, subject: string, what: object) => { const done = await it.maya.ask('act', { in: { id: crypto.randomUUID(), threads: [seen(it, subject)], ...what } }); expect(done.status, JSON.stringify(done.body)).toBe(200); return done.body; };
+  /** The provider with one of its answers replaced. */
+  const bend = (it: Awaited<ReturnType<typeof begin>>, how: (real: MailProvider) => Partial<MailProvider>) => { const open = it.box.open.bind(it.box); it.box.open = () => { const real = open(); return { ...real, ...how(real) }; }; };
+
+  test('what the provider refuses goes back and says so, and the rest is done', async () => {
+    const it = await begin(style);
+    for (const subject of ['Fine', 'Locked', 'Also fine']) it.box.deliver({ subject });
+    bend(it, (real) => ({ apply: async (refs, change, signal) => { const no = it.refOf('Locked'), some = await real.apply(refs.filter((ref) => ref !== no), change, signal); return [...some, ...(refs.includes(no) ? [{ ref: no, newRef: null, ok: false, text: 'This mail is locked.' }] : [])]; } }));
+    await one.live(it.id);
+    const events = await it.maya.listen(one.deps.events.newest()), id = crypto.randomUUID(), threads = ['Fine', 'Locked', 'Also fine'].map((subject) => seen(it, subject));
+    const first = await it.maya.ask('act', { in: { id, threads, do: 'move', to: 'archive' } });
+    expect(first.body.rows.map((row: { places: string[] }) => row.places)).toEqual([['archive'], ['archive'], ['archive']]);
+    await until(() => it.subjects('inbox').includes('Locked') && one.store.mailbox(it.id)!.health.state === 'trouble');
+    expect([it.subjects('inbox'), it.subjects('archive').sort()]).toEqual([['Locked'], ['Also fine', 'Fine']]);
+    expect(one.store.mailbox(it.id)!.health).toMatchObject({ text: 'Your mail provider did not do what you did with “Locked”. This mail is locked.', fix: expect.stringMatching(/\w/) });
+    const heard: string[] = [];
+    while (!heard.includes('trouble')) { const { event } = (await events.next())!; if (event.is === 'mailbox') heard.push(event.mailbox.health.state); if (event.is === 'threads') heard.push(...event.rows.map((row) => `${row.subject}: ${row.places}`)); }
+    expect(heard.filter((line) => line.startsWith('Locked'))).toEqual(['Locked: archive', 'Locked: inbox']);
+    await events.stop();
+    // The same press once more tells what became of it.
+    const again = await it.maya.ask('act', { in: { id, threads, do: 'move', to: 'archive' } });
+    expect(again.body.threads.map((thread: { ok: boolean; text: string }) => [thread.ok, thread.text])).toEqual([[true, null], [false, 'This mail is locked.'], [true, null]]);
+    expect(again.body.rows[1].places).toEqual(['inbox']);
+    await until(() => same(it));
+    // After a minute it is an ordinary mailbox again.
+    one.clock.ahead += 61_000;
+    one.deps.inside.emit('check', it.id);
+    await until(() => one.store.mailbox(it.id)!.health.state === 'live');
+  });
+
+  test('a call that never works holds up nothing else, and counts as a no in the end', async () => {
+    const it = await begin(style);
+    for (const subject of ['Poison', 'Good']) it.box.deliver({ subject });
+    bend(it, (real) => ({ apply: async (refs, change, signal) => { if (refs.includes(it.refOf('Poison'))) throw new Error('cannot read this'); return real.apply(refs, change, signal); } }));
+    await one.live(it.id);
+    await act(it, 'Poison', { do: 'star', star: true });
+    await act(it, 'Good', { do: 'move', to: 'archive' });
+    it.box.deliver({ subject: 'New meanwhile' });
+    await until(() => it.box.mails('archive').length === 1 && it.subjects('inbox').includes('New meanwhile'), 'the others were held up');
+    await until(() => (one.store.db.prepare('SELECT count(*) FROM wishes').pluck().get() as number) === 0 && same(it), 'it never gave up', 15_000);
+    expect(it.file().row(seen(it, 'Poison').id)!.starred).toBe(false);
+  });
+
+  test('a mail that somebody moved at the same moment is found again, and what the person did here is done', async () => {
+    const it = await begin(style);
+    it.box.deliver({ subject: 'Both' });
+    await one.live(it.id);
+    it.box.elsewhere(it.refOf('Both'), { place: 'spam' });
+    await act(it, 'Both', { do: 'star', star: true });
+    await until(() => same(it) && it.box.mails()[0]!.starred, 'the star was lost');
+    expect(it.box.mails().map((mail) => [mail.place, mail.starred])).toEqual([['spam', true]]);
+    expect(it.file().refs().length).toBe(1);
+  });
+
+  test('a damaged file is thrown away and filled again, and what people did stays', async () => {
+    const it = await begin(style);
+    for (let i = 0; i < 120; i++) it.box.deliver({ subject: `Mail ${i}`, text: 'word '.repeat(300) + i, at: Date.now() - (200 - i) * 60_000 });
+    await one.live(it.id);
+    await act(it, 'Mail 5', { do: 'snooze', until: Date.now() + 86_400_000 });
+    await act(it, 'Mail 6', { do: 'group', group: 'needs' });
+    // The provider does not hear this one before the file breaks.
+    it.box.behaviour.cut.push(...Array.from({ length: 6 }, () => 'before' as const));
+    await act(it, 'Mail 7', { do: 'move', to: 'archive' });
+    const path = it.file().db.name;
+    await one.restart(() => { const bytes = readFileSync(path); for (let at = 3 * 4096; at < bytes.length; at += 4096) bytes.fill(0xa5, at + 100, at + 1000); writeFileSync(path, bytes); });
+    await until(() => one.lines.some((line) => line.includes('damaged') || line.includes('could not be read')), 'nobody noticed');
+    await until(() => one.store.mailbox(it.id)!.health.state === 'live' && same(it), 'it was not filled again');
+    expect(it.file().list({ list: 'snoozed', limit: 5 }).map((row) => row.subject)).toEqual(['Mail 5']);
+    expect(it.file().list({ list: 'inbox', group: 'needs', limit: 5 }).map((row) => row.subject)).toEqual(['Mail 6']);
+    expect(it.box.mails('archive').length).toBe(1);
+    expect(it.subjects('archive')).toEqual(['Mail 7']);
+  });
+
+  test('when it is asked to slow down it waits longer each time, and says so when that takes long', async () => {
+    const it = await begin(style), at: number[] = [];
+    it.box.deliver({ subject: 'Slow' });
+    bend(it, (real) => ({ changes: async (state, signal) => { at.push(performance.now()); return real.changes(state, signal); } }));
+    it.box.behaviour.slowDown.push(30, 30, 30, 30);
+    // The first is answered to `check`, the others to `check` again.
+    await one.live(it.id);
+    expect(it.box.calls.check).toBe(5);
+    it.box.behaviour.slowDown.push(10 * 60_000);
+    one.deps.inside.emit('check', it.id);
+    await until(() => one.store.mailbox(it.id)!.health.state === 'trouble');
+    expect(one.store.mailbox(it.id)!.health).toMatchObject({ text: 'Your mail provider asks us to slow down.', retryAt: expect.any(Number) });
+  });
+});
+
+test('mail that names nothing it answers comes to its thread by its subject, when somebody in it is the same', async () => {
+  const it = await begin('folders'), DAY = 86_400_000, at = Date.now() - 20 * DAY, ines = { name: 'Ines Duarte', email: 'ines@northwind.example' }, sam = { name: 'Sam Okafor', email: 'sam@okafor.example' };
+  // Filled backwards: the answers are here before the mail they answer.
+  it.box.deliver({ subject: 'Printing plates', from: ines, at });
+  it.box.deliver({ subject: 'AW: Printing plates', from: ines, at: at + 2 * DAY });
+  it.box.deliver({ subject: 'Re: Printing plates', from: ines, at: at + DAY });
+  it.box.deliver({ subject: 'Re: Printing plates', from: sam, at: at + DAY });
+  it.box.deliver({ subject: 'Printing plates', from: ines, at: at + 3 * DAY });
+  it.box.deliver({ subject: 'Fwd: Printing plates', from: ines, at: at + 4 * DAY });
+  await one.live(it.id);
+  const threads = () => it.file().list({ list: 'inbox', limit: 20 }).map((row) => [row.count, row.people.map((person) => person.name).join()]).sort();
+  expect(threads()).toEqual([[1, 'Ines Duarte'], [1, 'Ines Duarte'], [1, 'Sam Okafor'], [3, 'Ines Duarte']]);
+  // And forwards, as new mail.
+  it.box.deliver({ subject: 'RE: printing plates', from: ines });
+  await until(() => it.file().refs().length === 7);
+  expect(threads()).toContainEqual([2, 'Ines Duarte']);
+  const before = threads();
+  // The same again when the file is filled anew.
+  one.store.emptyMailbox(it.id);
+  await one.live(it.id);
+  await until(() => it.file().refs().length === 7);
+  expect(threads()).toEqual(before);
 });
 
 test('it goes on where it was after the server was stopped in the middle, and only for people who are let in', async () => {

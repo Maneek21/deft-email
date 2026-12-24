@@ -3,11 +3,13 @@
  * A wish names a mail by our own name for it, so it finds the mail also after it was moved, and after the mailbox file was filled again.
  */
 import type { Deps } from '../http.ts';
-import type { Change, MailProvider } from '../providers/provider.ts';
-import type { Changed, RemoteState } from '../store/mailbox.ts';
+import { SignedOut, SlowDown, type Change, type ChangeResult, type Ref } from '../providers/provider.ts';
+import type { Changed, MailFile, RemoteState, StoredMessage } from '../store/mailbox.ts';
+import { tellPages, together, type Here } from './changes.ts';
+import { whole } from './file.ts';
 
 export type Wish = { message: string; change: Change; action: string | null };
-type Row = { id: number; message: string; change: string };
+type Row = { id: number; message: string; change: string; action: string | null; tries: number };
 
 /** Writes wishes down. Call it in the transaction that writes down what the person did, and `inside.emit('wishes', mailbox)` after it. */
 export function wish({ store }: Pick<Deps, 'store'>, mailbox: string, wishes: Wish[]): void {
@@ -15,47 +17,122 @@ export function wish({ store }: Pick<Deps, 'store'>, mailbox: string, wishes: Wi
   for (const one of wishes) insert.run(mailbox, one.message, JSON.stringify(one.change), one.action, store.now(), store.now());
 }
 
-const AT_ONCE = 200;
-/** Tells the provider, the oldest first. Several mails that get the same change go in one call. Throws what the provider throws; the wish then stays for the next round. */
-export async function tell({ store }: Pick<Deps, 'store'>, mailbox: string, provider: MailProvider, signal: AbortSignal): Promise<void> {
-  const { db } = store, next = db.prepare('SELECT id, message, change FROM wishes WHERE mailbox = ? ORDER BY id LIMIT ?');
-  const drop = db.prepare('DELETE FROM wishes WHERE id = ?'), tried = db.prepare('UPDATE wishes SET tries = tries + 1 WHERE id = ?');
-  for (;;) {
-    const rows = next.all(mailbox, AT_ONCE) as Row[], [first] = rows;
-    if (!first) return;
-    const file = store.mail(mailbox), some: (Row & { ref: string })[] = [], named = new Set<string>();
-    for (const row of rows) {
-      if (row.change !== first.change || named.has(row.message)) break;
-      named.add(row.message);
-      const ref = file.message(row.message)?.ref;
-      // The mail is not here any more, so there is nobody to tell about it.
-      if (ref) some.push({ ...row, ref }); else drop.run(row.id);
-    }
-    if (!some.length) continue;
-    let answers: Awaited<ReturnType<MailProvider['apply']>>;
-    try { answers = await provider.apply(some.map((one) => one.ref), JSON.parse(first.change) as Change, signal); }
-    catch (error) { for (const one of some) tried.run(one.id); throw error; }
-    // The new places first. If the server stops right here, the same wish is told once more and changes nothing.
-    file.moved(answers.flatMap(({ ref, newRef }) => (newRef ? [{ ref, newRef }] : [])));
-    db.transaction(() => { for (const one of some) drop.run(one.id); })();
-    // What the provider did not do is shown as it is there. A mail that is not there any more is told about by the next look.
-    const not = answers.filter((one) => !one.ok).map((one) => one.ref);
-    if (not.length) file.change((await provider.get(not, signal)).map(({ ref, place, labels, unread, starred }) => ({ ref, place, labels, unread, starred })));
-  }
+// ── How a mail stands after a change ────────────────────────────
+/** The labels of a mail by the names the provider has for them. */
+export const labelRefs = (file: MailFile, mail: Pick<StoredMessage, 'labels'>): string[] => mail.labels.flatMap((id) => file.labelRef(id) ?? []);
+/** `labels`: like Gmail, where a mail can have many. Otherwise a folder holds the mail in place of the inbox. */
+export function after(now: RemoteState, { place, unread, starred, addLabels = [], removeLabels = [] }: Change, labels: boolean): RemoteState {
+  const next = { ...now, unread: unread ?? now.unread, starred: starred ?? now.starred };
+  if (labels) return { ...next, place: place ?? now.place, labels: [...new Set([...now.labels.filter((one) => !removeLabels.includes(one)), ...addLabels])] };
+  if (removeLabels.some((one) => now.labels.includes(one))) { next.labels = []; next.place = 'inbox'; }
+  if (addLabels.length) { next.labels = [addLabels.at(-1)!]; next.place = 'archive'; }
+  if (place) { next.place = place; next.labels = []; }
+  return next;
 }
 
 /** Lays the wishes that still wait over what the provider said, so that nothing jumps back while it has not heard them. */
 export function lay({ store }: Pick<Deps, 'store'>, mailbox: string): Changed {
-  const file = store.mail(mailbox), states = new Map<string, Partial<RemoteState>>();
-  for (const { message, change } of store.db.prepare('SELECT message, change FROM wishes WHERE mailbox = ? ORDER BY id').all(mailbox) as Row[]) {
-    const mail = file.message(message);
-    if (!mail) continue;
-    const { place, unread, starred, addLabels = [], removeLabels = [] } = JSON.parse(change) as Change, now = states.get(mail.ref) ?? {};
-    if (place !== undefined) now.place = place;
-    if (unread !== undefined) now.unread = unread;
-    if (starred !== undefined) now.starred = starred;
-    if (addLabels.length || removeLabels.length) now.labels = [...new Set([...(now.labels ?? mail.labels.flatMap((id) => file.labelRef(id) ?? [])).filter((ref) => !removeLabels.includes(ref)), ...addLabels])];
-    states.set(mail.ref, now);
+  const waiting = store.db.prepare('SELECT message, change FROM wishes WHERE mailbox = ? ORDER BY id').all(mailbox) as Pick<Row, 'message' | 'change'>[];
+  if (!waiting.length) return { threads: [], gone: [], arrived: [] };
+  const file = store.mail(mailbox), states = new Map<string, { ref: Ref; state: RemoteState } | null>(), { labels } = store.mailbox(mailbox)!.can;
+  for (const { message, change } of waiting) {
+    let one = states.get(message);
+    if (one === undefined) { const mail = file.message(message); one = mail && { ref: mail.ref, state: { place: mail.remotePlace, labels: labelRefs(file, mail), unread: mail.unread, starred: mail.starred } }; }
+    if (one) one.state = after(one.state, JSON.parse(change) as Change, labels);
+    states.set(message, one);
   }
-  return file.change([...states].map(([ref, state]) => ({ ref, ...state })));
+  return file.change([...states.values()].flatMap((one) => (one ? [{ ref: one.ref, ...one.state }] : [])));
+}
+
+// ── Telling the provider ────────────────────────────────────────
+const AT_ONCE = 200, LOOK_AT = 1000;
+/** After something went wrong the sync waits this long, and twice as long each time after. Tests make it shorter. */
+export const PAUSE = { ms: 1000 };
+/** So often the provider is asked for one thing while it answers everything else. After that it counts as a no. */
+const PATIENCE = 6;
+export type Told = {
+  /** What the provider did not do, in its own words, with the subject of the mail. */
+  refused: { subject: string; text: string }[];
+  /** A mail was not where we thought. After the next look it is asked for once more. */
+  again: boolean;
+  /** Something could not be asked. Only when the provider answers other questions is that a reason to give up one day. */
+  broke: { error: unknown; wishes: number[] } | null;
+};
+
+/**
+ * Tells the provider, the oldest first. Several mails that get the same change go in one call; what was done to one mail always stays in its order.
+ * `filled`: all of the mailbox is here. Before that, a mail that is not here may still come, and its wishes wait for it.
+ */
+export async function tell(here: Here, filled: boolean): Promise<Told> {
+  const { deps, mailbox, provider, signal, file } = here, { db, now } = deps.store, told: Told = { refused: [], again: false, broke: null }, passed = new Set<number>();
+  const due = db.prepare(`SELECT id, message, change, action, tries FROM wishes AS w WHERE mailbox = ? AND next_at <= ? AND NOT EXISTS (SELECT 1 FROM wishes WHERE mailbox = w.mailbox AND message = w.message AND id < w.id) ORDER BY id LIMIT ${LOOK_AT}`);
+  const drop = db.prepare('DELETE FROM wishes WHERE id = ?');
+  for (;;) {
+    const some: (Row & { mail: StoredMessage })[] = [], gone: number[] = [];
+    for (const row of due.all(mailbox, now()) as Row[]) {
+      if (passed.has(row.id) || (some[0] && some[0].change !== row.change)) continue;
+      const mail = file.message(row.message);
+      if (!mail) { if (filled) gone.push(row.id); else passed.add(row.id); continue; }
+      some.push({ ...row, mail });
+      // What went wrong before goes alone, so that one bad mail does not hold up the others.
+      if (some.length === (some[0]!.tries > 1 ? 1 : AT_ONCE)) break;
+    }
+    // Whoever is not here any more cannot be told about.
+    if (gone.length) db.transaction(() => { for (const id of gone) drop.run(id); })();
+    if (!some.length) { if (gone.length) continue; return told; }
+
+    await here.may();
+    let answers: ChangeResult[];
+    try { answers = await provider.apply(some.map((one) => one.mail.ref), JSON.parse(some[0]!.change) as Change, signal); }
+    catch (error) {
+      if (signal.aborted || error instanceof SignedOut || error instanceof SlowDown) throw error;
+      told.broke = { error, wishes: some.map((one) => one.id) };
+      return told;
+    }
+    const byRef = new Map(answers.map((one) => [one.ref, one])), not = some.filter((one) => byRef.get(one.mail.ref)?.ok !== true);
+    // The new places first. If the server stops right here, the same wish is told once more and changes nothing.
+    whole(deps, [mailbox], () => {
+      file.moved(answers.flatMap(({ ref, newRef, ok }) => (ok && newRef ? [{ ref, newRef }] : [])));
+      for (const one of some) if (!not.includes(one)) drop.run(one.id);
+    });
+    if (!not.length) continue;
+    const there = new Map((await provider.get(not.map((one) => one.mail.ref), signal)).map((one) => [one.ref, one]));
+    const no = not.filter((one) => there.has(one.mail.ref) || one.tries > 0), elsewhere = not.filter((one) => !no.includes(one));
+    // Somebody moved it a moment ago. The next look finds it at its new place, and what the person did here comes last.
+    for (const { id } of elsewhere) { passed.add(id); told.again = true; db.prepare('UPDATE wishes SET tries = tries + 1 WHERE id = ?').run(id); }
+    refuse(here, no.map((one) => ({ ...one, text: byRef.get(one.mail.ref)?.text ?? 'The mail server did not do it.' })), told, there);
+  }
+}
+
+/** Puts back what the provider does not do, and says so: to the pages, and in the answer that is kept for this press. */
+function refuse({ deps, mailbox, file }: Here, no: (Row & { mail: StoredMessage; text: string })[], told: Told, there: Map<Ref, RemoteState>): void {
+  const { db } = deps.store;
+  if (!no.length) return;
+  whole(deps, [mailbox], () => {
+    const drop = db.prepare('DELETE FROM wishes WHERE id = ?'), read = db.prepare('SELECT answer FROM actions WHERE id = ?').pluck(), write = db.prepare('UPDATE actions SET answer = ? WHERE id = ?');
+    const first = file.change(no.flatMap(({ mail, id }) => {
+      drop.run(id);
+      const now = there.get(mail.ref);
+      return now ? [{ ref: mail.ref, place: now.place, labels: now.labels, unread: now.unread, starred: now.starred }] : [];
+    }));
+    for (const [action, some] of Map.groupBy(no.filter((one) => there.has(one.mail.ref)), (one) => one.action)) {
+      told.refused.push(...some.map(({ mail, text }) => ({ subject: mail.subject, text })));
+      const kept = action && read.get(action) as string | undefined;
+      if (!kept) continue;
+      const answer = JSON.parse(kept) as { threads: { id: string; ok: boolean; text: string | null }[] }, texts = new Map(some.map((one) => [one.mail.thread, one.text]));
+      write.run(JSON.stringify({ ...answer, threads: answer.threads.map((one) => (texts.has(one.id) ? { ...one, ok: false, text: texts.get(one.id)! } : one)) }), action);
+    }
+    const threads = no.map((one) => one.mail.thread).filter((thread) => file.hasThread(thread));
+    tellPages(deps, mailbox, together([first, lay(deps, mailbox), { threads, gone: [], arrived: [] }]));
+  });
+}
+
+/** The provider answered other questions and not this one. It is asked again later and later, and one day it counts as a no. */
+export async function struck(here: Here, { error, wishes }: NonNullable<Told['broke']>, told: Told): Promise<void> {
+  const { deps, file, provider, signal } = here, { db, now } = deps.store, given: (Row & { mail: StoredMessage; text: string })[] = [], text = (error as { text?: unknown }).text;
+  for (const id of wishes) {
+    const row = db.prepare('UPDATE wishes SET tries = tries + 1, next_at = ? + ? * (1 << min(tries, 8)) WHERE id = ? RETURNING id, message, change, action, tries').get(now(), PAUSE.ms, id) as Row | undefined, mail = row && file.message(row.message);
+    if (row && mail && row.tries >= PATIENCE) given.push({ ...row, mail, text: typeof text === 'string' ? text : 'The mail server did not do it.' });
+  }
+  if (given.length) refuse(here, given, told, new Map((await provider.get(given.map((one) => one.mail.ref), signal)).map((one) => [one.ref, one])));
 }

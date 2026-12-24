@@ -1,0 +1,70 @@
+/**
+ * A mailbox file with what this part keeps in it beside the mail, and the one way to change it.
+ * What stands here can be made again from the mail, like everything in that file. It has names of its own (`core_`), so the steps of the store never meet it.
+ */
+import type { Deps } from '../http.ts';
+import type { Statement } from '../store/file.ts';
+import type { MailFile } from '../store/mailbox.ts';
+
+const REAL = "NOT IN ('spam', 'bin')", MET = (sender: string, mine: string) => `CASE ${mine} WHEN 1 THEN p.email <> ${sender} ELSE p.email = ${sender} END`;
+const MORE = `
+-- What a mail says about itself, found once when it comes: written by a machine, asks something, names a date. See threads/signs.ts.
+CREATE TABLE IF NOT EXISTS core_signs (message INTEGER PRIMARY KEY REFERENCES messages ON DELETE CASCADE, robot INTEGER NOT NULL, sender TEXT NOT NULL, signs TEXT NOT NULL) STRICT;
+-- Answers that name no mail they answer, by their subject. The mail they belong to may come later, because a mailbox is filled backwards.
+CREATE TABLE IF NOT EXISTS core_loose (subject TEXT NOT NULL, message INTEGER NOT NULL REFERENCES messages ON DELETE CASCADE, PRIMARY KEY (subject, message)) WITHOUT ROWID, STRICT;
+CREATE INDEX IF NOT EXISTS core_loose_of ON core_loose (message);
+-- With whom there is real mail: how often we wrote to them and they to us. No lists, no machines, no spam. Kept by the triggers below.
+CREATE TABLE IF NOT EXISTS core_people (email TEXT PRIMARY KEY, wrote INTEGER NOT NULL, got INTEGER NOT NULL, last_at INTEGER NOT NULL) WITHOUT ROWID, STRICT;
+CREATE INDEX IF NOT EXISTS core_by_time ON messages (at DESC, id);
+CREATE INDEX IF NOT EXISTS core_unread ON messages (at DESC) WHERE unread = 1;
+CREATE INDEX IF NOT EXISTS core_starred ON messages (at DESC) WHERE starred = 1;
+CREATE INDEX IF NOT EXISTS core_heads ON messages (at DESC) WHERE whole = 0;
+CREATE TRIGGER IF NOT EXISTS core_met AFTER INSERT ON core_signs WHEN NEW.robot = 0 BEGIN
+  INSERT INTO core_people SELECT p.email, m.mine, 1 - m.mine, p.at FROM message_people p JOIN messages m ON m.id = p.message WHERE p.message = NEW.message AND m.place ${REAL} AND ${MET('NEW.sender', 'm.mine')}
+    ON CONFLICT DO UPDATE SET wrote = wrote + excluded.wrote, got = got + excluded.got, last_at = max(last_at, excluded.last_at);
+END;
+CREATE TRIGGER IF NOT EXISTS core_unmet BEFORE DELETE ON core_signs WHEN OLD.robot = 0 BEGIN
+  UPDATE core_people SET wrote = wrote - m.mine, got = got - (1 - m.mine) FROM message_people p JOIN messages m ON m.id = p.message
+    WHERE core_people.email = p.email AND p.message = OLD.message AND m.place ${REAL} AND ${MET('OLD.sender', 'm.mine')};
+END;
+CREATE TRIGGER IF NOT EXISTS core_gone BEFORE DELETE ON messages BEGIN DELETE FROM core_signs WHERE message = OLD.id; END;
+CREATE TRIGGER IF NOT EXISTS core_to_spam AFTER UPDATE OF place ON messages WHEN OLD.place ${REAL} AND NEW.place IN ('spam', 'bin') BEGIN
+  UPDATE core_people SET wrote = wrote - NEW.mine, got = got - (1 - NEW.mine) FROM message_people p JOIN core_signs s ON s.message = p.message
+    WHERE core_people.email = p.email AND p.message = NEW.id AND s.robot = 0 AND ${MET('s.sender', 'NEW.mine')};
+END;
+CREATE TRIGGER IF NOT EXISTS core_from_spam AFTER UPDATE OF place ON messages WHEN OLD.place IN ('spam', 'bin') AND NEW.place ${REAL} BEGIN
+  INSERT INTO core_people SELECT p.email, NEW.mine, 1 - NEW.mine, p.at FROM message_people p JOIN core_signs s ON s.message = p.message WHERE p.message = NEW.id AND s.robot = 0 AND ${MET('s.sender', 'NEW.mine')}
+    ON CONFLICT DO UPDATE SET wrote = wrote + excluded.wrote, got = got + excluded.got, last_at = max(last_at, excluded.last_at);
+END;
+`;
+
+const ready = new WeakSet<MailFile>();
+export function fileOf({ store }: Pick<Deps, 'store'>, mailbox: string): MailFile {
+  const file = store.mail(mailbox);
+  if (!ready.has(file)) { file.db.transaction(() => file.db.exec(MORE)).immediate(); ready.add(file); }
+  return file;
+}
+
+const prepared = new WeakMap<MailFile, Map<string, Statement>>();
+/** A statement over a mailbox file, prepared once. */
+export function sql(file: MailFile, text: string): Statement {
+  let all = prepared.get(file);
+  if (!all) prepared.set(file, all = new Map());
+  let one = all.get(text);
+  if (!one) all.set(text, one = file.db.prepare(text));
+  return one;
+}
+
+/**
+ * One change, whole or not at all: rows of the workspace file, the mail in these mailbox files, and what the pages are told about it.
+ * The workspace file is written to the disk first. If the server stops right there, the mailbox file is one step behind: the sync has not noted that step, so it is done and told
+ * once more, and what a person did waits in `wishes` and is laid over it at the start.
+ */
+export function whole<T>({ store }: Pick<Deps, 'store'>, mailboxes: Iterable<string>, work: () => T): T {
+  const files = [...new Set(mailboxes)].map((mailbox) => fileOf({ store }, mailbox));
+  const open = (at: number): T => (at < files.length ? files[at]!.db.transaction(() => open(at + 1)).immediate() : store.db.transaction(work).immediate());
+  return open(0);
+}
+
+/** SQLite says that a file is damaged. */
+export const isDamaged = (error: unknown): boolean => /^SQLITE_(CORRUPT|NOTADB|IOERR_SHORT_READ)/.test((error as { code?: string } | null)?.code ?? '');

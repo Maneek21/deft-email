@@ -1,71 +1,202 @@
 /** What the provider tells, put into the mailbox file and told to the pages. */
 import { readForStore, readOptionsFor } from '../content/index.ts';
 import type { Deps } from '../http.ts';
-import type { MailProvider, RemoteChange, RemoteMessage } from '../providers/provider.ts';
-import type { Changed, NewMail } from '../store/mailbox.ts';
-import { marksOf } from '../store/names.ts';
-import { lay } from './wishes.ts';
+import type { MailProvider, Ref, RemoteChange, RemoteMessage } from '../providers/provider.ts';
+import type { Changed, MailFile, NewMail, RemoteState } from '../store/mailbox.ts';
+import { marksOf, messageName, type Marks } from '../store/names.ts';
+import { wake } from '../threads/snooze.ts';
+import { calledOf, isAnswer, kinOf, looseKey, note, ownOf, saidBy, sort } from '../threads/sort.ts';
+import { door } from './gate.ts';
+import { sql, whole } from './file.ts';
+import { lay, wish } from './wishes.ts';
 
-export type Here = { deps: Deps; mailbox: string; provider: MailProvider; signal: AbortSignal };
-/** The server does nothing else while mail is read and stored, so it is done in small pieces. */
-const PIECE = 25;
+export type Here = {
+  deps: Deps; mailbox: string; provider: MailProvider; signal: AbortSignal;
+  /** The file at the beginning of the round. When it was thrown away in between, the round ends there and the next one begins with the new file. */
+  file: MailFile;
+  /** Asked before each thing the provider is asked: Deft must still let the person in, and somebody may have ended the work. */
+  may(): Promise<void>;
+  /** A mail has a label nobody told us about, or a folder went away: the labels are asked for again. */
+  relabel: boolean;
+};
+
+const DAY = 86_400_000;
+/** The server does nothing else while mail is read and stored, so it is done in small pieces: this long, then others have their turn. */
+const PIECE_MS = 8, PIECE = 40;
 const breathe = () => new Promise<void>((done) => { setImmediate(done); });
+const NOTHING: Changed = { threads: [], gone: [], arrived: [] };
+const samePlace = (here: Here): void => { if (here.deps.store.mail(here.mailbox) !== here.file) throw new Error('the file of this mailbox was thrown away meanwhile'); };
 
-/** Puts mail in and says which rows it changed. `old`: mail that is not new to the person. */
-export async function put({ deps, mailbox }: Pick<Here, 'deps' | 'mailbox'>, messages: RemoteMessage[], old = false): Promise<Changed> {
-  const file = deps.store.mail(mailbox), options = readOptionsFor(deps, mailbox), all: Changed[] = [];
-  for (let at = 0; at < messages.length; at += PIECE) {
-    const fresh: NewMail[] = [], known: NewMail[] = [];
-    for (const remote of messages.slice(at, at + PIECE)) {
-      const { messageId } = marksOf(remote), mail = { remote, read: readForStore(remote, options) };
-      // A mail that was moved in another program comes under a new ref. It is not a new mail, and nobody is told that it has arrived.
-      (old || (messageId !== null && file.byMessageId(messageId).length > 0) ? known : fresh).push(mail);
-    }
-    if (known.length) all.push(file.put(known, { filling: true }));
-    if (fresh.length) all.push(file.put(fresh));
+// ── Mail comes in ───────────────────────────────────────────────
+type Ready = { remote: RemoteMessage; marks: Marks; plain: string; /** Null: it is here already and only how it stands is news. */ read: NewMail['read'] | null; /** The same mail under the ref it had before. */ was: Ref | null };
+export type Coming = { /** Mail that is not new to the person. */ old?: boolean; /** Refs that are not there any more. A mail that comes under a new one takes the place of its old self. */ gone?: Set<Ref> };
+
+/** Puts mail in and tells the pages. Each piece is one change: the mail, its thread and group, what people did with it, and the event. */
+export async function put(here: Here, messages: RemoteMessage[], coming: Coming = {}): Promise<Changed> {
+  const { file, mailbox, deps } = here, options = readOptionsFor(deps, mailbox), all: Changed[] = [], known = sql(file, 'SELECT whole FROM messages WHERE ref = ?');
+  for (let at = 0; at < messages.length;) {
+    samePlace(here);
+    const some: Ready[] = [], until = performance.now() + PIECE_MS;
+    do {
+      const remote = messages[at++]!, marks = marksOf(remote), plain = messageName(mailbox, marks), was = coming.gone?.size ? twin(file, plain, marks.body, coming.gone) : null, there = known.get(was ?? remote.ref) as { whole: number } | undefined;
+      if (was) coming.gone!.delete(was);
+      some.push({ remote, marks, plain, was, read: there && (there.whole === 1 || !remote.raw) ? null : readForStore(remote, options) });
+    } while (at < messages.length && some.length < PIECE && performance.now() < until);
+    all.push(whole(deps, [mailbox], () => store(here, some, coming.old ?? false)));
     await breathe();
   }
   return together(all);
 }
 
-/** Everything that happened since the last look. False when nothing did. */
-export async function look(here: Here): Promise<boolean> {
-  const { deps, mailbox, provider, signal } = here, file = deps.store.mail(mailbox), all: Changed[] = [];
+/** The mail that has this very content and whose place is empty now. */
+function twin(file: MailFile, plain: string, body: string | null, gone: ReadonlySet<Ref>): Ref | null {
+  const same = (sql(file, 'SELECT ref, body_mark AS body FROM messages WHERE plain = ? ORDER BY length(name), name').all(plain) as { ref: Ref; body: string | null }[]).filter((one) => gone.has(one.ref) && (one.body === body || one.body === null || body === null));
+  return (same.find((one) => one.body === body) ?? same[0])?.ref ?? null;
+}
+
+function store(here: Here, some: Ready[], old: boolean): Changed {
+  const { deps, mailbox, file } = here, { db, now } = deps.store, own = ownOf(deps, mailbox), called = calledOf(deps, mailbox), all: Changed[] = [];
+  const blocked = new Map((db.prepare('SELECT email, at FROM blocked WHERE mailbox = ?').all(mailbox) as { email: string; at: number }[]).map((one) => [one.email, one.at]));
+  const same = sql(file, 'SELECT 1 FROM messages WHERE plain = ? UNION ALL SELECT 1 FROM messages WHERE message_id = ? LIMIT 1'), pin = db.prepare('INSERT OR IGNORE INTO pins (mailbox, message, thread, body) VALUES (?, ?, ?, ?)');
+  const row = sql(file, 'SELECT id, name, thread, mine FROM messages WHERE ref = ?');
+
+  const moved = some.flatMap(({ was, remote }) => (was ? [{ ref: was, newRef: remote.ref }] : []));
+  leftElsewhere(here, some.flatMap(({ was, remote }) => (was ? [{ ...remote, ref: was }] : [])));
+  if (moved.length) file.moved(moved);
+  const states = some.filter((one) => !one.read).map(({ remote: { ref, place, labels, unread, starred } }) => ({ ref, place, labels, unread, starred }));
+  if (states.length) all.push(file.change(states));
+
+  const answers = new Set<string>();
+  for (const { remote, marks, plain, read, was } of some) {
+    if (!read) continue;
+    const mail: NewMail = { remote, read }, alone = remote.threadRef === null && marks.answers.length === 0, sender = read.from.email.trim().toLowerCase(), mine = remote.place === 'sent' || own.has(sender);
+    const known = was !== null || same.get(plain, marks.messageId) !== undefined;
+    // A pin is how the store learns which thread a mail belongs to when the mail itself does not say it.
+    if (alone && !known) { const kin = kinOf(file, { read, at: remote.at }, own); if (kin) pin.run(mailbox, plain, kin, marks.body); }
+    // The same mail once more, or one that lay somewhere for long, did not arrive just now.
+    const news = !old && !known, just = news && remote.at > now() - DAY, shut = !mine && remote.place === 'inbox' && blocked.has(sender) && (news || remote.at > blocked.get(sender)!);
+    const changed = file.put([mail], { filling: !news }), at = row.get(remote.ref) as { id: number; name: string; thread: string; mine: number };
+    all.push({ ...changed, arrived: just && !shut ? changed.arrived : [] });
+    note(file, at.id, saidBy({ from: read.from, at: remote.at, mine: at.mine === 1, whole: remote.raw !== null }, read.parts.view as Parameters<typeof saidBy>[1], called));
+    if (alone && isAnswer(read.subject)) sql(file, 'INSERT OR IGNORE INTO core_loose VALUES (?, ?)').run(looseKey(read.subject), at.id);
+    if (shut) wish(deps, mailbox, [{ message: at.name, change: { place: 'bin' }, action: null }]);
+    else if (news && !mine && remote.place === 'inbox') answers.add(at.thread);
+  }
+  // Somebody answered: what sleeps in that thread wakes up.
+  if (answers.size) all.push(wake(deps, mailbox, [...answers]));
+  all.push(lay(deps, mailbox));
+  return told(here, all);
+}
+
+/** Groups what was touched, and tells the pages. */
+function told({ deps, mailbox }: Here, all: Changed[]): Changed {
+  const changed = together(all), file = deps.store.mail(mailbox), done = together([changed, sort(deps, mailbox, changed.threads.filter((thread) => file.hasThread(thread)))]);
+  tellPages(deps, mailbox, done);
+  return done;
+}
+
+/** A mail that sleeps here was put somewhere else in another program: whoever did that is done with it, so it does not come back. */
+function leftElsewhere({ deps, file }: Here, states: ({ ref: Ref } & Pick<RemoteState, 'place'>)[]): string[] {
+  const threads: string[] = [], drop = deps.store.db.prepare('DELETE FROM snoozes WHERE message = ? AND back_at IS NULL');
+  for (const { ref, place } of states) {
+    const mail = place === 'inbox' ? null : file.byRef(ref);
+    if (mail && mail.place === 'snoozed' && mail.remotePlace !== place && drop.run(mail.id).changes) threads.push(mail.thread);
+  }
+  return threads;
+}
+
+/** How mails stand now, as the provider says it. What people did meanwhile lies over it. */
+async function change(here: Here, states: ({ ref: Ref } & RemoteState)[]): Promise<Changed> {
+  const { deps, mailbox, file } = here, all: Changed[] = [];
+  for (let at = 0; at < states.length; at += 200) {
+    samePlace(here);
+    all.push(whole(deps, [mailbox], () => {
+      const some = states.slice(at, at + 200), awake = leftElsewhere(here, some);
+      return told(here, [file.change(some), file.refresh(awake), lay(deps, mailbox)]);
+    }));
+    await breathe();
+  }
+  return together(all);
+}
+async function drop(here: Here, refs: Ref[]): Promise<Changed> {
+  const { deps, mailbox, file } = here, all: Changed[] = [];
+  for (let at = 0; at < refs.length; at += 200) {
+    samePlace(here);
+    all.push(whole(deps, [mailbox], () => told(here, [file.drop(refs.slice(at, at + 200))])));
+    await breathe();
+  }
+  return together(all);
+}
+const watchLabels = (here: Here, some: { labels: string[] }[]): void => {
+  if (here.relabel) return;
+  const known = sql(here.file, 'SELECT 1 FROM labels WHERE ref = ?');
+  here.relabel = [...new Set(some.flatMap((one) => one.labels))].some((ref) => known.get(ref) === undefined);
+};
+
+// ── What has changed ────────────────────────────────────────────
+/** Everything that happened since the last look. False when nothing did. `filled`: all of the mailbox is here. */
+export async function look(here: Here, filled: boolean): Promise<boolean> {
+  const { provider, signal, file } = here, all: Changed[] = [];
   for (;;) {
+    await here.may();
     const next = await provider.changes(file.state<string>('changes'), signal);
-    all.push(...(next.lost ? await compare(here) : await take(here, next.changes)));
+    all.push(...(next.lost ? await compare(here, filled) : await take(here, next.changes)));
+    samePlace(here);
     // Written down last: when the server stops before this, the same is read once more and changes nothing.
     file.setState('changes', next.state);
     if (!next.more) break;
   }
-  const changed = together([...all, lay(deps, mailbox)]);
-  tellPages(deps, mailbox, changed);
+  const changed = together(all);
   return changed.threads.length + changed.gone.length > 0;
 }
 
 /** New mail first and what is gone last: a mail that was moved is there again before it goes, and stays the same mail. */
-async function take({ deps, mailbox }: Here, changes: RemoteChange[]): Promise<Changed[]> {
-  const file = deps.store.mail(mailbox), news = changes.flatMap((one) => (one.is === 'new' ? [one.message] : []));
-  const states = changes.flatMap((one) => (one.is === 'changed' ? [one] : [])), gone = changes.flatMap((one) => (one.is === 'gone' ? [one.ref] : []));
-  return [...(news.length ? [await put({ deps, mailbox }, news)] : []), ...(states.length ? [file.change(states)] : []), ...(gone.length ? [file.drop(gone)] : [])];
+async function take(here: Here, changes: RemoteChange[]): Promise<Changed[]> {
+  const news = changes.flatMap((one) => (one.is === 'new' ? [one.message] : [])), states = changes.flatMap((one) => (one.is === 'changed' ? [one] : [])), gone = new Set(changes.flatMap((one) => (one.is === 'gone' ? [one.ref] : [])));
+  watchLabels(here, [...news, ...states]);
+  return [...(news.length ? [await put(here, news, { gone })] : []), ...(states.length ? [await change(here, states)] : []), ...(gone.size ? [await drop(here, [...gone])] : [])];
+}
+
+/** How much mail is fetched by name in one go. The sizes are not known before, so it feels its way. */
+const ROOM = 12 * 1024 * 1024;
+export async function fetchAll(here: Here, refs: Ref[], coming: Coming): Promise<Changed> {
+  const { provider, signal, deps } = here, all: Changed[] = [];
+  for (let at = 0, count = 8; at < refs.length;) {
+    await here.may();
+    const end = await door(deps.store).turn(signal);
+    try {
+      const some = await provider.get(refs.slice(at, at + count), signal), bytes = some.reduce((sum, one) => sum + (one.raw?.length ?? 0), 0);
+      watchLabels(here, some);
+      all.push(await put(here, some, coming));
+      at += count;
+      count = Math.max(1, Math.min(100, count * 2, Math.floor((count * ROOM) / Math.max(bytes, 1))));
+    } finally { end(); }
+  }
+  return together(all);
 }
 
 /** The provider lost the thread of the changes. Everything it has is compared with everything here, and nothing is dropped before that is done. */
-async function compare({ deps, mailbox, provider, signal }: Here): Promise<Changed[]> {
-  const file = deps.store.mail(mailbox), here = new Set(file.refs()), there = new Set<string>(), missing: string[] = [], all: Changed[] = [];
+async function compare(here: Here, filled: boolean): Promise<Changed[]> {
+  const { provider, signal, file } = here, known = new Set(file.refs()), there = new Set<Ref>(), missing: Ref[] = [], all: Changed[] = [];
+  here.relabel = true;
   for await (const some of provider.all(signal)) {
-    for (const { ref } of some) { there.add(ref); if (!here.has(ref)) missing.push(ref); }
-    all.push(file.change(some.filter((one) => here.has(one.ref))));
-    await breathe();
+    for (const { ref } of some) { there.add(ref); if (!known.has(ref)) missing.push(ref); }
+    all.push(await change(here, some.filter((one) => known.has(one.ref))));
+    await here.may();
   }
-  for (let at = 0; at < missing.length; at += 50) all.push(await put({ deps, mailbox }, await provider.get(missing.slice(at, at + 50), signal)));
-  all.push(file.drop([...here].filter((ref) => !there.has(ref))));
+  const gone = new Set([...known].filter((ref) => !there.has(ref)));
+  // What was brought stays when this breaks off, so the next try has less to do. The newest come last in most mailboxes, and people want them first.
+  all.push(await fetchAll(here, missing.reverse(), { old: !filled, gone }));
+  all.push(await drop(here, [...gone]));
+  // Now everything is here, also what the filling had not reached yet.
+  if (!filled) file.setState('fill', { cursor: null, done: there.size, over: true });
   return all;
 }
 
 export function together(all: Changed[]): Changed {
+  if (all.length === 1) return all[0]!;
   const set = (name: keyof Changed) => [...new Set(all.flatMap((one) => one[name]))];
-  return { threads: set('threads'), gone: set('gone'), arrived: set('arrived') };
+  return all.length ? { threads: set('threads'), gone: set('gone'), arrived: set('arrived') } : NOTHING;
 }
 /** Tells every open page about rows that are new or changed, as they are now. */
 export function tellPages(deps: Pick<Deps, 'store' | 'events'>, mailbox: string, changed: Changed): void {
