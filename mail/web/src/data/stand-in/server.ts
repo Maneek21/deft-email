@@ -23,7 +23,7 @@ class Refuse extends Error { readonly no: No; constructor(status: number, code: 
 /** What was done, so that a reload brings the same state back. */
 export type Entry = { at: number } & ({ method: string; url: string; body: string | null; session: string | null } | { turn: Turn; args: unknown[] });
 export type Turn = 'offline' | 'signOutAll' | 'restore' | 'arrive' | 'arriveOn' | 'mailboxOut' | 'mailboxBack' | 'fillStart' | 'fillStep' | 'empty' | 'writingOn' | 'signInAs' | 'changeDraft' | 'noMailboxes' | 'trouble';
-export type Options = { now?: () => number; rows?: number; slow?: number; canAskDefty?: boolean; /** Deft's address. */ deft?: string; /** Where a sign-in on Deft's page comes back to. */ home?: string; note?: (entry: Entry) => void };
+export type Options = { now?: () => number; rows?: number; slow?: number; canAskDefty?: boolean; theme?: 'light' | 'dark'; /** Deft's address. */ deft?: string; /** Where a sign-in on Deft's page comes back to. */ home?: string; note?: (entry: Entry) => void };
 
 const TYPES = { pdf: 'application/pdf', image: 'image/jpeg', doc: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', sheet: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', zip: 'application/zip' };
 const TOTAL = 4310;
@@ -71,6 +71,7 @@ export class StandIn {
     const day = new Date(this.now());
     this.at = (days, clock) => { const [h = 0, m = 0] = clock.split(':').map(Number); return new Date(day.getFullYear(), day.getMonth(), day.getDate() + days, h, m).getTime(); };
     this.sessions.set('stand-in', { person: ME, over: null });
+    if (options.theme) this.settings.theme = options.theme;
     this.begin();
   }
   private id(kind: string) { return `${kind}-${++this.made}`; }
@@ -81,7 +82,7 @@ export class StandIn {
     this.threads.clear(); this.outgoing.clear(); this.drafts.clear(); this.done.clear(); this.undos.clear(); this.log = [];
     for (const seed of [...seeds(at), ...many(at, this.options.rows ?? 0)]) this.plant(seed);
     this.boxes = BOXES.map((one) => ({ ...one, signature: `<p>Ines Marlow<br>Saltmarsh Studio${one.id === 'accounts' ? ', Accounts' : ''}</p>`, sendAs: [{ name: 'Ines Marlow', email: one.email, from: 'provider' }] }));
-    for (const one of this.boxes) this.health.set(one.id, { state: 'live', checkedAt: at(0, '00:00') + 1 });
+    for (const one of this.boxes) this.health.set(one.id, { state: 'live', checkedAt: this.now() });
     this.labels = LABELS.map((one) => ({ ...one }));
     this.notes = talk(at).map((one, i) => ({ id: `n${i}`, mentions: [], ...one }));
     this.links = [];

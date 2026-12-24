@@ -1,0 +1,78 @@
+/** What the screen shows right now. The mail itself is in `data/`. */
+import { useSyncExternalStore } from 'react';
+import type { Attachment, Group, Where } from '../../../shared/types.ts';
+import { Mail } from '../data/mail.ts';
+
+export type Overlay =
+  | { kind: 'palette' } | { kind: 'help' } | { kind: 'details' } | { kind: 'menu' } | { kind: 'boxes' } | { kind: 'sign-out' }
+  | { kind: 'snooze' | 'move' | 'label' | 'more'; ids: string[] }
+  | { kind: 'files'; files: Attachment[]; at: number; message: string; thread: string }
+  | { kind: 'leave-list'; message: string; thread: string; way: 'press' | 'mail' | 'page'; to: string; from: string }
+  | { kind: 'task' | 'save'; id: string; text?: string };
+export type Toast = { id: number; text: string; fix?: string | null | undefined; undo?: (() => void) | undefined; action?: { label: string; run: () => void } | undefined };
+
+export type State = {
+  where: Where; box: string | null; label: string | null;
+  current: string | null; /** On a phone the thread takes the whole screen. */ opened: boolean;
+  /** The draft in the editor, by its id in `mail.drafts`. */
+  writing: string | null;
+  selected: ReadonlySet<string>; anchor: string | null; collapsed: Record<Group, boolean>;
+  search: string | null; overlay: Overlay | null; toasts: Toast[]; asking: string | null;
+  rail: boolean; /** The menu with names, not only pictures. */ wide: boolean; dark: boolean;
+  /** Settings, or connecting a mailbox. */
+  setup: 'settings' | 'connect' | { reconnect: string } | null;
+  /** Mail that came in above what is seen. */
+  above: number; checking: boolean;
+  /** Something the person must know, until they say so. */
+  news: { title: string; text: string } | null;
+};
+
+const KEY = 'deft-email:look';
+type Look = Pick<State, 'rail' | 'wide' | 'collapsed'> & { theme: 'system' | 'light' | 'dark' };
+const look: Look = { rail: true, wide: false, collapsed: { needs: false, waiting: false, rest: false }, theme: 'system', ...(() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Look>; } catch { return {}; } })() };
+const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(look)); } catch { /* this browser keeps nothing */ } };
+const system = matchMedia('(prefers-color-scheme: dark)');
+const isDark = () => (look.theme === 'system' ? system.matches : look.theme === 'dark');
+
+let state: State = {
+  where: 'inbox', box: null, label: null, current: null, opened: false, writing: null, selected: new Set(), anchor: null, collapsed: look.collapsed,
+  search: null, overlay: null, toasts: [], asking: null, rail: look.rail, wide: look.wide, dark: isDark(), setup: null, above: 0, checking: false, news: null,
+};
+const listeners = new Set<() => void>();
+export const get = () => state;
+export function set(patch: Partial<State> | ((s: State) => Partial<State>)) {
+  const before = state;
+  state = { ...state, ...(typeof patch === 'function' ? patch(state) : patch) };
+  if (state.rail !== before.rail || state.wide !== before.wide || state.collapsed !== before.collapsed) { Object.assign(look, { rail: state.rail, wide: state.wide, collapsed: state.collapsed }); keep(); }
+  listeners.forEach((listener) => listener());
+}
+const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+/** One value out of the state. The selector must give the same thing back while nothing it reads has changed. */
+export const useApp = <T>(select: (s: State) => T): T => useSyncExternalStore(subscribe, () => select(state));
+
+/** The colours at once from this device, then from the person's settings. */
+export function theme(next: Look['theme']) { if (look.theme !== next) { look.theme = next; keep(); } if (state.dark !== isDark()) set({ dark: isDark() }); }
+system.addEventListener('change', () => theme(look.theme));
+
+export const mail = new Mail({
+  // Looked up at each call: the stand-in puts itself in the way.
+  fetch: (...args) => window.fetch(...args), storage: localStorage, indexedDB: (() => { try { return window.indexedDB; } catch { return null; } })(), now: () => Date.now(), online: () => navigator.onLine,
+});
+/** One value out of the mail, under the same rule. */
+export const useMail = <T>(select: (m: Mail) => T): T => useSyncExternalStore(mail.subscribe, () => select(mail));
+
+let toastId = 1;
+const clocks = new Map<number, ReturnType<typeof setTimeout>>();
+export function toast(text: string, more: Omit<Toast, 'id' | 'text'> & { ms?: number } = {}): number {
+  const id = toastId++, { ms = more.undo || more.action || more.fix ? 8000 : 5000, ...rest } = more;
+  // Two at most: the newest thing and the one before it.
+  set((s) => ({ toasts: [...s.toasts.slice(-1), { id, text, ...rest }] }));
+  clocks.set(id, setTimeout(() => dismiss(id), ms));
+  return id;
+}
+export const dismiss = (id: number) => { clearTimeout(clocks.get(id)); clocks.delete(id); if (state.toasts.some((one) => one.id === id)) set((s) => ({ toasts: s.toasts.filter((one) => one.id !== id) })); };
+/** A message stays while a person is on it. */
+export const holdToasts = (on: boolean) => { for (const { id } of state.toasts) { clearTimeout(clocks.get(id)); if (!on) clocks.set(id, setTimeout(() => dismiss(id), 4000)); } };
+
+export const isPhone = () => matchMedia('(max-width: 720px)').matches;
+export const framed = window.parent !== window;

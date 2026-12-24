@@ -1,0 +1,66 @@
+import type { Group, Outgoing, ThreadRow, Where } from '../../../shared/types.ts';
+import type { Mail } from '../data/mail.ts';
+import type { Writing } from '../data/drafts.ts';
+import type { Query } from '../data/rows.ts';
+import type { State } from './store.ts';
+
+export type Item =
+  | { kind: 'head'; id: string; group: Group; count: number; unread: number } | { kind: 'thread'; id: string; row: ThreadRow } | { kind: 'draft'; id: string; draft: Writing } | { kind: 'out'; id: string; out: Outgoing }
+  | { kind: 'none'; id: string; group: Group } | { kind: 'more'; id: string; q: Query; rows: number };
+export const GROUPS: { id: Group; name: string; none: string }[] = [
+  { id: 'needs', name: 'Needs you', none: 'Nothing needs you right now.' },
+  { id: 'waiting', name: 'Waiting on others', none: 'You are not waiting for anyone.' },
+  { id: 'rest', name: 'Everything else', none: 'Nothing here.' },
+];
+export const WHERE: { id: Where; name: string; empty: string }[] = [
+  { id: 'inbox', name: 'Inbox', empty: 'New mail shows up here by itself.' },
+  { id: 'starred', name: 'Starred', empty: 'Mail you star is listed here, wherever it is.' },
+  { id: 'snoozed', name: 'Snoozed', empty: 'Mail you snooze waits here and comes back to the inbox on its day.' },
+  { id: 'drafts', name: 'Drafts', empty: 'No drafts. What you write is saved here until you send it.' },
+  { id: 'scheduled', name: 'Scheduled', empty: 'Nothing is waiting to be sent.' },
+  { id: 'sent', name: 'Sent', empty: 'Nothing sent yet.' },
+  { id: 'archive', name: 'Archive', empty: 'Archived mail is kept here.' },
+  { id: 'all', name: 'All mail', empty: 'No mail yet.' },
+  { id: 'spam', name: 'Spam', empty: 'No spam.' },
+  { id: 'bin', name: 'Bin', empty: 'The bin is empty.' },
+];
+export const placeOf = (where: Where) => WHERE.find((one) => one.id === where)!;
+
+type View = Pick<State, 'where' | 'box' | 'label'>;
+/** The lists of the server that make up what is on the screen. */
+export function queries({ where, box, label }: View): Query[] {
+  if (where === 'drafts' || where === 'scheduled') return [];
+  const q: Query = { where, ...(box ? { mailbox: box } : {}), ...(label ? { label } : {}) };
+  return where === 'inbox' ? GROUPS.map(({ id }) => ({ ...q, group: id })) : [q];
+}
+/** Sent mail that has arrived is not here. What needs the person comes first. */
+const ORDER: Record<Outgoing['state'], number> = { 'on-hold': 0, unsure: 0, partly: 0, refused: 0, queued: 1, held: 1, sending: 1, scheduled: 2, accepted: 9 };
+export const outgoing = (mail: Mail, box: string | null) => [...mail.outgoing.values()].filter((one) => one.state !== 'accepted' && (!box || one.mailbox === box)).sort((a, b) => ORDER[a.state] - ORDER[b.state] || a.goesAt - b.goesAt);
+
+/** Room for rows that are not read yet. Not for all of them: a list of 100,000 would have a scroll bar that says nothing. */
+const AHEAD = 200;
+export function itemsOf(mail: Mail, view: View, collapsed: State['collapsed']): Item[] {
+  if (view.where === 'drafts') return mail.drafts.list().filter((one) => !view.box || one.body.mailbox === view.box).map((draft) => ({ kind: 'draft', id: draft.id, draft }));
+  if (view.where === 'scheduled') return outgoing(mail, view.box).map((out) => ({ kind: 'out', id: out.id, out }));
+  const items: Item[] = [];
+  let all = 0;
+  for (const q of queries(view)) {
+    const rows = mail.book.rows(q), { count, unread } = mail.book.total(q), list = mail.book.list(q), { group } = q;
+    all += count;
+    if (group) { items.push({ kind: 'head', id: `head-${group}`, group, count, unread }); if (collapsed[group]) continue; }
+    for (const row of rows) items.push({ kind: 'thread', id: row.id, row });
+    if (list.cursor) items.push({ kind: 'more', id: `more-${group ?? ''}`, q, rows: Math.max(1, Math.min(AHEAD, count - rows.length)) });
+    else if (group && !rows.length) items.push({ kind: 'none', id: `none-${group}`, group });
+  }
+  return all || items.some((one) => one.kind === 'thread') ? items : [];
+}
+export const isRead = (mail: Mail, view: View) => queries(view).every((q) => mail.book.list(q).read);
+export const threadIds = (items: Item[]) => items.flatMap((one) => (one.kind === 'thread' ? [one.id] : []));
+
+let last: { key: string; items: Item[] } | null = null;
+/** The list on the screen, worked out once for each change. */
+export function onScreen(mail: Mail, s: State): Item[] {
+  const key = [mail.rev, s.where, s.box, s.label, JSON.stringify(s.collapsed)].join('|');
+  if (last?.key !== key) last = { key, items: itemsOf(mail, s, s.collapsed) };
+  return last.items;
+}

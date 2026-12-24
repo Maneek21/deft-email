@@ -50,7 +50,7 @@ export class Mail {
   rev = 0;
   onSay: (one: Say) => void = () => {};
   onArrived: (rows: ThreadRow[]) => void = () => {};
-  /** Another person or workspace in Deft's page: the frame asks again. */
+  /** The session is over. */
   onLocked: () => void = () => {};
 
   readonly keeper: Keeper;
@@ -172,7 +172,8 @@ export class Mail {
     });
     void this.run();
     this.drafts.saveAll();
-    await Promise.all([...[...this.book.lists.values()].map((one) => this.load(one.q)), this.others()]);
+    this.countAgain();
+    await Promise.all([...[...this.wanted.values()].map((q) => this.load(q)), this.others()]);
     void this.fill();
     if (this.copy && this.world.indexedDB) void Copy.sweep(this.world.indexedDB, this.copy.who, this.world.now());
   }
@@ -195,7 +196,7 @@ export class Mail {
       if (all) { this.event = me.event; this.book.forgetLists(); }
       this.take(me);
       void this.run();
-      if (all) { await Promise.all([...[...this.book.lists.values()].map((one) => this.load(one.q)), this.others()]); if (this.current) void this.fetchThread(this.current); }
+      if (all) { this.countAgain(); await Promise.all([...[...this.wanted.values()].map((q) => this.load(q)), this.others()]); if (this.current) void this.fetchThread(this.current); }
     } catch { /* the stream tries again, and then this does too */ }
   }
 
@@ -223,6 +224,18 @@ export class Mail {
     this.changed();
     this.onLocked();
   }
+  /** In a frame: nothing of the mail on the screen while it is not clear who is there. The session stays. */
+  hide(text = '', fix: string | null = null) {
+    this.life++;
+    this.copy?.close(); this.copy = null;
+    this.clear();
+    this.session = null; this.phase = 'asking';
+    this.out = { why: 'new', locked: null, problem: text ? { text, fix } : null };
+    this.changed();
+  }
+  is(phase: Phase) { return this.phase === phase; }
+  /** Set in a frame, where Deft hands over the code. */
+  signInAgain: (() => void) | null = null;
   /** Everything of this person goes from this device, at once. */
   private async wipe(why: 'refused' | 'by-hand', problem: Out_['problem'] = null) {
     const { copy } = this, who = this.session?.who;
@@ -365,7 +378,6 @@ export class Mail {
       const lost = [mails && `${many(mails, 'message')} that waited to be sent did not go`, others && `${many(others, 'change')} you made ${others === 1 ? 'was' : 'were'} not done`].filter(Boolean).join(', and ');
       this.onRestored({ lost: lost ? `${lost[0]!.toUpperCase()}${lost.slice(1)}. ` : '', kept });
       this.drafts.saveAll();
-      this.wanted.forEach((q) => this.book.list(q));
       if (this.current) void this.fetchThread(this.current);
       await this.follow();
     } catch { /* asked again with the next answer that says so */ } finally { this.restoring = false; }
@@ -374,6 +386,9 @@ export class Mail {
 
   // ── Lists ───────────────────────────────────────────────────────
   private wanted = new Map<string, Query>();
+  private numbers: Query[] = [];
+  /** Lists of which only the numbers are on the screen, in the menu. */
+  count(queries: Query[]) { this.numbers = queries; if (this.phase === 'in' && queries.some((q) => !this.book.lists.get(keyOf(q))?.read)) this.countAgain(0); }
   /** The lists on the screen. They are read when they were not, and kept up to date after that. */
   look(queries: Query[]) {
     this.wanted = new Map(queries.map((q) => [keyOf(q), q]));
@@ -398,17 +413,17 @@ export class Mail {
   }
   busy(q: Query) { return this.loading.has(keyOf(q)); }
   /** Something changed that is not on this page: the numbers are asked again, once, a moment later. */
-  private countAgain() {
+  private countAgain(wait = 1500) {
     clearTimeout(this.recount);
     this.recount = setTimeout(() => {
       const life = this.life, done = new Set<string>();
-      for (const q of this.wanted.values()) {
+      for (const q of [...this.wanted.values(), ...this.numbers]) {
         const { group, ...whole } = q, key = keyOf(whole);
         if (done.has(key)) continue;
         done.add(key);
         void this.call('threads', { in: { ...whole, limit: 1 } }).then((page) => { if (life === this.life) { this.book.counts(group ? whole : q, page); this.changed(); } }).catch(() => {});
       }
-    }, this.world.hurry ? 5 : 1500);
+    }, this.world.hurry ? 5 : wait);
   }
 
   // ── Threads ─────────────────────────────────────────────────────
