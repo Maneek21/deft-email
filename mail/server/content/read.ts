@@ -149,12 +149,17 @@ const mark = (value: string | null): string | null => value && /^[\w.:-]{1,200}$
 const plainInvite = ({ source: _, ...invite }: ReadInvite): Message['invite'] => invite;
 
 /** The bytes of one file by its id from `files`. Null when this mail has no such file. */
-export function readFile(raw: Uint8Array, id: string): { name: string; type: string; bytes: Buffer } | null {
-  const files = collect(readTree(raw).root).files.slice(0, LIMITS.files);
-  const index = files.findIndex((file) => file.id === id);
-  if (index === -1) return null;
-  const bytes = files[index]!.bytes(), name = namesApart(files.map((file) => nameOf(file)))[index]!;
-  return { name, type: typeOf(name, files[index]!.type, bytes), bytes };
+export const readFile = (raw: Uint8Array, id: string): ReadFile | null => filesOf(raw)(id);
+export type ReadFile = { name: string; type: string; bytes: Buffer };
+/** The same for many files of one mail, which is opened once. */
+export function filesOf(raw: Uint8Array): (id: string) => ReadFile | null {
+  const files = collect(readTree(raw).root).files.slice(0, LIMITS.files), names = namesApart(files.map((file) => nameOf(file)));
+  return (id) => {
+    const index = files.findIndex((file) => file.id === id);
+    if (index === -1) return null;
+    const bytes = files[index]!.bytes(), name = names[index]!;
+    return { name, type: typeOf(name, files[index]!.type, bytes), bytes };
+  };
 }
 
 /** The invitation with everything the answer needs. */

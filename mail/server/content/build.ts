@@ -6,7 +6,7 @@ import { safeName, typeOf } from './files.ts';
 import { cleanLine } from './headers.ts';
 import { Cleaner, QUOTE_CLASS, SIGNATURE_CLASS } from './html.ts';
 import { LIMITS } from './limits.ts';
-import { DRAFT_HEADER, OPERATION_HEADER, readFile, readForQuote, type QuoteSource } from './read.ts';
+import { DRAFT_HEADER, filesOf, OPERATION_HEADER, readForQuote, type QuoteSource } from './read.ts';
 import { tidySubject } from './subject.ts';
 import { textOf, textToHtml } from './text.ts';
 import { El, escapeHtml, readHtml } from './tree.ts';
@@ -69,11 +69,13 @@ export async function buildMail(mail: MailToBuild): Promise<BuiltMail> {
 
   const answered = mail.answers && draft.mode !== 'new' ? readForQuote(mail.answers) : null;
   const added = new Map((mail.files ?? []).map((file) => [file.id, file]));
+  let inOld: ReturnType<typeof filesOf> | null = null;
   const fileOf = (id: string): FileBytes | null => {
     const own = added.get(id);
     if (own) return own;
-    const old = mail.answers ? readFile(mail.answers, id) : null;
-    return old && { id, ...old };
+    if (mail.answers) inOld ??= filesOf(mail.answers);
+    const old = inOld?.(id);
+    return old ? { id, ...old } : null;
   };
 
   // The words, the signature, the older mail: one tree each, cleaned like any other HTML. What we send never holds more than what we would show.

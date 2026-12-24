@@ -5,7 +5,8 @@ import { SignedOut, SlowDown } from '../providers/provider.ts';
 import type { StoredMessage } from '../store/mailbox.ts';
 import { mailboxOf } from '../store/names.ts';
 import { outgoingWhere } from '../store/outgoing.ts';
-import { FORM, readForStore, type View } from './kept.ts';
+import { readForStoreApart } from './apart.ts';
+import { FORM, type View } from './kept.ts';
 import type { ReadOptions } from './read.ts';
 
 /** The addresses that are ours in this mailbox. */
@@ -70,10 +71,14 @@ export async function wholeMessage(deps: Needs, id: string): Promise<Message> {
   if (!message.whole) {
     const [remote] = await atProvider(deps, mailbox, (provider, signal) => provider.get([message.ref], signal));
     if (!remote?.raw) throw notFound();
-    file.put([{ remote, read: readForStore(remote, options) }], { filling: true });
+    const read = await readForStoreApart(remote, options), now = file.message(id);
+    if (!now) throw notFound();
+    // Moved in the meantime: what was fetched lies in its old place.
+    if (now.ref !== remote.ref) return wholeMessage(deps, id);
+    file.put([{ remote, read }], { filling: true });
   } else {
     try {
-      const { parts } = readForStore({ raw: await rawOf(deps, message), headers: null }, options);
+      const { parts } = await readForStoreApart({ raw: await rawOf(deps, message), headers: null }, options);
       for (const [name, value] of Object.entries(parts)) file.setPart(id, name, value);
     } catch (error) { if (!(error instanceof Refusal) || !view) throw error; }
   }
