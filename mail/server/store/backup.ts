@@ -1,0 +1,89 @@
+/**
+ * Every five minutes a copy of the workspace file goes to a folder the owner of the server chose, best on another disk.
+ * The copy is encrypted with the same key. The master key itself is never in it: it must be kept somewhere else.
+ */
+import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { join, resolve, sep } from 'node:path';
+import { Worker } from 'node:worker_threads';
+import type { z } from 'zod';
+import type { api } from '../../shared/api.ts';
+import type { Config } from '../config.ts';
+import type { Store } from './index.ts';
+import { workspaceKey, workspacePath } from './index.ts';
+import type { Copy } from './copy.ts';
+
+export const EVERY = 5 * 60_000;
+const HOUR = 60 * 60_000, DAY = 24 * HOUR;
+const NAME = /^email-(\d{4})-(\d\d)-(\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z\.backup$/;
+const nameAt = (at: number) => `email-${new Date(at).toISOString().replace(/[:.]/g, '-')}.backup`;
+export const timeOf = (name: string): number | null => { const m = NAME.exec(name); return m ? Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!, +m[6]!, +m[7]!) : null; };
+
+type Status = z.input<typeof api.server.out>;
+export type Backup = { status(): Status; /** Makes one now. */ run(): Promise<void>; start(): void; stop(): Promise<void> };
+
+/** All of the last two hours, one an hour for two days, one a day for a month. The newest always stays. */
+export function tooOld(names: string[], now: number): string[] {
+  const kept = new Set<string>(), drop: string[] = [];
+  const sorted = names.map((name) => ({ name, at: timeOf(name) })).filter((one): one is { name: string; at: number } => one.at !== null).sort((a, b) => b.at - a.at);
+  for (const [index, { name, at }] of sorted.entries()) {
+    const age = now - at;
+    if (index === 0 || age < 2 * HOUR) continue;
+    const slot = age < 2 * DAY ? `h${Math.floor(at / HOUR)}` : age < 30 * DAY ? `d${Math.floor(at / DAY)}` : null;
+    if (slot === null || kept.has(slot)) drop.push(name); else kept.add(slot);
+  }
+  return drop;
+}
+
+export function createBackup(config: Pick<Config, 'data' | 'backups'>, store: Store, version: string, log: (line: string) => void): Backup {
+  const to = config.backups;
+  let lastAt: number | null = null, failed: string | null = null, running: Promise<void> | null = null, timer: NodeJS.Timeout | undefined;
+  const there = () => to !== null && existsSync(to) && statSync(to).isDirectory();
+  // A disk that was not there at the start can come later, so this is looked at each time.
+  const sameDisk = () => there() && (statSync(to!).dev === statSync(config.data).dev || (resolve(to!) + sep).startsWith(resolve(config.data) + sep));
+  if (there()) lastAt = readdirSync(to!).map(timeOf).reduce<number | null>((newest, at) => (at !== null && at > (newest ?? 0) ? at : newest), null);
+
+  const make = async () => {
+    // The folder is never made here: when its disk is not there, a new folder would silently lie on the wrong one.
+    if (!there()) throw Object.assign(new Error(), { code: 'NOFOLDER' });
+    for (const name of readdirSync(to!)) if (name.endsWith('.backup.part')) rmSync(join(to!, name), { force: true });
+    const at = store.now();
+    const job = { job: 'copy', from: workspacePath(config.data), to: join(to!, nameAt(at)), key: workspaceKey(store.vault) } satisfies Copy & { job: string };
+    const answer = await new Promise<{ ok: boolean; code?: string }>((done, fail) => {
+      const worker = new Worker(new URL(import.meta.url.endsWith('.ts') ? './copy.ts' : './copy.js', import.meta.url), { workerData: job });
+      worker.once('message', done).once('error', fail).once('exit', () => fail(new Error('the copy stopped')));
+    });
+    if (!answer.ok) throw Object.assign(new Error(), { code: answer.code });
+    lastAt = at;
+    for (const name of tooOld(readdirSync(to!), at)) rmSync(join(to!, name), { force: true });
+  };
+  const run = () => running ??= make().then(
+    () => { if (failed) log('The backup works again.'); failed = null; },
+    (error: { code?: string }) => {
+      const why = error.code === 'NOFOLDER' ? `The folder ${to} is not there. Is its disk connected?` : /ENOSPC|SQLITE_FULL/.test(error.code ?? '') ? `The disk of ${to} is full. Make room on it.`
+        : /EACCES|EPERM|EROFS|SQLITE_(CANTOPEN|READONLY)/.test(error.code ?? '') ? `The server may not write to ${to}. Give it the right to.` : `The backup to ${to} failed (${error.code || 'no reason given'}).`;
+      if (why !== failed) log(why);
+      failed = why;
+    }).finally(() => { running = null; });
+
+  return {
+    run,
+    start() {
+      if (!to) { log('No backup is set up. Set DEFT_EMAIL_BACKUPS to a folder on another disk.'); return; }
+      if (sameDisk()) log(`The backups lie on the same disk as the data (${to}). When that disk is lost, both are. Choose a folder on another disk.`);
+      void run();
+      timer = setInterval(() => void run(), EVERY);
+    },
+    async stop() { clearInterval(timer); await running; },
+    status() {
+      const same = sameDisk();
+      const late = lastAt === null || store.now() - lastAt > 3 * EVERY;
+      return {
+        version, restoredAt: store.restoredAt(),
+        backup: {
+          to, lastAt, sameDisk: same,
+          problem: !to ? 'No backup is set up. The owner of the server sets DEFT_EMAIL_BACKUPS to a folder on another disk.' : failed ?? (late ? 'There is no fresh backup yet.' : same ? 'The backups lie on the same disk as the data. When that disk is lost, both are.' : null),
+        },
+      };
+    },
+  };
+}
