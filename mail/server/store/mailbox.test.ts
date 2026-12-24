@@ -3,7 +3,8 @@ import { addMailbox, addPerson, folder, newMail, storeIn } from '../../test/help
 import { mime } from '../providers/fake/index.ts';
 import type { Store } from './index.ts';
 import { listPage, rowFor } from './lists.ts';
-import { headersOf, marksOf } from './names.ts';
+import type { NewMail } from './mailbox.ts';
+import { headerPart, headersOf, marksOf } from './names.ts';
 
 let place: ReturnType<typeof folder>, store: Store, person: string, mailbox: string;
 beforeEach(() => { place = folder(); store = storeIn(place.path); person = addPerson(store); mailbox = addMailbox(store, person); });
@@ -150,6 +151,192 @@ describe('lists and counts', () => {
   });
 });
 
+describe('two copies of one mail', () => {
+  const base = { messageId: 'copy@x.example', subject: 'To all of us', text: 'Hello', at: 7000 };
+  const copy = (ref: string, place: 'inbox' | 'sent' | 'archive' | 'bin' = 'inbox', more: Parameters<typeof newMail>[0] = {}) => newMail({ ...base, ref, place, ...more });
+  /** Only the headers, as a provider gives a large mail at first. */
+  const head = ({ remote, read }: NewMail): NewMail => ({ remote: { ...remote, raw: null, headers: headerPart(remote.raw!) }, read: { ...read, text: '', snippet: '', parts: {} } });
+  const file = () => store.mail(mailbox), name = (ref: string) => file().byRef(ref)?.id;
+  const snooze = (ref: string) => { const { id, thread } = file().byRef(ref)!; store.db.prepare('INSERT INTO snoozes (message, mailbox, thread, person, until) VALUES (?, ?, ?, ?, 99)').run(id, mailbox, thread, person); file().refresh([thread]); };
+  const pins = () => store.db.prepare('SELECT message, sent FROM pins ORDER BY length(message), message').raw().all();
+  const again = (mails: NewMail[]) => { store.emptyMailbox(mailbox); for (const mail of mails) file().put([mail], { filling: true }); };
+
+  test('moved in another program: new first, gone after that. It stays the same mail, whatever number it had', () => {
+    file().put([copy('inbox/1')]);
+    const first = name('inbox/1');
+    snooze('inbox/1');
+    file().put([copy('archive/1', 'archive')], { filling: true });
+    file().drop(['inbox/1']);
+    expect([name('archive/1'), file().byRef('archive/1')!.place, pins()]).toEqual([first, 'snoozed', [[first, 0]]]);
+    // The same for a copy with a higher number, when a lower one has become free.
+    const other = (ref: string, place: 'inbox' | 'archive' = 'inbox') => copy(ref, place, { messageId: 'other@x.example' });
+    file().put([other('inbox/2'), other('inbox/3')]);
+    const second = name('inbox/3');
+    snooze('inbox/3');
+    file().drop(['inbox/2']);
+    expect(name('inbox/3')).toBe(second);
+    file().put([other('archive/3', 'archive')], { filling: true });
+    expect(name('archive/3')).not.toBe(second);
+    file().drop(['inbox/3']);
+    expect([name('archive/3'), file().byRef('archive/3')!.place]).toEqual([second, 'snoozed']);
+  });
+  test('the copy that stays keeps its own name when something of its own rests on it', () => {
+    file().put([copy('1'), copy('2')]);
+    const [first, second] = [name('1'), name('2')];
+    snooze('1');
+    store.db.prepare("INSERT INTO drafts (id, person, mailbox, key, thread, answers, body, revision, saved_at, started_at) VALUES ('d', ?, ?, 'k', ?, ?, '{}', 1, 1, 1)").run(person, mailbox, file().byRef('2')!.thread, second);
+    file().drop(['1']);
+    expect([name('2'), file().byRef('2')!.place]).toEqual([second, 'inbox']);
+    expect(first).not.toBe(second);
+  });
+  test('our own mail in the inbox and in Sent: when the one in the inbox goes, the one in Sent is not taken for it', () => {
+    file().put([copy('in'), copy('out', 'sent')]);
+    const second = name('out');
+    snooze('in');
+    file().drop(['in']);
+    expect([name('out'), file().byRef('out')!.place]).toEqual([second, 'sent']);
+    // The other way round: it was moved out of Sent, and stays the same mail.
+    const other = (ref: string, place: 'inbox' | 'sent' | 'bin') => copy(ref, place, { messageId: 'other@x.example' });
+    file().put([other('in/2', 'inbox'), other('out/2', 'sent')]);
+    const [mine, sent] = [name('in/2'), name('out/2')];
+    snooze('out/2');
+    file().put([other('bin/2', 'bin')], { filling: true });
+    file().drop(['out/2']);
+    expect([name('in/2'), name('bin/2')]).toEqual([mine, sent]);
+  });
+  test('after everything was fetched again each copy has its own name, whatever comes first and with or without its text', () => {
+    file().put([copy('in'), copy('out', 'sent')]);
+    snooze('in');
+    const names = [name('in'), name('out')];
+    expect(pins()).toEqual([[names[0], 0], [names[1], 1]]);
+    for (const mails of [[copy('in'), copy('out', 'sent')], [copy('out', 'sent'), copy('in')], [head(copy('out', 'sent')), head(copy('in'))]]) {
+      again(mails);
+      expect([name('in'), name('out')]).toEqual(names);
+      expect([file().byRef('in')!.place, file().byRef('out')!.place]).toEqual(['snoozed', 'sent']);
+    }
+    // Moved out of Sent meanwhile: it is still that mail.
+    again([copy('in'), copy('binned', 'bin')]);
+    expect([name('in'), name('binned')]).toEqual(names);
+    // One that came to the inbox while the file was away does not keep the name of the one in Sent, which comes later.
+    again([copy('new'), copy('more'), copy('out', 'sent')]);
+    expect(name('out')).toBe(names[1]);
+    expect(new Set([name('new'), name('more'), name('out')]).size).toBe(3);
+  });
+  test('two mails with the same headers whose text comes later: they change their names back', () => {
+    const one = (ref: string) => copy(ref, 'inbox', { text: 'the first' }), two = (ref: string) => copy(ref, 'inbox', { text: 'the second' });
+    file().put([one('1'), two('2')]);
+    snooze('2');
+    const names = [name('1'), name('2')];
+    for (const later of [[one('1'), two('2')], [two('2'), one('1')]]) {
+      again([head(two('2')), head(one('1'))]);
+      expect([name('2'), name('1')]).toEqual(names);
+      const changed = file().put([later[0]!], { filling: true });
+      expect([name('1'), name('2')]).toEqual(names);
+      expect(changed.threads).toEqual([file().byRef('2')!.thread]);
+      file().put([later[1]!], { filling: true });
+      expect([name('1'), name('2'), file().byRef('1')!.place, file().byRef('2')!.place]).toEqual([...names, 'inbox', 'snoozed']);
+    }
+    // Only one of them is left, and only its text shows which.
+    again([head(one('1'))]);
+    file().put([one('1')], { filling: true });
+    expect([name('1'), file().byRef('1')!.place]).toEqual([names[0], 'inbox']);
+  });
+  test('four that differ in their text or in being in Sent, in every order and with any of their texts later', () => {
+    const all = (['the first', 'the second'] as const).flatMap((text) => (['inbox', 'sent'] as const).map((place) => ({ ref: `${text}/${place}`, mail: copy(`${text}/${place}`, place, { text }) })));
+    file().put(all.map((one) => one.mail));
+    snooze('the first/inbox');
+    const names = all.map((one) => name(one.ref));
+    const orders = <T>(some: T[]): T[][] => (some.length < 2 ? [some] : some.flatMap((one, i) => orders(some.toSpliced(i, 1)).map((rest) => [one, ...rest])));
+    for (const [turn, order] of orders(all).entries()) {
+      const late = (i: number) => ((turn * 7 + 3) >> i) % 2 === 1;
+      store.emptyMailbox(mailbox);
+      file().put(order.map((one, i) => (late(i) ? head(one.mail) : one.mail)), { filling: true });
+      for (const [i, one] of order.entries()) if (late(i)) file().put([one.mail], { filling: true });
+      expect(all.map((one) => name(one.ref)), String(turn)).toEqual(names);
+      expect(file().list({ list: 'snoozed', limit: 5 })).toMatchObject([{ count: 4 }]);
+    }
+  });
+  test('mails without a Message-ID each have a thread of their own, and it goes with the name', () => {
+    const mail = (ref: string, text: string, place: 'inbox' | 'archive' = 'inbox') => copy(ref, place, { messageId: null, text });
+    file().put([mail('1', 'the first'), mail('2', 'the second')]);
+    const threads = ['1', '2'].map((ref) => file().byRef(ref)!.thread);
+    expect(threads[0]).not.toBe(threads[1]);
+    note(threads[0]!, 'about the first');
+    note(threads[1]!, 'about the second');
+    again([head(mail('2', 'the second')), head(mail('1', 'the first'))]);
+    file().put([mail('2', 'the second'), mail('1', 'the first')], { filling: true });
+    expect(['1', '2'].map((ref) => file().byRef(ref)!.thread)).toEqual(threads);
+    expect(threads.map((thread) => file().row(thread))).toMatchObject([{ count: 1, notes: 1 }, { count: 1, notes: 1 }]);
+    // Moved in another program: the note stays with it.
+    file().put([mail('archive/1', 'the first', 'archive')], { filling: true });
+    const changed = file().drop(['1']);
+    expect([file().byRef('archive/1')!.thread, file().row(threads[0]!)]).toMatchObject([threads[0], { count: 1, notes: 1, places: ['archive'] }]);
+    expect(changed).toMatchObject({ threads: [threads[0]], gone: [expect.any(String)] });
+  });
+  test('a mail with a wish that waits, or with an action that can be undone, finds its name again', () => {
+    file().put([copy('in'), copy('out', 'sent'), newMail({ ref: 'plain', messageId: 'plain@x.example' })]);
+    const names = [name('in'), name('out')], thread = file().byRef('in')!.thread, { db } = store;
+    const act = (id: string, undoUntil: number, wishes: boolean) => {
+      db.prepare("INSERT INTO actions (id, person, what, answer, at, undo_until) VALUES (?, ?, '{}', '{}', 1, ?)").run(id, person, undoUntil);
+      for (const [ref, was] of [['in', 'inbox'], ['out', 'sent']] as const) {
+        db.prepare('INSERT INTO action_messages (action, message, mailbox, thread, before) VALUES (?, ?, ?, ?, ?)').run(id, name(ref), mailbox, thread, JSON.stringify({ place: was }));
+        if (wishes) db.prepare('INSERT INTO wishes (mailbox, message, change, action, at, next_at) VALUES (?, ?, ?, ?, 1, 1)').run(mailbox, name(ref), '{"place":"bin"}', id);
+      }
+      file().change([{ ref: 'in', place: 'bin' }, { ref: 'out', place: 'bin' }]);
+    };
+    act('over', 1, false);
+    expect(pins()).toEqual([]);
+    file().change([{ ref: 'in', place: 'inbox' }, { ref: 'out', place: 'sent' }]);
+    // The provider has not heard of it. So there one lies still in Sent, and that is what the pin says.
+    act('fresh', store.now() + 1000, true);
+    expect(pins()).toEqual([[names[0], 0], [names[1], 1]]);
+    again([copy('out', 'sent'), copy('in')]);
+    expect([name('in'), name('out')]).toEqual(names);
+    db.exec('DELETE FROM pins; DELETE FROM wishes');
+    file().refresh([thread]);
+    expect(pins()).toHaveLength(2);
+  });
+});
+
+describe('what is written to two files', () => {
+  /** Two threads, each with a note, and the mail that shows that they are one. */
+  const begin = () => {
+    const file = store.mail(mailbox);
+    file.put([newMail({ messageId: 'left@x.example', ref: 'left' }), newMail({ messageId: 'right@x.example', ref: 'right' })]);
+    for (const ref of ['left', 'right']) note(file.byRef(ref)!.thread, `about ${ref}`);
+    return { file, both: newMail({ messageId: 'both@x.example', answers: ['left@x.example', 'right@x.example'], ref: 'both' }) };
+  };
+  const ours = () => ({ notes: store.db.prepare('SELECT id, thread FROM notes ORDER BY id').all(), pins: store.db.prepare('SELECT * FROM pins ORDER BY message').all() });
+
+  test('when a put fails, both stay as they were', () => {
+    const { file, both } = begin(), before = ours(), rows = list('all').rows;
+    const broken = newMail({ messageId: 'broken@x.example', ref: 'broken' });
+    expect(() => file.put([both, { ...broken, read: { ...broken.read, parts: { bad: 1n } } }])).toThrow();
+    expect([ours(), list('all').rows, file.byRef('both')]).toEqual([before, rows, null]);
+    // Nothing of it is left in the memory either.
+    expect(file.refresh([rows[0]!.id])).toEqual({ threads: [rows[0]!.id], gone: [], arrived: [] });
+  });
+  test('a stop after the workspace file and before the mailbox file heals when the same mail comes again', () => {
+    const { file, both } = begin(), before = list('all').rows.length;
+    // What was put is committed in the workspace file, and then the mailbox file goes back.
+    expect(() => file.db.transaction(() => { file.put([both]); throw new Error('stopped'); })()).toThrow('stopped');
+    expect([new Set(store.db.prepare('SELECT thread FROM notes').pluck().all()).size, list('all').rows.length]).toEqual([1, before]);
+    store.close();
+    store = storeIn(place.path);
+    const changed = store.mail(mailbox).put([both]);
+    expect(changed).toMatchObject({ threads: [expect.any(String)], gone: [expect.any(String)] });
+    expect(list('all').rows).toMatchObject([{ count: 3, notes: 2 }]);
+    expect(new Set(store.db.prepare('SELECT thread FROM pins').pluck().all())).toEqual(new Set(changed.threads));
+  });
+  test('a mail that has arrived is told, also when its thread was joined to another in the same put', () => {
+    const file = store.mail(mailbox);
+    file.put([newMail({ messageId: 'old@x.example', ref: 'old', unread: false })]);
+    note(file.byRef('old')!.thread, 'about the old one');
+    const changed = file.put([newMail({ messageId: 'new@x.example', ref: 'new' }), newMail({ messageId: 'both@x.example', answers: ['old@x.example', 'new@x.example'], ref: 'both', unread: false })]);
+    expect(changed).toMatchObject({ threads: [file.byRef('old')!.thread], arrived: [file.byRef('old')!.thread] });
+  });
+});
+
 describe('a mailbox file that is thrown away and filled again', () => {
   test('loses no snooze, note, link, draft, owner or group, also when the mail comes back in another order with new refs', () => {
     const base = { messageId: 'same@x.example', subject: 'Reminder', at: 7000 };
@@ -202,7 +389,14 @@ describe('a mailbox file that is thrown away and filled again', () => {
     file.put([mail]);
     const { id } = file.byRef('inbox/1')!;
     file.put([{ ...mail, remote: { ...mail.remote, ref: 'archive/9', place: 'archive' } }]);
-    file.moved([{ ref: 'inbox/1', newRef: 'archive/9' }]);
+    const thread = file.byRef('inbox/1')!.thread, before = file.row(thread)!;
+    expect(before.count).toBe(2);
+    // The copy it takes away changes the row, so whoever moved it hears of it.
+    expect(file.moved([{ ref: 'inbox/1', newRef: 'archive/9' }])).toEqual({ threads: [thread], gone: [], arrived: [] });
+    expect(file.row(thread)).toMatchObject({ count: 1, places: ['inbox'] });
+    expect(file.row(thread)!.version).toBeGreaterThan(before.version);
+    expect(file.moved([{ ref: 'archive/9', newRef: 'archive/10' }])).toEqual({ threads: [], gone: [], arrived: [] });
+    file.moved([{ ref: 'archive/10', newRef: 'archive/9' }]);
     expect(file.messages(file.byRef('archive/9')!.thread).map((one) => one.id)).toEqual([id]);
   });
 });

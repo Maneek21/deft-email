@@ -206,6 +206,12 @@ CREATE TABLE events (
 ALTER TABLE people ADD refused_at INTEGER;
 UPDATE people SET refused_at = unixepoch() * 1000 WHERE standing = 'refused';
 
+-- Of two copies of our own mail, one lies in Sent and the other elsewhere. 1: the provider has the one this pin is for in Sent.
+ALTER TABLE pins ADD sent INTEGER NOT NULL DEFAULT 0;
+-- What can still be undone, and what was done to one mail: asked for each time mail changes.
+CREATE INDEX actions_undo ON actions (undo_until) WHERE undo_until IS NOT NULL AND undone_at IS NULL;
+CREATE INDEX action_messages_of ON action_messages (message);
+
 -- A draft that has reached anybody goes out no more, whatever was written in it since. Only for people who were refused there is a new try.
 CREATE TRIGGER outgoing_reached BEFORE INSERT ON outgoing
   WHEN NEW.kind = 'mail' AND CASE WHEN NEW.again_of IS NULL THEN EXISTS (SELECT 1 FROM outgoing WHERE draft = NEW.draft AND state IN ('accepted', 'partly'))
