@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS core_people (email TEXT PRIMARY KEY, wrote INTEGER NO
 CREATE INDEX IF NOT EXISTS core_by_time ON messages (at DESC, id);
 CREATE INDEX IF NOT EXISTS core_unread ON messages (at DESC) WHERE unread = 1;
 CREATE INDEX IF NOT EXISTS core_starred ON messages (at DESC) WHERE starred = 1;
+CREATE INDEX IF NOT EXISTS core_files ON messages (at DESC) WHERE json_array_length(head, '$.files') > 0;
 CREATE INDEX IF NOT EXISTS core_heads ON messages (at DESC) WHERE whole = 0;
 CREATE TRIGGER IF NOT EXISTS core_met AFTER INSERT ON core_signs WHEN NEW.robot = 0 BEGIN
   INSERT INTO core_people SELECT p.email, m.mine, 1 - m.mine, p.at FROM message_people p JOIN messages m ON m.id = p.message WHERE p.message = NEW.message AND m.place ${REAL} AND ${MET('NEW.sender', 'm.mine')}

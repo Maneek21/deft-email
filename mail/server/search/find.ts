@@ -1,0 +1,110 @@
+/** Looks in one mailbox file. The words come from the index, everything else from the mails themselves, the newest first and only as many as are asked for. */
+import type { View } from '../content/index.ts';
+import type { Deps } from '../http.ts';
+import type { MailFile, StoredMessage } from '../store/mailbox.ts';
+import { fileOf, sql } from '../sync/file.ts';
+import { ownOf } from '../threads/sort.ts';
+import type { Term } from './query.ts';
+import { excerpt, fold, tokens, type Wanted } from './words.ts';
+
+/** Where a page ended: the time, the mailbox and the number of the last mail. */
+export type Point = { at: number; mailbox: string; id: number };
+export type Hit = Point & { message: StoredMessage; text: string };
+type Of<K extends Term['is']> = Extract<Term, { is: K }>;
+const isWords = (term: Term): term is Of<'words' | 'from' | 'to' | 'cc' | 'subject'> => ['words', 'from', 'to', 'cc', 'subject'].includes(term.is);
+const isMe = (term: Of<'words' | 'from' | 'to' | 'cc' | 'subject'>) => !term.exact && term.text.toLowerCase() === 'me' && term.is !== 'words' && term.is !== 'subject';
+
+/** One term in the language of the index. Short beginnings of words would match half of the mailbox, so they count as whole words. */
+function match({ is, text, exact }: Of<'words' | 'from' | 'to' | 'cc' | 'subject'>): string {
+  const all = tokens(text), phrase = `"${all.join(' ')}"${exact || (all.at(-1) ?? '').length < 3 ? '' : ' *'}`;
+  return is === 'words' ? phrase : `${is === 'subject' ? 'subject' : 'people'} : ${phrase}`;
+}
+const SOME = 2000, STEP = 1000, HIDDEN = new Set(['spam', 'bin']);
+
+/** At most `limit` mails, one for each thread: the newest one that fits. `after`: go on behind this point. */
+export function find(deps: Pick<Deps, 'store'>, mailbox: string, terms: Term[], limit: number, after: Point | null): Hit[] {
+  const file = fileOf(deps, mailbox), own = ownOf(deps, mailbox), words = terms.filter(isWords).filter((one) => !isMe(one) && tokens(one.text).length);
+  const labels = new Map(terms.flatMap((one) => (one.is === 'label' ? [[one.name, labelIds(file, one.name)] as const] : [])));
+  if (terms.some((one) => one.is === 'label' && !one.not && !labels.get(one.name)!.length)) return [];
+  const ids = (query: string) => sql(file, 'SELECT rowid AS id FROM words WHERE words MATCH ?').all(query) as { id: number }[];
+
+  // What must be there, and what must not. A field of an address is looked at once more below: the index has all people of a mail in one place.
+  const wanted = words.filter((one) => !one.not).map(match), here = wanted.length ? new Set(ids(wanted.join(' AND ')).map((one) => one.id)) : null;
+  if (here && !here.size) return [];
+  const not = new Set(words.filter((one) => one.not && (one.is === 'words' || one.is === 'subject')).flatMap((one) => ids(match(one)).map((it) => it.id)));
+
+  const at = (is: 'before' | 'after', turned: 'before' | 'after') => terms.flatMap((one) => ((one.is === 'before' || one.is === 'after') && one.is === (one.not ? turned : is) ? [one.at] : []));
+  const from = Math.max(0, ...at('after', 'before')), to = Math.min(Number.MAX_SAFE_INTEGER, ...at('before', 'after'));
+  const unread = terms.find((one) => one.is === 'unread'), starred = terms.find((one) => one.is === 'starred'), withFile = terms.find((one) => one.is === 'file'), places = terms.filter((one) => one.is === 'place');
+  const where = [...(unread ? [`unread = ${Number(unread.on !== unread.not)}`] : []), ...(starred ? [`starred = ${Number(!starred.not)}`] : []), ...(withFile ? [`json_array_length(head, '$.files') ${withFile.not ? '>= 0' : '> 0'}`] : [])].join(' AND ');
+  const open = places.some((one) => !one.not);
+
+  const people = (message: StoredMessage, term: Of<'words' | 'from' | 'to' | 'cc' | 'subject'>): boolean => {
+    const all = term.is === 'from' ? [message.from] : term.is === 'to' ? message.to : [...message.cc, ...message.bcc];
+    if (isMe(term)) return all.some((one) => own.has(one.email.toLowerCase())) || (term.is === 'from' && message.mine);
+    const looked = tokens(term.text).join(' ');
+    return all.some((one) => [one.name, one.email, `${one.name} ${one.email}`].some((text) => ` ${tokens(text).join(' ')} `.includes(` ${looked}${term.exact || looked.length < 3 ? ' ' : ''}`)));
+  };
+  const fits = (message: StoredMessage): boolean => {
+    if (!open && HIDDEN.has(message.place)) return false;
+    return terms.every((term) => {
+      switch (term.is) {
+        case 'place': return (term.place === 'anywhere' || message.place === term.place) !== term.not;
+        case 'file': return message.files.some((one) => !one.inline) !== term.not;
+        case 'label': return labels.get(term.name)!.some((id) => message.labels.includes(id)) !== term.not;
+        case 'from': case 'to': case 'cc': return people(message, term) !== term.not;
+        case 'unread': return message.unread === (term.on !== term.not);
+        case 'starred': return message.starred !== term.not;
+        default: return true;
+      }
+    });
+  };
+  const allowed = (id: number) => (!here || here.has(id)) && !not.has(id);
+  const load = (id: number): StoredMessage | null => { const row = sql(file, 'SELECT name FROM messages WHERE id = ?').get(id) as { name: string } | undefined; return row ? file.message(row.name) : null; };
+
+  // The newest first. A few hits are fetched and put in order; for many it is quicker to walk along the time and to look at who is among them.
+  const steps = function* (): Generator<{ id: number; at: number }[]> {
+    if (here && here.size <= SOME) {
+      const all = sql(file, `SELECT id, at FROM messages WHERE id IN (SELECT value FROM json_each(?)) AND at >= ? AND at < ?${where ? ` AND ${where}` : ''} ORDER BY at DESC, id`).all(JSON.stringify([...here]), from, to) as { id: number; at: number }[];
+      yield all;
+      return;
+    }
+    let last = after && after.at < to ? { at: after.at + 1, id: Infinity } : { at: to, id: Infinity };
+    for (;;) {
+      const some = sql(file, `SELECT id, at FROM messages WHERE at BETWEEN ? AND ? AND (at < ? OR id > ?)${where ? ` AND ${where}` : ''} ORDER BY at DESC, id LIMIT ${STEP}`).all(from, last.at, last.at, last.id) as { id: number; at: number }[];
+      if (!some.length) return;
+      yield some;
+      last = some.at(-1)!;
+      if (some.length < STEP) return;
+    }
+  };
+  const behind = (one: { id: number; at: number }) => !after || one.at < after.at || (one.at === after.at && (mailbox > after.mailbox || (mailbox === after.mailbox && one.id > after.id)));
+  const seen = new Set<string>(), hits: Hit[] = [];
+  for (const step of steps()) {
+    for (const one of step) {
+      if (!allowed(one.id) || !behind(one)) continue;
+      const message = load(one.id);
+      if (!message || seen.has(message.thread) || !fits(message)) continue;
+      seen.add(message.thread);
+      // On a later page: a newer mail of this thread was shown before.
+      if (after && (sql(file, 'SELECT id, at FROM messages WHERE thread = ? AND at >= ?').all(message.thread, one.at) as { id: number; at: number }[]).some((other) => !behind(other) && allowed(other.id) && other.at >= from && other.at < to && fits(load(other.id)!))) continue;
+      hits.push({ ...one, mailbox, message, text: shown(file, message, words.filter((term) => !term.not)) });
+      if (hits.length >= limit) return hits;
+    }
+  }
+  return hits;
+}
+
+/** The words around what was found. When that is only in the subject, a name or a file, the beginning of the mail, or the name of the file. */
+function shown(file: MailFile, message: StoredMessage, terms: Wanted[]): string {
+  if (!terms.length) return message.snippet;
+  const text = file.part<View>(message.id, 'view')?.text ?? '';
+  return excerpt(text, terms) ?? message.files.map((one) => excerpt(one.name, terms)).find((one) => one !== null) ?? message.snippet;
+}
+
+/** A label by its name, however it is written: `Clients/North`, `north`, `clients-north`. */
+function labelIds(file: MailFile, name: string): string[] {
+  const plain = (text: string) => fold(text).replace(/[\s_-]+/g, ' ').trim(), wanted = plain(name), all = file.db.prepare('SELECT id, name FROM labels').all() as { id: string; name: string }[];
+  const same = all.filter((one) => plain(one.name) === wanted || plain(one.name.replace(/\//g, ' ')) === wanted);
+  return (same.length ? same : all.filter((one) => plain(one.name.split('/').at(-1)!) === wanted)).map((one) => one.id);
+}
