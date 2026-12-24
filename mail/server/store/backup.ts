@@ -19,7 +19,7 @@ const nameAt = (at: number) => `email-${new Date(at).toISOString().replace(/[:.]
 export const timeOf = (name: string): number | null => { const m = NAME.exec(name); return m ? Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!, +m[6]!, +m[7]!) : null; };
 
 type Status = z.input<typeof api.server.out>;
-export type Backup = { status(): Status; /** Makes one now. */ run(): Promise<void>; start(): void; stop(): Promise<void> };
+export type Backup = { status(): Status; /** Makes one that holds everything written before this call. */ run(): Promise<void>; start(): void; stop(): Promise<void> };
 
 /** All of the last two hours, one an hour for two days, one a day for a month. The newest always stays. */
 export function tooOld(names: string[], now: number): string[] {
@@ -56,7 +56,7 @@ export function createBackup(config: Pick<Config, 'data' | 'backups'>, store: St
     lastAt = at;
     for (const name of tooOld(readdirSync(to!), at)) rmSync(join(to!, name), { force: true });
   };
-  const run = () => running ??= make().then(
+  const one = () => running ??= make().then(
     () => { if (failed) log('The backup works again.'); failed = null; },
     (error: { code?: string }) => {
       const why = error.code === 'NOFOLDER' ? `The folder ${to} is not there. Is its disk connected?` : /ENOSPC|SQLITE_FULL/.test(error.code ?? '') ? `The disk of ${to} is full. Make room on it.`
@@ -64,6 +64,8 @@ export function createBackup(config: Pick<Config, 'data' | 'backups'>, store: St
       if (why !== failed) log(why);
       failed = why;
     }).finally(() => { running = null; });
+  // One that is under way began too early to have the newest in it.
+  const run = async () => { await running; await one(); };
 
   return {
     run,

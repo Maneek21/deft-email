@@ -92,20 +92,26 @@ test('only so much is kept', () => {
   expect(db.prepare('SELECT count(*) AS n FROM events').get()).toEqual({ n: KEPT.events });
 });
 
-test('a page that does not read costs no memory, and gets everything when it reads again', async () => {
-  const big = 'x'.repeat(100_000), count = 300;
-  const answer = await fetch(`${maya.base}/api/events?after=${from}`, { headers: { Authorization: `Bearer ${maya.session}` } });
-  const reader = answer.body!.getReader();
-  await reader.read();
-  const before = process.memoryUsage();
-  for (let i = 0; i < count; i++) { gone(`${i} ${big}`); if (i % 20 === 0) await new Promise((done) => setTimeout(done, 1)); }
+test('nothing is kept ready for a page that does not read, and it gets the rest when it reads again', async () => {
+  one.share(mailbox, 'u_jonas', 'read');
+  const open = async (page: Page) => (await fetch(`${page.base}/api/events?after=${from}`, { headers: { Authorization: `Bearer ${page.session}` } })).body!.pipeThrough(new TextDecoderStream()).getReader();
+  const [owner, guest] = [await open(maya), await open(jonas)], count = 400, big = 'x'.repeat(100_000);
+  await Promise.all([owner.read(), guest.read()]);
+  // 40 MB in four batches: far more than fits on the line.
+  for (let i = 0; i < count; i++) { gone(`e${i} ${big}`); if (i % 50 === 0) await new Promise((done) => setTimeout(done, 1)); }
   await new Promise((done) => setTimeout(done, 200));
-  const after = process.memoryUsage(), grown = after.heapUsed + after.external + after.arrayBuffers - before.heapUsed - before.external - before.arrayBuffers;
-  // 30 MB were said. The line itself holds some, the server keeps no queue.
-  expect(grown).toBeLessThan(25_000_000);
-  let text = '', decoder = new TextDecoder();
-  while (!text.includes(`"${count - 1} `)) { const { value } = await reader.read(); text = (text + decoder.decode(value, { stream: true })).slice(-200_000); }
-  await reader.cancel();
+  // Access is asked for when a batch is read from the file. Had the server kept a queue, everything in it would still come.
+  one.store.db.prepare('DELETE FROM access').run();
+  for (const name of ['u_maya', 'u_jonas']) gone('the end', { person: one.person(name) });
+  const read = async (reader: Awaited<ReturnType<typeof open>>) => {
+    let found = 0, rest = '';
+    while (!rest.includes('"the end"')) { rest += (await reader.read()).value; found += rest.split('"id":"e').length - 1; rest = rest.slice(rest.lastIndexOf('"id":"e') + 7).slice(-200); }
+    await reader.cancel();
+    return found;
+  };
+  const [all, some] = await Promise.all([read(owner), read(guest)]);
+  expect(all).toBe(count);
+  expect(some).toBeLessThanOrEqual(300);
 });
 
 test('the stream ends with the session and leaves nothing behind', async () => {
