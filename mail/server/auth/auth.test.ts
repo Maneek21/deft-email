@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { rig, type Rig } from '../../test/help/server.ts';
+import { rig, until, type Rig } from '../../test/help/server.ts';
 import type { Refusal } from '../http.ts';
 import { TOOLS } from './deft.ts';
 
@@ -63,12 +63,9 @@ describe('signing in with Deft', () => {
     const page = one.page();
     expect((await page.ask('signInStart', { in: { way: 'frame', browser: page.browser } })).body.error.code).toBe('not-yet');
   });
-  test('two workspaces of one Deft are strangers to each other', async () => {
+  test('a member knows everybody in the workspace, a guest only themselves', async () => {
     await one.signIn('u_maya');
-    const priya = await one.signIn('u_priya');
-    expect((await priya.ask('me')).body.workspace).toEqual({ id: 'w_harbour', name: 'Harbour', url: one.deft.url });
     const people = (deftPerson: string) => one.deps.auth.colleagues(one.deps.auth.person(one.person(deftPerson))!).map((person) => person.deftPerson).sort();
-    expect(people('u_priya')).toEqual(['u_priya']);
     expect(people('u_maya')).toEqual(['u_gil', 'u_hanne', 'u_jonas', 'u_maya']);
     // Deft shows a guest only some people. This server does not show them more.
     await one.signIn('u_gil');
@@ -81,6 +78,68 @@ describe('signing in with Deft', () => {
     one.deft.remove('u_jonas');
     await one.signIn('u_maya');
     expect(one.deps.auth.colleague(maya, 'u_jonas')).toBeNull();
+  });
+});
+
+describe('one server belongs to one workspace', () => {
+  const rows = (table: string) => one.store.db.prepare(`SELECT count(*) FROM ${table}`).pluck().get() as number;
+  const strangers = () => one.store.db.prepare("SELECT count(*) FROM people WHERE workspace <> 'w_studio'").pluck().get();
+  const about = (words: string) => one.lines.filter((line) => line.includes(words));
+  const again = async (change: Partial<Rig['config']>) => { await one.stop(); one = await rig({ config: change }); };
+
+  test('on this machine it takes the workspace of the first sign-in, says so once, and refuses everybody else', async () => {
+    await one.signIn('u_maya');
+    expect(about('w_studio')).toHaveLength(1);
+    await expect(one.signIn('u_priya')).rejects.toThrow(/another-workspace.*belongs to another workspace/);
+    expect([strangers(), rows('sessions'), rows('grants')]).toEqual([0, 1, 1]);
+    await until(() => one.deft.living('u_priya') === 0, 'the tokens were not given back');
+    await one.signIn('u_jonas');
+    await one.restart();
+    await expect(one.signIn('u_priya')).rejects.toThrow('another-workspace');
+    expect(about('w_studio')).toHaveLength(1);
+  });
+  test('two first sign-ins at the same moment: one workspace gets in, and nothing of the other is kept', async () => {
+    let waiting = 0, go = () => {};
+    const both = new Promise<void>((done) => { go = done; });
+    one.deft.behaviour.meanwhile = (what) => { if (what !== 'platform_context') return; if (++waiting === 2) go(); return both; };
+    const done = await Promise.allSettled([one.signIn('u_maya'), one.signIn('u_priya')]);
+    expect(done.map((one_) => one_.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(one.store.db.prepare('SELECT count(DISTINCT workspace) FROM people').pluck().get()).toBe(1);
+    const out = done[0]!.status === 'rejected' ? 'u_maya' : 'u_priya';
+    await until(() => one.deft.living(out) === 0, 'the tokens were not given back');
+  });
+  test('with a public address it lets nobody in before it is told its workspace, and says which value to set', async () => {
+    await again({ url: 'https://email.studio.example' });
+    expect(about('DEFT_EMAIL_WORKSPACE')).toHaveLength(1);
+    await expect(one.signIn('u_maya')).rejects.toThrow(/DEFT_EMAIL_WORKSPACE to w_studio/);
+    expect([rows('people'), rows('sessions'), rows('grants'), one.store.meta('workspace')]).toEqual([0, 0, 0, null]);
+    await until(() => one.deft.living('u_maya') === 0, 'the tokens were not given back');
+    one.config.workspace = 'w_studio';
+    await one.restart();
+    await one.signIn('u_maya');
+    await expect(one.signIn('u_priya')).rejects.toThrow('another-workspace');
+    // Without the setting it is closed again, also for those who were in.
+    const maya = await one.signIn('u_maya');
+    one.config.workspace = null;
+    await one.restart();
+    expect((await one.page(maya.session).ask('me')).body.error.code).toBe('sign-in');
+    await expect(one.signIn('u_maya')).rejects.toThrow(/DEFT_EMAIL_WORKSPACE to w_studio/);
+    await expect(one.signIn('u_priya')).rejects.toThrow('another-workspace');
+  });
+  test('a setting that differs from what is kept stops the start', async () => {
+    await one.signIn('u_maya');
+    one.config.workspace = 'w_harbour';
+    await expect(one.restart()).rejects.toThrow(/belongs to the workspace w_studio.*DEFT_EMAIL_WORKSPACE/);
+    one.config.workspace = 'w_studio';
+    await one.restart();
+  });
+  test('sessions and keys of another workspace count for nothing', async () => {
+    const maya = await one.signIn('u_maya'), { key } = one.agent('u_maya', ['read'], [one.connect('u_maya', 'maya@studio.example').id]);
+    const who = await one.deps.auth.who(new Request('http://x/', { headers: { Authorization: `Bearer ${maya.session}` } }), 'me', {});
+    one.store.setMeta('workspace', 'w_harbour');
+    expect([(await maya.ask('me')).body.error.code, (await one.page(key).ask('me')).body.error.code]).toEqual(['sign-in', 'sign-in']);
+    expect(one.deps.auth.alive(who!)).toBe(false);
+    expect(await code(one.deps.auth.check(who!.person.id, 'work'))).toBe('sign-in');
   });
 });
 

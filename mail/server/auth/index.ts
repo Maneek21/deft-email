@@ -6,7 +6,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { api, type Api, type Me } from '../../shared/api.ts';
 import type { z } from 'zod';
-import type { Config } from '../config.ts';
+import { CannotStart, onThisMachine, type Config } from '../config.ts';
 import { notAllowed, Refusal, signIn, type Deps, type Routes } from '../http.ts';
 import { newId, secret, sha256 } from '../store/cipher.ts';
 import type { Store } from '../store/index.ts';
@@ -72,6 +72,7 @@ export type Settings = z.infer<typeof Me>['settings'];
 
 const refused = () => new Refusal(401, 'refused', 'Deft no longer lets you in.', 'Ask the owner of your workspace.');
 const again = () => new Refusal(401, 'sign-in-again', 'Your sign-in at Deft has ended. Reading, new mail and scheduled mail wait until you sign in again.', 'Sign in with Deft again. Nothing is lost.');
+const elsewhere = () => new Refusal(403, 'another-workspace', 'This Email belongs to another workspace of Deft.', 'Open the Email of your own workspace, or sign in to Deft with your account there.');
 const hash = (value: string) => sha256(value).toString('hex');
 /** Changing requests that only read. They go on while Deft cannot be reached. */
 const READS = new Set<keyof Api>(['threadsById', 'addresses']);
@@ -81,14 +82,30 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
   const deft = createDeft(config, now);
   const redirect = `${config.url}/signed-in`;
 
+  // ── The one workspace of this server ──────────────────────────
+  const HOME = 'workspace', kept = store.meta(HOME);
+  if (config.workspace && kept && config.workspace !== kept) throw new CannotStart(`This data belongs to the workspace ${kept} of Deft, but DEFT_EMAIL_WORKSPACE says ${config.workspace}. Set it to ${kept}, or give the other workspace a server with a folder of its own (DEFT_EMAIL_DATA).`);
+  if (config.workspace && !kept) store.setMeta(HOME, config.workspace);
+  /** Only a server that nobody else can open may take the first workspace that comes. */
+  const mayTake = onThisMachine(config.url);
+  if (!config.workspace && !mayTake) log('DEFT_EMAIL_WORKSPACE is not set, so nobody can sign in. Set it to the id Deft has for your workspace. Whoever tries to sign in is told the id.');
+  const home = () => config.workspace ?? (mayTake ? store.meta(HOME) : null);
+  /** Lets this workspace in, or says why not. Asked before anything about the person is kept, and once more in the step that keeps it. */
+  const atHome = (workspace: string) => {
+    const ours = home() ?? store.meta(HOME);
+    if (ours && ours !== workspace) throw elsewhere();
+    if (!config.workspace && !mayTake) throw new Refusal(403, 'workspace-not-set', 'This Email does not know yet which workspace it belongs to.', `Ask the owner of the server to set DEFT_EMAIL_WORKSPACE to ${workspace} and to start it again.`);
+  };
+
   // ── People ────────────────────────────────────────────────────
   const COLUMNS = `id, deft, workspace, person AS deftPerson, name, email, picture, role, workspace_name AS workspaceName, standing, checked_at AS checkedAt, profile_at AS profileAt, settings`;
   const byId = db.prepare<[string], PersonRow>(`SELECT ${COLUMNS} FROM people WHERE id = ?`);
   const byDeft = db.prepare<[string, string, string], PersonRow>(`SELECT ${COLUMNS} FROM people WHERE deft = ? AND workspace = ? AND person = ?`);
   const listed = db.prepare<[string, string], PersonRow>(`SELECT ${COLUMNS} FROM people WHERE deft = ? AND workspace = ? AND listed_at IS NOT NULL ORDER BY name COLLATE NOCASE`);
-  const here = (row: PersonRow | undefined): PersonRow | null => (row && row.deft === config.deft.url ? row : null);
+  const here = (row: PersonRow | undefined): PersonRow | null => (row && row.deft === config.deft.url && row.workspace === home() ? row : null);
 
   type Told = { id: string; name: string | null; email: string | null; role: string };
+  type Context = { org?: { id: string; name: string }; user?: Told };
   const ROLES = ['owner', 'admin', 'member', 'guest'];
   const remember = db.prepare(`INSERT INTO people (id, deft, workspace, person, name, email, role, workspace_name, listed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (deft, workspace, person) DO UPDATE SET name = excluded.name, email = CASE excluded.email WHEN '' THEN email ELSE excluded.email END, role = excluded.role,
@@ -100,7 +117,7 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
 
   /** Name, email and role of the person, and who else is in the workspace. */
   const learn = async (person: PersonRow, access: string): Promise<PersonRow> => {
-    const context = await deft.call(access, 'platform_context', {}) as { org?: { id: string; name: string }; user?: Told };
+    const context = await deft.call(access, 'platform_context', {}) as Context;
     if (context.org?.id !== person.workspace || context.user?.id !== person.deftPerson) throw new DeftSaysNo(200, 'another-person', '');
     const workspace = { id: context.org.id, name: context.org.name };
     const members = await deft.call(access, 'member_list', { include_agents: false, limit: 200 }) as (Told & { is_active?: boolean })[];
@@ -285,6 +302,34 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
   const gone = () => new Refusal(404, 'not-found', 'This address has run out.', 'Open the mail again.');
   const thingOf = (thing: SignedThing): Thing => ('message' in thing ? { message: thing.message } : { draft: thing.draft });
 
+  /** Keeps the person, the grant and a new session, all in one step. Before it nothing of them is written down. */
+  const letIn = async (kind: GrantKind, held: Tokens, client: string, asked: string | null): Promise<{ person: string; session: string; until: number }> => {
+    if (SCOPES[kind].some((scope) => scope !== 'offline_access' && !held.scopes.includes(scope))) throw new Refusal(403, 'permission-missing', 'Deft did not give Email all it needs.', 'Sign in again and leave the permissions as they are.');
+    const at = now();
+    const says = await deft.ping(held.access).catch((error: unknown) => { throw error instanceof DeftSaysNo ? refused() : error; });
+    if (kind === 'basic') atHome(says.workspace);
+    const context = kind === 'basic' ? await deft.call(held.access, 'platform_context', {}) as Context : null;
+    if (context && (context.org?.id !== says.workspace || context.user?.id !== says.person)) throw new Refusal(502, 'deft-away', 'Deft gave two different answers about who you are.', 'Try again.');
+    const done = db.transaction(() => {
+      let person: PersonRow | undefined;
+      if (context) {
+        // Somebody of another workspace may have been the first while we asked.
+        atHome(says.workspace);
+        if (home() === null) { store.setMeta(HOME, says.workspace); log(`This server now belongs to the workspace ${says.workspace} of Deft. Nobody of another one can sign in.`); }
+        person = save(context.org!, context.user!, at);
+      } else {
+        person = byDeft.get(config.deft.url, says.workspace, says.person);
+        if (!person || person.id !== asked || person.standing !== 'in') throw new Refusal(403, 'another-person', 'In Deft you are signed in as somebody else.', 'Change to your own account in Deft and try again.');
+      }
+      const { id } = person, before = grantGet.get(id, kind), old = before && openGrant(id, kind, before);
+      putGrant(id, kind, { ...held, client });
+      if (kind === 'basic') db.prepare("UPDATE people SET standing = 'in', checked_at = ? WHERE id = ?").run(at, id);
+      return { person: id, old, ...newSession(id) };
+    }).immediate();
+    if (done.old) void deft.drop(done.old);
+    return done;
+  };
+
   const auth: Auth & { signInParts: SignInParts } = {
     check,
     async who(request, name, params) {
@@ -321,6 +366,7 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
     },
     async agent(key, need) { const who = byKey(key); await check(who.person.id, need); return who; },
     alive(who) {
+      if (!here(byId.get(who.person.id))) return false;
       try { if (who.is === 'agent') return agentById.get(who.agent) !== undefined; const row = sessionGet.get(who.session); return row !== undefined && !row.refused && row.until > now(); }
       catch { return false; }
     },
@@ -390,34 +436,13 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
         let held: Tokens;
         try { held = await deft.trade({ client, redirect, code, verifier }); }
         catch (error) { if (error instanceof DeftSaysNo) throw new Refusal(400, 'sign-in-over', 'Deft did not accept this sign-in.', 'Begin again from the start.'); throw error; }
-        const missing = SCOPES[kind].filter((scope) => scope !== 'offline_access' && !held.scopes.includes(scope));
-        const drop = () => { void deft.drop(held); };
-        if (missing.length) { drop(); throw new Refusal(403, 'permission-missing', 'Deft did not give Email all it needs.', 'Sign in again and leave the permissions as they are.'); }
-        const at = now();
-        const says = await deft.ping(held.access).catch((error: unknown) => { drop(); throw error instanceof DeftSaysNo ? refused() : error; });
-        let person: PersonRow | undefined;
+        // Whatever goes wrong from here on, nobody needs these tokens any more.
+        const session = await letIn(kind, held, client, asked).catch((error: unknown) => { void deft.drop(held); throw error; });
         if (kind === 'basic') {
-          const context = await deft.call(held.access, 'platform_context', {}) as { org?: { id: string; name: string }; user?: Told };
-          if (context.org?.id !== says.workspace || context.user?.id !== says.person) { drop(); throw new Refusal(502, 'deft-away', 'Deft gave two different answers about who you are.', 'Try again.'); }
-          person = save(context.org, context.user, at);
-        } else {
-          person = byDeft.get(config.deft.url, says.workspace, says.person);
-          if (!person || person.id !== asked || person.standing !== 'in') { drop(); throw new Refusal(403, 'another-person', 'In Deft you are signed in as somebody else.', 'Change to your own account in Deft and try again.'); }
+          await learn(byId.get(session.person)!, held.access).catch(() => {});
+          inside.emit('allowed', session.person);
         }
-        const { id } = person;
-        const before = grantGet.get(id, kind);
-        const old = before && openGrant(id, kind, before);
-        const session = db.transaction(() => {
-          putGrant(id, kind, { ...held, client });
-          if (kind === 'basic') db.prepare("UPDATE people SET standing = 'in', checked_at = ? WHERE id = ?").run(at, id);
-          return newSession(id);
-        })();
-        if (old) void deft.drop(old);
-        if (kind === 'basic') {
-          await learn(byId.get(id)!, held.access).catch(() => {});
-          inside.emit('allowed', id);
-        }
-        return session;
+        return { session: session.session, until: session.until };
       },
       out(who) { if (who.is === 'person') { db.prepare('DELETE FROM sessions WHERE id = ?').run(who.session); inside.emit('session-ended', who.person.id); } },
     },

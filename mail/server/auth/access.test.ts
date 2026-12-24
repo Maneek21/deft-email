@@ -3,7 +3,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { api, type Api } from '../../shared/api.ts';
 import { newMail } from '../../test/help/store.ts';
 import { rig, type Asking, type Page, type Rig } from '../../test/help/server.ts';
-import { guards, type AgentRight, type Right } from './access.ts';
+import type { Refusal } from '../http.ts';
+import { guards, type AgentRight, type Person, type Right } from './access.ts';
 
 type Kind = { asking: Asking; needs: Right | 'anyone' | 'open' | 'admin' };
 let one: Rig;
@@ -15,11 +16,14 @@ const ids = { thread: '', message: '', label: '', draft: '', outgoing: '', actio
 /** Things of the mailbox `personal`, which is Maya's alone. */
 beforeAll(async () => {
   one = await rig();
-  const names = { maya: 'u_maya', jonas: 'u_jonas', hanne: 'u_hanne', priya: 'u_priya' } as const;
+  // Somebody of another workspace, from a time when this server was theirs.
+  const priya = await one.signIn('u_priya');
+  one.store.setMeta('workspace', 'w_studio');
+  const names = { maya: 'u_maya', jonas: 'u_jonas', hanne: 'u_hanne' } as const;
   const signed = Object.fromEntries(await Promise.all(Object.entries(names).map(async ([name, id]) => [name, await one.signIn(id)] as const))) as Record<keyof typeof names, Page>;
   // More colleagues, for each kind of access to the shared mailbox.
   for (const name of ['reader', 'replier', 'manager']) one.deft.people.push({ id: `u_${name}`, workspace: 'w_studio', name, email: `${name}@studio.example`, role: 'member', active: true });
-  pages = { ...signed, reader: await one.signIn('u_reader'), replier: await one.signIn('u_replier'), manager: await one.signIn('u_manager') };
+  pages = { ...signed, priya, reader: await one.signIn('u_reader'), replier: await one.signIn('u_replier'), manager: await one.signIn('u_manager') };
   personal = one.connect('u_maya', 'maya@studio.example').id;
   shared = one.connect('u_jonas', 'hello@studio.example').id;
   elsewhere = one.connect('u_priya', 'priya@harbour.example').id;
@@ -123,6 +127,12 @@ const said = async (page: Page, name: keyof Api, asking: Asking) => {
   return 'in';
 };
 const HIDDEN = 'not here: This is not here.';
+/** What access.ts says to somebody of another workspace, if ever one came so far. */
+const stranger = (name: keyof Api, asking: Asking) => {
+  const person = one.store.db.prepare("SELECT id, workspace, deft, name, email, role FROM people WHERE person = 'u_priya'").get() as Person;
+  try { one.deps.access.guard(name, { who: { is: 'person', person, session: 's' }, in: structuredClone(asking.in), params: asking.params ?? {}, missing: [] }); return 'in'; }
+  catch (error) { return `not here: ${(error as Refusal).text}`; }
+};
 /** An id that has never been, in the form of a real one. */
 const nowhere = () => ({ mailbox: 'mb_nowhere', thread: `${personal}.tnowhere`, message: `${personal}.mnowhere`, label: `${personal}.lnowhere`, draft: 'd_nowhere', outgoing: 'o_nowhere', action: uuid(), agent: 'a_nowhere' });
 
@@ -147,8 +157,10 @@ describe.each(names)('%s', (name) => {
   test('people without access get the same answer as for something that does not exist', async () => {
     const { needs, asking } = about(personal, 'u_maya');
     if (needs === 'open' || needs === 'anyone' || needs === 'admin') return;
-    // A colleague, an owner of the workspace (an admin has no more right), and somebody of another workspace.
-    for (const page of [pages.jonas, pages.hanne, pages.priya]) {
+    // Somebody of another workspace has no session here, and no access either.
+    expect([await said(pages.priya, name, asking), stranger(name, asking)]).toEqual(['sign in', HIDDEN]);
+    // A colleague, and an owner of the workspace (an admin has no more right).
+    for (const page of [pages.jonas, pages.hanne]) {
       expect(await said(page, name, asking)).toBe(HIDDEN);
       const [real, none] = await Promise.all([page.ask(name, asking), page.ask(name, cases[name](nowhere()).asking)]);
       expect([none.status, none.body]).toEqual([real.status, real.body]);
@@ -172,7 +184,7 @@ describe.each(names)('%s', (name) => {
       expect(await said(page, name, asking), `${has} for ${name}`).toBe(!ownOnly && rank[has] >= rank[needs as Right] ? 'in' : HIDDEN);
     }
     expect(await said(pages.hanne, name, asking)).toBe(HIDDEN);
-    expect(await said(pages.priya, name, asking)).toBe(HIDDEN);
+    expect(stranger(name, asking)).toBe(HIDDEN);
   });
 
   test('an agent’s key: without the right, with it, and for another mailbox', async () => {
