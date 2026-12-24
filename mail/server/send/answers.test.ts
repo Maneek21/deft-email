@@ -58,6 +58,16 @@ describe('an invitation', () => {
     it.box.behaviour.people = {};
     expect((await answer('yes')).body.id).not.toBe(second.id);
   });
+  test('nobody is sure whether the answer went: the same press shows that, and after a word of the person it can go again', async () => {
+    await invited();
+    const { id } = (await answer('yes')).body;
+    it.box.behaviour.loseSendAnswer = true;
+    it.go();
+    await it.state(id, 'unsure');
+    expect((await answer('yes')).body).toMatchObject({ id, state: 'unsure' });
+    expect((await it.settle(id, 'back-to-draft')).body.draft.mayHaveGone).toContain('may have gone out already');
+    expect([(await answer('yes')).body.id === id, await it.drafts()]).toEqual([false, []]);
+  });
   test('without one there is nothing to answer, and who may only read a mailbox can not answer for it', async () => {
     it = await start();
     expect((await answer('yes')).body.error.code).toBe('no-answer');

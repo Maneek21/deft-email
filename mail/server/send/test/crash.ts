@@ -4,7 +4,7 @@
  *   node server/send/test/crash.ts [operations, 10000] [seed]
  */
 import { fork, type ChildProcess } from 'node:child_process';
-import { mkdirSync, readdirSync, realpathSync } from 'node:fs';
+import { mkdirSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -244,12 +244,14 @@ export async function run({ operations, seed, people = 24, pause = 1200, seconds
   const store = open(), person = store.db.prepare("SELECT id FROM people WHERE person = 'u_maya'").pluck().get() as string;
   const mailbox = store.addMailbox({ person, kind: 'fake', name: 'Maya', email: 'maya@studio.example', signIn: { box: 'maya@studio.example' }, sendAs: [{ name: 'Maya', email: 'maya@studio.example', from: 'provider' }] });
   store.close();
+  // The copies from before there was a mailbox. With one of those nobody could write anything.
+  for (const name of readdirSync(backups)) rmSync(join(backups, name), { recursive: true });
   Object.assign(result, { stops: 0, kills: 0 });
   await birth();
 
   let next = 0, ended = 0;
   const more = () => next < operations && performance.now() - began < seconds * 1000;
-  const writers = Promise.all(Array.from({ length: people }, async () => { while (more()) { await life(++next); if (++ended % 500 === 0) say(`${ended} of ${operations}, ${result.kills} kills, ${result.restores} restores, ${Math.round((performance.now() - began) / 1000)} s`); } })).then(async () => {
+  const writers = Promise.all(Array.from({ length: people }, async () => { while (more()) { await life(++next); if (++ended % 250 === 0) say(`${ended} of ${operations}, ${result.kills} kills, ${result.restores} restores, ${Math.round((performance.now() - began) / 1000)} s`); } })).then(async () => {
     // A restore brings back questions about mail that was over. The person answers those too.
     for (;;) {
       const view = await look(), open = new Set([...view.outgoing.filter((one) => !['accepted', 'refused'].includes(one.state)), ...view.drafts].map((one) => Number(one.subject.split('-')[1])));

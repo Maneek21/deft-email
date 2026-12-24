@@ -19,8 +19,8 @@ CREATE TABLE left_lists (message TEXT PRIMARY KEY, mailbox TEXT NOT NULL REFEREN
 
 /** Tests give their own. */
 export const doors = { pressOut };
-/** Taken back, or a clear no: it did not go, so it may be pressed again. */
-const NOT_GONE = "(state = 'refused' OR (closed_at IS NOT NULL AND state IN ('held', 'scheduled', 'queued', 'on-hold')))";
+/** Taken back, a clear no, or the person said that it did not go: then it may be pressed again. */
+const NOT_GONE = "(state = 'refused' OR (closed_at IS NOT NULL AND state IN ('held', 'scheduled', 'queued', 'on-hold', 'unsure')))";
 /** The mail that went for this message before, or is about to. */
 const before = ({ store }: Pick<Deps, 'store'>, message: string, kind: Outgoing['kind']) =>
   store.db.prepare(`SELECT * FROM outgoing WHERE answers = ? AND kind = ? AND NOT ${NOT_GONE} ORDER BY made_at DESC, rowid DESC LIMIT 1`).get(message, kind) as OutgoingRow | undefined;
