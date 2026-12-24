@@ -301,9 +301,10 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
         const at = now(), grant = grantGet.get(person.id, 'basic')?.id;
         try {
           const told = await withToken(person.id, 'basic', async (access) => {
-            const says = await deft.ping(access);
+            // Both at once: a mail that is about to go waits for this.
+            const [says, role] = await Promise.all([deft.ping(access), deft.call(access, 'member_get', { user_id: person.deftPerson })]);
             if (says.workspace !== person.workspace || says.person !== person.deftPerson) throw new DeftSaysNo(401, 'another-person', '');
-            return await deft.call(access, 'member_get', { user_id: person.deftPerson }) as Told;
+            return role as Told;
           });
           away = -Infinity;
           wrong = false;
