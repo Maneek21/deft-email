@@ -136,6 +136,35 @@ test('a large mail keeps no bytes here: its file comes from the provider, once f
   box.box.behaviour.signedOut = false;
 });
 
+test('while Deft is away what is here can be read, and nothing is fetched on an old yes', async () => {
+  const small = await arrive(mailFile('head-plain')), head = await arrive(mailFile('quote-outlook-german'), false);
+  const raw = Buffer.from(`From: pat@a.example\r\nTo: maya@studio.example\r\nMessage-ID: <large@a.example>\r\nSubject: Large\r\n\r\n${'All of it. '.repeat(20_000)}`), large = await arrive(raw);
+  const calls = () => (box.box.calls.raw ?? 0) + (box.box.calls.get ?? 0), before = calls();
+  const save = async (id: string) => { const answer = await open((await maya.ask('source', { params: { id } })).body.save); return [answer.status, answer.ok ? 'bytes' : (await answer.json() as { error: { code: string } }).error.code]; };
+  one.clock.ahead += 6 * 60_000;
+  await one.deft.unreachable();
+  try {
+    expect([(await maya.ask('message', { params: { id: small } })).status, (await maya.ask('message', { params: { id: large } })).body.text.length > 1000, await save(small)]).toEqual([200, true, [200, 'bytes']]);
+    expect([await save(large), (await maya.ask('message', { params: { id: head } })).body.error.code, calls()]).toEqual([[503, 'deft-away'], 'deft-away', before]);
+  } finally { await one.deft.reachable(); }
+  one.clock.ahead += 60_000;
+  expect([await save(large), (await maya.ask('message', { params: { id: head } })).status]).toEqual([[200, 'bytes'], 200]);
+});
+
+test('with its text a mail can get another name, and it is found all the same', async () => {
+  const base = (text: string) => Buffer.from(`From: pat@a.example\r\nTo: maya@studio.example\r\nMessage-ID: <twins@a.example>\r\nSubject: Twins\r\n\r\n${text}\r\n`), file = one.store.mail(box.id), { db } = one.store;
+  const first = await arrive(base('The first.')), second = await arrive(base('The second.')), refs = [first, second].map((id) => file.message(id)!.ref);
+  db.prepare("INSERT INTO notes (id, mailbox, thread, person, key, text, at) VALUES ('twins', ?, ?, ?, 'twins', 'x', 1)").run(box.id, file.message(first)!.thread, one.person('u_maya'));
+  file.refresh([file.message(first)!.thread]);
+  file.drop(refs);
+  // Both come again with their headers only, the second one first.
+  for (const ref of refs.toReversed()) { const [remote] = await one.deps.providers.of(box.id).get([ref], AbortSignal.timeout(1000)), given = { ...remote!, raw: null, headers: remote!.raw!.subarray(0, Buffer.from(remote!.raw!).indexOf('\r\n\r\n') + 4) }; file.put([{ remote: given, read: readForStore(given) }], { filling: true }); }
+  expect(file.byRef(refs[1]!)!.id).toBe(first);
+  const { body } = await maya.ask('message', { params: { id: first } });
+  expect([body.id, body.text.trim()]).toEqual([second, 'The second.']);
+  expect(file.byRef(refs[0]!)!.id).toBe(first);
+});
+
 test('an invitation that repeats says so', async () => {
   const id = await arrive(mailFile('invite-outlook-weekly'));
   expect((await maya.ask('message', { params: { id } })).body.invite).toMatchObject({ title: 'Besprechung', repeats: 'Every 2 weeks on Monday and Wednesday, until 20 December 2027' });

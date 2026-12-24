@@ -67,8 +67,8 @@ export async function rawOf(deps: Needs, message: StoredMessage): Promise<Uint8A
 async function atProvider<T>(deps: Needs, mailbox: string, ask: (provider: ReturnType<Deps['providers']['of']>, signal: AbortSignal) => Promise<T>): Promise<T> {
   const owner = deps.store.mailbox(mailbox)?.person;
   if (!owner) throw notFound();
-  // The server works with the sign-in of the person who connected the mailbox, so that person must still be let in.
-  await deps.auth.check(owner, 'read');
+  // The server works with the sign-in of the person who connected the mailbox, so that person must still be let in. Asking a provider is work: it is not done on an old yes.
+  await deps.auth.check(owner, 'work');
   try { return await ask(deps.providers.of(mailbox), AbortSignal.any([deps.stopping, AbortSignal.timeout(30_000)])); }
   catch (error) {
     if (error instanceof SignedOut) throw new Refusal(409, 'mailbox-signed-out', error.text, error.fix);
@@ -95,7 +95,8 @@ export async function wholeMessage(deps: Needs, id: string): Promise<Message> {
       for (const [name, value] of Object.entries(parts)) file.setPart(id, name, value);
     } catch (error) { if (!(error instanceof Refusal) || !view) throw error; }
   }
-  return messageFor(deps, file.message(id) ?? message);
+  // With its text it may have got another name: the one that something of ours rests on.
+  return messageFor(deps, file.byRef(message.ref) ?? message);
 }
 
 /** The same without waiting: what is here now. For lists of messages, by whoever serves threads. */
