@@ -1,0 +1,121 @@
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import { newMail } from '../../test/help/store.ts';
+import { Page, rig, type Rig } from '../../test/help/server.ts';
+import { Event } from '../../shared/events.ts';
+import { KEPT } from './index.ts';
+
+let one: Rig, maya: Page, jonas: Page, mailbox: string, from: number;
+beforeEach(async () => {
+  one = await rig();
+  maya = await one.signIn('u_maya');
+  jonas = await one.signIn('u_jonas');
+  mailbox = one.connect('u_maya', 'maya@studio.example').id;
+  from = (await maya.ask('me')).body.event;
+});
+afterEach(async () => { await one.stop(); });
+const gone = (id: string, to: Parameters<Rig['deps']['events']['say']>[1] = { mailbox }) => one.deps.events.say({ is: 'draft-gone', id }, to);
+const id = (heard: Awaited<ReturnType<Awaited<ReturnType<Page['listen']>>['next']>>) => (heard?.event as { id?: string } | undefined)?.id;
+
+test('events come in order with rising numbers, and a page that comes back gets the rest', async () => {
+  const stream = await maya.listen(from);
+  for (const name of ['a', 'b', 'c']) gone(name);
+  const heard = [await stream.next(), await stream.next(), await stream.next()];
+  expect(heard.map(id)).toEqual(['a', 'b', 'c']);
+  expect(heard[0]!.n).toBeGreaterThan(from);
+  expect(heard[1]!.n).toBeGreaterThan(heard[0]!.n);
+  await stream.stop();
+  gone('d');
+  const back = await maya.listen(heard[1]!.n);
+  expect([id(await back.next()), id(await back.next())]).toEqual(['c', 'd']);
+  await one.restart();
+  const later = await one.page(maya.session).listen(heard[2]!.n);
+  expect(id(await later.next())).toBe('d');
+});
+
+test('a person hears only of mailboxes they may open, asked at the moment of sending', async () => {
+  const stream = await jonas.listen(from);
+  gone('before');
+  gone('mark', { person: one.person('u_jonas') });
+  expect(id(await stream.next())).toBe('mark');
+  one.share(mailbox, 'u_jonas', 'read');
+  gone('shared');
+  expect(id(await stream.next())).toBe('shared');
+  await stream.stop();
+  // Said while they had access, asked for when they no longer do.
+  gone('late');
+  one.store.db.prepare('DELETE FROM access').run();
+  gone('mine', { person: one.person('u_jonas') });
+  const back = await jonas.listen(from);
+  expect([id(await back.next()), id(await back.next())]).toEqual(['mark', 'mine']);
+});
+
+test('what is for one person goes to them alone, also in a shared mailbox', async () => {
+  one.share(mailbox, 'u_jonas', 'manage');
+  gone('for Maya', { mailbox, person: one.person('u_maya') });
+  gone('for both');
+  const [first, second] = [await maya.listen(from), await jonas.listen(from)];
+  expect([id(await first.next()), id(await first.next()), id(await second.next())]).toEqual(['for Maya', 'for both', 'for both']);
+});
+
+test('rows are made for each reader, and a shared mailbox is `mine` only for the one who connected it', async () => {
+  one.share(mailbox, 'u_jonas', 'reply');
+  const file = one.store.mail(mailbox), changed = file.put([newMail({ ref: 'x', from: { name: 'Hanne Vik', email: 'hanne@studio.example' } })]);
+  one.store.db.prepare("INSERT INTO drafts (id, person, mailbox, key, thread, body, revision, saved_at, started_at) VALUES ('d_1', ?, ?, 'k', ?, '{}', 1, 1, 1)").run(one.person('u_jonas'), mailbox, changed.threads[0]);
+  file.refresh(changed.threads);
+  one.deps.events.say({ is: 'threads', rows: changed.threads.map((thread) => file.row(thread)!), gone: [], arrived: changed.arrived }, { mailbox });
+  one.deps.events.say({ is: 'mailbox', mailbox: one.store.mailboxFor(one.person('u_maya'), mailbox)! }, { mailbox });
+  for (const [page, draft, mine] of [[maya, null, true], [jonas, 'd_1', false]] as const) {
+    const stream = await page.listen(from), [rows, box] = [(await stream.next())!.event, (await stream.next())!.event];
+    expect(Event.parse(rows)).toEqual(rows);
+    expect(rows).toMatchObject({ is: 'threads', rows: [{ draft, people: [{ team: true, me: false }] }], arrived: changed.threads });
+    expect(box).toMatchObject({ is: 'mailbox', mailbox: { mine } });
+  }
+});
+
+test('a point that is no longer kept, or that never was, means start again', async () => {
+  gone('a');
+  gone('b');
+  one.store.db.prepare("DELETE FROM events WHERE n = (SELECT min(n) FROM events)").run();
+  for (const after of [from, one.deps.events.newest() + 1000]) {
+    const stream = await maya.listen(after), first = await stream.next();
+    expect(first).toEqual({ n: one.deps.events.newest(), event: { is: 'start-again' } });
+    gone('next');
+    expect(id(await stream.next())).toBe('next');
+    await stream.stop();
+  }
+});
+
+test('only so much is kept', () => {
+  const { db } = one.store, add = db.prepare("INSERT INTO events (workspace, at, event) VALUES ('w_studio', ?, '{}')");
+  db.transaction(() => { for (let i = 0; i < KEPT.events + 500; i++) add.run(one.now()); })();
+  for (let i = 0; i < 200; i++) gone(String(i));
+  expect(db.prepare('SELECT count(*) AS n FROM events').get()).toEqual({ n: KEPT.events });
+});
+
+test('a page that does not read costs no memory, and gets everything when it reads again', async () => {
+  const big = 'x'.repeat(100_000), count = 300;
+  const answer = await fetch(`${maya.base}/api/events?after=${from}`, { headers: { Authorization: `Bearer ${maya.session}` } });
+  const reader = answer.body!.getReader();
+  await reader.read();
+  const before = process.memoryUsage();
+  for (let i = 0; i < count; i++) { gone(`${i} ${big}`); if (i % 20 === 0) await new Promise((done) => setTimeout(done, 1)); }
+  await new Promise((done) => setTimeout(done, 200));
+  const after = process.memoryUsage(), grown = after.heapUsed + after.external + after.arrayBuffers - before.heapUsed - before.external - before.arrayBuffers;
+  // 30 MB were said. The line itself holds some, the server keeps no queue.
+  expect(grown).toBeLessThan(25_000_000);
+  let text = '', decoder = new TextDecoder();
+  while (!text.includes(`"${count - 1} `)) { const { value } = await reader.read(); text = (text + decoder.decode(value, { stream: true })).slice(-200_000); }
+  await reader.cancel();
+});
+
+test('the stream ends with the session and leaves nothing behind', async () => {
+  const stream = await maya.listen(from);
+  await maya.ask('signOut');
+  expect(await stream.next()).toMatchObject({ event: { is: 'signed-out', why: 'ended' } });
+  expect(await stream.next()).toBeNull();
+  const other = await jonas.listen(from);
+  await new Promise((done) => setTimeout(done, 50));
+  expect(one.deps.inside.listenerCount('said')).toBe(1);
+  await other.stop();
+  await expect.poll(() => one.deps.inside.listenerCount('said')).toBe(0);
+});
