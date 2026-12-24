@@ -217,6 +217,27 @@ describe('the database itself', () => {
     set('late', 'closed_at = 1');
     expect(() => set('late', 'closed_at = NULL')).toThrow(/can not be sent/);
   });
+  test('allows no new mail for a draft that has reached anybody, whatever its revision and whatever became of the row', () => {
+    for (const state of ['accepted', 'partly']) {
+      add(state, state, state);
+      expect(() => add(`${state} again`, state, 'held'), state).toThrow(/has reached somebody/);
+      set(state, 'closed_at = 1');
+      expect(() => store.db.prepare(`INSERT INTO outgoing (id, person, mailbox, key, draft, revision, kind, state, subject, goes_at, made_at, message_id, sender) VALUES ('x', ?, ?, 'x', ?, 7, 'mail', 'held', '', 1, 1, 'x', 'x')`).run(person, mailbox, state), state).toThrow(/has reached somebody/);
+    }
+    // For those it was refused for there is a new try, and it says of which mail.
+    add('rest', 'partly', 'held', { again: 'partly' });
+    expect(() => add('nobody left', 'accepted', 'held', { again: 'accepted' })).toThrow(/has reached somebody/);
+  });
+  test('a new try belongs to the draft of the first one', () => {
+    add('first', 'd', 'partly');
+    expect(() => add('other', 'another', 'held', { again: 'first' })).toThrow(/another draft/);
+    expect(() => add('none', 'd', 'held', { again: 'nothing' })).toThrow(/another draft/);
+    add('second', 'd', 'held', { again: 'first' });
+    // Unsure, and the person has said that it did not go.
+    add('lost', 'e', 'unsure');
+    set('lost', 'closed_at = 1');
+    add('new', 'e', 'held');
+  });
   test('asks the person first when a mail may have gone, but lets them try again for those it was refused for', () => {
     add('first', 'd', 'unsure');
     expect(() => add('second', 'd', 'held')).toThrow(/may have gone out/);

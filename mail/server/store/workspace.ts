@@ -205,4 +205,13 @@ CREATE TABLE events (
 -- When Deft refused this person. Thirty days later what is kept for them is thrown away. Null: they were let in again, or it was thrown away already.
 ALTER TABLE people ADD refused_at INTEGER;
 UPDATE people SET refused_at = unixepoch() * 1000 WHERE standing = 'refused';
+
+-- A draft that has reached anybody goes out no more, whatever was written in it since. Only for people who were refused there is a new try.
+CREATE TRIGGER outgoing_reached BEFORE INSERT ON outgoing
+  WHEN NEW.kind = 'mail' AND CASE WHEN NEW.again_of IS NULL THEN EXISTS (SELECT 1 FROM outgoing WHERE draft = NEW.draft AND state IN ('accepted', 'partly'))
+    ELSE EXISTS (SELECT 1 FROM outgoing WHERE id = NEW.again_of AND state = 'accepted') END
+  BEGIN SELECT RAISE(ABORT, 'this draft has reached somebody: it can not be sent again'); END;
+CREATE TRIGGER outgoing_again BEFORE INSERT ON outgoing
+  WHEN NEW.again_of IS NOT NULL AND NOT EXISTS (SELECT 1 FROM outgoing WHERE id = NEW.again_of AND draft = NEW.draft)
+  BEGIN SELECT RAISE(ABORT, 'this new try is for the mail of another draft'); END;
 `];
