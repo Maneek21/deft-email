@@ -76,5 +76,7 @@ export const unsay = (acts: string[]) => state.toasts.filter((one) => one.acts?.
 /** A message stays while a person is on it. */
 export const holdToasts = (on: boolean) => { for (const { id } of state.toasts) { clearTimeout(clocks.get(id)); if (!on) clocks.set(id, setTimeout(() => dismiss(id), 4000)); } };
 
+/** When the browser has nothing else to do. Safari does not know the word. */
+export const idle = (run: () => void) => { if ('requestIdleCallback' in window) window.requestIdleCallback(run, { timeout: 400 }); else setTimeout(run, 150); };
 export const isPhone = () => matchMedia('(max-width: 720px)').matches;
 export const framed = window.parent !== window;

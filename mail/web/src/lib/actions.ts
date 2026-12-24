@@ -3,7 +3,7 @@ import type { Group, Message, ThreadRow, Where } from '../../../shared/types.ts'
 import { Trouble } from '../data/client.ts';
 import type { Do } from '../data/rows.ts';
 import { GROUPS, onScreen, queries, threadIds } from './lists.ts';
-import { dismiss, get, isPhone, mail, set, toast, type State } from './store.ts';
+import { dismiss, get, idle, isPhone, mail, set, toast, type State } from './store.ts';
 import { whenIn } from './time.ts';
 import { firstName, many } from './text.ts';
 
@@ -23,7 +23,7 @@ export function show(id: string | null, open = false) {
   if (open) void mail.open(id); else { void mail.bring(id); openTimer = setTimeout(() => void mail.open(id), 90); }
   if (mail.book.row(id)?.unread) readTimer = setTimeout(() => { if (get().current === id && mail.book.row(id)?.unread) mail.act([id], { do: 'read', read: true }); }, open ? 300 : 1000);
   const ids = visible(), i = ids.indexOf(id);
-  if (i >= 0) requestIdleCallback?.(() => { for (const next of [ids[i + 1], ids[i - 1], ids[i + 2]]) if (next) void mail.bring(next); }, { timeout: 300 });
+  if (i >= 0) idle(() => { for (const next of [ids[i + 1], ids[i - 1], ids[i + 2]]) if (next) void mail.bring(next); });
 }
 export function step(by: number, extend = false) {
   const ids = visible(), s = get();

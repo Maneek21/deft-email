@@ -218,6 +218,7 @@ export class Mail {
   unsent() { return this.drafts.unsent() + this.waiting.length; }
   /** The session is over. The copy stays on this device, locked: nothing shows it until the same person signs in again. */
   leave(why: Out_['why'], problem: Out_['problem'] = null) {
+    if (why === 'ended' && this.keeper.isLeaving()) why = 'by-hand';
     const who = this.session?.who ?? null, locked = why === 'ended' && who ? { who, name: this.session!.name, unsent: this.unsent() } : this.keeper.locked();
     this.life++;
     this.copy?.close(); this.copy = null;
@@ -243,8 +244,8 @@ export class Mail {
   /** Set in a frame, where Deft hands over the code. */
   signInAgain: (() => void) | null = null;
   /** Everything of this person goes from this device, at once. */
-  private async wipe(why: 'refused' | 'by-hand', problem: Out_['problem'] = null) {
-    const { copy } = this, who = this.session?.who;
+  private async wipe(why: 'refused' | 'by-hand', problem: Out_['problem'] = null, who = this.session?.who ?? null) {
+    const { copy } = this;
     this.copy = null;
     this.keeper.lock(null);
     this.leave(why, problem);
@@ -252,9 +253,12 @@ export class Mail {
   }
   /** The person signs out. The screen has asked about unsent writing before. */
   async signOut() {
-    this.leaving = true;
+    const who = this.session?.who ?? null;
+    // The server ends the stream too, and says so. That is not a session that ran out, here or in another page.
+    this.leaving = true; this.keeper.leaving();
+    this.stream?.stop();
     try { await Promise.race([this.call('signOut').catch(() => {}), new Promise((go) => setTimeout(go, 3000))]); } finally { this.leaving = false; }
-    await this.wipe('by-hand');
+    await this.wipe('by-hand', null, who);
   }
   private leaving = false;
   /** Another page of this browser signed out or was refused: this one shows nothing any more either. */
@@ -316,6 +320,7 @@ export class Mail {
 
   // ── What the server tells ───────────────────────────────────────
   private hear({ n, event }: Numbered) {
+    if (this.leaving) return;
     if (n > (this.event ?? 0)) this.event = n;
     const save = (change: { rows?: ThreadRow[]; gone?: string[]; me?: Me } = {}) => void this.copy?.save({ ...change, event: this.event ?? n }, this.world.now());
     switch (event.is) {

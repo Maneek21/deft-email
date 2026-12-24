@@ -127,7 +127,7 @@ test('signing out by hand warns about what has not gone out, then leaves nothing
   await page.getByRole('button', { name: 'Sign out and lose it' }).click();
   await expect(page.getByRole('heading', { name: 'You are signed out' })).toBeVisible();
   await expect.poll(() => page.evaluate(async () => (await indexedDB.databases()).length)).toBe(0);
-  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key !== 'deft-email:look'))).toEqual([]);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => !['deft-email:look', 'deft-email:leaving'].includes(key)))).toEqual([]);
 });
 
 test('new mail comes in without a jump, and is said', async ({ page }) => {
@@ -210,6 +210,15 @@ test('keys work while the text of a mail has the keyboard', async ({ page }) => 
   await page.locator('.mail-frame').last().contentFrame().getByText('Morning both').click();
   await page.keyboard.press('e');
   await expect(status(page)).toContainText('Thread archived.');
+});
+
+test('what is marked in a mail is what goes to Knowledge', async ({ page }) => {
+  test.skip(isPhone(page));
+  await open(page);
+  await openRow(page, 'proof');
+  await page.locator('.mail-frame').last().contentFrame().getByText('Morning both').dblclick();
+  await page.keyboard.press('Shift+S');
+  await expect(page.getByLabel('What to keep')).toHaveValue('Morning');
 });
 
 test('pictures from outside load only when asked, the mail\'s own are kept here', async ({ page }) => {

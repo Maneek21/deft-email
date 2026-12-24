@@ -22,7 +22,8 @@ export function writeNote() { flushSync(() => set(wide() ? { rail: true } : { ov
 export const askDefty = () => { const id = get().current; if (id && mail.deft?.canAskDefty) set({ asking: id, writing: null }); };
 const inThread = (detail: string) => () => dispatchEvent(new CustomEvent('thread-key', { detail }));
 const place = (id: string, name: string, keys: string[], icon: LucideIcon): Command => ({ id: `go-${id}`, name, keys, icon, group: 'Go to', run: () => goTo(id as 'inbox') });
-export const selectedText = () => { const picked = getSelection(); return picked && !picked.isCollapsed && picked.anchorNode?.parentElement?.closest('[data-thread-scroll]') ? picked.toString().trim() : undefined; };
+/** What the person has marked in one of the messages. Each has a page of its own. */
+export const selectedText = () => [...document.querySelectorAll<HTMLIFrameElement>('.mail-frame')].map((one) => one.contentDocument?.getSelection()?.toString().trim()).find(Boolean);
 
 export const COMMANDS: Command[] = [
   { id: 'next', name: 'Next thread', keys: ['j', 'ArrowDown'], icon: MoveRight, group: 'Move', run: () => step(1), hidden: true },

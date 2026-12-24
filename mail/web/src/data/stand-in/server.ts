@@ -327,7 +327,7 @@ export class StandIn {
       this.sessions.set(session, { person: one.person, over: null });
       return { session, until: this.now() + 90 * 86_400_000 };
     },
-    signOut: (_, __, ___, session) => { this.sessions.delete(session!); return { ok: true }; },
+    signOut: (_, __, ___, session) => { this.sessions.delete(session!); this.streams.forEach((one) => { one.send({ n: this.n, event: { is: 'signed-out', why: 'ended' } }); one.cut(); }); this.streams.clear(); return { ok: true }; },
     me: (_, __, mine) => ({
       person: { id: mine, name: person(mine).name, email: person(mine).email, picture: faces[`./faces/${mine}.webp`] ?? null }, workspace: { id: 'saltmarsh', name: 'Saltmarsh Studio', url: `${this.options.deft ?? 'https://deft.example'}/saltmarsh` }, role: 'owner',
       mailboxes: this.boxes.map((one) => this.box(one.id)), labels: this.labels.filter((one) => this.boxes.some((box) => box.id === one.mailbox)).map((one) => this.label(one)), settings: this.settings, server: String(this.number), event: this.n,

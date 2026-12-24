@@ -221,6 +221,18 @@ test('a refusal by Deft and a sign-out by hand leave nothing on this device', as
   }
 });
 
+test('signing out in one page leaves nothing for the other one either', async () => {
+  const one = await start(), two = await reload(await start());
+  await read(one); await read(two);
+  await settle(one);
+  await one.signOut();
+  await until(() => two.phase === 'signed-out');
+  await settle(two);
+  expect(two.out).toMatchObject({ why: 'by-hand', locked: null });
+  expect(one.keeper.locked()).toBeNull();
+  expect(await indexedDB.databases()).toHaveLength(0);
+});
+
 test('a restored server: waiting work is dropped and said, writing is kept as a new draft that warns', async () => {
   const mail = await start(), told: { lost: string; kept: number }[] = [];
   mail.onRestored = (one) => told.push(one);
