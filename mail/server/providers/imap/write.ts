@@ -6,11 +6,11 @@ import type { FetchMessageObject, ImapFlow } from 'imapflow';
 import type { Change, ChangeResult, Ref } from '../provider.ts';
 import { boxFor, readRef, refOf, stateOf, type Box, type Boxes } from './boxes.ts';
 import { openBox, Shut, sure, type Open } from './lines.ts';
-import { find, LOOK, refusal, rowsOf } from './load.ts';
+import { find, LOOK, refusal, rowsOf, time } from './load.ts';
 import { pack, pieces } from './uids.ts';
 import { Gone, Trouble } from './words.ts';
 
-/** Where a message was to go, from which number on it can be there, and how to know it. */
+/** Where a message was to go, from which number on it can be there, and how to know it. It is forgotten when the move is refused. */
 type Mark = { path: string; validity: string; from: number; print: string };
 /** What this process knows about its own moves. Never needed for safety, only so that an old ref still leads to the same message. */
 export class Moves {
@@ -24,10 +24,10 @@ export class Moves {
 }
 function keep<T>(map: Map<Ref, T>, ref: Ref, value: T): void { map.delete(ref); map.set(ref, value); if (map.size > 20_000) map.delete(map.keys().next().value!); }
 
-/** What makes a message that one and no other: its Message-ID with its size, or its time where it has no id. */
+/** What makes a message that one and no other: its Message-ID, its time and its size. */
 const print = (row: FetchMessageObject) => {
   const id = /^message-id:\s*(\S+)/im.exec((row.headers ?? Buffer.alloc(0)).toString('latin1').replace(/\r\n[ \t]+/g, ' '))?.[1];
-  return `${id ?? (row.internalDate instanceof Date ? row.internalDate.getTime() : row.internalDate)}|${row.size}`;
+  return `${id ?? ''}|${time(row)}|${row.size}`;
 };
 const PRINT = { uid: true, size: true, internalDate: true, headers: ['message-id'] };
 
@@ -81,12 +81,10 @@ async function look<K>(line: ImapFlow, boxes: Boxes, path: string, marks: Map<K,
   return found;
 }
 
-/** Deletes messages of the open folder for good, and only these: a plain EXPUNGE would take everything others have marked. */
+/** Takes messages out of the open folder, and only these. Without UIDPLUS they are only marked as deleted, and so not shown any more: a plain EXPUNGE would take everything others have marked. */
 export async function remove(line: ImapFlow, uids: number[]): Promise<void> {
-  if (!uids.length) return;
-  if (line.capabilities.has('UIDPLUS')) { for (const some of pieces(uids)) await sure(line, () => line.messageDelete(pack(some), { uid: true })); return; }
-  const others = (await find(line, { deleted: true })).filter((uid) => !uids.includes(uid));
-  for (const some of pieces(uids)) await sure(line, () => others.length ? line.messageFlagsAdd(pack(some), ['\\Deleted'], { uid: true }) : line.messageDelete(pack(some), { uid: true }));
+  const whole = line.capabilities.has('UIDPLUS');
+  for (const some of pieces(uids)) await sure(line, () => whole ? line.messageDelete(pack(some), { uid: true }) : line.messageFlagsAdd(pack(some), ['\\Deleted'], { uid: true }));
 }
 
 /** Where a message must go, or null when it can stay. */
@@ -167,7 +165,7 @@ export async function apply(line: ImapFlow, boxes: Boxes, refs: Ref[], change: C
       }
     } catch (error) {
       if (!(error instanceof Trouble) || ['line', 'not-reached'].includes(error.code)) throw error;
-      for (const uid of rows.keys()) failed.set(uid, error.text);
+      for (const uid of rows.keys()) { failed.set(uid, error.text); moves.forget(refOf(path, validity, uid)); }
       now.clear();
     }
     let patient = true;

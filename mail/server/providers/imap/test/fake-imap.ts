@@ -1,5 +1,6 @@
 /**
  * A small IMAP server in memory with Gmail's ways: one mail in many labels, All Mail, X-GM-MSGID, X-GM-THRID, X-GM-LABELS and X-GM-RAW.
+ * Without X-GM-EXT-1 in `can` it is a plain server: a mail lies in one folder, and COPY makes a second one. Without UIDPLUS it names no numbers.
  * `script` sees every command first and can answer it, cut the line, or let it through. That is how the odd things are made.
  */
 import { createServer, type Server as TlsServer, type TLSSocket } from 'node:tls';
@@ -22,14 +23,16 @@ export type FakeImap = {
   can: string; enabled: string | null;
   /** Changes are not counted in this folder (NOMODSEQ). */
   uncounted: Set<string>;
+  /** It does not say the next number of a folder. */
+  nextHidden: boolean;
   add(raw: Buffer, more?: Partial<Pick<Letter, 'area' | 'at' | 'thread'>> & { labels?: string[]; flags?: string[] }): Letter;
   relabel(letter: Letter, change: () => void): void; uid(path: string, letter: Letter): number | undefined; renew(path: string): void; cutAll(): void; close(): Promise<void>;
 };
 const ALL = '[Gmail]/All Mail', SPAM = '[Gmail]/Spam', BIN = '[Gmail]/Trash', SENT = '[Gmail]/Sent Mail', DRAFTS = '[Gmail]/Drafts';
 const CAN = 'IMAP4rev1 UNSELECT IDLE NAMESPACE ID CHILDREN X-GM-EXT-1 AUTH=PLAIN UIDPLUS ENABLE MOVE CONDSTORE ESEARCH SPECIAL-USE LIST-STATUS LIST-EXTENDED APPENDLIMIT=35651584';
-const MARKS: Record<string, string> = { [ALL]: '\\All', [SPAM]: '\\Junk', [BIN]: '\\Trash', [SENT]: '\\Sent', [DRAFTS]: '\\Drafts', '[Gmail]/Starred': '\\Flagged' };
+const MARKS: Record<string, string> = { __proto__: null as never, [ALL]: '\\All', [SPAM]: '\\Junk', [BIN]: '\\Trash', [SENT]: '\\Sent', [DRAFTS]: '\\Drafts', '[Gmail]/Starred': '\\Flagged' };
 /** Folders whose mail is found by a label. */
-const LABEL: Record<string, string> = { INBOX: '\\Inbox', [SENT]: '\\Sent', [DRAFTS]: '\\Draft', '[Gmail]/Starred': '\\Starred' };
+const LABEL: Record<string, string> = { __proto__: null as never, INBOX: '\\Inbox', [SENT]: '\\Sent', [DRAFTS]: '\\Draft', '[Gmail]/Starred': '\\Starred' };
 
 /** Words, quoted words, {n} literals (already in place as quoted), and lists in () or []. */
 function parse(line: string): Word[] {
@@ -72,7 +75,7 @@ export async function fakeImap(labels: string[] = []): Promise<FakeImap> {
     }
   };
   const it: FakeImap = {
-    port: 0, letters, folders, heard: [], live: 0, most: 0, script: null, greeting: null, login: null, slowMs: 0, labelsHidden: false, sick: null, flags: '\\Answered \\Flagged \\Draft \\Deleted \\Seen \\*', can: CAN, enabled: 'CONDSTORE', uncounted: new Set(),
+    port: 0, letters, folders, heard: [], live: 0, most: 0, script: null, greeting: null, login: null, slowMs: 0, labelsHidden: false, sick: null, flags: '\\Answered \\Flagged \\Draft \\Deleted \\Seen \\*', can: CAN, enabled: 'CONDSTORE', uncounted: new Set(), nextHidden: false,
     add(raw, more = {}) {
       const letter: Letter = { id: String(1700000000000000 + ++ids), thread: more.thread ?? String(1700000000000000 + ids), labels: new Set(more.labels ?? ['\\Inbox']), flags: new Set(more.flags), raw, at: more.at ?? new Date(), area: more.area ?? 'all', modseq: ++modseq };
       letters.push(letter);
@@ -99,8 +102,8 @@ export async function fakeImap(labels: string[] = []): Promise<FakeImap> {
         const up = key.toUpperCase(), text = one.raw.toString('utf8').toLowerCase();
         const ok = up === 'ALL' || (up === 'UID' ? inSet(next(), uid, top()) : up === 'UNSEEN' ? !one.flags.has('\\Seen') : up === 'SEEN' ? one.flags.has('\\Seen') : up === 'UNDELETED' ? !one.flags.has('\\Deleted') : up === 'FLAGGED' ? one.flags.has('\\Flagged') : up === 'DELETED' ? one.flags.has('\\Deleted')
           : up === 'SINCE' ? one.at.getTime() >= Date.parse(`${next()} 00:00 UTC`) : up === 'X-GM-MSGID' ? one.id === next()
-            : up === 'X-GM-RAW' ? ((raw) => raw === 'in:draft' ? one.labels.has('\\Draft') : raw === 'in:inbox' ? one.labels.has('\\Inbox') : raw === 'in:sent' ? one.labels.has('\\Sent') : raw.split(' ').every((word) => word.startsWith('label:') ? one.labels.has(word.slice(6)) : text.includes(word.toLowerCase())))(next())
-              : up === 'HEADER' ? ((name) => header(one.raw, name).includes(next()))(next()) : up === 'CHARSET' ? (next(), true) : (() => { throw new Error(`search ${up}`); })());
+            : up === 'X-GM-RAW' ? ((raw) => raw === 'in:draft' ? one.labels.has('\\Draft') || one.labels.has('\\Drafts') : raw === 'in:inbox' ? one.labels.has('\\Inbox') : raw === 'in:sent' ? one.labels.has('\\Sent') : raw.split(' ').every((word) => word.startsWith('label:') ? one.labels.has(word.slice(6)) : text.includes(word.toLowerCase())))(next())
+              : up === 'TEXT' ? text.includes(next().toLowerCase()) : up === 'NOT' ? !match([keys[++i]!, ...(/^(TEXT)$/i.test(String(keys[i])) ? [keys[++i]!] : [])], uid, one) : up === 'HEADER' ? ((name) => header(one.raw, name).includes(next()))(next()) : up === 'CHARSET' ? (next(), true) : (() => { throw new Error(`search ${up}`); })());
         if (!ok) return false;
       }
       return true;
@@ -122,7 +125,7 @@ export async function fakeImap(labels: string[] = []): Promise<FakeImap> {
         openPath = path();
         if (!open) return no('[NONEXISTENT] Unknown Mailbox');
         say('* FLAGS (\\Answered \\Flagged \\Draft \\Deleted \\Seen)'); say(`* OK [PERMANENTFLAGS (${it.flags})] ok`);
-        say(`* ${open.uids.size} EXISTS`); say(`* OK [UIDVALIDITY ${open.validity}] ok`); say(`* OK [UIDNEXT ${open.next}] ok`); say(it.uncounted.has(openPath) ? '* OK [NOMODSEQ] not here' : `* OK [HIGHESTMODSEQ ${modseq}] ok`);
+        say(`* ${open.uids.size} EXISTS`); say(`* OK [UIDVALIDITY ${open.validity}] ok`); if (!it.nextHidden) say(`* OK [UIDNEXT ${open.next}] ok`); say(it.uncounted.has(openPath) ? '* OK [NOMODSEQ] not here' : `* OK [HIGHESTMODSEQ ${modseq}] ok`);
         ok(`[READ-${name === 'SELECT' ? 'WRITE' : 'ONLY'}] open`);
       } else if (name === 'CREATE') { if (folders.has(path())) no('[ALREADYEXISTS] Duplicate folder name'); else { folder(path()); ok(); } } else if (name === 'RENAME') {
         const to = dec(String(words[1])), box = folders.get(path());
@@ -133,7 +136,7 @@ export async function fakeImap(labels: string[] = []): Promise<FakeImap> {
       } else if (name === 'DELETE') { folders.delete(path()); for (const one of letters) if (one.labels.delete(path())) one.modseq = ++modseq; ok(); } else if (name === 'APPEND') {
         const box = folders.get(path())!, raw = Buffer.from(String(words.at(-1)), 'latin1'), flags = (words.find(Array.isArray) ?? []) as string[];
         const letter = it.add(raw, { labels: [LABEL[path()] ?? path()], flags, at: new Date(String(words.at(-2))) });
-        ok(`[APPENDUID ${box.validity} ${it.uid(path(), letter)}] done`);
+        ok(it.can.includes('UIDPLUS') ? `[APPENDUID ${box.validity} ${it.uid(path(), letter)}] done` : 'done');
       } else if (name.startsWith('UID ')) {
         if (!open) return no('nothing open');
         const box = open, rows = [...box.uids].sort(([a], [b]) => a - b), verb = name.slice(4);
@@ -175,21 +178,25 @@ export async function fakeImap(labels: string[] = []): Promise<FakeImap> {
         } else if (verb === 'MOVE' || verb === 'COPY') {
           const to = dec(String(words[1])), target = folders.get(to);
           if (!target) return no('[TRYCREATE] no folder');
-          for (const [, one] of some) {
+          const plain = !it.can.includes('X-GM-EXT-1'), area = to === SPAM ? 'spam' : to === BIN ? 'bin' : 'all', made: Letter[] = [];
+          if (plain) for (const [, one] of some) {
+            if (verb === 'COPY') made.push(it.add(one.raw, { labels: [LABEL[to] ?? to], flags: [...one.flags], at: one.at, area }));
+            else it.relabel(one, () => { one.area = area; one.labels = new Set([LABEL[to] ?? to]); });
+          } else for (const [, one] of some) {
             if (verb === 'MOVE' && LABEL[openPath]) one.labels.delete(LABEL[openPath]!);
-            one.area = to === SPAM ? 'spam' : to === BIN ? 'bin' : 'all';
+            one.area = area;
             if (one.area === 'all' && to !== ALL) one.labels.add(LABEL[to] ?? to);
             if (one.area !== 'all') one.labels.delete('\\Inbox');
             one.modseq = ++modseq;
           }
           const olds = some.map(([uid]) => uid);
           for (const [, one] of some) settle(one);
-          say(`* OK [COPYUID ${target.validity} ${olds.join(',')} ${some.map(([, one]) => it.uid(to, one)).join(',')}] moved`);
+          if (it.can.includes('UIDPLUS')) say(`* OK [COPYUID ${target.validity} ${olds.join(',')} ${(made.length ? made : some.map(([, one]) => one)).map((one) => it.uid(to, one)).join(',')}] moved`);
           ok();
         } else if (verb === 'EXPUNGE') { for (const [, one] of some) if (one.flags.has('\\Deleted')) { letters.splice(letters.indexOf(one), 1); settle(one); } ok(); } else say(`${tag} BAD ${name}`);
       } else say(`${tag} BAD ${name}`);
     };
-    const status = (path: string, box: Folder) => `* STATUS ${quote(enc(path))} (MESSAGES ${box.uids.size} UIDNEXT ${box.next} UIDVALIDITY ${box.validity} UNSEEN ${[...box.uids.values()].filter((one) => !one.flags.has('\\Seen')).length} HIGHESTMODSEQ ${it.uncounted.has(path) ? 0 : modseq})`;
+    const status = (path: string, box: Folder) => `* STATUS ${quote(enc(path))} (MESSAGES ${box.uids.size}${it.nextHidden ? '' : ` UIDNEXT ${box.next}`} UIDVALIDITY ${box.validity} UNSEEN ${[...box.uids.values()].filter((one) => !one.flags.has('\\Seen')).length} HIGHESTMODSEQ ${it.uncounted.has(path) ? 0 : modseq})`;
     const line = async (text: string) => {
       if (it.slowMs) await new Promise((done) => setTimeout(done, it.slowMs));
       if (idle) { if (text === 'DONE') { say(`${idle} OK done`); idle = ''; } return; }

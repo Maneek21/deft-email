@@ -137,7 +137,7 @@ export class Shut extends Trouble {
   constructor(path: string, certain: boolean) { super('shut', `The folder “${path}” does not open.`, 'It is tried again by itself.'); this.certain = certain; }
 }
 /** The numbers of a folder as they were when it was opened. */
-export type Open = Pick<MailboxObject, 'exists' | 'uidNext' | 'highestModseq' | 'noModseq' | 'readOnly'> & { validity: string };
+export type Open = Pick<MailboxObject, 'exists' | 'uidNext' | 'highestModseq' | 'noModseq' | 'readOnly'> & { validity: string; /** The server itself said the next number. */ named: boolean };
 /** Opens a folder. For reading only unless `write`. `fresh` asks again even when it is open already, for its newest numbers. */
 export async function openBox(line: ImapFlow, path: string, how: { write?: boolean; fresh?: boolean } = {}): Promise<Open> {
   const now = line.mailbox;
@@ -157,5 +157,5 @@ export async function openBox(line: ImapFlow, path: string, how: { write?: boole
   if (how.write && box.readOnly) throw new Trouble('read-only', 'Your mail server lets us only read this folder.', 'Change it on the site of your mail provider.');
   // A few servers do not name the next number. Then it is one above the highest.
   const uidNext = box.uidNext ?? (box.exists ? ((await sure(line, () => line.search({ all: true }, { uid: true }))).at(-1) ?? 0) + 1 : 1);
-  return { exists: box.exists ?? 0, uidNext, highestModseq: box.highestModseq, noModseq: box.noModseq, readOnly: box.readOnly, validity: String(box.uidValidity ?? 0) };
+  return { exists: box.exists ?? 0, uidNext, highestModseq: box.highestModseq, noModseq: box.noModseq, readOnly: box.readOnly, named: box.uidNext !== undefined, validity: String(box.uidValidity ?? 0) };
 }

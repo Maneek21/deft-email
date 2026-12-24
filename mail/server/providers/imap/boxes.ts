@@ -1,5 +1,6 @@
 /** The folders of a mailbox and what each one means to us. */
 import type { ImapFlow, ListResponse, StatusObject } from 'imapflow';
+import { specialUse } from 'imapflow/lib/special-use.js';
 import type { Place } from '../../../shared/types.ts';
 import type { Ref } from '../provider.ts';
 import { sure } from './lines.ts';
@@ -9,7 +10,7 @@ import { Gone, Trouble } from './words.ts';
 /** `all` is Gmail's All Mail. `folder` is one the person made. */
 export type Role = 'inbox' | 'sent' | 'archive' | 'spam' | 'bin' | 'drafts' | 'all' | 'folder';
 export type Box = { path: string; role: Role; name: string; status?: { messages: number; uidNext: number; validity: string; modseq: string; unseen: number } };
-export type Boxes = { gmail: boolean; list: Box[]; /** Those whose messages we show. */ shown: Box[] };
+export type Boxes = { gmail: boolean; list: Box[]; /** Those whose messages we show. */ shown: Box[]; /** Whether a name is one of the mailbox itself, or a new folder with it would become one. */ belongs(name: string): boolean };
 
 const ROLES: Record<string, Role> = { '\\Inbox': 'inbox', '\\Sent': 'sent', '\\Archive': 'archive', '\\Junk': 'spam', '\\Trash': 'bin', '\\Drafts': 'drafts', '\\All': 'all' };
 export const isGmail = (line: ImapFlow) => line.capabilities.has('X-GM-EXT-1');
@@ -36,7 +37,10 @@ export async function readBoxes(line: ImapFlow, status = false): Promise<Boxes> 
   if (gmail && !shown.some((one) => one.role === 'all')) throw new Trouble('no-all-mail', 'Gmail does not show us the folder “All Mail”.', 'In Gmail, open Settings, then Labels, and tick “Show in IMAP” for All Mail.');
   // A folder that does not say its numbers is opened and looked at.
   if (status && !together) for (const box of shown) if (box.path !== open) Object.assign(box, numbers(await sure(line, () => line.status(box.path, query)).catch((error) => { if ((error as { code?: string }).code !== 'NotFound') refusal(error); return undefined; })));
-  return { gmail, list: list.filter((one) => !views.has(one.path)), shown };
+  // Where the server does not say which folder is meant for something, its name does. So a new folder with such a name would become it.
+  const own = new Set(all.filter((one) => use(one) || views.has(one.path) || one.path.toUpperCase() === 'INBOX').map((one) => nameOf(line, one).toLowerCase())), said = new Set(all.filter((one) => one.specialUseSource === 'extension').map((one) => one.specialUse));
+  const belongs = (name: string) => { const { flag } = specialUse(false, { flags: new Set(), name: name.split('/').at(-1)! }); return own.has(name.toLowerCase()) || (!gmail && !!flag && !said.has(flag)); };
+  return { gmail, list: list.filter((one) => !views.has(one.path)), shown, belongs };
 }
 const numbers = (one: StatusObject | undefined): Pick<Box, 'status'> => one?.uidValidity === undefined ? {} : { status: { messages: one.messages ?? 0, uidNext: one.uidNext ?? 0, validity: String(one.uidValidity), modseq: String(one.highestModseq ?? ''), unseen: one.unseen ?? 0 } };
 

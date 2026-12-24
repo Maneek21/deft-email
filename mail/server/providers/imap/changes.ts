@@ -12,14 +12,16 @@ import { pack, pieces, unpack, type Uids } from './uids.ts';
 
 /** `n`: everything below this number was told. `m`: the server's change counter. `k`: all numbers, where we must find out ourselves what is gone. `u`, `s`: unread and starred, without CONDSTORE. `h`: there, but not ours to show. `c`: how many. `t`: when labels were last compared, at Gmail without counting. */
 type Point = { v: string; n: number; c: number; m?: string; t?: number; k?: string; u?: string; s?: string; h?: string };
+/** By the names of the folders. They may be any word, so this is made with `pointsOf` and has nothing of its own. */
 export type Points = Record<string, Point>;
+export const pointsOf = (all: [string, Point][] = []): Points => Object.assign(Object.create(null) as Points, Object.fromEntries(all));
 
 export function writeState(points: Points): string {
   const text = JSON.stringify(points);
   return text.length < 2000 ? `1${text}` : `2${deflateRawSync(text).toString('base64')}`;
 }
 export function readState(state: string): Points | null {
-  try { return JSON.parse(state[0] === '2' ? inflateRawSync(Buffer.from(state.slice(1), 'base64')).toString() : state[0] === '1' ? state.slice(1) : '') as Points; } catch { return null; }
+  try { return pointsOf(Object.entries(JSON.parse(state[0] === '2' ? inflateRawSync(Buffer.from(state.slice(1), 'base64')).toString() : state[0] === '1' ? state.slice(1) : '') as Points)); } catch { return null; }
 }
 
 const counts = (line: ImapFlow, box: { highestModseq?: bigint | undefined; noModseq?: boolean | undefined }) => line.enabled.has('CONDSTORE') && !!box.highestModseq && !box.noModseq;
@@ -87,6 +89,8 @@ const HOUR = 3_600_000;
 export async function scan(line: ImapFlow, boxes: Boxes, box: Box, was: Point | undefined, budget: Budget, told: Told): Promise<{ changes: RemoteChange[]; point: Point; more: boolean; said: ReadonlyMap<number, number> }> {
   const open = await openBox(line, box.path, { fresh: true }), { validity } = open, said = told.of(box.path, validity);
   if (was && was.v !== validity) throw new Lost();
+  // A server that was put back to an earlier day counts on from there: what we know would fit other mail.
+  if (was && ((open.named && open.uidNext < was.n) || (was.m && open.highestModseq !== undefined && open.highestModseq < BigInt(was.m)))) throw new Lost();
   // Where Gmail does not count, marks say nothing about labels. So everything is compared once an hour, and after that it can also begin to count.
   const blind = boxes.gmail && !!was && was.n > 1 && !was.m;
   if (blind && Date.now() - (was.t ?? 0) >= HOUR) throw new Lost();

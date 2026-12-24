@@ -90,7 +90,10 @@ export interface MailProvider {
   findSent(what: { operation: string; messageId: string } | { draft: string }, since: number, signal: AbortSignal): Promise<{ is: 'found'; ref: Ref } | { is: 'absent' } | { is: 'cannot-tell' }>;
   /** Keeps a copy of a draft in the provider's own Drafts. Returns its new place. */
   saveDraft?(before: Ref | null, mime: Uint8Array, signal: AbortSignal): Promise<Ref>;
+  /** Only a copy of ours is deleted: what lies at this place must have our header. */
   dropDraft?(ref: Ref, signal: AbortSignal): Promise<void>;
+  /** Looks in the provider's Drafts for the newest mail with our header for this draft. A draft that was edited in another program lies at another place than the one we know. */
+  findDraft?(draft: string, signal: AbortSignal): Promise<Ref | null>;
   makeLabel?(name: string, signal: AbortSignal): Promise<{ ref: string; name: string }>;
   renameLabel?(ref: string, name: string, signal: AbortSignal): Promise<{ ref: string; name: string }>;
   dropLabel?(ref: string, signal: AbortSignal): Promise<{ ok: true } | { ok: false; text: string }>;

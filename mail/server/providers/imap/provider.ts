@@ -4,8 +4,8 @@ import type { Change, ChangeResult, FrozenMail, MailProvider, Ref, RemoteChange,
 import { SignedOut, SlowDown } from '../provider.ts';
 import { isGoogle } from '../known.ts';
 import { isGmail, readBoxes, readRef, refOf, stateOf, type Boxes } from './boxes.ts';
-import { Lost, looksUntouched, pointNow, readState, scan, sets, Told, untouched, writeState, type Points } from './changes.ts';
-import { dateOf, dropDraft, fileCopy, findSent, saveDraft, type Wanted } from './copies.ts';
+import { Lost, looksUntouched, pointNow, pointsOf, readState, scan, sets, Told, untouched, writeState } from './changes.ts';
+import { dateOf, dropDraft, fileCopy, findDraft, findSent, saveDraft, type Wanted } from './copies.ts';
 import { Fill, ifThere } from './fill.ts';
 import { Lines, openBox, Shut } from './lines.ts';
 import { find, load, LOOK, rowsOf } from './load.ts';
@@ -69,7 +69,7 @@ export class ImapProvider implements MailProvider {
     return this.#lines.use('back', signal, async (line) => {
       const boxes = await readBoxes(line, true), was = state === null ? null : readState(state);
       const start = async (lost: boolean) => {
-        const points: Points = {};
+        const points = pointsOf();
         for (const box of boxes.shown) { const point = await pointNow(line, boxes, box).catch(shut); if (point) points[box.path] = point; }
         return { changes: [], state: writeState(points), more: false, lost };
       };
@@ -77,7 +77,7 @@ export class ImapProvider implements MailProvider {
       const here = new Set(boxes.shown.map((box) => box.path));
       // A folder that had mail and is gone, or has another name: nobody can say what became of each message.
       if (Object.entries(was).some(([path, point]) => !here.has(path) && point.c > 0)) return start(true);
-      const points: Points = Object.fromEntries(Object.entries(was).filter(([path]) => here.has(path))), found: RemoteChange[] = [];
+      const points = pointsOf(Object.entries(was).filter(([path]) => here.has(path))), found: RemoteChange[] = [];
       const budget = { messages: 100, whole: 8 * 1024 * 1024, budget: 24 * 1024 * 1024 };
       const dealt: (() => void)[] = [];
       let more = false;
@@ -225,11 +225,14 @@ export class ImapProvider implements MailProvider {
   }
   findSent(what: Wanted, since: number, signal: AbortSignal) { return this.#lines.use('front', signal, async (line) => findSent(line, await readBoxes(line), what, since)); }
   saveDraft(before: Ref | null, mime: Uint8Array, signal: AbortSignal): Promise<Ref> { return this.#lines.use('front', signal, async (line) => saveDraft(line, await readBoxes(line), before, mime), false); }
+  findDraft(draft: string, signal: AbortSignal): Promise<Ref | null> { return this.#lines.use('front', signal, async (line) => findDraft(line, await readBoxes(line), draft)); }
   dropDraft(ref: Ref, signal: AbortSignal): Promise<void> { return this.#lines.use('front', signal, async (line) => dropDraft(line, await readBoxes(line), ref)); }
 
   makeLabel(name: string, signal: AbortSignal): Promise<{ ref: string; name: string }> {
     return this.#lines.use('front', signal, async (line) => {
-      const { path } = await line.mailboxCreate(parts(line, name));
+      const wanted = parts(line, name);
+      free(await readBoxes(line), wanted);
+      const { path } = await line.mailboxCreate(wanted);
       return this.#label(await readBoxes(line), path);
     });
   }
@@ -244,6 +247,9 @@ export class ImapProvider implements MailProvider {
         throw new Trouble('no-folder', 'This folder is not there any more.', 'Nothing to do.');
       }
       if (there.name === wanted.join('/')) return { ref, name: there.name };
+      free(boxes, wanted);
+      // The library closes a folder that is open, and closing one that is open for writing can throw away what others have marked as deleted.
+      await openBox(line, 'INBOX');
       const { newPath } = await line.mailboxRename(ref, wanted);
       await line.mailboxSubscribe(newPath).catch(() => false);
       return this.#label(await readBoxes(line), newPath);
@@ -257,7 +263,7 @@ export class ImapProvider implements MailProvider {
       // On Gmail a label holds nothing: the mail stays where it is.
       if (!boxes.gmail) {
         // Opened anew: a count of a folder that is open already can be old, and mail that has just come would be lost.
-        const { exists: messages } = await openBox(line, ref, { fresh: true });
+        const { exists } = await openBox(line, ref, { fresh: true }), messages = exists ? (await find(line, { deleted: false })).length : 0;
         if (messages) return { ok: false, text: `There ${messages === 1 ? 'is 1 message' : `are ${messages} messages`} in this folder. Move ${messages === 1 ? 'it' : 'them'} first.` };
         if (boxes.list.some((one) => one !== there && one.name.startsWith(`${there.name}/`))) return { ok: false, text: 'There are folders in this folder. Delete them first.' };
       }
@@ -270,7 +276,7 @@ export class ImapProvider implements MailProvider {
   }
   #label(boxes: Boxes, path: string): { ref: string; name: string } {
     const made = boxes.list.find((one) => one.path === path);
-    if (made && made.role !== 'folder') throw new Trouble('taken', `“${made.name}” is a folder of the mailbox itself.`, 'Choose another name.');
+    if (made && made.role !== 'folder') throw taken(made.name);
     return { ref: path, name: made?.name ?? path };
   }
 
@@ -287,6 +293,9 @@ function parts(line: ImapFlow, name: string): string[] {
   if (!all.length) throw new Trouble('no-name', 'A folder needs a name.', 'Give it one.');
   return all;
 }
+const taken = (name: string) => new Trouble('taken', `“${name}” is a folder of the mailbox itself.`, 'Choose another name.');
+/** Asked before anything is made. */
+function free(boxes: Boxes, wanted: string[]): void { if (boxes.belongs(wanted.join('/'))) throw taken(wanted.join('/')); }
 /** One folder that does not open stops only itself. */
 function shut(error: unknown): null { if (error instanceof Shut) return null; throw error; }
 const pause = (ms: number, signal: AbortSignal) => new Promise<void>((done) => {

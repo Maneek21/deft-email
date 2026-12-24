@@ -1,0 +1,230 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { FrozenMail } from '../provider.ts';
+import { readState, writeState } from './changes.ts';
+import { ImapProvider } from './provider.ts';
+import { readQuery } from './search.ts';
+import { fakeImap, type FakeImap, type Letter } from './test/fake-imap.ts';
+import { mime, Mirror } from './test/other.ts';
+import { HOST, testNet } from './test/rig.ts';
+
+const never = new AbortController().signal, BIN = '[Gmail]/Trash', DRAFTS = '[Gmail]/Drafts', SENT = '[Gmail]/Sent Mail', DAY = 86_400_000;
+let server: FakeImap, provider: ImapProvider;
+/** A server that is not Gmail, without these abilities. */
+const plain = async (less: string[] = [], folders: string[] = []) => { server = await fakeImap(['Work', ...folders]); server.can = server.can.split(' ').filter((one) => ![...less, 'X-GM-EXT-1'].includes(one)).join(' '); provider = connect(); };
+const connect = () => new ImapProvider({ email: 'ana@home.example', name: 'Ana', user: 'ana@home.example', password: 'x', net: testNet(), times: { recheck: 0 }, imap: { host: HOST, port: server.port, tls: 'tls' }, smtp: { host: HOST, port: 1, tls: 'tls' } });
+afterEach(async () => { await provider.close(); await server.close(); });
+const ref = (path: string, letter: Letter) => `${server.folders.get(path)!.validity}:${server.uid(path, letter)}:${path}`;
+const heard = (what: RegExp) => server.heard.filter((line) => what.test(line));
+const subject = (one: Letter) => /Subject: (.*)/.exec(one.raw.toString())![1]!.trim();
+
+describe('without UIDPLUS', () => {
+  beforeEach(() => plain(['UIDPLUS', 'MOVE']));
+  it('a mail that goes is only marked as deleted: EXPUNGE would take what others have marked', async () => {
+    const a = server.add(mime('a')), b = server.add(mime('b')), mirror = new Mirror(provider);
+    await mirror.begin();
+    while (await mirror.fill(10));
+    const [answer] = await provider.apply([ref('INBOX', a)], { place: 'bin' }, never);
+    expect(answer).toMatchObject({ ok: true, newRef: ref(BIN, server.letters[2]!) });
+    expect(server.letters).toHaveLength(3);
+    expect([a, b].map((one) => one.flags.has('\\Deleted'))).toEqual([true, false]);
+    await mirror.follow();
+    expect([...mirror.view()].map(([id, one]) => `${id} ${one.place}`).sort()).toEqual(['<a@far.example> bin', '<b@far.example> inbox']);
+    const draft = await provider.saveDraft(null, mime('d', { headers: 'X-Deft-Mail-Draft: d' }), never);
+    await provider.dropDraft(draft, never);
+    expect(server.letters[3]!.flags.has('\\Deleted')).toBe(true);
+    expect(heard(/EXPUNGE|CLOSE/)).toEqual([]);
+  });
+  it('a folder in which all mail is marked as deleted is empty', async () => {
+    const letter = server.add(mime('a'), { labels: ['Work'] });
+    await expect(provider.dropLabel('Work', never)).resolves.toMatchObject({ ok: false, text: 'There is 1 message in this folder. Move it first.' });
+    await provider.apply([ref('Work', letter)], { place: 'bin' }, never);
+    expect(await provider.dropLabel('Work', never)).toEqual({ ok: true });
+  });
+});
+
+describe('our own copies', () => {
+  const draft = (id: string, text: string, message = id) => mime(message, { subject: text, headers: `X-Deft-Mail-Draft: ${id}` });
+  const there = () => server.letters.filter((one) => one.labels.has('\\Draft') && !one.flags.has('\\Deleted')).map(subject);
+  const put = (raw: Buffer) => server.add(raw, { labels: ['\\Draft'] });
+  const sent = mime('s', { headers: 'X-Deft-Mail-Operation: op-s' }), mail: FrozenMail = { operation: 'op-s', draft: 'd', messageId: '<s@far.example>', from: { name: '', email: 'ana@home.example' }, to: [], wire: sent, copy: sent, utf8: false, thread: { threadRef: null, answers: null } };
+
+  it('are found by their headers when the server names no number, also when it cannot search for them', async () => {
+    await plain(['UIDPLUS']);
+    let search = '* SEARCH';
+    // Somebody else puts something there at the same moment.
+    server.script = ({ name, line, tag, say, words }) => {
+      if (name === 'APPEND') { server.add(Buffer.from(String(words.at(-1)), 'latin1'), { labels: [String(words[0]).includes('Sent') ? '\\Sent' : '\\Draft'] }); server.add(mime('other'), { labels: ['\\Draft'] }); server.add(mime('other'), { labels: ['\\Sent'] }); say(`${tag} OK done`); return true; }
+      if (name !== 'UID SEARCH' || !line.includes('HEADER')) return false;
+      say(search); say(`${tag} OK done`);
+      return true;
+    };
+    expect(await provider.saveDraft(null, draft('d', 'one'), never)).toBe(ref(DRAFTS, server.letters[0]!));
+    expect(await provider.fileCopy!(mail, never)).toBe(ref(SENT, server.letters[3]!));
+    search = '* SEARCH 2'; // a wrong answer is not believed
+    expect(await provider.saveDraft(null, draft('e', 'two'), never)).toBe(ref(DRAFTS, server.letters[6]!));
+  });
+  it('are not found at all rather than taken for another mail', async () => {
+    await plain(['UIDPLUS']);
+    server.script = ({ name, tag, say }) => { if (name !== 'APPEND') return false; server.add(mime('other'), { labels: ['\\Draft'] }); server.add(mime('other'), { labels: ['\\Sent'] }); say(`${tag} OK done`); return true; };
+    await expect(provider.saveDraft(null, draft('d', 'one'), never)).rejects.toMatchObject({ code: 'not-shown' });
+    await expect(provider.fileCopy!(mail, never)).rejects.toMatchObject({ code: 'not-shown' });
+  });
+
+  it('a draft takes the place of the one before and of a copy left behind, and of nothing that was edited in another program', async () => {
+    await plain();
+    const before = await provider.saveDraft(null, draft('d', 'first', 'm1'), never);
+    put(draft('d', 'left behind', 'm2'));
+    put(draft('d', 'edited elsewhere', 'other-program'));
+    put(draft('e', 'another draft', 'm2'));
+    put(mime('m2', { subject: 'not ours' }));
+    await provider.saveDraft(before, draft('d', 'second', 'm2'), never);
+    expect(there()).toEqual(['edited elsewhere', 'another draft', 'not ours', 'second']);
+    // A name that leads to something else takes nothing away.
+    await provider.saveDraft(ref(DRAFTS, server.letters.find((one) => subject(one) === 'another draft')!), draft('d', 'third', 'm3'), never);
+    expect(there()).toEqual(['edited elsewhere', 'another draft', 'not ours', 'second', 'third']);
+  });
+  it('a draft is dropped only when it is ours', async () => {
+    await plain();
+    const theirs = put(mime('x', { subject: 'theirs' })), ours = put(draft('d', 'ours'));
+    await provider.dropDraft(ref(DRAFTS, theirs), never);
+    await provider.dropDraft(ref(DRAFTS, ours), never);
+    await provider.dropDraft(ref(DRAFTS, theirs).replace(/:\d+:/, ':99:'), never);
+    expect(there()).toEqual(['theirs']);
+  });
+  it('the newest of a draft is found, also after another program put it under a new number', async () => {
+    await plain();
+    expect(await provider.findDraft!('d', never)).toBeNull();
+    const first = await provider.saveDraft(null, draft('d', 'first'), never);
+    put(draft('e', 'another'));
+    expect(await provider.findDraft!('d', never)).toBe(first);
+    const edited = put(draft('d', 'edited elsewhere', 'other-program')), gone = put(draft('d', 'thrown away'));
+    gone.flags.add('\\Deleted');
+    expect(await provider.findDraft!('d', never)).toBe(ref(DRAFTS, edited));
+    expect(await provider.findDraft!('', never)).toBeNull();
+    server.folders.delete(DRAFTS);
+    expect(await provider.findDraft!('d', never)).toBeNull();
+  });
+});
+
+describe('a move that did not happen', () => {
+  beforeEach(() => plain(['MOVE']));
+  it.each([['is refused', 'UID COPY', '[CANNOT] no'], ['has no room', 'UID COPY', '[OVERQUOTA] Quota exceeded'], ['is refused halfway', 'UID STORE', '[NOPERM] no']])('is not finished by a later change when it %s', async (_, command, no) => {
+    const a = server.add(mime('a')), old = ref('INBOX', a);
+    server.script = ({ name, line, tag, say }) => { if (name !== command || line.includes('\\Flagged')) return false; say(`${tag} NO ${no}`); return true; };
+    expect(await provider.apply([old], { place: 'bin' }, never)).toMatchObject([{ ok: false, newRef: null }]);
+    server.script = null;
+    expect(await provider.apply([old], { starred: true }, never)).toEqual([{ ref: old, newRef: null, ok: true, text: null }]);
+    expect(a.flags).toEqual(new Set(['\\Flagged']));
+    expect(server.uid('INBOX', a)).toBeDefined();
+  });
+  it('is not taken for done because an equal mail of another time lies there', async () => {
+    const a = server.add(mime('a'), { at: new Date(Math.floor(Date.now() / 1000) * 1000 - DAY) }), old = ref('INBOX', a);
+    let cuts = 0;
+    server.script = ({ name, cut }) => { if (name !== 'UID COPY' || cuts++) return false; server.add(a.raw, { area: 'bin', labels: [] }); cut(); return true; };
+    const [answer] = await provider.apply([old], { place: 'bin' }, never), ours = server.letters.at(-1)!;
+    expect(ours.at).toEqual(a.at);
+    expect(answer).toMatchObject({ ok: true, newRef: ref(BIN, ours) });
+    expect(server.letters.filter((one) => one.area === 'bin')).toHaveLength(2);
+  });
+});
+
+describe('the point of a folder', () => {
+  it.each([['m', 'the count of changes'], ['n', 'the next number']] as const)('is lost when %s is lower than the one we know (%s)', async (key, _) => {
+    await plain();
+    server.add(mime('a'));
+    const { state } = await provider.changes(null, never), points = readState(state)!, point = points.INBOX!;
+    points.INBOX = { ...point, [key]: key === 'm' ? String(BigInt(point.m!) + 50n) : point.n + 5 };
+    const next = await provider.changes(writeState(points), never);
+    expect(next.lost).toBe(true);
+    expect((await provider.changes(next.state, never)).lost).toBe(false);
+  });
+  it('is not lost when the server does not name its next number and the newest mail went', async () => {
+    await plain();
+    server.nextHidden = true;
+    const a = server.add(mime('a')), b = server.add(mime('b')), mirror = new Mirror(provider);
+    await mirror.begin();
+    while (await mirror.fill(10));
+    server.letters.splice(1, 1);
+    server.relabel(b, () => {});
+    await mirror.follow();
+    expect([...mirror.refs.keys()]).toEqual([ref('INBOX', a)]);
+    expect(mirror.lost).toBe(0);
+  });
+  it('is kept for a folder with any name', async () => {
+    const names = ['constructor', '__proto__', 'toString', 'hasOwnProperty'];
+    await plain([], names);
+    const mirror = new Mirror(provider), all = names.map((name) => server.add(mime(name), { labels: [name] }));
+    await mirror.begin();
+    while (await mirror.fill(3));
+    server.relabel(all[1]!, () => all[1]!.flags.add('\\Seen'));
+    for (const name of names) server.add(mime(`${name}-2`), { labels: [name] });
+    await mirror.follow();
+    expect([...mirror.view()].map(([id, one]) => `${id} ${one.labels} ${one.unread}`).sort()).toEqual(names.flatMap((name) => [`<${name}@far.example> ${name} ${name !== '__proto__'}`, `<${name}-2@far.example> ${name} true`]).sort());
+    expect(mirror.lost).toBe(0);
+    for (const name of names) server.folders.delete(name);
+    expect((await provider.changes(mirror.state, never)).lost).toBe(true);
+  });
+});
+
+describe('searching', () => {
+  it('reads what people type', () => {
+    expect(readQuery('is:unread is:read is:starred -is:unread -is:read -is:starred')).toEqual([{ seen: false }, { seen: true }, { flagged: true }, { seen: true }, { seen: false }, { flagged: false }]);
+    expect(readQuery('IS:Unread')).toEqual([{ seen: false }]);
+    expect(readQuery('plan -draft -"old plan" -from:ben e-mail - from:ana')).toEqual([{ text: 'plan' }, { not: { text: 'draft' } }, { not: { text: 'old plan' } }, { not: { from: 'ben' } }, { text: 'e-mail' }, { text: '-' }, { from: 'ana' }]);
+    expect(readQuery('-after:2026-01-31')).toEqual([{ not: { since: new Date('2026-01-31') } }]);
+    // What the server cannot be asked for is left out.
+    expect(readQuery('has:attachment in:sent label:Work -label:Home is:important "in:quotes" plan')).toEqual([{ text: 'in:quotes' }, { text: 'plan' }]);
+    expect(readQuery('has:attachment -in:sent')).toEqual([]);
+  });
+  it('finds nothing when nothing is left to look for, and asks nobody', async () => {
+    await plain();
+    server.add(mime('a'));
+    expect(await provider.search('has:attachment in:inbox', 10, never)).toEqual([]);
+    expect(heard(/SEARCH/)).toEqual([]);
+  });
+  it('takes no mail that is marked as deleted, and still gives as many as were asked for', async () => {
+    await plain();
+    const at = (days: number) => ({ at: new Date(Date.now() - days * DAY) }), old = server.add(mime('old'), at(3)), dead = [2, 1].map((n) => server.add(mime(`dead${n}`), { ...at(n), flags: ['\\Deleted', '\\Seen'] }));
+    expect(dead).toHaveLength(2);
+    expect(await provider.search('letter', 2, never)).toEqual([ref('INBOX', old)]);
+    expect(await provider.search('is:unread letter', 2, never)).toEqual([ref('INBOX', old)]);
+    expect(await provider.search('letter -old', 2, never)).toEqual([]);
+  });
+  it('at Gmail everything goes to Gmail as it is, and no draft comes back', async () => {
+    server = await fakeImap(['Work']);
+    provider = connect();
+    const ALL = '[Gmail]/All Mail', a = server.add(mime('a'), { labels: ['Work'] });
+    server.add(mime('b'), { labels: ['Work', '\\Draft'] });
+    server.add(mime('c'), { labels: ['Work', '\\Drafts'] });
+    server.add(mime('d'), { labels: ['Work'], flags: ['\\Deleted'] });
+    expect(await provider.search('label:Work', 10, never)).toEqual([ref(ALL, a)]);
+    expect(await provider.search('label:Work', 1, never)).toEqual([ref(ALL, a)]);
+    expect(await provider.search('  ', 10, never)).toEqual([]);
+  });
+});
+
+describe('names of folders', () => {
+  beforeEach(() => plain([], ['Clients']));
+  it.each(['INBOX', 'inbox', '[Gmail]/Sent Mail', '[gmail]/trash'])('refuses “%s” before anything is made', async (name) => {
+    await expect(provider.makeLabel(name, never)).rejects.toMatchObject({ code: 'taken' });
+    await expect(provider.renameLabel('Work', name, never)).rejects.toMatchObject({ code: 'taken' });
+    expect(heard(/CREATE|RENAME/)).toEqual([]);
+  });
+  it('refuses a name that would make a folder of the mailbox out of it', async () => {
+    server.folders.delete(BIN);
+    for (const name of ['Trash', 'Papierkorb', 'Archive']) await expect(provider.makeLabel(name, never), name).rejects.toMatchObject({ code: 'taken' });
+    // There is one for sent mail, so this is a name like any other.
+    expect(await provider.makeLabel('Sent', never)).toEqual({ ref: 'Sent', name: 'Sent' });
+    expect(heard(/CREATE/)).toHaveLength(1);
+  });
+  it('leaves a folder that is open for writing by opening the inbox for reading, before it is renamed', async () => {
+    const letter = server.add(mime('a'), { labels: ['Work'] });
+    await provider.apply([ref('Work', letter)], { starred: true }, never);
+    server.heard.length = 0;
+    expect(await provider.renameLabel('Work', 'Office', never)).toEqual({ ref: 'Office', name: 'Office' });
+    const names = server.heard.map((line) => line.split(' ').slice(1).join(' '));
+    expect(names.findIndex((line) => /^EXAMINE "?INBOX/.test(line))).toBeGreaterThanOrEqual(0);
+    expect(names.findIndex((line) => /^EXAMINE "?INBOX/.test(line))).toBeLessThan(names.findIndex((line) => line.startsWith('RENAME')));
+    expect(names.filter((line) => /CLOSE|UNSELECT|SELECT "?Work/.test(line))).toEqual([]);
+  });
+});
