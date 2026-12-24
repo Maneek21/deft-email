@@ -315,3 +315,26 @@ export function parseDate(raw: string | null): number | null {
   } else at = Date.parse(text);
   return Number.isFinite(at) && at >= 0 && at < 4e12 ? at : null;
 }
+
+// ── For answering and passing on ────────────────────────────────
+export type QuoteSource = Pick<ReadMail, 'from' | 'to' | 'cc' | 'subject' | 'date' | 'messageId' | 'inReplyTo' | 'references' | 'text' | 'outside'> & {
+  /** Everything it said, with the older mail in it, ready to be sent on: outside pictures keep their address, its own are `mail-file:<id>`. */
+  html: string; fileIds: string[];
+};
+export function readForQuote(raw: Uint8Array): QuoteSource {
+  const mail = readMail(raw), found = collect(readTree(raw).root), files = found.files.slice(0, LIMITS.files);
+  const make = (whole: boolean): { html: string; text: string } => {
+    if (!found.pieces.some((piece) => piece.html)) { const text = found.pieces.map((piece) => piece.text).join('\n\n').trim() || mail.text; return { html: textToHtml(whole ? text : mail.text), text: whole ? text : mail.text }; }
+    // The styles of the old mail would reach the words of the new one, so only what is written on the elements goes along.
+    const cleaner = new Cleaner({ file: finder(files), sending: true, until: Date.now() + LIMITS.readMs });
+    const roots = found.pieces.map((piece) => readHtml(piece.html ? piece.text : textToHtml(piece.text), Date.now() + LIMITS.readMs).root).map((root) => whole ? root : partHtml(root, mail.subject).fresh);
+    return { html: roots.map((root) => cleaner.clean(root)).join(''), text: roots.map((root) => textOf(root)).join('\n\n') };
+  };
+  let old = make(true);
+  // A thread that quotes itself again and again grows without end. Then only the newest words go along.
+  if (old.html.length > 600_000) old = make(false);
+  if (old.html.length > 1_500_000) old = { html: textToHtml(`${mail.text.slice(0, 100_000)}\n…`), text: `${mail.text.slice(0, 100_000)}\n…` };
+  return { from: mail.from, to: mail.to, cc: mail.cc, subject: mail.subject, date: mail.date, messageId: mail.messageId, inReplyTo: mail.inReplyTo, references: mail.references, outside: mail.outside, fileIds: files.map((file) => file.id), ...old };
+}
+/** The files a forwarded mail takes along. The person sees them in the draft and can take one out. */
+export const originalFiles = (raw: Uint8Array): Attachment[] => readMail(raw).files.filter((file) => !file.inline);

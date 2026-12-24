@@ -29,7 +29,11 @@ export type CleanOptions = {
   until?: number;
   /** For mail we send: pictures from outside keep their address, no notes are written behind links. */
   sending?: boolean;
+  /** For mail we send: what `mail-picture:1`, `:2` and so on stood for in the mail that is answered. */
+  outside?: string[];
 };
+/** How a quoted mail and a signature are marked in mail we send. Other mail programs know these names and fold the quote away. */
+export const QUOTE_CLASS = 'gmail_quote', SIGNATURE_CLASS = 'gmail_signature';
 
 /** One mail, one cleaner: the numbers of the pictures from outside run through the text and the quoted part. */
 export class Cleaner {
@@ -54,18 +58,20 @@ export class Cleaner {
   picture = (address: string): string | null => {
     const url = address.trim();
     if (/^cid:/i.test(url)) return this.inside(url);
+    const number = /^mail-picture:(\d{1,6})$/.exec(url)?.[1];
+    if (number && this.options.sending) return webAddress(this.options.outside?.[Number(number) - 1] ?? '');
     if (!/^(https?:)?\/\//i.test(url)) return this.inside(url);
     const known = this.inside(url);
     if (known) return known;
     const full = webAddress(url.startsWith('//') ? `https:${url}` : url);
     if (!full) return null;
     if (this.options.sending) return full;
-    let number = this.numbers.get(full);
-    if (number === undefined) {
+    let place = this.numbers.get(full);
+    if (place === undefined) {
       if (this.outside.length >= LIMITS.pictures) return null;
-      this.outside.push(full); number = this.outside.length; this.numbers.set(full, number);
+      this.outside.push(full); place = this.outside.length; this.numbers.set(full, place);
     }
-    return `mail-picture:${number}`;
+    return `mail-picture:${place}`;
   };
   private inside(url: string): string | null {
     const id = this.options.file(url);
@@ -119,7 +125,7 @@ export class Cleaner {
       const rule = PLAIN[name];
       if (!rule || !rule.test(value) || (name === 'type' && tag !== 'ol' && tag !== 'ul' && tag !== 'li') || (name === 'value' && tag !== 'li')) continue;
       if (name === 'color' && !own && isPlainBlack([name, value])) continue;
-      if ((name === 'class' || name === 'id') && !this.sheet) continue;
+      if ((name === 'class' || name === 'id') && !this.sheet && !(this.options.sending && (value === QUOTE_CLASS || value === SIGNATURE_CLASS))) continue;
       open += ` ${name}="${escapeHtml(value.trim())}"`;
     }
     if (looks.length) open += ` style="${escapeHtml(looksText(looks))}"`;

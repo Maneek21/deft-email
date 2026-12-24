@@ -69,11 +69,15 @@ export function withAddresses(html: string, files: Record<string, string>, pictu
   const find = (kind: string, id: string): string | null => {
     const from = kind === 'mail-file' ? files : pictures;
     const address = Object.hasOwn(from, id) ? from[id]! : '';
-    return /^(?:https?:\/\/|\/(?!\/)|blob:|data:image\/)[^\s"'<>()\\]+$/.test(address) ? address.replace(/&(?!amp;)/g, '&amp;') : null;
+    return /^(?:https?:\/\/|\/(?!\/)|blob:|data:image\/)[^\s"'<>()\\]+$/.test(address) ? address : null;
   };
   return html
-    .replace(/\ssrc="(mail-file|mail-picture):([\w.-]+)"/g, (_all, kind: string, id: string) => { const address = find(kind, id); return address ? ` src="${address}"` : ''; })
-    .replace(/url\((?:&quot;|["'])?(mail-file|mail-picture):([\w.-]+)(?:&quot;|["'])?\)/g, (_all, kind: string, id: string) => { const address = find(kind, id); return address ? `url(${address})` : 'none'; });
+    .replace(/\ssrc="(mail-file|mail-picture):([\w.-]+)"/g, (_all, kind: string, id: string) => { const address = find(kind, id); return address ? ` src="${address.replaceAll('&', '&amp;')}"` : ''; })
+    .replace(/url\((?:&quot;|["'])?(mail-file|mail-picture):([\w.-]+)(?:&quot;|["'])?\)/g, (_all, kind: string, id: string) => {
+      const address = find(kind, id);
+      // Written the way that is right in a style element and in an attribute alike.
+      return address ? `url(${address.replaceAll('&', '\\26 ')})` : 'none';
+    });
 }
 
 /** A word of forty letters and more, mostly an address, gets places where it may be broken. Without them one word makes the whole mail wide. */

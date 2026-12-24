@@ -73,15 +73,18 @@ function cleanValue(name: string, raw: string, picture: Picture): string | null 
     if (/url\s*\(/i.test(value)) {
       if (!PICTURED.has(name)) return null;
       let fine = true;
+      const made = new Set<string>();
       value = value.replace(/url\s*\(\s*(?:"([^"]*)"|'([^']*)'|([^)"']*))\s*\)/gi, (_all, a?: string, b?: string, c?: string) => {
         const marker = picture((a ?? b ?? c ?? '').trim());
         if (marker === null) { fine = false; return ''; }
-        return `url(${marker})`;
+        const safe = `url(${marker.replace(/[()'"\\\s]/g, (letter) => `%${letter.charCodeAt(0).toString(16)}`)})`;
+        made.add(safe);
+        return safe;
       });
+      if ((value.match(/url\s*\(/gi)?.length ?? 0) !== (value.match(/url\([^()\s]*\)/g) ?? []).filter((one) => made.has(one)).length) return null;
       if (!fine) { value = value.replace(/\s+/g, ' ').replace(/^[\s,]+|[\s,]+$/g, ''); if (value === '' || name === 'background-image') return null; }
     }
     for (const found of value.matchAll(/([\w-]*)\s*\(/g)) if (!FUNCTIONS.has(found[1]!.toLowerCase())) return null;
-    if (/url\s*\((?!(?:mail-picture:\d+|mail-file:[\w.-]+)\))/i.test(value)) return null;
   }
   const quotes = value.match(/["']/g);
   if (quotes && (quotes.filter((one) => one === '"').length % 2 || quotes.filter((one) => one === "'").length % 2)) return null;

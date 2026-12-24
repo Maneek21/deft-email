@@ -1,0 +1,188 @@
+import PostalMime from 'postal-mime';
+import { describe, expect, test } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Attachment } from '../../shared/types.ts';
+import { buildMail, CannotBuild, messageIdFor, plainDraft, referencesFor, type MailToBuild } from './build.ts';
+import { readFile, readMail } from './read.ts';
+import { subjectFor, tidySubject } from './subject.ts';
+
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+const pdf = Buffer.from('%PDF-1.4\nmade up\n%%EOF\n');
+const pat = { name: 'Pat Doe', email: 'pat@a.example' }, sam = { name: 'Sam Roe', email: 'sam@b.example' };
+const file = (id: string, name: string, type: string, size: number, inline = false): Attachment => ({ id, name, type, size, inline });
+function mail(draft: Partial<MailToBuild['draft']>, rest: Partial<MailToBuild> = {}): MailToBuild {
+  return { draft: { mode: 'new', to: [sam], cc: [], bcc: [], subject: 'Lunch', html: '<div>Hello</div>', files: [], signature: false, ...draft }, from: pat, messageId: messageIdFor('op-1', pat.email), operation: 'op-1', draftId: 'draft-1', date: Date.UTC(2026, 11, 3, 4, 45), ...rest };
+}
+const old = (extra = '', body = 'Thursday or Friday?') => Buffer.from(`From: Sam Roe <sam@b.example>\r\nTo: pat@a.example\r\nSubject: Plans\r\nDate: Wed, 02 Dec 2026 09:00:00 +0530\r\nMessage-ID: <last@b.example>\r\n${extra}Content-Type: text/plain; charset=utf-8\r\n\r\n${body}\r\n`);
+const mails = (name: string) => readFileSync(join(import.meta.dirname, 'test/mails', `${name}.eml`));
+
+/** Everything a mail server may refuse or change. */
+function safeForSmtp(bytes: Buffer, utf8 = false): void {
+  const text = bytes.toString('latin1');
+  expect(text.replaceAll('\r\n', '')).not.toMatch(/[\r\n]/);
+  expect(Math.max(...text.split('\r\n').map((line) => line.length))).toBeLessThanOrEqual(998);
+  expect(text).not.toContain('\0');
+  if (!utf8) expect(text).toMatch(/^[\x01-\x7f]*$/);
+  expect(text.endsWith('\r\n')).toBe(true);
+}
+
+test('built and read back, it is the same', async () => {
+  const html = '<div>Grüße, नमस्ते, こんにちは &amp; <b>bold</b> 👩‍👩‍👧</div><div><a href="https://a.example/?x=1&amp;y=2">a link</a></div><img src="mail-file:pic1" width="20">';
+  const built = await buildMail(mail({ html, subject: 'Grüße aus Köln – योजना für das nächste Jahr, wirklich sehr lang und mit 👩‍👩‍👧 darin', to: [{ name: 'Roe, Sam "S"', email: 'sam@b.example' }, { name: 'देव कुमार', email: 'dev@c.example' }], cc: [{ name: '', email: 'kim@bücher.example' }], files: [file('pic1', 'Bild ü.png', 'image/png', png.length, true), file('f1', 'रिपोर्ट दिसंबर 2026 – final "v2".pdf', 'application/pdf', pdf.length)] }, { files: [{ id: 'pic1', name: 'Bild ü.png', type: 'image/png', bytes: png }, { id: 'f1', name: 'रिपोर्ट दिसंबर 2026 – final "v2".pdf', type: 'application/pdf', bytes: pdf }] }));
+  safeForSmtp(built.wire);
+  const back = readMail(built.wire);
+  expect(back.subject).toBe('Grüße aus Köln – योजना für das nächste Jahr, wirklich sehr lang und mit 👩‍👩‍👧 darin');
+  expect([back.from, back.to, back.cc]).toEqual([pat, [{ name: 'Roe, Sam "S"', email: 'sam@b.example' }, { name: 'देव कुमार', email: 'dev@c.example' }], [{ name: '', email: 'kim@xn--bcher-kva.example' }]]);
+  expect(back.text).toBe('Grüße, नमस्ते, こんにちは & bold 👩‍👩‍👧\na link');
+  expect([back.messageId, back.operation, back.draft, back.date]).toEqual(['<op-1@a.example>', 'op-1', 'draft-1', Date.UTC(2026, 11, 3, 4, 45)]);
+  expect(back.files.map(({ name, type, size, inline }) => ({ name, type, size, inline }))).toEqual([{ name: 'Bild ü.png', type: 'image/png', size: png.length, inline: true }, { name: 'रिपोर्ट दिसंबर 2026 – final _v2_.pdf', type: 'application/pdf', size: pdf.length, inline: false }]);
+  expect(back.html).toContain(`<img src="mail-file:${back.files[0]!.id}" alt="" width="20">`);
+  expect(readFile(built.wire, back.files[1]!.id)!.bytes.equals(pdf)).toBe(true);
+  expect(built.to).toEqual(['sam@b.example', 'dev@c.example', 'kim@xn--bcher-kva.example']);
+});
+
+test('another reader sees the same mail', async () => {
+  const built = await buildMail(mail({ html: '<p>Grüße, <i>Pat</i></p>', subject: 'Schöne Grüße', files: [file('f1', 'März.pdf', 'application/pdf', pdf.length)] }, { files: [{ id: 'f1', name: 'März.pdf', type: 'application/pdf', bytes: pdf }] }));
+  const back = await PostalMime.parse(built.wire);
+  expect([back.subject, back.from?.address, back.text?.trim(), back.attachments[0]?.filename]).toEqual(['Schöne Grüße', 'pat@a.example', 'Grüße, Pat', 'März.pdf']);
+  expect(back.html).toContain('<p>Grüße, <i>Pat</i></p>');
+});
+
+test('the wire never names the Bcc people, the copy does, and nothing else is different', async () => {
+  const bcc = [{ name: 'Quiet Kim', email: 'kim@secret.example' }, { name: 'Zoë', email: 'zoe@secret.example' }, ...Array.from({ length: 30 }, (_one, i) => ({ name: '', email: `hidden${i}@secret.example` }))];
+  const built = await buildMail(mail({ bcc, to: [sam, { name: 'Sam again', email: 'SAM@b.example' }] }));
+  expect(built.wire.toString('latin1').toLowerCase()).not.toMatch(/bcc|secret|quiet|hidden/);
+  expect(built.copy.subarray(built.copy.length - built.wire.length).equals(built.wire)).toBe(true);
+  expect(readMail(built.copy).bcc).toEqual(bcc);
+  expect(built.to).toEqual(['sam@b.example', ...bcc.map((one) => one.email)]);
+  safeForSmtp(built.copy);
+  const none = await buildMail(mail({}));
+  expect(none.copy.equals(none.wire)).toBe(true);
+});
+
+describe('answers', () => {
+  test('carry the head of the thread and the older mail', async () => {
+    const built = await buildMail(mail({ mode: 'reply', subject: 'Re: Plans', html: '<div>Friday works.</div>', signature: true }, { answers: old('References: <first@b.example> <second@a.example>\r\n'), signature: '<b>Pat</b><br>A Company', zone: 'Asia/Kolkata' }));
+    safeForSmtp(built.wire);
+    const back = readMail(built.wire);
+    expect([back.inReplyTo, back.references]).toEqual([['<last@b.example>'], ['<first@b.example>', '<second@a.example>', '<last@b.example>']]);
+    expect(back.text).toBe('Friday works.\n\nPat\nA Company');
+    expect(back.quoted).toMatch(/On 2 December 2026 at 09:00 (GMT\+5:30|IST), Sam Roe &lt;sam@b\.example&gt; wrote:[^]*Thursday or Friday\?/);
+    const plain = (await PostalMime.parse(built.wire)).text!;
+    expect(plain).toMatch(/^Friday works\.\n\n-- \nPat\nA Company\n\nOn 2 December 2026 at 09:00 .+ wrote:\n> Thursday or Friday\?/);
+  });
+  test.each([20, 200])('with %i references stay in their thread', async (count) => {
+    const ids = Array.from({ length: count }, (_one, i) => `<mail-${i}-${'x'.repeat(50)}@b.example>`);
+    const built = await buildMail(mail({ mode: 'reply' }, { answers: old(`References: ${ids.join('\r\n ')}\r\n`) }));
+    safeForSmtp(built.wire);
+    const back = readMail(built.wire);
+    expect(back.references[0]).toBe(ids[0]);
+    expect(back.references.at(-1)).toBe('<last@b.example>');
+    expect(back.references.at(-2)).toBe(ids.at(-1));
+    expect(back.references.join(' ').length).toBeLessThan(3200);
+    if (count === 20) expect(back.references).toEqual([...ids, '<last@b.example>']);
+    // What is left out is only in the middle.
+    expect(ids.slice(-(back.references.length - 2))).toEqual(back.references.slice(1, -1));
+  });
+  test('ids that are too long, broken or missing do no harm', async () => {
+    expect(referencesFor({ messageId: null, references: [], inReplyTo: [] })).toEqual([]);
+    expect(referencesFor({ messageId: '<b@x>', references: [], inReplyTo: ['<a@x>'] })).toEqual(['<a@x>', '<b@x>']);
+    expect(referencesFor({ messageId: '<b@x>', references: ['<a@x>', '<b@x>', '<ü@x>', '<a@x>'], inReplyTo: [] })).toEqual(['<a@x>', '<b@x>']);
+    const long = `<${'y'.repeat(300)}@b.example>`;
+    const built = await buildMail(mail({ mode: 'reply' }, { answers: old(`References: ${long}\r\n`) }));
+    safeForSmtp(built.wire);
+    expect(readMail(built.wire).references[0]).toBe(long);
+  });
+  test('to a mail with styles and pictures keep the pictures and drop what is not safe', async () => {
+    const built = await buildMail(mail({ mode: 'reply', html: '<div>Nice.</div>' }, { answers: mails('body-newsletter') }));
+    const back = readMail(built.wire);
+    expect(back.outside).toContain('https://img.shop.example/logo.png');
+    expect(built.wire.toString()).not.toMatch(/track\.shop|<style|<script|fonts\.shop/);
+    expect(back.text).toBe('Nice.');
+  });
+  test('take the pictures of the older mail along', async () => {
+    const built = await buildMail(mail({ mode: 'reply', html: '<div>Nice.</div>' }, { answers: mails('body-inline-picture') }));
+    const back = readMail(built.wire);
+    expect(back.files.map((one) => [one.name, one.inline])).toEqual([['photo.png', true]]);
+    expect(back.quoted).toContain('mail-file:');
+  });
+  test('do not get a second quote or signature when the draft has them', async () => {
+    const built = await buildMail(mail({ mode: 'reply', signature: true, html: '<div>Yes.</div><div class="gmail_signature">Mine</div><div class="gmail_quote"><blockquote>only this line</blockquote></div>' }, { answers: old(), signature: 'Pat' }));
+    const text = (await PostalMime.parse(built.wire)).text!;
+    expect(text).toContain('only this line');
+    expect(text).not.toMatch(/Thursday|^Pat$/m);
+  });
+});
+
+test('a mail that is passed on has its files, and the person can take one out', async () => {
+  const first = mails('body-inline-picture'), files = readMail(first).files;
+  const built = await buildMail(mail({ mode: 'forward', subject: subjectFor('forward', 'A picture'), html: '<div>For you.</div>', files: files.filter((one) => !one.inline) }, { answers: first }));
+  const back = readMail(built.wire);
+  expect(back.subject).toBe('Fwd: A picture');
+  expect(back.files.map((one) => [one.name, one.inline])).toEqual([['photo.png', true], ['plan.pdf', false]]);
+  expect(back.text).toMatch(/For you\.[^]*Forwarded message[^]*From: Pat Doe <pat@a\.example>[^]*Subject: A picture[^]*Look:/);
+  expect(back.quoted).toBeNull();
+  expect(readMail((await buildMail(mail({ mode: 'forward', files: [] }, { answers: first }))).wire).files.map((one) => one.name)).toEqual(['photo.png']);
+});
+
+test('a mail inside a mail comes out as it went in', async () => {
+  const inner = Buffer.from('From: a@a.example\r\nSubject: x\r\n\r\nHello\r\n'), wild = Buffer.from('From: a@a.example\nSubject: \xfc\n\nHello\n', 'latin1');
+  for (const bytes of [inner, wild]) {
+    const built = await buildMail(mail({ files: [file('m', 'old.eml', 'message/rfc822', bytes.length)] }, { files: [{ id: 'm', name: 'old.eml', type: 'message/rfc822', bytes }] }));
+    safeForSmtp(built.wire);
+    const back = readMail(built.wire);
+    expect(readFile(built.wire, back.files[0]!.id)!.bytes.equals(bytes)).toBe(true);
+  }
+});
+
+test('names in any script before the @ need a server that knows them, and we say so', async () => {
+  const built = await buildMail(mail({ to: [{ name: 'देव', email: 'देव@उदाहरण.example' }] }));
+  expect([built.utf8, built.to]).toEqual([true, ['देव@उदाहरण.example']]);
+  safeForSmtp(built.wire, true);
+  expect(readMail(built.wire).to).toEqual([{ name: 'देव', email: 'देव@उदाहरण.example' }]);
+  expect((await buildMail(mail({}))).utf8).toBe(false);
+});
+
+test('nothing a person types can add a line to the head', async () => {
+  const evil = 'x\r\nBcc: spy@evil.example\r\n\r\nbody\u2028\u0000';
+  const built = await buildMail(mail({ subject: evil, to: [{ name: evil, email: 'sam@b.example' }], files: [file('f', evil, 'text/plain\r\nX-Evil: 1', 2)] }, { operation: evil, draftId: evil, files: [{ id: 'f', name: evil, type: 'text/plain\r\nX-Evil: 1', bytes: Buffer.from('hi') }] }));
+  const back = readMail(built.wire);
+  expect(back.bcc).toEqual([]);
+  expect(built.wire.toString()).not.toMatch(/^(X-Evil|Bcc):/mi);
+  expect(back.text).toBe('Hello');
+  safeForSmtp(built.wire);
+});
+
+test('it says what is wrong in words', async () => {
+  const code = (promise: Promise<unknown>) => promise.then(() => 'built', (error: unknown) => error instanceof CannotBuild ? error.code : String(error));
+  expect(await code(buildMail(mail({ to: [] })))).toBe('no-people');
+  for (const email of ['sam', 'sam@', 'sam@b example', 'sam@b.example\r\nBcc: x@x.example', '<sam@b.example>', 'a@b@c']) expect(await code(buildMail(mail({ to: [{ name: '', email }] })))).toBe('bad-address');
+  expect(await code(buildMail(mail({ files: [file('gone', 'a.pdf', 'application/pdf', 1)] })))).toBe('file-gone');
+  expect(await code(buildMail(mail({ files: [file('big', 'a.bin', '', 1)] }, { files: [{ id: 'big', name: 'a.bin', type: '', bytes: Buffer.alloc(28 * 1024 * 1024, 1) }] })))).toBe('mail-too-big');
+});
+
+test('what we send is cleaned too', async () => {
+  const built = await buildMail(mail({ html: '<div onclick="x()">Hi<script>alert(1)</script><img src="https://pic.example/a.png"><iframe src="https://evil.example"></iframe></div>' }));
+  const text = built.wire.toString();
+  expect(text).not.toMatch(/onclick|script|iframe|evil/);
+  expect(text).toContain('https://pic.example/a.png');
+});
+
+test('a long line of letters is cut on the way and whole at the end', async () => {
+  const word = 'x'.repeat(5000), built = await buildMail(mail({ html: `<p>${word}</p>`, subject: word.slice(0, 1500) }));
+  safeForSmtp(built.wire);
+  expect(readMail(built.wire).text).toBe(word);
+  expect(readMail(built.wire).subject.replaceAll(' ', '')).toBe(word.slice(0, 1500));
+});
+
+test('a mail we write ourselves', async () => {
+  const built = await buildMail({ ...mail({}), draft: plainDraft({ name: '', email: 'out@club.example' }, 'unsubscribe', 'please') });
+  expect([readMail(built.wire).subject, readMail(built.wire).text]).toEqual(['unsubscribe', 'please']);
+});
+
+test('subjects', () => {
+  expect(['Plans', 'Re: Plans', 'RE: Re: AW: Plans', 'Re[3]: Plans', 'SV: Fwd: Plans', 'Fwd: Re: Plans', ''].map((one) => subjectFor('reply', one))).toEqual(['Re: Plans', 'Re: Plans', 'Re: Plans', 'Re: Plans', 'Re: Fwd: Plans', 'Re: Fwd: Plans', 'Re:']);
+  expect(['Plans', 'FW: Plans', 'WG: Fwd: Plans', 'Re: Plans'].map((one) => subjectFor('forward', one))).toEqual(['Fwd: Plans', 'Fwd: Plans', 'Fwd: Plans', 'Fwd: Plans']);
+  expect(['Re: Re: Plans', 'Re: Plans', 'Report: re: Plans', 'A new subject', 'Research: x'].map(tidySubject)).toEqual(['Re: Plans', 'Re: Plans', 'Report: re: Plans', 'A new subject', 'Research: x']);
+});
