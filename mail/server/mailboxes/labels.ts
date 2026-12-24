@@ -68,10 +68,10 @@ export async function changeLabel(deps: Deps, id: string, { name, color }: { nam
   const inside = deps.store.labels(mailbox.id).filter((one) => one.name.startsWith(`${old.name}/`)).flatMap((one) => { const there = list.find((it) => it.name === `${now.name}${one.name.slice(old.name.length)}`); return there ? [{ from: one, to: there.ref }] : []; });
   keep(deps, mailbox, list, () => {
     for (const { from, to } of [{ from: { ...old, color: color === undefined ? old.color : color }, to: now.ref }, ...inside]) {
-      const id_ = labelName(mailbox.id, to);
+      const there = labelName(mailbox.id, to);
       colour(deps, mailbox.id, from.id, null);
-      if (from.color !== null && from.color !== list.find((one) => one.ref === to)?.color) colour(deps, mailbox.id, id_, from.color);
-      if (id_ !== from.id) carry(deps, mailbox.id, from.id, to);
+      if (from.color !== null && from.color !== list.find((one) => one.ref === to)?.color) colour(deps, mailbox.id, there, from.color);
+      if (there !== from.id) carry(deps, mailbox.id, from.id, to);
     }
   });
   deps.inside.emit('check', mailbox.id);
