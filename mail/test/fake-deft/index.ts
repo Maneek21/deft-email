@@ -61,6 +61,8 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
     loseRefreshAnswer: false,
     /** The next tool call is done and its answer is lost. With the name of a tool (or `upload`): the next call of that one. */
     loseToolAnswer: false as boolean | string,
+    /** The next call of this tool never arrives: the line is cut and nothing was done. */
+    loseToolCall: null as string | null,
     /** Everything is answered with 429 or 503. */
     status: null as 429 | 503 | null,
     /** Each answer takes this long. */
@@ -207,7 +209,7 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
     project_list: { scope: 'read:workspace', run: (args, { user }) => text(PROJECTS.filter((one) => one.workspace === user.workspace && one.name.toLowerCase().includes((said(args.query) ?? '').toLowerCase()))
       .map(({ id, name, prefix }) => ({ id, name, prefix, lead_id: null, lead_name: null, is_archived: false, created_at: '2026-01-05T09:00:00.000Z', updated_at: '2026-01-05T09:00:00.000Z', open_tasks: tasks.filter((task) => task.project_id === id).length }))) },
     member_list: { scope: 'read:workspace', run: (args, { user }) => text(inWorkspace(user).filter((one) => args.include_agents !== false || !one.agent)
-      .filter((one) => one.name.toLowerCase().includes((said(args.query) ?? '').toLowerCase())).sort((a, b) => a.name.localeCompare(b.name)).slice(0, Math.min(Math.max(1, Number(args.limit ?? 100)), 200)).map((one) => ({ ...shown(user, one), is_active: true }))) },
+      .filter((one) => `${one.name}\n${user.role === 'guest' ? '' : one.email}`.toLowerCase().includes((said(args.query) ?? '').toLowerCase())).sort((a, b) => a.name.localeCompare(b.name)).slice(0, Math.min(Math.max(1, Number(args.limit ?? 100)), 200)).map((one) => ({ ...shown(user, one), is_active: true }))) },
     task_create: { scope: 'write:tasks', run: (args, grant) => once('task_create', grant, args, () => {
       const title = said(args.title), project = PROJECTS.find((one) => one.workspace === grant.user.workspace && (args.project_id ? one.id === args.project_id : true));
       if (!title) return text('task_create requires title', true);
@@ -305,6 +307,7 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
     if (grant instanceof Response) return grant;
     const { name, arguments: args = {} } = await c.req.json() as { name?: string; arguments?: Args };
     calls.push({ what: String(name), user: grant.user.id, args });
+    if (behaviour.loseToolCall === name) { behaviour.loseToolCall = null; return cut(c); }
     const tool = tools[name ?? ''];
     if (!tool) return c.json(text(`Unknown tool: ${name}`, true));
     if (!grant.scopes.includes(tool.scope)) return refuse(c, 403, 'insufficient_scope', `Missing MCP scope: ${tool.scope}`);
