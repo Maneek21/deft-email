@@ -44,7 +44,7 @@ function Notes({ id }: { id: string }) {
     {notes.map((one) => line(one.id, one.who, when(one.at), one.text))}
     {waiting && me && waiting.split('\u0000').map((words, i) => line(`waiting-${i}`, me.id, 'Saving', words))}
     <form className="note-form" onSubmit={(event) => { event.preventDefault(); say(); }}>
-      <textarea id="team-note" className="input" rows={2} aria-label="Private note for the team" placeholder={notes.length ? 'Answer, or add a note' : 'A note only your team can see'} value={text} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); say(); } if (event.key === 'Escape') { event.preventDefault(); event.currentTarget.blur(); } }} />
+      <textarea id="team-note" className="input" rows={2} aria-label="Private note for the team" placeholder={notes.length ? 'Answer, or add a note' : 'A note only your team can see'} value={text} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); say(); } if (event.key === 'Escape' && !event.currentTarget.closest('[role="dialog"]')) { event.preventDefault(); event.currentTarget.blur(); } }} />
       {text.trim() && <button type="submit" className="btn secondary small">Add note</button>}
     </form>
   </section>;

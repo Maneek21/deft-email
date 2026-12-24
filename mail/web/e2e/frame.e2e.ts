@@ -11,7 +11,7 @@ test('Deft hands over a code, and the mail opens without a second menu', async (
   await expect(email.locator('.row[data-row="proof"]')).toBeVisible();
   await expect(email.locator('.sidebar')).toHaveCount(0);
   await email.getByRole('button', { name: /places and mailboxes/ }).click();
-  await expect(email.getByRole('dialog').getByRole('button', { name: 'Accounts' })).toBeVisible();
+  await expect(email.getByRole('dialog').getByRole('button', { name: 'Accounts Shared' })).toBeVisible();
   await expect(email.getByRole('dialog').getByRole('button', { name: 'More options' })).toBeVisible();
 });
 test('nothing of the mail is shown while Deft says nothing', async ({ page }) => {

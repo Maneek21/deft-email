@@ -1,7 +1,7 @@
 /** Who is signed in on this device. The session is a secret, so nothing but this file reads or writes it. */
 import type { Who } from './copy.ts';
 
-export type Session = { session: string; until: number; /** Known after the first answer of the server. */ who: Who | null; name: string };
+export type Session = { session: string; until: number; /** How long it lasts from its last use, in milliseconds. */ days?: number; /** Known after the first answer of the server. */ who: Who | null; name: string };
 /** After an ended session: whose copy is locked here, and how much of it was never sent. */
 export type Locked = { who: Who; name: string; unsent: number };
 /** A sign-in that is on its way. `browser` is the secret that only this browser knows. */
@@ -16,6 +16,8 @@ export class Keeper {
   private write(key: string, value: unknown) { try { if (value === null) this.storage.removeItem(key); else this.storage.setItem(key, JSON.stringify(value)); } catch { /* A browser that keeps nothing: signed in until the page is closed. */ } }
   session(now: number): Session | null { const one = read<Session>(this.storage, SESSION); return one && one.until > now ? one : null; }
   keep(session: Session) { this.write(SESSION, session); this.write(LOCKED, null); this.write(ASKED, null); }
+  /** The server took it just now, so it lasts its whole time again. */
+  longer(now: number) { const one = this.session(now); if (one?.days) this.write(SESSION, { ...one, until: now + one.days }); }
   forget() { this.write(SESSION, null); }
   locked() { return read<Locked>(this.storage, LOCKED); }
   lock(one: Locked | null) { this.write(LOCKED, one); }

@@ -101,6 +101,8 @@ export function onKey(event: KeyboardEvent) {
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || mail.phase !== 'in') return;
   const s = get(), target = event.target as HTMLElement, key = named(event);
   if (key === 'mod+k' && !target.closest?.('[data-editor]')) { event.preventDefault(); set({ overlay: s.overlay?.kind === 'palette' ? null : { kind: 'palette' } }); return; }
+  // The window closes also when nothing in it has the keyboard.
+  if (s.overlay && key === 'Escape') { event.preventDefault(); return set({ overlay: null }); }
   if (s.overlay || document.querySelector('.menu')) return;
   const typing = isTyping(target);
   if (typing || event.altKey || (isMac ? event.ctrlKey : event.metaKey)) return;

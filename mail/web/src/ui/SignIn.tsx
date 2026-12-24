@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Trouble } from '../data/client.ts';
 import { signIn } from '../data/start.ts';
-import { mail, useApp, useMail } from '../lib/store.ts';
+import { framed, mail, useApp, useMail } from '../lib/store.ts';
 import { many } from '../lib/text.ts';
 import { LOGO } from './bits.tsx';
 
@@ -24,6 +24,7 @@ export function SignIn() {
     <h1 className="page-title">{title}</h1><p className="lede">{text}</p>
     {wrong && <p className="wrong" role="alert">{wrong.text} {wrong.fix}</p>}
     <button type="button" className="btn primary wide" aria-busy={busy} disabled={busy} onClick={() => void go()}>{busy ? 'Going to Deft' : out.why === 'refused' ? 'Try again with Deft' : 'Sign in with Deft'}</button>
+    {framed && <a className="btn secondary wide" href={location.origin} target="_blank" rel="noopener">Open Email in its own tab</a>}
   </div></main>;
 }
 /** In a frame, before Deft and the session agree on who is there. */

@@ -54,7 +54,7 @@ export class Drafts {
     this.soon(one.id);
     return one.id;
   }
-  private soon(id: string, wait = GAP) { clearTimeout(this.timers.get(id)); this.timers.set(id, setTimeout(() => { if (this.host.up()) void this.save(id).catch(() => {}); }, wait)); }
+  private soon(id: string, wait = GAP) { clearTimeout(this.timers.get(id)); this.timers.set(id, setTimeout(() => { if (this.host.up()) void this.save(id).catch((error: unknown) => { if (error instanceof Trouble && error.passing && !error.silent && this.all.get(id)?.unsaved) this.soon(id, 10_000); }); }, wait)); }
   /** The line is back: everything that is only here goes to the server. */
   saveAll() { for (const one of this.all.values()) if (one.unsaved) this.soon(one.id, 0); }
 

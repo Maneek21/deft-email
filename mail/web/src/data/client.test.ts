@@ -30,5 +30,12 @@ test('no line and a server that cannot answer now both pass', async () => {
   const cut = await call(wire(() => { throw new TypeError('Failed to fetch'); }).one, 'me').catch((error: unknown) => error) as Trouble;
   expect(cut).toMatchObject({ code: 'offline', passing: true });
   const busy = await call(wire(() => new Response('<html>bad gateway', { status: 502 })).one, 'me').catch((error: unknown) => error) as Trouble;
-  expect(busy).toMatchObject({ code: 'later', passing: true });
+  expect(busy).toMatchObject({ code: 'later', passing: true, silent: true });
+});
+
+test('when our server says that Deft is away, the line is fine', async () => {
+  const away = await call(wire(() => Response.json({ error: { code: 'deft-away', text: 'Deft does not answer.', fix: null } }, { status: 502 })).one, 'me').catch((error: unknown) => error) as Trouble;
+  expect(away).toMatchObject({ code: 'deft-away', passing: true, silent: false });
+  const missing = await call(wire(() => Response.json({ error: { code: 'not-built', text: 'This is not built yet.', fix: null } }, { status: 501 })).one, 'me').catch((error: unknown) => error) as Trouble;
+  expect(missing).toMatchObject({ code: 'not-built', passing: false });
 });

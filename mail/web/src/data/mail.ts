@@ -114,11 +114,12 @@ export class Mail {
         const me = await this.call('me');
         if (life !== this.life) return;
         const who = whoIs(me);
+        this.keeper.longer(this.world.now());
         if (may && !may(who)) return this.leave('ended');
         if (!this.copy || JSON.stringify(who) !== JSON.stringify(session.who)) {
           this.copy?.close(); this.clear();
           this.copy = await Copy.open(who, this.world.indexedDB);
-          this.session = { ...session, who, name: me.person.name };
+          this.session = { ...(this.kept() ?? session), who, name: me.person.name };
           this.keeper.keep(this.session);
           await this.recall(this.copy);
           if (life !== this.life) return;
@@ -282,7 +283,7 @@ export class Mail {
     const known = this.keeper.locked();
     try {
       const { session, until } = await this.call('signInFinish', { in: { code, state, browser: asked.browser } });
-      this.keeper.keep({ session, until, who: null, name: '' });
+      this.keeper.keep({ session, until, days: until - this.world.now(), who: null, name: '' });
       return true;
     } catch (error) {
       this.phase = 'signed-out';
@@ -298,7 +299,7 @@ export class Mail {
     if (trouble && this.session && trouble.status === 401) { if (/refus|removed|not-allowed/.test(trouble.code)) void this.wipe('refused', trouble); else this.leave('ended', null); return; }
     if (trouble && this.session && trouble.status === 403 && trouble.code === 'refused') { void this.wipe('refused', trouble); return; }
     if (trouble?.code === 'server-restored') { void this.restored(); return; }
-    const down = trouble?.code === 'offline' || (trouble !== null && [502, 503, 504].includes(trouble.status));
+    const down = trouble?.silent ?? false;
     if (down === !this.line.up) return;
     this.line = { up: !down, since: this.world.now(), why: down && this.world.online() ? 'server' : 'device' };
     if (!down) { this.stream?.now(); queueMicrotask(() => { void this.run(); this.drafts.saveAll(); }); }
@@ -598,7 +599,8 @@ export class Mail {
           if (life !== this.life) return;
           if (!(error instanceof Trouble)) throw error;
           if (error.code === 'server-restored') return;
-          if (error.passing && (error.code === 'offline' || error.status !== 500 || this.tries < 4)) {
+          // Without a line it waits as long as it takes. A server that answers but cannot do it is asked a few times, so that it does not hold up the rest for ever.
+          if (error.passing && (error.silent || this.tries < 5)) {
             const wait = this.wait(this.tries++);
             this.retry = setTimeout(() => void this.run(), wait);
             return;

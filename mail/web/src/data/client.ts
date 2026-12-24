@@ -2,11 +2,13 @@
 import { routes, type In, type Name, type Out, type Places } from './routes.ts';
 
 export class Trouble extends Error {
-  /** `offline`: nothing was reached. `later`: the server is there but cannot answer now. Everything else is the server's own code. */
+  /** `offline`: nothing was reached. `later`: something is there but it does not answer as our server does. Everything else is the server's own code. */
   readonly code: string; readonly text: string; readonly fix: string | null; readonly status: number;
   constructor(code: string, text: string, fix: string | null, status = 0) { super(text); this.code = code; this.text = text; this.fix = fix; this.status = status; }
   /** Trying the same again can help. */
-  get passing() { return this.code === 'offline' || this.code === 'later'; }
+  get passing() { return this.code === 'offline' || (this.status >= 500 && this.status !== 501) || this.status === 429 || this.status === 408; }
+  /** Nobody answers. When our server itself says that something else is away (Deft, a mail server), the line is fine. */
+  get silent() { return this.code === 'offline' || (this.code === 'later' && [502, 503, 504].includes(this.status)); }
 }
 
 export type Ask<K extends Name> = {
@@ -67,6 +69,6 @@ async function readTrouble(answer: Response): Promise<Trouble> {
   let said: { code?: unknown; text?: unknown; fix?: unknown } = {};
   try { said = ((await answer.json()) as { error?: typeof said }).error ?? {}; } catch { /* a page of a proxy, or nothing */ }
   const text = typeof said.text === 'string' ? said.text : null, fix = typeof said.fix === 'string' ? said.fix : null, { status } = answer;
-  if (status >= 500 || status === 429 || status === 408) return new Trouble('later', text ?? 'Email cannot answer right now.', fix ?? 'It tries again by itself.', status);
+  if (typeof said.code !== 'string' && (status >= 500 || status === 429 || status === 408)) return new Trouble('later', 'Email cannot answer right now.', 'It tries again by itself.', status);
   return new Trouble(typeof said.code === 'string' ? said.code : status === 401 ? 'signed-out' : 'unknown', text ?? 'Email did not understand that.', fix, status);
 }

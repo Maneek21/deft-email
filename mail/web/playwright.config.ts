@@ -12,6 +12,6 @@ export default defineConfig({
   projects: [
     { name: 'desk', use: desk, testIgnore: 'speed.e2e.ts' }, { name: 'phone', use: phone, testIgnore: ['speed.e2e.ts', 'frame.e2e.ts'] },
     // Alone, and after the others: a busy machine would be measured, not the page.
-    { name: 'speed', use: desk, testMatch: 'speed.e2e.ts', dependencies: ['desk', 'phone'], workers: 1 },
+    { name: 'speed', use: desk, testMatch: 'speed.e2e.ts', workers: 1 },
   ],
 });

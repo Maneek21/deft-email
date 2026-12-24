@@ -19,8 +19,8 @@ export const usePhone = () => useMedia('(max-width: 720px)');
 
 /** A person is a circle: a colleague with their picture, anyone else with a letter in the tint of their name. */
 export function Avatar({ who, size = 32, label }: { who: Address; size?: number; label?: boolean }) {
-  const face = useMail((m) => (who.email ? (m.me?.person.email === who.email ? m.me.person.picture : m.deft?.people.find((one) => one.email === who.email)?.picture) ?? null : null)), name = nameOf(who) || '?';
-  if (face) return <img src={face} alt={label ? name : ''} title={label ? name : undefined} className="avatar" style={{ width: size, height: size }} />;
+  const face = useMail((m) => (who.email ? (m.me?.person.email === who.email ? m.me.person.picture : m.deft?.people.find((one) => one.email === who.email)?.picture) ?? null : null)), name = nameOf(who) || '?', [broken, setBroken] = useState<string | null>(null);
+  if (face && face !== broken) return <img src={face} onError={() => setBroken(face)} alt={label ? name : ''} title={label ? name : undefined} className="avatar" style={{ width: size, height: size }} />;
   let hash = 0;
   for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash);
   const tint = (Math.abs(hash) % 6) + 1, named = label ? { role: 'img', 'aria-label': name, title: name } : { 'aria-hidden': true };
@@ -105,7 +105,7 @@ export function Menu({ items, onClose, anchor, label, align = 'start' }: { items
               {item.note && <span className="menu-note">{item.note}</span>}{item.keys && !phone && <Kbd keys={item.keys} />}
             </button>)}
       </div>
-    </div>, document.querySelector('main') ?? document.body);
+    </div>, (document.querySelector('.dialog') ? null : document.querySelector('main')) ?? document.body);
 }
 /** A button that opens a Menu. */
 export function MenuButton({ items, label, children, align, ...rest }: { items: () => MenuItem[]; label: string; children: ReactNode; align?: 'start' | 'end' } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & { 'data-tip'?: string; 'data-keys'?: string }) {

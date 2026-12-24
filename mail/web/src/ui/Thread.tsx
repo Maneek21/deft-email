@@ -151,7 +151,7 @@ function Messages({ thread }: { thread: ThreadType }) {
 function Waiting({ id }: { id: string }) {
   const problem = useMail((m) => m.missing.get(id)), up = useMail((m) => m.line.up);
   if (!problem) return <div className="skeletons thread-wait" role="status"><span className="sr-only">Opening the thread</span><div aria-hidden="true"><span className="skeleton" style={{ width: '34%' }} /><span className="skeleton" style={{ width: '82%' }} /><span className="skeleton" style={{ width: '76%' }} /><span className="skeleton" style={{ width: '58%' }} /></div></div>;
-  return <div className="notice column missing" data-tone={up ? 'review' : 'neutral'} role="alert"><p>{up ? `${problem.text} ${problem.fix ?? ''}` : 'This thread was never opened on this device, so its text is not here. It opens when you are back online.'}</p><div><button type="button" className="btn secondary small" onClick={() => mail.tryAgain(id)}>Try again</button></div></div>;
+  return <div className="notice column missing" data-tone={up ? 'review' : 'neutral'} role="alert"><p>{up ? `${problem.text} ${problem.fix ?? ''}` : 'The text of this thread is not on this device. It opens when you are back online.'}</p><div><button type="button" className="btn secondary small" onClick={() => mail.tryAgain(id)}>Try again</button></div></div>;
 }
 
 /** Colleagues who write an answer to this right now, in a shared mailbox. */
