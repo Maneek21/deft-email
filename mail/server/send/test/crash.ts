@@ -42,7 +42,7 @@ export async function run({ operations, seed, people = 24, pause = 1200, restore
   const chance = dice(seed), place = folder(), backups = join(place.path, 'backups'), zero = Date.now(), began = performance.now(), now = () => Math.round(zero + (Date.now() - zero) * SPEED);
   mkdirSync(backups);
   const deft = await startFakeDeft({ now }), outside = await world(chance, now, { filesSent, faults: 0.2, heard: (subject, words) => note(subject, words) });
-  const config: Config = { url: 'http://localhost:8790', deft: { url: deft.url, api: deft.url }, host: '127.0.0.1', port: await freePort(), ...filesIn(place.path), backups, google: null, microsoft: null, net: {} };
+  const config: Config = { url: 'http://localhost:8790', deft: { url: deft.url, api: deft.url }, workspace: null, host: '127.0.0.1', port: await freePort(), ...filesIn(place.path), backups, google: null, microsoft: null, net: {} };
   const result: Result = { operations, presses: 0, mails: 0, people: 0, kills: 0, stops: 0, restores: 0, twins: 0, backups: 0, seconds: 0, doubles: 0, wrong: [], unsureWithoutFault: [], mostUnsurePerKill: 0, unsure: { byKill: 0, byLine: 0 }, found: 0, faults: outside.faults, did: {} };
   /** What happened to each mail, to be read when something is wrong with it. */
   const trace = new Map<string, string[]>(), note = (subject: string, words: string) => { const all = trace.get(subject) ?? []; if (all.at(-1)?.split(' ms ')[1] !== words) all.push(`${Math.round(performance.now() - began)} ms ${words}`); trace.set(subject, all); };

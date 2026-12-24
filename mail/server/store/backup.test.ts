@@ -193,7 +193,7 @@ describe('the backup', () => {
     expect([copy.pragma('integrity_check', { simple: true }), copy.prepare('SELECT count(*) FROM people').pluck().get()]).toEqual(['ok', 5 - 1]);
     // It says that it is a copy, and it can lie on any disk.
     expect([copy.prepare("SELECT value FROM meta WHERE key = 'copy'").pluck().get(), copy.pragma('journal_mode', { simple: true })]).toEqual(['1', 'delete']);
-    expect(db.prepare("SELECT value FROM meta WHERE key = 'copy'").pluck().get()).toBeUndefined();
+    expect(one!.store.db.prepare("SELECT value FROM meta WHERE key = 'copy'").pluck().get()).toBeUndefined();
     copy.close();
     expect(readdirSync(backups).filter((name) => name.endsWith('.part'))).toEqual([]);
   });

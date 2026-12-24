@@ -46,9 +46,9 @@ async function mailFor(deps: Deps, who: Who, it: { key: string; kind: 'invite-an
 // ── Leaving a list ──────────────────────────────────────────────
 const pressing = new Map<string, Promise<Answer<'unsubscribe'>>>();
 export async function unsubscribe(deps: Deps, who: Who, id: string, { key, to }: { key: string; to: string }): Promise<Answer<'unsubscribe'>> {
-  const { store } = deps, known = pressedBefore(deps, who.person.id, key);
+  const { store } = deps, known = pressedBefore(deps, who.person.id, key), left = () => store.db.prepare('SELECT 1 FROM left_lists WHERE message = ?').get(id) !== undefined;
   if (known) return { outgoing: known };
-  if (store.db.prepare('SELECT 1 FROM left_lists WHERE message = ?').get(id)) return { done: true };
+  if (left()) return { done: true };
   const { message, mailbox } = messageOf(deps, id), way = await mailWayOutApart(await rawOf(deps, message)).catch((error: unknown) => { throw inWords(error); });
   if (!way) throw new Refusal(409, 'no-way-out', 'This mail names no way to leave its list.', 'Block the sender instead.');
   if (way.to !== to) throw new Refusal(409, 'another-address', 'This is not the address you were shown, so nothing was done.', 'Look at it again, then press once more.');
@@ -64,6 +64,8 @@ export async function unsubscribe(deps: Deps, who: Who, id: string, { key, to }:
   // One press, however often it is asked for.
   const running = pressing.get(id);
   if (running) return running;
+  // Another press may have been through while this one read the mail.
+  if (left()) return { done: true };
   const one = (async (): Promise<Answer<'unsubscribe'>> => {
     const answer = await doors.pressOut(way.url!);
     if (answer.done) { store.db.prepare('INSERT OR IGNORE INTO left_lists VALUES (?, ?, ?)').run(id, mailbox.id, store.now()); return { done: true }; }
