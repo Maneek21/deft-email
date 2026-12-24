@@ -188,13 +188,15 @@ async function finishMoves(line: ImapFlow, refs: Ref[], moves: Moves): Promise<v
   for (const some of bySource.values()) {
     const { path, validity } = readRef(some[0]!), quietly = <T>(nothing: T) => (error: unknown) => { if (error instanceof Shut) return nothing; throw error; };
     const still = async () => { const box = await openBox(line, path, { write: true }).catch(quietly(null)); return box?.validity === validity ? new Set(await find(line, { uid: pack(some.map((ref) => readRef(ref).uid)) })) : new Set<number>(); };
-    const there = await still(), looking = some.filter((ref) => !atomic || !there.has(readRef(ref).uid)), left: number[] = [];
+    const there = await still(), looking = some.filter((ref) => !atomic || !there.has(readRef(ref).uid)), arrived = new Map<Ref, Ref>();
     for (const [to, group] of Map.groupBy(looking, (ref) => moves.begun(ref)!.path)) {
       const found = await look(line, to, new Map(group.map((ref) => [ref, moves.begun(ref)!]))).catch(quietly(new Map<Ref, Ref>()));
-      for (const [ref, now] of found) { moves.done(ref, now); if (there.has(readRef(ref).uid)) left.push(readRef(ref).uid); }
+      for (const [ref, now] of found) arrived.set(ref, now);
     }
+    // The old one goes first and only then the move counts as done: if the line breaks here, the next try finds everything as it was.
+    const left = [...arrived.keys()].map((ref) => readRef(ref).uid).filter((uid) => there.has(uid));
     if (left.length && (await still()).size) await remove(line, left);
-    for (const ref of some) moves.forget(ref);
+    for (const ref of some) { const now = arrived.get(ref); if (now) moves.done(ref, now); else moves.forget(ref); }
   }
 }
 

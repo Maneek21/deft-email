@@ -60,7 +60,7 @@ export type Mail = { dir: string; imaps: number; imap: number; smtps: number; su
  * everyone at @later.example is refused for now, and everything else is taken and thrown away, or given to `sink`, a port on this machine.
  * `less` leaves abilities of the server unnamed, so that it looks like a simpler one.
  */
-export async function mailServers(options: { less?: string[]; smtp?: boolean; layout?: string; users?: string[]; sink?: number } = {}): Promise<Mail> {
+export async function mailServers(options: { less?: string[]; smtp?: boolean; /** Folders as INBOX.Work, the way many small servers have them. */ dots?: boolean; /** Only an inbox and nothing else. */ bare?: boolean; users?: string[]; sink?: number } = {}): Promise<Mail> {
   const dir = mkdtempSync(join(tmpdir(), 'deft-mail-')), paper = certificates();
   chmodSync(dir, 0o755);
   const vmail = { uid: Number(execFileSync('id', ['-u', 'mail'])), gid: Number(execFileSync('id', ['-g', 'mail'])) };
@@ -86,7 +86,7 @@ auth_mechanisms = plain login
 first_valid_uid = 1
 first_valid_gid = 1
 default_internal_user = dovecot
-mail_location = maildir:~/mail${options.layout ?? ':LAYOUT=fs'}
+mail_location = maildir:~/mail${options.dots ? '' : ':LAYOUT=fs'}
 mail_max_userip_connections = 20
 maildir_copy_with_hardlinks = yes
 mail_fsync = never
@@ -102,29 +102,9 @@ userdb {
 }
 namespace inbox {
   inbox = yes
-  separator = ${options.layout === '' ? '.' : '/'}
-  prefix = ${options.layout === '' ? 'INBOX.' : ''}
-  mailbox Drafts { 
-    special_use = \\Drafts
-    auto = subscribe
-  }
-  mailbox Junk { 
-    special_use = \\Junk
-    auto = subscribe
-  }
-  mailbox Trash { 
-    special_use = \\Trash
-    auto = subscribe
-  }
-  mailbox Sent { 
-    special_use = \\Sent
-    auto = subscribe
-  }
-  mailbox Archive { 
-    special_use = \\Archive
-    auto = subscribe
-  }
-}
+  separator = ${options.dots ? '.' : '/'}
+  prefix = ${options.dots ? 'INBOX.' : ''}
+${options.bare ? '' : [['Drafts', 'Drafts'], ['Junk', 'Junk'], ['Trash', 'Trash'], ['Sent', 'Sent'], ['Archive', 'Archive']].map(([name, use]) => `  mailbox ${name} {\n    special_use = \\${use}\n    auto = subscribe\n  }\n`).join('')}}
 service imap-login {
   inet_listener imap { 
     port = ${imap}

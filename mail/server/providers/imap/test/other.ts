@@ -37,7 +37,8 @@ export async function truth(line: ImapFlow): Promise<Map<string, Line>> {
       if (!line.mailbox || !line.mailbox.exists) continue;
       for await (const row of line.fetch('1:*', { uid: true, flags: true, envelope: true })) {
         if (row.flags!.has('\\Deleted')) continue;
-        all.set(row.envelope!.messageId!, { place: PLACE[box.path] ?? 'archive', labels: PLACE[box.path] ? '' : box.path, unread: !row.flags!.has('\\Seen'), starred: row.flags!.has('\\Flagged') });
+        const id = row.envelope!.messageId!;
+        all.set(all.has(id) ? `${id} twice` : id, { place: PLACE[box.path] ?? 'archive', labels: PLACE[box.path] ? '' : box.path, unread: !row.flags!.has('\\Seen'), starred: row.flags!.has('\\Flagged') });
       }
     } finally { lock.release(); }
   }
