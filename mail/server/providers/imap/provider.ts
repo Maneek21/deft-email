@@ -7,11 +7,11 @@ import { Lost, looksUntouched, pointNow, readState, scan, sets, Told, untouched,
 import { dateOf, dropDraft, fileCopy, findSent, saveDraft, type Wanted } from './copies.ts';
 import { Fill, ifThere } from './fill.ts';
 import { Lines, openBox, Shut } from './lines.ts';
-import { entire, find, load, LOOK } from './load.ts';
+import { find, load, LOOK, rowsOf } from './load.ts';
 import type { Net, Server } from './net.ts';
 import { search } from './search.ts';
 import { send, signIn, type Smtp } from './send.ts';
-import { pack, pieces } from './uids.ts';
+import { pieces } from './uids.ts';
 import { Gone, inWords, Trouble } from './words.ts';
 import { apply, Moves } from './write.ts';
 
@@ -154,8 +154,7 @@ export class ImapProvider implements MailProvider {
         yield await this.#lines.use('back', signal, async (line) => {
           if ((await openBox(line, box.path)).validity !== validity) throw new Trouble('reset', 'This folder was made new by the mail server.', 'It is read again by itself.');
           const items: Item[] = [];
-          for await (const row of line.fetch(pack(some), LOOK, { uid: true })) {
-            if (!entire(boxes, row)) continue;
+          for (const row of (await rowsOf(line, boxes, some, LOOK)).values()) {
             const state = stateOf(boxes, box, row.flags!, row.labels), ref = refOf(box.path, validity, row.uid);
             this.#told.note(ref, state);
             if (state) items.push({ ref, ...state });
@@ -170,11 +169,13 @@ export class ImapProvider implements MailProvider {
     return this.#lines.use('front', signal, async (line) => {
       const boxes = await readBoxes(line), found = new Map<Ref, RemoteMessage>();
       const at = refs.flatMap((ref) => { try { return [{ ref, ...readRef(ref) }]; } catch { return []; } });
+      // One alone always comes whole. Of several, what is more than this comes with its headers.
+      const room = { whole: Infinity, budget: new Set(at.map((one) => one.ref)).size > 1 ? 32 * 1024 * 1024 : Infinity };
       for (const [path, some] of Map.groupBy(at, (one) => one.path)) {
         const box = boxes.list.find((one) => one.path === path), open = box && await ifThere(null, () => openBox(line, path));
         if (!open) continue;
         const uids = [...new Set(some.filter((one) => one.validity === open.validity).map((one) => one.uid))];
-        for (const message of await load(line, boxes, box, uids, { whole: Infinity, budget: Infinity }, (ref) => this.#told.note(ref, null))) found.set(message.ref, message);
+        for (const message of await load(line, boxes, box, uids, room, (ref) => this.#told.note(ref, null))) found.set(message.ref, message);
       }
       for (const message of found.values()) this.#told.note(message.ref, message, true);
       return refs.flatMap((ref) => found.get(ref) ?? []);

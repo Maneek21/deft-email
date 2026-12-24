@@ -1,11 +1,10 @@
 /** Search at the server. Gmail gets the words as they are and uses its own search. Other servers get the plain IMAP search, for the few words with a meaning that people type. */
 import type { ImapFlow, SearchObject } from 'imapflow';
 import type { Ref } from '../provider.ts';
-import { refOf, type Boxes } from './boxes.ts';
+import { refOf, stateOf, type Boxes } from './boxes.ts';
 import { ifThere } from './fill.ts';
 import { openBox } from './lines.ts';
-import { find } from './load.ts';
-import { pack } from './uids.ts';
+import { find, LOOK, rowsOf, time } from './load.ts';
 
 const FIELDS = new Set(['from', 'to', 'cc', 'subject', 'before', 'after']);
 /** from:ana subject:"the plan" after:2026-01-31 and plain words. All of them must fit. */
@@ -34,11 +33,7 @@ export async function search(line: ImapFlow, boxes: Boxes, query: string, limit:
     if (boxes.gmail) uids = await find(line, { gmraw: query });
     else for (const term of terms) { const found = new Set(await find(line, term)); uids = uids ? uids.filter((uid) => found.has(uid)) : [...found]; if (!uids.length) break; }
     const newest = (uids ?? []).sort((a, b) => b - a).slice(0, limit);
-    if (!newest.length) continue;
-    for await (const row of line.fetch(pack(newest), { uid: true, internalDate: true, flags: true, labels: true }, { uid: true })) {
-      if (!row.internalDate || row.flags?.has('\\Deleted') || row.labels?.has('\\Draft')) continue;
-      hits.push({ at: new Date(row.internalDate).getTime(), ref: refOf(box.path, open.validity, row.uid) });
-    }
+    for (const row of (await rowsOf(line, boxes, newest, { ...LOOK, internalDate: true })).values()) if (stateOf(boxes, box, row.flags!, row.labels)) hits.push({ at: time(row), ref: refOf(box.path, open.validity, row.uid) });
   }
   return hits.sort((a, b) => b.at - a.at).slice(0, limit).map((one) => one.ref);
 }

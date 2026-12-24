@@ -68,6 +68,22 @@ describe('who is behind an address', () => {
     for (const host of ['127.0.0.1', 'localhost', 'a b.example', '[::1]', 'x.example/y']) expect(readConfig(config('own.example').replace(/<hostname>.*?<\/hostname>/g, `<hostname>${host}</hostname>`), 'ana@own.example'), host).toBeNull();
     expect(readConfig('<html>not found</html>', 'ana@own.example')).toBeNull();
   });
+  it('reads at most 64 KB, and is not slowed down by a file made to do so', () => {
+    const fill = (text: string) => text.repeat(Math.floor(64 * 1024 / text.length)), real = config('own.example');
+    const own = readConfig(real, 'ana@own.example');
+    for (const bad of ['<!--', '<incomingServer>', '<incomingServer', '<incomingServer type="imap">', '<incomingServer type="imap"><hostname>', '<displayName>', '<displayName', '<![CDATA[', '<displayName><![CDATA[', '&amp;', 'type ', ' ']) {
+      const began = performance.now();
+      expect(readConfig(fill(bad), 'ana@own.example'), bad).toBeNull();
+      readConfig(real + fill(bad).slice(real.length), 'ana@own.example');
+      readConfig(fill(bad).slice(real.length) + real, 'ana@own.example');
+      expect(performance.now() - began, bad).toBeLessThan(100);
+    }
+    expect(readConfig(`${real}${' '.repeat(64 * 1024 - real.length)}`, 'ana@own.example')).toEqual(own);
+    expect(readConfig(`${real}${' '.repeat(64 * 1024 - real.length + 1)}`, 'ana@own.example')).toBeNull();
+    // What stands in a comment is not read, also in one that has no end.
+    expect(readConfig(real.replace('<incomingServer', '<!-- old --><incomingServer').replace('</incomingServer>', '</incomingServer><!-- > <incomingServer type="imap"><hostname>wrong.example</hostname><port>993</port><socketType>SSL</socketType></incomingServer> -->'), 'ana@own.example')).toEqual(own);
+    expect(readConfig(real.replace('<outgoingServer', '<!-- <outgoingServer'), 'ana@own.example')).toBeNull();
+  });
   it('has steps with words and safe addresses, in the shape the page expects', async () => {
     for (const email of [at('gmail.com'), 'ana@studio.example', at('outlook.com'), at('icloud.com'), 'ana@cloud.example', at('fastmail.fm'), at('zoho.com'), at('yahoo.com'), 'ana@own.example', 'ana@nobody.example']) {
       const page = Guess.parse(forPage(await guess(email, out)));

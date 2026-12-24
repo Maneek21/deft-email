@@ -1,9 +1,10 @@
-/** Bringing messages over: whole when they are of a normal size, only their headers when they are big. */
-import type { FetchMessageObject, FetchQueryObject, ImapFlow } from 'imapflow';
+/** Bringing messages over: whole when they are of a normal size, only their headers when they are big. A message the server cannot give stops only itself. */
+import type { FetchMessageObject, FetchQueryObject, ImapFlow, SearchObject } from 'imapflow';
 import type { Ref, RemoteMessage } from '../provider.ts';
 import { openBox, sure } from './lines.ts';
 import { refOf, stateOf, type Box, type Boxes } from './boxes.ts';
 import { pack, pieces } from './uids.ts';
+import { inWords, refused, Trouble } from './words.ts';
 
 export const LOOK: FetchQueryObject = { uid: true, flags: true, labels: true };
 /** While it answers, a server may also tell what someone else just did. Such a line has the marks but not the labels or the size: it is no answer to us, and the change comes again later. */
@@ -11,34 +12,79 @@ export const entire = (boxes: Boxes, row: FetchMessageObject): boolean => !!row.
 /** `whole`: messages up to this size come whole. `budget` counts down over several calls; what no longer fits comes with its headers. */
 export type Room = { whole: number; budget: number };
 
-const time = (row: FetchMessageObject) => { const at = row.internalDate instanceof Date ? row.internalDate.getTime() : Date.parse(row.internalDate ?? ''); return Number.isFinite(at) && at > 0 ? at : 0; };
+export const time = (row: FetchMessageObject) => { const at = row.internalDate instanceof Date ? row.internalDate.getTime() : Date.parse(row.internalDate ?? ''); return Number.isFinite(at) && at > 0 ? at : 0; };
 
-/** Messages of one folder, in the order asked for. What is gone is left out, and so is what is marked as deleted or is a draft: that is named to `leaveOut`. */
+/** Passes over a clear no of the server. A busy server and a line that broke are something else. */
+export function refusal(error: unknown): Trouble { const words = inWords(error, 'imap', ''); if (words instanceof Trouble && words.code === 'refused') return words; throw error; }
+
+/**
+ * A FETCH in the open folder that goes on past a message the server cannot give. What came is kept, and what is missing is asked for one by one.
+ * Gives back the numbers that are there and did not come. When not one came, and no other message of the folder does, it is the server and not the message: that is an error.
+ */
+export async function bring(line: ImapFlow, boxes: Boxes, uids: readonly number[], query: FetchQueryObject, take: (row: FetchMessageObject) => void): Promise<number[]> {
+  const missing = new Set(uids);
+  let no: Trouble | undefined;
+  const has = (row: FetchMessageObject) => (!query.flags || entire(boxes, row)) && (!query.size || row.size !== undefined) && (!query.internalDate || !!row.internalDate) && (!query.source || !!row.source) && (!query.headers || !!row.headers);
+  const ask = async (some: Iterable<number>, what: FetchQueryObject, came: (row: FetchMessageObject) => void) => {
+    try { for await (const row of line.fetch(pack(some), what, { uid: true })) if (has(row)) came(row); } catch (error) { no = refusal(error); }
+  };
+  const mine = (row: FetchMessageObject) => { if (missing.delete(row.uid)) take(row); };
+  /** Whether another message comes. Of its text a few letters are enough. */
+  const other = async () => {
+    const uid = (await find(line, { all: true })).findLast((one) => !all.has(one));
+    let came = false;
+    if (uid !== undefined) await ask([uid], query.source ? { ...query, source: { maxLength: 100 } } : query, (row) => { came ||= row.uid === uid; });
+    return uid === undefined ? uids.length === 1 : came;
+  };
+  if (!missing.size) return [];
+  const all = new Set(uids);
+  await ask(uids, query, mine);
+  if (!missing.size) return [];
+  const there = await find(line, { uid: pack(missing) }), none = () => missing.size === all.size;
+  for (const [i, uid] of there.entries()) {
+    if (uids.length > 1) await ask([uid], query, mine);
+    // A server that gives nothing at all is not asked hundreds of times.
+    if (none() && (i === 9 || i === there.length - 1) && !await other()) throw no ?? refused(undefined);
+  }
+  return there.filter((uid) => missing.has(uid));
+}
+
+/** What the server says about each of these messages. About one that it cannot give it is asked for each thing alone, and SEARCH knows the marks too. What is gone is left out. */
+export async function rowsOf(line: ImapFlow, boxes: Boxes, uids: readonly number[], query: FetchQueryObject): Promise<Map<number, FetchMessageObject>> {
+  const rows = new Map<number, FetchMessageObject>();
+  for (const uid of await bring(line, boxes, uids, query, (row) => { rows.set(row.uid, row); })) {
+    const row = { uid } as FetchMessageObject, is = async (one: SearchObject) => (await find(line, { uid: String(uid), ...one })).length > 0;
+    for (const part of [LOOK, { uid: true, internalDate: true }, { uid: true, size: true }, { uid: true, threadId: true }]) {
+      try { for await (const one of line.fetch(String(uid), part, { uid: true })) if (one.uid === uid) Object.assign(row, one); } catch (error) { refusal(error); }
+    }
+    if (!row.flags) row.flags = new Set([...(await is({ seen: true }) ? ['\\Seen'] : []), ...(await is({ flagged: true }) ? ['\\Flagged'] : []), ...(await is({ deleted: true }) ? ['\\Deleted'] : [])]);
+    if (boxes.gmail && !row.labels) row.labels = new Set([...(await is({ gmraw: 'in:inbox' }) ? ['\\Inbox'] : []), ...(await is({ gmraw: 'in:sent' }) ? ['\\Sent'] : []), ...(await is({ gmraw: 'in:draft' }) ? ['\\Draft'] : [])]);
+    rows.set(uid, row);
+  }
+  return rows;
+}
+
+/**
+ * Messages of one folder, in the order asked for. What is gone is left out, and so is what is marked as deleted or is a draft: that is named to `leaveOut`.
+ * One whose text does not come has its head. One whose head does not come either has what is known, and an empty head.
+ */
 export async function load(line: ImapFlow, boxes: Boxes, box: Box, uids: number[], room: Room, leaveOut: (ref: Ref, uid: number) => void): Promise<RemoteMessage[]> {
   const { validity } = await openBox(line, box.path), found = new Map<number, RemoteMessage>();
   for (const some of pieces(uids)) {
-    const wanted = new Set(some), whole: number[] = [], top: number[] = [];
-    for await (const row of line.fetch(pack(some), { ...LOOK, size: true, internalDate: true, threadId: true }, { uid: true })) {
-      if (!wanted.has(row.uid) || !entire(boxes, row) || row.size === undefined) continue;
-      const state = stateOf(boxes, box, row.flags!, row.labels), size = row.size;
-      if (!state) { leaveOut(refOf(box.path, validity, row.uid), row.uid); continue; }
-      found.set(row.uid, { ref: refOf(box.path, validity, row.uid), threadRef: row.threadId ?? null, ...state, at: time(row), raw: null, headers: null, size });
-      if (size <= room.whole && size <= room.budget) { whole.push(row.uid); room.budget -= size; } else top.push(row.uid);
+    const whole: number[] = [], top: number[] = [];
+    for (const [uid, row] of await rowsOf(line, boxes, some, { ...LOOK, size: true, internalDate: true, threadId: true })) {
+      const state = stateOf(boxes, box, row.flags!, row.labels), { size = 0 } = row;
+      if (!state) { leaveOut(refOf(box.path, validity, uid), uid); continue; }
+      found.set(uid, { ref: refOf(box.path, validity, uid), threadRef: row.threadId ?? null, ...state, at: time(row), raw: null, headers: null, size });
+      if (row.size !== undefined && size <= room.whole && size <= room.budget) { whole.push(uid); room.budget -= size; } else top.push(uid);
     }
-    for (const [which, query] of [[whole, { uid: true, source: true }], [top, { uid: true, headers: true }]] as const) {
-      if (!which.length) continue;
-      for await (const row of line.fetch(pack(which), query, { uid: true })) {
-        const message = found.get(row.uid);
-        if (!message) continue;
-        if (row.source) message.raw = row.source;
-        if (row.headers) message.headers = row.headers;
-      }
-    }
+    top.push(...await bring(line, boxes, whole, { uid: true, source: true }, (row) => { found.get(row.uid)!.raw = row.source!; }));
+    for (const uid of await bring(line, boxes, top, { uid: true, headers: true }, (row) => { found.get(row.uid)!.headers = row.headers!; })) found.get(uid)!.headers = new Uint8Array();
   }
   return uids.map((uid) => found.get(uid)).filter((one): one is RemoteMessage => !!one && (one.raw !== null || one.headers !== null));
 }
 
 /** The numbers in the open folder that match. An answer that cannot be read whole is an error, never an empty list. */
-export async function find(line: ImapFlow, query: Parameters<ImapFlow['search']>[0]): Promise<number[]> {
-  return sure(line, await line.search(query, { uid: true, strict: true }));
+export async function find(line: ImapFlow, query: SearchObject): Promise<number[]> {
+  return sure(line, () => line.search(query, { uid: true, strict: true }));
 }

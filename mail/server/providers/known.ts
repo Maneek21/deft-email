@@ -158,7 +158,7 @@ export type Outside = {
   /** A file over https, or null. */
   file(url: string, signal: AbortSignal): Promise<string | null>;
 };
-const LIMIT = 256 * 1024;
+const LIMIT = 64 * 1024;
 export const outside = (net: Net = {}): Outside => ({
   mx: (domain) => resolveMx(domain), srv: (name) => resolveSrv(name),
   async file(address, signal) {
@@ -187,18 +187,42 @@ export const outside = (net: Net = {}): Outside => ({
 const HOST = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/;
 const plain = (text: string) => text.replace(/<!\[CDATA\[(.*?)\]\]>/gs, '$1').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&').trim();
 
+/** The next <tag …>…</tag> from here on. It only ever walks forward, so a file made to slow us down does not. */
+function next(text: string, tag: string, from = 0): { marks: string; inside: string; end: number } | null {
+  for (let at = text.indexOf(`<${tag}`, from); at >= 0; at = text.indexOf(`<${tag}`, at + 1)) {
+    const begin = at + tag.length + 1;
+    if (!/[\s/>]/.test(text[begin] ?? '')) continue;
+    const open = text.indexOf('>', begin), close = open < 0 ? -1 : text.indexOf(`</${tag}>`, open);
+    return close < 0 ? null : { marks: text.slice(begin, open), inside: text.slice(open + 1, close), end: close };
+  }
+  return null;
+}
+/** One value. Nothing we look for is longer than this. */
+const valueOf = (text: string, tag: string) => { const { inside = '' } = next(text, tag) ?? {}; return inside.length > 1000 ? '' : plain(inside); };
+function withoutComments(text: string): string {
+  let out = '';
+  for (let at = 0; ;) {
+    const from = text.indexOf('<!--', at), to = from < 0 ? -1 : text.indexOf('-->', from + 4);
+    out += text.slice(at, from < 0 ? undefined : from);
+    if (to < 0) return out;
+    at = to + 3;
+  }
+}
+
 /** Reads the small file that mail programs use to set themselves up (https://wiki.mozilla.org/Thunderbird:Autoconfiguration:ConfigFileFormat). Servers without TLS are passed over. */
 export function readConfig(xml: string, email: string): { imap: Server; smtp: Server; user: string | null; name: string | null } | null {
-  const text = xml.replace(/<!--.*?-->/gs, ''), [local, domain] = [email.slice(0, email.lastIndexOf('@')), email.slice(email.lastIndexOf('@') + 1)];
-  const read = (tag: 'incomingServer' | 'outgoingServer', type: string) => [...text.matchAll(new RegExp(`<${tag}\\b([^>]*)>(.*?)</${tag}>`, 'gs'))].filter(([, marks]) => new RegExp(`\\btype\\s*=\\s*["']${type}["']`, 'i').test(marks!)).flatMap(([, , inside]) => {
-    const value = (name: string) => plain(new RegExp(`<${name}\\b[^>]*>(.*?)</${name}>`, 's').exec(inside!)?.[1] ?? '').replace(/%EMAILADDRESS%/g, email).replace(/%EMAILLOCALPART%/g, local!).replace(/%EMAILDOMAIN%/g, domain!);
+  if (xml.length > LIMIT) return null;
+  const text = withoutComments(xml), [local, domain] = [email.slice(0, email.lastIndexOf('@')), email.slice(email.lastIndexOf('@') + 1)];
+  const all = (tag: string) => { const out: { marks: string; inside: string }[] = []; for (let one = next(text, tag); one; one = next(text, tag, one.end)) out.push(one); return out; };
+  const read = (tag: 'incomingServer' | 'outgoingServer', type: string) => all(tag).filter(({ marks }) => new RegExp(`\\btype\\s*=\\s*["']${type}["']`, 'i').test(marks)).flatMap(({ inside }) => {
+    const value = (name: string) => valueOf(inside, name).replace(/%EMAILADDRESS%/g, email).replace(/%EMAILLOCALPART%/g, local!).replace(/%EMAILDOMAIN%/g, domain!);
     const host = value('hostname').toLowerCase(), port = Number(value('port')), way = value('socketType').toUpperCase();
     if (!HOST.test(host) || !Number.isInteger(port) || port < 1 || port > 65535 || (way !== 'SSL' && way !== 'STARTTLS')) return [];
     return [{ server: { host, port, tls: way === 'SSL' ? 'tls' : 'starttls' } as Server, user: value('username') }];
   }).sort((a, b) => Number(b.server.tls === 'tls') - Number(a.server.tls === 'tls'));
   const [imap] = read('incomingServer', 'imap'), [smtp] = read('outgoingServer', 'smtp');
   if (!imap || !smtp) return null;
-  const name = plain(/<displayName\b[^>]*>(.*?)<\/displayName>/s.exec(text)?.[1] ?? '');
+  const name = valueOf(text, 'displayName');
   return { imap: imap.server, smtp: smtp.server, user: imap.user && imap.user !== email && !imap.user.includes('%') ? imap.user : null, name: name && name.length <= 60 && !name.includes('%') ? name : null };
 }
 

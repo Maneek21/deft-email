@@ -6,7 +6,7 @@ import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import type { ExpungeEvent, FetchMessageObject, ImapFlow } from 'imapflow';
 import type { Ref, RemoteChange } from '../provider.ts';
 import { openBox } from './lines.ts';
-import { entire, find, load, LOOK, type Room } from './load.ts';
+import { entire, find, load, LOOK, refusal, rowsOf, type Room } from './load.ts';
 import { readRef, refOf, stateOf, type Box, type Boxes } from './boxes.ts';
 import { pack, pieces, unpack, type Uids } from './uids.ts';
 
@@ -100,17 +100,21 @@ export async function scan(line: ImapFlow, boxes: Boxes, box: Box, was: Point | 
   };
   if (from > 1 && counting && String(open.highestModseq) !== was!.m) {
     const vanished = (event: ExpungeEvent) => { if (event.path === box.path && event.uid && event.uid < from) gone.add(event.uid); };
+    const since = { uid: true, changedSince: BigInt(was!.m!) }, came = new Set<number>(), rest: number[] = [];
+    const take = (row: FetchMessageObject) => { if (entire(boxes, row) && row.uid < from) { came.add(row.uid); look(row); } };
     line.on('expunge', vanished);
     try {
-      for await (const row of line.fetch(below, LOOK, { uid: true, changedSince: BigInt(was!.m!) })) {
-        if (!entire(boxes, row) || row.uid >= from) continue;
-        look(row);
+      try { for await (const row of line.fetch(below, LOOK, since)) take(row); } catch (error) {
+        refusal(error);
+        // One of them cannot be given. The numbers alone can, and with them what is gone.
+        for await (const row of line.fetch(below, { uid: true }, since)) if (row.uid < from && !came.has(row.uid)) rest.push(row.uid);
       }
     } finally { line.off('expunge', vanished); }
+    for (const some of pieces(rest)) for (const row of (await rowsOf(line, boxes, some, LOOK)).values()) look(row);
   }
   if (from > 1 && counting) {
     const again = [...said].filter(([uid, what]) => what >= LOOK_AGAIN && uid < from && !gone.has(uid)).map(([uid]) => uid), there = new Set<number>();
-    for (const some of pieces(again)) for await (const row of line.fetch(pack(some), LOOK, { uid: true })) if (entire(boxes, row) && row.uid < from) { there.add(row.uid); look(row); }
+    for (const some of pieces(again)) for (const row of (await rowsOf(line, boxes, some, LOOK)).values()) { there.add(row.uid); look(row); }
     for (const uid of again) if (!there.has(uid)) gone.add(uid);
   }
   if (from > 1 && counting && known && (next !== from || open.exists !== known.size)) {

@@ -3,7 +3,7 @@ import type { ImapFlow } from 'imapflow';
 import type { FrozenMail, Ref } from '../provider.ts';
 import { boxFor, readRef, refOf, type Box, type Boxes } from './boxes.ts';
 import { openBox, Shut, sure } from './lines.ts';
-import { find } from './load.ts';
+import { bring, find, LOOK } from './load.ts';
 import { pack, pieces } from './uids.ts';
 import { inAllMail, remove } from './write.ts';
 import { Trouble } from './words.ts';
@@ -27,7 +27,7 @@ function fits(headers: Map<string, string>, wanted: Wanted): boolean {
 }
 
 /** Looks through a folder ourselves: not every server can search for headers it does not know. The newest that fits. */
-async function lookIn(line: ImapFlow, box: Box, wanted: Wanted, since: number): Promise<{ uid: number; validity: string; emailId: string | undefined } | null> {
+async function lookIn(line: ImapFlow, boxes: Boxes, box: Box, wanted: Wanted, since: number): Promise<{ uid: number; validity: string; emailId: string | undefined } | null> {
   const open = await openBox(line, box.path, { fresh: true });
   if (!open.exists) return null;
   const uids = new Set(await find(line, { since: new Date(Math.max(since - 2 * DAY, 0)) }));
@@ -35,9 +35,9 @@ async function lookIn(line: ImapFlow, box: Box, wanted: Wanted, since: number): 
   if ('messageId' in wanted && bare(wanted.messageId)) for (const uid of (await line.search({ header: { 'message-id': bare(wanted.messageId) } }, { uid: true })) || []) uids.add(uid);
   let best: { uid: number; validity: string; emailId: string | undefined } | null = null;
   for (const some of pieces([...uids].sort((a, b) => b - a), 500)) {
-    for await (const row of line.fetch(pack(some), { uid: true, flags: true, headers: HEADERS }, { uid: true })) {
-      if (row.headers && !row.flags?.has('\\Deleted') && row.uid > (best?.uid ?? 0) && fits(headersOf(row.headers), wanted)) best = { uid: row.uid, validity: open.validity, emailId: row.emailId };
-    }
+    await bring(line, boxes, some, { ...LOOK, headers: HEADERS }, (row) => {
+      if (!row.flags!.has('\\Deleted') && row.uid > (best?.uid ?? 0) && fits(headersOf(row.headers!), wanted)) best = { uid: row.uid, validity: open.validity, emailId: row.emailId };
+    });
     if (best) break;
   }
   return best;
@@ -47,7 +47,7 @@ export async function findSent(line: ImapFlow, boxes: Boxes, wanted: Wanted, sin
   const sent = boxes.list.find((one) => one.role === 'sent');
   if (!sent) return { is: 'cannot-tell' };
   try {
-    const found = await lookIn(line, sent, wanted, since);
+    const found = await lookIn(line, boxes, sent, wanted, since);
     if (!found) return { is: 'absent' };
     const ref = boxes.gmail ? await inAllMail(line, boxes, found.emailId) : refOf(sent.path, found.validity, found.uid);
     return ref ? { is: 'found', ref } : { is: 'cannot-tell' };
@@ -59,7 +59,7 @@ export async function findSent(line: ImapFlow, boxes: Boxes, wanted: Wanted, sin
 
 /** Puts a message into a folder and says where it is. */
 async function put(line: ImapFlow, box: Box, mime: Uint8Array, flags: string[], at: Date): Promise<Ref> {
-  const answer = sure(line, await line.append(box.path, Buffer.from(mime.buffer, mime.byteOffset, mime.byteLength), flags, at));
+  const answer = await sure(line, () => line.append(box.path, Buffer.from(mime.buffer, mime.byteOffset, mime.byteLength), flags, at));
   if (answer.uid && answer.uidValidity) return refOf(box.path, String(answer.uidValidity), answer.uid);
   const id = headersOf(mime).get('message-id'), open = await openBox(line, box.path, { fresh: true });
   const found = (id ? await find(line, { header: { 'message-id': id } }) : []).at(-1) ?? (open.uidNext > 1 ? open.uidNext - 1 : 0);

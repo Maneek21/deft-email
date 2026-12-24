@@ -7,9 +7,9 @@ import type { RemoteMessage } from '../provider.ts';
 import { readBoxes, readRef, type Box, type Boxes } from './boxes.ts';
 import type { Told } from './changes.ts';
 import { openBox, Shut, type Lines } from './lines.ts';
-import { find, load, type Room } from './load.ts';
-import { pack } from './uids.ts';
-import type { ImapFlow } from 'imapflow';
+import { bring, find, load, refusal, time, type Room } from './load.ts';
+import { pieces } from './uids.ts';
+import type { FetchMessageObject, ImapFlow } from 'imapflow';
 
 type Key = { at: number; path: string; uid: number };
 /** Newest first. Where the time is the same the folder and the number decide, so that the order never changes. */
@@ -26,13 +26,15 @@ export async function ifThere<T>(nothing: T, work: () => Promise<T>): Promise<T>
   try { return await work(); } catch (error) { if (error instanceof Shut && error.certain) return nothing; throw error; }
 }
 
-async function times(line: ImapFlow, box: Box, uids: string): Promise<Key[]> {
-  const out: Key[] = [];
-  for await (const row of line.fetch(uids, { uid: true, internalDate: true }, { uid: true })) {
-    const at = row.internalDate instanceof Date ? row.internalDate.getTime() : Date.parse(row.internalDate ?? '');
-    if (row.internalDate) out.push({ at: Number.isFinite(at) && at > 0 ? at : 0, path: box.path, uid: row.uid });
+/** The times of these messages of the open folder, or of all. One whose time the server does not say counts as the oldest: it must not be forgotten. */
+async function times(line: ImapFlow, boxes: Boxes, box: Box, uids?: number[]): Promise<Key[]> {
+  const out = new Map<number, Key>(), query = { uid: true, internalDate: true }, take = (row: FetchMessageObject) => { if (row.internalDate) out.set(row.uid, { at: time(row), path: box.path, uid: row.uid }); };
+  if (!uids) {
+    try { for await (const row of line.fetch('1:*', query, { uid: true })) take(row); } catch (error) { refusal(error); }
+    uids = (await find(line, { all: true })).filter((uid) => !out.has(uid));
   }
-  return out;
+  for (const some of pieces(uids, 1000)) for (const uid of await bring(line, boxes, some, query, take)) out.set(uid, { at: 0, path: box.path, uid });
+  return [...out.values()];
 }
 
 export class Fill {
@@ -74,7 +76,7 @@ export class Fill {
       const since = new Date(now - (days + 2) * DAY), sure = now - days * DAY, keys: Key[] = [];
       for (const box of full) {
         const uids = await ifThere([], async () => { await openBox(line, box.path); return find(line, { since }); });
-        if (uids.length) for (const one of await times(line, box, pack(uids))) keys.push(one);
+        for (const one of await times(line, boxes, box, uids)) keys.push(one);
       }
       const newest = keys.filter((one) => one.at >= sure).sort(order).slice(0, limit);
       if (newest.length === limit) return newest;
@@ -85,7 +87,7 @@ export class Fill {
   async #list(line: ImapFlow, boxes: Boxes): Promise<Index> {
     const all: Key[] = [];
     for (const box of boxes.shown) if (box.status?.messages !== 0) {
-      for (const one of await ifThere([], async () => { await openBox(line, box.path); return times(line, box, '1:*'); })) all.push(one);
+      for (const one of await ifThere([], async () => { await openBox(line, box.path); return times(line, boxes, box); })) all.push(one);
     }
     all.sort(order);
     const paths = boxes.shown.map((box) => box.path), at = new Map(paths.map((path, i) => [path, i]));

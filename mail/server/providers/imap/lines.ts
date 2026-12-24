@@ -9,8 +9,9 @@ import { inWords, refused, Trouble } from './words.ts';
 export type Imap = { server: Server; user: string; password: string; net: Net; /** For tests: how long a silent server is waited for. */ silenceMs?: number };
 export type Lane = 'front' | 'back';
 
-/** What the server said when it refused something. The library writes it to its log and answers only `false`. */
-const refusals = new WeakMap<ImapFlow, { responseText?: string; responseStatus?: string }>();
+/** What the server said when it refused something, or which marks a folder does not keep. The library writes it to its log and answers only `false`. */
+type No = { responseStatus?: string; serverResponseCode?: string; response?: unknown; dropped?: string[] };
+const refusals = new WeakMap<ImapFlow, No>();
 
 export async function openLine(imap: Imap, signal: AbortSignal, options: { silenceMs?: number; renewMs?: number } = {}): Promise<ImapFlow> {
   const { server } = imap, addresses = await addressesOf(server.host, imap.net, signal);
@@ -21,7 +22,7 @@ export async function openLine(imap: Imap, signal: AbortSignal, options: { silen
       ...to, ...(to.secure ? {} : { doSTARTTLS: true }), auth: { user: imap.user, pass: imap.password }, qresync: true, disableAutoIdle: true, disableCompression: true, disableIMAP4rev2: true,
       clientInfo: { name: 'Deft Email', version: false, os: false, vendor: false, 'support-url': false }, connectionTimeout: 20_000, greetingTimeout: 20_000,
       socketTimeout: options.silenceMs ?? imap.silenceMs ?? 120_000, maxLiteralSize: 256 * 1024 * 1024, maxResponseSize: 260 * 1024 * 1024, ...(options.renewMs ? { maxIdleTime: options.renewMs } : {}),
-      logger: { debug() {}, info() {}, warn: (entry: { err?: object }) => { if (entry?.err) refusals.set(line, entry.err); }, error() {}, isLevelEnabled: (level: string) => level === 'warn' } as never,
+      logger: { debug() {}, info() {}, warn: (entry: { err?: No; dropped?: string[] }) => { if (entry?.err) refusals.set(line, entry.err); else if (entry?.dropped) refusals.set(line, { dropped: entry.dropped }); }, error() {}, isLevelEnabled: (level: string) => level === 'warn' } as never,
     });
     line.on('error', () => {}); // the work that was running is told, that is enough
     try {
@@ -109,12 +110,21 @@ async function untilStopped<T>(line: ImapFlow, signal: AbortSignal, work: Promis
   try { return await Promise.race([work, stop]); } finally { signal.removeEventListener('abort', stopped); work.catch(() => {}); }
 }
 
-/** The library says `false` both when the server said no and when the line broke. This tells them apart. */
-export function sure<T>(line: ImapFlow, answer: T | false | undefined): T {
+/**
+ * Does one thing on a line. The library says `false` when the server said no, when the line broke, and when it did not even ask, because the folder does not keep such a mark.
+ * This tells them apart. A no goes through our words, so a server that is only busy is a SlowDown.
+ */
+export async function sure<T>(line: ImapFlow, work: () => Promise<T | false | undefined>): Promise<T> {
+  refusals.delete(line); // what was said to something else before
+  const answer = await work();
   if (answer !== false && answer !== undefined) return answer;
   const said = refusals.get(line);
-  if (!alive(line) || (said?.responseStatus !== 'NO' && said?.responseStatus !== 'BAD')) throw Object.assign(new Error('the line broke'), { code: 'NoConnection' });
-  throw refused(said.responseText);
+  if (!alive(line) || (said && !said.dropped && said.responseStatus !== 'NO' && said.responseStatus !== 'BAD')) throw Object.assign(new Error('the line broke'), { code: 'NoConnection' });
+  if (said?.dropped) throw new Trouble('refused', `This folder does not keep ${said.dropped.includes('\\Flagged') ? 'stars' : 'this mark'}.`, 'Move the mail to another folder, or leave it as it is.');
+  if (!said) throw refused(undefined);
+  // Not every command names the code of its no.
+  const code = (said.response as { attributes?: { section?: { value?: unknown }[] }[] } | undefined)?.attributes?.[0]?.section?.[0]?.value;
+  throw inWords(typeof code === 'string' ? { ...said, serverResponseCode: code } : said, 'imap', '');
 }
 
 /** A folder that does not open. `certain`: it is not there, or not for us. Otherwise it may open the next time. */
@@ -140,6 +150,6 @@ export async function openBox(line: ImapFlow, path: string, how: { write?: boole
   if (!box) throw Object.assign(new Error('the line broke'), { code: 'NoConnection' });
   if (how.write && box.readOnly) throw new Trouble('read-only', 'Your mail server lets us only read this folder.', 'Change it on the site of your mail provider.');
   // A few servers do not name the next number. Then it is one above the highest.
-  const uidNext = box.uidNext ?? (box.exists ? (sure(line, await line.search({ all: true }, { uid: true })).at(-1) ?? 0) + 1 : 1);
+  const uidNext = box.uidNext ?? (box.exists ? ((await sure(line, () => line.search({ all: true }, { uid: true }))).at(-1) ?? 0) + 1 : 1);
   return { exists: box.exists ?? 0, uidNext, highestModseq: box.highestModseq, noModseq: box.noModseq, readOnly: box.readOnly, validity: String(box.uidValidity ?? 0) };
 }

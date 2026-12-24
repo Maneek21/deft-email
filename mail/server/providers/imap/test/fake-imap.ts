@@ -14,6 +14,10 @@ export type FakeImap = {
   port: number; letters: Letter[]; folders: Map<string, Folder>; heard: string[]; live: number; most: number;
   /** Answer `true` when the command was dealt with. */
   script: ((heard: Heard) => boolean | void) | null; greeting: string | null; login: string | null; slowMs: number; labelsHidden: boolean;
+  /** A mail that cannot be given: `no` gives the others and then refuses, as Gmail does. `stop` refuses at once and gives nothing after it. `silent` leaves it out. `what` is the list of things asked for. */
+  sick: ((letter: Letter, what: string) => 'no' | 'stop' | 'silent' | null) | null;
+  /** The marks a folder keeps. */
+  flags: string;
   add(raw: Buffer, more?: Partial<Pick<Letter, 'area' | 'at' | 'thread'>> & { labels?: string[]; flags?: string[] }): Letter;
   relabel(letter: Letter, change: () => void): void; uid(path: string, letter: Letter): number | undefined; renew(path: string): void; cutAll(): void; close(): Promise<void>;
 };
@@ -64,7 +68,7 @@ export async function fakeImap(labels: string[] = []): Promise<FakeImap> {
     }
   };
   const it: FakeImap = {
-    port: 0, letters, folders, heard: [], live: 0, most: 0, script: null, greeting: null, login: null, slowMs: 0, labelsHidden: false,
+    port: 0, letters, folders, heard: [], live: 0, most: 0, script: null, greeting: null, login: null, slowMs: 0, labelsHidden: false, sick: null, flags: '\\Answered \\Flagged \\Draft \\Deleted \\Seen \\*',
     add(raw, more = {}) {
       const letter: Letter = { id: String(1700000000000000 + ++ids), thread: more.thread ?? String(1700000000000000 + ids), labels: new Set(more.labels ?? ['\\Inbox']), flags: new Set(more.flags), raw, at: more.at ?? new Date(), area: more.area ?? 'all', modseq: ++modseq };
       letters.push(letter);
@@ -89,9 +93,9 @@ export async function fakeImap(labels: string[] = []): Promise<FakeImap> {
         const key = keys[i]!, next = () => String(keys[++i]);
         if (Array.isArray(key)) { if (!match(key, uid, one)) return false; continue; }
         const up = key.toUpperCase(), text = one.raw.toString('utf8').toLowerCase();
-        const ok = up === 'ALL' || (up === 'UID' ? inSet(next(), uid, top()) : up === 'UNSEEN' ? !one.flags.has('\\Seen') : up === 'FLAGGED' ? one.flags.has('\\Flagged') : up === 'DELETED' ? one.flags.has('\\Deleted')
+        const ok = up === 'ALL' || (up === 'UID' ? inSet(next(), uid, top()) : up === 'UNSEEN' ? !one.flags.has('\\Seen') : up === 'SEEN' ? one.flags.has('\\Seen') : up === 'UNDELETED' ? !one.flags.has('\\Deleted') : up === 'FLAGGED' ? one.flags.has('\\Flagged') : up === 'DELETED' ? one.flags.has('\\Deleted')
           : up === 'SINCE' ? one.at.getTime() >= Date.parse(`${next()} 00:00 UTC`) : up === 'X-GM-MSGID' ? one.id === next()
-            : up === 'X-GM-RAW' ? ((raw) => raw === 'in:draft' ? one.labels.has('\\Draft') : raw.split(' ').every((word) => word.startsWith('label:') ? one.labels.has(word.slice(6)) : text.includes(word.toLowerCase())))(next())
+            : up === 'X-GM-RAW' ? ((raw) => raw === 'in:draft' ? one.labels.has('\\Draft') : raw === 'in:inbox' ? one.labels.has('\\Inbox') : raw === 'in:sent' ? one.labels.has('\\Sent') : raw.split(' ').every((word) => word.startsWith('label:') ? one.labels.has(word.slice(6)) : text.includes(word.toLowerCase())))(next())
               : up === 'HEADER' ? ((name) => header(one.raw, name).includes(next()))(next()) : up === 'CHARSET' ? (next(), true) : (() => { throw new Error(`search ${up}`); })());
         if (!ok) return false;
       }
@@ -113,7 +117,7 @@ export async function fakeImap(labels: string[] = []): Promise<FakeImap> {
         open = folders.get(path()) ?? null;
         openPath = path();
         if (!open) return no('[NONEXISTENT] Unknown Mailbox');
-        say('* FLAGS (\\Answered \\Flagged \\Draft \\Deleted \\Seen)'); say('* OK [PERMANENTFLAGS (\\Answered \\Flagged \\Draft \\Deleted \\Seen \\*)] ok');
+        say('* FLAGS (\\Answered \\Flagged \\Draft \\Deleted \\Seen)'); say(`* OK [PERMANENTFLAGS (${it.flags})] ok`);
         say(`* ${open.uids.size} EXISTS`); say(`* OK [UIDVALIDITY ${open.validity}] ok`); say(`* OK [UIDNEXT ${open.next}] ok`); say(`* OK [HIGHESTMODSEQ ${modseq}] ok`);
         ok(`[READ-${name === 'SELECT' ? 'WRITE' : 'ONLY'}] open`);
       } else if (name === 'CREATE') { if (folders.has(path())) no('[ALREADYEXISTS] Duplicate folder name'); else { folder(path()); ok(); } } else if (name === 'RENAME') {
@@ -133,8 +137,11 @@ export async function fakeImap(labels: string[] = []): Promise<FakeImap> {
         const set = String(words[0]), some = rows.filter(([uid]) => inSet(set, uid, top()));
         if (verb === 'FETCH') {
           const items = heard.line, since = Number(/CHANGEDSINCE (\d+)/.exec(items)?.[1] ?? -1);
+          let refused = false;
           for (const [uid, one] of some) {
             if (one.modseq <= since) continue;
+            const how = it.sick?.(one, items) ?? null;
+            if (how) { refused ||= how !== 'silent'; if (how === 'stop') break; continue; }
             const parts = [`UID ${uid}`, `MODSEQ (${one.modseq})`, `X-GM-MSGID ${one.id}`];
             if (/\bFLAGS\b/.test(items)) parts.push(`FLAGS (${[...one.flags].join(' ')})`);
             if (items.includes('INTERNALDATE')) parts.push(`INTERNALDATE "${day(one.at)}"`);
@@ -149,7 +156,7 @@ export async function fakeImap(labels: string[] = []): Promise<FakeImap> {
             if (fields) literal(`HEADER.FIELDS (${fields[1]})`, `${fields[1]!.split(' ').map((field) => field.replace(/"/g, '')).filter((field) => header(one.raw, field)).map((field) => `${field}: ${header(one.raw, field)}\r\n`).join('')}\r\n`);
             say(`* ${rows.findIndex(([n]) => n === uid) + 1} FETCH (${parts.join(' ')})`);
           }
-          ok();
+          if (refused) no('Some messages could not be FETCHed (Failure)'); else ok();
         } else if (verb === 'STORE') {
           const [, how, given] = words as [string, string, Word], gmail = how.includes('X-GM-LABELS'), list = ([given].flat() as string[]).map((one) => gmail ? dec(one) : one);
           for (const [, one] of some) {
