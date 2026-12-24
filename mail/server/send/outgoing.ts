@@ -33,11 +33,17 @@ export const MANY = 50;
 /** A mail that waits for its line is tried again quietly at first. After this long the person is told. */
 export const QUIETLY = 2 * MINUTE;
 export const MAY_HAVE_GONE = 'This may have gone out already. Look in Sent before you send it.';
+/** Said on a draft whose mail was found in Sent, and on a mail of which nobody knows which of its people have it. */
+export const LIES_IN_SENT = 'This has gone out already: it lies in Sent. Sending it again sends a second one.';
+export const NOT_TO_WHOM = 'This has gone out: it lies in Sent. Whether each of its people got it, nobody can say.';
+const warning = (row: Pick<OutgoingRow, 'text'>) => (row.text === NOT_TO_WHOM ? LIES_IN_SENT : MAY_HAVE_GONE);
 
 export const outgoingTables = `
 -- The database itself promises that the people a mail was refused for are offered again only once.
 CREATE UNIQUE INDEX outgoing_again_once ON outgoing (again_of) WHERE again_of IS NOT NULL;
 CREATE INDEX outgoing_answers ON outgoing (answers) WHERE answers IS NOT NULL;
+-- Mail that left while the server stopped, or whose sender broke: what was said about single people is lost. That it lies in Sent then says only that it went, and not to whom.
+CREATE TABLE unheard (outgoing TEXT PRIMARY KEY REFERENCES outgoing ON DELETE CASCADE) WITHOUT ROWID, STRICT;
 -- The smallest mail that the server of a mailbox called too big.
 CREATE TABLE too_big (mailbox TEXT PRIMARY KEY REFERENCES mailboxes ON DELETE CASCADE, bytes INTEGER NOT NULL) WITHOUT ROWID, STRICT;`;
 
@@ -199,7 +205,7 @@ function without(draft: Parameters<typeof bodyOf>[0], some: { email: string }[])
 }
 
 export function takeBack(deps: Deps, id: string): Draft {
-  const row = outgoingRow(deps, id)!, draft = close(deps, id, ['held', 'scheduled', 'queued', 'on-hold', 'refused'], row.hold === 'restored' ? MAY_HAVE_GONE : null);
+  const row = outgoingRow(deps, id)!, draft = close(deps, id, ['held', 'scheduled', 'queued', 'on-hold', 'refused'], row.hold === 'restored' ? warning(row) : null);
   if (!draft) throw new Refusal(409, 'too-late', 'It is too late, this mail is on its way.', 'Write to the person if something was wrong.');
   return draft;
 }
@@ -208,7 +214,7 @@ export async function settle(deps: Deps, who: Who, id: string, { say, key }: z.o
   const { db, now } = deps.store, row = outgoingRow(deps, id)!, no = () => new Refusal(409, 'not-allowed', 'That does not fit how this mail stands now.', 'Look at it again.');
   if (say === 'send-again') return { outgoing: await sendAgain(deps, who, row, key, no) };
   if (say === 'back-to-draft') {
-    const draft = close(deps, id, ['unsure', 'on-hold'], row.state === 'unsure' || row.hold === 'restored' ? MAY_HAVE_GONE : null);
+    const draft = close(deps, id, ['unsure', 'on-hold'], row.state === 'unsure' || row.hold === 'restored' ? warning(row) : null);
     if (!draft) throw no();
     return { draft };
   }

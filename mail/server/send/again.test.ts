@@ -10,7 +10,7 @@ import { readMail } from '../content/index.ts';
 import { SlowDown } from '../providers/provider.ts';
 import { restore } from '../store/restore.ts';
 import { GRACE } from './dispatch.ts';
-import { LIES_IN_SENT } from './look.ts';
+import { LIES_IN_SENT, NOT_TO_WHOM } from './outgoing.ts';
 import { newest, quiet, start, type It } from './test/start.ts';
 
 let it: It;
@@ -102,6 +102,17 @@ describe('nobody is sure', () => {
     it.go(60_000);
     expect(await it.state(id, 'partly')).toMatchObject({ copy: 'filed', text: null, people: [{ is: 'refused' }, { email: 'ines@northwind.example', is: 'accepted' }] });
     expect(went().length).toBe(1);
+  });
+  test('the server stopped in the middle: found in Sent it went, but only of one person alone it is known who has it', async () => {
+    it = await start('labels');
+    const [one, two] = [(await it.send(await it.draft())).body, (await it.send(await it.draft({ to: people('ines', 'bea') }))).body];
+    for (const { id } of [one, two]) { it.one.store.db.prepare("UPDATE outgoing SET state = 'sending', started_at = 1 WHERE id = ?").run(id); it.box.deliver({ place: 'sent', messageId: `${id}@studio.example`, headers: { 'X-Deft-Mail-Operation': id } }); }
+    await it.one.restart();
+    await until(() => it.row(one.id).state === 'accepted' && it.row(two.id).text === NOT_TO_WHOM);
+    const maya = it.one.page(it.maya.session);
+    maya.server = it.maya.server;
+    expect((await maya.ask('outgoing')).body.outgoing.find((mail: Outgoing) => mail.id === two.id)).toMatchObject({ state: 'unsure', people: [{ is: 'unsure' }, { is: 'unsure' }], fix: 'Ask them if it matters. Then say that it was sent.' });
+    expect((await it.settle(two.id, 'back-to-draft', undefined, maya)).body.draft.mayHaveGone).toBe(LIES_IN_SENT);
   });
   test('one that does not lie there stays as unsure as it was, however often it is looked for', async () => {
     it = await start();

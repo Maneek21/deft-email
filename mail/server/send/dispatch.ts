@@ -56,8 +56,10 @@ export function start(deps: Deps): () => Promise<void> {
   look();
   return async () => {
     over = true; clearTimeout(timer); clearInterval(tidying); inside.off('outgoing', look).off('allowed', allowed);
-    const grace = setTimeout(() => leaving.abort(new Error('stopped')), GRACE.ms);
-    await Promise.all([...busy.values(), stopLooking()]);
+    let grace: NodeJS.Timeout | undefined;
+    // A line that does not even end when it is cut keeps nobody waiting. That mail is unsure at the next start.
+    const enough = new Promise<void>((done) => { grace = setTimeout(() => { leaving.abort(new Error('stopped')); grace = setTimeout(done, 2 * SECOND); }, GRACE.ms); });
+    await Promise.race([Promise.all([...busy.values(), stopLooking()]), enough]);
     clearTimeout(grace);
   };
 }
@@ -104,18 +106,19 @@ async function dispatch(deps: Deps, row: OutgoingRow, signal: AbortSignal, pause
   if (db.prepare("UPDATE outgoing SET state = 'sending', started_at = ?, tries = tries + 1, next_at = NULL, text = NULL, fix = NULL WHERE id = ? AND closed_at IS NULL AND state IN ('held', 'scheduled', 'queued') AND goes_at <= ?").run(now(), row.id, now()).changes === 0) return;
   // Nothing may stand between the word and the mail. When the pages can not be told now, they hear the answer.
   try { tellOutgoing(deps, row.id); } catch { /* As said. */ }
-  let result: SendResult, waitMs = 0;
+  let result: SendResult, waitMs = 0, heard = true;
   try { result = await provider.send(mail, signal); }
   catch (error) {
     // Both are said at the door, before anything leaves. Whatever else is thrown says nothing about the mail.
     if (error instanceof SlowDown) waitMs = error.waitMs;
+    heard = false;
     result = error instanceof SignedOut ? { is: 'nothing-went', code: 'signed-out', text: error.text, fix: error.fix, later: false }
       : error instanceof SlowDown ? { is: 'nothing-went', code: 'slow-down', text: 'Your mail provider asks us to wait.', fix: 'It is tried again by itself.', later: true }
         : { is: 'answered', ref: null, people: mail.to.map((email) => ({ email, is: 'unsure', text: null })) };
   }
   // What was answered is only known here. When the disk has no room for it, it is written as soon as there is some.
   for (;;) {
-    try { write(deps, row.id, provider, result, mail.wire.length, waitMs); return; }
+    try { write(deps, row.id, provider, result, { size: mail.wire.length, waitMs, heard }); return; }
     catch (error) {
       if (outgoingRow(deps, row.id)?.state !== 'sending') throw error;
       deps.log(`send: an answer could not be written down: ${(error as { code?: string }).code ?? (error as Error).name}`);
@@ -126,7 +129,7 @@ async function dispatch(deps: Deps, row: OutgoingRow, signal: AbortSignal, pause
 }
 
 /** Writes down what the provider said, all of it at once. */
-function write(deps: Deps, id: string, provider: MailProvider, result: SendResult, size: number, waitMs: number): void {
+function write(deps: Deps, id: string, provider: MailProvider, result: SendResult, { size, waitMs, heard }: { size: number; waitMs: number; heard: boolean }): void {
   const { db, now } = deps.store, { tries, mailbox } = outgoingRow(deps, id)!;
   if (result.is === 'nothing-went') {
     if (result.code === 'too-big') db.prepare('INSERT INTO too_big VALUES (?, ?) ON CONFLICT DO UPDATE SET bytes = min(bytes, excluded.bytes)').run(mailbox, size);
@@ -141,6 +144,7 @@ function write(deps: Deps, id: string, provider: MailProvider, result: SendResul
   if (state === 'refused') return refuse(deps, id, people.find((one) => one.text)?.text ?? 'The mail server did not take it.', 'Correct it, then send it again.', ['sending'], note);
   db.transaction(() => {
     note();
+    if (!heard) db.prepare('INSERT OR IGNORE INTO unheard VALUES (?)').run(id);
     db.prepare("UPDATE outgoing SET state = ?, settled_at = ?, tries = 0, copy = ?, copy_ref = ?, text = ?, fix = ? WHERE id = ? AND state = 'sending'").run(state, now(), state !== 'unsure' && provider.filesSent ? 'filed' : 'waiting', result.ref,
       state === 'unsure' ? 'The line was cut while it went out.' : null, state === 'unsure' ? SAY : null, id);
   }).immediate();
@@ -167,6 +171,7 @@ function unsure(deps: Deps, id: string, text: string): void {
   const { db, now } = deps.store;
   db.transaction(() => {
     db.prepare("UPDATE outgoing_people SET state = 'unsure' WHERE outgoing = ? AND state = 'waiting'").run(id);
+    db.prepare('INSERT OR IGNORE INTO unheard VALUES (?)').run(id);
     db.prepare("UPDATE outgoing SET state = 'unsure', settled_at = ?, text = ?, fix = ? WHERE id = ? AND state = 'sending'").run(now(), text, SAY, id);
   }).immediate();
   tellOutgoing(deps, id);
