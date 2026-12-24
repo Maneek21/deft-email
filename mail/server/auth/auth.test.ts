@@ -151,7 +151,8 @@ describe('Deft is asked again', () => {
     expect(await stream.next()).toMatchObject({ event: { is: 'signed-out', why: 'ended' } });
     expect((await maya.ask('me')).body.error).toMatchObject({ code: 'sign-in-again', text: expect.stringContaining('scheduled mail wait') as string });
     expect(await code(one.deps.auth.check(person, 'work'))).toBe('sign-in-again');
-    await one.signIn('u_maya');
+    // With the old session still in the header, as a page does it.
+    await one.signIn('u_maya', maya);
     expect((await other.ask('me')).status).toBe(200);
   });
 });

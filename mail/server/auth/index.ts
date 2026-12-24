@@ -293,6 +293,8 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
       const route = api[name] as { method: string; open?: boolean; agent?: AgentRight };
       const token = /^Bearer ([A-Za-z0-9_-]{20,200})$/.exec(request.headers.get('authorization') ?? '')?.[1];
       if (!token) { if (route.open) return null; throw signIn(); }
+      // Somebody whose session has ended signs in again with the old one still in the header.
+      if (route.open) try { const who = bySession(hash(token)); await check(who.person.id, 'work'); return who; } catch (error) { if (error instanceof Refusal && error.status === 401) return null; throw error; }
       const need: Need = route.method === 'GET' || READS.has(name) ? 'read' : 'work';
       if (token.startsWith('ea_')) {
         const who = byKey(token);
