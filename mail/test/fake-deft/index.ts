@@ -1,0 +1,324 @@
+/**
+ * A small Deft for tests and `npm run dev`: sign-in, refresh, removal of a person, being unreachable, and the tools this server calls.
+ * Names, arguments, answers, refusals and page headers follow Deft's own code (apps/api and apps/web/next.config.ts). It holds made-up people only.
+ */
+import { createHash, randomUUID } from 'node:crypto';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { serve } from '@hono/node-server';
+import { Hono, type Context } from 'hono';
+
+export type DeftUser = { id: string; workspace: string; name: string; email: string; role: 'owner' | 'admin' | 'member' | 'guest'; active: boolean; agent?: boolean };
+export const PEOPLE: DeftUser[] = [
+  { id: 'u_maya', workspace: 'w_studio', name: 'Maya Lindqvist', email: 'maya@studio.example', role: 'member', active: true },
+  { id: 'u_jonas', workspace: 'w_studio', name: 'Jonas Weber', email: 'jonas@studio.example', role: 'member', active: true },
+  { id: 'u_hanne', workspace: 'w_studio', name: 'Hanne Vik', email: 'hanne@studio.example', role: 'owner', active: true },
+  { id: 'u_gil', workspace: 'w_studio', name: 'Gil Sousa', email: 'gil@outside.example', role: 'guest', active: true },
+  { id: 'u_defty', workspace: 'w_studio', name: 'Defty', email: 'defty@studio.example', role: 'member', active: true, agent: true },
+  { id: 'u_priya', workspace: 'w_harbour', name: 'Priya Nair', email: 'priya@harbour.example', role: 'owner', active: true },
+];
+export const WORKSPACES: Record<string, string> = { w_studio: 'Studio', w_harbour: 'Harbour' };
+const PROJECTS = [{ id: 'pr_site', workspace: 'w_studio', name: 'Website', prefix: 'WEB' }, { id: 'pr_print', workspace: 'w_studio', name: 'Print room', prefix: 'PRT' }, { id: 'pr_dock', workspace: 'w_harbour', name: 'Dock', prefix: 'DCK' }];
+const READ = ['read:workspace', 'read:wiki', 'read:tasks', 'read:messages', 'read:calendar', 'read:modules'];
+const KNOWN = new Set([...READ, 'write:tasks', 'write:messages', 'write:wiki', 'write:calendar', 'write:modules', 'write:workspace', 'approve:actions', 'read:apps', 'invoke:apps', 'read:app-runs', 'offline_access']);
+
+type Grant = { id: string; user: DeftUser; client: string; scopes: string[]; resource: string; revoked: boolean };
+type Page = { id: string; workspace: string; slug: string; title: string; content: string; scope: string; user: string; version: number };
+type Ticket = { id: string; token: string; user: DeftUser; args: Record<string, unknown>; state: 'pending' | 'uploaded' | 'finalized'; bytes: Uint8Array; file: Record<string, unknown> | null };
+export type FakeDeft = Awaited<ReturnType<typeof startFakeDeft>>;
+
+const sha = (text: string, as: 'hex' | 'base64url' = 'hex') => createHash('sha256').update(text).digest(as);
+const text = (value: unknown, isError = false) => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) }], isError });
+const slugify = (value: string) => value.toLowerCase().replace(/[^a-z0-9\s-]/g, '').trim().replace(/\s+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
+
+export async function startFakeDeft(options: { port?: number; now?: () => number; emailUrl?: string } = {}) {
+  const now = options.now ?? Date.now;
+  const people = PEOPLE.map((one) => ({ ...one }));
+  const clients = new Map<string, { redirects: string[]; scope: string | null }>();
+  const codes = new Map<string, { user: DeftUser; client: string; redirect: string; challenge: string; scopes: string[]; resource: string; until: number; used: boolean }>();
+  const access = new Map<string, { grant: Grant; until: number; revoked: boolean }>(), refresh = new Map<string, { grant: Grant; until: number; revoked: boolean }>();
+  const grants: Grant[] = [], tasks: Record<string, unknown>[] = [], pages: Page[] = [], documents: Record<string, unknown>[] = [], events: Record<string, unknown>[] = [], receipts = new Map<string, unknown>();
+  /** People who have a drive of their own. As in Deft it is made with their first document, and before that there is none to put a file in. */
+  const drives = new Set(['u_jonas', 'u_hanne']);
+  const tickets = new Map<string, Ticket>(), files: { name: string; bytes: Uint8Array; user: string }[] = [];
+  /** Every call that reached it, with the person. */
+  const calls: { what: string; user: string | null; args?: Record<string, unknown> }[] = [];
+  /** How it misbehaves. */
+  const behaviour = {
+    /** The next refresh is done and its answer is lost. */
+    loseRefreshAnswer: false,
+    /** The next tool call is done and its answer is lost. */
+    loseToolAnswer: false,
+    /** Everything is answered with 429 or 503. */
+    status: null as 429 | 503 | null,
+    /** Each answer takes this long. */
+    slowMs: 0,
+  };
+  let url = '';
+  const resource = () => `${url}/api/mcp/v1`;
+  const oauthError = (c: Context, status: 400 | 401, error: string, error_description: string) => c.json({ error, error_description }, status);
+  const refuse = (c: Context, status: 400 | 401 | 403, code: string, message: string) => c.json({ error: { code, message } }, status);
+
+  const app = new Hono();
+  app.use('*', async (c, next) => {
+    if (behaviour.slowMs) await new Promise((done) => setTimeout(done, behaviour.slowMs));
+    if (behaviour.status) return c.json({ error: { code: behaviour.status === 429 ? 'rate_limited' : 'unavailable', message: 'Try again shortly.' } }, behaviour.status);
+    await next();
+  });
+
+  // ── Pages, with the headers of Deft's pages ───────────────────
+  const page = (c: Context, body: string) => {
+    const headers: Record<string, string> = {
+      'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'Permissions-Policy': 'camera=(self), microphone=(self), geolocation=()',
+      'Content-Security-Policy': ["default-src 'self'", "script-src 'self' 'unsafe-inline' 'unsafe-eval'", "worker-src 'self' blob:", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob: https:", "font-src 'self' data:",
+        `connect-src 'self' ${url} ${url.replace(/^http/, 'ws')}`, "media-src 'self' blob:", "frame-ancestors 'none'", "form-action 'self'", "base-uri 'self'"].join('; '),
+      'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+      // Only the page where a person agrees keeps the link to the window that opened it.
+      'Cross-Origin-Opener-Policy': c.req.path === '/oauth/authorize' || (c.req.path === '/login' && c.req.query('from') === 'oauth') ? 'unsafe-none' : 'same-origin',
+      'Origin-Agent-Cluster': '?1', 'Cross-Origin-Resource-Policy': 'same-origin', 'X-DNS-Prefetch-Control': 'off',
+    };
+    for (const [name, value] of Object.entries(headers)) c.header(name, value);
+    return c.html(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Made-up Deft</title><style>body{font:16px system-ui;max-width:32rem;margin:4rem auto;padding:0 1rem}button{display:block;width:100%;margin:.5rem 0;padding:.75rem;text-align:left}</style>${body}`);
+  };
+  app.get('/', (c) => page(c, `<h1>Made-up Deft</h1><p>This is a small Deft for trying Email. Nothing here is real.</p>${options.emailUrl ? `<p><a href="${options.emailUrl}">Open Email</a></p>` : ''}`));
+  app.get('/oauth/authorize', (c) => {
+    const client = clients.get(c.req.query('client_id') ?? '');
+    if (!client || !client.redirects.includes(c.req.query('redirect_uri') ?? '')) return page(c, '<h1>This app is not known here</h1>');
+    return page(c, `<h1>Email wants to connect</h1><p>It asks for: ${(c.req.query('scope') ?? '').replace(/[^a-z:_ ]/g, '')}</p><p>Who are you?</p>
+      ${people.filter((one) => one.active && !one.agent).map((one) => `<button data-as="${one.id}">Allow as ${one.name} (${one.role}, ${WORKSPACES[one.workspace]})</button>`).join('')}<p id="say"></p>
+      <script>for (const button of document.querySelectorAll('button')) button.onclick = async () => {
+        const answer = await fetch('/api/oauth/authorize', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...Object.fromEntries(new URLSearchParams(location.search)), as: button.dataset.as }) });
+        const body = await answer.json(); if (body.redirect_to) location.href = body.redirect_to; else document.getElementById('say').textContent = body.error_description || 'It did not work.';
+      };</script>`);
+  });
+
+  // ── OAuth, as apps/api/src/routes/oauth-mcp.ts ────────────────
+  const safeRedirect = (uri: string) => { try { const one = new URL(uri); return !uri.includes('#') && !one.username && (one.protocol === 'https:' || (one.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(one.hostname))); } catch { return false; } };
+  app.post('/oauth/register', async (c) => {
+    const body = await c.req.json() as { redirect_uris?: string[]; scope?: string; client_name?: string; client_uri?: string };
+    calls.push({ what: 'register', user: null });
+    if (!body.redirect_uris?.length || (body.client_uri && !body.client_uri.startsWith('https:'))) return oauthError(c, 400, 'invalid_client_metadata', 'Invalid client metadata');
+    if (!body.redirect_uris.every(safeRedirect)) return oauthError(c, 400, 'invalid_redirect_uri', 'Redirect URIs must use https, or http on localhost, 127.0.0.1 or [::1], with no user name or fragment');
+    const client_id = `deft_dcr_${randomUUID()}`;
+    clients.set(client_id, { redirects: body.redirect_uris, scope: body.scope?.trim() || null });
+    return c.json({ client_id, client_name: body.client_name, redirect_uris: body.redirect_uris, grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none', scope: body.scope }, 201);
+  });
+  /** What the page above does when a person presses a button. `as` is the person: real Deft takes them from its own sign-in. */
+  app.post('/api/oauth/authorize', async (c) => {
+    const body = await c.req.json() as Record<string, string | undefined>;
+    const client = clients.get(body.client_id ?? ''), user = people.find((one) => one.id === body.as && one.active);
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    if (body.response_type !== 'code') return oauthError(c, 400, 'unsupported_response_type', 'Only response_type=code is supported');
+    if (body.code_challenge_method !== 'S256' || !body.code_challenge) return oauthError(c, 400, 'invalid_request', 'PKCE S256 code_challenge is required');
+    if (!client) return oauthError(c, 400, 'invalid_client', 'Unknown OAuth client');
+    if (!client.redirects.includes(body.redirect_uri ?? '')) return oauthError(c, 400, 'invalid_redirect_uri', 'redirect_uri is not registered for this client');
+    if (body.resource && body.resource !== resource()) return oauthError(c, 400, 'invalid_target', 'resource does not match this Deft MCP server');
+    const asked = (body.scope ?? client.scope ?? '').split(/\s+/).filter((scope) => KNOWN.has(scope)), scopes = asked.length ? asked : [...READ];
+    if (client.scope && scopes.some((scope) => !client.scope!.split(' ').includes(scope))) return oauthError(c, 400, 'invalid_scope', 'Requested scope exceeds this client registration');
+    const code = `deft_oac_${sha(randomUUID(), 'base64url')}`;
+    codes.set(sha(code), { user, client: body.client_id!, redirect: body.redirect_uri!, challenge: body.code_challenge, scopes, resource: resource(), until: now() + 5 * 60_000, used: false });
+    const back = new URL(body.redirect_uri!);
+    back.searchParams.set('code', code);
+    back.searchParams.set('iss', url);
+    if (body.state) back.searchParams.set('state', body.state);
+    return c.json({ redirect_to: back.toString() });
+  });
+  const issue = (grant: Grant) => {
+    const a = `deft_oat_${sha(randomUUID(), 'base64url')}`, r = `deft_ort_${sha(randomUUID(), 'base64url')}`;
+    access.set(sha(a), { grant, until: now() + 3_600_000, revoked: false });
+    refresh.set(sha(r), { grant, until: now() + 30 * 86_400_000, revoked: false });
+    return { access_token: a, token_type: 'Bearer', expires_in: 3600, refresh_token: r, scope: grant.scopes.join(' ') };
+  };
+  app.post('/oauth/token', async (c) => {
+    const body = await c.req.json() as Record<string, string>;
+    if (body.grant_type === 'authorization_code') {
+      const row = codes.get(sha(body.code ?? ''));
+      const bad = !row ? 'Invalid authorization code' : row.used ? 'Authorization code already used' : row.until < now() ? 'Authorization code expired' : row.client !== body.client_id ? 'client_id mismatch'
+        : row.redirect !== body.redirect_uri ? 'redirect_uri mismatch' : row.challenge !== sha(body.code_verifier ?? '', 'base64url') ? 'PKCE verification failed' : null;
+      calls.push({ what: 'token', user: row?.user.id ?? null });
+      if (bad) return oauthError(c, 400, 'invalid_grant', bad);
+      if (body.resource && body.resource !== row!.resource) return oauthError(c, 400, 'invalid_target', 'resource mismatch');
+      row!.used = true;
+      const grant: Grant = { id: randomUUID(), user: row!.user, client: row!.client, scopes: row!.scopes, resource: row!.resource, revoked: false };
+      grants.push(grant);
+      return c.json(issue(grant));
+    }
+    const row = refresh.get(sha(body.refresh_token ?? ''));
+    calls.push({ what: 'refresh', user: row?.grant.user.id ?? null });
+    const bad = !row || row.revoked ? 'Invalid refresh token' : row.until < now() ? 'Refresh token expired' : row.grant.revoked ? 'OAuth grant revoked' : row.grant.client !== body.client_id ? 'client_id mismatch' : null;
+    if (bad) return oauthError(c, 400, 'invalid_grant', bad);
+    row!.revoked = true;
+    const answer = issue(row!.grant);
+    if (behaviour.loseRefreshAnswer) { behaviour.loseRefreshAnswer = false; return cut(c); }
+    return c.json(answer);
+  });
+  app.post('/oauth/revoke', async (c) => { const { token = '' } = await c.req.json() as { token?: string }; for (const row of [access.get(sha(token)), refresh.get(sha(token))]) if (row) row.revoked = true; return c.json({ ok: true }); });
+  /** The line is cut after the work was done. */
+  const cut = (c: Context): Response => { (c.env as { incoming: { socket: { destroy(): void } } }).incoming.socket.destroy(); return c.body(null); };
+
+  // ── The tools, as apps/api/src/routes/mcp-server-v1.ts ────────
+  const who = (c: Context): Grant | Response => {
+    const token = /^Bearer (.+)$/.exec(c.req.header('Authorization') ?? '')?.[1] ?? '', row = access.get(sha(token));
+    if (!row || row.revoked || row.until < now()) return refuse(c, 401, 'unauthorized', 'Invalid bearer token');
+    if (row.grant.resource !== resource()) return refuse(c, 403, 'forbidden', 'OAuth token audience does not match this MCP server');
+    if (row.grant.revoked) return refuse(c, 403, 'forbidden', 'OAuth grant revoked');
+    if (!row.grant.user.active) return refuse(c, 403, 'forbidden', 'OAuth token owner is not an active org member');
+    return row.grant;
+  };
+  app.post('/api/mcp/v1/ping', (c) => {
+    const grant = who(c);
+    calls.push({ what: 'ping', user: grant instanceof Response ? null : grant.user.id });
+    return grant instanceof Response ? grant : c.json({ ok: true, org_id: grant.user.workspace, principal_kind: 'human', user_id: grant.user.id });
+  });
+
+  type Args = Record<string, unknown>;
+  const said = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
+  const inWorkspace = (user: DeftUser) => people.filter((one) => one.workspace === user.workspace && one.active);
+  /** A guest sees no email address but their own. */
+  const shown = (user: DeftUser, one: DeftUser) => ({ id: one.id, name: one.name, email: user.role === 'guest' && one.id !== user.id ? null : one.email, role: one.role, is_agent: one.agent ?? false });
+  const once = (tool: string, grant: Grant, args: Args, work: () => ReturnType<typeof text>) => {
+    const key = said(args.idempotency_key);
+    if (!key) return work();
+    const place = JSON.stringify([grant.user.id, grant.client, tool, key.slice(0, 160)]);
+    if (!receipts.has(place)) { const result = work(); if (result.isError) return result; receipts.set(place, result); }
+    return receipts.get(place) as ReturnType<typeof text>;
+  };
+  const tools: Record<string, { scope: string; run(args: Args, grant: Grant): ReturnType<typeof text> }> = {
+    platform_context: { scope: 'read:workspace', run: (_, { user }) => text({
+      generated_at: new Date(now()).toISOString(), org: { id: user.workspace, name: WORKSPACES[user.workspace] }, user: { id: user.id, name: user.name, email: user.email, role: user.role },
+      teammates: inWorkspace(user).map((one) => shown(user, one)), active_projects: PROJECTS.filter((one) => one.workspace === user.workspace).map(({ id, name, prefix }) => ({ id, name, prefix })), teams: [], relevant_wiki_snippets: [], mcp_principal: 'human',
+    }) },
+    project_list: { scope: 'read:workspace', run: (args, { user }) => text(PROJECTS.filter((one) => one.workspace === user.workspace && one.name.toLowerCase().includes((said(args.query) ?? '').toLowerCase()))
+      .map(({ id, name, prefix }) => ({ id, name, prefix, lead_id: null, lead_name: null, is_archived: false, created_at: '2026-01-05T09:00:00.000Z', updated_at: '2026-01-05T09:00:00.000Z', open_tasks: tasks.filter((task) => task.project_id === id).length }))) },
+    member_list: { scope: 'read:workspace', run: (args, { user }) => text(inWorkspace(user).filter((one) => args.include_agents !== false || !one.agent)
+      .filter((one) => one.name.toLowerCase().includes((said(args.query) ?? '').toLowerCase())).sort((a, b) => a.name.localeCompare(b.name)).slice(0, Math.min(Math.max(1, Number(args.limit ?? 100)), 200)).map((one) => ({ ...shown(user, one), is_active: true }))) },
+    task_create: { scope: 'write:tasks', run: (args, grant) => once('task_create', grant, args, () => {
+      const title = said(args.title), project = PROJECTS.find((one) => one.workspace === grant.user.workspace && (args.project_id ? one.id === args.project_id : true));
+      if (!title) return text('task_create requires title', true);
+      if (!project) return text('task_create: no project available', true);
+      const assignee = said(args.assignee_id) ? inWorkspace(grant.user).find((one) => one.id === args.assignee_id) : undefined;
+      if (said(args.assignee_id) && !assignee) return text('task_create assignee not found', true);
+      const number = tasks.filter((task) => task.project_id === project.id).length + 1, id = randomUUID();
+      const task = { id, task_id: id, project_id: project.id, number, identifier: `${project.prefix}-${number}`, title, description: said(args.description) && `<p>${said(args.description)}</p>`, status: 'backlog', priority: said(args.priority) ?? 'p2', assignee_id: assignee?.id ?? null,
+        due_date: said(args.due_date) && new Date(said(args.due_date)!).toISOString(),
+        start_date: null, estimation: null, source_message_id: null, created_at: new Date(now()).toISOString(), parent_task_id: null, task_key: `${project.prefix}-${number}`, project_name: project.name, assignee_name: assignee?.name ?? null, assignee_email: assignee?.email ?? null, subtasks: [] };
+      tasks.push(task);
+      return text(task);
+    }) },
+    task_get: { scope: 'read:tasks', run: (args) => { const task = tasks.find((one) => one.id === args.task_id); return task ? text({ task, recent_comments: [], recent_activity: [] }) : text('task_get: task not found', true); } },
+    // As in Deft: a page with the same address, or else the same title, is overwritten.
+    wiki_upsert: { scope: 'write:wiki', run: (args, grant) => once('wiki_upsert', grant, args, () => {
+      const title = said(args.title), content = said(args.content ?? args.body), scope = ['org', 'space', 'user'].includes(String(args.scope)) ? String(args.scope) : 'org';
+      if (!title) return text('wiki_upsert requires title', true);
+      if (!content) return text('wiki_upsert requires content', true);
+      if (scope === 'org' && grant.user.role === 'guest') return text('wiki_upsert: Guests cannot write team-wide knowledge.', true);
+      const slug = said(args.slug) ? slugify(said(args.slug)!) : null;
+      const there = pages.find((one) => one.workspace === grant.user.workspace && one.scope === scope && (scope !== 'user' || one.user === grant.user.id) && (slug ? one.slug === slug : one.title.toLowerCase() === title.toLowerCase()));
+      if (there) Object.assign(there, { title, content, version: there.version + 1 });
+      let free = slug ?? (slugify(title) || 'knowledge');
+      while (!there && pages.some((one) => one.workspace === grant.user.workspace && one.slug === free)) free = `${slug ?? (slugify(title) || 'knowledge')}-${randomUUID().replace(/-/g, '').slice(0, 6)}`;
+      const one = there ?? { id: randomUUID(), workspace: grant.user.workspace, slug: free, title, content, scope, user: grant.user.id, version: 1 };
+      if (!there) pages.push(one);
+      return text({ operation: there ? 'updated' : 'created', id: one.id, slug: one.slug, title: one.title, version: one.version, url: `/knowledge?slug=${encodeURIComponent(one.slug)}` });
+    }) },
+    drive_list: { scope: 'read:workspace', run: (args, { user }) => (args.drive_id ? text({ drive: { id: args.drive_id, name: 'My drive', kind: 'personal', role: 'full' }, folder: null, folders: [], documents: [], truncated: false })
+      : text({ drives: drives.has(user.id) ? [{ id: `dr_${user.id}`, name: 'My drive', kind: 'personal', role: 'full' }] : [], truncated: false })) },
+    drive_upload_prepare: { scope: 'write:workspace', run: (args, { user }) => {
+      if (args.mode !== 'create' && args.mode !== 'new_version') return text("mode must be 'create' or 'new_version'", true);
+      if (!said(args.mime_type)) return text('mime_type is required', true);
+      if (typeof args.size_bytes !== 'number') return text('size_bytes must be an integer', true);
+      if (args.mode === 'create' && !said(args.drive_id)) return text("drive_id is required when mode is 'create'", true);
+      if (args.mode === 'create' && (args.drive_id !== `dr_${user.id}` || !drives.has(user.id))) return text('Drive not found', true);
+      if (args.mode === 'create' && !said(args.name)) return text('Give the file a name of 1 to 255 characters', true);
+      const id = randomUUID(), token = `du1.${sha(id, 'base64url')}`;
+      tickets.set(id, { id, token, user, args, state: 'pending', bytes: new Uint8Array(), file: null });
+      return text({ upload_id: id, upload_token: token, upload_url: `${url}/api/mcp-drive-upload/${id}`, method: 'PUT', headers: { 'X-Deft-Upload-Token': token, 'Content-Type': args.mime_type, 'Content-Length': String(args.size_bytes) },
+        expires_at: new Date(now() + 600_000).toISOString(), max_bytes: 52_428_800, size_bytes: args.size_bytes, mode: args.mode, auth_note: 'Upload raw binary bytes directly via HTTP PUT to upload_url with the single-use X-Deft-Upload-Token header (no web JWT required), then call drive_upload_finalize.' });
+    } },
+    drive_upload_finalize: { scope: 'write:workspace', run: (args, { user }) => {
+      const ticket = tickets.get(String(args.upload_id ?? ''));
+      if (!ticket) return text('Upload ticket not found or expired', true);
+      if (ticket.user.id !== user.id) return text('You cannot finalize an upload created by another user or workspace', true);
+      if (ticket.state === 'pending') return text('Binary payload has not been uploaded to upload_url yet', true);
+      const replay = ticket.state === 'finalized', at = new Date(now()).toISOString();
+      if (!replay) {
+        ticket.state = 'finalized';
+        ticket.file = { id: randomUUID(), drive_id: ticket.args.drive_id, folder_id: null, name: ticket.args.name, size_bytes: ticket.bytes.length, mime_type: ticket.args.mime_type, kind: 'document', version_count: 1, preview: 'none', download_only: false, created_by: user.id, created_at: at, updated_by: user.id, updated_at: at };
+        files.push({ name: String(ticket.args.name), bytes: ticket.bytes, user: user.id });
+      }
+      return text({ finalized: true, idempotent_replay: replay, mode: ticket.args.mode, upload_id: ticket.id, file: ticket.file });
+    } },
+    document_create: { scope: 'write:workspace', run: (args, grant) => once('document_create', grant, args, () => {
+      const title = said(args.title);
+      if (!title) return text({ error: 'title is required', code: 'VALIDATION_ERROR' }, true);
+      const id = randomUUID();
+      drives.add(grant.user.id);
+      documents.push({ id, title, markdown: args.markdown ?? '', drive: args.drive_id ?? `dr_${grant.user.id}`, user: grant.user.id });
+      return text({ created: true, document_id: id, title, url: `/d/${id}` });
+    }) },
+    calendar_event_create: { scope: 'write:calendar', run: (args, grant) => once('calendar_event_create', grant, args, () => {
+      const title = said(args.title), start = Date.parse(String(args.start)), end = Date.parse(String(args.end));
+      if (!title) return text('title is required', true);
+      if (!Number.isFinite(start) || !Number.isFinite(end)) return text('start must be a valid ISO date string', true);
+      if (end <= start) return text('end must be after start', true);
+      const event = { id: randomUUID(), org_id: grant.user.workspace, source: 'native', title, timestamp: new Date(start).toISOString(), metadata: { start: new Date(start).toISOString(), end: new Date(end).toISOString(), location: said(args.location), attendees: [], status: 'confirmed', allDay: args.all_day === true }, user_id: grant.user.id };
+      events.push(event);
+      return text({ created: true, when: {}, invitations: 'This tool cannot invite people, so nobody was invited.', event, url: `/calendar?event=${event.id}` });
+    }) },
+  };
+  app.post('/api/mcp/v1/tools/call', async (c) => {
+    const grant = who(c);
+    if (grant instanceof Response) return grant;
+    const { name, arguments: args = {} } = await c.req.json() as { name?: string; arguments?: Args };
+    calls.push({ what: String(name), user: grant.user.id, args });
+    const tool = tools[name ?? ''];
+    if (!tool) return c.json(text(`Unknown tool: ${name}`, true));
+    if (!grant.scopes.includes(tool.scope)) return refuse(c, 403, 'insufficient_scope', `Missing MCP scope: ${tool.scope}`);
+    const result = tool.run(args, grant);
+    if (behaviour.loseToolAnswer) { behaviour.loseToolAnswer = false; return cut(c); }
+    return c.json(result);
+  });
+  app.put('/api/mcp-drive-upload/:id', async (c) => {
+    const ticket = tickets.get(c.req.param('id')), no = (status: 400 | 401 | 404 | 409 | 415, code: string, error: string) => c.json({ error, code }, status);
+    if (!ticket) return no(404, 'UPLOAD_NOT_FOUND', 'Upload ticket not found or expired');
+    if (c.req.header('X-Deft-Upload-Token') !== ticket.token) return no(401, 'INVALID_UPLOAD_TOKEN', 'Invalid upload token');
+    if (ticket.state !== 'pending') return no(409, 'UPLOAD_ALREADY_USED', 'Upload ticket has already been used');
+    if (c.req.header('Content-Type')?.split(';')[0] !== ticket.args.mime_type) return no(415, 'MIME_TYPE_MISMATCH', 'Content-Type does not match prepared mime_type');
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    if (bytes.length !== ticket.args.size_bytes) return no(400, 'SIZE_MISMATCH', 'Content-Length does not match the prepared size_bytes');
+    ticket.bytes = bytes;
+    ticket.state = 'uploaded';
+    return c.json({ upload: { upload_id: ticket.id, received: true, size_bytes: bytes.length, content_sha256: `sha256:${createHash('sha256').update(bytes).digest('hex')}`, detected_mime_type: ticket.args.mime_type, expires_at: new Date(now() + 600_000).toISOString() } });
+  });
+
+  // ── Start, stop, and the hand of the test ─────────────────────
+  let server: Server;
+  const listen = (port: number) => new Promise<void>((done, fail) => { server = serve({ fetch: app.fetch, port, hostname: '127.0.0.1' }, () => done()) as Server; server.once('error', fail); });
+  const close = () => new Promise<void>((done) => { server.close(() => done()); server.closeAllConnections(); });
+  await listen(options.port ?? 0);
+  const port = (server!.address() as AddressInfo).port;
+  url = `http://127.0.0.1:${port}`;
+  const must = (id: string) => { const one = people.find((person) => person.id === id); if (!one) throw new Error(`no such person: ${id}`); return one; };
+  return {
+    url, people, calls, behaviour, tasks, pages, documents, events, files, grants,
+    /** The person agrees on the page of Deft. Gives the address the browser is sent back to. */
+    async agree(consent: string, as: string): Promise<URL> {
+      const answer = await fetch(`${url}/api/oauth/authorize`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...Object.fromEntries(new URL(consent).searchParams), as }) });
+      const body = await answer.json() as { redirect_to?: string; error?: string };
+      if (!body.redirect_to) throw new Error(`Deft did not agree: ${body.error}`);
+      return new URL(body.redirect_to);
+    },
+    /** The owner takes a person out of the workspace, or lets them in again. */
+    remove(id: string) { must(id).active = false; }, letIn(id: string) { must(id).active = true; },
+    /** The person disconnects Email in the settings of Deft. */
+    disconnect(id: string) {
+      for (const grant of grants) if (grant.user.id === id) grant.revoked = true;
+      for (const row of [...access.values(), ...refresh.values()]) if (row.grant.user.id === id) row.revoked = true;
+    },
+    /** The hour of every access token is over. */
+    expireAccess(id: string) { for (const row of access.values()) if (row.grant.user.id === id) row.until = 0; },
+    /** Nobody listens at its address, and back again. */
+    unreachable: close, reachable: () => listen(port),
+    stop: close,
+  };
+}
