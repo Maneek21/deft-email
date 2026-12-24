@@ -184,7 +184,8 @@ export class FakeMailbox {
         for (let at = 0; at < all.length; at += 100) yield all.slice(at, at + 100).map(({ ref, place, labels, unread, starred }) => ({ ref, place, labels, unread, starred }));
       },
       get: (refs, signal) => call('get', signal, () => refs.map((ref) => this.#find(ref)).filter((one) => one !== undefined).map((one) => this.#remote(one))),
-      raw: (ref, signal) => call('raw', signal, () => this.#must(ref).raw),
+      // The copy of a draft is given back like any other mail, as IMAP does.
+      raw: (ref, signal) => call('raw', signal, () => this.drafts.get(ref) ?? this.#must(ref).raw),
       apply: (refs, change, signal) => call('apply', signal, () => refs.map((ref): ChangeResult => {
         const one = this.#find(ref);
         if (!one) return { ref, newRef: null, ok: false, text: 'This mail is not there any more.' };
@@ -230,7 +231,7 @@ export class FakeMailbox {
   // ── Inside ────────────────────────────────────────────────────
   #newest(): Kept[] { return [...this.#mails.values()].sort((a, b) => b.at - a.at || b.key - a.key); }
   #find(ref: Ref): Kept | undefined { return [...this.#mails.values()].find((one) => one.ref === ref); }
-  #must(ref: Ref): Kept { const one = this.#find(ref); if (!one) throw new Error('this mail is not there'); return one; }
+  #must(ref: Ref): Kept { const one = this.#find(ref); if (!one) throw Object.assign(new Error('this mail is not there'), { code: 'gone' }); return one; }
   #refOf(one: Kept): Ref { const folder = one.labels[0] ?? one.place; return this.options.style === 'folders' ? `${folder}/${this.#folderLife.get(one.place) ?? 1}/${one.key}` : `mail/${this.#folderLife.get(one.place) ?? 1}/${one.key}`; }
   #remote(one: Kept): RemoteMessage {
     return { ref: one.ref, threadRef: this.options.style === 'labels' ? one.threadRef : null, place: one.place, labels: one.labels, unread: one.unread, starred: one.starred, at: one.at, raw: one.raw, headers: null, size: one.raw.length };

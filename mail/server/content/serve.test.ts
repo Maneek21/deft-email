@@ -9,6 +9,7 @@ import { filePart, routes } from './index.ts';
 import { Pictures } from './outside.ts';
 import { FORM, readForStore, type View } from './kept.ts';
 import { messageFor, readOptionsFor } from './serve.ts';
+import { keepFile } from '../store/files.ts';
 import { buildMail, messageIdFor } from './build.ts';
 import { readFile, readMail } from './read.ts';
 
@@ -218,7 +219,7 @@ test('our own mail shows how it went, and who drafted it', async () => {
 test('a file of a draft', async () => {
   const { db } = one.store, person = one.person('u_maya');
   db.prepare("INSERT INTO drafts (id, person, mailbox, key, body, revision, saved_at, started_at) VALUES ('d-8', ?, ?, 'k8', '{}', 1, 1, 1)").run(person, box.id);
-  db.prepare("INSERT INTO draft_files VALUES ('f-8', 'd-8', 'photo.png', 'image/png', ?, 0, ?)").run(png.length, png);
+  await keepFile(one.deps, png, (file) => db.prepare("INSERT INTO draft_files VALUES ('d-8', 'f-8', 'photo.png', 'image/png', ?, ?, 'mark', 1)").run(png.length, file));
   const session = db.prepare('SELECT id FROM sessions WHERE person = ? ORDER BY made_at DESC').pluck().get(person) as string;
   const who = { is: 'person' as const, person: one.deps.auth.person(person)!, session };
   const answer = await open(one.deps.auth.sign(who, { draft: 'd-8', part: filePart('f-8', 'show') }).address);

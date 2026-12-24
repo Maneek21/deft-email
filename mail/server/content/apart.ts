@@ -76,7 +76,9 @@ export function readMailApart(raw: Uint8Array, options: ReadOptions = {}): Promi
   const { own } = threads;
   return own.do('read', [raw, options]).catch(() => own.do('head', [raw, options], own.headMs)).catch(() => unreadable(null));
 }
-/** Like `readForStore`, and like the one above: it never fails. */
+/** The same for whoever must have the true words of a mail: it fails with `CannotBuild` in place of giving a line of our own. */
+export const readWholeApart = (raw: Uint8Array, options: ReadOptions = {}): Promise<ReadMail> => orSay(threads.own.do('read', [raw, options]), cannotRead);
+/** Like `readForStore`, and like `readMailApart`: it never fails. */
 export const readForStoreApart = async (remote: Pick<RemoteMessage, 'raw' | 'headers'>, options: ReadOptions = {}): Promise<KeptMail> =>
   keptOf(await readMailApart(remote.raw ?? remote.headers ?? new Uint8Array(), options), remote);
 /** Like `buildMail`. It fails with `CannotBuild` only. */

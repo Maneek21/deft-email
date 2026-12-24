@@ -4,12 +4,13 @@
  *   npm run restore -- <file>
  */
 import { copyFileSync, existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CannotStart, readConfig, type Config } from '../config.ts';
-import { masterKey, vault } from './cipher.ts';
+import { masterKey, vault, type Vault } from './cipher.ts';
 import { COPY } from './copy.ts';
 import { openFile, Unreadable, type Db } from './file.ts';
+import { bringFiles, damagedFiles, filesFolder, namedFiles } from './files.ts';
 import { mailboxFolder, newServer, openWorkspace, removeFile, workspaceKey, workspacePath } from './index.ts';
 import { lock } from './lock.ts';
 
@@ -43,6 +44,22 @@ export function settleAfterRestore(db: Db, now: number): { waiting: number; draf
   }).immediate();
 }
 
+/** Brings the files of the copy: from beside it, or from the folder of the server as it was. What can not be found is said on the drafts that had it. */
+function bringBack(db: Db, keys: Vault, to: string, from: string[]): string[] {
+  rmSync(to, { recursive: true, force: true });
+  const files = namedFiles(db), damaged = (some: string[]) => { const bad = damagedFiles(db, keys, some, to); for (const file of bad) rmSync(join(to, file)); return bad; };
+  // One that is damaged in the first place may be whole in the other.
+  const missing = from.reduce((left, place) => { const none = bringFiles(left, to, place); return [...none, ...damaged(left.filter((file) => !none.includes(file)))]; }, files);
+  db.transaction(() => {
+    for (const file of missing) {
+      const names = db.prepare('SELECT f.draft, f.name FROM draft_files f JOIN drafts d ON d.id = f.draft WHERE f.file = ? AND d.sent_at IS NULL').all(file) as { draft: string; name: string }[];
+      for (const { draft, name } of names) db.prepare("UPDATE drafts SET may_have_gone = coalesce(may_have_gone || ' ', '') || ? WHERE id = ?").run(`The file ${name} is missing: take it out and add it again.`, draft);
+      db.prepare('UPDATE outgoing SET mail = NULL WHERE mail = ?').run(file);
+    }
+  })();
+  return missing;
+}
+
 export function restore(config: Pick<Config, 'data' | 'key' | 'keyFile'>, file: string, say: (line: string) => void, now = Date.now()): void {
   const from = resolve(file);
   if (!existsSync(from) || !statSync(from).isFile()) throw new CannotStart(`There is no file ${from}.`);
@@ -62,27 +79,35 @@ export function restore(config: Pick<Config, 'data' | 'key' | 'keyFile'>, file: 
     }
     copyFileSync(from, next);
     const db = openWorkspace(next, keys);
-    let done: { waiting: number; drafts: number };
-    try { done = settleAfterRestore(db, now); db.pragma('journal_mode = DELETE'); } finally { db.close(); }
+    const files = filesFolder(config.data), bringing = `${files}.restoring`, stamp = `before-restore-${new Date(now).toISOString().replace(/[:.]/g, '-')}`;
+    const earlier = (kind: 'workspace' | 'files') => readdirSync(config.data).filter((name) => new RegExp(`^${kind}\\.before-restore-[^.]*Z$`).test(name)).sort().reverse();
+    let done: { waiting: number; drafts: number }, missing: string[];
+    // A try that was stopped may have put the folder aside already, so what is missing is looked for there too.
+    try { done = settleAfterRestore(db, now); missing = bringBack(db, keys, bringing, [filesFolder(dirname(from)), files, ...earlier('files').map((name) => join(config.data, name))]); db.pragma('journal_mode = DELETE'); } finally { db.close(); }
     // The file that was here is kept beside the new one, never thrown away. It goes first: when this is stopped before the files beside it have
     // followed, there is no workspace file and the server does not start. The next try brings them to the one they belong to.
-    const before = existsSync(path) ? `workspace.before-restore-${new Date(now).toISOString().replace(/[:.]/g, '-')}` : readdirSync(config.data).filter((name) => /^workspace\.before-restore-[^.]*Z$/.test(name)).sort().at(-1);
+    const before = existsSync(path) ? `workspace.${stamp}` : earlier('workspace')[0];
     const ends = ['', '-wal', '-shm'].filter((end) => existsSync(path + end));
     if (before && ends.length) {
       const aside = join(config.data, before);
       for (const end of ends) renameSync(path + end, aside + end);
       say(`The workspace file that was here is kept as ${aside}.`);
     }
+    // The folder of files too, always under a new name.
+    if (existsSync(files)) renameSync(files, `${files}.${stamp}`);
+    if (existsSync(bringing)) renameSync(bringing, files);
     // The fetched mail belongs to a later moment than the backup. It is fetched again.
     rmSync(mailboxFolder(config.data), { recursive: true, force: true });
     mkdirSync(mailboxFolder(config.data), { recursive: true, mode: 0o700 });
     removeFile(path);
     renameSync(next, path);
     say([`Restored from ${from}.`, done.waiting ? `Mails that were waiting to go out: ${done.waiting}. They stay here until each person has said what is true about them.` : '', done.drafts ? `Drafts that now carry a warning: ${done.drafts}.` : '',
+      missing.length ? `Files that are missing: ${missing.length} (${missing.join(', ')}). They should lie in ${filesFolder(dirname(from))}. The drafts they belong to say so.` : '',
       'Everybody signs in again. Start the server now.'].filter(Boolean).join(' '));
   } finally {
     // Still there only when something went wrong.
     removeFile(join(config.data, 'workspace.restoring'));
+    rmSync(`${filesFolder(config.data)}.restoring`, { recursive: true, force: true });
     release();
   }
 }

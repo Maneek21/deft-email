@@ -11,6 +11,7 @@ import type { Config } from '../config.ts';
 import type { Store } from './index.ts';
 import { workspaceKey, workspacePath } from './index.ts';
 import type { Copy } from './copy.ts';
+import { holdFiles } from './files.ts';
 
 export const EVERY = 5 * 60_000;
 const HOUR = 60 * 60_000, DAY = 24 * HOUR;
@@ -38,7 +39,7 @@ export function tooOld(names: string[], now: number): string[] {
 
 export function createBackup(config: Pick<Config, 'data' | 'backups'>, store: Store, version: string, log: (line: string) => void): Backup {
   const to = config.backups;
-  let lastAt: number | null = null, failed: string | null = null, running: Promise<void> | null = null, timer: NodeJS.Timeout | undefined;
+  let lastAt: number | null = null, gone = 0, failed: string | null = null, running: Promise<void> | null = null, timer: NodeJS.Timeout | undefined;
   const there = () => to !== null && existsSync(to) && statSync(to).isDirectory();
   // A disk that was not there at the start can come later, so this is looked at each time.
   const sameDisk = () => there() && (statSync(to!).dev === statSync(config.data).dev || (resolve(to!) + sep).startsWith(resolve(config.data) + sep));
@@ -52,15 +53,25 @@ export function createBackup(config: Pick<Config, 'data' | 'backups'>, store: St
     // The folder is never made here: when its disk is not there, a new folder would silently lie on the wrong one.
     if (!there()) throw Object.assign(new Error(), { code: 'NOFOLDER' });
     for (const name of readdirSync(to!)) if (unfinished(name)) rmSync(join(to!, name), { force: true });
-    const at = store.now();
-    const job = { job: 'copy', from: workspacePath(config.data), to: join(to!, nameAt(at)), key: workspaceKey(store.vault) } satisfies Copy & { job: string };
-    const answer = await new Promise<{ ok: boolean; code?: string }>((done, fail) => {
-      const worker = new Worker(new URL(import.meta.url.endsWith('.ts') ? './copy.ts' : './copy.js', import.meta.url), { workerData: job });
-      worker.once('message', done).once('error', fail).once('exit', () => fail(new Error('the copy stopped')));
-    });
-    if (!answer.ok) throw Object.assign(new Error(), { code: answer.code });
+    const at = store.now(), key = workspaceKey(store.vault);
+    const work = async (job: Copy & { job: 'copy' | 'spare' }) => {
+      const answer = await new Promise<{ ok: boolean; code?: string; missing?: number }>((done, fail) => {
+        const worker = new Worker(new URL(import.meta.url.endsWith('.ts') ? './copy.ts' : './copy.js', import.meta.url), { workerData: job });
+        worker.once('message', done).once('error', fail).once('exit', () => fail(new Error('the copy stopped')));
+      });
+      if (!answer.ok) throw Object.assign(new Error(), { code: answer.code });
+      return answer.missing ?? 0;
+    };
+    // What the copy names must not go away before it lies beside the copy.
+    const letGo = holdFiles(store);
+    try {
+      const missing = await work({ job: 'copy', from: workspacePath(config.data), to: join(to!, nameAt(at)), key });
+      if (missing !== gone && missing) log(`Files that are gone from the data folder and are not in the backup: ${missing}.`);
+      gone = missing;
+    } finally { letGo(); }
     lastAt = at;
     for (const name of tooOld(readdirSync(to!), at)) rmSync(join(to!, name), { force: true });
+    await work({ job: 'spare', from: '', to: to!, key });
   };
   const one = () => running ??= make().then(
     () => { if (failed) log('The backup works again.'); failed = null; },

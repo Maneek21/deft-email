@@ -5,12 +5,13 @@
  * They give what the ones without it give. Of a mail that cannot be read, or not in time, `readForStoreApart` and `readMailApart` give its head and an honest line;
  * all the others then fail with `CannotBuild`, which has words for a person. The ones without `Apart` hold up the server for as long as they take.
  *
- * - `readForStoreApart`, `readMailApart`, `readFileApart`, `originalFilesApart`, `mailInviteApart`, `mailWayOutApart`, `readForQuoteApart`, `buildMailApart`.
+ * - `readForStoreApart`, `readMailApart`, `readFileApart`, `originalFilesApart`, `mailInviteApart`, `mailWayOutApart`, `readForQuoteApart`, `readWholeApart`, `buildMailApart`.
  * - sync and threads: `readForStore`, `readOptionsFor` (into the store), `messageFor`, `wholeMessage` (out of it).
- * - send: `buildMail`, `messageIdFor`, `needsUtf8`, `subjectFor`, `quoteBlock`, `originalFiles`, `checkFile`, `rawOf`, `filePart`; for lists `mailWayOut` and `pressOut`; for invitations `mailInvite`, `inviteAnswer`; `plainDraft` for both.
+ * - send: `messageIdFor`, `needsUtf8`, `subjectFor`, `quoteBlock`, `originalFiles`, `checkFile`, `rawOf`, `filePart`; for lists `mailWayOut` and `pressOut`; for invitations `mailInvite`, `inviteAnswer`; `plainDraft` for both.
  * - the page of one message: `shared/message-page.ts`. It needs nothing of the server.
  */
 import { notFound, Refusal, type Deps, type Routes } from '../http.ts';
+import { readKept } from '../store/files.ts';
 import { mailboxOf } from '../store/names.ts';
 import { readFileApart } from './apart.ts';
 import { CannotBuild } from './build.ts';
@@ -18,7 +19,7 @@ import { downloadHeaders, SHOWN } from './files.ts';
 import { Pictures, Refused } from './outside.ts';
 import { rawOf, wholeMessage } from './serve.ts';
 
-export { buildMailApart, mailInviteApart, mailWayOutApart, originalFilesApart, readFileApart, readForQuoteApart, readForStoreApart, readMailApart } from './apart.ts';
+export { buildMailApart, mailInviteApart, mailWayOutApart, originalFilesApart, readFileApart, readForQuoteApart, readForStoreApart, readMailApart, readWholeApart } from './apart.ts';
 export { buildMail, CannotBuild, messageIdFor, needsUtf8, plainDraft, quoteBlock, referencesFor, type BuiltMail, type FileBytes, type MailToBuild } from './build.ts';
 export { checkFile, downloadHeaders, realType, safeName, SHOWN, typeOf, type FileCheck } from './files.ts';
 export { inviteAnswer, readInvite, type Answer, type ReadInvite } from './invite.ts';
@@ -70,9 +71,10 @@ export function routes(deps: Deps, pictures = new Pictures()): Routes<'content'>
       const thing = auth.signed(params.what), [kind = '', ...rest] = thing.part.split(':'), id = rest.join(':');
       if (!['show', 'save', 'picture', SOURCE].includes(kind)) throw new Refusal(501, 'not-built', 'This server does not know this kind of address.');
       if ('draft' in thing) {
-        const row = store.db.prepare('SELECT name, type, data FROM draft_files WHERE id = ? AND draft = ?').get(id, thing.draft) as { name: string; type: string; data: Buffer } | undefined;
-        if (!row || (kind !== 'show' && kind !== 'save')) throw noFile();
-        return bytes({ name: row.name, type: row.type, bytes: row.data }, kind === 'show');
+        const row = store.db.prepare('SELECT name, type, file FROM draft_files WHERE id = ? AND draft = ?').get(id, thing.draft) as { name: string; type: string; file: string } | undefined;
+        const kept = row && (kind === 'show' || kind === 'save') ? await readKept(deps, row.file) : null;
+        if (!row || !kept) throw noFile();
+        return bytes({ name: row.name, type: row.type, bytes: kept }, kind === 'show');
       }
       const message = messageOf(thing.message);
       if (kind === 'picture') {

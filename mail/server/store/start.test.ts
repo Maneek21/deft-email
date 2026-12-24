@@ -280,11 +280,11 @@ describe('the database itself', () => {
     add('rest', 'partly', 'held', { again: 'partly' });
     expect(() => add('nobody left', 'accepted', 'held', { again: 'accepted' })).toThrow(/has reached somebody/);
   });
-  test('a new try belongs to the draft of the first one', () => {
+  test('a new try names a mail that went to some of its people, and has a draft of its own', () => {
     add('first', 'd', 'partly');
-    expect(() => add('other', 'another', 'held', { again: 'first' })).toThrow(/another draft/);
-    expect(() => add('none', 'd', 'held', { again: 'nothing' })).toThrow(/another draft/);
-    add('second', 'd', 'held', { again: 'first' });
+    expect(() => add('none', 'd', 'held', { again: 'nothing' })).toThrow(/for no mail/);
+    for (const state of ['held', 'refused']) { add(state, state, state); expect(() => add(`${state} again`, 'other', 'held', { again: state }), state).toThrow(/for no mail/); }
+    add('second', 'own', 'held', { again: 'first' });
     // Unsure, and the person has said that it did not go.
     add('lost', 'e', 'unsure');
     set('lost', 'closed_at = 1');

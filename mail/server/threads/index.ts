@@ -79,9 +79,9 @@ export async function wholeThread(deps: Deps, person: Person, id: string, comple
   }));
   // Now that their words are here, the group may be another one. The provider may not have heard yet what was done with them.
   if (fetched.length > missing && file.hasThread(id)) whole(deps, [mailbox], () => { lay(deps, mailbox); sort(deps, mailbox, [id]); tellPages(deps, mailbox, { threads: [id], gone: [], arrived: [] }); });
-  // Read after the messages: fetching one whole changes the row.
-  const row = file.row(id);
-  return row && { ...rowFor(row, person.id, teamOf(store, person)), ...(missing ? { version: row.version - 1 } : {}), messages: [...messages, ...onTheirWay(deps, id)].sort((a, b) => a.at - b.at) };
+  // Read after the messages: fetching one whole changes the row. What changes while our own are read has a higher number, and the page asks again.
+  const version = file.row(id)?.version, own = await onTheirWay(deps, id), row = file.row(id);
+  return row && { ...rowFor(row, person.id, teamOf(store, person)), version: Math.min(row.version, version ?? row.version) - Number(missing > 0), messages: [...messages, ...own].sort((a, b) => a.at - b.at) };
 }
 function without(message: Message, { text, fix }: Refusal): Message {
   const words = `${text} ${fix ?? 'Open it again in a minute.'}`;

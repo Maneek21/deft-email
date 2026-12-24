@@ -61,9 +61,9 @@ jobs:
       - name: Install the mail servers of the tests
         if: matrix.part.tests == 'test/e2e'
         run: apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends dovecot-core dovecot-imapd dovecot-lmtpd postfix openssl
-      - name: Test IMAP and SMTP with real servers
+      - name: Test IMAP, SMTP and sending with real servers
         if: matrix.part.tests == 'test/e2e'
-        run: npx vitest run server/providers server/mailboxes
+        run: npx vitest run server/providers server/mailboxes server/send
         env:
           REAL_SERVERS: 1
       - run: npx playwright test ${{ matrix.part.tests }}
@@ -86,8 +86,8 @@ jobs:
           node-version: 22.23.2
       - name: Install exactly what is in the lock file
         run: npm ci --no-audit --no-fund
-      - name: Test the start, the lock, encrypted storage, backup and restore
-        run: npx vitest run server/store/start.test.ts server/store/backup.test.ts
+      - name: Test the start, the lock, encrypted storage, files, backup and restore
+        run: npx vitest run server/store/start.test.ts server/store/backup.test.ts server/store/files.test.ts
       - run: npm run build
       - name: Start the built server, sign in and ask who it is
         run: node scripts/try-build.ts
