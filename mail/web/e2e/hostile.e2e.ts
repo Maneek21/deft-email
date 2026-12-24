@@ -53,6 +53,6 @@ test('a newsletter keeps the size of its letters on a phone', async ({ page }) =
   await open(page);
   await openRow(page, 'gutter');
   const text = page.locator('.mail-frame').first().contentFrame().getByText('A small museum had 900 words');
-  // One line of 16 px letters is 25.6 px high. A page made smaller would have lower ones.
-  expect(await text.evaluate((el) => { const range = document.createRange(); range.selectNodeContents(el); return range.getClientRects()[0]!.height; })).toBeGreaterThan(17);
+  // A line of 16 px letters is 17 px high. In a page made to fit by shrinking it was 10.
+  expect(await text.evaluate((el) => { const range = document.createRange(); range.selectNodeContents(el); return range.getClientRects()[0]!.height; })).toBeGreaterThan(15);
 });
