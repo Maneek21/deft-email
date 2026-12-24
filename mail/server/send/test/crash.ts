@@ -328,18 +328,20 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
   const operations = Number(process.argv[2] ?? 10_000), seed = Number(process.argv[3] ?? 1), part = process.env.CRASH_PART;
   if (part) process.send!(await run({ operations: Number(part), seed, say: (line) => console.log(`[${seed}] ${line}`) }));
   else {
-    // Several worlds beside each other, each with one server and one mailbox: then a kill can leave at most one mail in doubt.
-    const count = Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2) * 2)), all = await Promise.all(Array.from({ length: count }, (_, i) => new Promise<Result>((done, fail) => {
-      const share = Math.floor(operations / count) + (i < operations % count ? 1 : 0), one = fork(fileURLToPath(import.meta.url), [String(share), String(seed + i)], { env: { ...process.env, CRASH_PART: String(share) }, execArgv: [] });
+    // Many small worlds, some of them beside each other, each with one server and one mailbox: then a kill can leave at most one mail in doubt.
+    const SHARE = 625, count = Math.max(1, Math.ceil(operations / SHARE)), all: Result[] = [], left = Array.from({ length: count }, (_, i) => i);
+    const one = (i: number) => new Promise<Result>((done, fail) => {
+      const share = Math.floor(operations / count) + (i < operations % count ? 1 : 0), world = fork(fileURLToPath(import.meta.url), [String(share), String(seed + i)], { env: { ...process.env, CRASH_PART: String(share) }, execArgv: [] });
       let told = false;
-      one.once('message', (result) => { told = true; done(result as Result); }).once('exit', (code) => { if (!told) fail(new Error(`world ${seed + i} ended with ${code}`)); else if (code) process.exitCode = 1; });
-    })));
+      world.once('message', (result) => { told = true; done(result as Result); world.disconnect(); }).once('exit', (code) => { if (!told) fail(new Error(`world ${seed + i} ended with ${code}`)); });
+    });
+    await Promise.all(Array.from({ length: Math.max(1, availableParallelism()) }, async () => { for (let i = left.shift(); i !== undefined; i = left.shift()) all.push(await one(i)); }));
     const sum = (pick: (one: Result) => number) => all.reduce((total, one) => total + pick(one), 0), merged = (pick: (one: Result) => Record<string, number>) => { const out: Record<string, number> = {}; for (const one of all) for (const [name, times] of Object.entries(pick(one))) add(out, name, times); return out; };
     const faults = merged((one) => one.faults);
     console.log(JSON.stringify({
       worlds: count, operations: sum((one) => one.operations), mails: sum((one) => one.mails), people: sum((one) => one.people), presses: sum((one) => one.presses), kills: sum((one) => one.kills), stops: sum((one) => one.stops), restores: sum((one) => one.restores), twins: sum((one) => one.twins), backups: sum((one) => one.backups),
       faults, leftInDoubt: Object.entries(faults).reduce((total, [name, times]) => total + (DOUBT.has(name as Fault) ? times : 0), 0), did: merged((one) => one.did),
-      doubles: sum((one) => one.doubles), wrongWords: sum((one) => one.wrong.length), unsureWithoutFault: sum((one) => one.unsureWithoutFault.length), unsureByKill: sum((one) => one.unsure.byKill), mostUnsurePerKill: Math.max(...all.map((one) => one.mostUnsurePerKill)), unsureByLine: sum((one) => one.unsure.byLine), foundInSent: sum((one) => one.found), seconds: Math.max(...all.map((one) => one.seconds)),
+      doubles: sum((one) => one.doubles), wrongWords: sum((one) => one.wrong.length), unsureWithoutFault: sum((one) => one.unsureWithoutFault.length), unsureByKill: sum((one) => one.unsure.byKill), mostUnsurePerKill: Math.max(...all.map((one) => one.mostUnsurePerKill)), unsureByLine: sum((one) => one.unsure.byLine), foundInSent: sum((one) => one.found), seconds: Math.round(performance.now() / 1000),
     }, null, 1));
     for (const words of all.flatMap((one) => one.wrong)) console.log(`WRONG ${words}`);
     if (!verdict(all)) process.exitCode = 1;

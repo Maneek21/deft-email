@@ -17,7 +17,7 @@ One promise: nobody ever gets the same mail twice because of us, and we never sa
 
 - **A row before the first byte.** `sending` is on the disk before anything leaves. Whatever is found in `sending` at the start is `unsure`.
 - **One row, one winner.** Taking back, letting go, sending and settling all ask the same row with `UPDATE … WHERE state IN …`. Whoever changes it has won. Do it like that for whatever you add.
-- **Any doubt stays a doubt.** An `unsure` mail is never tried again. It becomes `accepted` only when it lies in Sent, and then only for people of whom we know that they were not refused (`unheard`). Nothing turns it into "not sent".
+- **Any doubt stays a doubt.** An `unsure` mail is never tried again. It becomes `accepted` only when it lies in Sent, and then only for people of whom we know that they were not refused (`unheard`). A copy that we put there on the word of the person carries `X-Deft-Mail-Said` and proves nothing. Nothing turns a doubt into "not sent".
 - **`send-again` has a draft of its own** that names only the people with a clear no. So it can be taken back and corrected, and still never goes to the others. The database allows it once for each mail.
 - **Files are part of a draft.** A save names the files that stay. A file that was added since the revision it names is no other version, and it stays too. The bytes are written whole before a row names them, and go when no row does.
 - **A draft that may have gone out has no copy at the provider.** It would lie there without its warning. Neither has a draft in a mailbox that a colleague connected: they would read it.
@@ -38,4 +38,5 @@ An agent asks for a mail to be sent with `askToSend`. It sends nothing.
 `test/crash.ts` starts the real server as a process of its own and kills it, at any moment and at the worst ones. People write, press twice, press in two tabs, take back and answer its questions. Lines break, people are refused, backups come back, a second server is started on the same data. The mail server outside (`test/world.ts`) writes down what it takes for each person, and every word of ours is held against that.
 
 - `npm test` runs it for 25 seconds (`crash.test.ts`).
-- `node server/send/test/crash.ts 10000` runs 10,000 mails. The second number is the seed. It needs about two CPUs for each of its four worlds to be quick.
+- `node server/send/test/crash.ts 10000` writes 10,000 mails, in worlds of 625, as many at once as there are CPUs. The second number is the seed. For a fault it prints everything that happened to that mail.
+- To see that it still finds something, let `dispatch.ts` try an `unsure` mail again: it must complain within half a minute.
