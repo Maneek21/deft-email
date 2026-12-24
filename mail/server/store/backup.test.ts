@@ -73,7 +73,7 @@ describe('the drill', () => {
     const maya = await one!.signIn('u_maya'), { box, id: mailbox } = one!.connect('u_maya', 'maya@studio.example'), { key: agentKey } = one!.agent('u_maya', ['read'], [mailbox]);
     const send = (id: string, key: string, more: object = {}) => ({ params: { id }, in: { revision: 1, key, ...more } });
     // One is scheduled, one is written and not sent.
-    const later = await write(maya, mailbox), waiting = await write(maya, mailbox), pressed = send(later, uuid(), { at: one!.now() + 1500 });
+    const later = await write(maya, mailbox), waiting = await write(maya, mailbox), pressed = send(later, uuid(), { at: one!.now() + HOUR });
     expect((await maya.ask('send', pressed)).body.state).toBe('scheduled');
     one!.store.mail(mailbox).put([newMail({ ref: 'x', messageId: 'x@x.example' })]);
     const thread = one!.store.mail(mailbox).byRef('x')!.thread;
@@ -84,6 +84,7 @@ describe('the drill', () => {
     // After the backup: the scheduled one goes, the draft is sent, and a second page has a send waiting that never reached the server.
     const sent = send(waiting, uuid());
     await maya.ask('send', sent);
+    one!.clock.ahead = HOUR + MINUTE;
     await expect.poll(() => box.went.length, { timeout: 8000 }).toBe(2);
     const old = { session: maya.session, server: maya.server }, event = (await maya.ask('me')).body.event;
 
@@ -92,6 +93,8 @@ describe('the drill', () => {
     rmSync(filesIn(place.path).data, { recursive: true });
     expect(bring()).toContain('Mails that were waiting to go out: 1.');
     await begin();
+    // Its time has come.
+    one!.clock.ahead = HOUR + 2 * MINUTE;
     await new Promise((done) => setTimeout(done, 300));
     expect(box.went.length).toBe(2);
 
@@ -99,7 +102,8 @@ describe('the drill', () => {
     const back = one!.page(old.session);
     expect((await back.ask('me')).body.error.code).toBe('sign-in');
     expect((await one!.page(agentKey).ask('me')).body.error.code).toBe('sign-in');
-    expect(await one!.deps.auth.check(one!.person('u_maya'), 'read').then(() => 'fine', (error: Refusal) => error.code)).toBe('fine');
+    // The refresh token in the backup was used since. That means "sign in again" and nothing worse.
+    expect(await one!.deps.auth.check(one!.person('u_maya'), 'read').then(() => 'fine', (error: Refusal) => error.code)).toBe('sign-in-again');
     await one!.signIn('u_maya', back);
     expect(back.server).not.toBe(old.server);
     for (const replay of [pressed, sent, send(waiting, uuid())]) expect((await back.ask('send', { ...replay, server: old.server })).body.error.code).toBe('server-restored');
@@ -187,6 +191,17 @@ describe('the backup', () => {
     expect([copy.pragma('integrity_check', { simple: true }), copy.prepare('SELECT count(*) FROM people').pluck().get()]).toEqual(['ok', 5 - 1]);
     copy.close();
     expect(readdirSync(backups).filter((name) => name.endsWith('.part'))).toEqual([]);
+  });
+  test('one that is asked for while another is under way holds what was written before', async () => {
+    await begin();
+    await one!.signIn('u_maya');
+    const early = one!.deps.backup.run();
+    await new Promise((done) => setTimeout(done, 1));
+    one!.store.setMeta('mark', 'written');
+    await Promise.all([early, one!.deps.backup.run()]);
+    const copy = openFile(newest(), workspaceKey(one!.store.vault), { readonly: true });
+    expect(copy.prepare("SELECT value FROM meta WHERE key = 'mark'").pluck().get()).toBe('written');
+    copy.close();
   });
   test('says in plain words when it fails, does not make the folder itself, and says when it works again', async () => {
     await begin();
