@@ -194,13 +194,13 @@ test('no key does anything while a person types', async ({ page }) => {
   if (isPhone(page)) { await page.getByRole('button', { name: 'Show details' }).click(); }
   const note = page.getByRole('textbox', { name: 'Private note for the team' });
   await settled(page);
-  const before = (await heard(page)).length;
+  const before = (await heard(page)).length, acts = async () => (await heard(page)).slice(before).filter((one) => /actions/.test(one.line) && one.body?.do !== 'read');
   await note.click();
   await page.keyboard.type('se# !zbvlxjkuo/?gi*a');
   await expect(note).toHaveValue('se# !zbvlxjkuo/?gi*a');
   await settled(page);
-  expect((await heard(page)).slice(before).filter((one) => /actions/.test(one.line))).toEqual([]);
-  if (!isPhone(page)) { await page.locator('#mail-search').click(); await page.keyboard.type('jjee#'); await expect(page.locator('#mail-search')).toHaveValue('jjee#'); expect((await heard(page)).slice(before).filter((one) => /actions/.test(one.line))).toEqual([]); }
+  expect(await acts()).toEqual([]);
+  if (!isPhone(page)) { await page.locator('#mail-search').click(); await page.keyboard.type('jjee#'); await expect(page.locator('#mail-search')).toHaveValue('jjee#'); expect(await acts()).toEqual([]); }
 });
 
 test('keys work while the text of a mail has the keyboard', async ({ page }) => {

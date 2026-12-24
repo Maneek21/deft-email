@@ -72,7 +72,8 @@ blockquote{padding:8px 12px;border-radius:10px;background:var(--quote-bg);color:
   return doc;
 }
 /** Puts an address where a marker was. */
-export function fillIn(doc: Document, kind: 'file' | 'picture', id: string, url: string) {
+export function fillIn(doc: Document, kind: 'file' | 'picture', id: string, address: string) {
+  const url = new URL(address, location.href).href;
   for (const img of doc.querySelectorAll<HTMLImageElement>(`img[data-${kind}]`)) if (img.dataset[kind] === id) img.src = url;
   doc.documentElement.style.setProperty(`--mail-${kind}-${id.replace(/\W/g, '_')}`, `url("${url.replace(/["\\\n]/g, encodeURIComponent)}")`);
 }

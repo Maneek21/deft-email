@@ -1,5 +1,10 @@
 /// <reference types="node" />
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, test as base, type Page } from '@playwright/test';
+import { build, preview } from 'vite';
+import { policy } from './vite.config.ts';
 import type { StandIn } from '../src/data/stand-in/server.ts';
 
 declare global { interface Window { standIn: StandIn } }
@@ -7,13 +12,31 @@ export type Turn = Parameters<StandIn['turn']>;
 
 /** Tuesday, December 8, 2026, 10:24 AM: the day the made-up mail speaks of. */
 export const DAY = new Date('2026-12-08T10:24:00+01:00');
-/** A page that fails the test when anything in it goes wrong without a word. */
-export const test = base.extend<{ quiet: string[] }>({
+const configFile = join(import.meta.dirname, 'vite.config.ts');
+/**
+ * A page that fails the test when anything in it goes wrong without a word. The built client with the stand-in comes with it, one for
+ * each worker, under the page policy of the real server.
+ */
+export const test = base.extend<{ quiet: string[] }, { built: string; site: string }>({
+  built: [async ({}, use) => { // eslint-disable-line no-empty-pattern
+    const outDir = await mkdtemp(join(tmpdir(), 'deft-email-web-'));
+    await build({ configFile, build: { outDir, emptyOutDir: true } });
+    await use(outDir);
+    await rm(outDir, { recursive: true, force: true });
+  }, { scope: 'worker' }],
+  site: [async ({ built: outDir }, use, { parallelIndex }) => {
+    const port = 5200 + parallelIndex;
+    const server = await preview({ configFile, build: { outDir }, preview: { port, strictPort: true, host: '127.0.0.1', headers: { 'Content-Security-Policy': policy(`http://localhost:${port}`) } } });
+    await use(`http://127.0.0.1:${port}`);
+    await server.close();
+  }, { scope: 'worker' }],
+  baseURL: async ({ site }, use) => use(site),
+  timezoneId: 'Europe/Berlin', locale: 'en-US', contextOptions: { reducedMotion: 'reduce' },
   quiet: [async ({ page }, use) => {
     const wrong: string[] = [];
     page.on('pageerror', (error) => wrong.push(String(error.stack ?? error)));
-    // The fake clock of the tests wants to run in the frames of the mails too, and may not.
-    page.on('console', (one) => { if (one.type() === 'error' && !/Blocked script execution/.test(one.text())) wrong.push(one.text()); });
+    // The fake clock of the tests wants to run in the frames of the mails too, and may not. 501: a part of the server that another session builds.
+    page.on('console', (one) => { if (one.type() === 'error' && !/Blocked script execution|status of 501/.test(one.text())) wrong.push(one.text()); });
     await use(wrong);
     expect(wrong).toEqual([]);
   }, { auto: true }],

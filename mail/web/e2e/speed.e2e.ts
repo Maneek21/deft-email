@@ -5,6 +5,8 @@
 import { expect, type Page } from '@playwright/test';
 import { open, test } from './page.ts';
 
+// Under `npm run e2e` other tests run beside it, and the machine would be measured.
+test.beforeEach(({}, info) => { test.skip(info.config.workers > 1 && info.project.name !== 'speed', 'measured alone: npx playwright test -c web/playwright.config.ts --project=speed'); }); // eslint-disable-line no-empty-pattern
 const RUNS = Number(process.env.SPEED_RUNS ?? 100), QUERY = 'rows=5000&slow=50';
 const at95 = (all: number[]) => [...all].sort((a, b) => a - b)[Math.ceil(all.length * 0.95) - 1]!;
 const say = (name: string, all: number[], limit: number) => { const sorted = [...all].sort((a, b) => a - b); console.log(`${name}: 95 of 100 within ${at95(all).toFixed(0)} ms (limit ${limit}), half within ${sorted[all.length >> 1]!.toFixed(0)}, slowest ${sorted.at(-1)!.toFixed(0)}, ${all.length} runs`); };
@@ -61,15 +63,15 @@ test('next by key, a stored thread to painted text, archive', async ({ page }) =
 
 /** From the start of the navigation to a list that shows rows and answers a key. */
 const usable = (page: Page) => page.evaluate(() => new Promise<number>((done) => { const look = () => { if (document.querySelector('.row[data-row]')) { const channel = new MessageChannel(); channel.port1.onmessage = () => done(performance.now()); channel.port2.postMessage(0); } else requestAnimationFrame(look); }; look(); }));
-for (const [name, limit] of [['cold', 2000], ['warm', 1000]] as const) test(`usable list, ${name}`, async ({ browser }) => {
+for (const [name, limit] of [['cold', 2000], ['warm', 1000]] as const) test(`usable list, ${name}`, async ({ browser, site }) => {
   test.setTimeout(240_000);
   const all: number[] = [], runs = Math.min(RUNS, Number(process.env.LOAD_RUNS ?? 100));
-  let context = await browser.newContext(), page = await context.newPage();
+  let context = await browser.newContext({ baseURL: site }), page = await context.newPage();
   // The files of the page take 50 ms longer too, as they would from a server in the next country. Cold: nothing kept, no cache.
   const far = async (one: Page) => { const client = await one.context().newCDPSession(one); await client.send('Network.enable'); await client.send('Network.emulateNetworkConditions', { offline: false, latency: 50, downloadThroughput: -1, uploadThroughput: -1 }); };
   if (name === 'warm') { await open(page, QUERY, false); await stored(page); await far(page); }
   for (let i = 0; i < runs; i++) {
-    if (name === 'cold') { await context.close(); context = await browser.newContext(); page = await context.newPage(); await far(page); await page.goto(`/stand-in.html?${QUERY}`, { waitUntil: 'commit' }); } else await page.reload({ waitUntil: 'commit' });
+    if (name === 'cold') { await context.close(); context = await browser.newContext({ baseURL: site }); page = await context.newPage(); await far(page); await page.goto(`/stand-in.html?${QUERY}`, { waitUntil: 'commit' }); } else await page.reload({ waitUntil: 'commit' });
     all.push(await usable(page));
   }
   await context.close();

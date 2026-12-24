@@ -28,7 +28,9 @@ export type Options = { now?: () => number; rows?: number; slow?: number; canAsk
 const TYPES = { pdf: 'application/pdf', image: 'image/jpeg', doc: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', sheet: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', zip: 'application/zip' };
 const TOTAL = 4310;
 const address = (id: string): Address => { const one = person(id); return { name: one.name, email: one.email }; };
-const photo = (name: string) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540"><rect width="960" height="540" fill="#d8d2c4"/><rect x="90" y="70" width="330" height="250" fill="#f7f4ec"/><rect x="480" y="70" width="180" height="250" fill="#${[...name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 0xaaaaaa, 7).toString(16).padStart(6, '4')}"/><rect y="400" width="960" height="140" fill="#a89678"/><circle cx="780" cy="250" r="70" fill="#5b7f73"/></svg>`)}`;
+const drawn = (name: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540"><rect width="960" height="540" fill="#d8d2c4"/><rect x="90" y="70" width="330" height="250" fill="#f7f4ec"/><rect x="480" y="70" width="180" height="250" fill="#${[...name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 0xaaaaaa, 7).toString(16).padStart(6, '4')}"/><rect y="400" width="960" height="140" fill="#a89678"/><circle cx="780" cy="250" r="70" fill="#5b7f73"/></svg>`;
+/** What the browser fetches by itself never passes here, so it gets the whole picture as its address. */
+const photo = (name: string) => `data:image/svg+xml,${encodeURIComponent(drawn(name))}`;
 
 export class StandIn {
   /** Milliseconds added to every answer. */
@@ -219,6 +221,7 @@ export class StandIn {
     try {
       const name = this.check(method, url, session, server);
       if (name === 'events') return this.open(Number(new URL(url, 'http://x').searchParams.get('after')), signal);
+      if (name === 'signed') return new Response(drawn(decodeURIComponent(url.split('/').at(-1)!)), { headers: { 'content-type': 'image/svg+xml' } });
       const answer = this.answer(method, url, body, session);
       if (method !== 'GET') this.options.note?.({ at: this.now(), method, url, body, session });
       return Response.json(answer);
@@ -466,10 +469,10 @@ export class StandIn {
     message: ({ id }) => { const { since: _, ...one } = this.message(id!).message; return one; },
     addresses: ({ id }, { outside }) => {
       const { message } = this.message(id!), until = this.now() + 300_000;
-      return { files: Object.fromEntries(message.files.filter((one) => one.inline).map((one) => [one.id, photo(one.name)])), pictures: outside ? Object.fromEntries(Array.from({ length: message.pictures }, (_, i) => [String(i + 1), PICTURES[`${message.thread}/${i + 1}`] ?? photo(String(i))])) : {}, until };
+      return { files: Object.fromEntries(message.files.filter((one) => one.inline).map((one) => [one.id, `/api/signed/${encodeURIComponent(one.name)}`])), pictures: outside ? Object.fromEntries(Array.from({ length: message.pictures }, (_, i) => [String(i + 1), PICTURES[`${message.thread}/${i + 1}`] ?? photo(String(i))])) : {}, until };
     },
     source: ({ id }) => { const { message } = this.message(id!); return { save: `data:message/rfc822,${encodeURIComponent(`From: ${message.from.name} <${message.from.email}>\nTo: ${message.to.map((one) => one.email).join(', ')}\n\n${message.text}`)}`, until: this.now() + 300_000 }; },
-    signed: () => { throw new Refuse(404, 'gone', 'The stand-in gives its pictures without an address.'); },
+    signed: () => { throw new Refuse(404, 'gone', 'This address has run out.'); },
     unsubscribe: ({ id }, { key, to }) => this.once(`leave ${key}`, () => {
       const { message, held } = this.message(id!), way = message.unsubscribe;
       if (!way || way.to !== to) throw new Refuse(409, 'changed', 'This is not the address you were shown.', 'Look again, then press it once more.');
