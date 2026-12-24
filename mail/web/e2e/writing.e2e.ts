@@ -140,6 +140,15 @@ test('bold, italic, lists, a quote, a link, and plain again', async ({ page }) =
   await saved(page);
 });
 
+test('who types on before the editor is there does nothing to the mail', async ({ page }) => {
+  await open(page);
+  await openRow(page, 'lead');
+  await page.evaluate(() => { for (const key of ['r', 'e', '#', 's']) document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
+  await expect(editor(page)).toBeFocused();
+  await settled(page);
+  expect((await asked(page, /POST \/api\/actions$/)).filter((one) => one.body!.do !== 'read')).toEqual([]);
+});
+
 test('the keys of the editor', async ({ page }) => {
   test.skip(isPhone(page));
   await open(page);

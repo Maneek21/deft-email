@@ -108,6 +108,8 @@ export function onKey(event: KeyboardEvent) {
   // The window closes also when nothing in it has the keyboard.
   if (s.overlay && key === 'Escape') { event.preventDefault(); return set({ overlay: null }); }
   if (s.overlay || document.querySelector('.menu')) return;
+  // The editor was asked for and is not there yet: what is typed belongs to it, and archives nothing.
+  if (s.writing && !document.querySelector('.composer')) return;
   const typing = isTyping(target);
   if (typing || event.altKey || (isMac ? event.ctrlKey : event.metaKey)) return;
   const take = (one: Command | undefined) => { if (!one) return; event.preventDefault(); if (!one.ready || one.ready()) one.run(); };
