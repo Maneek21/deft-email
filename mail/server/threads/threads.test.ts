@@ -231,3 +231,35 @@ test('mail from a blocked address goes to the bin without a word, and what was h
   expect(file().row(await arrive({ subject: 'Let in again', from: { name: 'Rick', email: 'rick@growfast.example' } }))!.places).toEqual(['inbox']);
   expect((await maya.ask('block', { params: { id: box.id }, in: { email: 'maya@studio.example', on: true } })).body.error.code).toBe('own-address');
 });
+
+test('an old answer once more shows nothing of a mailbox the person can not open any more', async () => {
+  const id = await arrive({ subject: 'Secret' }), jonas = await one.signIn('u_jonas'), theirs = one.connect('u_jonas', 'jonas@studio.example');
+  theirs.box.deliver({ subject: 'His own' });
+  await one.live(theirs.id);
+  one.share(box.id, 'u_jonas', 'reply');
+  const press = crypto.randomUUID(), [own] = one.store.mail(theirs.id).list({ list: 'inbox', limit: 1 });
+  expect((await jonas.ask('act', { in: { id: press, threads: [seen(id)], do: 'star', star: true } })).body.rows.length).toBe(1);
+  one.store.db.prepare('DELETE FROM access WHERE mailbox = ?').run(box.id);
+  const again = await jonas.ask('act', { in: { id: press, threads: [{ id: own!.id, seen: own!.version }], do: 'star', star: true } });
+  expect([again.status, again.body.rows]).toEqual([200, []]);
+});
+
+test('an undo takes back what its own action did, and nothing that was done beside it', async () => {
+  const { box: there, id: mailbox } = one.connect('u_maya', 'maya@undo.example', { style: 'labels', labels: ['A', 'B'].map((ref) => ({ ref, name: ref, color: null })) });
+  there.deliver({ subject: 'Undone' });
+  await one.live(mailbox);
+  const [row] = one.store.mail(mailbox).list({ list: 'inbox', limit: 1 }), label = one.store.labels(mailbox).find((it) => it.name === 'A')!.id, now = () => { const [mail] = there.mails(); return [mail!.place, [...mail!.labels].sort()]; };
+  const press = async (what: object) => (await act([{ id: row!.id, seen: Date.now() }], what)).body.id as string, quiet = () => until(() => one.store.db.prepare('SELECT count(*) FROM wishes').pluck().get() === 0);
+  const archived = await press({ do: 'move', to: 'archive' });
+  await quiet();
+  there.elsewhere(there.mails()[0]!.ref, { addLabels: ['B'] });
+  await until(() => one.store.mail(mailbox).row(row!.id)!.labels.length === 1);
+  await maya.ask('undo', { params: { id: archived } });
+  await quiet();
+  expect(now()).toEqual(['inbox', ['B']]);
+  const labelled = await press({ do: 'label', label, on: true });
+  await press({ do: 'move', to: 'archive' });
+  await maya.ask('undo', { params: { id: labelled } });
+  await quiet();
+  expect(now()).toEqual(['archive', ['B']]);
+});

@@ -147,3 +147,15 @@ test('a mailbox is not removed while mail is on its way, and then everybody who 
   expect([(await maya.ask('me')).body.mailboxes.some((one_: { id: string }) => one_.id === id), there.mails().length]).toEqual([false, 1]);
   expect(existsSync(join(one.config.data, 'mailboxes', `${id}.db`))).toBe(false);
 });
+
+test('a folder that is renamed takes the folders in it along, with their colours', async () => {
+  const { id, box: there } = one.connect('u_maya', 'maya@nested.example', { style: 'folders', labels: ['Work', 'Work/Plans', 'Workshop'].map((name) => ({ ref: name, name, color: null })) });
+  // As on a real server, where the name is the address.
+  const open = there.open.bind(there);
+  there.open = () => ({ ...open(), renameLabel: async (ref, name) => { for (const label of there.options.labels) if (label.ref === ref || label.ref.startsWith(`${ref}/`)) { label.ref = name + label.ref.slice(ref.length); label.name = label.ref; } return { ref: name, name }; } });
+  await one.live(id);
+  const named = (name: string) => one.store.labels(id).find((label) => label.name === name)!;
+  for (const [name, color] of [['Work', '#111111'], ['Work/Plans', '#222222'], ['Workshop', '#333333']]) await maya.ask('changeLabel', { params: { id: named(name!).id }, in: { color } });
+  expect((await maya.ask('changeLabel', { params: { id: named('Work').id }, in: { name: 'Jobs' } })).body).toMatchObject({ name: 'Jobs', color: '#111111' });
+  expect(one.store.labels(id).map((label) => [label.name, label.color])).toEqual([['Jobs', '#111111'], ['Jobs/Plans', '#222222'], ['Workshop', '#333333']]);
+});

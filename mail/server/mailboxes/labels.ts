@@ -64,12 +64,15 @@ export async function changeLabel(deps: Deps, id: string, { name, color }: { nam
     const renamed = await provider.renameLabel(ref, wanted, signal);
     return { now: renamed, list: await listNow(provider, signal, known(deps, mailbox.id).map((one) => (one.ref === ref ? { ...one, ...renamed } : one))) };
   }), next = labelName(mailbox.id, now.ref);
+  // Where the name is the address of a folder, it is another one for us, and so are the folders in it. Their colours and their mail go along.
+  const inside = deps.store.labels(mailbox.id).filter((one) => one.name.startsWith(`${old.name}/`)).flatMap((one) => { const there = list.find((it) => it.name === `${now.name}${one.name.slice(old.name.length)}`); return there ? [{ from: one, to: there.ref }] : []; });
   keep(deps, mailbox, list, () => {
-    // Where the name is the address of a folder, it is another one for us. Its colour and its mail go along.
-    colour(deps, mailbox.id, id, null);
-    const own = color === undefined ? old.color : color;
-    if (own !== null && own !== list.find((one) => one.ref === now.ref)?.color) colour(deps, mailbox.id, next, own);
-    if (next !== id) carry(deps, mailbox.id, id, now.ref);
+    for (const { from, to } of [{ from: { ...old, color: color === undefined ? old.color : color }, to: now.ref }, ...inside]) {
+      const id_ = labelName(mailbox.id, to);
+      colour(deps, mailbox.id, from.id, null);
+      if (from.color !== null && from.color !== list.find((one) => one.ref === to)?.color) colour(deps, mailbox.id, id_, from.color);
+      if (id_ !== from.id) carry(deps, mailbox.id, from.id, to);
+    }
   });
   deps.inside.emit('check', mailbox.id);
   return labelOf(deps, next);

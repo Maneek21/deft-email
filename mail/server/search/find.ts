@@ -17,9 +17,12 @@ type Of<K extends Term['is']> = Extract<Term, { is: K }>;
 const isWords = (term: Term): term is Of<'words' | 'from' | 'to' | 'cc' | 'subject'> => ['words', 'from', 'to', 'cc', 'subject'].includes(term.is);
 const isMe = (term: Of<'words' | 'from' | 'to' | 'cc' | 'subject'>) => !term.exact && term.text.toLowerCase() === 'me' && term.is !== 'words' && term.is !== 'subject';
 
-/** One term in the language of the index. Short beginnings of words would match half of the mailbox, so they count as whole words. */
+/**
+ * One term in the language of the index. The words go in as they were typed, because the index itself takes them apart, and it treats the letters of each alphabet in its own way.
+ * Short beginnings of words in our letters would match half of the mailbox, so they count as whole words. In other scripts one or two signs say a lot.
+ */
 function match({ is, text, exact }: Of<'words' | 'from' | 'to' | 'cc' | 'subject'>): string {
-  const all = tokens(text), phrase = `"${all.join(' ')}"${exact || (all.at(-1) ?? '').length < 3 ? '' : ' *'}`;
+  const last = tokens(text).at(-1) ?? '', phrase = `"${text.normalize('NFC').replace(/["\u0000]/g, ' ')}"${exact || (last.length < 3 && /^[\p{Script=Latin}\p{N}]*$/u.test(last)) ? '' : ' *'}`;
   return is === 'words' ? phrase : `${is === 'subject' ? 'subject' : 'people'} : ${phrase}`;
 }
 const SOME = 2000, STEP = 1000, HIDDEN = new Set(['spam', 'bin']);
@@ -90,12 +93,13 @@ export async function find(deps: Pick<Deps, 'store'>, mailbox: string, terms: Te
   };
   const behind = (one: { id: number; at: number }) => !after || one.at < after.at || (one.at === after.at && (mailbox > after.mailbox || (mailbox === after.mailbox && one.id > after.id)));
   const seen = new Set<string>(), hits: Hit[] = [], began = performance.now();
-  let held = began;
+  let held = began, looked = 0;
   for (const step of steps()) {
     for (const one of step) {
       if (!allowed(one.id) || !behind(one)) continue;
       const now = performance.now();
-      if (now - began > PATIENCE.ms) return { hits, until: { ...one, mailbox, id: one.id - 1 } };
+      // At least some are looked at each time, so that every page comes further than the last.
+      if (looked++ >= 100 && now - began > PATIENCE.ms) return { hits, until: { ...one, mailbox, id: one.id - 1 } };
       if (now - held > HOLD) { await new Promise<void>((done) => { setImmediate(done); }); held = performance.now(); }
       const message = load(one.id);
       if (!message || seen.has(message.thread) || !fits(message)) continue;

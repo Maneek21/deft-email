@@ -86,6 +86,14 @@ describe('in a mailbox', () => {
     expect((await hanne.ask('search', { in: { q: 'sand', mailbox: id } })).status).toBe(404);
   });
 
+  test('words of every alphabet are found, as they stand and by their beginning', async () => {
+    const far = one.connect('u_maya', 'maya@far.example', { style: 'folders' }), words: [string, string][] = [['Новый план для ёлки', 'новый'], ['', 'ёлки'], ['회의 메일을 보냅니다', '메일'], ['', '회의'], ['ガイド ブック', 'ガイド'], ['Καλημέρα Ελλάδα', 'ελλάδα'], ['مرحبا أحمد', 'أحمد'], ['हिन्दी में पत्र', 'हिन्दी'], ['Łódź i żółw', 'żółw'], ['会议 计划', '会议']];
+    for (const [text] of words) if (text) far.box.deliver({ subject: text, text: `${text}.`, from: { name: 'Letters', email: 'letters@abc.example' } });
+    await one.live(far.id);
+    let subject = '';
+    for (const [text, word] of words) { subject = text || subject; const { hits } = await search(word, { mailbox: far.id }); expect([word, hits.map((hit) => hit.thread.subject)]).toEqual([word, [subject]]); expect(hits[0]!.text, word).toContain('\u0001'); }
+  });
+
   test('what takes too long comes in pieces, and nothing is left out', async () => {
     const large = one.connect('u_maya', 'maya@large.example', { style: 'folders' });
     for (let i = 0; i < 1500; i++) large.box.deliver({ subject: `Row ${i}`, text: 'rows', at: NOW - 200 * DAY + i * 1000, from: { name: 'Pile', email: 'pile@sand.example' }, cc: i % 500 === 7 ? [{ name: '', email: 'maya@large.example' }] : [], to: [{ name: '', email: 'all@large.example' }] });

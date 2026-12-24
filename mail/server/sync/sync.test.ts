@@ -1,5 +1,5 @@
 /** A mailbox file stays like the mailbox at its provider, whatever the line does. Against both kinds of made-up mailbox. */
-import { closeSync, openSync, readFileSync, writeFileSync, writeSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { afterEach, describe, expect, test } from 'vitest';
 import type { FakeOptions } from '../providers/fake/index.ts';
 import type { MailProvider } from '../providers/provider.ts';
@@ -374,4 +374,147 @@ test('a label the provider names on a mail and does not list is asked for once, 
   for (let i = 0; i < 3; i++) { it.box.deliver({ subject: `Hidden ${i}`, labels: ['hidden'] }); await until(() => it.subjects('inbox').length === i + 1); }
   await new Promise((done) => setTimeout(done, 50));
   expect(it.box.calls.check).toBe(calls + 1);
+});
+
+describe('what a careful reader found', () => {
+  type It = Awaited<ReturnType<typeof begin>>;
+  const bend = (it: It, how: (real: MailProvider) => Partial<MailProvider>) => { const open = it.box.open.bind(it.box); it.box.open = () => { const real = open(); return { ...real, ...how(real) }; }; };
+  const press = async (it: It, subject: string, what: object) => { const row = it.file().list({ list: 'all', limit: 200 }).concat(it.file().list({ list: 'bin', limit: 50 }), it.file().list({ list: 'spam', limit: 50 })).find((one_) => one_.subject === subject)!, { status, body } = await it.maya.ask('act', { in: { id: crypto.randomUUID(), threads: [{ id: row.id, seen: row.version }], ...what } }); expect(status, JSON.stringify(body)).toBe(200); return body; };
+  const quiet = () => (one.store.db.prepare('SELECT count(*) FROM wishes').pluck().get() as number) === 0;
+
+  test('one mailbox whose file cannot be opened does not end the server, or hold it up', async () => {
+    const it = await begin('labels'), good = one.connect('u_maya', 'good@studio.example');
+    await one.live(good.id);
+    const real = one.store.mail;
+    let calls = 0;
+    one.store.mail = (mailbox) => { if (mailbox !== it.id) return real(mailbox); calls++; throw Object.assign(new Error('unable to open'), { code: 'SQLITE_CANTOPEN' }); };
+    one.deps.inside.emit('mailbox', it.id);
+    await new Promise((done) => setTimeout(done, 500));
+    expect(calls).toBeGreaterThan(3);
+    expect(calls).toBeLessThan(200);
+    good.box.deliver({ subject: 'Goes on' });
+    await until(async () => (await it.maya.ask('threads', { in: { where: 'inbox', mailbox: good.id } })).body.threads.length === 1);
+    one.store.mail = real;
+    it.box.deliver({ subject: 'Back again' });
+    one.deps.inside.emit('check', it.id);
+    await until(() => it.subjects('inbox').length === 1, 'it did not come back');
+  });
+
+  test('after a power cut the file may be some steps behind, and what people did meanwhile is put into it', async () => {
+    const it = await begin('labels');
+    for (const subject of ['Sleeps', 'Grouped', 'Archived']) it.box.deliver({ subject });
+    await one.live(it.id);
+    await press(it, 'Sleeps', { do: 'snooze', until: Date.now() + 86_400_000 });
+    const grouped = await press(it, 'Grouped', { do: 'group', group: 'needs' }), { db } = it.file(), path = db.name;
+    db.pragma('wal_checkpoint(TRUNCATE)');
+    const older = readFileSync(path);
+    await press(it, 'Sleeps', { do: 'move', to: 'inbox' });
+    await it.maya.ask('undo', { params: { id: grouped.id } });
+    await press(it, 'Archived', { do: 'move', to: 'archive' });
+    await until(quiet);
+    await one.restart(() => { writeFileSync(path, older); for (const end of ['-wal', '-shm']) rmSync(path + end, { force: true }); });
+    await until(() => it.file().list({ list: 'snoozed', limit: 5 }).length === 0 && it.subjects('archive').length === 1, 'the file stayed behind');
+    expect([it.subjects('inbox').sort(), it.file().list({ list: 'inbox', limit: 5 }).map((row) => row.group)]).toEqual([['Grouped', 'Sleeps'], ['rest', 'rest']]);
+    await until(() => same(it));
+  });
+
+  test('a mail somebody took out of the bin stays out of it when the file is filled again', async () => {
+    const it = await begin('folders');
+    await one.live(it.id);
+    await it.maya.ask('block', { params: { id: it.id }, in: { email: 'rick@growfast.example', on: true } });
+    it.box.deliver({ subject: 'Rescued', from: { name: 'Rick', email: 'rick@growfast.example' } });
+    await until(() => it.subjects('bin').length === 1 && quiet());
+    await press(it, 'Rescued', { do: 'move', to: 'inbox' });
+    await until(() => quiet() && same(it));
+    one.store.emptyMailbox(it.id);
+    await one.live(it.id);
+    await until(() => it.file().refs().length === 1);
+    expect([it.subjects('inbox'), it.box.mails()[0]!.place]).toEqual([['Rescued'], 'inbox']);
+  });
+
+  test.each(['labels', 'folders'] as const)('an undo while the mailbox is filled again waits for the mail, with %s', async (style) => {
+    const it = await begin(style);
+    it.box.deliver({ subject: 'Binned', at: Date.now() - 50 * 86_400_000 });
+    for (let i = 0; i < 300; i++) it.box.deliver({ subject: `Mail ${i}`, at: Date.now() - (400 - i) * 60_000 });
+    await one.live(it.id);
+    const row = it.file().row(it.file().byRef(it.refOf('Binned'))!.thread)!, { body } = await it.maya.ask('act', { in: { id: crypto.randomUUID(), threads: [{ id: row.id, seen: row.version }], do: 'move', to: 'bin' } });
+    await until(() => quiet() && it.box.mails('bin').length === 1);
+    it.box.behaviour.slowMs = 40;
+    one.store.emptyMailbox(it.id);
+    one.deps.inside.emit('mailbox', it.id);
+    await until(() => it.file().refs().length >= 50);
+    expect(it.file().refs().length).toBeLessThan(301);
+    expect((await it.maya.ask('undo', { params: { id: body.id } })).status).toBe(200);
+    it.box.behaviour.slowMs = 0;
+    await until(() => one.store.mailbox(it.id)!.health.state === 'live' && quiet() && it.box.mails('bin').length === 0, 'the undo was forgotten');
+    expect([it.file().row(row.id)!.places, same(it)]).toEqual([['inbox'], true]);
+  });
+
+  test('while a mailbox fills, a mail that somebody else moved is looked for before a change is given up', async () => {
+    const it = await begin('folders');
+    for (let i = 0; i < 400; i++) it.box.deliver({ subject: `Mail ${i}`, at: Date.now() - (500 - i) * 60_000 });
+    let away = false;
+    bend(it, (real) => ({ page: async (...asked) => { if (away) throw new Error('the line is away'); return real.page(...asked); }, changes: async (...asked) => { if (away) throw new Error('the line is away'); return real.changes(...asked); }, apply: async (...asked) => { if (away) throw new Error('the line is away'); return real.apply(...asked); } }));
+    it.box.behaviour.slowMs = 15;
+    one.deps.inside.emit('mailbox', it.id);
+    await until(() => it.file().refs().length >= 50);
+    away = true;
+    await press(it, 'Mail 399', { do: 'move', to: 'archive' });
+    it.box.elsewhere(it.refOf('Mail 399'), { place: 'spam' });
+    await new Promise((done) => setTimeout(done, 60));
+    away = false;
+    await until(() => one.store.mailbox(it.id)!.health.state === 'live' && quiet() && same(it), 'it did not settle', 20_000);
+    expect(it.box.mails().find((mail) => mail.ref === it.refOf('Mail 399'))!.place).toBe('archive');
+  });
+
+  test('what is added while the provider says who it is stays', async () => {
+    const it = await begin('folders');
+    let go: (() => void) | null = null, once = true;
+    bend(it, (real) => ({ check: async (signal) => { const answer = structuredClone(await real.check(signal)); if (once) { once = false; await new Promise<void>((done) => { go = done; }); } return answer; } }));
+    one.deps.inside.emit('mailbox', it.id);
+    await until(() => go);
+    expect((await it.maya.ask('addSendAs', { params: { id: it.id }, in: { address: { name: 'Studio', email: 'hello@studio.example' } } })).status).toBe(200);
+    const label = (await it.maya.ask('makeLabel', { params: { id: it.id }, in: { name: 'New one', color: null } })).body;
+    go!();
+    await until(() => one.store.mailbox(it.id)!.health.state === 'live');
+    expect([one.store.mailbox(it.id)!.sendAs.map((address) => address.email), one.store.labels(it.id).map((it_) => it_.id)]).toEqual([['maya@studio.example', 'hello@studio.example'], [label.id]]);
+  });
+
+  test('a snooze that is pressed while a look is on its way stays', async () => {
+    const it = await begin('labels');
+    it.box.deliver({ subject: 'Later', place: 'archive' });
+    await one.live(it.id);
+    let go: (() => void) | null = null, hold = true;
+    bend(it, (real) => ({ changes: async (state, signal) => { const answer = await real.changes(state, signal); if (hold && answer.changes.length) { hold = false; await new Promise<void>((done) => { go = done; }); } return answer; } }));
+    one.deps.inside.emit('mailbox', it.id);
+    await until(() => one.store.mailbox(it.id)!.health.state === 'live');
+    it.box.elsewhere(it.refOf('Later'), { unread: false });
+    await until(() => go);
+    await press(it, 'Later', { do: 'move', to: 'inbox' });
+    await press(it, 'Later', { do: 'snooze', until: Date.now() + 86_400_000 });
+    go!();
+    await until(() => quiet() && same(it));
+    expect(it.file().list({ list: 'snoozed', limit: 5 }).map((row) => row.subject)).toEqual(['Later']);
+  });
+
+  test('a long comparison lets what people do and what is new go first', async () => {
+    const it = await begin('folders');
+    for (let i = 0; i < 700; i++) it.box.deliver({ subject: `Mail ${i}`, at: Date.now() - (800 - i) * 60_000 });
+    it.box.deliver({ subject: 'Not touched', place: 'archive' });
+    await one.live(it.id);
+    let fetched = 0;
+    bend(it, (real) => ({ get: async (refs, signal) => { await new Promise((done) => setTimeout(done, 40)); fetched += refs.length; return real.get(refs, signal); } }));
+    one.deps.inside.emit('mailbox', it.id);
+    await until(() => one.store.mailbox(it.id)!.health.state === 'live');
+    it.box.resetFolder('inbox');
+    one.deps.inside.emit('check', it.id);
+    await until(() => fetched > 20);
+    await press(it, 'Not touched', { do: 'star', star: true });
+    it.box.deliver({ subject: 'Brand new' });
+    await until(() => it.box.mails('archive')[0]!.starred && it.subjects('inbox').includes('Brand new'), 'they waited for the comparison');
+    expect(fetched).toBeLessThan(700);
+    expect(it.file().refs().length).toBeGreaterThanOrEqual(702);
+    await until(() => same(it), 'the two did not become alike', 20_000);
+    expect(it.file().refs().length).toBe(702);
+  });
 });

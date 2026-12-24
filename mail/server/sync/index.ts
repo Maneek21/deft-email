@@ -18,12 +18,14 @@ export function start(deps: Deps): () => Promise<void> {
   // A mailbox that was connected again gets a new line with the new sign-in.
   const begin = async (mailbox: string) => { await end(mailbox); await deps.providers.close(mailbox); if (!deps.stopping.aborted && !keepers.has(mailbox) && store.mailbox(mailbox)) keepers.set(mailbox, keep(deps, mailbox)); };
   const of = (person: string) => store.mailboxesOf(person).map((one) => one.id);
-  const quit = (mailbox: string) => void end(mailbox).then(() => deps.providers.close(mailbox));
+  /** A fault of one mailbox stays with it. */
+  const alone = (work: Promise<unknown>) => void work.catch((error: unknown) => deps.log(`sync: one mailbox could not be begun or ended: ${(error as { code?: string })?.code ?? (error as Error)?.name}`));
+  const quit = (mailbox: string) => alone(end(mailbox).then(() => deps.providers.close(mailbox)));
 
   const heard = {
-    mailbox: (mailbox: string) => void begin(mailbox),
+    mailbox: (mailbox: string) => alone(begin(mailbox)),
     'mailbox-gone': quit,
-    allowed: (person: string) => { for (const mailbox of of(person)) if (keepers.has(mailbox)) keepers.get(mailbox)!.wake(); else void begin(mailbox); },
+    allowed: (person: string) => { for (const mailbox of of(person)) if (keepers.has(mailbox)) keepers.get(mailbox)!.wake(); else alone(begin(mailbox)); },
     stopped: (person: string) => { for (const mailbox of of(person)) quit(mailbox); },
     check: (mailbox: string) => keepers.get(mailbox)?.wake(true),
     wishes: (mailbox: string) => keepers.get(mailbox)?.wake(),
@@ -31,7 +33,7 @@ export function start(deps: Deps): () => Promise<void> {
   const tidy = () => { store.db.prepare('DELETE FROM actions WHERE at < ? AND NOT EXISTS (SELECT 1 FROM wishes WHERE action = actions.id)').run(store.now() - KEPT); }, tidying = setInterval(tidy, DAY);
   tidy();
   for (const [name, one] of Object.entries(heard)) inside.on(name as 'check', one);
-  for (const mailbox of store.db.prepare("SELECT m.id FROM mailboxes m JOIN people p ON p.id = m.person WHERE p.standing = 'in' ORDER BY m.made_at").pluck().all() as string[]) void begin(mailbox);
+  for (const mailbox of store.db.prepare("SELECT m.id FROM mailboxes m JOIN people p ON p.id = m.person WHERE p.standing = 'in' ORDER BY m.made_at").pluck().all() as string[]) alone(begin(mailbox));
   return async () => {
     clearInterval(tidying);
     for (const [name, one] of Object.entries(heard)) inside.off(name as 'check', one);

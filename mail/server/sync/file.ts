@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS core_people (email TEXT PRIMARY KEY, wrote INTEGER NO
 CREATE INDEX IF NOT EXISTS core_by_time ON messages (at DESC, id);
 CREATE INDEX IF NOT EXISTS core_unread ON messages (at DESC) WHERE unread = 1;
 CREATE INDEX IF NOT EXISTS core_starred ON messages (at DESC) WHERE starred = 1;
+CREATE INDEX IF NOT EXISTS core_mine ON messages (at DESC) WHERE mine = 1;
 CREATE INDEX IF NOT EXISTS core_files ON messages (at DESC) WHERE json_array_length(head, '$.files') > 0;
 CREATE INDEX IF NOT EXISTS core_heads ON messages (at DESC) WHERE whole = 0;
 CREATE TRIGGER IF NOT EXISTS core_met AFTER INSERT ON core_signs WHEN NEW.robot = 0 BEGIN
@@ -58,13 +59,24 @@ export function sql(file: MailFile, text: string): Statement {
 
 /**
  * One change, whole or not at all: rows of the workspace file, the mail in these mailbox files, and what the pages are told about it.
- * The workspace file is written to the disk first. If the server stops right there, the mailbox file is one step behind: the sync has not noted that step, so it is done and told
- * once more, and what a person did waits in `wishes` and is laid over it at the start.
+ * The workspace file is written to the disk first. If the server stops right there, or the power fails, the mailbox file is some steps behind. It notes the number of the last event it knows of
+ * in the same step, so `behind` finds what it has missed. What the provider said is asked for again, because the point from which changes count is as old as the file.
  */
 export function whole<T>({ store }: Pick<Deps, 'store'>, mailboxes: Iterable<string>, work: () => T): T {
-  const files = [...new Set(mailboxes)].map((mailbox) => fileOf({ store }, mailbox));
-  const open = (at: number): T => (at < files.length ? files[at]!.db.transaction(() => open(at + 1)).immediate() : store.db.transaction(work).immediate());
+  const files = [...new Set(mailboxes)].map((mailbox) => fileOf({ store }, mailbox)), newest = store.db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'events'").pluck();
+  const open = (at: number): T => (at < files.length ? files[at]!.db.transaction(() => open(at + 1)).immediate() : store.db.transaction(() => {
+    const before = newest.get(), done = work(), now = newest.get();
+    if (now !== before) for (const file of files) file.setState('told', now);
+    return done;
+  }).immediate());
   return open(0);
+}
+/** The threads the pages were told about after the last step this file knows of. What people did with them lies in the workspace file and is not in their rows yet. */
+export function behind({ store }: Pick<Deps, 'store'>, mailbox: string): string[] {
+  const told = fileOf({ store }, mailbox).state<number>('told');
+  if (told === null) return [];
+  const events = store.db.prepare('SELECT event FROM events WHERE mailbox = ? AND n > ?').pluck().all(mailbox, told) as string[];
+  return [...new Set(events.flatMap((text) => { const event = JSON.parse(text) as { is: string; rows?: { id: string }[]; gone?: string[] }; return event.is === 'threads' ? [...event.rows!.map((row) => row.id), ...event.gone!] : []; }))];
 }
 
 /**

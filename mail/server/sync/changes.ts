@@ -20,6 +20,8 @@ export type Here = {
   relabel: boolean;
   /** Labels nobody knows, also after they were asked for: some providers hide a label from us and still name it on a mail. They are not asked for again and again. */
   strangers: Set<string>;
+  /** How many looks have come to their end, to know whether one has happened since something else. */
+  looks: number;
 };
 
 const DAY = 86_400_000;
@@ -60,7 +62,8 @@ function twin(file: MailFile, plain: string, body: string | null, gone: Readonly
 
 function store(here: Here, some: Ready[], old: boolean): Changed {
   const { deps, mailbox, file } = here, { db, now } = deps.store, own = ownOf(deps, mailbox), called = calledOf(deps, mailbox), all: Changed[] = [];
-  const blocked = new Map((db.prepare('SELECT email, at FROM blocked WHERE mailbox = ?').all(mailbox) as { email: string; at: number }[]).map((one) => [one.email, one.at]));
+  // Only for mail that is new. When a file is filled again, somebody may have taken a mail of theirs out of the bin before.
+  const blocked = new Set(db.prepare('SELECT email FROM blocked WHERE mailbox = ?').pluck().all(mailbox) as string[]);
   const same = sql(file, 'SELECT 1 FROM messages WHERE plain = ? UNION ALL SELECT 1 FROM messages WHERE message_id = ? LIMIT 1'), pin = db.prepare('INSERT OR IGNORE INTO pins (mailbox, message, thread, body) VALUES (?, ?, ?, ?)');
   const row = sql(file, 'SELECT id, name, thread, mine FROM messages WHERE ref = ?');
 
@@ -78,7 +81,7 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
     // A pin is how the store learns which thread a mail belongs to when the mail itself does not say it.
     if (alone && !known) { const kin = kinOf(file, { read, at: remote.at }, own); if (kin) pin.run(mailbox, plain, kin, marks.body); }
     // The same mail once more, or one that lay somewhere for long, did not arrive just now.
-    const news = !old && !known, just = news && remote.at > now() - DAY, shut = !mine && remote.place === 'inbox' && blocked.has(sender) && (news || remote.at > blocked.get(sender)!);
+    const news = !old && !known, just = news && remote.at > now() - DAY, shut = news && !mine && remote.place === 'inbox' && blocked.has(sender);
     const changed = file.put([mail], { filling: !news }), at = row.get(remote.ref) as { id: number; name: string; thread: string; mine: number };
     all.push({ ...changed, arrived: just && !shut ? changed.arrived : [] });
     note(file, at.id, saidBy({ from: read.from, at: remote.at, mine: at.mine === 1, whole: remote.raw !== null }, read.parts.view as Parameters<typeof saidBy>[1], called));
@@ -99,12 +102,15 @@ function told({ deps, mailbox }: Here, all: Changed[]): Changed {
   return done;
 }
 
-/** A mail that sleeps here was put somewhere else in another program: whoever did that is done with it, so it does not come back. */
+/**
+ * A mail that sleeps here was put somewhere else in another program: whoever did that is done with it, so it does not come back.
+ * While the provider has not heard what a person did here, its answer is older than that and says nothing about the sleep.
+ */
 function leftElsewhere({ deps, file }: Here, states: ({ ref: Ref } & Pick<RemoteState, 'place'>)[]): string[] {
-  const threads: string[] = [], drop = deps.store.db.prepare('DELETE FROM snoozes WHERE message = ? AND back_at IS NULL');
+  const threads: string[] = [], drop = deps.store.db.prepare('DELETE FROM snoozes WHERE message = @id AND back_at IS NULL AND NOT EXISTS (SELECT 1 FROM wishes WHERE message = @id)');
   for (const { ref, place } of states) {
     const mail = place === 'inbox' ? null : file.byRef(ref);
-    if (mail && mail.place === 'snoozed' && mail.remotePlace !== place && drop.run(mail.id).changes) threads.push(mail.thread);
+    if (mail && mail.place === 'snoozed' && mail.remotePlace !== place && drop.run({ id: mail.id }).changes) threads.push(mail.thread);
   }
   return threads;
 }
@@ -139,23 +145,25 @@ const watchLabels = (here: Here, some: { labels: string[] }[]): void => {
 };
 
 // ── What has changed ────────────────────────────────────────────
-/** Everything that happened since the last look. False when nothing did. `filled`: all of the mailbox is here. */
-export async function look(here: Here, filled: boolean): Promise<boolean> {
-  const { provider, signal, file } = here, all: Changed[] = [];
+/** Everything that happened since the last look. False when nothing did. When the provider has lost the thread, that is written down, and `compare` has work. */
+export async function look(here: Here): Promise<boolean> {
+  const { provider, signal, file, deps, mailbox } = here, all: Changed[] = [];
   for (;;) {
     await here.may();
-    const end = await door(here.deps.store, 'look').turn(signal);
+    const end = await door(deps.store, 'look').turn(signal);
     let next: Awaited<ReturnType<MailProvider['changes']>>;
     try { next = await provider.changes(file.state<string>('changes'), signal); if (!next.lost) all.push(...await take(here, next.changes)); } finally { end(); }
-    if (next.lost) all.push(...await compare(here, filled));
     samePlace(here);
     // Written down last: when the server stops before this, the same is read once more and changes nothing.
-    file.setState('changes', next.state);
+    whole(deps, [mailbox], () => { if (next.lost) file.setState('compare', (file.state<number>('compare') ?? 0) + 1); file.setState('changes', next.state); });
     if (!next.more) break;
   }
+  here.looks++;
   const changed = together(all);
   return changed.threads.length + changed.gone.length > 0;
 }
+/** Whether everything must still be compared. */
+export const mustCompare = (file: MailFile): boolean => (file.state<number>('compare') ?? 0) > (file.state<number>('compared') ?? 0);
 
 /** New mail first and what is gone last: a mail that was moved is there again before it goes, and stays the same mail. */
 async function take(here: Here, changes: RemoteChange[]): Promise<Changed[]> {
@@ -166,7 +174,8 @@ async function take(here: Here, changes: RemoteChange[]): Promise<Changed[]> {
 
 /** How much mail is fetched by name in one go. The sizes are not known before, so it feels its way. */
 const ROOM = 12 * 1024 * 1024;
-export async function fetchAll(here: Here, refs: Ref[], coming: Coming, which: Which = 'rest'): Promise<Changed> {
+/** `between`: what else has its turn after each piece. */
+export async function fetchAll(here: Here, refs: Ref[], coming: Coming, which: Which = 'rest', between: () => Promise<void> = async () => {}): Promise<Changed> {
   const { provider, signal, deps } = here, all: Changed[] = [];
   for (let at = 0, count = 8; at < refs.length;) {
     await here.may();
@@ -178,26 +187,31 @@ export async function fetchAll(here: Here, refs: Ref[], coming: Coming, which: W
       at += count;
       count = Math.max(1, Math.min(100, count * 2, Math.floor((count * ROOM) / Math.max(bytes, 1))));
     } finally { end(); }
+    await between();
   }
   return together(all);
 }
 
-/** The provider lost the thread of the changes. Everything it has is compared with everything here, and nothing is dropped before that is done. */
-async function compare(here: Here, filled: boolean): Promise<Changed[]> {
-  const { provider, signal, file } = here, known = new Set(file.refs()), there = new Set<Ref>(), missing: Ref[] = [], all: Changed[] = [];
-  here.relabel = true;
+/**
+ * The provider lost the thread of the changes. Everything it has is compared with everything here, and nothing is dropped before that is done. What was brought stays when this breaks off,
+ * so the next try has less to do. It can take long, so what people do and what is new has its turn meanwhile: the point from which changes count is a new one already.
+ */
+export async function compare(here: Here, filled: boolean, between: () => Promise<void>): Promise<boolean> {
+  const { provider, signal, file } = here, number = file.state<number>('compare')!, known = new Set(file.refs()), there = new Set<Ref>(), missing: Ref[] = [], all: Changed[] = [];
   for await (const some of provider.all(signal)) {
     for (const { ref } of some) { there.add(ref); if (!known.has(ref)) missing.push(ref); }
     all.push(await change(here, some.filter((one) => known.has(one.ref))));
     await here.may();
   }
   const gone = new Set([...known].filter((ref) => !there.has(ref)));
-  // What was brought stays when this breaks off, so the next try has less to do. The newest come last in most mailboxes, and people want them first.
-  all.push(await fetchAll(here, missing.reverse(), { old: !filled, gone }));
+  // The newest come last in most mailboxes, and people want them first.
+  all.push(await fetchAll(here, missing.reverse(), { old: !filled, gone }, 'rest', between));
   all.push(await drop(here, [...gone]));
+  samePlace(here);
   // Now everything is here, also what the filling had not reached yet.
-  if (!filled) file.setState('fill', { cursor: null, done: there.size, over: true });
-  return all;
+  whole(here.deps, [here.mailbox], () => { if (!filled) file.setState('fill', { cursor: null, done: there.size, over: true }); file.setState('compared', number); });
+  const changed = together(all);
+  return changed.threads.length + changed.gone.length > 0;
 }
 
 export function together(all: Changed[]): Changed {

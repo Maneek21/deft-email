@@ -62,9 +62,9 @@ export type Told = {
 /**
  * Tells the provider, the oldest first. Several mails that get the same change go in one call; what was done to one mail always stays in its order.
  * `complete`: all of the mailbox is here, and the last look was not broken off. Before that, a mail that is not here may still come (a move takes it away first and brings it a moment later),
- * and its wishes wait for it. What people do meanwhile is told in the next round, so that somebody who does a lot does not hold up new mail.
+ * and its wishes wait for it. `asked`: wishes for mail that was not at its place, with the number of looks there had been then. What people do meanwhile is told in the next round, so that somebody who does a lot does not hold up new mail.
  */
-export async function tell(here: Here, complete: boolean): Promise<Told> {
+export async function tell(here: Here, complete: boolean, asked: Map<number, number>): Promise<Told> {
   const { deps, mailbox, provider, signal, file } = here, { db, now } = deps.store, told: Told = { refused: [], again: false, broke: null }, passed = new Set<number>(), last = (db.prepare('SELECT max(id) FROM wishes').pluck().get() as number | null) ?? 0;
   const due = db.prepare(`SELECT id, message, change, action, tries FROM wishes AS w WHERE mailbox = ? AND id <= ? AND next_at <= ? AND NOT EXISTS (SELECT 1 FROM wishes WHERE mailbox = w.mailbox AND message = w.message AND id < w.id) ORDER BY id LIMIT ${LOOK_AT}`);
   const drop = db.prepare('DELETE FROM wishes WHERE id = ?');
@@ -99,9 +99,10 @@ export async function tell(here: Here, complete: boolean): Promise<Told> {
     });
     if (!not.length) continue;
     const there = new Map((await provider.get(not.map((one) => one.mail.ref), signal)).map((one) => [one.ref, one]));
-    const no = not.filter((one) => there.has(one.mail.ref) || one.tries > 0), elsewhere = not.filter((one) => !no.includes(one));
-    // Somebody moved it a moment ago. The next look finds it at its new place, and what the person did here comes last.
-    for (const { id } of elsewhere) { passed.add(id); told.again = true; db.prepare('UPDATE wishes SET tries = tries + 1 WHERE id = ?').run(id); }
+    const no = not.filter((one) => there.has(one.mail.ref) || (complete && (asked.get(one.id) ?? Infinity) < here.looks)), elsewhere = not.filter((one) => !no.includes(one));
+    // Somebody moved it a moment ago. The next look finds it at its new place, and what the person did here comes last. Only when a whole look has found nothing it is gone.
+    for (const { id } of elsewhere) { passed.add(id); told.again = true; if (!asked.has(id)) asked.set(id, here.looks); }
+    for (const { id } of no) asked.delete(id);
     refuse(here, no.map((one) => ({ ...one, text: byRef.get(one.mail.ref)?.text ?? 'The mail server did not do it.' })), told, there);
   }
 }
@@ -117,8 +118,9 @@ function refuse({ deps, mailbox, file }: Here, no: (Row & { mail: StoredMessage;
       const now = there.get(mail.ref);
       return now ? [{ ref: mail.ref, place: now.place, labels: now.labels, unread: now.unread, starred: now.starred }] : [];
     }));
-    for (const [action, some] of Map.groupBy(no.filter((one) => there.has(one.mail.ref)), (one) => one.action)) {
-      told.refused.push(...some.map(({ mail, text }) => ({ subject: mail.subject, text })));
+    for (const [action, some] of Map.groupBy(no, (one) => one.action)) {
+      // That a mail was deleted elsewhere is no news for the screen: it goes from there by itself.
+      told.refused.push(...some.filter((one) => there.has(one.mail.ref)).map(({ mail, text }) => ({ subject: mail.subject, text })));
       const kept = action && read.get(action) as string | undefined;
       if (!kept) continue;
       const answer = JSON.parse(kept) as { threads: { id: string; ok: boolean; text: string | null }[] }, texts = new Map(some.map((one) => [one.mail.thread, one.text]));

@@ -10,6 +10,7 @@ import type { Person } from '../auth/access.ts';
 import { tellPages } from '../sync/changes.ts';
 import { sql, whole } from '../sync/file.ts';
 import { mended } from '../sync/index.ts';
+import { lay } from '../sync/wishes.ts';
 import { act, undo } from './actions.ts';
 import { ownOf, sort } from './sort.ts';
 
@@ -77,8 +78,8 @@ export async function wholeThread(deps: Deps, person: Person, id: string, comple
     try { return { ...await wholeMessage(deps, one.id), unread: one.unread }; }
     catch (error) { if (complete || !(error instanceof Refusal)) throw error; missing++; return without(messageFor(deps, one), error); }
   }));
-  // Now that their words are here, the group may be another one.
-  if (fetched.length > missing && file.hasThread(id)) whole(deps, [mailbox], () => { sort(deps, mailbox, [id]); tellPages(deps, mailbox, { threads: [id], gone: [], arrived: [] }); });
+  // Now that their words are here, the group may be another one. The provider may not have heard yet what was done with them.
+  if (fetched.length > missing && file.hasThread(id)) whole(deps, [mailbox], () => { lay(deps, mailbox); sort(deps, mailbox, [id]); tellPages(deps, mailbox, { threads: [id], gone: [], arrived: [] }); });
   // Read after the messages: fetching one whole changes the row.
   const row = file.row(id);
   return row && { ...rowFor(row, person.id, teamOf(store, person)), ...(missing ? { version: row.version - 1 } : {}), messages: [...messages, ...onTheirWay(deps, id)].sort((a, b) => a.at - b.at) };

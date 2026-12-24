@@ -77,7 +77,7 @@ export async function story(one: Rig, page: Page, mailbox: string, world: World,
   for (let i = 0; i < mails; i++) await deliver();
   one.deps.inside.emit('mailbox', mailbox);
 
-  const wanted = new Map<string, string>(), presses: string[] = [];
+  const wanted = new Map<string, string>(), names = new Map<string, string>(), presses: string[] = [];
   const press = async () => {
     const rows = file().list({ list: some(['inbox', 'inbox', 'archive', 'archive', 'all', 'starred', 'sent', 'bin', 'spam']), after: { at: Date.now() + 1000 - below(mails * 60_000), id: '' }, limit: 1 + below(4) });
     if (!rows.length) return false;
@@ -89,7 +89,15 @@ export async function story(one: Rig, page: Page, mailbox: string, world: World,
     expect(status, JSON.stringify(body)).toBe(200);
     if (undo) told.undone++; else { told.ours++; presses.push(body.id); }
     const touched = undo ? (one.store.db.prepare('SELECT DISTINCT thread FROM action_messages WHERE action = ?').pluck().all(undo) as string[]) : rows.map((row) => row.id);
-    for (const mail of touched.flatMap((thread) => file().messages(thread))) if (mail.messageId?.startsWith('keep-')) wanted.set(mail.messageId, line({ id: mail.messageId, place: mail.remotePlace, labels: labelRefs(file(), mail), unread: mail.unread, starred: mail.starred }));
+    for (const mail of touched.flatMap((thread) => file().messages(thread))) {
+      if (!mail.messageId?.startsWith('keep-')) continue;
+      names.set(mail.id, mail.messageId);
+      const labels = labelRefs(file(), mail);
+      // For a moment nobody here knows the name of a folder that is being made new. Then the story cannot say either how the mail must end.
+      if (labels.length === mail.labels.length) wanted.set(mail.messageId, line({ id: mail.messageId, place: mail.remotePlace, labels, unread: mail.unread, starred: mail.starred })); else wanted.delete(mail.messageId);
+    }
+    // An undo also counts for mail that is not here yet, while the file is filled again. What comes out of it is seen only later.
+    if (undo) for (const name of one.store.db.prepare('SELECT message FROM action_messages WHERE action = ?').pluck().all(undo) as string[]) if (!file().hasMessage(name)) wanted.delete(names.get(name) ?? '');
     return true;
   };
   const filled = () => file().state<{ over: boolean }>('fill')?.over === true;
