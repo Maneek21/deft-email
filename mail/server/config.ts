@@ -8,6 +8,8 @@ export type Config = {
   url: string;
   /** The one Deft this server belongs to: where its pages are, and where its API is (the same address, except on a developer's machine). */
   deft: { url: string; api: string };
+  /** The one workspace of that Deft this server belongs to, by Deft's id. Null: not said. Then a server on this machine takes the first that signs in, and every other lets nobody in. */
+  workspace: string | null;
   host: string; port: number;
   /** The folder with the data, the file with the master key, and the folder for backups. */
   data: string; keyFile: string; key: string | null; backups: string | null;
@@ -22,6 +24,9 @@ export type Config = {
 export class CannotStart extends Error {}
 
 const local = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** An address that nobody else can open. */
+export const onThisMachine = (url: string) => local.has(new URL(url).hostname);
 
 /** https, or plain http on this machine only. Nothing but the address itself. */
 export function address(name: string, value: string | undefined): string {
@@ -46,6 +51,7 @@ export function readConfig(env: Record<string, string | undefined>): Config {
   return {
     url: address('DEFT_EMAIL_URL', env.DEFT_EMAIL_URL ?? `http://localhost:${port}`),
     deft: { url: deft, api: env.DEFT_API_URL ? address('DEFT_API_URL', env.DEFT_API_URL) : deft },
+    workspace: env.DEFT_EMAIL_WORKSPACE?.trim() || null,
     host: env.DEFT_EMAIL_HOST ?? '127.0.0.1', port,
     data: resolve(env.DEFT_EMAIL_DATA ?? join(home, 'data')),
     keyFile: resolve(env.DEFT_EMAIL_KEY_FILE ?? join(home, 'master.key')), key: env.DEFT_EMAIL_KEY || null,

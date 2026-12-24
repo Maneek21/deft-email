@@ -70,19 +70,31 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
     loseToolCall: null as string | null,
     /** Everything is answered with 429 or 503. */
     status: null as 429 | 503 | null,
+    /** The 429 comes from something before Deft, and is no JSON. */
+    plainWords: false,
+    /** Deft knows itself under another address than the one it is asked at: every token is for somebody else. */
+    otherAddress: false,
+    /** Every tool says that something went wrong. That is no word about anybody. */
+    brokenTools: false,
     /** Each answer takes this long. */
     slowMs: 0,
+    /** Runs when an answer is ready and before it leaves: what happens while it is on its way. `what` is the name in `calls`. */
+    meanwhile: null as ((what: string, user: string | null) => unknown) | null,
   };
   let url = '';
   const resource = () => `${url}/api/mcp/v1`;
   const oauthError = (c: Context, status: 400 | 401, error: string, error_description: string) => c.json({ error, error_description }, status);
   const refuse = (c: Context, status: 400 | 401 | 403, code: string, message: string) => c.json({ error: { code, message } }, status);
 
-  const app = new Hono();
+  const app = new Hono<{ Variables: { call: (typeof calls)[number] } }>();
+  const heard = (c: Context, call: (typeof calls)[number]) => { calls.push(call); c.set('call', call); };
   app.use('*', async (c, next) => {
     if (behaviour.slowMs) await new Promise((done) => setTimeout(done, behaviour.slowMs));
+    if (behaviour.status && behaviour.plainWords) return c.text('Slow down.', behaviour.status);
     if (behaviour.status) return c.json({ error: { code: behaviour.status === 429 ? 'rate_limited' : 'unavailable', message: 'Try again shortly.' } }, behaviour.status);
     await next();
+    const call = c.get('call') as (typeof calls)[number] | undefined;
+    if (call) await behaviour.meanwhile?.(call.what, call.user);
   });
 
   // ── Pages, with the headers of Deft's pages ───────────────────
@@ -115,7 +127,7 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
   const safeRedirect = (uri: string) => { try { const one = new URL(uri); return !uri.includes('#') && !one.username && (one.protocol === 'https:' || (one.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(one.hostname))); } catch { return false; } };
   app.post('/oauth/register', async (c) => {
     const body = await c.req.json() as { redirect_uris?: string[]; scope?: string; client_name?: string; client_uri?: string };
-    calls.push({ what: 'register', user: null });
+    heard(c, { what: 'register', user: null });
     if (!body.redirect_uris?.length || (body.client_uri && !body.client_uri.startsWith('https:'))) return oauthError(c, 400, 'invalid_client_metadata', 'Invalid client metadata');
     if (!body.redirect_uris.every(safeRedirect)) return oauthError(c, 400, 'invalid_redirect_uri', 'Redirect URIs must use https, or http on localhost, 127.0.0.1 or [::1], with no user name or fragment');
     const client_id = `deft_dcr_${randomUUID()}`;
@@ -154,7 +166,7 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
       const row = codes.get(sha(body.code ?? ''));
       const bad = !row ? 'Invalid authorization code' : row.used ? 'Authorization code already used' : row.until < now() ? 'Authorization code expired' : row.client !== body.client_id ? 'client_id mismatch'
         : row.redirect !== body.redirect_uri ? 'redirect_uri mismatch' : row.challenge !== sha(body.code_verifier ?? '', 'base64url') ? 'PKCE verification failed' : null;
-      calls.push({ what: 'token', user: row?.user.id ?? null });
+      heard(c, { what: 'token', user: row?.user.id ?? null });
       if (bad) return oauthError(c, 400, 'invalid_grant', bad);
       if (body.resource && body.resource !== row!.resource) return oauthError(c, 400, 'invalid_target', 'resource mismatch');
       row!.used = true;
@@ -163,9 +175,10 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
       return c.json(issue(grant));
     }
     const row = refresh.get(sha(body.refresh_token ?? ''));
-    calls.push({ what: 'refresh', user: row?.grant.user.id ?? null });
+    heard(c, { what: 'refresh', user: row?.grant.user.id ?? null });
     const bad = !row || row.revoked ? 'Invalid refresh token' : row.until < now() ? 'Refresh token expired' : row.grant.revoked ? 'OAuth grant revoked' : row.grant.client !== body.client_id ? 'client_id mismatch' : null;
     if (bad) return oauthError(c, 400, 'invalid_grant', bad);
+    if (behaviour.otherAddress) return oauthError(c, 400, 'invalid_target', 'resource does not match this Deft MCP server');
     row!.revoked = true;
     const answer = issue(row!.grant);
     if (behaviour.loseRefreshAnswer) { behaviour.loseRefreshAnswer = false; return cut(c); }
@@ -178,15 +191,16 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
   // ── The tools, as apps/api/src/routes/mcp-server-v1.ts ────────
   const who = (c: Context): Grant | Response => {
     const token = /^Bearer (.+)$/.exec(c.req.header('Authorization') ?? '')?.[1] ?? '', row = access.get(sha(token));
-    if (!row || row.revoked || row.until < now()) return refuse(c, 401, 'unauthorized', 'Invalid bearer token');
-    if (row.grant.resource !== resource()) return refuse(c, 403, 'forbidden', 'OAuth token audience does not match this MCP server');
+    if (!row || row.revoked) return refuse(c, 401, 'unauthorized', 'Invalid OAuth access token');
+    if (row.until < now()) return refuse(c, 401, 'unauthorized', 'OAuth access token expired');
+    if (row.grant.resource !== resource() || behaviour.otherAddress) return refuse(c, 403, 'forbidden', 'OAuth token audience does not match this MCP server');
     if (row.grant.revoked) return refuse(c, 403, 'forbidden', 'OAuth grant revoked');
     if (!row.grant.user.active) return refuse(c, 403, 'forbidden', 'OAuth token owner is not an active org member');
     return row.grant;
   };
   app.post('/api/mcp/v1/ping', (c) => {
     const grant = who(c);
-    calls.push({ what: 'ping', user: grant instanceof Response ? null : grant.user.id });
+    heard(c, { what: 'ping', user: grant instanceof Response ? null : grant.user.id });
     return grant instanceof Response ? grant : c.json({ ok: true, org_id: grant.user.workspace, principal_kind: 'human', user_id: grant.user.id });
   });
 
@@ -215,6 +229,12 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
       .map(({ id, name, prefix }) => ({ id, name, prefix, lead_id: null, lead_name: null, is_archived: false, created_at: '2026-01-05T09:00:00.000Z', updated_at: '2026-01-05T09:00:00.000Z', open_tasks: tasks.filter((task) => task.project_id === id).length }))) },
     member_list: { scope: 'read:workspace', run: (args, { user }) => text(inWorkspace(user).filter((one) => args.include_agents !== false || !one.agent)
       .filter((one) => `${one.name}\n${user.role === 'guest' ? '' : one.email}`.toLowerCase().includes((said(args.query) ?? '').toLowerCase())).sort((a, b) => a.name.localeCompare(b.name)).slice(0, Math.min(Math.max(1, Number(args.limit ?? 100)), 200)).map((one) => ({ ...shown(user, one), is_active: true }))) },
+    member_get: { scope: 'read:workspace', run: (args, { user }) => {
+      if (!said(args.user_id) && !said(args.email)) return text('member_get requires user_id or email', true);
+      // A guest finds only the people who share a space with them. Here that is nobody.
+      const one = inWorkspace(user).find((person) => (said(args.user_id) ? person.id === args.user_id : person.email === args.email) && (user.role !== 'guest' || person.id === user.id));
+      return one ? text({ ...shown(user, one), is_active: true }) : text('member_get: member not found', true);
+    } },
     task_create: { scope: 'write:tasks', run: (args, grant) => once('task_create', grant, args, () => {
       const title = said(args.title), project = PROJECTS.find((one) => one.workspace === grant.user.workspace && (args.project_id ? one.id === args.project_id : true));
       if (!title) return text('task_create requires title', true);
@@ -312,11 +332,12 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
     const grant = who(c);
     if (grant instanceof Response) return grant;
     const { name, arguments: args = {} } = await c.req.json() as { name?: string; arguments?: Args };
-    calls.push({ what: String(name), user: grant.user.id, args });
+    heard(c, { what: String(name), user: grant.user.id, args });
     if (behaviour.loseToolCall === name) { behaviour.loseToolCall = null; return cut(c); }
     const tool = tools[name ?? ''];
     if (!tool) return c.json(text(`Unknown tool: ${name}`, true));
     if (!grant.scopes.includes(tool.scope)) return refuse(c, 403, 'insufficient_scope', `Missing MCP scope: ${tool.scope}`);
+    if (behaviour.brokenTools) return c.json(text('Something went wrong', true));
     const result = tool.run(args, grant);
     if (behaviour.loseToolAnswer === true || behaviour.loseToolAnswer === name) { behaviour.loseToolAnswer = false; return cut(c); }
     return c.json(result);
@@ -343,17 +364,25 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
   await listen(options.port ?? 0);
   const port = (server!.address() as AddressInfo).port;
   url = `http://127.0.0.1:${port}`;
+  const end = (id: string, scope?: string) => {
+    for (const grant of grants) if (grant.user.id === id && (!scope || grant.scopes.includes(scope))) grant.revoked = true;
+    for (const row of [...access.values(), ...refresh.values()]) if (row.grant.revoked) row.revoked = true;
+  };
   const must = (id: string) => { const one = people.find((person) => person.id === id); if (!one) throw new Error(`no such person: ${id}`); return one; };
   return {
     url, people, calls, behaviour, tasks, pages, documents, events, files, grants, shared,
     agree,
-    /** The owner takes a person out of the workspace, or lets them in again. */
-    remove(id: string) { must(id).active = false; }, letIn(id: string) { must(id).active = true; },
+    /** The owner takes a person out of the workspace. As in Deft, their grants and tokens end in the same step. */
+    remove(id: string) { must(id).active = false; end(id); },
+    /** Out of the workspace, but the token still lives: Deft then says so in words, with 403. */
+    removeButKeepTokens(id: string) { must(id).active = false; },
+    letIn(id: string) { must(id).active = true; },
     /** The person disconnects Email in the settings of Deft. */
-    disconnect(id: string) {
-      for (const grant of grants) if (grant.user.id === id) grant.revoked = true;
-      for (const row of [...access.values(), ...refresh.values()]) if (row.grant.user.id === id) row.revoked = true;
-    },
+    disconnect: (id: string) => end(id),
+    /** Only what was given for this permission ends. */
+    endGrant: (id: string, scope: string) => end(id, scope),
+    /** How many tokens of a person still open something. */
+    living: (id: string) => [...access.values(), ...refresh.values()].filter((row) => row.grant.user.id === id && !row.revoked && !row.grant.revoked && row.until > now()).length,
     /** It was restarted: what it knew about finished requests and tickets for files is gone. What was made stays. */
     forget() { receipts.clear(); tickets.clear(); },
     /** Somebody deletes a thing in Deft, by its id or by the address of a page. `back`: out of the bin again. */

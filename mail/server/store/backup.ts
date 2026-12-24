@@ -16,6 +16,8 @@ export const EVERY = 5 * 60_000;
 const HOUR = 60 * 60_000, DAY = 24 * HOUR;
 const NAME = /^email-(\d{4})-(\d\d)-(\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z\.backup$/;
 const nameAt = (at: number) => `email-${new Date(at).toISOString().replace(/[:.]/g, '-')}.backup`;
+/** What is left of a copy of ours that was not finished. Whatever else lies in the folder is not ours to touch. */
+const unfinished = (name: string) => { const ours = /^(.*)\.part(-wal|-shm|-journal)?$/.exec(name)?.[1]; return ours !== undefined && timeOf(ours) !== null; };
 export const timeOf = (name: string): number | null => { const m = NAME.exec(name); return m ? Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!, +m[6]!, +m[7]!) : null; };
 
 type Status = z.input<typeof api.server.out>;
@@ -40,12 +42,16 @@ export function createBackup(config: Pick<Config, 'data' | 'backups'>, store: St
   const there = () => to !== null && existsSync(to) && statSync(to).isDirectory();
   // A disk that was not there at the start can come later, so this is looked at each time.
   const sameDisk = () => there() && (statSync(to!).dev === statSync(config.data).dev || (resolve(to!) + sep).startsWith(resolve(config.data) + sep));
-  if (there()) lastAt = readdirSync(to!).map(timeOf).reduce<number | null>((newest, at) => (at !== null && at > (newest ?? 0) ? at : newest), null);
+  const words = ({ code = '' }: { code?: string }) => (code === 'NOFOLDER' ? `The folder ${to} is not there. Is its disk connected?` : /ENOSPC|SQLITE_FULL/.test(code) ? `The disk of ${to} is full. Make room on it.`
+    : /EACCES|EPERM|EROFS|SQLITE_(CANTOPEN|READONLY)/.test(code) ? `The server may not write to ${to}. Give it the right to.` : `The backup to ${to} failed (${code || 'no reason given'}).`);
+  // A folder that can not be read is a warning, and no reason to stop anybody from reading their mail.
+  try { if (there()) lastAt = readdirSync(to!).map(timeOf).reduce<number | null>((newest, at) => (at !== null && at > (newest ?? 0) ? at : newest), null); }
+  catch (error) { failed = words(error as { code?: string }); }
 
   const make = async () => {
     // The folder is never made here: when its disk is not there, a new folder would silently lie on the wrong one.
     if (!there()) throw Object.assign(new Error(), { code: 'NOFOLDER' });
-    for (const name of readdirSync(to!)) if (name.endsWith('.backup.part')) rmSync(join(to!, name), { force: true });
+    for (const name of readdirSync(to!)) if (unfinished(name)) rmSync(join(to!, name), { force: true });
     const at = store.now();
     const job = { job: 'copy', from: workspacePath(config.data), to: join(to!, nameAt(at)), key: workspaceKey(store.vault) } satisfies Copy & { job: string };
     const answer = await new Promise<{ ok: boolean; code?: string }>((done, fail) => {
@@ -59,8 +65,7 @@ export function createBackup(config: Pick<Config, 'data' | 'backups'>, store: St
   const one = () => running ??= make().then(
     () => { if (failed) log('The backup works again.'); failed = null; },
     (error: { code?: string }) => {
-      const why = error.code === 'NOFOLDER' ? `The folder ${to} is not there. Is its disk connected?` : /ENOSPC|SQLITE_FULL/.test(error.code ?? '') ? `The disk of ${to} is full. Make room on it.`
-        : /EACCES|EPERM|EROFS|SQLITE_(CANTOPEN|READONLY)/.test(error.code ?? '') ? `The server may not write to ${to}. Give it the right to.` : `The backup to ${to} failed (${error.code || 'no reason given'}).`;
+      const why = words(error);
       if (why !== failed) log(why);
       failed = why;
     }).finally(() => { running = null; });
@@ -71,6 +76,7 @@ export function createBackup(config: Pick<Config, 'data' | 'backups'>, store: St
     run,
     start() {
       if (!to) { log('No backup is set up. Set DEFT_EMAIL_BACKUPS to a folder on another disk.'); return; }
+      if (failed) log(failed);
       if (sameDisk()) log(`The backups lie on the same disk as the data (${to}). When that disk is lost, both are. Choose a folder on another disk.`);
       void run();
       timer = setInterval(() => void run(), EVERY);

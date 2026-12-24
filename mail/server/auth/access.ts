@@ -15,8 +15,10 @@ export type Who =
   | { is: 'agent'; person: Person; agent: string; name: string; may: AgentRight[] };
 export type Right = 'read' | 'reply' | 'manage';
 export type Thing = { mailbox: string } | { thread: string } | { message: string } | { label: string } | { draft: string } | { outgoing: string } | { action: string } | { agent: string }
-  /** The mail that one press of Send made, by the key of that press. */
-  | { pressed: string };
+  /** The mail that one press of Send made, by the key of that press and the draft it was for. */
+  | { pressed: string; of: string };
+/** What a draft names: where it is written, and the thread and the mail it answers. */
+type Names = { mailbox: string; thread: string | null; answers: string | null };
 
 const RANK: Record<Right, number> = { read: 1, reply: 2, manage: 3 };
 
@@ -27,6 +29,8 @@ export type Access = {
   must(who: Who, right: Right, thing: Thing): void;
   /** The mailboxes a person or agent may read (or more), for lists, search and counts. */
   mailboxes(who: Who, right?: Right): string[];
+  /** What a draft names now, for the guard of a change to it. */
+  names(draft: string): Names;
   /** Called by http.ts for every request, before the part sees it. */
   guard(name: keyof Api, asked: { who: Who | null; in: unknown; params: Record<string, string>; missing: string[] }): void;
 };
@@ -77,11 +81,15 @@ export const guards: { [K in keyof Api]: 'open' | Check<K> } = {
   people: nothing,
 
   drafts: nothing,
-  newDraft: (asked, access, who) => named(asked.in, access, who),
-  saveDraft: (asked, access, who) => { access.must(who, 'reply', { draft: asked.params.id }); named(asked.in, access, who); },
+  newDraft: ({ in: given }, access, who) => named({ mailbox: given.mailbox, thread: given.thread ?? null, answers: given.answers ?? null }, null, access, who),
+  saveDraft: ({ params, in: { mailbox, thread, answers } }, access, who) => {
+    access.must(who, 'reply', { draft: params.id });
+    const was = access.names(params.id);
+    named({ mailbox: mailbox ?? was.mailbox, thread: thread === undefined ? was.thread : thread, answers: answers === undefined ? was.answers : answers }, was, access, who);
+  },
   dropDraft: ({ params }, access, who) => access.must(who, 'reply', { draft: params.id }),
   // A press whose answer was lost comes again when the draft is on its way already. It gets the same answer.
-  send: ({ params, in: { key } }, access, who) => { if (!access.may(who, 'reply', { pressed: key })) access.must(who, 'reply', { draft: params.id }); },
+  send: ({ params, in: { key } }, access, who) => { if (!access.may(who, 'reply', { pressed: key, of: params.id })) access.must(who, 'reply', { draft: params.id }); },
   outgoing: nothing,
   takeBack: ({ params }, access, who) => access.must(who, 'reply', { outgoing: params.id }),
   settle: ({ params }, access, who) => access.must(who, 'reply', { outgoing: params.id }),
@@ -123,13 +131,15 @@ export const guards: { [K in keyof Api]: 'open' | Check<K> } = {
   events: nothing,
 };
 
-/** A draft names a mailbox, a thread and the message it answers. All three must be theirs, and in the same mailbox. */
-function named(given: { mailbox?: string; thread?: string | null; answers?: string | null }, access: Access, who: Who): void {
-  if (given.mailbox) access.must(who, 'reply', { mailbox: given.mailbox });
-  if (given.thread) access.must(who, 'reply', { thread: given.thread });
-  if (given.answers) access.must(who, 'reply', { message: given.answers });
-  const homes = new Set([given.mailbox, given.thread && mailboxOf(given.thread), given.answers && mailboxOf(given.answers)].filter(Boolean));
-  if (homes.size > 1) throw new Refusal(400, 'not-understood', 'This answer belongs to another mailbox.', 'Open the mail and answer it there.');
+/**
+ * A draft names a mailbox, a thread and the message it answers. As it will be, all three must be in the same mailbox.
+ * Each must be there and theirs only when it is new in it: what somebody wrote can still be saved when the mail they answer is gone.
+ */
+function named(will: Names, was: Names | null, access: Access, who: Who): void {
+  if (will.mailbox !== was?.mailbox) access.must(who, 'reply', { mailbox: will.mailbox });
+  if (will.thread && will.thread !== was?.thread) access.must(who, 'reply', { thread: will.thread });
+  if (will.answers && will.answers !== was?.answers) access.must(who, 'reply', { message: will.answers });
+  if ([will.thread, will.answers].some((one) => one && mailboxOf(one) !== will.mailbox)) throw new Refusal(400, 'not-understood', 'This answer belongs to another mailbox.', 'Open the mail and answer it there.');
 }
 
 export function createAccess(store: Store): Access {
@@ -142,7 +152,8 @@ export function createAccess(store: Store): Access {
   const near = db.prepare<{ person: string }, { id: string }>(`SELECT id FROM mailboxes WHERE person = @person OR (shared = 1 AND id IN (SELECT mailbox FROM access WHERE person = @person)) ORDER BY person <> @person, made_at, id`);
   const draftRow = db.prepare<[string], { person: string; mailbox: string; agent: string | null; edited: number }>('SELECT person, mailbox, agent, edited FROM drafts WHERE id = ? AND sent_at IS NULL');
   const outgoingRow = db.prepare<[string], { person: string; mailbox: string }>('SELECT person, mailbox FROM outgoing WHERE id = ?');
-  const pressedRow = db.prepare<[string, string], { mailbox: string }>('SELECT mailbox FROM outgoing WHERE person = ? AND key = ?');
+  const pressedRow = db.prepare<[string, string], { mailbox: string; draft: string }>('SELECT mailbox, draft FROM outgoing WHERE person = ? AND key = ?');
+  const namesRow = db.prepare<[string], Names>('SELECT mailbox, thread, answers FROM drafts WHERE id = ?');
   const actionRow = db.prepare<[string], { person: string; agent: string | null }>('SELECT person, agent FROM actions WHERE id = ?');
   const actionMailboxes = db.prepare<[string], { mailbox: string }>('SELECT DISTINCT mailbox FROM action_messages WHERE action = ?');
   const agentRow = db.prepare<[string], { person: string }>('SELECT person FROM agents WHERE id = ? AND ended_at IS NULL');
@@ -155,7 +166,7 @@ export function createAccess(store: Store): Access {
     if (who.is === 'person') return true;
     // An agent: its own list of mailboxes, never more than its person, and it never manages anything.
     if (right === 'manage' || !agentMailbox.get(who.agent, id)) return false;
-    return right === 'read' ? who.may.length > 0 : who.may.includes('file') || who.may.includes('draft');
+    return right === 'read' ? who.may.includes('read') : who.may.includes('file') || who.may.includes('draft');
   };
 
   const access: Access = {
@@ -167,8 +178,11 @@ export function createAccess(store: Store): Access {
       if ('draft' in thing) {
         // What somebody is writing is theirs alone, also in a shared mailbox.
         const draft = draftRow.get(thing.draft);
-        if (!draft || draft.person !== who.person.id || !mailbox(who, right === 'manage' ? 'reply' : right, draft.mailbox)) return false;
-        if (who.is === 'agent' && draft.agent !== who.agent) return false;
+        if (!draft || draft.person !== who.person.id) return false;
+        // An agent that only drafts may read nothing else, but it sees what it wrote.
+        const drafts = who.is === 'agent' && who.may.includes('draft');
+        if (!mailbox(who, right === 'manage' || drafts ? 'reply' : right, draft.mailbox)) return false;
+        if (who.is === 'agent' && (draft.agent !== who.agent || (right !== 'read' && !drafts))) return false;
         if (who.is === 'agent' && right !== 'read' && draft.edited) throw new Refusal(409, 'person-has-it', 'The person has changed this draft, so an agent can not change it any more.', 'Write a new draft.');
         return true;
       }
@@ -178,7 +192,11 @@ export function createAccess(store: Store): Access {
         if (right === 'read') return mailbox(who, 'read', out.mailbox);
         return out.person === who.person.id ? mailbox(who, 'reply', out.mailbox) : mailbox(who, 'manage', out.mailbox);
       }
-      if ('pressed' in thing) { const out = pressedRow.get(who.person.id, thing.pressed); return who.is === 'person' && out !== undefined && mailbox(who, right, out.mailbox); }
+      if ('pressed' in thing) {
+        const out = who.is === 'person' ? pressedRow.get(who.person.id, thing.pressed) : undefined;
+        if (out && out.draft !== thing.of) throw new Refusal(409, 'not-understood', 'Not sent. This press belongs to another mail.', 'Load the page again, then send it.');
+        return out !== undefined && mailbox(who, right, out.mailbox);
+      }
       if ('action' in thing) {
         const action = actionRow.get(thing.action);
         if (!action || action.person !== who.person.id || (who.is === 'agent' && action.agent !== who.agent)) return false;
@@ -187,6 +205,7 @@ export function createAccess(store: Store): Access {
       return who.is === 'person' && agentRow.get(thing.agent)?.person === who.person.id;
     },
     must(who, right, thing) { if (!access.may(who, right, thing)) throw notFound(); },
+    names: (draft) => namesRow.get(draft)!,
     mailboxes: (who, right = 'read') => near.all({ person: who.person.id }).map((row) => row.id).filter((id) => mailbox(who, right, id)),
     guard(name, asked) {
       const check = guards[name];

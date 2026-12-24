@@ -33,6 +33,30 @@ describe('the fake mailbox misbehaves as it is told', () => {
     expect(await provider.send(frozen(one.options, ['ines@northwind.example']), signal)).toMatchObject({ is: 'answered', people: [{ is: 'unsure' }] });
     expect(one.went.length).toBe(1);
   });
+  test('a lost answer keeps the clear refusals that came before it', async () => {
+    const one = box(), provider = one.open(), to = ['ines@northwind.example', 'nobody@northwind.example'];
+    one.behaviour.people['nobody@northwind.example'] = 'refused';
+    const people = [{ email: to[0], is: 'unsure' }, { email: to[1], is: 'refused', text: 'There is no such mailbox.' }];
+    one.behaviour.cut.push('after');
+    expect(await provider.send(frozen(one.options, to), signal)).toMatchObject({ is: 'answered', people });
+    one.behaviour.loseSendAnswer = true;
+    expect(await provider.send(frozen(one.options, to), signal)).toMatchObject({ is: 'answered', people });
+    expect(one.went.map((mail) => mail.to)).toEqual([[to[0]], [to[0]]]);
+  });
+  test('a send gives the ref of its own copy, also when a mail with a later date lies there', async () => {
+    const one = box('labels'), provider = one.open();
+    one.deliver({ subject: 'From tomorrow', at: Date.now() + 86_400_000 });
+    const mail = frozen(one.options, ['ines@northwind.example']), result = await provider.send(mail, signal);
+    expect(result).toMatchObject({ is: 'answered', ref: one.mails('sent')[0]!.ref });
+    expect(await provider.findSent({ draft: mail.draft }, 0, signal)).toEqual({ is: 'found', ref: one.mails('sent')[0]!.ref });
+  });
+  test('dropping a label that is not there drops nothing', async () => {
+    const one = new FakeMailbox({ email: 'maya@studio.example', labels: [{ ref: 'work', name: 'Work', color: null }, { ref: 'home', name: 'Home', color: null }] }), provider = one.open();
+    expect(await provider.dropLabel!('none', signal)).toEqual({ ok: true });
+    expect((await provider.check(signal)).labels.map((label) => label.ref)).toEqual(['work', 'home']);
+    await provider.dropLabel!('work', signal);
+    expect((await provider.check(signal)).labels.map((label) => label.ref)).toEqual(['home']);
+  });
   test('it is slow, asks to wait, and gives no copy in Sent', async () => {
     const one = box('labels'), provider = one.open();
     one.behaviour.slowMs = 30;

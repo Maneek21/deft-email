@@ -3,7 +3,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { api, type Api } from '../../shared/api.ts';
 import { newMail } from '../../test/help/store.ts';
 import { rig, type Asking, type Page, type Rig } from '../../test/help/server.ts';
-import { guards, type AgentRight, type Right } from './access.ts';
+import type { Refusal } from '../http.ts';
+import { guards, type AgentRight, type Person, type Right } from './access.ts';
 
 type Kind = { asking: Asking; needs: Right | 'anyone' | 'open' | 'admin' };
 let one: Rig;
@@ -15,11 +16,14 @@ const ids = { thread: '', message: '', label: '', draft: '', outgoing: '', actio
 /** Things of the mailbox `personal`, which is Maya's alone. */
 beforeAll(async () => {
   one = await rig();
-  const names = { maya: 'u_maya', jonas: 'u_jonas', hanne: 'u_hanne', priya: 'u_priya' } as const;
+  // Somebody of another workspace, from a time when this server was theirs.
+  const priya = await one.signIn('u_priya');
+  one.store.setMeta('workspace', 'w_studio');
+  const names = { maya: 'u_maya', jonas: 'u_jonas', hanne: 'u_hanne' } as const;
   const signed = Object.fromEntries(await Promise.all(Object.entries(names).map(async ([name, id]) => [name, await one.signIn(id)] as const))) as Record<keyof typeof names, Page>;
   // More colleagues, for each kind of access to the shared mailbox.
   for (const name of ['reader', 'replier', 'manager']) one.deft.people.push({ id: `u_${name}`, workspace: 'w_studio', name, email: `${name}@studio.example`, role: 'member', active: true });
-  pages = { ...signed, reader: await one.signIn('u_reader'), replier: await one.signIn('u_replier'), manager: await one.signIn('u_manager') };
+  pages = { ...signed, priya, reader: await one.signIn('u_reader'), replier: await one.signIn('u_replier'), manager: await one.signIn('u_manager') };
   personal = one.connect('u_maya', 'maya@studio.example').id;
   shared = one.connect('u_jonas', 'hello@studio.example').id;
   elsewhere = one.connect('u_priya', 'priya@harbour.example').id;
@@ -124,6 +128,12 @@ const said = async (page: Page, name: keyof Api, asking: Asking) => {
   return 'in';
 };
 const HIDDEN = 'not here: This is not here.';
+/** What access.ts says to somebody of another workspace, if ever one came so far. */
+const stranger = (name: keyof Api, asking: Asking) => {
+  const person = one.store.db.prepare("SELECT id, workspace, deft, name, email, role FROM people WHERE person = 'u_priya'").get() as Person;
+  try { one.deps.access.guard(name, { who: { is: 'person', person, session: 's' }, in: structuredClone(asking.in), params: asking.params ?? {}, missing: [] }); return 'in'; }
+  catch (error) { return `not here: ${(error as Refusal).text}`; }
+};
 /** An id that has never been, in the form of a real one. */
 const nowhere = () => ({ mailbox: 'mb_nowhere', thread: `${personal}.tnowhere`, message: `${personal}.mnowhere`, label: `${personal}.lnowhere`, draft: 'd_nowhere', outgoing: 'o_nowhere', action: uuid(), agent: 'a_nowhere' });
 
@@ -148,8 +158,10 @@ describe.each(names)('%s', (name) => {
   test('people without access get the same answer as for something that does not exist', async () => {
     const { needs, asking } = about(personal, 'u_maya');
     if (needs === 'open' || needs === 'anyone' || needs === 'admin') return;
-    // A colleague, an owner of the workspace (an admin has no more right), and somebody of another workspace.
-    for (const page of [pages.jonas, pages.hanne, pages.priya]) {
+    // Somebody of another workspace has no session here, and no access either.
+    expect([await said(pages.priya, name, asking), stranger(name, asking)]).toEqual(['sign in', HIDDEN]);
+    // A colleague, and an owner of the workspace (an admin has no more right).
+    for (const page of [pages.jonas, pages.hanne]) {
       expect(await said(page, name, asking)).toBe(HIDDEN);
       const [real, none] = await Promise.all([page.ask(name, asking), page.ask(name, cases[name](nowhere()).asking)]);
       expect([none.status, none.body]).toEqual([real.status, real.body]);
@@ -173,7 +185,7 @@ describe.each(names)('%s', (name) => {
       expect(await said(page, name, asking), `${has} for ${name}`).toBe(!ownOnly && rank[has] >= rank[needs as Right] ? 'in' : HIDDEN);
     }
     expect(await said(pages.hanne, name, asking)).toBe(HIDDEN);
-    expect(await said(pages.priya, name, asking)).toBe(HIDDEN);
+    expect(stranger(name, asking)).toBe(HIDDEN);
   });
 
   test('an agent’s key: without the right, with it, and for another mailbox', async () => {
@@ -220,6 +232,22 @@ describe('what the walk does not show', () => {
     expect(await said(agent, 'thread', { params: { id: thread } })).toBe(HIDDEN);
     one.share(shared, 'u_replier', 'reply');
   });
+  test('an agent reads only with the right to read, and one that only drafts sees its own drafts', async () => {
+    const things = furnish(personal, 'u_maya'), { access } = one.deps, person = one.deps.auth.person(one.person('u_maya'))!;
+    const agent = (may: AgentRight[]) => ({ is: 'agent' as const, person, agent: one.agent('u_maya', may, [personal]).id, name: 'Helper', may });
+    const sees = (who: ReturnType<typeof agent>) => [{ mailbox: personal }, { thread: things.thread }, { message: things.message }, { label: things.label }].map((thing) => access.may(who, 'read', thing));
+    for (const may of [['file'], ['draft'], ['file', 'draft']] as AgentRight[][]) {
+      expect(sees(agent(may)), may.join()).toEqual([false, false, false, false]);
+      expect(access.mailboxes(agent(may)), may.join()).toEqual([]);
+      // What it is there for goes on.
+      expect(access.may(agent(may), 'reply', { thread: things.thread })).toBe(true);
+    }
+    const reader = agent(['read']), writer = agent(['draft']), filer = agent(['file']);
+    expect([sees(reader), access.mailboxes(reader), access.may(reader, 'reply', { mailbox: personal })]).toEqual([[true, true, true, true], [personal], false]);
+    const drafts = [reader, writer, filer].map((who) => { one.store.db.prepare('UPDATE drafts SET agent = ? WHERE id = ?').run(who.agent, things.draft); return [access.may(who, 'read', { draft: things.draft }), access.may(who, 'reply', { draft: things.draft })]; });
+    expect(drafts).toEqual([[true, false], [true, true], [false, false]]);
+    expect(access.may(writer, 'read', { draft: things.draft })).toBe(false);
+  });
   test('a mailbox that is no longer shared is closed to all but its owner', async () => {
     const { thread } = furnish(shared, 'u_jonas');
     one.store.changeMailbox(shared, { shared: false });
@@ -236,6 +264,31 @@ describe('what the walk does not show', () => {
     const both = one.connect('u_maya', 'second@studio.example').id, first = furnish(personal, 'u_maya');
     const answer = await page().ask('newDraft', { in: { mode: 'reply', mailbox: both, thread: first.thread, key: uuid() } });
     expect([answer.status, answer.body.error.code]).toEqual([400, 'not-understood']);
+  });
+  test('changing a draft: what belongs together is looked at as it will be, what is there and allowed only for what changes', async () => {
+    const both = one.connect('u_maya', 'third@studio.example').id, first = furnish(personal, 'u_maya'), other = furnish(both, 'u_maya'), theirs = furnish(shared, 'u_jonas'), { db } = one.store;
+    const save = async (change: object) => { const { status, body } = await page().ask('saveDraft', { params: { id: first.draft }, in: { revision: db.prepare('SELECT revision FROM drafts WHERE id = ?').pluck().get(first.draft), ...change } }); return status === 200 ? 'saved' : body.error.code as string; };
+    const is = (thread: string | null, answers: string | null) => { db.prepare('UPDATE drafts SET mailbox = ?, thread = ?, answers = ? WHERE id = ?').run(personal, thread, answers, first.draft); };
+    db.prepare('UPDATE drafts SET body = ? WHERE id = ?').run(JSON.stringify({ mode: 'reply', from: 'maya@studio.example', to: [], cc: [], bcc: [], subject: '', html: '', signature: true }), first.draft);
+    // The mail it answers is gone. The page sends everything it knows with each save.
+    is(`${personal}.tgone`, `${personal}.mgone`);
+    expect(await save({ mailbox: personal, thread: `${personal}.tgone`, answers: `${personal}.mgone`, html: '<p>x</p>' })).toBe('saved');
+    // Something that is not there, or is somebody else's, can not be put in.
+    expect([await save({ thread: `${personal}.tother` }), await save({ answers: `${personal}.mother` }), await save({ mailbox: shared, thread: theirs.thread, answers: theirs.message })]).toEqual(['not-found', 'not-found', 'not-found']);
+    // The mailbox alone: the draft would then answer a mail in another one.
+    is(first.thread, first.message);
+    expect([await save({ mailbox: both }), await save({ thread: other.thread }), await save({ answers: other.message })]).toEqual(['not-understood', 'not-understood', 'not-understood']);
+    // A new mail names nothing but its mailbox.
+    is(null, null);
+    expect([await save({ mailbox: both, thread: null, answers: null }), db.prepare('SELECT mailbox FROM drafts WHERE id = ?').pluck().get(first.draft)]).toEqual(['saved', both]);
+    expect(await save({ mailbox: elsewhere })).toBe('not-found');
+  });
+  test('a press that comes again gets its mail only for the same person, key and draft', async () => {
+    const { draft } = furnish(personal, 'u_maya'), another = furnish(personal, 'u_maya').draft, { db } = one.store, key = uuid();
+    db.prepare('UPDATE outgoing SET key = ? WHERE draft = ?').run(key, draft);
+    db.prepare('UPDATE drafts SET sent_at = 1 WHERE id = ?').run(draft);
+    const press = async (id: string, who = page()) => { const { status, body } = await who.ask('send', { params: { id }, in: { revision: 1, key } }); return status === 200 ? body.draft as string : body.error.code as string; };
+    expect([await press(draft), await press(another), await press('d_nowhere'), await press(draft, pages.jonas)]).toEqual([draft, 'not-understood', 'not-understood', 'not-found']);
   });
   test('a signed address opens one thing for one session, for minutes', async () => {
     const { message, thread: _ } = furnish(shared, 'u_jonas'), { auth } = one.deps;

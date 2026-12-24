@@ -4,7 +4,7 @@
  * and the key of the workspace file is made from it. Without it nothing here can be read, so it is never replaced while there is data.
  */
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, writeSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { CannotStart, type Config } from '../config.ts';
 
@@ -58,10 +58,14 @@ export function masterKey(config: Pick<Config, 'data' | 'key' | 'keyFile'>, say:
   if (inside(config.data, config.keyFile)) throw new CannotStart(`The master key must not lie in the data folder: whoever copies the folder would have both. Move ${config.keyFile} to another place and set DEFT_EMAIL_KEY_FILE.`);
   if (existsSync(config.keyFile)) return parse(readFileSync(config.keyFile, 'utf8'), config.keyFile);
   if (hasData(config.data)) throw new CannotStart(`The master key is missing: there is no file ${config.keyFile} and DEFT_EMAIL_KEY is not set, but ${config.data} holds data. Put back the key this data was made with. No new key was made.`);
-  const made = randomBytes(32);
-  mkdirSync(dirname(config.keyFile), { recursive: true, mode: 0o700 });
-  writeFileSync(config.keyFile, `${made.toString('base64')}\n`, { mode: 0o600, flag: 'wx' });
-  if (process.platform !== 'win32') chmodSync(config.keyFile, 0o600);
+  const made = randomBytes(32), folder = dirname(config.keyFile), first = mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const flushed = (path: string, flags: string, write?: (file: number) => void) => { const file = openSync(path, flags, 0o600); try { write?.(file); fsyncSync(file); } finally { closeSync(file); } };
+  // On the disk before anything is written with it: data without its key can never be read. A name is on the disk only when its folder is.
+  flushed(config.keyFile, 'wx', (file) => writeSync(file, `${made.toString('base64')}\n`));
+  if (process.platform !== 'win32') {
+    chmodSync(config.keyFile, 0o600);
+    for (let one = folder; ; one = dirname(one)) { flushed(one, 'r'); if (!first || one === dirname(first)) break; }
+  }
   say(`A new master key was made: ${config.keyFile}. Keep a copy in a safe place that is not beside the data or the backups. Without it nothing can be read.`);
   return made;
 }

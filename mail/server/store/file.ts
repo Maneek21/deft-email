@@ -11,7 +11,7 @@ export type Migration = string | ((db: Db) => void);
 export class Unreadable extends Error {}
 export class TooNew extends Error {}
 
-export function openFile(path: string, key: Buffer, options: { readonly?: boolean; full?: boolean } = {}): Db {
+export function openFile(path: string, key: Buffer, options: { readonly?: boolean; full?: boolean; /** False: for a file on any disk, also one of the network. WAL needs memory that several programs share. */ wal?: boolean } = {}): Db {
   const fresh = !existsSync(path);
   const db = new Database(path, { readonly: options.readonly ?? false, fileMustExist: options.readonly ?? false, timeout: 5000 });
   try {
@@ -19,7 +19,7 @@ export function openFile(path: string, key: Buffer, options: { readonly?: boolea
     db.pragma(`key = "raw:${key.toString('hex')}"`);
     db.prepare('SELECT count(*) FROM sqlite_schema').get();
     if (!options.readonly) {
-      db.pragma('journal_mode = WAL');
+      if (options.wal !== false) db.pragma('journal_mode = WAL');
       db.pragma(`synchronous = ${options.full ? 'FULL' : 'NORMAL'}`);
       if (fresh && process.platform !== 'win32') chmodSync(path, 0o600);
     }

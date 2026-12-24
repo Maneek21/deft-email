@@ -15,7 +15,7 @@ export const SCOPES: Record<GrantKind, string[]> = {
 };
 /** The only tools this server ever calls, and the grant each one needs. Deft's tools for approvals are not here and must never be. */
 export const TOOLS = {
-  platform_context: 'basic', project_list: 'basic', member_list: 'basic', task_create: 'basic', task_get: 'basic', wiki_upsert: 'basic', drive_list: 'basic',
+  platform_context: 'basic', project_list: 'basic', member_list: 'basic', member_get: 'basic', task_create: 'basic', task_get: 'basic', wiki_upsert: 'basic', drive_list: 'basic',
   // Only reading: to look for a thing when Deft's answer was lost, to see how it stands now, and in whose drive a page lies. They need no more than the first grant.
   task_query: 'basic', search: 'basic', fetch: 'basic', document_get: 'basic',
   drive_upload_prepare: 'files', drive_upload_finalize: 'files', document_create: 'files', calendar_event_create: 'events',
@@ -32,6 +32,14 @@ export class DeftSaysNo extends Refusal {
   readonly answered: number; readonly why: string; readonly said: string;
   constructor(answered: number, why: string, said: string) { super(409, 'deft-said-no', `Deft did not do it${said ? `: ${said.slice(0, 300)}` : '.'}`); this.answered = answered; this.why = why; this.said = said; }
 }
+/** The token is good, but Deft goes by another address than the one this server has for it. A setting is wrong, and nothing is said about the person. */
+export class WrongAddress extends Refusal {
+  constructor() { super(503, 'wrong-setting', 'Deft goes by another address than the one this server has for it.', 'Ask the owner of the server to look at DEFT_URL and DEFT_API_URL.'); }
+}
+/** Deft's words for somebody who is not in the workspace any more. Deft uses 403 for other things too, and those say nothing of the kind. */
+export const notAMember = (error: unknown): boolean => error instanceof DeftSaysNo && error.answered === 403 && /not an active .*member/i.test(error.said);
+/** What `member_get` says about somebody who is not in the workspace. */
+export const notFoundThere = (error: unknown): boolean => error instanceof DeftSaysNo && error.answered === 200 && /member not found/i.test(error.said);
 export type Tokens = { access: string; refresh: string; until: number; scopes: string[] };
 
 // The question did not leave this machine.
@@ -53,10 +61,10 @@ export function createDeft(config: Config, now: () => number) {
       const codes = causes(error);
       throw new DeftAway(!(codes.length > 0 && codes.every((code) => NOT_SENT.has(code))));
     }
+    // Too many questions: this one was turned away at the door, whoever stands there and whatever they say.
+    if (answer.status === 429) throw new DeftAway(false);
     let body: unknown;
     try { body = await answer.json(); } catch { throw new DeftAway(true); }
-    // Too many questions: this one was turned away at the door.
-    if (answer.status === 429) throw new DeftAway(false);
     if (answer.status >= 500) throw new DeftAway(true);
     return { status: answer.status, body: typeof body === 'object' && body !== null ? body as Record<string, unknown> : {} };
   };
@@ -64,7 +72,8 @@ export function createDeft(config: Config, now: () => number) {
   /** `{ error: 'code', error_description }` from the OAuth pages, `{ error: { code, message } }` from the tools. */
   const no = (status: number, body: Record<string, unknown>) => {
     const error = body.error as string | { code?: string; message?: string } | undefined;
-    return typeof error === 'object' ? new DeftSaysNo(status, error.code ?? 'unknown', error.message ?? '') : new DeftSaysNo(status, error ?? 'unknown', String(body.error_description ?? ''));
+    const [code, said] = typeof error === 'object' ? [error.code ?? 'unknown', error.message ?? ''] : [error ?? 'unknown', String(body.error_description ?? '')];
+    return code === 'invalid_target' || (status === 403 && /audience/i.test(said)) ? new WrongAddress() : new DeftSaysNo(status, code, said);
   };
   const tokens = async (form: Record<string, string>): Promise<Tokens> => {
     const { status, body } = await ask(`${api}/oauth/token`, json({ ...form, resource }));

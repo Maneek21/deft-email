@@ -6,6 +6,7 @@ import type { Label, Mailbox, MailboxHealth, ProviderKind } from '../../shared/t
 import { CannotStart, type Config } from '../config.ts';
 import { hasData, masterKey, newId, secret, vault, type Vault } from './cipher.ts';
 import { migrate, openFile, TooNew, Unreadable, type Db, type Migration } from './file.ts';
+import { COPY } from './copy.ts';
 import { lock } from './lock.ts';
 import { MailFile, mailboxSteps, total } from './mailbox.ts';
 import { workspaceSteps } from './workspace.ts';
@@ -92,6 +93,7 @@ export function openStore(config: Pick<Config, 'data' | 'key' | 'keyFile'>, opti
     if (!existsSync(path) && hasData(config.data)) throw new CannotStart(`${path} is missing, but there is other data in ${config.data}. Put back a backup with "npm run restore -- <file>". To begin with nothing, choose an empty folder.`);
     mkdirSync(mailboxFolder(config.data), { recursive: true, mode: 0o700 });
     db = openWorkspace(path, keys, { parts: options.parts });
+    if (db.prepare('SELECT 1 FROM meta WHERE key = ?').get(COPY)) throw new CannotStart(`${path} is a backup that was put here by hand. What was waiting in it may have gone out since, and nobody has looked after that. Put it back with "npm run restore -- <file>", then start again.`);
     if (!db.prepare("SELECT 1 FROM meta WHERE key = 'server'").get()) db.transaction(() => newServer(db!, now()))();
     return storeOver(db, keys, config.data, now, say, release);
   } catch (error) {
@@ -112,8 +114,8 @@ function storeOver(db: Db, keys: Vault, data: string, now: () => number, say: (l
   // Files of mailboxes that are no longer known can not be opened by anyone.
   const known = new Set((db.prepare('SELECT id FROM mailboxes').all() as { id: string }[]).map((row) => row.id));
   for (const file of readdirSync(mailboxFolder(data))) if (!known.has(file.replace(/\.db(-wal|-shm)?$/, ''))) rmSync(join(mailboxFolder(data), file), { force: true });
-  // After a crash a row of a thread can be older than what a person did with it.
-  const unclean = metaGet.get('closed well') === undefined;
+  // After a crash a row of a thread can be older than what a person did with it. These mailboxes still need their rows brought up to date, each when it is first opened.
+  const behind = metaGet.get('closed well') === undefined ? new Set(known) : new Set<string>();
   db.prepare("DELETE FROM meta WHERE key = 'closed well'").run();
 
   const mail = (mailbox: string): MailFile => {
@@ -137,9 +139,11 @@ function storeOver(db: Db, keys: Vault, data: string, now: () => number, say: (l
     file.pragma('cache_size = -8000');
     const made = new MailFile(mailbox, file, db, now);
     open.set(mailbox, made);
-    if (unclean) {
-      const ours = db.prepare(['snoozes', 'groups', 'owners', 'notes', 'links', 'drafts', 'outgoing'].map((table) => `SELECT thread FROM ${table} WHERE mailbox = @mailbox AND thread IS NOT NULL`).join(' UNION ')).all({ mailbox }) as { thread: string }[];
+    if (behind.has(mailbox)) {
+      // A thread that has nothing any more stands in `pins`: its row may not know yet that the last thing was taken away.
+      const ours = db.prepare(['pins', 'snoozes', 'groups', 'owners', 'notes', 'links', 'drafts', 'outgoing'].map((table) => `SELECT thread FROM ${table} WHERE mailbox = @mailbox AND thread IS NOT NULL`).join(' UNION ')).all({ mailbox }) as { thread: string }[];
       made.refresh(ours.map((one) => one.thread));
+      behind.delete(mailbox);
     }
     return made;
   };
@@ -183,10 +187,11 @@ function storeOver(db: Db, keys: Vault, data: string, now: () => number, say: (l
     },
     labels: (mailbox) => mail(mailbox).labels(),
     emptyMailbox(id) { close(id); removeFile(pathOf(id)); },
-    removeMailbox(id) { db.prepare('DELETE FROM mailboxes WHERE id = ?').run(id); close(id); removeFile(pathOf(id)); },
+    removeMailbox(id) { db.prepare('DELETE FROM mailboxes WHERE id = ?').run(id); close(id); removeFile(pathOf(id)); behind.delete(id); },
     close() {
       for (const mailbox of [...open.keys()]) close(mailbox);
-      metaSet.run('closed well', '1');
+      // A mailbox nobody opened, or a start that failed, still needs what the last stop has left undone.
+      if (behind.size === 0) metaSet.run('closed well', '1');
       db.close();
       release();
     },

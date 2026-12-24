@@ -28,6 +28,8 @@ test('signs in through Deft and is still there after a reload', async ({ page })
 test('when Deft lets the person in no longer, everything goes from the device by itself', async ({ page, quiet }) => {
   await signIn(page);
   await expect.poll(() => kept(page)).toEqual({ copies: 1, session: 1 });
+  // Deft ends the sign-in of somebody it takes out. A colleague is asked whether that was the reason.
+  await one.signIn('u_jonas');
   one.deft.remove('u_maya');
   one.clock.ahead += 10 * 60_000;
   // The server looks again before it says the next thing.

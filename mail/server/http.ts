@@ -1,6 +1,6 @@
 /**
  * The one way in. Every request to a route of shared/api.ts goes through the same steps here, in this order:
- * who is it, does Deft still let them in, does the page know this server, is the request well formed, may they touch what it names. Then the part does its work.
+ * who is it, does Deft still let them in, does the page know this server, is the request well formed, is the session still good, may they touch what it names. Then the part does its work.
  * A part only answers: it never looks at a header and never sees an id its person may not touch.
  */
 import { randomUUID } from 'node:crypto';
@@ -143,6 +143,8 @@ async function given(name: keyof Api, request: Request): Promise<unknown> {
   let raw: unknown;
   if (route.method === 'GET' || route.method === 'DELETE') raw = Object.fromEntries(new URL(request.url).searchParams);
   else {
+    // A browser asks before it sends JSON to another site, and does not ask before it sends plain text.
+    if (!/^application\/json\s*(;|$)/i.test(request.headers.get('content-type') ?? '')) throw new Refusal(415, 'not-understood', 'The request does not say that it is JSON.', 'Load the page again.');
     try { raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await readBytes(request, LARGEST_REQUEST))); }
     catch (error) { if (error instanceof Refusal) throw error; throw new Refusal(400, 'not-understood', 'The request is not JSON.'); }
   }
@@ -151,6 +153,13 @@ async function given(name: keyof Api, request: Request): Promise<unknown> {
   // The name of the field comes from our own schema; what was in it is not repeated.
   const fields = [...new Set(read.error.issues.map((issue) => issue.path.join('.')).filter(Boolean))].slice(0, 5);
   throw new Refusal(400, 'not-understood', `The request was not understood${fields.length ? `: ${fields.join(', ')}` : ''}.`, 'Load the page again. If it comes back, the page and the server do not fit together.');
+}
+
+/** The same request, for a part that reads the bytes itself. When the last of them has come in, `look` may throw, and reading ends with that. */
+function watched(request: Request, look: () => unknown): Request {
+  if (!request.body) return request;
+  const init: RequestInit & { duplex: 'half' } = { body: request.body.pipeThrough(new TransformStream({ flush() { look(); } })), duplex: 'half' };
+  return new Request(request, init);
 }
 
 export type AppOptions = {
@@ -193,14 +202,18 @@ export function createApp(deps: Deps, options: AppOptions): Hono {
       const request = c.req.raw;
       try {
         const params: Record<string, string> = c.req.param();
-        const who = await deps.auth.who(request, name, params);
+        let who = await deps.auth.who(request, name, params);
         // Everything but reading must come from a page that knows this server: after a restore, what waited in an old page must not be done.
         if (route.method !== 'GET' && !('open' in route) && request.headers.get('x-email-server') !== deps.store.server()) {
           throw new Refusal(409, 'server-restored', 'The server was set back to an earlier copy since you did this, so it was not done.', 'Look at what is here now, then do it again if it is still needed.');
         }
         for (const [param, value] of Object.entries(params)) if (param !== 'what' && !Id.safeParse(value).success) throw notFound();
         const input = await given(name, request);
-        const asked = { who, in: input, params, missing: [], request };
+        // A body comes in as slowly as its sender likes, and the session may have ended meanwhile.
+        const reads = route.method !== 'GET' && route.method !== 'DELETE';
+        if (who && reads && 'in' in route) who = 'open' in route ? (deps.auth.alive(who) ? who : null) : deps.auth.still(who);
+        const raw = who && reads && !('in' in route) ? watched(request, () => deps.auth.still(who!)) : request;
+        const asked = { who, in: input, params, missing: [], request: raw };
         deps.access.guard(name, asked);
         const handler = handlers.get(name) as ((asked: unknown) => unknown) | undefined;
         if (!handler) throw new Refusal(501, 'not-built', 'This is not built yet.');

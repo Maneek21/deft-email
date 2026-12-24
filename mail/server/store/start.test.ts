@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { withDisk } from '../../test/help/disk.ts';
 import { addMailbox, addPerson, filesIn, folder, newMail, storeIn } from '../../test/help/store.ts';
 import { CannotStart, readConfig } from '../config.ts';
 import { vault } from './cipher.ts';
@@ -21,7 +22,8 @@ const files = (path: string): string[] => readdirSync(path, { recursive: true, w
 describe('settings', () => {
   const base = { DEFT_URL: 'https://team.example' };
   test('one address is enough', () => {
-    expect(readConfig(base)).toMatchObject({ url: 'http://localhost:8790', deft: { url: 'https://team.example', api: 'https://team.example' }, host: '127.0.0.1', port: 8790, data: join(homedir(), '.deft-email', 'data'), backups: null });
+    expect(readConfig(base)).toMatchObject({ url: 'http://localhost:8790', deft: { url: 'https://team.example', api: 'https://team.example' }, host: '127.0.0.1', port: 8790, data: join(homedir(), '.deft-email', 'data'), backups: null, workspace: null });
+    expect(readConfig({ ...base, DEFT_EMAIL_WORKSPACE: ' w_studio ' }).workspace).toBe('w_studio');
   });
   test('says what is wrong in plain words', () => {
     for (const [env, words] of [
@@ -64,6 +66,15 @@ describe('the master key', () => {
     start({ say: (line) => lines.push(line) });
     expect(lines).toHaveLength(1);
     expect(readFileSync(keyFile, 'utf8')).toBe(key);
+  });
+  test('is on the disk, with its folder, before anything is written with it', async () => {
+    const settings = { ...filesIn(place.path), keyFile: join(place.path, 'keys', 'mail', 'master.key') }, open_ = new Map<number, string>(), flushed: string[] = [];
+    await withDisk({
+      openSync: (real) => (...args) => { const file = (real as (...all: unknown[]) => number)(...args); open_.set(file, String(args[0])); return file; },
+      fsyncSync: (real) => (file: number) => { expect(existsSync(workspacePath(settings.data))).toBe(false); flushed.push(open_.get(file)!); real(file); },
+    }, () => { open.push(openStore(settings)); });
+    const folders = [join(place.path, 'keys', 'mail'), join(place.path, 'keys'), place.path];
+    expect(flushed).toEqual([settings.keyFile, ...(process.platform === 'win32' ? [] : folders)]);
   });
   test('missing over data that is there: the start stops and makes no new one', () => {
     start().close();
@@ -179,6 +190,58 @@ describe('the form of the files', () => {
   });
 });
 
+describe('after a stop that was not clean', () => {
+  let person: string, first: string, second: string;
+  const note = (store: Store, mailbox: string, key: string) => {
+    const { thread } = store.mail(mailbox).byRef('x')!;
+    store.db.prepare('INSERT INTO notes (id, mailbox, thread, person, key, text, at) VALUES (?, ?, ?, ?, ?, ?, 1)').run(key, mailbox, thread, person, key, 'x');
+    return thread;
+  };
+  const notes = (store: Store, mailbox: string) => { const file = store.mail(mailbox); return file.row(file.byRef('x')!.thread)!.notes; };
+  /** The server dies: nothing says that it has closed well. */
+  const die = (store: Store) => { store.close(); const { data, keyFile } = filesIn(place.path), db = openWorkspace(workspacePath(data), vault(Buffer.from(readFileSync(keyFile, 'utf8'), 'base64'))); db.prepare("DELETE FROM meta WHERE key = 'closed well'").run(); db.close(); };
+  beforeEach(() => {
+    const store = start();
+    person = addPerson(store);
+    [first, second] = [addMailbox(store, person), addMailbox(store, person)];
+    for (const mailbox of [first, second]) { store.mail(mailbox).put([newMail({ ref: 'x' })]); store.mail(mailbox).refresh([note(store, mailbox, `old ${mailbox}`)]); }
+    for (const mailbox of [first, second]) note(store, mailbox, `new ${mailbox}`);
+    die(store);
+  });
+
+  test('a mailbox nobody opened is still brought up to date at the start after that', () => {
+    const one = start();
+    expect(notes(one, first)).toBe(2);
+    one.close();
+    const two = start();
+    expect([notes(two, first), notes(two, second)]).toEqual([2, 2]);
+    two.close();
+    expect(start().meta('closed well')).toBeNull();
+  });
+  test('a start that fails does not lose it either', () => {
+    start().close();
+    const store = start();
+    expect([notes(store, first), notes(store, second)]).toEqual([2, 2]);
+  });
+  test('when the last thing somebody did to a thread was to take it away, its row learns that too', () => {
+    const store = start();
+    for (const mailbox of [first, second]) store.mail(mailbox);
+    store.db.exec('DELETE FROM notes');
+    die(store);
+    const again = start();
+    expect([notes(again, first), notes(again, second)]).toEqual([0, 0]);
+  });
+  test('a mailbox that is removed needs nothing any more', () => {
+    const store = start();
+    store.mail(first);
+    store.removeMailbox(second);
+    store.close();
+    const { data, keyFile } = filesIn(place.path), db = openWorkspace(workspacePath(data), vault(Buffer.from(readFileSync(keyFile, 'utf8'), 'base64')));
+    expect(db.prepare("SELECT value FROM meta WHERE key = 'closed well'").pluck().get()).toBe('1');
+    db.close();
+  });
+});
+
 describe('the database itself', () => {
   let store: Store, person: string, mailbox: string;
   beforeEach(() => { store = start(); person = addPerson(store); mailbox = addMailbox(store, person); });
@@ -205,6 +268,27 @@ describe('the database itself', () => {
     set('late', "state = 'queued', hold = NULL");
     set('late', 'closed_at = 1');
     expect(() => set('late', 'closed_at = NULL')).toThrow(/can not be sent/);
+  });
+  test('allows no new mail for a draft that has reached anybody, whatever its revision and whatever became of the row', () => {
+    for (const state of ['accepted', 'partly']) {
+      add(state, state, state);
+      expect(() => add(`${state} again`, state, 'held'), state).toThrow(/has reached somebody/);
+      set(state, 'closed_at = 1');
+      expect(() => store.db.prepare(`INSERT INTO outgoing (id, person, mailbox, key, draft, revision, kind, state, subject, goes_at, made_at, message_id, sender) VALUES ('x', ?, ?, 'x', ?, 7, 'mail', 'held', '', 1, 1, 'x', 'x')`).run(person, mailbox, state), state).toThrow(/has reached somebody/);
+    }
+    // For those it was refused for there is a new try, and it says of which mail.
+    add('rest', 'partly', 'held', { again: 'partly' });
+    expect(() => add('nobody left', 'accepted', 'held', { again: 'accepted' })).toThrow(/has reached somebody/);
+  });
+  test('a new try belongs to the draft of the first one', () => {
+    add('first', 'd', 'partly');
+    expect(() => add('other', 'another', 'held', { again: 'first' })).toThrow(/another draft/);
+    expect(() => add('none', 'd', 'held', { again: 'nothing' })).toThrow(/another draft/);
+    add('second', 'd', 'held', { again: 'first' });
+    // Unsure, and the person has said that it did not go.
+    add('lost', 'e', 'unsure');
+    set('lost', 'closed_at = 1');
+    add('new', 'e', 'held');
   });
   test('asks the person first when a mail may have gone, but lets them try again for those it was refused for', () => {
     add('first', 'd', 'unsure');
