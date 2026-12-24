@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ImapFlow } from 'imapflow';
 import { Trouble } from '../words.ts';
 import { dice } from './dice.ts';
-import { mime, Mirror, otherClient, provide, sorted, truth } from './other.ts';
+import { messageId, mime, Mirror, otherClient, provide, sorted, truth } from './other.ts';
 import { HOST, mailServers, realServers, wire, type Mail, type Wire } from './rig.ts';
 
 const MESSAGES = 5000, CHANGES = 2000;
@@ -24,6 +24,11 @@ export const longRun = (name: string, less: string[]) => describe.skipIf(!realSe
     }));
 
     const provider = provide(mail, { imap: { host: HOST, port: cable.port, tls: 'tls' }, times: { recheck: 0 } }), mirror = new Mirror(provider);
+    // Before anything moves: the first page comes from the last days only, the next from the whole list, and together they are in order.
+    const quiet = provide(mail), first = await quiet.page(null, 25, AbortSignal.timeout(30_000)), second = await quiet.page(first.cursor, 250, AbortSignal.timeout(30_000));
+    expect([...first.messages, ...second.messages].map(messageId)).toEqual(Array.from({ length: 275 }, (_, i) => `<big-${i}@far.example>`));
+    expect(first.total).toBe(MESSAGES);
+    await quiet.close();
     let cuts = 0, broke = 0, over = false;
     /** As the server does: what a broken line stopped is simply done again. */
     const persist = async <T>(work: () => Promise<T>): Promise<T> => {

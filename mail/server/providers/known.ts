@@ -23,7 +23,7 @@ export type Known = {
   servers: { imap: Server; smtp: Server } | null;
   /** The name to sign in with, when it is not the address. */
   user: string | null;
-  /** Whether the provider puts what we send into Sent by itself. `maybe`: people say so, the provider does not. */
+  /** Whether the provider puts what we send into Sent by itself. `maybe`: it can, or people say that it does. */
   filesSent: 'yes' | 'no' | 'maybe';
 };
 
@@ -36,7 +36,8 @@ const base = { alsoPassword: false, appPassword: true, user: null, filesSent: 'n
  * Since January 2025 IMAP is always on for personal accounts; in Google Workspace an admin switches it on: https://support.google.com/a/answer/9003945 (seen)
  * Mail sent over smtp.gmail.com is put into Sent by Google: https://bugzilla.mozilla.org/show_bug.cgi?id=1055445 (seen, and long known to mail programs)
  * MX for Google Workspace: smtp.google.com, before 2023 aspmx.l.google.com and others: https://knowledge.workspace.google.com/admin/domains/set-up-mx-records-for-google-workspace (seen)
- * The addresses myaccount.google.com/apppasswords and /signinoptions/two-step-verification: NOT CONFIRMED by the search.
+ * The page is not there without 2-Step Verification, nor with security keys only or Advanced Protection (the same help page, seen). Its address, myaccount.google.com/apppasswords: seen in guides of others, not at Google.
+ * One guide says that Google Workspace takes no app passwords since May 2025, Google's own pages describe how to make them: NOT CONFIRMED either way. The address of the 2-Step Verification page: NOT CONFIRMED.
  */
 const google = (company: boolean): Known => ({
   ...base, provider: company ? 'Google Workspace' : 'Gmail', way: 'google', alsoPassword: true, filesSent: 'yes', servers: { imap: tls('imap.gmail.com', 993), smtp: tls('smtp.gmail.com', 465) },
@@ -53,7 +54,8 @@ const google = (company: boolean): Known => ({
 /**
  * Passwords no longer work for IMAP in Exchange Online, app passwords neither: https://learn.microsoft.com/exchange/clients-and-mobile-in-exchange-online/deprecation-of-basic-authentication-exchange-online (seen)
  * MX: <domain>.mail.protection.outlook.com (same site, seen). The newer <name>.mx.microsoft: only in answers of the Microsoft community (seen).
- * The same for personal addresses (outlook.com, hotmail.com, live.com, msn.com), and their MX under olc.protection.outlook.com: NOT CONFIRMED.
+ * The same for personal addresses (outlook.com, hotmail.com, live.com, msn.com) since 16 September 2024: https://support.microsoft.com/office/c5d65390-9676-4763-b41f-d7986499a90d (seen)
+ * That their MX lies under olc.protection.outlook.com: NOT CONFIRMED.
  */
 const microsoft: Known = { ...base, provider: 'Microsoft', way: 'microsoft', appPassword: false, servers: null, steps: [] };
 
@@ -61,7 +63,7 @@ const microsoft: Known = { ...base, provider: 'Microsoft', way: 'microsoft', app
  * imap.mail.me.com 993 with TLS, smtp.mail.me.com 587, the whole address as name: https://support.apple.com/en-us/102525 (seen in regional copies)
  * App-specific passwords need two-factor authentication, and end when the Apple Account password changes: https://support.apple.com/en-us/102654 (seen in part)
  * MX for own domains: mx01.mail.icloud.com and mx02.mail.icloud.com: https://support.apple.com/en-us/102374 (seen)
- * That an address on an own domain signs in with the iCloud address: NOT CONFIRMED. That Apple does not file what is sent over SMTP: NOT CONFIRMED.
+ * That an address on an own domain signs in with the iCloud address: https://discussions.apple.com/thread/254288371 (seen, said by users only). That Apple does not file what is sent over SMTP: NOT CONFIRMED.
  */
 const icloud = (own: boolean): Known => ({
   ...base, provider: 'iCloud', way: 'password', servers: { imap: tls('imap.mail.me.com', 993), smtp: { host: 'smtp.mail.me.com', port: 587, tls: 'starttls' } },
@@ -69,17 +71,18 @@ const icloud = (own: boolean): Known => ({
     { text: 'Sign in to your Apple Account. Two-factor authentication must be on.', url: 'https://account.apple.com' },
     { text: 'Open “Sign-In and Security”, then “App-Specific Passwords”, and make a new one named Deft Email.', url: 'https://support.apple.com/en-us/102654' },
     { text: 'Copy the password Apple shows and paste it here. If you change the password of your Apple Account later, make a new one.', url: null },
-    ...(own ? [{ text: 'If it is not accepted, sign in with your address that ends in icloud.com and choose your own address for sending.', url: null }] : []),
+    ...(own ? [{ text: 'Sign in with your address that ends in icloud.com, not with this one. You can add this one for sending afterwards.', url: null }] : []),
   ],
 });
 
 /**
  * smtp.fastmail.com 465 with TLS or 587 with STARTTLS: https://www.fastmail.help/hc/en-us/articles/1500000278342 (seen). imap.fastmail.com 993: seen on other sites and in the Fastmail blog.
  * App passwords, the way to them, and that the Basic plan has neither IMAP nor app passwords: https://www.fastmail.help/hc/en-us/articles/360058752854 (seen)
- * MX: in1-smtp.messagingengine.com and in2-smtp.messagingengine.com (seen). Whether Fastmail files what is sent over SMTP: NOT CONFIRMED.
+ * MX: in1-smtp.messagingengine.com and in2-smtp.messagingengine.com (seen).
+ * Fastmail files what is sent over SMTP only when the person has switched that on: https://fastmail.com/blog/using-the-bcc-and-smtp-copy-features (seen)
  */
 const fastmail: Known = {
-  ...base, provider: 'Fastmail', way: 'password', servers: { imap: tls('imap.fastmail.com', 993), smtp: tls('smtp.fastmail.com', 465) },
+  ...base, provider: 'Fastmail', way: 'password', filesSent: 'maybe', servers: { imap: tls('imap.fastmail.com', 993), smtp: tls('smtp.fastmail.com', 465) },
   steps: [
     { text: 'In Fastmail, open Settings, then “Privacy & Security”.', url: 'https://app.fastmail.com/settings/security' },
     { text: 'Press “Manage app passwords and access”, then “New app password”. Name it Deft Email and leave the access as it is.', url: 'https://www.fastmail.help/hc/en-us/articles/360058752854' },
@@ -91,13 +94,14 @@ const fastmail: Known = {
  * Personal and free accounts: imap.zoho.com and smtp.zoho.com; paid ones on an own domain: imappro.zoho.com and smtppro.zoho.com. Ports 993 and 465: https://help.zoho.com/portal/en/community/topic/imap-smtp-servers (seen)
  * App passwords under Security, shown once, to be typed without spaces: https://help.zoho.com/portal/en/kb/bigin/channels/email/articles/generate-an-app-specific-password (seen)
  * MX: mx.zoho.com, and other endings for other regions: https://www.zoho.com/mail/help/adminconsole/configure-email-delivery.html (seen)
- * imap.zoho.eu: only in the community (seen). The names with “pro” outside .com, and the servers of the other regions: NOT CONFIRMED.
- * That IMAP must be switched on first, and where: NOT CONFIRMED. That Zoho files what is sent over SMTP: people ask how to stop it (seen).
+ * IMAP must be switched on under Settings, Mail Accounts, IMAP Access, and an admin can forbid it: https://www.zoho.com/mail/help/foxmail-imap-access.html (seen)
+ * imap.zoho.eu and imappro.zoho.eu: only on pages of others (seen). The servers of the other regions: NOT CONFIRMED.
+ * That Zoho files what is sent over SMTP: people ask how to stop it (seen).
  */
 const zoho = (region: string, own: boolean): Known => ({
   ...base, provider: 'Zoho Mail', way: 'password', filesSent: 'maybe', servers: { imap: tls(`imap${own ? 'pro' : ''}.zoho.${region}`, 993), smtp: tls(`smtp${own ? 'pro' : ''}.zoho.${region}`, 465) },
   steps: [
-    { text: 'In Zoho Mail, open Settings, then “Mail Accounts”, choose your address, and switch on IMAP.', url: `https://mail.zoho.${region}` },
+    { text: 'In Zoho Mail, open Settings, then “Mail Accounts”, choose your address, and tick “IMAP Access”.', url: `https://mail.zoho.${region}` },
     { text: 'Open your Zoho account, then Security, then “App Passwords”. Press “Generate New Password” and name it Deft Email.', url: `https://accounts.zoho.${region}` },
     { text: 'Copy the password right away, Zoho shows it only once, and paste it here.', url: null },
   ],
@@ -198,7 +202,7 @@ export function readConfig(xml: string, email: string): { imap: Server; smtp: Se
   return { imap: imap.server, smtp: smtp.server, user: imap.user && imap.user !== email && !imap.user.includes('%') ? imap.user : null, name: name && name.length <= 60 && !name.includes('%') ? name : null };
 }
 
-/** RFC 6186 and RFC 8314. A dot as the target means: not offered here. */
+/** RFC 6186, and RFC 8314 for `_submissions` (its text could not be opened: NOT CONFIRMED). A dot as the target means: not offered here. */
 async function bySrv(domain: string, out: Outside): Promise<{ imap: Server; smtp: Server } | null> {
   const ask = async (name: string, way: Server['tls']): Promise<Server | null> => {
     const all = (await out.srv(`${name}._tcp.${domain}`).catch(() => [])).sort((a, b) => a.priority - b.priority || b.weight - a.weight), host = all[0]?.name.toLowerCase().replace(/\.$/, '') ?? '';
