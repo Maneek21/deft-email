@@ -6,6 +6,7 @@ import { Trouble } from '../data/client.ts';
 import type { In, Out } from '../data/routes.ts';
 import { goTo } from '../lib/actions.ts';
 import { framed, mail, set, toast, useMail } from '../lib/store.ts';
+import { usePhone } from '../ui/bits.tsx';
 import { isAddress } from '../write/address.ts';
 import { arriving, goThere, handIn } from './arrive.ts';
 import './setup.css';
@@ -19,7 +20,7 @@ const said = (error: unknown): Said => { if (!(error instanceof Trouble)) throw 
 /** `again`: a mailbox that was signed out. Its address is known. */
 export function Connect({ again }: { again?: Mailbox }) {
   const [email, setEmail] = useState(again?.email ?? ''), [known, setKnown] = useState<Guess | null>(null), [busy, setBusy] = useState<'asking' | 'signing' | 'arriving' | null>(() => (arriving() ? 'arriving' : again ? 'asking' : null)), [wrong, setWrong] = useState<Said | null>(null);
-  const others = useMail((m) => (m.me?.mailboxes.length ?? 0) > 0), stop = useRef<AbortController | null>(null), top = useRef<HTMLHeadingElement>(null), provider = useRef(arriving()?.provider ?? '');
+  const phone = usePhone(), person = useMail((m) => m.me?.person.name ?? ''), others = useMail((m) => (m.me?.mailboxes.length ?? 0) > 0), stop = useRef<AbortController | null>(null), top = useRef<HTMLHeadingElement>(null), provider = useRef(arriving()?.provider ?? '');
   const leave = () => { stop.current?.abort(); set({ setup: again || !others ? null : 'settings', ...(again ? { opened: false } : {}) }); };
   const cancel = () => { stop.current?.abort(); setBusy(null); };
   /** The mailbox is there, and its mail comes in while one looks. */
@@ -67,6 +68,7 @@ export function Connect({ again }: { again?: Mailbox }) {
       <Wrong said={wrong} />
       <button type="submit" className="btn primary wide" disabled={busy !== null} aria-busy={busy !== null}>{busy ? 'Looking up your provider' : 'Continue'}</button>
       {!others && !again && <ul className="can"><li>Email can read, sort and file your mail.</li><li>It sends a message only when you press Send.</li><li>You can disconnect at any time.</li></ul>}
+      {!others && !again && !framed && phone && <p className="center-line signed-in-as">{person}. <button type="button" className="text-link" onClick={() => set({ overlay: { kind: 'sign-out' } })}>Sign out</button></p>}
     </form></div>;
   }
   return <How key={email} email={email.trim()} known={known} again={again} busy={busy === 'signing'} wrong={wrong} top={top} onBack={() => { cancel(); setWrong(null); if (again) leave(); else setKnown(null); }} onCancel={cancel} onPassword={signIn} onAway={away} onClear={() => setWrong(null)} />;

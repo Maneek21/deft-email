@@ -3,6 +3,7 @@
  * gave the key to the moment the frame with the change was painted.
  */
 import { expect, type Page } from '@playwright/test';
+import { editor, reply, saved } from './hand.ts';
 import { open, test } from './page.ts';
 
 // Under `npm run e2e` other tests run beside it, and the machine would be measured.
@@ -59,6 +60,36 @@ test('next by key, a stored thread to painted text, archive', async ({ page }) =
   expect(at95(next)).toBeLessThan(50);
   expect(at95(opened)).toBeLessThan(100);
   expect(at95(archived)).toBeLessThan(50);
+});
+
+/** Twenty pages of paragraphs, with bold words, links and a list in between, as somebody would have pasted them. */
+const PAGES = Array.from({ length: 20 }, (_, page) => `<div><b>Page ${page + 1}</b></div>${Array.from({ length: 8 }, (_, i) => `<div>${'The walls of the second room are painted, so this is a good moment to look at it before the posters are final. '.repeat(4)}<i>Bring comfortable shoes</i> and <a href="https://deft.example/${page}/${i}">the plan</a>.</div><div><br></div>`).join('')}<ul><li>one</li><li>two</li></ul>`).join('');
+
+test('typing in a mail of twenty pages', async ({ page }) => {
+  test.setTimeout(180_000);
+  await open(page, QUERY, false);
+  await reply(page, await page.evaluate(() => document.querySelector<HTMLElement>('.row[data-row]')!.dataset.row!));
+  await page.evaluate((html) => { const data = new DataTransfer(); data.setData('text/html', html); data.setData('text/plain', 'x'); document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })); }, PAGES);
+  await expect(editor(page).locator('li')).toHaveCount(40);
+  await saved(page);
+  expect(await editor(page).evaluate((el) => el.textContent!.length)).toBeGreaterThan(20 * 3000);
+  // From the key to the painted frame, for every key, also while the draft is saved in between.
+  await page.evaluate(() => { const took: number[] = []; Object.assign(window, { keys: took }); addEventListener('keydown', (event) => { requestAnimationFrame(() => { const channel = new MessageChannel(); channel.port1.onmessage = () => took.push(performance.now() - event.timeStamp); channel.port2.postMessage(0); }); }, true); });
+  const words = 'a line that is written while the mail is long and nothing may hold up the hand of the one who writes ';
+  for (const [name, at] of [['at the end', null], ['in the middle', 10]] as const) {
+    if (at !== null) await editor(page).locator('b').nth(at).click();
+    await page.keyboard.press('End');
+    await page.evaluate(() => { (window as unknown as { keys: number[] }).keys.length = 0; });
+    for (let i = 0; i < RUNS; i++) {
+      if (i % 25 === 24) { await page.keyboard.press('Enter'); await page.waitForTimeout(700); } else await page.keyboard.press(words[i % words.length] === ' ' ? 'Space' : words[i % words.length]!);
+      await page.waitForTimeout(40);
+    }
+    const all = await page.evaluate(() => (window as unknown as { keys: number[] }).keys);
+    say(`typing in twenty pages, ${name}`, all, 50);
+    expect(all.length).toBeGreaterThanOrEqual(RUNS);
+    expect(at95(all)).toBeLessThan(50);
+  }
+  await saved(page);
 });
 
 /** From the start of the navigation to a list that shows rows and answers a key. */

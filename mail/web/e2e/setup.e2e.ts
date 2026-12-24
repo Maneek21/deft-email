@@ -1,9 +1,8 @@
 /** From nothing to a filled list, and the settings, on the stand-in. */
 import { expect, type Page } from '@playwright/test';
-import { heard, isPhone, open, openRow, row, settled, test, turn } from './page.ts';
+import { asked, openSettings, toasts } from './hand.ts';
+import { isPhone, open, openRow, row, settled, test, turn } from './page.ts';
 
-const toasts = (page: Page) => page.locator('.toasts'), asked = async (page: Page, what: RegExp) => (await heard(page)).filter((one) => what.test(one.line));
-const settings = async (page: Page) => { if (isPhone(page)) { await page.getByRole('button', { name: 'Places' }).click(); await page.getByRole('button', { name: 'More options' }).click(); } else await page.getByRole('button', { name: /more options/ }).click(); await page.getByRole('menuitem', { name: 'Settings' }).click(); await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeFocused(); };
 const box = (page: Page, name: string) => page.locator('.set-box', { has: page.getByRole('button', { name: new RegExp(`^${name}`) }) });
 
 test('from the first page to a filled list in three steps', async ({ page }) => {
@@ -64,7 +63,7 @@ test('somebody said no on the page of Google', async ({ page }) => {
 
 test('servers of one\'s own, typed by hand', async ({ page }) => {
   await open(page);
-  await settings(page);
+  await openSettings(page);
   await page.getByRole('button', { name: 'Connect a mailbox' }).click();
   await expect(page.getByRole('heading', { name: 'Connect another mailbox' })).toBeVisible();
   await page.getByLabel('Email address').fill('ines@own.example');
@@ -100,7 +99,7 @@ test('a mailbox that was signed out is signed in again, and nothing is lost', as
 
 test('name, signature and addresses of a mailbox', async ({ page }) => {
   await open(page);
-  await settings(page);
+  await openSettings(page);
   await box(page, 'Ines').getByRole('button', { name: /^Ines/ }).click();
   await box(page, 'Ines').getByLabel('Name in the menu').fill('Studio');
   await page.keyboard.press('Enter');
@@ -126,7 +125,7 @@ test('name, signature and addresses of a mailbox', async ({ page }) => {
 
 test('what is chosen counts at once, and is still so after a reload', async ({ page }) => {
   await open(page);
-  await settings(page);
+  await openSettings(page);
   await page.getByRole('radio', { name: '20 s' }).check({ force: true });
   await page.getByRole('radio', { name: 'Always show' }).check({ force: true });
   await page.getByRole('radio', { name: 'Dark' }).check({ force: true });
@@ -134,7 +133,7 @@ test('what is chosen counts at once, and is still so after a reload', async ({ p
   await settled(page);
   expect((await asked(page, /settings$/)).map((one) => one.body)).toEqual([{ undoSeconds: 20 }, { pictures: 'show' }, { theme: 'dark' }]);
   await page.reload();
-  await settings(page);
+  await openSettings(page);
   await expect(page.getByRole('radio', { name: '20 s' })).toBeChecked();
   await expect(page.locator('html')).toHaveClass('dark');
 });
@@ -144,7 +143,7 @@ test('new mail is told outside of the page, when it was allowed and nobody looks
   await context.grantPermissions(['notifications']);
   await page.addInitScript(() => { const told: string[] = []; Object.assign(window, { told, Notification: class { static permission = 'granted'; static requestPermission = async () => 'granted'; onclick = null; constructor(title: string, more: { body: string }) { told.push(`${title}: ${more.body}`); } close() {} } }); document.hasFocus = () => false; });
   await open(page);
-  await settings(page);
+  await openSettings(page);
   await page.getByRole('radio', { name: 'Always', exact: true }).check({ force: true });
   await turn(page, 'arrive');
   await expect.poll(() => page.evaluate(() => (window as unknown as { told: string[] }).told)).toEqual(['Wren Calloway: Re: Agreement for brand and signs']);
@@ -156,20 +155,20 @@ test('new mail is told outside of the page, when it was allowed and nobody looks
 
 test('the backup: well, and what is wrong with it', async ({ page }) => {
   await open(page);
-  await settings(page);
+  await openSettings(page);
   await expect(page.getByText('Everything is backed up.')).toBeVisible();
   await expect(page.locator('.settings')).toContainText('Today, 10:20 AM');
   for (const [wrong, words] of [[{ to: null, lastAt: null }, 'There is no backup.'], [{ problem: 'The folder is full.' }, 'The backup does not work. The folder is full.'], [{ sameDisk: true }, 'The backup lies on the same disk as the data.']] as const) {
     await page.evaluate((one) => { window.standIn.backup = one; }, wrong);
     if (isPhone(page)) await page.getByRole('button', { name: 'Back to your mail' }).click(); else await page.getByRole('button', { name: 'Close the settings' }).click();
-    await settings(page);
+    await openSettings(page);
     await expect(page.locator('.settings [role="alert"]')).toContainText(words);
   }
 });
 
 test('disconnecting asks first, and only then the mail goes from here', async ({ page }) => {
   await open(page);
-  await settings(page);
+  await openSettings(page);
   await box(page, 'Accounts').getByRole('button', { name: /^Accounts/ }).click();
   await page.getByRole('button', { name: 'Disconnect this mailbox' }).click();
   await expect(page.getByRole('button', { name: 'Keep it' })).toBeFocused();
@@ -184,7 +183,7 @@ test('disconnecting asks first, and only then the mail goes from here', async ({
 test('signing out from the settings', async ({ page }) => {
   await open(page);
   await settled(page);
-  await settings(page);
+  await openSettings(page);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'You are signed out' })).toBeVisible();

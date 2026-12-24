@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { isPhone, openRow, row, turn } from './page.ts';
+import { WRITE_STATES } from './write-states.ts';
 
 export type State = { name: string; query?: string; on?: 'desk' | 'phone'; size?: { width: number; height: number }; go?: (page: Page) => Promise<void> };
 const press = (...keys: string[]) => async (page: Page) => { for (const key of keys) await page.keyboard.press(key); };
@@ -63,5 +64,6 @@ export const STATES: State[] = [
   { name: '53-one-column', on: 'desk', size: { width: 760, height: 800 }, go: thread('home') },
   { name: '54-small-phone', on: 'phone', size: { width: 320, height: 640 }, go: thread('home') },
   { name: '55-small-phone-list', on: 'phone', size: { width: 320, height: 640 } },
+  ...WRITE_STATES,
 ];
 export const fits = (state: State, phone: boolean) => !state.on || (state.on === 'phone') === phone;

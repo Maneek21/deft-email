@@ -71,6 +71,12 @@ export function RichText({ start, label, placeholder, api, ...host }: { start: s
       didError: (error: unknown) => { throw error; },
     });
     squire.current = one;
+    const inner = one as unknown as { _mutation: MutationObserver; _imageResizer: { destroy: () => void } }, watch = inner._mutation, observe = watch.observe.bind(watch);
+    // A spelling helper or another extension that marks the field has written nothing: only words and elements count.
+    watch.observe = (node, how) => observe(node, { ...how, attributes: false });
+    watch.disconnect(); watch.observe(root, { childList: true, characterData: true, subtree: true });
+    // Its handles around a picture can only be dragged, and take the keys away from the text.
+    inner._imageResizer.destroy();
     one.setHTML(OURS + start);
     const does = (tool: Tool) => (_: Squire, event: KeyboardEvent) => { event.preventDefault(); run(tool); };
     // The keys of Gmail. Page up and down are the browser's own, and code and small letters have none here.
@@ -107,8 +113,7 @@ export function RichText({ start, label, placeholder, api, ...host }: { start: s
   useImperativeHandle(api, (): Rich => ({
     html() {
       const copy = still.importNode(box.current!, true);
-      copy.querySelectorAll('.squire-image-resize-container').forEach((el) => el.remove());
-      for (const img of copy.querySelectorAll('img')) { if (img.dataset.file) { img.setAttribute('src', `mail-file:${img.dataset.file}`); img.removeAttribute('data-file'); } img.removeAttribute('tabindex'); }
+      for (const img of copy.querySelectorAll('img')) { if (img.dataset.file) { img.setAttribute('src', `mail-file:${img.dataset.file}`); img.removeAttribute('data-file'); } }
       const html = copy.innerHTML.replace(/\u200b/g, '');
       return copy.textContent!.replace(/[\s\u200b]/g, '') || copy.querySelector('img') ? html : '';
     },

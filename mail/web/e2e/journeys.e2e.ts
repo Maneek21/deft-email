@@ -1,6 +1,6 @@
 /** What a person does with their mail, with keys on a computer and with a thumb on a phone. */
 import { expect, type Page } from '@playwright/test';
-import { current, heard, isPhone, open, openRow, row, settled, shown, test, turn } from './page.ts';
+import { current, heard, isPhone, open, openRow, row, settled, shown, sideways, small, test, turn } from './page.ts';
 
 const status = (page: Page) => page.locator('.toasts');
 /** Moves a row with a finger. */
@@ -293,31 +293,19 @@ test('narrow and enlarged: nothing is lost sideways', async ({ page }) => {
     await page.setViewportSize({ width, height: 700 });
     await open(page, '', width === 320);
     await openRow(page, 'home');
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${width} px`).toBeLessThanOrEqual(0);
-    const out = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('main button, main a, main input, main textarea')].filter((el) => { const box = el.getBoundingClientRect(); return box.width > 0 && (box.right > innerWidth + 1 || box.left < -1); }).map((el) => el.getAttribute('aria-label') ?? el.textContent));
-    expect(out, `${width} px`).toEqual([]);
+    expect(await sideways(page), `${width} px`).toEqual([]);
   }
 });
 
 test('every target is 44 px for a finger', async ({ page }) => {
   test.skip(!isPhone(page));
   await open(page);
-  const small = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('button, a[href], input, textarea, select')].filter((el) => el.checkVisibility() && el.closest('main, .dialog, .menu, .toasts')).flatMap((el) => {
-    const box = el.getBoundingClientRect(); if (!box.width || !box.height) return [];
-    // A target may reach further than it looks: what counts is where a finger still hits it.
-    const x = box.left + box.width / 2, y = box.top + box.height / 2, hits = (dx: number, dy: number) => { const at = document.elementFromPoint(x + dx, y + dy); return Boolean(at && (at === el || el.contains(at) || at.closest('label')?.contains(el))); };
-    const reach = (dx: number, dy: number) => { let n = 0; while (n < 60 && hits(dx * (n + 1), dy * (n + 1))) n++; return n; };
-    // What is half out of view is met whole after a little scrolling.
-    if (y < 44 && el.closest('.thread-scroll, .rows') || y > innerHeight - 100 && el.closest('.thread-scroll, .rows') || !hits(0, 0)) return [];
-    const high = 1 + reach(0, -1) + reach(0, 1), wide = 1 + reach(-1, 0) + reach(1, 0);
-    return high >= 43 && wide >= 43 ? [] : [`${el.getAttribute('aria-label') ?? el.textContent!.trim().slice(0, 30)} ${wide}x${high}`];
-  }));
-  expect(await small()).toEqual([]);
+  expect(await small(page)).toEqual([]);
   await openRow(page, 'home');
   await settled(page);
-  expect(await small()).toEqual([]);
+  expect(await small(page)).toEqual([]);
   await page.getByRole('button', { name: 'More', exact: true }).click();
-  expect(await small()).toEqual([]);
+  expect(await small(page)).toEqual([]);
 });
 
 test('printing puts every message on the paper, unfolded', async ({ page }) => {

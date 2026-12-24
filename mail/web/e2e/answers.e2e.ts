@@ -1,8 +1,8 @@
 /** Mail that goes with one press: the answer to an invitation, leaving a list. And blocking. The page says first who it goes to. */
 import { expect, type Page } from '@playwright/test';
-import { heard, isPhone, open, openRow, test, turn } from './page.ts';
+import { asked, openSettings, toasts } from './hand.ts';
+import { isPhone, open, openRow, test, turn } from './page.ts';
 
-const toasts = (page: Page) => page.locator('.toasts'), asked = async (page: Page, what: RegExp) => (await heard(page)).filter((one) => what.test(one.line));
 const invite = (page: Page) => page.getByRole('region', { name: 'Invitation' }), dialog = (page: Page) => page.getByRole('dialog');
 const undo = (page: Page) => toasts(page).getByRole('button', { name: 'Undo' }).last();
 
@@ -92,8 +92,8 @@ test('blocking names the address, can be undone, and later taken back in the set
   await expect.poll(async () => (await asked(page, /\/blocked$/)).map((one) => one.body)).toEqual([{ email: 'letters@plainnumbers.example', on: true }, { email: 'letters@plainnumbers.example', on: false }]);
   await blockIt();
   await expect.poll(async () => (await asked(page, /\/blocked$/)).length).toBe(3);
-  if (isPhone(page)) { await page.getByRole('button', { name: 'Back to the list' }).click(); await page.getByRole('button', { name: 'Places' }).click(); await page.getByRole('button', { name: 'More options' }).click(); } else await page.getByRole('button', { name: /more options/ }).click();
-  await page.getByRole('menuitem', { name: 'Settings' }).click();
+  if (isPhone(page)) await page.getByRole('button', { name: 'Back to the list' }).click();
+  await openSettings(page);
   const box = page.locator('.set-box', { has: page.getByRole('button', { name: /ines@saltmarsh/ }) });
   await box.getByRole('button', { name: /ines@saltmarsh/ }).click();
   const list = box.getByRole('group', { name: 'Blocked addresses' });

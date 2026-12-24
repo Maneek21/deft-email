@@ -1,25 +1,7 @@
 /** Writing and sending, with keys on a computer and a thumb on a phone. */
 import { expect, type Page } from '@playwright/test';
-import { heard, isPhone, open, openRow, row, settled, test, turn } from './page.ts';
-
-const editor = (page: Page) => page.getByRole('textbox', { name: 'Message' }), composer = (page: Page) => page.locator('.composer'), toasts = (page: Page) => page.locator('.toasts'), stop = (page: Page) => page.locator('.composer .stop');
-const html = (page: Page) => editor(page).evaluate((el) => el.innerHTML.replace(/\u200b/g, ''));
-const send = (page: Page) => page.getByRole('button', { name: 'Send', exact: true }).click();
-const reply = async (page: Page, id = 'lead') => { await openRow(page, id); await page.getByRole('button', { name: 'Reply', exact: true }).click(); await expect(editor(page)).toBeFocused(); };
-const fresh = async (page: Page) => { if (isPhone(page)) await page.getByRole('button', { name: 'Write' }).click(); else await page.keyboard.press('c'); await expect(page.getByRole('combobox', { name: 'To' })).toBeFocused(); };
-const saved = (page: Page) => expect(page.locator('.saved').first()).toHaveText(/^Saved \d/);
-const asked = async (page: Page, what: RegExp) => (await heard(page)).filter((one) => what.test(one.line));
-/** The time to undo is over. */
-const later = (page: Page, ms = 11_000) => page.clock.fastForward(ms);
-const goTo = async (page: Page, place: string) => { if (isPhone(page)) { if (!(await page.locator('.list').count())) await page.getByRole('button', { name: 'Back to the list' }).click(); await page.getByRole('button', { name: 'Places' }).click(); await page.getByRole('dialog').getByRole('button', { name: new RegExp(`^${place}`) }).first().click(); } else await page.locator('.sidebar').getByRole('button', { name: new RegExp(`^${place}`) }).first().click(); };
-const paste = (page: Page, what: { html?: string; text?: string; picture?: string }) => page.evaluate(async ({ html, text, picture }) => {
-  const data = new DataTransfer();
-  if (html) data.setData('text/html', html);
-  if (text) data.setData('text/plain', text);
-  if (picture) { const dot = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC'), (one) => one.charCodeAt(0)); data.items.add(new File([dot], picture, { type: 'image/png' })); }
-  document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-}, what);
-const file = (name: string, size = 4000, mimeType = 'application/pdf') => ({ name, mimeType, buffer: Buffer.alloc(size, 1) });
+import { asked, composer, editor, file, fresh, goTo, html, later, paste, reply, saved, send, stop, toasts } from './hand.ts';
+import { isPhone, open, openRow, row, settled, test, turn } from './page.ts';
 
 test('answer, take it back with every word, send it', async ({ page }) => {
   await open(page);
@@ -217,6 +199,26 @@ test('pasted from Word: clean words; a picture from the clipboard stands in the 
   // The same words a moment ago: nothing was written by looking.
   await settled(page);
   await expect(page.locator('.saved').first()).toHaveText(/^Saved/);
+});
+
+test('a helper of the browser that marks the field has written nothing, and a picture takes no keys away', async ({ page }) => {
+  await open(page);
+  await reply(page);
+  await page.keyboard.type('The plan is attached.');
+  await send(page);
+  await expect(stop(page)).toBeVisible();
+  await saved(page);
+  await editor(page).evaluate((el) => { el.setAttribute('data-helper', 'on'); el.firstElementChild!.setAttribute('class', 'checked'); });
+  await settled(page);
+  await saved(page);
+  await expect(stop(page)).toContainText('nothing is');
+  await editor(page).click();
+  await paste(page, { picture: 'dot.png' });
+  await editor(page).locator('img').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Look.');
+  await expect(editor(page)).toHaveText(/The plan is attached\.\sLook\./);
+  expect(await html(page)).not.toContain('squire');
 });
 
 test('files: chosen, dropped, stopped, refused and tried again', async ({ page }) => {

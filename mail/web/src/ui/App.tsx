@@ -76,7 +76,7 @@ function Home() {
           {(!phone || opened) && <div className="reader">{setup ? <Setup what={setup} /> : <Suspense fallback={null}><Thread /></Suspense>}</div>}
           {wide && rail && known && !several && !fresh && !setup && <aside className="rail" aria-label="Details"><Suspense fallback={null}><Rail /></Suspense></aside>}
         </>}
-        {phone && !writing && !(setup && !empty) && <BottomBar inThread={opened && Boolean(current)} />}
+        {phone && !writing && !setup && <BottomBar inThread={opened && Boolean(current)} />}
       </main>
       <Toasts />{overlay && <Suspense fallback={null}><Overlays /></Suspense>}<Tooltips /><Announcer />
     </div>
