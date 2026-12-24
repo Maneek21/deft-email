@@ -1,0 +1,52 @@
+/** Everything the owner of the server can set, read once at the start. Nothing here can be changed over the web. */
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+export type Config = {
+  /** Where people open this server, without a slash at the end. */
+  url: string;
+  /** The one Deft this server belongs to: where its pages are, and where its API is (the same address, except on a developer's machine). */
+  deft: { url: string; api: string };
+  host: string; port: number;
+  /** The folder with the data, the file with the master key, and the folder for backups. */
+  data: string; keyFile: string; key: string | null; backups: string | null;
+  /** Our own app at Google and Microsoft. Without it that way of connecting is not offered. */
+  google: { id: string; secret: string } | null;
+  microsoft: { id: string; secret: string } | null;
+};
+
+/** The start stops with these words. They are for the owner of the server. */
+export class CannotStart extends Error {}
+
+const local = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** https, or plain http on this machine only. Nothing but the address itself. */
+export function address(name: string, value: string | undefined): string {
+  if (!value) throw new CannotStart(`${name} is not set. Give it an address, for example https://team.example`);
+  let url: URL;
+  try { url = new URL(value.trim()); } catch { throw new CannotStart(`${name} is not an address: use one like https://team.example`); }
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local.has(url.hostname))) throw new CannotStart(`${name} must begin with https:// (http:// works for this machine only).`);
+  if (url.pathname !== '/' || url.search || url.hash || url.username || url.password) throw new CannotStart(`${name} must be only the address, without a path: ${url.origin}`);
+  return url.origin;
+}
+
+export function readConfig(env: Record<string, string | undefined>): Config {
+  const home = join(homedir(), '.deft-email');
+  const deft = address('DEFT_URL', env.DEFT_URL);
+  const port = Number(env.DEFT_EMAIL_PORT ?? 8790);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new CannotStart('DEFT_EMAIL_PORT must be a number between 1 and 65535.');
+  const app = (name: string) => {
+    const id = env[`DEFT_EMAIL_${name}_ID`], secret = env[`DEFT_EMAIL_${name}_SECRET`];
+    if (!id !== !secret) throw new CannotStart(`DEFT_EMAIL_${name}_ID and DEFT_EMAIL_${name}_SECRET belong together. Set both, or neither.`);
+    return id && secret ? { id, secret } : null;
+  };
+  return {
+    url: address('DEFT_EMAIL_URL', env.DEFT_EMAIL_URL ?? `http://localhost:${port}`),
+    deft: { url: deft, api: env.DEFT_API_URL ? address('DEFT_API_URL', env.DEFT_API_URL) : deft },
+    host: env.DEFT_EMAIL_HOST ?? '127.0.0.1', port,
+    data: resolve(env.DEFT_EMAIL_DATA ?? join(home, 'data')),
+    keyFile: resolve(env.DEFT_EMAIL_KEY_FILE ?? join(home, 'master.key')), key: env.DEFT_EMAIL_KEY || null,
+    backups: env.DEFT_EMAIL_BACKUPS ? resolve(env.DEFT_EMAIL_BACKUPS) : null,
+    google: app('GOOGLE'), microsoft: app('MICROSOFT'),
+  };
+}

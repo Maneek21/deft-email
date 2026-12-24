@@ -1,6 +1,6 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": { "allowImportingTsExtensions": false, "rewriteRelativeImportExtensions": true, "noEmit": false, "rootDir": ".", "outDir": "dist" },
-  "include": ["server", "shared"],
-  "exclude": ["**/*.test.ts"]
+  "include": ["server", "shared", "package.json"],
+  "exclude": ["**/*.test.ts", "server/**/test/**"]
 }
