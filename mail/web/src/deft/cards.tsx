@@ -5,13 +5,15 @@ import type { DeftLink, Invite } from '../../../shared/types.ts';
 import { openInDeft } from '../lib/actions.ts';
 import { get, mail, set, toast, useMail, type Overlay } from '../lib/store.ts';
 import { bare, guessEvent, guessTask, lastFrom, quoteOf } from './guess.ts';
-import { fromField, now, toField, whenFull } from '../lib/time.ts';
+import { fromField, now, toField } from '../lib/time.ts';
 import { Dialog, Kbd } from '../ui/bits.tsx';
 import { allow, askPlaces, WHY } from './allow.ts';
 import type { EventDraft, PageDraft, TaskDraft } from './drafts.ts';
 
 const close = () => set({ overlay: null });
 const uuid = () => crypto.randomUUID();
+/** The whole date: "yesterday" would be wrong in Deft tomorrow. */
+const DATE = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 /** The way back to the thread. It opens for whoever may read the mail, and for nobody else. */
 export const linkBack = (thread: string) => `Mail: ${location.origin}/t/${encodeURIComponent(thread)}`;
 /** Why nothing can be chosen, when Deft has not said what there is. */
@@ -33,7 +35,7 @@ export function TaskCard({ id, kept }: { id: string; kept?: TaskDraft }) {
   const [it, setIt] = useState<TaskDraft>(() => kept ?? { key: uuid(), title: guess?.title ?? '', who: guess?.who ?? me?.id ?? '', due: guess?.due ? toField(guess.due.day).slice(0, 10) : '', project: guess?.project ?? '', text: link, quote: false });
   const change = (more: Partial<TaskDraft>) => setIt((old) => ({ ...old, ...more })), projects = places?.projects ?? [], project = projects.find((one) => one.id === it.project) ?? projects[0], mine = lastFrom(messages);
   useEffect(() => { void askPlaces(); }, []);
-  const quote = (on: boolean) => change({ quote: on, text: on && mine ? `${quoteOf(mine, whenFull(mine.at))}\n\n${link}` : link });
+  const quote = (on: boolean) => change({ quote: on, text: on && mine ? `${quoteOf(mine, DATE.format(mine.at))}\n\n${link}` : link });
   const ready = it.title.trim() !== '' && project !== undefined;
   const save = () => {
     if (!ready) return;

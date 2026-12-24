@@ -244,8 +244,11 @@ describe('a file', () => {
     await one.signIn('u_maya', it.page, 'files');
     one.deps.auth.call = async (...args) => { try { return await real(...args); } catch (error) { one.deps.auth.call = real; one.deft.forget(); throw error; } };
     one.deft.behaviour.loseToolAnswer = 'drive_upload_finalize';
-    for (let i = 0; i < 2; i++) expect((await keep()).body.error).toMatchObject({ code: 'may-be-there', fix: 'Look there. If it is missing, save it once more.' });
+    expect((await keep()).body.error).toMatchObject({ code: 'may-be-there', fix: 'Look there. If it is missing, save it once more.' });
     expect([one.deft.files.length, called('drive_upload_prepare').length]).toEqual([1, 1]);
+    // The person has looked and presses once more.
+    expect((await keep()).status).toBe(200);
+    expect(one.deft.files.length).toBe(2);
   });
 });
 

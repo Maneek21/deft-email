@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { BookOpen, CalendarDays, CircleCheck, Circle, CircleDotDashed, CircleSlash, Lock, Mail, Plus, type LucideIcon } from 'lucide-react';
 import type { DeftLink, Note } from '../../../shared/types.ts';
-import { GONE, goneTip, isDone, isGone, linkTarget, localDay, useBeside, useWaiting } from '../deft/links.tsx';
+import { GONE, goneTip, isDone, isGone, linkTarget, localDay, useBeside, useWaiting, waitingNotes } from '../deft/links.tsx';
 import { addNote, show } from '../lib/actions.ts';
 import { mail, set, useApp, useMail } from '../lib/store.ts';
 import { dayDiff, dueWord, monthName, when, whenFull } from '../lib/time.ts';
@@ -56,7 +56,7 @@ let begun = { session: '', texts: new Map<string, string>() };
 function begunTexts() { const session = mail.kept()?.session ?? ''; if (begun.session !== session) begun = { session, texts: new Map() }; return begun.texts; }
 /** Beside the mail and never in it. In a mailbox of one's own nobody else sees them. */
 function Notes({ id, shared }: { id: string; shared: boolean }) {
-  const notes = useMail((m) => m.notes.get(id) ?? NONE), waiting = useMail((m) => m.waitingFor(id, 'addNote').map((one) => (one.what.is === 'ask' && one.what.ask.name === 'addNote' ? one.what.ask.in.text : '')).join('\u0000')), me = useMail((m) => m.me?.person), [text, setText] = useState(() => begunTexts().get(id) ?? '');
+  const notes = useMail((m) => m.notes.get(id) ?? NONE), waiting = useMail((m) => waitingNotes(m, id).join('\u0000')), me = useMail((m) => m.me?.person), [text, setText] = useState(() => begunTexts().get(id) ?? '');
   const write = (next: string) => { setText(next); if (next.trim()) begunTexts().set(id, next); else begunTexts().delete(id); };
   const say = () => { if (text.trim()) { addNote(id, text.trim()); write(''); } };
   const line = (key: string, who: string, at: string, words: string) => { const one = mail.person(who); return <div key={key} className="note"><Avatar who={one ?? { name: '?', email: '' }} size={24} /><div className="grow"><p className="note-head"><strong>{one?.name ?? 'A colleague'}</strong><span className="note-at">{at}</span></p><p className="note-text">{words}</p></div></div>; };

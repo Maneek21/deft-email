@@ -2,6 +2,7 @@
 import { useEffect } from 'react';
 import { BookOpen, CalendarDays, FileText, Lock, SquareCheck } from 'lucide-react';
 import type { DeftLink } from '../../../shared/types.ts';
+import type { Mail } from '../data/mail.ts';
 import { framed, mail, useMail } from '../lib/store.ts';
 import './deft.css';
 
@@ -23,12 +24,27 @@ export function useBeside(id: string): void {
     return () => clearTimeout(timer);
   }, [id]);
 }
-/** The names of what is on its way to Deft, one in each line. */
-export const useWaiting = (id: string, name: 'makeTask' | 'makePage' | 'makeEvent' | 'keepFile') => useMail((m) => m.waitingFor(id, name).map((one) => (one.what.is === 'ask' && 'title' in one.what.ask.in ? one.what.ask.in.title : 'File')).join('\n')).split('\n').filter(Boolean);
+const KIND = { makeTask: 'task', makePage: 'page', makeEvent: 'event', keepFile: 'file' } as const;
+type Name = keyof typeof KIND;
+/** Clocks differ a little between this device and the server. */
+const CLOCKS = 60_000;
+/** The names of what is on its way to Deft. The stream can bring a thing before the answer to the press is here: then it waits no more. */
+function waiting(m: Mail, id: string, name: Name): string[] {
+  const there = (m.links.get(id) ?? []).filter((one) => one.kind === KIND[name]);
+  return m.waitingFor(id, name).flatMap(({ at, what }) => {
+    if (what.is !== 'ask') return [];
+    const title = 'title' in what.ask.in ? what.ask.in.title : nameOfFile(m, id, what.ask.in);
+    return there.some((one) => one.title === title && one.at >= at - CLOCKS) ? [] : [title];
+  });
+}
+const nameOfFile = (m: Mail, id: string, asked: object) => { const { message, file } = asked as { message?: string; file?: string }; return m.threads.get(id)?.messages.find((one) => one.id === message)?.files.find((one) => one.id === file)?.name ?? 'File'; };
+export const useWaiting = (id: string, name: Name) => useMail((m) => waiting(m, id, name).join('\u0000')).split('\u0000').filter(Boolean);
+/** The same for the notes of this person. */
+export const waitingNotes = (m: Mail, id: string) => m.waitingFor(id, 'addNote').flatMap(({ at, what }) => (what.is === 'ask' && what.ask.name === 'addNote' ? [{ at, text: what.ask.in.text }] : [])).filter((one) => !(m.notes.get(id) ?? []).some((note) => note.who === m.me?.person.id && note.text === one.text && note.at >= one.at - CLOCKS)).map((one) => one.text);
 
 /** Under the subject: each opens the thing itself. */
 export function LinkChips({ id }: { id: string }) {
-  const links = useMail((m) => m.links.get(id)), waits = useMail((m) => (['makeTask', 'makePage', 'makeEvent', 'keepFile'] as const).some((name) => m.waitingFor(id, name).length > 0));
+  const links = useMail((m) => m.links.get(id)), waits = useMail((m) => (Object.keys(KIND) as Name[]).some((name) => waiting(m, id, name).length > 0));
   useBeside(id);
   return <>
     {links?.map((one) => { const Icon = ICON[one.kind], inside = <><Icon size={12} aria-hidden="true" /><span className="ellipsis">{one.title}</span></>;

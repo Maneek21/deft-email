@@ -59,7 +59,7 @@ async function go(deps: Deps, person: Person, thread: string, key: string, plan:
     db.prepare("INSERT INTO links (id, mailbox, thread, person, key, state, kind, title, seen_by, due, at) VALUES (?, ?, ?, ?, ?, 'asked', ?, ?, ?, ?, ?)").run(id, mailboxOf(thread), thread, person.id, key, plan.kind, plan.title, plan.seenBy, plan.due, since);
     db.prepare('INSERT INTO link_state (link, private, asked) VALUES (?, ?, ?)').run(id, Number(plan.private), JSON.stringify(asked));
   })();
-  const keep = (more: Partial<Asked>) => { asked = { ...asked, ...more }; db.prepare('UPDATE link_state SET asked = ? WHERE link = ?').run(JSON.stringify(asked), id); };
+  const keep = (more: { [K in keyof Asked]?: Asked[K] | undefined }) => { asked = { ...asked, ...more } as Asked; db.prepare('UPDATE link_state SET asked = ? WHERE link = ?').run(JSON.stringify(asked), id); };
   const look = () => LOOK[plan.kind](deps, person, asked, since);
   /** A try whose answer never came. */
   let open = before !== undefined;
@@ -79,6 +79,8 @@ async function go(deps: Deps, person: Person, thread: string, key: string, plan:
     if (!row) throw notFound();
     return row;
   } catch (error) {
+    // Said once. Whoever presses again after that has looked, and means it.
+    if (error instanceof Refusal && error.code === 'may-be-there') keep({ upload: undefined, finishing: false });
     if (!open) db.prepare("DELETE FROM links WHERE id = ? AND state = 'asked'").run(id);
     throw error;
   }

@@ -23,7 +23,7 @@ class Refuse extends Error { readonly no: No; constructor(status: number, code: 
 /** What was done, so that a reload brings the same state back. */
 export type Entry = { at: number } & ({ method: string; url: string; body: string | null; session: string | null } | { turn: Turn; args: unknown[] });
 export type Turn = 'offline' | 'signOutAll' | 'restore' | 'arrive' | 'arriveOn' | 'mailboxOut' | 'mailboxBack' | 'fillStart' | 'fillStep' | 'empty' | 'writingOn' | 'signInAs' | 'changeDraft' | 'noMailboxes' | 'trouble' | 'plant' | 'stands';
-export type Options = { now?: () => number; rows?: number; slow?: number; canAskDefty?: boolean; /** Deft must first be asked for the permissions to save files and to make events. */ asks?: boolean; theme?: 'light' | 'dark'; /** Deft's address. */ deft?: string; /** Where a sign-in on Deft's page comes back to. */ home?: string; note?: (entry: Entry) => void };
+export type Options = { now?: () => number; rows?: number; slow?: number; canAskDefty?: boolean; /** Deft must first be asked for the permissions to save files and to make events. */ asks?: boolean; /** Deft can not be reached. */ away?: boolean; theme?: 'light' | 'dark'; /** Deft's address. */ deft?: string; /** Where a sign-in on Deft's page comes back to. */ home?: string; note?: (entry: Entry) => void };
 
 const TYPES = { pdf: 'application/pdf', image: 'image/jpeg', doc: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', sheet: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', zip: 'application/zip' };
 const TOTAL = 4310;
@@ -493,11 +493,12 @@ export class StandIn {
       return this.goOut('invite-answer', null, held.mailbox, [message.invite.organiser], message.invite.title);
     }),
 
-    places: () => ({
+    places: () => (this.away(), {
       projects: [['studio', 'Studio'], ['brightwell', 'Brightwell Dental'], ['kestrel', 'Kestrel Housing']].map(([id, name]) => ({ id: id!, name: name!, seenBy: 'Everyone in Saltmarsh Studio, and guests of the project' })), people: TEAM.map((one) => ({ id: one.id, name: one.name, email: one.email, picture: faces[`./faces/${one.id}.webp`] ?? null })),
       pages: [{ audience: 'me', seenBy: 'Only you' }, { audience: 'team', seenBy: 'Everyone in Saltmarsh Studio, but no guests' }], canAskDefty: this.options.canAskDefty ?? false, filesAsk: this.asks('files'), eventsAsk: this.asks('events'),
     }),
     makeTask: ({ id }, { key, title, who, due, project }) => {
+      this.away();
       if (!project) throw new Refuse(400, 'no-project', 'This task has no project.', 'Choose one: in Deft every task is in a project.');
       return this.once(`task ${key}`, () => this.link('task', id!, title, 'Everyone in Saltmarsh Studio, and guests of the project', who && person(who).name, due && new Date(due).setUTCHours(12, 0, 0, 0)));
     },
@@ -530,6 +531,7 @@ export class StandIn {
     agentLog: () => ({ did: [], cursor: null }),
     events: () => { throw new Refuse(400, 'wrong', 'The stream is opened another way.'); },
   };
+  private away() { if (this.options.away) throw new Refuse(503, 'deft-away', 'Deft can not be reached right now.', 'What is already here can be read. Try the rest again in a moment.'); }
   private asks(what: 'files' | 'events') { return (this.options.asks ?? false) && !this.allowed.has(what); }
   private need(what: 'files' | 'events') { if (this.asks(what)) throw new Refuse(403, `needs-${what}`, what === 'files' ? 'Deft must first allow Email to save files.' : 'Deft must first allow Email to make events.', 'Give the permission in Deft, then try again.'); }
   private tellLabels(mailbox: string) { this.tell({ is: 'labels', mailbox, labels: this.labels.filter((one) => one.mailbox === mailbox).map((one) => this.label(one)) }); }
