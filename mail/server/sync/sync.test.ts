@@ -224,7 +224,7 @@ describe.each(['labels', 'folders'] as const)('trouble in a mailbox with %s', (s
     const it = await begin(style);
     for (let i = 0; i < 300; i++) it.box.deliver({ subject: `Mail ${i}`, text: 'word '.repeat(400) + i, at: Date.now() - (400 - i) * 60_000 });
     await one.live(it.id);
-    await act(it, 'Mail 5', { do: 'group', group: 'needs' });
+    await act(it, 'Mail 250', { do: 'group', group: 'needs' });
     await until(() => (one.store.db.prepare('SELECT count(*) FROM wishes').pluck().get() as number) === 0);
     const { db } = it.file();
     db.pragma('wal_checkpoint(TRUNCATE)');
@@ -236,7 +236,7 @@ describe.each(['labels', 'folders'] as const)('trouble in a mailbox with %s', (s
     else { it.box.deliver({ subject: 'Comes in' }); one.deps.inside.emit('check', it.id); }
     await until(() => one.lines.some((line) => line.includes('was damaged')), 'nobody noticed');
     await until(() => one.store.mailbox(it.id)!.health.state === 'live' && same(it), 'it was not filled again');
-    expect(it.file().list({ list: 'inbox', group: 'needs', limit: 5 }).map((row) => row.subject)).toEqual(['Mail 5']);
+    expect(it.file().list({ list: 'inbox', group: 'needs', limit: 5 }).map((row) => row.subject)).toEqual(['Mail 250']);
   });
 
   test('when it is asked to slow down it waits longer each time, and says so when that takes long', async () => {
