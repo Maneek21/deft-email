@@ -49,7 +49,9 @@ export async function run({ operations, seed, people = 24, pause = 1200, restore
   const wrong = (words: string) => { if (result.wrong.length < 50 && !result.wrong.includes(words)) { result.wrong.push(words); say([`WRONG ${words}`, ...trace.get(/M\d+-\d+/.exec(words)?.[0] ?? '') ?? []].join('\n    ')); } }, did = (what: string) => add(result.did, what);
 
   // ── The server, and its end ───────────────────────────────────
-  let child: ChildProcess | null = null, epoch = 0, births = 0;
+  let child: ChildProcess | null = null, epoch = 0;
+  /** When each server was started, by its own clock. What it found in the middle it wrote down after that, and before the next one. */
+  const born: number[] = [];
   const env = { ...process.env, CRASH_BIRTH: JSON.stringify({ config, smtp: outside.smtp, mailbox: outside.mailbox, ca: outside.ca, filesSent, zero, speed: SPEED } satisfies Birth) };
   /** One process. Null when it was not let in. */
   const spawnOne = () => new Promise<ChildProcess | null>((done, fail) => {
@@ -63,7 +65,7 @@ export async function run({ operations, seed, people = 24, pause = 1200, restore
     one.once('error', fail).once('exit', () => done(null));
   });
   const birth = async () => {
-    births++;
+    born.push(now());
     // Now and then two are started at the same moment. One of them gets the data, the other says so and ends.
     const twins = chance.chance(0.15), all = (await Promise.all(twins ? [spawnOne(), spawnOne()] : [spawnOne()])).filter((one) => one !== null);
     if (twins) result.twins++;
@@ -116,7 +118,7 @@ export async function run({ operations, seed, people = 24, pause = 1200, restore
     if ((waits || out.state === 'refused') && truth && truth.at < asked) wrong(`${out.subject} ${out.id}: says ${out.state}, and it has gone`);
     if (out.state === 'accepted' && out.people.some((one) => one.is !== 'accepted') && !settled.has(out.id)) wrong(`${out.subject} ${out.id}: accepted, and not by everyone`);
     if (out.state === 'unsure') {
-      if (out.text === STOPPED || (out.text === NOT_TO_WHOM && !byLine.has(out.id))) { if (!byKill.has(out.id)) byKill.set(out.id, births); }
+      if (out.text === STOPPED || (out.text === NOT_TO_WHOM && !byLine.has(out.id))) { byKill.set(out.id, born.findLastIndex((at) => at <= out.settledAt!)); }
       else if (outside.doubt.has(out.id)) byLine.add(out.id);
       else if (!result.unsureWithoutFault.includes(out.id)) result.unsureWithoutFault.push(out.id);
     } else if (out.state === 'accepted' && (byKill.has(out.id) || outside.doubt.has(out.id)) && !settled.has(out.id)) found.add(out.id);
@@ -257,21 +259,12 @@ export async function run({ operations, seed, people = 24, pause = 1200, restore
   let next = 0, ended = 0;
   const enough = () => ended > 60 && result.kills > 7 && Object.values(outside.faults).reduce((sum, times) => sum + times) > 10;
   const more = () => { const spent = (performance.now() - began) / 1000; return next < operations && (spent < seconds || (spent < seconds * 2 && !enough())); };
-  const writers = Promise.all(Array.from({ length: people }, async () => { while (more()) { await life(++next); if (++ended % 250 === 0) say(`${ended} of ${operations}, ${result.kills} kills, ${result.restores} restores, ${Math.round((performance.now() - began) / 1000)} s`); } })).then(async () => {
-    // A restore brings back questions about mail that was over. The person answers those too.
-    for (;;) {
-      const view = await look(), open = new Set([...view.outgoing.filter((one) => !['accepted', 'refused'].includes(one.state)), ...view.drafts].map((one) => Number(one.subject.split('-')[1])));
-      if (!open.size) break;
-      await Promise.all([...open].map(life));
-    }
-    for (const [n, { wanted }] of minds) { const got = outside.got.get(`M${seed}-${n}`); result.mails++; result.people += [...wanted].filter((one) => got?.has(one)).length; }
-    over = true;
-  });
+  const writers = Promise.all(Array.from({ length: people }, async () => { while (more()) { await life(++next); if (++ended % 250 === 0) say(`${ended} of ${operations}, ${result.kills} kills, ${result.restores} restores, ${Math.round((performance.now() - began) / 1000)} s`); } }));
 
   // ── And everything that goes wrong ────────────────────────────
-  while (!over && more()) {
+  while (more()) {
     await Promise.race([sleep(pause * (0.2 + chance.next() * 1.6)), writers]);
-    if (over || !more()) break;
+    if (!more()) break;
     const what = chance.next();
     if (what < 0.12) { child!.send('backup' satisfies Do); await sleep(chance.below(150)); if (chance.chance(0.6)) continue; }
     if (what > 0.96) { did('Deft away'); await deft.unreachable(); await sleep(150); await deft.reachable(); continue; }
@@ -290,6 +283,14 @@ export async function run({ operations, seed, people = 24, pause = 1200, restore
   }
   outside.calm();
   await writers;
+  // The last restore can bring back questions about mail that was over. The person answers those too.
+  for (;;) {
+    const view = await look(), open = new Set([...view.outgoing.filter((one) => !['accepted', 'refused'].includes(one.state)), ...view.drafts].map((one) => Number(one.subject.split('-')[1])));
+    if (!open.size) break;
+    await Promise.all([...open].map(life));
+  }
+  for (const [n, { wanted }] of minds) { const got = outside.got.get(`M${seed}-${n}`); result.mails++; result.people += [...wanted].filter((one) => got?.has(one)).length; }
+  over = true;
   result.operations = next;
   await looking;
   await stop();
@@ -300,11 +301,11 @@ export async function run({ operations, seed, people = 24, pause = 1200, restore
   const rows = db.prepare('SELECT o.id, o.subject, o.state, o.hold, o.closed_at, o.copy, p.email, p.state AS "is" FROM outgoing o JOIN outgoing_people p ON p.outgoing = o.id').all() as { id: string; subject: string; state: string; hold: string | null; closed_at: number | null; copy: string; email: string; is: string }[];
   for (const row of rows) {
     const has = outside.byOperation.get(row.id)?.people.has(row.email) ?? false;
-    if (row.is === 'accepted' && !has) wrong(`at the end ${row.id} says ${row.email} has it`);
-    if (row.is === 'refused' && has) wrong(`at the end ${row.id} says ${row.email} does not have it`);
-    if (has && row.is === 'waiting' && row.hold !== 'restored' && !settled.has(row.id) && row.closed_at === null) wrong(`at the end ${row.id} knows nothing of ${row.email}`);
-    if (row.closed_at === null && !['accepted', 'refused'].includes(row.state)) wrong(`at the end ${row.id} is still ${row.state}`);
-    if (row.state === 'accepted' && !filesSent && !settled.has(row.id) && (row.copy !== 'filed' || outside.sent.get(row.id)?.length !== 1)) wrong(`at the end ${row.id} has ${outside.sent.get(row.id)?.length ?? 0} copies in Sent (${row.copy})`);
+    if (row.is === 'accepted' && !has) wrong(`${row.subject} at the end ${row.id} says ${row.email} has it`);
+    if (row.is === 'refused' && has) wrong(`${row.subject} at the end ${row.id} says ${row.email} does not have it`);
+    if (has && row.is === 'waiting' && row.hold !== 'restored' && !settled.has(row.id) && row.closed_at === null) wrong(`${row.subject} at the end ${row.id} knows nothing of ${row.email}`);
+    if (row.closed_at === null && !['accepted', 'refused'].includes(row.state)) wrong(`${row.subject} at the end ${row.id} is still ${row.state}`);
+    if (row.state === 'accepted' && !filesSent && !settled.has(row.id) && (row.copy !== 'filed' || outside.sent.get(row.id)?.length !== 1)) wrong(`${row.subject} at the end ${row.id} has ${outside.sent.get(row.id)?.length ?? 0} copies in Sent (${row.copy})`);
   }
   for (const id of back) if (outside.byOperation.has(id)) wrong(`${id} was taken back, and it has gone`);
   for (const [id, one] of outside.byOperation) { if (one.times > 1) wrong(`${id} went ${one.times} times`); if (words.has(id) && one.words !== words.get(id)) wrong(`${id} went with other words: ${one.words}, not ${words.get(id)}`); }
