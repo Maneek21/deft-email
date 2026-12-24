@@ -142,8 +142,9 @@ describe('who may do what in a mailbox', () => {
     for (const page of [it.jonas, it.hanne]) expect((await it.set(page, [])).status).toBe(404);
     const his = await it.jonas.listen(first);
     await it.set(it.maya, [{ id: 'u_hanne', may: 'manage' }]);
-    // While he was in it he heard of it. The last word is that it is gone.
-    expect((await hears(his, (all) => all.includes('mailbox-gone'))).map((event) => event.is)).toEqual(['mailbox', 'threads', 'mailbox-gone']);
+    // While he was in it he heard of it, and each time it was checked. The last word is that it is gone.
+    const heard = (await hears(his, (all) => all.includes('mailbox-gone'))).map((event) => event.is);
+    expect([new Set(heard), heard.filter((is) => is === 'mailbox-gone').length, heard.at(-1)]).toEqual([new Set(['mailbox', 'threads', 'mailbox-gone']), 1, 'mailbox-gone']);
     await his.stop();
     expect((await it.jonas.ask('thread', { params: { id: it.thread } })).status).toBe(404);
     expect((await it.jonas.ask('me')).body.mailboxes).toEqual([]);
