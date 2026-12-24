@@ -22,7 +22,7 @@ type No = { status: number; code: string; text: string; fix: string | null };
 class Refuse extends Error { readonly no: No; constructor(status: number, code: string, text: string, fix: string | null = null) { super(text); this.no = { status, code, text, fix }; } }
 /** What was done, so that a reload brings the same state back. */
 export type Entry = { at: number } & ({ method: string; url: string; body: string | null; session: string | null } | { turn: Turn; args: unknown[] });
-export type Turn = 'offline' | 'signOutAll' | 'restore' | 'arrive' | 'arriveOn' | 'mailboxOut' | 'mailboxBack' | 'fillStart' | 'fillStep' | 'empty' | 'writingOn' | 'signInAs' | 'changeDraft' | 'nextSend' | 'onItsWay' | 'draftBy' | 'noMailboxes' | 'trouble' | 'plant';
+export type Turn = 'offline' | 'signOutAll' | 'restore' | 'arrive' | 'arriveOn' | 'mailboxOut' | 'mailboxBack' | 'fillStart' | 'fillStep' | 'empty' | 'writingOn' | 'signInAs' | 'changeDraft' | 'nextSend' | 'askProvider' | 'onItsWay' | 'draftBy' | 'noMailboxes' | 'trouble' | 'plant';
 export type Options = { now?: () => number; rows?: number; slow?: number; canAskDefty?: boolean; theme?: 'light' | 'dark'; /** Deft's address. */ deft?: string; /** Where a sign-in on Deft's page comes back to. */ home?: string; note?: (entry: Entry) => void };
 
 const TYPES = { pdf: 'application/pdf', image: 'image/jpeg', doc: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', sheet: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', zip: 'application/zip' };
@@ -39,10 +39,10 @@ export class StandIn {
   refuseNext: { text: string; fix: string | null } | null = null;
   /** Every file is refused with these words. */
   refuseFile: { text: string; fix: string | null } | null = null;
+  /** A search still asks the provider this many times. After that these threads are here too. */
+  provider: { asks: number; shows: string[] } | null = null;
   /** Milliseconds a file takes to go up, on the page. */
   fileMs = 60;
-  /** A new file raises the number of its draft, as a server may do it. */
-  fileRaises = false;
   readonly now: () => number;
   /** The number of this server, and of its last event. */
   number = 1; n = 1000;
@@ -60,6 +60,8 @@ export class StandIn {
   private fresh = new Map<string, Held>();
   /** What becomes of the next mails, in place of a yes for everyone. */
   private outcomes: Partial<Outgoing>[] = [];
+  /** The number of its draft that each file came with. A save that does not know of it yet is no second version. */
+  private filedAt = new Map<string, number>();
   /** The draft of each mail, for the way back. */
   private sent = new Map<string, Draft>();
   private outgoing = new Map<string, Outgoing>();
@@ -210,6 +212,7 @@ export class StandIn {
       case 'noMailboxes': this.threads.clear(); this.drafts.clear(); this.boxes = []; return;
       case 'writingOn': this.tell({ is: 'writing', thread: args[0] as string, who: args[1] as string, on: args[2] !== false }); return;
       case 'signInAs': this.deftPerson = args[0] as string; return;
+      case 'askProvider': this.provider = { asks: args[0] as number, shows: args.slice(1) as string[] }; for (const id of this.provider.shows) this.threads.get(id)!.hidden = true; this.tell({ is: 'threads', rows: [], gone: this.provider.shows, arrived: [] }); return;
       case 'nextSend': this.outcomes.push(args[0] as Partial<Outgoing>); return;
       /** A mail of ours in this thread, or a new one, that stands as told: `onItsWay('ravi', { state: 'unsure' })`. */
       case 'onItsWay': {
@@ -443,12 +446,25 @@ export class StandIn {
     }),
     block: ({ id }, { email, on }) => { const all = this.blocked.get(id!) ?? new Set(); if (on) all.add(email); else all.delete(email); this.blocked.set(id!, all); return { blocked: [...all] }; },
 
-    search: (_, { q, mailbox }) => {
-      const words = q.toLowerCase().split(/\s+/).filter(Boolean), hits = [...this.threads.values()].filter((one) => !one.hidden && (!mailbox || one.mailbox === mailbox)).flatMap((held) => {
-        const message = held.messages.findLast((one) => words.every((word) => `${held.subject} ${one.from.name} ${one.from.email} ${one.text}`.toLowerCase().includes(word)));
-        return message ? [{ thread: this.row(held), message: message.id, text: message.text.replace(/\s+/g, ' ').slice(0, 160).replace(new RegExp(`(${words.map((one) => one.replace(/[^\p{L}\p{N}]/gu, '\\$&')).join('|')})`, 'ig'), '\u0001$1\u0002') }] : [];
-      });
-      return { hits: hits.sort((a, b) => b.thread.at - a.thread.at).slice(0, 50), cursor: null, more: 'no' };
+    search: (_, { q, mailbox, cursor }) => {
+      const terms = [...q.matchAll(/(-)?(?:([a-z_]+):)?(?:"([^"]*)(?:"|$)|([^\s"]+))/gi)].map(([, minus, key = '', quoted, word = '']) => ({ not: Boolean(minus), key, value: (quoted ?? word).toLowerCase() })).filter((one) => one.value);
+      if (this.provider && this.provider.asks-- <= 0) { const { shows } = this.provider; this.provider = null; for (const id of shows) this.threads.get(id)!.hidden = false; }
+      const begins = (text: string, value: string) => new RegExp(`(?<![\\p{L}\\p{N}])${value.replace(/[^\p{L}\p{N}\s]/gu, '\\$&')}`, 'iu').test(text), who = (all: Address[]) => all.map((one) => `${one.name} ${one.email}`).join(' '), day = (value: string) => new Date(`${value}T00:00`).getTime(), back = (value: string) => this.now() - Number.parseInt(value, 10) * 86_400_000 * ({ d: 1, w: 7, m: 30, y: 365 }[value.at(-1)!] ?? 1);
+      const fits = (held: Held, one: Mail) => terms.every(({ not, key, value }) => {
+        const label = this.labels.find((x) => x.name.toLowerCase() === value), is = key === 'from' ? begins(who([one.from]), value) || (value === 'me' && one.mine) : key === 'to' ? begins(who([...one.to, ...one.cc]), value) : key === 'subject' ? begins(held.subject, value) : key === 'has' ? one.files.length > 0
+          : key === 'is' ? (value === 'starred' ? held.starred : one.unread === (value === 'unread')) : key === 'in' || key === 'label' ? value === 'anywhere' || one.place === value || Boolean(label && held.labels.includes(label.id)) : key === 'before' ? one.at < day(value) : key === 'after' ? one.at >= day(value) : key === 'newer_than' ? one.at >= back(value) : key === 'older_than' ? one.at < back(value)
+            : begins(`${held.subject} ${who([one.from, ...one.to])} ${one.text} ${one.files.map((x) => x.name).join(' ')}`, value);
+        return is !== not;
+      }) && ((one.place !== 'spam' && one.place !== 'bin') || terms.some((x) => x.key === 'in'));
+      const plain = terms.filter((one) => !one.key && !one.not).map((one) => one.value.replace(/[^\p{L}\p{N}\s]/gu, '\\$&')), marks = plain.length ? new RegExp(`(?<![\\p{L}\\p{N}])(${plain.join('|')})`, 'giu') : null;
+      const hits = terms.length ? [...this.threads.values()].filter((one) => !one.hidden && (!mailbox || one.mailbox === mailbox)).flatMap((held) => {
+        const message = held.messages.findLast((one) => fits(held, one));
+        if (!message) return [];
+        const text = message.text.replace(/\s+/g, ' '), at = marks ? text.search(marks) : -1, from = at > 40 ? text.indexOf(' ', at - 24) + 1 : 0, piece = `${from ? '…' : ''}${text.slice(from, from + 160)}`;
+        return [{ thread: this.row(held), message: message.id, text: marks ? piece.replace(marks, '\u0001$1\u0002') : piece }];
+      }) : [];
+      const all = hits.sort((a, b) => b.thread.at - a.thread.at), start = Number(cursor ?? 0);
+      return { hits: all.slice(start, start + 50), cursor: start + 50 < all.length ? String(start + 50) : null, more: this.provider ? 'asking-provider' : 'no' };
     },
     people: (_, { q }) => ({ people: [...PEOPLE.values()].filter((one) => `${one.name} ${one.email} ${one.org ?? ''}`.toLowerCase().split(/[\s@.]+/).some((part) => part.startsWith(q.toLowerCase()))).slice(0, 8).map((one) => ({ name: one.name, email: one.email, team: Boolean(one.team), count: 1 })) }),
 
@@ -458,7 +474,9 @@ export class StandIn {
       const draft = this.drafts.get(id!);
       if (!draft) throw new Refuse(404, 'gone', 'This draft is not here any more.');
       let also: Draft | null = null;
-      if (draft.revision !== revision) { also = { ...draft, id: this.id('draft'), revision: 1 }; this.drafts.set(also.id, also); this.tell({ is: 'draft', draft: also }); }
+      const added = draft.files.filter((one) => (this.filedAt.get(one.id) ?? 0) > revision);
+      if (body.files) body.files = [...body.files, ...added.filter((one) => !body.files!.some((x) => x.id === one.id))];
+      if (draft.revision - revision !== added.length) { also = { ...draft, id: this.id('draft'), revision: 1 }; this.drafts.set(also.id, also); this.tell({ is: 'draft', draft: also }); }
       this.patch(draft, body as Partial<Draft>); draft.revision++; draft.savedAt = this.now(); draft.edited = true;
       this.tell({ is: 'draft', draft: { ...draft } });
       return { draft: { ...draft }, also };
@@ -512,7 +530,8 @@ export class StandIn {
       if (size > 25 * 1024 * 1024) throw new Refuse(413, 'too-large', `${name} is too big.`, 'Put it online and send a link.');
       if (data) this.pictures.set(file.id, data);
       draft.files = [...draft.files, file];
-      if (this.fileRaises) { draft.revision++; this.tell({ is: 'draft', draft: { ...draft } }); }
+      draft.revision++; draft.savedAt = this.now(); this.filedAt.set(file.id, draft.revision);
+      this.tell({ is: 'draft', draft: { ...draft } });
       return file;
     },
     draftFile: ({ id, file }) => { const one = this.drafts.get(id!)?.files.find((x) => x.id === file); if (!one) throw new Refuse(404, 'gone', 'This file is not here any more.'); return { show: this.pictures.has(one.id) ? `/api/signed/${one.id}` : null, save: 'data:text/plain,Stand-in', until: this.now() + 300_000 }; },

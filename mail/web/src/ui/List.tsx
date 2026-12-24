@@ -2,13 +2,14 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { AlertCircle, Archive, ArrowUp, ChevronDown, ChevronRight, Clock, Inbox, Mail, MoveRight, Paperclip, PenLine, RefreshCw, Search, SquareCheck, Star, Tag, Trash2, WifiOff, X } from 'lucide-react';
 import type { Group, Mailbox, Outgoing, ThreadRow } from '../../../shared/types.ts';
 import type { Writing } from '../data/drafts.ts';
-import { archive, checkMail, moveTo, show, targets, toggleSelect, toggleStar, toggleUnread } from '../lib/actions.ts';
+import { archive, checkMail, moveTo, show, targets, toggleSelect, toggleStar, toggleUnread, visible } from '../lib/actions.ts';
 import { GROUPS, isRead, itemsOf, placeOf, queries, type Item } from '../lib/lists.ts';
 import { framed, get, mail, set, useApp, useMail } from '../lib/store.ts';
 import { clock, dayDiff, dueWord, when, whenFull, whenIn } from '../lib/time.ts';
 import { firstName, gist, nameOf, names } from '../lib/text.ts';
 import { compose, openDraft, openOut } from '../write/index.tsx';
 import { Results } from '../search/index.tsx';
+import { pieces } from '../search/words.ts';
 import { IconButton, usePhone } from './bits.tsx';
 import { LabelMark, useWideMenu } from './Shell.tsx';
 import { STATE } from './Sending.tsx';
@@ -16,8 +17,8 @@ import { STATE } from './Sending.tsx';
 const SIZE = { desk: { big: 80, small: 60, head: 38, none: 40 }, phone: { big: 92, small: 70, head: 46, none: 48 } };
 const isBig = (row: ThreadRow, flat: boolean) => !flat && row.group !== 'rest';
 
-type RowProps = { row: ThreadRow; top: number; height: number; current: boolean; chosen: boolean; choosing: boolean; flat: boolean; box: string | null; label: string | null; draft: boolean; index: number; count: number; phone: boolean; tab: boolean };
-const Row = memo(function Row({ row, top, height, current, chosen, choosing, flat, box, label, draft, index, count, phone, tab }: RowProps) {
+type RowProps = { row: ThreadRow; found: string | undefined; marks: RegExp | null | undefined; top: number; height: number; current: boolean; chosen: boolean; choosing: boolean; flat: boolean; box: string | null; label: string | null; draft: boolean; index: number; count: number; phone: boolean; tab: boolean };
+const Row = memo(function Row({ row, found, marks, top, height, current, chosen, choosing, flat, box, label, draft, index, count, phone, tab }: RowProps) {
   const tall = isBig(row, flat), { id } = row;
   const writer = useMail((m) => { const [who] = m.writers.get(id) ?? []; return who && who !== m.me?.person.id ? m.person(who) : undefined; });
   const mailbox = useMail((m) => (box ? undefined : m.mailbox(row.mailbox))), names_ = names(row);
@@ -39,9 +40,9 @@ const Row = memo(function Row({ row, top, height, current, chosen, choosing, fla
       {phone && <div className="row-under" aria-hidden="true"><span><Archive size={18} strokeWidth={1.5} /> {row.places.includes('inbox') ? 'Archive' : 'To the inbox'}</span><span>Snooze <Clock size={18} strokeWidth={1.5} /></span></div>}
       <div className="row-slide" ref={swipe.ref} {...swipe.on}>
         <button type="button" data-main className="row-main" tabIndex={tab ? 0 : -1} aria-current={current || undefined} onClick={press}>
-          <span className="row-1"><span className="row-names"><span className="sr-only">{row.unread ? 'Unread. ' : ''}</span>{names_}{row.count > 1 && <span className="row-count"><span className="sr-only">, </span>{row.count}<span className="sr-only"> messages. </span></span>}</span>
+          <span className="row-1"><span className="row-names"><span className="sr-only">{row.unread ? 'Unread. ' : ''}</span><Marked text={names_} marks={marks} />{row.count > 1 && <span className="row-count"><span className="sr-only">, </span>{row.count}<span className="sr-only"> messages. </span></span>}</span>
             {row.starred && <Star size={12} strokeWidth={1.7} className="row-star" role="img" aria-label="Starred" />}{row.files > 0 && <Paperclip size={12} strokeWidth={1.7} className="row-clip" role="img" aria-label="Has a file" />}<time dateTime={new Date(row.at).toISOString()}>{when(row.at)}</time></span>
-          <span className="row-2"><span className="row-subject">{row.subject || '(no subject)'}{!tall && <span className="row-snippet"> {line ?? snippet}</span>}</span>
+          <span className="row-2"><span className="row-subject"><Marked text={row.subject || '(no subject)'} marks={marks} />{!tall && <span className="row-snippet"> {found !== undefined ? pieces(found).map(([words, is], i) => (is ? <mark key={i}>{words}</mark> : words)) : line ?? snippet}</span>}</span>
             {(draft || (row.draft && !mail.drafts.leaving.has(row.draft))) && <span className="row-draft">Draft</span>}<Labels ids={row.labels} not={label} />{mailbox?.shared && <span className="row-box">{mailbox.name}</span>}</span>
           {tall && <span className="row-3"><span className="row-why">{line ?? snippet}</span>{row.due && !wrong ? <span className="due" data-soon={dayDiff(row.due) <= 1 || undefined}><Clock size={11} strokeWidth={2} aria-hidden="true" /><span className="sr-only">Due </span>{dueWord(row.due)}</span> : null}</span>}
         </button>
@@ -55,6 +56,7 @@ const Row = memo(function Row({ row, top, height, current, chosen, choosing, fla
     </div>
   );
 });
+function Marked({ text, marks }: { text: string; marks: RegExp | null | undefined }) { return marks ? <>{text.split(marks).map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part))}</> : <>{text}</>; }
 function Labels({ ids, not }: { ids: string[]; not: string | null }) {
   const known = useMail((m) => m.book.labels), mine = ids.flatMap((id) => (id === not ? [] : known.get(id) ?? []));
   return mine.length ? <span className="row-labels">{mine.slice(0, 2).map((one) => <span key={one.id} className="row-box"><LabelMark label={one} size={11} />{one.name}</span>)}{mine.length > 2 && <span className="row-box">+{mine.length - 2}</span>}</span> : null;
@@ -124,7 +126,7 @@ let touchedAt = 0;
 const touch = () => { touchedAt = Date.now(); };
 
 /** Draws only the rows in view and a few around them, so 5,000 rows cost the same as 50. */
-function Rows({ items, flat }: { items: Item[]; flat: boolean }) {
+export function Rows({ items, flat, marks }: { items: Item[]; flat: boolean; marks?: RegExp | null }) {
   const phone = usePhone(), scroll = useRef<HTMLDivElement>(null), float = useRef<HTMLDivElement>(null);
   const current = useApp((s) => s.current), writing = useApp((s) => s.writing), selected = useApp((s) => s.selected), box = useApp((s) => s.box), label = useApp((s) => s.label), above = useApp((s) => s.above);
   const filling = useMail((m) => Boolean(m.me?.mailboxes.some((one) => one.health.state === 'filling'))), drafted = useMail((m) => m.drafts.all.size ? m.drafts.list().map((one) => one.body.thread ?? '').join(' ') : '');
@@ -146,7 +148,7 @@ function Rows({ items, flat }: { items: Item[]; flat: boolean }) {
     const from = Math.max(0, first - 6), to = Math.min(items.length, last + 7), y = el.scrollTop > 2 ? 1 : 0;
     seen.current = [];
     for (let i = first; i <= Math.min(last, items.length - 1); i++) if (tops[i]! >= el.scrollTop && items[i]!.kind !== 'more') seen.current.push({ id: items[i]!.id, y: tops[i]! - el.scrollTop });
-    for (let i = last; i < Math.min(items.length, last + 40); i++) { const item = items[i]!; if (item.kind === 'more') { void mail.load(item.q, true); break; } }
+    for (let i = last; i < Math.min(items.length, last + 40); i++) { const item = items[i]!; if (item.kind === 'more') { if (item.run) item.run(); else void mail.load(item.q, true); break; } }
     if (!y && get().above) set({ above: 0 });
     setRange((old) => (old.from === from && old.to === to && old.first === first && old.y === y ? old : { from, to, first, y }));
   }, [find, items, tops, size]);
@@ -193,7 +195,7 @@ function Rows({ items, flat }: { items: Item[]; flat: boolean }) {
     else if (item.kind === 'more') shown.push(<More key={item.id} top={top} rows={item.rows} row={size.small} scroll={scroll} />);
     else if (item.kind === 'draft') shown.push(<DraftRow key={item.id} draft={item.draft} top={top} height={height} current={writing === item.id} />);
     else if (item.kind === 'out') shown.push(<OutRow key={item.id} out={item.out} top={top} height={height} current={(current === item.out.thread && current !== null) || writing === item.id} />);
-    else shown.push(<Row key={item.id} row={item.row} top={top} height={height} current={current === item.id} chosen={selected.has(item.id)} choosing={selected.size > 0} flat={flat} box={box} label={label} draft={drafts.has(item.id)} index={i + 1} count={items.length} phone={phone} tab={tabOn === item.id} />);
+    else shown.push(<Row key={item.id} row={item.row} found={item.found} marks={marks} top={top} height={height} current={current === item.id} chosen={selected.has(item.id)} choosing={selected.size > 0} flat={flat} box={box} label={label} draft={drafts.has(item.id)} index={i + 1} count={items.length} phone={phone} tab={tabOn === item.id} />);
   }
   return (
     <div className="rows-wrap">
@@ -244,11 +246,11 @@ export function List() {
   useEffect(() => { if (phase === 'in') mail.look(queries({ where, box, label })); }, [phase, where, box, label]);
   const items = useSteady(useMemo(() => itemsOf(mail, { where, box, label }, collapsed), [rev, where, box, label, collapsed])); // eslint-disable-line react-hooks/exhaustive-deps
   const place = placeOf(where), name = label ? labels.get(label)?.name ?? 'Label' : place.name, flat = where !== 'inbox', drawer = phone || framed || !wide;
-  const title = <h1 className="place-title ellipsis">{phone && search !== null ? 'Search' : name}</h1>;
+  const title = <h1 className="place-title ellipsis">{search?.trim() || (phone && search !== null) ? 'Search' : name}</h1>;
   const field = (!phone || search !== null) && (
     <div className="search" data-on={search !== null || undefined}><Search size={16} strokeWidth={1.5} aria-hidden="true" />
       <input id="mail-search" type="text" role="searchbox" aria-label="Search mail" placeholder="Search mail" autoComplete="off" spellCheck={false} value={search ?? ''} onFocus={() => { if (get().search === null) set({ search: '' }); }} onBlur={() => { if (get().search === '' && !phone) setTimeout(() => { if (get().search === '' && document.activeElement?.id !== 'mail-search') set({ search: null }); }, 150); }}
-        onChange={(event) => set({ search: event.target.value })} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); set({ search: null }); event.currentTarget.blur(); } }} />
+        onChange={(event) => set({ search: event.target.value })} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); set({ search: null }); event.currentTarget.blur(); } const [first] = visible(); if ((event.key === 'ArrowDown' || event.key === 'Enter') && !event.nativeEvent.isComposing && search?.trim() && first) { event.preventDefault(); event.currentTarget.blur(); show(first, event.key === 'Enter'); } }} />
       {search !== null ? <IconButton icon={X} size={14} label="Close search" className="tiny" onClick={() => set({ search: null })} /> : <kbd aria-hidden="true">/</kbd>}</div>
   );
   const ready = phase === 'in' && (isRead(mail, { where, box, label }) || where === 'drafts' || where === 'scheduled');

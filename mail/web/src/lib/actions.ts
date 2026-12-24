@@ -7,7 +7,7 @@ import { dismiss, get, idle, isPhone, mail, set, toast, type State } from './sto
 import { whenIn } from './time.ts';
 import { firstName, many } from './text.ts';
 
-export const visible = () => threadIds(onScreen(mail, get()));
+export const visible = () => { const s = get(); return s.search?.trim() ? [...s.found?.keys() ?? []] : threadIds(onScreen(mail, s)); };
 
 // ── Moving through mail ─────────────────────────────────────────
 let readTimer: ReturnType<typeof setTimeout> | undefined, openTimer: ReturnType<typeof setTimeout> | undefined;
@@ -70,7 +70,7 @@ const threads = (ids: string[]) => (ids.length === 1 ? 'Thread' : many(ids.lengt
 const DONE = { archive: 'archived', bin: 'moved to the bin', spam: 'marked as spam', inbox: 'back in the inbox' };
 export function moveTo(ids: string[], to: keyof typeof DONE, then?: 'next' | 'previous') { change(ids, { do: 'move', to }, `${threads(ids)} ${DONE[to]}.`, stillHere(to) ? false : true, then); }
 /** In a list that shows mail wherever it is, a moved thread stays on the screen. */
-const stillHere = (to: string) => { const { where, label } = get(); return (Boolean(label) || ['starred', 'all', 'sent'].includes(where)) && to !== 'bin' && to !== 'spam'; };
+const stillHere = (to: string) => { const { where, label, search } = get(); return (Boolean(label) || Boolean(search) || ['starred', 'all', 'sent'].includes(where)) && to !== 'bin' && to !== 'spam'; };
 const isIn = (id: string, place: 'inbox' | 'archive') => mail.book.row(id)?.places.includes(place);
 /** Away from the inbox. What is not there comes back to it. */
 export const archive = (ids = targets(), then?: 'next' | 'previous') => moveTo(ids, ids.every((id) => !isIn(id, 'inbox')) ? 'inbox' : 'archive', then);

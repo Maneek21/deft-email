@@ -157,13 +157,13 @@ test('a browser that keeps nothing: offline nothing is saved, and it says so', a
 test('a file that raises the number of the draft is no second version of it', async () => {
   const mail = await start(), id = write(mail);
   await until(() => !mail.drafts.all.get(id)!.unsaved);
-  server.fileRaises = true;
   mail.uploads.add(id, [file('plan.pdf')]);
   mail.drafts.write(id, { html: '<div>Typed meanwhile.</div>' });
   await until(() => mail.uploads.of(id).length === 0 && !mail.drafts.all.get(id)!.unsaved);
   await settle();
   expect(mail.drafts.list().filter((one) => one.body.subject === 'Plan').map((one) => one.body.html)).toEqual(['<div>Typed meanwhile.</div>']);
   expect(mail.drafts.twins(id)).toEqual([]);
+  expect(mail.drafts.all.get(id)!.body.files!.map((one) => one.name)).toEqual(['plan.pdf']);
   expect(server.draftList().filter((one) => one.subject === 'Plan')).toHaveLength(1);
 });
 test('two versions of one draft know each other, also after a reload; the one that is kept is alone again', async () => {

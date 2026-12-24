@@ -20,7 +20,7 @@ export type State = {
   /** The draft in the editor, by its id in `mail.drafts`. */
   writing: string | null;
   selected: ReadonlySet<string>; anchor: string | null; collapsed: Record<Group, boolean>;
-  search: string | null; overlay: Overlay | null; toasts: Toast[]; asking: string | null;
+  search: string | null; /** The threads a search found, in their order, each with the message where the words stand. */ found: ReadonlyMap<string, string> | null; overlay: Overlay | null; toasts: Toast[]; asking: string | null;
   rail: boolean; /** The menu with names, not only pictures. */ wide: boolean; dark: boolean;
   /** Settings, or connecting a mailbox. */
   setup: 'settings' | 'connect' | { reconnect: string } | null;
@@ -39,7 +39,7 @@ const isDark = () => (look.theme === 'system' ? system.matches : look.theme === 
 
 let state: State = {
   where: 'inbox', box: null, label: null, current: null, opened: false, writing: null, selected: new Set(), anchor: null, collapsed: look.collapsed,
-  search: null, overlay: null, toasts: [], asking: null, rail: look.rail, wide: look.wide, dark: isDark(), setup: null, above: 0, checking: false, news: null,
+  search: null, found: null, overlay: null, toasts: [], asking: null, rail: look.rail, wide: look.wide, dark: isDark(), setup: null, above: 0, checking: false, news: null,
 };
 const listeners = new Set<() => void>();
 export const get = () => state;

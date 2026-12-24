@@ -26,7 +26,7 @@ export type DraftHost = {
   gap: number; server: () => string; now: () => number; up: () => boolean; changed: () => void; say: (text: string, fix?: string | null, /** The draft it speaks of. */ draft?: string) => void;
 };
 export const MAY_HAVE_GONE = 'This may have gone out already. Look in Sent before you send it.';
-/** Everything a person wrote is the same in both. Files count by their names: a second version has its own copies of them. */
+/** The words, the people and the rest that a person wrote are the same in both, but for the files. */
 const sameWords = (a: DraftBody, b: DraftBody) => (['mode', 'from', 'subject', 'html', 'signature'] as const).every((one) => a[one] === b[one]) && (['to', 'cc', 'bcc'] as const).every((one) => JSON.stringify(a[one]) === JSON.stringify(b[one]));
 const bodyOf = ({ mode, mailbox, from, thread, answers, to, cc, bcc, subject, html, files, signature }: Draft): DraftBody => ({ mode, mailbox, from, thread, answers, to, cc, bcc, subject, html, files, signature });
 
@@ -73,7 +73,8 @@ export class Drafts {
   write(id: string | null, change: Partial<Body> & Pick<Body, 'mode' | 'mailbox'>): string;
   write(id: string, change: Partial<Body>): string;
   write(id: string | null, change: Partial<Body>): string {
-    const old = id === null ? undefined : this.all.get(id), at = this.host.now();
+    // Never the same moment twice: a save under way tells by it whether something was written since.
+    const old = id === null ? undefined : this.all.get(id), at = Math.max(this.host.now(), (old?.at ?? 0) + 1);
     const one: Writing = old
       ? { ...old, body: { ...old.body, ...change }, unsaved: true, at, server: old.unsaved ? old.server : this.host.server() }
       : { id: crypto.randomUUID(), key: crypto.randomUUID(), asked: false, draft: null, body: change as Body, unsaved: true, server: this.host.server(), at, mayHaveGone: null };
@@ -127,8 +128,6 @@ export class Drafts {
       if (draft.id !== id && this.all.has(draft.id)) { this.all.delete(draft.id); this.host.forget(draft.id); }
       this.troubled.delete(id);
       this.put({ ...now, draft, unsaved: now.at !== at || !whole });
-      // A file that came up raises the number too. The other version then has the words of before, and nobody has to choose.
-      if (also && one.draft && sameWords(also, one.draft) && also.files.every((file) => (now.body.files ?? []).some((x) => x.name === file.name && x.size === file.size))) { const old = also; also = null; this.gone(old.id); void this.host.call('dropDraft', { at: { id: old.id }, server: one.server }).catch(() => {}); }
       if (also) { two = true; this.told(also); this.host.say('This draft was also changed somewhere else. Both are kept in Drafts.', 'Choose one, then send it.', id); }
     }
   }
@@ -162,7 +161,11 @@ export class Drafts {
     if (mine && known) {
       if (known.revision > draft.revision) return;
       // Only its number or its files are new. What stands here stays, and the next save names the right number.
-      if (mine.unsaved) { if (known.revision < draft.revision && sameWords(known, draft)) this.put({ ...mine, draft }); return; }
+      if (mine.unsaved) {
+        const had = new Set([...known.files, ...mine.body.files ?? []].map((one) => one.id)), more = draft.files.filter((one) => !had.has(one.id));
+        if (known.revision < draft.revision && sameWords(known, draft)) this.put({ ...mine, draft, ...(more.length ? { body: { ...mine.body, files: [...mine.body.files ?? [], ...more] } } : {}) });
+        return;
+      }
       // Our own save coming back. The words here are the ones that were saved, whatever the server made of them.
       if (known.revision === draft.revision) { if (JSON.stringify(known.files) !== JSON.stringify(draft.files)) this.put({ ...mine, draft, body: { ...mine.body, files: draft.files } }); return; }
     }

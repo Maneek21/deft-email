@@ -1,4 +1,46 @@
-/** The place of the search results. Another session builds them here; see "Clean places" in web/README.md. */
+/** Search: help for its words while nothing is typed, then the hits as one types, with the found words marked. It stands in the place of the list. */
+import { useEffect, useMemo } from 'react';
+import type { Item } from '../lib/lists.ts';
+import { get, mail, set, useApp, useMail } from '../lib/store.ts';
+import { many, nameOf } from '../lib/text.ts';
+import { Empty, Rows } from '../ui/List.tsx';
+import { useSearch } from './find.ts';
+import { usePeople } from './people.ts';
+import { HELP, lastWord, marksOf, swapLast } from './words.ts';
+import './search.css';
+
+const put = (text: string) => { set({ search: text }); document.querySelector<HTMLInputElement>('#mail-search')?.focus(); };
+const Help = () => <div className="search-help"><p id="search-help">Search names, words and files. To narrow it down:</p><ul aria-labelledby="search-help">{HELP.map((one) => <li key={one.example}><button type="button" onClick={() => put(`${one.example} `)}><code>{one.example}</code><span>{one.says}</span></button></li>)}</ul></div>;
+/** Whoever is meant by the letters that were typed last. */
+function People({ text }: { text: string }) {
+  const word = lastWord(text), people = usePeople(word).slice(0, 2);
+  return word && people.length ? <div className="search-people" role="group" aria-label="People">{people.map((one) => <button key={one.email} type="button" className="pill" title={one.email} onClick={() => put(swapLast(text, one))}><span className="ellipsis">From {nameOf(one)}</span></button>)}</div> : null;
+}
+
 export function Results({ text }: { text: string }) {
-  return <div className="empty"><div><h2>{text.trim() ? 'Search is not built yet' : 'Search your mail'}</h2><p>{text.trim() ? 'The results will stand here.' : 'Search names, words and files.'}</p></div></div>;
+  const box = useApp((s) => s.box), name = useMail((m) => (box ? m.mailbox(box)?.name : null)), rev = useMail((m) => m.book.rev), { found, busy, next, again } = useSearch(text, box), typed = found?.text ?? '';
+  const marks = useMemo(() => marksOf(typed), [typed]);
+  // The rows are the ones of the mail itself, so what is done to them shows here too.
+  const items = useMemo<Item[]>(() => {
+    if (!found) return [];
+    const all: Item[] = found.hits.map(({ thread, text: words }) => ({ kind: 'thread', id: thread.id, row: mail.book.row(thread.id) ?? thread, found: words }));
+    if (found.cursor) all.push({ kind: 'more', id: 'more-search', q: { where: 'all' }, rows: 3, run: next });
+    return all;
+  }, [found, rev]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The keys that go through a list go through the hits, and an opened hit shows the message where the words stand.
+  useEffect(() => { set({ found: found ? new Map(found.hits.map((one) => [one.thread.id, one.message])) : null }); }, [found]);
+  useEffect(() => () => { if (get().search === null) set({ found: null }); }, []);
+
+  if (!text.trim()) return <Help />;
+  const n = found?.hits.length ?? 0, count = !found ? 'Searching' : found.problem ? 'The search did not work' : n ? `${found.cursor ? `More than ${many(n, 'thread')}` : many(n, 'thread')} found${found.here ? ' on this device' : ''}` : found.more === 'asking' ? 'Nothing here yet' : 'Nothing found';
+  return <>
+    <div className="search-line" aria-busy={busy}><p><span role="status">{count}{name ? ` in ${name}` : ''}</span>{found?.more === 'asking' && <span className="search-more" role="status"><span className="ring" aria-hidden="true" />Still looking at your provider</span>}{found?.more === 'slow' && <button type="button" className="text-link search-more" onClick={again}>Your provider is slow. Look again</button>}</p>
+      {box && found && !found.here && <button type="button" className="text-link" onClick={() => set({ box: null })}>Look in all mailboxes</button>}</div>
+    <People text={text} />
+    {items.length ? <Rows key="search" items={items} flat marks={marks} />
+      : !found ? <div className="search-wait" aria-hidden="true">{[0, 1, 2].map((i) => <div key={i}><span className="skeleton" style={{ width: `${46 + i * 11}%` }} /><span className="skeleton" style={{ width: `${82 - i * 9}%` }} /></div>)}</div>
+        : found.problem ? <div className="empty"><div role="alert"><h2>{found.problem.text}</h2><p>{found.problem.fix}</p></div><button type="button" className="btn secondary small" onClick={again}>Search again</button></div>
+          : found.more === 'asking' ? <Empty title="Not on this server yet" text="Your provider is asked too. What it finds shows up here by itself." />
+            : <Empty title="Nothing found" text={found.here ? 'You are offline, so only the mail on this device was searched.' : 'Check the spelling, or use fewer words. Spam and the bin are only searched when you ask: in:spam.'} />}
+  </>;
 }

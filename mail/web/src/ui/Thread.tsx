@@ -4,7 +4,7 @@ import type { Address, Attachment, DeftLink, Invite, Message, Thread as ThreadTy
 import { answerInvite, archive, moveTo, toggleStar } from '../lib/actions.ts';
 import { askDefty, caps, command, runCommand, showDetails } from '../lib/commands.ts';
 import { clean } from '../lib/html.ts';
-import { framed, mail, set, useApp, useMail } from '../lib/store.ts';
+import { framed, get, mail, set, useApp, useMail } from '../lib/store.ts';
 import { clock, dayDiff, dayName, monthShort, when, whenFull } from '../lib/time.ts';
 import { fileKind, firstName, gist, many, nameOf, size } from '../lib/text.ts';
 import { compose, openDraft } from '../write/index.tsx';
@@ -120,13 +120,15 @@ function OneThread({ row, thread }: { row: ThreadRow; thread: ThreadType | undef
 function Messages({ thread }: { thread: ThreadType }) {
   const phone = usePhone(), list = useRef<HTMLOListElement>(null), pane = () => list.current!.closest<HTMLElement>('.thread-scroll')!;
   const { messages } = thread, wants = (one: Message) => one.unread || Boolean(one.outgoing && one.outgoing.state !== 'accepted');
-  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set([messages.at(-1)!.id, ...messages.filter(wants).map((one) => one.id)])), [unfolded, setUnfolded] = useState(messages.length <= 5);
+  // Opened from a search: the message where the words stand.
+  const [sought] = useState(() => { const id = get().search ? get().found?.get(thread.id) : undefined; return messages.some((one) => one.id === id) ? id : undefined; });
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set([messages.at(-1)!.id, ...(sought ? [sought] : []), ...messages.filter(wants).map((one) => one.id)])), [unfolded, setUnfolded] = useState(messages.length <= 5 || sought !== undefined);
   const known = useRef(new Set(messages.map((one) => one.id)));
   const toggle = useCallback((id: string) => setOpen((old) => { const next = new Set(old); if (next.has(id)) next.delete(id); else next.add(id); return next; }), []);
   // What comes in while the thread is open shows unfolded, below. What the person reads stays where it is.
   useEffect(() => { const fresh = messages.filter((one) => !known.current.has(one.id)); fresh.forEach((one) => known.current.add(one.id)); if (fresh.length) setOpen((old) => new Set([...old, ...fresh.map((one) => one.id)])); }, [messages]);
   // The newest message starts at the top of what is seen, not its last line.
-  useLayoutEffect(() => { const el = pane(), last = el.querySelector<HTMLElement>('.message:last-child'); if (last && last.offsetTop + last.offsetHeight > el.clientHeight && last.offsetTop > el.clientHeight * 0.4) el.scrollTop = Math.max(0, last.offsetTop - 60); }, []);
+  useLayoutEffect(() => { const el = pane(), last = el.querySelector<HTMLElement>(sought ? `[data-message="${messages.findIndex((one) => one.id === sought) + 1}"]` : '.message:last-child'); if (last && last.offsetTop + last.offsetHeight > el.clientHeight && last.offsetTop > el.clientHeight * 0.4) el.scrollTop = Math.max(0, last.offsetTop - 60); }, []);
 
   useEffect(() => {
     const on = (event: Event) => {
