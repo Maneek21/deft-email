@@ -17,10 +17,10 @@ import { apply, Moves } from './write.ts';
 
 export type Settings = {
   email: string; name: string; user: string; password: string; imap: Server; smtp: Server; net: Net;
-  /** Known to put what we send into Sent by itself. Gmail is noticed without it. */
-  filesSent?: boolean; gmail?: boolean;
+  /** Whether the provider puts what we send into Sent by itself. With `maybe` we wait a moment before we do it. Gmail is noticed without it. */
+  filesSent?: 'yes' | 'no' | 'maybe'; gmail?: boolean;
   /** For tests: shorter times. */
-  times?: { renew?: number; clock?: number; recheck?: number; silence?: number; back?: number; send?: Smtp['waits'] };
+  times?: { renew?: number; clock?: number; recheck?: number; silence?: number; back?: number; late?: number; send?: Smtp['waits'] };
 };
 const MINUTE = 60_000;
 type Item = ReturnType<MailProvider['all']> extends AsyncIterable<(infer T)[]> ? T : never;
@@ -47,7 +47,7 @@ export class ImapProvider implements MailProvider {
   }
   /** Known for certain after the first sign-in, and before it from the name of the server. */
   get can() { return { labels: this.#gmail, searchAll: true }; }
-  get filesSent(): boolean { return this.#gmail || (this.#is.filesSent ?? false); }
+  get filesSent(): boolean { return this.#gmail || this.#is.filesSent === 'yes'; }
 
   async check(signal: AbortSignal) {
     const both = await Promise.allSettled([this.#lines.use('front', signal, (line) => readBoxes(line)), signIn(this.#smtp, signal)]);
@@ -190,7 +190,7 @@ export class ImapProvider implements MailProvider {
   }
 
   send(mail: FrozenMail, signal: AbortSignal): Promise<SendResult> { return send(mail, this.#smtp, signal); }
-  fileCopy(mail: FrozenMail, signal: AbortSignal): Promise<Ref> { return this.#lines.use('front', signal, async (line) => fileCopy(line, await readBoxes(line), mail), false); }
+  fileCopy(mail: FrozenMail, signal: AbortSignal): Promise<Ref> { return this.#lines.use('front', signal, async (line) => fileCopy(line, await readBoxes(line), mail, this.#is.filesSent === 'maybe' ? this.#is.times?.late ?? 4000 : 0), false); }
   findSent(what: Wanted, since: number, signal: AbortSignal) { return this.#lines.use('front', signal, async (line) => findSent(line, await readBoxes(line), what, since)); }
   saveDraft(before: Ref | null, mime: Uint8Array, signal: AbortSignal): Promise<Ref> { return this.#lines.use('front', signal, async (line) => saveDraft(line, await readBoxes(line), before, mime), false); }
   dropDraft(ref: Ref, signal: AbortSignal): Promise<void> { return this.#lines.use('front', signal, async (line) => dropDraft(line, await readBoxes(line), ref)); }

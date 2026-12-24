@@ -126,6 +126,7 @@ export async function fakeSmtp(plan: Plan = {}): Promise<FakeSmtp> {
 
   const serve = (socket: Socket, secure: boolean) => {
     it.opened++;
+    socket.setNoDelay(true);
     open.add(socket);
     socket.on('error', () => {}).on('close', () => open.delete(socket));
     if (it.plan.cut === 'connect') { socket.destroy(); return; }

@@ -17,11 +17,11 @@ export class TooMuch extends SlowDown {
 }
 
 export type Side = 'imap' | 'smtp';
-type Failure = { responseStatus?: string; code?: string; message?: string; response?: unknown; responseText?: string; responseCode?: number; serverResponseCode?: string; authenticationFailed?: boolean; tlsFailed?: boolean; command?: string; throttleReset?: number; byeReason?: string };
+type Failure = { responseStatus?: string; code?: string; message?: string; response?: unknown; responseText?: string; responseCode?: number; serverResponseCode?: string; authenticationFailed?: boolean; tlsFailed?: boolean; command?: string; throttleReset?: number; reason?: string };
 
 export const refused = (words: string | undefined) => new Trouble('refused', `Your mail server refused this${words ? `: “${words.slice(0, 200)}”` : ''}.`, 'Try again. If it stays this way, look at the mailbox on the site of your mail provider.');
 
-const said = (error: Failure) => [error.serverResponseCode && `[${error.serverResponseCode}]`, error.responseText, typeof error.response === 'string' ? error.response : '', error.byeReason, error.message].filter(Boolean).join(' ');
+const said = (error: Failure) => [error.serverResponseCode && `[${error.serverResponseCode}]`, error.responseText, typeof error.response === 'string' ? error.response : '', typeof error.reason === 'string' ? error.reason : '', error.message].filter(Boolean).join(' ');
 const MINUTE = 60_000;
 
 /** Certificates. Node names each kind of trouble with a code. */
