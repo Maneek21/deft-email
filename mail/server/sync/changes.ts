@@ -7,7 +7,7 @@ import { marksOf, messageName, type Marks } from '../store/names.ts';
 import { wake } from '../threads/snooze.ts';
 import { calledOf, isAnswer, kinOf, looseKey, note, ownOf, saidBy, sort } from '../threads/sort.ts';
 import { door } from './gate.ts';
-import { sql, whole } from './file.ts';
+import { keepNames, sql, whole } from './file.ts';
 import { lay, wish } from './wishes.ts';
 
 export type Here = {
@@ -62,7 +62,7 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
 
   const moved = some.flatMap(({ was, remote }) => (was ? [{ ref: was, newRef: remote.ref }] : []));
   leftElsewhere(here, some.flatMap(({ was, remote }) => (was ? [{ ...remote, ref: was }] : [])));
-  if (moved.length) file.moved(moved);
+  if (moved.length) keepNames(deps, file, moved.flatMap((one) => [one.ref, one.newRef]), () => file.moved(moved));
   const states = some.filter((one) => !one.read).map(({ remote: { ref, place, labels, unread, starred } }) => ({ ref, place, labels, unread, starred }));
   if (states.length) all.push(file.change(states));
 
@@ -122,7 +122,8 @@ async function drop(here: Here, refs: Ref[]): Promise<Changed> {
   const { deps, mailbox, file } = here, all: Changed[] = [];
   for (let at = 0; at < refs.length; at += 200) {
     samePlace(here);
-    all.push(whole(deps, [mailbox], () => told(here, [file.drop(refs.slice(at, at + 200))])));
+    const some = refs.slice(at, at + 200);
+    all.push(whole(deps, [mailbox], () => told(here, [keepNames(deps, file, some, () => file.drop(some)), lay(deps, mailbox)])));
     await breathe();
   }
   return together(all);

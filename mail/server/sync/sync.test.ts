@@ -157,6 +157,50 @@ describe.each(['labels', 'folders'] as const)('trouble in a mailbox with %s', (s
     expect(it.file().refs().length).toBe(1);
   });
 
+  test.runIf(style === 'folders')('what a person did waits when a look breaks off between the going and the coming of a moved mail', async () => {
+    const it = await begin(style);
+    it.box.deliver({ subject: 'Between' });
+    let half = false, broken = 0;
+    // The provider says that the mail is gone from one place, and the line breaks before it says where it is now.
+    bend(it, (real) => ({ changes: async (state, signal) => {
+      if (broken === 1) { broken = 2; throw new Error('the line was cut'); }
+      const next = await real.changes(state, signal), gone = next.changes.filter((change) => change.is === 'gone'), news = next.changes.filter((change) => change.is !== 'gone');
+      if (half && gone.length + news.length) { half = false; broken = 1; return { changes: gone, state: state!, more: true, lost: false }; }
+      return next;
+    }, apply: async (refs, change, signal) => { if (broken === 1 || half) throw new Error('the line was cut'); return real.apply(refs, change, signal); } }));
+    await one.live(it.id);
+    half = true;
+    // Pressed first, so that it waits when the look begins.
+    expect((await it.maya.ask('act', { in: { id: crypto.randomUUID(), threads: [seen(it, 'Between')], do: 'move', to: 'archive' } })).status).toBe(200);
+    it.box.elsewhere(it.refOf('Between'), { place: 'spam' });
+    await until(() => broken === 2 && (one.store.db.prepare('SELECT count(*) FROM wishes').pluck().get() as number) === 0 && it.box.mails()[0]!.place === 'archive', 'what the person did was forgotten');
+    await until(() => same(it));
+    expect(it.subjects('archive')).toEqual(['Between']);
+  });
+
+  test.runIf(style === 'folders')('what a person did to the new self of a mail, while its old self was still here, is done', async () => {
+    const it = await begin(style);
+    it.box.deliver({ subject: 'Two selves', messageId: 'two@x.example' });
+    let hold: (() => void) | null = null, held = false, once = true;
+    // The provider names the new place first, and takes its time to say that the old one is empty.
+    bend(it, (real) => ({ changes: async (state, signal) => {
+      if (held) { held = false; await new Promise<void>((done) => { hold = done; }); return real.changes(state, signal); }
+      const next = await real.changes(state, signal), gone = next.changes.filter((change) => change.is === 'gone');
+      if (!gone.length || !once) return next;
+      held = true; once = false;
+      return { ...next, state: state!, changes: next.changes.filter((change) => change.is === 'new'), more: true };
+    } }));
+    await one.live(it.id);
+    it.box.elsewhere(it.refOf('Two selves'), { place: 'spam' });
+    await until(() => hold && it.file().byMessageId('two@x.example').length === 2);
+    await act(it, 'Two selves', { do: 'star', star: true });
+    await act(it, 'Two selves', { do: 'move', to: 'inbox' });
+    hold!();
+    await until(() => (one.store.db.prepare('SELECT count(*) FROM wishes').pluck().get() as number) === 0 && same(it), 'the two did not become alike');
+    expect(it.box.mails().map((mail) => [mail.place, mail.starred])).toEqual([['inbox', true]]);
+    expect(it.file().refs().length).toBe(1);
+  });
+
   test('a damaged file is thrown away and filled again, and what people did stays', async () => {
     const it = await begin(style);
     for (let i = 0; i < 120; i++) it.box.deliver({ subject: `Mail ${i}`, text: 'word '.repeat(300) + i, at: Date.now() - (200 - i) * 60_000 });

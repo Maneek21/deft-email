@@ -39,6 +39,8 @@ export function keep(deps: Deps, mailbox: string): Keeper {
   let rung = true, asked = false, wake = () => {}, watching = false, met = 0, said = 0, failed = 0, slow = 0, alarm: NodeJS.Timeout | undefined;
   /** What the provider did not do stays on the screen for a moment. */
   let refused: { text: string; since: number } | null = null, thrownAway: number[] = [];
+  /** Whether the last look came to its end. While it did not, nobody can say that a mail is gone. */
+  let looked = false;
   const queries = new Map<string, 'asking' | 'known'>(), tooLong = new Set<string>();
   const wait = (ms: number, bell = true) => new Promise<void>((done) => {
     if (signal.aborted || (bell && rung)) return done();
@@ -97,7 +99,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     here.relabel = false;
   };
   const hear = async (here: Here): Promise<Told> => {
-    const told = await tell(here, filled());
+    const told = await tell(here, looked && filled());
     if (told.refused.length) say(told);
     return told;
   };
@@ -118,11 +120,12 @@ export function keep(deps: Deps, mailbox: string): Keeper {
       health(store.mailbox(mailbox)!.health, true);
     }
   };
+  const lookNow = async (here: Here, all: boolean): Promise<boolean> => { looked = false; const news = await look(here, all); looked = true; return news; };
   /** Between two long steps: what people did, what is new, what somebody looks for. */
   const between = async (here: Here) => {
     await hear(here);
     await search(here);
-    if (rung) { rung = false; await look(here, filled()); }
+    if (rung) { rung = false; await lookNow(here, filled()); }
   };
   /** The mailbox from the newest backwards. It goes on where it was. */
   const fill = async (here: Here) => {
@@ -183,7 +186,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     await search(here);
     await fill(here);
     watch(provider);
-    const news = await look(here, true);
+    const news = await lookNow(here, true);
     // Everything else was answered, so it is this one thing that does not work.
     if (told.broke) { await struck(here, told.broke, told); if (told.refused.length) say(told); }
     if (told.again) rung = true;
@@ -226,7 +229,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     if (thrownAway.length > 3) return false;
     deps.log('The file of one mailbox was damaged. It was thrown away and is filled again.');
     store.emptyMailbox(mailbox);
-    met = 0; tooLong.clear();
+    met = 0; looked = false; tooLong.clear();
     health({ state: 'filling', done: 0, total: null }, true);
     return true;
   };

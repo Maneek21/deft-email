@@ -67,5 +67,30 @@ export function whole<T>({ store }: Pick<Deps, 'store'>, mailboxes: Iterable<str
   return open(0);
 }
 
+/**
+ * A mail that was moved elsewhere can stand here twice for a moment: its old self, and the new one as `~2`. When the old one goes, the new one takes over its name (see store/names.ts).
+ * What somebody did to `~2` in that moment is written down under a name that is no more, so it is carried over to the mail it was meant for.
+ */
+export function keepNames<T>({ store }: Pick<Deps, 'store'>, file: MailFile, refs: string[], work: () => T): T {
+  const all = sql(file, 'SELECT id, name FROM messages WHERE plain = ? ORDER BY length(name), name'), { db } = store, before = new Map<string, { id: number; name: string }[]>();
+  for (const { plain } of sql(file, 'SELECT DISTINCT plain FROM messages WHERE ref IN (SELECT value FROM json_each(?))').all(JSON.stringify(refs)) as { plain: string }[]) {
+    const some = all.all(plain) as { id: number; name: string }[];
+    if (some.length > 1) before.set(plain, some);
+  }
+  const done = work();
+  for (const [plain, was] of before) {
+    const now = all.all(plain) as { id: number; name: string }[];
+    // None is left: the mail may come back, and then it finds what was done under the name it had.
+    if (!now.length) continue;
+    for (const { id, name } of was) {
+      if (now.some((one) => one.name === name)) continue;
+      const to = (now.find((one) => one.id === id) ?? now[0]!).name;
+      db.prepare('UPDATE wishes SET message = ? WHERE message = ?').run(to, name);
+      for (const table of ['snoozes', 'action_messages']) { db.prepare(`UPDATE OR IGNORE ${table} SET message = ? WHERE message = ?`).run(to, name); db.prepare(`DELETE FROM ${table} WHERE message = ?`).run(name); }
+    }
+  }
+  return done;
+}
+
 /** SQLite says that a file is damaged. */
 export const isDamaged = (error: unknown): boolean => /^SQLITE_(CORRUPT|NOTADB|IOERR_SHORT_READ)/.test((error as { code?: string } | null)?.code ?? '');

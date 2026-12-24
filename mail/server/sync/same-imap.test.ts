@@ -11,12 +11,14 @@ import { story, type There, type World } from './test/same.ts';
 const CHANGES = Number(process.env.CHANGES ?? 10_000), MAILS = 1500;
 const PLACE: Record<string, string> = { INBOX: 'inbox', Sent: 'sent', Archive: 'archive', Junk: 'spam', Trash: 'bin' }, BOX = Object.fromEntries(Object.entries(PLACE).map(([box, place]) => [place, box]));
 
-/** Another mail program in the same mailbox. It keeps the numbers of a folder in mind and lists it anew when something was not there. */
+/** Another mail program in the same mailbox. While it reads, the server may also tell what somebody else just marked: such a row has no envelope and is passed over. It keeps the numbers of a folder in mind and lists it anew when something was not there. */
 function outside(other: ImapFlow, cable: { cutAll(): number }, lose: () => void): World {
   const labels = ['Work', 'Plans'], boxes = [...Object.keys(PLACE), ...labels], known = new Map<string, { uid: number; id: string }[]>(), base = Date.now();
   let count = 0;
-  const list = async (path: string) => { const all: { uid: number; id: string }[] = []; await other.noop(); if (other.mailbox && other.mailbox.exists) for await (const row of other.fetch('1:*', { uid: true, envelope: true })) all.push({ uid: row.uid, id: row.envelope!.messageId!.replace(/[<>]/g, '') }); known.set(path, all.filter((one) => one.id.startsWith('free'))); };
-  const inside = async <T>(path: string, work: () => Promise<T>) => { const lock = await other.getMailboxLock(path); try { return await work(); } finally { lock.release(); } };
+  const list = async (path: string) => { const all: { uid: number; id: string }[] = []; await other.noop(); if (other.mailbox && other.mailbox.exists) for await (const row of other.fetch('1:*', { uid: true, envelope: true })) if (row.envelope) all.push({ uid: row.uid, id: row.envelope.messageId!.replace(/[<>]/g, '') }); known.set(path, all.filter((one) => one.id.startsWith('free'))); };
+  /** Dovecot refuses a folder for a moment after it was made new. */
+  const open = async (path: string, tries = 0): ReturnType<ImapFlow['getMailboxLock']> => { try { return await other.getMailboxLock(path); } catch (error) { if (tries > 20 || !other.usable) throw error; await new Promise((done) => setTimeout(done, 50)); return open(path, tries + 1); } };
+  const inside = async <T>(path: string, work: () => Promise<T>) => { const lock = await open(path); try { return await work(); } finally { lock.release(); } };
   return {
     labels,
     async deliver(id, answers, { place = 'inbox', unread = true }) {
@@ -42,20 +44,25 @@ function outside(other: ImapFlow, cable: { cutAll(): number }, lose: () => void)
         await inside(box.path, async () => {
           await other.noop();
           if (!other.mailbox || !other.mailbox.exists) return;
-          for await (const row of other.fetch('1:*', { uid: true, flags: true, envelope: true })) if (!row.flags!.has('\\Deleted')) all.push({ id: row.envelope!.messageId!.replace(/[<>]/g, ''), place: PLACE[box.path] ?? 'archive', labels: PLACE[box.path] ? [] : [box.path], unread: !row.flags!.has('\\Seen'), starred: row.flags!.has('\\Flagged') });
+          for await (const row of other.fetch('1:*', { uid: true, flags: true, envelope: true })) if (row.envelope && !row.flags!.has('\\Deleted')) all.push({ id: row.envelope.messageId!.replace(/[<>]/g, ''), place: PLACE[box.path] ?? 'archive', labels: PLACE[box.path] ? [] : [box.path], unread: !row.flags!.has('\\Seen'), starred: row.flags!.has('\\Flagged') });
         });
       }
       return all;
     },
     cut: () => { cable.cutAll(); },
     lose: async () => lose(),
-    /** The folder is made new with the same mail in it: every number in it is another one, and so is the number of the folder itself. */
+    /** The folder is made new with the same mail in it: every number in it is another one, and so is the number of the folder itself. The old one goes when it is empty, and never with mail in it. */
     async reset() {
-      await other.mailboxCreate('Away');
-      await inside('Work', async () => { await other.noop(); if (other.mailbox && other.mailbox.exists) await other.messageMove('1:*', 'Away', { uid: true }); });
       await other.mailboxOpen('INBOX');
-      await other.mailboxDelete('Work');
-      await other.mailboxRename('Away', 'Work');
+      await other.mailboxRename('Work', 'Old');
+      await other.mailboxCreate('Work');
+      for (let left = 1, tries = 0; left; tries++) {
+        await inside('Old', async () => { await other.noop(); if (other.mailbox && other.mailbox.exists) await other.messageMove('1:*', 'Work', { uid: true }); });
+        await other.mailboxOpen('INBOX');
+        left = (await other.status('Old', { messages: true }) as { messages: number }).messages;
+        if (tries > 20) throw new Error(`${left} mails stay in the old folder`);
+      }
+      await other.mailboxDelete('Old');
       known.clear();
     },
   };

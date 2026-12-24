@@ -6,7 +6,7 @@ import type { Deps } from '../http.ts';
 import { SignedOut, SlowDown, type Change, type ChangeResult, type Ref } from '../providers/provider.ts';
 import type { Changed, MailFile, RemoteState, StoredMessage } from '../store/mailbox.ts';
 import { tellPages, together, type Here } from './changes.ts';
-import { whole } from './file.ts';
+import { keepNames, whole } from './file.ts';
 
 export type Wish = { message: string; change: Change; action: string | null };
 type Row = { id: number; message: string; change: string; action: string | null; tries: number };
@@ -61,18 +61,19 @@ export type Told = {
 
 /**
  * Tells the provider, the oldest first. Several mails that get the same change go in one call; what was done to one mail always stays in its order.
- * `filled`: all of the mailbox is here. Before that, a mail that is not here may still come, and its wishes wait for it.
+ * `complete`: all of the mailbox is here, and the last look was not broken off. Before that, a mail that is not here may still come (a move takes it away first and brings it a moment later),
+ * and its wishes wait for it. What people do meanwhile is told in the next round, so that somebody who does a lot does not hold up new mail.
  */
-export async function tell(here: Here, filled: boolean): Promise<Told> {
-  const { deps, mailbox, provider, signal, file } = here, { db, now } = deps.store, told: Told = { refused: [], again: false, broke: null }, passed = new Set<number>();
-  const due = db.prepare(`SELECT id, message, change, action, tries FROM wishes AS w WHERE mailbox = ? AND next_at <= ? AND NOT EXISTS (SELECT 1 FROM wishes WHERE mailbox = w.mailbox AND message = w.message AND id < w.id) ORDER BY id LIMIT ${LOOK_AT}`);
+export async function tell(here: Here, complete: boolean): Promise<Told> {
+  const { deps, mailbox, provider, signal, file } = here, { db, now } = deps.store, told: Told = { refused: [], again: false, broke: null }, passed = new Set<number>(), last = (db.prepare('SELECT max(id) FROM wishes').pluck().get() as number | null) ?? 0;
+  const due = db.prepare(`SELECT id, message, change, action, tries FROM wishes AS w WHERE mailbox = ? AND id <= ? AND next_at <= ? AND NOT EXISTS (SELECT 1 FROM wishes WHERE mailbox = w.mailbox AND message = w.message AND id < w.id) ORDER BY id LIMIT ${LOOK_AT}`);
   const drop = db.prepare('DELETE FROM wishes WHERE id = ?');
   for (;;) {
     const some: (Row & { mail: StoredMessage })[] = [], gone: number[] = [];
-    for (const row of due.all(mailbox, now()) as Row[]) {
+    for (const row of due.all(mailbox, last, now()) as Row[]) {
       if (passed.has(row.id) || (some[0] && some[0].change !== row.change)) continue;
       const mail = file.message(row.message);
-      if (!mail) { if (filled) gone.push(row.id); else passed.add(row.id); continue; }
+      if (!mail) { if (complete) gone.push(row.id); else passed.add(row.id); continue; }
       some.push({ ...row, mail });
       // What went wrong before goes alone, so that one bad mail does not hold up the others.
       if (some.length === (some[0]!.tries > 1 ? 1 : AT_ONCE)) break;
@@ -92,8 +93,9 @@ export async function tell(here: Here, filled: boolean): Promise<Told> {
     const byRef = new Map(answers.map((one) => [one.ref, one])), not = some.filter((one) => byRef.get(one.mail.ref)?.ok !== true);
     // The new places first. If the server stops right here, the same wish is told once more and changes nothing.
     whole(deps, [mailbox], () => {
-      file.moved(answers.flatMap(({ ref, newRef, ok }) => (ok && newRef ? [{ ref, newRef }] : [])));
+      const moved = answers.flatMap(({ ref, newRef, ok }) => (ok && newRef ? [{ ref, newRef }] : []));
       for (const one of some) if (!not.includes(one)) drop.run(one.id);
+      if (moved.length) keepNames(deps, file, moved.flatMap((one) => [one.ref, one.newRef]), () => file.moved(moved));
     });
     if (!not.length) continue;
     const there = new Map((await provider.get(not.map((one) => one.mail.ref), signal)).map((one) => [one.ref, one]));

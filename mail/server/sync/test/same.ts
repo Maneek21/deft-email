@@ -35,8 +35,41 @@ export function sound(file: MailFile): void {
   expect(numbers('SELECT count(*) AS n FROM messages')).toBe(numbers('SELECT count(*) AS n FROM core_signs'));
 }
 
+/** Every change the provider was told, with its answers. When something is wrong at the end, this says how it came. */
+function trace(one: Rig): (id: string, file: MailFile) => string {
+  const all: { at: number; refs: string[]; change: string; answers: string[] }[] = [], seen = new WeakSet<object>(), watch = () => {
+    const { providers } = one.deps, of = providers.of;
+    providers.of = (mailbox) => {
+      const provider = of(mailbox);
+      if (seen.has(provider)) return provider;
+      seen.add(provider);
+      const apply = provider.apply.bind(provider);
+      provider.apply = async (refs, change, signal) => {
+        const note = { at: one.now(), refs, change: JSON.stringify(change), answers: [] as string[] };
+        all.push(note);
+        try { const answers = await apply(refs, change, signal); note.answers = refs.map((ref) => { const answer = answers.find((it) => it.ref === ref); return answer?.ok ? answer.newRef ?? 'done' : `no: ${answer?.text}`; }); return answers; }
+        catch (error) { note.answers = [`broke: ${String(error)}`]; throw error; }
+      };
+      return provider;
+    };
+  };
+  watch();
+  const restart = one.restart.bind(one);
+  one.restart = async (between) => { await restart(between); watch(); };
+  return (id, file) => {
+    const mail = file.byMessageId(id)[0];
+    if (!mail) return `${id} is not here`;
+    const refs = new Set([mail.ref]);
+    // The places it has had, back from the one it has now.
+    for (let more = true; more;) { more = false; for (const note of all) note.refs.forEach((ref, i) => { if (!refs.has(ref) && refs.has(note.answers[i] ?? '')) { refs.add(ref); more = true; } }); }
+    const told = all.flatMap((note) => note.refs.flatMap((ref, i) => (refs.has(ref) ? [`${note.at} ${ref} ${note.change} -> ${note.answers[i] ?? note.answers[0]}`] : [])));
+    const pressed = one.store.db.prepare('SELECT a.what, a.at, a.undone_at AS undone, m.before FROM action_messages m JOIN actions a ON a.id = m.action WHERE m.message = ? ORDER BY a.at').all(mail.id) as object[];
+    return [`${id} is at ${mail.ref}, here since ${mail.since}`, ...pressed.map((press) => `  pressed ${JSON.stringify(press)}`), ...told.map((text) => `  told ${text}`)].join('\n');
+  };
+}
+
 export async function story(one: Rig, page: Page, mailbox: string, world: World, { mails, changes, seed }: { mails: number; changes: number; seed?: number }) {
-  const chance = dice(seed), { below, one: some } = chance, file = () => one.store.mail(mailbox), began = performance.now();
+  const chance = dice(seed), { below, one: some } = chance, file = () => one.store.mail(mailbox), began = performance.now(), how = trace(one);
   const told = { elsewhere: 0, ours: 0, undone: 0, cuts: 0, resets: 0, lost: 0, restarts: 0, thrownAway: 0 };
   let made = 0;
   /** Three of ten mails are touched by nobody else: for them it is certain how they must end. */
@@ -48,7 +81,7 @@ export async function story(one: Rig, page: Page, mailbox: string, world: World,
   const press = async () => {
     const rows = file().list({ list: some(['inbox', 'inbox', 'archive', 'archive', 'all', 'starred', 'sent', 'bin', 'spam']), after: { at: Date.now() + 1000 - below(mails * 60_000), id: '' }, limit: 1 + below(4) });
     if (!rows.length) return false;
-    const labels = file().labels(), what = some<() => object>([() => ({ do: 'move', to: some(['inbox', 'archive', 'bin', 'spam']) }), () => ({ do: 'move', to: 'archive' }), () => ({ do: 'read', read: below(2) === 0 }), () => ({ do: 'star', star: below(2) === 0 }), () => (labels.length ? { do: 'label', label: some(labels).id, on: below(3) > 0 } : { do: 'read', read: true })])();
+    const labels = file().labels().filter((label) => world.labels.includes(label.name)), what = some<() => object>([() => ({ do: 'move', to: some(['inbox', 'archive', 'bin', 'spam']) }), () => ({ do: 'move', to: 'archive' }), () => ({ do: 'read', read: below(2) === 0 }), () => ({ do: 'star', star: below(2) === 0 }), () => (labels.length ? { do: 'label', label: some(labels).id, on: below(3) > 0 } : { do: 'read', read: true })])();
     const undo = presses.length > 0 && below(8) === 0 ? some(presses.slice(-20)) : null;
     const { status, body } = undo ? await page.ask('undo', { params: { id: undo } }) : await page.ask('act', { in: { id: crypto.randomUUID(), threads: rows.map((row) => ({ id: row.id, seen: row.version })), ...what } });
     // The file may have been thrown away between looking and pressing.
@@ -83,15 +116,19 @@ export async function story(one: Rig, page: Page, mailbox: string, world: World,
     const there = lines(await world.all()), mine = lines(here(file()));
     if (JSON.stringify(there) === JSON.stringify(mine)) return { there, mine };
     const a = new Set(there), b = new Set(mine);
-    last = `only there: ${there.filter((one_) => !b.has(one_)).slice(0, 5).join(' | ')} — only here: ${mine.filter((one_) => !a.has(one_)).slice(0, 5).join(' | ')} — ${there.length} and ${mine.length}`;
+    const odd = mine.find((one_) => !a.has(one_))?.split(' ')[0];
+    last = `only there: ${there.filter((one_) => !b.has(one_)).slice(0, 5).join(' | ')} — only here: ${mine.filter((one_) => !a.has(one_)).slice(0, 5).join(' | ')} — ${there.length} and ${mine.length}${odd ? `\n${how(odd, file())}` : ''}`;
     await new Promise((next) => setTimeout(next, 200));
     return false;
   };
-  const both = await until(settled, 'the two did not become alike', 60_000).catch((error: Error) => { throw new Error(`${error.message}: ${last}\n${one.lines.slice(-10).join('\n')}`); });
+  const both = await until(settled, 'the two did not become alike', 25_000).catch((error: Error) => { throw new Error(`${error.message}: ${last}\n${one.lines.slice(-10).join('\n')}`); });
+  // A folder is not there for a moment while another program makes it new. What the provider refused then went back, and the answer to that press says so.
+  const no = new Set((one.store.db.prepare('SELECT a.answer, m.message, m.thread FROM actions a JOIN action_messages m ON m.action = a.id').all() as { answer: string; message: string; thread: string }[]).flatMap(({ answer, message, thread }) => ((JSON.parse(answer) as { threads: { id: string; ok: boolean }[] }).threads.some((it) => it.id === thread && !it.ok) ? [file().message(message)?.messageId ?? ''] : [])));
+  for (const id of no) wanted.delete(id);
   // What was done here to mail that nobody else touched.
-  const now = new Map(both.there.map((text) => [text.split(' ')[0]!, text])), wrong = [...wanted].filter(([id, text]) => now.get(id) !== text).map(([id, text]) => `${text} -> ${now.get(id)}`);
-  expect(wrong).toEqual([]);
+  const now = new Map(both.there.map((text) => [text.split(' ')[0]!, text])), wrong = [...wanted].filter(([id, text]) => now.get(id) !== text).map(([id, text]) => `${text} -> ${now.get(id)}\n${how(id, file())}`);
+  if (wrong.length) throw new Error(`${wrong.length} mails that only a person here touched stand in another way:\n${wrong.slice(0, 3).join('\n')}`);
   expect(new Set(both.mine).size).toBeGreaterThan(mails / 2);
   sound(file());
-  return { ...told, mails: both.there.length, certain: wanted.size, seconds: Math.round((performance.now() - began) / 100) / 10 };
+  return { ...told, refused: no.size, mails: both.there.length, certain: wanted.size, seconds: Math.round((performance.now() - began) / 100) / 10 };
 }
