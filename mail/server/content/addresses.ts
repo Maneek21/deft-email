@@ -1,0 +1,140 @@
+/** Who a mail is from and to: reading lists of addresses in every form they come in, and comparing them. */
+import { domainToASCII } from 'node:url';
+import type { Address } from '../../shared/types.ts';
+import { cleanLine, decodeWords } from './headers.ts';
+import { LIMITS } from './limits.ts';
+
+type Piece = { name: string; email: string | null; angle: boolean };
+
+/** Reads a raw header value (folds already joined). Never throws; what is no address is kept as a name, so that nothing disappears in silence. */
+export function readAddresses(raw: string | null): Address[] {
+  if (!raw) return [];
+  const out: Address[] = [];
+  let waiting: string[] = [];
+  const add = (name: string, email: string) => {
+    if (out.length < LIMITS.addresses && (name || email)) out.push({ name: name.slice(0, 300).toWellFormed(), email: email.slice(0, 320) });
+  };
+  for (const piece of pieces(raw)) {
+    if (piece.email === null) { if (piece.name) waiting.push(piece.name); continue; }
+    // `Doe, Pat <pat@a.example>` without quotes: the comma belongs to the name.
+    if (waiting.length && piece.angle && piece.name) { piece.name = [...waiting, piece.name].join(', '); waiting = []; }
+    for (const name of waiting) add(...localOrName(name));
+    waiting = [];
+    const email = cleanEmail(piece.email);
+    let name = tidyName(piece.name);
+    if (name.toLowerCase() === email.toLowerCase()) name = '';
+    add(name, email);
+  }
+  for (const name of waiting) add(...localOrName(name));
+  return out;
+}
+
+/** `root` alone is an address of a machine. `Undisclosed recipients` is only words. */
+const localOrName = (text: string): [string, string] => /^[a-z0-9._+-]+$/i.test(text) ? ['', text] : [tidyName(text), ''];
+
+function* pieces(raw: string): Generator<Piece> {
+  let words = '', comment = '', angle: string | null = null, quotedName = false, at = 0, semicolon = 0;
+  const lastAngle = raw.lastIndexOf('>');
+  const take = (): Piece | null => {
+    let name = words.replace(/\s+/g, ' ').trim(), email: string | null = angle;
+    const side = decodeWords(comment.trim());
+    if (email === null && !quotedName) {
+      const plain = decodeWords(name);
+      const found = /(?:^|[\s,;<'"(:])([^\s<>()[\],;:"]+@[^\s<>()[\],;"]+)/.exec(` ${plain}`);
+      if (found) {
+        email = found[1]!;
+        name = plain.replace(found[1]!, ' ').replace(/\s+/g, ' ').trim().replace(/^mailto:$/i, '');
+      }
+    } else if (email === null && /^[^\s@]+@[^\s@]+$/.test(name)) { email = name; name = ''; }
+    const piece = { name: decodeWords(name) || side, email, angle: angle !== null };
+    words = ''; comment = ''; angle = null; quotedName = false;
+    return piece.name || piece.email ? piece : null;
+  };
+  while (at < raw.length) {
+    const letter = raw[at]!;
+    if (letter === '"') {
+      const end = closing(raw, at, '"');
+      if (end === -1) { at++; continue; }
+      const inside = raw.slice(at + 1, end).replace(/\\(.)/g, '$1');
+      // `"pat smith"@a.example`: the quotes belong to the address.
+      if (raw[end + 1] === '@') { words += `${words ? ' ' : ''}${raw.slice(at, end + 1)}`; const rest = /^@[^\s,;<>]+/.exec(raw.slice(end + 1, end + 400)); angle = raw.slice(at, end + 1) + (rest?.[0] ?? ''); words = ''; at = end + 1 + (rest?.[0].length ?? 0); continue; }
+      words += (words && !/\s$/.test(words) ? ' ' : '') + inside;
+      quotedName = true; at = end + 1;
+    } else if (letter === '(') {
+      const end = closing(raw, at, ')');
+      if (end === -1) { words += raw.slice(at); at = raw.length; continue; }
+      comment += `${comment ? ' ' : ''}${raw.slice(at + 1, end).replace(/\\(.)/g, '$1')}`;
+      at = end + 1;
+    } else if (letter === '<') {
+      let end = at > lastAngle ? -1 : raw.indexOf('>', at);
+      const nextMark = raw.slice(at + 1).search(/[,;]/);
+      if (end === -1) end = nextMark === -1 ? raw.length : at + 1 + nextMark;
+      const inside = raw.slice(at + 1, end).replace(/^[<\s]+/, '');
+      if (inside.includes('@') || angle === null) angle = inside;
+      at = end + 1;
+      while (raw[at] === '>') at++;
+      if (raw[at - 1] !== '>' && nextMark !== -1) at = end;
+    } else if (letter === ',' || letter === ';') {
+      const piece = take();
+      if (piece) yield piece;
+      at++;
+    } else if (letter === ':' && angle === null && !words.includes('@') && !/^\s*mailto$/i.test(words)) {
+      // `Friends: a@a.example, b@b.example;` is a group. Its people count, its name does not.
+      if (semicolon !== -1 && semicolon <= at) semicolon = raw.indexOf(';', at);
+      if (semicolon !== -1) { words = ''; quotedName = false; }
+      at++;
+    } else { words += letter; at++; }
+  }
+  const piece = take();
+  if (piece) yield piece;
+}
+
+function closing(text: string, at: number, mark: string): number {
+  let depth = 1;
+  for (let i = at + 1; i < text.length; i++) {
+    if (text[i] === '\\') i++;
+    else if (text[i] === mark) { if (--depth === 0) return i; }
+    else if (mark === ')' && text[i] === '(') depth++;
+  }
+  return -1;
+}
+
+function tidyName(name: string): string {
+  let out = cleanLine(name);
+  for (let i = 0; i < 3 && /^(["'“‘«]).*(["'”’»])$/.test(out) && out.length > 1; i++) out = out.slice(1, -1).trim();
+  return out;
+}
+
+function cleanEmail(raw: string): string {
+  let email = cleanLine(decodeWords(raw)).replace(/^mailto:/i, '');
+  // An old route: `<@relay.example:pat@a.example>`.
+  if (email.startsWith('@') && email.includes(':')) email = email.slice(email.lastIndexOf(':') + 1);
+  if (!email.startsWith('"')) email = email.replace(/\s+/g, '').replace(/^["']+|["'>.,;]+$/g, '');
+  const at = email.lastIndexOf('@');
+  return at < 0 ? email : `${email.slice(0, at)}@${email.slice(at + 1).toLowerCase()}`;
+}
+
+/** The part after the @, as machines write it. Empty when there is none. */
+export function domainOf(email: string): string {
+  const at = email.lastIndexOf('@');
+  return at < 0 ? '' : hostName(email.slice(at + 1));
+}
+export const hostName = (host: string): string => domainToASCII(host.replace(/\.$/, '').toLowerCase());
+
+const SHARED = new Set(['co', 'com', 'org', 'net', 'gov', 'gob', 'gouv', 'ac', 'edu', 'ne', 'or', 'go', 'nic', 'res', 'ltd', 'plc', 'me', 'nom', 'in', 'firm', 'gen', 'ind', 'mil', 'sch', 'id', 'web', 'info', 'biz', 'govt', 'school', 'kr', 're', 'pe', 'adv', 'art', 'eng']);
+/** The name someone registered: `news.shop.example` and `shop.example` are the same site. */
+export function siteOf(host: string): string {
+  const parts = hostName(host).split('.');
+  if (parts.length <= 2 || parts.every((part) => /^\d+$/.test(part))) return parts.join('.');
+  const keep = parts.at(-1)!.length === 2 && SHARED.has(parts.at(-2)!) ? 3 : 2;
+  return parts.slice(-keep).join('.');
+}
+
+/** Two spellings of one mailbox. Only the sure rule: capitals do not count. */
+export const sameEmail = (a: string, b: string): boolean => emailKey(a) === emailKey(b);
+export function emailKey(email: string): string {
+  const at = email.lastIndexOf('@');
+  return at < 0 ? email.toLowerCase() : `${email.slice(0, at).toLowerCase()}@${domainOf(email) || email.slice(at + 1).toLowerCase()}`;
+}
+/** Good enough to send to: one @, a name before it, a host after it, no spaces or control marks. */
+export const looksLikeEmail = (email: string): boolean => email.length <= 254 && /^(?:"[^"\r\n]+"|[^\s@"<>()[\],;:\\\p{Cc}]+)@[^\s@<>()[\],;:\\\p{Cc}]+$/u.test(email) && /^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)*$/.test(domainOf(email)) && !email.includes('..');
