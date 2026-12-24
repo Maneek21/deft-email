@@ -55,6 +55,7 @@ type Piece = { html: boolean; text: string };
 type Found = { room: number; pieces: Piece[]; files: FileSource[]; calendars: { text: string; method: string | null }[]; notes: string[]; plain: Piece[] };
 
 const NOTE = {
+  unread: 'This mail could not be read. Save the original to see what is in it.',
   long: 'A part of this mail is not shown, because it is too long or broken. Save the original to read all of it.',
   sealed: 'This mail is locked with a key (encrypted). It can only be opened with that key, in the program that has it.',
   closed: 'This mail is packed with a signature (S/MIME) in a way that cannot be opened here. The program of the sender, or Outlook, can open the file.',
@@ -77,8 +78,7 @@ function read(raw: Uint8Array, options: ReadOptions, level: number): ReadMail {
     if (inner) pieces = [insideMail(inner, level + 1)];
   }
 
-  const subject = headers.text('subject').slice(0, LIMITS.subject);
-  const files = found.files.slice(0, LIMITS.files);
+  const subject = headers.text('subject').slice(0, LIMITS.subject), files = found.files.slice(0, LIMITS.files);
   const file = finder(files);
   let cleaner = new Cleaner({ file, until });
   let html = '', quoted: string | null = null, text = '', trees = false;
@@ -117,21 +117,32 @@ function read(raw: Uint8Array, options: ReadOptions, level: number): ReadMail {
   const names = namesApart(files.map((file) => nameOf(file)));
   const attachments: Attachment[] = files.map((file, i) => ({ id: file.id, name: names[i]!, type: typeOf(names[i]!, file.type, file.bytes(4096)), size: file.size(), inline: cleaner.shown.has(file.id) }));
 
+  const head = readHead(headers, options), invite = firstInvite(found.calendars, options);
+  return {
+    ...head, html, quoted, text: wellFormed(text),
+    snippet: snippet(text) || snippet(notes[0] ?? '') || (invite ? snippet(invite.title) || invite.title.slice(0, LIMITS.snippet).toWellFormed() : '') || attachments.filter((file) => !file.inline).map((file) => file.name).join(', ').slice(0, LIMITS.snippet),
+    files: attachments, invite: invite && plainInvite(invite), pictures: cleaner.outside.length, outside: cleaner.outside, cut,
+  };
+}
+
+type Head = Omit<ReadMail, 'html' | 'quoted' | 'text' | 'snippet' | 'files' | 'invite' | 'pictures' | 'outside' | 'cut'>;
+function readHead(headers: Headers, options: ReadOptions): Head {
   const from = readAddresses(headers.get('from'))[0] ?? readAddresses(headers.get('sender'))[0] ?? { name: '', email: (headers.get('return-path') ?? '').replace(/[<>\s]/g, '').slice(0, 320) };
   const [to, cc, bcc, replyTo] = ['to', 'cc', 'bcc', 'reply-to'].map((name) => readAddresses(headers.all(name).join(', '))) as [Address[], Address[], Address[], Address[]];
-  const out = wayOut(headers);
-  const invite = firstInvite(found.calendars, options);
-  const precedence = (headers.get('precedence') ?? '').toLowerCase(), auto = (headers.get('auto-submitted') ?? 'no').toLowerCase();
+  const out = wayOut(headers), precedence = (headers.get('precedence') ?? '').toLowerCase(), auto = (headers.get('auto-submitted') ?? 'no').toLowerCase();
   return {
-    from, to, cc, bcc, replyTo, subject,
-    html, quoted, text: wellFormed(text),
-    snippet: snippet(text) || snippet(notes[0] ?? '') || (invite ? snippet(invite.title) || invite.title.slice(0, LIMITS.snippet).toWellFormed() : '') || attachments.filter((file) => !file.inline).map((file) => file.name).join(', ').slice(0, LIMITS.snippet),
-    files: attachments, invite: invite && plainInvite(invite), pictures: cleaner.outside.length, outside: cleaner.outside,
+    from, to, cc, bcc, replyTo, subject: headers.text('subject').slice(0, LIMITS.subject),
     unsubscribe: out && { way: out.way, to: out.to }, warning: senderWarning({ headers, from, replyTo, to, cc }, { receiver: options.receiver }),
     date: readDate(headers, options.now ?? Date.now()), messageId: ids(headers.get('message-id'))[0] ?? null, inReplyTo: ids(headers.get('in-reply-to')), references: ids(headers.all('references').join(' ')),
     list: headers.get('list-id') !== null || headers.get('list-unsubscribe') !== null || precedence === 'list' || precedence === 'bulk', automatic: !auto.startsWith('no') || headers.get('x-autoreply') !== null || precedence === 'auto_reply',
-    operation: mark(headers.get(OPERATION_HEADER)), draft: mark(headers.get(DRAFT_HEADER)), cut,
+    operation: mark(headers.get(OPERATION_HEADER)), draft: mark(headers.get(DRAFT_HEADER)),
   };
+}
+/** What is kept of a mail that could not be read: what its head says, when that can be had, and one line in place of the text. */
+export function unreadable(raw: Uint8Array | null, options: ReadOptions = {}): ReadMail {
+  let head: Head = { from: { name: '', email: '' }, to: [], cc: [], bcc: [], replyTo: [], subject: '', unsubscribe: null, warning: null, date: null, messageId: null, inReplyTo: [], references: [], list: false, automatic: false, operation: null, draft: null };
+  if (raw) try { head = readHead(readHeaders(Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength)).headers, options); } catch { /* Then the line alone. */ }
+  return { ...head, html: `<p><em>${escapeHtml(NOTE.unread)}</em></p>`, quoted: null, text: NOTE.unread, snippet: NOTE.unread, files: [], invite: null, pictures: 0, outside: [], cut: true };
 }
 const mark = (value: string | null): string | null => value && /^[\w.:-]{1,200}$/.test(value) ? value : null;
 /** The contract's part of it. */
@@ -229,7 +240,7 @@ function alternative(part: Part, found: Found, related: boolean): void {
   const best = html ?? forms.findLast((one) => one.pieces.length);
   if (best) { found.pieces.push(...best.pieces); found.room = best.room; }
   if (plain && plain !== best) found.plain.push(...plain.pieces);
-  for (const one of forms) { found.files.push(...one.files); found.calendars.push(...one.calendars); found.notes.push(...one.notes); found.plain.push(...one.plain); }
+  for (const one of forms) { found.files = found.files.concat(one.files); found.calendars.push(...one.calendars); found.notes.push(...one.notes); found.plain.push(...one.plain); }
 }
 
 function outlookPacket(part: Part, found: Found): void {
@@ -238,8 +249,9 @@ function outlookPacket(part: Part, found: Found): void {
   try { packet = readTnef(bytes); } catch { /* Named honestly below. */ }
   if (!packet) { found.files.push(fileOf(part)); found.notes.push(NOTE.packet); return; }
   if (!found.pieces.length) {
-    if (packet.html?.trim()) found.pieces.push({ html: true, text: tidy(packet.html.slice(0, LIMITS.bodyBytes)) });
-    else if (packet.text?.trim()) found.pieces.push({ html: false, text: tidy(packet.text.slice(0, LIMITS.bodyBytes)) });
+    const html = Boolean(packet.html?.trim()), said = html ? packet.html! : packet.text ?? '';
+    if (said.trim() && found.room > 0) found.pieces.push({ html, text: tidy(said.slice(0, found.room)) });
+    found.room -= said.length;
   }
   packet.files.forEach((file, i) => found.files.push({
     id: `${idOf(part)}-${i + 1}`, name: cleanLine(file.name) || null, type: file.type || 'application/octet-stream', cid: file.cid, location: null,

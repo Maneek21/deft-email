@@ -16,11 +16,12 @@ export async function put({ deps, mailbox }: Pick<Here, 'deps' | 'mailbox'>, mes
   const file = deps.store.mail(mailbox), options = readOptionsFor(deps, mailbox), all: Changed[] = [];
   for (let at = 0; at < messages.length; at += PIECE) {
     const fresh: NewMail[] = [], known: NewMail[] = [];
-    for (const remote of messages.slice(at, at + PIECE)) {
+    // A mail that cannot be taken in is named in the log and left out. It never holds up the others.
+    for (const remote of messages.slice(at, at + PIECE)) try {
       const { messageId } = marksOf(remote), mail = { remote, read: readForStore(remote, options) };
       // A mail that was moved in another program comes under a new ref. It is not a new mail, and nobody is told that it has arrived.
       (old || (messageId !== null && file.byMessageId(messageId).length > 0) ? known : fresh).push(mail);
-    }
+    } catch (error) { deps.log(`sync: one mail could not be taken in: ${(error as Error)?.name}`); }
     if (known.length) all.push(file.put(known, { filling: true }));
     if (fresh.length) all.push(file.put(fresh));
     await breathe();

@@ -18,7 +18,8 @@ export { inviteAnswer, readInvite, type Answer, type ReadInvite } from './invite
 export { LIMITS } from './limits.ts';
 export { pressOut } from './outside.ts';
 export { DRAFT_HEADER, mailInvite, mailWayOut, OPERATION_HEADER, originalFiles, readFile, readForQuote, readMail, type ReadMail, type ReadOptions } from './read.ts';
-export { FORM, messageFor, rawOf, readForStore, readOptionsFor, wholeMessage, type View } from './serve.ts';
+export { FORM, readForStore, type View } from './kept.ts';
+export { messageFor, rawOf, readOptionsFor, wholeMessage } from './serve.ts';
 export { bareSubject, subjectFor, tidySubject } from './subject.ts';
 export { snippet, textToHtml } from './text.ts';
 

@@ -7,7 +7,8 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { rig, type Page, type Rig } from '../../test/help/server.ts';
 import { filePart, routes } from './index.ts';
 import { Pictures } from './outside.ts';
-import { FORM, messageFor, readForStore, readOptionsFor, type View } from './serve.ts';
+import { FORM, readForStore, type View } from './kept.ts';
+import { messageFor, readOptionsFor } from './serve.ts';
 import { buildMail, messageIdFor } from './build.ts';
 import { readFile, readMail } from './read.ts';
 
