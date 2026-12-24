@@ -43,7 +43,9 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
 
   // ── What is written ──
   const mine = useRef(html), dirty = useRef(0), timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const write = (change: Partial<Body>) => { setStop(null); mail.drafts.write(id, change); };
+  /** What was passed with "Send anyway". Anything that changes is asked about again. */
+  const accepted = useRef(new Set<string>()), goAt = useRef<number | undefined>(undefined);
+  const write = (change: Partial<Body>) => { setStop(null); accepted.current.clear(); mail.drafts.write(id, change); };
   const keep = useCallback(() => {
     clearTimeout(timer.current);
     if (!dirty.current || !rich.current) return;
@@ -53,13 +55,12 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
     mine.current = now;
     mail.drafts.write(id, { html: now });
   }, [id]);
-  const accepted = useRef(new Set<string>()), goAt = useRef<number | undefined>(undefined);
   /** Runs with every key, so it does next to nothing. */
   const onType = useCallback(() => {
     if (!dirty.current) {
       dirty.current = performance.now(); setTyping(true); setStop(null); accepted.current.clear();
       // From the first letter on it is not saved, so that a version from somewhere else cannot take its place.
-      setTimeout(() => { if (dirty.current && mail.drafts.all.has(id)) mail.drafts.write(id, {}); }, 0);
+      if (mail.drafts.all.has(id)) mail.drafts.write(id, {});
     }
     clearTimeout(timer.current);
     timer.current = setTimeout(keep, performance.now() - dirty.current > LONGEST ? 0 : PAUSE);

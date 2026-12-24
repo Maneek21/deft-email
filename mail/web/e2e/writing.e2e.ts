@@ -1,6 +1,6 @@
 /** Writing and sending, with keys on a computer and a thumb on a phone. */
 import { expect, type Page } from '@playwright/test';
-import { asked, composer, editor, file, fresh, goTo, html, later, paste, reply, saved, send, stop, toasts } from './hand.ts';
+import { asked, composer, editor, file, fresh, goTo, html, later, paste, reply, saved, send, stop, toasts, twoPlaces } from './hand.ts';
 import { isPhone, open, openRow, row, settled, test, turn } from './page.ts';
 
 test('answer, take it back with every word, send it', async ({ page }) => {
@@ -450,12 +450,7 @@ test('two versions of a draft: both are shown, and the person chooses', async ({
   await open(page);
   await reply(page);
   await page.keyboard.type('Mine.');
-  await saved(page);
-  await page.clock.runFor(1000);
-  const id = await page.evaluate(() => window.standIn.draftList().find((one) => one.thread === 'lead')!.id);
-  await page.keyboard.type(' More of mine.');
-  await turn(page, 'changeDraft', id, '<div>From my phone.</div>');
-  await expect(stop(page)).toContainText('This draft was also changed somewhere else.');
+  await twoPlaces(page);
   await expect(editor(page)).toHaveText('Mine. More of mine.');
   await send(page);
   expect(await asked(page, /\/send$/)).toHaveLength(0);

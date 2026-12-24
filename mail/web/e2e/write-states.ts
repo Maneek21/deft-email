@@ -1,6 +1,6 @@
 /** Every state of writing, sending, searching and setting up. Pictures and the accessibility check walk through them with the others. */
 import { expect, type Page } from '@playwright/test';
-import { composer, editor, file, fresh, goTo, openSettings, reply, saved, send, stop, toasts } from './hand.ts';
+import { composer, editor, file, fresh, goTo, openSettings, reply, saved, send, stop, toasts, twoPlaces } from './hand.ts';
 import { isPhone, openRow, turn } from './page.ts';
 import type { State } from './states.ts';
 
@@ -38,8 +38,8 @@ export const WRITE_STATES: State[] = [
   { name: '77-waits-offline', go: writing(async (page) => { await saved(page); await offline(page); await send(page); await expect(page.locator('.waits-line')).toBeVisible(); }) },
   { name: '78-saved-here', go: writing(async (page) => { await saved(page); await offline(page); await page.keyboard.type(' And more.'); await expect(page.locator('.saved').first()).toHaveText('Saved on this device'); }) },
   { name: '79-not-saved', go: writing(async (page) => { await saved(page); await page.evaluate(() => { window.standIn.refuseNext = { text: 'This mailbox is read only for you.', fix: null }; }); await page.keyboard.type(' Two.'); await expect(page.locator('.saved').first()).toHaveText('Not saved'); }) },
-  { name: '80-changed-elsewhere', go: writing(async (page) => { await saved(page); await page.clock.runFor(1000); const id = await page.evaluate(() => window.standIn.draftList().find((one) => one.thread === 'lead')!.id); await page.keyboard.type(' More.'); await turn(page, 'changeDraft', id, '<div>From my phone.</div>'); await expect(stop(page)).toContainText('somewhere else'); }) },
-  { name: '81-two-versions', go: writing(async (page) => { await saved(page); await page.clock.runFor(1000); const id = await page.evaluate(() => window.standIn.draftList().find((one) => one.thread === 'lead')!.id); await page.keyboard.type(' More.'); await turn(page, 'changeDraft', id, '<div>From my phone.</div>'); await stop(page).getByRole('button', { name: 'Look at both' }).click(); await expect(page.locator('.version-text')).toHaveCount(2); }) },
+  { name: '80-changed-elsewhere', go: writing((page) => twoPlaces(page)) },
+  { name: '81-two-versions', go: writing(async (page) => { await twoPlaces(page); await stop(page).getByRole('button', { name: 'Look at both' }).click(); await expect(page.locator('.version-text')).toHaveCount(2); }) },
   { name: '82-written-by-defty', go: async (page) => { await turn(page, 'draftBy', 'lead', 'Defty', 'Dear Mr. Stone, Thursday at 10 works.', 'He asked for a call this week.'); await openRow(page, 'lead'); await button(page, isPhone(page) ? 'Go on' : 'Go on with your reply').click(); await expect(composer(page)).toContainText('Written by Defty'); } },
   { name: '83-may-have-gone', go: async (page) => { await out('ravi', { state: 'unsure' })(page); await button(page, 'Back to a draft').click(); await expect(stop(page)).toBeVisible(); } },
   { name: '84-refused', go: out('ravi', { state: 'refused', text: 'Their mailbox is full.', fix: 'Write to them another way.', people: [person(ravi, 'refused')] }) },

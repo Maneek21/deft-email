@@ -22,3 +22,9 @@ export const paste = (page: Page, what: { html?: string; text?: string; picture?
 }, what);
 export const file = (name: string, size = 4000, mimeType = 'application/pdf') => ({ name, mimeType, buffer: Buffer.alloc(size, 1) });
 export const openSettings = async (page: Page) => { if (isPhone(page)) { await page.getByRole('button', { name: 'Places' }).click(); await page.getByRole('button', { name: 'More options' }).click(); } else await page.getByRole('button', { name: /more options/ }).click(); await page.getByRole('menuitem', { name: 'Settings' }).click(); await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeFocused(); };
+/** The same draft is written on here and, before that is saved, somewhere else. In one go, so that no slow machine comes between. */
+export const twoPlaces = async (page: Page, thread = 'lead') => {
+  await saved(page); await page.clock.runFor(1000); await editor(page).focus();
+  await page.evaluate(async (of) => { const { id } = window.standIn.draftList().find((one) => one.thread === of)!; document.execCommand('insertText', false, ' More of mine.'); await Promise.resolve(); window.standIn.turn('changeDraft', id, '<div>From my phone.</div>'); }, thread);
+  await expect(stop(page)).toContainText('This draft was also changed somewhere else.');
+};
