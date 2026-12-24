@@ -1,4 +1,80 @@
-/** Messages, their files and pictures, and signed addresses. Not built yet: a route without a handler answers 501. */
-import type { Deps, Routes } from '../http.ts';
+/**
+ * Everything about what is inside a mail. Other parts take what they need from here:
+ *
+ * - sync and threads: `readForStore`, `readOptionsFor` (into the store), `messageFor`, `wholeMessage` (out of it).
+ * - send: `buildMail`, `messageIdFor`, `subjectFor`, `quoteBlock`, `originalFiles`, `checkFile`, `rawOf`, `filePart`; for lists `mailWayOut` and `pressOut`; for invitations `mailInvite`, `inviteAnswer`; `plainDraft` for both.
+ * - the page: `document.ts` directly. It needs nothing of the server.
+ */
+import { notFound, Refusal, type Deps, type Routes } from '../http.ts';
+import { mailboxOf } from '../store/names.ts';
+import { downloadHeaders, SHOWN } from './files.ts';
+import { Pictures, Refused } from './outside.ts';
+import { readFile } from './read.ts';
+import { rawOf, wholeMessage } from './serve.ts';
 
-export const routes = (_deps: Deps): Routes<'content'> => ({});
+export { buildMail, CannotBuild, messageIdFor, plainDraft, quoteBlock, referencesFor, type BuiltMail, type FileBytes, type MailToBuild } from './build.ts';
+export { checkFile, downloadHeaders, realType, safeName, SHOWN, typeOf, type FileCheck } from './files.ts';
+export { inviteAnswer, readInvite, type Answer, type ReadInvite } from './invite.ts';
+export { LIMITS } from './limits.ts';
+export { pressOut } from './outside.ts';
+export { DRAFT_HEADER, mailInvite, mailWayOut, OPERATION_HEADER, originalFiles, readFile, readForQuote, readMail, type ReadMail, type ReadOptions } from './read.ts';
+export { FORM, messageFor, rawOf, readForStore, readOptionsFor, wholeMessage, type View } from './serve.ts';
+export { bareSubject, subjectFor, tidySubject } from './subject.ts';
+export { snippet, textToHtml } from './text.ts';
+
+/** The `part` of a signed address for a file of a message or of a draft. */
+export const filePart = (id: string, how: 'show' | 'save'): string => `${how}:${id}`;
+const SOURCE = 'source', pictureAt = (number: number) => `picture:${number}`;
+
+export function routes(deps: Deps, pictures = new Pictures()): Routes<'content'> {
+  const { auth, store } = deps;
+  const messageOf = (id: string) => { const one = store.mail(mailboxOf(id)).message(id); if (!one) throw notFound(); return one; };
+  // Our own page can stand in a frame of Deft, and then what it shows does too.
+  const around = `'self' ${deps.config.deft.url}`;
+  const bytes = (file: { name: string; type: string; bytes: Uint8Array }, show: boolean) => new Response(new Uint8Array(file.bytes), { headers: downloadHeaders({ ...file, size: file.bytes.length }, show, around) });
+
+  return {
+    message: ({ params }) => wholeMessage(deps, params.id),
+
+    file({ who, params }) {
+      const file = messageOf(params.id).files.find((one) => one.id === params.file);
+      if (!file) throw notFound();
+      const save = auth.sign(who, { message: params.id, part: filePart(file.id, 'save') });
+      return { show: SHOWN.has(file.type) ? auth.sign(who, { message: params.id, part: filePart(file.id, 'show') }).address : null, save: save.address, until: save.until };
+    },
+
+    addresses({ who, params, in: { outside } }) {
+      const message = messageOf(params.id);
+      let until = Infinity;
+      const sign = (part: string) => { const one = auth.sign(who, { message: params.id, part }); until = Math.min(until, one.until); return one.address; };
+      const files = Object.fromEntries(message.files.filter((file) => file.inline).map((file) => [file.id, sign(filePart(file.id, 'show'))]));
+      const count = outside ? store.mail(mailboxOf(params.id)).part<string[]>(params.id, 'outside')?.length ?? 0 : 0;
+      const shown = Object.fromEntries(Array.from({ length: count }, (_one, i) => [String(i + 1), sign(pictureAt(i + 1))]));
+      return { files, pictures: shown, until: Number.isFinite(until) ? until : store.now() };
+    },
+
+    source({ who, params }) { const one = auth.sign(who, { message: params.id, part: SOURCE }); return { save: one.address, until: one.until }; },
+
+    /** auth.who() has checked the address, its time and the right of the person behind it. Here it is only opened. */
+    async signed({ params }) {
+      const thing = auth.signed(params.what), [kind, ...rest] = thing.part.split(':'), id = rest.join(':');
+      if ('draft' in thing) {
+        const row = store.db.prepare('SELECT name, type, data FROM draft_files WHERE id = ? AND draft = ?').get(id, thing.draft) as { name: string; type: string; data: Buffer } | undefined;
+        if (!row || (kind !== 'show' && kind !== 'save')) throw notFound();
+        return bytes({ name: row.name, type: row.type, bytes: row.data }, kind === 'show');
+      }
+      const message = messageOf(thing.message);
+      if (kind === 'picture') {
+        const address = store.mail(mailboxOf(message.id)).part<string[]>(message.id, 'outside')?.[Number(id) - 1];
+        if (!address) throw notFound();
+        try { const picture = await pictures.get(address); return bytes({ name: `Picture ${id}`, ...picture }, true); }
+        catch (error) { if (error instanceof Refused) throw new Refusal(404, 'no-picture', 'This picture could not be shown.', error.message); throw error; }
+      }
+      const raw = await rawOf(deps, message);
+      if (kind === 'source') return bytes({ name: `${message.subject || 'Mail'}.eml`, type: 'message/rfc822', bytes: raw }, false);
+      const file = kind === 'show' || kind === 'save' ? readFile(raw, id) : null;
+      if (!file) throw notFound();
+      return bytes(file, kind === 'show');
+    },
+  };
+}

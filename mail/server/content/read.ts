@@ -21,6 +21,8 @@ import { senderWarning } from './warning.ts';
 export type ReadMail = Pick<Message, 'from' | 'to' | 'cc' | 'bcc' | 'replyTo' | 'html' | 'quoted' | 'text' | 'files' | 'invite' | 'pictures' | 'warning'> & {
   unsubscribe: Message['unsubscribe'];
   subject: string; snippet: string;
+  /** How the event of the invitation repeats, in words. */
+  repeats: string | null;
   /** What the mail says about when it was written. Null when it says nothing that can be true. */
   date: number | null;
   /** With their < >, as they came. */
@@ -123,7 +125,7 @@ function read(raw: Uint8Array, options: ReadOptions, level: number): ReadMail {
     from, to, cc, bcc, replyTo, subject,
     html, quoted, text: wellFormed(text),
     snippet: snippet(text) || snippet(notes[0] ?? '') || (invite ? invite.title : '') || attachments.filter((file) => !file.inline).map((file) => file.name).join(', ').slice(0, LIMITS.snippet),
-    files: attachments, invite: invite && plainInvite(invite), pictures: cleaner.outside.length, outside: cleaner.outside,
+    files: attachments, invite: invite && plainInvite(invite), repeats: invite?.repeats ?? null, pictures: cleaner.outside.length, outside: cleaner.outside,
     unsubscribe: out && { way: out.way, to: out.to }, warning: senderWarning({ headers, from, replyTo, to, cc }, { receiver: options.receiver }),
     date: readDate(headers, options.now ?? Date.now()), messageId: ids(headers.get('message-id'))[0] ?? null, inReplyTo: ids(headers.get('in-reply-to')), references: ids(headers.all('references').join(' ')),
     list: headers.get('list-id') !== null || headers.get('list-unsubscribe') !== null || precedence === 'list' || precedence === 'bulk', automatic: !auto.startsWith('no') || headers.get('x-autoreply') !== null || precedence === 'auto_reply',

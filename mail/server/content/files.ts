@@ -91,8 +91,8 @@ export function namesApart(names: string[]): string[] {
   });
 }
 
-/** The head for a file that goes to a browser. `show` is asked for by the address; it only counts for the short list. */
-export function downloadHeaders(file: { name: string; type: string; size: number }, show: boolean): Record<string, string> {
+/** The head for a file that goes to a browser. `show` is asked for by the address; it only counts for the short list. `around` are the pages that may have it in a frame. */
+export function downloadHeaders(file: { name: string; type: string; size: number }, show: boolean, around = "'self'"): Record<string, string> {
   const shown = show && SHOWN.has(file.type);
   const name = safeName(file.name, file.type);
   const ascii = name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7e]|["\\%]/g, '_');
@@ -102,9 +102,8 @@ export function downloadHeaders(file: { name: string; type: string; size: number
     'content-disposition': `${shown ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*!]/g, (letter) => `%${letter.charCodeAt(0).toString(16).toUpperCase()}`)}`,
     'x-content-type-options': 'nosniff',
     // A PDF is shown by the browser's own viewer, and that does not start in a sandbox.
-    'content-security-policy': file.type === 'application/pdf' && shown ? "default-src 'none'; style-src 'unsafe-inline'; object-src 'self'; frame-ancestors 'self'" : "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    'content-security-policy': file.type === 'application/pdf' && shown ? `default-src 'none'; style-src 'unsafe-inline'; object-src 'self'; frame-ancestors ${around}` : `default-src 'none'; style-src 'unsafe-inline'; sandbox; frame-ancestors ${around}`,
     'referrer-policy': 'no-referrer',
-    'cache-control': 'private, max-age=600',
   };
 }
 
