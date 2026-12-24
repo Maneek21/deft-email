@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ImageOff } from 'lucide-react';
-import { fit as fitted, FRAME_SANDBOX, takesOurs } from '../../../shared/message-page.ts';
+import { fit as fitted, FRAME_SANDBOX, mailtoOf, takesOurs } from '../../../shared/message-page.ts';
 import type { Message } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
 import { ask } from '../lib/actions.ts';
@@ -37,11 +37,12 @@ export function MessageFrame({ message, html, title }: { message: Message; html:
     // Keys work here too, and a mail address opens the editor. Other links are the browser's own.
     doc.addEventListener('keydown', (event) => { const same = new KeyboardEvent('keydown', { key: event.key, code: event.code, shiftKey: event.shiftKey, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey, bubbles: true, cancelable: true }); if (!el.dispatchEvent(same)) event.preventDefault(); });
     doc.addEventListener('click', (event) => {
-      const href = (event.target as Element).closest?.('a')?.getAttribute('href') ?? '';
-      if (!/^mailto:/i.test(href)) return;
+      const said = mailtoOf((event.target as Element).closest?.('a')?.getAttribute('href') ?? '');
+      if (!said) return;
       event.preventDefault();
-      const email = decodeURIComponent(href.slice(7).split('?')[0]!);
-      if (email) compose('new', { to: [{ name: '', email }] });
+      // `compose` takes what it knows of this: the people, and the subject and the text once it can.
+      const { subject, text } = said, more = { to: said.to.map((one) => { const [, name = '', email = one] = /^([^<]*)<([^<>]+)>$/.exec(one) ?? []; return { name: name.trim(), email: email.trim() }; }), subject, text };
+      compose('new', more);
     });
     if (part.files.length) void mail.pictures(message, part.files, (file, blob) => { if (!going) return; const url = URL.createObjectURL(blob); urls.push(url); fillIn(doc, 'file', file, url); }).catch(() => { /* the words are there; the pictures come the next time */ });
     return () => { going = false; watch.disconnect(); urls.forEach((url) => URL.revokeObjectURL(url)); page.current = null; };

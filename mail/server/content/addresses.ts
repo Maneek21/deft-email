@@ -1,5 +1,6 @@
 /** Who a mail is from and to: reading lists of addresses in every form they come in, and comparing them. */
 import { domainToASCII } from 'node:url';
+import { getDomain } from 'tldts';
 import type { Address } from '../../shared/types.ts';
 import { strip } from './ends.ts';
 import { cleanLine, decodeWords } from './headers.ts';
@@ -17,8 +18,8 @@ export function readAddresses(raw: string | null): Address[] {
   };
   for (const piece of pieces(raw)) {
     if (piece.email === null) { if (piece.name) waiting.push(piece.name); continue; }
-    // `Doe, Pat <pat@a.example>` without quotes: the comma belongs to the name.
-    if (waiting.length && piece.angle && piece.name && !piece.quoted) { piece.name = [...waiting, piece.name].join(', '); waiting = []; }
+    // `Doe, Pat <pat@a.example>` without quotes, and `Support Team, <x@a.example>`: the comma belongs to the name.
+    if (waiting.length && piece.angle && !piece.quoted) { piece.name = [...waiting, piece.name].filter(Boolean).join(', '); waiting = []; }
     for (const name of waiting) add(...localOrName(name));
     waiting = [];
     const email = cleanEmail(piece.email);
@@ -130,13 +131,13 @@ export function domainOf(email: string): string {
 }
 export const hostName = (host: string): string => domainToASCII(host.replace(/\.$/, '').toLowerCase());
 
-const SHARED = new Set(['co', 'com', 'org', 'net', 'gov', 'gob', 'gouv', 'ac', 'edu', 'ne', 'or', 'go', 'nic', 'res', 'ltd', 'plc', 'me', 'nom', 'in', 'firm', 'gen', 'ind', 'mil', 'sch', 'id', 'web', 'info', 'biz', 'govt', 'school', 'kr', 're', 'pe', 'adv', 'art', 'eng']);
-/** The name someone registered: `news.shop.example` and `shop.example` are the same site. */
+/**
+ * The name someone registered: `news.shop.example` and `shop.example` are the same site, `a.github.io` and `b.github.io` are two.
+ * It comes from the public suffix list, with its private part. The list is in the package and nothing is fetched.
+ */
 export function siteOf(host: string): string {
-  const parts = hostName(host).split('.');
-  if (parts.length <= 2 || parts.every((part) => /^\d+$/.test(part))) return parts.join('.');
-  const keep = parts.at(-1)!.length === 2 && SHARED.has(parts.at(-2)!) ? 3 : 2;
-  return parts.slice(-keep).join('.');
+  const name = hostName(host);
+  return getDomain(name, { allowPrivateDomains: true, extractHostname: false, validateHostname: false }) ?? name;
 }
 
 /** Two spellings of one mailbox. Only the sure rule: capitals do not count. */
@@ -146,4 +147,4 @@ export function emailKey(email: string): string {
   return at < 0 ? email.toLowerCase() : `${email.slice(0, at).toLowerCase()}@${domainOf(email) || email.slice(at + 1).toLowerCase()}`;
 }
 /** Good enough to send to: one @, a name before it, a host after it, no spaces or control marks. */
-export const looksLikeEmail = (email: string): boolean => email.length <= 254 && /^(?:"[^"\r\n]+"|[^\s@"<>()[\],;:\\\p{Cc}]+)@[^\s@<>()[\],;:\\\p{Cc}]+$/u.test(email) && /^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)*$/.test(domainOf(email)) && !email.includes('..');
+export const looksLikeEmail = (email: string): boolean => email.length <= 254 && /^(?:"[^"\p{Cc}]+"|[^\s@"<>()[\],;:\\\p{Cc}]+)@[^\s@<>()[\],;:\\\p{Cc}]+$/u.test(email) && /^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)*$/.test(domainOf(email)) && !email.includes('..');

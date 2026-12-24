@@ -1,6 +1,6 @@
 /** Finding the older mail under an answer, so that the page can fold it away. When it is not certain, everything stays where it is. */
+import { hidden } from './css.ts';
 import { strip } from './ends.ts';
-import { hidden } from './text.ts';
 import { BLOCKS, El } from './tree.ts';
 
 const WROTE = `wrote|writes|schrieb|schreibt|a écrit|a ecrit|escribió|escribio|ha scritto|scrisse|escreveu|schreef|het volgende geschreven|skrev|kirjoitti|napisał\\(a\\)|napisała|napisał|pisze|napsal\\(a\\)|napsala|napsal|napísal\\(a\\)|napísala|napísal|ezt írta|a scris|написала|написал\\(а\\)|написал|написа|пишет|написав|написала|пише|έγραψε|şunu yazdı|yazdı|napisao\\/la|napisao|je napisala|pisal|va escriure|rašė|rakstīja|kirjutas|skrifaði|ने लिखा|लिखा|লিখেছেন|写道|写到|のメール|님이 작성`;

@@ -125,9 +125,9 @@ const truth: Record<string, Truth> = {
   'invite-broken': { text: 'You are invited.', also: (mail) => expect(mail.invite).toBeNull() },
   // Lists and senders
   'list-press': { also: (mail) => expect(mail.unsubscribe).toEqual({ way: 'press', to: 'club.example' }) },
-  'list-press-not-safe': { also: (mail) => expect(mail.unsubscribe).toEqual({ way: 'page', to: 'club.example' }) },
+  'list-press-not-safe': { also: (mail) => expect(mail.unsubscribe).toEqual({ way: 'page', to: 'http://club.example/out?x=1' }) },
   'list-mail': { also: (mail) => expect(mail.unsubscribe).toEqual({ way: 'mail', to: 'out@club.example' }) },
-  'list-page': { also: (mail) => expect(mail.unsubscribe).toEqual({ way: 'page', to: 'club.example' }) },
+  'list-page': { also: (mail) => expect(mail.unsubscribe).toEqual({ way: 'page', to: 'https://club.example/out' }) },
   'list-bad': { also: (mail) => expect(mail.unsubscribe).toBeNull() },
   'sender-check-failed': { also: (mail) => expect(mail.warning).toContain('the check of the sender failed') },
   'sender-check-outlook': { also: (mail) => expect(mail.warning).toContain('the check of the sender failed') },

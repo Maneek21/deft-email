@@ -2,11 +2,12 @@
  * Cleaning the HTML of a mail. A short list of elements and attributes stays, everything else is left out.
  * The page puts the result in a frame that cannot run scripts and cannot load from outside (`shared/message-page.ts`), so there are more walls than this one.
  */
-import { domainOf, siteOf } from './addresses.ts';
-import { cleanLooks, cleanSheet, isHidden, looksText, type Look } from './css.ts';
-import { strip } from './ends.ts';
+import { mailtoOf } from '../../shared/message-page.ts';
+import { domainOf, sameEmail, siteOf } from './addresses.ts';
+import { cleanLooks, cleanSheet, hidden, hiddenNames, isHidden, looksText, type Look } from './css.ts';
+import { strip, TURNED } from './ends.ts';
 import { LIMITS } from './limits.ts';
-import { El, escapeHtml } from './tree.ts';
+import { BLOCKS, El, escapeHtml } from './tree.ts';
 
 const KEPT = new Set(`a abbr acronym address article aside b bdi big blockquote br caption center cite code col colgroup dd del details dfn dir div dl dt em figcaption figure font footer
 h1 h2 h3 h4 h5 h6 header hr i img ins kbd li main mark menu nav ol p pre q rp rt ruby s samp section small span strike strong sub summary sup table tbody td tfoot th thead time tr tt u ul var wbr`.split(/\s+/));
@@ -26,6 +27,10 @@ const PLAIN = new Map(Object.entries({
 }));
 
 const NOTE_LOOK = 'all:initial!important;font:12px system-ui,sans-serif!important;color:#5c3b00!important;background:#fff3cd!important';
+/** The same words once more at the end of the mail, under everything that is in it. */
+const END_LOOK = `${NOTE_LOOK};display:block!important;position:relative!important;clear:both!important;margin:12px 0 0!important;padding:4px 8px!important`;
+/** Looks that can cut off or cover what stands in an element. */
+const TIGHT = /^(height|width|max-height|max-width|overflow|overflow-x|overflow-y|aspect-ratio)$/;
 
 export type CleanOptions = {
   /** The id of the file a `cid:` or a Content-Location names, or null. */
@@ -52,10 +57,12 @@ export class Cleaner {
   private out: string[] = [];
   private steps = 0;
   private sheet = '';
+  private names = new Set<string>();
+  private readonly notes = new Set<string>();
 
   constructor(options: CleanOptions, styles: string[] = []) {
     this.options = options;
-    if (styles.length) this.sheet = cleanSheet(styles.join(''), this.picture);
+    if (styles.length) { const css = styles.join(''); this.sheet = cleanSheet(css, this.picture); this.names = hiddenNames(css); }
   }
 
   /** The marker for a picture, whoever names it. */
@@ -85,10 +92,11 @@ export class Cleaner {
   }
 
   clean(root: El): string {
-    this.out = [];
-    this.write(root, false, 0);
+    this.out = []; this.notes.clear();
+    this.write(root, false, this.sheet !== '');
     let html = this.out.join('');
     if (this.sheet && html.includes('<')) html = html.replace(/^<div[^>]*>/, (open) => `${open}<style>${this.sheet}</style>`);
+    if (this.notes.size) html += `<small style="${END_LOOK}">Links in this mail that show another address than they open: ${[...this.notes].slice(0, 20).map((note) => `(${escapeHtml(note)})`).join(' ')}${this.notes.size > 20 ? ` and ${this.notes.size - 20} more` : ''}</small>`;
     return html.toWellFormed();
   }
 
@@ -100,13 +108,14 @@ export class Cleaner {
     return looks;
   }
 
-  private write(node: El | string, onColour: boolean, depth: number): void {
+  /** `tight`: something around it, or the sheet, could hide what we write here. */
+  private write(node: El | string, onColour: boolean, tight: boolean): void {
     if (this.cut) return;
     if (typeof node === 'string') { this.out.push(escapeHtml(plainWay(node))); return; }
     if ((++this.steps & 511) === 0 && this.options.until && Date.now() > this.options.until) { this.cut = true; return; }
     const tag = RENAMED.get(node.tag) ?? node.tag;
     if (DROPPED.has(tag)) return;
-    if (!KEPT.has(tag)) { for (const kid of node.kids) this.write(kid, onColour, depth); return; }
+    if (!KEPT.has(tag)) { for (const kid of node.kids) this.write(kid, onColour, tight); return; }
     if (tag === 'img') { this.image(node); return; }
 
     let looks = this.styleOf(node);
@@ -126,7 +135,7 @@ export class Cleaner {
 
     let open = `<${tag}`;
     for (const [name, raw] of Object.entries(node.attrs)) {
-      const rule = PLAIN.get(name), value = raw.trim();
+      const rule = PLAIN.get(name), value = plainWay(raw).trim();
       if (!rule || !rule.test(value) || (name === 'type' && tag !== 'ol' && tag !== 'ul' && tag !== 'li') || (name === 'value' && tag !== 'li')) continue;
       if (name === 'color' && !own && isPlainBlack([name, value])) continue;
       if ((name === 'class' || name === 'id') && !this.sheet && !(this.options.sending && (value === QUOTE_CLASS || value === SIGNATURE_CLASS))) continue;
@@ -138,15 +147,29 @@ export class Cleaner {
       const href = linkAddress(node.attrs.href ?? '');
       if (href) {
         open += ` href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer nofollow"`;
-        if (!this.options.sending) note = elsewhere(plainText(node), href);
+        if (!this.options.sending) note = elsewhere(this.seen(node, 20_000), href);
+        if (note && tight) this.notes.add(note);
       }
     }
     this.out.push(`${open}>`);
     if (VOID.has(tag)) return;
-    for (const kid of node.kids) this.write(kid, own, depth + 1);
+    const close = tight || node.attrs.width !== undefined || node.attrs.height !== undefined || looks.some(([name]) => TIGHT.test(name));
+    for (const kid of node.kids) this.write(kid, own, close);
     this.out.push(`</${tag}>`);
     // The mail's own styles must not be able to hide this.
     if (note) this.out.push(`<small style="${NOTE_LOOK}"> (${escapeHtml(note)})</small>`);
+  }
+
+  /** What a person sees in an element, in its lines, and no more of it than somebody reads. */
+  private seen(node: El, limit: number): string {
+    let out = '';
+    for (const kid of node.kids) {
+      if (out.length >= limit) break;
+      if (typeof kid === 'string') out += plainWay(kid.slice(0, limit)).replace(/\s+/g, ' ');
+      else if (kid.tag === 'br') out += '\n';
+      else if (!hidden(kid, this.names)) { const line = BLOCKS.has(kid.tag) || kid.tag === 'td' || kid.tag === 'th' ? '\n' : ''; out += line + this.seen(kid, limit - out.length) + line; }
+    }
+    return out;
   }
 
   private image(node: El): void {
@@ -163,8 +186,8 @@ export class Cleaner {
     else if (src) marker = this.picture(src);
     let open = '<img';
     if (marker) open += ` src="${escapeHtml(marker)}"`;
-    if (node.attrs.alt !== undefined) open += ` alt="${escapeHtml(node.attrs.alt.slice(0, 1000))}"`; else open += ' alt=""';
-    for (const name of ['width', 'height', 'align', 'border', 'hspace', 'vspace', 'title'] as const) { const value = node.attrs[name]?.trim(); if (value !== undefined && PLAIN.get(name)!.test(value)) open += ` ${name}="${escapeHtml(value)}"`; }
+    if (node.attrs.alt !== undefined) open += ` alt="${escapeHtml(plainWay(node.attrs.alt.slice(0, 1000)))}"`; else open += ' alt=""';
+    for (const name of ['width', 'height', 'align', 'border', 'hspace', 'vspace', 'title'] as const) { const value = node.attrs[name] === undefined ? undefined : plainWay(node.attrs[name]).trim(); if (value !== undefined && PLAIN.get(name)!.test(value)) open += ` ${name}="${escapeHtml(value)}"`; }
     if (this.sheet && node.attrs.class && PLAIN.get('class')!.test(node.attrs.class)) open += ` class="${escapeHtml(node.attrs.class)}"`;
     if (looks.length) open += ` style="${escapeHtml(looksText(looks))}"`;
     this.out.push(`${open}>`);
@@ -196,40 +219,36 @@ export function linkAddress(raw: string): string | null {
   return null;
 }
 
-/** Two marks turn letters around whatever they are, so that `elpmaxe.knab` reads as an address. No language needs them. */
-const plainWay = (text: string): string => /[\0\u202d\u202e]/.test(text) ? text.replace(/[\0\u202d\u202e]/g, '') : text;
-/** The words in it, and no more of them than somebody looks at. */
-export function plainText(node: El | string, limit = 4000): string {
-  if (typeof node === 'string') return plainWay(node.slice(0, limit));
-  let out = '';
-  for (const kid of node.kids) { if (out.length >= limit) break; out += plainText(kid, limit - out.length); }
+const plainWay = (text: string): string => /[\0\u202d\u202e]/.test(text) ? text.replace(TURNED, '').replaceAll('\0', '') : text;
+
+/** Endings of files that are no endings of addresses, or far more often of files. The second ones count as files only with one dot: `bank.com.py` is an address. */
+const FILES = new Set(['js', 'ts', 'doc', 'docx', 'pdf', 'txt', 'xls', 'xlsx', 'csv', 'png', 'jpg', 'jpeg', 'gif', 'html', 'htm', 'php', 'json', 'xml', 'eml', 'ics', 'ppt', 'pptx', 'mp3', 'mp4', 'exe', 'cab', 'gz']), OFTEN_FILES = new Set(['md', 'py', 'sh', 'zip', 'mov']);
+/** The addresses a person sees in a text. A line that is one word can be an address without more; among other words only what is surely one counts. */
+function addressesIn(text: string): { host: string; email: string | null }[] {
+  const out: { host: string; email: string | null }[] = [];
+  for (const line of text.replace(/[\u200b-\u200f\u00ad\u2060-\u2069\ufeff]/g, '').split('\n')) {
+    const all = line.trim().split(/\s+/), alone = all.length === 1;
+    for (const one of alone ? all : all.flatMap((word) => word.split(/[<>"'()]+/))) {
+      const word = strip(one, '(<["\'', '.,;:!?)…>]"\''), at = word.lastIndexOf('@');
+      if (!/.[.@]./.test(word)) continue;
+      const web = /(?:https?:\/\/|www\.).+/i.exec(word)?.[0];
+      if (web) { const address = webAddress(/^http/i.test(web) ? web : `https://${web}`); if (address) out.push({ host: new URL(address).hostname, email: null }); continue; }
+      if (at > 0 && /^[^@/]+$/.test(word.slice(0, at)) && /.\../.test(word.slice(at + 1))) { out.push({ host: domainOf(word), email: word.replace(/^mailto:/i, '') }); continue; }
+      const labels = alone ? /^([\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+)(?::\d+)?(?:[/?#].*)?$/u.exec(word)?.[1]?.split('.') : undefined, last = labels?.at(-1)?.toLowerCase() ?? '';
+      if (labels && last.length > 1 && !/^\d+$/.test(last) && !FILES.has(last) && !(labels.length === 2 && OFTEN_FILES.has(last))) out.push({ host: labels.join('.'), email: null });
+    }
+  }
   return out;
 }
-
-const FILE_ENDS = new Set(['md', 'js', 'ts', 'py', 'pl', 'rs', 'sh', 'so', 'ps', 'zip', 'mov', 'cc', 'mm', 'sc', 'st', 'ml', 'pm', 'gz', 'ai', 'app', 'doc', 'docx', 'pdf', 'txt', 'xls', 'xlsx', 'csv', 'png', 'jpg', 'jpeg', 'gif', 'html', 'htm', 'php', 'json', 'xml', 'eml', 'ics', 'ppt', 'pptx', 'mp3', 'mp4', 'exe', 'net', 'cab']);
-const isEmail = (word: string): boolean => { const at = word.lastIndexOf('@'); return at > 0 && /.\../.test(word.slice(at + 1)); };
 /** Words behind a link whose text shows one address while it goes to another. Empty when nothing is wrong. */
 export function elsewhere(text: string, href: string): string {
-  let shown = text.replace(/[\u200b-\u200f\u00ad\u2060-\u2069\ufeff]/g, '').trim();
-  if (!shown || shown.length > 2000) return '';
-  // Among other words only what is surely an address counts.
-  if (/\s/.test(shown)) shown = strip(shown.split(/[\s<>"'()]+/).map((word) => /(?:https?:\/\/|www\.).+/i.exec(word)?.[0] ?? (isEmail(word) ? word : '')).find(Boolean) ?? '', '', '.,;:!?');
-  if (!shown) return '';
-  const url = new URL(href);
-  if (url.protocol === 'mailto:') {
-    const to = decodeSafe(url.pathname).split(',')[0]!.trim();
-    return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(shown) && to.includes('@') && shown.toLowerCase().replace(/^mailto:/, '') !== to.toLowerCase() ? `writes to ${to}` : '';
+  const shown = addressesIn(text), to = mailtoOf(href)?.to.filter((one) => one.includes('@'));
+  if (!shown.length || /^tel:/i.test(href)) return '';
+  if (to) {
+    const emails = shown.flatMap((one) => one.email ?? []);
+    const wrong = shown.some((one) => !to.some((email) => one.email ? sameEmail(one.email, email) : siteOf(one.host) === siteOf(domainOf(email)))) || (emails.length > 0 && to.some((email) => !emails.some((one) => sameEmail(one, email))));
+    return wrong && to.length ? `writes to ${to.slice(0, 5).join(', ')}` : '';
   }
-  if (url.protocol === 'tel:') return '';
-  let host = '';
-  if (/^[^@\s/]+@[^@\s/]+\.[^@\s/]+$/.test(shown)) host = domainOf(strip(shown, '', '.,;:)'));
-  else {
-    const found = /^(https?:\/\/)?([\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+)(:\d+)?([/?#].*)?[.,;:…)]*$/iu.exec(shown);
-    if (!found) return '';
-    const last = found[2]!.split('.').at(-1)!.toLowerCase();
-    if (!found[1] && !/^www\./i.test(found[2]!) && (FILE_ENDS.has(last) || /^\d+$/.test(last) || last.length < 2)) return '';
-    host = webAddress(`https://${found[2]}`) ? new URL(`https://${found[2]}`).hostname : '';
-  }
-  return host && siteOf(host) !== siteOf(url.hostname) ? `goes to ${url.hostname}` : '';
+  const { hostname } = new URL(href), site = siteOf(hostname);
+  return shown.some((one) => siteOf(one.host) !== site) ? `goes to ${hostname}` : '';
 }
-const decodeSafe = (text: string): string => { try { return decodeURIComponent(text); } catch { return text; } };

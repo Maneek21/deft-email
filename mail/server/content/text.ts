@@ -1,25 +1,9 @@
 /** Words out of HTML, HTML out of words, and the short line that stands in a list. */
-import { cleanLooks, isHidden } from './css.ts';
-import { strip } from './ends.ts';
+import { hidden } from './css.ts';
+import { strip, TURNED } from './ends.ts';
 import { linkAddress } from './html.ts';
 import { LIMITS } from './limits.ts';
 import { BLOCKS, El, escapeHtml } from './tree.ts';
-
-const hiddenStyles = new Map<string, boolean>();
-/** Text the sender made invisible. Nobody reads it here: not a person, not the search, not an agent. */
-export function hidden(el: El, names?: Set<string>): boolean {
-  if (el.attrs.hidden !== undefined) return true;
-  if (names?.size && !/display\s*:\s*(?!none)/i.test(el.attrs.style ?? '') && (names.has(`#${el.attr('id')}`) || el.classes().some((name) => names.has(`.${name}`)))) return true;
-  const style = el.attrs.style;
-  if (!style || !/none|hidden|collapse|opacity|font-size|hide/i.test(style)) return false;
-  let is = hiddenStyles.get(style);
-  if (is === undefined) {
-    is = /mso-hide\s*:\s*all/i.test(style) || isHidden(cleanLooks(style, () => null));
-    if (hiddenStyles.size > 2000) hiddenStyles.clear();
-    hiddenStyles.set(style, is);
-  }
-  return is;
-}
 
 /** What a person sees of it, as plain text. `links` writes the address behind a link when its text does not show it: for the text part of mail we send. */
 export function textOf(root: El, options: { links?: boolean; hidden?: Set<string> } = {}): string {
@@ -71,7 +55,7 @@ export function textOf(root: El, options: { links?: boolean; hidden?: Set<string
   };
   visit(root);
   flush();
-  return out.join('\n').replace(/[\u00a0\x01]/g, ' ').replace(/\x02/g, '\t').replace(/\n{3,}/g, '\n\n').trim();
+  return out.join('\n').replace(TURNED, '').replace(/[\u00a0\x01]/g, ' ').replace(/\x02/g, '\t').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 /** RFC 3676: lines that end with a space go on. Gives back plain lines, quotes still marked with ">". */

@@ -32,6 +32,18 @@ test('nothing runs and nothing arrives outside', async ({ page, quiet }) => {
   quiet.length = 0;
 });
 
+test('a mail address that is written badly opens the editor like any other, and the page stays', async ({ page }) => {
+  await open(page);
+  await turn(page, 'plant', 'address', '<p><a href="mailto:pat%zz@a.example?subject=100%&amp;body=%C3">Write to us</a></p>');
+  await openRow(page, 'address');
+  const before = page.url();
+  await page.locator('.mail-frame').first().contentFrame().getByText('Write to us').click();
+  // The page listens for faults by itself, see `quiet`.
+  await page.waitForTimeout(200);
+  expect(page.url()).toBe(before);
+  await expect(page.locator('.mail-frame').first()).toBeAttached();
+});
+
 test('a mail cannot hide, move or stretch the frame it is in', async ({ page }) => {
   await open(page);
   await turn(page, 'plant', 'stretch', '<style>html,body,div,#mail{display:none;position:fixed;height:99999px;margin-top:-500px;opacity:0;transform:scale(9)}p{color:#111}</style><p>Still here</p>');

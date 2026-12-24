@@ -1,4 +1,5 @@
 /** The way out of a list, as the list itself writes it. Nothing here leaves a list by itself: a person presses first. */
+import { mailtoOf } from '../../shared/message-page.ts';
 import type { Message } from '../../shared/types.ts';
 import { looksLikeEmail } from './addresses.ts';
 import { webAddress } from './html.ts';
@@ -25,17 +26,12 @@ export function wayOut(headers: Headers): WayOut | null {
     if (mail) return { way: 'mail', to: mail.to, url: null, mail: { to: mail.to, subject: mail.subject || 'unsubscribe', text: mail.text || 'unsubscribe' } };
   }
   const page = safe ?? pages[0];
-  return page ? { way: 'page', to: new URL(page).hostname, url: page, mail: null } : null;
+  // The whole address: the page shows it, and the person opens it.
+  return page ? { way: 'page', to: page, url: page, mail: null } : null;
 }
 
 /** Only the first address, the subject and the text count. A list cannot make us write to anyone else. */
 export function readMailto(address: string): { to: string; subject: string; text: string } | null {
-  if (!/^mailto:/i.test(address)) return null;
-  try {
-    const url = new URL(address);
-    const to = decodeURIComponent(url.pathname).split(',')[0]!.trim();
-    if (!looksLikeEmail(to)) return null;
-    const line = (name: string, limit: number) => (url.searchParams.get(name) ?? '').slice(0, limit);
-    return { to, subject: line('subject', 500).replace(/\s+/g, ' ').trim(), text: line('body', 5000).trim() };
-  } catch { return null; }
+  const mail = mailtoOf(address), to = mail?.to[0] ?? '';
+  return mail && looksLikeEmail(to) ? { to, subject: mail.subject.slice(0, 500).replace(/\s+/g, ' ').trim(), text: mail.text.slice(0, 5000).trim() } : null;
 }

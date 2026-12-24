@@ -5,8 +5,8 @@
 import type { Address, Attachment, Message } from '../../shared/types.ts';
 import { readAddresses } from './addresses.ts';
 import { decodeBytes, wellFormed } from './charset.ts';
-import { hiddenNames } from './css.ts';
-import { strip } from './ends.ts';
+import { hidden, hiddenNames } from './css.ts';
+import { strip, TURNED } from './ends.ts';
 import { namesApart, SHOWN, safeName, typeOf } from './files.ts';
 import { Headers, cleanLine, readHeaders } from './headers.ts';
 import { Cleaner } from './html.ts';
@@ -14,7 +14,7 @@ import { readInvite, type ReadInvite } from './invite.ts';
 import { LIMITS } from './limits.ts';
 import { Part, readTree, walk } from './mime.ts';
 import { partHtml, partText } from './quote.ts';
-import { hidden, snippet, textOf, textToHtml, unflow } from './text.ts';
+import { snippet, textOf, textToHtml, unflow } from './text.ts';
 import { readTnef, type Tnef } from './tnef.ts';
 import { El, escapeHtml, readHtml } from './tree.ts';
 import { wayOut, type WayOut } from './unsubscribe.ts';
@@ -134,12 +134,13 @@ const plainOf = (pieces: Piece[], plain: Piece[]): string => (pieces.some((piece
 
 type Head = Omit<ReadMail, 'html' | 'quoted' | 'text' | 'snippet' | 'files' | 'invite' | 'pictures' | 'outside' | 'cut'>;
 function readHead(headers: Headers, options: ReadOptions): Head {
-  const from = readAddresses(headers.get('from'))[0] ?? readAddresses(headers.get('sender'))[0] ?? { name: '', email: (headers.get('return-path') ?? '').replace(/[<>\s]/g, '').slice(0, 320) };
+  const named = readAddresses(headers.all('from').join(', ')), withAddress = (all: Address[]) => all.find((one) => one.email.includes('@')) ?? all[0];
+  const from = withAddress(named) ?? withAddress(readAddresses(headers.get('sender'))) ?? { name: '', email: (headers.get('return-path') ?? '').replace(/[<>\s]/g, '').slice(0, 320) };
   const [to, cc, bcc, replyTo] = ['to', 'cc', 'bcc', 'reply-to'].map((name) => readAddresses(headers.all(name).join(', '))) as [Address[], Address[], Address[], Address[]];
   const out = wayOut(headers), precedence = (headers.get('precedence') ?? '').toLowerCase(), auto = (headers.get('auto-submitted') ?? 'no').toLowerCase();
   return {
     from, to, cc, bcc, replyTo, subject: headers.text('subject').slice(0, LIMITS.subject),
-    unsubscribe: out && { way: out.way, to: out.to }, warning: senderWarning({ headers, from, replyTo, to, cc }, { receiver: options.receiver }),
+    unsubscribe: out && { way: out.way, to: out.to }, warning: senderWarning({ headers, from, senders: named, replyTo, to, cc }, { receiver: options.receiver }),
     date: readDate(headers, options.now ?? Date.now()), messageId: ids(headers.get('message-id'))[0] ?? null, inReplyTo: ids(headers.get('in-reply-to')), references: ids(headers.all('references').join(' ')),
     list: headers.get('list-id') !== null || headers.get('list-unsubscribe') !== null || precedence === 'list' || precedence === 'bulk', automatic: !auto.startsWith('no') || headers.get('x-autoreply') !== null || precedence === 'auto_reply',
     operation: mark(headers.get(OPERATION_HEADER)), draft: mark(headers.get(DRAFT_HEADER)),
@@ -249,8 +250,8 @@ function words(part: Part, found: Found): string {
   found.room -= bytes.length;
   return tidy(decodeBytes(bytes, part.charset ?? (part.type === 'text/html' ? charsetInside(bytes) : null)));
 }
-/** One kind of line end, and no signs that are none. */
-const tidy = (text: string): string => wellFormed(text.replace(/\r\n?/g, '\n').replace(/[\0-\x08\x0b\x0e-\x1f\x7f]/g, ''));
+/** One kind of line end, and no signs that are none or that turn the others around. */
+const tidy = (text: string): string => wellFormed(text.replace(/\r\n?/g, '\n').replace(TURNED, '').replace(/[\0-\x08\x0b\x0e-\x1f\x7f]/g, ''));
 /** HTML can name its own character set. It counts when the mail names none. Whoever could read this name in single bytes knows that UTF-16 is not true: browsers take UTF-8 then. */
 const charsetInside = (bytes: Buffer): string | null => /<meta[^>]{0,200}charset\s*=\s*["']?([\w-]{2,40})/i.exec(bytes.toString('latin1', 0, 2048))?.[1]?.replace(/^utf-?16.*$/i, 'utf-8') ?? null;
 

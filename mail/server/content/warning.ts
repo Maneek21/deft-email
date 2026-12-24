@@ -1,9 +1,9 @@
 /** What does not add up about a sender, in words for a person. Silence when it is not certain. */
 import type { Address } from '../../shared/types.ts';
-import { domainOf, sameEmail, siteOf } from './addresses.ts';
+import { domainOf, emailKey, sameEmail, siteOf } from './addresses.ts';
 import type { Headers } from './headers.ts';
 
-export type Sender = { headers: Headers; from: Address; replyTo: Address[]; to: Address[]; cc: Address[] };
+export type Sender = { headers: Headers; from: Address; /** Everyone the From line names. */ senders: Address[]; replyTo: Address[]; to: Address[]; cc: Address[] };
 export type WarnOptions = {
   /** The names the receiving server signs its checks with, when they are known: `mx.google.com`. Without them they are found from the way the mail came. */
   receiver?: string[];
@@ -14,26 +14,28 @@ export function senderWarning(mail: Sender, options: WarnOptions = {}): string |
   const email = mail.from.email, site = siteOf(domainOf(email)), list = mail.headers.get('list-id') !== null;
 
   const check = ownCheck(mail.headers, options.receiver ?? []);
-  const dmarc = check && /(?:^|[;\s])dmarc\s*=\s*(\w+)/i.exec(check)?.[1]?.toLowerCase();
-  if (dmarc === 'fail' && site) {
+  // Words of the sender can stand in this line too, in quotation marks: a `dmarc=pass` there says nothing against a `fail`.
+  if (check && site && /(?:^|[^\w.-])dmarc\s*=\s*fail\b/i.test(check)) {
     // Lists change mail on its way, and that alone breaks this check. When the sender asks for strictness it counts all the same.
-    const strict = /(?:^|[ ;(])(?:p|policy\.p|sp|action) ?[=:.]? ?(?:= ?)?(reject|quarantine|oreject)/i.test(check!.replace(/\s+/g, ' '));
+    const strict = /(?:^|[ ;(])(?:p|policy\.p|sp|action) ?[=:.]? ?(?:= ?)?(reject|quarantine|oreject)/i.test(check.replace(/\s+/g, ' '));
     if (!list || strict) out.push(`This mail says it is from ${email}, but the check of the sender failed. Someone else may have written it.`);
   }
 
-  const claimed = /[^\s<>()[\],;:"'“”]+@[^\s<>()[\],;:"'“”]+\.[^\s<>()[\],;:"'“”.]+/.exec(mail.from.name)?.[0];
-  if (claimed && email.includes('@') && !sameEmail(claimed, email) && siteOf(domainOf(claimed)) !== site && !(list && /\bvia\b/i.test(mail.from.name))) {
-    out.push(`The name shows ${claimed}, but the mail came from ${email}.`);
-  }
+  const senders = [...new Map(mail.senders.filter((one) => one.email.includes('@')).map((one) => [emailKey(one.email), one.email])).values()];
+  if (senders.length > 1) out.push(`This mail names more than one sender: ${some(senders)}.`);
 
-  const answers = mail.replyTo.find((one) => one.email.includes('@') && site && siteOf(domainOf(one.email)) !== site);
-  if (answers && !out.length) {
-    const known = [...mail.to, ...mail.cc].some((one) => sameEmail(one.email, answers.email));
-    const post = (mail.headers.get('list-post') ?? '').toLowerCase().includes(answers.email.toLowerCase());
-    if (!known && !post) out.push(`Answers go to ${answers.email}, not to the address it came from (${email}).`);
-  } else if (answers) out.push(`Answers go to ${answers.email}.`);
+  const claimed = [...mail.from.name.matchAll(/[^\s<>()[\],;:"'“”]+@[^\s<>()[\],;:"'“”]+\.[^\s<>()[\],;:"'“”.]+/g)].map(([one]) => one).find((one) => !sameEmail(one, email) && siteOf(domainOf(one)) !== site);
+  if (claimed && email.includes('@')) out.push(`The name shows ${claimed}, but the mail came from ${email}.`);
+
+  const foreign = mail.replyTo.filter((one) => one.email.includes('@') && site && siteOf(domainOf(one.email)) !== site).map((one) => one.email);
+  const post = (mail.headers.get('list-post') ?? '').toLowerCase(), known = (email: string) => [...mail.to, ...mail.cc].some((one) => sameEmail(one.email, email)) || post.includes(email.toLowerCase());
+  const answers = [...new Set(out.length ? foreign : foreign.filter((email) => !known(email)))];
+  if (answers.length) out.push(out.length ? `Answers go to ${some(answers)}.` : `Answers go to ${some(answers)}, not to the address it came from (${email}).`);
   return out.length ? out.join(' ') : null;
 }
+
+/** The first three, in words. */
+const some = (list: string[]): string => list.length > 3 ? `${list.slice(0, 3).join(', ')} and ${list.length - 3} more` : list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`;
 
 /**
  * The checks that the receiving server itself wrote down. Any server on the way, and the sender too, can write such a line, so only the topmost one
