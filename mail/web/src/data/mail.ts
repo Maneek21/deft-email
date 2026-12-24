@@ -367,14 +367,17 @@ export class Mail {
   private async restored() {
     if (this.restoring) return;
     this.restoring = true;
-    const life = this.life;
+    let { life } = this;
     try {
       const [me, { drafts }] = await Promise.all([this.call('me'), this.call('drafts')]);
       // Only what was pressed for the server as it was. A second answer that says the same comes too late to matter.
       const old = (one: { server: string }) => one.server !== me.server, dropped = this.waiting.filter(old), left = this.waiting.filter((one) => !old(one));
-      if (life !== this.life || (this.me?.server === me.server && !dropped.length && ![...this.drafts.all.values()].some((one) => one.unsaved && old(one)))) return;
+      if (life !== this.life) return;
+      if (this.me?.server === me.server && !dropped.length && ![...this.drafts.all.values()].some((one) => one.unsaved && old(one))) { setTimeout(() => void this.run(), this.wait(0)); return; }
       const mails = dropped.filter(sends).length, others = dropped.length - mails;
       this.stream?.stop();
+      // Answers that are still under way were given by the server as it was. Nobody waits for them any more.
+      life = ++this.life; this.loading.clear(); this.running = false; this.tries = 0;
       this.waiting = left;
       dropped.forEach((one) => { this.answers.get(one.n)?.(null); this.answers.delete(one.n); });
       this.book.clear(); this.threads.clear(); this.missing.clear(); this.outgoing.clear(); this.notes.clear(); this.links.clear(); this.panels.clear();

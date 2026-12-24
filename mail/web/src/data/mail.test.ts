@@ -300,6 +300,28 @@ test('a restore that is cut in the middle is done again', async () => {
   await until(() => ids(mail, NEEDS).includes('new1'));
 });
 
+test('what was asked before a restore does not come into the new lists', async () => {
+  make({ rows: 400 });
+  const mail = await start();
+  await read(mail);
+  await settle(mail);
+  const real = server.fetch;
+  let let_go = () => {};
+  const held = new Promise<void>((go) => { let_go = go; });
+  server.fetch = async (url, init) => { const answer = await real(url, init); if (/cursor=/.test(String(url))) await held; return answer; };
+  const more = mail.load(REST, true);
+  await settle(mail);
+  server.turn('restore');
+  await until(() => mail.me!.server === '2' && mail.book.list(REST).read && ids(mail, REST).length === 50);
+  let_go();
+  await more;
+  await settle(mail);
+  expect(ids(mail, REST)).toHaveLength(50);
+  expect(ids(mail, REST)[0]).toBe('gutter');
+  mail.act(['po'], { do: 'move', to: 'archive' });
+  await until(() => !mail.waiting.length);
+});
+
 test('a permission that is missing in Deft is named', async () => {
   const mail = await start();
   await read(mail);

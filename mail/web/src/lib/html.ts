@@ -38,6 +38,8 @@ export function clean(html: string): Clean {
       const wide = parseInt(el.getAttribute('width') ?? '', 10), high = parseInt(el.getAttribute('height') ?? '', 10);
       // Room for a picture that is still on its way, so that nothing jumps.
       if (mark && wide > 2 && high > 2 && !el.getAttribute('width')!.includes('%')) el.style.aspectRatio = `${wide} / ${high}`;
+      // As wide as the sender says, but never wider than its column: a picture that is not shown yet would hold a table open.
+      if (mark && wide > 2 && !el.getAttribute('width')!.includes('%') && !el.style.width) el.style.width = `min(100%, ${wide}px)`;
     }
     if (el.tagName === 'A' && el.hasAttribute('href')) {
       // An address without a site would lead into this page.
