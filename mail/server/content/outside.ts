@@ -33,6 +33,8 @@ export type Doors = {
   allowed: (address: string) => boolean;
   lookup: (host: string, done: (error: Error | null, found: LookupAddress[]) => void) => void;
   ports: Set<string>;
+  /** The maker of a certificate to believe as well. */
+  ca?: string;
 };
 const doors: Doors = { allowed: isPublic, lookup: (host, done) => systemLookup(host, { all: true, verbatim: true }, done), ports: new Set(['', '80', '443', '8080', '8443']) };
 
@@ -57,7 +59,7 @@ function ask(url: URL, own: Doors, signal: AbortSignal, options: { method: 'GET'
         if (how.all) (done as unknown as (error: null, found: LookupAddress[]) => void)(null, found); else done(null, first.address, first.family);
       });
     };
-    const settings: RequestOptions = { method: options.method, headers: options.headers, agent: false, lookup, signal, maxHeaderSize: 32 * 1024 };
+    const settings: RequestOptions = { method: options.method, headers: options.headers, agent: false, lookup, signal, maxHeaderSize: 32 * 1024, ...(own.ca ? { ca: own.ca } : {}) } as RequestOptions;
     const sent = (url.protocol === 'https:' ? httpsRequest : httpRequest)(url, settings, resolve);
     sent.on('socket', (socket: Socket) => socket.once('connect', () => { if (!socket.remoteAddress || !own.allowed(socket.remoteAddress)) sent.destroy(new Refused('address', 'This address is not on the open internet.')); }));
     sent.on('error', reject);

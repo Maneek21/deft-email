@@ -35,7 +35,7 @@ export function textOf(root: El, options: { links?: boolean; quotes?: boolean } 
     if (node.tag === 'img') { const alt = (node.attrs.alt ?? '').trim(); if (alt && options.links) line += ` [${alt}] `; return; }
     if (hidden(node)) return;
     if (node.tag === 'hr') { flush(); if (options.links) out.push(`${indent}---`); return; }
-    if (node.tag === 'pre' && !node.kids.some((kid) => typeof kid !== 'string')) { flush(); out.push(...node.kids.join('').replace(/\s+$/, '').split('\n').map((one) => indent + one)); return; }
+    if (node.tag === 'pre' && !node.kids.some((kid) => typeof kid !== 'string')) { flush(); if (gap && out.length) out.push(indent.trimEnd()); gap = true; out.push(...node.kids.join('').replace(/\s+$/, '').split('\n').map((one) => indent + one)); return; }
     const block = BLOCKS.has(node.tag);
     if (block) flush(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'ul', 'ol', 'table'].includes(node.tag) && !(node.tag === 'table' && !options.links));
     const before = indent;

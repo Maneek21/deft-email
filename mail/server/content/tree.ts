@@ -27,7 +27,8 @@ export function readHtml(html: string, until = Infinity): Page {
       if (tag === 'style') { styling = true; return; }
       if (tag === 'body' || tag === 'html') { for (const [name, value] of Object.entries(attrs)) if (tag === 'body' || name === 'dir' || name === 'lang') root.attrs[name] ??= value; return; }
       if (tag === 'head' || full()) return;
-      if (depth >= LIMITS.nesting) { over++; return; }
+      // Deeper ones are left out, their words stay. A mail that goes on and on into the deep is stopped.
+      if (depth >= LIMITS.nesting) { if (++over > LIMITS.overNesting) cut = true; return; }
       const el = new El(tag, attrs);
       here.add(el); here = el; depth++;
     },

@@ -10,7 +10,7 @@ export const LIMITS = {
   /** Time for one mail, looked at between steps. */
   readMs: 3000,
   /** Cleaning. */
-  nodes: 120_000, nesting: 160, styleBytes: 512 * 1024, pictures: 1000,
+  nodes: 120_000, nesting: 160, overNesting: 2000, styleBytes: 512 * 1024, pictures: 1000,
   snippet: 200,
   /** An invitation. */
   calendarBytes: 1 * MB, calendarLines: 50_000,

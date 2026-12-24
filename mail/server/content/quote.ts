@@ -108,17 +108,17 @@ export function partHtml(root: El, subject = ''): Parted<El> {
 }
 
 function find(root: El): Found {
-  let result: Found = null, letters = 0;
+  // Looking at the lines after a "From:" costs time. Real older mail stands behind one of the first.
+  let result: Found = null, tries = 40;
   const visit = (el: El): boolean => {
     for (let i = 0; i < el.kids.length; i++) {
       const kid = el.kids[i]!;
       if (typeof kid === 'string') {
         const text = kid.trim();
         if (!text) continue;
-        letters += text.length;
         if (text.length < 80 && ORIGINAL.test(text)) { result = { how: 'end', ...top(root, el, kid), nodes: [] }; return true; }
         if (text.length < 80 && PASSED_ON.test(text)) { result = 'forward'; return true; }
-        if (text.length < 60 && isFrom.test(`${text}${text.includes(':') ? '' : ':'}`) && isHeadBlock(linesFrom(root, kid, el))) {
+        if (text.length < 60 && isFrom.test(`${text}${text.includes(':') ? '' : ':'}`) && tries-- > 0 && isHeadBlock(linesFrom(root, kid, el))) {
           const start = top(root, el, kid);
           result = { how: 'end', ...start, nodes: [] };
           return true;
@@ -213,7 +213,7 @@ function wordsBehind(root: El, mark: El | string): string {
     if (node === mark) { passed = true; return; }
     if (typeof node === 'string') { if (passed) out += node; return; }
     if (passed && (node.tag === 'br' || BLOCKS.has(node.tag))) out += '\n';
-    for (const kid of node.kids) if (out.length < 500) visit(kid);
+    for (const kid of node.kids) { if (out.length >= 500) return; visit(kid); }
   };
   visit(root);
   return out;
@@ -237,7 +237,7 @@ function words(node: El | string, limit: number): string {
     if (one.tag === 'br') { out += '\n'; return; }
     const block = BLOCKS.has(one.tag);
     if (block && !out.endsWith('\n') && out) out += '\n';
-    for (const kid of one.kids) visit(kid);
+    for (const kid of one.kids) { if (out.length >= limit) return; visit(kid); }
     if (block && !out.endsWith('\n') && out) out += '\n';
   };
   visit(node);

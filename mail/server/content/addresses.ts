@@ -36,8 +36,9 @@ function* pieces(raw: string): Generator<Piece> {
   let words = '', comment = '', angle: string | null = null, quotedName = false, at = 0, semicolon = 0;
   const lastAngle = raw.lastIndexOf('>');
   const take = (): Piece | null => {
-    let name = words.replace(/\s+/g, ' ').trim(), email: string | null = angle;
-    const side = decodeWords(comment.trim());
+    // No name and no address is this long. What is longer was made to cost time.
+    let name = words.slice(0, 4000).replace(/\s+/g, ' ').trim(), email: string | null = angle?.slice(0, 1000) ?? null;
+    const side = decodeWords(comment.slice(0, 4000).trim());
     if (email === null && !quotedName) {
       const plain = decodeWords(name);
       const found = /(?:^|[\s,;<'"(:])([^\s<>()[\],;:"]+@[^\s<>()[\],;"]+)/.exec(` ${plain}`);

@@ -212,7 +212,8 @@ function words(part: Part, found: Found): string {
   if (found.room <= 0) return '';
   const bytes = part.bytes(found.room);
   found.room -= bytes.length;
-  return decodeBytes(bytes, part.charset ?? (part.type === 'text/html' ? charsetInside(bytes) : null)).replace(/\r\n?/g, '\n');
+  const text = decodeBytes(bytes, part.charset ?? (part.type === 'text/html' ? charsetInside(bytes) : null)).replace(/\r\n?/g, '\n');
+  return wellFormed(text.replace(/[\0-\x08\x0b\x0e-\x1f\x7f]/g, ''));
 }
 /** HTML can name its own character set. It counts when the mail names none. */
 const charsetInside = (bytes: Buffer): string | null => /<meta[^>]{0,200}charset\s*=\s*["']?([\w-]{2,40})/i.exec(bytes.toString('latin1', 0, 2048))?.[1] ?? null;
