@@ -586,6 +586,8 @@ export class StandIn {
       if (!message.invite) throw new Refuse(409, 'gone', 'There is no invitation in this message.');
       message.invite.answer = answer; held.version++; held.group = 'rest'; held.why = null; held.due = null;
       this.changed([held]);
+      // Only the last answer goes.
+      for (const out of [...this.outgoing.values()]) if (out.kind === 'invite-answer' && out.state === 'held' && out.subject === message.invite.title) { this.outgoing.delete(out.id); this.tell({ is: 'outgoing-gone', id: out.id }); }
       return this.goOut('invite-answer', null, held.mailbox, [message.invite.organiser], message.invite.title);
     }),
 

@@ -56,7 +56,7 @@ function Box({ box, open: first }: { box: Mailbox; open: boolean }) {
   return <li className="set-box"><h3><button type="button" className="set-box-head" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}><BoxMark id={box.id} name={box.name} /><span className="grow"><strong className="ellipsis">{box.name}</strong><span className="quiet ellipsis">{box.email}{box.shared ? ', shared' : ''}</span></span><span className={`small-text ${tone ? 'tone-review' : 'quiet'}`}>{text}</span>{open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}</button></h3>
     <div id={id} hidden={!open}>{open && <div className="set-box-body">
       {box.health.state === 'signed-out' && <div className="notice" data-tone="review"><p>{box.health.text}</p><button type="button" className="btn primary small" onClick={() => set({ setup: { reconnect: box.id } })}>Sign in again</button></div>}
-      <Name box={box} /><Signature box={box} /><Addresses box={box} />
+      <Name box={box} /><Signature box={box} /><Addresses box={box} /><Blocked box={box} />
       {asking ? <div className="notice" data-tone="blocked" role="alert"><p><strong>Disconnect {box.name}?</strong> Its mail, its drafts and its snoozes go from Email. Nothing changes at your provider.</p><span className="set-row"><button type="button" className="btn ghost small" autoFocus onClick={() => setAsking(false)}>Keep it</button><button type="button" className="btn danger small" onClick={() => void remove()}>Disconnect</button></span></div>
         : <button type="button" className="btn ghost small set-remove" onClick={() => setAsking(true)}>Disconnect this mailbox</button>}</div>}</div></li>;
 }
@@ -88,6 +88,14 @@ function Addresses({ box }: { box: Mailbox }) {
     {adding ? <form className="card-form" onSubmit={(event) => void add(event)} noValidate><div className="two"><label>Name<input className="input" value={name} maxLength={300} onChange={(event) => setName(event.target.value)} /></label><label>Email address<input ref={field} className="input" type="email" autoFocus autoCapitalize="off" value={email} aria-invalid={wrong ? true : undefined} aria-describedby={wrong ? 'send-as-wrong' : undefined} onChange={(event) => { setEmail(event.target.value); setWrong(''); }} /></label></div>
       <p className="quiet small-text">Your mail server decides whether it lets you send from it.</p><p id="send-as-wrong" className="wrong" role="alert">{wrong}</p><div className="card-foot"><button type="button" className="btn ghost small" onClick={() => { setAdding(false); setWrong(''); }}>Cancel</button><button type="submit" className="btn secondary small">Add</button></div></form>
       : <button ref={more} type="button" className="btn ghost small set-more" onClick={() => setAdding(true)}><Plus size={13} aria-hidden="true" />Add an address</button>}</div>;
+}
+
+/** Whose mail goes to the bin. The server names them only in the answer to a change, so it is asked to let in the mailbox's own address, which changes nothing. */
+function Blocked({ box }: { box: Mailbox }) {
+  const [all, setAll] = useState<string[] | null>(null), top = useRef<HTMLParagraphElement>(null);
+  const letIn = async (email: string) => { const now = await ask(mail.call('block', { at: { id: box.id }, in: { email, on: false } })); if (now) { setAll(now.blocked); top.current?.focus(); } };
+  return <div role="group" aria-label="Blocked addresses"><p className="set-label" ref={top} tabIndex={-1}>Blocked addresses</p>
+    {all === null ? <button type="button" className="btn ghost small set-more" onClick={() => void letIn(box.email)}>Show them</button> : all.length ? <><p className="quiet small-text">Their mail goes to the bin.</p><ul className="set-addresses">{all.map((one) => <li key={one}><span className="grow address">{one}</span><button type="button" className="btn ghost small" aria-label={`Let ${one} in again`} onClick={() => void letIn(one)}>Let in again</button></li>)}</ul></> : <p className="quiet small-text" role="status">Nobody is blocked.</p>}</div>;
 }
 
 /** For whoever runs the workspace: is everything kept twice, and where. */

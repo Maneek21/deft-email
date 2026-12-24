@@ -632,9 +632,9 @@ export class Mail {
   }
   /** A send that has no answer yet: the line is away, or a file still goes up. */
   sending(draft: string): Waiting | undefined { return this.waiting.find((one) => one.what.is === 'send' && one.what.draft === draft); }
-  /** Stops a send that still waits here. False when it may have reached the server: then only taking it back helps. */
-  unsend(draft: string): boolean {
-    const one = this.sending(draft);
+  unsend(draft: string): boolean { return this.stop(this.sending(draft)); }
+  /** Stops something that still waits here. False when it may have reached the server: then only taking it back helps. */
+  stop(one: Waiting | undefined): boolean {
     if (!one || one.left) return false;
     this.finish_(one); this.changed();
     this.answers.get(one.n)?.(null); this.answers.delete(one.n);
@@ -686,20 +686,30 @@ export class Mail {
     switch (what.is) {
       case 'act': return this.call('act', { in: { id: what.id, threads: what.threads.map(({ id, seen }) => ({ id, seen })), ...what.do }, server });
       case 'undo': return this.call('undo', { at: { id: what.id }, server });
-      case 'ask': return this.call(what.ask.name, { at: what.ask.at, in: what.ask.in, server } as Ask<typeof what.ask.name>);
+      case 'ask': {
+        // What goes out as mail must prove the line first, so that it can be stopped for as long as nothing left.
+        if (sends({ what })) { if (!this.line.up) await this.call('me'); await this.leaves(n); }
+        return this.call(what.ask.name, { at: what.ask.at, in: what.ask.in, server } as Ask<typeof what.ask.name>);
+      }
       case 'send': {
         await this.uploads.ready(what.draft);
         this.drafts.tidy(what.draft);
         const saved = await this.drafts.save(what.draft), draft = this.drafts.all.get(what.draft)?.draft;
         if (saved === 'two') throw new Trouble('two-drafts', 'Not sent. This draft was also changed somewhere else.', 'Both are kept in Drafts. Choose one, then send it.', 409);
         if (saved === 'gone' || !draft) throw new Trouble('gone', 'Not sent. The draft was deleted.', null, 404);
-        const here = this.waiting.find((one) => one.n === n);
-        if (!here) throw new Trouble('stopped', '', null, 409);
-        // Written down before it leaves: also after a reload nobody may believe that it can still be stopped here.
-        if (!here.left) { const left = { ...here, left: true }; this.waiting = this.waiting.map((one) => (one.n === n ? left : one)); await this.copy?.keepWaiting(left); this.changed(); }
+        await this.leaves(n);
         return this.call('send', { at: { id: draft.id }, server, in: { revision: draft.revision, key: what.key, ...(what.goAt ? { at: what.goAt } : {}), ...(offline || this.world.now() - at > OLD_PRESS ? { pressedAt: at } : {}), ...(what.seen !== null ? { seen: what.seen } : {}), ...(what.sure ? { sureItDidNotGo: true } : {}), zone: Intl.DateTimeFormat().resolvedOptions().timeZone } });
       }
     }
+  }
+  /** Written down before it leaves: also after a reload nobody may believe that it can still be stopped here. */
+  private async leaves(n: number) {
+    const here = this.waiting.find((one) => one.n === n);
+    if (!here) throw new Trouble('stopped', '', null, 409);
+    if (here.left) return;
+    const left = { ...here, left: true };
+    this.waiting = this.waiting.map((one) => (one.n === n ? left : one));
+    await this.copy?.keepWaiting(left); this.changed();
   }
   private answered({ n, what }: Waiting, answer: unknown) {
     if (what.is === 'act' || what.is === 'undo') {

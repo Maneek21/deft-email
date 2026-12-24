@@ -4,8 +4,10 @@
  */
 import type { Address, Attachment, Message, Outgoing, Thread } from '../../../shared/types.ts';
 import type { Writing } from '../data/drafts.ts';
+import type { LaterAsk, Waiting } from '../data/waiting.ts';
 import { ask, show } from '../lib/actions.ts';
 import { dismiss, get, isPhone, mail, set, toast } from '../lib/store.ts';
+import { firstName } from '../lib/text.ts';
 import { whenIn } from '../lib/time.ts';
 
 export type Mode = 'new' | 'reply' | 'all' | 'forward';
@@ -141,6 +143,35 @@ export async function takeBack(out: Outgoing, then: 'open' | 'quiet' = 'open') {
   const { id } = mail.drafts.list().find((one) => one.draft?.id === draft.id)!;
   if (then === 'open') { openDraft(id); toast('Not sent. It is a draft again.', { ms: 4000 }); }
   return id;
+}
+/** A mail made by one press: the answer to an invitation, or the one that leaves a list. The page showed who it goes to. */
+function press<A extends Extract<LaterAsk, { name: 'answerInvite' | 'unsubscribe' }>>(what: A, thread: string) {
+  const answer = mail.later(what, thread), one = mail.waitingFor(thread, what.name).at(-1);
+  if (one && !mail.line.up) { const bar = toast('You are offline. This goes out when you are back.', { undo: () => stopPress(one) }); void answer.then(() => dismiss(bar)); }
+  return answer;
+}
+export function stopPress(one: Waiting): void {
+  const now = mail.waiting.find((x) => x.n === one.n);
+  if (now && !mail.stop(now)) toast('It may be on its way already.', { fix: 'You can take it back when Email answers again.' });
+}
+/** The answer that went last, for each invitation. */
+const said = new Map<string, string>();
+export async function answerInvite(thread: string, message: Message, answer: 'yes' | 'maybe' | 'no') {
+  // Another answer than before: only the last one counts, so the bar of the first one goes.
+  const old = bars.get(said.get(message.id) ?? '');
+  if (old) dismiss(old);
+  const out = await press({ name: 'answerInvite', at: { id: message.id }, in: { key: crypto.randomUUID(), answer } }, thread);
+  if (!out) return;
+  said.set(message.id, out.id);
+  sayOut(out, `${{ yes: 'You said yes', maybe: 'You said maybe', no: 'You said no' }[answer]}. ${firstName(message.invite!.organiser)} gets your answer by mail.`);
+}
+export async function leaveList(message: string, thread: string, to: string) {
+  set({ overlay: null });
+  const done = await press({ name: 'unsubscribe', at: { id: message }, in: { key: crypto.randomUUID(), to } }, thread);
+  if (!done) return;
+  if ('outgoing' in done) { mail.outgoing.set(done.outgoing.id, done.outgoing); mail.changed(); sayOut(done.outgoing, `A mail goes to ${to}. Leaving can take a few days.`); }
+  else if ('goTo' in done) toast('This list wants you to leave on its own page.', { action: { label: 'Open page', run: () => window.open(done.goTo, '_blank', 'noopener,noreferrer') } });
+  else toast('You have left this list. It can take a few days.');
 }
 /** Another time for a mail that waits for its hour. It is taken back and pressed once more, so it never goes twice. */
 export async function changeTime(out: Outgoing, goAt: number): Promise<void> {
