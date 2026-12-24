@@ -261,3 +261,12 @@ describe('what the walk does not show', () => {
     await one.signIn('u_replier', pages.replier);
   });
 });
+
+test('a person’s own mailboxes come first, then the shared ones', async () => {
+  const { mailboxes } = (await pages.maya.ask('me')).body as { mailboxes: { id: string; mine: boolean }[] };
+  one.share(shared, 'u_maya', 'read');
+  const after = (await pages.maya.ask('me')).body.mailboxes as { id: string; mine: boolean }[];
+  expect(after.map((box) => box.id)).toEqual([...mailboxes.map((box) => box.id), shared]);
+  expect(after.at(-1)!.mine).toBe(false);
+  expect(after[0]!.id).toBe(personal);
+});

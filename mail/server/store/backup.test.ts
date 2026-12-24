@@ -90,7 +90,7 @@ describe('the drill', () => {
     // The disk is lost. Only the backup and the key are left.
     await one!.running.stop();
     rmSync(filesIn(place.path).data, { recursive: true });
-    expect(bring()).toContain('1 mails were waiting to go out');
+    expect(bring()).toContain('Mails that were waiting to go out: 1.');
     await begin();
     await new Promise((done) => setTimeout(done, 300));
     expect(box.went.length).toBe(2);

@@ -43,11 +43,11 @@ describe('the lock', () => {
     const { data } = filesIn(place.path), code = `const { lock } = await import(${JSON.stringify(new URL('./lock.ts', import.meta.url).href)}); lock(${JSON.stringify(data)});
       for (let i = 0; i < 5; i++) { gc(); await new Promise((done) => setTimeout(done, 10)); } console.log('held'); setInterval(() => {}, 1000);`;
     const other = spawn(process.execPath, ['--expose-gc', '--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'inherit'] });
-    await new Promise((done) => other.stdout.once('data', done));
-    expect(() => lock(data)).toThrow(CannotStart);
     const ended = new Promise((done) => other.once('exit', done));
-    other.kill('SIGKILL');
-    await ended;
+    try {
+      await new Promise((done) => other.stdout.once('data', done));
+      expect(() => lock(data)).toThrow(CannotStart);
+    } finally { other.kill('SIGKILL'); await ended; }
     await expect.poll(() => { try { lock(data)(); return true; } catch { return false; } }, { timeout: 10_000 }).toBe(true);
   });
 });

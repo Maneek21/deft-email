@@ -25,7 +25,7 @@ export const migrations = [`CREATE TABLE …`];                                 
 - Say no with `throw new Refusal(status, code, text, fix)`, in words for a person. Anything else that is thrown becomes "something went wrong" without details.
 - Background work calls `await deps.auth.check(person, 'work')` before each round and at least every five minutes, and `'send'` right before a mail leaves. The person of a mailbox is `store.mailbox(id).person`.
 - `deps.inside` is how parts tell each other something: `check`, `wishes`, `outgoing`, `allowed`, `stopped`, `mailbox`, `mailbox-gone`.
-- `deps.events.say(event, { mailbox })` tells the pages. A draft is for its writer only: `{ mailbox, person }`. `mailbox-gone` goes to `{ person }`, who has no access any more.
+- `deps.events.say(event, { mailbox })` tells the pages. For `threads` give the rows as `mail.row(thread)` has them: each reader gets their own. A draft is for its writer only: `{ mailbox, person }`. `mailbox-gone` goes to `{ person }`, who has no access any more.
 - `deps.auth.call(person, tool, args)` is the only way to Deft. Give writing tools an `idempotency_key`: after a lost answer (`DeftAway` with `sent`) call again with the same one. `needs-files` and `needs-events` tell the page to use `signInStart` with `alsoFor`.
 - `deps.auth.sign(who, { message, part })` makes a signed address and `deps.auth.signed(what)` reads it. `deps.auth.begin` and `end` are the one-time secrets for a sign-in at Google or Microsoft.
 - A provider exports `open: OpenProvider` from `server/providers/<kind>/index.ts`. Get the open one with `deps.providers.of(mailbox)`.
@@ -57,7 +57,7 @@ export const migrations = [`CREATE TABLE …`];                                 
 - `ThreadRow.draft` differs from person to person in a shared mailbox. The server takes care of it; a page must not share rows between people.
 - `SendState` has no word for a mail that was taken back. It leaves `outgoing`.
 - Deft lists at most 200 people at once. `auth.colleagues` has those; the others are found by name with `member_list`.
-- To keep a file in Deft one more tool is needed, `drive_list`, for the drive it goes to. It is on the list of tools.
+- To keep a file in Deft one more tool is needed, `drive_list`, for the drive it goes to. It is on the list of tools. The list is empty until the person has made a first document in Deft: then only `document_create` can make their drive.
 
 ## Tests
 

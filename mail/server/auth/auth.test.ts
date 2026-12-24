@@ -252,12 +252,17 @@ describe('the tools of Deft', () => {
   });
   test('saving files needs one more permission, asked for when it is first needed', async () => {
     const maya = await one.signIn('u_maya'), person = one.person('u_maya'), { auth } = one.deps;
+    const make = () => auth.call(person, 'document_create', { title: 'From a mail', idempotency_key: 'd' });
     const prepare = () => auth.call(person, 'drive_upload_prepare', { mode: 'create', drive_id: 'dr_u_maya', name: 'a.pdf', mime_type: 'application/pdf', size_bytes: 3 });
     expect(await code(prepare())).toBe('needs-files');
     expect(auth.has(person, 'files')).toBe(false);
     await expect(one.signIn('u_jonas', maya, 'files')).rejects.toThrow('another-person');
     await one.signIn('u_maya', maya, 'files');
     expect(auth.has(person, 'files')).toBe(true);
+    // A person's own drive is made with their first document.
+    expect(await auth.call(person, 'drive_list', {})).toMatchObject({ drives: [] });
+    await make();
+    expect(await auth.call(person, 'drive_list', {})).toMatchObject({ drives: [{ id: 'dr_u_maya', kind: 'personal' }] });
     const ticket = await prepare() as { upload_id: string; upload_url: string; headers: Record<string, string> };
     await auth.upload(ticket, new Uint8Array([1, 2, 3]));
     expect(await auth.call(person, 'drive_upload_finalize', { upload_id: ticket.upload_id })).toMatchObject({ finalized: true, file: { name: 'a.pdf', size_bytes: 3 } });

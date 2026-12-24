@@ -38,6 +38,8 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
   const codes = new Map<string, { user: DeftUser; client: string; redirect: string; challenge: string; scopes: string[]; resource: string; until: number; used: boolean }>();
   const access = new Map<string, { grant: Grant; until: number; revoked: boolean }>(), refresh = new Map<string, { grant: Grant; until: number; revoked: boolean }>();
   const grants: Grant[] = [], tasks: Record<string, unknown>[] = [], pages: Page[] = [], documents: Record<string, unknown>[] = [], events: Record<string, unknown>[] = [], receipts = new Map<string, unknown>();
+  /** People who have a drive of their own. As in Deft it is made with their first document, and before that there is none to put a file in. */
+  const drives = new Set(['u_jonas', 'u_hanne']);
   const tickets = new Map<string, Ticket>(), files: { name: string; bytes: Uint8Array; user: string }[] = [];
   /** Every call that reached it, with the person. */
   const calls: { what: string; user: string | null; args?: Record<string, unknown> }[] = [];
@@ -197,12 +199,13 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
       const assignee = said(args.assignee_id) ? inWorkspace(grant.user).find((one) => one.id === args.assignee_id) : undefined;
       if (said(args.assignee_id) && !assignee) return text('task_create assignee not found', true);
       const number = tasks.filter((task) => task.project_id === project.id).length + 1, id = randomUUID();
-      const task = { id, task_id: id, project_id: project.id, number, identifier: `${project.prefix}-${number}`, title, description: said(args.description), status: 'backlog', priority: said(args.priority) ?? 'p2', assignee_id: assignee?.id ?? null, due_date: said(args.due_date),
+      const task = { id, task_id: id, project_id: project.id, number, identifier: `${project.prefix}-${number}`, title, description: said(args.description) && `<p>${said(args.description)}</p>`, status: 'backlog', priority: said(args.priority) ?? 'p2', assignee_id: assignee?.id ?? null,
+        due_date: said(args.due_date) && new Date(said(args.due_date)!).toISOString(),
         start_date: null, estimation: null, source_message_id: null, created_at: new Date(now()).toISOString(), parent_task_id: null, task_key: `${project.prefix}-${number}`, project_name: project.name, assignee_name: assignee?.name ?? null, assignee_email: assignee?.email ?? null, subtasks: [] };
       tasks.push(task);
       return text(task);
     }) },
-    task_get: { scope: 'read:tasks', run: (args) => { const task = tasks.find((one) => one.id === args.task_id); return task ? text({ task, comments: [], activity: [] }) : text('task_get: task not found', true); } },
+    task_get: { scope: 'read:tasks', run: (args) => { const task = tasks.find((one) => one.id === args.task_id); return task ? text({ task, recent_comments: [], recent_activity: [] }) : text('task_get: task not found', true); } },
     // As in Deft: a page with the same address, or else the same title, is overwritten.
     wiki_upsert: { scope: 'write:wiki', run: (args, grant) => once('wiki_upsert', grant, args, () => {
       const title = said(args.title), content = said(args.content ?? args.body), scope = ['org', 'space', 'user'].includes(String(args.scope)) ? String(args.scope) : 'org';
@@ -218,14 +221,14 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
       if (!there) pages.push(one);
       return text({ operation: there ? 'updated' : 'created', id: one.id, slug: one.slug, title: one.title, version: one.version, url: `/knowledge?slug=${encodeURIComponent(one.slug)}` });
     }) },
-    drive_list: { scope: 'read:workspace', run: (args, { user }) => (args.drive_id ? text({ drive: { id: args.drive_id, name: 'My drive', kind: 'personal', role: 'manage' }, folder: null, folders: [], documents: [], truncated: false })
-      : text({ drives: [{ id: `dr_${user.id}`, name: 'My drive', kind: 'personal', role: 'manage' }, { id: `dr_${user.workspace}`, name: 'Team', kind: 'shared', role: 'edit' }], truncated: false })) },
+    drive_list: { scope: 'read:workspace', run: (args, { user }) => (args.drive_id ? text({ drive: { id: args.drive_id, name: 'My drive', kind: 'personal', role: 'full' }, folder: null, folders: [], documents: [], truncated: false })
+      : text({ drives: drives.has(user.id) ? [{ id: `dr_${user.id}`, name: 'My drive', kind: 'personal', role: 'full' }] : [], truncated: false })) },
     drive_upload_prepare: { scope: 'write:workspace', run: (args, { user }) => {
       if (args.mode !== 'create' && args.mode !== 'new_version') return text("mode must be 'create' or 'new_version'", true);
       if (!said(args.mime_type)) return text('mime_type is required', true);
       if (typeof args.size_bytes !== 'number') return text('size_bytes must be an integer', true);
       if (args.mode === 'create' && !said(args.drive_id)) return text("drive_id is required when mode is 'create'", true);
-      if (args.mode === 'create' && ![`dr_${user.id}`, `dr_${user.workspace}`].includes(String(args.drive_id))) return text('Drive not found', true);
+      if (args.mode === 'create' && (args.drive_id !== `dr_${user.id}` || !drives.has(user.id))) return text('Drive not found', true);
       if (args.mode === 'create' && !said(args.name)) return text('Give the file a name of 1 to 255 characters', true);
       const id = randomUUID(), token = `du1.${sha(id, 'base64url')}`;
       tickets.set(id, { id, token, user, args, state: 'pending', bytes: new Uint8Array(), file: null });
@@ -249,6 +252,7 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
       const title = said(args.title);
       if (!title) return text({ error: 'title is required', code: 'VALIDATION_ERROR' }, true);
       const id = randomUUID();
+      drives.add(grant.user.id);
       documents.push({ id, title, markdown: args.markdown ?? '', drive: args.drive_id ?? `dr_${grant.user.id}`, user: grant.user.id });
       return text({ created: true, document_id: id, title, url: `/d/${id}` });
     }) },

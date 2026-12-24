@@ -34,7 +34,6 @@ jobs:
       - run: npm run build
       - name: Start the built server, sign in and ask who it is
         run: node scripts/try-build.ts
-  # The first person to try it uses Windows.
   windows:
     runs-on: windows-latest
     timeout-minutes: 15
