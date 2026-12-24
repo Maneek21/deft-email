@@ -66,18 +66,14 @@ async function put(line: ImapFlow, box: Box, mime: Uint8Array, flags: string[], 
   return refOf(box.path, open.validity, found);
 }
 
-/** `late`: how long to wait for a copy that the provider may be putting there itself. */
-export async function fileCopy(line: ImapFlow, boxes: Boxes, mail: FrozenMail, late = 0): Promise<Ref> {
-  const written = Date.parse(headersOf(mail.copy).get('date') ?? ''), at = Number.isFinite(written) ? written : Date.now();
-  const sent = await boxFor(line, boxes, 'sent'), end = Date.now() + late;
-  for (;;) {
-    const there = await findSent(line, boxes, mail, Math.min(at, Date.now() - 2 * DAY));
-    if (there.is === 'found') return there.ref;
-    // Not being able to look is no reason to put a second one there.
-    if (there.is === 'cannot-tell') throw new Trouble('refused', 'We could not look into your Sent folder.', 'It is tried again by itself.');
-    if (Date.now() >= end) break;
-    await new Promise((done) => setTimeout(done, 1000));
-  }
+/** When it was written, by its own Date. */
+export const dateOf = (mail: FrozenMail): number => { const at = Date.parse(headersOf(mail.copy).get('date') ?? ''); return Number.isFinite(at) ? at : Date.now(); };
+
+export async function fileCopy(line: ImapFlow, boxes: Boxes, mail: FrozenMail): Promise<Ref> {
+  const at = dateOf(mail), sent = await boxFor(line, boxes, 'sent'), there = await findSent(line, boxes, mail, Math.min(at, Date.now() - 2 * DAY));
+  if (there.is === 'found') return there.ref;
+  // Not being able to look is no reason to put a second one there.
+  if (there.is === 'cannot-tell') throw new Trouble('refused', 'We could not look into your Sent folder.', 'It is tried again by itself.');
   return put(line, sent, mail.copy, ['\\Seen'], new Date(at));
 }
 

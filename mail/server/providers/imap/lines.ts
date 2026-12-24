@@ -140,6 +140,6 @@ export async function openBox(line: ImapFlow, path: string, how: { write?: boole
   if (!box) throw Object.assign(new Error('the line broke'), { code: 'NoConnection' });
   if (how.write && box.readOnly) throw new Trouble('read-only', 'Your mail server lets us only read this folder.', 'Change it on the site of your mail provider.');
   // A few servers do not name the next number. Then it is one above the highest.
-  const uidNext = box.uidNext ?? (box.exists ? Math.max(0, ...sure(line, await line.search({ all: true }, { uid: true }))) + 1 : 1);
+  const uidNext = box.uidNext ?? (box.exists ? (sure(line, await line.search({ all: true }, { uid: true })).at(-1) ?? 0) + 1 : 1);
   return { exists: box.exists ?? 0, uidNext, highestModseq: box.highestModseq, noModseq: box.noModseq, readOnly: box.readOnly, validity: String(box.uidValidity ?? 0) };
 }

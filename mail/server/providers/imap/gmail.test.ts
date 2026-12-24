@@ -169,6 +169,18 @@ describe('a server that behaves badly', () => {
     expect(gmail.letters).toHaveLength(1);
   });
 
+  it('waits for a copy that the provider puts there itself, and does not hold up the person', async () => {
+    const copy = mime('late', { headers: 'X-Deft-Mail-Operation: op-late' }), mail: FrozenMail = { operation: 'op-late', draft: 'd', messageId: '<late@far.example>', from: { name: '', email: 'ana@home.example' }, to: [], wire: copy, copy, thread: { threadRef: null, answers: null } };
+    const maybe = new ImapProvider({ email: 'ana@home.example', name: 'Ana', user: 'ana@home.example', password: 'x', net: testNet(), filesSent: 'maybe', imap: { host: HOST, port: gmail.port, tls: 'tls' }, smtp: { host: HOST, port: 1, tls: 'tls' } });
+    const other = gmail.add(mime('m')), filing = maybe.fileCopy!(mail, never), began = Date.now();
+    setTimeout(() => gmail.add(copy, { labels: ['\\Sent'] }), 300);
+    expect((await maybe.apply([ref(ALL, other)], { starred: true }, never))[0]!.ok).toBe(true);
+    expect(Date.now() - began).toBeLessThan(800);
+    expect(await filing).toBe(ref(ALL, gmail.letters[1]!));
+    expect(gmail.letters).toHaveLength(2);
+    await maybe.close();
+  });
+
   it.each(['the new copy', 'the old copy'])('never loses a draft when the line is cut at %s', async (what) => {
     const write = (subject: string) => mime('d', { subject, headers: 'X-Deft-Mail-Draft: d' }), subjects = () => gmail.letters.map((letter) => /Subject: (.*)/.exec(letter.raw.toString())![1]!.trim());
     const one = await provider.saveDraft(null, write('one'), never);
@@ -186,7 +198,7 @@ describe('a server that behaves badly', () => {
     expect(await words('NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)')).toBe('SignedOut: Your mail provider did not accept this address and password for reading mail.');
     expect(await words('NO [ALERT] Application-specific password required: https://support.example (Failure)')).toBe('SignedOut: Your mail provider wants an app password here, not your usual one.');
     expect(await words('NO [ALERT] Your account is not enabled for IMAP use. Please visit your settings page (Failure)')).toBe('SignedOut: IMAP is switched off for this mailbox.');
-    expect(await words('NO [ALERT] You are yet to enable IMAP for your account. Please contact your administrator (Failure)')).toMatch(/^SignedOut: (IMAP is switched off|Your company)/);
+    expect(await words('NO [ALERT] You are yet to enable IMAP for your account. Please contact your administrator (Failure)')).toBe('SignedOut: IMAP is switched off for this mailbox.');
     expect(await words('NO [ALERT] IMAP access is disabled for your domain. Please contact your domain administrator for questions about this feature. (Failure)')).toBe('SignedOut: Your company does not let mail programs in for reading mail.');
     expect(await words('NO [ALERT] Please log in via your web browser: https://support.example (Failure)')).toBe('SignedOut: Your mail provider stopped this sign-in and wants to see you first.');
     expect(await words('NO [ALERT] Too many simultaneous connections. (Failure)')).toBe('TooMuch: Your mail provider says there are too many connections to this mailbox.');

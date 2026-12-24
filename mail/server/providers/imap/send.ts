@@ -29,8 +29,9 @@ async function open(smtp: Smtp, signal: AbortSignal): Promise<Line> {
   const { server } = smtp, addresses = await addressesOf(server.host, smtp.net, signal);
   for (const [i, address] of addresses.entries()) {
     const { host, port, secure, tls } = target(server, address, smtp.net);
+    // The name we say hello with tells nothing about this machine.
     const line = new SMTPConnection({
-      host, port, secure, tls, requireTLS: !secure, name: 'localhost', connectionTimeout: 20_000, greetingTimeout: 20_000, socketTimeout: (smtp.waits ?? WAITS).answer, socketCloseTimeout: 1000, logger: false,
+      host, port, secure, tls, requireTLS: !secure, name: '[127.0.0.1]', connectionTimeout: 20_000, greetingTimeout: 20_000, socketTimeout: (smtp.waits ?? WAITS).answer, socketCloseTimeout: 1000, logger: false,
     });
     try {
       await step(line, signal, (done) => line.connect(done));

@@ -47,12 +47,12 @@ export function inWords(error: unknown, side: Side, host: string): Error {
 
   if (auth) {
     const where = side === 'smtp' ? 'for sending mail' : 'for reading mail';
-    if (/disabled for your domain|contact your (domain )?admin|CONTACTADMIN|SmtpClientAuthentication is disabled|5\.7\.139|blocked by (your )?(admin|organi[sz]ation)/i.test(text)) {
-      return new SignedOut(`Your company does not let mail programs in ${where}.`, 'Ask the person who runs your company’s mail to allow IMAP and SMTP for you.');
-    }
+    const company = new SignedOut(`Your company does not let mail programs in ${where}.`, 'Ask the person who runs your company’s mail to allow IMAP and SMTP for you.');
+    if (/disabled for your domain|CONTACTADMIN|SmtpClientAuthentication is disabled|5\.7\.139|blocked by (your )?(admin|organi[sz]ation)/i.test(text)) return company;
     if (/not enabled for IMAP|enable IMAP|IMAP (access )?is (disabled|not enabled|turned off)|IMAP use/i.test(text)) {
       return new SignedOut('IMAP is switched off for this mailbox.', 'Switch IMAP on in the settings of your mail provider, then sign in again.');
     }
+    if (/contact your (domain )?admin/i.test(text)) return company;
     if (/application-specific password|app(lication)?[- ]?(specific )?password|5\.7\.9\b/i.test(text)) {
       return new SignedOut('Your mail provider wants an app password here, not your usual one.', 'Make an app password on the site of your mail provider and sign in with it.');
     }

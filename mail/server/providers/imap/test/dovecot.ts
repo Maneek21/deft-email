@@ -203,6 +203,17 @@ export const dovecot = (name: string, less: string[]) => describe.skipIf(!realSe
     await same();
   });
 
+  it('does not delete a folder into which mail has just come', async () => {
+    const { ref: folder } = await provider.makeLabel('Fresh', never), first = await refOf(await put('Fresh'));
+    // The folder is open on our line now, and what the server says about it can be old.
+    await provider.get([first], never);
+    await on('Fresh', async () => other.messageDelete('1:*', { uid: true }));
+    await provider.get([first], never);
+    await put('Fresh');
+    expect(await provider.dropLabel(folder, never)).toEqual({ ok: false, text: 'There is 1 message in this folder. Move it first.' });
+    await same();
+  });
+
   it('searches on the server', async () => {
     const id = nextId();
     await other.append('Archive', mime(id, { subject: 'Die Rechnung für März', body: 'Zwei blaue Fahrräder' }), ['\\Seen'], new Date('2026-03-05T12:00:00Z'));

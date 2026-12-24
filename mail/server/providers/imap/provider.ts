@@ -4,9 +4,9 @@ import type { Change, ChangeResult, FrozenMail, MailProvider, Ref, RemoteChange,
 import { SignedOut, SlowDown } from '../provider.ts';
 import { isGmail, readBoxes, readRef, refOf, stateOf, type Boxes } from './boxes.ts';
 import { Lost, looksUntouched, pointNow, readState, scan, sets, Told, untouched, writeState, type Points } from './changes.ts';
-import { dropDraft, fileCopy, findSent, saveDraft, type Wanted } from './copies.ts';
+import { dateOf, dropDraft, fileCopy, findSent, saveDraft, type Wanted } from './copies.ts';
 import { Fill, ifThere } from './fill.ts';
-import { Lines, openBox, Shut, sure } from './lines.ts';
+import { Lines, openBox, Shut } from './lines.ts';
 import { entire, find, load, LOOK } from './load.ts';
 import type { Net, Server } from './net.ts';
 import { search } from './search.ts';
@@ -207,7 +207,17 @@ export class ImapProvider implements MailProvider {
   /** Not there when the provider files the copy itself. */
   get fileCopy(): ((mail: FrozenMail, signal: AbortSignal) => Promise<Ref>) | undefined {
     if (this.filesSent) return undefined;
-    return (mail, signal) => this.#lines.use('front', signal, async (line) => fileCopy(line, await readBoxes(line), mail, this.#is.filesSent === 'maybe' ? this.#is.times?.late ?? 4000 : 0), false);
+    return async (mail, signal) => {
+      // The provider may be putting it there itself. We look a few times first, and the line is free in between.
+      const end = this.#is.filesSent === 'maybe' ? Date.now() + (this.#is.times?.late ?? 4000) : 0;
+      while (Date.now() < end) {
+        const there = await this.findSent(mail, dateOf(mail), signal);
+        if (there.is === 'found') return there.ref;
+        await pause(1000, signal);
+        signal.throwIfAborted();
+      }
+      return this.#lines.use('front', signal, async (line) => fileCopy(line, await readBoxes(line), mail), false);
+    };
   }
   findSent(what: Wanted, since: number, signal: AbortSignal) { return this.#lines.use('front', signal, async (line) => findSent(line, await readBoxes(line), what, since)); }
   saveDraft(before: Ref | null, mime: Uint8Array, signal: AbortSignal): Promise<Ref> { return this.#lines.use('front', signal, async (line) => saveDraft(line, await readBoxes(line), before, mime), false); }
@@ -242,7 +252,8 @@ export class ImapProvider implements MailProvider {
       if (there.role !== 'folder') return { ok: false, text: 'This folder belongs to the mailbox and cannot be deleted.' };
       // On Gmail a label holds nothing: the mail stays where it is.
       if (!boxes.gmail) {
-        const { messages = 0 } = sure(line, await line.status(ref, { messages: true }));
+        // Opened anew: a count of a folder that is open already can be old, and mail that has just come would be lost.
+        const { exists: messages } = await openBox(line, ref, { fresh: true });
         if (messages) return { ok: false, text: `There ${messages === 1 ? 'is 1 message' : `are ${messages} messages`} in this folder. Move ${messages === 1 ? 'it' : 'them'} first.` };
         if (boxes.list.some((one) => one !== there && one.name.startsWith(`${there.name}/`))) return { ok: false, text: 'There are folders in this folder. Delete them first.' };
       }
