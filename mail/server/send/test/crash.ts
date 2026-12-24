@@ -36,7 +36,7 @@ export type Result = {
   doubles: number; wrong: string[]; unsureWithoutFault: string[]; mostUnsurePerKill: number;
   unsure: { byKill: number; byLine: number }; found: number; faults: Record<string, number>; did: Record<string, number>;
 };
-export type Options = { operations: number; seed: number; /** How many people write at once. */ people?: number; /** The mean time between two kills. */ pause?: number; /** Nothing new is begun after this. */ seconds?: number; filesSent?: boolean; say?: (line: string) => void };
+export type Options = { operations: number; seed: number; /** How many people write at once. */ people?: number; /** The mean time between two kills. */ pause?: number; /** Nothing new is begun after this, when enough has happened. On a busy machine it goes on a little, up to twice as long. */ seconds?: number; filesSent?: boolean; say?: (line: string) => void };
 
 export async function run({ operations, seed, people = 24, pause = 1200, seconds = Infinity, filesSent = seed % 2 === 0, say = () => {} }: Options): Promise<Result> {
   const chance = dice(seed), place = folder(), backups = join(place.path, 'backups'), zero = Date.now(), began = performance.now(), now = () => Math.round(zero + (Date.now() - zero) * SPEED);
@@ -250,7 +250,8 @@ export async function run({ operations, seed, people = 24, pause = 1200, seconds
   await birth();
 
   let next = 0, ended = 0;
-  const more = () => next < operations && performance.now() - began < seconds * 1000;
+  const enough = () => ended > 60 && result.kills > 7 && Object.values(outside.faults).reduce((sum, times) => sum + times) > 10;
+  const more = () => { const spent = (performance.now() - began) / 1000; return next < operations && (spent < seconds || (spent < seconds * 2 && !enough())); };
   const writers = Promise.all(Array.from({ length: people }, async () => { while (more()) { await life(++next); if (++ended % 250 === 0) say(`${ended} of ${operations}, ${result.kills} kills, ${result.restores} restores, ${Math.round((performance.now() - began) / 1000)} s`); } })).then(async () => {
     // A restore brings back questions about mail that was over. The person answers those too.
     for (;;) {

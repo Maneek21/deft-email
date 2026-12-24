@@ -197,6 +197,20 @@ describe('a mail that can not leave yet', () => {
     await it.state(id, 'accepted');
     await stream.stop();
   });
+  test('asked to slow down, the next mail of the same mailbox waits too', async () => {
+    it = await start();
+    const [first, second] = [(await it.send(await it.draft())).body, (await it.send(await it.draft())).body], provider = it.one.deps.providers.of(it.mailbox), real = provider.send.bind(provider);
+    let asked = 0;
+    provider.send = async () => { asked++; throw new SlowDown(60_000); };
+    it.go();
+    await it.state(first.id, 'queued');
+    await quiet();
+    expect([asked, it.row(second.id).state]).toEqual([1, 'held']);
+    provider.send = real;
+    it.go(61_000);
+    await it.state(first.id, 'accepted'); await it.state(second.id, 'accepted');
+    expect(went().length).toBe(2);
+  });
   test('after a whole day it is a draft again', async () => {
     it = await start();
     const draft = await it.draft(), { id } = (await it.send(draft)).body;

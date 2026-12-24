@@ -155,6 +155,9 @@ async function takeIn(deps: Deps, provider: MailProvider, copy: Copy): Promise<v
   const mark = looksLike(raw), row = draftRow(deps, copy.draft), person = row && deps.auth.person(row.person);
   if (mark === copy.mark || !row || row.sent_at !== null || !person) return;
   const who: Who = { is: 'person', person, session: '' }, read = readMail(raw), old = bodyOf(row);
+  // Longer than a draft may be. Then ours stays as it is, and nothing is written over theirs.
+  if (read.html.length + (read.quoted?.length ?? 0) > 1_900_000) throw new Error('too long for a draft');
+  const from = deps.store.mailbox(row.mailbox)?.sendAs.find((one) => one.email.toLowerCase() === read.from.email.toLowerCase())?.email ?? old.from;
   // Files that are the same stay ours. New ones are kept like any other file, and the words that show them point to ours.
   const left = [...old.files], ours = new Map<string, Draft['files'][number]>();
   for (const file of read.files) {
@@ -164,7 +167,7 @@ async function takeIn(deps: Deps, provider: MailProvider, copy: Copy): Promise<v
   const point = (html: string) => html.replace(/mail-file:([\w.-]+)/g, (all, id: string) => (ours.has(id) ? `mail-file:${ours.get(id)!.id}` : all));
   const words = () => ({ html: `${point(read.html)}${old.mode === 'new' && read.quoted === null ? '' : `<div class="${QUOTE_CLASS}">${point(read.quoted ?? '')}</div>`}` });
   // The signature and the older mail are in its words by now.
-  const { draft, also } = saveDraft(deps, who, copy.draft, { revision: copy.revision, to: read.to, cc: read.cc, bcc: read.bcc, subject: read.subject, signature: false, ...words(), files: [...ours.values()].filter((one) => !read.files.includes(one)) }, true);
+  const { draft, also } = saveDraft(deps, who, copy.draft, { revision: copy.revision, from, to: read.to, cc: read.cc, bcc: read.bcc, subject: read.subject, signature: false, ...words(), files: [...ours.values()].filter((one) => !read.files.includes(one)) }, true);
   let now = also ?? draft;
   const fresh = read.files.filter((file) => ours.get(file.id) === file);
   for (const file of fresh) {

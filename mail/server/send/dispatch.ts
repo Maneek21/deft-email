@@ -140,7 +140,10 @@ function write(deps: Deps, id: string, provider: MailProvider, result: SendResul
   if (result.is === 'nothing-went') {
     if (result.code === 'too-big') db.prepare('INSERT INTO too_big VALUES (?, ?) ON CONFLICT DO UPDATE SET bytes = min(bytes, excluded.bytes)').run(mailbox, size);
     if (!result.later) return refuse(deps, id, result.text, result.fix, ['sending']);
-    db.prepare("UPDATE outgoing SET state = 'queued', next_at = ?, text = ?, fix = ? WHERE id = ? AND state = 'sending'").run(now() + Math.max(waitMs, Math.min(10 * MINUTE, 5 * SECOND * 2 ** Math.min(tries, 10))), result.text, result.fix, id);
+    const next = now() + Math.max(waitMs, Math.min(10 * MINUTE, 5 * SECOND * 2 ** Math.min(tries, 10)));
+    db.prepare("UPDATE outgoing SET state = 'queued', next_at = ?, text = ?, fix = ? WHERE id = ? AND state = 'sending'").run(next, result.text, result.fix, id);
+    // Who is asked to wait does not knock with the next mail at once.
+    if (result.code === 'slow-down') db.prepare(`UPDATE outgoing SET next_at = @next WHERE mailbox = @mailbox AND closed_at IS NULL AND state IN ('held', 'scheduled', 'queued') AND ${WHEN} < @next`).run({ next, mailbox });
     return tellOutgoing(deps, id);
   }
   // Somebody the provider said nothing about is not known either.
