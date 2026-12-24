@@ -56,7 +56,12 @@ export async function journey({ one, page, browser, outside, look = async () => 
   await expect(row(other, 'A mail for Hanne')).toBeVisible();
 
   // Open a mail.
-  if (!phone) { await row(page, SUBJECT).hover(); await look('3-row-under-the-pointer', page); }
+  if (!phone) {
+    await row(page, SUBJECT).hover();
+    // The buttons lie on nothing: neither on the date nor on the words.
+    expect(await row(page, SUBJECT).evaluate((one) => { const from = one.querySelector('.row-actions')!.getBoundingClientRect().left; return [...one.querySelectorAll('.row-1 > *, .row-2 > *')].filter((part) => part.getBoundingClientRect().right > from).map((part) => part.textContent); })).toEqual([]);
+    await look('3-row-under-the-pointer', page);
+  }
   await row(page, SUBJECT).locator('[data-main]').click();
   await expect(frames(page).last().contentFrame().getByText('The grey one comes out a little warm.')).toBeVisible();
   await look('4-open', page);
@@ -106,6 +111,7 @@ export async function journey({ one, page, browser, outside, look = async () => 
   await until(async () => String(await outside.places(sent)) === 'sent', 'there is not one copy in Sent');
   await until(() => one.store.db.prepare("SELECT state || ' ' || copy FROM outgoing WHERE message_id = ?").pluck().get(`<${sent}>`) === 'accepted filed', 'the copy was not noted');
   await expect(page.locator('.message')).toHaveCount(2);
+  if (!phone) await expect(page.locator('.rail')).toContainText('bea@lanternbooks.example');
   await look('9-sent', page);
   await toList(page);
   await goTo(page, 'Sent');

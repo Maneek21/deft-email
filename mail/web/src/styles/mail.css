@@ -58,7 +58,10 @@
 .row-check input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent-fill); cursor: pointer; }
 .row:hover .row-check, .row-check:focus-within, .row[data-choosing] .row-check { opacity: 1; } .row:hover .row-slide::before { opacity: 0; }
 .row-actions { position: absolute; top: 50%; right: 6px; display: none; gap: 0; transform: translateY(-50%); padding: 2px; border-radius: 999px; background: var(--surface-container); box-shadow: 0 0 0 1px var(--ghost-border), var(--shadow-card); } .row-actions .icon-button { width: 28px; height: 28px; }
-@media (hover: hover) { .row:hover .row-actions { display: flex; } }
+/* What the buttons would lie on makes room: the date, the marks and the labels go, and the words end before them. */
+@media (hover: hover) { .row:hover .row-actions { display: flex; } .row:has(.row-actions):hover { .row-main { padding-right: 104px; } :is(time, .row-star, .row-clip, .row-labels, .row-box, .row-draft, .due) { display: none; } } }
+/* A finger leaves its mark behind on what it touched last. */
+@media (hover: none) { .icon-button:hover:not(:active, [aria-pressed="true"], [aria-expanded="true"]), .group-head:hover:not(:active), .row:not([data-current="true"], [data-chosen="true"]):hover .row-main:not(:active), .btn.ghost:hover:not(:active) { background: none; color: var(--on-surface-variant); } }
 .row-under { position: absolute; inset: 1px 6px; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; border-radius: var(--radius-md); font-size: 13px; font-weight: 600; visibility: hidden; } .row-under span { display: inline-flex; align-items: center; gap: 8px; visibility: hidden; }
 .row[data-swipe="right"] .row-under { visibility: visible; background: var(--surface-container-high); } .row[data-swipe="right"] .row-under span:first-child, .row[data-swipe="left"] .row-under span:last-child { visibility: visible; } .row[data-swipe="left"] .row-under { visibility: visible; background: var(--surface-container-high); } .row[data-swipe="right"][data-far="true"] .row-under { background: var(--status-done-bg); color: var(--status-done-fg); } .row[data-swipe="left"][data-far="true"] .row-under { background: var(--status-review-bg); color: var(--status-review-fg); }
 .row:is([data-swipe="right"], [data-swipe="left"]) .row-slide { background: var(--surface); }

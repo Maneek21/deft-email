@@ -24,6 +24,7 @@ for (const [theme, look] of Object.entries(looks)) for (const style of process.e
   test(`sign in, read, archive, undo, reply, take back, send, and mail that comes by itself: ${style}${process.env.PICTURES ? `, ${theme}` : ''}`, async ({ page, browser, site, quiet }, info) => {
     test.setTimeout(60_000);
     await page.emulateMedia({ colorScheme: theme as 'light' });
+    if (process.env.PICTURES && !isPhone(page)) await page.setViewportSize({ width: 1440, height: 900 });
     const port = 5400 + info.parallelIndex;
     one = await rig({ page: site, config: { port, url: `http://localhost:${port}` } });
     for (const person of ['u_maya', 'u_hanne']) await one.signIn(person);

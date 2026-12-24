@@ -44,6 +44,8 @@ export class Mail {
   readonly notes = new Map<string, Note[]>();
   readonly links = new Map<string, DeftLink[]>();
   readonly panels = new Map<string, PersonPanel>();
+  /** Threads for which Deft could not say who this is. */
+  readonly unknown = new Set<string>();
   /** Who is writing an answer, by thread. */
   readonly writers = new Map<string, Set<string>>();
   /** Threads with mail that came in and was not looked at yet. */
@@ -216,7 +218,7 @@ export class Mail {
     this.stream?.stop(); this.stream = null;
     clearTimeout(this.retry); clearTimeout(this.recount);
     this.book.clear(); this.drafts.clear();
-    for (const one of [this.threads, this.missing, this.outgoing, this.notes, this.links, this.panels, this.writers, this.defty, this.arrived, this.befores, this.answers]) one.clear();
+    for (const one of [this.threads, this.missing, this.outgoing, this.notes, this.links, this.panels, this.unknown, this.writers, this.defty, this.arrived, this.befores, this.answers]) one.clear();
     this.loading.clear();
     this.waiting = []; this.me = null; this.deft = null; this.event = null; this.current = null; this.running = false; this.tries = 0; this.tooOld = false;
   }
@@ -526,7 +528,7 @@ export class Mail {
   async beside(id: string) {
     const life = this.life, quiet = async <T>(ask: Promise<T>, take: (one: T) => void) => { try { const one = await ask; if (life === this.life) { take(one); this.changed(); } } catch { /* shown as not known */ } };
     await Promise.all([
-      quiet(this.call('panel', { at: { id } }), (one) => this.panels.set(id, one)),
+      quiet(this.call('panel', { at: { id } }).then((one) => { this.unknown.delete(id); return one; }, (error: unknown) => { if (life === this.life && error instanceof Trouble && !error.silent && !this.unknown.has(id)) { this.unknown.add(id); this.changed(); } throw error; }), (one) => this.panels.set(id, one)),
       quiet(this.call('notes', { at: { id } }), ({ notes }) => this.notes.set(id, notes)),
       quiet(this.call('links', { at: { id } }), ({ links }) => this.links.set(id, links)),
     ]);

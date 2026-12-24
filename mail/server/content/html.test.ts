@@ -66,6 +66,13 @@ test('the second cleaner, the one a page has, finds nothing left to take out, an
   }
 });
 
+test('the empty lines over a folded quote go with it, and only those', () => {
+  const read = (html: string) => readMail(Buffer.from(`From: x@a.example\r\nContent-Type: text/html; charset=utf-8\r\n\r\n${html}`)), old = '<div class="gmail_quote"><div>On 3 March 2026, Pat wrote:</div><blockquote>Old words</blockquote></div>';
+  expect(read(`<p>Yes.<br><br>Maya</p><br><div><br></div>${old}`)).toMatchObject({ html: '<div><p>Yes.<br><br>Maya</p></div>', quoted: expect.stringContaining('Old words') });
+  expect(read(`<div>Yes.<br>&nbsp;<br></div>${old}`).html).toBe('<div><div>Yes.</div></div>');
+  expect(read('<p>Yes.</p><br>').html).toBe('<div><p>Yes.</p><br></div>');
+});
+
 test('a mail takes the look of the page when it brings none of its own', () => {
   const said = (html: string) => coloursOf(clean(html));
   // Black is what a program writes when nobody chose a colour, and our own note behind a link says nothing about the mail.

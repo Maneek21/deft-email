@@ -94,7 +94,9 @@ export function partHtml(root: El, subject = ''): Parted<El> {
   if (!found || found === 'forward') return whole;
   if (found.how === 'end') {
     if (isForward(subject) || !seen(root, found.first, 'before')) return whole;
-    return { fresh: root, quoted: cutFrom(root, found.at, found.first) };
+    const quoted = cutFrom(root, found.at, found.first);
+    withoutEmptyEnd(root);
+    return { fresh: root, quoted };
   }
   const last = found.nodes.at(-1)!;
   const [before, behind] = [seen(root, found.first, 'before'), seen(root, last, 'behind')];
@@ -104,8 +106,17 @@ export function partHtml(root: El, subject = ''): Parted<El> {
   const quoted = new El('body', { ...root.attrs });
   found.at.kids = found.at.kids.filter((kid) => !found.nodes.includes(kid));
   for (const node of found.nodes) quoted.add(node);
+  if (!behind) withoutEmptyEnd(root);
   return { fresh: root, quoted };
 }
+/** The empty lines that stood between the words and the older mail say nothing any more. */
+function withoutEmptyEnd(el: El): void {
+  const blank = (kid: El | string): boolean => typeof kid === 'string' ? !kid.trim() : kid.tag === 'br' || (LINES.has(kid.tag) && kid.kids.every(blank));
+  while (el.kids.length && blank(el.kids.at(-1)!)) el.kids.pop();
+  const last = el.kids.at(-1);
+  if (last && typeof last !== 'string' && LINES.has(last.tag)) withoutEmptyEnd(last);
+}
+const LINES = new Set(['div', 'p', 'span']);
 
 function find(root: El): Found {
   // Looking at the lines after a "From:" costs time. Real older mail stands behind one of the first.

@@ -16,7 +16,7 @@ function useCounts(): Partial<Record<Where, number>> {
   const ready = useMail((m) => m.phase === 'in');
   useEffect(() => { if (ready) mail.count([{ where: 'inbox', ...(box ? { mailbox: box } : {}), group: 'needs' }, { where: 'snoozed', ...(box ? { mailbox: box } : {}) }]); }, [ready, box]);
   const needs = useMail((m) => m.book.total({ where: 'inbox', ...(box ? { mailbox: box } : {}), group: 'needs' }).count), snoozed = useMail((m) => m.book.total({ where: 'snoozed', ...(box ? { mailbox: box } : {}) }).count);
-  const drafts = useMail((m) => m.drafts.list().filter((one) => !box || one.body.mailbox === box).length), scheduled = useMail((m) => outgoing(m, box ?? null).length);
+  const drafts = useMail((m) => m.drafts.list().filter((one) => !box || one.body.mailbox === box).length), scheduled = useMail((m) => outgoing(m, box ?? null).filter((one) => one.state !== 'held' && one.state !== 'sending').length);
   return { inbox: needs, snoozed, drafts, scheduled };
 }
 /** The letter of a mailbox, in a tint of its own. */

@@ -14,19 +14,21 @@ function Section({ title, links, children }: { title: string; links: DeftLink[];
 }
 /** What Deft already knows, beside the mail: who this is, the work, the files, and what colleagues say among themselves. */
 export function Rail() {
-  const id = useApp((s) => s.current)!, panel = useMail((m) => m.panels.get(id)), made = useMail((m) => m.links.get(id)), up = useMail((m) => m.line.up);
+  const id = useApp((s) => s.current)!, panel = useMail((m) => m.panels.get(id)), made = useMail((m) => m.links.get(id)), unknown = useMail((m) => m.unknown.has(id)), row = useMail((m) => m.book.row(id)), up = useMail((m) => m.line.up);
   // Passing through with J does not ask for each one.
   useEffect(() => { const timer = setTimeout(() => void mail.beside(id), mail.panels.has(id) ? 600 : 160); return () => clearTimeout(timer); }, [id]);
   const both = (kind: DeftLink['kind'], known: DeftLink[] = []) => { const mine = (made ?? []).filter((one) => one.kind === kind), ids = new Set(mine.map((one) => one.id)); return [...mine, ...known.filter((one) => !ids.has(one.id))].slice(0, 6); };
   const tasks = both('task', panel?.tasks);
+  // Without Deft's answer the mail itself says who it is from.
+  const them = panel?.address ?? (unknown ? row?.people.findLast((one) => !one.me) : undefined);
   return <div className="rail-inside">
-    <section aria-label="Contact">{panel ? <>
-      <div className="rail-person"><Avatar who={panel.address} size={40} /><div className="grow"><h3 className="ellipsis">{nameOf(panel.address)}</h3><p className="quiet ellipsis" title={panel.address.email}>{panel.address.email}</p></div></div>
-      <p className="rail-about">{panel.team ? 'Works with you in Deft. ' : ''}{panel.count === 0 ? 'Has not written to you yet.' : `${many(panel.count, 'message')} from them${panel.firstAt ? `${panel.count === 1 ? ', in' : ', the first in'} ${monthName(panel.firstAt)}` : ''}.`}</p>
+    <section aria-label="Contact">{them ? <>
+      <div className="rail-person"><Avatar who={them} size={40} /><div className="grow"><h3 className="ellipsis">{nameOf(them)}</h3><p className="quiet ellipsis" title={them.email}>{them.email}</p></div></div>
+      {panel && <p className="rail-about">{panel.team ? 'Works with you in Deft. ' : ''}{panel.count === 0 ? 'Has not written to you yet.' : `${many(panel.count, 'message')} from them${panel.firstAt ? `${panel.count === 1 ? ', in' : ', the first in'} ${monthName(panel.firstAt)}` : ''}.`}</p>}
     </> : <div className="rail-wait" aria-hidden={up || undefined}>{up ? <><span className="skeleton" style={{ width: '60%' }} /><span className="skeleton" style={{ width: '80%' }} /></> : <p className="quiet">Details show when you are back online.</p>}</div>}</section>
     <section aria-label="Tasks">
       <div className="rail-title"><h3>Tasks</h3><IconButton icon={Plus} size={14} label="Make a task" keys="T" onClick={() => set({ overlay: { kind: 'task', id } })} /></div>
-      {tasks.length ? <ul>{tasks.map((one) => { const Icon = mark(one.status), done = /done|closed|complete/i.test(one.status ?? ''); return <li key={one.id}><a className="rail-row" href={one.url} {...linkTarget} title={`${one.status ?? 'Task'}. Seen by: ${one.seenBy}`}><Icon size={14} aria-hidden="true" /><span className="sr-only">{one.status}. </span><span className="grow ellipsis">{one.title}</span>{one.due !== null && <span className="quiet small-text" data-late={(dayDiff(one.due) <= 0 && !done) || undefined}>{dueWord(one.due)}</span>}{one.who && <Avatar who={mail.deft?.people.find((x) => x.name === one.who) ?? { name: one.who, email: '' }} size={20} label />}</a></li>; })}</ul> : panel ? <p className="rail-none">None yet.</p> : up && <div className="rail-wait" aria-hidden="true"><span className="skeleton" style={{ width: '70%' }} /></div>}
+      {tasks.length ? <ul>{tasks.map((one) => { const Icon = mark(one.status), done = /done|closed|complete/i.test(one.status ?? ''); return <li key={one.id}><a className="rail-row" href={one.url} {...linkTarget} title={`${one.status ?? 'Task'}. Seen by: ${one.seenBy}`}><Icon size={14} aria-hidden="true" /><span className="sr-only">{one.status}. </span><span className="grow ellipsis">{one.title}</span>{one.due !== null && <span className="quiet small-text" data-late={(dayDiff(one.due) <= 0 && !done) || undefined}>{dueWord(one.due)}</span>}{one.who && <Avatar who={mail.deft?.people.find((x) => x.name === one.who) ?? { name: one.who, email: '' }} size={20} label />}</a></li>; })}</ul> : panel || unknown ? <p className="rail-none">{panel ? 'None yet.' : 'Not known right now.'}</p> : up && <div className="rail-wait" aria-hidden="true"><span className="skeleton" style={{ width: '70%' }} /></div>}
     </section>
     <Section title="Knowledge" links={both('page', panel?.pages)}>{(one) => <><BookOpen size={14} strokeWidth={1.5} aria-hidden="true" /><span className="grow ellipsis">{one.title}</span></>}</Section>
     <Section title="Files" links={both('file', panel?.files)}>{(one) => <><KindIcon kind={fileKind('', one.title)} size={14} /><span className="grow ellipsis">{one.title}</span><span className="quiet small-text">{when(one.at)}</span></>}</Section>
