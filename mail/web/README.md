@@ -66,7 +66,8 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 
 ![The inbox in three groups](docs/inbox.webp)
 ![A thread, dark, with what Deft knows beside it](docs/thread-dark.webp)
+![An answer with a list and a file](docs/writing.webp)
 
-More in [docs/](docs/): an [invitation](docs/invitation.webp), a [mail with looks of its own](docs/mail-with-looks.webp), [many chosen](docs/chosen.webp), the [keyboard map](docs/keys.webp), the [wide menu](docs/menu-wide.webp), [offline](docs/offline.webp), the [end of a session](docs/session-ended.webp), and on a phone the [inbox](docs/phone-inbox.webp), a [thread](docs/phone-thread-dark.webp) and the [places](docs/phone-places.webp). All people and mail in them are made up.
+More in [docs/](docs/): [search](docs/search.webp), [connecting a mailbox](docs/connect.webp), the [settings](docs/settings-dark.webp), an [invitation](docs/invitation.webp), a [mail with looks of its own](docs/mail-with-looks.webp), [many chosen](docs/chosen.webp), the [keyboard map](docs/keys.webp), the [wide menu](docs/menu-wide.webp), [offline](docs/offline.webp), the [end of a session](docs/session-ended.webp), and on a phone the [inbox](docs/phone-inbox.webp), a [thread](docs/phone-thread-dark.webp), the [editor](docs/phone-writing.webp) and the [places](docs/phone-places.webp). All people and mail in them are made up.
 
-The design is the clickable prototype on the branch `claude/email-screens`. Colours, pictures of the made-up colleagues and the logo come from [Deft](https://github.com/Maneek21/Deft), AGPL-3.0-only. Fonts: Instrument Sans, Literata and JetBrains Mono, SIL Open Font License 1.1. Icons: Lucide, ISC. DOMPurify: Apache-2.0 or MPL-2.0. React: MIT.
+The design is the clickable prototype on the branch `claude/email-screens`. Colours, pictures of the made-up colleagues and the logo come from [Deft](https://github.com/Maneek21/Deft), AGPL-3.0-only. Fonts: Instrument Sans, Literata and JetBrains Mono, SIL Open Font License 1.1. Icons: Lucide, ISC. DOMPurify: Apache-2.0 or MPL-2.0. React and Squire: MIT.
