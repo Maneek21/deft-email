@@ -21,7 +21,7 @@ const kept = (page: Page) => page.evaluate(async () => ({ copies: (await indexed
 test('signs in through Deft and is still there after a reload', async ({ page }) => {
   await signIn(page);
   expect(page.url()).toBe(`${one.config.url}/`);
-  expect(await kept(page)).toEqual({ copies: 1, session: 1 });
+  await expect.poll(() => kept(page)).toEqual({ copies: 1, session: 1 });
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Bring in your mail' })).toBeVisible();
 });
@@ -44,6 +44,6 @@ test('signing out by hand ends the session on the server too', async ({ page }) 
   await page.getByRole('menuitem', { name: 'Sign out' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'You are signed out' })).toBeVisible();
-  expect(await kept(page)).toEqual({ copies: 0, session: 0 });
+  await expect.poll(() => kept(page)).toEqual({ copies: 0, session: 0 });
   expect((await one.page(session).ask('me')).status).toBe(401);
 });

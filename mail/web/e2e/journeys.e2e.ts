@@ -126,7 +126,7 @@ test('signing out by hand warns about what has not gone out, then leaves nothing
   await expect(page.getByRole('dialog').getByRole('alert')).toContainText('There is 1 change that has not gone out.');
   await page.getByRole('button', { name: 'Sign out and lose it' }).click();
   await expect(page.getByRole('heading', { name: 'You are signed out' })).toBeVisible();
-  expect(await page.evaluate(async () => (await indexedDB.databases()).length)).toBe(0);
+  await expect.poll(() => page.evaluate(async () => (await indexedDB.databases()).length)).toBe(0);
   expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key !== 'deft-email:look'))).toEqual([]);
 });
 
@@ -267,6 +267,7 @@ test('everything can be reached and used with the keyboard alone', async ({ page
   await open(page);
   await page.keyboard.press('j');
   await page.keyboard.press('Enter');
+  await expect(page.locator('.rail').getByText('messages from them')).toBeVisible();
   const seen = new Set<string>();
   for (let i = 0; i < 60; i++) {
     await page.keyboard.press('Tab');
