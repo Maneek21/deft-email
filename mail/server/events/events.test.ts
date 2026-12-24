@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest';
 import { newMail } from '../../test/help/store.ts';
 import { Page, rig, type Rig } from '../../test/help/server.ts';
 import { Event } from '../../shared/events.ts';
-import { KEPT } from './index.ts';
+import { HEARTBEAT, KEPT } from './index.ts';
 
 let one: Rig, maya: Page, jonas: Page, mailbox: string, from: number;
 beforeEach(async () => {
@@ -118,4 +118,16 @@ test('the stream ends with the session and leaves nothing behind', async () => {
   expect(one.deps.inside.listenerCount('said')).toBe(1);
   await other.stop();
   await expect.poll(() => one.deps.inside.listenerCount('said')).toBe(0);
+});
+
+test('a quiet stream shows that it is alive', async () => {
+  const usual = HEARTBEAT.ms;
+  HEARTBEAT.ms = 40;
+  const answer = await fetch(`${maya.base}/api/events?after=${from}`, { headers: { Authorization: `Bearer ${maya.session}` } }), reader = answer.body!.pipeThrough(new TextDecoderStream()).getReader();
+  let text = '';
+  while (text.split('still here').length < 3) text += (await reader.read()).value;
+  HEARTBEAT.ms = usual;
+  await reader.cancel();
+  expect(answer.headers.get('content-type')).toBe('text/event-stream');
+  expect(text.replace(/: (hello|still here)\n\n/g, '')).toBe('');
 });
