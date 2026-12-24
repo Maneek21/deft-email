@@ -275,6 +275,8 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
   type Answered = 'yes' | 'away' | 'wrong address';
   const asking = new Map<string, Promise<Answered>>();
   let away = -Infinity, wrong = false;
+  /** A silence that lies in the future is one from before the clock was set back. */
+  const quiet = () => { const since = now() - away; return since >= 0 && since < QUIET; };
   /** Asks Deft, and brings the role along: it is never older than the yes. */
   const ask = (person: PersonRow): Promise<Answered> => {
     const running = asking.get(person.id);
@@ -331,12 +333,12 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
     // A yes from the future comes from a clock that was set back. It counts for nothing.
     const age = person.checkedAt === null || person.checkedAt > now() ? Infinity : now() - person.checkedAt;
     if (need !== 'send' && age < BELIEVED) {
-      if (age > ASK_EARLY && now() - away > QUIET) ask(person).catch(() => {});
+      if (age > ASK_EARLY && !quiet()) ask(person).catch(() => {});
       return;
     }
     // An answer that is already on its way may have been given before the person was removed. It is waited for, and then they may be out already.
     if (need === 'send') { await asking.get(id)?.catch(() => {}); person = standing(); }
-    const answer = need !== 'send' && now() - away < QUIET ? 'away' : await ask(person);
+    const answer = need !== 'send' && quiet() ? 'away' : await ask(person);
     if (answer === 'yes') return;
     if (need === 'read' && age < WITHOUT_DEFT) return;
     throw answer === 'away' ? new DeftAway(false) : new WrongAddress();
@@ -467,17 +469,18 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
       const kind: GrantKind = TOOLS[tool];
       if (!kind) throw new Error('this tool is not on the list');
       await check(person, 'work');
+      const had = grantGet.get(person, kind)?.id;
       try {
         const answer = await withToken(person, kind, (access) => deft.call(access, tool, args));
         // Deft lists at most 200 people. Somebody found by their name is known from then on.
         if (tool === 'member_list') { const { workspace, workspaceName } = byId.get(person)!; for (const one of answer as Told[]) save({ id: workspace, name: workspaceName }, one, now()); }
         return answer;
       } catch (error) {
-        if (error instanceof DeftSaysNo && error.answered === 403) {
-          if (kind !== 'basic' && error.why === 'insufficient_scope') { lose(person, kind, grantGet.get(person, kind)?.id ?? ''); throw needs(kind); }
-          // Perhaps the person was removed a moment ago. This asks, and ends everything if it is so.
-          await check(person, 'send');
-        }
+        const no = error instanceof DeftSaysNo && (error.answered === 401 || error.answered === 403), gone = kind !== 'basic' && had !== undefined && grantGet.get(person, kind) === undefined;
+        // Perhaps the person was removed a moment ago. This asks, and ends everything if it is so.
+        if (no || gone) await check(person, 'send');
+        // They are in, so it is only this grant that is dead. It is forgotten, and asked for again.
+        if (no && kind !== 'basic') { lose(person, kind, had ?? ''); throw needs(kind); }
         throw error;
       }
     },

@@ -57,10 +57,10 @@ export function createDeft(config: Config, now: () => number) {
       const codes = causes(error);
       throw new DeftAway(!(codes.length > 0 && codes.every((code) => NOT_SENT.has(code))));
     }
+    // Too many questions: this one was turned away at the door, whoever stands there and whatever they say.
+    if (answer.status === 429) throw new DeftAway(false);
     let body: unknown;
     try { body = await answer.json(); } catch { throw new DeftAway(true); }
-    // Too many questions: this one was turned away at the door.
-    if (answer.status === 429) throw new DeftAway(false);
     if (answer.status >= 500) throw new DeftAway(true);
     return { status: answer.status, body: typeof body === 'object' && body !== null ? body as Record<string, unknown> : {} };
   };

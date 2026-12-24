@@ -501,6 +501,20 @@ describe('Deft can not be reached', () => {
     one.clock.ahead += MINUTE;
     expect((await maya.ask('me')).status).toBe(200);
   });
+  test('asked too often: Deft did nothing, also when the words come from something before it', async () => {
+    await one.signIn('u_maya');
+    Object.assign(one.deft.behaviour, { status: 429, plainWords: true });
+    await expect(one.deps.auth.call(one.person('u_maya'), 'task_create', { title: 'x' })).rejects.toMatchObject({ code: 'deft-away', sent: false });
+  });
+  test('a clock that is set back does not make it look away', async () => {
+    await one.signIn('u_maya');
+    await one.deft.unreachable();
+    one.clock.ahead += 6 * MINUTE;
+    expect(await code(one.deps.auth.check(one.person('u_maya'), 'work'))).toBe('deft-away');
+    await one.deft.reachable();
+    one.clock.ahead -= 2 * HOUR;
+    expect(await code(one.deps.auth.check(one.person('u_maya'), 'work'))).toBe('fine');
+  });
   test('a Deft that answers with an error is not a "no"', async () => {
     const maya = await one.signIn('u_maya');
     for (const status of [503, 429] as const) {
@@ -538,6 +552,26 @@ describe('the tools of Deft', () => {
     await expect(auth.upload({ ...ticket, upload_url: 'https://evil.example/api/mcp-drive-upload/1' }, new Uint8Array([1]))).rejects.toThrow('not one of this Deft');
     expect(await code(auth.call(person, 'calendar_event_create', {}))).toBe('needs-events');
     expect(await code(one.page().ask('signInStart', { in: { way: 'page', browser: maya.browser, alsoFor: 'events' } }).then(({ body }) => { throw body.error; }))).toBe('sign-in');
+  });
+  test('a grant for files that is dead is forgotten and asked for again. The person stays signed in', async () => {
+    const maya = await one.signIn('u_maya'), person = one.person('u_maya'), { auth } = one.deps, make = () => code(auth.call(person, 'document_create', { title: 'x' }));
+    await one.signIn('u_maya', maya, 'files');
+    expect(await make()).toBe('fine');
+    one.deft.endGrant('u_maya', 'write:workspace');
+    expect([await make(), auth.has(person, 'files'), auth.standing(person), await make()]).toEqual(['needs-files', false, 'in', 'needs-files']);
+    // A lost answer to its refresh is no reason to sign in again either.
+    await one.signIn('u_maya', maya, 'files');
+    one.clock.ahead += 2 * HOUR;
+    expect(await code(auth.check(person, 'work'))).toBe('fine');
+    one.deft.behaviour.loseRefreshAnswer = true;
+    expect([await make(), auth.has(person, 'files'), auth.standing(person)]).toEqual(['needs-files', false, 'in']);
+  });
+  test('it is dead because they were taken out: then that is what is said', async () => {
+    const maya = await one.signIn('u_maya'), person = one.person('u_maya');
+    await one.signIn('u_maya', maya, 'files');
+    await one.signIn('u_jonas');
+    one.deft.remove('u_maya');
+    expect(await code(one.deps.auth.call(person, 'document_create', { title: 'x' }))).toBe('refused');
   });
   test('a lost answer is told as such, and the same key does not do it twice', async () => {
     await one.signIn('u_maya');

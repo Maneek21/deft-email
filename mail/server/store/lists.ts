@@ -35,9 +35,9 @@ function readCursor(cursor: string): { at: number; id: string } | null {
   } catch { return null; }
 }
 
-/** The addresses of everybody in the workspace, small. */
-export const teamOf = (store: Store, person: Pick<Person, 'deft' | 'workspace'>): Set<string> =>
-  new Set((store.db.prepare("SELECT lower(email) AS email FROM people WHERE deft = ? AND workspace = ? AND listed_at IS NOT NULL AND email <> ''").all(person.deft, person.workspace) as { email: string }[]).map((row) => row.email));
+/** The addresses of everybody in the workspace, small. A guest is told of nobody but themselves: Deft shows them only some people, and this server cannot tell which. */
+export const teamOf = (store: Store, person: Pick<Person, 'deft' | 'workspace' | 'role' | 'email'>): Set<string> =>
+  new Set(person.role === 'guest' ? [person.email.toLowerCase()].filter(Boolean) : (store.db.prepare("SELECT lower(email) AS email FROM people WHERE deft = ? AND workspace = ? AND listed_at IS NOT NULL AND email <> ''").all(person.deft, person.workspace) as { email: string }[]).map((row) => row.email));
 
 /** A row for one person: with their own draft and nobody else's. */
 export function rowFor(row: StoredRow, person: string, team: Set<string>): ThreadRow {

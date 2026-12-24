@@ -72,6 +72,18 @@ test('rows are made for each reader, and a shared mailbox is `mine` only for the
   }
 });
 
+test('a guest is told of nobody else in the team', async () => {
+  const gil = await one.signIn('u_gil');
+  one.share(mailbox, 'u_gil', 'read');
+  const file = one.store.mail(mailbox), changed = file.put([newMail({ ref: 'x', from: { name: 'Hanne Vik', email: 'hanne@studio.example' } }), newMail({ ref: 'y', from: { name: 'Gil Sousa', email: 'gil@outside.example' } })]);
+  one.deps.events.say({ is: 'threads', rows: changed.threads.map((thread) => file.row(thread)!), gone: [], arrived: [] }, { mailbox });
+  const team = async (page: Page) => {
+    const heard = (await (await page.listen(from)).next())!.event as Extract<Event, { is: 'threads' }>, listed = (await page.ask('threads', { in: { where: 'inbox' } })).body.threads as typeof heard.rows;
+    return [heard.rows, listed].map((rows) => rows.flatMap((row) => row.people).filter((person) => person.team).map((person) => person.name).sort());
+  };
+  expect([await team(maya), await team(gil)]).toEqual([[['Gil Sousa', 'Hanne Vik'], ['Gil Sousa', 'Hanne Vik']], [['Gil Sousa'], ['Gil Sousa']]]);
+});
+
 test('a point that is no longer kept, or that never was, means start again', async () => {
   gone('a');
   gone('b');

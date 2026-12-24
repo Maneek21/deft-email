@@ -32,6 +32,14 @@ test('a request is read with its schema, and the answer names the field but not 
   expect((await maya.ask('thread', { params: { id: 'x'.repeat(201) } })).body.error.code).toBe('not-found');
 });
 
+test('a request with a body must say that it is JSON', async () => {
+  one = await rig();
+  const maya = await one.signIn('u_maya'), say = async (type: string) => { const { status, body } = await maya.ask('settings', { in: { theme: 'dark' }, headers: { 'Content-Type': type } }); return [status, body.error?.code]; };
+  for (const type of ['text/plain', 'application/x-www-form-urlencoded', 'text/plain; application/json', 'application/jsonx']) expect(await say(type), type).toEqual([415, 'not-understood']);
+  expect((await maya.ask('me')).body.settings.theme).toBe('system');
+  for (const type of ['application/json', 'Application/JSON; charset=utf-8']) expect(await say(type), type).toEqual([200, undefined]);
+});
+
 test('an unknown error shows nothing of itself, to the person or in the log', async () => {
   const parts = {
     threads: { routes: (): Routes<'threads'> => ({ threads() { throw new Error('SELECT * FROM mail WHERE subject = "Salary of Jonas"'); } }) },

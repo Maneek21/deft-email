@@ -143,6 +143,8 @@ async function given(name: keyof Api, request: Request): Promise<unknown> {
   let raw: unknown;
   if (route.method === 'GET' || route.method === 'DELETE') raw = Object.fromEntries(new URL(request.url).searchParams);
   else {
+    // A browser asks before it sends JSON to another site, and does not ask before it sends plain text.
+    if (!/^application\/json\s*(;|$)/i.test(request.headers.get('content-type') ?? '')) throw new Refusal(415, 'not-understood', 'The request does not say that it is JSON.', 'Load the page again.');
     try { raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await readBytes(request, LARGEST_REQUEST))); }
     catch (error) { if (error instanceof Refusal) throw error; throw new Refusal(400, 'not-understood', 'The request is not JSON.'); }
   }
