@@ -24,6 +24,8 @@ export { snippet, textToHtml } from './text.ts';
 
 /** The `part` of a signed address for a file of a message or of a draft. */
 export const filePart = (id: string, how: 'show' | 'save'): string => `${how}:${id}`;
+/** The person may read the mail, so it can be said plainly that this one file is not in it. */
+const noFile = () => new Refusal(404, 'no-file', 'This file is not in the mail.', 'Open the mail again.');
 const SOURCE = 'source', pictureAt = (number: number) => `picture:${number}`;
 
 export function routes(deps: Deps, pictures = new Pictures()): Routes<'content'> {
@@ -38,7 +40,7 @@ export function routes(deps: Deps, pictures = new Pictures()): Routes<'content'>
 
     file({ who, params }) {
       const file = messageOf(params.id).files.find((one) => one.id === params.file);
-      if (!file) throw notFound();
+      if (!file) throw noFile();
       const save = auth.sign(who, { message: params.id, part: filePart(file.id, 'save') });
       return { show: SHOWN.has(file.type) ? auth.sign(who, { message: params.id, part: filePart(file.id, 'show') }).address : null, save: save.address, until: save.until };
     },
@@ -57,23 +59,24 @@ export function routes(deps: Deps, pictures = new Pictures()): Routes<'content'>
 
     /** auth.who() has checked the address, its time and the right of the person behind it. Here it is only opened. */
     async signed({ params }) {
-      const thing = auth.signed(params.what), [kind, ...rest] = thing.part.split(':'), id = rest.join(':');
+      const thing = auth.signed(params.what), [kind = '', ...rest] = thing.part.split(':'), id = rest.join(':');
+      if (!['show', 'save', 'picture', SOURCE].includes(kind)) throw new Refusal(501, 'not-built', 'This server does not know this kind of address.');
       if ('draft' in thing) {
         const row = store.db.prepare('SELECT name, type, data FROM draft_files WHERE id = ? AND draft = ?').get(id, thing.draft) as { name: string; type: string; data: Buffer } | undefined;
-        if (!row || (kind !== 'show' && kind !== 'save')) throw notFound();
+        if (!row || (kind !== 'show' && kind !== 'save')) throw noFile();
         return bytes({ name: row.name, type: row.type, bytes: row.data }, kind === 'show');
       }
       const message = messageOf(thing.message);
       if (kind === 'picture') {
         const address = store.mail(mailboxOf(message.id)).part<string[]>(message.id, 'outside')?.[Number(id) - 1];
-        if (!address) throw notFound();
+        if (!address) throw noFile();
         try { const picture = await pictures.get(address); return bytes({ name: `Picture ${id}`, ...picture }, true); }
         catch (error) { if (error instanceof Refused) throw new Refusal(404, 'no-picture', 'This picture could not be shown.', error.message); throw error; }
       }
       const raw = await rawOf(deps, message);
       if (kind === 'source') return bytes({ name: `${message.subject || 'Mail'}.eml`, type: 'message/rfc822', bytes: raw }, false);
-      const file = kind === 'show' || kind === 'save' ? readFile(raw, id) : null;
-      if (!file) throw notFound();
+      const file = readFile(raw, id);
+      if (!file) throw noFile();
       return bytes(file, kind === 'show');
     },
   };

@@ -76,7 +76,7 @@ test('pictures from outside come only when the person asks, through our server, 
   expect(answers[0]!.headers.get('content-type')).toBe('image/png');
   expect(asked.sort()).toEqual(['/gone.png', '/logo.png']);
   // A changed address opens nothing.
-  expect((await open(pictures['1'].replace(/.$/, (last: string) => last === 'A' ? 'B' : 'A'))).status).toBe(404);
+  expect((await open(pictures['1'].replace(/\.(.)/, (_all: string, first: string) => `.${first === 'A' ? 'B' : 'A'}`))).status).toBe(404);
 });
 
 test('what can run is only ever saved', async () => {
