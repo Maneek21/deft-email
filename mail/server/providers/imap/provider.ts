@@ -51,6 +51,7 @@ export class ImapProvider implements MailProvider {
   get filesSent(): boolean { return this.#gmail || this.#is.filesSent === 'yes'; }
 
   async check(signal: AbortSignal) {
+    await this.#lines.fresh('front'); // a line that is still open says nothing about the password
     const both = await Promise.allSettled([this.#lines.use('front', signal, (line) => readBoxes(line)), signIn(this.#smtp, signal)]);
     // The clearest word first: a password that is wrong is wrong for both.
     const wrong = both.filter((one) => one.status === 'rejected').map((one) => one.reason as unknown);
@@ -203,7 +204,11 @@ export class ImapProvider implements MailProvider {
   }
 
   send(mail: FrozenMail, signal: AbortSignal): Promise<SendResult> { return send(mail, this.#smtp, signal); }
-  fileCopy(mail: FrozenMail, signal: AbortSignal): Promise<Ref> { return this.#lines.use('front', signal, async (line) => fileCopy(line, await readBoxes(line), mail, this.#is.filesSent === 'maybe' ? this.#is.times?.late ?? 4000 : 0), false); }
+  /** Not there when the provider files the copy itself. */
+  get fileCopy(): ((mail: FrozenMail, signal: AbortSignal) => Promise<Ref>) | undefined {
+    if (this.filesSent) return undefined;
+    return (mail, signal) => this.#lines.use('front', signal, async (line) => fileCopy(line, await readBoxes(line), mail, this.#is.filesSent === 'maybe' ? this.#is.times?.late ?? 4000 : 0), false);
+  }
   findSent(what: Wanted, since: number, signal: AbortSignal) { return this.#lines.use('front', signal, async (line) => findSent(line, await readBoxes(line), what, since)); }
   saveDraft(before: Ref | null, mime: Uint8Array, signal: AbortSignal): Promise<Ref> { return this.#lines.use('front', signal, async (line) => saveDraft(line, await readBoxes(line), before, mime), false); }
   dropDraft(ref: Ref, signal: AbortSignal): Promise<void> { return this.#lines.use('front', signal, async (line) => dropDraft(line, await readBoxes(line), ref)); }

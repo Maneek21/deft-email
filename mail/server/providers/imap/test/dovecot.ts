@@ -201,9 +201,9 @@ export const dovecot = (name: string, less: string[]) => describe.skipIf(!realSe
   it('puts one copy into Sent, however often it is asked', async () => {
     const mine = frozen('op-1', 'draft-1'), now = Date.now();
     expect(await provider.findSent(mine, now, never)).toEqual({ is: 'absent' });
-    const ref = await provider.fileCopy(mine, never);
-    expect(await provider.fileCopy(mine, never)).toBe(ref);
-    expect(await Promise.all([provider.fileCopy(mine, never), provider.fileCopy(mine, never)])).toEqual([ref, ref]);
+    const ref = await provider.fileCopy!(mine, never);
+    expect(await provider.fileCopy!(mine, never)).toBe(ref);
+    expect(await Promise.all([provider.fileCopy!(mine, never), provider.fileCopy!(mine, never)])).toEqual([ref, ref]);
     expect(await provider.findSent({ operation: 'op-1', messageId: '<something-else@x.example>' }, now, never)).toEqual({ is: 'found', ref });
     expect(await provider.findSent({ operation: 'other', messageId: mine.messageId }, now, never)).toEqual({ is: 'found', ref });
     expect(await provider.findSent({ draft: 'draft-1' }, now, never)).toEqual({ is: 'found', ref });

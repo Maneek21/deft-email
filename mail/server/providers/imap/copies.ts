@@ -18,11 +18,12 @@ function headersOf(bytes: Uint8Array): Map<string, string> {
   return new Map(lines.map((line) => { const at = line.indexOf(':'); return [line.slice(0, at).trim().toLowerCase(), line.slice(at + 1).trim()] as const; }).reverse());
 }
 
+const bare = (id: string | undefined) => (id ?? '').replace(/[<>\s]/g, '');
 export type Wanted = { operation: string; messageId: string } | { draft: string };
 /** Whether these headers are those of the mail we look for. */
 function fits(headers: Map<string, string>, wanted: Wanted): boolean {
   if (!('messageId' in wanted)) return !!wanted.draft && headers.get(DRAFT) === wanted.draft;
-  return (!!wanted.operation && headers.get(OPERATION) === wanted.operation) || (!!wanted.messageId && headers.get('message-id') === wanted.messageId);
+  return (!!wanted.operation && headers.get(OPERATION) === wanted.operation) || (!!bare(wanted.messageId) && bare(headers.get('message-id')) === bare(wanted.messageId));
 }
 
 /** Looks through a folder ourselves: not every server can search for headers it does not know. The newest that fits. */
@@ -31,7 +32,7 @@ async function lookIn(line: ImapFlow, box: Box, wanted: Wanted, since: number): 
   if (!open.exists) return null;
   const uids = new Set(await find(line, { since: new Date(Math.max(since - 2 * DAY, 0)) }));
   // By its id also when the server gave the copy another time.
-  if ('messageId' in wanted) for (const uid of (await line.search({ header: { 'message-id': wanted.messageId } }, { uid: true })) || []) uids.add(uid);
+  if ('messageId' in wanted && bare(wanted.messageId)) for (const uid of (await line.search({ header: { 'message-id': bare(wanted.messageId) } }, { uid: true })) || []) uids.add(uid);
   let best: { uid: number; validity: string; emailId: string | undefined } | null = null;
   for (const some of pieces([...uids].sort((a, b) => b - a), 500)) {
     for await (const row of line.fetch(pack(some), { uid: true, flags: true, headers: HEADERS }, { uid: true })) {

@@ -89,10 +89,8 @@ describe('Gmail', () => {
     expect(await provider.findSent({ operation: 'op-a', messageId: '<a@far.example>' }, Date.now() - 3 * 86_400_000, never)).toEqual({ is: 'found', ref: ref(ALL, a) });
     expect(await provider.findSent({ draft: 'draft-a' }, Date.now() - 3 * 86_400_000, never)).toEqual({ is: 'found', ref: ref(ALL, a) });
     expect(await provider.findSent({ draft: 'draft-z' }, Date.now(), never)).toEqual({ is: 'absent' });
-    // Filing the copy by hand would look first too.
-    const frozen: FrozenMail = { operation: 'op-a', draft: 'draft-a', messageId: '<a@far.example>', from: { name: '', email: 'ana@home.example' }, to: [], wire: a.raw, copy: a.raw, thread: { threadRef: null, answers: null } };
-    expect(await provider.fileCopy(frozen, never)).toBe(ref(ALL, a));
-    expect(gmail.letters).toHaveLength(2);
+    // Gmail files the copy itself, so nobody else may.
+    expect(provider.fileCopy).toBeUndefined();
   });
 
   it('makes, renames and drops labels, also full ones', async () => {
@@ -164,8 +162,10 @@ describe('a server that behaves badly', () => {
     const copy = mime('s', { headers: 'X-Deft-Mail-Operation: op-s' }), mail: FrozenMail = { operation: 'op-s', draft: 'd', messageId: '<s@far.example>', from: { name: '', email: 'ana@home.example' }, to: [], wire: copy, copy, thread: { threadRef: null, answers: null } };
     let cuts = 0;
     gmail.script = ({ name, words, cut }) => { if (name !== 'APPEND' || cuts++) return false; gmail.add(Buffer.from(String(words.at(-1)), 'latin1'), { labels: ['\\Sent'] }); cut(); return true; };
-    await expect(provider.fileCopy(mail, never)).rejects.toMatchObject({ code: 'line' });
-    expect(await provider.fileCopy(mail, never)).toBe(ref(ALL, gmail.letters[0]!));
+    // As on a server of which we do not know yet that it is Gmail.
+    const file = provider.fileCopy!;
+    await expect(file(mail, never)).rejects.toMatchObject({ code: 'line' });
+    expect(await file(mail, never)).toBe(ref(ALL, gmail.letters[0]!));
     expect(gmail.letters).toHaveLength(1);
   });
 

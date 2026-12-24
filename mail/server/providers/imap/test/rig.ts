@@ -57,10 +57,10 @@ const answers = (port: number) => new Promise<boolean>((done) => {
 export type Mail = { dir: string; imaps: number; imap: number; smtps: number; submission: number; user: string; password: string; stop(): Promise<void>; restart(): Promise<void> };
 /**
  * One mailbox, ana@home.example, read through Dovecot. What is sent to @home.example is delivered into it. Everyone at @no.example is refused,
- * everyone at @later.example is refused for now, and everything else is taken and thrown away.
+ * everyone at @later.example is refused for now, and everything else is taken and thrown away, or given to `sink`, a port on this machine.
  * `less` leaves abilities of the server unnamed, so that it looks like a simpler one.
  */
-export async function mailServers(options: { less?: string[]; smtp?: boolean; layout?: string } = {}): Promise<Mail> {
+export async function mailServers(options: { less?: string[]; smtp?: boolean; layout?: string; users?: string[]; sink?: number } = {}): Promise<Mail> {
   const dir = mkdtempSync(join(tmpdir(), 'deft-mail-')), paper = certificates();
   chmodSync(dir, 0o755);
   const vmail = { uid: Number(execFileSync('id', ['-u', 'mail'])), gid: Number(execFileSync('id', ['-g', 'mail'])) };
@@ -69,7 +69,7 @@ export async function mailServers(options: { less?: string[]; smtp?: boolean; la
   chownSync(join(dir, 'home'), vmail.uid, vmail.gid);
   if (options.smtp) chownSync(join(dir, 'data'), Number(execFileSync('id', ['-u', 'postfix'])), 0);
   const user = 'ana@home.example', password = 'right horse "battery" staple';
-  writeFileSync(join(dir, 'users'), `${user}:{PLAIN}${password}::::::\n`);
+  writeFileSync(join(dir, 'users'), [user, ...options.users ?? []].map((one) => `${one}:{PLAIN}${password}::::::\n`).join(''));
   const all = 'IMAP4rev1 SASL-IR LOGIN-REFERRALS ID ENABLE IDLE SORT SORT=DISPLAY THREAD=REFERENCES THREAD=REFS THREAD=ORDEREDSUBJECT MULTIAPPEND URL-PARTIAL CATENATE UNSELECT CHILDREN NAMESPACE UIDPLUS LIST-EXTENDED I18NLEVEL=1 CONDSTORE QRESYNC ESEARCH ESORT SEARCHRES WITHIN CONTEXT=SEARCH LIST-STATUS BINARY MOVE SNIPPET=FUZZY PREVIEW=FUZZY PREVIEW STATUS=SIZE SAVEDATE LITERAL+ NOTIFY SPECIAL-USE';
   const conf = join(dir, 'dovecot.conf');
   writeFileSync(conf, `
@@ -172,7 +172,7 @@ ${options.less ? `imap_capability = ${all.split(' ').filter((one) => !options.le
   if (options.smtp) {
     const etc = join(dir, 'postfix');
     writeFileSync(join(etc, 'people'), '/@no\\.example$/ 550 5.1.1 There is no such person here\n/@later\\.example$/ 451 4.7.1 Come back later\n');
-    writeFileSync(join(etc, 'route'), `/@home\\.example$/ lmtp:unix:${dir}/dovecot/lmtp\n/./ discard:\n`);
+    writeFileSync(join(etc, 'route'), `/@home\\.example$/ lmtp:unix:${dir}/dovecot/lmtp\n/./ ${options.sink ? `smtp:[127.0.0.1]:${options.sink}` : 'discard:'}\n`);
     writeFileSync(join(etc, 'main.cf'), `
 compatibility_level = 3.6
 queue_directory = ${dir}/queue
@@ -201,6 +201,7 @@ smtpd_relay_restrictions = permit_sasl_authenticated, reject
 smtpd_delay_reject = yes
 message_size_limit = 1000000
 lmtp_tls_security_level = none
+smtp_tls_security_level = none
 smtputf8_enable = yes
 `);
     writeFileSync(join(etc, 'master.cf'), `
@@ -224,6 +225,7 @@ error unix - - n - - error
 retry unix - - n - - error
 discard unix - - n - - discard
 lmtp unix - - n - - lmtp
+smtp unix - - n - - smtp
 anvil unix - - n - 1 anvil
 scache unix - - n - 1 scache
 `);

@@ -85,9 +85,9 @@ export class Lost extends Error {}
 export async function scan(line: ImapFlow, boxes: Boxes, box: Box, was: Point | undefined, budget: Budget, told: Told): Promise<{ changes: RemoteChange[]; point: Point; more: boolean; said: ReadonlyMap<number, number> }> {
   const open = await openBox(line, box.path, { fresh: true }), { validity } = open, said = told.of(box.path, validity);
   if (was && was.v !== validity) throw new Lost();
-  const counting = counts(line, open), resync = counting && line.enabled.has('QRESYNC');
-  // A point that was made in another way cannot be compared.
-  if (was && was.n > 1 && (counting ? !was.m || (!resync && was.k === undefined) : was.u === undefined || was.k === undefined)) throw new Lost();
+  // A server can begin to count between two looks. Then this one is still done the slow way, and the next one by counting.
+  const counted = counts(line, open), counting = counted && (!was || was.n <= 1 || !!was.m), resync = counting && line.enabled.has('QRESYNC');
+  if (was && was.n > 1 && (counting ? !resync && was.k === undefined : was.u === undefined || was.k === undefined)) throw new Lost();
   const from = was?.n ?? 1, next = Math.max(open.uidNext, from), below = `1:${from - 1}`, changes: RemoteChange[] = [];
   const ref = (uid: number) => refOf(box.path, validity, uid);
   const hidden = unpack(was?.h ?? ''), back = new Set<number>(), gone = new Set<number>();
@@ -148,7 +148,7 @@ export async function scan(line: ImapFlow, boxes: Boxes, box: Box, was: Point | 
   for (const uid of take) known?.add(uid);
   const upTo = more ? (take.at(-1) !== undefined && take.length > back.size ? take.at(-1)! + 1 : from) : next, rest = wanted.length - take.length;
   const point: Point = { v: validity, n: upTo, c: open.exists - rest };
-  if (counting) point.m = String(open.highestModseq); else Object.assign(point, { u: pack(unread), s: pack(starred) });
+  if (counted) point.m = String(open.highestModseq); else Object.assign(point, { u: pack(unread), s: pack(starred) });
   if (known) point.k = pack(known);
   if (hidden.size) point.h = pack(hidden);
   return { changes: [...arrived.map((message): RemoteChange => ({ is: 'new', message })), ...changes], point, more, said };

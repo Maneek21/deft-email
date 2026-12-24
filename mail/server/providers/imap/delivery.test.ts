@@ -60,8 +60,8 @@ describe.skipIf(!realServers)('a real mail server from end to end', () => {
   it('files the copy with the hidden person, once', async () => {
     const one = letter(['ben@far.example']);
     expect(await states(one)).toBe('accepted');
-    const ref = await provider.fileCopy(one, never);
-    expect(await provider.fileCopy(one, never)).toBe(ref);
+    const ref = await provider.fileCopy!(one, never);
+    expect(await provider.fileCopy!(one, never)).toBe(ref);
     expect(Buffer.from(await provider.raw(ref, never)).toString()).toContain('Bcc: hidden@home.example');
     expect(await provider.findSent({ draft: one.draft }, Date.now(), never)).toEqual({ is: 'found', ref });
   });

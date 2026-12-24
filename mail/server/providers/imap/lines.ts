@@ -81,6 +81,12 @@ export class Lines {
     return turn;
   }
 
+  /** Forgets the open line of a lane, so that the next work signs in again. */
+  async fresh(lane: Lane): Promise<void> {
+    const place = this.#lanes[lane];
+    await (place.last = place.last.then(() => { place.line?.close(); place.line = null; }));
+  }
+
   /** The line that waits for news. It belongs to the caller. */
   async listen(signal: AbortSignal, renewMs: number): Promise<ImapFlow> {
     return openLine(this.#imap, AbortSignal.any([signal, this.#stop.signal]), { renewMs, silenceMs: this.#imap.silenceMs ?? 10 * 60_000 });
