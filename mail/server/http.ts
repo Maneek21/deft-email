@@ -157,7 +157,9 @@ async function given(name: keyof Api, request: Request): Promise<unknown> {
 
 /** The same request, for a part that reads the bytes itself. When the last of them has come in, `look` may throw, and reading ends with that. */
 function watched(request: Request, look: () => unknown): Request {
-  return request.body ? new Request(request, { body: request.body.pipeThrough(new TransformStream({ flush() { look(); } })), duplex: 'half' }) : request;
+  if (!request.body) return request;
+  const init: RequestInit & { duplex: 'half' } = { body: request.body.pipeThrough(new TransformStream({ flush() { look(); } })), duplex: 'half' };
+  return new Request(request, init);
 }
 
 export type AppOptions = {
