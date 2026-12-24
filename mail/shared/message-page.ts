@@ -102,8 +102,8 @@ ${looks}
 }
 
 // On the elements themselves, because the styles of the mail come later and must not hide the page, or move it out of the measure.
-const STILL = 'display:block!important;position:static!important;margin:0!important;padding:0!important;width:auto!important;height:auto!important;min-height:0!important;max-height:none!important;float:none!important;opacity:1!important;visibility:visible!important;transform:none!important';
-const INSIDE = 'display:flow-root!important;position:relative!important;margin:0!important;width:auto!important;max-width:none!important;height:auto!important;min-height:0!important;max-height:none!important;float:none!important;box-sizing:border-box!important;opacity:1!important;visibility:visible!important;transform:none!important';
+const STILL = 'display:block!important;position:static!important;margin:0!important;padding:0!important;width:auto!important;min-width:0!important;max-width:none!important;height:auto!important;min-height:0!important;max-height:none!important;float:none!important;opacity:1!important;visibility:visible!important;transform:none!important';
+const INSIDE = 'display:flow-root!important;position:relative!important;margin:0!important;width:auto!important;min-width:0!important;max-width:none!important;overflow:visible!important;height:auto!important;min-height:0!important;max-height:none!important;float:none!important;box-sizing:border-box!important;opacity:1!important;visibility:visible!important;transform:none!important';
 
 function policy(origin: string): string {
   const own = /^https?:\/\/[\w.:[\]-]+$/.test(origin) ? `${origin}/api/signed/ ` : '';
