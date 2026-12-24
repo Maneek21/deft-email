@@ -125,7 +125,7 @@ test('taking back and going out at the same moment: one of the two wins, never b
   for (let round = 0; round < 40; round++) {
     const draft = await it.draft(), { id } = (await it.send(draft)).body, before = it.box.went.length;
     // Deft is asked right before a mail goes, so there is time for the person to be quicker, or a little too late.
-    const pause = new Promise((done) => setTimeout(done, (round % 7) / 2)), press = () => it.maya.ask('takeBack', { params: { id } });
+    const pause = new Promise((done) => setTimeout(done, (round % 14) / 2)), press = () => it.maya.ask('takeBack', { params: { id } });
     let asked: ReturnType<typeof press>;
     if (round % 2) { it.go(); await pause; asked = press(); } else { asked = press(); await pause; it.go(); }
     const back = (await asked).status === 200;

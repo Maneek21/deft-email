@@ -1,18 +1,32 @@
-/** Drafts and everything that goes out. What is missing here answers 501. */
+/** Drafts and everything that goes out. README.md in this folder says how it works. */
 import type { Deps, Routes } from '../http.ts';
-import { dropDraft, drafts, newDraft, saveDraft } from './drafts.ts';
-import { outgoing, send, settle, takeBack } from './outgoing.ts';
+import type { Migration } from '../store/file.ts';
+import { answerInvite, answerTables, unsubscribe } from './answers.ts';
+import { copyTables, startCopies } from './copies.ts';
+import * as dispatch from './dispatch.ts';
+import { addFile, draftFile, drafts, dropDraft, newDraft, saveDraft } from './drafts.ts';
+import { outgoing, outgoingTables, send, settle, takeBack } from './outgoing.ts';
 
-export { start } from './dispatch.ts';
+export { askToSend } from './drafts.ts';
 export { onTheirWay } from './outgoing.ts';
+
+export const migrations: Migration[] = [copyTables + outgoingTables + answerTables];
+export function start(deps: Deps): () => Promise<void> {
+  const ends = [dispatch.start(deps), startCopies(deps)];
+  return async () => { await Promise.all(ends.map((end) => end())); };
+}
 
 export const routes = (deps: Deps): Routes<'send'> => ({
   drafts: ({ who }) => ({ drafts: drafts(deps, who) }),
   newDraft: ({ who, in: given }) => newDraft(deps, who, given),
   saveDraft: ({ who, params, in: given }) => saveDraft(deps, who, params.id, given),
   dropDraft({ params }) { dropDraft(deps, params.id); return { ok: true }; },
+  addFile: ({ who, params, request }) => addFile(deps, who, params.id, request),
+  draftFile: ({ who, params }) => draftFile(deps, who, params.id, params.file),
   send: ({ who, params, in: pressed }) => send(deps, who, params.id, pressed),
   outgoing: ({ who }) => ({ outgoing: outgoing(deps, who) }),
   takeBack: ({ params }) => takeBack(deps, params.id),
-  settle: ({ params, in: given }) => settle(deps, params.id, given),
+  settle: ({ who, params, in: given }) => settle(deps, who, params.id, given),
+  unsubscribe: ({ who, params, in: given }) => unsubscribe(deps, who, params.id, given),
+  answerInvite: ({ who, params, in: given }) => answerInvite(deps, who, params.id, given),
 });
