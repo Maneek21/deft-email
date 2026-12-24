@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { rig, type Rig } from '../../test/help/server.ts';
 import type { RemoteMessage } from '../providers/provider.ts';
-import { put } from '../sync/changes.ts';
+import { put, type Here } from '../sync/changes.ts';
 import { charsetName } from './charset.ts';
 import { safeName, typeOf } from './files.ts';
 import { readForStore, readOptionsFor, type View } from './index.ts';
@@ -70,7 +70,7 @@ test('one mail that cannot be taken in does not hold up the others', async () =>
   const { box, id: mailbox } = one.connect('u_maya', 'maya@studio.example'), refs = ['first', 'second', 'third'].map((subject) => box.deliver({ subject, text: 'Hi' }));
   const mails = await one.deps.providers.of(mailbox).get(refs, AbortSignal.timeout(1000));
   const bad = Object.defineProperty({ ...mails[1]! }, 'raw', { get: () => { throw new Error('a fault'); } }) as RemoteMessage;
-  await put({ deps: one.deps, mailbox }, [mails[0]!, bad, mails[2]!]);
+  await put({ deps: one.deps, mailbox, file: one.store.mail(mailbox) } as Here, [mails[0]!, bad, mails[2]!]);
   const file = one.store.mail(mailbox);
   expect(refs.map((ref) => file.byRef(ref)?.subject)).toEqual(['first', undefined, 'third']);
   expect(one.lines.filter((line) => line.includes('one mail'))).toHaveLength(1);

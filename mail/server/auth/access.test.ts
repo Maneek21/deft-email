@@ -182,10 +182,13 @@ describe.each(names)('%s', (name) => {
     expect(await said(pages.jonas, name, asking)).toBe('in');
     for (const [page, has] of [[pages.reader, 'read'], [pages.replier, 'reply'], [pages.manager, 'manage']] as const) {
       const ownOnly = OWN.has(name) || ((name === 'takeBack' || name === 'settle') && has !== 'manage');
-      expect(await said(page, name, asking), `${has} for ${name}`).toBe(!ownOnly && rank[has] >= rank[needs as Right] ? 'in' : HIDDEN);
+      // A label that somebody has deleted is not there for the next one, so each of them gets one of their own.
+      const theirs = name === 'dropLabel' ? about(shared, 'u_jonas').asking : asking;
+      expect(await said(page, name, theirs), `${has} for ${name}`).toBe(!ownOnly && rank[has] >= rank[needs as Right] ? 'in' : HIDDEN);
     }
-    expect(await said(pages.hanne, name, asking)).toBe(HIDDEN);
-    expect(stranger(name, asking)).toBe(HIDDEN);
+    const other = name === 'dropLabel' ? about(shared, 'u_jonas').asking : asking;
+    expect(await said(pages.hanne, name, other)).toBe(HIDDEN);
+    expect(stranger(name, other)).toBe(HIDDEN);
   });
 
   test('an agent’s key: without the right, with it, and for another mailbox', async () => {
