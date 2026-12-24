@@ -1,25 +1,27 @@
 /** Bringing messages over: whole when they are of a normal size, only their headers when they are big. */
 import type { FetchMessageObject, FetchQueryObject, ImapFlow } from 'imapflow';
-import type { RemoteMessage } from '../provider.ts';
+import type { Ref, RemoteMessage } from '../provider.ts';
 import { openBox, sure } from './lines.ts';
 import { refOf, stateOf, type Box, type Boxes } from './boxes.ts';
-import { pack, pieces, type Uids } from './uids.ts';
+import { pack, pieces } from './uids.ts';
 
 export const LOOK: FetchQueryObject = { uid: true, flags: true, labels: true };
+/** While it answers, a server may also tell what someone else just did. Such a line has the marks but not the labels or the size: it is no answer to us, and the change comes again later. */
+export const entire = (boxes: Boxes, row: FetchMessageObject): boolean => !!row.flags && (!boxes.gmail || !!row.labels);
 /** `whole`: messages up to this size come whole. `budget` counts down over several calls; what no longer fits comes with its headers. */
 export type Room = { whole: number; budget: number };
 
 const time = (row: FetchMessageObject) => { const at = row.internalDate instanceof Date ? row.internalDate.getTime() : Date.parse(row.internalDate ?? ''); return Number.isFinite(at) && at > 0 ? at : 0; };
 
-/** Messages of one folder, in the order asked for. What is gone, deleted or a draft is left out and named in `hidden` when it still exists. */
-export async function load(line: ImapFlow, boxes: Boxes, box: Box, uids: number[], room: Room, hidden?: Uids): Promise<RemoteMessage[]> {
+/** Messages of one folder, in the order asked for. What is gone is left out, and so is what is marked as deleted or is a draft: that is named to `leaveOut`. */
+export async function load(line: ImapFlow, boxes: Boxes, box: Box, uids: number[], room: Room, leaveOut: (ref: Ref, uid: number) => void): Promise<RemoteMessage[]> {
   const { validity } = await openBox(line, box.path), found = new Map<number, RemoteMessage>();
   for (const some of pieces(uids)) {
     const wanted = new Set(some), whole: number[] = [], top: number[] = [];
     for await (const row of line.fetch(pack(some), { ...LOOK, size: true, internalDate: true, threadId: true }, { uid: true })) {
-      if (!wanted.has(row.uid) || !row.flags) continue;
-      const state = stateOf(boxes, box, row.flags, row.labels), size = row.size ?? 0;
-      if (!state) { hidden?.add(row.uid); continue; }
+      if (!wanted.has(row.uid) || !entire(boxes, row) || row.size === undefined) continue;
+      const state = stateOf(boxes, box, row.flags!, row.labels), size = row.size;
+      if (!state) { leaveOut(refOf(box.path, validity, row.uid), row.uid); continue; }
       found.set(row.uid, { ref: refOf(box.path, validity, row.uid), threadRef: row.threadId ?? null, ...state, at: time(row), raw: null, headers: null, size });
       if (size <= room.whole && size <= room.budget) { whole.push(row.uid); room.budget -= size; } else top.push(row.uid);
     }

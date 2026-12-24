@@ -3,11 +3,11 @@ import type { ImapFlow } from 'imapflow';
 import type { Change, ChangeResult, FrozenMail, MailProvider, Ref, RemoteChange, RemoteMessage, SendResult } from '../provider.ts';
 import { SignedOut, SlowDown } from '../provider.ts';
 import { isGmail, readBoxes, readRef, refOf, stateOf, type Boxes } from './boxes.ts';
-import { Lost, looksUntouched, pointNow, readState, scan, sets, untouched, writeState, type Points } from './changes.ts';
+import { Lost, looksUntouched, pointNow, readState, scan, sets, Told, untouched, writeState, type Points } from './changes.ts';
 import { dropDraft, fileCopy, findSent, saveDraft, type Wanted } from './copies.ts';
 import { Fill, ifThere } from './fill.ts';
 import { Lines, openBox, Shut, sure } from './lines.ts';
-import { find, load, LOOK } from './load.ts';
+import { entire, find, load, LOOK } from './load.ts';
 import type { Net, Server } from './net.ts';
 import { search } from './search.ts';
 import { send, signIn, type Smtp } from './send.ts';
@@ -32,6 +32,7 @@ export class ImapProvider implements MailProvider {
   readonly #fill: Fill;
   readonly #smtp: Smtp;
   readonly #moves = new Moves();
+  readonly #told = new Told();
   /** When each folder of a server that does not count changes was last compared in full. */
   readonly #compared = new Map<string, number>();
   #gmail: boolean;
@@ -42,7 +43,7 @@ export class ImapProvider implements MailProvider {
     const { user, password, net, times = {} } = settings;
     this.#lines = new Lines({ server: settings.imap, user, password, net, ...(times.silence ? { silenceMs: times.silence } : {}) });
     this.#lines.onOpen = (line) => { this.#gmail = isGmail(line); };
-    this.#fill = new Fill(this.#lines);
+    this.#fill = new Fill(this.#lines, this.#told);
     this.#smtp = { server: settings.smtp, user, password, net, ...(times.send ? { waits: times.send } : {}) };
   }
   /** Known for certain after the first sign-in, and before it from the name of the server. */
@@ -74,20 +75,23 @@ export class ImapProvider implements MailProvider {
       if (Object.entries(was).some(([path, point]) => !here.has(path) && point.c > 0)) return start(true);
       const points: Points = Object.fromEntries(Object.entries(was).filter(([path]) => here.has(path))), found: RemoteChange[] = [];
       const budget = { messages: 100, whole: 8 * 1024 * 1024, budget: 24 * 1024 * 1024 };
+      const dealt: (() => void)[] = [];
       let more = false;
       for (const box of boxes.shown) {
-        const old = was[box.path];
-        if (untouched(box, old)) continue;
-        if (looksUntouched(box, old) && Date.now() - (this.#compared.get(box.path) ?? 0) < (this.#is.times?.recheck ?? 5 * MINUTE)) continue;
+        const old = was[box.path], said = this.#told.has(box.path);
+        if (!said && untouched(box, old)) continue;
+        if (!said && looksUntouched(box, old) && Date.now() - (this.#compared.get(box.path) ?? 0) < (this.#is.times?.recheck ?? 5 * MINUTE)) continue;
         if (budget.messages <= 0 || budget.budget <= 0) { more = true; break; }
-        const now = await scan(line, boxes, box, old, budget).catch((error) => { if (error instanceof Lost) return 'lost' as const; return shut(error); });
+        const now = await scan(line, boxes, box, old, budget, this.#told).catch((error) => { if (error instanceof Lost) return 'lost' as const; return shut(error); });
         if (now === 'lost') return start(true);
         if (!now) continue;
         this.#compared.set(box.path, Date.now());
         points[box.path] = now.point;
+        dealt.push(() => this.#told.done(box.path, now.point.v, now.said));
         found.push(...now.changes);
         more ||= now.more;
       }
+      for (const one of dealt) one();
       // What is new comes first: a message that was moved is there again before it goes.
       const order = { new: 0, changed: 1, gone: 2 };
       return { changes: found.sort((a, b) => order[a.is] - order[b.is]), state: writeState(points), more, lost: false };
@@ -140,13 +144,21 @@ export class ImapProvider implements MailProvider {
       const { validity, marks } = found;
       for (const some of pieces([...(marks?.all ?? found.all!)], 1000)) {
         if (marks) {
-          yield some.filter((uid) => !marks.deleted.has(uid)).map((uid) => ({ ref: refOf(box.path, validity, uid), ...stateOf(boxes, box, new Set([...(marks.unread.has(uid) ? [] : ['\\Seen']), ...(marks.starred.has(uid) ? ['\\Flagged'] : [])]))! }));
+          const items = some.filter((uid) => !marks.deleted.has(uid)).map((uid) => ({ ref: refOf(box.path, validity, uid), ...stateOf(boxes, box, new Set([...(marks.unread.has(uid) ? [] : ['\\Seen']), ...(marks.starred.has(uid) ? ['\\Flagged'] : [])]))! }));
+          for (const item of items) this.#told.note(item.ref, item);
+          for (const uid of some) if (marks.deleted.has(uid)) this.#told.note(refOf(box.path, validity, uid), null);
+          yield items;
           continue;
         }
         yield await this.#lines.use('back', signal, async (line) => {
           if ((await openBox(line, box.path)).validity !== validity) throw new Trouble('reset', 'This folder was made new by the mail server.', 'It is read again by itself.');
           const items: Item[] = [];
-          for await (const row of line.fetch(pack(some), LOOK, { uid: true })) { const state = row.flags && stateOf(boxes, box, row.flags, row.labels); if (state) items.push({ ref: refOf(box.path, validity, row.uid), ...state }); }
+          for await (const row of line.fetch(pack(some), LOOK, { uid: true })) {
+            if (!entire(boxes, row)) continue;
+            const state = stateOf(boxes, box, row.flags!, row.labels), ref = refOf(box.path, validity, row.uid);
+            this.#told.note(ref, state);
+            if (state) items.push({ ref, ...state });
+          }
           return items;
         });
       }
@@ -161,8 +173,9 @@ export class ImapProvider implements MailProvider {
         const box = boxes.list.find((one) => one.path === path), open = box && await ifThere(null, () => openBox(line, path));
         if (!open) continue;
         const uids = [...new Set(some.filter((one) => one.validity === open.validity).map((one) => one.uid))];
-        for (const message of await load(line, boxes, box, uids, { whole: Infinity, budget: Infinity })) found.set(message.ref, message);
+        for (const message of await load(line, boxes, box, uids, { whole: Infinity, budget: Infinity }, (ref) => this.#told.note(ref, null))) found.set(message.ref, message);
       }
+      for (const message of found.values()) this.#told.note(message.ref, message, true);
       return refs.flatMap((ref) => found.get(ref) ?? []);
     });
   }

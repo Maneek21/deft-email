@@ -5,6 +5,7 @@
  */
 import type { RemoteMessage } from '../provider.ts';
 import { readBoxes, readRef, type Box, type Boxes } from './boxes.ts';
+import type { Told } from './changes.ts';
 import { openBox, Shut, type Lines } from './lines.ts';
 import { find, load, type Room } from './load.ts';
 import { pack } from './uids.ts';
@@ -36,9 +37,10 @@ async function times(line: ImapFlow, box: Box, uids: string): Promise<Key[]> {
 
 export class Fill {
   readonly #lines: Lines;
+  readonly #told: Told;
   #index: Index | null = null;
   #forget: NodeJS.Timeout | undefined;
-  constructor(lines: Lines) { this.#lines = lines; }
+  constructor(lines: Lines, told: Told) { this.#lines = lines; this.#told = told; }
 
   async page(cursor: string | null, limit: number, signal: AbortSignal): Promise<{ messages: RemoteMessage[]; cursor: string | null; total: number | null }> {
     return this.#lines.use('back', signal, async (line) => {
@@ -57,7 +59,7 @@ export class Fill {
       const messages = new Map<string, RemoteMessage>(), room = { ...(cursor === null ? FIRST : LATER) };
       for (const box of boxes.shown) {
         const uids = keys.filter((one) => one.path === box.path).map((one) => one.uid);
-        if (uids.length) for (const message of await ifThere([], () => load(line, boxes, box, uids, room))) messages.set(`${readRef(message.ref).uid}:${box.path}`, message);
+        if (uids.length) for (const message of await ifThere([], () => load(line, boxes, box, uids, room, (ref) => this.#told.note(ref, null)))) { messages.set(`${readRef(message.ref).uid}:${box.path}`, message); this.#told.note(message.ref, message); }
       }
       return { messages: keys.map((one) => messages.get(`${one.uid}:${one.path}`)).filter((one) => one !== undefined), cursor: last || !keys.length ? null : toCursor(keys.at(-1)!), total };
     });

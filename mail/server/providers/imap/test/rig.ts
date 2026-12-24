@@ -90,6 +90,7 @@ mail_location = maildir:~/mail${options.layout ?? ':LAYOUT=fs'}
 mail_max_userip_connections = 20
 maildir_copy_with_hardlinks = yes
 mail_fsync = never
+lock_method = flock
 auth_failure_delay = 0
 passdb {
   driver = passwd-file
@@ -254,6 +255,8 @@ export async function wire(to: number): Promise<Wire> {
   const server: TcpServer = createServer((near) => {
     const far = connectTcp(to, '127.0.0.1'), line: [Socket, Socket] = [near, far];
     opened++;
+    near.setNoDelay(true);
+    far.setNoDelay(true);
     lines.add(line);
     const end = () => { lines.delete(line); near.destroy(); far.destroy(); };
     for (const one of line) one.on('error', end).on('close', end);

@@ -1,0 +1,103 @@
+import { createServer, type Server } from 'node:https';
+import type { AddressInfo } from 'node:net';
+import { afterAll, describe, expect, it } from 'vitest';
+import { Guess } from '../../shared/api.ts';
+import { signInFor } from './imap/index.ts';
+import { forPage, guess, outside, readConfig, type Outside } from './known.ts';
+
+const mxs: Record<string, string[]> = {
+  'studio.example': ['smtp.google.com'], 'old.example': ['alt1.aspmx.l.google.com', 'aspmx.l.google.com'], 'firm.example': ['firm-example.mail.protection.outlook.com'], 'new.example': ['new-example.a-v1.mx.microsoft'],
+  'cloud.example': ['mx01.mail.icloud.com.'], 'fast.example': ['in1-smtp.messagingengine.com'], 'zed.example': ['mx.zoho.eu'], 'hosted.example': ['mx1.host.example'], 'trick.example': ['smtp.google.com.evil.example'],
+};
+const srvs: Record<string, { name: string; port: number }> = { '_imaps._tcp.srv.example': { name: 'in.srv.example', port: 993 }, '_submission._tcp.srv.example': { name: 'out.srv.example', port: 587 }, '_imap._tcp.srv.example': { name: '.', port: 0 }, '_imaps._tcp.half.example': { name: 'in.half.example', port: 993 } };
+const config = (host: string, more = '') => `<?xml version="1.0"?><clientConfig version="1.1"><emailProvider id="x"><domain>x</domain><displayName>Host &amp; Co</displayName>
+  <incomingServer type="pop3"><hostname>pop.${host}</hostname><port>995</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username></incomingServer>
+  <incomingServer type="imap"><hostname>imap.${host}</hostname><port>143</port><socketType>plain</socketType><username>%EMAILADDRESS%</username></incomingServer>
+  <incomingServer type="imap"><hostname>imap.${host}</hostname><port>143</port><socketType>STARTTLS</socketType><username>%EMAILADDRESS%</username></incomingServer>
+  <incomingServer type="imap"><hostname>imap.${host}</hostname><port>993</port><socketType>SSL</socketType><username>%EMAILLOCALPART%</username></incomingServer>
+  <outgoingServer type="smtp"><hostname>smtp.${host}</hostname><port>587</port><socketType>STARTTLS</socketType><username>%EMAILADDRESS%</username></outgoingServer>${more}</emailProvider></clientConfig>`;
+const files: Record<string, string> = {
+  'https://autoconfig.own.example/mail/config-v1.1.xml': config('own.example'), 'https://known.example/.well-known/autoconfig/mail/config-v1.1.xml': config('known.example'),
+  'https://autoconfig.thunderbird.net/v1.1/host.example': config('host.example'), 'https://autoconfig.behind.example/mail/config-v1.1.xml': config('behind.example').replaceAll('imap.behind.example', 'imap.fastmail.com'),
+};
+const asked: string[] = [];
+const out: Outside = {
+  mx: async (domain) => { if (!mxs[domain]) throw new Error('none'); return mxs[domain].map((exchange, i) => ({ exchange, priority: 10 - i })); },
+  srv: async (name) => { if (!srvs[name]) throw new Error('none'); return [{ ...srvs[name], priority: 1, weight: 1 }]; },
+  file: async (url) => { asked.push(url); return files[url] ?? null; },
+};
+const short = async (email: string) => { const it = await guess(email, out); return `${it.provider} | ${it.way} | ${it.servers ? `${it.servers.imap.host}:${it.servers.imap.port} ${it.servers.smtp.host}:${it.servers.smtp.port} ${it.servers.smtp.tls}` : '-'}`; };
+
+describe('who is behind an address', () => {
+  it('knows the big ones by name, without asking anybody', async () => {
+    asked.length = 0;
+    expect(await short('Ana@GMAIL.com')).toBe('Gmail | google | imap.gmail.com:993 smtp.gmail.com:465 tls');
+    expect(await short('ana@hotmail.com')).toBe('Microsoft | microsoft | -');
+    expect(await short('ana@me.com')).toBe('iCloud | password | imap.mail.me.com:993 smtp.mail.me.com:587 starttls');
+    expect(await short('ana@fastmail.com')).toBe('Fastmail | password | imap.fastmail.com:993 smtp.fastmail.com:465 tls');
+    expect(await short('ana@zohomail.eu')).toBe('Zoho Mail | password | imap.zoho.eu:993 smtp.zoho.eu:465 tls');
+    expect(await short('ana@yahoo.co.uk')).toBe('Yahoo | password | imap.mail.yahoo.com:993 smtp.mail.yahoo.com:465 tls');
+    expect(await short('ana@yahoo.co.jp')).toMatch(/servers/);
+  });
+  it('knows them behind an own domain, by where its mail goes', async () => {
+    expect(await short('ana@studio.example')).toMatch(/^Google Workspace \| google/);
+    expect(await short('ana@old.example')).toMatch(/^Google Workspace \| google/);
+    expect(await short('ana@firm.example')).toMatch(/^Microsoft \| microsoft/);
+    expect(await short('ana@new.example')).toMatch(/^Microsoft \| microsoft/);
+    expect(await short('ana@cloud.example')).toMatch(/^iCloud/);
+    expect(await short('ana@fast.example')).toMatch(/^Fastmail/);
+    expect(await short('ana@zed.example')).toBe('Zoho Mail | password | imappro.zoho.eu:993 smtppro.zoho.eu:465 tls');
+    expect(await short('ana@trick.example')).toMatch(/\| servers \| -$/);
+  });
+  it('asks the domain, then the list of Thunderbird, then DNS, and tells nobody the address', async () => {
+    asked.length = 0;
+    expect(await short('ana@own.example')).toBe('Host & Co | password | imap.own.example:993 smtp.own.example:587 starttls');
+    expect(await short('ana@known.example')).toMatch(/imap\.known\.example/);
+    expect(await short('ana@hosted.example')).toMatch(/imap\.host\.example/);
+    expect(await short('ana@srv.example')).toBe('srv.example | password | in.srv.example:993 out.srv.example:587 starttls');
+    expect(await short('ana@half.example')).toMatch(/\| servers \| -$/);
+    expect(await short('ana@behind.example')).toMatch(/^Fastmail/);
+    expect(asked.join()).not.toMatch(/ana|@/);
+  });
+  it('reads a config with care', () => {
+    expect(readConfig(config('own.example'), 'ana@own.example')).toEqual({ imap: { host: 'imap.own.example', port: 993, tls: 'tls' }, smtp: { host: 'smtp.own.example', port: 587, tls: 'starttls' }, user: 'ana', name: 'Host & Co' });
+    expect(readConfig(config('own.example').replace(/<outgoing.*?<\/outgoingServer>/s, ''), 'ana@own.example')).toBeNull();
+    expect(readConfig(config('own.example').replaceAll('SSL', 'plain').replaceAll('STARTTLS', 'plain'), 'ana@own.example')).toBeNull();
+    for (const host of ['127.0.0.1', 'localhost', 'a b.example', '[::1]', 'x.example/y']) expect(readConfig(config('own.example').replace(/<hostname>.*?<\/hostname>/g, `<hostname>${host}</hostname>`), 'ana@own.example'), host).toBeNull();
+    expect(readConfig('<html>not found</html>', 'ana@own.example')).toBeNull();
+  });
+  it('has steps with words and safe addresses, in the shape the page expects', async () => {
+    for (const email of ['ana@gmail.com', 'ana@studio.example', 'ana@outlook.com', 'ana@icloud.com', 'ana@cloud.example', 'ana@fastmail.fm', 'ana@zoho.com', 'ana@yahoo.com', 'ana@own.example', 'ana@nobody.example']) {
+      const page = Guess.parse(forPage(await guess(email, out)));
+      if (page.way !== 'microsoft') expect(page.steps.length, email).toBeGreaterThan(0);
+      for (const step of page.steps) { expect(step.text).toMatch(/[.]$/); if (step.url) expect(step.url).toMatch(/^https:\/\//); }
+    }
+    await expect(guess('ana', out)).rejects.toMatchObject({ code: 'bad-address' });
+    await expect(guess('ana@localhost', out)).rejects.toMatchObject({ code: 'bad-address' });
+  });
+  it('makes a sign-in from what a person typed', async () => {
+    expect(await signInFor({ kind: 'password', email: 'ana@gmail.com', password: 'abcd efgh ijkl mnop' }, out)).toMatchObject({ user: 'ana@gmail.com', password: 'abcdefghijklmnop', gmail: true, filesSent: 'yes' });
+    expect(await signInFor({ kind: 'password', email: 'ana@own.example', password: 'two words', name: ' Ana ' }, out)).toMatchObject({ user: 'ana', password: 'two words', name: 'Ana', gmail: false, filesSent: 'maybe' });
+    const servers = { imap: { host: 'mail.inside.example', port: 993, tls: 'tls' as const }, smtp: { host: 'mail.inside.example', port: 465, tls: 'tls' as const }, user: 'ana.k' };
+    expect(await signInFor({ kind: 'password', email: 'ana@own.example', password: 'p', servers }, out)).toMatchObject({ user: 'ana.k', imap: servers.imap });
+    await expect(signInFor({ kind: 'password', email: 'ana@firm.example', password: 'p' }, out)).rejects.toMatchObject({ code: 'microsoft' });
+    await expect(signInFor({ kind: 'password', email: 'ana@nobody.example', password: 'p' }, out)).rejects.toMatchObject({ code: 'no-servers' });
+  });
+});
+
+describe('fetching a config', () => {
+  const open: Server[] = [];
+  afterAll(() => open.forEach((one) => one.close()));
+  it('never goes to a private address, to plain http, or to a number', async () => {
+    let calls = 0;
+    const server = createServer(() => { calls++; }).listen(0, '127.0.0.1');
+    open.push(server);
+    await new Promise((done) => server.once('listening', done));
+    const { file } = outside({ lookup: async () => [{ address: '127.0.0.1', family: 4 }], allowPrivate: ['autoconfig.own.example'] }), signal = AbortSignal.timeout(2000);
+    await expect(file('https://autoconfig.own.example/mail/config-v1.1.xml', signal)).rejects.toMatchObject({ code: 'private-host' });
+    expect(await file(`https://autoconfig.own.example:${(server.address() as AddressInfo).port}/x`, signal)).toBeNull();
+    expect(await file('http://autoconfig.own.example/x', signal)).toBeNull();
+    expect(await file('https://127.0.0.1/x', signal)).toBeNull();
+    expect(calls).toBe(0);
+  });
+});

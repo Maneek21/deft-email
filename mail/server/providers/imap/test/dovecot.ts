@@ -78,6 +78,27 @@ export const dovecot = (name: string, less: string[]) => describe.skipIf(!realSe
     expect(mirror.lost).toBe(0);
   });
 
+  it('forgets no mail that was marked as deleted only while it was read, and no mark that went back and forth', async () => {
+    const a = await put('INBOX'), b = await put('INBOX', ['\\Seen']);
+    await same();
+    const [refA, refB] = [await refOf(a), await refOf(b)], mark = (id: string, flag: string, there: boolean) => on('INBOX', async () => { const one = String(await uid(id)); if (there) await other.messageFlagsAdd(one, [flag], { uid: true }); else await other.messageFlagsRemove(one, [flag], { uid: true }); });
+    for (const how of ['page', 'all', 'get'] as const) {
+      await mark(a, '\\Deleted', true);
+      await mark(b, '\\Seen', false);
+      // The mirror believes what it is told by any of the three, and then everything goes back to what it was.
+      if (how === 'all') await mirror.compare(); else {
+        const some = how === 'page' ? (await provider.page(null, 100, never)).messages : await provider.get([refA, refB], never), brought = new Set(some.map((message) => message.ref));
+        if (!brought.has(refA)) mirror.refs.delete(refA);
+        Object.assign(mirror.refs.get(refB)!, { unread: some.find((message) => message.ref === refB)!.unread });
+      }
+      expect(mirror.refs.has(refA)).toBe(false);
+      expect(mirror.refs.get(refB)!.unread).toBe(true);
+      await mark(a, '\\Deleted', false);
+      await mark(b, '\\Seen', true);
+      await same();
+    }
+  });
+
   it('tells about folders that come and go', async () => {
     await other.mailboxCreate('Short');
     const id = await put('Short');

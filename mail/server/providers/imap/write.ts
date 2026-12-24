@@ -6,7 +6,7 @@ import type { FetchMessageObject, ImapFlow } from 'imapflow';
 import type { Change, ChangeResult, Ref } from '../provider.ts';
 import { boxFor, readRef, refOf, stateOf, type Box, type Boxes } from './boxes.ts';
 import { openBox, Shut, sure, type Open } from './lines.ts';
-import { find, LOOK } from './load.ts';
+import { entire, find, LOOK } from './load.ts';
 import { pack, pieces } from './uids.ts';
 import { Gone, Trouble } from './words.ts';
 
@@ -135,7 +135,7 @@ export async function apply(line: ImapFlow, boxes: Boxes, refs: Ref[], change: C
     }
     if (open.validity !== validity) { for (const uid of all) uids.get(uid)!.forEach(gone); continue; }
     const rows = new Map<number, FetchMessageObject>();
-    for (const some of pieces(all)) for await (const row of line.fetch(pack(some), { ...LOOK, ...PRINT }, { uid: true })) if (uids.has(row.uid) && row.flags && stateOf(boxes, box, row.flags, row.labels)) rows.set(row.uid, row);
+    for (const some of pieces(all)) for await (const row of line.fetch(pack(some), { ...LOOK, ...PRINT }, { uid: true })) if (uids.has(row.uid) && row.size !== undefined && entire(boxes, row) && stateOf(boxes, box, row.flags!, row.labels)) rows.set(row.uid, row);
     for (const uid of all) if (!rows.has(uid)) uids.get(uid)!.forEach(gone);
 
     const failed = new Map<number, string>();

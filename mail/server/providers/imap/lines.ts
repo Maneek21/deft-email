@@ -10,7 +10,7 @@ export type Imap = { server: Server; user: string; password: string; net: Net; /
 export type Lane = 'front' | 'back';
 
 /** What the server said when it refused something. The library writes it to its log and answers only `false`. */
-const refusals = new WeakMap<ImapFlow, { responseText?: string; serverResponseCode?: string }>();
+const refusals = new WeakMap<ImapFlow, { responseText?: string; responseStatus?: string }>();
 
 export async function openLine(imap: Imap, signal: AbortSignal, options: { silenceMs?: number; renewMs?: number } = {}): Promise<ImapFlow> {
   const { server } = imap, addresses = await addressesOf(server.host, imap.net, signal);
@@ -39,7 +39,8 @@ export async function openLine(imap: Imap, signal: AbortSignal, options: { silen
   throw new Trouble('not-reached', `${server.host} does not answer.`, 'It is tried again by itself.');
 }
 
-const alive = (line: ImapFlow) => line.usable && !line.isClosed;
+/** The socket dies a moment before the library says that the line is closed. In that moment every command fails, and it is not the server that refuses. */
+const alive = (line: ImapFlow) => line.usable && !line.isClosed && (line as { socket?: { destroyed?: boolean } | false }).socket !== false && !(line as { socket?: { destroyed?: boolean } }).socket?.destroyed;
 
 export class Lines {
   readonly #imap: Imap;
@@ -69,8 +70,10 @@ export class Lines {
           return await untilStopped(line, stop, work(line));
         } catch (error) {
           stop.throwIfAborted();
-          if (!alive(line) && old && again && round === 0) continue;
-          throw inWords(error, 'imap', this.#imap.server.host);
+          const words = inWords(error, 'imap', this.#imap.server.host), broken = !alive(line) || (words instanceof Trouble && ['line', 'not-reached'].includes(words.code));
+          if (broken) line.close();
+          if (broken && old && again && round === 0) continue;
+          throw words;
         } finally { place.usedAt = Date.now(); }
       }
     });
@@ -102,8 +105,9 @@ async function untilStopped<T>(line: ImapFlow, signal: AbortSignal, work: Promis
 /** The library says `false` both when the server said no and when the line broke. This tells them apart. */
 export function sure<T>(line: ImapFlow, answer: T | false | undefined): T {
   if (answer !== false && answer !== undefined) return answer;
-  if (!alive(line)) throw Object.assign(new Error('the line broke'), { code: 'NoConnection' });
-  throw refused(refusals.get(line)?.responseText);
+  const said = refusals.get(line);
+  if (!alive(line) || (said?.responseStatus !== 'NO' && said?.responseStatus !== 'BAD')) throw Object.assign(new Error('the line broke'), { code: 'NoConnection' });
+  throw refused(said.responseText);
 }
 
 /** A folder that does not open. `certain`: it is not there, or not for us. Otherwise it may open the next time. */
