@@ -29,10 +29,16 @@ export function start(deps: Deps): () => Promise<void> {
   for (const id of db.prepare("SELECT id FROM outgoing WHERE state = 'sending' AND closed_at IS NULL").pluck().all() as string[]) unsure(deps, id, 'The server stopped while this was going out.');
   tidy(deps);
 
+  /** The clock of the machine was set back: what was counted from the old one would wait for as long as the difference. A mail for a later hour keeps its hour. */
+  const setBack = [
+    db.prepare("UPDATE outgoing SET goes_at = goes_at - made_at + @now, made_at = @now WHERE state = 'held' AND closed_at IS NULL AND made_at > @now + 1000"),
+    db.prepare("UPDATE outgoing SET next_at = NULL, started_at = @now WHERE state = 'queued' AND closed_at IS NULL AND next_at IS NOT NULL AND started_at > @now + 1000"),
+  ];
   /** One mail after the other in each mailbox, and the mailboxes beside each other. */
   const look = () => {
     clearTimeout(timer);
     if (over) return;
+    for (const one of setBack) one.run({ now: now() });
     for (const mailbox of db.prepare(`SELECT DISTINCT mailbox FROM outgoing WHERE ${DUE} AND ${WHEN} <= ?`).pluck().all(now()) as string[]) {
       if (!busy.has(mailbox)) busy.set(mailbox, work(mailbox).catch((error: unknown) => { deps.log(`send: ${(error as Error)?.name} ${((error as Error)?.stack ?? '').split('\n')[1]?.trim() ?? ''}`); return pause(5 * SECOND); }).finally(() => { busy.delete(mailbox); look(); }));
     }

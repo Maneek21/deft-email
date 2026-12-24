@@ -35,6 +35,8 @@ try {
   const running = await start(birth.config, { now, fake: true, page: null, log: (log) => tell({ log }) });
   // Its own timers count in seconds of the wall. Here a minute is over sooner.
   setInterval(() => running.deps.inside.emit('outgoing', ''), 15);
+  // Without the test there is nobody to end this process.
+  process.on('disconnect', () => process.exit(1));
   process.on('message', (what: Do) => {
     if (what === 'backup') void running.deps.backup.run().then(() => tell({ did: 'backup' }));
     if (what === 'stop') void running.stop().then(() => process.exit(0));

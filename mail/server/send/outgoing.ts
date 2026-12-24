@@ -251,11 +251,11 @@ async function sendAgain(deps: Deps, who: Who, row: OutgoingRow, key: string, no
   const bytes = row.mail && await readKept(deps, row.mail), draft = draftRow(deps, row.draft);
   if (!bytes || !draft) throw new Refusal(409, 'mail-gone', 'This mail is not here any more, so it can not be sent again.', 'Write a new message.');
   const id = newId('o'), other = newId('d'), at = bytes.indexOf('\r\n\r\n'), head = bytes.toString('latin1', 0, at), marked = Buffer.from(head.replaceAll(row.id, id).replaceAll(row.draft, other), 'latin1');
-  const wireAt = row.wire_at + (marked.length - at), messageId = row.message_id.replaceAll(row.id, id);
+  const messageId = row.message_id.replaceAll(row.id, id);
   if (messageId === row.message_id || !marked.includes(messageId)) throw new Error('the marks of this mail were not found');
   const out = await begin(deps, {
     id, person: who.person.id, mailbox: row.mailbox, key, kind: 'mail', draft: other, revision: 1, thread: row.thread, answers: row.answers, againOf: row.id, subject: row.subject, goesAt: store.now() + undoMs(deps, who.person.id), state: 'held',
-    messageId, sender: row.sender, bytes: Buffer.concat([marked, bytes.subarray(at)]), wireAt, people: refused,
+    messageId, sender: row.sender, bytes: Buffer.concat([marked, bytes.subarray(at)]), wireAt: row.wire_at, people: refused,
   }, (now) => {
     check();
     copyDraft(deps, row.draft, { id: other, person: who.person.id, body: without(draft, people.filter((one) => one.state !== 'refused')), sentAt: now });

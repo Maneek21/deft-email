@@ -281,6 +281,17 @@ describe('time', () => {
     await until(() => it.row(third.id).state === 'on-hold');
     expect(it.box.went.length).toBe(2);
   });
+  test('the clock of the machine is set back: the time to undo stays as long as it was, and a later hour stays that hour', async () => {
+    it = await start();
+    it.go(3 * 60 * 60_000);
+    const at = it.one.now() + 60 * 60_000, held = (await it.send(await it.draft())).body, later = (await it.send(await it.draft(), { at })).body;
+    it.go(-3 * 60 * 60_000);
+    await until(() => it.row(held.id).goes_at - it.one.now() < 11_000);
+    expect(it.row(held.id).goes_at - it.one.now()).toBeGreaterThan(8000);
+    it.go();
+    await it.state(held.id, 'accepted');
+    expect([it.row(later.id).goes_at, it.row(later.id).state, went().length]).toEqual([at, 'scheduled', 1]);
+  });
   test('pressed offline and still right: a fresh time to undo, and an event that says so', async () => {
     it = await start();
     const { event } = (await it.maya.ask('me')).body, stream = await it.maya.listen(event), seen = it.one.store.mail(it.mailbox).row(it.thread)!.version;

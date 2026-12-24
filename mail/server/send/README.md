@@ -1,0 +1,41 @@
+# Drafts, and everything that goes out
+
+One promise: nobody ever gets the same mail twice because of us, and we never say that a mail went, or did not go, when we do not know.
+
+| File | What it does |
+| --- | --- |
+| `drafts.ts` | New, save, list, drop, files, and what an agent may do |
+| `people.ts` | Who an answer goes to, and from which of our addresses |
+| `outgoing.ts` | One press of Send is one operation: `send`, `takeBack`, `settle`, `send-again` |
+| `dispatch.ts` | The only way out, the copy in Sent, and what is thrown away when |
+| `look.ts` | Looks in Sent for mail nobody is sure about |
+| `answers.ts` | Answers to invitations, and leaving a list |
+| `copies.ts` | The copy of a draft in the provider's own Drafts |
+| `../store/files.ts` | The bytes of files and of finished mail |
+
+## Rules
+
+- **A row before the first byte.** `sending` is on the disk before anything leaves. Whatever is found in `sending` at the start is `unsure`.
+- **One row, one winner.** Taking back, letting go, sending and settling all ask the same row with `UPDATE … WHERE state IN …`. Whoever changes it has won. Do it like that for whatever you add.
+- **Any doubt stays a doubt.** An `unsure` mail is never tried again. It becomes `accepted` only when it lies in Sent, and then only for people of whom we know that they were not refused (`unheard`). Nothing turns it into "not sent".
+- **`send-again` has a draft of its own** that names only the people with a clear no. So it can be taken back and corrected, and still never goes to the others. The database allows it once for each mail.
+- **Files are part of a draft.** A save names the files that stay. A file that was added since the revision it names is no other version, and it stays too. The bytes are written whole before a row names them, and go when no row does.
+- **A draft that may have gone out has no copy at the provider.** It would lie there without its warning. Neither has a draft in a mailbox that a colleague connected: they would read it.
+
+## What a page must know
+
+- `many-people`: the mail goes to more than 50 people. Show the words. The next press, with a new key, is the yes. The same key again only gets the question again.
+- `taken-back`: this press was taken back. `sent-again`: these people were offered already. `mail-too-big`: refused before anybody waits.
+- `X-File-Name` holds the name as `encodeURIComponent` writes it.
+- `takeBack` on an answer to an invitation or on a mail to a list gives a draft, because the contract says so, but nothing lies in Drafts. Look at `Outgoing.kind` and do not open an editor.
+- What an answer needs can be left out of `newDraft`: with `mode`, `mailbox` and `answers`, the server fills in the people, the address, the subject, and the files of a forwarded mail.
+- A `queued` mail has no words in its events for the first two minutes. When words come, the person should see them.
+
+An agent asks for a mail to be sent with `askToSend`. It sends nothing.
+
+## The crash test
+
+`test/crash.ts` starts the real server as a process of its own and kills it, at any moment and at the worst ones. People write, press twice, press in two tabs, take back and answer its questions. Lines break, people are refused, backups come back, a second server is started on the same data. The mail server outside (`test/world.ts`) writes down what it takes for each person, and every word of ours is held against that.
+
+- `npm test` runs it for 25 seconds (`crash.test.ts`).
+- `node server/send/test/crash.ts 10000` runs 10,000 mails. The second number is the seed. It needs about two CPUs for each of its four worlds to be quick.
