@@ -12,7 +12,7 @@ import type { Name, Out } from './routes.ts';
 import { before, keyOf, type Before, type Do, type Query, type Seen } from './rows.ts';
 import { Keeper, secret, type Locked, type Session } from './session.ts';
 import { listen, type Listening } from './stream.ts';
-import { sends, type LaterAsk, type Pressed, type Waiting } from './waiting.ts';
+import { laneOf, sends, type Lane, type LaterAsk, type Pressed, type Waiting } from './waiting.ts';
 
 /** `asking`: in a frame, before Deft has said who is there. Nothing of the mail is shown in any phase but `in`. */
 export type Phase = 'starting' | 'asking' | 'signed-out' | 'in';
@@ -68,9 +68,10 @@ export class Mail {
   private began = 0;
   /** Goes up when the person changes or goes. What was asked before it is not taken any more. */
   private life = 0;
-  private running = false;
-  private tries = 0;
-  private retry: ReturnType<typeof setTimeout> | undefined;
+  /** For each of the two lines: is it moving, how often was its first one tried, and when is it tried again. */
+  private running = new Set<Lane>();
+  private tries: Record<Lane, number> = { mail: 0, deft: 0 };
+  private retry: Partial<Record<Lane, ReturnType<typeof setTimeout>>> = {};
   private recount: ReturnType<typeof setTimeout> | undefined;
   private restoring = false;
   private befores = new Map<string, Record<string, Before>>();
@@ -216,11 +217,11 @@ export class Mail {
   // ── Going out ───────────────────────────────────────────────────
   private clear() {
     this.stream?.stop(); this.stream = null;
-    clearTimeout(this.retry); clearTimeout(this.recount);
+    clearTimeout(this.retry.mail); clearTimeout(this.retry.deft); clearTimeout(this.recount);
     this.book.clear(); this.drafts.clear();
     for (const one of [this.threads, this.missing, this.outgoing, this.notes, this.links, this.panels, this.unknown, this.writers, this.defty, this.arrived, this.befores, this.answers]) one.clear();
     this.loading.clear();
-    this.waiting = []; this.me = null; this.deft = null; this.event = null; this.current = null; this.running = false; this.tries = 0; this.tooOld = false;
+    this.waiting = []; this.me = null; this.deft = null; this.event = null; this.current = null; this.running = new Set(); this.tries = { mail: 0, deft: 0 }; this.tooOld = false;
   }
   unsent() { return this.drafts.unsent() + this.waiting.length; }
   /** The session is over. The copy stays on this device, locked: nothing shows it until the same person signs in again. */
@@ -285,7 +286,7 @@ export class Mail {
     const browser = secret(), { url } = await this.call('signInStart', { in: { way, browser, ...(alsoFor ? { alsoFor } : {}) } });
     let state: string | null = null;
     try { state = new URL(url).searchParams.get('state'); } catch { /* the server knows it */ }
-    this.keeper.ask(state, browser, this.world.now());
+    this.keeper.ask(state, browser, this.world.now(), alsoFor);
     return url;
   }
   /** True when this browser asked for the code that came back. */
@@ -300,8 +301,9 @@ export class Mail {
       this.keeper.keep({ session, until, days: until - this.world.now(), who: null, name: '' });
       return true;
     } catch (error) {
-      this.phase = 'signed-out';
       this.out = { why: known ? 'ended' : 'new', locked: known, problem: error instanceof Trouble ? error : null };
+      // One more permission was not given: the session is as good as before.
+      if (!asked.alsoFor || !this.kept()) this.phase = 'signed-out';
       this.changed();
       return false;
     }
@@ -356,7 +358,13 @@ export class Mail {
       case 'draft-gone': this.drafts.gone(event.id); break;
       case 'outgoing': this.outgoing.set(event.outgoing.id, event.outgoing); break;
       case 'outgoing-gone': this.outgoing.delete(event.id); break;
-      case 'link': { const old = this.links.get(event.link.thread); if (old) this.links.set(event.link.thread, [event.link, ...old.filter((one) => one.id !== event.link.id)]); break; }
+      case 'link': {
+        const { link } = event, old = this.links.get(link.thread), fresh = (all: DeftLink[]) => (all.some((one) => one.id === link.id) ? all.map((one) => (one.id === link.id ? link : one)) : all);
+        // It keeps its place. What is new stands first.
+        if (old) this.links.set(link.thread, old.some((one) => one.id === link.id) ? fresh(old) : [link, ...old]);
+        for (const [id, panel] of this.panels) this.panels.set(id, { ...panel, tasks: fresh(panel.tasks), pages: fresh(panel.pages), files: fresh(panel.files) });
+        break;
+      }
       case 'note': this.addNoteRow(event.note); break;
       case 'writing': { const who = new Set(this.writers.get(event.thread)); if (event.on) who.add(event.who); else who.delete(event.who); this.writers.set(event.thread, who); break; }
       case 'defty': this.defty.set(event.thread, event); break;
@@ -385,7 +393,7 @@ export class Mail {
       const mails = dropped.filter(sends).length, others = dropped.length - mails;
       this.stream?.stop();
       // Answers that are still under way were given by the server as it was. Nobody waits for them any more.
-      life = ++this.life; this.loading.clear(); this.running = false; this.tries = 0;
+      life = ++this.life; this.loading.clear(); this.running = new Set(); this.tries = { mail: 0, deft: 0 };
       this.waiting = left;
       dropped.forEach((one) => { this.answers.get(one.n)?.(null); this.answers.delete(one.n); });
       this.book.clear(); this.threads.clear(); this.missing.clear(); this.outgoing.clear(); this.notes.clear(); this.links.clear(); this.panels.clear();
@@ -583,9 +591,9 @@ export class Mail {
     return { acts, undo: () => [...acts].reverse().forEach((id) => this.takeBack(id)) };
   }
   private takeBack(id: string) {
-    const n = this.waiting.findIndex((one) => one.what.is === 'act' && one.what.id === id);
+    const line = this.waiting.filter((one) => laneOf(one) === 'mail'), n = line.findIndex((one) => one.what.is === 'act' && one.what.id === id), mine = line[n];
     // Not sent yet: it was never done.
-    if (n > 0 || (n === 0 && !this.running)) { const [one] = this.waiting.splice(n, 1); this.waiting = [...this.waiting]; void this.copy?.dropWaiting(one!.n); this.lay(); this.changed(); return; }
+    if (mine && (n > 0 || !this.running.has('mail'))) { this.waiting = this.waiting.filter((one) => one !== mine); void this.copy?.dropWaiting(mine.n); this.lay(); this.changed(); return; }
     this.wait_({ is: 'undo', id, back: this.befores.get(id) ?? {} });
   }
   /** Something else that may wait for the line. Resolves with the server's answer, or with null when it was refused. */
@@ -601,23 +609,24 @@ export class Mail {
   }
   waitingFor(thread: string, name: LaterAsk['name']) { return this.waiting.filter((one) => one.what.is === 'ask' && one.what.thread === thread && one.what.ask.name === name); }
 
-  private async run(): Promise<void> {
-    if (this.running || !this.waiting.length) return;
-    this.running = true;
-    clearTimeout(this.retry);
+  private async run(): Promise<void> { await Promise.all([this.runLane('mail'), this.runLane('deft')]); }
+  private async runLane(lane: Lane): Promise<void> {
+    const first = () => this.waiting.find((one) => laneOf(one) === lane);
+    if (this.running.has(lane) || !first()) return;
+    this.running.add(lane);
+    clearTimeout(this.retry[lane]);
     const life = this.life;
     try {
-      while (life === this.life && this.phase === 'in' && this.session && this.waiting.length && !this.restoring) {
-        const one = this.waiting[0]!;
+      for (let one = first(); one && life === this.life && this.phase === 'in' && this.session && !this.restoring; one = first()) {
         // Another page of the same person may have done it.
-        const there = this.tries === 0 || !this.copy || await this.copy.stillWaiting(one.n);
+        const there = this.tries[lane] === 0 || !this.copy || await this.copy.stillWaiting(one.n);
         // Signed out meanwhile: what waited belongs to that session and not to the next one.
         if (life !== this.life) return;
         if (!there) { this.finish_(one); this.answers.get(one.n)?.(null); this.answers.delete(one.n); continue; }
         try {
           const answer = await this.doIt(one);
           if (life !== this.life) return;
-          this.tries = 0;
+          this.tries[lane] = 0;
           this.finish_(one);
           this.answered(one, answer);
         } catch (error) {
@@ -625,17 +634,16 @@ export class Mail {
           if (!(error instanceof Trouble)) throw error;
           if (error.code === 'server-restored') return;
           // Without a line it waits as long as it takes. A server that answers but cannot do it is asked a few times, so that it does not hold up the rest for ever.
-          if (error.passing && (error.silent || this.tries < 5)) {
-            const wait = this.wait(this.tries++);
-            this.retry = setTimeout(() => void this.run(), wait);
+          if (error.passing && (error.silent || this.tries[lane] < 5)) {
+            this.retry[lane] = setTimeout(() => void this.runLane(lane), this.wait(this.tries[lane]++));
             return;
           }
-          this.tries = 0;
+          this.tries[lane] = 0;
           this.finish_(one);
           this.refused(one, error);
         }
       }
-    } finally { if (life === this.life) this.running = false; }
+    } finally { if (life === this.life) this.running.delete(lane); }
   }
   private finish_(one: Waiting) { this.waiting = this.waiting.filter((x) => x.n !== one.n); void this.copy?.dropWaiting(one.n); this.lay(); }
 

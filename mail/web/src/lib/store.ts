@@ -1,14 +1,16 @@
 /** What the screen shows right now. The mail itself is in `data/`. */
 import { useSyncExternalStore } from 'react';
-import type { Attachment, Group, Where } from '../../../shared/types.ts';
+import type { Attachment, Group, Invite, Where } from '../../../shared/types.ts';
 import { Mail } from '../data/mail.ts';
+import type { EventDraft, PageDraft, TaskDraft } from '../deft/drafts.ts';
 
 export type Overlay =
   | { kind: 'palette' } | { kind: 'help' } | { kind: 'details' } | { kind: 'menu' } | { kind: 'boxes' } | { kind: 'sign-out' }
   | { kind: 'snooze' | 'move' | 'label' | 'more'; ids: string[] }
   | { kind: 'files'; files: Attachment[]; at: number; message: string; thread: string }
   | { kind: 'leave-list'; message: string; thread: string; way: 'press' | 'mail' | 'page'; to: string; from: string }
-  | { kind: 'task' | 'save'; id: string; text?: string };
+  /** `kept`: what stood in the card before, when it is opened again. */
+  | { kind: 'task'; id: string; kept?: TaskDraft } | { kind: 'save'; id: string; text?: string; kept?: PageDraft } | { kind: 'event'; id: string; invite?: Invite; kept?: EventDraft };
 export type Toast = { id: number; text: string; fix?: string | null | undefined; undo?: (() => void) | undefined; action?: { label: string; run: () => void } | undefined; /** The actions it speaks of. When one is refused, the message goes. */ acts?: string[]; /** Counts down to this moment behind the text. */ until?: number };
 
 export type State = {

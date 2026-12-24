@@ -19,4 +19,7 @@ export type Waiting = {
 };
 /** Things that leave as mail. After a restore from a backup nobody knows whether they went. */
 export const sends = (one: Waiting) => one.what.is === 'send' || (one.what.is === 'ask' && ['answerInvite', 'unsubscribe', 'settle'].includes(one.what.ask.name));
+/** What goes to Deft waits in a line of its own: Deft can be slow, and no mail waits for that. */
+export type Lane = 'mail' | 'deft';
+export const laneOf = (one: Waiting): Lane => (one.what.is === 'ask' && ['makeTask', 'makePage', 'keepFile', 'makeEvent', 'askDefty'].includes(one.what.ask.name) ? 'deft' : 'mail');
 export type Answer<K extends Name> = Out<K>;

@@ -4,15 +4,23 @@ import type { Who } from './copy.ts';
 import type { Mail } from './mail.ts';
 import { Trouble } from './client.ts';
 
-export type Place = { search: string; clean: () => void; go: (url: string) => void };
+export type Place = { search: string; clean: () => void; go: (url: string) => void; /** Deft did not give one more permission. The mail is open all the same. */ said?: (problem: { text: string; fix: string | null }) => void };
 
 /** At its own address. A code in the address is the answer to a sign-in this browser asked for. */
 export async function start(mail: Mail, place: Place): Promise<void> {
   const query = new URLSearchParams(place.search), code = query.get('code'), state = query.get('state');
   if (state && mail.asked(state)) {
     place.clean();
-    if (!code) { mail.keeper.answered(); return mail.leave('new', { text: 'Deft did not sign you in.', fix: 'Try again, or ask an admin of your workspace.' }); }
-    if (!(await mail.finish(code, state))) return;
+    // Somebody who is signed in and was asked for one more permission stays signed in, whatever Deft says.
+    const more = mail.kept() !== null && mail.keeper.asked(mail.world.now())?.alsoFor !== undefined;
+    if (!code) {
+      mail.keeper.answered();
+      if (!more) return mail.leave('new', { text: 'Deft did not sign you in.', fix: 'Try again, or ask an admin of your workspace.' });
+      place.said?.({ text: 'Deft did not give the permission.', fix: 'Nothing was saved. You can ask again at any time.' });
+    } else if (!(await mail.finish(code, state))) {
+      if (!more) return;
+      place.said?.(mail.out.problem ?? { text: 'Deft did not give the permission.', fix: 'Try again.' });
+    }
   }
   await mail.enter();
 }

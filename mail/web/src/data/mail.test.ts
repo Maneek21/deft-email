@@ -5,6 +5,7 @@ import { Copy, nameOf } from './copy.ts';
 import { Mail, type Say } from './mail.ts';
 import type { Query } from './rows.ts';
 import { StandIn, type Options } from './stand-in/server.ts';
+import { start as begin } from './start.ts';
 
 const store = () => { const all = new Map<string, string>(); return { getItem: (key: string) => all.get(key) ?? null, setItem: (key: string, value: string) => void all.set(key, value), removeItem: (key: string) => void all.delete(key), clear: () => all.clear(), key: () => null, get length() { return all.size; } } as Storage; };
 const NEEDS: Query = { where: 'inbox', group: 'needs' }, REST: Query = { where: 'inbox', group: 'rest' }, ARCHIVE: Query = { where: 'archive' };
@@ -424,12 +425,83 @@ test('a server that answers but cannot do it does not hold up the rest for ever'
   await read(mail);
   const real = server.fetch;
   server.fetch = async (url, init) => (String(url).endsWith('/task') ? Response.json({ error: { code: 'deft-away', text: 'Deft does not answer.', fix: 'Try again later.' } }, { status: 502 }) : real(url, init));
-  void mail.later({ name: 'makeTask', at: { id: 'proof' }, in: { key: crypto.randomUUID(), title: 'x', text: '', project: null, who: null, due: null } }, 'proof');
+  void mail.later({ name: 'makeTask', at: { id: 'proof' }, in: { key: crypto.randomUUID(), title: 'x', text: '', project: 'studio', who: null, due: null } }, 'proof');
   mail.act(['po'], { do: 'move', to: 'archive' });
   await until(() => !mail.waiting.length);
   expect(mail.line.up).toBe(true);
   expect(said.map((one) => one.text)).toEqual(['Deft does not answer.']);
   expect(posts()).toHaveLength(1);
+});
+
+const task = (mail: Mail, title: string) => mail.later({ name: 'makeTask', at: { id: 'proof' }, in: { key: crypto.randomUUID(), title, text: '', project: 'studio', who: null, due: null } }, 'proof');
+test('while Deft is slow, mail goes on in its own order, and what is for Deft keeps its order too', async () => {
+  const mail = await start();
+  await read(mail);
+  const slow = hold(/\/task$/), first = task(mail, 'First'), second = task(mail, 'Second');
+  mail.act(['po'], { do: 'move', to: 'archive' });
+  const away = mail.act(['home'], { do: 'star', star: true })!;
+  await until(() => posts().length === 2 && slow.held === 1);
+  expect(mail.waiting.map((one) => one.what.is)).toEqual(['ask', 'ask']);
+  // It has gone out, though older things still wait: undo must tell the server.
+  await until(() => mail.book.base.get('home')!.starred);
+  away.undo();
+  await until(() => server.heard.some((one) => /\/undo$/.test(one.line)));
+  slow.go();
+  expect([(await first)!.title, (await second)!.title]).toEqual(['First', 'Second']);
+});
+
+test('an undo while the action is on its way is told to the server, also behind something for Deft', async () => {
+  const mail = await start();
+  await read(mail);
+  const deft = hold(/\/task$/), done = task(mail, 'First');
+  await until(() => deft.held === 1);
+  const real = server.fetch;
+  let go = () => {};
+  const wait = new Promise<void>((next) => { go = next; });
+  server.fetch = async (url, init) => { const answer = await real(url, init); if (/\/api\/actions$/.test(String(url))) await wait; return answer; };
+  const away = mail.act(['po'], { do: 'move', to: 'archive' })!;
+  await until(() => posts().length === 1);
+  away.undo();
+  go(); deft.go();
+  await until(() => !mail.waiting.length);
+  await done;
+  expect(server.heard.filter((one) => /\/undo$/.test(one.line))).toHaveLength(1);
+  expect(mail.book.row('po')!.places).toContain('inbox');
+});
+
+test('how a thing stands is brought up to date wherever it is shown, and it keeps its place', async () => {
+  const mail = await start();
+  await read(mail);
+  await task(mail, 'First'); await task(mail, 'Second');
+  await mail.beside('proof');
+  const [second, first] = mail.links.get('proof')!;
+  expect([second!.title, first!.title]).toEqual(['Second', 'First']);
+  server.turn('stands', first!.id, 'Done');
+  await until(() => mail.links.get('proof')![1]!.status === 'Done');
+  expect(mail.panels.get('proof')!.tasks.find((one) => one.id === first!.id)!.status).toBe('Done');
+  expect(mail.links.get('proof')!.map((one) => one.title)).toEqual(['Second', 'First']);
+});
+
+test('one more permission: whatever Deft says, the person stays signed in and nothing of theirs is lost', async () => {
+  let mail = await start();
+  await read(mail);
+  const session = storage.getItem('deft-email:session'), heard: (string | null)[] = [], place = (search: string) => ({ search, clean: () => {}, go: () => {}, said: (one: { text: string }) => heard.push(one.text) });
+  const back = async (change: (query: URLSearchParams) => void) => {
+    const query = new URL(await mail.signIn('page', 'files')).searchParams;
+    change(query);
+    await settle(mail); open = open.filter((one) => one !== mail); stop(mail);
+    mail = page();
+    await begin(mail, place(`?${query}`));
+    await until(() => mail.phase === 'in' && mail.me);
+  };
+  await back((query) => { query.delete('code'); query.set('error', 'access_denied'); });
+  expect([heard, JSON.parse(storage.getItem('deft-email:session')!).session]).toEqual([['Deft did not give the permission.'], JSON.parse(session!).session]);
+  // Somebody else is signed in at Deft: the server says so.
+  await back((query) => query.set('code', 'not-this-one'));
+  expect(heard.at(-1)).toBe('This sign-in is over.');
+  await back(() => {});
+  expect(heard).toHaveLength(2);
+  expect(mail.unsent()).toBe(0);
 });
 
 test('a restore is also noticed when nothing waits, after a reload', async () => {

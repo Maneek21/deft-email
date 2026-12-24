@@ -1,5 +1,5 @@
 /** Every key of the mail screen, in one place. The names, the keyboard map and Ctrl K all come from this list. */
-import { Archive, BookPlus, CircleHelp, Clock, CornerUpLeft, Forward, Inbox, ListChecks, Lock, Mail, MailOpen, Moon, MoveRight, PanelRight, PenLine, RefreshCw, ReplyAll, Search, Send, Settings, ShieldAlert, Sparkles, SquareCheck, Star, Tag, Trash2, Undo2, type LucideIcon } from 'lucide-react';
+import { Archive, BookPlus, CalendarPlus, CircleHelp, Clock, CornerUpLeft, Forward, Inbox, ListChecks, Lock, Mail, MailOpen, Moon, MoveRight, PanelRight, PenLine, RefreshCw, ReplyAll, Search, Send, Settings, ShieldAlert, Sparkles, SquareCheck, Star, Tag, Trash2, Undo2, type LucideIcon } from 'lucide-react';
 import { flushSync } from 'react-dom';
 import { compose } from '../write/index.tsx';
 import { archive, checkMail, chooseBy, goTo, markRead, moveTo, setTheme, show, step, targets, toggleSelect, toggleStar, undoLast, visible } from './actions.ts';
@@ -66,6 +66,7 @@ export const COMMANDS: Command[] = [
   { id: 'defty', name: 'Ask Defty', keys: ['d'], icon: Sparkles, group: 'With Deft', run: askDefty, ready: () => open() && Boolean(mail.deft?.canAskDefty) },
   { id: 'task', name: 'Make a task', keys: ['t'], icon: SquareCheck, group: 'With Deft', run: () => { const [id] = targets(); if (id) set({ overlay: { kind: 'task', id } }); }, ready: any },
   { id: 'save', name: 'Save to Knowledge', keys: ['shift+s'], icon: BookPlus, group: 'With Deft', run: () => { const id = get().current, text = selectedText(); if (id) set({ overlay: { kind: 'save', id, ...(text ? { text } : {}) } }); }, ready: open },
+  { id: 'event', name: 'Make an event', keys: [], icon: CalendarPlus, group: 'With Deft', run: () => { const id = get().current; if (id) set({ overlay: { kind: 'event', id } }); }, ready: open },
   { id: 'note', name: 'Write a private note', keys: ['shift+n'], icon: Lock, group: 'With Deft', run: writeNote, ready: open },
   { id: 'details', name: 'Show or hide details', keys: ['i'], icon: PanelRight, group: 'With Deft', run: showDetails, ready: open },
 

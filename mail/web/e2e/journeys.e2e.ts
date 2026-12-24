@@ -192,7 +192,7 @@ test('no key does anything while a person types', async ({ page }) => {
   await open(page);
   await openRow(page, 'proof');
   if (isPhone(page)) { await page.getByRole('button', { name: 'Show details' }).click(); }
-  const note = page.getByRole('textbox', { name: 'Private note for the team' });
+  const note = page.getByRole('textbox', { name: 'Private note' });
   await settled(page);
   const before = (await heard(page)).length, acts = async () => (await heard(page)).slice(before).filter((one) => /actions/.test(one.line) && one.body?.do !== 'read');
   await note.click();
@@ -243,15 +243,15 @@ test('a private note, a task and a list to leave', async ({ page }) => {
   await open(page);
   await openRow(page, 'ravi');
   if (isPhone(page)) await page.getByRole('button', { name: 'Show details' }).click();
-  await page.getByRole('textbox', { name: 'Private note for the team' }).fill('He is worth it.');
+  await page.getByRole('textbox', { name: 'Private note' }).fill('He is worth it.');
   await page.keyboard.press('Enter');
   await expect(page.locator('.note')).toContainText('He is worth it.');
   if (isPhone(page)) await page.keyboard.press('Escape');
   await page.getByRole('button', { name: isPhone(page) ? 'Task' : 'Make a task' }).first().click();
   const card = page.getByRole('dialog', { name: 'New task' });
-  await expect(card).toContainText('Only you');
-  await card.getByLabel('Project').selectOption('studio');
-  await expect(card).toContainText('Everyone in Saltmarsh Studio');
+  // In Deft every task is in a project, and the card says who sees it there.
+  await expect(card).toContainText('Who sees it: Everyone in Saltmarsh Studio, and guests of the project');
+  await card.getByLabel('Project').selectOption('kestrel');
   await card.getByRole('button', { name: 'Create task' }).click();
   await expect(status(page)).toContainText('The task is in Deft.');
   await openRow(page, 'gutter');
@@ -285,7 +285,7 @@ test('everything can be reached and used with the keyboard alone', async ({ page
     expect(at.visible, `no focus ring on ${at.name}`).toBe(true);
     seen.add(at.name);
   }
-  for (const name of ['Inbox, 7 need you', 'Archive', 'Snooze', 'Delete', 'More', 'Star', 'Make a task', 'Save to Knowledge', 'Hide details', 'Reply', 'Forward', 'Private note for the team']) expect([...seen]).toContain(name);
+  for (const name of ['Inbox, 7 need you', 'Archive', 'Snooze', 'Delete', 'More', 'Star', 'Make a task', 'Save to Knowledge', 'Hide details', 'Reply', 'Forward', 'Private note']) expect([...seen]).toContain(name);
 });
 
 test('narrow and enlarged: nothing is lost sideways', async ({ page }) => {

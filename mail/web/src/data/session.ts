@@ -5,7 +5,7 @@ export type Session = { session: string; until: number; /** How long it lasts fr
 /** After an ended session: whose copy is locked here, and how much of it was never sent. */
 export type Locked = { who: Who; name: string; unsent: number };
 /** A sign-in that is on its way. `browser` is the secret that only this browser knows. */
-export type Asked = { browser: string; state: string | null; at: number };
+export type Asked = { browser: string; state: string | null; at: number; /** Not a sign-in, but one more permission for somebody who is signed in. */ alsoFor?: 'files' | 'events' };
 
 const read = <T>(storage: Storage, key: string): T | null => { try { return JSON.parse(storage.getItem(key) ?? 'null') as T | null; } catch { return null; } };
 export const SESSION = 'deft-email:session', LOCKED = 'deft-email:locked', ASKED = 'deft-email:asked', LEAVING = 'deft-email:leaving';
@@ -25,7 +25,7 @@ export class Keeper {
   locked() { return read<Locked>(this.storage, LOCKED); }
   lock(one: Locked | null) { this.write(LOCKED, one); }
   asked(now: number) { const one = read<Asked>(this.storage, ASKED); return one && now - one.at < 3_600_000 ? one : null; }
-  ask(state: string | null, browser: string, now: number) { this.write(ASKED, { browser, state, at: now } satisfies Asked); }
+  ask(state: string | null, browser: string, now: number, alsoFor?: Asked['alsoFor']) { this.write(ASKED, { browser, state, at: now, ...(alsoFor ? { alsoFor } : {}) } satisfies Asked); }
   answered() { this.write(ASKED, null); }
 }
 /** 256 random bits, made here and never shown to Deft. */
