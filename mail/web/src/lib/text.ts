@@ -26,3 +26,7 @@ export const size = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Mat
 export type FileKind = 'image' | 'pdf' | 'sheet' | 'zip' | 'doc';
 export const fileKind = (type: string, name = ''): FileKind => (/^image\//.test(type) ? 'image' : /pdf/.test(type) ? 'pdf' : /sheet|excel|csv/.test(type) ? 'sheet' : /zip|compressed|tar/.test(type) || /\.(zip|rar|7z|gz)$/i.test(name) ? 'zip' : 'doc');
 export const capital = (text: string) => (text ? text[0]!.toUpperCase() + text.slice(1) : text);
+/** The thread that an address names, or null when it means nothing. */
+export function threadIn({ hash, pathname }: { hash: string; pathname: string }): string | null { try { const id = /^#?\/t\/([^?]+)/.exec(hash || pathname)?.[1]; return id ? decodeURIComponent(id) : null; } catch { return null; } }
+/** The server puts the words that a search found between two marks. */
+export const pieces = (text: string): [string, boolean][] => text.split(/\u0001([^\u0001\u0002]*)\u0002/).map((one, i): [string, boolean] => [one.replace(/[\u0001\u0002]/g, ''), i % 2 === 1]).filter(([one]) => one);

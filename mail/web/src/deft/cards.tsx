@@ -4,16 +4,17 @@ import { Mail } from 'lucide-react';
 import { backTo } from '../../../shared/back.ts';
 import type { Invite } from '../../../shared/types.ts';
 import { makes, type Making } from '../data/waiting.ts';
-import { mail, set, useMail, type Overlay } from '../lib/store.ts';
+import { closeOverlay, mail, set, useMail, type Overlay } from '../lib/store.ts';
 import { nameOf } from '../lib/text.ts';
 import { bare, guessEvent, guessTask, lastFrom, quoteOf } from './guess.ts';
 import { dateHere, fromField, now, toField } from '../lib/time.ts';
-import { Dialog, Kbd } from '../ui/bits.tsx';
+import { Kbd } from '../ui/bits.tsx';
+import { Dialog } from '../ui/Dialog.tsx';
 import { allow, askPlaces, WHY } from './allow.ts';
 import type { EventDraft, PageDraft, Project, TaskDraft } from './drafts.ts';
 import { became } from './links.tsx';
 
-const close = () => set({ overlay: null });
+const close = closeOverlay;
 const uuid = () => crypto.randomUUID();
 /** The whole date: "yesterday" would be wrong in Deft tomorrow. */
 const DATE = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });

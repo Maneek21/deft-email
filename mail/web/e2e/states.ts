@@ -47,6 +47,7 @@ export const STATES: State[] = [
   { name: '26-keyboard-map', on: 'desk', go: press('?') },
   { name: '27-details', on: 'phone', go: thread('home', async (page) => { await page.getByRole('button', { name: 'Show details' }).click(); await expect(page.getByText('messages from them')).toBeVisible(); }) },
   { name: '28-places', go: async (page) => { if (isPhone(page)) await page.getByRole('button', { name: 'Places' }).click(); else await page.getByRole('button', { name: /places and mailboxes/ }).click(); } },
+  { name: '28b-labels', go: async (page) => { await page.getByRole('button', { name: isPhone(page) ? 'Places' : /places and mailboxes/ }).click(); await page.getByRole('button', { name: 'Change labels and folders' }).click(); await page.getByRole('button', { name: 'Delete Print' }).click(); await page.getByRole('button', { name: 'Rename Family' }).click(); await expect(page.getByLabel('New name for Family')).toBeFocused(); } },
   { name: '29-mailboxes', on: 'phone', go: async (page) => { await page.getByRole('button', { name: /change mailbox/ }).click(); } },
   { name: '30-one-mailbox', on: 'desk', go: press('3') },
   { name: '31-menu-wide', on: 'desk', size: { width: 1440, height: 900 }, go: async (page) => { await page.getByRole('button', { name: 'Wide menu' }).click(); await openRow(page, 'home'); } },

@@ -11,7 +11,10 @@ import { notAllowed, Refusal, signIn, type Deps, type Routes } from '../http.ts'
 import { newId, secret, sha256 } from '../store/cipher.ts';
 import type { AgentRight, Person, Thing, Who } from './access.ts';
 import { createDeft, DeftAway, DeftSaysNo, notAMember, notFoundThere, SCOPES, TOOLS, WrongAddress, type GrantKind, type Tokens, type Tool } from './deft.ts';
+import { createFaces } from './faces.ts';
 import { KEPT, tidying } from './tidy.ts';
+
+export { migrations } from './faces.ts';
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 /** The longest time the server believes an answer of Deft. */
@@ -28,7 +31,7 @@ export type Need = 'read' | 'work' | 'send';
 type Standing = 'known' | 'in' | 'signed-out' | 'refused';
 type PersonRow = Person & { deftPerson: string; workspaceName: string; picture: string | null; standing: Standing; checkedAt: number | null; profileAt: number | null; settings: string };
 /** What a signed address opens. `part` is chosen by the part of the server that makes it, for example `file:2`. */
-export type SignedThing = ({ message: string } | { draft: string }) & { part: string };
+export type SignedThing = ({ message: string } | { draft: string }) & { part: string } | { /** The picture of a person, by its name in faces.ts. */ face: string };
 
 export type Auth = {
   /** Used by http.ts: who sends this request, and is it still allowed. */
@@ -67,6 +70,8 @@ export type Auth = {
   end<T>(it: { purpose: string; browser: string; state: string }): { person: string | null; data: T };
   /** An address a browser can open by itself, for one thing and one session, for some minutes. Check `may` before you make one. */
   sign(who: Who, thing: SignedThing, minutes?: number): { address: string; until: number };
+  /** The address of a picture of a person, for the one it is shown to. It stays the same for a day, so that the browser asks once. */
+  face(who: Who, picture: string | null): string | null;
   /** What a signed address opens. http.ts has checked it already when the route is called. */
   signed(what: string): SignedThing;
   newKey(): { key: string; hash: string };
@@ -86,7 +91,7 @@ const READS = new Set<keyof Api>(['threadsById', 'addresses']);
 export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'config' | 'store' | 'access' | 'inside' | 'log'>): Auth & Inner {
   const { db, vault, now } = store;
   const deft = createDeft(config, now);
-  const redirect = `${config.url}/signed-in`;
+  const redirect = `${config.url}/signed-in`, faces = createFaces({ config, store });
 
   // ── The one workspace of this server ──────────────────────────
   const HOME = 'workspace', kept = store.meta(HOME);
@@ -110,7 +115,7 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
   const listed = db.prepare<[string, string], PersonRow>(`SELECT ${COLUMNS} FROM people WHERE deft = ? AND workspace = ? AND listed_at IS NOT NULL ORDER BY name COLLATE NOCASE`);
   const here = (row: PersonRow | undefined): PersonRow | null => (row && row.deft === config.deft.url && row.workspace === home() ? row : null);
 
-  type Told = { id: string; name: string | null; email: string | null; role: string };
+  type Told = { id: string; name: string | null; email: string | null; role: string; avatar_url?: string | null };
   type Context = { org?: { id: string; name: string }; user?: Told };
   const ROLES = ['owner', 'admin', 'member', 'guest'];
   const remember = db.prepare(`INSERT INTO people (id, deft, workspace, person, name, email, role, workspace_name, listed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -143,6 +148,8 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
       db.prepare('UPDATE people SET profile_at = ? WHERE id = ?').run(at, person.id);
     })();
     if (full) for (const one of signedOut.all(person.deft, person.workspace)) if (!members.some((member) => member.id === one.deftPerson)) refuse(one.id);
+    // A guest is not shown everybody. Whoever signs in has the pictures with their first page, unless Deft takes its time.
+    if (context.user.role !== 'guest') await Promise.race([faces.look(person.workspace, [...members, context.user], (tool, args) => deft.call(access, tool, args)).catch(() => {}), new Promise((done) => { setTimeout(done, 1000).unref(); })]);
     return byId.get(person.id)!;
   };
 
@@ -401,6 +408,10 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
   const signing = vault.key('signed addresses 1');
   const mark = (payload: string) => createHmac('sha256', signing).update(payload).digest();
   type Signed = { t: SignedThing; w: ['s' | 'a', string]; u: number };
+  const signed = (who: Who, thing: SignedThing, until: number) => {
+    const payload = Buffer.from(JSON.stringify({ t: thing, w: who.is === 'person' ? ['s', who.session] : ['a', who.agent], u: until } satisfies Signed)).toString('base64url');
+    return { address: `/api/signed/${payload}.${mark(payload).toString('base64url')}`, until };
+  };
   const readSigned = (what: string): Signed => {
     const [payload = '', given = ''] = what.split('.');
     const right = mark(payload), got = Buffer.from(given, 'base64url');
@@ -408,7 +419,7 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
     return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
   };
   const gone = () => new Refusal(404, 'not-found', 'This address has run out.', 'Open the mail again.');
-  const thingOf = (thing: SignedThing): Thing => ('message' in thing ? { message: thing.message } : { draft: thing.draft });
+  const thingOf = (thing: Exclude<SignedThing, { face: string }>): Thing => ('message' in thing ? { message: thing.message } : { draft: thing.draft });
 
   /** Keeps the person, the grant and a new session, all in one step. Before it nothing of them is written down. */
   const letIn = async (kind: GrantKind, held: Tokens, client: string, asked: string | null): Promise<{ person: string; session: string; until: number }> => {
@@ -447,7 +458,8 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
         let who = kind === 's' ? bySession(id) : agentWho(id, agentById.get(id));
         await check(who.person.id, 'read');
         who = still(who);
-        access.must(who, 'read', thingOf(t));
+        // A face is given out only to those who see the person.
+        if (!('face' in t)) access.must(who, 'read', thingOf(t));
         return who;
       }
       const route = api[name] as { method: string; open?: boolean; agent?: AgentRight };
@@ -517,11 +529,8 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
       if (!row || row.until < now() || row.purpose !== purpose || row.browser !== hash(browser)) throw new Refusal(400, 'sign-in-over', 'This sign-in is over, or it was begun in another browser.', 'Begin again from the start.');
       return { person: row.person, data: vault.open(row.sealed, `begun ${hash(state)}`) };
     },
-    sign(who, thing, minutes = 10) {
-      const until = now() + minutes * MINUTE;
-      const payload = Buffer.from(JSON.stringify({ t: thing, w: who.is === 'person' ? ['s', who.session] : ['a', who.agent], u: until } satisfies Signed)).toString('base64url');
-      return { address: `/api/signed/${payload}.${mark(payload).toString('base64url')}`, until };
-    },
+    sign: (who, thing, minutes = 10) => signed(who, thing, now() + minutes * MINUTE),
+    face: (who, picture) => (picture === null ? null : signed(who, { face: picture }, (Math.floor(now() / DAY) + 2) * DAY).address),
     signed: (what) => readSigned(what).t,
     newKey() { const key = `ea_${secret()}`; return { key, hash: hash(key) }; },
     due,
@@ -587,7 +596,7 @@ export const routes = (deps: Deps): Routes<'auth'> => {
       const { person, picture, workspace_name } = row.get(who.person.id)!;
       const mailboxes = access.mailboxes(who);
       return {
-        person: { id: person, name: who.person.name, email: who.person.email, picture }, workspace: { id: who.person.workspace, name: workspace_name, url: config.deft.url }, role: who.person.role,
+        person: { id: person, name: who.person.name, email: who.person.email, picture: deps.auth.face(who, picture) }, workspace: { id: who.person.workspace, name: workspace_name, url: config.deft.url }, role: who.person.role,
         // Read before the rest: what changes meanwhile comes again over the stream.
         event: events.newest(), server: store.server(), settings: deps.auth.settings(who.person.id),
         mailboxes: mailboxes.map((id) => store.mailboxFor(who.person.id, id)!), labels: mailboxes.flatMap((id) => store.labels(id)),

@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       code: ${{ steps.look.outputs.code }}
+      own: ${{ steps.look.outputs.own }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -29,7 +30,7 @@ jobs:
         working-directory: .
         env:
           BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: node mail/scripts/try-changes.mjs "$BEFORE" >> "$GITHUB_OUTPUT"
+        run: node mail/scripts/try-changes.mjs "$BEFORE" "$GITHUB_REF" >> "$GITHUB_OUTPUT"
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -143,7 +144,7 @@ jobs:
   own-parts:
     name: own computer, its parts (${{ matrix.on }}, Node ${{ matrix.node }})
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.own == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -175,7 +176,7 @@ jobs:
   own-computer:
     name: own computer (${{ matrix.on }}, Node ${{ matrix.node }})
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.own == 'true'
     strategy:
       fail-fast: false
       matrix:

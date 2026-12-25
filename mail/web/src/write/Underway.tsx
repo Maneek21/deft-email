@@ -1,5 +1,5 @@
 /** What stands where the editor was when there is nothing to write: a mail that waits here, one that waits at the server, or two versions of a draft. */
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Clock, X } from 'lucide-react';
 import type { Address, Outgoing } from '../../../shared/types.ts';
 import type { Writing as Draft } from '../data/versions.ts';
@@ -31,7 +31,7 @@ function Words({ one }: { one: Draft }) {
 /** The window around it: for a new message all of the reader, for an answer a card at the foot of its thread. */
 function Pane({ title, fresh, children }: { title: string; fresh: boolean; children: React.ReactNode }) {
   const phone = usePhone(), top = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { if (phone || fresh) top.current?.focus(); }, [phone, fresh]);
+  useLayoutEffect(() => { if (phone || fresh) top.current?.focus(); }, [phone, fresh]);
   return <section className={`composer underway${fresh ? ' fresh' : ''}`} aria-label={title} onKeyDown={(event) => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); closeWriting(); } }}>
     <div className="composer-top"><IconButton icon={X} size={phone ? 20 : 16} label="Close" keys={phone ? undefined : 'Esc'} onClick={closeWriting} /><h2 ref={top} tabIndex={-1}>{title}</h2></div>{children}</section>;
 }

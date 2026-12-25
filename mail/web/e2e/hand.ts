@@ -30,3 +30,5 @@ export const twoPlaces = async (page: Page, thread = 'lead') => {
   else await page.evaluate(async ([words, html, of]) => { document.execCommand('insertText', false, words); await Promise.resolve(); window.standIn.turn('changeDraft', of, html); }, [mine, theirs, id] as const);
   await expect(stop(page)).toContainText('This draft was also changed somewhere else.');
 };
+/** Something out of the commands. In the first moments of a page they are still on their way. */
+export const command = async (page: Page, words: string) => { await page.keyboard.press('Control+k'); await expect(page.getByRole('combobox', { name: 'Search commands and mail' })).toBeFocused(); await page.keyboard.type(words); };

@@ -4,8 +4,10 @@
  * The mail comes in through made-up mailboxes, is read, stored and served like any other. The switches of the stand-in do here what they stand for.
  */
 import { randomUUID } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import type { Page, Request } from '@playwright/test';
 import { Pictures } from '../../server/content/outside.ts';
 import { routes as content } from '../../server/content/index.ts';
@@ -20,10 +22,12 @@ import { arrivals, seeds, type At, type Seed } from '../src/data/stand-in/seeds.
 import { esc, md, plain } from '../src/data/stand-in/text.ts';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC', 'base64'), SHOP = 'pictures.example';
+/** The faces of the made-up colleagues lie at their Deft. */
+const PLACE = join(import.meta.dirname, '../src/data/stand-in/faces'), FACES = readdirSync(PLACE);
 const TYPES = { pdf: 'application/pdf', image: 'image/png', doc: 'application/msword', sheet: 'application/vnd.ms-excel', zip: 'application/zip' };
 if (!WORKSPACES.w_saltmarsh) {
   WORKSPACES.w_saltmarsh = 'Saltmarsh Studio';
-  for (const { id, name, email } of TEAM) DEFT.push({ id: `s_${id}`, workspace: 'w_saltmarsh', name, email, role: id === ME ? 'owner' : 'member', active: true });
+  for (const { id, name, email } of TEAM) DEFT.push({ id: `s_${id}`, workspace: 'w_saltmarsh', name, email, role: id === ME ? 'owner' : 'member', active: true, ...(FACES.includes(`${id}.webp`) ? { avatar_url: `/avatars/${id}.webp` } : {}) });
   PROJECTS.push({ id: 'kestrel', workspace: 'w_saltmarsh', name: 'Kestrel', prefix: 'KES' });
 }
 
@@ -76,6 +80,8 @@ export class RealSite {
     const pictures = new Pictures({ allowed: () => true, ports: new Set(['', String((shop.address() as AddressInfo).port)]), lookup: (_host, done) => done(null, [{ address: '127.0.0.1', family: 4 }]) });
     const one = await rig({ page: built, config: { port, url: `http://localhost:${port}` }, parts: { content: { routes: (deps) => content(deps, pictures) } } });
     one.clock.ahead = day.getTime() - Date.now();
+    one.deft.teams.push({ id: 't_studio', workspace: 'w_saltmarsh', name: 'Studio', members: TEAM.map(({ id }) => `s_${id}`) });
+    for (const name of FACES) one.deft.pictures.set(`/avatars/${name}`, new Uint8Array(readFileSync(join(PLACE, name))));
     return new RealSite(one, shop, page, day);
   }
   async stop() { await this.rig.stop(); this.shop.closeAllConnections(); this.shop.close(); }

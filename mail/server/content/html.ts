@@ -4,7 +4,7 @@
  */
 import { mailtoOf } from '../../shared/message-page.ts';
 import { domainOf, hasRealEnding, hostName, sameEmail, siteOf, withoutWww } from './addresses.ts';
-import { byStyle, cleanLooks, cleanSheet, hidesItself, looksText, type Around, type Look } from './css.ts';
+import { byStyle, cleanLooks, cleanSheet, hidesItself, looksText, seenHere, windowsOf, type Here, type Look } from './css.ts';
 import { Front, NO_ROOM, strip, TURNED } from './ends.ts';
 import { LIMITS } from './limits.ts';
 import { BLOCKS, El, escapeHtml } from './tree.ts';
@@ -17,6 +17,10 @@ export const isHtml = (text: string): boolean => [...text.matchAll(/<\/?([a-z][a
 /** Left out with everything in them. What is in no list here is taken off, and its content stays. */
 const DROPPED = new Set(['input', 'link', 'meta', 'base', 'basefont', 'bgsound', 'source', 'track', 'param', 'keygen', 'isindex', 'portal', 'area', 'map']);
 const VOID = new Set(['br', 'hr', 'img', 'col', 'wbr']);
+/** What an element is in the page we show. Null: it is taken off with its style, and what is in it stays. Where that style hides it, something stands there with the same style, because another window may show it. */
+const tagHere = (el: El): string | null => { const tag = RENAMED.get(el.tag) ?? el.tag; return KEPT.has(tag) ? tag : el.gone && byStyle(el).gone ? BLOCKS.has(tag) ? 'div' : 'span' : null; };
+/** The page as it is shown, for the words of its links. They are kept for links in links. */
+type ShownPage = { is: Map<El, Here>; seen: Map<El, string>; all: Map<El, string> };
 // All of these look at a value without the spaces around it.
 const SIZE = /^\d{1,4}(?:\.\d{1,4})?\s*(?:%|px)?$/;
 const COLOUR = /^(?:#?[0-9a-f]{3,8}|[a-z]{3,25}|rgba?\([\d\s.,%]{5,40}\))$/i;
@@ -58,8 +62,9 @@ export class Cleaner {
   private steps = 0;
   private sheet = '';
   private readonly notes = new Set<string>();
-  /** What stands in each link, by each reading of it, for links in links. */
-  private readonly links = { seen: new Map<El, string>(), styles: new Map<El, string>(), all: new Map<El, string>() };
+  private root = new El('body');
+  /** One for each window in which the sheet says something else. Made for the first link. */
+  private pages: ShownPage[] | null = null;
 
   constructor(options: CleanOptions, styles: string[] = []) {
     this.options = options;
@@ -93,7 +98,7 @@ export class Cleaner {
   }
 
   clean(root: El): string {
-    this.out = []; this.notes.clear();
+    this.out = []; this.notes.clear(); this.root = root; this.pages = null;
     this.write(root, false, this.sheet !== '');
     let html = this.out.join('');
     if (this.sheet && html.includes('<')) html = html.replace(/^<div[^>]*>/, (open) => `${open}<style>${this.sheet}</style>`);
@@ -114,13 +119,9 @@ export class Cleaner {
     if (this.cut) return;
     if (typeof node === 'string') { this.out.push(escapeHtml(plainWay(node))); return; }
     if ((++this.steps & 511) === 0 && this.options.until && Date.now() > this.options.until) { this.cut = true; return; }
-    let tag = RENAMED.get(node.tag) ?? node.tag;
-    if (DROPPED.has(tag)) return;
-    if (!KEPT.has(tag)) {
-      // It is taken off with its style. Where that style hides it, a `div` stands there with the same style, which another screen may show.
-      if (!(node.gone && byStyle(node).gone)) { for (const kid of node.kids) this.write(kid, onColour, tight); return; }
-      tag = 'div';
-    }
+    if (DROPPED.has(node.tag)) return;
+    const tag = tagHere(node);
+    if (tag === null) { for (const kid of node.kids) this.write(kid, onColour, tight); return; }
     if (tag === 'img') { this.image(node); return; }
 
     let looks = this.styleOf(node);
@@ -166,38 +167,34 @@ export class Cleaner {
     if (note) this.out.push(`<small style="${NOTE_LOOK}"> (${escapeHtml(note)})</small>`);
   }
 
-  /** An address that is seen by one of two readings is enough for a note. Where neither finds a word in a link that has no size or sight, all of its words count: another screen may show them. */
+  /** The words behind a link that shows another address than it opens, in any window. Where a link has no size or sight and no word of it is seen in any window, all of them count. */
   private noteFor(link: El, href: string): string {
-    const seen = this.wordsIn(link, 'seen'), styles = this.wordsIn(link, 'styles');
-    return elsewhere(seen, href) || elsewhere(styles, href) || (link.quiet && !(seen + styles).trim() ? elsewhere(this.wordsIn(link, 'all'), href) : '');
+    const pages = this.pages ??= windowsOf(this.sheet).map((window) => ({ is: seenHere(this.root, this.sheet, this.options.until ?? Infinity, { tag: tagHere, window }), seen: new Map(), all: new Map() }));
+    for (const page of pages) { const note = elsewhere(this.wordsIn(link, page), href); if (note) return note; }
+    const [page] = pages as [ShownPage];
+    return page.is.get(link)?.quiet && !pages.some((one) => this.wordsIn(link, one).trim()) ? elsewhere(this.wordsIn(link, page, true), href) : '';
   }
-  /**
-   * What stands in a link, in its lines, and no more of it than somebody reads:
-   * - `seen`: what a person sees of the page as it came;
-   * - `styles`: all that is not hidden by a style of its own. The sheet hides less in the page we show, because that one is built a little differently, and on another screen it may show more;
-   * - `all`: also what has no size or sight.
-   */
-  private wordsIn(link: El, by: 'seen' | 'styles' | 'all'): string {
-    const known = this.links[by].get(link), out = new Front(20_000);
+  /** What stands in a link, in its lines, and no more of it than somebody reads. `all`: also what has no size or sight. */
+  private wordsIn(link: El, page: ShownPage, all = false): string {
+    const read = all ? page.all : page.seen, known = read.get(link), out = new Front(20_000);
     if (known !== undefined) return known;
-    const visit = (el: El, around: Around | null): void => {
+    const visit = (el: El): void => {
+      const quiet = !all && page.is.get(el)?.quiet;
       for (const kid of el.kids) {
         if (out.full) return;
-        if (typeof kid === 'string') { if (by === 'all' || !(around ? around.tiny || around.blind : el.quiet)) out.add(kid); continue; }
-        // What is taken off in `write` has no style any more and begins no line.
-        const is = around && byStyle(kid, around), off = is !== null && !KEPT.has(RENAMED.get(kid.tag) ?? kid.tag);
-        if (is ? is.gone && (!off || kid.gone) : kid.gone) continue;
-        // What only the sheet hides is no part of the word beside it.
-        const line = kid.gone || kid.tag === 'br' || (!off && standsAlone(kid));
+        if (typeof kid === 'string') { if (!quiet) out.add(kid); continue; }
+        const is = page.is.get(kid);
+        if (is?.gone || DROPPED.has(kid.tag)) continue;
+        const line = kid.tag === 'br' || standsAlone(kid.tag, is?.display);
         if (line) out.line();
         // The words of a link in a link are not read twice.
-        if (kid.tag === 'a') for (const [i, one] of this.wordsIn(kid, by).split('\n').entries()) { if (i) out.line(); out.add(one); } else visit(kid, off ? around : is);
+        if (kid.tag === 'a') for (const [i, one] of this.wordsIn(kid, page, all).split('\n').entries()) { if (i) out.line(); out.add(one); } else visit(kid);
         if (line) out.line();
       }
     };
-    visit(link, by === 'styles' ? { tiny: false, blind: false } : null);
+    visit(link);
     const words = out.text.slice(0, out.limit);
-    this.links[by].set(link, words);
+    read.set(link, words);
     return words;
   }
 
@@ -224,7 +221,7 @@ export class Cleaner {
 }
 
 /** Does it begin a line, and end one? Its style says it, and without one its kind. */
-const standsAlone = (el: El): boolean => el.display === undefined ? BLOCKS.has(el.tag) || el.tag === 'td' || el.tag === 'th' : /^(block|flex|grid|table|list-item|flow-root|table-(?!column).*)$/.test(el.display);
+const standsAlone = (tag: string, display: string | undefined): boolean => display === undefined ? BLOCKS.has(tag) || tag === 'td' || tag === 'th' : /^(block|flex|grid|table|list-item|flow-root|table-(?!column).*)$/.test(display);
 
 function isPlainBlack([name, value]: Look): boolean {
   return name === 'color' && /^(black|#000|#000000|rgb\(0,\s*0,\s*0\)|rgba\(0,\s*0,\s*0,\s*1(\.0+)?\))(\s*!\s*important)?$/i.test(value.trim());
