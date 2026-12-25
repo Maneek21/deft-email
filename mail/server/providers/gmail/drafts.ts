@@ -6,7 +6,7 @@ import { Gone } from '../imap/words.ts';
 import type { Ref } from '../provider.ts';
 import { isGone, No, type Api } from './api.ts';
 import { bytesOf, getting, list, type Mail } from './mails.ts';
-import { DRAFT, headers, HEADERS, MESSAGE_ID, OPERATION, ORIGINAL, type Heads } from './heads.ts';
+import { DRAFT, headers, MESSAGE_ID, OPERATION, ORIGINAL, type Heads } from './heads.ts';
 
 type Draft = { id: string; message: Mail };
 const refOf = ({ id, message }: Draft): Ref => `draft:${id}:${message.id}`;
@@ -94,4 +94,3 @@ export async function findSent(api: Api, heads: Heads, what: Wanted, since: numb
   for (let at = 0; at < Math.min(LOOKED, some.length); at += 25) { const found = await look(some.slice(at, Math.min(LOOKED, at + 25))); if (found) return { is: 'found', ref: found }; }
   return { is: some.length > LOOKED ? 'cannot-tell' : 'absent' };
 }
-export { HEADERS };

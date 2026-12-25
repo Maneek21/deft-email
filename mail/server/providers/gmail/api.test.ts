@@ -1,5 +1,6 @@
 /** Tokens, the way out, what Google refuses, and how much of it is used. */
 import { afterEach, describe, expect, it } from 'vitest';
+import { frozen } from '../../../test/provider-suite.ts';
 import { SignedOut, SlowDown } from '../provider.ts';
 import { Broken, Line } from './line.ts';
 import { LIMIT, Meter, MINUTE } from './meter.ts';
@@ -62,6 +63,11 @@ describe('the token', () => {
     const over = await failed(one.provider.check(never));
     expect(over).toBeInstanceOf(SignedOut);
     expect(over).toMatchObject({ text: 'Google does not let us into this mailbox any more.', fix: expect.stringContaining('Sign in with Google again') });
+  });
+  it('a server that has lost its app at Google says so, and sends nothing', async () => {
+    one = await desk({ client: { id: '', secret: '' } });
+    expect(await failed(one.provider.changes(null, never))).toMatchObject({ code: 'google-app', text: 'This server has no app at Google any more.' });
+    expect(await one.provider.send(frozen(one, ['ines@northwind.example']), never)).toMatchObject({ is: 'nothing-went', later: true, code: 'google-app' });
   });
   it('nothing secret is in an error', async () => {
     one = await quick();

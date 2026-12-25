@@ -5,9 +5,9 @@
 import { randomBytes } from 'node:crypto';
 import { TooMuch, Trouble } from '../imap/words.ts';
 import { SignedOut } from '../provider.ts';
-import { Broken, Line, TooLong, type Heard } from './line.ts';
+import { Broken, type Heard, type Line } from './line.ts';
 import { pause, UNITS, type Clock, type Meter, type Rank } from './meter.ts';
-import { signedOut, type Key } from './sign-in.ts';
+import type { Key } from './sign-in.ts';
 
 export type Query = Record<string, string | number | boolean | string[] | undefined>;
 export type Call = {
@@ -177,4 +177,3 @@ function partsOf({ headers, body }: Heard): Map<number, { status: number; after:
   }
   return found;
 }
-export { signedOut, TooLong, Broken };

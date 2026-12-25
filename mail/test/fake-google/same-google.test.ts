@@ -14,7 +14,8 @@ function outside(google: FakeGoogle, box: GoogleMailbox): World {
   let count = 0;
   return {
     labels: names,
-    async deliver(id, answers, { place = 'inbox', unread = true }) { count++; box.deliver({ subject: `${answers.length ? 'Re: ' : ''}Mail ${id}`, text: `Hello, this is ${id}.`, messageId: id, answers, place: place as 'inbox', unread, at: base - MAILS * 60_000 + count * 40_000 }); },
+    // Gmail never takes the label of Sent off our own mail, so it goes back there when it leaves the inbox. The story can not foresee that for mail of which it is certain how it must end.
+    async deliver(id, answers, { place: at = 'inbox', unread = true }) { const place = at === 'sent' && id.startsWith('keep') ? 'archive' : at; count++; box.deliver({ subject: `${answers.length ? 'Re: ' : ''}Mail ${id}`, text: `Hello, this is ${id}.`, messageId: id, answers, place: place as 'inbox', unread, at: base - MAILS * 60_000 + count * 40_000 }); },
     async change({ below, one, chance }) {
       const free = box.mails().filter((mail) => mail.messageId!.startsWith('free')), mail = one(free), what = below(100);
       if (what < 6) return box.removeElsewhere(mail.ref);

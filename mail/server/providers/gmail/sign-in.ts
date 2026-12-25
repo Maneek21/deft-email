@@ -7,7 +7,7 @@ import type { House, Tokens } from '../../mailboxes/away.ts';
 import type { Net } from '../imap/net.ts';
 import { TooMuch, Trouble } from '../imap/words.ts';
 import { SignedOut } from '../provider.ts';
-import { Broken, Line, PAGE, type Heard } from './line.ts';
+import { Line, PAGE, type Heard } from './line.ts';
 
 /** Reads, sends, files, and knows the labels and the addresses to send from. It can not delete for good. `gmail.settings.basic` is not needed: `sendAs.list` takes this one too, says Google's description of the API. */
 const MAIL = 'https://www.googleapis.com/auth/gmail.modify';
@@ -36,6 +36,7 @@ function no({ status, headers, ...rest }: Heard): Error {
 }
 
 async function ask(line: Line, client: Client, form: Record<string, string>, now: () => number, signal: AbortSignal): Promise<{ access: Access; refresh: string | null; said: Record<string, unknown> }> {
+  if (!client.id) throw new Trouble('google-app', 'This server has no app at Google any more.', 'Ask the person who runs this server to put it back.');
   const answer = await line.ask({ to: 'token', method: 'POST', path: '/token', headers: FORM, body: new URLSearchParams({ client_id: client.id, client_secret: client.secret, ...form }).toString(), most: LONG, ms: 30_000 }, signal);
   if (answer.status !== 200) throw no(answer);
   const said = read(answer), token = text(said.access_token);
@@ -97,5 +98,5 @@ export function google({ google: client, net }: { google: Client | null; net: Ne
     async giveBack(token) { await once((line) => line.ask({ to: 'token', method: 'POST', path: '/revoke', headers: FORM, body: new URLSearchParams({ token: typeof token === 'string' ? token : (token as SignIn).refresh }).toString(), most: LONG, ms: 15_000 }, AbortSignal.timeout(15_000))); },
   };
 }
-export const clientOf = (config: Config): Client => { if (!config.google) throw new Trouble('google-app', 'This server has no app at Google any more.', 'Ask the person who runs this server to put it back.'); return config.google; };
-export { Broken };
+/** A server that has lost its app at Google still opens the mailbox: what is here can be read, and whoever asks Google for something is told in words. */
+export const clientOf = (config: Config): Client => config.google ?? { id: '', secret: '' };

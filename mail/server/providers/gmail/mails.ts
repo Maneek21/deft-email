@@ -1,8 +1,8 @@
 /** Mails as Google gives them, and as the rest of the server knows them. https://developers.google.com/workspace/gmail/api/guides/labels, reference users.messages */
 import type { Place } from '../../../shared/types.ts';
 import { SignedOut, SlowDown, type Ref, type RemoteMessage } from '../provider.ts';
-import { isGone, No, TooLong, type Api, type Call, type Query } from './api.ts';
-import { Broken } from './line.ts';
+import { isGone, No, type Api, type Call, type Query } from './api.ts';
+import { Broken, TooLong } from './line.ts';
 import type { Rank } from './meter.ts';
 
 export type Mail = { id: string; threadId: string; labelIds?: string[]; internalDate?: string; sizeEstimate?: number; raw?: string; payload?: { headers?: { name: string; value: string }[] } };
