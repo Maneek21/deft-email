@@ -6,7 +6,7 @@ import { safeName, typeOf } from './files.ts';
 import { cleanLine } from './headers.ts';
 import { Cleaner, isHtml, QUOTE_CLASS, SIGNATURE_CLASS } from './html.ts';
 import { LIMITS } from './limits.ts';
-import { DRAFT_HEADER, filesOf, OPERATION_HEADER, readForQuote, type QuoteSource } from './read.ts';
+import { filesOf, readForQuote, type QuoteSource } from './read.ts';
 import { tidySubject } from './subject.ts';
 import { textOf, textToHtml } from './text.ts';
 import { El, escapeHtml, readHtml } from './tree.ts';
