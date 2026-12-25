@@ -3,7 +3,7 @@
  * stream, and sends what the person pressed, in order. The screens only read from here and call its methods.
  */
 import type { Numbered } from '../../../shared/events.ts';
-import type { Address, DeftLink, DeftPerson, Mailbox, Message, Note, Outgoing, PersonPanel, Thread, ThreadRow } from '../../../shared/types.ts';
+import type { Address, DeftLink, DeftPerson, Label, Mailbox, Message, Note, Outgoing, PersonPanel, Thread, ThreadRow } from '../../../shared/types.ts';
 import { Book, type Press } from './book.ts';
 import { call, load, request, Trouble, type Ask, type Wire } from './client.ts';
 import { Copy, nameOf, whoIs, wipeCopy, type Me, type Who } from './copy.ts';
@@ -587,6 +587,8 @@ export class Mail {
     this.countAgain(); this.changed();
     if (box) this.onGone(box, told);
   }
+  /** A label as it is now: a new one, or one with another name. Null: it is gone. The other pages hear of it from the server. */
+  labelIs(was: string | null, now: Label | null) { this.patchMe(({ labels }) => ({ labels: [...labels.filter((one) => one.id !== was && one.id !== now?.id), ...(now ? [now] : [])] })); this.changed(); }
   private patchMe(change: (me: Me) => Partial<Me>) { if (this.me) { this.me = { ...this.me, ...change(this.me) }; this.book.setLabels(this.me.labels); } }
   // ── Links and notes ─────────────────────────────────────────────
   /** Everything of Deft that is shown beside a thread. */

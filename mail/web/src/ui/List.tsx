@@ -8,7 +8,7 @@ import { GROUPS, isRead, itemsOf, placeOf, queries, type Item } from '../lib/lis
 import { framed, get, mail, maySort, set, useApp, useMail } from '../lib/store.ts';
 import { clock, dayDiff, dueWord, when, whenFull, whenIn } from '../lib/time.ts';
 import { firstName, gist, nameOf, names, pieces } from '../lib/text.ts';
-import { enter } from '../search/enter.ts';
+import { enter, leave } from '../search/enter.ts';
 import { compose, openDraft, openOut } from '../write/index.tsx';
 import { IconButton, usePhone } from './bits.tsx';
 import { part } from './Part.tsx';
@@ -258,6 +258,9 @@ export function List() {
   const found = useApp((s) => s.found), chosen = useApp((s) => s.selected);
   const phase = useMail((m) => m.phase), labels = useMail((m) => m.book.labels), boxName = useMail((m) => (box ? m.mailbox(box)?.name : null)), written = where === 'drafts' || where === 'scheduled', filling = useMail((m) => !written && fills(m, box ?? (label ? m.book.labels.get(label)?.mailbox : null) ?? null)), known = useMail((m) => m.written || !m.line.up);
   useEffect(() => { if (phase === 'in') mail.look(queries({ where, box, label })); }, [phase, where, box, label]);
+  // Its label was deleted, here or somewhere else.
+  const gone = phase === 'in' && label !== null && !labels.has(label);
+  useEffect(() => { if (gone) set({ where: 'inbox', label: null }); }, [gone]);
   const items = useSteady(useMemo(() => itemsOf(mail, { where, box, label }, collapsed), [rev, where, box, label, collapsed])); // eslint-disable-line react-hooks/exhaustive-deps
   // What has left the list is not chosen any more, before anybody can press something.
   useLayoutEffect(prune, [items, found, search, chosen]);
@@ -265,7 +268,7 @@ export function List() {
   const title = <h1 className="place-title ellipsis">{search?.trim() || (phone && search !== null) ? 'Search' : name}</h1>;
   const field = (!phone || search !== null) && (
     <div className="search" data-on={search !== null || undefined}><Search size={16} strokeWidth={1.5} aria-hidden="true" />
-      <input id="mail-search" type="text" role="searchbox" aria-label="Search mail" placeholder="Search mail" autoComplete="off" spellCheck={false} value={search ?? ''} onFocus={() => { if (get().search === null) set({ search: '' }); }} onBlur={() => { if (get().search === '' && !phone) setTimeout(() => { if (get().search === '' && document.activeElement?.id !== 'mail-search') set({ search: null }); }, 150); }}
+      <input id="mail-search" type="text" role="searchbox" aria-label="Search mail" placeholder="Search mail" autoComplete="off" spellCheck={false} value={search ?? ''} onFocus={() => { if (get().search === null) set({ search: '' }); }} onBlur={leave}
         onChange={(event) => set({ search: event.target.value })} onKeyDown={(event) => {
           if (event.key === 'Escape') { event.preventDefault(); set({ search: null }); event.currentTarget.blur(); }
           const text = search?.trim();

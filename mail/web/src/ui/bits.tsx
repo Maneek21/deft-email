@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import type { LucideIcon } from 'lucide-react';
 import type { Address } from '../../../shared/types.ts';
 import { nameOf } from '../lib/text.ts';
-import { useWindow } from '../lib/back.ts';
+import { closeTop, useWindow } from '../lib/back.ts';
 import { useApp, useMail } from '../lib/store.ts';
 import icon from '../assets/icon.webp';
 import wordmarkDark from '../assets/wordmark-dark.webp';
@@ -37,8 +37,6 @@ export const Kbd = ({ keys }: { keys: string[] }) => <span className="keys">{key
 const boxes: HTMLElement[] = [];
 /** Focus goes in when it opens, stays in, and goes back where it was. */
 export function useFocusInside(ref: RefObject<HTMLElement | null>, onClose: () => void, first?: string) {
-  const close = useRef(onClose);
-  close.current = onClose;
   useWindow(onClose);
   useLayoutEffect(() => {
     const before = document.activeElement as HTMLElement | null, box = ref.current!;
@@ -52,7 +50,7 @@ export function useFocusInside(ref: RefObject<HTMLElement | null>, onClose: () =
       const all = list(), here = all.indexOf(document.activeElement as HTMLElement), last = all.length - 1;
       if (event.shiftKey ? here <= 0 : here === -1 ? !box.contains(document.activeElement) : here === last) { event.preventDefault(); (all[event.shiftKey ? last : 0] ?? box).focus(); }
     };
-    const onEscape = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); close.current(); } };
+    const onEscape = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); closeTop(); } };
     box.addEventListener('keydown', onEscape); document.addEventListener('keydown', onKey);
     return () => { boxes.splice(boxes.indexOf(box), 1); box.removeEventListener('keydown', onEscape); document.removeEventListener('keydown', onKey); if (before?.isConnected && (document.activeElement === document.body || box.contains(document.activeElement))) before.focus({ preventScroll: true }); };
   }, [ref, first]);

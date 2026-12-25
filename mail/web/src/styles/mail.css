@@ -8,6 +8,7 @@
 .side-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 8px; }
 .places { display: flex; flex-direction: column; gap: 1px; padding: 4px 8px; }
 .nav-label { padding: 12px 10px 5px; font-size: 12px; font-weight: 500; line-height: 16px; color: var(--outline); }
+.nav-head { display: flex; align-items: flex-end; justify-content: space-between; } .nav-head .icon-button { width: 26px; height: 26px; margin-right: 2px; }
 .nav-row { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; min-height: 32px; padding: 0 10px; border-radius: var(--radius-md); color: var(--on-surface-variant); font-size: 13px; line-height: 18px; transition: color var(--transition-snappy), background-color var(--transition-snappy); }
 .nav-row > svg { flex: none; }
 .nav-row:hover { background: var(--surface-container-high); color: var(--on-surface); } .light .nav-row:hover { background: var(--surface-container-highest); }

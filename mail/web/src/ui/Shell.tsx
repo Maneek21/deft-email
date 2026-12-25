@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Archive, CalendarClock, ChevronDown, ChevronRight, Clock, FileText, Folder, Inbox, Keyboard, LogOut, Mails, Menu as MenuIcon, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Search, Send, Settings, ShieldAlert, Star, Sun, Tag, Trash2, Undo2, Users, X, type LucideIcon } from 'lucide-react';
+import { Archive, CalendarClock, ChevronDown, ChevronRight, Clock, FileText, Folder, Inbox, Keyboard, LogOut, Mails, Menu as MenuIcon, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Search, Send, Settings, ShieldAlert, Star, Sun, Tag, Trash2, Undo2, Users, X, type LucideIcon } from 'lucide-react';
 import type { Label, Where } from '../../../shared/types.ts';
 import { goTo, setTheme } from '../lib/actions.ts';
 import { MOD, runCommand } from '../lib/commands.ts';
@@ -33,14 +33,14 @@ export function Places({ onGo }: { onGo?: () => void }) {
   const [more, setMore] = useState(false), open = more || ['archive', 'all', 'spam', 'bin'].includes(where) && !label;
   const go = (to: Where) => { goTo(to); onGo?.(); };
   const row = (one: (typeof WHERE)[number]) => { const Icon = ICON[one.id], count = counts[one.id] ?? 0; return <button key={one.id} type="button" className="nav-row" aria-current={where === one.id && !label ? 'page' : undefined} onClick={() => go(one.id)}><Icon size={16} strokeWidth={1.5} aria-hidden="true" /><span className="grow">{one.name}</span>{count > 0 && (one.id === 'inbox' ? <span className="count strong">{count}<span className="sr-only"> need you</span></span> : <span className="count">{count}</span>)}</button>; };
-  const mine = (labels ?? []).filter((one) => !box || one.mailbox === box), several = !box && new Set(mine.map((one) => one.mailbox)).size > 1;
+  const mine = (labels ?? []).filter((one) => !box || one.mailbox === box), several = !box && new Set(mine.map((one) => one.mailbox)).size > 1, sorts = (mailboxes ?? []).some((one) => (!box || one.id === box) && one.may !== 'read');
   return <nav aria-label="Mail" className="places">
     {!phone && <p className="nav-label">Mail</p>}{WHERE.slice(0, 6).map(row)}
     <button type="button" className="nav-row" aria-expanded={open} onClick={() => setMore(!open)}>{open ? <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" /> : <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />}<span className="grow">More</span></button>{open && WHERE.slice(6).map(row)}
     {mailboxes && mailboxes.length > 0 && <><p className="nav-label">Mailboxes</p>
       {mailboxes.length > 1 && <button type="button" className="nav-row" aria-current={box === null ? 'true' : undefined} data-all onClick={() => { goTo(where, { box: null }); onGo?.(); }}><Mails size={16} strokeWidth={1.5} aria-hidden="true" /><span className="grow">All mailboxes</span></button>}
       {mailboxes.map((one) => <button key={one.id} type="button" className="nav-row" aria-current={box === one.id ? 'true' : undefined} onClick={() => { goTo(where, { box: one.id }); onGo?.(); }}><BoxMark id={one.id} name={one.name} /><span className="grow ellipsis">{one.name}</span>{one.health.state === 'signed-out' ? <span className="small-text tone-review">Signed out</span> : one.shared ? <Users size={13} strokeWidth={1.5} role="img" aria-label="Shared" /> : null}</button>)}</>}
-    {mine.length > 0 && <><p className="nav-label">Labels and folders</p>
+    {(mine.length > 0 || sorts) && <><div className="nav-head"><p className="nav-label">Labels and folders</p>{sorts && <button type="button" className="icon-button" aria-label="Change labels and folders" data-tip="New, rename, delete" onClick={() => set({ overlay: { kind: 'labels', ...(box ? { box } : {}) } })}><Pencil size={14} strokeWidth={1.5} aria-hidden="true" /></button>}</div>
       {mine.map((one) => <button key={one.id} type="button" className="nav-row" aria-current={label === one.id ? 'page' : undefined} onClick={() => { goTo('all', { box, label: one.id }); onGo?.(); }}><LabelMark label={one} /><span className="grow ellipsis">{one.name}</span>{several && <span className="quiet small-text ellipsis"><span className="sr-only">in </span>{mailboxes?.find((x) => x.id === one.mailbox)?.name}</span>}{one.unread > 0 && <span className="count">{one.unread}<span className="sr-only"> unread</span></span>}</button>)}</>}
     {onGo && <PersonRow />}
   </nav>;

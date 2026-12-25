@@ -5,14 +5,14 @@ import { show } from '../lib/actions.ts';
 import { get, mail, set, useApp, useMail } from '../lib/store.ts';
 import { many, nameOf } from '../lib/text.ts';
 import { Empty, Rows } from '../ui/List.tsx';
-import { enter } from './enter.ts';
+import { enter, leave } from './enter.ts';
 import { useSearch } from './find.ts';
 import { usePeople } from './people.ts';
 import { HELP, lastWord, marksOf, swapLast } from './words.ts';
 import './search.css';
 
 const put = (text: string) => { set({ search: text }); document.querySelector<HTMLInputElement>('#mail-search')?.focus(); };
-const Help = () => <div className="search-help"><p id="search-help">Search names, words and files. To narrow it down:</p><ul aria-labelledby="search-help">{HELP.map((one) => <li key={one.example}><button type="button" onClick={() => put(`${one.example} `)}><code>{one.example}</code><span>{one.says}</span></button></li>)}</ul></div>;
+const Help = () => <div className="search-help" onBlur={leave}><p id="search-help">Search names, words and files. To narrow it down:</p><ul aria-labelledby="search-help">{HELP.map((one) => <li key={one.example}><button type="button" onClick={() => put(`${one.example} `)}><code>{one.example}</code><span>{one.says}</span></button></li>)}</ul></div>;
 /** Whoever is meant by the letters that were typed last. */
 function People({ text }: { text: string }) {
   const word = lastWord(text), people = usePeople(word).slice(0, 2);

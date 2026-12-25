@@ -1,7 +1,7 @@
 /** What a key does is decided by what is on the screen: the mail one sees, or nothing. */
 import { expect, type Page } from '@playwright/test';
 import { asked, composer, editor, openSettings, reply, toasts } from './hand.ts';
-import { current, open, openRow, row, settled, shown, standInOnly, test, turn } from './page.ts';
+import { current, isReal, open, openRow, row, settled, shown, standInOnly, test, turn } from './page.ts';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.skip(({ isMobile }) => isMobile, 'Keys are for a computer.');
@@ -135,13 +135,16 @@ test('a row in Drafts, in Scheduled and in a list opens with Enter', async ({ pa
   await expect(page.getByLabel('Subject')).toHaveValue('Labels for spring');
   await press(page, 'Escape');
   await expect(composer(page)).toHaveCount(0);
-  await press(page, 'Control+k');
-  await page.keyboard.type('scheduled');
-  await press(page, 'Enter');
-  await expect(title(page)).toHaveText('Scheduled');
-  await page.locator('.row[data-row] [data-main]').first().focus();
-  await press(page, 'Enter');
-  await expect(page.locator('.thread, .composer')).toContainText('Not sent. The attachment is 47 MB.');
+  // In the made-up mail of the real server nothing waits to be sent.
+  if (!isReal(page)) {
+    await press(page, 'Control+k');
+    await page.keyboard.type('scheduled');
+    await press(page, 'Enter');
+    await expect(title(page)).toHaveText('Scheduled');
+    await page.locator('.row[data-row] [data-main]').first().focus();
+    await press(page, 'Enter');
+    await expect(page.locator('.thread, .composer')).toContainText('Not sent. The attachment is 47 MB.');
+  }
   await press(page, 'g', 'i');
   // The one that has the keyboard, whichever was open before.
   await openRow(page, 'ravi');
@@ -276,12 +279,14 @@ test('what was chosen goes when a search begins, with another list, and with the
   await choose();
   await press(page, '/');
   await expect(bar).toHaveCount(0);
-  // Under the help for the search there is no list, whatever key comes.
-  await page.getByRole('button', { name: /has:file/ }).focus();
+  // Under the help for the search there is no list, whatever key comes. It stays while the keyboard is in it.
+  await press(page, 'Tab', 'Tab');
+  await expect(page.locator('.search-help button:focus')).toHaveCount(1);
+  await settled(page);
   await press(page, 'Control+a', 'e', '#');
   await settled(page);
   expect(await done(page)).toEqual([]);
-  await press(page, 'Escape');
+  await page.getByRole('button', { name: 'New message', exact: true }).focus();
   await expect(row(page, 'proof')).toBeVisible();
   await choose();
   await press(page, '3');

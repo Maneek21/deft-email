@@ -1,6 +1,6 @@
 import '../styles/later.css';
 import { createElement, useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, Ban, BookPlus, CalendarPlus, ChevronLeft, ChevronRight, Clock, CornerUpLeft, Download, FileCode, FolderPlus, Forward, Mail, MailOpen, MoveRight, Printer, ReplyAll, Search, ShieldAlert, SquareCheck, Star, Tag, Trash2 } from 'lucide-react';
+import { Archive, Ban, BookPlus, CalendarPlus, ChevronLeft, ChevronRight, Clock, CornerUpLeft, Download, FileCode, FolderPlus, Forward, Mail, MailOpen, MoveRight, Pencil, Plus, Printer, ReplyAll, Search, ShieldAlert, SquareCheck, Star, Tag, Trash2 } from 'lucide-react';
 import type { Attachment, ThreadRow } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
 import { ask, block, download, goTo, moveTo, original, putLabel, regroup, show, snooze, toggleLabel, toggleStar, toggleUnread } from '../lib/actions.ts';
@@ -17,6 +17,7 @@ import { Dialog, KindIcon } from './Dialog.tsx';
 import { EventCard, SaveCard, TaskCard, useKeepFile } from '../deft/cards.tsx';
 import { lastFrom } from '../deft/guess.ts';
 import { iconOf } from './icons.ts';
+import { Labels } from './Labels.tsx';
 import { Rail } from './Rail.tsx';
 import { BoxMark, LabelMark, Places } from './Shell.tsx';
 
@@ -129,7 +130,11 @@ function MenuFor({ overlay }: { overlay: Extract<Overlay, { ids: string[] }> }) 
   if (kind === 'label') {
     const mine = labels.filter((one) => one.kind === 'label'), folders = labels.filter((one) => one.kind === 'folder');
     const items: MenuItem[] = [...mine.map((one): MenuItem => { const on = rows.every((row) => row.labels.includes(one.id)); return { label: one.name, mark: <LabelMark label={one} />, on, many: true, run: () => toggleLabel(ids, one.id, !on) }; }), ...(folders.length ? [{ heading: 'Move to a folder' }, ...folders.map((one): MenuItem => ({ label: one.name, mark: <LabelMark label={one} />, on: rows.every((row) => row.labels.includes(one.id)), run: () => putLabel(ids, one.id) }))] : [])];
-    return <Menu label="Label" anchor={anchor} onClose={() => { away(); set({ selected: new Set() }); }} items={items.length ? items : [{ heading: boxes.size > 1 ? 'Choose threads of one mailbox to label them.' : 'This mailbox has no labels yet.' }, { label: 'Close', run: () => {} }]} />;
+    if (boxes.size > 1) return <Menu label="Label" anchor={anchor} onClose={away} items={[{ heading: 'Choose threads of one mailbox to label them.' }, { label: 'Close', run: () => {} }]} />;
+    const what = mail.mailbox(first.mailbox)?.can.labels === false ? 'folder' : 'label', chosen = get().selected;
+    // The threads stay chosen while a new one is made for them.
+    const go = (more: { chosen?: string[] }) => () => setTimeout(() => set({ overlay: { kind: 'labels', box: first.mailbox, ...more }, ...(more.chosen ? { selected: chosen } : {}) }), 0);
+    return <Menu label="Label" anchor={anchor} onClose={() => { away(); set({ selected: new Set() }); }} items={[...(items.length ? items : [{ heading: `This mailbox has no ${what}s yet.` }]), { label: `New ${what}`, icon: Plus, run: go({ chosen: ids }) }, ...(items.length ? [{ label: `Change ${what}s`, icon: Pencil, run: go({}) }] : [])]} />;
   }
   if (kind === 'move') {
     const to = (['inbox', 'archive', 'spam', 'bin'] as const).filter((one) => !rows.every((row) => row.places.includes(one)));
@@ -182,6 +187,7 @@ function Over({ overlay }: { overlay: Overlay }) {
     case 'details': return <Dialog title="Details" onClose={close} width={360} className="side-sheet"><Rail /></Dialog>;
     case 'menu': return <Dialog title="Mail" onClose={close} width={320} className="drawer"><Places onGo={close} /></Dialog>;
     case 'boxes': return <Boxes />;
+    case 'labels': return <Labels {...(overlay.box ? { box: overlay.box } : {})} {...(overlay.chosen ? { ids: overlay.chosen } : {})} />;
     case 'leave-list': return <LeaveList overlay={overlay} />;
     case 'sign-out': return <SignOut />;
     default: return <MenuFor key={overlay.kind + overlay.ids.join()} overlay={overlay} />;
