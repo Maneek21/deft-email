@@ -44,8 +44,10 @@ const share = async (page: Page, right: string) => {
 };
 
 test('who is let in sees the mailbox in an open page at once, but not the notes from before, and loses it at once when taken out', async ({ page, world, quiet }) => {
-  const { url, hanne } = world;
-  quiet(page); quiet(hanne);
+  const { url, id, hanne } = world;
+  quiet(page);
+  // What her page has asked about the open thread, or for texts to keep, a moment before she is taken out is answered with 404. After it has heard, it asks for nothing of it.
+  quiet(hanne, new RegExp(`status of 404 .* ${url}/api/threads/(read|${id}\\.[^/]+(/(links|notes|panel))?)$`));
   await signIn(page, url, 'Maya');
   await open(page, SUBJECT);
   await details(page);
@@ -67,6 +69,7 @@ test('who is let in sees the mailbox in an open page at once, but not the notes 
   await hanne.getByRole('textbox', { name: 'Private note for the team' }).fill('Shall I call the mill?');
   await hanne.keyboard.press('Enter');
   await expect(hanne.locator('.note-text')).toHaveText('Shall I call the mill?');
+  await expect(hanne.getByRole('region', { name: 'Private notes' })).not.toContainText('Saving');
   await back(hanne);
   // She may sort, and not send.
   await expect(hanne.getByRole('button', { name: 'Archive', exact: true }).first()).toBeVisible();
@@ -78,6 +81,8 @@ test('who is let in sees the mailbox in an open page at once, but not the notes 
   await expect(hanne.getByText(SUBJECT)).toHaveCount(0);
   await expect(hanne.locator('.mail-frame')).toHaveCount(0);
 
+  // Alone again: a new colleague would see the note from that time, and it says so.
+  await expect(list(page)).toContainText('They also see the note that others could read then, but never those that only you see.');
   // For Maya both notes are there, and hers from before carries the lock once somebody else is in again.
   await toasts(page).getByRole('button', { name: /^Undo/ }).click();
   await expect(row(hanne, SUBJECT)).toBeVisible();
