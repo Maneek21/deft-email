@@ -104,3 +104,27 @@ describe.each([['UID MOVE', []], ['UID COPY', ['MOVE']]] as const)('a server tha
     expect([subjects('INBOX'), subjects('Work')]).toEqual([['a', 'b', 'c'], []]);
   });
 });
+
+describe('a no of the server', () => {
+  const logins = () => heard(/ AUTHENTICATE /).length;
+  it.each([['the folder it goes to', 'STATUS'], ['the move', 'UID MOVE'], ['the mark', 'UID STORE'], ['the folder it lies in', 'SELECT']])('to %s counts only when it is said on a new line too', async (_, command) => {
+    await plain();
+    const a = server.add(mime('a')), b = server.add(mime('b')), refs = [a, b].map((one) => ref('INBOX', one)), change = { unread: false, addLabels: ['Work'] };
+    // What Dovecot says on a line that knew a folder which another program made new.
+    server.script = ({ name, tag, say }) => { if (name !== command || logins() > 1) return false; say(`${tag} NO Mailbox was deleted under us (0.001 + 0.000 secs).`); return true; };
+    expect((await provider.apply(refs, change, never)).map((one) => one.ok)).toEqual([true, true]);
+    expect([subjects('Work'), logins()]).toEqual([['a', 'b'], 2]);
+    server.script = ({ name, tag, say }) => { if (name !== command) return false; say(`${tag} NO not here`); return true; };
+    const answers = await provider.apply([ref('Work', a)], { unread: true, place: 'bin' }, never);
+    expect(answers).toMatchObject([{ ok: false, newRef: null }]);
+    expect(logins()).toBe(3);
+  });
+  it('that cannot change is not asked for again', async () => {
+    await plain();
+    const a = server.add(mime('a'));
+    server.flags = '\\Seen';
+    expect(await provider.apply([ref('INBOX', a)], { starred: true }, never)).toMatchObject([{ ok: false, text: 'This folder does not keep stars.' }]);
+    expect(await provider.apply([ref('INBOX', a)], { addLabels: ['Nowhere'] }, never)).toMatchObject([{ ok: false, text: 'This folder is not there any more.' }]);
+    expect(logins()).toBe(1);
+  });
+});

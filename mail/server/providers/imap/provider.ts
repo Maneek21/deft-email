@@ -208,11 +208,16 @@ export class ImapProvider implements MailProvider {
   }
 
   async apply(refs: Ref[], change: Change, signal: AbortSignal): Promise<ChangeResult[]> {
-    const told = new Map<Ref, ChangeResult>();
+    const told = new Map<Ref, ChangeResult>(), refused = new Set<Ref>();
+    let sure = false;
     for (let round = 0; ; round++) {
       try {
-        await this.#lines.use('front', signal, async (line) => apply(line, await readBoxes(line), refs, change, this.#moves, told, (ref, state) => this.#told.note(ref, state, true)));
-        return refs.map((ref) => told.get(ref)!);
+        await this.#lines.use('front', signal, async (line) => apply(line, await readBoxes(line), refs, change, this.#moves, told, refused, (ref, state) => this.#told.note(ref, state, true)));
+        if (sure || !refused.size) return refs.map((ref) => told.get(ref)!);
+        // A server can also say no because of what it keeps for this line, such as a folder that another program made new. So a no counts only when it is said on a new line too.
+        sure = true;
+        for (const ref of refused) told.delete(ref);
+        await this.#lines.fresh('front');
       } catch (error) {
         // The line broke in the middle. What was done is known or can be found, so the rest is done on a new one.
         if (round === 2 || signal.aborted || !(error instanceof Trouble) || error.code !== 'line') throw error;

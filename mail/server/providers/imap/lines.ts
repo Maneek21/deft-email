@@ -131,7 +131,7 @@ export async function sure<T>(line: ImapFlow, work: () => Promise<T | false | un
   const nothing = said?.responseStatus === 'NO' && /no longer exist/i.test(said.responseText ?? '');
   if (answer !== false && answer !== undefined && !nothing) return answer;
   if (!alive(line) || (said && !said.dropped && said.responseStatus !== 'NO' && said.responseStatus !== 'BAD')) throw Object.assign(new Error('the line broke'), { code: 'NoConnection' });
-  if (said?.dropped) throw new Trouble('refused', `This folder does not keep ${said.dropped.includes('\\Flagged') ? 'stars' : 'this mark'}.`, 'Move the mail to another folder, or leave it as it is.');
+  if (said?.dropped) throw new Trouble('not-kept', `This folder does not keep ${said.dropped.includes('\\Flagged') ? 'stars' : 'this mark'}.`, 'Move the mail to another folder, or leave it as it is.');
   if (!said) throw refused(undefined);
   // Not every command names the code of its no.
   const code = (said.response as { attributes?: { section?: { value?: unknown }[] }[] } | undefined)?.attributes?.[0]?.section?.[0]?.value;
@@ -145,10 +145,13 @@ export class Shut extends Trouble {
 }
 /** The numbers of a folder as they were when it was opened. */
 export type Open = Pick<MailboxObject, 'exists' | 'uidNext' | 'highestModseq' | 'noModseq' | 'readOnly'> & { validity: string; /** The server itself said the next number. */ named: boolean };
-/** Opens a folder. For reading only unless `write`. `fresh` asks again even when it is open already, for its newest numbers. */
+/**
+ * Opens a folder. For reading only unless `write`. `fresh` asks again even when it is open already, for its newest numbers. A folder that a person made is always opened anew: another program
+ * can have given it another name since, and a new one the old name. Dovecot damages the new one when somebody goes on in the old one, and then no program can use it that knew the old one.
+ */
 export async function openBox(line: ImapFlow, path: string, how: { write?: boolean; fresh?: boolean } = {}): Promise<Open> {
   const now = line.mailbox;
-  let box = now && now.path === path && !how.fresh && (!how.write || !now.readOnly) ? now : null;
+  let box = now && now.path === path && now.specialUse && !how.fresh && (!how.write || !now.readOnly) ? now : null;
   try {
     // In a folder that stays open the server shows mail that has just come only after it was asked. Without this a new mail would look gone.
     if (box) { await line.noop(); box = line.mailbox || null; }

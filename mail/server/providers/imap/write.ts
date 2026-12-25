@@ -53,21 +53,21 @@ const PRINT = { uid: true, size: true, internalDate: true, headers: ['message-id
  * Runs a command for all, or for each one alone when the server refuses all. Gives back the refused ones with its words. Where there is no room nobody is tried alone.
  * A server also refuses all when one of them has just gone. So it is looked first which are left, and those are tried together.
  */
-async function each(line: ImapFlow, uids: number[], work: (range: string) => Promise<unknown>): Promise<Map<number, string>> {
-  const failed = new Map<number, string>();
+async function each(line: ImapFlow, uids: number[], work: (range: string) => Promise<unknown>): Promise<Map<number, Trouble>> {
+  const failed = new Map<number, Trouble>();
   for (const some of pieces(uids)) {
     try { await sure(line, () => work(pack(some))); } catch (error) {
-      if (!(error instanceof Trouble) || (error.code !== 'refused' && error.code !== 'full')) throw error;
-      const left = error.code === 'full' ? some : await find(line, { uid: pack(some) });
-      if (left.length === some.length && (some.length === 1 || error.code === 'full')) { for (const uid of some) failed.set(uid, error.text); continue; }
-      for (const group of left.length < some.length ? [left] : left.map((uid) => [uid])) for (const [one, text] of await each(line, group, work)) failed.set(one, text);
+      if (!(error instanceof Trouble) || !['refused', 'not-kept', 'full'].includes(error.code)) throw error;
+      const left = error.code !== 'refused' ? some : await find(line, { uid: pack(some) });
+      if (left.length === some.length && (some.length === 1 || error.code !== 'refused')) { for (const uid of some) failed.set(uid, error); continue; }
+      for (const group of left.length < some.length ? [left] : left.map((uid) => [uid])) for (const [one, no] of await each(line, group, work)) failed.set(one, no);
     }
   }
   return failed;
 }
 
 /** Puts messages of the open folder into another one and says where each is now. */
-async function move(line: ImapFlow, boxes: Boxes, from: Box, open: Open, rows: Map<number, FetchMessageObject>, to: Box, moves: Moves): Promise<{ now: Map<number, Ref>; failed: Map<number, string> }> {
+async function move(line: ImapFlow, boxes: Boxes, from: Box, open: Open, rows: Map<number, FetchMessageObject>, to: Box, moves: Moves): Promise<{ now: Map<number, Ref>; failed: Map<number, Trouble> }> {
   const now = new Map<number, Ref>(), uids = [...rows.keys()], ref = (uid: number) => refOf(from.path, open.validity, uid);
   const target = await sure(line, () => line.status(to.path, { uidNext: true, uidValidity: true }));
   const validity = String(target.uidValidity ?? 0), next = target.uidNext ?? 1;
@@ -151,8 +151,8 @@ async function goal(line: ImapFlow, boxes: Boxes, box: Box, change: Change): Pro
   return leaves ? to('inbox') : null;
 }
 
-/** Applies one change. `told` holds the answers so far, also when the line breaks: then the next try does the rest. */
-export async function apply(line: ImapFlow, boxes: Boxes, refs: Ref[], change: Change, moves: Moves, told: Map<Ref, ChangeResult>, say: (ref: Ref, state: { unread: boolean; starred: boolean }) => void): Promise<void> {
+/** Applies one change. `told` holds the answers so far, also when the line breaks: then the next try does the rest. `refused`: those the server itself said no to. It can say so only because of what it keeps for this line. */
+export async function apply(line: ImapFlow, boxes: Boxes, refs: Ref[], change: Change, moves: Moves, told: Map<Ref, ChangeResult>, refused: Set<Ref>, say: (ref: Ref, state: { unread: boolean; starred: boolean }) => void): Promise<void> {
   const gone = (ref: Ref) => told.set(ref, { ref, newRef: null, ok: false, text: new Gone().text });
   const groups = new Map<string, { path: string; validity: string; uids: Map<number, Ref[]> }>();
   const add = (ref: Ref, where: Ref) => {
@@ -166,7 +166,8 @@ export async function apply(line: ImapFlow, boxes: Boxes, refs: Ref[], change: C
   for (const ref of waiting) add(ref, moves.follow(ref));
 
   for (const { path, validity, uids } of groups.values()) {
-    const all = [...uids.keys()], tell = (uid: number, ok: boolean, now: Ref, text: string | null) => { for (const ref of uids.get(uid)!) told.set(ref, { ref, newRef: ok && now && now !== ref ? now : null, ok, text }); };
+    const all = [...uids.keys()], done = (uid: number, now: Ref | null) => { for (const ref of uids.get(uid)!) told.set(ref, { ref, newRef: now && now !== ref ? now : null, ok: true, text: null }); };
+    const no = (uid: number, error: Trouble) => { for (const ref of uids.get(uid)!) { told.set(ref, { ref, newRef: null, ok: false, text: error.text }); if (error.code === 'refused' || error instanceof Shut) refused.add(ref); } };
     const box = boxes.list.find((one) => one.path === path);
     let open: Open;
     try {
@@ -174,7 +175,7 @@ export async function apply(line: ImapFlow, boxes: Boxes, refs: Ref[], change: C
       open = await openBox(line, path, { write: true });
     } catch (error) {
       if (!(error instanceof Shut) && !(error instanceof Trouble && error.code === 'read-only')) throw error;
-      for (const uid of all) for (const ref of uids.get(uid)!) if (error instanceof Shut && error.certain) gone(ref); else told.set(ref, { ref, newRef: null, ok: false, text: error.text });
+      for (const uid of all) if (error instanceof Shut && error.certain) uids.get(uid)!.forEach(gone); else no(uid, error);
       continue;
     }
     if (open.validity !== validity) { for (const uid of all) uids.get(uid)!.forEach(gone); continue; }
@@ -182,10 +183,10 @@ export async function apply(line: ImapFlow, boxes: Boxes, refs: Ref[], change: C
     for (const some of pieces(all)) for (const [uid, row] of await rowsOf(line, boxes, some, { ...LOOK, ...PRINT })) if (stateOf(boxes, box, row.flags!, row.labels)) rows.set(uid, row);
     for (const uid of all) if (!rows.has(uid)) uids.get(uid)!.forEach(gone);
 
-    const failed = new Map<number, string>();
+    const failed = new Map<number, Trouble>();
     const mark = async (which: (row: FetchMessageObject) => boolean, work: (range: string) => Promise<unknown>) => {
       const some = [...rows].filter(([uid, row]) => !failed.has(uid) && which(row)).map(([uid]) => uid);
-      for (const [uid, text] of await each(line, some, work)) failed.set(uid, text);
+      for (const [uid, error] of await each(line, some, work)) failed.set(uid, error);
     };
     for (const [flag, on] of [['\\Seen', change.unread === undefined ? undefined : !change.unread], ['\\Flagged', change.starred]] as const) {
       if (on === undefined) continue;
@@ -207,11 +208,11 @@ export async function apply(line: ImapFlow, boxes: Boxes, refs: Ref[], change: C
       if (to) {
         const result = await move(line, boxes, box, open, rows, to, moves);
         now = result.now;
-        for (const [uid, text] of result.failed) failed.set(uid, text);
+        for (const [uid, error] of result.failed) failed.set(uid, error);
       }
     } catch (error) {
       if (!(error instanceof Trouble) || ['line', 'not-reached'].includes(error.code)) throw error;
-      for (const uid of rows.keys()) { failed.set(uid, error.text); moves.forget(refOf(path, validity, uid)); }
+      for (const uid of rows.keys()) { failed.set(uid, error); moves.forget(refOf(path, validity, uid)); }
       now.clear();
     }
     let patient = true;
@@ -221,12 +222,12 @@ export async function apply(line: ImapFlow, boxes: Boxes, refs: Ref[], change: C
       // Gmail: out of the bin or of spam a mail goes to the inbox, and may still be found by its place there. We name it only by its place in All Mail. When it is not shown there yet it has no name, and the next look finds it.
       if (boxes.gmail && !boxes.shown.some((one) => one.path === readRef(there).path)) {
         ref = await inAllMail(line, boxes, emailId, patient).catch((error) => { refusal(error); return null; });
-        if (ref) moves.done(there, ref); else { patient = false; tell(uid, true, '', null); continue; }
+        if (ref) moves.done(there, ref); else { patient = false; done(uid, null); continue; }
       }
       say(ref, { unread: change.unread ?? !flags!.has('\\Seen'), starred: change.starred ?? flags!.has('\\Flagged') });
-      tell(uid, true, ref, null);
+      done(uid, ref);
     }
-    for (const [uid, text] of failed) tell(uid, false, '', text);
+    for (const [uid, error] of failed) no(uid, error);
     for (const uid of rows.keys()) if (!now.has(uid) && !failed.has(uid)) uids.get(uid)!.forEach(gone);
   }
   // The server can end an earlier try right now, after we looked for it. Then the mail is not gone: it is where it was to go.
@@ -234,7 +235,7 @@ export async function apply(line: ImapFlow, boxes: Boxes, refs: Ref[], change: C
   await finishMoves(line, boxes, left.map((one) => one.was), moves);
   const ended = left.filter(({ ref, was }) => moves.follow(ref) !== was).map((one) => one.ref);
   for (const ref of ended) told.delete(ref);
-  if (ended.length) await apply(line, boxes, ended, change, moves, told, say);
+  if (ended.length) await apply(line, boxes, ended, change, moves, told, refused, say);
 }
 
 /**
