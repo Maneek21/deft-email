@@ -29,6 +29,19 @@ DELETE FROM links WHERE state = 'asked';
 CREATE INDEX links_by_key ON links (key);
 -- Deft shows a guest only some people. These are they, as Deft last listed them.
 CREATE TABLE deft_shown (person TEXT PRIMARY KEY REFERENCES people ON DELETE CASCADE, people TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
+`, `
+-- What Deft said to each reader about a thing that somebody else made. \`links\` has what it said to the maker. Nobody is shown the words that another one got.
+-- Whose words are kept so far, nobody can say. So everybody is asked anew, the rows of threads are brought up to date, and pages read their lists again.
+DELETE FROM link_seen;
+DELETE FROM events;
+DELETE FROM meta WHERE key = 'closed well';
+ALTER TABLE link_seen ADD title TEXT;
+ALTER TABLE link_seen ADD status TEXT;
+ALTER TABLE link_seen ADD who TEXT;
+ALTER TABLE link_seen ADD due INTEGER;
+ALTER TABLE link_seen ADD seen_by TEXT;
+-- What came out of the mail of one mailbox, by its threads.
+CREATE INDEX links_of ON links (mailbox, thread);
 `];
 
 export type Kind = DeftLink['kind'];
@@ -48,13 +61,23 @@ export type LinkRow = {
   /** For somebody else than its maker: whether Deft has shown it to them, and when it was asked. Null: nobody has asked yet. */
   may: number | null; seen_at: number | null;
 };
+/** What Deft says of a thing, and it can say something else to each person. */
+type Words = Pick<LinkRow, 'title' | 'status' | 'who' | 'due' | 'seen_by'>;
 
-/** `where` is SQL over `links l`, `link_state x`, `people p` and, for the person who looks, `link_seen s`. It is written here in the server. */
+/**
+ * `where` is SQL over `links l`, `link_state x`, `people p` and, for the person who looks, `link_seen s`. It is written here in the server.
+ * The words are those that Deft gave to this person. Where it gave them none there are none, and whether it is gone only its maker is told.
+ */
 export const linksFor = ({ store }: Pick<Deps, 'store'>, me: string, where: string, ...values: unknown[]): LinkRow[] =>
-  store.db.prepare(`SELECT l.*, p.person AS maker, x.private, x.asked, x.checked_at, x.gone, x.from_message, x.from_file, s.may, s.at AS seen_at FROM links l JOIN link_state x ON x.link = l.id JOIN people p ON p.id = l.person LEFT JOIN link_seen s ON s.link = l.id AND s.person = ? WHERE ${where}`).all(me, ...values) as LinkRow[];
+  (store.db.prepare(`SELECT l.*, p.person AS maker, x.private, x.asked, x.checked_at, x.gone, x.from_message, x.from_file, s.may, s.at AS seen_at, json_object('title', s.title, 'status', s.status, 'who', s.who, 'due', s.due, 'seen_by', s.seen_by) AS said
+    FROM links l JOIN link_state x ON x.link = l.id JOIN people p ON p.id = l.person LEFT JOIN link_seen s ON s.link = l.id AND s.person = ? WHERE ${where}`).all(me, ...values) as (LinkRow & { said: string })[])
+    .map(({ said, ...row }) => { if (!me || row.person === me) return row; const words = JSON.parse(said) as Words; return { ...row, ...words, title: words.title ?? '', seen_by: row.kind === 'task' ? words.seen_by ?? '' : row.seen_by, gone: 0 }; });
+/** The things as their makers know them, for the server itself. */
 export const linksWhere = (deps: Pick<Deps, 'store'>, where: string, ...values: unknown[]): LinkRow[] => linksFor(deps, '', where, ...values);
 /** What this person may be told of: what they made, and what Deft has shown them of what others made. */
 export const isFor = (row: LinkRow, me: string): boolean => row.state === 'made' && (row.person === me || (row.private === 0 && row.may === 1));
+/** What this person sees of it now, to compare it. Null: nothing. */
+export const seesOf = (row: LinkRow | undefined, me: string): string | null => (row && isFor(row, me) && !row.gone ? JSON.stringify([row.title, row.status, row.who, row.due]) : null);
 
 export const linkOf = (row: LinkRow, me: string): DeftLink => ({
   id: row.id, kind: row.kind, ref: row.ref!, title: row.title, url: row.url!, status: row.status, seenBy: row.seen_by, who: row.who, due: row.due, thread: row.thread, by: row.maker, at: row.at,
@@ -63,29 +86,28 @@ export const linkOf = (row: LinkRow, me: string): DeftLink => ({
 
 /** How a thing stands in Deft. What is left out stays as it is. */
 export type Stands = { ref: string; title?: string; status?: string | null; who?: string | null; due?: number | null };
-/**
- * Writes down what Deft said and tells the pages, but only when something is new. The maker gets the thing itself.
- * Everybody else only hears that there is something to look at: what they may see of it, Deft says to each of them.
- */
+/** Writes down what Deft said to the maker, and tells their pages when something is new. Everybody else hears of a new thing only that there is something to look at: what they may see of it, Deft says to each of them. */
 export function settle(deps: Pick<Deps, 'store' | 'events' | 'config'>, id: string, now: Stands | 'gone'): LinkRow | null {
   const { db, now: clock } = deps.store, [before] = linksWhere(deps, 'l.id = ?', id);
   // Its mailbox was removed while Deft was asked.
   if (!before) return null;
   db.prepare('UPDATE link_state SET checked_at = ?, gone = ? WHERE link = ?').run(clock(), Number(now === 'gone'), id);
   if (now !== 'gone') {
-    const who = now.who === undefined ? before.who : now.who;
-    db.prepare("UPDATE links SET state = 'made', ref = ?, url = ?, title = ?, status = ?, who = ?, due = ?, seen_by = ? WHERE id = ?").run(now.ref, linkIn(deps.config, before.kind, now.ref), now.title ?? before.title, now.status === undefined ? before.status : now.status, who, now.due === undefined ? before.due : now.due,
-      // Whoever has a task sees it, so the words name them.
-      before.kind === 'task' ? seenBy.task(workspaceOf(deps, before.person), who) : before.seen_by, id);
+    const { title, status, who, due, seen_by } = wordsOf(deps, before, now);
+    db.prepare("UPDATE links SET state = 'made', ref = ?, url = ?, title = ?, status = ?, who = ?, due = ?, seen_by = ? WHERE id = ?").run(now.ref, linkIn(deps.config, before.kind, now.ref), title, status, who, due, seen_by, id);
   }
   const row = linksWhere(deps, 'l.id = ?', id)[0]!, fresh = before.state === 'asked' && row.state === 'made';
   if (fresh) recount(deps, row.thread);
-  if (row.state === 'made' && (fresh || JSON.stringify(linkOf(row, '')) !== JSON.stringify(linkOf(before, '')))) {
-    deps.events.say({ is: 'link', link: linkOf(row, row.person) }, { mailbox: row.mailbox, person: row.person });
-    if (!row.private) lookAt(deps, row);
-  }
+  if (row.state === 'made' && (fresh || JSON.stringify(linkOf(row, '')) !== JSON.stringify(linkOf(before, '')))) deps.events.say({ is: 'link', link: linkOf(row, row.person) }, { mailbox: row.mailbox, person: row.person });
+  if (fresh && !row.private) lookAt(deps, row);
   return row;
 }
+/** The words of an answer. What it leaves out stays as it is. */
+export const wordsOf = (deps: Pick<Deps, 'store'>, row: LinkRow, now: Stands): Words => {
+  const who = now.who === undefined ? row.who : now.who;
+  // Whoever has a task sees it, so the words name them.
+  return { title: now.title ?? row.title, status: now.status === undefined ? row.status : now.status, who, due: now.due === undefined ? row.due : now.due, seen_by: row.kind === 'task' ? seenBy.task(workspaceOf(deps, row.person), who) : row.seen_by };
+};
 /** Tells everybody who reads the mailbox, or one of them, that something in Deft is to be asked for again. It has no word of what that is. */
 export function lookAt(deps: Pick<Deps, 'store' | 'events'>, row: Pick<LinkRow, 'mailbox' | 'thread'>, person?: string): void {
   if (person || deps.store.mailbox(row.mailbox)?.shared) deps.events.say({ is: 'look-again', thread: row.thread }, { mailbox: row.mailbox, ...(person ? { person } : {}) });

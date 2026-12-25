@@ -643,6 +643,21 @@ describe('what stands beside a thread', () => {
     expect(await panel(alone)).toMatchObject({ address: { email: ines.email }, count: 1 });
   });
 
+  test('all that was made with this contact, however much was made with others since, and by whom', async () => {
+    const it = await begin('u_maya', [{ from: bea, subject: 'The old one', messageId: 'a@x.example' }, { from: bea, subject: 'The new one' }, { from: ines, subject: 'Labels' }]), jonas = await one.signIn('u_jonas');
+    one.share(it.id, 'u_jonas', 'read');
+    const [old, now, labels] = it.threads as [string, string, string];
+    await it.task({ title: 'Long ago' }, it.page, old); await it.save({ title: 'Long ago', audience: 'team' }, it.page, old);
+    // Since then much more was made with somebody else, and much with Bea is done.
+    const { db } = one.store, [link] = db.prepare("SELECT * FROM links WHERE kind = 'task'").all() as Record<string, unknown>[], names = Object.keys(link!), add = db.prepare(`INSERT INTO links (${names.join(', ')}) VALUES (${names.map((name) => `@${name}`).join(', ')})`), state = db.prepare("INSERT INTO link_state (link, private, asked, checked_at) VALUES (?, 0, '{}', ?)");
+    db.transaction(() => { for (let i = 0; i < 1200; i++) { add.run({ ...link, id: `k${i}`, key: `key${i}`, thread: i % 2 ? labels : old, status: i % 2 ? 'Backlog' : 'Done', at: Number(link!.at) + 1 + i }); state.run(`k${i}`, one.now()); } })();
+    const beside = async (on: Page) => { const { tasks, pages } = (await on.ask('panel', { params: { id: now } })).body; return [...tasks, ...pages].map((one: { title: string }) => one.title); };
+    expect(await beside(it.page)).toEqual(['Long ago', 'Long ago']);
+    // Deft is asked for a colleague too.
+    expect(await beside(jonas)).toEqual([]);
+    await until(async () => (await beside(jonas)).length === 2, 'he does not get them');
+  });
+
   test('in the team or not is said only when it is known', async () => {
     const it = await begin('u_maya', [{ from: jonas, subject: 'Days off' }, { from: ines, subject: 'Labels' }, { subject: 'Bank details', raw: Buffer.from(['Message-ID: <w@x.example>', 'From: Jonas Weber <jonas@studio.example>', 'Reply-To: jonas.weber@elsewhere.example', 'To: maya@studio.example', 'Subject: Bank details', '', 'Please pay at once.', ''].join('\r\n')) }]);
     const panel = async (id: string, on = it.page) => (await on.ask('panel', { params: { id } })).body, { messages } = (await it.page.ask('thread', { params: { id: it.threads[2]! } })).body;

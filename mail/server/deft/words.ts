@@ -15,7 +15,8 @@ export const seenBy = {
 
 const STATUS: Record<string, string> = { backlog: 'Backlog', todo: 'To do', in_progress: 'In progress', in_review: 'In review', done: 'Done', cancelled: 'Cancelled' };
 export const statusOf = (said: unknown): string => STATUS[String(said)] ?? String(said ?? '');
-export const isOpen = (status: string | null) => status !== STATUS.done && status !== STATUS.cancelled;
+/** SQL that is true for a thing that is not done. Only a task has a status. */
+export const open = (status: string) => `coalesce(${status}, '') NOT IN ('${STATUS.done}', '${STATUS.cancelled}')`;
 
 /** Where Deft opens it. Made here from its id, never taken from an answer. */
 export function linkIn(config: Pick<Config, 'deft'>, kind: Kind, ref: string): string {
