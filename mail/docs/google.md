@@ -26,7 +26,7 @@ Google wants to know which program asks for mail. So your server needs an "app" 
    The last one means: read, write, send and sort mail. It does not allow deleting mail for good.
 5. **The way back.** Under "Clients" press "Create client" and choose "Web application". Under "Authorized redirect URIs" add the address where people open Email, with `/signed-in` at the end:
    `https://mail.studio.example/signed-in`
-   It must be the same to the letter as `DEFT_EMAIL_URL`, and begin with `https://`. Only `http://127.0.0.1:8790/signed-in`, for trying it on one computer, may do without ([Google](https://developers.google.com/identity/protocols/oauth2/web-server)).
+   It must be the same to the letter as `DEFT_EMAIL_URL`, and begin with `https://`. Only an address of this computer itself, for trying it, may do without: `http://127.0.0.1:8790/signed-in`, or `localhost`, or another port ([Google](https://developers.google.com/identity/protocols/oauth2/web-server)).
    It needs a real name: Google does not send people back to a bare IP address, other than this computer itself, or to a name whose ending is not a public one, such as `mail.local` or `mail.lan` ([Google](https://support.google.com/cloud/answer/15549257)). A server inside your own network can have a public name too.
 6. **Id and secret.** Google shows the secret only this once ([Google](https://support.google.com/cloud/answer/15549257)). Put both into the settings of your server and start it again:
    ```

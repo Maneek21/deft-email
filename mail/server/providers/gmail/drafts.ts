@@ -2,9 +2,10 @@
  * Google's drafts. A draft keeps its id, and the mail in it is a new one after every change (https://developers.google.com/workspace/gmail/api/guides/drafts).
  * So a ref names both: `draft:<id>:<mail>`. The first finds it again, also after somebody went on with it in Gmail. The second says which version it is, and only that one is written over or taken away.
  */
-import type { Ref } from '../provider.ts';
+import { isNo, nothingPut, type Ref } from '../provider.ts';
 import { Gone } from '../imap/words.ts';
 import { isGone, No, type Api, type Query } from './api.ts';
+import { Broken } from './line.ts';
 import { bytesOf, getting, hex, isId, list, notNow, type Mail } from './mails.ts';
 import { DRAFT, headers, MESSAGE_ID, OPERATION, ORIGINAL, type Heads } from './heads.ts';
 
@@ -15,6 +16,8 @@ const MOST = 100 * 1024 * 1024;
 /** So many of the newest drafts are looked through for one of ours. */
 const NEWEST = 100;
 const bare = (id: string | undefined) => (id ?? '').replace(/[<>\s]/g, '');
+/** Of a call that Google could not do right now, or whose answer was lost, nobody knows whether it was done. */
+const isLost = (error: unknown): boolean => (error instanceof Broken && error.left) || (error instanceof No && error.status >= 500);
 /** What can stand in a search without meaning something else. */
 const isSearched = (id: string) => /^[^\s"(){}]+$/.test(id);
 
@@ -38,9 +41,9 @@ export class Drafts {
       this.#heads.know(draft.message.id, headers(mime));
       return refOf(draft);
     };
-    const over = (id: string) => inThread((threadId) => this.#api.ask<Draft>({ is: 'changeDraft', method: 'PUT', path: `drafts/${id}`, mail: { raw: mime, draft: true, threadId } }, 'person', signal));
+    const over = (id: string) => inThread((threadId) => this.#api.ask<Draft>({ is: 'changeDraft', method: 'PUT', path: `drafts/${id}`, mail: { raw: mime, draft: true, threadId }, fresh: true }, 'person', signal));
     if (before !== null) { const it = parse(before); if (it && await this.#isStill(it, signal)) return over(it.id); throw new Gone(); }
-    return inThread((threadId) => this.#api.ask<Draft>({ is: 'newDraft', method: 'POST', path: 'drafts', mail: { raw: mime, draft: true, threadId }, single: true }, 'person', signal));
+    return inThread((threadId) => this.#api.ask<Draft>({ is: 'newDraft', method: 'POST', path: 'drafts', mail: { raw: mime, draft: true, threadId }, single: true }, 'person', signal)).catch((error: unknown) => { throw isNo(error) && !isLost(error) ? nothingPut(error) : error; });
   }
   /** Whether exactly this version lies there. Every change makes a new mail in it. Null: there is no such draft any more. */
   async #isStill({ id, mail }: { id: string; mail: string }, signal: AbortSignal): Promise<boolean | null> {
@@ -49,12 +52,14 @@ export class Drafts {
   }
 
   async drop(ref: Ref, signal: AbortSignal): Promise<'dropped' | 'changed' | 'gone'> {
-    const it = parse(ref), still = it && await this.#isStill(it, signal);
-    if (still === null) return 'gone';
-    if (!still) return 'changed';
-    // It lay there a moment ago. When it is not there now, an earlier try of this very call has taken it away, and only the answer was lost.
-    try { await this.#api.ask({ is: 'dropDraft', method: 'DELETE', path: `drafts/${it!.id}` }, 'person', signal); } catch (error) { if (!isGone(error)) throw error; }
-    return 'dropped';
+    for (let round = 0; ; round++) {
+      const it = parse(ref), still = it && await this.#isStill(it, signal);
+      if (still === null) return 'gone';
+      if (!still) return 'changed';
+      // When it is not there now, somebody may have sent it in this moment, or an earlier try has taken it away and its answer was lost. Nobody can tell the two apart here, so it is only called gone.
+      try { await this.#api.ask({ is: 'dropDraft', method: 'DELETE', path: `drafts/${it!.id}`, fresh: true }, 'person', signal); return 'dropped'; }
+      catch (error) { if (isGone(error)) return 'gone'; if (!(error instanceof Broken) || round || signal.aborted) throw error; }
+    }
   }
   /** Gmail does not search for headers of ours. So it is looked for by the Message-IDs it can have, and then in the heads of the newest drafts, each read once. */
   async find(draft: string, messageIds: string[], signal: AbortSignal, except: Ref[] = []): Promise<Ref | null> {

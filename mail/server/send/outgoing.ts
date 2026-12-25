@@ -39,6 +39,8 @@ export const UNDO = 30 * SECOND;
 const WORDS = 100_000;
 /** A mail that waits for its line is tried again quietly at first. After this long the person is told. */
 export const QUIETLY = 2 * MINUTE;
+/** Said while the copy of the draft lies in another mailbox, and nobody can look there. */
+export const COPY_SHUT = 'Its copy lies in a mailbox that can not be opened now, so this waits.';
 export const MAY_HAVE_GONE = 'This may have gone out already. Look in Sent before you send it.';
 /** Said on a draft whose mail was found in Sent, and on a mail of which nobody knows which of its people have it. */
 export const LIES_IN_SENT = 'This has gone out already: it lies in Sent. Sending it again sends a second one.';
@@ -231,7 +233,7 @@ function without(draft: Parameters<typeof bodyOf>[0], some: string[]) {
 }
 
 export function takeBack(deps: Deps, who: Who, id: string): Back {
-  const row = outgoingRow(deps, id)!, back = close(deps, who, id, ['held', 'scheduled', 'queued', 'on-hold', 'refused'], row.hold === 'restored' ? warning(row) : null);
+  const row = outgoingRow(deps, id)!, back = close(deps, who, id, ['held', 'scheduled', 'queued', 'on-hold', 'refused'], row.hold === 'restored' || row.text === COPY_SHUT ? warning(row) : null);
   if (!back) throw new Refusal(409, 'too-late', 'It is too late, this mail is on its way.', 'Write to the person if something was wrong.');
   return back;
 }

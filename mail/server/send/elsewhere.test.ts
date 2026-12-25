@@ -7,7 +7,7 @@ import { readMail } from '../content/read.ts';
 import { mime } from '../providers/fake/index.ts';
 import { masterKey, vault } from '../store/cipher.ts';
 import { openWorkspace, workspacePath } from '../store/index.ts';
-import type { MailProvider } from '../providers/provider.ts';
+import { nothingPut, type MailProvider } from '../providers/provider.ts';
 import { NOBODY_KNOWS, QUIET, SENT_ELSEWHERE } from './copies.ts';
 import { BY_WORD } from './look.ts';
 import { quiet, start, type It } from './test/start.ts';
@@ -225,7 +225,7 @@ describe.each(['folders', 'labels'] as const)('in a mailbox with %s', (style) =>
     goesOn('Changed there.');
     const { ref } = (await provider().readDraft!(copy(draft.id)!.ref!, new AbortController().signal))!, dispatched = (await it.send(draft)).body;
     // As it stood there before: the place of the last look, and no name.
-    await it.one.restart(() => { const db = openWorkspace(workspacePath(it.one.config.data), vault(masterKey(it.one.config, () => {}))); try { db.prepare('UPDATE draft_copies SET ref = ?').run(ref); db.exec('ALTER TABLE draft_copies DROP COLUMN name; ALTER TABLE draft_copies DROP COLUMN theirs'); db.prepare("UPDATE meta SET value = value - 1 WHERE key = 'form of send'").run(); } finally { db.close(); } });
+    await it.one.restart(() => { const db = openWorkspace(workspacePath(it.one.config.data), vault(masterKey(it.one.config, () => {}))); try { db.prepare('UPDATE draft_copies SET ref = ?').run(ref); db.exec('ALTER TABLE draft_copies DROP COLUMN owners; ALTER TABLE draft_copies DROP COLUMN name; ALTER TABLE draft_copies DROP COLUMN theirs'); db.prepare("UPDATE meta SET value = value - 2 WHERE key = 'form of send'").run(); } finally { db.close(); } });
     const maya = await it.one.signIn('u_maya');
     it.go();
     const own: Draft = await until(async () => { const [one] = (await maya.ask('drafts')).body.drafts; return one; }, 'what they wrote was deleted');
@@ -237,11 +237,11 @@ describe.each(['folders', 'labels'] as const)('in a mailbox with %s', (style) =>
     it = await start(style);
     it.box.behaviour.cannotSearchSent = true;
     let tries = 0;
-    provider().saveDraft = async () => { tries++; throw new Error('Google has trouble'); };
+    provider().saveDraft = async () => { tries++; throw nothingPut(new Error('there is no room')); };
     const draft = await it.draft();
     await until(() => tries);
     it.go(MINUTE);
-    await until(() => tries > 1 && copy(draft.id)?.wrote, 'it was not tried again');
+    await until(() => tries > 1 && copy(draft.id)?.wrote === null, 'it was not tried again');
     expect((await it.drafts())[0].mayHaveGone).toBeNull();
     const out = (await it.send(draft, later())).body;
     it.go(3 * HOUR);
@@ -252,6 +252,38 @@ describe.each(['folders', 'labels'] as const)('in a mailbox with %s', (style) =>
     it.box.drafts.clear();
     check();
     await until(async () => (await it.drafts()).find((one: Draft) => one.id === known.id)?.mayHaveGone === NOBODY_KNOWS, 'nobody says that it is gone');
+  });
+
+  test('a copy of which nobody heard whether it was made may have been sent from there: when nobody can tell, the mail waits for the person', async () => {
+    it = await start(style);
+    it.box.behaviour.cannotSearchSent = true;
+    const one = provider(), save = one.saveDraft!.bind(one);
+    let lost = false;
+    one.saveDraft = async (...given) => { await save(...given); lost = true; throw new Error('the answer was lost'); };
+    const draft = await it.draft();
+    await until(() => lost, 'no copy was tried');
+    sendThere();
+    const out = (await it.send(draft, later())).body;
+    it.go(3 * HOUR);
+    expect(await it.state(out.id, 'on-hold')).toMatchObject({ text: expect.stringContaining('nobody can say whether it was sent from there') });
+    expect(it.box.went).toEqual([]);
+  });
+
+  test('somebody goes on with it again and again, and each version is to go in its hour: when the last one is sent from there, all of them wait for the person', async () => {
+    it = await start(style);
+    const outs: string[] = [];
+    let last = await copied();
+    for (const says of ['The second.', 'The third.']) {
+      goesOn(says);
+      outs.push((await it.send(last, later())).body.id);
+      last = await until(async () => { const [one] = await it.drafts(); return one && words(one) === says && copy(one.id)?.ref && one; }, 'what they wrote did not come in');
+    }
+    sendThere();
+    // Nobody looks at the copies before the hour of the mails.
+    it.one.clock.ahead += 3 * HOUR;
+    it.one.deps.inside.emit('outgoing', it.mailbox);
+    for (const out of outs) await it.state(out, 'on-hold');
+    expect([(await it.drafts()).map((one: Draft) => one.mayHaveGone), it.box.went]).toEqual([[SENT_ELSEWHERE], []]);
   });
 
   test('a draft that moved to another mailbox after its copy was sent from there says so before anybody presses Send', async () => {

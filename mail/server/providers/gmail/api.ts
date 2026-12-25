@@ -18,6 +18,8 @@ export type Call = {
   most?: number;
   /** Doing it twice would make two. When its answer is lost, it is not asked again. */
   single?: boolean;
+  /** It writes over what was looked at right before. When it can not go at once it does not go later by itself, and it is not asked again: whoever asked looks first. */
+  fresh?: boolean;
 };
 /** A clear no of Google, in words. Everything Google wrote is in `said`, for this person only. */
 export class No extends Trouble {
@@ -83,7 +85,7 @@ export class Api {
     const sent = up ? { path: `${up.path}${address({ ...call, query: { ...call.query, ...(up.path ? { uploadType: 'multipart' } : {}) } })}`, type: up.type, body: up.body } : { path: address(call), type: 'application/json', body: json && JSON.stringify(json) };
     const answer = await this.#again(UNITS[call.is], rank, signal, (token) => this.#line.ask({
       to: 'mail', method, path: sent.path, headers: { Authorization: `Bearer ${token}`, ...(sent.body === undefined ? {} : { 'Content-Type': sent.type }) }, ...(sent.body === undefined ? {} : { body: sent.body }), ...(most ? { most } : {}), ms: mail || most ? 5 * MINUTE : MINUTE,
-    }, signal), !call.single);
+    }, signal), call);
     if (answer.status >= 300) throw inWords(this.#read(answer));
     return parse<T>(answer.body);
   }
@@ -102,7 +104,7 @@ export class Api {
         for (let units = 0; from < left.length && some.length < TOGETHER && units + cost(left[from]!) <= SHARE; from++) { some.push(left[from]!); units += cost(left[from]!); }
         const mark = `deft${randomBytes(18).toString('hex')}`;
         const body = some.map((at) => { const { method = 'GET', json, ...rest } = calls[at]!, text = json ? JSON.stringify(json) : ''; return `--${mark}\r\nContent-Type: application/http\r\nContent-ID: <c${at}>\r\n\r\n${method} ${address(rest)} HTTP/1.1\r\n${json ? `Content-Type: application/json\r\nContent-Length: ${Buffer.byteLength(text)}\r\n` : ''}\r\n${text}\r\n`; }).join('');
-        const answer = await this.#again(some.reduce((sum, at) => sum + cost(at), 0), rank, signal, (token) => { used = token; return this.#line.ask({ to: 'mail', method: 'POST', path: '/batch', headers: { Authorization: `Bearer ${token}`, 'Content-Type': `multipart/mixed; boundary=${mark}` }, body: `${body}--${mark}--\r\n`, most: 16 * 1024 * 1024 }, signal); }, true, old);
+        const answer = await this.#again(some.reduce((sum, at) => sum + cost(at), 0), rank, signal, (token) => { used = token; return this.#line.ask({ to: 'mail', method: 'POST', path: '/batch', headers: { Authorization: `Bearer ${token}`, 'Content-Type': `multipart/mixed; boundary=${mark}` }, body: `${body}--${mark}--\r\n`, most: 16 * 1024 * 1024 }, signal); }, {}, old);
         if (answer.status >= 300) throw inWords(this.#read(answer));
         const parts = partsOf(answer);
         for (const at of some) {
@@ -150,15 +152,18 @@ export class Api {
   /** Google can say at the sign-in too that we ask too often. */
   async #token(signal: AbortSignal, not?: string): Promise<string> { try { return await this.#key.token(signal, not); } catch (error) { if (error instanceof SlowDown) this.#meter.hold(error.waitMs); throw error; } }
   /** Pauses that grow: 1, 2, 4, 8, 16 seconds, and a little more so that not all come back together. After the last one it is whoever asked who waits. Everybody waits who asks for this mailbox. */
-  async #rest(wait: number | null, round: number, signal: AbortSignal): Promise<void> {
+  async #rest(wait: number | null, round: number, signal: AbortSignal, here = true): Promise<void> {
     const ms = Math.max(wait ?? 0, round >= ROUNDS ? MINUTE : SECOND * 2 ** round * (1 + Math.random() / 4));
     this.#meter.hold(ms);
-    if (ms > PATIENCE) throw slow(ms);
+    if (!here || ms > PATIENCE) throw slow(ms);
     await pause(this.time, ms, signal);
   }
-  async #again(units: number, rank: Rank, signal: AbortSignal, work: (token: string) => Promise<Heard>, twice = true, /** A sign-in that Google did not take. */ not?: string): Promise<Heard> {
+  async #again(units: number, rank: Rank, signal: AbortSignal, work: (token: string) => Promise<Heard>, { single = false, fresh = false }: Pick<Call, 'single' | 'fresh'>, /** A sign-in that Google did not take. */ not?: string): Promise<Heard> {
+    const twice = !single && !fresh;
     for (let round = 0; ; round++) {
+      const from = this.time.now();
       await this.#meter.turn(units, rank, signal);
+      if (fresh && this.time.now() - from > SECOND) throw slow(SECOND);
       const token = await this.#token(signal, not);
       let answer: Heard;
       try { answer = await work(token); } catch (error) {
@@ -170,7 +175,7 @@ export class Api {
       if (!said) return answer;
       // It has run out, or was taken back. A new one says which.
       if (said.status === 401 && not === undefined) { not = token; continue; }
-      if (isBusy(said)) { await this.#rest(pauseOf(said), round, signal); continue; }
+      if (isBusy(said)) { await this.#rest(pauseOf(said), round, signal, !fresh); continue; }
       if (said.status >= 500 && twice && round < SICK) { await pause(this.time, (SECOND / 2) * 2 ** round, signal); continue; }
       return answer;
     }

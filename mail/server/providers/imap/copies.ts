@@ -1,7 +1,7 @@
 /** Our own mail on the server: the copy in Sent, and drafts. We always look before we put something there. */
 import { createHash } from 'node:crypto';
 import type { ImapFlow } from 'imapflow';
-import type { FrozenMail, Ref } from '../provider.ts';
+import { isNo, type FrozenMail, type Ref } from '../provider.ts';
 import { boxFor, readRef, refOf, type Box, type Boxes } from './boxes.ts';
 import { openBox, Shut, sure } from './lines.ts';
 import { bring, find, LOOK, refusal, rowsOf, time } from './load.ts';
@@ -73,8 +73,13 @@ export async function findSent(line: ImapFlow, boxes: Boxes, wanted: Wanted, sin
 
 const notShown = () => new Trouble('not-shown', 'The copy is there, but your mail server does not show it yet.', 'It is looked for again by itself.');
 /** Puts a message into a folder and says where it is. A server that names no number for it (APPENDUID) must show it with our headers. No number is guessed. */
-async function put(line: ImapFlow, boxes: Boxes, box: Box, mime: Uint8Array, flags: string[], at: Date): Promise<Ref> {
-  const answer = await sure(line, () => line.append(box.path, Buffer.from(mime.buffer, mime.byteOffset, mime.byteLength), flags, at));
+async function put(line: ImapFlow, boxes: Boxes, box: Box, mime: Uint8Array, flags: string[], at: Date, /** Whether it may lie there by now, also when nobody heard of it. */ may = { be: false }): Promise<Ref> {
+  may.be = true;
+  const answer = await sure(line, () => line.append(box.path, Buffer.from(mime.buffer, mime.byteOffset, mime.byteLength), flags, at)).catch((error: unknown) => {
+    // A no of the server. Every other end is that of the line, and says nothing.
+    may.be = !isNo(error) && !/^(NO|BAD)$/.test((error as { responseStatus?: string }).responseStatus ?? '');
+    throw error;
+  });
   if (answer.uid && answer.uidValidity) return refOf(box.path, String(answer.uidValidity), answer.uid);
   const own = headersOf(mime), same = (theirs: Map<string, string>) => HEADERS.some((name) => own.has(name)) && HEADERS.every((name) => own.get(name) === theirs.get(name));
   const found = await lookIn(line, boxes, box, same, at.getTime(), [bare(own.get('message-id'))], at.getTime(), false);
@@ -103,11 +108,11 @@ export async function fileCopy(line: ImapFlow, boxes: Boxes, mail: FrozenMail): 
  * whatever its headers say. After a restart nobody remembers what was written; then whoever keeps the copies finds what was left behind (`findDraft`).
  * When the one before is `Gone`, somebody changed, sent or deleted it, also while ours was on its way. Then ours goes again.
  */
-export async function saveDraft(line: ImapFlow, boxes: Boxes, before: Ref | null, mime: Uint8Array, wrote: Set<string>): Promise<Ref> {
+export async function saveDraft(line: ImapFlow, boxes: Boxes, before: Ref | null, mime: Uint8Array, wrote: Set<string>, may = { be: false }): Promise<Ref> {
   if (before !== null && !await isDraft(line, boxes, before)) throw new Gone();
   if (wrote.size > 200) wrote.clear();
   wrote.add(markOf(mime));
-  const drafts = await boxFor(line, boxes, 'drafts'), ref = await put(line, boxes, drafts, mime, ['\\Draft', '\\Seen'], new Date()), { uid, validity } = readRef(ref);
+  const drafts = await boxFor(line, boxes, 'drafts'), ref = await put(line, boxes, drafts, mime, ['\\Draft', '\\Seen'], new Date(), may), { uid, validity } = readRef(ref);
   const own = headersOf(mime), id = own.get(DRAFT), was = before ? parse(before) : null, open = await openBox(line, drafts.path, { write: true, fresh: true });
   if (open.validity !== validity || !id) return ref;
   const known = was && was.path === drafts.path && was.validity === validity ? was.uid : 0;
@@ -140,15 +145,14 @@ export async function findDraft(line: ImapFlow, boxes: Boxes, draft: string, ids
   return found && found !== 'nobody-knows' ? refOf(drafts!.path, found.validity, found.uid) : null;
 }
 
-/** `seen`: whether an earlier try has seen it there. */
-export async function dropDraft(line: ImapFlow, boxes: Boxes, ref: Ref, seen: { it: boolean }): Promise<'dropped' | 'gone'> {
-  if (!await isDraft(line, boxes, ref)) return seen.it ? 'dropped' : 'gone';
+/** The line can break after it was taken away and before we heard it. The next try finds nothing there and says so: by then somebody else can have sent it as well. */
+export async function dropDraft(line: ImapFlow, boxes: Boxes, ref: Ref): Promise<'dropped' | 'gone'> {
+  if (!await isDraft(line, boxes, ref)) return 'gone';
   const { path, uid, validity } = readRef(ref), ours: number[] = [];
   // Another program can have made the folder anew since we looked. Then the same number is another draft.
-  if ((await openBox(line, path, { write: true })).validity !== validity) return seen.it ? 'dropped' : 'gone';
+  if ((await openBox(line, path, { write: true })).validity !== validity) return 'gone';
   // One that the server does not hand out is known by its number: what lies there never changes.
   ours.push(...await bring(line, boxes, [uid], { uid: true, headers: HEADERS }, (row) => { if (headersOf(row.headers!).get(DRAFT)) ours.push(row.uid); }));
-  seen.it ||= ours.length > 0;
   await remove(line, ours);
-  return seen.it ? 'dropped' : 'gone';
+  return ours.length ? 'dropped' : 'gone';
 }

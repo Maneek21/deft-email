@@ -78,6 +78,11 @@ export class NotNow extends Error {
   readonly code = 'not-now'; readonly text: string; readonly fix: string;
   constructor(text: string, fix: string) { super(text); this.text = text; this.fix = fix; }
 }
+/** Whether this says something clear about what was asked for. Any other error says only that no answer came. A mailbox that was closed meanwhile did not answer either. */
+export const isNo = (error: unknown): boolean => { const { code, text } = (error ?? {}) as { code?: unknown; text?: unknown }; return error instanceof SignedOut || error instanceof SlowDown || (error instanceof Error && typeof text === 'string' && code !== 'closed'); };
+/** Says of an error of `saveDraft` that surely nothing of ours was put there. */
+export const nothingPut = (error: unknown): unknown => (error instanceof Error ? Object.assign(error, { nothingPut: true }) : error);
+export const isNothingPut = (error: unknown): boolean => (error as { nothingPut?: unknown } | null)?.nothingPut === true;
 
 export interface MailProvider {
   readonly kind: ProviderKind;
@@ -119,11 +124,12 @@ export interface MailProvider {
    * Keeps a copy of a draft in the provider's own Drafts. Returns its place. A place of a draft names one version: when somebody goes on with it, that one has another place, also where the provider keeps it under the same name.
    * `before` is written over only while exactly this version lies there. It fails as `gone` when it does not any more, because somebody changed, sent or deleted it. Then nothing of ours lies there, and whoever keeps the copies looks for it first.
    * `threadRef`: the conversation it answers, for a provider that has them.
+   * An error that `nothingPut` names says that surely nothing of ours lies there. After any other one it may, although nobody heard of it.
    */
   saveDraft?(before: Ref | null, mime: Uint8Array, signal: AbortSignal, threadRef?: string | null): Promise<Ref>;
   /** The draft that lies at this place now, with the place of the version that was read: another one than `ref` when somebody went on with it. Null: there is none any more. Provided with `saveDraft`. */
   readDraft?(ref: Ref, signal: AbortSignal): Promise<{ ref: Ref; raw: Uint8Array } | null>;
-  /** Takes exactly this version away. `changed`: somebody went on with it, whether that was read here or not, and it stays. `gone`: nothing is at this place any more. */
+  /** Takes exactly this version away. `dropped` is only said when this very call did it. `changed`: somebody went on with it, whether that was read here or not, and it stays. `gone`: nothing is at this place any more, and nobody knows why. */
   dropDraft?(ref: Ref, signal: AbortSignal): Promise<'dropped' | 'changed' | 'gone'>;
   /**
    * Looks in the provider's Drafts for the newest mail with our header for this draft. A draft that was edited in another program lies at another place than the one we know.

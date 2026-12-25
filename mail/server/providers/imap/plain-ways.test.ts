@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { SignedOut, type FrozenMail } from '../provider.ts';
+import { isNothingPut, SignedOut, type FrozenMail } from '../provider.ts';
 import { readState, writeState } from './changes.ts';
 import { ImapProvider } from './provider.ts';
 import { readQuery } from './search.ts';
@@ -159,13 +159,21 @@ describe('our own copies', () => {
     expect(there()).toEqual(['Letter other']);
     await expect(provider.raw(copy, never)).rejects.toMatchObject({ code: 'gone' });
   });
-  it('a draft is dropped also when the line breaks right after it went, and nobody calls it gone', async () => {
+  it('a draft of which the line breaks right after it went is gone, and nobody says that it was us', async () => {
     await plain();
     const ref = await provider.saveDraft(null, draft('d', 'ours'), never);
     let cuts = 0;
     server.script = ({ line, cut }) => { if (!/EXPUNGE/.test(line) || cuts++) return false; server.letters.splice(0, 1); server.folders.get(DRAFTS)!.uids.clear(); cut(); return true; };
-    expect([await provider.dropDraft(ref, never), cuts]).toEqual(['dropped', 1]);
-    expect(await provider.dropDraft(ref, never)).toBe('gone');
+    expect([await provider.dropDraft(ref, never), cuts]).toEqual(['gone', 1]);
+  });
+  it('a draft that the server does not take is surely not there. After a lost answer, or a place that nobody names, nobody knows', async () => {
+    const put = () => provider.saveDraft(null, draft('d', 'one'), never).then(() => 'put', isNothingPut), said: unknown[] = [];
+    for (const how of ['no', 'cut', 'unnamed']) {
+      await plain(['UIDPLUS']);
+      server.script = ({ name, tag, say, cut }) => { if (name !== 'APPEND') return false; if (how === 'no') say(`${tag} NO [OVERQUOTA] no room`); else if (how === 'cut') cut(); else say(`${tag} OK done`); return true; };
+      said.push(await put());
+    }
+    expect(said).toEqual([true, false, false]);
   });
   it('a place of a draft is the version that lies there, and one that is empty gives none', async () => {
     await plain();

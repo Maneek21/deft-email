@@ -6,6 +6,7 @@ import { open as graph } from '../providers/graph/index.ts';
 import { signInFor, type SignIn } from '../providers/imap/index.ts';
 import { forPage, guess, isGoogle, outside } from '../providers/known.ts';
 import type { MailProvider } from '../providers/provider.ts';
+import { leaveCopies } from '../send/copies.ts';
 import type { MailboxRow } from '../store/index.ts';
 import { sql, whole } from '../sync/file.ts';
 import { tellPages } from '../sync/changes.ts';
@@ -208,7 +209,8 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
       if (lost.length && sure !== 'yes') throw new Refusal(409, 'has-writing', `${lost.join(' and ').replace(/^a/, 'A')} would go with this mailbox.`, 'Look at them first, or disconnect it all the same.');
       const people = new Set([mailbox.person, ...db.prepare('SELECT person FROM access WHERE mailbox = ?').pluck().all(id) as string[]]);
       const house = houses.google?.kind === mailbox.kind ? houses.google : null, signIn = house && store.signIn(id), account = accountOf(store, id);
-      db.transaction(() => { store.removeMailbox(id); for (const person of people) events.say({ is: 'mailbox-gone', id }, { person }); }).immediate();
+      const tellWaiting = db.transaction(() => { const its = leaveCopies(deps, id); store.removeMailbox(id); for (const person of people) events.say({ is: 'mailbox-gone', id }, { person }); return its; }).immediate();
+      tellWaiting();
       inside.emit('mailbox-gone', id);
       if (house) giveBack(deps, house, { email: mailbox.email, account }, signIn);
       return { ok: true };

@@ -10,7 +10,7 @@ import { QUOTE_CLASS } from '../content/html.ts';
 import { buildMailApart, checkFile, messageIdFor, rawOf, readFileApart, readWholeApart, toAnswer, type ReadMail } from '../content/index.ts';
 import type { Deps } from '../http.ts';
 import { wayOf } from '../mailboxes/way.ts';
-import { SignedOut, type MailProvider } from '../providers/provider.ts';
+import { isNothingPut, SignedOut, type MailProvider } from '../providers/provider.ts';
 import { digest, newId } from '../store/cipher.ts';
 import { holdFiles, keepFile, markOf, readKept } from '../store/files.ts';
 import type { Store } from '../store/index.ts';
@@ -39,8 +39,11 @@ ALTER TABLE draft_copies ADD COLUMN name TEXT;
 ALTER TABLE draft_copies ADD COLUMN theirs TEXT;
 -- A place that was written down before this can be one that was only read. So each copy is looked for once, and known by its mark.
 UPDATE draft_copies SET ref = NULL, seek = 1 WHERE ref IS NOT NULL;`;
+export const copyOwners = `
+-- The drafts whose copy lay here before somebody went on with it, as a list. The mail of each may still wait. Until ours is written there.
+ALTER TABLE draft_copies ADD COLUMN owners TEXT;`;
 /** `ref` names a version whose words are here: one we wrote, or one that was taken in. One that was only read stands nowhere, so nobody takes it for ours. */
-type Copy = { draft: string; mailbox: string; revision: number; ref: string | null; mark: string | null; wrote: string | null; wrote_revision: number | null; seek: number; name: string | null; theirs: string | null };
+type Copy = { draft: string; mailbox: string; revision: number; ref: string | null; mark: string | null; wrote: string | null; wrote_revision: number | null; seek: number; name: string | null; theirs: string | null; owners: string | null };
 
 const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE;
 /** How long nothing was typed before the copy goes. A heavy draft waits longer: all of it goes over the line each time. Tests make it shorter. */
@@ -180,10 +183,12 @@ async function there({ deps, provider, signal }: At, copy: Copy): Promise<Here |
   return copy.ref === null ? null : read(copy.ref, copy.name);
 }
 
-/** `of`: the drafts whose copy this was. More than one when what lies there became a draft beside ours, or one of its own after ours was over: the mail of either may still wait. */
-const ownersOf = ({ draft, theirs }: Copy): string[] => (theirs === null ? [draft] : [draft, theirs]);
+/** The drafts whose copy this was. More than one when what lies there became a draft beside ours, or one of its own after ours was over, as often as that was: the mail of each may still wait. */
+const ownersOf = ({ draft, theirs, owners }: Copy): string[] => [draft, ...(theirs === null ? [] : [theirs]), ...(owners === null ? [] : JSON.parse(owners) as string[])];
+/** Whether a copy lies there or may have: also one that was begun and of which nobody heard. Where the provider said no nothing is noted. */
+const wasThere = (copy: Copy): boolean => copy.ref !== null || copy.mark !== null || copy.wrote !== null || copy.seek === 1;
 type Why = { text: string; ref: string | null; of: string[] };
-/** Whether it was sent from there. Null: it was not, as far as Sent says. That nobody can tell is a reason only where a copy was known to lie: one of which nobody ever heard was most likely never made. */
+/** Whether it was sent from there. Null: it was not, as far as Sent says. That nobody can tell is a reason only where a copy may have lain. */
 async function whereItWent({ deps, provider, signal }: At, copy: Copy): Promise<Why | null> {
   let unsure = false;
   for (const draft of namesOf(copy)) {
@@ -191,7 +196,7 @@ async function whereItWent({ deps, provider, signal }: At, copy: Copy): Promise<
     if (sent.is === 'found') return { text: SENT_ELSEWHERE, ref: sent.ref, of: [...ownersOf(copy), draft] };
     unsure ||= sent.is === 'cannot-tell';
   }
-  return unsure && (copy.ref !== null || copy.mark !== null || copy.seek === 1) ? { text: NOBODY_KNOWS, ref: null, of: [...ownersOf(copy), ...namesOf(copy)] } : null;
+  return unsure && wasThere(copy) ? { text: NOBODY_KNOWS, ref: null, of: [...ownersOf(copy), ...namesOf(copy)] } : null;
 }
 /** Whether this draft can still go out from here: it is open, or its mail waits. */
 const canGo = ({ store }: Pick<Deps, 'store'>, draft: string): boolean => store.db.prepare(`SELECT 1 FROM drafts d WHERE d.id = ? AND ((d.sent_at IS NULL AND d.may_have_gone IS NULL)
@@ -201,24 +206,38 @@ const canGo = ({ store }: Pick<Deps, 'store'>, draft: string): boolean => store.
  * So a stop in between leaves no mail that goes a second time. `row`: what becomes of the row, which a draft that is open needs.
  */
 function isAway(at: At, { draft }: Copy, why: Why | null, row: 'goes' | 'stays'): void {
-  const { deps, mailbox } = at, { warned, held } = write(at, (db) => {
+  const { deps, mailbox } = at, tell = write(at, (db) => {
     // One that was lost with the old way in is made anew. One that a person deleted there is not, until ours changes.
     if (row === 'goes') db.prepare('DELETE FROM draft_copies WHERE draft = ? AND mailbox = ?').run(draft, mailbox);
-    else db.prepare('UPDATE draft_copies SET ref = NULL, mark = NULL, wrote = NULL, wrote_revision = NULL, name = NULL, theirs = NULL, seek = 0, revision = iif(seek = 1, 0, revision) WHERE draft = ?').run(draft);
-    const of = [...new Set(why?.of)], warn = db.prepare('UPDATE drafts SET may_have_gone = ? WHERE id = ? AND sent_at IS NULL AND may_have_gone IS NULL');
-    return { warned: of.filter((one) => warn.run(why!.text, one).changes > 0), held: of.flatMap((one) => holdBack(db, one, mailbox, why!.ref)) };
+    else db.prepare('UPDATE draft_copies SET ref = NULL, mark = NULL, wrote = NULL, wrote_revision = NULL, name = NULL, theirs = NULL, owners = NULL, seek = 0, revision = iif(seek = 1, 0, revision) WHERE draft = ?').run(draft);
+    return why && mayHaveGone(deps, why.of, why.text, mailbox, why.ref, why.ref === null ? UNKNOWN : ELSEWHERE);
   });
-  for (const id of warned) tellDraft(deps, id);
-  for (const id of held) tellOutgoing(deps, id);
+  tell?.();
+}
+const UNKNOWN = ['The copy of this in your Drafts is gone, and nobody can say whether it was sent from there.', 'Look in Sent, then say what is true.'] as const;
+const ELSEWHERE = ['The copy of this in your Drafts was sent from another mail program.', 'Look in Sent. If that is enough, say that it was sent.'] as const;
+/** In a transaction: whatever stands for these drafts by now hears that they may have gone. Gives back what tells the pages of it afterwards. */
+function mayHaveGone(deps: Deps, drafts: string[], warning: string, mailbox: string, ref: string | null, [text, fix]: readonly [text: string, fix: string]): () => void {
+  const { db } = deps.store, of = [...new Set(drafts)], warn = db.prepare('UPDATE drafts SET may_have_gone = ? WHERE id = ? AND sent_at IS NULL AND may_have_gone IS NULL');
+  const warned = of.filter((one) => warn.run(warning, one).changes > 0), held = of.flatMap((one) => holdBack(db, { draft: one, mailbox, ref, text, fix }));
+  return () => { for (const id of warned) tellDraft(deps, id); for (const id of held) tellOutgoing(deps, id); };
+}
+/**
+ * A mailbox is disconnected, and the copies in its Drafts are forgotten with it. Nobody can look there any more, and one may have been sent: so what goes on in another mailbox waits for the person.
+ * Runs in the step that takes the mailbox away, before it. Gives back what tells the pages of it afterwards.
+ */
+export function leaveCopies(deps: Deps, mailbox: string): () => void {
+  const { db } = deps.store, elsewhere = db.prepare('SELECT 1 FROM drafts WHERE id = ? AND mailbox <> ?'), all = (db.prepare('SELECT * FROM draft_copies WHERE mailbox = ?').all(mailbox) as Copy[]).filter(wasThere);
+  const text = `A copy of this was in the Drafts of ${deps.store.mailbox(mailbox)!.email}, which is not connected any more, and nobody can say whether it was sent from there.`;
+  return mayHaveGone(deps, all.flatMap((copy) => [...ownersOf(copy), ...namesOf(copy)]).filter((draft) => elsewhere.get(draft, mailbox)), `${text} Look in Sent of that mailbox before you send it.`, mailbox, null, [text, 'Look in Sent of that mailbox, then say what is true.']);
 }
 /**
  * The mail of this draft waits for the person from now on: it may have gone out already, by another way. It can be settled or taken back as a draft that warns, and never goes by itself. One from before a restore does so already,
  * and what lies in Sent can be that very mail (look.ts). The place in Sent (`ref`) is one in `mailbox`, and says nothing to a mail that goes from another one.
  */
-function holdBack(db: Store['db'], draft: string, mailbox: string, ref: string | null): string[] {
-  const [text, fix] = ref === null ? ['The copy of this in your Drafts is gone, and nobody can say whether it was sent from there.', 'Look in Sent, then say what is true.'] : ['The copy of this in your Drafts was sent from another mail program.', 'Look in Sent. If that is enough, say that it was sent.'];
+function holdBack(db: Store['db'], it: { draft: string; mailbox: string; ref: string | null; text: string; fix: string }): string[] {
   return db.prepare(`UPDATE outgoing SET state = 'on-hold', hold = 'restored', text = @text, fix = @fix, next_at = NULL, copy = iif(@ref IS NOT NULL AND mailbox = @mailbox, 'filed', copy), copy_ref = iif(@ref IS NOT NULL AND mailbox = @mailbox, @ref, copy_ref)
-    WHERE draft = @draft AND closed_at IS NULL AND state IN ('held', 'scheduled', 'queued', 'on-hold') AND hold IS NOT 'restored' RETURNING id`).pluck().all({ text, fix, ref, mailbox, draft }) as string[];
+    WHERE draft = @draft AND closed_at IS NULL AND state IN ('held', 'scheduled', 'queued', 'on-hold') AND hold IS NOT 'restored' RETURNING id`).pluck().all(it) as string[];
 }
 
 /**
@@ -245,13 +264,16 @@ export class NotAskedThere extends Error {
   readonly email: string; readonly why: unknown;
   constructor(email: string, why: unknown) { super('the other mailbox of the copy can not be asked'); this.email = email; this.why = why; }
 }
+/** The copies that have to do with this draft: its own, and what somebody made of it. */
+const COPIES = 'FROM draft_copies WHERE @draft IN (draft, name, theirs) OR @draft IN (SELECT value FROM json_each(owners))';
+export const hasCopies = ({ store }: Pick<Deps, 'store'>, draft: string): boolean => store.db.prepare(`SELECT 1 ${COPIES}`).get({ draft }) !== undefined;
 /**
  * For whoever sends: may this mail go, as far as the copy of its draft is concerned? That one is taken away first, also when it lies in another mailbox because the draft was begun there.
  * What somebody made of it can be the copy of another draft by now, and stays. It is looked at too: it may have been sent. False: the mail is held back.
  */
 export async function clearToSend(deps: Deps, draft: string, from: string, signal: AbortSignal): Promise<boolean> {
   const { db } = deps.store;
-  for (const copy of db.prepare('SELECT * FROM draft_copies WHERE @draft IN (draft, name, theirs)').all({ draft }) as Copy[]) {
+  for (const copy of db.prepare(`SELECT * ${COPIES}`).all({ draft }) as Copy[]) {
     const box = deps.store.mailbox(copy.mailbox);
     if (!box) continue;
     try {
@@ -278,7 +300,11 @@ async function put(at: At, id: string): Promise<void> {
   if (!here()) return;
   // Noted first: when the server stops right after the copy was taken, it knows its own words again.
   write(at, (db) => db.prepare('INSERT INTO draft_copies (draft, mailbox, revision, wrote, wrote_revision) VALUES (?, ?, 0, ?, ?) ON CONFLICT DO UPDATE SET wrote = excluded.wrote, wrote_revision = excluded.wrote_revision').run(id, row.mailbox, wrote, row.revision));
-  const ref = await provider.saveDraft!(copy?.ref ?? null, bytes, signal, row.thread && deps.store.mail(mailbox).threadRef(row.thread)), keep = (mark: string | null) => { write(at, (db) => db.prepare('UPDATE draft_copies SET mailbox = ?, revision = ?, ref = ?, mark = ?, name = NULL, theirs = NULL, seek = 0 WHERE draft = ?').run(row.mailbox, row.revision, ref, mark, id)); };
+  const ref = await provider.saveDraft!(copy?.ref ?? null, bytes, signal, row.thread && deps.store.mail(mailbox).threadRef(row.thread)).catch((error: unknown) => {
+    // Surely nothing was put there, and nothing lay there before: then nobody can have sent it from there.
+    if (isNothingPut(error) && (copy?.ref ?? null) === null) write(at, (db) => db.prepare('UPDATE draft_copies SET wrote = NULL, wrote_revision = NULL WHERE draft = ? AND ref IS NULL').run(id));
+    throw error;
+  }), keep = (mark: string | null) => { write(at, (db) => db.prepare('UPDATE draft_copies SET mailbox = ?, revision = ?, ref = ?, mark = ?, name = NULL, theirs = NULL, owners = NULL, seek = 0 WHERE draft = ?').run(row.mailbox, row.revision, ref, mark, id)); };
   // A provider knows the one before by its name. One that goes by another name is taken away by us.
   if (copy?.name && copy.ref !== null) await provider.dropDraft?.(copy.ref, signal);
   keep(null);
@@ -338,7 +364,7 @@ async function takeIn(at: At, draft: string): Promise<void> {
   const parts = await readParts(here.raw), mark = looksLike(parts), copy = copyRow(deps, draft)!, row = draftRow(deps, draft), same = here.ref === copy.ref || mark === copy.mark;
   // Our own words, also those that were taken right before the server stopped or whose reading back failed.
   if (same || mark === copy.wrote) {
-    write(at, (db) => db.prepare('UPDATE draft_copies SET ref = @ref, name = @name, mark = @mark, wrote = @mark, revision = iif(@same, revision, wrote_revision), wrote_revision = iif(@same, revision, wrote_revision), theirs = iif(@same, theirs, NULL), seek = 0 WHERE draft = @draft').run({ ref: here.ref, name: here.name, mark, same: Number(same), draft }));
+    write(at, (db) => db.prepare('UPDATE draft_copies SET ref = @ref, name = @name, mark = @mark, wrote = @mark, revision = iif(@same, revision, wrote_revision), wrote_revision = iif(@same, revision, wrote_revision), theirs = iif(@same, theirs, NULL), owners = iif(@same, owners, NULL), seek = 0 WHERE draft = @draft').run({ ref: here.ref, name: here.name, mark, same: Number(same), draft }));
     return;
   }
   // Its mail waits by now, or has gone. Whoever takes the copy away then reads it once more, and takes in what somebody wrote.
@@ -350,6 +376,8 @@ async function bringIn(at: At, copy: Copy, { ref, name }: Here, parts: Parts, ma
   // One that can not be read is no change: ours stays, and theirs is not written over.
   const { deps } = at, { store } = deps, { read } = parts, row = draftRow(deps, copy.draft), live = row !== undefined && row.sent_at === null && row.may_have_gone === null, owner = row?.person ?? store.mailbox(copy.mailbox)?.person, person = owner ? deps.auth.person(owner) : null;
   if (!person) throw new Error('nobody is here who could take this in');
+  // Whoever had this copy before keeps it too, however often somebody goes on with it.
+  const before = ownersOf(copy).filter((one) => one !== copy.draft || !live), owners = before.length ? JSON.stringify([...new Set(before)]) : null;
   const who: Who = { is: 'person', person, session: '' }, old = bodyOf(row ?? { body: '{}' });
   // Longer than a draft may be. Then ours stays as it is, and nothing is written over theirs.
   if (read.html.length + (read.quoted?.length ?? 0) > 1_900_000) throw new Error('too long for a draft');
@@ -372,13 +400,13 @@ async function bringIn(at: At, copy: Copy, { ref, name }: Here, parts: Parts, ma
     if (!live) {
       takeAlone(deps, person.id, copy.mailbox, copy.draft, words, (made) => write(at, (db) => {
         db.prepare('DELETE FROM draft_copies WHERE draft = ?').run(copy.draft);
-        db.prepare('INSERT INTO draft_copies (draft, mailbox, revision, ref, mark, wrote, wrote_revision, name) VALUES (?, ?, 1, ?, ?, ?, 1, ?)').run(made, copy.mailbox, ref, mark, mark, name ?? copy.draft);
+        db.prepare('INSERT INTO draft_copies (draft, mailbox, revision, ref, mark, wrote, wrote_revision, name, owners) VALUES (?, ?, 1, ?, ?, ?, 1, ?, ?)').run(made, copy.mailbox, ref, mark, mark, name ?? copy.draft, owners);
       }));
       return;
     }
     takeTheirs(deps, who, copy.draft, copy.mark === null ? null : copy.revision, words, ({ row: now, beside }) => write(at, (db) => {
       // The provider has exactly this, except when theirs stands beside ours: then ours is written over it, and theirs has a copy of its own.
-      db.prepare('UPDATE draft_copies SET revision = @revision, ref = @ref, name = @name, theirs = @beside, mark = @mark, wrote = @mark, wrote_revision = @revision, seek = 0 WHERE draft = @draft').run({ revision: beside ? Math.min(copy.revision, now.revision - 1) : now.revision, ref, name, mark, beside, draft: copy.draft });
+      db.prepare('UPDATE draft_copies SET revision = @revision, ref = @ref, name = @name, theirs = @beside, owners = @owners, mark = @mark, wrote = @mark, wrote_revision = @revision, seek = 0 WHERE draft = @draft').run({ owners, revision: beside ? Math.min(copy.revision, now.revision - 1) : now.revision, ref, name, mark, beside, draft: copy.draft });
     }));
   } finally { letGo(); }
 }

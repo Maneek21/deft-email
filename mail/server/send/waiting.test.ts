@@ -187,11 +187,11 @@ test('a draft that moved to another mailbox before its mail was sent: the copy g
   expect(other.box.went).toHaveLength(1);
 });
 
-test('a mail whose copy lies in another mailbox that is signed out waits until somebody can look there, and one that a person sends anew goes', async () => {
+test('a mail whose copy lies in another mailbox that is signed out waits until somebody can look there. One that is sent at once comes back with a warning, and goes when the person is sure', async () => {
   it = await start('labels');
   const other = it.one.connect('u_maya', 'maya@second.example', { style: 'labels' });
   await it.one.live(other.id);
-  const first = await copied({ subject: 'First' }), second = await copied({ subject: 'Second' }), to = { mailbox: other.id, from: 'maya@second.example' };
+  const first = await copied({ subject: 'First' }), second = await copied({ subject: 'Second' }), third = await copied({ subject: 'Third' }), to = { mailbox: other.id, from: 'maya@second.example' };
   // Its copy is sent from there, and that mailbox can not be opened any more. So nobody here has heard of it.
   it.box.behaviour.signedOut = true;
   sendThere();
@@ -204,7 +204,14 @@ test('a mail whose copy lies in another mailbox that is signed out waits until s
     expect((it.row(out.id) as unknown as { fix: string }).fix).toContain('It lies in maya@studio.example');
   }
   expect(other.box.went).toEqual([]);
-  const { draft } = (await it.takeBack(outs[1].id)).body, again = (await it.send(draft)).body;
+  const now = (await it.send((await it.save(third, to)).body.draft)).body;
+  it.one.clock.ahead += 11_000;
+  it.one.deps.inside.emit('outgoing', other.id);
+  expect((await it.state(now.id, 'refused')).text).toContain('A copy of this lies in the Drafts of maya@studio.example, which can not be opened now');
+  expect((await it.drafts()).map((one: { id: string; mayHaveGone: string | null }) => [one.id, one.mayHaveGone])).toEqual([[third.id, 'This may have gone out already. Look in Sent before you send it.']]);
+  const { draft } = (await it.takeBack(outs[1].id)).body;
+  expect((await it.send(draft)).body.error).toMatchObject({ code: 'may-have-gone' });
+  const again = (await it.send(draft, { sureItDidNotGo: true })).body;
   it.one.clock.ahead += 11_000;
   it.one.deps.inside.emit('outgoing', other.id);
   await it.state(again.id, 'accepted');
@@ -217,6 +224,25 @@ test('a mail whose copy lies in another mailbox that is signed out waits until s
   it.one.clock.ahead += 6 * 60_000;
   it.one.deps.inside.emit('outgoing', other.id);
   await it.state(outs[0].id, 'on-hold');
+  expect(other.box.went).toHaveLength(1);
+});
+
+test('a mailbox is disconnected while nobody can look at the copies in it: what goes on in another one waits for the person, and says why', async () => {
+  it = await start('labels');
+  const other = it.one.connect('u_maya', 'maya@second.example', { style: 'labels' }), to = { mailbox: other.id, from: 'maya@second.example' };
+  await it.one.live(other.id);
+  const first = await copied({ subject: 'First' }), second = await copied({ subject: 'Second' }), own = await it.draft({ ...to, subject: 'Own' });
+  it.box.behaviour.signedOut = true;
+  sendThere();
+  const out = (await it.send((await it.save(first, to)).body.draft, later())).body, goes = (await it.send(own, later())).body;
+  await it.save(second, to);
+  expect((await it.maya.ask('removeMailbox', { params: { id: it.mailbox }, in: { sure: 'yes' } })).body).toEqual({ ok: true });
+  const why = 'A copy of this was in the Drafts of maya@studio.example, which is not connected any more, and nobody can say whether it was sent from there.';
+  expect(await it.state(out.id, 'on-hold')).toMatchObject({ text: why, fix: 'Look in Sent of that mailbox, then say what is true.' });
+  expect((await it.drafts()).map((one: { id: string; mayHaveGone: string | null }) => [one.id, one.mayHaveGone])).toEqual([[second.id, `${why} Look in Sent of that mailbox before you send it.`]]);
+  it.one.clock.ahead += 3 * HOUR;
+  it.one.deps.inside.emit('outgoing', other.id);
+  await it.state(goes.id, 'accepted');
   expect(other.box.went).toHaveLength(1);
 });
 

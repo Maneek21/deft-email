@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { frozen } from '../../../test/provider-suite.ts';
 import { dice } from '../imap/test/dice.ts';
 import { Mirror, sorted, type Line } from '../imap/test/other.ts';
-import { NotNow, SignedOut, SlowDown, type FrozenMail } from '../provider.ts';
+import { isNothingPut, NotNow, SignedOut, SlowDown, type FrozenMail } from '../provider.ts';
 import { headers } from './heads.ts';
 import { decimal } from './mails.ts';
 import { clock, Meter } from './meter.ts';
@@ -551,10 +551,33 @@ describe('drafts', () => {
     expect([await one.provider.dropDraft(ref, never), there()]).toEqual(['changed', ['theirs']]);
     expect([await one.provider.dropDraft(now!, never), await one.provider.dropDraft(now!, never)]).toEqual(['dropped', 'gone']);
   });
-  it.each(['after', 'middle'] as const)('is taken away also when the first answer to that is lost (%s): the second one says that nothing is there, and nobody calls it gone', async (how) => {
+  it.each(['after', 'middle'] as const)('is taken away also when the first answer to that is lost (%s): then it is gone, and nobody says that it was us', async (how) => {
     const ref = await one.provider.saveDraft(null, write('mine'), never);
     one.google.behaviour.cut.push({ how, on: /^DELETE / });
-    expect([await one.provider.dropDraft(ref, never), there()]).toEqual(['dropped', []]);
+    expect([await one.provider.dropDraft(ref, never), there()]).toEqual(['gone', []]);
+  });
+  it('one that somebody sends in the moment in which it is taken away is gone, and not dropped by us', async () => {
+    const ref = await one.provider.saveDraft(null, write('mine'), never);
+    one.google.behaviour.meanwhile = (name) => { if (name === 'drafts.delete') for (const id of [...one.box.drafts.values()]) one.box.removeElsewhere(id); };
+    expect([await one.provider.dropDraft(ref, never), there()]).toEqual(['gone', []]);
+  });
+  it('is neither written over nor taken away later by itself when Google is busy: somebody can have gone on with it by then', async () => {
+    const ref = await one.provider.saveDraft(null, write('mine'), never), [draft] = [...one.box.drafts.keys()], busy = (on: RegExp) => { one.google.behaviour.say.push({ status: 429, reason: 'rateLimitExceeded', on }); };
+    busy(/drafts\.update/);
+    await expect(one.provider.saveDraft(ref, write('mine too'), never)).rejects.toBeInstanceOf(SlowDown);
+    one.box.editDraft(draft!, (text) => text.replace('mine', 'theirs'));
+    await expect(one.provider.saveDraft(ref, write('mine too'), never)).rejects.toMatchObject({ code: 'gone' });
+    const [now] = await read(ref);
+    busy(/drafts\.delete/);
+    await expect(one.provider.dropDraft(now!, never)).rejects.toBeInstanceOf(SlowDown);
+    expect(there()).toEqual(['theirs']);
+  });
+  it('that Google does not take is surely not there. After a lost answer, or when Google was not well, nobody knows', async () => {
+    const put = () => one.provider.saveDraft(null, write('one'), never).then(() => 'put', isNothingPut), said: unknown[] = [];
+    for (const status of [400, 503]) { one.google.behaviour.say.push({ status, on: /drafts\.create/ }); said.push(await put()); }
+    expect([said, there()]).toEqual([[true, false], []]);
+    one.google.behaviour.cut.push({ how: 'after', on: /^POST .*\/drafts$/ });
+    expect([await put(), there()]).toEqual([false, ['one']]);
   });
   it('is found beside others that Google says nothing about. When it is the one itself, nobody says that there is none', async () => {
     const ref = await one.provider.saveDraft(null, write('mine', 'd-1'), never), sick = one.box.drafts.get(one.box.newDraft(write('sick', 'd-2'), Date.now()))!;

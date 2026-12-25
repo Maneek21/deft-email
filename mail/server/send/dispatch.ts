@@ -9,11 +9,11 @@ import { SignedOut, SlowDown, type FrozenMail, type MailProvider, type SendResul
 import { readKept, sweepFiles } from '../store/files.ts';
 import { wayOf } from '../mailboxes/way.ts';
 import { showAnswer } from './answers.ts';
-import { clearToSend, NotAskedThere } from './copies.ts';
+import { clearToSend, hasCopies, NotAskedThere } from './copies.ts';
 import { bringBack, tellDraft } from './drafts.ts';
 import { BY_WORD, startLooking } from './look.ts';
 import { copyInSent } from './ours.ts';
-import { MAY_HAVE_GONE, outgoingRow, peopleOf, QUIETLY, tellOutgoing, UNDO, type OutgoingRow } from './outgoing.ts';
+import { COPY_SHUT, MAY_HAVE_GONE, outgoingRow, peopleOf, QUIETLY, tellOutgoing, UNDO, type OutgoingRow } from './outgoing.ts';
 
 const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 /** A mail that could not leave is tried again by itself for this long. Then it is a draft again. */
@@ -124,7 +124,7 @@ async function dispatch(deps: Deps, row: OutgoingRow, signal: AbortSignal, pause
   if (!sendAs.some((one) => one.email.toLowerCase() === row.sender.toLowerCase())) return refuse(deps, row.id, `You can not send as ${row.sender} from this mailbox any more.`, 'Choose another address to send from.', WAITS);
   if (now() - row.goes_at > PATIENCE) {
     // Nobody could say whether its copy was sent from there. So the draft warns.
-    if (row.state === 'queued' && row.text === COPY_WAITS) return refuse(deps, row.id, 'Its copy in your Drafts could not be looked at for a whole day, so this did not go.', 'Look in Sent whether it was sent from another mail program. If it was not, send it again.', ['queued'], () => { db.prepare('UPDATE drafts SET may_have_gone = ? WHERE id = ?').run(MAY_HAVE_GONE, row.draft); });
+    if (row.state === 'queued' && (row.text === COPY_WAITS || row.text === COPY_SHUT)) return refuse(deps, row.id, 'Its copy in your Drafts could not be looked at for a whole day, so this did not go.', 'Look in Sent whether it was sent from another mail program. If it was not, send it again.', ['queued'], () => { db.prepare('UPDATE drafts SET may_have_gone = ? WHERE id = ?').run(MAY_HAVE_GONE, row.draft); });
     if (row.state === 'queued') return refuse(deps, row.id, row.text ?? 'It could not be sent for a whole day.', 'Try again, or send it from another mailbox.', ['queued']);
     // Nobody was here to send it when it was time. So long after that the person looks at it first.
     db.prepare("UPDATE outgoing SET state = 'on-hold', hold = 'late', text = 'The server was not running when this should have gone out.', fix = 'Look at it again, then send it.' WHERE id = ? AND closed_at IS NULL AND state IN ('held', 'scheduled')").run(row.id);
@@ -166,11 +166,11 @@ async function dispatch(deps: Deps, row: OutgoingRow, signal: AbortSignal, pause
 
 /**
  * A copy of the draft may still lie in Drafts, and somebody may have sent it from there. So it is taken away before the mail goes, or it is known what became of it. When that can not be asked, a mail that has waited waits on.
- * One that was sent a moment ago goes: in these seconds the copy may lie there. After a day nothing goes any more, so nothing has to be looked at, and the steps after this one say so to the person.
+ * One that was sent a moment ago goes: in these seconds the copy may lie there. Not when it lies in another mailbox that is closed: nobody could look there since then, so its draft comes back and warns, unless the person was told so and is sure. After a day nothing goes any more, so nothing has to be looked at, and the steps after this one say so to the person.
  */
 async function cleared(deps: Deps, row: OutgoingRow, signal: AbortSignal, wait: (ms: number, text: string, fix: string) => void): Promise<boolean> {
   const late = deps.store.now() - row.goes_at;
-  if (late > PATIENCE || !deps.store.db.prepare('SELECT 1 FROM draft_copies WHERE ? IN (draft, name, theirs)').get(row.draft)) return true;
+  if (late > PATIENCE || !hasCopies(deps, row.draft)) return true;
   const just = row.state === 'held' && late < JUST, stop = AbortSignal.any([signal, ...(just ? [AbortSignal.timeout(QUICK)] : [])]);
   try {
     return await Promise.race([clearToSend(deps, row.draft, row.mailbox, stop), new Promise<never>((_, fail) => { stop.addEventListener('abort', () => fail(stop.reason as Error), { once: true }); })]);
@@ -178,9 +178,14 @@ async function cleared(deps: Deps, row: OutgoingRow, signal: AbortSignal, wait: 
     // The server stops. The mail is as it was, and goes after the next start.
     if (signal.aborted) return false;
     // What is wrong with the person or the sign-in of its own mailbox is said by the steps after this one. They know nothing of another mailbox, where its copy may have been sent long ago.
+    const { db } = deps.store, there = error instanceof NotAskedThere ? error : null, why = there ? there.why : error, closed = there && (why instanceof SignedOut || why instanceof Refusal), warn = db.prepare('UPDATE drafts SET may_have_gone = ? WHERE id = ?');
+    if (closed && db.prepare('SELECT 1 FROM drafts WHERE id = ? AND may_have_gone IS NOT NULL').get(row.draft)) return true;
+    if (closed && just) {
+      refuse(deps, row.id, `A copy of this lies in the Drafts of ${there.email}, which can not be opened now, and nobody can say whether it was sent from there. So this did not go.`, 'Look in Sent of that mailbox. If it was not sent, send it again.', ['held'], () => { warn.run(MAY_HAVE_GONE, row.draft); });
+      return false;
+    }
     if (just || error instanceof Refusal || error instanceof DeftAway || error instanceof SignedOut) return true;
-    const there = error instanceof NotAskedThere ? error : null, why = there ? there.why : error, closed = there && (why instanceof SignedOut || why instanceof Refusal);
-    wait(why instanceof SlowDown ? why.waitMs : closed ? 5 * MINUTE : MINUTE / 2, COPY_WAITS, closed ? `It lies in ${there.email}, which can not be opened now. Sign in there again, or press “Stop and edit” and send it once more.` : 'It goes out by itself when your mail provider answers.');
+    wait(why instanceof SlowDown ? why.waitMs : closed ? 5 * MINUTE : MINUTE / 2, closed ? COPY_SHUT : COPY_WAITS, closed ? `It lies in ${there.email}. Sign in there again. Or look in Sent of that mailbox, press “Stop and edit” and send it once more.` : 'It goes out by itself when your mail provider answers.');
     return false;
   }
 }
