@@ -184,6 +184,28 @@ export class RealSite {
         await until(() => sql(one.store.mail(id), 'SELECT count(DISTINCT thread) AS n FROM messages WHERE message_id IN (?, ?)').get(of(stays), of(goes))!['n' as never] === 1, 'they did not become one');
         return true;
       }
+      case 'plant': {
+        const [name, html] = args as [string, string], { id, box: world } = box('ines'), messageId = `${name}-1@made-up.example`;
+        world.deliver({ from: { name: person('dana').name, email: person('dana').email }, subject: name, text: 'Planted.', html, messageId, at: one.now() });
+        const thread = await until(() => sql(one.store.mail(id), 'SELECT thread FROM messages WHERE message_id = ?').get(messageId) as { thread: string } | undefined, 'the mail did not come in');
+        this.names.set(name, thread.thread);
+        return true;
+      }
+      case 'may': {
+        const { id } = box(args[0]);
+        one.store.changeMailbox(id, { person: one.person('s_tomas') });
+        one.share(id, `s_${ME}`, args[1] as 'read');
+        one.deps.events.say({ is: 'mailbox', mailbox: one.store.mailboxFor(one.person(`s_${ME}`), id)! }, { mailbox: id });
+        return true;
+      }
+      case 'keepBack': {
+        // It never gave it, so the mailbox is filled once more.
+        const seed = seeds(this.at).find((one_) => one_.id === args[0])!, { id, box: world } = box(seed.box ?? 'ines');
+        world.behaviour.keepsBack = { words: `Message-ID: <${seed.id}-${seed.m.length}@made-up.example>` };
+        one.store.emptyMailbox(id);
+        await one.live(id);
+        return true;
+      }
       case 'nextSend': { const people = (args[0] as { people?: { email: string; is: 'accepted' | 'refused' | 'unsure' }[] }).people; if (!people) return false; for (const { box: world } of this.boxes.values()) { for (const { email, is } of people) world.behaviour.people[email] = is; world.behaviour.noSentCopy = people.some((one) => one.is === 'unsure'); } return true; }
       case 'changeDraft': {
         const { revision } = one.store.db.prepare('SELECT revision FROM drafts WHERE id = ?').get(args[0]) as { revision: number };
