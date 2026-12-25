@@ -1,6 +1,5 @@
 /** Connecting mailboxes, their settings, their addresses and their labels. What is missing here answers 501. */
 import { notFound, Refusal, type Asked, type Deps, type Routes } from '../http.ts';
-import { open as gmail } from '../providers/gmail/index.ts';
 import { open as graph } from '../providers/graph/index.ts';
 import { signInFor, type SignIn } from '../providers/imap/index.ts';
 import { forPage, guess, outside } from '../providers/known.ts';
@@ -42,7 +41,7 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
       let known: ReturnType<typeof forPage>;
       try { known = forPage(await guess(email, outside(deps.config.net), AbortSignal.any([request.signal, deps.stopping, AbortSignal.timeout(15_000)]))); } catch (error) { throw inWords(error); }
       // A way that does not work on this server is not offered.
-      if (known.way === 'google' && !(gmail && deps.config.google)) return { ...known, way: 'password', alsoPassword: false };
+      if (known.way === 'google' && !deps.config.google) return { ...known, way: 'password', alsoPassword: false };
       if (known.way === 'microsoft' && !(graph && deps.config.microsoft)) return { ...known, steps: [{ text: 'This server can not sign in with Microsoft yet, and Microsoft takes no passwords from mail programs. Ask the person who runs this server.', url: null }] };
       return known;
     },
