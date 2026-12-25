@@ -50,6 +50,26 @@ describe.each(['labels', 'folders'] as const)('a mailbox with %s', (style) => {
     await events.stop();
   });
 
+  test('a mail that went away and came back to its place between two looks stays, also when the provider says both', async () => {
+    const it = await begin(style), away = (subject: string) => { for (const place of ['archive', 'inbox'] as const) it.box.elsewhere(it.refOf(subject), { place }); };
+    let both = false;
+    bend(it, (real) => ({ changes: async (state, signal) => {
+      const next = await real.changes(state, signal);
+      return both ? { ...next, changes: next.changes.flatMap((change) => (change.is === 'new' ? [change, { is: 'gone' as const, ref: change.message.ref }, change] : [change])) } : next;
+    } }));
+    it.box.deliver({ subject: 'Known' });
+    await one.live(it.id);
+    it.box.elsewhere(it.refOf('Known'), { starred: true });
+    away('Known');
+    it.box.deliver({ subject: 'New' });
+    away('New');
+    await until(() => same(it) && it.file().refs().length === 2, 'the two did not become alike');
+    both = true;
+    it.box.deliver({ subject: 'Both' });
+    await until(() => same(it) && it.file().refs().length === 3, 'the two did not become alike');
+    expect(it.subjects('inbox').sort()).toEqual(['Both', 'Known', 'New']);
+  });
+
   test('what a person does shows at once, and is told to the provider in order, also over a line that breaks', async () => {
     const it = await begin(style);
     for (const subject of ['A', 'B', 'C']) it.box.deliver({ subject });
