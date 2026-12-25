@@ -217,8 +217,6 @@ test('a late answer to the old session does not end the new one', async () => {
 test('what waited in the old session is not sent by it with the next one', async () => {
   const mail = await start();
   await read(mail);
-  server.turn('offline', true);
-  await until(() => !mail.line.up);
   const { copy } = mail as unknown as { copy: Copy }, real = copy.claim.bind(copy);
   let go = () => {}, asked = false;
   // The disk is slow, and the session ends meanwhile.
@@ -226,7 +224,6 @@ test('what waited in the old session is not sent by it with the next one', async
   mail.act(['po'], { do: 'move', to: 'archive' });
   await until(() => asked);
   server.turn('signOutAll', 'ended');
-  server.turn('offline', false);
   await until(() => mail.phase === 'signed-out');
   server.heard.length = 0;
   await signInAgain(mail);
@@ -639,6 +636,29 @@ test('what is stopped in one page never leaves from another', async () => {
   expect(ids(two, NEEDS)).toContain('po');
 });
 
+test('an action whose answer was lost is taken back at the server, after it', async () => {
+  const mail = await start(), { fetch } = server, heard: string[] = [];
+  await read(mail);
+  // It is done there, and the line is cut before the answer.
+  let cut = false;
+  server.fetch = async (...args) => {
+    const line = String(args[0]), answer = cut ? null : await fetch.call(server, ...args);
+    if (/actions/.test(line) && !cut) { cut = true; heard.push('done'); }
+    if (cut) throw new TypeError('no line');
+    return answer!;
+  };
+  const away = mail.act(['po'], { do: 'move', to: 'archive' })!;
+  await until(() => cut && !mail.line.up);
+  away.undo();
+  await until(() => ids(mail, NEEDS).includes('po'));
+  await settle(mail);
+  server.fetch = async (...args) => { if (/actions/.test(String(args[0]))) heard.push(/undo/.test(String(args[0])) ? 'back' : 'again'); return fetch.call(server, ...args); };
+  await until(() => mail.line.up && !mail.waiting.length);
+  await settle(mail);
+  expect(heard).toEqual(['done', 'again', 'back']);
+  expect([mail.book.base.get('po')!.places.includes('inbox'), ids(mail, NEEDS).includes('po')]).toEqual([true, true]);
+});
+
 test('what another page has just sent can not be stopped here any more, and an action of it is taken back at the server', async () => {
   const one = await start(), two = await start();
   await read(one); await read(two);
@@ -829,6 +849,35 @@ test('a mailbox that is taken away leaves nothing on the page or on the device, 
   await settle(mail);
   const kept = await (mail as unknown as { copy: Copy }).copy.read(clock);
   expect([kept.rows.some((row) => row.mailbox === box), kept.me!.mailboxes.some((one) => one.id === box)]).toEqual([false, false]);
+});
+
+test('an answer that was on its way when a mailbox was taken away does not bring it back', async () => {
+  const mail = await start(), { fetch } = server, box = 'ines';
+  await read(mail);
+  const ids = [...mail.book.base.values()].filter((row) => row.mailbox === box).map((row) => row.id);
+  expect(ids.length).toBeGreaterThan(1);
+  // Written by the server before, and heard after.
+  const late: (() => void)[] = [];
+  server.fetch = async (...args) => { const answer = await fetch.call(server, ...args); if (!String(args[0]).includes('/events')) await new Promise<void>((go) => late.push(go)); return answer; };
+  void mail.open(ids[0]!); void mail.load({ where: 'inbox' }, false); mail.network(true);
+  await until(() => late.length >= 2);
+  (server as unknown as { tell: (event: object) => void }).tell({ is: 'mailbox-gone', id: box });
+  await until(() => !mail.mailbox(box));
+  server.fetch = fetch;
+  late.forEach((go) => go());
+  await settle(mail);
+  expect([mail.mailbox(box), ids.filter((id) => mail.threads.has(id) || mail.book.row(id))]).toEqual([undefined, []]);
+});
+
+test('a mailbox that is not in what the server says of this person any more goes from the page, also when nobody told of it', async () => {
+  const mail = await start(), gone: string[] = [];
+  mail.onGone = (box) => gone.push(box.id);
+  await read(mail);
+  const all = server as unknown as { boxes: { id: string }[] };
+  all.boxes = all.boxes.filter((one) => one.id !== 'hello');
+  mail.network(true);
+  await until(() => gone.length);
+  expect([gone, mail.mailbox('hello'), [...mail.book.base.values()].filter((row) => row.mailbox === 'hello').length]).toEqual([['hello'], undefined, 0]);
 });
 
 test('a mailbox that somebody shares comes with its threads and labels at once', async () => {

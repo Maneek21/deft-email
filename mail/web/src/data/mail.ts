@@ -190,6 +190,11 @@ export class Mail {
     this.changed();
   }
   private take(me: Me) {
+    // What the stream has said of a mailbox since this was written is newer.
+    const newer = (id: string) => (this.boxes.get(id)?.n ?? 0) > me.event, old = this.me?.mailboxes ?? [];
+    for (const one of old) if (!newer(one.id) && !me.mailboxes.some((x) => x.id === one.id)) this.disconnected(one.id, true);
+    me = { ...me, mailboxes: [...me.mailboxes.filter((one) => !(newer(one.id) && this.isGone(one.id))), ...old.filter((one) => newer(one.id) && !this.isGone(one.id) && !me.mailboxes.some((x) => x.id === one.id))] };
+    for (const one of me.mailboxes) this.boxes.delete(one.id);
     this.me = me; this.tooOld = false;
     this.event ??= me.event;
     this.book.setLabels(me.labels);
@@ -250,7 +255,7 @@ export class Mail {
     this.stream?.stop(); this.stream = null;
     clearTimeout(this.retry.mail); clearTimeout(this.retry.deft); clearTimeout(this.recount);
     this.book.clear(); this.drafts.clear(); this.uploads.clear();
-    for (const one of [this.threads, this.missing, this.outgoing, this.notes, this.links, this.panels, this.unknown, this.writers, this.defty, this.arrived, this.befores, this.answers, this.keeping, this.asks, this.unasked]) one.clear();
+    for (const one of [this.threads, this.missing, this.outgoing, this.notes, this.links, this.panels, this.unknown, this.writers, this.defty, this.arrived, this.befores, this.answers, this.keeping, this.asks, this.unasked, this.boxes]) one.clear();
     this.loading.clear(); this.came = [];
     this.waiting = []; this.unsure = []; this.me = null; this.deft = null; this.event = null; this.current = null; this.running = new Set(); this.tries = { mail: 0, deft: 0 }; this.tooOld = false;
   }
@@ -382,8 +387,8 @@ export class Mail {
         break;
       }
       // One that is new here comes with its lists and labels.
-      case 'mailbox': { const known = this.mailbox(event.mailbox.id); this.connected(event.mailbox); if (!known) void this.again(true); break; }
-      case 'mailbox-gone': this.disconnected(event.id, true); break;
+      case 'mailbox': { const known = this.mailbox(event.mailbox.id); this.connected(event.mailbox); this.boxes.set(event.mailbox.id, { n, gone: false }); if (!known) void this.again(true); break; }
+      case 'mailbox-gone': this.disconnected(event.id, true); this.boxes.set(event.id, { n, gone: true }); break;
       case 'labels': this.patchMe((me) => ({ labels: [...me.labels.filter((one) => one.mailbox !== event.mailbox), ...event.labels] })); break;
       case 'draft': this.drafts.told(event.draft); break;
       case 'draft-gone': this.drafts.gone(event.id); break;
@@ -400,12 +405,17 @@ export class Mail {
     if (event.is !== 'threads') save(this.me && ['mailbox', 'mailbox-gone', 'labels'].includes(event.is) ? { me: this.me } : {});
     this.changed();
   }
+  /** What was said last of a mailbox, and at which event. An answer that was on its way by then does not bring back what went. */
+  private boxes = new Map<string, { n: number; gone: boolean }>();
+  private isGone(mailbox: string) { return this.boxes.get(mailbox)?.gone ?? false; }
+  private stay<T extends { mailbox: string }>(all: T[]): T[] { return all.filter((one) => !this.isGone(one.mailbox)); }
   /** A mailbox as it is now: a new one, or one with other settings. */
-  connected(box: Mailbox) { this.patchMe((me) => ({ mailboxes: me.mailboxes.some((one) => one.id === box.id) ? me.mailboxes.map((one) => (one.id === box.id ? box : one)) : [...me.mailboxes, box] })); this.changed(); }
+  connected(box: Mailbox) { this.boxes.delete(box.id); this.patchMe((me) => ({ mailboxes: me.mailboxes.some((one) => one.id === box.id) ? me.mailboxes.map((one) => (one.id === box.id ? box : one)) : [...me.mailboxes, box] })); this.changed(); }
   /** A mailbox was taken away: its threads and all that stood beside them leave the page and this device, also the ones that are open. */
   disconnected(id: string, told = false) {
     const box = this.mailbox(id), threads = new Set([...this.book.base.values(), ...this.threads.values()].filter((row) => row.mailbox === id).map((row) => row.id)), is = (thread: string) => threads.has(thread) || thread.startsWith(`${id}.`);
     this.patchMe((me) => ({ mailboxes: me.mailboxes.filter((one) => one.id !== id), labels: me.labels.filter((one) => one.mailbox !== id) }));
+    this.boxes.set(id, { n: (this.event ?? 0) + 1, gone: true });
     for (const all of [this.threads, this.missing, this.notes, this.links, this.panels, this.unknown, this.writers, this.arrived, this.defty, this.asks, this.unasked]) for (const thread of [...all.keys()]) if (is(thread)) all.delete(thread);
     this.came = this.came.filter(({ link, note }) => !is((link ?? note)!.thread));
     // Beside mail of other mailboxes too.
@@ -416,6 +426,9 @@ export class Mail {
     this.book.tell([], [...threads]);
     void this.copy?.forgetMailbox(id);
     if (this.me) void this.copy?.save({ me: this.me, gone: [...threads] }, this.world.now());
+    // An answer that is on its way can still name something of it.
+    for (const [thread, turn] of this.asks) this.asks.set(thread, turn + 1);
+    if (this.current) void this.beside(this.current);
     this.countAgain(); this.changed();
     if (box) this.onGone(box, told);
   }
@@ -506,6 +519,7 @@ export class Mail {
     try {
       const page = await this.call('threads', { in: { ...q, limit: more ? MORE : PAGE, ...(more ? { cursor: list.cursor! } : {}) } });
       if (life !== this.life) return;
+      page.threads = this.stay(page.threads);
       this.book.page(q, page, !more, asked);
       void this.copy?.save({ rows: page.threads }, this.world.now());
       this.changed();
@@ -535,7 +549,7 @@ export class Mail {
   current: string | null = null;
   private put(thread: Thread) {
     const old = this.threads.get(thread.id);
-    if (old && old.version > thread.version) return;
+    if ((old && old.version > thread.version) || this.isGone(thread.mailbox)) return;
     this.threads.delete(thread.id);
     this.threads.set(thread.id, thread);
     this.missing.delete(thread.id);
@@ -564,7 +578,7 @@ export class Mail {
     this.loading.add(key);
     try {
       const thread = await this.call('thread', { at: { id } });
-      if (life !== this.life) return;
+      if (life !== this.life || this.isGone(thread.mailbox)) return;
       this.put(thread);
       const { messages: _, ...row } = thread;
       this.book.tell([row]);
@@ -590,7 +604,7 @@ export class Mail {
           if (missing.length === TEXTS) break;
         }
         if (!missing.length) break;
-        const { threads } = await this.call('threadsById', { in: { ids: missing } });
+        const threads = this.stay((await this.call('threadsById', { in: { ids: missing } })).threads);
         if (life !== this.life) return;
         await copy.keepThreads(threads, now);
         for (const thread of threads) if (this.threads.size < KEEP_IN_MEMORY || this.threads.has(thread.id)) this.put(thread);
@@ -691,10 +705,10 @@ export class Mail {
   private takeBack(id: string) {
     const line = this.waiting.filter((one) => laneOf(one) === 'mail'), n = line.findIndex((one) => one.what.is === 'act' && one.what.id === id), mine = line[n], undo = () => { this.wait_({ is: 'undo', id, back: this.befores.get(id) ?? {} }); };
     if (!mine || (n === 0 && this.running.has('mail'))) return undo();
-    // Not sent yet, so it was never done. Another page may have sent it in this very moment: then it is taken back at the server.
+    // Not sent yet, so it was never done. When it may have left, here or from another page, it goes first and is taken back at the server after it.
     const { life } = this;
     this.waiting = this.waiting.filter((one) => one !== mine); this.lay(); this.changed();
-    void this.withdraw(mine).then((stopped) => { if (!stopped && life === this.life) undo(); });
+    void this.withdraw(mine).then((stopped) => { if (stopped || life !== this.life) return; this.waiting = [...this.waiting, mine].sort((a, b) => a.n - b.n); undo(); });
   }
   /** Stops it in the browser's store, where the other pages look too. */
   private async withdraw(one: Waiting): Promise<boolean> { return !(await this.keeping.get(one.n) ?? true) || (await this.copy?.withdraw(one.n, this.world.now()) ?? !one.left); }
@@ -757,6 +771,14 @@ export class Mail {
     const life = this.life;
     try {
       for (let one = first(); one && life === this.life && this.phase === 'in' && this.session && !this.restoring; one = first()) {
+        // Without a line nothing is taken, so that it can be stopped in every page.
+        if (!this.line.up) {
+          const silent = await this.call('me').then(() => false, (error: unknown) => { if (!(error instanceof Trouble)) throw error; return error.silent; });
+          if (life !== this.life) return;
+          if (silent) { this.retry[lane] = setTimeout(() => void this.runLane(lane), this.wait(this.tries[lane]++)); return; }
+          this.tries[lane] = 0;
+          continue;
+        }
         // In one step with a look at it: it may have been stopped or done in another page.
         const is = await this.claim(one.n);
         // Signed out meanwhile: what waited belongs to that session and not to the next one.
@@ -834,9 +856,9 @@ export class Mail {
   }
   private answered({ n, what }: Waiting, answer: unknown) {
     if (what.is === 'act' || what.is === 'undo') {
-      const done = answer as Out<'act'>, not = done.threads.filter((one) => !one.ok);
-      if (this.book.tell(done.rows)) this.countAgain();
-      void this.copy?.save({ rows: done.rows }, this.world.now());
+      const done = answer as Out<'act'>, rows = this.stay(done.rows), not = done.threads.filter((one) => !one.ok);
+      if (this.book.tell(rows)) this.countAgain();
+      void this.copy?.save({ rows }, this.world.now());
       if (not.length) this.onSay({ text: `${not.length === done.threads.length && not.length === 1 ? 'That did not work.' : `${many(not.length, 'thread')} did not change.`} ${not[0]!.text ?? ''}`.trim() });
       if (what.is === 'undo') this.befores.delete(what.id);
     } else if (what.is === 'send') { const out = answer as Outgoing; this.outgoing.set(out.id, out); this.drafts.forget(what.draft); }

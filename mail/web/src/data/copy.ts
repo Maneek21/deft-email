@@ -189,7 +189,7 @@ export class Copy {
   async withdraw(n: number, now: number): Promise<boolean | null> {
     return this.step(n, (row, _, drop) => {
       // What goes out as mail says so in the moment it leaves. Everything else is on its way as soon as a page has it.
-      if (!row || row.left || (!sends(row) && row.taken && Math.abs(now - row.taken.at) < TAKEN)) return false;
+      if (!row || row.left || (!sends(row) && (row.tried || (row.taken && Math.abs(now - row.taken.at) < TAKEN)))) return false;
       drop();
       return true;
     });
