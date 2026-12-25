@@ -172,6 +172,7 @@ test('the keys of Gmail work', async ({ page }) => {
   await press('j', 'k'); expect(await current(page)).toBe(first);
   await press('s'); await expect(row(page, first!).getByRole('img', { name: 'Starred' })).toBeVisible();
   await press('o'); await expect(page.getByRole('region', { name: 'Messages' })).toBeFocused();
+  await expect(page.locator('.message').first()).toBeVisible();
   await press('n'); expect(await page.evaluate(() => Boolean(document.activeElement?.closest('.message')))).toBe(true);
   await press('u'); expect(await page.evaluate(() => Boolean(document.activeElement?.closest('.row')))).toBe(true);
   await press('Shift+U'); await expect(row(page, first!)).toHaveAttribute('data-unread', 'true');

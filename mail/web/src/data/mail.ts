@@ -314,10 +314,12 @@ export class Mail {
     void this.run();
     this.drafts.saveAll(); this.uploads.run();
     this.countAgain();
+    // While the lists are on their way: a thread can be opened as soon as they are there.
+    void import('./reading.ts').catch(() => {});
     await Promise.all([...[...this.wanted.values()].map((q) => this.load(q)), this.others()]);
     void this.fill();
     // Here before it is needed, so that a press goes out at once.
-    for (const part of [import('./out.ts'), import('./saving.ts'), import('./upload.ts'), import('./reading.ts'), import('./signing.ts')]) void part.catch(() => {});
+    for (const part of [import('./out.ts'), import('./saving.ts'), import('./upload.ts'), import('./signing.ts')]) void part.catch(() => {});
     if (this.copy && this.world.indexedDB) { const { indexedDB, now } = this.world, { who } = this.copy; void import('./tidy.ts').then(({ sweep }) => sweep(indexedDB, who, now())).catch(() => {}); }
   }
   private async others() {
