@@ -45,7 +45,7 @@ export const test = base.extend<{ quiet: string[]; real: boolean; behind: RealSi
   quiet: [async ({ page, real }, use) => {
     const wrong: string[] = [];
     // Of every tab.
-    page.context().on('weberror', (one) => { const error = one.error(); wrong.push(String(error.stack ?? error)); });
+    page.context().on('weberror', (one) => { const error = one.error(); wrong.push(String(error.stack || error)); });
     // Of the real server the browser says each refusal by itself. The fake clock of the tests wants to run in the frames of the mails too, and may not. 501: a part of the server that another session builds.
     page.on('console', (one) => { if (one.type() === 'error' && !(real ? /Blocked script execution|Failed to load resource/ : /Blocked script execution|status of 501/).test(one.text())) wrong.push(one.text()); });
     await use(wrong);
@@ -91,8 +91,8 @@ export const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) <= 720;
 /** Everything that was asked with a change in it, as the server heard it. */
 export const heard = async (page: Page) => (await lines(page)).filter((one) => !one.line.startsWith('GET'));
 export const lines = async (page: Page) => behind.get(page)?.heard ?? page.evaluate(() => window.standIn.heard.map((one) => ({ line: one.line, server: one.server, body: one.body as Record<string, unknown> | null })));
-/** How much the page has written down that the server has not answered yet. What only the person can settle does not count. A page that was not opened yet has no store, and the browser refuses to look for one. */
-const waits = async (page: Page): Promise<number> => (!/^http/.test(page.url()) ? 0 : page.evaluate(async () => {
+/** How much the page has written down that the server has not answered yet. What only the person can settle does not count. A tab without a page has no store to look into. */
+const waits = async (page: Page): Promise<number> => page.url() === 'about:blank' ? 0 : page.evaluate(async () => {
   let n = 0;
   for (const { name } of await indexedDB.databases()) {
     const db = await new Promise<IDBDatabase | null>((go) => { const ask = indexedDB.open(name!); ask.onupgradeneeded = () => ask.transaction!.abort(); ask.onsuccess = () => go(ask.result); ask.onerror = () => go(null); });
@@ -100,7 +100,7 @@ const waits = async (page: Page): Promise<number> => (!/^http/.test(page.url()) 
     db?.close();
   }
   return n;
-}).catch(() => 0));
+}).catch(() => 0);
 /** Nothing waits any more. What can not go now, without a line for instance, is not waited for long. */
 export const settled = async (page: Page) => { await page.waitForTimeout(250); for (let i = 0; i < 25 && await waits(page); i++) await page.waitForTimeout(100); };
 /** Everything a finger could press that is smaller than 44 px. */
