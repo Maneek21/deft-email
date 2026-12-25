@@ -70,5 +70,5 @@ export async function unsentAll(m: Mail): Promise<{ drafts: number; presses: num
   const { visit } = m, who = m.session?.who, kept = await m.copy?.unsent(), held = who ? await m.world.tabs?.held().catch(() => []) ?? [] : [];
   if (visit !== m.visit) return { drafts: 0, presses: 0 };
   const others = held.reduce((sum, one) => { const [, tab, n, whose] = /^risk (\S+) (\d+) (.*)$/s.exec(one) ?? []; return tab && tab !== m.name && whose === nameOf(who!) ? sum + Number(n) : sum; }, 0);
-  return { drafts: new Set([...m.drafts.unsaved(), ...(kept?.drafts ?? []).map((id) => m.drafts.all.now(id))]).size + others, presses: new Set([...m.waiting.map((one) => one.n), ...kept?.presses ?? []]).size };
+  return { drafts: new Set([...m.drafts.unsaved().filter((id) => m.drafts.isMine(id)), ...(kept?.drafts ?? []).map((id) => m.drafts.all.now(id))]).size + others, presses: new Set([...m.waiting.map((one) => one.n), ...kept?.presses ?? []]).size };
 }

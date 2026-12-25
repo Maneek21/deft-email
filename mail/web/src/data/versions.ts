@@ -68,12 +68,12 @@ export function hear(one: Writing | undefined, draft: Draft, server: string): Wr
   // A warning counts at once, whatever else is written here.
   if (mayHaveGone !== one.mayHaveGone) one = { ...one, mayHaveGone };
   if (revision === draft.revision) return one;
-  // Only its number or its files are new there, or it is what we have just sent.
-  const began = same(known, draft, false) ? known : one.going && same(one.going.body, draft, false) ? one.going.body : null;
+  // Only its number or its files are new there, or it is what we have just sent, or another tab has.
+  const began = same(known, draft, false) ? known : one.going && same(one.going.body, draft, false) ? one.going.body : same(one.body, draft, false) ? one.body : null;
   if (!began) return one;
   const files = filesNow(began.files ?? [], draft.files, one.body.files ?? []), now: Writing = { ...one, draft, body: { ...one.body, files }, mayHaveGone };
   // The server has these very words. No answer is needed any more.
-  return one.going?.at === one.at && same(now.body, draft) ? { ...now, unsaved: false, going: undefined } : now;
+  return same(now.body, draft) ? { ...now, unsaved: false, going: undefined } : now;
 }
 
 /**
@@ -82,7 +82,8 @@ export function hear(one: Writing | undefined, draft: Draft, server: string): Wr
  */
 export function meet(there: Writing, mine: Writing, tab: string, saw: string | undefined): { put: Writing } | { take: true } | { two: true } {
   const own = mine.unsaved && mine.by === tab;
-  if (there.thrown !== undefined) return own ? { put: mine } : { take: true };
+  // Thrown away by somebody who had seen these very words. Only what was written since brings it back.
+  if (there.thrown !== undefined) return own && there.mark !== mine.mark ? { put: mine } : { take: true };
   if ((there.by === tab && there.by !== undefined) || (there.mark !== undefined && there.mark === saw)) return { put: { ...mine, draft: newer(mine.draft, there.draft) } };
   if (!there.unsaved) {
     if ((there.draft?.revision ?? 0) <= (mine.draft?.revision ?? 0)) return { put: mine };

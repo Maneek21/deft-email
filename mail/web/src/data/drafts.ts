@@ -89,6 +89,8 @@ export class Drafts {
   /** What the server does not have yet, by its ids here. */
   unsaved(): string[] { return [...this.all.values()].filter((one) => this.open_(one)).map((one) => one.id); }
   unsent() { return this.unsaved().length; }
+  /** Written in this tab, or begun in it. What other tabs wrote lies in the store. */
+  isMine(id: string) { const one = this.all.get(id); return Boolean(one && (this.own(one) || this.host.busy(id))); }
   /** What is kept nowhere but in this page. */
   atRisk(): string[] { return [...this.all.values()].filter((one) => one.unsaved && this.loose.has(one.id)).map((one) => one.id); }
   /** How the writing is kept: by the server, on its way there, only on this device, or not at all beyond this page. */
@@ -149,8 +151,8 @@ export class Drafts {
       return;
     }
     if (this.loose.delete(now.id)) this.host.changed();
-    // Another tab has sent it or thrown it away, and nobody has written in it here.
-    if (put.is === 'gone') { if (!this.own(now)) this.leave(now.id); return; }
+    // Another tab has sent it or thrown it away, and nobody has written in it here since.
+    if (put.is === 'gone') { if (still || !this.own(now)) this.leave(now.id); return; }
     if (put.is === 'two') { if (!this.all.has(put.other.id)) this.part(now, { ...(still ? put.other : { ...now, id: put.other.id, key: put.other.key, asked: false, draft: null, going: undefined, of: put.other.of }) }, put.one); return; }
     // Something newer lies there. What was typed meanwhile has not seen it, and says so with its next write.
     if (put.is === 'taken' && !still && this.own(now)) return;
@@ -250,7 +252,7 @@ export class Drafts {
     const { life } = this, one = this.all.get(id);
     if (!one?.unsaved || !this.host.up()) return;
     // What another open tab wrote, that tab saves. When it is closed, this one does.
-    if (one.by !== undefined && one.by !== this.host.tab && (await this.host.open())?.has(one.by)) { if (life === this.life) this.soon(one.id, 30_000); return; }
+    if (one.by !== undefined && one.by !== this.host.tab && (await this.host.open())?.has(one.by)) { if (life === this.life) { this.host.look(); this.soon(one.id, this.host.retry); } return; }
     if (life !== this.life || !this.host.up()) return;
     try { await this.save(id); } catch (error) { if (!(error instanceof Trouble)) throw error; if (error.passing && !error.silent && this.all.get(id)?.unsaved) this.soon(this.all.now(id), 10_000); }
   }
@@ -328,18 +330,21 @@ export class Drafts {
     const now = hear(mine, draft, server);
     if (mine && now.draft!.revision < draft.revision) this.news.set(draft.id, draft); else this.news.delete(draft.id);
     this.last.set(draft.id, { at: ++this.clock, here: true });
-    if (now === mine) return;
-    if (now.unsaved && now.by === tab) { void this.put(now, mine!.id); return; }
-    if (mine && mine.id !== now.id) this.rename(mine.id, now.id);
-    this.all.set(now.id, now); this.saw.set(now.id, now.mark);
-    if (now.key !== now.id) this.all.names.set(now.key, now.id);
-    this.host.changed();
+    if (now.unsaved && now.by === tab) { if (now !== mine) void this.put(now, mine!.id); return; }
+    if (now !== mine) {
+      if (mine && mine.id !== now.id) this.rename(mine.id, now.id);
+      this.all.set(now.id, now); this.saw.set(now.id, now.mark);
+      if (now.key !== now.id) this.all.names.set(now.key, now.id);
+      this.host.changed();
+    }
     // In the store it is laid under what somebody wrote there.
     const { life } = this;
     void this.host.hear(draft).then((there) => {
       const here = there && life === this.life ? this.all.get(there.id) : undefined;
       if (!here || this.own(here) || (here.draft?.revision ?? 0) > (there!.draft?.revision ?? 0) || (here.mark === there!.mark && here.unsaved === there!.unsaved)) return;
       this.all.set(here.id, there!); this.saw.set(here.id, there!.mark); this.host.changed();
+      // Another tab is about to save it. How it stands then is looked at a little later.
+      if (there!.unsaved) this.soon(here.id, this.host.gap * 4);
     });
   }
   /** The server made a second version. It is not a third one when its words are here already, or are what the words here began with. */
