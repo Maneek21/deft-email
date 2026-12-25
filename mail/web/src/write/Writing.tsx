@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { flushSync } from 'react-dom';
 import { AlertCircle, ChevronDown, Clock, ImagePlus, Paperclip, Send, Trash2, X } from 'lucide-react';
 import type { Address, Attachment, Thread } from '../../../shared/types.ts';
+import { Trouble } from '../data/client.ts';
 import type { Body, Writing as Draft } from '../data/versions.ts';
 import type { Upload } from '../data/uploads.ts';
 import { goTo } from '../lib/actions.ts';
@@ -98,7 +99,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   useLayoutEffect(() => { if (to.length) rich.current.focus(mode === 'forward' ? undefined : 'end'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     // Nothing is lost when the page is put away.
-    const away = () => { if (document.visibilityState === 'hidden') { takeIn(); keep(); } }, gone = () => { takeIn(); keep(); };
+    const away = () => { if (document.visibilityState === 'hidden') { takeIn(); keep(); mail.leaveWords(); } }, gone = () => { takeIn(); keep(); mail.leaveWords(); };
     // Asked before anybody counts what is only in this page.
     document.addEventListener('visibilitychange', away); addEventListener('pagehide', gone); addEventListener('beforeunload', gone, true);
     return () => {
@@ -111,12 +112,12 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   // What is still in the field is taken out of it before the field goes.
   const leaving = useCallback((el: HTMLElement | null) => { section.current = el; return () => { takeIn(); keep(); }; }, [keep, takeIn]);
 
-  // Colleagues see that somebody writes here. It ends by itself.
+  // Colleagues see that somebody writes here. It ends by itself. When one of these is lost the next one says it again, and only a clear no ends them.
   const shared = box?.shared && one.body.thread;
   useEffect(() => {
     if (!shared) return;
-    const say = (on: boolean) => mail.call('writing', { at: { id: shared }, in: { on } }).catch(() => clearInterval(clock_));
-    const clock_ = setInterval(() => void say(true), 8000);
+    const say = (on: boolean) => mail.call('writing', { at: { id: shared }, in: { on } }).catch((error: unknown) => { if (error instanceof Trouble && !error.passing) clearInterval(clock_); });
+    const clock_ = setInterval(() => void say(true), 5000);
     void say(true);
     return () => { clearInterval(clock_); void say(false); };
   }, [shared]);

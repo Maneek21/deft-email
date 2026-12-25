@@ -84,7 +84,8 @@ export async function beside(m: Mail, id: string) {
 export async function pictures(m: Mail, message: Message, files: string[], show: (file: string, blob: Blob) => void): Promise<void> {
   const missing: string[] = [], { life } = m;
   for (const file of files) { const blob = await m.copy?.picture(message, file); if (life !== m.life) return; if (blob) show(file, blob); else missing.push(file); }
-  if (!missing.length) return;
+  // A mail of ours can be asked for its files once it lies in the mailbox. It is drawn anew then.
+  if (!missing.length || (message.outgoing && message.id.endsWith(`.${message.outgoing.id}`))) return;
   const { files: addresses } = await m.call('addresses', { at: { id: message.id }, in: { outside: false } });
   await Promise.all(missing.map(async (file) => {
     if (!addresses[file]) return;

@@ -208,6 +208,8 @@ export class Mail {
     this.uploads.look(all.files, safe);
   }
   onParted: (from: string, to: string) => void = () => {};
+  /** The page goes in this moment, and with it what the store has not taken yet. */
+  leaveWords() { const who = this.session?.who, all = who ? this.drafts.pending() : []; if (who && all.length) this.keeper.leaveWords(nameOf(who), this.name, all); }
 
   // ── Coming in ───────────────────────────────────────────────────
   /** Who is signed in on this device, before anything is asked. */
@@ -276,6 +278,8 @@ export class Mail {
     const waiting = kept.waiting.sort((a, b) => a.n - b.n);
     this.waiting = waiting.filter((one) => !one.open); this.unsure = waiting.filter((one) => one.open);
     this.drafts.recall(kept.writing);
+    const whose = nameOf(copy.who), late = this.keeper.words<Writing>(whose);
+    if (late.length) void Promise.all(late.map((one) => this.drafts.late(one))).then(() => { if (life === this.life) this.keeper.forgetWords(whose); });
     for (const one of kept.writing) for (const [up, file] of Object.entries(one.names ?? {})) this.uploads.names.set(up, file);
     const written = new Set(kept.writing.map((one) => one.id));
     this.uploads.recall(kept.files.filter((one) => written.has(one.draft) || this.drafts.all.has(one.draft)));
@@ -431,6 +435,7 @@ export class Mail {
     const { copy } = this;
     this.copy = null;
     if (!this.foreign()) { this.keeper.lock(null); this.keeper.forgetPlaces(); }
+    if (who) this.keeper.forgetWords(nameOf(who));
     this.leave(why, problem);
     if (copy) await copy.wipe(); else if (who && this.world.indexedDB) await wipeCopy(who, this.world.indexedDB);
   }

@@ -201,6 +201,15 @@ export class Drafts {
       if (id !== one.id) { this.all.names.set(one.id, id); void this.keep(this.all.get(id)!, one.id, one.mark); }
     }
   }
+  /** What this tab is still bringing into the store. */
+  pending(): Writing[] { return [...this.all.values()].filter((one) => one.unsaved && this.keeping.has(one.id)); }
+  /** Words of a tab that was closed before the store had them. When somebody else has written there since, they are another version. */
+  late(one: Writing): Promise<void> {
+    const there = this.all.get(one.id) ?? this.all.get(one.key);
+    if (there?.mark === one.mark || this.leaving.has(one.key)) return Promise.resolve();
+    if (there?.unsaved && there.by !== one.by) { const key = crypto.randomUUID(), { draft: _, going: __, ...words } = one; return this.put({ ...words, id: key, key, asked: false, draft: null, of: firstOf(there) }); }
+    return this.put(there?.draft ? { ...hear(one, there.draft, one.server), id: there.id } : one);
+  }
   /** What the other tabs have written since. Nothing that was written in this one is replaced. */
   look(there: Writing[]) {
     for (const one of there) {

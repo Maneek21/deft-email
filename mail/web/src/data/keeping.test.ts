@@ -1,6 +1,7 @@
 /** What a person wrote and pressed stays, whatever the browser does with its store, whoever else signs in here, and however long it takes. */
 import { IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { Copy } from './copy.ts';
 import type { Mail } from './mail.ts';
 import { SESSION, type Session } from './session.ts';
 import { Browser, file, inside, settle, texts, until, write, type Tab } from './stand-in/browser.ts';
@@ -213,4 +214,54 @@ test('a clock that is wrong by weeks keeps nobody from signing in, or from stayi
     expect(tab.mail.kept()!.until - (it.clock + wrong * DAY)).toBeGreaterThan(20 * DAY);
     expect(tab.mail.kept()!.until - (it.clock + wrong * DAY)).toBeLessThan(400 * DAY);
   }
+});
+
+// ── The page is closed in the middle of a word ──────────────────
+test('words that the store had not taken when the page was closed are there in the next one, once, and nothing of them stays after a sign-out', async () => {
+  const WORDS = 'deft-email:words', leave = (one: Tab) => { inside(one.mail).copy!.keepWriting = () => new Promise(() => {}); };
+  let one = await it.open();
+  const id = write(one);
+  await until(() => !one.mail.drafts.all.get(id)!.unsaved);
+  await settle();
+  leave(one);
+  one.mail.drafts.write(id, { html: '<div>Here it is, and one more wo</div>' });
+  one.mail.leaveWords();
+  expect(it.kept.has(WORDS)).toBe(true);
+  it.kill(one);
+  one = await it.open();
+  expect(texts(one)).toEqual(['Here it is, and one more wo']);
+  await until(() => !it.kept.has(WORDS) && it.server.draftList().some((x) => /one more wo/.test(x.html)));
+  expect([texts(one), it.server.draftList().filter((x) => x.subject === 'Plan').length]).toEqual([['Here it is, and one more wo'], 1]);
+  // Another tab has written in it since: then they are the other version.
+  const two = await it.open(), draft = it.server.draftList().find((x) => x.subject === 'Plan')!.id;
+  await settle();
+  leave(one);
+  one.mail.drafts.write(draft, { html: '<div>From the one that is closed.</div>' });
+  one.mail.leaveWords();
+  it.kill(one);
+  await it.offline();
+  two.mail.drafts.write(draft, { html: '<div>From the one that stays.</div>' });
+  await settle();
+  const three = it.page();
+  void three.mail.enter();
+  await until(() => texts(three).length === 2);
+  expect(texts(three)).toEqual(['From the one that is closed.', 'From the one that stays.']);
+  await it.offline(false);
+  await until(() => !it.kept.has(WORDS));
+  // Signing out takes along what lies there.
+  leave(three);
+  three.mail.drafts.write(three.mail.drafts.list()[0]!.id, { html: '<div>Never seen again.</div>' });
+  three.mail.leaveWords();
+  await three.mail.signOut();
+  expect(it.kept.has(WORDS)).toBe(false);
+});
+test('signing out with a second tab open leaves nothing on this device, whichever of the two hears of it first', async () => {
+  const one = await it.open(), two = await it.open(), real = it.server.fetch, { who } = inside(one.mail).copy!;
+  await until(async () => (await Copy.open(who, it.indexedDB)).read(it.clock).then((kept) => kept.rows.length > 0));
+  // The other tab hears of the end before this one has its answer.
+  it.server.fetch = async (url, init) => { const answer = await real(url, init); if (/auth\/out$/.test(String(url))) await until(() => two.mail.phase === 'signed-out'); return answer; };
+  await one.mail.signOut();
+  expect([one.mail.phase, one.mail.out.why, one.mail.out.locked, two.mail.phase, two.mail.out.locked]).toEqual(['signed-out', 'by-hand', null, 'signed-out', null]);
+  const left = await (await Copy.open(who, it.indexedDB)).read(it.clock);
+  expect([left.me, left.rows, left.writing]).toEqual([null, [], []]);
 });

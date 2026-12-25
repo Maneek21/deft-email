@@ -1,6 +1,6 @@
 /** Going to Deft for a sign-in or for one more permission, and coming back. It belongs to `Mail` and works on its fields. */
 import { Trouble } from './client.ts';
-import { nameOf } from './copy.ts';
+import { Copy, nameOf } from './copy.ts';
 import type { Mail } from './mail.ts';
 import type { Place } from './start.ts';
 import { secret } from './session.ts';
@@ -47,8 +47,11 @@ export async function signOut(m: Mail) {
   // The server ends the stream too, and says so. That is not a session that ran out, here or in another page.
   m.leaving = true; if (!m.foreign()) m.keeper.leaving();
   m.stream?.stop();
-  try { await atMost(m.call('signOut'), 3000); } finally { m.leaving = false; }
-  if (life !== m.life) return;
+  const over = () => life !== m.life;
+  // The call never answers when another tab has heard of the end first and has put this one out with it.
+  try { await Promise.race([atMost(m.call('signOut'), 3000), new Promise<void>((go) => { const stop = m.subscribe(() => { if (over()) { stop(); go(); } }); })]); } finally { m.leaving = false; }
+  // What is kept here goes all the same.
+  if (over()) { if (who) { m.keeper.forgetWords(nameOf(who)); await (await Copy.open(who, m.world.indexedDB)).wipe(); } return; }
   await m.wipe('by-hand', null, who);
 }
 
