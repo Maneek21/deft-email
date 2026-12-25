@@ -1,19 +1,30 @@
 /** What a person pressed and the server has not answered yet. It is kept in the local copy, goes out one after the other, and survives a reload. */
 import type { In, Name, Out, Places } from './routes.ts';
 import type { Before, Do, Seen } from './rows.ts';
+import type { Body } from './versions.ts';
 
 /** What may wait besides changes to threads and sending. Each carries its own key, so that twice is once. */
 export type Later = 'addNote' | 'block' | 'answerInvite' | 'unsubscribe' | 'makeTask' | 'makePage' | 'keepFile' | 'makeEvent' | 'askDefty' | 'settle';
 export type LaterAsk = { [K in Later]: { name: K; at: Places<K>; in: In<K> } }[Later];
 export type Pressed =
-  | { is: 'act'; id: string; do: Do; threads: Seen[] }
+  /** `back`: how the rows were, so that it can be taken back after a reload too. */
+  | { is: 'act'; id: string; do: Do; threads: Seen[]; back?: Record<string, Before> }
   /** Takes back an action that the server already has. `back` is how the rows were. */
   | { is: 'undo'; id: string; back: Record<string, Before> }
   | { is: 'ask'; ask: LaterAsk; thread: string | null }
-  | { is: 'send'; draft: string; key: string; goAt: number | null; sure: boolean; seen: number | null; /** To many people: the number the person said yes to. */ people?: number };
+  | { is: 'send'; draft: string; key: string; goAt: number | null; sure: boolean; seen: number | null; /** To many people: the number the person said yes to. */ people?: number; /** What stood in the editor when Send was pressed. */ saw?: Saw; /** Written down in the moment it leaves. */ request?: SendRequest };
+/**
+ * What a person saw when they pressed Send: the words, the people and the sender, each file by its name here or its id, and the signature that goes along. `revision`: of the draft, as far as it was saved.
+ * When its turn comes the mail goes only if the draft is still this one.
+ */
+export type Saw = { body: Body; files: { id: string; name: string; inline: boolean }[]; signature: string | null; revision: number | null };
+/** What was asked of the server. From the moment it has left, exactly this is asked again and nothing else, until there is a clear answer. */
+export type SendRequest = { draft: string; in: In<'send'> };
 export type Waiting = {
   /** The order, also over two pages of the same person. */
   n: number;
+  /** The page where it was pressed. */
+  by?: string;
   /** The server's number when the person pressed. It never changes, also not after a new sign-in. */
   server: string; at: number; offline: boolean; what: Pressed;
   /** Something that goes out as mail and was handed to the server, and no answer came. It may be there, so it cannot be stopped here any more. */
@@ -25,6 +36,8 @@ export type Waiting = {
   /** Something for Deft of which nobody can say whether it is there. It goes out no more by itself: the person looks, or tries the same again. In words. */
   open?: { text: string; fix: string | null };
 };
+/** The same for the same press, in whatever tab and after whatever was written down of it since. */
+export const pressOf = (what: Pressed): string => (what.is === 'act' ? `act ${what.id}` : what.is === 'undo' ? `undo ${what.id}` : what.is === 'send' ? `send ${what.key}` : `ask ${JSON.stringify(what.ask)}`);
 /** Things that leave as mail. After a restore from a backup nobody knows whether they went. */
 export const sends = (one: Pick<Waiting, 'what'>) => one.what.is === 'send' || (one.what.is === 'ask' && ['answerInvite', 'unsubscribe', 'settle'].includes(one.what.ask.name));
 /** What makes a thing in Deft. Its key is also the key of the thing. */

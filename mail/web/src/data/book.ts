@@ -27,6 +27,9 @@ export class Book {
   /** When each row was last told by the server outside a list, counted in steps of `clock`. */
   private told = new Map<string, number>();
   private clock = 0;
+  /** When the numbers changed last by what was told, and when each list was last counted. */
+  private moved = 0;
+  private counted = new Map<string, number>();
   private views = new Map<string, { rev: number; rows: ThreadRow[] }>();
 
   row(id: string): ThreadRow | undefined { return this.over.get(id) ?? this.base.get(id); }
@@ -51,8 +54,10 @@ export class Book {
     return moved || was === belongs(old, q) ? belongs(row, q) : was;
   }
 
+  /** Rows that this page has fetched by itself: hits of a search, mail beside a thread. The numbers of the server have them already. */
+  show(rows: ThreadRow[]) { this.tell(rows, [], false); }
   /** Rows the server told, whoever changed them. A lower version never replaces a newer one. True when a count may be wrong now. */
-  tell(rows: ThreadRow[], gone: string[] = []): boolean {
+  tell(rows: ThreadRow[], gone: string[] = [], fresh = true): boolean {
     let unsure = false;
     for (const row of rows) {
       const old = this.base.get(row.id);
@@ -62,14 +67,17 @@ export class Book {
       for (const list of this.lists.values()) {
         const was = list.ids.has(row.id), before = was || Boolean(old && belongs(old, list.q)), now = this.stands(row, old, was, list.q);
         if (now) list.ids.add(row.id); else list.ids.delete(row.id);
+        // One that was not known here is new only when an event says so.
+        if (!old && !fresh) continue;
         if (now !== before) { if (!old && row.at < list.until) unsure = true; else list.total = Math.max(0, list.total + (now ? 1 : -1)); }
         list.unread = Math.max(0, list.unread + Number(now && row.unread) - Number(before && Boolean(old?.unread)));
       }
-      if (!old) unsure = true;
+      if (!old && fresh) unsure = true;
+      if (old || fresh) this.moved = this.clock;
     }
     for (const id of gone) {
       const old = this.base.get(id);
-      this.told.set(id, ++this.clock);
+      this.told.set(id, ++this.clock); this.moved = this.clock;
       if (!old) { unsure = true; continue; }
       for (const list of this.lists.values()) if (list.ids.delete(id) || belongs(old, list.q)) { list.total = Math.max(0, list.total - 1); if (old.unread) list.unread = Math.max(0, list.unread - 1); }
       this.base.delete(id);
@@ -97,8 +105,8 @@ export class Book {
 
   /** The moment a page is asked for: what is told after it is newer than the page. */
   asking() { return this.clock; }
-  /** One page of a list. As far as it reaches it also says what is no longer there. */
-  page(q: Query, page: Page, first: boolean, asked: number) {
+  /** One page of a list. As far as it reaches it also says what is no longer there. False when its numbers are older than what was told since. */
+  page(q: Query, page: Page, first: boolean, asked: number): boolean {
     const list = this.list(q), here = new Set<string>();
     for (const row of page.threads) {
       const old = this.base.get(row.id);
@@ -114,15 +122,22 @@ export class Book {
       const at = this.base.get(id)?.at ?? 0;
       if (!here.has(id) && at < from && (at > until || !until) && (this.told.get(id) ?? 0) <= asked) list.ids.delete(id);
     }
+    const counted = this.counts(q, page, asked, !list.read);
     list.until = until; list.cursor = page.cursor; list.read = true;
-    this.counts(q, page);
     this.lay();
+    return counted;
   }
-  /** The numbers of an answer, for this list and its sisters. */
-  counts(q: Query, page: Pick<Page, 'total' | 'groups'>) {
+  /** The numbers of an answer, for this list and its sisters. False when they are not taken, because something was told since they were asked for. `anyway`: there are none yet. */
+  counts(q: Query, page: Pick<Page, 'total' | 'groups'>, asked = this.clock, anyway = false): boolean {
+    const { group: _, ...whole } = q, key = keyOf(page.groups ? whole : q);
+    // An answer that was asked for earlier than the last one that counted.
+    if ((this.counted.get(key) ?? -1) > asked) return true;
+    if (this.moved > asked && !anyway) return false;
+    this.counted.set(key, asked);
     if (page.groups) for (const group of Object.keys(page.groups) as Group[]) { const list = this.list({ ...q, group }); list.total = page.groups[group].count; list.unread = page.groups[group].unread; }
     else this.list(q).total = page.total;
     this.touch();
+    return this.moved <= asked;
   }
 
   /** What a list shows, newest first. */
@@ -151,5 +166,5 @@ export class Book {
 
   /** After a gap nobody can fill: the lists start again, the rows stay until the server has answered. */
   forgetLists() { for (const list of this.lists.values()) list.read = false; this.touch(); }
-  clear() { this.base.clear(); this.lists.clear(); this.told.clear(); this.views.clear(); this.presses = []; this.over.clear(); this.labels = new Map(); this.touch(); }
+  clear() { this.base.clear(); this.lists.clear(); this.told.clear(); this.counted.clear(); this.views.clear(); this.presses = []; this.over.clear(); this.labels = new Map(); this.touch(); }
 }
