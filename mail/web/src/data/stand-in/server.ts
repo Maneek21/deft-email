@@ -391,7 +391,7 @@ export class StandIn {
       mailboxes: this.boxes.map((one) => this.box(one.id)), labels: this.labels.filter((one) => this.boxes.some((box) => box.id === one.mailbox)).map((one) => this.label(one)), settings: this.settings, server: String(this.number), event: this.n,
     }),
     settings: (_, change) => { this.settings = { ...this.settings, ...change }; return this.settings; },
-    server: () => ({ version: '0.1.0', backup: { to: '/backups/email', lastAt: this.at(0, '10:20'), sameDisk: false, problem: null, ...this.backup }, restoredAt: null }),
+    server: () => ({ version: '0.1.0', backup: { to: '/backups/email', lastAt: this.at(0, '10:20'), sameDisk: false, problem: null, missing: 0, ...this.backup }, restoredAt: null }),
 
     guess: (_, { email }) => {
       const host = email.split('@')[1]?.toLowerCase() ?? '';

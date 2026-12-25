@@ -48,6 +48,13 @@ describe('a file', () => {
     expect(await readKept(it(), 'none')).toBeNull();
   });
 
+  test('that goes away while it is read is not there', async () => {
+    draft('d');
+    const file = await add('d', 'film.mov', randomBytes(2_000_000)), reading = readKept(it(), file);
+    store.db.exec("DELETE FROM draft_files WHERE draft = 'd'; DELETE FROM files");
+    expect(await reading).toBeNull();
+  });
+
   test('is whole before a row names it, and nothing stays when the row can not be written', async () => {
     draft('d');
     let seen: string[] = [];
@@ -143,6 +150,41 @@ describe('the backup', () => {
     ahead += MINUTE;
     await one.run();
     expect(there()).toEqual([second]);
+  });
+
+  test('an old copy that is damaged does not make the new one count as failed, and no file is taken away until it has gone', async () => {
+    draft('d');
+    const lines: string[] = [], one = createBackup({ data: config.data, backups }, store, '1', (line) => lines.push(line)), file = await add('d', 'a', Buffer.from('a'));
+    await one.run();
+    writeFileSync(join(backups, copies()[0]!), 'damaged');
+    store.db.prepare("DELETE FROM draft_files WHERE draft = 'd'").run();
+    for (let i = 0; i < 2; i++) { ahead += 5 * MINUTE; await one.run(); }
+    expect([one.status().backup.lastAt, one.status().backup.problem, there()]).toEqual([timeOf(copies().at(-1)!), expect.stringContaining('same disk'), [file]]);
+    expect(lines).toEqual([expect.stringContaining('can not be read. The newest is good.')]);
+    rmSync(join(backups, copies()[0]!));
+    ahead += 5 * MINUTE;
+    await one.run();
+    expect(there()).toEqual([]);
+  });
+
+  test('a file that is not whole in the backup is brought anew, and what is nowhere is counted', async () => {
+    draft('d');
+    const one = backup(), file = await add('d', 'plan.pdf', randomBytes(5000)), lost = await add('d', 'gone.pdf', randomBytes(50)), path = join(filesFolder(backups), file);
+    await one.run();
+    expect(one.status().backup.missing).toBe(0);
+    writeFileSync(path, readFileSync(path).subarray(0, 3000));
+    rmSync(join(filesFolder(backups), lost));
+    rmSync(join(filesFolder(config.data), lost));
+    ahead += 5 * MINUTE;
+    await one.run();
+    expect(readFileSync(path).equals(readFileSync(join(filesFolder(config.data), file)))).toBe(true);
+    expect(one.status().backup).toMatchObject({ missing: 1, problem: 'One file is missing in the backup, and in the data folder too. Only an earlier copy of that folder can still have it.' });
+    // Half a file in the data folder is no file for the backup either.
+    writeFileSync(path, 'half');
+    writeFileSync(join(filesFolder(config.data), file), 'half');
+    ahead += 5 * MINUTE;
+    await one.run();
+    expect(one.status().backup.missing).toBe(2);
   });
 
   test('what the person keeps in the same folders is never touched', async () => {

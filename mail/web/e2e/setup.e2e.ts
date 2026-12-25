@@ -158,7 +158,7 @@ test('the backup: well, and what is wrong with it', async ({ page }) => {
   await openSettings(page);
   await expect(page.getByText('Everything is backed up.')).toBeVisible();
   await expect(page.locator('.settings')).toContainText('Today, 10:20 AM');
-  for (const [wrong, words] of [[{ to: null, lastAt: null }, 'There is no backup.'], [{ problem: 'The folder is full.' }, 'The backup does not work. The folder is full.'], [{ sameDisk: true }, 'The backup lies on the same disk as the data.']] as const) {
+  for (const [wrong, words] of [[{ to: null, lastAt: null }, 'There is no backup.'], [{ problem: 'The folder is full.' }, 'The backup does not work. The folder is full.'], [{ problem: 'One file is missing in the backup.', missing: 1 }, 'Look at the backup. One file is missing in the backup.'], [{ sameDisk: true }, 'The backup lies on the same disk as the data.']] as const) {
     await page.evaluate((one) => { window.standIn.backup = one; }, wrong);
     if (isPhone(page)) await page.getByRole('button', { name: 'Back to your mail' }).click(); else await page.getByRole('button', { name: 'Close the settings' }).click();
     await openSettings(page);

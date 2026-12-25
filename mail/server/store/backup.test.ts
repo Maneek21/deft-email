@@ -312,9 +312,16 @@ describe('restore', () => {
     const newer = openFile(at('newer'), key);
     newer.pragma('user_version = 99');
     newer.close();
+    // Only one part of the server is ahead, or it is a part this server does not have.
+    for (const name of ['send', 'other']) {
+      copyFileSync(good, at(`newer-${name}`));
+      const ahead = openFile(at(`newer-${name}`), key);
+      ahead.prepare('INSERT INTO meta VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value').run(`form of ${name}`, '99');
+      ahead.close();
+    }
     const before = readFileSync(workspacePath(data));
     for (const name of ['empty', 'other', 'numberless']) expect(() => bring(at(name)), name).toThrow(/is not a backup of this server.*Nothing was changed/);
-    expect(() => bring(at('newer'))).toThrow(/newer version/);
+    for (const name of ['newer', 'newer-send', 'newer-other']) expect(() => bring(at(name)), name).toThrow(/newer version/);
     expect(readdirSync(data).filter((name) => name.includes('restoring') || name.includes('before'))).toEqual([]);
     expect(readFileSync(workspacePath(data)).equals(before)).toBe(true);
   });

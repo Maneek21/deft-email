@@ -39,7 +39,7 @@ export function tooOld(names: string[], now: number): string[] {
 
 export function createBackup(config: Pick<Config, 'data' | 'backups'>, store: Store, version: string, log: (line: string) => void): Backup {
   const to = config.backups;
-  let lastAt: number | null = null, gone = 0, failed: string | null = null, running: Promise<void> | null = null, timer: NodeJS.Timeout | undefined;
+  let lastAt: number | null = null, gone = 0, failed: string | null = null, full: string | null = null, running: Promise<void> | null = null, timer: NodeJS.Timeout | undefined;
   const there = () => to !== null && existsSync(to) && statSync(to).isDirectory();
   // A disk that was not there at the start can come later, so this is looked at each time.
   const sameDisk = () => there() && (statSync(to!).dev === statSync(config.data).dev || (resolve(to!) + sep).startsWith(resolve(config.data) + sep));
@@ -71,7 +71,10 @@ export function createBackup(config: Pick<Config, 'data' | 'backups'>, store: St
     } finally { letGo(); }
     lastAt = at;
     for (const name of tooOld(readdirSync(to!), at)) rmSync(join(to!, name), { force: true });
-    await work({ job: 'spare', from: '', to: to!, key });
+    // The new copy is good whatever is wrong with an old one. While one of them can not be read nobody knows what it needs, so every file stays.
+    const kept = await work({ job: 'spare', from: '', to: to!, key }).then(() => null, () => `One of the copies in ${to} can not be read. The newest is good. Until the old one is gone, no file is taken out of the backup.`);
+    if (kept && kept !== full) log(kept);
+    full = kept;
   };
   const one = () => running ??= make().then(
     () => { if (failed) log('The backup works again.'); failed = null; },
@@ -99,8 +102,8 @@ export function createBackup(config: Pick<Config, 'data' | 'backups'>, store: St
       return {
         version, restoredAt: store.restoredAt(),
         backup: {
-          to, lastAt, sameDisk: same,
-          problem: !to ? 'No backup is set up. The owner of the server sets DEFT_EMAIL_BACKUPS to a folder on another disk.' : failed ?? (late ? 'There is no fresh backup yet.' : same ? 'The backups lie on the same disk as the data. When that disk is lost, both are.' : null),
+          to, lastAt, sameDisk: same, missing: gone,
+          problem: !to ? 'No backup is set up. The owner of the server sets DEFT_EMAIL_BACKUPS to a folder on another disk.' : failed ?? (late ? 'There is no fresh backup yet.' : gone ? `${gone === 1 ? 'One file is' : `${gone} files are`} missing in the backup, and in the data folder too. Only an earlier copy of that folder can still have ${gone === 1 ? 'it' : 'them'}.` : same ? 'The backups lie on the same disk as the data. When that disk is lost, both are.' : null),
         },
       };
     },

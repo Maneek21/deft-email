@@ -4,7 +4,7 @@
  * A file is never changed. It is written whole, then one row names it (`draft_files.file`, `outgoing.mail`), and what no row names any more is swept away.
  */
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
-import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Config } from '../config.ts';
@@ -20,6 +20,8 @@ export const filesFolder = (beside: string) => join(beside, 'files');
 /** Every file that a row names. */
 const NAMED = 'SELECT file AS name FROM draft_files UNION SELECT mail FROM outgoing WHERE mail IS NOT NULL';
 export const namedFiles = (db: Db): string[] => db.prepare(NAMED).pluck().all() as string[];
+/** How long each file is as it lies on the disk. The seal adds a little. */
+export const sizesOf = (db: Db): Map<string, number> => new Map((db.prepare('SELECT name, size FROM files').all() as { name: string; size: number }[]).map((one) => [one.name, one.size + 29]));
 /** What lies in such a folder and was written by us, half or whole. The person may have put other things beside it, and those are theirs. */
 export const ourFiles = (folder: string): string[] => (existsSync(folder) ? readdirSync(folder, { withFileTypes: true }).filter((one) => one.isFile() && /^[0-9a-f]{40}(?:\.part)?$/.test(one.name)).map((one) => one.name) : []);
 /** The same bytes have the same mark. */
@@ -74,7 +76,9 @@ export async function readKept(deps: Needs, file: string): Promise<Buffer | null
   const { db, vault } = deps.store, size = db.prepare('SELECT size FROM files WHERE name = ?').pluck().get(file) as number | undefined;
   if (size === undefined || size < SMALL) return readKeptNow(deps, file);
   const sealed = await readFile(join(filesFolder(deps.config.data), file)).catch(notThere);
-  return sealed && unseal(sealed, keyOf(db, vault, file)!, file);
+  // It may have been let go while it was read, and its key with it.
+  const key = sealed && keyOf(db, vault, file);
+  return key && unseal(sealed, key, file);
 }
 /** The same for whoever can not wait. The server does nothing else meanwhile. */
 export function readKeptNow({ store, config }: Needs, file: string): Buffer | null {
@@ -103,14 +107,15 @@ export function sweepFiles({ store, config }: Needs): void {
 }
 
 // ── Backup and restore ──────────────────────────────────────────
-/** Copies these files into a folder, each only once and whole. Gives back the ones that are in none of the places. */
-export function bringFiles(files: string[], to: string, ...from: string[]): string[] {
+/** Copies these files into a folder, each only once and whole. What lies there with another size than it should have is not whole, and is brought anew. Gives back the ones that are in none of the places. */
+export function bringFiles(files: string[], sizes: Map<string, number>, to: string, ...from: string[]): string[] {
   if (files.length) mkdirSync(to, { recursive: true, mode: 0o700 });
   let brought = false;
+  const whole = (path: string, file: string) => { const size = statSync(path, { throwIfNoEntry: false })?.size; return size !== undefined && size === (sizes.get(file) ?? size); };
   const missing = files.filter((file) => {
     const path = join(to, file), part = `${path}.part`;
-    if (existsSync(path)) return false;
-    const source = from.map((one) => join(one, file)).find((one) => existsSync(one));
+    if (whole(path, file)) return false;
+    const source = from.map((one) => join(one, file)).find((one) => whole(one, file));
     if (!source) return true;
     copyFileSync(source, part);
     const copy = openSync(part, 'r+');

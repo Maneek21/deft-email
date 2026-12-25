@@ -64,7 +64,7 @@ export const api = {
   settings: route({ method: 'PATCH', path: '/api/me/settings', by: 'auth', in: Me.shape.settings.partial(), out: Me.shape.settings }),
 
   /** For the workspace's owner and admins: is the backup running, where to, and is anything wrong. No mail and no names of mailboxes. */
-  server: route({ method: 'GET', path: '/api/server', by: 'auth', out: z.object({ version: z.string(), backup: z.object({ to: z.string().nullable(), lastAt: Time.nullable(), sameDisk: z.boolean(), problem: z.string().nullable() }), restoredAt: Time.nullable() }) }),
+  server: route({ method: 'GET', path: '/api/server', by: 'auth', out: z.object({ version: z.string(), backup: z.object({ to: z.string().nullable(), lastAt: Time.nullable(), sameDisk: z.boolean(), problem: z.string().nullable(), /** Files that a copy names and that are neither in it nor in the data folder. */ missing: z.number().int() }), restoredAt: Time.nullable() }) }),
 
   guess: route({ method: 'POST', path: '/api/mailboxes/guess', by: 'mailboxes', in: z.object({ email: z.string().max(320) }), out: Guess }),
   connect: route({ method: 'POST', path: '/api/mailboxes', by: 'mailboxes', in: Connect, out: z.union([z.object({ mailbox: Mailbox }), z.object({ goTo: z.string() })]) }),
