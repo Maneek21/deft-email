@@ -1,5 +1,5 @@
 /** One line of people: To, Cc or Bcc. Addresses are chips; people who are known are offered while typing, and a pasted list becomes one chip for each. */
-import { useEffect, useId, useRef, useState, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { X } from 'lucide-react';
 import type { Address } from '../../../shared/types.ts';
 import { many, nameOf } from '../lib/text.ts';
@@ -8,7 +8,7 @@ import { isAddress, newOnes, readList, same } from './address.ts';
 
 export function People({ label, value, others, focus, wrong, typed, onChange }: { label: string; value: Address[]; /** Who stands in the other lines. */ others: Address[]; /** Goes up when the field should take the keyboard. */ focus: number; /** Why this line stops the mail, in words. */ wrong: string | null; /** What takes in the letters that stand in the fields and are no chip yet. */ typed: RefObject<Set<() => void>>; onChange: (people: Address[]) => void }) {
   const [text, setText] = useState(''), [at, setAt] = useState(0), [open, setOpen] = useState(false), [said, setSaid] = useState(''), id = useId(), field = useRef<HTMLInputElement>(null), line = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (focus) field.current?.focus(); }, [focus]);
+  useLayoutEffect(() => { if (focus) field.current?.focus(); }, [focus]);
   const offers = usePeople(open ? text : '').filter((one) => ![...value, ...others].some((x) => same(x.email, one.email))).slice(0, 6), shown = open && offers.length > 0;
   const add = (people: Address[]) => {
     const fresh = newOnes(people.map((one) => (one.name ? one : { name: nameHere(one.email), email: one.email })), value);

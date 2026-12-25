@@ -1,10 +1,12 @@
 /** Bringing in a mailbox: the address, how to sign in there, and then the mail itself. One question at a time, and the way back is always there. */
+import '../styles/later.css';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, ExternalLink } from 'lucide-react';
 import type { Mailbox } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
 import type { In, Out } from '../data/routes.ts';
 import { goTo } from '../lib/actions.ts';
+import { leaveSetup } from '../lib/back.ts';
 import { framed, mail, set, toast, useMail } from '../lib/store.ts';
 import { usePhone } from '../ui/bits.tsx';
 import { isAddress } from '../write/address.ts';
@@ -21,7 +23,7 @@ const said = (error: unknown): Said => { if (!(error instanceof Trouble)) throw 
 export function Connect({ again }: { again?: Mailbox }) {
   const [email, setEmail] = useState(again?.email ?? ''), [known, setKnown] = useState<Guess | null>(null), [busy, setBusy] = useState<'asking' | 'signing' | 'arriving' | null>(() => (arriving() ? 'arriving' : again ? 'asking' : null)), [wrong, setWrong] = useState<Said | null>(null);
   const phone = usePhone(), person = useMail((m) => m.me?.person.name ?? ''), others = useMail((m) => (m.me?.mailboxes.length ?? 0) > 0), stop = useRef<AbortController | null>(null), top = useRef<HTMLHeadingElement>(null), provider = useRef(arriving()?.provider ?? '');
-  const leave = () => { stop.current?.abort(); set({ setup: again || !others ? null : 'settings', ...(again ? { opened: false } : {}) }); };
+  const leave = () => { stop.current?.abort(); leaveSetup(); };
   const cancel = () => { stop.current?.abort(); setBusy(null); };
   /** The mailbox is there, and its mail comes in while one looks. */
   const done = (box: Mailbox) => {
@@ -95,7 +97,7 @@ function How({ email, known, again, busy, wrong, top, onBack, onCancel, onPasswo
     onPassword({ kind: 'password', email, password, ...(byHand ? { servers: { imap: door(imap), smtp: door(smtp), ...(user.trim() ? { user: user.trim() } : {}) } } : {}) });
   };
   // What went wrong is mostly the password. It is put right where the cursor already stands.
-  useEffect(() => { if (wrong && byPassword) field.current?.focus(); }, [wrong]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { if (wrong && byPassword) field.current?.focus(); }, [wrong]); // eslint-disable-line react-hooks/exhaustive-deps
   const problem = missing ? { text: missing.text, fix: null } : wrong, steps = again && known.way === 'servers' && !byHand ? [] : byPassword || known.way === 'microsoft' ? known.steps : [];
   const cannot = page === 'microsoft' && known.steps.length > 0;
   return <div className="first-run"><form className="first-box" onSubmit={go} noValidate aria-label={`Sign in at ${known.provider}`}>

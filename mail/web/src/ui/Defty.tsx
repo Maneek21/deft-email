@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import { ArrowUp, X } from 'lucide-react';
 import { mail, set, useMail } from '../lib/store.ts';
-import { DeftyMark, IconButton } from './bits.tsx';
+import { IconButton } from './bits.tsx';
+import { DeftyMark } from './Dialog.tsx';
 
 /** Shown only where Deft can run Defty. Defty reads the messages of this thread and nothing else. */
 export function Defty({ id }: { id: string }) {

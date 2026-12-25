@@ -1,14 +1,14 @@
 /** Who may do what in a mailbox: one list of people with one plain choice for each. Opened from the mailbox in the settings. What is chosen counts at once. */
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import type { DeftPerson, Mailbox, May } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
 import type { Out } from '../data/routes.ts';
 import { ask } from '../lib/actions.ts';
-import { useBackStep } from '../lib/back.ts';
 import { mail, toast, useMail } from '../lib/store.ts';
 import { many } from '../lib/text.ts';
-import { Avatar, Dialog, IconButton, usePhone } from '../ui/bits.tsx';
+import { Avatar, IconButton } from '../ui/bits.tsx';
+import { Dialog } from '../ui/Dialog.tsx';
 import './team.css';
 
 type Access = Out<'access'>;
@@ -77,7 +77,6 @@ function People({ box, onClose }: { box: Mailbox; onClose: () => void }) {
     toast(`${one.name} is out of ${box.name}.`, { undo: () => void ask(putBack(box, one)) });
   };
   const others = now ? now.people.length - 1 : 0;
-  useBackStep(usePhone(), onClose);
   return <Dialog title={`Who uses ${box.name}`} onClose={onClose} width={560} className="team">
     <div className="card-form team-body">
       <p className="team-first" ref={top} tabIndex={-1}><span className="address">{box.email}</span></p>
@@ -108,7 +107,9 @@ function Add({ here, busy, first, onAdd }: { here: Member[]; busy: boolean; firs
   const all = [...known ?? [], ...(found ?? []).filter((one) => !known?.some((x) => x.id === one.id))], fits = query ? all.filter((one) => one.name.toLowerCase().includes(query) && !here.some((x) => x.id === one.id)).slice(0, 6) : [];
   // A long list stands above it: who is found is seen without scrolling.
   useEffect(() => { if (query) part.current?.scrollIntoView({ block: 'nearest' }); }, [query, found, fits.length]);
-  const choose = (one: DeftPerson) => { setChosen(one); setWords(''); setMay('read'); }, back = () => { setChosen(null); setTimeout(() => field.current?.focus(), 0); };
+  const choose = (one: DeftPerson) => { setChosen(one); setWords(''); setMay('read'); }, returns = useRef(false), back = () => { returns.current = true; setChosen(null); };
+  // Together with the field: whoever is quick types the next name already.
+  useLayoutEffect(() => { if (!chosen && returns.current) { returns.current = false; field.current?.focus(); } }, [chosen]);
   const sentence = first && <p className="team-sentence"><strong>Whoever you add sees all mail in this mailbox, the old mail too, and all that comes.</strong> They never see the notes you wrote before.</p>;
   if (chosen) return <form className="team-add" onSubmit={(event) => { event.preventDefault(); void onAdd(chosen, may).then((done) => { if (done) back(); }); }}>
     {sentence}<div className="team-new"><Avatar who={chosen} size={32} /><span className="team-name"><strong className="ellipsis">{chosen.name}</strong><span className="quiet ellipsis">{chosen.email}</span></span><Right value={may} label={`What ${chosen.name} may do`} busy={busy} onChange={setMay} /></div>

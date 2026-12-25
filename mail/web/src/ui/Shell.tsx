@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Archive, CalendarClock, ChevronDown, ChevronRight, Clock, FileText, Folder, Inbox, Keyboard, LogOut, Mails, Menu as MenuIcon, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Search, Send, Settings, ShieldAlert, Star, Sun, Tag, Trash2, Undo2, Users, X, type LucideIcon } from 'lucide-react';
 import type { Label, Where } from '../../../shared/types.ts';
 import { goTo, setTheme } from '../lib/actions.ts';
-import { MOD } from '../lib/commands.ts';
+import { MOD, runCommand } from '../lib/commands.ts';
 import { draftsOf, outgoing, waitingOf, WHERE } from '../lib/lists.ts';
 import { dismiss, framed, holdToasts, mail, set, useApp, useMail } from '../lib/store.ts';
 import { Avatar, IconButton, Kbd, LOGO, MenuButton, useMedia, usePhone, type MenuItem } from './bits.tsx';
@@ -46,7 +46,7 @@ export function Places({ onGo }: { onGo?: () => void }) {
   </nav>;
 }
 const personItems = (dark: boolean): MenuItem[] => [
-  { label: dark ? 'Light mode' : 'Dark mode', icon: dark ? Sun : Moon, run: setTheme }, { label: 'Keyboard shortcuts', icon: Keyboard, keys: ['?'], run: () => set({ overlay: { kind: 'help' } }) }, { label: 'Settings', icon: Settings, run: () => set({ setup: 'settings', overlay: null, opened: true }) },
+  { label: dark ? 'Light mode' : 'Dark mode', icon: dark ? Sun : Moon, run: setTheme }, { label: 'Keyboard shortcuts', icon: Keyboard, keys: ['?'], run: () => runCommand('help') }, { label: 'Settings', icon: Settings, run: () => set({ setup: 'settings', overlay: null }) },
   // In Deft's page the session goes with the one of Deft.
   ...(framed ? [] : [{ label: 'Sign out', icon: LogOut, run: () => set({ overlay: { kind: 'sign-out' } }) }]),
 ];
@@ -62,7 +62,7 @@ export function Sidebar() {
   const toggle = <IconButton icon={wide ? PanelLeftClose : PanelLeftOpen} label={wide ? 'Narrow menu' : 'Wide menu'} onClick={() => set({ wide: !wide })} />;
   return <aside className="sidebar" data-narrow={!wide || undefined} aria-label="Menu">
     <div className="brand">{wide ? <img src={dark ? LOGO.dark : LOGO.light} alt="Deft" height={28} width={92} /> : <img src={LOGO.icon} alt="Deft" height={22} width={27} />}{room && toggle}</div>
-    <button type="button" className={wide ? 'side-search' : 'icon-button'} aria-label={wide ? undefined : 'Commands'} data-tip={wide ? undefined : 'Commands'} data-keys={`${MOD} K`} onClick={() => set({ overlay: { kind: 'palette' } })}><Search size={16} strokeWidth={1.5} aria-hidden="true" />{wide && <><span className="grow">Commands</span><Kbd keys={[MOD, 'K']} /></>}</button>
+    <button type="button" className={wide ? 'side-search' : 'icon-button'} aria-label={wide ? undefined : 'Commands'} data-tip={wide ? undefined : 'Commands'} data-keys={`${MOD} K`} onClick={() => runCommand('palette')}><Search size={16} strokeWidth={1.5} aria-hidden="true" />{wide && <><span className="grow">Commands</span><Kbd keys={[MOD, 'K']} /></>}</button>
     <div className="side-scroll">{wide ? <Places /> : <nav aria-label="Places" className="places">
       {WHERE.slice(0, 7).map((one) => { const Icon = ICON[one.id], count = counts[one.id] ?? 0; return <button key={one.id} type="button" className="nav-row" aria-current={where === one.id && !label ? 'page' : undefined} aria-label={count ? `${one.name}, ${count}${one.id === 'inbox' ? ' need you' : ''}` : one.name} data-tip={one.name} onClick={() => goTo(one.id)}><Icon size={16} strokeWidth={1.5} aria-hidden="true" />{count > 0 && <span className={one.id === 'inbox' ? 'count strong' : 'count'} aria-hidden="true">{count}</span>}</button>; })}
       <button type="button" className="nav-row" aria-label="All places, mailboxes and labels" data-tip="All places, mailboxes and labels" aria-haspopup="dialog" onClick={() => set({ overlay: { kind: 'menu' } })}><MenuIcon size={16} strokeWidth={1.5} aria-hidden="true" /></button></nav>}</div>

@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import type { ThreadRow } from '../../../shared/types.ts';
-import { fitsHere, marksOf, pieces, swapLast } from './words.ts';
+import { pieces } from '../lib/text.ts';
+import { fitsHere, marksOf, swapLast } from './words.ts';
 
 test('the found words of the server are told apart from the rest', () => {
   expect(pieces('The \u0001spring\u0002 book, \u0001spring\u0002')).toEqual([['The ', false], ['spring', true], [' book, ', false], ['spring', true]]);

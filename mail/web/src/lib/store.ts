@@ -6,7 +6,8 @@ import { placeOf } from '../data/session.ts';
 import { tabsOf } from '../data/tabs.ts';
 import type { EventDraft, PageDraft, TaskDraft } from '../deft/drafts.ts';
 
-export type Overlay =
+export type Overlay = Shown & { /** What stood there before this was opened over it. It comes back as it was. */ under?: Overlay };
+type Shown =
   | { kind: 'palette' } | { kind: 'help' } | { kind: 'details' } | { kind: 'menu' } | { kind: 'boxes' } | { kind: 'sign-out' }
   | { kind: 'snooze' | 'move' | 'label' | 'more'; ids: string[] }
   | { kind: 'files'; files: Attachment[]; at: number; message: string; thread: string; /** What Deft had to say, when the person comes back from there. */ told?: string }
@@ -20,13 +21,13 @@ export type Toast = { id: number; text: string; fix?: string | null | undefined;
 export type State = {
   where: Where; box: string | null; label: string | null;
   current: string | null; /** On a phone the thread takes the whole screen. */ opened: boolean;
-  /** The draft in the editor, by its id in `mail.drafts`. */
-  writing: string | null;
+  /** The draft in the editor, by its id in `mail.drafts`. `alone`: it does not stand under a thread, as it is a new message or its thread is not here. */
+  writing: string | null; alone: boolean;
   selected: ReadonlySet<string>; anchor: string | null; collapsed: Record<Group, boolean>;
-  search: string | null; /** The threads a search found, in their order, each with the message where the words stand. */ found: ReadonlyMap<string, string> | null; overlay: Overlay | null; toasts: Toast[]; asking: string | null;
+  search: string | null; /** The threads a search found and still shows, in their order, each with the message where the words stand. `text`: what they answer, which can be an older question than the one in the field. */ found: { text: string; hits: ReadonlyMap<string, string> } | null; overlay: Overlay | null; toasts: Toast[]; asking: string | null;
   rail: boolean; /** The menu with names, not only pictures. */ wide: boolean; dark: boolean;
   /** Settings, or connecting a mailbox. */
-  setup: 'settings' | 'connect' | { reconnect: string } | null;
+  setup: 'settings' | 'connect' | { reconnect: string; /** Opened from the settings, and goes back to them. */ from?: 'settings' } | null;
   /** Mail that came in above what is seen. */
   above: number; checking: boolean;
   /** Something the person must know, until they say so. */
@@ -41,7 +42,7 @@ const system = matchMedia('(prefers-color-scheme: dark)');
 const isDark = () => (look.theme === 'system' ? system.matches : look.theme === 'dark');
 
 let state: State = {
-  where: 'inbox', box: null, label: null, current: null, opened: false, writing: null, selected: new Set(), anchor: null, collapsed: look.collapsed,
+  where: 'inbox', box: null, label: null, current: null, opened: false, writing: null, alone: false, selected: new Set(), anchor: null, collapsed: look.collapsed,
   search: null, found: null, overlay: null, toasts: [], asking: null, rail: look.rail, wide: look.wide, dark: isDark(), setup: null, above: 0, checking: false, news: null,
 };
 const listeners = new Set<() => void>();
@@ -49,10 +50,13 @@ export const get = () => state;
 export function set(patch: Partial<State> | ((s: State) => Partial<State>)) {
   const before = state;
   state = { ...state, ...(typeof patch === 'function' ? patch(state) : patch) };
+  // What was chosen belongs to the list it was chosen in.
+  if (state.writing !== before.writing) state.alone = state.writing !== null && !mail.drafts.all.get(state.writing)?.body.thread;
+  if (state.selected.size && (state.where !== before.where || state.box !== before.box || state.label !== before.label || (state.search === null) !== (before.search === null))) Object.assign(state, { selected: new Set<string>(), anchor: null });
   if (state.rail !== before.rail || state.wide !== before.wide || state.collapsed !== before.collapsed) { Object.assign(look, { rail: state.rail, wide: state.wide, collapsed: state.collapsed }); keep(); }
   listeners.forEach((listener) => listener());
 }
-const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+export const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 /** One value out of the state. The selector must give the same thing back while nothing it reads has changed. */
 export const useApp = <T>(select: (s: State) => T): T => useSyncExternalStore(subscribe, () => select(state));
 
@@ -93,6 +97,8 @@ export const holdToasts = (on: boolean) => { for (const { id } of state.toasts) 
 /** When the browser has nothing else to do. Safari does not know the word. */
 export const idle = (run: () => void) => { if ('requestIdleCallback' in window) window.requestIdleCallback(run, { timeout: 400 }); else setTimeout(run, 150); };
 export const isPhone = () => matchMedia('(max-width: 720px)').matches;
+/** One window less: the one that was under it is there again. */
+export const closeOverlay = () => set((s) => ({ overlay: s.overlay?.under ?? null }));
 export const framed = window.parent !== window;
 /** The first name of a thread that got another one while it was open. What stands on the screen, and what is being written in it, stays as it is. */
 export const calledBefore = new Map<string, string>();

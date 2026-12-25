@@ -1,22 +1,25 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import '../styles/later.css';
+import { createElement, useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, Ban, BookPlus, CalendarPlus, ChevronLeft, ChevronRight, Clock, CornerUpLeft, Download, FileCode, FolderPlus, Forward, Mail, MailOpen, MoveRight, Printer, ReplyAll, Search, ShieldAlert, SquareCheck, Star, Tag, Trash2 } from 'lucide-react';
 import type { Attachment, ThreadRow } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
-import { ask, block, download, goTo, moveTo, original, putLabel, regroup, show, snooze, toggleStar, toggleUnread } from '../lib/actions.ts';
+import { ask, block, download, goTo, moveTo, original, putLabel, regroup, show, snooze, toggleLabel, toggleStar, toggleUnread } from '../lib/actions.ts';
 import { boxCommands, caps, COMMANDS, labelCommands, type Command, type CommandGroup } from '../lib/commands.ts';
 import { GROUPS, placeOf } from '../lib/lists.ts';
 import { printThread } from '../lib/print.ts';
-import { get, isPhone, mail, maySend, maySort, set, useApp, useMail, type Overlay } from '../lib/store.ts';
+import { closeOverlay, get, isPhone, mail, maySend, maySort, set, useApp, useMail, type Overlay } from '../lib/store.ts';
 import { at, fromField, now, toField, whenFull } from '../lib/time.ts';
 import { fileKind, many, nameOf, names, size } from '../lib/text.ts';
 import { compose, leaveList } from '../write/index.tsx';
-import { Dialog, IconButton, Kbd, KindIcon, Menu, type MenuItem } from './bits.tsx';
+import { IconButton, Kbd, Menu, type MenuItem } from './bits.tsx';
+import { Dialog, KindIcon } from './Dialog.tsx';
 import { EventCard, SaveCard, TaskCard, useKeepFile } from '../deft/cards.tsx';
 import { lastFrom } from '../deft/guess.ts';
+import { iconOf } from './icons.ts';
 import { Rail } from './Rail.tsx';
 import { BoxMark, LabelMark, Places } from './Shell.tsx';
 
-const close = () => set({ overlay: null });
+const close = closeOverlay;
 const failed = (error: unknown) => (error instanceof Trouble ? `${error.text} ${error.fix ?? ''}` : '');
 
 // ── A time later on ─────────────────────────────────────────────
@@ -53,24 +56,26 @@ function FilesView({ files, start, message, thread, told }: { files: Attachment[
 }
 
 // ── Commands ────────────────────────────────────────────────────
+const nameOfCommand = (one: Command) => one.says?.() ?? one.name;
 function Palette() {
   const [text, setText] = useState(''), [here, setHere] = useState(0), list = useRef<HTMLDivElement>(null), q = text.trim().toLowerCase();
   // What can be done now is worked out once, for the thread that was open when this opened.
   const ready = useMemo(() => [...COMMANDS, ...boxCommands(), ...labelCommands()].filter((one) => !one.hidden && (!one.ready || one.ready())), []);
-  const found = ready.filter((one) => !q || one.name.toLowerCase().includes(q)).sort((a, b) => Number(b.name.toLowerCase().startsWith(q)) - Number(a.name.toLowerCase().startsWith(q)));
+  const low = (one: Command) => nameOfCommand(one).toLowerCase(), found = ready.filter((one) => !q || low(one).includes(q) || one.name.toLowerCase().includes(q)).sort((a, b) => Number(low(b).startsWith(q)) - Number(low(a).startsWith(q)));
   const commands = q ? found.slice(0, 7) : ready;
   // Only rows that are here already. The whole mail is searched with "/".
   const rows = useMemo(() => { const words = q.split(/\s+/); return q.length < 2 ? [] : [...mail.book.base.values()].filter((row) => { const all = `${row.subject} ${row.people.map((one) => `${one.name} ${one.email}`).join(' ')}`.toLowerCase(); return words.every((word) => all.includes(word)); }).sort((a, b) => b.at - a.at).slice(0, 5); }, [q]);
   const total = commands.length + rows.length;
   const run = (i: number) => {
-    close();
+    // Whatever was open under it goes too: the command is for the mail.
+    set({ overlay: null });
     // The window gives the keyboard back first, then the command may take it.
     if (i < commands.length) setTimeout(() => commands[i]!.run(), 0);
     else { const row = rows[i - commands.length]!, where = row.places.find((one) => one !== 'sent') ?? 'sent'; goTo(where, { box: null }); show(row.id, true); }
   };
   useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [here]);
   const option = (i: number, key: string, inside: React.ReactNode) => <div key={key} id={`palette-${i}`} role="option" aria-selected={i === here} className="palette-row" onPointerMove={() => { if (here !== i) setHere(i); }} onClick={() => run(i)}>{inside}</div>;
-  const line = (one: Command, i: number) => option(i, one.id, <><one.icon size={16} strokeWidth={1.5} aria-hidden="true" /><span className="grow">{one.name}</span>{one.keys[0] && <Kbd keys={caps(one.keys[0])} />}</>);
+  const line = (one: Command, i: number) => option(i, one.id, <>{createElement(iconOf(one.id), { size: 16, strokeWidth: 1.5, 'aria-hidden': true })}<span className="grow">{nameOfCommand(one)}</span>{one.keys[0] && <Kbd keys={caps(one.keys[0])} />}</>);
   const heads = q ? [] : [...new Set(commands.map((one) => one.group))];
   return <Dialog title="Commands" hideTitle onClose={close} width={560} className="palette" first="input">
     <div className="palette-field"><Search size={16} strokeWidth={1.5} aria-hidden="true" /><input role="combobox" aria-expanded="true" aria-controls="palette-list" aria-activedescendant={total ? `palette-${here}` : undefined} aria-label="Search commands and mail" placeholder="Do something, or find a thread" autoComplete="off" spellCheck={false} value={text} onChange={(event) => { setText(event.target.value); setHere(0); }}
@@ -120,7 +125,7 @@ function MenuFor({ overlay }: { overlay: Extract<Overlay, { ids: string[] }> }) 
   if (kind === 'snooze') return <Menu label="Snooze until" anchor={anchor} onClose={away} items={timeItems((t) => snooze(ids, t), 'Snooze')} />;
   if (kind === 'label') {
     const mine = labels.filter((one) => one.kind === 'label'), folders = labels.filter((one) => one.kind === 'folder');
-    const items: MenuItem[] = [...mine.map((one): MenuItem => { const on = rows.every((row) => row.labels.includes(one.id)); return { label: one.name, mark: <LabelMark label={one} />, on, many: true, run: () => { mail.act(ids, { do: 'label', label: one.id, on: !on }); } }; }), ...(folders.length ? [{ heading: 'Move to a folder' }, ...folders.map((one): MenuItem => ({ label: one.name, mark: <LabelMark label={one} />, on: rows.every((row) => row.labels.includes(one.id)), run: () => putLabel(ids, one.id, true) }))] : [])];
+    const items: MenuItem[] = [...mine.map((one): MenuItem => { const on = rows.every((row) => row.labels.includes(one.id)); return { label: one.name, mark: <LabelMark label={one} />, on, many: true, run: () => toggleLabel(ids, one.id, !on) }; }), ...(folders.length ? [{ heading: 'Move to a folder' }, ...folders.map((one): MenuItem => ({ label: one.name, mark: <LabelMark label={one} />, on: rows.every((row) => row.labels.includes(one.id)), run: () => putLabel(ids, one.id) }))] : [])];
     return <Menu label="Label" anchor={anchor} onClose={() => { away(); set({ selected: new Set() }); }} items={items.length ? items : [{ heading: boxes.size > 1 ? 'Choose threads of one mailbox to label them.' : 'This mailbox has no labels yet.' }, { label: 'Close', run: () => {} }]} />;
   }
   if (kind === 'move') {
@@ -128,7 +133,7 @@ function MenuFor({ overlay }: { overlay: Extract<Overlay, { ids: string[] }> }) 
     return <Menu label="Move to" anchor={anchor} onClose={away} items={[
       ...(rows.every((row) => row.places.includes('inbox')) ? [{ heading: 'In the inbox' }, ...GROUPS.map((one): MenuItem => ({ label: one.name, on: first.group === one.id, run: () => regroup(ids, one.id) }))] : []),
       { heading: 'Somewhere else' }, ...to.map((one): MenuItem => ({ label: placeOf(one).name, icon: { inbox: CornerUpLeft, archive: Archive, spam: ShieldAlert, bin: Trash2 }[one], run: () => moveTo(ids, one) })),
-      ...labels.filter((one) => one.kind === 'folder').map((one): MenuItem => ({ label: one.name, mark: <LabelMark label={one} />, on: rows.every((row) => row.labels.includes(one.id)), run: () => putLabel(ids, one.id, true) })),
+      ...labels.filter((one) => one.kind === 'folder').map((one): MenuItem => ({ label: one.name, mark: <LabelMark label={one} />, on: rows.every((row) => row.labels.includes(one.id)), run: () => putLabel(ids, one.id) })),
     ]} />;
   }
   return <Menu label="More" anchor={anchor} onClose={away} items={moreItems(ids, first)} />;
@@ -156,9 +161,13 @@ function Boxes() {
   return <Menu label="Mailbox" onClose={close} items={[{ label: 'All mailboxes', on: !box, run: () => goTo(where, { box: null }) }, ...boxes.map((one): MenuItem => ({ label: one.name, note: one.shared ? 'Shared' : 'Only you', mark: <BoxMark id={one.id} name={one.name} />, on: box === one.id, run: () => goTo(where, { box: one.id }) }))]} />;
 }
 
+/** What was opened last lies on top. What it was opened over stays as it is. */
 export function Overlays() {
-  const overlay = useApp((s) => s.overlay);
-  if (!overlay) return null;
+  const all: Overlay[] = [];
+  for (let one = useApp((s) => s.overlay); one; one = one.under ?? null) all.unshift(one);
+  return <>{all.map((one, i) => <Over key={i} overlay={one} />)}</>;
+}
+function Over({ overlay }: { overlay: Overlay }) {
   switch (overlay.kind) {
     case 'palette': return <Palette />;
     case 'help': return <Help />;

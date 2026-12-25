@@ -1,12 +1,14 @@
 /** The settings: the mailboxes first, then how Email behaves, how the server is doing, and the way out. What is chosen counts at once. */
-import { useEffect, useId, useRef, useState } from 'react';
+import '../styles/later.css';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, ChevronDown, ChevronRight, Plus, X } from 'lucide-react';
 import type { Mailbox } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
 import type { Out } from '../data/routes.ts';
 import { ask } from '../lib/actions.ts';
 import { allowed, askToNotify, canNotify } from '../lib/notify.ts';
-import { framed, isPhone, mail, set, toast, useMail } from '../lib/store.ts';
+import { leaveSetup } from '../lib/back.ts';
+import { framed, mail, set, toast, useMail } from '../lib/store.ts';
 import { whenIn } from '../lib/time.ts';
 import { IconButton, usePhone } from '../ui/bits.tsx';
 import { Shared } from '../team/People.tsx';
@@ -25,11 +27,11 @@ function Choice<T extends string | number>({ legend, note, value, options, onCha
 
 export function Settings() {
   const me = useMail((m) => m.me), phone = usePhone(), top = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { top.current?.focus(); }, []);
+  useLayoutEffect(() => { top.current?.focus(); }, []);
   if (!me) return null;
-  const { settings, mailboxes } = me, put = (change: Partial<Choices>) => void mail.setting(change), close = () => set({ setup: null, ...(isPhone() ? { opened: false } : {}) });
-  return <section className="settings" aria-label="Settings" onKeyDown={(event) => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); close(); } }}>
-    <div className="settings-top">{phone && <IconButton icon={ArrowLeft} size={20} label="Back to your mail" onClick={close} />}<h1 className="page-title" ref={top} tabIndex={-1}>Settings</h1>{!phone && <IconButton icon={X} label="Close the settings" keys="Esc" onClick={close} />}</div>
+  const { settings, mailboxes } = me, put = (change: Partial<Choices>) => void mail.setting(change);
+  return <section className="settings" aria-label="Settings">
+    <div className="settings-top">{phone && <IconButton icon={ArrowLeft} size={20} label="Back to your mail" onClick={leaveSetup} />}<h1 className="page-title" ref={top} tabIndex={-1}>Settings</h1>{!phone && <IconButton icon={X} label="Close the settings" keys="Esc" onClick={leaveSetup} />}</div>
     <div className="settings-body">
       <section aria-labelledby="set-boxes"><h2 id="set-boxes">Mailboxes</h2><ul className="set-boxes">{mailboxes.map((one) => <Box key={one.id} box={one} open={mailboxes.length === 1} />)}</ul>
         <button type="button" className="btn secondary" onClick={() => set({ setup: 'connect' })}><Plus size={14} aria-hidden="true" />Connect a mailbox</button></section>
@@ -62,8 +64,8 @@ function Box({ box, open: first }: { box: Mailbox; open: boolean }) {
   };
   return <li className="set-box"><h3><button type="button" className="set-box-head" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}><BoxMark id={box.id} name={box.name} /><span className="grow"><strong className="ellipsis">{box.name}</strong><span className="quiet ellipsis">{box.email}{box.shared ? ', shared' : ''}</span></span><span className={`small-text ${tone ? 'tone-review' : 'quiet'}`}>{text}</span>{open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}</button></h3>
     <div id={id} hidden={!open}>{open && <div className="set-box-body">
-      {box.may === 'manage' && box.health.state !== 'signed-out' && box.cannotSend && <div className="notice" data-tone="review"><p><strong>Sending does not work.</strong> {box.cannotSend.text}</p><button type="button" className="btn primary small" onClick={() => set({ setup: { reconnect: box.id } })}>Sign in again</button></div>}
-      {box.may === 'manage' && box.health.state === 'signed-out' && <div className="notice" data-tone="review"><p>{box.health.text}</p><button type="button" className="btn primary small" onClick={() => set({ setup: { reconnect: box.id } })}>Sign in again</button></div>}
+      {box.may === 'manage' && box.health.state !== 'signed-out' && box.cannotSend && <div className="notice" data-tone="review"><p><strong>Sending does not work.</strong> {box.cannotSend.text}</p><button type="button" className="btn primary small" onClick={() => set({ setup: { reconnect: box.id, from: 'settings' } })}>Sign in again</button></div>}
+      {box.may === 'manage' && box.health.state === 'signed-out' && <div className="notice" data-tone="review"><p>{box.health.text}</p><button type="button" className="btn primary small" onClick={() => set({ setup: { reconnect: box.id, from: 'settings' } })}>Sign in again</button></div>}
       <Shared box={box} />
       {/* The rest is for whoever manages it. */}
       {box.may === 'manage' && <><Name box={box} /><Signature box={box} /><Addresses box={box} /><Blocked box={box} />

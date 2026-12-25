@@ -5,11 +5,13 @@ import type { Address, Attachment, Thread } from '../../../shared/types.ts';
 import type { Body, Writing as Draft } from '../data/versions.ts';
 import type { Upload } from '../data/uploads.ts';
 import { goTo } from '../lib/actions.ts';
+import { editor } from '../lib/back.ts';
 import { MOD } from '../lib/commands.ts';
 import { get, mail, sends, set, toast, useMail } from '../lib/store.ts';
 import { firstName, nameOf } from '../lib/text.ts';
 import { clock, dayDiff, when } from '../lib/time.ts';
-import { DeftyMark, IconButton, MenuButton, usePhone, type MenuItem } from '../ui/bits.tsx';
+import { IconButton, MenuButton, usePhone, type MenuItem } from '../ui/bits.tsx';
+import { DeftyMark } from '../ui/Dialog.tsx';
 import { isAddress } from './address.ts';
 import { Attached } from './Attached.tsx';
 import { countPeople, MANY_PEOPLE, stops, tooBig, type Stop } from './check.ts';
@@ -165,6 +167,10 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   const anyway = () => { if (stop && stop.id !== 'two') accepted.current.add(stop.id); go(goAt.current); };
   const pickTime = () => set({ overlay: { kind: 'later', title: 'Send later', verb: 'Send', anchor: later.current!.getBoundingClientRect(), run: (at) => go(at) } });
   const close = () => { takeIn(); keep(); closeWriting(); setTimeout(() => !get().writing && (document.querySelector<HTMLElement>('[data-thread-scroll]') ?? document.querySelector<HTMLElement>('.row[data-current="true"] [data-main], .row [data-main][tabindex="0"]'))?.focus(), 0); };
+  // Escape and the way back of a phone come here too, wherever the keyboard is.
+  const leave = useRef(close);
+  leave.current = close;
+  useLayoutEffect(() => { editor.close = () => leave.current(); return () => { editor.close = null; }; }, []);
   const keys = (event: React.KeyboardEvent) => {
     const mod = event.metaKey || event.ctrlKey, on = (what: () => void) => { event.preventDefault(); event.stopPropagation(); what(); };
     if (event.nativeEvent.isComposing) return;
@@ -242,6 +248,6 @@ function Signature({ html, onLeave }: { html: string; onLeave: () => void }) {
 /** What stands in the way, once, beside Send. `grab`: the keyboard goes to the answer. */
 function StopLine({ text, button, press, other, grab }: { text: string; button: string | null; press: () => void; other: { name: string; run: () => void } | null; grab: boolean }) {
   const first = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (grab) first.current?.focus(); }, [grab]);
+  useLayoutEffect(() => { if (grab) first.current?.focus(); }, [grab]);
   return <div className="stop" role="alert"><AlertCircle size={15} aria-hidden="true" /><p className="grow">{text}</p>{other && <button type="button" className="btn ghost small" onClick={other.run}>{other.name}</button>}{button && <button ref={first} type="button" className="btn secondary small" onClick={press}>{button}</button>}</div>;
 }

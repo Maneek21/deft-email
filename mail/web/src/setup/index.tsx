@@ -1,10 +1,11 @@
-/** Settings, and connecting a mailbox. They come when they are asked for, not with the first load. */
-import { lazy, Suspense } from 'react';
+/** Settings, and connecting a mailbox. They come after the first list, and are there when they are asked for. */
 import { useMail, type State } from '../lib/store.ts';
+import { part } from '../ui/Part.tsx';
 
-const Settings = lazy(async () => ({ default: (await import('./Settings.tsx')).Settings })), Connect = lazy(async () => ({ default: (await import('./Connect.tsx')).Connect }));
+const wait = <div className="first-run"><div className="first-box center" role="status"><span className="ring big" aria-hidden="true" /><span className="sr-only">Opening</span></div></div>;
+const Settings = part(async () => (await import('./Settings.tsx')).Settings, { wait }), Connect = part(async () => (await import('./Connect.tsx')).Connect, { wait });
+export const bringSetup = () => { Settings.ahead(); Connect.ahead(); };
 export function Setup({ what }: { what: Exclude<State['setup'], null> }) {
   const box = useMail((m) => (typeof what === 'object' ? m.mailbox(what.reconnect) : undefined));
-  return <Suspense fallback={<div className="first-run"><div className="first-box center" role="status"><span className="ring big" aria-hidden="true" /><span className="sr-only">Opening</span></div></div>}>
-    {what === 'settings' ? <Settings /> : what === 'connect' ? <Connect key="new" /> : box ? <Connect key={box.id} again={box} /> : <Settings />}</Suspense>;
+  return what === 'connect' ? <Connect key="new" /> : typeof what === 'object' && box ? <Connect key={box.id} again={box} /> : <Settings />;
 }

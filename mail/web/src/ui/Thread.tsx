@@ -1,7 +1,9 @@
+import '../styles/later.css';
 import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Archive, ArrowLeft, BookOpen, CalendarDays, Clock, CornerUpLeft, EllipsisVertical, Forward, Lock, MapPin, PanelRight, PenLine, Repeat, ReplyAll, ShieldAlert, SquareCheck, Star, Trash2 } from 'lucide-react';
 import type { Address, Attachment, Invite, Message, Thread as ThreadType, ThreadRow } from '../../../shared/types.ts';
 import { archive, moveTo, toggleStar } from '../lib/actions.ts';
+import { leaveThread } from '../lib/back.ts';
 import { askDefty, caps, command, runCommand, showDetails } from '../lib/commands.ts';
 import { clean } from '../lib/html.ts';
 import { calledBefore, get, mail, maySend, maySort, set, useApp, useMail } from '../lib/store.ts';
@@ -11,8 +13,10 @@ import { answerInvite, compose, openDraft, stopPress } from '../write/index.tsx'
 import { LinkChips } from '../deft/links.tsx';
 import { Writing } from '../write/Writing.tsx';
 import { WaitsLine } from '../write/Underway.tsx';
-import { Avatar, DeftyMark, IconButton, Kbd, KindIcon, usePhone } from './bits.tsx';
+import { Avatar, IconButton, Kbd, usePhone } from './bits.tsx';
+import { DeftyMark, KindIcon } from './Dialog.tsx';
 import { Defty } from './Defty.tsx';
+import { iconOf } from './icons.ts';
 import { MessageFrame } from './MessageFrame.tsx';
 import { Sending } from './Sending.tsx';
 import { LabelMark } from './Shell.tsx';
@@ -99,7 +103,7 @@ function OneThread({ row, thread }: { row: ThreadRow; thread: ThreadType | undef
   return (
     <article className="thread" ref={bar} aria-label={row.subject}>
       <div className="thread-bar">
-        {phone ? <IconButton icon={ArrowLeft} size={20} label="Back to the list" onClick={() => { mail.current = null; set({ opened: false, writing: null, asking: null }); }} /> : <>{may && <>
+        {phone ? <IconButton icon={ArrowLeft} size={20} label="Back to the list" onClick={leaveThread} /> : <>{may && <>
           <IconButton icon={Archive} label={inbox ? 'Archive' : 'Back to the inbox'} keys="E" onClick={() => archive([id])} />
           <IconButton icon={Clock} label="Snooze" keys="B" onClick={() => set({ overlay: { kind: 'snooze', ids: [id] } })} />
           <IconButton icon={Trash2} label="Delete" keys="#" onClick={() => moveTo([id], 'bin')} /></>}
@@ -132,7 +136,7 @@ function Messages({ thread }: { thread: ThreadType }) {
   const phone = usePhone(), list = useRef<HTMLOListElement>(null), pane = () => list.current!.closest<HTMLElement>('.thread-scroll')!;
   const { messages } = thread, wants = (one: Message) => one.unread || Boolean(one.outgoing && one.outgoing.state !== 'accepted');
   // Opened from a search: the message where the words stand.
-  const [sought] = useState(() => { const id = get().search ? get().found?.get(thread.id) : undefined; return messages.some((one) => one.id === id) ? id : undefined; });
+  const [sought] = useState(() => { const id = get().search ? get().found?.hits.get(thread.id) : undefined; return messages.some((one) => one.id === id) ? id : undefined; });
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set([messages.at(-1)!.id, ...(sought ? [sought] : []), ...messages.filter(wants).map((one) => one.id)])), [unfolded, setUnfolded] = useState(messages.length <= 5 || sought !== undefined);
   const known = useRef(new Set(messages.map((one) => one.id)));
   const toggle = useCallback((id: string) => setOpen((old) => { const next = new Set(old); if (next.has(id)) next.delete(id); else next.add(id); return next; }), []);
@@ -146,6 +150,7 @@ function Messages({ thread }: { thread: ThreadType }) {
       const what = (event as CustomEvent<string>).detail, el = pane();
       if (what === 'unfold' || what === 'fold') { setUnfolded(true); setOpen(new Set(what === 'unfold' ? messages.map((one) => one.id) : [])); return; }
       const all = [...el.querySelectorAll<HTMLElement>('.message')], here = all.findIndex((one) => one.contains(document.activeElement)), seen = all.findIndex((one) => one.offsetTop + one.offsetHeight > el.scrollTop + 40);
+      if (what === 'mark') { const frame = (all[here === -1 ? seen : here] ?? el).querySelector<HTMLIFrameElement>('.mail-frame') ?? el.querySelector<HTMLIFrameElement>('.mail-frame'), page = frame?.contentDocument; if (page) { frame.focus(); page.getSelection()?.selectAllChildren(page.body); } return; }
       const next = all[Math.max(0, Math.min(all.length - 1, here === -1 ? (what === 'next' ? seen : seen - 1) : here + (what === 'next' ? 1 : -1)))];
       if (!next) return;
       next.scrollIntoView({ block: next.offsetHeight > el.clientHeight ? 'start' : 'nearest' });
@@ -189,7 +194,7 @@ function Links({ row }: { row: ThreadRow }) {
   </div>;
 }
 
-const Hint = ({ id, name }: { id: string; name?: string }) => { const one = command(id); return <li><button type="button" onClick={() => runCommand(id)}><one.icon size={16} strokeWidth={1.5} aria-hidden="true" /><span className="grow">{name ?? one.name}</span><Kbd keys={caps(one.keys[0]!)} /></button></li>; };
+const Hint = ({ id, name }: { id: string; name?: string }) => { const one = command(id), Icon = iconOf(id); return <li><button type="button" onClick={() => runCommand(id)}><Icon size={16} strokeWidth={1.5} aria-hidden="true" /><span className="grow">{name ?? one.says?.() ?? one.name}</span><Kbd keys={caps(one.keys[0]!)} /></button></li>; };
 function Nothing({ id }: { id: string | null }) {
   const box = useApp((s) => s.box), inbox = useApp((s) => s.where === 'inbox' && s.search === null), view = { where: 'inbox', ...(box ? { mailbox: box } : {}) } as const;
   const needs = useMail((m) => m.book.total({ ...view, group: 'needs' }).count), some = useMail((m) => (['waiting', 'rest'] as const).some((group) => m.book.total({ ...view, group }).count > 0)), known = useMail((m) => m.book.list({ ...view, group: 'needs' }).read);
@@ -200,7 +205,7 @@ function Nothing({ id }: { id: string | null }) {
 /** A thread named in the address that is not in any list here. */
 function Missing({ id }: { id: string }) {
   const phone = usePhone(), Title = phone ? 'h1' : 'h2';
-  return <div className="thread"><div className="thread-bar">{phone && <IconButton icon={ArrowLeft} size={20} label="Back to the list" onClick={() => { mail.current = null; set({ opened: false }); }} />}</div><div className="thread-scroll"><Title className="sr-only">A thread</Title><Waiting id={id} /></div></div>;
+  return <div className="thread"><div className="thread-bar">{phone && <IconButton icon={ArrowLeft} size={20} label="Back to the list" onClick={leaveThread} />}</div><div className="thread-scroll"><Title className="sr-only">A thread</Title><Waiting id={id} /></div></div>;
 }
 function Chosen({ n }: { n: number }) {
   return <div className="nothing"><div><h2 className="place-title">{many(n, 'thread')} chosen</h2><p>What should happen to them?</p><ul className="hints">{['archive', 'snooze', 'read', 'unread', 'star', 'label', 'move', 'delete'].map((id) => <Hint key={id} id={id} />)}</ul></div></div>;

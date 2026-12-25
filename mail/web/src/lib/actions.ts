@@ -3,11 +3,14 @@ import type { Group, Message, ThreadRow, Where } from '../../../shared/types.ts'
 import { Trouble } from '../data/client.ts';
 import type { Do } from '../data/rows.ts';
 import { GROUPS, onScreen, queries, threadIds } from './lists.ts';
-import { dismiss, get, idle, isPhone, mail, maySort, set, toast, type State } from './store.ts';
+import { closeOverlay, dismiss, get, idle, isPhone, mail, maySort, set, toast, type State } from './store.ts';
 import { whenIn } from './time.ts';
 import { firstName, many } from './text.ts';
 
-export const visible = () => { const s = get(); return s.search?.trim() ? [...s.found?.keys() ?? []] : threadIds(onScreen(mail, s)); };
+/** The threads of the list that is on the screen. While a search has nothing to show there are none, whatever list lies under it. */
+export const visible = (): string[] => { const s = get(); return s.search !== null ? (s.search.trim() ? [...s.found?.hits.keys() ?? []] : []) : threadIds(onScreen(mail, s)); };
+/** Whether the list is on the screen at all: on a phone the thread takes its place. */
+export const listShown = (s: State = get()) => !(isPhone() && (s.opened || s.setup !== null));
 
 // ── Moving through mail ─────────────────────────────────────────
 let readTimer: ReturnType<typeof setTimeout> | undefined, openTimer: ReturnType<typeof setTimeout> | undefined;
@@ -23,19 +26,38 @@ export function show(id: string | null, open = false) {
   if (open) void mail.open(id); else { void mail.bring(id); openTimer = setTimeout(() => void mail.open(id), 90); }
   if (mail.book.row(id)?.unread && maySort(id)) readTimer = setTimeout(() => { if (get().current === id && mail.book.row(id)?.unread) mail.act([id], { do: 'read', read: true }); }, open ? 300 : 1000);
   const ids = visible(), i = ids.indexOf(id);
+  keepPlace(ids);
   if (i >= 0) idle(() => { for (const next of [ids[i + 1], ids[i - 1], ids[i + 2]]) if (next) void mail.bring(next); });
 }
+/** The list as it was when the open thread last stood in it. When it has left the list, one goes on from its place there. */
+let stood: string[] = [];
+export function keepPlace(ids: string[] = visible()) { const { current } = get(); if (current !== null && ids.includes(current)) stood = ids; }
+/** The place of a thread in the list, or where it was. */
+const placeIn = (ids: string[], id: string) => (ids.includes(id) ? ids : stood.includes(id) ? stood : ids);
 export function step(by: number, extend = false) {
   const ids = visible(), s = get();
   if (!ids.length) return;
-  const here = s.current ? ids.indexOf(s.current) : -1, next = ids[Math.max(0, Math.min(ids.length - 1, here === -1 ? (by > 0 ? 0 : ids.length - 1) : here + by))]!;
-  if (extend) { const selected = new Set(s.selected); if (s.current) selected.add(s.current); selected.add(next); set({ selected }); }
+  const all = s.current ? placeIn(ids, s.current) : ids, here = s.current ? all.indexOf(s.current) : -1, there = new Set(ids), end = by > 0 ? ids.at(-1)! : ids[0]!;
+  const next = here === -1 ? (by > 0 ? ids[0]! : ids.at(-1)!) : (by > 0 ? all.slice(here + 1).find((id) => there.has(id)) : all.slice(0, here).findLast((id) => there.has(id))) ?? end;
+  if (extend) { const selected = new Set(s.selected); if (s.current && there.has(s.current)) selected.add(s.current); selected.add(next); set({ selected }); }
   show(next);
 }
 /** The same, without what the person may only read. */
 export const sortable = (s: State = get()): string[] => targets(s).filter((id) => maySort(id));
-/** What an action is for: the chosen rows, or else the open thread. */
-export const targets = (s: State = get()): string[] => (s.selected.size ? [...s.selected] : s.current && mail.book.row(s.current) ? [s.current] : []);
+/** The thread one sees: open in the reader and not hidden by the settings, a new message or, on a phone, the list. There it is the one that is marked in the list. */
+export function seen(s: State = get()): string | null {
+  const id = s.current;
+  if (!id || !mail.book.row(id) || s.setup || s.alone) return null;
+  return !isPhone() || s.opened || visible().includes(id) ? id : null;
+}
+/** What an action is for: the chosen rows, or else the open thread. Never what nobody sees. */
+export function targets(s: State = get()): string[] {
+  if (s.selected.size && listShown(s)) { const there = new Set(visible()); return [...s.selected].filter((id) => there.has(id)); }
+  const id = seen(s);
+  return id ? [id] : [];
+}
+/** Of what was chosen only what the list still shows stays chosen. */
+export function prune() { const { selected } = get(); if (!selected.size) return; const there = new Set(visible()); if ([...selected].some((id) => !there.has(id))) set({ selected: new Set([...selected].filter((id) => there.has(id))) }); }
 export function goTo(where: Where, more: { box?: string | null; label?: string | null } = {}) {
   const box = more.box === undefined ? get().box : more.box;
   mail.current = null;
@@ -45,38 +67,47 @@ export function goTo(where: Where, more: { box?: string | null; label?: string |
 export function toggleSelect(id: string, range = false) {
   set((s) => {
     const selected = new Set(s.selected);
-    if (range && s.anchor) { const ids = visible(), [a = 0, b = 0] = [ids.indexOf(s.anchor), ids.indexOf(id)].sort((x, y) => x - y); ids.slice(Math.max(0, a), b + 1).forEach((one) => selected.add(one)); }
+    const ids = range ? visible() : [];
+    if (s.anchor && ids.includes(s.anchor)) { const [a = 0, b = 0] = [ids.indexOf(s.anchor), ids.indexOf(id)].sort((x, y) => x - y); ids.slice(Math.max(0, a), b + 1).forEach((one) => selected.add(one)); }
     else if (selected.has(id)) selected.delete(id); else selected.add(id);
     return { selected, anchor: id };
   });
 }
-export const chooseBy = (is: (row: ThreadRow) => boolean) => set({ selected: new Set(visible().filter((id) => is(mail.book.row(id)!))) });
+/** A long press chooses, and never takes back. */
+export const choose = (id: string) => set((s) => ({ selected: new Set([...s.selected, id]), anchor: id }));
+export const chooseBy = (is: (row: ThreadRow) => boolean) => set({ selected: new Set(visible().filter((id) => { const row = mail.book.row(id); return row !== undefined && is(row); })) });
 
 // ── Changes that can be taken back ──────────────────────────────
-function change(ids: string[], what: Do, text: string, leaves = false, then: 'next' | 'previous' = 'next') {
+function change(ids: string[], what: Do, text: string | ((n: number) => string), leaves = false, then: 'next' | 'previous' = 'next') {
   ids = ids.filter((id) => maySort(id));
   if (!ids.length) return;
+  // What we wrote ourselves lies in Sent and nowhere else. Only the bin takes it from there.
+  if ((what.do === 'move' && what.to !== 'bin') || what.do === 'snooze' || (what.do === 'label' && mail.book.labels.get(what.label)?.kind === 'folder')) { ids = ids.filter((id) => !onlySent(id)); if (!ids.length) { closeOverlay(); toast('Your own mail stays in Sent.', { ms: 4000 }); return; } }
   const s = get(), next = leaves ? after(ids, visible(), then) : undefined, wasOpen = s.current, done = mail.act(ids, what);
   if (!done) return;
   set({ selected: new Set(), overlay: null });
   // On a phone the list comes back; beside the list, the next thread opens.
   if (leaves && wasOpen && ids.includes(wasOpen)) { if (s.opened && isPhone()) { mail.current = null; set({ current: null, opened: false }); } else show(next ?? null); }
-  toast(text, { acts: done.acts, undo: () => { done.undo(); if (wasOpen && ids.includes(wasOpen) && !isPhone()) show(wasOpen); } });
+  toast(typeof text === 'string' ? text : text(ids.length), { acts: done.acts, undo: () => { done.undo(); if (wasOpen && ids.includes(wasOpen) && !isPhone()) show(wasOpen); } });
 }
 function after(ids: string[], list: string[], then: 'next' | 'previous') {
-  const gone = new Set(ids), from = Math.max(0, ...ids.map((id) => list.indexOf(id))), below = list.slice(from).find((id) => !gone.has(id)), above = list.slice(0, from).findLast((id) => !gone.has(id));
+  // What has left the list already is looked for where it stood.
+  const base = ids.reduce((all, id) => (all.includes(id) ? all : placeIn(list, id)), list), there = new Set(list), fits = (id: string) => there.has(id) && !ids.includes(id);
+  const from = Math.max(0, ...ids.map((id) => base.indexOf(id))), below = base.slice(from).find(fits), above = base.slice(0, from).findLast(fits);
   return then === 'next' ? below ?? above : above ?? below;
 }
 export function undoLast() { const last = get().toasts.findLast((one) => one.undo); if (last) { dismiss(last.id); last.undo!(); } else toast('Nothing to undo.', { ms: 2500 }); }
-const threads = (ids: string[]) => (ids.length === 1 ? 'Thread' : many(ids.length, 'thread'));
+const threads = (n: number) => (n === 1 ? 'Thread' : many(n, 'thread'));
 
 const DONE = { archive: 'archived', bin: 'moved to the bin', spam: 'marked as spam', inbox: 'back in the inbox' };
-export function moveTo(ids: string[], to: keyof typeof DONE, then?: 'next' | 'previous') { change(ids, { do: 'move', to }, `${threads(ids)} ${DONE[to]}.`, stillHere(to) ? false : true, then); }
+export function moveTo(ids: string[], to: keyof typeof DONE, then?: 'next' | 'previous') { change(ids, { do: 'move', to }, (n) => `${threads(n)} ${DONE[to]}.`, stillHere(to) ? false : true, then); }
 /** In a list that shows mail wherever it is, a moved thread stays on the screen. */
 const stillHere = (to: string) => { const { where, label, search } = get(); return (Boolean(label) || Boolean(search) || ['starred', 'all', 'sent'].includes(where)) && to !== 'bin' && to !== 'spam'; };
-const isIn = (id: string, place: 'inbox' | 'archive') => mail.book.row(id)?.places.includes(place);
-/** Away from the inbox. What is not there comes back to it. */
-export const archive = (ids = targets(), then?: 'next' | 'previous') => moveTo(ids, ids.every((id) => !isIn(id, 'inbox')) ? 'inbox' : 'archive', then);
+const onlySent = (id: string) => mail.book.row(id)?.places.every((one) => one === 'sent') ?? false;
+/** Archiving takes from the inbox. Where none of these is there, the same key and the same button bring them back to it, and say so. */
+export const toInbox = (ids = targets()): boolean => { const some = ids.filter((id) => !onlySent(id)); return some.length > 0 && some.every((id) => !mail.book.row(id)?.places.includes('inbox')); };
+export const archiveWord = (ids?: string[]) => (toInbox(ids) ? 'Back to the inbox' : 'Archive');
+export const archive = (ids = targets(), then?: 'next' | 'previous') => moveTo(ids, toInbox(ids) ? 'inbox' : 'archive', then);
 export const snooze = (ids: string[], until: number) => change(ids, { do: 'snooze', until }, `Snoozed until ${whenIn(until)}.`, !stillHere('snooze'));
 export const regroup = (ids: string[], group: Group) => change(ids, { do: 'group', group }, `Moved to ${GROUPS.find((one) => one.id === group)!.name}.`);
 export function markRead(ids: string[], read: boolean) {
@@ -85,20 +116,25 @@ export function markRead(ids: string[], read: boolean) {
   clearTimeout(readTimer);
   const done = mail.act(ids, { do: 'read', read });
   set({ selected: new Set(), overlay: null });
-  if (done) toast(`${threads(ids)} marked ${read ? 'read' : 'unread'}.`, { ...done, ms: 4000 });
+  if (done) toast(`${threads(ids.length)} marked ${read ? 'read' : 'unread'}.`, { ...done, ms: 4000 });
 }
 export const toggleUnread = (ids = targets()) => markRead(ids, ids.some((id) => mail.book.row(id)?.unread));
 export function toggleStar(ids = targets()) {
   ids = ids.filter((id) => maySort(id));
   if (!ids.length) return;
-  const star = ids.some((id) => !mail.book.row(id)?.starred);
-  mail.act(ids, { do: 'star', star });
+  const star = ids.some((id) => !mail.book.row(id)?.starred), done = mail.act(ids, { do: 'star', star });
   set({ selected: new Set() });
-  if (ids.length > 1) toast(`${threads(ids)} ${star ? 'starred' : 'not starred any more'}.`, { ms: 3000 });
+  if (done) toast(`${threads(ids.length)} ${star ? 'starred' : 'not starred any more'}.`, { ...done, ms: 4000 });
 }
-export function putLabel(ids: string[], label: string, on: boolean) {
+/** Moves them into a folder. */
+export function putLabel(ids: string[], label: string) {
   const one = mail.book.labels.get(label);
-  if (one) change(ids, { do: 'label', label, on }, one.kind === 'folder' ? (on ? `Moved to ${one.name}.` : `Out of ${one.name}, back in the inbox.`) : `Label ${one.name} ${on ? 'added' : 'taken off'}.`, one.kind === 'folder' && get().label !== (on ? label : ''));
+  if (one) change(ids, { do: 'label', label, on: true }, `Moved to ${one.name}.`, get().label !== label);
+}
+/** Puts a label on or takes it off. The window with the labels stays, for the next one. */
+export function toggleLabel(ids: string[], label: string, on: boolean) {
+  const one = mail.book.labels.get(label), done = one && mail.act(ids.filter((id) => maySort(id)), { do: 'label', label, on });
+  if (done) toast(`Label ${one.name} ${on ? 'added' : 'taken off'}.`, { ...done, ms: 5000 });
 }
 
 // ── One message ─────────────────────────────────────────────────

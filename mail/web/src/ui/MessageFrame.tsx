@@ -35,7 +35,12 @@ export function MessageFrame({ message, html, title }: { message: Message; html:
     if (!doc.fonts.size) void facesReady.then(() => { if (going) { lend(doc); fit(); } });
     doc.addEventListener('load', fit, true);
     // Keys work here too, and a mail address opens the editor. Other links are the browser's own.
-    doc.addEventListener('keydown', (event) => { const same = new KeyboardEvent('keydown', { key: event.key, code: event.code, shiftKey: event.shiftKey, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey, bubbles: true, cancelable: true }); if (!el.dispatchEvent(same)) event.preventDefault(); });
+    doc.addEventListener('keydown', (event) => {
+      // A link keeps Enter for itself, as everywhere.
+      if (/^(Enter| )$/.test(event.key) && (event.target as Element).closest?.('a, summary')) return;
+      const same = new KeyboardEvent('keydown', { key: event.key, code: event.code, shiftKey: event.shiftKey, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey, modifierAltGraph: event.getModifierState('AltGraph'), bubbles: true, cancelable: true });
+      if (!el.dispatchEvent(same)) event.preventDefault();
+    });
     doc.addEventListener('click', (event) => {
       const said = mailtoOf((event.target as Element).closest?.('a')?.getAttribute('href') ?? '');
       if (!said) return;

@@ -1,5 +1,5 @@
 /** Search: help for its words while nothing is typed, then the hits as one types, with the found words marked. It stands in the place of the list. */
-import { useEffect, useMemo } from 'react';
+import { useEffect, useLayoutEffect, useMemo } from 'react';
 import type { Item } from '../lib/lists.ts';
 import { get, mail, set, useApp, useMail } from '../lib/store.ts';
 import { many, nameOf } from '../lib/text.ts';
@@ -28,7 +28,8 @@ export function Results({ text }: { text: string }) {
     return all;
   }, [found, rev]); // eslint-disable-line react-hooks/exhaustive-deps
   // The keys that go through a list go through the hits, and an opened hit shows the message where the words stand.
-  useEffect(() => { set({ found: found ? new Map(found.hits.map((one) => [one.thread.id, one.message])) : null }); }, [found]);
+  // Together with the page, so that no key ever goes to a row that is not drawn.
+  useLayoutEffect(() => { set({ found: found && text.trim() ? { text: found.text, hits: new Map(found.hits.map((one) => [one.thread.id, one.message])) } : null }); }, [found]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { if (get().search === null) set({ found: null }); }, []);
 
   if (!text.trim()) return <Help />;

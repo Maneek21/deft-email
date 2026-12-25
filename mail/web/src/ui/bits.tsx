@@ -1,8 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { FileArchive, FileSpreadsheet, FileText, Image as ImageIcon, X, type LucideIcon } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import type { Address } from '../../../shared/types.ts';
-import { nameOf, type FileKind } from '../lib/text.ts';
+import { nameOf } from '../lib/text.ts';
+import { useWindow } from '../lib/back.ts';
 import { useApp, useMail } from '../lib/store.ts';
 import icon from '../assets/icon.webp';
 import wordmarkDark from '../assets/wordmark-dark.webp';
@@ -26,52 +27,35 @@ export function Avatar({ who, size = 32, label }: { who: Address; size?: number;
   const tint = (Math.abs(hash) % 6) + 1, named = label ? { role: 'img', 'aria-label': name, title: name } : { 'aria-hidden': true };
   return <span {...named} className="avatar" style={{ width: size, height: size, fontSize: Math.max(11, Math.round(size * 0.38)), background: `var(--person-tint-${tint}-bg)`, color: `var(--person-tint-${tint}-fg)` }}>{([...name.replace(/^(Dr|Prof)\. /, '')][0] ?? '?').toUpperCase()}</span>;
 }
-/** Defty's own mark: the square reversed, with Deft's slash. */
-export const DeftyMark = ({ size = 24 }: { size?: number }) => (
-  <span className="defty-mark" aria-hidden="true" style={{ width: size, height: size, borderRadius: size < 32 ? 6 : 10, fontSize: size * 0.5 }}>
-    <svg viewBox="0 0 254 387" width="0.66em" height="1em" fill="currentColor"><path d="M153 0H254L100 387H0Z" /></svg>
-  </span>
-);
-
 type Tip = { tip?: string; keys?: string };
 export function IconButton({ icon: Icon, label, keys, tip = label, size = 16, className = '', ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & Tip & { icon: LucideIcon; label: string; size?: number }) {
   return <button type="button" aria-label={label} data-tip={tip} data-keys={keys} className={`icon-button ${className}`} {...rest}><Icon size={size} strokeWidth={1.5} aria-hidden="true" /></button>;
 }
 export const Kbd = ({ keys }: { keys: string[] }) => <span className="keys">{keys.map((key, i) => <kbd key={i}>{key}</kbd>)}</span>;
 
-const KINDS: Record<FileKind, LucideIcon> = { pdf: FileText, image: ImageIcon, doc: FileText, sheet: FileSpreadsheet, zip: FileArchive };
-export const KindIcon = ({ kind, size = 16 }: { kind: FileKind; size?: number }) => { const Icon = KINDS[kind]; return <Icon size={size} strokeWidth={1.5} aria-hidden="true" />; };
-
+/** The open windows, the last one on top. */
+const boxes: HTMLElement[] = [];
 /** Focus goes in when it opens, stays in, and goes back where it was. */
 export function useFocusInside(ref: RefObject<HTMLElement | null>, onClose: () => void, first?: string) {
   const close = useRef(onClose);
   close.current = onClose;
+  useWindow(onClose);
   useLayoutEffect(() => {
     const before = document.activeElement as HTMLElement | null, box = ref.current!;
-    const list = () => [...box.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input:not([disabled]), select, textarea, [tabindex="0"], [contenteditable="true"]')].filter((one) => one.getClientRects().length);
+    // What the Tab key stops at. Of some choices in a row it is the one that is on.
+    const list = () => [...box.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, iframe, [tabindex="0"], [contenteditable="true"]')].filter((one) => one.tabIndex >= 0 && !one.matches(':disabled') && one.getClientRects().length && !(one instanceof HTMLInputElement && one.type === 'radio' && !one.checked && box.querySelector(`input[name="${one.name}"]:checked`)));
     if (!box.contains(document.activeElement)) ((first && box.querySelector<HTMLElement>(first)) || list()[0] || box).focus({ preventScroll: true });
+    boxes.push(box);
+    // Heard from the whole page: a button that has the focus can go, and then the focus is nowhere.
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); close.current(); }
-      if (event.key !== 'Tab') return;
-      const all = list(), start = all[0], end = all.at(-1);
-      if (event.shiftKey && document.activeElement === start) { event.preventDefault(); end?.focus(); } else if (!event.shiftKey && document.activeElement === end) { event.preventDefault(); start?.focus(); }
+      if (event.key !== 'Tab' || event.defaultPrevented || boxes.at(-1) !== box) return;
+      const all = list(), here = all.indexOf(document.activeElement as HTMLElement), last = all.length - 1;
+      if (event.shiftKey ? here <= 0 : here === -1 ? !box.contains(document.activeElement) : here === last) { event.preventDefault(); (all[event.shiftKey ? last : 0] ?? box).focus(); }
     };
-    box.addEventListener('keydown', onKey);
-    return () => { box.removeEventListener('keydown', onKey); if (before?.isConnected && (document.activeElement === document.body || box.contains(document.activeElement))) before.focus({ preventScroll: true }); };
+    const onEscape = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); close.current(); } };
+    box.addEventListener('keydown', onEscape); document.addEventListener('keydown', onKey);
+    return () => { boxes.splice(boxes.indexOf(box), 1); box.removeEventListener('keydown', onEscape); document.removeEventListener('keydown', onKey); if (before?.isConnected && (document.activeElement === document.body || box.contains(document.activeElement))) before.focus({ preventScroll: true }); };
   }, [ref, first]);
-}
-
-/** A window over the page; from below on a phone. */
-export function Dialog({ title, onClose, children, width = 440, hideTitle, first, className = '' }: { title: string; onClose: () => void; children: ReactNode; width?: number; hideTitle?: boolean; first?: string; className?: string }) {
-  const box = useRef<HTMLDivElement>(null), id = useId();
-  useFocusInside(box, onClose, first);
-  return createPortal(
-    <div className="scrim" onPointerDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div ref={box} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} className={`dialog ${className}`} style={{ '--width': `${width}px` } as CSSProperties}>
-        <div className={hideTitle ? 'sr-only' : 'dialog-head'}><h2 id={id}>{title}</h2>{!hideTitle && <IconButton icon={X} label="Close" onClick={onClose} />}</div>
-        {children}
-      </div>
-    </div>, document.body);
 }
 
 export type MenuItem = { label: string; note?: string; icon?: LucideIcon; keys?: string[]; run: () => void; danger?: boolean; on?: boolean; /** Can be on together with others: the menu stays open. */ many?: boolean; mark?: ReactNode } | { heading: string } | { custom: ReactNode };
