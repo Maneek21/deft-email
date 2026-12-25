@@ -15,7 +15,8 @@ export function lock(folder: string): () => void {
   const path = join(folder, '.lock');
   const there = lstatSync(path, { throwIfNoEntry: false });
   if (there && !there.isFile()) throw new CannotStart(`${path} is not a plain file. Remove it and start again.`);
-  const file = new Database(path, { timeout: 0 });
+  // Of two that start in the same moment each may meet the other half way. After this short wait one of them has it.
+  const file = new Database(path, { timeout: 500 });
   try {
     file.pragma('journal_mode = DELETE');
     file.exec('BEGIN EXCLUSIVE');
