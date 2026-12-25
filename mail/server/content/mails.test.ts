@@ -140,6 +140,10 @@ const truth: Record<string, Truth> = {
   'bad-styles': { also: (mail) => { expect(mail.html).not.toMatch(/evil|import|font-face|position|z-index|expression|behavior|transform|100vh|9999999|-500px/i); expect(mail.html).toContain('.ok{color:green;font-weight:bold}'); } },
   'bad-links': { also: (mail) => { expect(mail.html.match(/\((?:goes|writes) to [^)]+\)/g)).toEqual(['(goes to evil.example)', '(writes to thief@evil.example)', '(goes to evil.example)', '(goes to xn--bnk-ela.example)']); } },
   'bad-hidden-words': { text: 'Seen words.\n\nMore seen words.' },
+  // Pages of the kind that three well-known tools write.
+  'look-mjml': { text: 'The kettle is back\n\nIt holds one litre.\n\nAnd it whistles.\n\nSee the kettle', snippet: 'The kettle is back It holds one litre. And it whistles. See the kettle', also: (mail) => expect(mail.pictures).toBe(1) },
+  'look-foundation': { text: 'Your booking is done\n\nHello Sam,\n\nwe meet on Tuesday at the old mill.\n\nBring boots.\n\nAnd a coat.\n\nMap\n\nUntil then a kind greeting', snippet: 'Your booking is done Hello Sam, we meet on Tuesday at the old mill. Bring boots. And a coat. Map Until then a kind greeting' },
+  'look-mailchimp': { text: 'View this email in your browser\n\nThe first beans are up\n\nCome and see them on Saturday.\n\nThe Garden Club\nLeave this list', snippet: 'The first beans are up Come and see them on Saturday. The Garden Club Leave this list' },
   'look-dark-text': { also: (mail) => { expect(mail.html).toContain('<p>On nothing</p><p>Word</p><font>Font</font>'); expect(mail.html).toContain('<td style="color:#000">On yellow'); expect(mail.html).toContain('color:#c00'); } },
   'look-long-words': { also: (mail) => expect(mail.html).toContain('<table width="2000">') },
 };

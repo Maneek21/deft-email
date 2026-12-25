@@ -1,12 +1,11 @@
 /** Words out of HTML, HTML out of words, and the short line that stands in a list. */
-import { hidden } from './css.ts';
 import { strip, TURNED } from './ends.ts';
 import { linkAddress } from './html.ts';
 import { LIMITS } from './limits.ts';
 import { BLOCKS, El, escapeHtml } from './tree.ts';
 
 /** What a person sees of it, as plain text. `links` writes the address behind a link when its text does not show it: for the text part of mail we send. */
-export function textOf(root: El, options: { links?: boolean; hidden?: Set<string> } = {}): string {
+export function textOf(root: El, options: { links?: boolean } = {}): string {
   const out: string[] = [], numbers = new Map<El, number>();
   // `keep`: the style says that lines, or lines and spaces, stand as they are written. Such spaces are marked until the end.
   let line = '', indent = '', gap = false, keep: 'lines' | 'all' | null = null;
@@ -16,8 +15,10 @@ export function textOf(root: El, options: { links?: boolean; hidden?: Set<string
     if (text) { if (gap && out.length) out.push(indent.trimEnd()); gap = false; for (const one of text.split('\u2028')) out.push((indent + one.trim()).trimEnd()); }
     if (empty) gap = true;
   };
-  const visit = (node: El | string): void => {
+  const visit = (node: El | string, quiet: boolean): void => {
     if (typeof node === 'string') {
+      // Two words with something unseen between them stay two words.
+      if (quiet) { if (/\s/.test(node)) line += ' '; return; }
       if (!keep) { line += node; return; }
       for (const [i, one] of node.split('\n').entries()) {
         if (i > 0) { if (/[^\s\x01\x02]/.test(line)) flush(); else { line = ''; gap = true; } }
@@ -25,11 +26,11 @@ export function textOf(root: El, options: { links?: boolean; hidden?: Set<string
       }
       return;
     }
+    if (node.gone) return;
     if (node.tag === 'br') { line = line.trim() ? line : line + '\u00a0'; const blank = line === '\u00a0' || !line.replace(/[ \t\n\r\f]/g, ''); if (blank) { line = ''; gap = true; } else flush(); return; }
-    if (node.tag === 'img') { const alt = (node.attrs.alt ?? '').trim(); if (alt && options.links) line += ` [${alt}] `; return; }
-    if (hidden(node, options.hidden)) return;
+    if (node.tag === 'img') { const alt = (node.attrs.alt ?? '').trim(); if (alt && options.links && !node.blind) line += ` [${alt}] `; return; }
     if (node.tag === 'hr') { flush(); if (options.links) out.push(`${indent}---`); return; }
-    if (node.tag === 'pre' && !node.kids.some((kid) => typeof kid !== 'string')) { flush(); if (gap && out.length) out.push(indent.trimEnd()); gap = true; for (const one of node.kids.join('').trimEnd().split('\n')) out.push(indent + one); return; }
+    if (node.tag === 'pre' && !node.quiet && !node.kids.some((kid) => typeof kid !== 'string')) { flush(); if (gap && out.length) out.push(indent.trimEnd()); gap = true; for (const one of node.kids.join('').trimEnd().split('\n')) out.push(indent + one); return; }
     const block = BLOCKS.has(node.tag);
     if (block) flush(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'ul', 'ol', 'table'].includes(node.tag) && !(node.tag === 'table' && !options.links));
     const before = indent, kept = keep, white = /white-space\s*:\s*([a-z-]+)/i.exec(node.attrs.style ?? '')?.[1]?.toLowerCase();
@@ -40,7 +41,7 @@ export function textOf(root: El, options: { links?: boolean; hidden?: Set<string
       line = list ? `${numbers.get(list)}. ` : '- ';
     }
     if (node.tag === 'blockquote' && options.links) { if (gap && out.length) out.push(indent.trimEnd()); gap = false; indent += '> '; }
-    for (const kid of node.kids) visit(kid);
+    for (const kid of node.kids) visit(kid, node.quiet);
     if (node.tag === 'a' && options.links) {
       const href = linkAddress(node.attrs.href ?? ''), shown = node.kids.map((kid) => typeof kid === 'string' ? kid : '').join('');
       if (href && !href.startsWith('tel:')) {
@@ -53,7 +54,7 @@ export function textOf(root: El, options: { links?: boolean; hidden?: Set<string
     if (block) flush(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'ul', 'ol'].includes(node.tag));
     indent = before; keep = kept;
   };
-  visit(root);
+  visit(root, false);
   flush();
   return out.join('\n').replace(TURNED, '').replace(/[\u00a0\x01]/g, ' ').replace(/\x02/g, '\t').replace(/\n{3,}/g, '\n\n').trim();
 }

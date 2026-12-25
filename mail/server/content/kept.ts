@@ -5,7 +5,7 @@ import type { ReadMail as KeptMail } from '../store/mailbox.ts';
 import { readMail, unreadable, type ReadMail, type ReadOptions } from './read.ts';
 
 /** Goes up when reading or cleaning gets better. A message that was kept with a lower number is read again from its bytes when somebody opens it. */
-export const FORM = 4;
+export const FORM = 5;
 /** What is kept for the page under the name `view`. `list` and `automatic` help to sort: a mail to many people, a mail a machine wrote by itself. */
 export type View = Pick<Message, 'html' | 'quoted' | 'text' | 'invite' | 'pictures' | 'unsubscribe' | 'warning'> & { form: number; list: boolean; automatic: boolean; operation: string | null; draft: string | null; cut: boolean; /** Why it could not be read, in words for a person. */ unread: string | null };
 

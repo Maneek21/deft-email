@@ -121,8 +121,8 @@ test('links', () => {
   expect(goes('https://bank.example', 'https://evil.example/')).toBe('goes to evil.example');
   expect(goes('www.bank.example/login', 'https://login.bank.example/x')).toBe('');
   expect(goes('bank.co.in', 'https://evil.co.in/')).toBe('goes to evil.co.in');
-  expect(goes('bänk.example', 'https://xn--bnk-qla.example/')).toBe('');
-  expect(goes('b\u200bank.example', 'https://evil.example/')).toBe('goes to evil.example');
+  expect(goes('bänk.example.com', 'https://xn--bnk-qla.example.com/')).toBe('');
+  expect(goes('b\u200bank.example.com', 'https://evil.example/')).toBe('goes to evil.example');
   expect(goes('Go to https://www.bank.example/login now.', 'https://evil.example/')).toBe('goes to evil.example');
   expect(goes('Write to pat@bank.example', 'mailto:thief@evil.example')).toBe('writes to thief@evil.example');
   expect(goes('Go to https://www.bank.example', 'https://bank.example/')).toBe('');
@@ -131,7 +131,7 @@ test('links', () => {
 });
 
 test('the note behind a link that lies cannot be hidden by the mail', () => {
-  const html = clean('<style>small{display:none!important;font-size:0!important}</style><a href="https://evil.example/">bank.example</a>');
+  const html = clean('<style>small{display:none!important;font-size:0!important}</style><a href="https://evil.example/">bank.example.com</a>');
   expect(html).toContain('<small style="all:initial!important;');
   expect(html).toContain('(goes to evil.example)');
 });

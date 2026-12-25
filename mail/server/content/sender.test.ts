@@ -61,14 +61,21 @@ describe('a link that shows another address than it opens', () => {
     expect(said(`<a href="${evil}">https://bank.example<span style="font-size:0">/x </span></a>`)).toBe(1);
     expect(said(`<style>.h{display:none}</style><a href="${evil}"><span class="h">Go to evil.example</span>https://bank.example</a>`)).toBeGreaterThan(0);
     expect(said(`<a href="${evil}">https://evil.example and https://bank.example</a>`)).toBe(1);
-    expect(said(`<a href="${evil}">Log in<br>bank.example</a>`)).toBe(1);
-    expect(said(`<a href="${evil}"><div>bank.example</div><div>Log in</div></a>`)).toBe(1);
+    expect(said(`<a href="${evil}">Log in<br>bank.example.com</a>`)).toBe(1);
+    expect(said(`<a href="${evil}"><div>bank.example.com</div><div>Log in</div></a>`)).toBe(1);
     expect(said(`<a href="${evil}">${'words '.repeat(600)}https://bank.example</a>`)).toBe(1);
     expect(said(`<a href="${evil}">https://www.evil.example</a>`)).toBe(0);
   });
   test('endings that are addresses far more often than files', () => {
     for (const end of ['net', 'app', 'ai', 'pl', 'cc', 'so', 'com.py']) expect([end, elsewhere(`bank.${end}`, evil)]).toEqual([end, 'goes to evil.example']);
     for (const file of ['plan.pdf', 'node.js', 'README.md', 'invoice.zip', 'run.sh', 'a.py', 'jquery.min.js', 'backup.tar.gz']) expect([file, elsewhere(file, evil)]).toEqual([file, '']);
+  });
+  test('one word without http and www counts only with a real ending', () => {
+    for (const text of ['7.30pm', '2.5kg', '1.5GB', 'Dr.Smith', 'node.js', 'a.example', '10.0.0.1', '3.14', 'co.uk']) expect([text, elsewhere(text, evil), elsewhere(`Lunch\n${text}\nPat`, evil)]).toEqual([text, '', '']);
+    for (const text of ['example.com', 'Example.ORG', 'www-1.example.net/login?x=1', 'example.co.uk', 'пример.рф', 'example.com:8080/x']) expect([text, elsewhere(text, evil)]).toEqual([text, 'goes to evil.example']);
+    expect(elsewhere('пример.рф', 'https://xn--e1afmkfd.xn--p1ai/')).toBe('');
+    // With one of the two it is an address, whatever it ends with.
+    expect([elsewhere('https://bank.example', evil), elsewhere('www.bank.example', evil)]).toEqual(['goes to evil.example', 'goes to evil.example']);
   });
   test('what is no address that could be opened says nothing', () => {
     for (const text of ['pat@bank_\u00a0.example', 'a..b', 'pat@ba%nk.example', '-.-', 'x.y/z']) expect([text, elsewhere(text, evil)]).toEqual([text, '']);
@@ -81,7 +88,7 @@ describe('a link that shows another address than it opens', () => {
     expect(elsewhere('pat@bank.example', 'mailto:%zz@evil.example')).toBe('writes to %zz@evil.example');
   });
   test('the mail cannot hide the words behind it', () => {
-    const link = `<a href="${evil}">bank.example</a>`, end = (html: string) => page(html).html.replace(/^[^]*<\/div>/, '');
+    const link = `<a href="${evil}">bank.example.com</a>`, end = (html: string) => page(html).html.replace(/^[^]*<\/div>/, '');
     // Nothing around it that could: the words stand behind the link, and that is all.
     for (const html of [`<p>${link}</p>`, `<p style="color:red">${link}</p>`]) expect([html, said(html), end(html)]).toEqual([html, 1, '']);
     for (const html of [`<div style="height:20px">${link}</div>`, `<div style="overflow:hidden"><p>${link}</p></div>`, `<td style="max-width:90px">${link}</td>`, `<table width="90"><tr><td>${link}</td></tr></table>`, `<style>p{color:red}</style>${link}`, `<body style="height:0">${link}</body>`]) {

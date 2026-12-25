@@ -5,7 +5,7 @@
 import type { Address, Attachment, Message } from '../../shared/types.ts';
 import { readAddresses } from './addresses.ts';
 import { decodeBytes, wellFormed } from './charset.ts';
-import { hidden, hiddenNames } from './css.ts';
+import { markSeen } from './css.ts';
 import { strip, TURNED } from './ends.ts';
 import { namesApart, SHOWN, safeName, typeOf } from './files.ts';
 import { Headers, cleanLine, readHeaders } from './headers.ts';
@@ -87,11 +87,11 @@ function read(raw: Uint8Array, options: ReadOptions, level: number): ReadMail {
 
   const tree = treeOf(pieces, found.plain, file, until);
   if (tree) {
-    cleaner = new Cleaner({ file, until }, tree.styles, tree.hidden);
+    cleaner = new Cleaner({ file, until }, tree.styles);
     const parted = partHtml(tree.root, subject);
     html = cleaner.clean(parted.fresh);
     quoted = parted.quoted ? cleaner.clean(parted.quoted) : null;
-    text = parted.quoted ? textOf(parted.fresh, tree) : tree.words;
+    text = parted.quoted ? textOf(parted.fresh) : tree.words;
     cut ||= tree.cut || cleaner.cut;
   } else {
     const parted = partText(plainOf(pieces, found.plain), subject);
@@ -114,7 +114,7 @@ function read(raw: Uint8Array, options: ReadOptions, level: number): ReadMail {
   };
 }
 
-type Tree = { root: El; styles: string[]; /** What the sheet hides. */ hidden: Set<string>; words: string; cut: boolean };
+type Tree = { root: El; styles: string[]; words: string; cut: boolean };
 /** The text of a mail as one tree. Null when it is plain text, and also when its HTML says nothing and a plain text beside it does. */
 function treeOf(pieces: Piece[], plain: Piece[], file: (address: string) => string | null, until: number): Tree | null {
   if (!pieces.some((piece) => piece.html)) return null;
@@ -127,9 +127,11 @@ function treeOf(pieces: Piece[], plain: Piece[], file: (address: string) => stri
     if (pieces.length === 1) { root.attrs = page.root.attrs; for (const kid of page.root.kids) root.add(kid); }
     else { page.root.tag = 'div'; root.add(page.root); }
   }
-  const hidden = hiddenNames(styles.join('')), words = textOf(root, { hidden });
+  // The sheets of all pieces count for all of them.
+  if (pieces.length > 1 && styles.length) cut = markSeen(root, styles.join(''), until) || cut;
+  const words = textOf(root);
   // A picture says something too, but not one that only tells the sender that the mail was opened.
-  return words || !plain.length || new Cleaner({ file, until }).clean(root).includes('<img src=') ? { root, styles, hidden, words, cut } : null;
+  return words || !plain.length || new Cleaner({ file, until }).clean(root).includes('<img src=') ? { root, styles, words, cut } : null;
 }
 /** The plain text: of the parts themselves, or of what stood beside HTML that says nothing. */
 const plainOf = (pieces: Piece[], plain: Piece[]): string => (pieces.some((piece) => piece.html) ? plain : pieces).map((piece) => piece.text).join('\n\n').trim();
@@ -371,8 +373,8 @@ export function readForQuote(raw: Uint8Array): QuoteSource {
   const make = (whole: boolean): Pick<QuoteSource, 'html' | 'text' | 'shown'> => {
     const until = Date.now() + LIMITS.readMs, tree = treeOf(found.pieces, found.plain, file, until);
     if (!tree) { const text = whole ? plainOf(found.pieces, found.plain) || mail.text : mail.text; return { html: textToHtml(text), text, shown: [] }; }
-    // The sheet of the old mail would reach the words of the new one. It stays behind, and so does what it hid.
-    withoutHidden(tree.root, tree.hidden);
+    // The sheet of the old mail would reach the words of the new one. It stays behind, and so does what nobody saw.
+    withoutHidden(tree.root);
     const root = whole ? tree.root : partHtml(tree.root, mail.subject).fresh;
     const cleaner = new Cleaner({ file, sending: true, until }), html = cleaner.clean(root);
     return { html, text: textOf(root), shown: [...cleaner.shown] };
@@ -383,9 +385,12 @@ export function readForQuote(raw: Uint8Array): QuoteSource {
   if (old.html.length > 1_500_000) { const text = `${mail.text.slice(0, 100_000).toWellFormed()}…`; old = { html: textToHtml(text), text, shown: [] }; }
   return { from: mail.from, to: mail.to, cc: mail.cc, subject: mail.subject, date: mail.date, messageId: mail.messageId, inReplyTo: mail.inReplyTo, references: mail.references, outside: mail.outside, fileIds: files.map((file) => file.id), short, ...old };
 }
-function withoutHidden(el: El, names: Set<string>): void {
-  el.kids = el.kids.filter((kid) => typeof kid === 'string' || !hidden(kid, names));
-  for (const kid of el.kids) if (typeof kid !== 'string') withoutHidden(kid, names);
+/** Takes out what nobody sees. What is only seen because the sheet says so says it itself from here on. */
+function withoutHidden(el: El): void {
+  el.kids = el.kids.filter((kid) => typeof kid === 'string' || (!kid.gone && !(kid.tag === 'img' && kid.blind)));
+  if (el.quiet) el.kids = el.kids.map((kid) => typeof kid !== 'string' ? kid : /\s/.test(kid) ? ' ' : '');
+  if (el.shows) el.attrs.style = `${el.attrs.style ?? ''};${el.shows}`;
+  for (const kid of el.kids) if (typeof kid !== 'string') withoutHidden(kid);
 }
 /** The files a forwarded mail takes along. The person sees them in the draft and can take one out. */
 export const originalFiles = (raw: Uint8Array): Attachment[] => readMail(raw).files.filter((file) => !file.inline);

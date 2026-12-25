@@ -86,6 +86,8 @@ export const giants: [string, () => Buffer][] = [
   ['links with many dots', () => Buffer.from(html + many(`<a href="https://a.example/">www.${'.'.repeat(1980)}x x</a>`, 4 * MB))],
   ['links with many signs of an address', () => Buffer.from(html + many(`<a href="https://a.example/">a ${'@'.repeat(1990)}</a>`, 4 * MB))],
   ['links in links', () => Buffer.from(html + '<a href="https://a.example/">'.repeat(150) + many('words ', 4 * MB))],
+  ['words in quotes in quotes', () => Buffer.from(html + 'x' + '<blockquote>'.repeat(150) + many('x ', 4 * MB))],
+  ['a sheet of one rule again and again', () => Buffer.from(`${html}<style>${many('.a .a{font-size:0}', MB / 2)}</style>${'<p class="a">x</p>'.repeat(40_000)}`)],
   ['empty quotes', () => Buffer.from(html + 'x<blockquote></blockquote>'.repeat(59_000))],
   ['empty elements in quotes in quotes', () => Buffer.from(html + '<blockquote>'.repeat(150) + '<i></i>'.repeat(110_000))],
   ['a picture of three megabytes in the text', () => Buffer.from(`${html}<img src="data:image/png;base64,${many('iVBORw0K', 3 * MB)}">`)],
