@@ -19,6 +19,8 @@ const same = ({ box, file }: Awaited<ReturnType<typeof begin>>) => {
   const there = box.mails().map(({ ref, place, unread, starred }) => ({ ref, place, unread, starred })), here = file().refs().map((ref) => file().byRef(ref)!).map(({ ref, remotePlace: place, unread, starred }) => ({ ref, place, unread, starred })), by = (a: { ref: string }, b: { ref: string }) => (a.ref < b.ref ? -1 : 1);
   return JSON.stringify(there.sort(by)) === JSON.stringify(here.sort(by));
 };
+/** The provider with one of its answers replaced. */
+const bend = (it: Awaited<ReturnType<typeof begin>>, how: (real: MailProvider) => Partial<MailProvider>) => { const open = it.box.open.bind(it.box); it.box.open = () => { const real = open(); return { ...real, ...how(real) }; }; };
 
 describe.each(['labels', 'folders'] as const)('a mailbox with %s', (style) => {
   test('is filled from the newest, says how far it is, and is live after that', async () => {
@@ -124,8 +126,6 @@ describe.each(['labels', 'folders'] as const)('a mailbox with %s', (style) => {
 describe.each(['labels', 'folders'] as const)('trouble in a mailbox with %s', (style) => {
   const seen = (it: Awaited<ReturnType<typeof begin>>, subject: string) => { const row = it.file().list({ list: 'all', limit: 200 }).find((one_) => one_.subject === subject)!; return { id: row.id, seen: row.version }; };
   const act = async (it: Awaited<ReturnType<typeof begin>>, subject: string, what: object) => { const done = await it.maya.ask('act', { in: { id: crypto.randomUUID(), threads: [seen(it, subject)], ...what } }); expect(done.status, JSON.stringify(done.body)).toBe(200); return done.body; };
-  /** The provider with one of its answers replaced. */
-  const bend = (it: Awaited<ReturnType<typeof begin>>, how: (real: MailProvider) => Partial<MailProvider>) => { const open = it.box.open.bind(it.box); it.box.open = () => { const real = open(); return { ...real, ...how(real) }; }; };
 
   test('what the provider refuses goes back and says so, and the rest is done', async () => {
     const it = await begin(style);
@@ -398,7 +398,6 @@ test('a label the provider names on a mail and does not list is asked for once, 
 
 describe('what a careful reader found', () => {
   type It = Awaited<ReturnType<typeof begin>>;
-  const bend = (it: It, how: (real: MailProvider) => Partial<MailProvider>) => { const open = it.box.open.bind(it.box); it.box.open = () => { const real = open(); return { ...real, ...how(real) }; }; };
   const press = async (it: It, subject: string, what: object) => { const row = it.file().list({ list: 'all', limit: 200 }).concat(it.file().list({ list: 'bin', limit: 50 }), it.file().list({ list: 'spam', limit: 50 })).find((one_) => one_.subject === subject)!, { status, body } = await it.maya.ask('act', { in: { id: crypto.randomUUID(), threads: [{ id: row.id, seen: row.version }], ...what } }); expect(status, JSON.stringify(body)).toBe(200); return body; };
   const quiet = () => (one.store.db.prepare('SELECT count(*) FROM wishes').pluck().get() as number) === 0;
 
