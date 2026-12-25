@@ -8,6 +8,7 @@ import { GROUPS, isRead, itemsOf, placeOf, queries, type Item } from '../lib/lis
 import { framed, get, mail, maySort, set, useApp, useMail } from '../lib/store.ts';
 import { clock, dayDiff, dueWord, when, whenFull, whenIn } from '../lib/time.ts';
 import { firstName, gist, nameOf, names, pieces } from '../lib/text.ts';
+import { enter } from '../search/enter.ts';
 import { compose, openDraft, openOut } from '../write/index.tsx';
 import { IconButton, usePhone } from './bits.tsx';
 import { part } from './Part.tsx';
@@ -263,7 +264,15 @@ export function List() {
   const field = (!phone || search !== null) && (
     <div className="search" data-on={search !== null || undefined}><Search size={16} strokeWidth={1.5} aria-hidden="true" />
       <input id="mail-search" type="text" role="searchbox" aria-label="Search mail" placeholder="Search mail" autoComplete="off" spellCheck={false} value={search ?? ''} onFocus={() => { if (get().search === null) set({ search: '' }); }} onBlur={() => { if (get().search === '' && !phone) setTimeout(() => { if (get().search === '' && document.activeElement?.id !== 'mail-search') set({ search: null }); }, 150); }}
-        onChange={(event) => set({ search: event.target.value })} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); set({ search: null }); event.currentTarget.blur(); } const [first] = visible(); if ((event.key === 'ArrowDown' || event.key === 'Enter') && !event.nativeEvent.isComposing && search?.trim() && first) { event.preventDefault(); event.currentTarget.blur(); show(first, event.key === 'Enter'); } }} />
+        onChange={(event) => set({ search: event.target.value })} onKeyDown={(event) => {
+          if (event.key === 'Escape') { event.preventDefault(); set({ search: null }); event.currentTarget.blur(); }
+          const text = search?.trim();
+          if ((event.key !== 'ArrowDown' && event.key !== 'Enter') || event.nativeEvent.isComposing || !text) return;
+          event.preventDefault();
+          // A hit of what stands in the field now. Those of the question before may still be on the screen.
+          const open = event.key === 'Enter', [first] = get().found?.text === text ? visible() : [];
+          if (first) { event.currentTarget.blur(); show(first, open); } else enter.wants = { text, open };
+        }} />
       {search !== null ? <IconButton icon={X} size={14} label="Close search" className="tiny" onClick={() => set({ search: null })} /> : <kbd aria-hidden="true">/</kbd>}</div>
   );
   const ready = phase === 'in' && (isRead(mail, { where, box, label }) || where === 'drafts' || where === 'scheduled');

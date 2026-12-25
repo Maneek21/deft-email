@@ -1,6 +1,7 @@
 /** Looking for mail, on the stand-in. */
 import { expect, type Page } from '@playwright/test';
-import { current, heard, isPhone, lines, open, row, settled, shown, test, turn } from './page.ts';
+import { toasts } from './hand.ts';
+import { current, heard, isPhone, lines, open, row, settled, shown, standInOnly, test, turn } from './page.ts';
 
 const field = (page: Page) => page.getByRole('searchbox', { name: 'Search mail' }), line = (page: Page) => page.locator('.search-line');
 const begin = async (page: Page) => { if (isPhone(page)) await page.getByRole('button', { name: 'Search' }).click(); else await page.keyboard.press('/'); await expect(field(page)).toBeFocused(); };
@@ -100,4 +101,114 @@ test('a long list of hits is read on while scrolling', async ({ page }) => {
   await expect(line(page)).toContainText('More than 50 threads found');
   await page.locator('.rows').evaluate((el) => { el.scrollTop = 1e6; });
   await expect(line(page)).toContainText('More than 100 threads found');
+});
+
+/** Every answer to a search takes this long. */
+const slowly = (page: Page, ms: number) => page.evaluate((wait) => { const real = window.standIn.fetch; window.standIn.fetch = async (url, init) => { if (/api\/search/.test(String(url))) await new Promise((go) => setTimeout(go, wait)); return real(url, init); }; }, ms);
+
+test('Enter opens a hit of the words that stand in the field now, and never one of the words before', async ({ page }) => {
+  await open(page);
+  standInOnly(page, 'a server that takes its time');
+  await begin(page);
+  await page.keyboard.type('invoice');
+  await expect(row(page, 'po')).toBeVisible();
+  await slowly(page, 900);
+  // The hits of "invoice" are still on the screen.
+  await field(page).fill('homepage');
+  await page.keyboard.press('Enter');
+  await expect(row(page, 'po')).toBeVisible();
+  await settled(page);
+  expect(await current(page)).toBeNull();
+  await expect(page.locator('.thread')).toContainText('Homepage, round 3');
+  // Whoever types on after Enter has changed their mind.
+  if (isPhone(page)) await page.getByRole('button', { name: 'Back to the list' }).click();
+  await field(page).fill('annual');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type(' x');
+  await page.waitForTimeout(1500);
+  await expect(page.locator('.thread')).toHaveCount(isPhone(page) ? 0 : 1);
+  if (!isPhone(page)) await expect(page.locator('.thread')).toContainText('Homepage, round 3');
+});
+
+test('while the provider is asked, the pages that were read on stay, with their place', async ({ page }) => {
+  await open(page, 'rows=400');
+  await turn(page, 'askProvider', 3, 'po');
+  await begin(page);
+  await page.keyboard.type('the');
+  await expect(line(page)).toContainText('More than 50 threads found');
+  const rows = page.locator('.rows'), down = () => rows.evaluate((el) => { el.scrollTop = 1e6; });
+  await down(); await expect(line(page)).toContainText('More than 100 threads found');
+  await down(); await expect(line(page)).toContainText('More than 150 threads found');
+  await expect(line(page)).toContainText('Still looking at your provider');
+  // Everything that stands there from now on, and where a row is.
+  await rows.evaluate((el) => { el.scrollTop -= 700; });
+  const seen = await page.evaluate(() => { const said: string[] = []; Object.assign(window, { said }); const one = document.querySelector('.search-line')!; new MutationObserver(() => said.push(one.textContent!)).observe(one, { childList: true, subtree: true, characterData: true }); const top = document.querySelector('.rows')!.getBoundingClientRect(), row = [...document.querySelectorAll<HTMLElement>('.row[data-row]')].find((x) => x.getBoundingClientRect().top > top.top + 40)!; return { id: row.dataset.row!, y: row.getBoundingClientRect().top - top.top }; });
+  await expect(line(page)).not.toContainText('Still looking', { timeout: 10_000 });
+  await settled(page);
+  const said = await page.evaluate(() => (window as unknown as { said: string[] }).said);
+  expect(said.length).toBeGreaterThan(0);
+  expect(said.filter((one) => !/^More than 1[5-9]\d threads found/.test(one))).toEqual([]);
+  expect(Math.abs((await page.locator(`.row[data-row="${seen.id}"]`).boundingBox())!.y - (await rows.boundingBox())!.y - seen.y)).toBeLessThan(2);
+  // What the provider found is among them.
+  await rows.evaluate((el) => { el.scrollTop = 0; });
+  await expect(row(page, 'po')).toBeVisible();
+});
+
+test('without a line the places, the people, the labels and the days work, and "not" means not', async ({ page }) => {
+  await open(page);
+  // The texts of the inbox come to this device by themselves.
+  await expect.poll(async () => (await heard(page)).filter((one) => one.line.endsWith('/threads/read')).length).toBeGreaterThan(0);
+  await page.waitForTimeout(600);
+  await turn(page, 'offline', true);
+  await expect(page.locator('.notice').first()).toBeVisible();
+  await begin(page);
+  const finds = async (words: string, some: string[], none: string[] = []) => {
+    await field(page).fill(words);
+    await expect(line(page)).toContainText('found on this device');
+    for (const id of some) await expect(row(page, id), words).toBeVisible();
+    for (const id of none) await expect(row(page, id), words).toHaveCount(0);
+  };
+  await finds('label:print', ['proof'], ['po']);
+  await finds('in:clients annual', ['proof']);
+  await finds('-label:print in:inbox', ['po'], ['proof']);
+  await finds('invoice in:inbox', ['po']);
+  await finds('annual newer_than:1w', ['proof']);
+  await field(page).fill('annual before:2026-01-01');
+  await expect(page.getByRole('heading', { name: 'Nothing found' })).toBeVisible();
+  await finds('annual -before:2026-01-01', ['proof']);
+  // The words of the mail itself, with the piece where they stand.
+  await finds('pressworks', ['proof']);
+  await expect(row(page, 'proof').locator('mark').first()).toHaveText(/pressworks/i);
+});
+
+test('a hit that is deleted while one searches goes from the hits, and comes back with an undo', async ({ page }) => {
+  await open(page);
+  await begin(page);
+  await page.keyboard.type('invoice');
+  await expect(row(page, 'po')).toBeVisible();
+  const before = (await shown(page)).length;
+  await row(page, 'po').locator('[data-main]').click();
+  if (isPhone(page)) { await page.getByRole('button', { name: 'More', exact: true }).click(); await page.getByRole('menuitem', { name: 'Delete' }).click(); } else await page.keyboard.press('#');
+  await expect(toasts(page)).toContainText('moved to the bin');
+  await expect(row(page, 'po')).toHaveCount(0);
+  expect((await shown(page)).length).toBe(before - 1);
+  await toasts(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(row(page, 'po')).toBeVisible();
+});
+
+test('a thread that goes while its hit is on the way does not come back with the answer', async ({ page }) => {
+  await open(page);
+  standInOnly(page, 'an answer that is older than what was told');
+  await page.evaluate(() => {
+    const real = window.standIn.fetch;
+    window.standIn.fetch = async (url, init) => {
+      const answer = await real(url, init);
+      if (/api\/search/.test(String(url))) { window.standIn.tell({ is: 'threads', rows: [], gone: ['po'], arrived: [] }); await new Promise((go) => setTimeout(go, 200)); }
+      return answer;
+    };
+  });
+  await begin(page);
+  await page.keyboard.type('invoice');
+  await expect(line(page)).toContainText('found');
+  await expect(row(page, 'po')).toHaveCount(0);
 });

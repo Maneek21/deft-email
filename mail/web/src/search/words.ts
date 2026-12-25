@@ -1,5 +1,5 @@
 /** What is typed into the search field, as far as the page itself needs to understand it. The server reads it for real. */
-import type { Address, ThreadRow } from '../../../shared/types.ts';
+import type { Address } from '../../../shared/types.ts';
 
 /** The words before a colon that mean something. They are Gmail's. */
 export const HELP: { example: string; says: string }[] = [
@@ -18,13 +18,3 @@ export function marksOf(typed: string): RegExp | null {
 /** The letters at the end that may be the beginning of a name. */
 export const lastWord = (typed: string): string => /(?:^|\s)([^\s:"-][^\s:"]+)$/.exec(typed)?.[1] ?? '';
 export const swapLast = (typed: string, who: Address): string => `${typed.slice(0, typed.length - lastWord(typed).length)}from:${who.name ? `"${who.name.replace(/"/g, '')}"` : who.email} `;
-
-/** The same question to the rows of this device, for when nobody else can answer. */
-export function fitsHere(row: ThreadRow, typed: string): boolean {
-  const people = row.people.map((one) => `${one.name} ${one.email}`).join(' '), begins = (text: string, value: string) => new RegExp(`(?<![\\p{L}\\p{N}])${safe(value)}`, 'iu').test(text);
-  return terms(typed).every(({ not, key, value }) => {
-    const low = value.toLowerCase();
-    const is = key === 'from' ? begins(people, value) : key === 'subject' ? begins(row.subject, value) : key === 'has' ? row.files > 0 : key === 'is' ? (low === 'unread' ? row.unread : low === 'read' ? !row.unread : low === 'starred' ? row.starred : true) : key ? true : begins(`${people} ${row.subject} ${row.snippet}`, value);
-    return is !== not;
-  });
-}
