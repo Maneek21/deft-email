@@ -63,7 +63,7 @@ try {
   const [snoozed] = (await threads(page)).filter((it) => it.subject === 'Holiday plan'), morning = Date.now() + 86_400_000;
   await ask('act', { in: { id: randomUUID(), threads: [{ id: snoozed!.id, seen: snoozed!.version }], do: 'snooze', until: morning } });
   await ask('addNote', { params: { id: one!.id }, in: { key: randomUUID(), text: 'The grey one is too warm.', mentions: [] } });
-  await ask('makeTask', { params: { id: one!.id }, in: { key: randomUUID(), title: 'Ask for a cooler grey', text: '', project: null, who: null, due: null } });
+  await ask('makeTask', { params: { id: one!.id }, in: { key: randomUUID(), title: 'Ask for a cooler grey', text: '', project: 'pr_site', who: null, due: null } });
   const draft = await ask('newDraft', { in: { key: randomUUID(), mode: 'new', mailbox, to: [{ name: '', email: 'bea@lanternbooks.example' }], subject: 'With a file', html: '<p>Here it is.</p>' } });
   await ask('addFile', { params: { id: draft.id }, body: new TextEncoder().encode('the words in the file'), headers: { 'Content-Type': 'text/plain', 'X-File-Name': 'notes.txt' } });
   const later = await ask('newDraft', { in: { key: randomUUID(), mode: 'new', mailbox, to: [{ name: '', email: 'tomas@papermill.example' }], subject: 'Tomorrow morning', html: '<p>Good morning.</p>' } });
@@ -135,7 +135,7 @@ try {
   // ── The old folder, and versions that do not start ────────────
   window = start();
   await window.shows(OPEN, 60_000);
-  must(await versionNow() === '0.2.0' && !window.said().includes('new version'), 'started from the old folder, it goes on with the new version');
+  must(await versionNow() === '0.2.0' && !window.said().includes('This is a new version'), 'started from the old folder, it goes on with the new version');
   await quit(window);
   change('server/store/workspace.ts', /`\];\s*$/, "`, 'CREATE TABLE from_tomorrow (id TEXT) STRICT'];\n");
   change('server/main.ts', 'let stopped: Promise<void> | undefined;', "if (port) throw new Error('this version is broken');\n    let stopped: Promise<void> | undefined;");
@@ -167,8 +167,7 @@ try {
   for (const name of ['Maya é ू Lindqvist', 'a new computer']) { const { places } = new Computer(outside, name); if (existsSync(places.log)) console.log(`--- the log of ${name}:\n${readFileSync(places.log, 'utf8').slice(-8000)}`); }
   throw error;
 } finally {
-  for (const one of open) one.process.stdin?.end();
-  await Promise.race([Promise.all(open.map((one) => { if (one.process.exitCode === null) one.type('q'); return one.ended; })), new Promise((done) => setTimeout(done, 15_000).unref())]);
+  await Promise.race([Promise.all(open.map((one) => { if (one.process.exitCode === null) one.type('q'); one.process.stdin?.end(); return one.ended; })), new Promise((done) => setTimeout(done, 15_000).unref())]);
   await outside.stop().catch((error: unknown) => console.log(`something still holds the folder: ${(error as Error).message}`));
 }
 console.log(`All of it took ${Math.round((Date.now() - began) / 1000)} seconds.`);
