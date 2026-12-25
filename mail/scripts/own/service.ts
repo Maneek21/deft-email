@@ -6,7 +6,7 @@ import { copyBefore, copyDeft, dataToTry, deftsIn, hasData, holdsNothing, tidyCo
 import { isKey, keyAside } from './key.ts';
 import { Ending, inWords, isHeld, move, nameOf, remove, stampOf, Stop, write, type Places } from './places.ts';
 import { addressOf, chooseDoor, NotStarted, serve, task, type Serving } from './server.ts';
-import type { Memory, Settings } from './settings.ts';
+import type { Memory } from './settings.ts';
 import { isWhole, mend, tidy, type Version } from './versions.ts';
 
 /** Email cannot start. `helps`: what the person can do about it in the window. */
@@ -173,6 +173,8 @@ export class Service {
         await this.#move(left, version);
         say(`Email was cut off while your Deft moved to its new address. That is finished now: your Deft is ${left.to}.`);
       } else if (this.#isOver(left)) { await changeIsOver(this.#places); say(left.back ? 'Email went back to the version before.' : 'The new version is in use.'); }
+      // It runs already, and only that could not be written down.
+      else if (this.#serving && this.#serving.version.stamp === (left.back ? left.from : left.to)) await this.#over(left);
       else {
         if (left.back?.built) try { await bringIn(this.#places, left.back); } catch (error) { if (!(error instanceof Gone)) throw error; await this.#notBuilt(left, left.back); }
         return;
@@ -206,7 +208,7 @@ export class Service {
     if (!change.back) {
       try {
         await this.#run(this.version(change.to));
-        await this.#nowIs(change.to, change.from, { before: { version: change.from, for: change.to, copy: change.copy } });
+        await this.#over(change);
         return this.#hears.say(forward);
       } catch (error) {
         // Without the right key neither of them starts. One whose files are gone, and cannot be had again, does not start either.
@@ -217,8 +219,9 @@ export class Service {
     await this.#goBack(change, back);
   }
   /** The change is over. Whichever of the two is not in use is never started again by itself. */
-  async #nowIs(version: string, other: string, more: Partial<Settings>): Promise<void> {
-    await this.#memory.save({ version, replaced: [...this.#memory.now.replaced.filter((one) => one !== version && one !== other), other], fell: null, ...more });
+  async #over({ from, to, copy, back }: NewVersion): Promise<void> {
+    const [version, other] = back ? [from, to] : [to, from], before = back ? null : { version: from, for: to, copy };
+    await this.#memory.save({ version, replaced: [...this.#memory.now.replaced.filter((one) => one !== version && one !== other), other], fell: null, before });
     await changeIsOver(this.#places);
     this.#falls = [];
     await this.#tidy();
@@ -276,7 +279,7 @@ export class Service {
       catch (error) { if (!(error instanceof Gone) || round) throw error; await this.#notBuilt(change, back); }
     }
     await this.#run(old);
-    await this.#nowIs(change.from, change.to, { before: null });
+    await this.#over(change);
     const kept = `is kept in this folder:\n  ${join(before, back.aside)}`;
     this.#hears.say(!back.parts.length ? words : !back.parts.some((one) => one.comes !== false) ? `${words} It cannot read what the other one wrote, and there was nothing before that. What the other one wrote ${kept}`
       : `${words} It cannot read your data as the other one left it, so it goes on with the copy from before. Mail that waited to go out is on hold: look at it in Email. What was written since then ${kept}`);

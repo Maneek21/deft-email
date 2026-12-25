@@ -33,7 +33,7 @@ const withNext = async (is: 'used' | 'new' = 'used', env: NodeJS.ProcessEnv = {}
 const versionAt = async (base: string) => (await (await signIn(base, 'u_hanne')).ask('server')).body.version as string;
 const waiting = async (it: Computer) => { const one = at.start(it), { page, mailbox } = await at.connect((await one.shows(OPEN))[1]!); await at.waiting(page, mailbox); return { one, page }; };
 /** The disk is full wherever a path has these words in it. */
-const full = (it: Computer) => { const disk = join(it.user, 'disk'); Object.assign(it.env, { DISK_IS: disk, NODE_OPTIONS: `${it.env.NODE_OPTIONS} --import=${pathToFileURL(join(root, 'scripts', 'test', 'full.mjs')).href}` }); return { full: (where: string) => writeFileSync(disk, `ENOSPC ${where}`), room: () => rmSync(disk) }; };
+const full = (it: Computer) => { const disk = join(it.user, 'disk'); Object.assign(it.env, { DISK_IS: disk, NODE_OPTIONS: `${it.env.NODE_OPTIONS} --import=${pathToFileURL(join(root, 'scripts', 'test', 'full.mjs')).href}` }); return { path: disk, full: (where: string) => writeFileSync(disk, `ENOSPC ${where}`), room: () => rmSync(disk) }; };
 
 describe('before a Deft is known', () => {
   test('u fetches the new version, the page goes on asking, and the new version starts as soon as the Deft is known', async () => {
@@ -127,6 +127,27 @@ describe('a start after a cut', () => {
       await two.shows(`That is finished now: your Deft is ${moved.url}.`);
       const base = (await two.shows(OPEN))[1]!;
       expect([await at.waits(Object.assign(page, { base })), readSettings(it.places).deft]).toEqual([[['scheduled', null]], moved.url]);
+    } finally { await moved.stop(); }
+  }, 120_000);
+});
+
+describe('the settings cannot be written for a moment, and then they can', () => {
+  test('a backup has come in all the same, and that is what the window says. The same with a new address of the Deft', async () => {
+    const it = await at.computer(), disk = full(it), { one, page } = await waiting(it), moved = await startFakeDeft();
+    try {
+      await one.talk([/^/, 'b'], [/The newest: \d.*type its folder/, '']);
+      disk.full('settings.json 1');
+      await one.talk([/^/, 'r'], ['type its folder', it.places.backups], ['Bring it back?', 'yes']);
+      await one.shows(/What was here is kept in this folder: .* Your mail is back as it was on/);
+      await one.shows(OPEN);
+      expect(one.said()).not.toMatch(/cut off|could not|as it was\.|disk is full/);
+      expect([existsSync(disk.path), await at.waits(page)]).toEqual([false, [['on-hold', 'restored']]]);
+      disk.full('settings.json 1');
+      one.mark();
+      await one.talk([/^/, 'd'], ['Type the address of the other Deft', moved.url], ['the same Deft as before', 'yes']);
+      await one.shows(`Your Deft is ${moved.url} now.`);
+      expect(one.said()).not.toMatch(/cut off|could not|disk is full/);
+      expect([existsSync(disk.path), readSettings(it.places).deft]).toEqual([false, moved.url]);
     } finally { await moved.stop(); }
   }, 120_000);
 });

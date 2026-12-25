@@ -131,7 +131,7 @@ export class Email {
   }
   /** What works with the data is of the version in use. Another one may be fetched already, and may never come into use. */
   async #inUse(): Promise<Version> {
-    const { version } = this.#memory.now, now = version ? this.#service.version(version) : null;
+    const { version } = this.#memory.now, now = this.#service.serving?.version ?? (version ? this.#service.version(version) : null);
     return now && isWhole(now) ? now : this.#version();
   }
   /** The one that is to run. One that another version took the place of meanwhile does not count any more. */
@@ -186,7 +186,7 @@ export class Email {
    */
   async #askBack(anew = false): Promise<boolean> {
     const { fell, version } = this.#memory.now, window = this.#window, service = this.#service;
-    if (!fell || fell !== version) return false;
+    if (!fell || (anew && fell !== version)) return false;
     const why = 'This version of Email ended again and again.';
     // The next start with the computer finds the same, and does not run it either.
     const nobody = () => { if (this.#ending) throw new Ending(); throw new Trouble(why, 'Start Email yourself: it asks you then what to do.'); };

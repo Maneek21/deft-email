@@ -9,18 +9,18 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { putTogether } from '../test/computer.ts';
 import { backUp, everything, seen, set, thenOthers, writeData } from '../test/cut.ts';
 import type { Wish } from '../test/cut-run.ts';
+import { breaks, DEFT, form, NEW, OTHER } from '../test/service.ts';
 import type { Places } from './places.ts';
 import { dataOf } from './server.ts';
 import { readSettings } from './settings.ts';
 
-const DEFT = 'https://team.example', OTHER = 'https://other.example', NEW = 'https://new.example', THIRD = 'https://third.example', ALL = process.env.ALL_CUTS === '1';
+const THIRD = 'https://third.example', ALL = process.env.ALL_CUTS === '1';
 let path: string, versions: Record<string, string>, theirs: { file: string; key: string };
 beforeAll(async () => {
   path = realpathSync(mkdtempSync(join(tmpdir(), 'deft é ू ')));
-  const tomorrow = (put: (file: string, from: RegExp | string, to: string) => void) => put('server/store/workspace.ts', /`\];\s*$/, "`, 'CREATE TABLE from_tomorrow (id TEXT) STRICT'];\n");
   const [old, good, bad] = await Promise.all([
-    putTogether({ path }, { name: 'old' }), putTogether({ path }, { name: 'good', change: tomorrow }),
-    putTogether({ path }, { name: 'bad', change: (put) => { tomorrow(put); put('server/main.ts', 'backup.start();', "backup.start();\n    if (config.port) throw new Error('this version is broken');"); } }),
+    putTogether({ path }, { name: 'old' }), putTogether({ path }, { name: 'good', change: form }),
+    putTogether({ path }, { name: 'bad', change: (put) => { form(put); breaks(put); } }),
   ]);
   versions = { old, good, bad, later: good };
   // The backup of another computer, with its key.

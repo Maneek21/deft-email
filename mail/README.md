@@ -89,7 +89,7 @@ The window stays open and says what is wrong and which letter helps. If your com
 - **Windows does not let the file run and shows no "Run anyway":** right-click the ZIP file, choose Properties, tick **Unblock**, press OK, and unpack it again.
 - **The path is too long:** put the folder into Documents.
 - **Your mail provider does not take the password:** make a new app password, and copy it once more.
-- **The window says that your key is missing:** pull your copy of it into the window and press Enter.
+- **The window says that your key is missing, or that it does not open your mail:** pull your copy of it into the window and press Enter.
 - **You have to sign in again, and the address is another one:** another program uses the one Email had. Email takes it again as soon as it can.
 - **Anything else:** close the window and start again. If that does not help, [tell us](https://github.com/Maneek21/deft-email/issues) what the window said. It also names a file with more. Nothing you wrote stands in it, but look before you send it.
 
