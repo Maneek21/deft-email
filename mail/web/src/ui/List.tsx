@@ -1,15 +1,14 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AlertCircle, Archive, ArrowUp, ChevronDown, ChevronRight, Clock, Inbox, Mail, MoveRight, Paperclip, PenLine, RefreshCw, Search, SquareCheck, Star, Tag, Trash2, WifiOff, X } from 'lucide-react';
-import type { Group, Mailbox, Outgoing, ThreadRow } from '../../../shared/types.ts';
-import type { Writing } from '../data/drafts.ts';
-import { archive, archiveWord, checkMail, choose, keepPlace, moveTo, prune, show, targets, toggleSelect, toggleStar, toggleUnread, toInbox, visible } from '../lib/actions.ts';
+import { AlertCircle, Archive, ArrowUp, ChevronDown, ChevronRight, Clock, Inbox, Mail, Paperclip, PenLine, RefreshCw, Search, SquareCheck, Star, WifiOff, X } from 'lucide-react';
+import type { Group, Mailbox, ThreadRow } from '../../../shared/types.ts';
+import { archive, archiveWord, checkMail, choose, keepPlace, prune, show, toggleSelect, toInbox, visible } from '../lib/actions.ts';
 import { intoThread } from '../lib/commands.ts';
 import { GROUPS, isRead, itemsOf, placeOf, queries, type Item } from '../lib/lists.ts';
 import { framed, get, mail, maySort, set, useApp, useMail } from '../lib/store.ts';
-import { clock, dayDiff, dueWord, when, whenFull, whenIn } from '../lib/time.ts';
-import { firstName, gist, nameOf, names, pieces } from '../lib/text.ts';
+import { clock, dayDiff, dueWord, when, whenIn } from '../lib/time.ts';
+import { firstName, gist, names, pieces } from '../lib/text.ts';
 import { enter, leave } from '../search/enter.ts';
-import { compose, openDraft, openOut } from '../write/index.tsx';
+import { compose } from '../write/index.tsx';
 import { IconButton, usePhone } from './bits.tsx';
 import { part } from './Part.tsx';
 import { LabelMark, useWideMenu } from './Shell.tsx';
@@ -17,6 +16,9 @@ import { STATE } from '../lib/sending.ts';
 
 /** It comes right after the list, see App.tsx. */
 export const Results = part(async () => (await import('../search/index.tsx')).Results);
+// Drafts, what is on its way, and the bar over chosen rows come after the first list.
+const DraftRow = part(async () => (await import('./Seldom.tsx')).DraftRow), OutRow = part(async () => (await import('./Seldom.tsx')).OutRow);
+export const ChosenBar = part(async () => (await import('./Seldom.tsx')).ChosenBar, { wait: <div className="list-top chosen-bar" /> });
 
 const SIZE = { desk: { big: 80, small: 60, head: 38, none: 40 }, phone: { big: 92, small: 70, head: 46, none: 48 } };
 const isBig = (row: ThreadRow, flat: boolean) => !flat && row.group !== 'rest';
@@ -95,29 +97,6 @@ function useSwipe(on: boolean, right: () => void, left: () => void, long: () => 
       onPointerUp: end, onPointerCancel: end,
     },
   };
-}
-
-function DraftRow({ draft, top, height, current }: { draft: Writing; top: number; height: number; current: boolean }) {
-  const { to = [], cc = [], subject, html = '' } = draft.body, waits = useMail((m) => Boolean(m.sending(draft.id))), two = useMail((m) => m.drafts.twins(draft.id).length > 0), text = useMemo(() => new DOMParser().parseFromString(html.replace(/<\/(p|div|li)>|<br\s*\/?>/gi, ' $&'), 'text/html').body.textContent ?? '', [html]);
-  return (
-    <div role="listitem" className="row" data-row={draft.id} data-current={current} style={{ transform: `translateY(${top}px)`, height }}>
-      <div className="row-slide"><button type="button" data-main className="row-main" onClick={() => openDraft(draft.id)}>
-        <span className="row-1"><span className="row-names">{to.length + cc.length ? `To ${[...to, ...cc].map(nameOf).join(', ')}` : 'To no one yet'}</span><time dateTime={new Date(draft.at).toISOString()}>{when(draft.at)}</time></span>
-        <span className="row-2"><span className="row-subject">{subject || '(no subject)'}<span className="row-snippet"> {gist(text)}</span></span>{waits ? <span className="row-box">Waits to go out</span> : two ? <span className="row-draft">Two versions</span> : draft.mayHaveGone ? <span className="row-draft">May have gone</span> : draft.unsaved ? <span className="row-box">Only on this device</span> : draft.draft?.writtenBy && !draft.draft.edited ? <span className="row-box">{draft.draft.writtenBy}</span> : null}</span>
-      </button></div>
-    </div>
-  );
-}
-function OutRow({ out, top, height, current }: { out: Outgoing; top: number; height: number; current: boolean }) {
-  const say = STATE[out.state];
-  return (
-    <div role="listitem" className="row" data-row={out.id} data-current={current} style={{ transform: `translateY(${top}px)`, height }}>
-      <div className="row-slide"><button type="button" data-main className="row-main" onClick={() => openOut(out)}>
-        <span className="row-1"><span className="row-names">To {out.to.map(nameOf).join(', ')}</span><time dateTime={new Date(out.goesAt).toISOString()}>{out.state === 'scheduled' ? whenFull(out.goesAt) : when(out.goesAt)}</time></span>
-        <span className="row-2"><span className="row-subject">{out.subject || '(no subject)'}<span className={`row-snippet${say.wrong ? ' tone-blocked' : ''}`}> {out.text ?? say.row}</span></span>{out.kind !== 'mail' && <span className="row-box">{out.kind === 'unsubscribe' ? 'Leaves a list' : 'Answer to an invitation'}</span>}</span>
-      </button></div>
-    </div>
-  );
 }
 
 function Head({ group, count, unread, top, height, float }: { group: Group; count: number; unread: number; top: number; height: number; float?: boolean }) {
@@ -244,12 +223,6 @@ function Notices() {
       : health.state === 'trouble' ? <div key={id} className="notice" data-tone="review"><AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" /><p><strong>{name}: {health.text}</strong> {health.fix}</p></div>
         : health.state === 'filling' ? <div key={id} className="notice column" data-tone="neutral"><p><strong>{health.done.toLocaleString('en-US')}{health.total ? ` of about ${health.total.toLocaleString('en-US')}` : ''}</strong> messages. Newest first, so you can start now.</p>{health.total !== null && <div className="progress" role="progressbar" aria-label={`Mail brought in for ${name}`} aria-valuemin={0} aria-valuemax={health.total} aria-valuenow={health.done}><span style={{ transform: `scaleX(${health.done / health.total})` }} /></div>}</div> : null)}
   </>;
-}
-
-function ChosenBar() {
-  const n = useApp((s) => s.selected.size), rev = useMail((m) => m.book.rev), word = useMemo(() => archiveWord(), [n, rev]), menu = (kind: 'snooze' | 'move' | 'label') => () => set({ overlay: { kind, ids: targets() } }), phone = usePhone();
-  return <div className="list-top chosen-bar"><h1 className="sr-only">Mail</h1><IconButton icon={X} label="Stop choosing" keys="Esc" onClick={() => set({ selected: new Set() })} /><p className="grow" role="status"><strong>{n}</strong><span className="long-word"> chosen</span></p>
-    <IconButton icon={word === 'Archive' ? Archive : Inbox} label={word} keys="E" onClick={() => archive()} /><IconButton icon={Clock} label="Snooze" keys="B" onClick={menu('snooze')} /><IconButton icon={Mail} label="Mark read or unread" onClick={() => toggleUnread()} />{!phone && <IconButton icon={Star} label="Star" keys="S" onClick={() => toggleStar()} />}<IconButton icon={Tag} label="Label" keys="L" onClick={menu('label')} /><IconButton icon={MoveRight} label="Move to" keys="V" onClick={menu('move')} /><IconButton icon={Trash2} label="Delete" keys="#" onClick={() => moveTo(targets(), 'bin')} /></div>;
 }
 
 export function List() {

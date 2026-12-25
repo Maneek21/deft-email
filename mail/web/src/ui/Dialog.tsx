@@ -3,7 +3,8 @@ import { useId, useRef, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { FileArchive, FileSpreadsheet, FileText, Image as ImageIcon, X, type LucideIcon } from 'lucide-react';
 import type { FileKind } from '../lib/text.ts';
-import { IconButton, useFocusInside } from './bits.tsx';
+import { IconButton } from './bits.tsx';
+import { useFocusInside } from './Floating.tsx';
 
 /** Defty's own mark: the square reversed, with Deft's slash. */
 export const DeftyMark = ({ size = 24 }: { size?: number }) => (

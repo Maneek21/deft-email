@@ -10,7 +10,8 @@ import { leaveSetup } from '../lib/back.ts';
 import { framed, mail, set, toast, useMail } from '../lib/store.ts';
 import { usePhone } from '../ui/bits.tsx';
 import { isAddress } from '../write/address.ts';
-import { arriving, goThere, handIn } from './arrive.ts';
+import { arriving } from './arrive.ts';
+import { goThere, handIn } from './going.ts';
 import './setup.css';
 
 type Guess = Out<'guess'>;

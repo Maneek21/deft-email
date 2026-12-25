@@ -12,7 +12,8 @@ import { at, clockFor, fromField, now, toField, twice, whenFull } from '../lib/t
 import { fileKind, many, nameOf, names, size } from '../lib/text.ts';
 import { FAR } from '../setup/words.ts';
 import { compose, leaveList } from '../write/index.tsx';
-import { IconButton, Kbd, Menu, type MenuItem } from './bits.tsx';
+import { IconButton, Kbd, type MenuItem } from './bits.tsx';
+import { Menu } from './Floating.tsx';
 import { Dialog, KindIcon } from './Dialog.tsx';
 import { EventCard, SaveCard, TaskCard, useKeepFile } from '../deft/cards.tsx';
 import { lastFrom } from '../deft/guess.ts';

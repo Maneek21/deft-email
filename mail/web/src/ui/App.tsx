@@ -2,20 +2,19 @@ import { useEffect, useLayoutEffect, useState } from 'react';
 import { Archive, Clock, CornerUpLeft, EllipsisVertical, Inbox, Menu as MenuIcon, PenLine, Search, SquareCheck } from 'lucide-react';
 import { archive, archiveWord, goTo } from '../lib/actions.ts';
 import { focusSearch, onKey, runCommand } from '../lib/commands.ts';
-import { notify } from '../lib/notify.ts';
 import { calledBefore, closeOverlay, framed, get, idle, mail, maySend, maySort, set, theme, toast, unsay, useApp, useMail } from '../lib/store.ts';
 import { isRead } from '../lib/lists.ts';
 import { many, names } from '../lib/text.ts';
 import { compose, openDraft } from '../write/index.tsx';
 import { bringSetup, Setup } from '../setup/index.tsx';
-import { Tooltips, useMedia, usePhone } from './bits.tsx';
-import { List, Results } from './List.tsx';
-import { Fence, part } from './Part.tsx';
+import { bringMenus, useMedia, usePhone } from './bits.tsx';
+import { ChosenBar, List, Results } from './List.tsx';
+import { BrokenWindow, Fence, part } from './Part.tsx';
 import { Sidebar, Toasts } from './Shell.tsx';
 
 // The list is on the screen first. What a thread needs comes right after it, and then what the settings need.
 const Thread = part(async () => (await import('./Thread.tsx')).Thread), Rail = part(async () => (await import('./Rail.tsx')).Rail), SignIn = part(async () => (await import('./SignIn.tsx')).SignIn), Asking = part(async () => (await import('./SignIn.tsx')).Asking);
-const Overlays = part(async () => (await import('./Overlays.tsx')).Overlays, { say: ({ missing, again }) => <div className="scrim"><div className="dialog" role="alertdialog" aria-label={missing ? 'This window could not be loaded.' : 'This window does not work right now.'}><div className="empty"><h2>{missing ? 'This window could not be loaded.' : 'This window does not work right now.'}</h2><span className="split"><button type="button" className="btn ghost small" autoFocus onClick={closeOverlay}>Close</button><button type="button" className="btn secondary small" onClick={again}>Try again</button></span></div></div></div> });
+const Overlays = part(async () => (await import('./Overlays.tsx')).Overlays, { say: (it) => <BrokenWindow {...it} onClose={closeOverlay} /> }), Tooltips = part(async () => (await import('./Floating.tsx')).Tooltips, { say: () => null });
 
 function BottomBar({ inThread }: { inThread: boolean }) {
   const current = useApp((s) => s.current), may = useMail((m) => maySort(current, m)), sends = useMail((m) => maySend(current, m)), draft = useMail((m) => (current ? m.drafts.ofThread(current)?.id : undefined)), where = useApp((s) => s.where), search = useApp((s) => s.search !== null), word = useMail(() => (current && archiveWord([current]) !== 'Archive' ? 'To inbox' : 'Archive'));
@@ -31,7 +30,7 @@ function Announcer() {
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined, waiting = new Map<string, string>();
     mail.onArrived = (rows) => {
-      notify(rows);
+      void import('../lib/notify.ts').then(({ notify }) => notify(rows)).catch(() => { /* it stands in the list */ });
       for (const row of rows) waiting.set(row.id, `${names(row)}: ${row.subject}`);
       clearTimeout(timer);
       timer = setTimeout(() => { const all = [...waiting.values()]; waiting = new Map(); setText(all.length === 1 ? `New mail from ${all[0]}` : `${many(all.length, 'new thread')}. The newest from ${all.at(-1)}`); }, 600);
@@ -68,7 +67,8 @@ function Home() {
   const opened = useApp((s) => s.opened), current = useApp((s) => s.current), writing = useApp((s) => s.writing), rail = useApp((s) => s.rail), several = useApp((s) => s.selected.size > 1), known = useMail((m) => Boolean(current && m.book.row(current))), fresh = useApp((s) => s.alone), overlay = useApp((s) => s.overlay !== null), chosen = useApp((s) => s.setup);
   const setup = chosen ?? (empty ? 'connect' : null);
   useLayoutEffect(() => { addEventListener('keydown', onKey); return () => removeEventListener('keydown', onKey); }, []);
-  useEffect(() => { idle(() => { for (const one of [Thread, SignIn, Overlays, Rail, Results]) one.ahead(); }); }, []);
+  const [calm, setCalm] = useState(false);
+  useEffect(() => { idle(() => { for (const one of [Thread, ChosenBar, SignIn, Overlays, Rail, Results]) one.ahead(); bringMenus(); setCalm(true); }); }, []);
   // Once there is something to read, so that nothing of it makes the first list wait.
   const stands = useMail((m) => m.me !== null && (m.book.base.size > 0 || empty || isRead(m, get())));
   useEffect(() => { if (stands) idle(bringSetup); }, [stands]);
@@ -90,7 +90,7 @@ function Home() {
         </>}
         {phone && !writing && !setup && <BottomBar inThread={opened && Boolean(current)} />}
       </main>
-      <Toasts />{overlay && <Overlays />}<Tooltips /><Announcer />
+      <Toasts />{overlay && <Overlays />}{calm && <Tooltips />}<Announcer />
     </div>
   );
 }

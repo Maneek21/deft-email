@@ -85,7 +85,7 @@
   body { background: var(--surface); } .app { position: relative; top: var(--view-top, 0px); }
   .panel { flex-direction: column; margin: 0; border: 0; border-radius: 0; }
   .icon-button, .icon-button.tiny { width: 44px; height: 44px; }
-  .btn, .pill, button.chip, .toast-do, .menu-item, .nav-row, .group-head { position: relative; min-height: 44px; } .btn.small { min-height: 36px; } .btn.small::after, button.chip::after, .pill::after, .text-link::after { content: ""; position: absolute; inset: min(0px, calc(50% - 22px)) min(0px, calc(50% - 22px)); } button.chip, .pill { min-height: 34px; } .text-link { position: relative; }
+  .btn, .pill, button.chip, .toast-do, .nav-row, .group-head { position: relative; min-height: 44px; } .btn.small { min-height: 36px; } .btn.small::after, button.chip::after, .pill::after, .text-link::after { content: ""; position: absolute; inset: min(0px, calc(50% - 22px)) min(0px, calc(50% - 22px)); } button.chip, .pill { min-height: 34px; } .text-link { position: relative; }
   .search input { font-size: 16px; }
   .list { width: auto; flex: 1; border: 0; } .list-top { height: 64px; padding: 4px 6px 0 16px; } .title-button { min-height: 30px; } .title-button::after { content: ""; position: absolute; inset: -10px -8px -4px; } .list-note { height: 18px; margin-top: -2px; font-size: 13px; } .list-note .tiny { width: 44px; height: 44px; margin: -13px 0 -13px -10px; }
   .search-wrap { padding: 2px 12px 8px; } .search { height: 46px; padding-right: 0; }
@@ -94,7 +94,6 @@
   .chosen-bar .icon-button { width: 42px; } .chosen-bar p { font-size: 14px; } .chosen-bar { gap: 0; padding: 0 2px; }
   .bottom { display: flex; flex: none; align-items: stretch; height: calc(58px + env(safe-area-inset-bottom)); padding: 0 6px env(safe-area-inset-bottom); border-top: 1px solid var(--ghost-border); background: var(--surface); } .bottom button { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 11.5px; font-weight: 500; line-height: 14px; color: var(--on-surface-variant); } .bottom button[aria-current] { color: var(--primary); font-weight: 600; } .bottom button:focus-visible { outline-offset: -3px; border-radius: 12px; } .bottom .bottom-main { margin: 6px; border-radius: 14px; background: var(--accent-fill); color: var(--on-primary-container); font-weight: 600; }
   .scrim { align-items: flex-end; padding: 40px 0 0; } .dialog { width: 100%; max-height: 100%; border-radius: 20px 20px 0 0; border-width: 1px 0 0; padding-bottom: env(safe-area-inset-bottom); animation: up var(--motion-slow) var(--ease-enter); } @keyframes up { from { transform: translateY(40px); opacity: 0; } }
-  .menu { position: static; width: 100%; max-width: none; max-height: 100%; padding: 8px 8px calc(12px + env(safe-area-inset-bottom)); border-radius: 20px 20px 0 0; border-width: 1px 0 0; animation: up var(--motion-slow) var(--ease-enter); } .menu-title { padding: 8px 12px; font-size: 16px; font-weight: 600; } .menu-item { min-height: 48px; font-size: 15px; gap: 13px; } .menu-item > svg { width: 20px; height: 20px; } .menu-note { font-size: 13px; }
   .toasts { left: 12px; bottom: calc(68px + env(safe-area-inset-bottom) + var(--under, 0px)); width: calc(100vw - 24px); } body:has(.scrim) .toasts { bottom: auto; top: calc(var(--view-top, 0px) + 8px); } .toast { font-size: 14px; } .toast .icon-button { margin: -4px -4px -4px 0; }
   .page-title { font-size: 25px; line-height: 31px; } .first-run { padding: 24px 20px; }
 }
@@ -111,7 +110,6 @@
 .row-snippet.tone-blocked { color: var(--status-blocked-fg); }
 a.chip { text-decoration: none; } a.chip:hover { border-color: var(--input-border); color: var(--on-surface); }
 a.btn { text-decoration: none; }
-.menu-item > .label-mark { color: var(--on-surface-variant); } .menu-item[role="menuitemcheckbox"][aria-checked="true"]::after { content: "✓"; color: var(--primary); font-weight: 700; }
 @media (max-width: 720px) {
   .list-top { position: relative; z-index: 3; } .new-above { min-height: 36px; } .new-above::after { content: ""; position: absolute; inset: -4px 0; }
 }

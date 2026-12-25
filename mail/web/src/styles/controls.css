@@ -74,18 +74,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .dialog { display: flex; flex-direction: column; width: min(var(--width), 100%); max-height: 100%; border: 1px solid var(--ghost-border); border-radius: var(--radius-2xl); background: var(--surface-container); box-shadow: var(--shadow-dialog); overflow: hidden; animation: rise var(--motion-base) var(--ease-enter); }
 .dialog:focus { outline: none; }
 .dialog-head { display: flex; align-items: center; gap: 8px; padding: 14px 12px 6px 20px; } .dialog-head h2 { flex: 1; min-width: 0; font-size: 16px; line-height: 22px; overflow-wrap: anywhere; }
-.menu { position: fixed; min-width: 232px; max-width: 340px; max-height: calc(100dvh - 16px); overflow-y: auto; padding: 5px; border: 1px solid var(--ghost-border); border-radius: var(--radius-md); background: var(--surface-container); box-shadow: var(--shadow-pop); animation: fade var(--motion-fast) var(--ease-enter); }
-.menu-item { display: flex; width: 100%; min-height: 34px; align-items: center; gap: 10px; padding: 0 10px; border-radius: 8px; color: var(--on-surface); font-size: 13px; line-height: 18px; }
-.menu-item > svg { flex: none; color: var(--on-surface-variant); }
-.menu-item:hover, .menu-item:focus-visible { background: var(--surface-container-high); outline: none; }
-.menu-item:focus-visible { box-shadow: inset 0 0 0 2px var(--primary-container); }
-.menu-item[data-on] { font-weight: 600; background: var(--bg-active); color: var(--primary); }
-.menu-note { color: var(--outline); font-size: 12px; font-weight: 400; } .menu-item[data-on] .menu-note { color: var(--quiet-on-chosen); }
-.menu-heading { padding: 8px 10px 4px; color: var(--outline); font-size: 12px; font-weight: 500; line-height: 16px; }
 
-.tooltip { position: fixed; z-index: 60; display: flex; align-items: center; gap: 7px; transform: translateX(-50%); padding: 5px 9px; border-radius: 8px; background: var(--defty-square-bg); color: var(--defty-square-fg); font-size: 12px; font-weight: 500; line-height: 16px; white-space: nowrap; pointer-events: none; box-shadow: var(--shadow-pop); animation: fade var(--motion-fast); }
-.tooltip[data-up] { transform: translate(-50%, -100%); }
-.tooltip kbd { background: transparent; border-color: color-mix(in srgb, currentColor 35%, transparent); color: inherit; height: 16px; min-width: 16px; padding: 0 4px; }
 
 /* Over the foot of the list, so a message never covers Reply or Send. */
 .toasts { position: fixed; left: calc(var(--side, 240px) + 13px); bottom: 22px; z-index: 50; display: flex; flex-direction: column; gap: 8px; width: min(366px, calc(100vw - 24px)); }

@@ -1,0 +1,76 @@
+/** What floats over the page: menus, and the names of buttons. And how the keyboard stays inside of what is open. */
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
+import { closeTop, useWindow } from '../lib/back.ts';
+import { Kbd, usePhone, type MenuItem } from './bits.tsx';
+
+/** The open windows, the last one on top. */
+const boxes: HTMLElement[] = [];
+/** Focus goes in when it opens, stays in, and goes back where it was. */
+export function useFocusInside(ref: RefObject<HTMLElement | null>, onClose: () => void, first?: string) {
+  useWindow(onClose);
+  useLayoutEffect(() => {
+    const before = document.activeElement as HTMLElement | null, box = ref.current!;
+    // What the Tab key stops at. Of some choices in a row it is the one that is on.
+    const list = () => [...box.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, iframe, [tabindex="0"], [contenteditable="true"]')].filter((one) => one.tabIndex >= 0 && !one.matches(':disabled') && one.getClientRects().length && !(one instanceof HTMLInputElement && one.type === 'radio' && !one.checked && box.querySelector(`input[name="${one.name}"]:checked`)));
+    if (!box.contains(document.activeElement)) ((first && box.querySelector<HTMLElement>(first)) || list()[0] || box).focus({ preventScroll: true });
+    boxes.push(box);
+    // Heard from the whole page: a button that has the focus can go, and then the focus is nowhere.
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab' || event.defaultPrevented || boxes.at(-1) !== box) return;
+      const all = list(), here = all.indexOf(document.activeElement as HTMLElement), last = all.length - 1;
+      if (event.shiftKey ? here <= 0 : here === -1 ? !box.contains(document.activeElement) : here === last) { event.preventDefault(); (all[event.shiftKey ? last : 0] ?? box).focus(); }
+    };
+    const onEscape = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); closeTop(); } };
+    box.addEventListener('keydown', onEscape); document.addEventListener('keydown', onKey);
+    return () => { boxes.splice(boxes.indexOf(box), 1); box.removeEventListener('keydown', onEscape); document.removeEventListener('keydown', onKey); if (before?.isConnected && (document.activeElement === document.body || box.contains(document.activeElement))) before.focus({ preventScroll: true }); };
+  }, [ref, first]);
+}
+
+/** A list of things to do, beside what opened it. On a phone it comes from below. */
+export function Menu({ items, onClose, anchor, label, align = 'start' }: { items: MenuItem[]; onClose: () => void; anchor?: DOMRect | null; label: string; align?: 'start' | 'end' }) {
+  const box = useRef<HTMLDivElement>(null), phone = usePhone(), form = items.some((one) => 'custom' in one);
+  const [place, setPlace] = useState<CSSProperties>({ opacity: 0 });
+  useFocusInside(box, onClose);
+  useLayoutEffect(() => {
+    if (phone) return setPlace({});
+    const { width, height } = box.current!.getBoundingClientRect(), gap = 6;
+    if (!anchor) return setPlace({ left: (innerWidth - width) / 2, top: innerHeight * 0.2 });
+    const left = Math.max(8, Math.min(innerWidth - width - 8, align === 'end' ? anchor.right - width : anchor.left));
+    const below = anchor.bottom + gap + height < innerHeight - 8;
+    setPlace({ left, top: below ? anchor.bottom + gap : Math.max(8, anchor.top - gap - height) });
+  }, [anchor, align, phone]);
+  const move = (event: React.KeyboardEvent) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) || (event.target as HTMLElement).matches('input')) return;
+    event.preventDefault();
+    const all = [...box.current!.querySelectorAll<HTMLElement>('.menu-item')], here = all.indexOf(document.activeElement as HTMLElement);
+    all[event.key === 'Home' ? 0 : event.key === 'End' ? all.length - 1 : (here + (event.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]?.focus();
+  };
+  return createPortal(
+    <div className={phone ? 'scrim' : 'menu-back'} onPointerDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <div ref={box} role={form ? 'dialog' : 'menu'} aria-modal={form || undefined} aria-label={label} className="menu" style={place} onKeyDown={move}>
+        {phone && <p className="menu-title" aria-hidden="true">{label}</p>}
+        {items.map((item, i) => 'heading' in item ? <p key={i} role={form ? undefined : 'presentation'} className="menu-heading">{item.heading}</p>
+          : 'custom' in item ? <div key={i} className="menu-custom">{item.custom}</div>
+            : <button key={i} type="button" role={form ? undefined : item.many ? 'menuitemcheckbox' : 'menuitem'} aria-checked={item.many && !form ? Boolean(item.on) : undefined} className={`menu-item${item.danger ? ' danger' : ''}`} data-on={item.on || undefined} onClick={() => { if (!item.many) onClose(); item.run(); }}>
+              {item.mark}{item.icon && <item.icon size={16} strokeWidth={1.5} aria-hidden="true" />}<span className="grow">{item.label}{item.on && !item.many && <span className="sr-only">, chosen</span>}</span>
+              {item.note && <span className="menu-note">{item.note}</span>}{item.keys && !phone && <Kbd keys={item.keys} />}
+            </button>)}
+      </div>
+    </div>, (document.querySelector('.dialog') ? null : document.querySelector('main')) ?? document.body);
+}
+/** Names for icon buttons, with their key, after a short rest of the pointer or on keyboard focus. */
+export function Tooltips() {
+  const [tip, setTip] = useState<{ text: string; keys?: string; x: number; y: number; up: boolean } | null>(null);
+  useEffect(() => {
+    if (matchMedia('(pointer: coarse)').matches) return;
+    let timer: ReturnType<typeof setTimeout> | undefined, warm = 0;
+    const show = (host: HTMLElement) => { const r = host.getBoundingClientRect(); if (!r.width) return; const up = r.bottom + 40 > innerHeight; setTip({ text: host.dataset.tip!, keys: host.dataset.keys, x: Math.max(60, Math.min(innerWidth - 60, r.left + r.width / 2)), y: up ? r.top - 6 : r.bottom + 6, up }); };
+    const hide = () => { clearTimeout(timer); setTip((old) => { if (old) warm = Date.now(); return null; }); };
+    const over = (event: Event) => { const host = (event.target as Element).closest?.<HTMLElement>('[data-tip]'); hide(); if (host) timer = setTimeout(() => show(host), Date.now() - warm < 300 ? 60 : 450); };
+    const focus = (event: FocusEvent) => { const host = (event.target as Element).closest?.<HTMLElement>('[data-tip]'); hide(); if (host && host.matches(':focus-visible')) show(host); };
+    document.addEventListener('pointerover', over); document.addEventListener('focusin', focus); document.addEventListener('pointerdown', hide); document.addEventListener('keydown', hide); addEventListener('scroll', hide, true);
+    return () => { clearTimeout(timer); document.removeEventListener('pointerover', over); document.removeEventListener('focusin', focus); document.removeEventListener('pointerdown', hide); document.removeEventListener('keydown', hide); removeEventListener('scroll', hide, true); };
+  }, []);
+  return tip && createPortal(<div className="tooltip" data-up={tip.up || undefined} aria-hidden="true" style={{ left: tip.x, top: tip.y }}>{tip.text}{tip.keys && <Kbd keys={tip.keys.split(' ')} />}</div>, document.body);
+}

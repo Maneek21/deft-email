@@ -28,3 +28,8 @@ test('the first load is small', () => {
   expect(first.length).toBeGreaterThan(1);
   expect(size / 1024, 'KB of script and style, packed').toBeLessThan(130);
 });
+test('what is not needed for the first list comes after it, in files of its own', () => {
+  const html = text(/index\.html$/), first = files.filter((one) => /\.(js|css)$/.test(one.name) && html.includes(one.name)).map((one) => one.bytes.toString()).join('\n'), all = text(/\.(js|css)$/);
+  // The thread, menus, the names of buttons, the bar over chosen rows, a row of a draft, and their looks.
+  for (const one of ['Fold this message', 'menuitemcheckbox', 'Stop choosing', 'To no one yet', '.message-head', '.menu-heading', '.settings-top']) expect([one, all.includes(one), first.includes(one)]).toEqual([one, true, false]);
+});

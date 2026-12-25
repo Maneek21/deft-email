@@ -21,6 +21,8 @@ const isOld = async () => { try { return (await fetch(location.origin, { cache: 
 
 type Say = { missing: boolean; again: () => void };
 export const Broken = ({ missing, again }: Say) => <div className="empty broken" role="alert"><div><h2>{missing ? 'This part could not be loaded.' : 'This part does not work right now.'}</h2><p>{!missing ? 'Everything else goes on.' : mail.line.up ? 'Email may have been updated meanwhile.' : 'It is not on this device yet, and there is no connection.'}</p></div><button type="button" className="btn secondary small" onClick={again}>Try again</button></div>;
+/** The same for a menu or a window, in its place over the page. */
+export const BrokenWindow = ({ missing, again, onClose }: Say & { onClose: () => void }) => <div className="scrim"><div className="dialog" role="alertdialog" aria-label={missing ? 'This window could not be loaded.' : 'This window does not work right now.'}><div className="empty"><h2>{missing ? 'This window could not be loaded.' : 'This window does not work right now.'}</h2><span className="split"><button type="button" className="btn ghost small" autoFocus onClick={onClose}>Close</button><button type="button" className="btn secondary small" onClick={again}>Try again</button></span></div></div></div>;
 
 /** `on`: what is shown in it. With something else the part begins anew. */
 export class Fence extends Component<{ on?: unknown; again?: () => void; say?: (it: Say) => ReactNode; children: ReactNode }, { wrong: Error | null; on: unknown }> {
@@ -36,7 +38,7 @@ export class Fence extends Component<{ on?: unknown; again?: () => void; say?: (
 }
 
 /** A part that is loaded when it is needed. `ahead` brings it before that. */
-export function part<P extends object>(load: () => Promise<ComponentType<P>>, { wait = null, say }: { wait?: ReactNode; say?: (it: Say) => ReactNode } = {}) {
+export function part<P extends object>(load: () => Promise<ComponentType<P>>, { wait = null, say }: { wait?: ReactNode; say?: (it: Say, props: P) => ReactNode } = {}) {
   let failed = false, pressed = false, ready: ComponentType<P> | null = null;
   const bring = async () => { ready = await fetched(load); return { default: ready }; };
   const make = () => lazy(async () => { try { return await bring(); } catch (error) { failed = true; if (pressed && await isOld()) location.reload(); throw error; } finally { pressed = false; } });
@@ -44,7 +46,7 @@ export function part<P extends object>(load: () => Promise<ComponentType<P>>, { 
   function Part({ on, ...props }: P & { on?: unknown }) {
     // When the line is back, or when something else is shown, it is worth a new try.
     const up = useMail((m) => m.line.up), [n, turn] = useState(0), key = `${String(on)} ${up} ${n}`, One = useMemo(() => { if (failed) { failed = false; now = make(); } return ready ?? now; }, [key]) as unknown as ComponentType<object>;
-    return <Fence on={key} {...(say ? { say } : {})} again={() => { pressed = true; turn(n + 1); }}><Suspense fallback={wait}><One {...props} /></Suspense></Fence>;
+    return <Fence on={key} {...(say ? { say: (it: Say) => say(it, props as unknown as P) } : {})} again={() => { pressed = true; turn(n + 1); }}><Suspense fallback={wait}><One {...props} /></Suspense></Fence>;
   }
   // What is here already is drawn in the same moment. Whoever opens it is typing by then.
   return Object.assign(Part, { ahead: () => { void bring().catch(() => {}); } });
