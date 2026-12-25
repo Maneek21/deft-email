@@ -25,7 +25,7 @@ const files = (path: string): string[] => readdirSync(path, { recursive: true, w
 describe('settings', () => {
   const base = { DEFT_URL: 'https://team.example' };
   test('one address is enough', () => {
-    expect(readConfig(base)).toMatchObject({ url: 'http://localhost:8790', deft: { url: 'https://team.example', api: 'https://team.example' }, host: '127.0.0.1', port: 8790, data: join(homedir(), '.deft-email', 'data'), backups: null, workspace: null });
+    expect(readConfig(base)).toMatchObject({ url: 'http://127.0.0.1:8790', deft: { url: 'https://team.example', api: 'https://team.example' }, host: '127.0.0.1', port: 8790, data: join(homedir(), '.deft-email', 'data'), backups: null, workspace: null });
     expect(readConfig({ ...base, DEFT_EMAIL_WORKSPACE: ' w_studio ' }).workspace).toBe('w_studio');
   });
   test('says what is wrong in plain words', () => {

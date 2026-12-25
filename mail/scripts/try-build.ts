@@ -5,7 +5,7 @@ import { startFakeDeft } from '../test/fake-deft/index.ts';
 import { Page } from '../test/help/server.ts';
 import { filesIn, folder } from '../test/help/store.ts';
 
-const place = folder(), deft = await startFakeDeft(), port = 18790, url = `http://localhost:${port}`, { data, keyFile } = filesIn(place.path);
+const place = folder(), deft = await startFakeDeft(), port = 18790, url = `http://127.0.0.1:${port}`, { data, keyFile } = filesIn(place.path);
 const env = { ...process.env, DEFT_URL: deft.url, DEFT_EMAIL_PORT: String(port), DEFT_EMAIL_DATA: data, DEFT_EMAIL_KEY_FILE: keyFile };
 const must = (true_: unknown, words: string) => { if (!true_) throw new Error(words); console.log(`ok  ${words}`); };
 

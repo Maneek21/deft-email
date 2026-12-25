@@ -9,7 +9,7 @@ One process, one Deft, one workspace. It serves the page, `/api/*` and `/mcp`. A
 | | |
 | --- | --- |
 | `DEFT_URL` | The address of your Deft. The only one you must set. |
-| `DEFT_EMAIL_URL` | Where people open this server. Default `http://localhost:8790`. |
+| `DEFT_EMAIL_URL` | Where people open this server. Default `http://127.0.0.1:8790`. |
 | `DEFT_EMAIL_WORKSPACE` | The one workspace this server belongs to, by the id Deft has for it. You must set it when others can open the server. |
 | `DEFT_EMAIL_PORT`, `DEFT_EMAIL_HOST` | Default `8790` and `127.0.0.1`. |
 | `DEFT_EMAIL_DATA` | The data folder. Default `.deft-email/data` in your home folder. |

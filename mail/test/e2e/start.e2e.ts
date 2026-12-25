@@ -1,7 +1,7 @@
 /** The built server in a real browser: its page policy, who may frame it, and the whole way through Deft. */
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { computerWith, letter, putTogether, world } from '../../scripts/test/computer.ts';
@@ -63,11 +63,20 @@ test('on one\'s own computer: the Deft is asked for once, a mailbox is connected
   const outside = await world();
   try {
     outside.imap.add(letter('Paper samples', 'The three samples have arrived.'));
-    const maya = await computerWith(outside, putTogether(outside, { built: true }), 'maya', 'new'), window = maya.start(join(import.meta.dirname, '../..'));
+    const maya = await computerWith(outside, await putTogether(outside, { built: true }), 'maya', 'new'), window = maya.start(join(import.meta.dirname, '../..'));
     const wrong: string[] = [];
     context.on('weberror', (error) => wrong.push(String(error.error())));
     context.on('console', (line) => { if (/policy|refused to/i.test(line.text())) wrong.push(line.text()); });
-    await tab.goto((await window.shows(/open this one yourself: (\S+)/))[1]!);
+    const link = (await window.shows(/open this one yourself: (\S+)/))[1]!, started = await context.newPage();
+    // A browser that fetches the page ahead uses the address up as little as one that is loaded again.
+    expect((await context.request.get(link)).status()).toBe(200);
+    await tab.goto(link);
+    await expect(tab.getByLabel('Address of your Deft')).toBeVisible();
+    await tab.reload();
+    await started.goto(link);
+    await expect(started.getByText('This page was opened already. Type o in the window of Email.')).toBeVisible();
+    await window.shows('somebody else on this computer was faster');
+    await started.close();
     const field = tab.getByLabel('Address of your Deft'), go = tab.getByRole('button', { name: 'Continue' });
     await expect(field).toBeFocused();
     await field.fill('my deft');
@@ -91,11 +100,17 @@ test('on one\'s own computer: the Deft is asked for once, a mailbox is connected
     await about.goto(address);
     await expect(about.getByRole('heading', { name: 'Keep a copy of your key' })).toBeVisible();
     await expect(about.getByText(maya.places.key)).toBeVisible();
-    const [copy] = await Promise.all([about.waitForEvent('download'), about.getByRole('button', { name: 'Save a copy of the key' }).click()]);
-    expect([copy.suggestedFilename(), readFileSync(await copy.path(), 'utf8')]).toEqual(['deft-email-key.txt', readFileSync(maya.places.key, 'utf8')]);
+    // Our own program puts the copy into the folder for downloads. Nothing of the key goes through the browser.
+    const answers: string[] = [], key = readFileSync(maya.places.key, 'utf8').trim(), lies = join(maya.user, 'Downloads', 'deft-email-key.txt');
+    mkdirSync(join(maya.user, 'Downloads'));
+    about.on('response', (answer) => { void answer.text().then((text) => answers.push(text), () => {}); });
+    await about.reload();
+    await about.getByRole('button', { name: 'Save a copy of the key' }).click();
     await expect(about.getByRole('status')).toContainText('Move it to a USB stick');
+    await expect(about.getByText(lies)).toBeVisible();
+    expect([readFileSync(lies, 'utf8').trim(), answers.length > 1, answers.some((text) => text.includes(key))]).toEqual([key, true, false]);
     if (process.env.PICTURES) for (const theme of ['light', 'dark'] as const) { await about.emulateMedia({ colorScheme: theme }); await about.screenshot({ path: `test-results/own/key-${theme}.png` }); }
-    await about.getByRole('link', { name: 'Go to my mail' }).click();
+    await about.getByRole('button', { name: 'Go to my mail' }).click();
     await expect(about.locator('.row[data-row]', { hasText: 'Paper samples' })).toBeVisible();
     expect(wrong).toEqual([]);
     await Promise.all([tab.goto('about:blank'), about.goto('about:blank')]);
