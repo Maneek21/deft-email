@@ -218,6 +218,63 @@ test('a file: Deft is asked for one more permission, and the person comes back t
   await leave(page);
 });
 
+test('when Deft has taken the permission back, the file is open again after it is given, also from another thread', async ({ page, world, quiet }) => {
+  const { one, url } = world, files = page.getByRole('dialog', { name: 'Cover v4.zip' });
+  // The browser says of the refusal that it was one.
+  void quiet;
+  await signIn(page, url, 'Maya');
+  const look = async () => { await open(page, 'Proof of the cover'); await page.getByRole('button', { name: /Cover v4\.zip/ }).click(); };
+  await look();
+  await files.getByRole('button', { name: 'Save to Drive' }).click();
+  await files.getByRole('button', { name: 'Allow in Deft' }).click();
+  await page.getByRole('button', { name: /Allow as Maya/ }).click();
+  await expect(files.getByRole('button', { name: 'Save to Drive' })).toBeEnabled();
+  // The page believes that it may, until it is told otherwise.
+  one.deft.endGrant('u_maya', 'write:workspace');
+  await files.getByRole('button', { name: 'Save to Drive' }).click();
+  await expect(toasts(page)).toContainText('Deft must first allow Email to save files.');
+  await page.keyboard.press('Escape');
+  if (isPhone(page)) await page.getByRole('button', { name: 'Back to the list' }).click();
+  await open(page, SUBJECT);
+  await toasts(page).getByRole('button', { name: 'Allow in Deft' }).click();
+  await page.getByRole('button', { name: /Allow as Maya/ }).click();
+  await expect(files).toBeVisible();
+  await files.getByRole('button', { name: 'Save to Drive' }).click();
+  await expect(files.getByRole('button', { name: 'In Drive' })).toBeDisabled();
+  expect(one.deft.files).toHaveLength(1);
+  await leave(page);
+});
+
+test('a file whose answer was lost: nobody knows, and it goes again only when the person says so', async ({ page, world, quiet }) => {
+  const { one, url } = world, files = page.getByRole('dialog', { name: 'Cover v4.zip' });
+  void quiet;
+  await signIn(page, url, 'Maya');
+  await open(page, 'Proof of the cover');
+  await page.getByRole('button', { name: /Cover v4\.zip/ }).click();
+  await files.getByRole('button', { name: 'Save to Drive' }).click();
+  await files.getByRole('button', { name: 'Allow in Deft' }).click();
+  await page.getByRole('button', { name: /Allow as Maya/ }).click();
+  // Deft has the file, its answer is lost, and it is started anew before it is asked again.
+  one.deft.behaviour.loseToolAnswer = 'drive_upload_finalize';
+  one.deft.behaviour.meanwhile = (what) => { if (what === 'drive_upload_finalize') { one.deft.behaviour.meanwhile = null; one.deft.forget(); } };
+  await files.getByRole('button', { name: 'Save to Drive' }).click();
+  await expect(files.locator('#file-to')).toContainText('Nobody knows whether Cover v4.zip is in your drive already.', { timeout: 15_000 });
+  expect(one.deft.files).toHaveLength(1);
+  // It stays so, also after the page is loaded anew, and nothing goes by itself.
+  await page.reload();
+  await open(page, 'Proof of the cover');
+  const notice = page.locator('.unsure');
+  await expect(notice).toContainText('Nobody knows whether “Cover v4.zip” was saved in Deft. Look in your drive. If it is missing, save it once more.');
+  await noFindings(page);
+  expect(one.deft.files).toHaveLength(1);
+  one.deft.files.length = 0;
+  await notice.getByRole('button', { name: 'Save it once more' }).click();
+  await expect(toasts(page)).toContainText('Saved in Deft.');
+  await expect(notice).toHaveCount(0);
+  expect(one.deft.files).toHaveLength(1);
+  await leave(page);
+});
+
 test('an event keeps what was typed while Deft is asked, and stands in the person’s own calendar', async ({ page, world, quiet }) => {
   const { one, url } = world, card = page.getByRole('dialog', { name: 'New event' });
   quiet(page);
