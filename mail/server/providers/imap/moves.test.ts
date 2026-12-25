@@ -5,6 +5,7 @@ import { ImapProvider } from './provider.ts';
 import { fakeImap, type FakeImap, type Heard, type Letter } from './test/fake-imap.ts';
 import { mime } from './test/other.ts';
 import { HOST, testNet } from './test/rig.ts';
+import { Moves } from './write.ts';
 
 const never = new AbortController().signal, MINUTE = 60_000;
 let server: FakeImap, provider: ImapProvider;
@@ -76,6 +77,59 @@ describe('copies that go again', () => {
     server.script = null;
     await provider.changes(state, never);
     expect(words('Work')).toEqual(['a']);
+  });
+});
+
+describe('what is not sure', () => {
+  it('two mails that say the very same are both there after the line broke while the copy of the one that must stay went again', async () => {
+    await plain(['MOVE']);
+    const [a, b] = [letter('same', 'one'), letter('same', 'one')] as [Letter, Letter], refs = [a, b].map((one) => ref('INBOX', one)), stays = String(server.uid('INBOX', b));
+    let open = '', cuts = 0;
+    server.script = ({ name, line, words: said, tag, say, cut }) => {
+      if (/^(SELECT|EXAMINE)$/.test(name)) open = line;
+      if (name === 'UID STORE' && open.includes('INBOX') && String(said[0]) !== String(server.uid('INBOX', a)) && !cuts) { say(`${tag} NO [NOPERM] Permission denied`); return true; }
+      if (name !== 'UID EXPUNGE' || !open.includes('Work') || cuts++) return false;
+      for (const one of [...server.folders.get('Work')!.uids.values()].filter((one) => one.flags.has('\\Deleted'))) takeAway(one);
+      cut();
+      return true;
+    };
+    expect((await work(refs)).map((one) => one.ok)).toEqual([true, true]);
+    expect([stays, cuts > 0, words('INBOX'), words('Work')]).toEqual(['2', true, [], ['one', 'one']]);
+  });
+  it('a mail that the server copies late, after it was told twice and a copy went again, is found when it is asked for once more', async () => {
+    await plain(['MOVE']);
+    const a = letter('a', 'a'), old = ref('INBOX', a);
+    let open = '', copies = 0, no = true;
+    server.script = ({ name, line, tag, say, cut }) => {
+      if (/^(SELECT|EXAMINE)$/.test(name)) open = line;
+      if (name === 'UID COPY' && !copies++) { cut(); return true; }
+      if (name !== 'UID STORE' || !open.includes('INBOX') || !no) return false;
+      say(`${tag} NO [NOPERM] Permission denied`);
+      return true;
+    };
+    expect(await work([old])).toMatchObject([{ ok: false }]);
+    expect([copies > 1, words('INBOX'), words('Work')]).toEqual([true, ['a'], []]);
+    copyTo('Work', a);
+    no = false;
+    expect(await work([old])).toMatchObject([{ ok: true }]);
+    const { state } = await provider.changes(null, never);
+    await provider.changes(state, never);
+    expect([words('INBOX'), words('Work')]).toEqual([[], ['a']]);
+  });
+  it('no second copy goes while a mail of which the server did not say what it is comes to the same folder, or has come there since somebody looked', () => {
+    const moves = new Moves(), mark = { path: 'Work', validity: '7', from: 1, print: '<a>|5|9', looks: { id: '<a>', at: 5, size: 9 } }, unknown = { ...mark, print: '', looks: { id: undefined, at: 0, size: undefined } };
+    for (let i = 0; i < 2; i++) moves.begin('1:1:INBOX', mark);
+    moves.done('1:1:INBOX', '7:1:Work');
+    const seen = moves.late();
+    expect(seen).toHaveLength(1);
+    // One without a Message-ID is another mail for sure, and so is one that goes elsewhere.
+    moves.begin('1:2:INBOX', { ...unknown, looks: { ...unknown.looks, id: null } });
+    moves.begin('1:3:INBOX', { ...unknown, path: 'Archive' });
+    expect(moves.late()).toEqual(seen);
+    moves.begin('8:1:Archive', unknown);
+    expect(moves.late()).toEqual([]);
+    moves.done('8:1:Archive', '7:2:Work');
+    expect([moves.late().length, moves.late().includes(seen[0]!)]).toEqual([1, false]);
   });
 });
 
@@ -209,6 +263,14 @@ describe.each([['UID MOVE', []], ['UID COPY', ['MOVE']]] as const)('a line that 
     cutOnce(() => { copyTo('Work', a); if (command === 'UID MOVE') takeAway(a); server.sick = null; });
     expect((await work(refs))[1]).toMatchObject({ ok: true });
     expect([words('INBOX'), [...new Set(words('Work'))]]).toEqual([[], ['one', 'two']]);
+  });
+  it('has both of two mails that say the very same, also when the server could not say what the first one is', async () => {
+    await plain([...less]);
+    const [a, b] = [letter('same', 'one'), letter('same', 'one')] as [Letter, Letter], refs = [a, b].map((one) => ref('INBOX', one));
+    server.sick = (one, what) => (one === a && /HEADER/.test(what) ? 'no' : null);
+    cutOnce(() => { copyTo('Work', a); takeAway(a); server.sick = null; });
+    expect((await work(refs))[1]).toMatchObject({ ok: true });
+    expect([words('INBOX'), words('Work')]).toEqual([[], ['one', 'one']]);
   });
   it('never takes the new folder for the old one, also when both have the same number and the old one was made anew', async () => {
     await plain([...less]);
