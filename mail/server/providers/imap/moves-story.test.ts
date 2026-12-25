@@ -1,5 +1,5 @@
 /**
- * Moves in every order of what can go wrong: a no, a no to one of them for good, a line that breaks before the server did it, after it, or in the middle, a long pause, words that can not be read for a while.
+ * Moves in every order of what can go wrong: a no, a no to one of them for good, a line that breaks before the server did it, after it, or in the middle, a long pause, words or a head that can not be read for a while.
  * None is ever lost, also when mails are alike in all but their words, or in their words too. Those that can be told apart are not there twice either, unless more than two things go wrong in one move, or a server takes longer than
  * ten minutes. Of those that are alike in their Message-ID, their time and their size one can be there once more than before: rather that than a guess that takes one away.
  */
@@ -26,8 +26,8 @@ async function round(seed: number, less: readonly string[]): Promise<{ lost: str
     const letters = words.map((text, i) => server.add(mime(apart ? `mail-${i}` : i === 3 ? 'other' : 'same', { body: text }), { labels: ['\\Inbox'], at }));
     let refs = letters.map((letter) => `${server.folders.get('INBOX')!.validity}:${server.uid('INBOX', letter)}:INBOX`), open = 'INBOX', faults = 1 + below(5), late = false;
     /** The number of a mail that the server does not let go, or does not take, whatever it is told. */
-    const stuck = chance(0.35) ? 1 + below(words.length) : 0, turned = chance(0.5), sick = chance(0.3) ? one(letters) : null;
-    server.sick = (letter, what) => (faults && letter === sick && /BODY\.PEEK\[\]/.test(what) ? 'no' : null);
+    const stuck = chance(0.35) ? 1 + below(words.length) : 0, turned = chance(0.5), sick = chance(0.4) ? one(letters) : null, /** Its words, or what it is. */ part = one([/BODY\.PEEK\[\]/, /HEADER/]);
+    server.sick = (letter, what) => (faults && letter === sick && part.test(what) ? 'no' : null);
     const many = faults + Number(stuck > 0) + Number(sick !== null) > 2, has = (range: string, uid: number) => range.split(',').some((part) => { const [from, to = from] = part.split(':').map(Number); return uid >= from! && uid <= to!; });
     const away = (letter: Letter) => { server.letters.splice(server.letters.indexOf(letter), 1); server.relabel(letter, () => {}); };
     /** What the server does although nobody hears its answer: all of it, or only for some. */

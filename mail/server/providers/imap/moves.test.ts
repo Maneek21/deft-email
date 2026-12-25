@@ -129,7 +129,7 @@ describe('what is not sure', () => {
     moves.begin('8:1:Archive', unknown);
     expect(moves.late()).toEqual([]);
     moves.done('8:1:Archive', '7:2:Work');
-    expect([moves.late().length, moves.late().includes(seen[0]!)]).toEqual([1, false]);
+    expect([moves.late(), [...moves.places([mark])]]).toEqual([seen, ['7:1:Work', '7:2:Work']]);
   });
 });
 
@@ -341,6 +341,31 @@ describe.each([['UID MOVE', []], ['UID COPY', ['MOVE']]] as const)('a line that 
     copyTo('Work', a);
     await provider.changes(null, never);
     expect(words('Work')).toEqual(['a', 'b']);
+  });
+  it.each([['its Message-ID', /HEADER/], ['its time', /INTERNALDATE/], ['its size', /SIZE/]])('has both of two mails that say the very same when the server does not say %s of the one that it moves', async (_, part) => {
+    await plain([...less]);
+    const [a, b] = [letter('same', 'one'), letter('same', 'one')] as [Letter, Letter], refs = [a, b].map((one) => ref('INBOX', one)), first = String(server.uid('INBOX', a));
+    server.sick = (one, what) => (one === b && part.test(what) ? 'no' : null);
+    let no = true;
+    // The line breaks once before anything is done. So the server was told more than once, and the first one is looked for when it is asked for again.
+    cutOnce(() => {}, ({ name, words: said, tag, say }) => { if (name !== command || !no || String(said[0]) === String(Number(first) + 1)) return false; say(`${tag} NO [CANNOT] no`); return true; });
+    expect((await work(refs)).map((one) => one.ok)).toEqual([false, true]);
+    server.sick = null; no = false;
+    expect((await work(refs.slice(0, 1))).map((one) => one.ok)).toEqual([true]);
+    const { state } = await provider.changes(null, never);
+    await provider.changes(state, never);
+    expect([words('INBOX'), words('Work')]).toEqual([[], ['one', 'one']]);
+  });
+  it.each([['later', false], ['in the same breath', true]])('does not take a mail that says the very same for a second copy, when the server could not say what it is and it goes there %s', async (_, together) => {
+    await plain([...less]);
+    const [b, a] = [letter('same', 'one'), letter('same', 'one')] as [Letter, Letter], [of, to] = [a, b].map((one) => ref('INBOX', one)) as [string, string];
+    server.sick = (one, what) => (one === b && /HEADER/.test(what) ? 'no' : null);
+    cutOnce(() => {});
+    if (together) await work([to, of]); else { await work([of]); await work([to]); }
+    server.sick = null;
+    const { state } = await provider.changes(null, never);
+    await provider.changes(state, never);
+    expect([words('INBOX'), words('Work')]).toEqual([[], ['one', 'one']]);
   });
   it('leaves the second copy when nobody can find the first one any more: it is the only one then', async () => {
     const { a, old } = await late();

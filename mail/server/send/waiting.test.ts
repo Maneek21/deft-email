@@ -211,8 +211,9 @@ test('a mail whose copy lies in another mailbox that is signed out waits until s
   expect(other.box.went).toHaveLength(1);
   // Signed in again it is seen that the first one has gone already.
   it.box.behaviour.signedOut = false;
-  it.one.clock.ahead += 6 * 60_000;
   it.one.deps.inside.emit('mailbox', it.mailbox);
+  await until(() => it.one.store.mailbox(it.mailbox)!.health.state === 'live', 'it is not signed in again');
+  it.one.clock.ahead += 6 * 60_000;
   it.one.deps.inside.emit('outgoing', other.id);
   await it.state(outs[0].id, 'on-hold');
   expect(other.box.went).toHaveLength(1);
