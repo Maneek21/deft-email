@@ -2,7 +2,7 @@
 import { closeSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { afterEach, describe, expect, test } from 'vitest';
 import type { FakeOptions } from '../providers/fake/index.ts';
-import type { MailProvider } from '../providers/provider.ts';
+import type { MailProvider, RemoteChange } from '../providers/provider.ts';
 import { rig, until, type Rig } from '../../test/help/server.ts';
 import { PAUSE } from './keep.ts';
 
@@ -57,7 +57,12 @@ describe.each(['labels', 'folders'] as const)('a mailbox with %s', (style) => {
     let both = false;
     bend(it, (real) => ({ changes: async (state, signal) => {
       const next = await real.changes(state, signal);
-      return both ? { ...next, changes: next.changes.flatMap((change) => (change.is === 'new' ? [change, { is: 'gone' as const, ref: change.message.ref }, change] : [change])) } : next;
+      return both ? { ...next, changes: next.changes.flatMap((change): RemoteChange[] => {
+        if (change.is !== 'new') return [change];
+        const { ref, place, labels, unread, starred } = change.message;
+        return [change, { is: 'changed', ref, place, labels, unread: !unread, starred: !starred }, { is: 'gone', ref }, change,
+          { is: 'new', message: { ...change.message, ref: `${ref}-passed` } }, { is: 'gone', ref: `${ref}-passed` }];
+      }) } : next;
     } }));
     it.box.deliver({ subject: 'Known' });
     await one.live(it.id);
