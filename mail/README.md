@@ -11,9 +11,9 @@ Read and answer your own mail next to your work in Deft. Email runs on your own 
 
 ## Start it for the first time
 
-1. **Get Node.js.** Open [nodejs.org/en/download](https://nodejs.org/en/download), choose the version marked LTS and the installer for your computer, and press Next until it is done. *Nothing new opens. That is right.*
+1. **Get Node.js.** Open [nodejs.org/en/download](https://nodejs.org/en/download), choose the version marked LTS and the installer for your computer, and press Next until it is done. *Nothing new opens. That is right.* If you have Node.js 22, 24 or 26 already, the newest of its kind is good.
 2. **Get Email.** On the [page of Email](https://github.com/Maneek21/deft-email) press the green button **Code**, then **Download ZIP**. Unpack the file: on Windows right-click it and choose **Extract All**, on a Mac double-click it. *You see a folder whose name begins with `deft-email`.* Put it where it can stay, for example into Documents.
-3. **Start it.** Open the folder, then the folder `mail` in it.
+3. **Start it.** Open the folder, then the folder `mail` in it. On Windows there is often a second folder with the same name inside the first: open that one too, and `mail` is there.
    - Windows: double-click **Start Email**. If Windows warns about a file from the internet, press **More info**, then **Run anyway**.
    - Mac: open the program **Terminal**, type `sh` and a space, pull the file `start.sh` into that window, and press Enter.
    - Linux: the same as on a Mac, or `sh start.sh` in that folder.
@@ -22,7 +22,7 @@ Read and answer your own mail next to your work in Deft. Email runs on your own 
 4. **Say where your Deft is.** *Your browser asks for the address.* Type the one you see at the top when Deft is open, for example `team.example`, and press Continue.
 5. **Sign in.** *Your browser goes on to Email by itself.* Press **Sign in with Deft**, and allow it in Deft.
 6. **Connect your mailbox.** *Email asks for your email address.* Type it, press Continue, and follow the steps it shows. They are also here, below. *Your newest mail is there in seconds, the older mail follows.*
-7. **Keep your key.** *A page about your key opens, once.* Press **Save a copy of the key** and put the copy on a USB stick or into your password manager.
+7. **Keep your key.** *A page about your key opens.* Press **Save a copy of the key**. *The page says where the copy lies.* Move it to a USB stick or into your password manager, then press **Go to my mail**.
 
 Next time only step 3 is left, and it takes seconds. If you start Email twice, the second time only opens its page.
 
@@ -54,24 +54,26 @@ The window you started stays open while you use Email. It takes one letter at a 
 
 | Type | What happens |
 | --- | --- |
-| `o` | The page opens again. |
+| `o` | The page opens again. When Email did not start, it is tried again. |
 | `q` | Email stops. Closing the window does the same. A mail that is just leaving is finished first, everything else waits for the next start. |
-| `s` | You choose whether Email starts with your computer. |
-| `u` | Email fetches the new version and starts it. Your data is copied before. If the new version does not start, the one before goes on. |
+| `s` | You choose whether Email starts with your computer. On a Mac and on Linux it has no window then. Start it as in step 3 when you want one. |
+| `u` | Email fetches the new version and starts it. Your data is copied before. If the new version does not start, the one before goes on. If it ends again and again, the window asks what to do. |
 | `d` | You go to another Deft. Email first says what happens to what you have here, and asks. |
 
 New mail comes only while Email runs, and a mail you planned for later goes out only then. After your computer has slept, new mail is there within a minute.
 
 ## Your key
 
-What Email keeps on your computer is locked, and one small file opens it: your key. Without it nobody can open your data or a backup, and nobody can make a new one for you. Whoever has it and your data can read everything. So keep a copy, but not beside the backup. Type `k` to see where the key lies.
+What Email keeps on your computer is locked, and one small file opens it: your key. Without it nobody can open your data or a backup, and nobody can make a new one for you. Whoever has it and your data can read everything. So keep a copy, but not beside the backup. Type `k` to see where the key lies, and to get a copy of it.
 
 ## Backup
 
 Email makes a backup every five minutes. Fetched mail is not in it, because it is still at your provider. Everything else is: drafts with their files, notes, snoozes, links to Deft, mail that waits, and your mailboxes.
 
-- **Put it on another disk.** Connect the disk, type `b`, then the place of the disk, for example `E:\`. *Email says where the backup lies now and when the newest was made.*
-- **Bring it back on a new computer.** Do steps 1 to 3 from above. When the browser asks for your Deft, go to the window instead and type `r`. Connect the disk, pull its folder into the window, press Enter, and do the same with the copy of your key. *Email says that your mail is back.* Sign in again. Mail that was waiting is not sent by itself, because it may have gone out already: you decide.
+- **Put it on another disk.** Connect the disk, type `b`, then the place of the disk, for example `E:\`. *Email says where the backup lies now and when the newest was made.* Two computers can use the same disk.
+- **Bring it back on a new computer.** Do steps 1 to 3 from above. When the browser asks for your Deft, go to the window instead and type `r`. Connect the disk, pull its folder into the window, press Enter, and say yes. Do the same with the copy of your key. *Email says that your mail is back, and its page opens.* Sign in again. Mail that was waiting is not sent by itself, because it may have gone out already: you decide.
+
+What you had on a computer before you bring a backup back is kept there. The window says in which folder.
 
 ## Take it away again
 
@@ -79,12 +81,16 @@ Type `x` in the window. You choose: everything goes, or only the program, and yo
 
 ## When something does not work
 
-- **Nothing opens in the browser:** the address stands in the window. Copy it into your browser.
-- **It says that a part could not be fetched:** connect to the internet and start it again. Some company networks and virus scanners stand in between. Then ask whoever looks after your computer.
+The window stays open and says what is wrong and which letter helps. If your computer went off in the middle of something, start Email again: it finishes that, or puts everything back, and says which.
+
+- **Nothing opens in the browser:** type `o`. The address stands in the window too. Copy it into your browser.
+- **A page says that it was opened already:** its address works only once, so that nobody else on your computer can use it. Type `o`.
+- **It says that a part could not be fetched:** connect to the internet and type `o`. Some company networks and virus scanners stand in between. Then ask whoever looks after your computer.
 - **Windows does not let the file run and shows no "Run anyway":** right-click the ZIP file, choose Properties, tick **Unblock**, press OK, and unpack it again.
 - **The path is too long:** put the folder into Documents.
 - **Your mail provider does not take the password:** make a new app password, and copy it once more.
-- **The window says that your key is missing:** put your copy where it says, under the name it says.
+- **The window says that your key is missing:** pull your copy of it into the window and press Enter.
+- **You have to sign in again, and the address is another one:** another program uses the one Email had. Email takes it again as soon as it can.
 - **Anything else:** close the window and start again. If that does not help, [tell us](https://github.com/Maneek21/deft-email/issues) what the window said. It also names a file with more. Nothing you wrote stands in it, but look before you send it.
 
 ## What it does not do yet

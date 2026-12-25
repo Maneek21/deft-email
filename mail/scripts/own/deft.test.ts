@@ -1,33 +1,49 @@
 import { createServer, type RequestListener, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, describe, expect, test } from 'vitest';
+import tls from 'node:tls';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { SCOPES } from '../../server/auth/deft.ts';
 import { startFakeDeft, type FakeDeft } from '../../test/fake-deft/index.ts';
 import { clean, look, NEEDED } from './deft.ts';
+import { Ending } from './places.ts';
 
 const open: (Server | FakeDeft)[] = [];
-afterEach(async () => { for (const one of open.splice(0)) if ('stop' in one) await one.stop(); else { one.close(); one.closeAllConnections(); } });
-const site = async (answer: (path: string, say: (status: number, body: unknown, headers?: Record<string, string>) => void) => void) => {
+afterEach(async () => { vi.unstubAllGlobals(); for (const one of open.splice(0)) if ('stop' in one) await one.stop(); else { one.close(); one.closeAllConnections(); } });
+type Say = (status: number, body: unknown, headers?: Record<string, string>) => void;
+const site = async (answer: (path: string, say: Say) => void) => {
   const listener: RequestListener = (from, to) => answer(from.url!, (status, body, headers = {}) => to.writeHead(status, { 'Content-Type': typeof body === 'string' ? 'text/html' : 'application/json', ...headers }).end(typeof body === 'string' ? body : JSON.stringify(body)));
   const server = createServer(listener);
   await new Promise<void>((done) => { server.listen(0, '127.0.0.1', done); });
   open.push(server);
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 };
+const ABOUT = '/.well-known/oauth-authorization-server';
+const about = (url: string, more: object = {}) => ({ issuer: url, authorization_endpoint: `${url}/oauth/authorize`, token_endpoint: `${url}/oauth/token`, registration_endpoint: `${url}/oauth/register`, scopes_supported: NEEDED, ...more });
 /** What a Deft answers at the places that are looked at. */
-const answers = (url: () => string, more: Record<string, [number, unknown]> = {}) => (path: string, say: (status: number, body: unknown) => void) => {
+const answers = (url: () => string, more: Record<string, [number, unknown]> = {}) => (path: string, say: Say) => {
   const all: Record<string, [number, unknown]> = {
-    '/.well-known/oauth-authorization-server': [200, { issuer: url(), authorization_endpoint: `${url()}/oauth/authorize`, registration_endpoint: `${url()}/oauth/register`, scopes_supported: NEEDED }],
-    '/oauth/register': [400, { error: 'invalid_client_metadata' }], '/api/mcp/v1/ping': [401, { error: { code: 'unauthorized' } }], '/health': [200, { status: 'ok', release: '1.4.0' }], ...more,
+    [ABOUT]: [200, about(url())], '/oauth/register': [400, { error: 'invalid_client_metadata' }], '/api/mcp/v1/ping': [401, { error: { code: 'unauthorized' } }], '/health': [200, { status: 'ok', release: '1.4.0' }], ...more,
   };
   say(...(all[path] ?? [404, 'Not here']));
 };
+/** The internet, made up: each name with what it answers. Everything that was asked is written down. */
+const internet = (sites: Record<string, (path: string, say: Say) => void>) => {
+  const asked: string[] = [];
+  vi.stubGlobal('fetch', async (address: string) => {
+    const { origin, pathname } = new URL(address);
+    asked.push(address);
+    if (!sites[origin]) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } });
+    return new Promise<Response>((done) => sites[origin]!(pathname, (status, body, headers) => done(new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers }))));
+  });
+  return asked;
+};
+const no = async (address: string) => { const it = await look(address); if (it.ok) throw new Error(`it was taken: ${JSON.stringify(it)}`); return it.text; };
 
 test('an address is taken as somebody types or copies it', () => {
   for (const [typed, is] of [
     ['team.example', 'https://team.example'], [' https://team.example/inbox?tab=2#top ', 'https://team.example'], ['http://team.example', 'http://team.example'], ['Team.Example/', 'https://team.example'], ['team.example:8443/x', 'https://team.example:8443'],
     ['localhost:3000', 'http://localhost:3000'], ['http://127.0.0.1:3000/x', 'http://127.0.0.1:3000'], ['grüße.example', 'https://xn--gre-6ka8l.example'], ['<https://team.example>', 'https://team.example'],
-    ['', null], ['team', null], ['my team', null], ['maya@team.example', null], ['ftp://team.example', null], ['javascript:alert(1)', null],
+    ['', null], ['team', null], ['my team', null], ['maya@team.example', null], ['ftp://team.example', null], ['javascript:alert(1)', null], ['file:///etc/passwd', null], ['..', null], ['https://..', null], ['https://a..example', null],
   ] as const) expect([typed, clean(typed)]).toEqual([typed, is]);
 });
 test('every permission the server asks for is looked for', () => { expect([...NEEDED].sort()).toEqual([...new Set(Object.values(SCOPES).flat())].sort()); });
@@ -40,23 +56,14 @@ describe('is there a Deft', () => {
     expect(deft.grants).toEqual([]);
   });
   test('one that says all about itself is taken', async () => { const url: string = await site(answers(() => url)); expect(await look(url)).toEqual({ ok: true, deft: url, api: url }); });
-  test('one that goes by another address is taken at that one, and one that sends us on is followed', async () => {
-    const real: string = await site(answers(() => real)), alias = await site(answers(() => real)), sends = await site((_, say) => say(301, '', { Location: `${real}/x` }));
-    expect(await look(alias)).toEqual({ ok: true, deft: real, api: real });
-    expect(await look(sends)).toEqual({ ok: true, deft: real, api: real });
-  });
-  test('one whose API has another address is taken with both', async () => {
-    const api: string = await site(answers(() => api, { '/.well-known/oauth-authorization-server': [200, { get issuer() { return api; }, authorization_endpoint: 'http://localhost:3000/oauth/authorize' }] }));
-    expect(await look(api)).toEqual({ ok: true, deft: 'http://localhost:3000', api });
-  });
   test('sites that send us round in a circle are left', async () => {
     const one: string = await site((_, say) => say(302, '', { Location: other })), other: string = await site((_, say) => say(302, '', { Location: one }));
     expect(await look(one)).toMatchObject({ ok: false, text: expect.stringContaining('is not Deft') });
   });
-  const no = async (address: string) => { const it = await look(address); if (it.ok) throw new Error('it was taken'); return it.text; };
   test('nobody there: the words say so', async () => {
     expect(await no('http://127.0.0.1:1')).toContain('127.0.0.1:1 does not answer');
-    expect(await no('no-such-place.invalid')).toContain('There is no no-such-place.invalid, or this computer is not on the internet');
+    internet({});
+    expect(await no('no-such-place.example')).toContain('There is no no-such-place.example, or this computer is not on the internet');
   });
   test('something else there: the words say so', async () => { expect(await no(await site((_, say) => say(200, '<h1>A shop</h1>')))).toContain('is not Deft'); });
   test('a Deft that is too old: the words name what is missing', async () => {
@@ -64,9 +71,76 @@ describe('is there a Deft', () => {
     expect(await no(old)).toMatch(/\(1\.4\.0\) is too old for Email\. It does not have: a way for apps to sign in; a way for apps to read and make tasks and pages\. Ask whoever runs it to update it\./);
     const less: string = await site(answers(() => less, { '/api/mcp/v1/ping': [404, {}] }));
     expect(await no(less)).toContain('It does not have: a way for apps to read and make tasks and pages.');
-    const fewer: string = await site(answers(() => fewer, { '/.well-known/oauth-authorization-server': [200, { scopes_supported: NEEDED.filter((one) => one !== 'write:calendar') }] }));
+    const fewer: string = await site(answers(() => fewer, { [ABOUT]: [200, { scopes_supported: NEEDED.filter((one) => one !== 'write:calendar') }] }));
     expect(await no(fewer)).toContain('It does not have: the permission for write calendar.');
   });
   test('a Deft that is being repaired is not called old', async () => { const url: string = await site(answers(() => url, { '/oauth/register': [503, {}] })); expect(await no(url)).toContain('busy or being repaired'); });
   test('no sign-in over an open line', async () => { expect(await no('http://team.example')).toBe('Email signs in only over a secure connection. Try it with https://team.example.'); });
+  test('the look ends when Email ends', async () => {
+    const slow = await site(() => {}), end = new AbortController();
+    setTimeout(() => end.abort(), 100);
+    await expect(look(slow, end.signal)).rejects.toThrow(Ending);
+  });
+});
+
+describe('what an answer says about another address is not believed', () => {
+  const REAL = 'https://real.example', WWW = 'https://www.team.example', TEAM = 'https://team.example', EVIL = 'https://evil.example';
+  test('one that goes by another address is taken at that one, when that one says so itself. Being sent on is counted apart', async () => {
+    const asked = internet({ [WWW]: (_, say) => say(301, '', { Location: `${TEAM}/x` }), [TEAM]: answers(() => REAL), [REAL]: answers(() => REAL) });
+    expect(await look('www.team.example')).toEqual({ ok: true, deft: REAL, api: REAL });
+    expect(asked.filter((one) => one.endsWith('/oauth/register'))).toEqual([`${REAL}/oauth/register`]);
+  });
+  test('one that names a third one again is not followed a second time', async () => {
+    internet({ [TEAM]: answers(() => REAL), [REAL]: answers(() => EVIL), [EVIL]: answers(() => EVIL) });
+    expect(await no('team.example')).toBe(`For whoever runs this Deft: at ${TEAM} it says that its address is ${REAL}, and Email can sign in only when a Deft gives the address it is opened with.`);
+  });
+  test('one that gives itself out right and sends people to sign in elsewhere, or the other way round, is not taken', async () => {
+    for (const more of [{ authorization_endpoint: `${EVIL}/oauth/authorize` }, { issuer: EVIL }, { token_endpoint: `${EVIL}/token` }, { registration_endpoint: `${EVIL}/register` }]) {
+      internet({ [TEAM]: answers(() => TEAM, { [ABOUT]: [200, about(TEAM, more)] }), [EVIL]: answers(() => EVIL) });
+      expect(await no('team.example')).toContain(`it says that its address is ${EVIL}`);
+    }
+  });
+  test('an address on the internet leads neither to this computer nor to an open line', async () => {
+    for (const to of ['http://localhost:3000', 'http://127.0.0.1:3000', 'http://[::1]:3000', 'https://localhost', 'https://x.localhost', 'https://127.0.0.2', 'http://other.example']) {
+      const asked = internet({ [TEAM]: answers(() => to), [new URL(to).origin]: answers(() => to) });
+      expect(await no('team.example')).toContain('For whoever runs this Deft');
+      const sent = internet({ [TEAM]: (_, say) => say(302, '', { Location: `${to}/x` }), [new URL(to).origin]: answers(() => to) });
+      expect(await no('team.example')).toContain('Email does not go there from an address on the internet');
+      for (const one of [...asked, ...sent]) expect(one.startsWith(TEAM)).toBe(true);
+    }
+  });
+  test('what is no address of the web is none', async () => {
+    for (const odd of ['javascript:alert(1)', 'file:///etc/passwd', 'data:text/html,x', 'nothing', 7, null]) {
+      internet({ [TEAM]: answers(() => TEAM, { [ABOUT]: [200, about(TEAM, { authorization_endpoint: odd })] }) });
+      expect(await no('team.example')).toContain('it says that its address is one that is none');
+    }
+    internet({ [TEAM]: (_, say) => say(302, '', { Location: 'javascript:alert(1)' }) });
+    expect(await no('team.example')).toContain('is not Deft');
+  });
+  test('two addresses are taken only on a developer\'s machine, when both name the same pair', async () => {
+    const pages: string = await site((path, say) => (path === ABOUT ? say(200, about(api, { authorization_endpoint: `${pages}/oauth/authorize` })) : say(404, ''))), api: string = await site(answers(() => api, { get [ABOUT](): [number, unknown] { return [200, about(api, { authorization_endpoint: `${pages}/oauth/authorize` })]; } }));
+    for (const typed of [pages, api]) expect(await look(typed)).toEqual({ ok: true, deft: pages, api });
+    // The other one knows nothing of it.
+    const alone: string = await site(answers(() => alone, { get [ABOUT](): [number, unknown] { return [200, about(alone, { authorization_endpoint: 'http://127.0.0.1:1/oauth/authorize' })]; } }));
+    expect(await no(alone)).toMatch(/does not answer|For whoever runs this Deft/);
+    const other: string = await site(answers(() => other)), half: string = await site(answers(() => half, { get [ABOUT](): [number, unknown] { return [200, about(half, { authorization_endpoint: `${other}/oauth/authorize` })]; } }));
+    expect(await no(half)).toContain('For whoever runs this Deft');
+  });
+  test('no more than 64 KB of an answer is read', async () => {
+    let sent = 0;
+    const server = createServer((_, to) => { to.writeHead(200, { 'Content-Type': 'application/json' }); const more = () => { while (!to.destroyed && sent < 50_000_000) { sent += 65_536; if (!to.write(' '.repeat(65_536))) return void to.once('drain', more); } to.end('{}'); }; more(); });
+    await new Promise<void>((done) => { server.listen(0, '127.0.0.1', done); });
+    open.push(server);
+    expect(await no(`http://127.0.0.1:${(server.address() as AddressInfo).port}`)).toContain('is not Deft');
+    expect(sent).toBeLessThan(20_000_000);
+  });
+});
+test('a Node that cannot take what this computer trusts starts all the same', async () => {
+  const real = tls.setDefaultCACertificates;
+  vi.resetModules();
+  try {
+    Object.assign(tls, { setDefaultCACertificates: undefined });
+    const { trustThisComputer } = await import('./deft.ts');
+    expect(() => trustThisComputer()).not.toThrow();
+  } finally { Object.assign(tls, { setDefaultCACertificates: real }); }
 });

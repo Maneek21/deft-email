@@ -44,7 +44,8 @@ jobs:
       - name: Install exactly what is in the lock file
         run: npm ci --no-audit --no-fund
       - run: npm run check
-      - run: npm test
+      # The start on one's own computer has jobs of its own, below.
+      - run: npx vitest run
       - run: npm run build
       - name: Start the built server, sign in and ask who it is
         run: node scripts/try-build.ts
@@ -138,27 +139,31 @@ jobs:
         run: node scripts/try-build.ts
       - name: Start npm run dev, sign in and see the made-up mail
         run: node scripts/try-dev.ts
-  own-computer:
-    name: own computer (${{ matrix.on }})
+  # The parts of the start, with changes that are cut off before every single step.
+  own-parts:
+    name: own computer, its parts (${{ matrix.on }}, Node ${{ matrix.node }})
     needs: changes
     if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
-        on: [ubuntu-latest, macos-latest, windows-latest]
+        include:
+          - { on: ubuntu-latest, node: 26 }
+          - { on: macos-latest, node: 26 }
+          - { on: windows-latest, node: 26 }
+          - { on: ubuntu-latest, node: 22 }
     runs-on: ${{ matrix.on }}
     timeout-minutes: 15
-    env:
-      FOLDER: é ू my program (1) & co, sorted by year, by month and by the person who sent it
     concurrency:
-      group: mail-own-${{ matrix.on }}-${{ github.ref }}
+      group: mail-parts-${{ matrix.on }}-${{ matrix.node }}-${{ github.ref }}
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
-          node-version: 22.23.2
-      - name: Install exactly what is in the lock file, for the made-up Deft and mail server of the tests
+          node-version: ${{ matrix.node }}
+          check-latest: true
+      - name: Install exactly what is in the lock file
         run: npm ci --no-audit --no-fund
       # On Windows the usual place for passing files is on the slow disk of the machine.
       - name: Test the parts of the start
@@ -166,10 +171,39 @@ jobs:
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
+  # The guide sends people to the Node marked LTS, which is 26 now. 24 and 22 are in use too.
+  own-computer:
+    name: own computer (${{ matrix.on }}, Node ${{ matrix.node }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { on: ubuntu-latest, node: 26 }
+          - { on: macos-latest, node: 26 }
+          - { on: windows-latest, node: 26 }
+          - { on: windows-latest, node: 24 }
+          - { on: ubuntu-latest, node: 22 }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 15
+    env:
+      FOLDER: é ू my program (1) & co, sorted by year, by month and by the person who sent it
+    concurrency:
+      group: mail-own-${{ matrix.on }}-${{ matrix.node }}-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: ${{ matrix.node }}
+          check-latest: true
+      - name: Install exactly what is in the lock file, for the made-up Deft and mail server of the tests
+        run: npm ci --no-audit --no-fund
       - name: A clean clone, in a folder with a long name of spaces and other letters
         shell: bash
         run: git clone -q .. "$RUNNER_TEMP/$FOLDER"
-      - name: Start it with the one command, read mail, stop, back up, move to a new computer, update, go back, remove
+      - name: Start it as the guide says, read mail, stop, back up, bring it back on a new computer, update, go back, mend, remove
         shell: bash
         run: node scripts/try-own.ts "$RUNNER_TEMP/$FOLDER/mail"
         env:

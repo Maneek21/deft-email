@@ -19,29 +19,42 @@ export function wrap(text: string, indent = '  '): string {
 
 /** Ends Email wherever it is typed, also in the middle of a question. */
 export const QUIT = /^(q|quit|stop|exit)$/i;
+const PROMPT = '  > ';
 export class Window {
   readonly #out: Writable; readonly #lines: Interface;
   /** Whoever waits for an answer gets the next line. The others are commands. */
   #asked: ((line: string | null) => void) | null = null;
-  #over = false;
+  #closed = false; #ended = false;
   onLine: (line: string) => void = () => {};
+  /** Nobody can type here any more. */
+  onOver: () => void = () => {};
   constructor(input: Readable = process.stdin, out: Writable = process.stdout) {
     this.#out = out;
     // The window may be gone while something is still said.
     out.on('error', () => {});
     this.#lines = createInterface({ input, terminal: false });
     this.#lines.on('line', (line) => { const one = this.#asked; this.#asked = null; const quit = QUIT.test(line.trim()); if (one) one(quit ? null : line.trim()); if (!one || quit) this.onLine(line.trim()); });
-    this.#lines.on('close', () => { this.#over = true; this.#asked?.(null); });
+    this.#lines.on('close', () => { this.#closed = true; this.end(); this.onOver(); });
   }
-  say(text = ''): void { this.#out.write(`${wrap(text)}\n`); }
-  /** Null when nobody can answer. */
+  /** Nobody can type here. */
+  get over(): boolean { return this.#closed || this.#ended; }
+  /** What is said while a question stands comes before the place for the answer. */
+  say(text = ''): void { this.#out.write(`${this.#asked ? '\n' : ''}${wrap(text)}\n${this.#asked ? PROMPT : ''}`); }
+  /** Null when nobody answers. */
   ask(text: string): Promise<string | null> {
     this.say(text);
-    if (this.#over) return Promise.resolve(null);
-    this.#out.write('  > ');
+    if (this.over) return Promise.resolve(null);
+    this.#out.write(PROMPT);
     return new Promise((done) => { this.#asked = done; });
   }
-  async yes(text: string): Promise<boolean> { return /^y(es)?$/i.test(await this.ask(`${text} (yes or no)`) ?? ''); }
+  /** Null: neither a yes nor a no came. */
+  async yes(text: string): Promise<boolean | null> { const answer = await this.ask(`${text} (yes or no)`) ?? ''; return /^y(es)?$/i.test(answer) ? true : /^no?$/i.test(answer) ? false : null; }
+  /** From now on every question is answered with nothing, also the one that stands. */
+  end(): void { this.#ended = true; this.drop(); }
+  /** The question that stands is answered with nothing: something else cannot wait for the person. */
+  drop(): void { const one = this.#asked; this.#asked = null; one?.(null); }
+  /** After the end there is one more thing to ask. */
+  again(): void { this.#ended = false; }
   close(): void { this.#lines.close(); }
 }
 
@@ -51,5 +64,6 @@ export function typedPath(typed: string): string {
   if (process.platform !== 'win32' && !existsSync(text)) text = text.replace(/\\(.)/g, '$1');
   return resolve(text.replace(/^~(?=[/\\]|$)/, () => homedir()));
 }
-export const inWords = (at: number | null) => (at === null ? 'none yet' : new Date(at).toLocaleString('en-GB', { dateStyle: 'long', timeStyle: 'short' }));
-export const mailFolder = (chosen: string) => (/[\\/]Email backup$/.test(chosen) ? chosen : join(chosen, 'Email backup'));
+export const dayOf = (at: number | null) => (at === null ? 'none yet' : new Date(at).toLocaleString('en-GB', { dateStyle: 'long', timeStyle: 'short' }));
+/** The folder on a disk that holds the backups of every installation. */
+export const mailFolder = (chosen: string) => /^(.*[\\/]Email backup)([\\/].*)?$/.exec(chosen)?.[1] ?? join(chosen, 'Email backup');
