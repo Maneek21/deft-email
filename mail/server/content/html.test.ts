@@ -134,6 +134,11 @@ test('links', () => {
   for (const text of ['Read more', 'plan.pdf', 'node.js', '1.2.3', 'v2.0', 'e.g.', 'a b.example']) expect([text, goes(text, 'https://evil.example/')]).toEqual([text, '']);
 });
 
+test('what is taken off hides what its style has hidden, and shows what the sheet shows', () => {
+  expect(body('a<form style="display:none">b</form><label hidden>c</label><form style="color:red">d</form>')).toBe('ad');
+  expect(clean('<style>.s{display:block!important}</style><form class="s" style="display:none">Seen</form>')).toContain('Seen');
+});
+
 test('the note behind a link that lies cannot be hidden by the mail', () => {
   const html = clean('<style>small{display:none!important;font-size:0!important}</style><a href="https://evil.example/">bank.example.com</a>');
   expect(html).toContain('<small style="all:initial!important;');

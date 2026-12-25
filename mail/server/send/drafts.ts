@@ -73,7 +73,7 @@ export async function newDraft(deps: Deps, who: Who, { key, mailbox, thread = nu
   stillMay(deps, who, 'reply', { mailbox });
   const at = store.now(), id = newId('d'), { thread: found, ...start } = begun;
   const body: Body = { to: [], cc: [], bcc: [], subject: '', html: '', files: [], signature: true, quote: true, ...start, ...given };
-  body.files = withoutTaken(deps, answers, body.files, null);
+  if (given.files) body.files = withoutTaken(deps, answers, given.files, null);
   db.transaction(() => {
     // The other version belongs to the first one, also when it was made beside a version. An agent has no two tabs.
     const other = versionOf && who.is === 'person' ? db.prepare('SELECT coalesce(version_of, id) FROM drafts WHERE id = ? AND person = ?').pluck().get(versionOf, who.person.id) as string | undefined : undefined;
@@ -107,13 +107,13 @@ function write({ store }: Pick<Deps, 'store'>, who: { person: { id: string } } &
 
 /**
  * The mail that is passed on holds all of its files. So it stands in the list only as long as each of them does: what a person took out does not go along in it either.
- * `before`: what stood in the draft. Of a mail that is not whole here it says which files are its own.
+ * Nobody can say which files a mail has that is not whole here. Then it stays only where it stood before, beside everything of that mail that stood there with it (`before`). Once it is out, it does not come back.
  */
 function withoutTaken(deps: Pick<Deps, 'store'>, answers: string | null, files: Attachment[], before: { id: string; files: Attachment[] } | null): Attachment[] {
   if (!files.some((one) => one.id === ORIGINAL)) return files;
   const box = answers && deps.store.mailbox(mailboxOf(answers)) ? deps.store.mail(mailboxOf(answers)) : null, message = box?.message(answers!), ours = new Set(before && filesOf(deps, before.id).map((one) => one.id)), here = new Set(files.map((one) => one.id));
-  const theirs = message?.whole ? filesToPassOn(message) : before?.files.filter((one) => !ours.has(one.id)) ?? [];
-  return theirs.every((one) => here.has(one.id)) ? files : files.filter((one) => one.id !== ORIGINAL);
+  const theirs = message?.whole ? filesToPassOn(message) : before?.files.some((one) => one.id === ORIGINAL) ? before.files.filter((one) => !ours.has(one.id)) : null;
+  return theirs?.every((one) => here.has(one.id)) ? files : files.filter((one) => one.id !== ORIGINAL);
 }
 
 /**
@@ -146,7 +146,7 @@ export function saveDraft(deps: Deps, who: Who, id: string, { revision: named, m
     const revision = row.back === named + 1 ? row.back : named;
     const old = bodyOf(row), added = new Set(filesOf(deps, id).filter((one) => one.revision > revision).map((one) => one.id)), two = row.revision - revision !== added.size;
     const all = change.files ? [...change.files, ...(two ? [] : old.files.filter((one) => added.has(one.id) && !change.files!.some((other) => other.id === one.id)))] : old.files;
-    const place = [mailbox ?? row.mailbox, thread === undefined ? row.thread : thread, answers === undefined ? row.answers : answers] as const, files = withoutTaken(deps, place[2], all, { id, files: old.files }), next: Body = { ...old, ...change, files };
+    const place = [mailbox ?? row.mailbox, thread === undefined ? row.thread : thread, answers === undefined ? row.answers : answers] as const, files = withoutTaken(deps, place[2], all, place[2] === row.answers ? { id, files: old.files } : null), next: Body = { ...old, ...change, files };
     // The same words once more, because the answer to the first save was lost.
     if (two && JSON.stringify([next, ...place]) === JSON.stringify([old, row.mailbox, row.thread, row.answers])) return 'same';
     const other = two ? copyDraft(deps, id, { version: true }) : null;
