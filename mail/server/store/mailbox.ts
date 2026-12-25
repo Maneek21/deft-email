@@ -625,6 +625,8 @@ export class MailFile {
     // A mail that was missing between two threads makes them one, for all the mails that are pinned to either.
     const one = (id: string): string => { const to = moves.get(id); return to === undefined ? id : one(to); }, rest = new Map(groups.map((group) => [group, group.pins.filter((id) => !this.#waitedFor(group.root, id))]));
     for (const pins of rest.values()) { const ids = [...new Set(pins.map(one))].sort(); for (const id of ids.slice(1)) away(id, ids[0]!); }
+    // Each leads straight to its end: the name in between can go to others below.
+    for (const from of moves.keys()) moves.set(from, one(from));
     for (const group of groups) {
       const { pins, able, root } = group, [pinned] = rest.get(group)!;
       if (pinned !== undefined) { give(group, one(pinned)); continue; }

@@ -144,13 +144,13 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
       const at = now();
       for (const member of members) save(workspace, member, at);
       if (full) db.prepare('UPDATE people SET listed_at = NULL WHERE deft = ? AND workspace = ? AND listed_at <> ?').run(config.deft.url, person.workspace, at);
-      save(workspace, context.user!, at);
+      save(workspace, { ...context.user!, role }, at);
       db.prepare('UPDATE people SET profile_at = ? WHERE id = ?').run(at, person.id);
     })();
     /** Of whom nobody could say anything is asked with the next list. */
     const left = async () => { for (const one of full ? signedOut.all(person.deft, person.workspace) : []) if (!members.some((member) => member.id === one.deftPerson) && await lookUp(byId.get(person.id)!, one).catch(() => null) === 'out' && byId.get(one.id)?.standing === 'signed-out') refuse(one.id); };
     // A guest is not shown everybody. Whoever signs in has the pictures with their first page, unless Deft takes its time. Then this goes on without them.
-    const look = context.user.role === 'guest' ? null : faces.look(person.workspace, [...members, context.user], (tool, args) => deft.call(access, tool, args));
+    const look = role === 'guest' ? null : faces.look(person.workspace, [...members, context.user], (tool, args) => deft.call(access, tool, args));
     await Promise.race([Promise.all([left(), look]).catch(() => {}), new Promise((done) => { setTimeout(done, 1000).unref(); })]);
     return byId.get(person.id)!;
   };
