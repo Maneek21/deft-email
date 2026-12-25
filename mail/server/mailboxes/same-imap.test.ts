@@ -2,7 +2,7 @@
  * The same story as with the made-up provider (sync/test/same.ts), on a real mail server: Dovecot, a second mail program, and a line that is cut again and again.
  * It stands in this folder because CI runs the tests of this folder where real mail servers are installed.
  */
-import { rmSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
 import type { MailboxObject } from 'imapflow';
 import { expect, test } from 'vitest';
 import { rig } from '../../test/help/server.ts';
@@ -42,6 +42,17 @@ async function outside(mail: Mail, cable: { cutAll(): number }, lose: () => void
       other = await otherClient(mail);
     }
   };
+  /**
+   * A folder can stand in the list and not be there: Dovecot leaves half of one behind when two programs use it in the moment in which it is deleted. It does not open and can not be deleted once more.
+   * That loses nothing as long as no mail lies in it.
+   */
+  const halves = new Set<string>(), half = async (path: string) => {
+    try { await other.mailboxOpen(path, { readOnly: true }); return false; } catch (error) { if (!/doesn't exist/.test(String((error as { responseText?: string }).responseText))) throw error; }
+    const mails = ['cur', 'new', 'tmp'].flatMap((one) => { const dir = `${mail.dir}/home/ana/mail/${path}/${one}`; return existsSync(dir) ? readdirSync(dir) : []; });
+    if (mails.length) throw new Error(`${mails.length} mails lie in ${path}, which does not open`);
+    halves.add(path);
+    return true;
+  };
   const inside = async <T>(path: string, work: (messages: number) => Promise<T>) => { const lock = await other.getMailboxLock(path); try { await other.noop(); return await work(other.mailbox ? other.mailbox.exists : 0); } finally { lock.release(); } };
   const move = async (range: string, to: string) => {
     const from = other.mailbox && other.mailbox.uidValidity, answer = await other.messageMove(range, to, set);
@@ -73,7 +84,7 @@ async function outside(mail: Mail, cable: { cutAll(): number }, lose: () => void
     all: () => insist('listing everything', async () => {
       const all: There[] = [], at = new Map<string, string[]>();
       for (const box of await other.list()) {
-        if (box.path === 'Drafts' || box.flags.has('\\Noselect')) continue;
+        if (box.path === 'Drafts' || box.flags.has('\\Noselect') || (box.path.startsWith('Old') && await half(box.path))) continue;
         await inside(box.path, async (messages) => {
           if (messages) for await (const row of other.fetch('1:*', { uid: true, flags: true, envelope: true })) {
             if (!row.envelope?.messageId || row.flags!.has('\\Deleted')) continue;
@@ -124,11 +135,11 @@ async function outside(mail: Mail, cable: { cutAll(): number }, lose: () => void
         await other.mailboxOpen('INBOX');
         return (await other.status(old, { messages: true }) as { messages: number }).messages === 0;
       });
-      await insist('deleting the old folder', async () => { if (await there(old)) await other.mailboxDelete(old); return true; });
+      await insist('deleting the old folder', async () => { if (await there(old) && !await half(old)) { await other.mailboxOpen('INBOX'); await other.mailboxDelete(old); } return true; });
       known.clear();
     },
     waits: () => (other as unknown as { currentRequest?: { command: string } }).currentRequest?.command ?? 'nothing',
-    tidied: () => ({ 'a lock in a folder that got another name': locks }),
+    tidied: () => ({ 'a lock in a folder that got another name': locks, 'half a folder that was deleted': halves.size }),
     close: () => { clearInterval(tidying); other.close(); },
   };
 }
