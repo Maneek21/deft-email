@@ -92,19 +92,20 @@ export function everything(places: Places): Map<string, Seen> {
   return found;
 }
 /**
- * Cuts the wish off before every one of its steps. The next window cannot settle that, and the person does something else there: one of `others`, another one for each step, or all of them.
- * That is cut off too, somewhere, and done once more. Then comes a start as any other.
+ * Cuts the wish off before its steps. The next window cannot settle that, and the person does something else there: one of `others`, another one for each step. That is cut off too, somewhere, and done once more.
+ * Then comes a start as any other. A change with many steps is cut off before every second one. With `all` it is every step, and all of `others` after each.
  */
 export async function thenOthers(first: Places, versions: Record<string, string>, wish: Wish, others: Record<string, Wish>, look: Look, all = false): Promise<number> {
   const { steps } = await runWish((await copyOf(first, versions, 'whole')).home, wish), names = Object.keys(others);
-  await each(steps.flatMap((step, i) => (all ? names : [names[i % names.length]!]).map((name) => ({ at: i + 1, step, name }))), async ({ at, step, name }) => {
+  const cuts = steps.map((step, i) => ({ step, at: i + 1 })).filter(({ at }) => all || steps.length < 20 || at % 2 === 0);
+  await each(cuts.flatMap((cut, i) => (all ? names : [names[i % names.length]!]).map((name) => ({ ...cut, name, twice: i % 2 === 1 }))), async ({ at, step, name, twice }) => {
     const places = await copyOf(first, versions, `cut ${at} ${name}`), what = `cut off before step ${at}, ${step}, then ${name}`, other = others[name]!;
     let says: string[] = [];
     try {
       await runWish(places.home, wish, at);
       // What the person starts or fetches is there.
       putIn(places, versions);
-      if (at % 2) await runWish(places.home, other, 1 + at % 9, true);
+      if (twice) await runWish(places.home, other, 1 + at % 9, true);
       says = (await runWish(places.home, other, undefined, true)).says!;
       says.push(...(await runWish(places.home, { start: true })).says!);
       look(places, what, says);

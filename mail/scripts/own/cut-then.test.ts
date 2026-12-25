@@ -1,6 +1,6 @@
 /**
- * A change that is cut off before every single step, and then the person does something else before it is settled: another version, another key, a backup, another Deft, a new address, or the settings are gone.
- * Whatever they do, the next start works, nothing they wrote is lost, and mail that waits is live once at most. With ALL_CUTS=1 every one of these is done after every step, which takes minutes.
+ * A change that is cut off, and then the person does something else before it is settled: another version, another key, a backup, another Deft, a new address, or the settings are gone.
+ * Whatever they do, the next start works, nothing they wrote is lost, and mail that waits is live once at most. With ALL_CUTS=1 every one of these is done after every single step, which takes a quarter of an hour.
  */
 import { copyFileSync, existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
