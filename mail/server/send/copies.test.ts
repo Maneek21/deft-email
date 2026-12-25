@@ -77,7 +77,7 @@ test('what was changed there comes back as a revision, with its files, and is no
 });
 
 test('changed here and there at once: ours is the true one, theirs stands beside it, and nothing is lost', async () => {
-  it = await start();
+  it = await start('labels');
   const draft = await it.draft();
   await settled('The grey one.');
   QUIET.ms = 60_000;
@@ -87,9 +87,10 @@ test('changed here and there at once: ours is the true one, theirs stands beside
   expect(both.map((one: { id: string; html: string }) => [one.id === draft.id, one.html.replace(/<[^>]*>/g, '').trim()]).sort()).toEqual([[false, 'Changed there.'], [true, 'Changed here.']]);
   QUIET.ms = 60;
   it.go(0);
-  await until(() => it.box.drafts.size === 2 && text().sort().join() === 'Changed here.,Changed there.');
+  const each = () => it.box.drafts.size === 2 && text().sort().join() === 'Changed here.,Changed there.';
+  await until(each);
   await quiet(400);
-  expect((await it.drafts()).length).toBe(2);
+  expect([each(), (await it.drafts()).length]).toEqual([true, 2]);
 });
 
 test('the provider can not take it: our draft is the true one, sending works, and it is tried again', async () => {
