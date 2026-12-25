@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 const desk = { browserName: 'chromium', viewport: { width: 1280, height: 800 } } as const, phone = { browserName: 'chromium', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } as const;
 /** What a person does all day, on the real server too. */
-const day = /(journeys|writing|answers|search)\.e2e\.ts$/;
+const day = /(careful|journeys|writing|answers|search)\.e2e\.ts$/;
 export default defineConfig<{ real: boolean }>({
   testDir: join(import.meta.dirname, 'e2e'), testMatch: '*.e2e.ts', outputDir: join(import.meta.dirname, '../test-results/web'),
   forbidOnly: !!process.env.CI, fullyParallel: true, workers: 4, reporter: 'list', timeout: 20_000, expect: { timeout: 4000 }, use: { actionTimeout: 5000 },

@@ -4,7 +4,7 @@ import { archive, goTo } from '../lib/actions.ts';
 import { back, focusSearch, onKey, runCommand } from '../lib/commands.ts';
 import { useBackStep } from '../lib/back.ts';
 import { notify } from '../lib/notify.ts';
-import { framed, get, idle, mail, maySort, set, theme, toast, unsay, useApp, useMail } from '../lib/store.ts';
+import { calledBefore, framed, get, idle, mail, maySort, set, theme, toast, unsay, useApp, useMail } from '../lib/store.ts';
 import { many, names } from '../lib/text.ts';
 import { closeWriting, compose, openDraft } from '../write/index.tsx';
 import { Setup } from '../setup/index.tsx';
@@ -62,7 +62,7 @@ function Home() {
   useEffect(() => {
     mail.onSay = ({ text, fix, not, needs, draft }) => { if (not) unsay(not); if (draft && draft === get().writing) return; toast(text, { fix: fix ?? null, action: needs ? { label: 'Allow in Deft', run: () => void import('../deft/cards.tsx').then((one) => one.allowNow(needs)) } : undefined }); };
     // The thread on the screen is one with another now. It stays open under its new name.
-    mail.onJoined = (from, to) => { if (get().current === from) set({ current: to }); };
+    mail.onJoined = (from, to) => { if (get().current === from) { calledBefore.set(to, calledBefore.get(from) ?? from); set({ current: to }); } };
     mail.onRestored = ({ lost, kept, not }) => { unsay(not); set({ current: get().current, writing: null, news: { title: 'Email was brought back from a backup.', text: `${lost}${kept ? `${kept === 1 ? 'What you were writing is' : `${kept} things you were writing are`} kept in Drafts. It may have gone out already, so look in Sent before you send it.` : lost ? 'Look at your mail and do it again.' : 'What happened in the last hours before that may be missing.'}` } }); };
   }, []);
   // On a phone the system's own back gesture leaves a menu, the editor, then the thread, not the page.

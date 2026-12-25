@@ -88,3 +88,5 @@ export const holdToasts = (on: boolean) => { for (const { id } of state.toasts) 
 export const idle = (run: () => void) => { if ('requestIdleCallback' in window) window.requestIdleCallback(run, { timeout: 400 }); else setTimeout(run, 150); };
 export const isPhone = () => matchMedia('(max-width: 720px)').matches;
 export const framed = window.parent !== window;
+/** The first name of a thread that got another one while it was open. What stands on the screen, and what is being written in it, stays as it is. */
+export const calledBefore = new Map<string, string>();

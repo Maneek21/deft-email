@@ -146,6 +146,9 @@ export class RealSite {
   /** Time passes for the server too. */
   later(ms: number): void { this.rig.clock.ahead += ms; for (const { id } of this.boxes.values()) { this.rig.deps.inside.emit('outgoing', id); this.rig.deps.inside.emit('check', id); } }
 
+  /** A person asks, and the last time is long enough ago to ask the provider about everything. */
+  private async look(id: string): Promise<void> { this.rig.clock.ahead += 61_000; await this.person.ask('checkNow', { params: { id } }); }
+
   /** The switches of the stand-in. False: this one has nothing that it stands for. */
   async turn(turn: string, args: unknown[]): Promise<boolean> {
     const { rig: one } = this, box = (name: unknown) => this.boxes.get(name as string)!;
@@ -172,6 +175,15 @@ export class RealSite {
       }
       case 'mailboxOut': box(args[0]).box.behaviour.signedOut = true; await this.person.ask('checkNow', { params: { id: box(args[0]).id } }); return true;
       case 'mailboxBack': box(args[0]).box.behaviour.signedOut = false; await this.person.ask('checkNow', { params: { id: box(args[0]).id } }); return true;
+      case 'cannotSend': box(args[0]).box.behaviour.sendingOut = true; await this.look(box(args[0]).id); await until(() => one.store.mailbox(box(args[0]).id)!.cannotSend, 'the mailbox was not asked'); return true;
+      case 'largest': for (const { id, box: world } of this.boxes.values()) { world.behaviour.largest = args[0] as number; await this.look(id); await until(() => one.store.mailbox(id)!.largest === args[0], 'the mailbox was not asked'); } return true;
+      case 'join': {
+        // Somebody answers both at once.
+        const [stays, goes] = args as [string, string], all = seeds(this.at), of = (id: string) => { const seed = all.find((x) => x.id === id)!; return `${id}-${seed.m.length}@made-up.example`; }, { id, box: world } = box('accounts');
+        world.deliver({ from: { name: person('gita').name, email: person('gita').email }, subject: 'Both of them', text: 'These two belong together.', answers: [of(stays), of(goes)], at: this.at(0, '10:24') });
+        await until(() => sql(one.store.mail(id), 'SELECT count(DISTINCT thread) AS n FROM messages WHERE message_id IN (?, ?)').get(of(stays), of(goes))!['n' as never] === 1, 'they did not become one');
+        return true;
+      }
       case 'nextSend': { const people = (args[0] as { people?: { email: string; is: 'accepted' | 'refused' | 'unsure' }[] }).people; if (!people) return false; for (const { box: world } of this.boxes.values()) { for (const { email, is } of people) world.behaviour.people[email] = is; world.behaviour.noSentCopy = people.some((one) => one.is === 'unsure'); } return true; }
       case 'changeDraft': {
         const { revision } = one.store.db.prepare('SELECT revision FROM drafts WHERE id = ?').get(args[0]) as { revision: number };

@@ -356,7 +356,8 @@ export class Mail {
       case 'threads': {
         const fresh = event.rows.filter((row) => event.arrived.includes(row.id) && (this.book.base.get(row.id)?.version ?? -1) < row.version);
         if (this.book.tell(event.rows, event.gone)) this.countAgain();
-        event.gone.forEach((id) => { this.threads.delete(id); this.missing.delete(id); });
+        // The one on the screen stays until the server has said whether it is one with another now.
+        event.gone.forEach((id) => { if (id !== this.current) this.threads.delete(id); this.missing.delete(id); });
         // It may be one with another thread now. The server knows both names.
         if (this.current && event.gone.includes(this.current)) void this.fetchThread(this.current);
         save({ rows: event.rows, gone: event.gone });
@@ -522,14 +523,17 @@ export class Mail {
     try {
       const thread = await this.call('thread', { at: { id } });
       if (life !== this.life) return;
-      if (thread.id !== id) { this.drafts.moved(id, thread.id); if (this.current === id) this.current = thread.id; this.onJoined(id, thread.id); }
       this.put(thread);
       const { messages: _, ...row } = thread;
       this.book.tell([row]);
+      if (thread.id !== id) { this.drafts.moved(id, thread.id); if (this.current === id) this.current = thread.id; this.onJoined(id, thread.id); this.threads.delete(id); }
       void this.copy?.keepThreads([thread], this.world.now(), true);
       this.changed();
-    } catch (error) { if (life === this.life && error instanceof Trouble && !this.threads.has(id)) { this.missing.set(id, error); this.changed(); } }
-    finally { this.loading.delete(key); }
+    } catch (error) {
+      if (life !== this.life || !(error instanceof Trouble)) return;
+      if (error.status === 404) this.threads.delete(id);
+      if (!this.threads.has(id)) { this.missing.set(id, error); this.changed(); }
+    } finally { this.loading.delete(key); }
   }
   tryAgain(id: string) { this.missing.delete(id); this.changed(); void this.fetchThread(id); }
 

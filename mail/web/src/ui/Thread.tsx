@@ -4,7 +4,7 @@ import type { Address, Attachment, Invite, Message, Thread as ThreadType, Thread
 import { archive, moveTo, toggleStar } from '../lib/actions.ts';
 import { askDefty, caps, command, runCommand, showDetails } from '../lib/commands.ts';
 import { clean } from '../lib/html.ts';
-import { get, mail, maySort, set, useApp, useMail } from '../lib/store.ts';
+import { calledBefore, get, mail, maySort, set, useApp, useMail } from '../lib/store.ts';
 import { clock, dateHere, dayDiff, dayName, monthShort, when, whenFull } from '../lib/time.ts';
 import { fileKind, firstName, gist, many, nameOf, size } from '../lib/text.ts';
 import { answerInvite, compose, openDraft, stopPress } from '../write/index.tsx';
@@ -80,12 +80,14 @@ const MessageView = memo(function MessageView({ message, index, open, only, phon
 });
 
 export function Thread() {
-  const wanted = useApp((s) => s.current), id = useDeferredValue(wanted), row = useMail((m) => (id ? m.book.row(id) : undefined)), thread = useMail((m) => (id ? m.threads.get(id) : undefined));
+  const wanted = useApp((s) => s.current), before = useDeferredValue(wanted);
+  // What stood there stays until the next one is drawn, unless it is gone by then.
+  const id = useMail((m) => (before && (m.book.row(before) || m.threads.has(before)) ? before : wanted)), row = useMail((m) => (id ? m.book.row(id) : undefined)), thread = useMail((m) => (id ? m.threads.get(id) : undefined));
   const chosen = useApp((s) => s.selected.size), writing = useApp((s) => s.writing);
   if (writing && !mail.drafts.all.get(writing)?.body.thread) return <Writing draft={writing} thread={null} />;
   if (chosen > 1) return <Chosen n={chosen} />;
   if (!id || (!row && !thread)) return <Nothing id={id} />;
-  return <OneThread key={id} row={row ?? thread!} thread={thread} />;
+  return <OneThread key={calledBefore.get(id) ?? id} row={row ?? thread!} thread={thread} />;
 }
 
 function OneThread({ row, thread }: { row: ThreadRow; thread: ThreadType | undefined }) {
