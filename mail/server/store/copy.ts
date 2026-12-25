@@ -14,6 +14,8 @@ export function copyFile({ from, to, key }: Copy): number {
   const part = `${to}.part`, secret = Buffer.from(key);
   rmSync(part, { force: true });
   if (existsSync(to)) throw new Error('there is a copy with this name already');
+  // Made here, so that nobody but its owner can read it at any moment. SQLite writes into an empty file.
+  closeSync(openSync(part, 'wx', 0o600));
   const source = openFile(from, secret, { readonly: true });
   try { source.prepare('VACUUM INTO ?').run(part); } finally { source.close(); }
   // A copy says that it is one. A server does not start on it: only `restore` knows what must happen to it first.

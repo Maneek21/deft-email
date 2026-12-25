@@ -7,6 +7,7 @@ import { rig, until, type Rig } from '../../test/help/server.ts';
 import { keepFile } from '../store/files.ts';
 import { mailboxFolder } from '../store/index.ts';
 import type { Refusal } from '../http.ts';
+import { tidying } from './tidy.ts';
 
 const MINUTE = 60_000, DAY = 24 * 60 * MINUTE;
 let one: Rig, own: string, shared: string, theirs: string, thread: string;
@@ -142,4 +143,60 @@ test('before anything goes, a colleague is asked once more: a long list of membe
   await after(0);
   await until(() => stand() === 'signed-out', 'nobody was asked');
   nothingLost();
+});
+
+test('somebody who comes back while the next one is asked about loses nothing, also when they are refused once more after that', async () => {
+  one.deft.remove('u_maya');
+  expect(await send('u_maya')).toBe('refused');
+  one.clock.ahead += 31 * DAY;
+  await one.signIn('u_jonas');
+  const maya = one.person('u_maya'), back = async () => { one.deft.letIn('u_maya'); await one.signIn('u_maya'); };
+  /** She was asked about and Deft said no. Then it takes its time about somebody else. */
+  const tidy = async (meanwhile: () => Promise<unknown>) => { let over = false; const end = tidying(one.deps, async () => { await meanwhile(); over = true; return [maya]; }); await until(() => over); await new Promise((done) => setTimeout(done, 50)); end(); };
+  await tidy(back);
+  expect(stand()).toBe('in');
+  nothingLost();
+  one.deft.remove('u_maya');
+  expect(await send('u_maya')).toBe('refused');
+  one.clock.ahead += 31 * DAY;
+  await one.signIn('u_jonas');
+  await tidy(async () => { await back(); one.deft.remove('u_maya'); expect(await send('u_maya')).toBe('refused'); });
+  expect(stand()).toBe('refused');
+  nothingLost();
+  one.clock.ahead += 31 * DAY;
+  await tidy(async () => {});
+  expect(mailboxes()).not.toContain(own);
+});
+
+test('a shared mailbox stays until the thirty days of everybody who used it are over, with what they wrote in it', async () => {
+  const jonas = one.person('u_jonas'), draft = () => count('drafts WHERE person = ?', jonas);
+  one.share(shared, 'u_jonas', 'reply');
+  insert('drafts', { id: 'd_jonas', person: jonas, mailbox: shared, key: 'k', body: '{}', revision: 1, saved_at: 1, started_at: 1 });
+  one.deft.remove('u_maya');
+  expect(await send('u_maya')).toBe('refused');
+  one.clock.ahead += 29 * DAY;
+  for (const person of ['u_jonas', 'u_hanne']) await one.signIn(person);
+  one.deft.remove('u_jonas');
+  expect(await send('u_jonas')).toBe('refused');
+  await after(2);
+  await until(() => !mailboxes().includes(own), 'the mailbox of her own is still there');
+  expect([mailboxes(), draft()]).toEqual([[shared, theirs], 1]);
+  await after(27);
+  expect([mailboxes(), draft()]).toEqual([[shared, theirs], 1]);
+  await after(2);
+  await until(() => !draft(), 'his draft is still there');
+  await after(1);
+  await until(() => mailboxes().length === 0, 'a mailbox is still there');
+});
+
+test('notes that only the one who is gone could see go too, also in a mailbox that stays, and the others are told', async () => {
+  const maya = one.person('u_maya'), jonas = one.person('u_jonas');
+  for (const [id, person] of [['n_own', maya], ['n_his', jonas]] as const) insert('notes', { id, mailbox: theirs, thread, person, key: id, text: 'For myself', at: 1, own: 1 });
+  one.store.mail(theirs).refresh([thread]);
+  expect(one.store.mail(theirs).row(thread)!.notes).toEqual({ '': 1, [maya]: 1, [jonas]: 1 });
+  one.deft.remove('u_maya');
+  expect(await send('u_maya')).toBe('refused');
+  await after(31);
+  await until(() => !mailboxes().includes(own), 'the mailbox is still there');
+  expect([one.store.db.prepare('SELECT id FROM notes ORDER BY id').pluck().all(), one.store.mail(theirs).row(thread)!.notes]).toEqual([['n', 'n_his'], { '': 1, [jonas]: 1 }]);
 });

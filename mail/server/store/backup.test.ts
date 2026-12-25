@@ -1,6 +1,6 @@
 /** Backup and restore, and the whole drill: the disk is lost, and nothing goes out by itself or twice. Runs on Windows too. */
 import { execFile } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
@@ -15,6 +15,7 @@ import { notFound, Refusal } from '../http.ts';
 import { timeOf, tooOld } from './backup.ts';
 import { vault } from './cipher.ts';
 import { openFile } from './file.ts';
+import { filesFolder, keepFile } from './files.ts';
 import { workspaceKey, workspacePath } from './index.ts';
 import { MAY_HAVE_GONE, restore } from './restore.ts';
 
@@ -196,6 +197,24 @@ describe('the backup', () => {
     expect(one!.store.db.prepare("SELECT value FROM meta WHERE key = 'copy'").pluck().get()).toBeUndefined();
     copy.close();
     expect(readdirSync(backups).filter((name) => name.endsWith('.part'))).toEqual([]);
+  });
+  test.skipIf(process.platform === 'win32')('it and what is brought back can be read only by their owner, whoever can read the copy that is brought back', async () => {
+    const open = (path: string) => statSync(path).mode & 0o077, data = filesIn(place.path).data, before = process.umask(0);
+    try {
+      await begin();
+      const maya = await one!.signIn('u_maya'), { id } = one!.connect('u_maya', 'maya@studio.example'), draft = await write(maya, id);
+      await keepFile(one!.deps, Buffer.from('plan'), (file) => one!.store.db.prepare("INSERT INTO draft_files (draft, id, name, type, size, file, mark, revision) VALUES (?, 'f_1', 'a.txt', 'text/plain', 4, ?, 'm', 1)").run(draft, file));
+      await one!.deps.backup.run();
+      const [file] = readdirSync(filesFolder(backups));
+      expect([open(newest()), open(join(filesFolder(backups), file!))]).toEqual([0, 0]);
+      await one!.stop();
+      one = undefined;
+      for (const path of [newest(), join(filesFolder(backups), file!)]) chmodSync(path, 0o644);
+      // Nothing is left here that could still be there with its old rights.
+      rmSync(filesFolder(data), { recursive: true });
+      bring();
+      expect([open(workspacePath(data)), open(join(filesFolder(data), file!))]).toEqual([0, 0]);
+    } finally { process.umask(before); }
   });
   test('one that is asked for while another is under way holds what was written before', async () => {
     await begin();

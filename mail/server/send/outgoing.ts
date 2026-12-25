@@ -71,11 +71,12 @@ export const outgoing = ({ store, access }: Deps, who: Who): Outgoing[] => acces
 /** What a press is for: one draft, one mail, one kind, and with an invitation one answer. */
 type For = Partial<Pick<OutgoingRow, 'kind' | 'draft' | 'answers' | 'again_of'> & { answer: string }>;
 /** The mail that this press made, or got as its answer. A press that comes again, because its answer was lost, gets the same one. The key of a press for something else is refused. */
-export function pressedBefore({ store }: Pick<Deps, 'store'>, person: string, key: string, of: For): Outgoing | null {
-  const row = store.db.prepare(`SELECT o.id, o.state, o.closed_at, o.kind, o.draft, o.answers, o.again_of, a.answer FROM outgoing o LEFT JOIN invite_answers a ON a.outgoing = o.id
+export function pressedBefore({ store, access }: Pick<Deps, 'store' | 'access'>, person: string, key: string, of: For): Outgoing | null {
+  const row = store.db.prepare(`SELECT o.id, o.mailbox, o.state, o.closed_at, o.kind, o.draft, o.answers, o.again_of, a.answer FROM outgoing o LEFT JOIN invite_answers a ON a.outgoing = o.id
     WHERE (o.person = @person AND o.key = @key) OR o.id = (SELECT outgoing FROM presses WHERE person = @person AND key = @key)`).get({ person, key }) as (OutgoingRow & { answer: string | null }) | undefined;
   if (!row) return null;
   if (Object.entries(of).some(([name, value]) => row[name as keyof For] !== value)) throw new Refusal(409, 'not-understood', 'Not sent. This press belongs to another mail.', 'Load the page again, then send it.');
+  if (access.right(person, row.mailbox) === null) throw notFound();
   if (row.closed_at !== null && ['held', 'scheduled', 'queued', 'on-hold'].includes(row.state)) throw new Refusal(409, 'taken-back', 'This was taken back, so it does not go out.', row.kind === 'mail' ? 'Look in Drafts.' : 'If it should go, press once more.');
   return outgoingOf(store, row.id);
 }

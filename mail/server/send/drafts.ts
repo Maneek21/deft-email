@@ -188,7 +188,7 @@ const nameIn = (request: Request): string => { const raw = request.headers.get('
 export async function addFile(deps: Deps, who: Who, id: string, request: Request): Promise<Attachment> {
   let bytes: Uint8Array;
   try { bytes = await readBytes(request, LIMITS.file); }
-  catch (error) { if (error instanceof Refusal) throw new Refusal(413, 'file-too-big', `This file is too big. Mail can carry ${LIMITS.file / 1024 / 1024} MB.`, 'Put it somewhere online and send a link.'); throw error; }
+  catch (error) { if (error instanceof Refusal && error.code === 'too-large') throw new Refusal(413, 'file-too-big', `This file is too big. Mail can carry ${LIMITS.file / 1024 / 1024} MB.`, 'Put it somewhere online and send a link.'); throw error; }
   return putFile(deps, who, id, { name: nameIn(request), type: request.headers.get('content-type') ?? '', bytes });
 }
 export async function putFile(deps: Deps, who: Who, id: string, given: { name: string; type: string; bytes: Uint8Array; inline?: boolean }): Promise<Attachment> {
