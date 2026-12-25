@@ -504,7 +504,7 @@ export class MailFile {
       files += head.files.filter((file) => !file.inline).length;
       there(head.from);
       // Nobody has answered yet: what counts is who it went to.
-      if (alone) (head.to.length ? head.to : head.cc).slice(0, 20).forEach(there);
+      if (alone) (head.to.length ? head.to : head.cc).filter((one) => !own.has(low(one.email))).slice(0, 20).forEach(there);
       places.add(place);
       stand(place, row.unread);
       if (place !== 'spam' && place !== 'bin') stand('all', row.unread);

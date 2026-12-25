@@ -37,6 +37,25 @@ test('a mailbox comes in, the page is told, and its password never comes out', a
   await events.stop();
 });
 
+test('the largest mail the server takes is known from the start, and each person hears what they may do', async () => {
+  smtp.plan.size = 12 * 1024 * 1024;
+  const { body } = await connect({ email: 'size@home.example' });
+  expect(body.mailbox).toMatchObject({ largest: 12 * 1024 * 1024, cannotSend: null, may: 'manage' });
+  delete smtp.plan.size;
+  const jonas = await one.signIn('u_jonas'), { id } = body.mailbox, seen = async () => (await jonas.ask('me')).body.mailboxes.find((it: { id: string }) => it.id === id);
+  for (const may of ['read', 'reply', 'manage'] as const) { one.share(id, 'u_jonas', may); expect((await seen()).may).toBe(may); }
+  // Who may manage it sees who is blocked, and takes somebody off.
+  const block = async (email: string, on: boolean) => (await jonas.ask('block', { params: { id }, in: { email, on } })).body.blocked, list = () => jonas.ask('blocked', { params: { id } });
+  await block('Loud@shop.example', true);
+  one.clock.ahead += 1000;
+  expect(await block('spam@shop.example', true)).toEqual(['spam@shop.example', 'loud@shop.example']);
+  expect(await block('loud@SHOP.example', false)).toEqual(['spam@shop.example']);
+  expect((await list()).body).toEqual({ blocked: ['spam@shop.example'] });
+  one.share(id, 'u_jonas', 'reply');
+  expect((await list()).status).toBe(404);
+  one.store.db.prepare('DELETE FROM mailboxes WHERE id = ?').run(id);
+});
+
 test('a server in a private network is refused in words, except when the owner of this server allows it', async () => {
   const { status, body } = await connect({ email: 'other@home.example', servers: { imap: { host: 'inside.example', port: imap.port, tls: 'tls' }, smtp: { host: 'inside.example', port: smtp.port, tls: 'tls' } } });
   expect([status, body.error.code]).toEqual([400, 'private-host']);

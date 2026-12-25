@@ -45,9 +45,14 @@ export type Coming = { /** Mail that is not new to the person. */ old?: boolean;
  */
 export async function put(here: Here, messages: RemoteMessage[], coming: Coming = {}): Promise<Changed> {
   const { file, mailbox, deps } = here, options = readOptionsFor(deps, mailbox), all: Changed[] = [], known = sql(file, 'SELECT whole, plain FROM messages WHERE ref = ?');
-  const standing = ({ remote, marks, plain }: Come) => {
-    const was = coming.gone?.size ? twin(file, plain, marks.body, coming.gone) : null, there = known.get(was ?? remote.ref) as { whole: number; plain: string } | undefined;
-    return { was, kept: there !== undefined && (there.whole === 1 || (!remote.raw && (marks.headless || !isHeadless(there.plain)))) };
+  /** What each mail is. One that comes under a new ref takes the place of one old self, and the next copy of it finds the others. */
+  const standing = (some: Come[]) => {
+    const free = new Set(coming.gone);
+    return some.map((one) => {
+      const { remote, marks, plain } = one, was = free.size ? twin(file, plain, marks.body, free) : null, there = known.get(was ?? remote.ref) as { whole: number; plain: string } | undefined;
+      if (was) free.delete(was);
+      return { ...one, was, kept: there !== undefined && (there.whole === 1 || (!remote.raw && (marks.headless || !isHeadless(there.plain)))) };
+    });
   };
   for (let at = 0; at < messages.length;) {
     samePlace(here);
@@ -56,13 +61,14 @@ export async function put(here: Here, messages: RemoteMessage[], coming: Coming 
     });
     at += most;
     if (!some.length) continue;
-    const reads = new Map<Come, NewMail['read']>();
+    const reads = new Map<RemoteMessage, NewMail['read']>();
+    let now = standing(some);
     // While one is read, another mail can go and leave its name. Then this one has to be read after all.
-    for (let missing = some; missing.length; missing = some.filter((one) => !reads.has(one) && !standing(one).kept)) {
-      await Promise.all(missing.map(async (one) => { if (!standing(one).kept) reads.set(one, await readForStoreApart(one.remote, options)); }));
+    for (let missing = now; (missing = now.filter((one) => !one.kept && !reads.has(one.remote))).length; now = standing(some)) {
+      await Promise.all(missing.map(async ({ remote }) => { reads.set(remote, await readForStoreApart(remote, options)); }));
       samePlace(here);
     }
-    const began = performance.now(), ready = some.map((one): Ready => { const { was, kept } = standing(one); if (was) coming.gone!.delete(was); return { ...one, was, read: kept ? null : reads.get(one)! }; });
+    const began = performance.now(), ready = now.map(({ kept, ...one }): Ready => { if (one.was) coming.gone!.delete(one.was); return { ...one, read: kept ? null : reads.get(one.remote)! }; });
     all.push(...storeAll(here, ready, coming.old ?? false));
     each = each * 0.8 + ((performance.now() - began) / some.length) * 0.2;
     await breathe();

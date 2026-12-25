@@ -156,7 +156,7 @@ describe('a mail whose text can not be had', () => {
 
   test('because Deft is away: the others are shown, and it says which one is missing and that it is worth another look', async () => {
     const it = mailbox(), big = 'long '.repeat(20);
-    it.box.deliver({ subject: 'Trip', messageId: 'trip1@x.example', text: 'The first.' });
+    it.box.deliver({ subject: 'Trip', messageId: 'trip1@x.example', text: 'The first.', at: one.now() - 60_000 });
     it.box.deliver({ subject: 'Re: Trip', messageId: 'trip2@x.example', answers: ['trip1@x.example'], text: big });
     // The second one comes with its head only for as long as this is so.
     it.box.behaviour.keepsBack = { words: 'Subject: Re: Trip' };
@@ -291,4 +291,13 @@ test('the page hears when the search at the provider is over, and finds then wha
   for (;;) { const { event } = (await events.next())!; if (event.is === 'searched') { expect(event.mailbox).toBe(it.id); break; } }
   expect((await maya.ask('search', { in: { q: 'contract' } })).body).toMatchObject({ hits: [{ thread: { subject: 'Old contract' } }], more: 'no' });
   await events.stop();
+});
+
+test('a mail that is moved and copied in the same round is here twice', async () => {
+  const it = mailbox('folders'), first = it.box.deliver({ subject: 'Twice', messageId: 'twice@x.example' });
+  await one.live(it.id);
+  // One answer tells of both: the mail under its new ref, and a true copy of it.
+  const moved = it.box.elsewhere(first, { place: 'bin' }), copy = it.box.copy(moved, 'archive');
+  await until(() => [moved, copy].every((ref) => it.file().byRef(ref)), 'one of the two is not here');
+  expect(it.file().refs().sort()).toEqual([moved, copy].sort());
 });
