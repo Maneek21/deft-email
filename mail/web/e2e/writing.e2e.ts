@@ -264,7 +264,7 @@ test('files: chosen, dropped, stopped, refused and tried again', async ({ page }
   await put(page, { fileMs: 1500 });
   const files = page.getByRole('list', { name: 'Files of this mail' });
   await page.getByLabel('Files to attach').setInputFiles([file('plan.pdf'), file('prices.pdf')]);
-  await expect(files.getByRole('progressbar', { name: 'plan.pdf goes up' })).toBeVisible();
+  await expect(files.getByRole('progressbar', { name: 'Uploading plan.pdf' })).toBeVisible();
   await expect(files).toContainText(/plan\.pdf\d+%/);
   await files.getByRole('button', { name: 'Stop prices.pdf' }).click();
   await expect(files).not.toContainText('prices.pdf');
@@ -277,7 +277,7 @@ test('files: chosen, dropped, stopped, refused and tried again', async ({ page }
   await page.evaluate(() => { const data = new DataTransfer(); data.items.add(new File(['x'], 'notes.txt', { type: 'text/plain' })); document.querySelector('.composer')!.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true })); });
   await expect(files.getByRole('alert')).toContainText('This file can not be sent.');
   await send(page);
-  await expect(stop(page)).toContainText('notes.txt is not up yet. Try it again, or take it out.');
+  await expect(stop(page)).toContainText('notes.txt is not uploaded yet. Try again, or take it out.');
   await put(page, { refuseFile: null });
   await files.getByRole('button', { name: 'Try again' }).click();
   await expect(files.getByRole('button', { name: 'Remove notes.txt' })).toBeVisible();
@@ -289,7 +289,7 @@ test('files: chosen, dropped, stopped, refused and tried again', async ({ page }
   await put(page, { fileMs: 900 });
   await page.getByLabel('Files to attach').setInputFiles([file('late.pdf')]);
   await send(page);
-  await expect(page.locator('.waits-line')).toContainText('Its files still go up.');
+  await expect(page.locator('.waits-line')).toContainText('Its files are still uploading.');
   await expect(toasts(page)).toContainText('Sending in');
   await expect(page.locator('.message').last()).toContainText('late.pdf');
 });

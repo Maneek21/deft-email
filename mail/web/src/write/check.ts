@@ -32,7 +32,7 @@ export function stops({ mode, to, cc, bcc, subject, text, files, thread, mine, w
   const wrong = people.find((one) => !isAddress(one.email)), big = tooBig(bytes, largest), count = counted ?? countPeople({ to, cc, bcc });
   if (!people.length) add('nobody', 'Add someone to send this to.', false);
   if (wrong) add('wrong', `"${wrong.email || wrong.name}" is not an email address.`, false);
-  if (failed) add('file-failed', `${failed} is not up yet. Try it again, or take it out.`, false);
+  if (failed) add('file-failed', `${failed} is not uploaded yet. Try again, or take it out.`, false);
   if (big) add('too-big', big, false);
   if (mayHaveGone) add('may-have-gone', mayHaveGone);
   if (count > MANY_PEOPLE) add('many', `This goes to ${count} people.`);

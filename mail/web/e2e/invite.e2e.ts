@@ -31,7 +31,7 @@ test('the card says where the answer goes, and without an address there is no wa
   await expect(card).toContainText('Your answer goes by mail to pat@a.example');
   await expect(card.getByRole('group', { name: 'Your answer' }).getByRole('button')).toHaveCount(3);
   const nobody = await invited(page, 'nobody', { organiser: { name: 'Pat Doe', email: '' } });
-  await expect(nobody).toContainText('From Pat Doe. It names no address for an answer');
+  await expect(nobody).toContainText('From Pat Doe. There is no address for an answer');
   await expect(nobody.getByRole('group', { name: 'Your answer' })).toHaveCount(0);
   await expect(await invited(page, 'cancelled', { method: 'cancel' })).not.toContainText('Your answer');
 });

@@ -17,7 +17,7 @@ export async function sendDraft(id: string, how: { sure?: boolean; goAt?: number
   const fresh = !mail.drafts.all.get(id)?.body.thread;
   set({ writing: null, ...(fresh && isPhone() ? { opened: false } : {}) });
   // An answer that waits says so at the foot of its thread.
-  const stop = () => stopSending(id), waits = !fresh ? 0 : !mail.line.up ? toast('You are offline. This goes out when you are back.', { undo: stop }) : mail.uploads.of(id).length ? toast('This goes out when its files are up.', { undo: stop }) : 0;
+  const stop = () => stopSending(id), waits = !fresh ? 0 : !mail.line.up ? toast('You are offline. This goes out when you are back.', { undo: stop }) : mail.uploads.of(id).length ? toast('This goes out when its files are uploaded.', { undo: stop }) : 0;
   const out = await mail.send(id, how);
   if (waits) dismiss(waits);
   // Another tab has seen to it, or it was taken back by the time the answer came.

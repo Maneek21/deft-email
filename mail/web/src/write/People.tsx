@@ -20,7 +20,7 @@ export function People({ label, value, others, focus, wrong, typed, onChange }: 
   const now = useRef(finish);
   now.current = () => { const letters = field.current?.value ?? ''; if (letters.trim()) { field.current!.value = ''; add(readList(letters)); } };
   useEffect(() => { const all = typed.current, take = () => now.current(); all.add(take); return () => { all.delete(take); }; }, [typed]);
-  const remove = (one: Address) => { onChange(value.filter((x) => x !== one)); setSaid(`${nameOf(one)} taken out.`); field.current?.focus(); };
+  const remove = (one: Address) => { onChange(value.filter((x) => x !== one)); setSaid(`${nameOf(one)} removed.`); field.current?.focus(); };
   const chips = () => [...line.current!.querySelectorAll<HTMLElement>('.to-chip button')];
   const onChip = (event: React.KeyboardEvent, i: number) => {
     const { key } = event;

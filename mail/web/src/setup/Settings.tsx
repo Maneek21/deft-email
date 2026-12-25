@@ -37,10 +37,10 @@ export function Settings() {
     <div className="settings-body">
       <section aria-labelledby="set-boxes"><h2 id="set-boxes">Mailboxes</h2><ul className="set-boxes">{mailboxes.map((one) => <Box key={one.id} box={one} open={mailboxes.length === 1} />)}</ul>
         <button type="button" className="btn secondary" onClick={() => set({ setup: 'connect' })}><Plus size={14} aria-hidden="true" />Connect a mailbox</button></section>
-      <section aria-labelledby="set-ways"><h2 id="set-ways">How it works for you</h2>
+      <section aria-labelledby="set-ways"><h2 id="set-ways">Preferences</h2>
         <Choice legend="Time to undo a send" value={settings.undoSeconds} options={[...new Set([5, 10, 20, 30, settings.undoSeconds])].sort((a, b) => a - b).map((n): [number, string] => [n, `${n} s`])} onChange={(undoSeconds) => put({ undoSeconds })} />
         <Choice legend="Pictures from outside" note="They tell the sender that you opened the mail." value={settings.pictures} options={[['ask', 'Ask me'], ['show', 'Always show']]} onChange={(pictures) => put({ pictures })} />
-        <Choice legend="Colours" value={settings.theme} options={[['system', 'As the device'], ['light', 'Light'], ['dark', 'Dark']]} onChange={(theme) => put({ theme })} />
+        <Choice legend="Colours" value={settings.theme} options={[['system', 'Same as the device'], ['light', 'Light'], ['dark', 'Dark']]} onChange={(theme) => put({ theme })} />
         <Notifications value={settings.notify} onChange={(notify) => put({ notify })} /></section>
       {(me.role === 'owner' || me.role === 'admin') && <Server />}
       <section aria-labelledby="set-you"><h2 id="set-you">You</h2><p>{me.person.name}, {me.person.email}, in {me.workspace.name}.</p>

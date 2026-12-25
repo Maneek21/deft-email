@@ -124,7 +124,7 @@ export function toggleStar(ids = targets()) {
   if (!ids.length) return;
   const star = ids.some((id) => !mail.book.row(id)?.starred), done = mail.act(ids, { do: 'star', star });
   set({ selected: new Set() });
-  if (done) toast(`${threads(ids.length)} ${star ? 'starred' : 'without a star now'}.`, { ...done, ms: 4000 });
+  if (done) toast(star ? `${threads(ids.length)} starred.` : ids.length === 1 ? 'Star removed.' : 'Stars removed.', { ...done, ms: 4000 });
 }
 /** Moves them into a folder. */
 export function putLabel(ids: string[], label: string) {
@@ -134,7 +134,7 @@ export function putLabel(ids: string[], label: string) {
 /** Puts a label on or takes it off. The window with the labels stays, for the next one. */
 export function toggleLabel(ids: string[], label: string, on: boolean) {
   const one = mail.book.labels.get(label), done = one && mail.act(ids.filter((id) => maySort(id)), { do: 'label', label, on });
-  if (done) toast(`Label ${one.name} ${on ? 'added' : 'taken off'}.`, { ...done, ms: 5000 });
+  if (done) toast(`Label ${one.name} ${on ? 'added' : 'removed'}.`, { ...done, ms: 5000 });
 }
 
 // ── One message ─────────────────────────────────────────────────

@@ -71,7 +71,7 @@ test('the menu of the places comes from below on a phone, whole from its first m
   test.skip(!isMobile);
   await open(page);
   await page.getByRole('button', { name: 'Places' }).click();
-  await expect(page.getByRole('dialog', { name: 'Mail' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Places' })).toBeVisible();
   expect(await page.evaluate(() => [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).flatMap((rule) => (rule instanceof CSSMediaRule ? [...rule.cssRules] : [rule])).filter((rule): rule is CSSKeyframesRule => rule instanceof CSSKeyframesRule && ['up', 'lift'].includes(rule.name)).map((rule) => /opacity/.test(rule.cssText)))).toEqual([false, false]);
 });
 test('an answer that was sent comes into view', async ({ page }) => {

@@ -20,7 +20,7 @@ export function SignIn() {
   const { locked } = out, first = locked?.name.split(' ')[0];
   const [title, text] = out.why === 'refused' ? ['You cannot use Email here any more', 'Deft no longer lets you in. Your mail was deleted from this device, and is still with your mail provider.']
     : out.why === 'by-hand' ? ['You are signed out', 'Nothing of your mail is left on this device.']
-      : locked ? [`Welcome back${first ? `, ${first}` : ''}`, `Your session has ended, so your mail is locked here.${locked.unsent ? ` ${many(locked.unsent, 'thing')} you wrote or changed ${locked.unsent === 1 ? 'is' : 'are'} kept on this device and ${locked.unsent === 1 ? 'comes' : 'come'} back when you sign in.` : ''}`]
+      : locked ? [`Welcome back${first ? `, ${first}` : ''}`, `You were signed out, so your mail is locked here.${locked.unsent ? ` ${many(locked.unsent, 'thing')} you wrote or changed ${locked.unsent === 1 ? 'is' : 'are'} kept on this device and ${locked.unsent === 1 ? 'comes' : 'come'} back when you sign in.` : ''}`]
         : ['Your mail, next to your work', 'Sign in with your Deft account.'];
   // Nothing is tried again here by itself: the button does it.
   const said = problem ?? out.problem, wrong = said && { ...said, fix: said.fix?.replace(/ ?It tries again by itself\./, ' Then try again.') ?? null };

@@ -3,9 +3,9 @@ import { expect, type Page } from '@playwright/test';
 import { asked, toasts } from './hand.ts';
 import { isReal, open, openRow, row, small, standInOnly, test } from './page.ts';
 
-const places = async (page: Page) => { await page.getByRole('button', { name: /^(Places|All places, mailboxes and labels)$/ }).click(); await expect(page.getByRole('dialog', { name: 'Mail' })).toBeVisible(); };
+const places = async (page: Page) => { await page.getByRole('button', { name: /^(Places|All places, mailboxes and labels)$/ }).click(); await expect(page.getByRole('dialog', { name: 'Places' })).toBeVisible(); };
 const window_ = (page: Page, name = 'Labels and folders') => page.getByRole('dialog', { name });
-const inPlaces = (page: Page, name: string) => page.getByRole('navigation', { name: 'Mail' }).getByRole('button', { name: new RegExp(`^${name}\\b`) });
+const inPlaces = (page: Page, name: string) => page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: new RegExp(`^${name}\\b`) });
 const of = (page: Page, box: string) => window_(page).getByRole('region', { name: box, exact: true });
 
 test('a label gets another name, and a new one stands in the menu', async ({ page, isMobile }) => {

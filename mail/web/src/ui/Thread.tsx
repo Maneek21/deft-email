@@ -51,7 +51,7 @@ function InviteCard({ invite, message }: { invite: Invite; message: Message }) {
       <p><CalendarDays size={13} strokeWidth={1.5} aria-hidden="true" />{invite.allDay ? `${dayName(start)}${one ? '' : ` to ${dayName(end)}`}, all day` : `${dayName(start)}, ${clock(start)} to ${one ? '' : `${dayName(end)}, `}${clock(end)}`}</p>
       {invite.repeats && <p><Repeat size={13} strokeWidth={1.5} aria-hidden="true" />{invite.repeats}</p>}
       {invite.place && <p><MapPin size={13} strokeWidth={1.5} aria-hidden="true" />{invite.place}</p>}
-      <p className="quiet">{[name && `From ${name}`, asks && !to && 'It names no address for an answer'].filter(Boolean).join('. ')}</p></div>
+      <p className="quiet">{[name && `From ${name}`, asks && !to && 'There is no address for an answer'].filter(Boolean).join('. ')}</p></div>
     {asks && to && <div className="segments" role="group" aria-label="Your answer" aria-describedby={`goes-${message.id}`}>{([['yes', 'Yes'], ['maybe', 'Maybe'], ['no', 'No']] as const).map(([id, name]) => <button key={id} type="button" aria-pressed={answer === id} onClick={() => { if (answer !== id) answerInvite(message.thread, message, id); }}>{name}</button>)}</div>}
     {asks && to && <p className="invite-goes" id={`goes-${message.id}`}>{pressed && !up ? <><Clock size={13} strokeWidth={1.5} aria-hidden="true" /><span className="grow">Your answer goes to {to} when you are back online.</span><button type="button" className="btn ghost small" onClick={() => stopPress(waiting!)}>Stop</button></>
       : <span>Your answer goes by mail to <strong>{to}</strong>{to.toLowerCase() === message.from.email.toLowerCase() ? '' : ', who is not the sender of this mail'}.</span>}</p>}
@@ -219,8 +219,8 @@ function Nothing({ id }: { id: string | null }) {
   if (id) return <Missing id={id} />;
   // Where the list says that there is nothing, or is still on its way, there is nothing to choose.
   if (!listed) return <div className="nothing" />;
-  const [title, text] = !inbox || !known ? ['Nothing open', 'Choose something from the list.'] : needs ? [`${many(needs, 'thread needs', 'threads need')} you`, 'Open one from the list, or start with the first.'] : some ? ['Nothing needs you', 'Everything else can wait.'] : ['All done', 'Enjoy the quiet.'];
-  return <div className="nothing"><div><h2 className="place-title">{title}</h2><p>{text}</p><ul className="hints">{inbox && needs > 0 && <Hint id="next" name="Open the first" />}<Hint id="new" /><Hint id="search" /><Hint id="help" /></ul></div></div>;
+  const [title, text] = !inbox || !known ? ['Nothing open', 'Choose one from the list.'] : needs ? [`${many(needs, 'thread needs', 'threads need')} you`, 'Choose one from the list, or start with the first.'] : some ? ['Nothing needs you', 'Everything else can wait.'] : ['All done', ''];
+  return <div className="nothing"><div><h2 className="place-title">{title}</h2>{text && <p>{text}</p>}<ul className="hints">{inbox && needs > 0 && <Hint id="next" name="Open the first" />}<Hint id="new" /><Hint id="search" /><Hint id="help" /></ul></div></div>;
 }
 /** A thread named in the address that is not in any list here. */
 function Missing({ id }: { id: string }) {
@@ -228,5 +228,5 @@ function Missing({ id }: { id: string }) {
   return <div className="thread"><div className="thread-bar">{phone && <IconButton icon={ArrowLeft} size={20} label="Back to the list" onClick={leaveThread} />}</div><div className="thread-scroll"><Title className="sr-only">A thread</Title><Waiting id={id} alone /></div></div>;
 }
 function Chosen({ n }: { n: number }) {
-  return <div className="nothing"><div><h2 className="place-title">{many(n, 'thread')} chosen</h2><p>What should happen to them?</p><ul className="hints">{['archive', 'snooze', 'read', 'unread', 'star', 'label', 'move', 'delete'].map((id) => <Hint key={id} id={id} {...(id === 'star' ? { name: 'Star' } : {})} />)}</ul></div></div>;
+  return <div className="nothing"><div><h2 className="place-title">{many(n, 'thread')} chosen</h2><ul className="hints">{['archive', 'snooze', 'read', 'unread', 'star', 'label', 'move', 'delete'].map((id) => <Hint key={id} id={id} {...(id === 'star' ? { name: 'Star' } : {})} />)}</ul></div></div>;
 }
