@@ -9,7 +9,7 @@ import { SignedOut, SlowDown, type FrozenMail, type MailProvider, type SendResul
 import { readKept, sweepFiles } from '../store/files.ts';
 import { wayOf } from '../mailboxes/way.ts';
 import { showAnswer } from './answers.ts';
-import { clearToSend } from './copies.ts';
+import { clearToSend, NotAskedThere } from './copies.ts';
 import { bringBack, tellDraft } from './drafts.ts';
 import { BY_WORD, startLooking } from './look.ts';
 import { copyInSent } from './ours.ts';
@@ -173,11 +173,14 @@ async function cleared(deps: Deps, row: OutgoingRow, signal: AbortSignal, wait: 
   if (late > PATIENCE || !deps.store.db.prepare('SELECT 1 FROM draft_copies WHERE ? IN (draft, name, theirs)').get(row.draft)) return true;
   const just = row.state === 'held' && late < JUST, stop = AbortSignal.any([signal, ...(just ? [AbortSignal.timeout(QUICK)] : [])]);
   try {
-    return await Promise.race([clearToSend(deps, row.draft, stop), new Promise<never>((_, fail) => { stop.addEventListener('abort', () => fail(stop.reason as Error), { once: true }); })]);
+    return await Promise.race([clearToSend(deps, row.draft, row.mailbox, stop), new Promise<never>((_, fail) => { stop.addEventListener('abort', () => fail(stop.reason as Error), { once: true }); })]);
   } catch (error) {
-    // What is wrong with the person or the sign-in is said by the steps after this one.
+    // The server stops. The mail is as it was, and goes after the next start.
+    if (signal.aborted) return false;
+    // What is wrong with the person or the sign-in of its own mailbox is said by the steps after this one. They know nothing of another mailbox, where its copy may have been sent long ago.
     if (just || error instanceof Refusal || error instanceof DeftAway || error instanceof SignedOut) return true;
-    wait(error instanceof SlowDown ? error.waitMs : MINUTE / 2, COPY_WAITS, 'It goes out by itself when your mail provider answers.');
+    const there = error instanceof NotAskedThere ? error : null, why = there ? there.why : error, closed = there && (why instanceof SignedOut || why instanceof Refusal);
+    wait(why instanceof SlowDown ? why.waitMs : closed ? 5 * MINUTE : MINUTE / 2, COPY_WAITS, closed ? `It lies in ${there.email}, which can not be opened now. Sign in there again, or press “Stop and edit” and send it once more.` : 'It goes out by itself when your mail provider answers.');
     return false;
   }
 }

@@ -240,18 +240,22 @@ async function clear(at: At, draft: string): Promise<void> {
   if (now === 'changed' || now === 'gone') throw new Error('somebody changed or sent the copy of a draft right now');
   return forget();
 }
+/** The copy lies in another mailbox than the one the mail goes from, and nobody could ask there. */
+export class NotAskedThere extends Error { constructor(readonly email: string, readonly why: unknown) { super('the other mailbox of the copy can not be asked'); } }
 /**
  * For whoever sends: may this mail go, as far as the copy of its draft is concerned? That one is taken away first, also when it lies in another mailbox because the draft was begun there.
  * What somebody made of it can be the copy of another draft by now, and stays. It is looked at too: it may have been sent. False: the mail is held back.
  */
-export async function clearToSend(deps: Deps, draft: string, signal: AbortSignal): Promise<boolean> {
+export async function clearToSend(deps: Deps, draft: string, from: string, signal: AbortSignal): Promise<boolean> {
   const { db } = deps.store;
   for (const copy of db.prepare('SELECT * FROM draft_copies WHERE @draft IN (draft, name, theirs)').all({ draft }) as Copy[]) {
-    const owner = deps.store.mailbox(copy.mailbox)?.person;
-    if (!owner) continue;
-    await deps.auth.check(owner, 'work');
-    const provider = deps.providers.of(copy.mailbox), at = { deps, provider, mailbox: copy.mailbox, way: wayOf(deps.store, copy.mailbox), signal };
-    if (provider.saveDraft) await alone(deps, copy.draft, () => (copy.draft === draft ? clear : takeIn)(at, copy.draft));
+    const box = deps.store.mailbox(copy.mailbox);
+    if (!box) continue;
+    try {
+      await deps.auth.check(box.person, 'work');
+      const provider = deps.providers.of(copy.mailbox), at = { deps, provider, mailbox: copy.mailbox, way: wayOf(deps.store, copy.mailbox), signal };
+      if (provider.saveDraft) await alone(deps, copy.draft, () => (copy.draft === draft ? clear : takeIn)(at, copy.draft));
+    } catch (error) { throw copy.mailbox === from ? error : new NotAskedThere(box.email, error); }
   }
   return !db.prepare("SELECT 1 FROM outgoing WHERE draft = ? AND closed_at IS NULL AND state = 'on-hold'").get(draft);
 }

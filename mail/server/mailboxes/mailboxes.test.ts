@@ -92,6 +92,9 @@ test('signing in again on the same servers keeps the names for reading and for s
   expect(await again()).toMatchObject({ user: 'jonas', smtpUser: 'jonas-out', said: expect.arrayContaining(['jonas-out']), password: 'newer one', filesSent: 'yes' });
   // The same servers, typed once more.
   expect(await again({ servers: servers() })).toMatchObject({ user: 'jonas', smtpUser: 'jonas-out', said: expect.arrayContaining(['jonas-out']), filesSent: 'yes' });
+  // From before there were two names there is only one, and it was used for both.
+  one.store.keepSignIn(id, { ...kept(), smtpUser: undefined });
+  expect(await again()).toMatchObject({ user: 'jonas', smtpUser: 'jonas', said: expect.arrayContaining(['jonas']) });
   // A name that is typed is meant for both.
   expect(await again({ servers: servers({ user: 'j.jonas' }) })).toMatchObject({ user: 'j.jonas', smtpUser: 'j.jonas', said: expect.arrayContaining(['j.jonas']), filesSent: 'yes' });
   // Of another server nothing is known.

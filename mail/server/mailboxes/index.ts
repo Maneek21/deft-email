@@ -183,7 +183,7 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
         if (!imap || !smtp || !same(imap.host, signIn.imap.host) || !same(smtp.host, signIn.smtp.host)) return signIn;
         // The same servers: what is known of them stays, and so do the names for reading and for sending, unless the person typed one now. At Gmail there is only one name.
         const named = !given.servers?.user?.trim();
-        return { ...signIn, ...(user && named && !isGoogle(imap.host) ? { user } : {}), ...(user && smtpUser && named && !isGoogle(smtp.host) ? { smtpUser } : {}), ...(filesSent && signIn.filesSent === 'maybe' ? { filesSent } : {}) };
+        return { ...signIn, ...(user && named && !isGoogle(imap.host) ? { user } : {}), ...(user && named && !isGoogle(smtp.host) ? { smtpUser: smtpUser ?? user } : {}), ...(filesSent && signIn.filesSent === 'maybe' ? { filesSent } : {}) };
       };
       if (mailbox.kind === 'imap') { const signIn = await again(store.signIn(id) as SignIn); byItsName(signIn, mailbox.email); return letBack(who, id, from, signIn, await attempt('imap', mailbox.email, signIn, signal)); }
       // From Google's page back to an app password.
