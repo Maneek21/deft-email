@@ -84,3 +84,12 @@ test('data that lies aside is brought back before any version starts, also when 
   await service.halt();
   expect([now(places), existsSync(places.change)]).toMatchObject([{ word: 'mine', waits: 'scheduled' }, false]);
 }, 40_000);
+test('a backup is brought back while an earlier one is still on its way back: what was here comes back first, and is then put aside whole', async () => {
+  const { places, service } = await make('twice', { version: 'good' }), file = backUp(places, DEFT, join(path, 'disk of twice'));
+  mkdirSync(join(places.before, 'first'), { recursive: true });
+  renameSync(places.data, join(places.before, 'first', 'data'));
+  await noteChange(places, { is: 'restore', at: 0, then: {}, swap: { aside: 'first', built: true, undo: true, parts: [{ path: 'data', had: true }] } });
+  // Whoever asked for it saw no data here.
+  await service.replace({ is: 'restore', at: 0, then: {}, swap: { aside: 'second', built: false, parts: [{ path: 'data/team.example', had: false }] } }, async () => { await task(places, service.version('good'), 'restore', places.key, join(places.next, 'data', 'team.example'), file); });
+  expect([now(places)?.waits, seen(join(places.before, 'second', 'data', 'team.example'), places.key)?.waits, existsSync(join(places.before, 'first')), await readChange(places)]).toEqual(['on-hold restored', 'scheduled', false, null]);
+}, 40_000);

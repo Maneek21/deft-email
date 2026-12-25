@@ -207,6 +207,8 @@ export class Service {
   async replace(change: Change & { is: 'restore' }, make: () => Promise<void>): Promise<void> {
     // A note that nobody can read is kept beside the data that goes aside.
     try { await this.#inPlace(); } catch (error) { if (!(error instanceof Unknown)) throw error; await move(this.#places, this.#places.change, join(this.#places.before, `note-${stampOf(Date.now())}`, 'change.json')); }
+    // Only now is everything where it belongs, and it can be said what there is to put aside.
+    for (const part of change.swap.parts) part.had = existsSync(join(this.#places.home, part.path));
     try { await build(this.#places, change, change.swap, make); }
     catch (error) { await changeIsOver(this.#places); throw error; }
     await this.#replaced(change);
