@@ -183,6 +183,8 @@ export const Draft = DraftBody.extend({
   mayHaveGone: z.string().nullable(),
   /** An agent asks the person to send it. Only the person can. */
   askedToSend: z.object({ by: z.string(), at: Time, note: z.string() }).nullable(),
+  /** Files that stood in it in another mail program and could not be taken in, by name: too large, empty, or not to be read. The person adds them again here. */
+  lacks: z.array(z.string()),
 });
 export type DraftBody = z.infer<typeof DraftBody>;
 export type Draft = z.infer<typeof Draft>;

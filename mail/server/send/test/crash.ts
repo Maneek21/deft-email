@@ -289,8 +289,9 @@ export async function run({ operations, seed, people = 24, pause = 1200, restore
   // The last restore can bring back questions about mail that was over. The person answers those too.
   for (;;) {
     const view = await look(), open = new Set([...view.outgoing.filter((one) => !['accepted', 'refused'].includes(one.state)), ...view.drafts].map((one) => Number(one.subject.split('-')[1])));
-    if (!open.size) break;
-    await Promise.all([...open].map(life));
+    if (open.size) { await Promise.all([...open].map(life)); continue; }
+    // Mail goes before copies, so the last copies for Sent come after it.
+    if (view.outgoing.every((one) => one.state !== 'accepted' || one.copy === 'filed')) break;
   }
   for (const [n, { wanted }] of minds) { const got = outside.got.get(`M${seed}-${n}`); result.mails++; result.people += [...wanted].filter((one) => got?.has(one)).length; }
   over = true;

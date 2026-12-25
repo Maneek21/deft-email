@@ -2,7 +2,7 @@
 import type { Deps, Routes } from '../http.ts';
 import type { Migration } from '../store/file.ts';
 import { answerInvite, answerTables, unsubscribe } from './answers.ts';
-import { copyTables, startCopies } from './copies.ts';
+import { copyTables, copyWrites, startCopies } from './copies.ts';
 import * as dispatch from './dispatch.ts';
 import { addFile, draftFile, drafts, dropDraft, newDraft, saveDraft } from './drafts.ts';
 import { outgoing, outgoingTables, send, settle, takeBack } from './outgoing.ts';
@@ -10,7 +10,7 @@ import { outgoing, outgoingTables, send, settle, takeBack } from './outgoing.ts'
 export { askToSend } from './drafts.ts';
 export { onTheirWay } from './outgoing.ts';
 
-export const migrations: Migration[] = [copyTables + outgoingTables + answerTables];
+export const migrations: Migration[] = [copyTables + outgoingTables + answerTables, copyWrites];
 export function start(deps: Deps): () => Promise<void> {
   const ends = [dispatch.start(deps), startCopies(deps)];
   return async () => { await Promise.all(ends.map((end) => end())); };

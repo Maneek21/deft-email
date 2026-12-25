@@ -131,6 +131,7 @@ describe('files', () => {
     const maya = await it.one.signIn('u_maya', it.one.page()), [back] = await it.drafts(maya);
     expect(back.mayHaveGone).toContain('The file plan.pdf is missing');
     expect((await it.send(back, { sureItDidNotGo: true }, maya)).body.error).toMatchObject({ code: 'file-gone', fix: 'Take it out of the mail and add it again.' });
+    await it.one.running.stop();
     place.remove();
   });
 });
