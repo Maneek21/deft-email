@@ -308,17 +308,19 @@ test('a star and a label can be taken back by the message and by z', async ({ pa
   await press(page, 's');
   await expect(star).toBeVisible();
   await expect(toasts(page)).toContainText('Thread starred.');
+  // What is taken back before it has left goes nowhere at all.
+  await expect.poll(() => done(page)).toEqual(['star ravi']);
   await press(page, 'z');
   await expect(star).toHaveCount(0);
   await press(page, 'l');
   await page.getByRole('menuitemcheckbox', { name: 'Print' }).click();
   await expect(links).toContainText('Print');
   await expect(toasts(page)).toContainText('Label Print added.');
+  await expect.poll(() => done(page)).toEqual(['star ravi', 'undo', 'label ravi']);
   // The menu stays, for the next label.
   await expect(page.getByRole('menuitemcheckbox', { name: 'Clients' })).toBeVisible();
   await press(page, 'Escape');
   await toasts(page).getByRole('button', { name: 'Undo' }).last().click();
   await expect(links).not.toContainText('Print');
-  await settled(page);
-  expect(await done(page)).toEqual(['star ravi', 'undo', 'label ravi', 'undo']);
+  await expect.poll(() => done(page)).toEqual(['star ravi', 'undo', 'label ravi', 'undo']);
 });
