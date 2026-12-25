@@ -27,15 +27,18 @@ export async function make(api: Api, name: string, signal: AbortSignal): Promise
   try { const made = await api.ask<Label>({ is: 'changeLabel', method: 'POST', path: 'labels', json: { name, labelListVisibility: 'labelShow', messageListVisibility: 'show' }, single: true }, 'person', signal); return { ref: made.id, name: made.name }; }
   catch (error) { throw words(error, name); }
 }
-/** In Gmail a label lies in another one by its name, `Work/Plans`. So those inside get their new names too, as in Gmail itself. */
+/**
+ * In Gmail a label lies in another one by its name, `Work/Plans`. So those inside get their new names too, as in Gmail itself. They come first and the label itself last: when it breaks off in between, it still has its
+ * old name, and the next try goes on with those that are left. Whether all the new names are free is looked at before anything is changed.
+ */
 export async function rename(api: Api, id: string, name: string, signal: AbortSignal): Promise<{ ref: string; name: string }> {
   const all = await list(api, signal), old = all.find((one) => one.id === id), call = (ref: string, to: string) => api.ask<Label>({ is: 'changeLabel', method: 'PATCH', path: at(ref), json: { name: to } }, 'person', signal);
   if (!old) throw new Trouble('no-folder', 'This label is not there any more.', 'Nothing to do.');
   if (old.name === name) return { ref: id, name };
-  try {
-    await call(id, name);
-    for (const one of all.filter((it) => it.name.startsWith(`${old.name}/`))) await call(one.id, `${name}${one.name.slice(old.name.length)}`);
-  } catch (error) { throw words(error, name); }
+  const steps = [...all.filter((it) => it.name.startsWith(`${old.name}/`)).map((one) => ({ id: one.id, to: `${name}${one.name.slice(old.name.length)}` })), { id, to: name }], going = new Set(steps.map((one) => one.id));
+  const taken = steps.find(({ to }) => all.some((other) => !going.has(other.id) && other.name.toLowerCase() === to.toLowerCase()));
+  if (taken) throw words(new No('taken', '', '', 409), taken.to);
+  for (const one of steps) try { await call(one.id, one.to); } catch (error) { throw words(error, one.to); }
   return { ref: id, name };
 }
 /** The mail stays where it is. */

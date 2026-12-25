@@ -3,7 +3,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import type { Message, Outgoing } from '../../shared/types.ts';
 import { DeftAway } from '../auth/deft.ts';
 import { notFound, Refusal, type Deps } from '../http.ts';
-import { SignedOut, SlowDown, type RemoteMessage } from '../providers/provider.ts';
+import { NotNow, SignedOut, SlowDown, type RemoteMessage } from '../providers/provider.ts';
 import type { Changed, MailFile, StoredMessage } from '../store/mailbox.ts';
 import { headerPart, mailboxOf } from '../store/names.ts';
 import { bccOf, lastAnswerTo, outgoingWhere, senderOf } from '../store/outgoing.ts';
@@ -98,6 +98,7 @@ async function atProvider<T>(deps: Needs, mailbox: string, ask: (provider: Retur
   catch (error) {
     if (error instanceof SignedOut) throw new Refusal(409, 'mailbox-signed-out', error.text, error.fix);
     if (error instanceof SlowDown) throw new Refusal(503, 'mailbox-busy', 'The mail server asks us to wait a little.', 'Try again in a minute.');
+    if (error instanceof NotNow) throw new Refusal(503, 'mail-not-now', error.text, error.fix);
     throw new Refusal(502, 'mailbox-away', 'The mail server could not give us this mail.', 'Try again in a minute. If the mail was deleted or moved in another program, look for it in its new place.');
   }
 }
@@ -159,7 +160,7 @@ export async function wholeMessage(deps: Needs & Pick<Deps, 'events'>, id: strin
 /** The same without waiting: what is here now. For lists of messages, by whoever serves threads. */
 export function messageFor(deps: Pick<Deps, 'store'>, message: StoredMessage, more: { view?: View | null; person?: string } = {}): Message {
   const file = deps.store.mail(mailboxOf(message.id)), view = more.view === undefined ? file.part<View>(message.id, 'view') : more.view;
-  const { outgoing, draftedBy } = message.mine ? sentByUs(deps, message) : { outgoing: null, draftedBy: null };
+  const { outgoing, draftedBy } = message.mine ? sentByUs(deps, message, view) : { outgoing: null, draftedBy: null };
   // Not every provider names the Bcc people in its own copy in Sent. Who wrote to them may know it.
   const bcc = message.bcc.length || !outgoing || !more.person || senderOf(deps.store, outgoing.id) !== more.person ? message.bcc : bccOf(deps.store, outgoing.id);
   const invite = view?.invite ?? null;
@@ -173,8 +174,10 @@ export function messageFor(deps: Pick<Deps, 'store'>, message: StoredMessage, mo
   };
 }
 
-function sentByUs({ store }: Pick<Deps, 'store'>, message: StoredMessage): { outgoing: Outgoing | null; draftedBy: string | null } {
+/** Which of our operations this mail is: by the place that the provider named, by the mark in it, or by our Message-ID. The last two only in Sent, because our own mail can come back to us with them (send/ours.ts). */
+function sentByUs({ store }: Pick<Deps, 'store'>, message: StoredMessage, view: View | null): { outgoing: Outgoing | null; draftedBy: string | null } {
   // One Message-ID belongs to one operation. It was written down with its < >.
-  const outgoing = message.messageId ? outgoingWhere(store, 'mailbox = ? AND message_id IN (?, ?) ORDER BY made_at DESC LIMIT 1', mailboxOf(message.id), message.messageId, `<${message.messageId}>`)[0] ?? null : null;
+  const marks = message.remotePlace === 'sent' ? { operation: view?.operation ?? null, id: message.messageId } : { operation: null, id: null };
+  const outgoing = outgoingWhere(store, `mailbox = @mailbox AND (copy_ref = @ref OR id = @operation OR message_id IN (@id, '<' || @id || '>')) ORDER BY copy_ref IS @ref DESC, id IS @operation DESC, made_at DESC LIMIT 1`, { mailbox: mailboxOf(message.id), ref: message.ref, ...marks })[0] ?? null;
   return { outgoing, draftedBy: outgoing && ((store.db.prepare('SELECT written_by FROM drafts WHERE id = ?').pluck().get(outgoing.draft) as string | null | undefined) ?? null) };
 }

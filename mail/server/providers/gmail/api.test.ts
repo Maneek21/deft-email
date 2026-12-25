@@ -4,6 +4,7 @@ import { frozen } from '../../../test/provider-suite.ts';
 import { SignedOut, SlowDown } from '../provider.ts';
 import { Broken, Line } from './line.ts';
 import { LIMIT, Meter, MINUTE } from './meter.ts';
+import { GRACE } from './sign-in.ts';
 import { desk, Hours, never, quick, type Desk } from './test/world.ts';
 
 let one: Desk;
@@ -52,6 +53,11 @@ describe('the token', () => {
     expect(await failed(one.provider.check(never))).toMatchObject({ code: 'google-app', fix: expect.stringContaining('person who runs this server') });
     one.google.behaviour.renew.push({ status: 429, error: 'rate_limit_exceeded' });
     expect(await failed(one.provider.check(never))).toBeInstanceOf(SlowDown);
+    // The pause counts for whoever asks next, and Google is not asked again.
+    const asked = renewals();
+    expect(await failed(one.provider.changes(null, never))).toBeInstanceOf(SlowDown);
+    expect(renewals()).toBe(asked);
+    one.provider = one.more();
     one.google.behaviour.renew.push('cut', 'cut', 'cut');
     const cut = await failed(one.provider.check(never));
     expect([cut instanceof SignedOut, cut.code]).toEqual([false, 'line']);
@@ -63,6 +69,36 @@ describe('the token', () => {
     const over = await failed(one.provider.check(never));
     expect(over).toBeInstanceOf(SignedOut);
     expect(over).toMatchObject({ text: 'Google does not let us into this mailbox any more.', fix: expect.stringContaining('Sign in with Google again') });
+  });
+  it('an answer that is on its way when the mailbox is closed is waited for, and kept', async () => {
+    one = await desk();
+    one.google.behaviour.turnsTokens = true;
+    one.google.behaviour.slowRenewMs = 100;
+    const stop = new AbortController(), asked = failed(one.provider.check(stop.signal));
+    while (!renewals()) await new Promise((done) => setTimeout(done, 5));
+    stop.abort(new Error('stopped'));
+    await one.provider.close();
+    expect(String(await asked)).toContain('stopped');
+    expect(one.kept).toEqual([{ refresh: one.google.grants[0]!.refresh }]);
+    expect(await failed(one.provider.check(never))).toMatchObject({ code: 'closed' });
+    // The new one works, and from then on the old one is worth nothing.
+    expect((await one.more().check(never)).email).toBe(one.email);
+    // Nobody waits for longer than some seconds.
+    const { ms } = GRACE, other = one.more();
+    GRACE.ms = 50; one.google.behaviour.slowRenewMs = 3000;
+    try { const began = Date.now(), leaves = failed(other.check(never)); await new Promise((done) => setTimeout(done, 20)); await other.close(); expect(await leaves).toMatchObject({ code: 'closed' }); expect(Date.now() - began).toBeLessThan(1500); } finally { GRACE.ms = ms; }
+  });
+  it('is renewed once when Google does not take it for one part of a batch', async () => {
+    one = await quick();
+    const ids = Array.from({ length: 4 }, () => one.box.deliver());
+    await one.provider.check(never);
+    one.google.behaviour.say.push({ status: 401, reason: 'authError', on: /trash/ });
+    expect((await one.provider.apply(ids, { place: 'bin' }, never)).every((answer) => answer.ok)).toBe(true);
+    expect([renewals(), one.box.mails('bin').length]).toEqual([2, 4]);
+    // Not taken after that either: it is no loop, and nobody is signed out for it.
+    for (let i = 0; i < 20; i++) one.google.behaviour.say.push({ status: 401, reason: 'authError', on: /untrash/ });
+    expect(await failed(one.provider.apply(ids, { place: 'inbox' }, never))).toMatchObject({ code: 'google-away' });
+    expect(renewals()).toBe(3);
   });
   it('a server that has lost its app at Google says so, and sends nothing', async () => {
     one = await desk({ client: { id: '', secret: '' } });
@@ -139,9 +175,69 @@ describe('what one person may use', () => {
       const long = await failed(one.provider.changes(null, never));
       expect(long).toBeInstanceOf(SlowDown);
       expect(long.waitMs! / MINUTE).toBeCloseTo(180, 0);
+      time.at += 180 * MINUTE;
       one.google.behaviour.say.push({ status: 503, reason: 'backendError', headers: {} });
       expect((await one.provider.changes(null, never)).state).toMatch(/^\d+$/);
     } finally { time.stop(); }
+  });
+  it('a long pause counts for everybody who asks for this mailbox, also for whoever comes later, and nobody asks Google before it is over', async () => {
+    const time = new Hours(() => false), meter = new Meter(time), asked = () => one.google.heard.length;
+    try {
+      one = await desk({ time, meter });
+      await one.provider.check(never);
+      // With a full stop after the time, as in a sentence.
+      one.google.behaviour.say.push({ status: 429, reason: 'rateLimitExceeded', message: `User-rate limit exceeded.  Retry after ${new Date(time.at + 60 * MINUTE).toISOString()}.` });
+      expect((await failed(one.provider.changes(null, never))).waitMs! / MINUTE).toBeCloseTo(60, 0);
+      const before = asked();
+      time.at += 20 * MINUTE;
+      // The one that was there, and one that is opened anew.
+      for (const provider of [one.provider, one.more({ meter })]) for (const work of [() => provider.changes(null, never), () => provider.get(['a'], never), () => provider.send(frozen(one, ['ines@northwind.example']), never)]) {
+        const error = await failed(work());
+        expect(error).toBeInstanceOf(SlowDown);
+        expect(error.waitMs! / MINUTE).toBeCloseTo(40, 0);
+      }
+      expect(asked()).toBe(before);
+      time.at += 41 * MINUTE;
+      expect((await one.provider.check(never)).email).toBe(one.email);
+      // The limit for sending says nothing about reading.
+      one.google.behaviour.say.push({ status: 429, reason: 'rateLimitExceeded', message: `User-rate limit exceeded (Mail sending).  Retry after ${new Date(time.at + 5 * 60 * MINUTE).toISOString()}`, on: /send$/ });
+      for (let i = 0; i < 2; i++) expect((await failed(one.provider.send(frozen(one, ['ines@northwind.example']), never))).waitMs! / MINUTE).toBeCloseTo(300, 0);
+      expect(one.google.heard.filter((it) => it.path.endsWith('/send'))).toHaveLength(1);
+      expect((await one.provider.check(never)).email).toBe(one.email);
+    } finally { time.stop(); }
+  });
+  it('inside of a batch a pause counts too: nothing more is sent, and the time Google named is kept', async () => {
+    const time = new Hours(() => (one?.google.running ?? 0) > 0), batches = () => one.google.heard.filter((it) => it.path === '/batch').length;
+    try {
+      one = await desk({ time });
+      const ids = Array.from({ length: 120 }, () => one.box.deliver());
+      await one.provider.check(never);
+      one.google.behaviour.say.push({ status: 403, reason: 'dailyLimitExceeded', on: /trash/ });
+      const day = await failed(one.provider.apply(ids, { place: 'bin' }, never));
+      expect(day.waitMs! / MINUTE).toBeCloseTo(60, 0);
+      expect(batches()).toBe(1);
+      time.at += 61 * MINUTE;
+      const until = time.at + 90 * MINUTE;
+      for (let i = 0; i < 400; i++) one.google.behaviour.say.push({ status: 429, reason: 'rateLimitExceeded', on: /trash/ });
+      one.google.behaviour.say.splice(5, 0, { status: 429, reason: 'rateLimitExceeded', message: `Retry after ${new Date(until).toISOString()}`, on: /trash/ });
+      const long = await failed(one.provider.apply(ids.slice(0, 1), { place: 'bin' }, never));
+      expect((time.at + long.waitMs! - until) / MINUTE).toBeCloseTo(0, 0);
+    } finally { time.stop(); }
+  });
+  it('a clock that is set back makes no pause longer', async () => {
+    const time = { at: 1_000_000_000, waits: [] as { at: number; work: () => void }[] }, meter = new Meter({ now: () => time.at, after: (ms, work) => { const one = { at: time.at + ms, work }; time.waits.push(one); return () => { time.waits.splice(time.waits.indexOf(one), 1); }; } }), went: number[] = [];
+    const ring = (ms: number) => { time.at += ms; for (const one of time.waits.filter((it) => it.at <= time.at)) { time.waits.splice(time.waits.indexOf(one), 1); one.work(); } };
+    await meter.turn(LIMIT, 'person', never);
+    meter.hold(10_000);
+    time.at -= 60 * MINUTE;
+    void meter.turn(1, 'person', never).then(() => went.push(time.at));
+    for (let i = 0; i < 9; i++) ring(1000);
+    await Promise.resolve();
+    expect(went).toEqual([]);
+    // The pause is over, and the minute that was used up goes on counting to its end.
+    for (let i = 0; i < 51; i++) ring(1000);
+    await Promise.resolve();
+    expect(went).toHaveLength(1);
   });
   it('never uses more than Google allows, and whoever is waited for goes first', async () => {
     const time = new Hours(() => false), meter = new Meter(time), went: { rank: string; at: number; units: number }[] = [], take = async (units: number, rank: 'person' | 'news' | 'fill') => { await meter.turn(units, rank, never); went.push({ rank, at: time.at, units }); };

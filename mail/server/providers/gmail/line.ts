@@ -17,8 +17,6 @@ export type Asking = {
   most?: number; ms?: number;
   /** On a line of its own that is open before the body leaves: then a line that does not open means that certainly nothing left. */
   own?: boolean;
-  /** Bytes as they come in. */
-  heard?: (bytes: number) => void;
 };
 export type Heard = { status: number; headers: IncomingMessage['headers']; body: Buffer };
 
@@ -39,7 +37,7 @@ export class Line {
     this.#agent = at ? new PlainAgent({ keepAlive: true, maxSockets: 10 }) : new Agent({ keepAlive: true, maxSockets: 10, timeout: SILENCE });
   }
 
-  ask({ to, method, path, headers = {}, body, most = 4 * 1024 * 1024, ms = 60_000, own = false, heard }: Asking, signal: AbortSignal): Promise<Heard> {
+  ask({ to, method, path, headers = {}, body, most = 4 * 1024 * 1024, ms = 60_000, own = false }: Asking, signal: AbortSignal): Promise<Heard> {
     const stop = AbortSignal.any([signal, this.#stop.signal]), at = this.#at, length = body === undefined ? 0 : Buffer.byteLength(body);
     return new Promise<Heard>((done, fail) => {
       if (stop.aborted) { fail(stop.reason as Error); return; }
@@ -57,7 +55,7 @@ export class Line {
         let size = 0;
         const tooLong = () => { end(() => { asked.destroy(); fail(new TooLong()); }); };
         if (Number(answer.headers['content-length'] ?? 0) > most) { tooLong(); return; }
-        answer.on('data', (part: Buffer) => { size += part.length; heard?.(part.length); if (size > most) tooLong(); else parts.push(part); })
+        answer.on('data', (part: Buffer) => { size += part.length; if (size > most) tooLong(); else parts.push(part); })
           .on('end', () => { if (answer.complete) end(() => { done({ status: answer.statusCode ?? 0, headers: answer.headers, body: Buffer.concat(parts) }); }); else broke(); })
           .on('error', broke).on('close', () => broke());
       });

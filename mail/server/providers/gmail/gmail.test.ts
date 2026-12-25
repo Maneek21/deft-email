@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { frozen } from '../../../test/provider-suite.ts';
 import { dice } from '../imap/test/dice.ts';
 import { Mirror, sorted, type Line } from '../imap/test/other.ts';
-import { SignedOut, SlowDown, type FrozenMail } from '../provider.ts';
+import { NotNow, SignedOut, SlowDown, type FrozenMail } from '../provider.ts';
 import { headers } from './heads.ts';
 import { decimal } from './mails.ts';
 import { clock, Meter } from './meter.ts';
@@ -64,7 +64,8 @@ describe('places and labels', () => {
     one.google.behaviour.cut.push({ how: 'middle' });
     await expect(one.provider.apply(ids.slice(0, 2), { place: 'inbox' }, never)).rejects.toBeInstanceOf(SlowDown);
     one.google.behaviour.say.splice(0);
-    expect((await one.provider.apply(ids.slice(0, 2), { place: 'inbox' }, never)).every((answer) => answer.ok)).toBe(true);
+    // With a count of its own, as when the pause is over.
+    expect((await one.more().apply(ids.slice(0, 2), { place: 'inbox' }, never)).every((answer) => answer.ok)).toBe(true);
     expect(one.box.mails('inbox')).toHaveLength(2);
   });
   it('are made, renamed with those inside, and dropped without the mail', async () => {
@@ -81,6 +82,21 @@ describe('places and labels', () => {
     expect(await one.provider.dropLabel('INBOX', never)).toMatchObject({ ok: false, text: expect.stringMatching(/\w/) });
     expect((await one.provider.get([id], never))[0]).toMatchObject({ place: 'inbox', labels: [plans.ref] });
   });
+  it('a new name that was only half done is carried on by the next try', async () => {
+    const work = await one.provider.makeLabel('Work', never), inside = await Promise.all(['Work/Plans', 'Work/Money', 'Work/Money/Old'].map((name) => one.provider.makeLabel(name, never))), names = () => one.box.labels.map((label) => label.name).sort();
+    let patched = 0;
+    one.google.behaviour.meanwhile = (name) => { if (name === 'labels.patch' && ++patched === 3) for (let i = 0; i < 4; i++) one.google.behaviour.say.push({ status: 503, on: /labels.patch/ }); };
+    await expect(one.provider.renameLabel(work.ref, 'Office', never)).rejects.toMatchObject({ code: 'google-away' });
+    one.google.behaviour.meanwhile = null;
+    expect(names()).not.toEqual(['Office', 'Office/Money', 'Office/Money/Old', 'Office/Plans']);
+    expect(await one.provider.renameLabel(work.ref, 'Office', never)).toEqual({ ref: work.ref, name: 'Office' });
+    expect(names()).toEqual(['Office', 'Office/Money', 'Office/Money/Old', 'Office/Plans']);
+    expect(inside).toHaveLength(3);
+    // A name that is taken by another label stops it before anything has changed, also the name of one inside.
+    one.box.makeLabel('Desk/Plans');
+    await expect(one.provider.renameLabel(work.ref, 'Desk', never)).rejects.toMatchObject({ code: 'taken', text: expect.stringContaining('Desk/Plans') });
+    expect(names()).toEqual(['Desk/Plans', 'Office', 'Office/Money', 'Office/Money/Old', 'Office/Plans']);
+  });
   it('names only the addresses that are confirmed, the main one first', async () => {
     one.box.sendAs.unshift({ sendAsEmail: 'hello@studio.example', displayName: 'Studio', isDefault: true, verificationStatus: 'accepted' }, { sendAsEmail: 'wait@studio.example', displayName: '', verificationStatus: 'pending' });
     one.box.sendAs.push({ sendAsEmail: 'shop@studio.example', displayName: '', verificationStatus: 'accepted' });
@@ -93,15 +109,16 @@ describe('filling', () => {
     const at = Date.now(), ids = Array.from({ length: 60 }, (_, i) => one.box.deliver({ messageId: `m${i}`, at: at - i * MINUTE }));
     one.google.behaviour.sick.set(ids[2]!, 'raw').set(ids[4]!, 'all');
     const first = await one.provider.page(null, 10, never);
-    expect(first.messages.map((mail) => mail.ref)).toEqual(ids.slice(0, 10));
+    // Of one Google says no more than its labels. Nobody could say which mail that is, so it waits.
+    expect(first.messages.map((mail) => mail.ref)).toEqual(ids.slice(0, 10).filter((_, i) => i !== 4));
+    expect(first.later).toEqual([ids[4]]);
     expect(first.total).toBe(60);
     expect(first.messages[2]).toMatchObject({ raw: null, headers: expect.any(Uint8Array) });
     expect(Buffer.from(first.messages[2]!.headers!).toString()).toContain('Message-ID: <m2@made-up.example>'.replace('@made-up.example', ''));
-    expect(first.messages[4]).toMatchObject({ raw: null, place: 'inbox', size: expect.any(Number) });
     // The last ones that were given are deleted, two later ones too, and new mail comes on top.
     for (const i of [9, 8, 12, 30]) one.box.removeElsewhere(ids[i]!);
     for (let i = 0; i < 15; i++) one.box.deliver({ messageId: `new${i}` });
-    const seen = first.messages.map((mail) => mail.ref), other = one.more();
+    const seen = [...first.messages.map((mail) => mail.ref), ...first.later!], other = one.more();
     let { cursor } = first, pages = 0;
     // After every second page the server starts anew and knows only the cursor.
     while (cursor) { const page: typeof first = await (pages++ % 2 ? other : one.more()).page(cursor, 7, never); seen.push(...page.messages.map((mail) => mail.ref)); cursor = page.cursor; }
@@ -129,6 +146,74 @@ describe('filling', () => {
     await deleting;
     expect(one.box.mails().filter((mail) => !all.has(mail.ref))).toEqual([]);
   });
+  it('names nothing that was deleted while the lists were made, however much that is', async () => {
+    for (let i = 0; i < 1300; i++) one.box.deliver({ messageId: `m${i}`, at: Date.now() - i * MINUTE });
+    const gone = one.box.mails().slice(0, 700).map((mail) => mail.ref);
+    // Between the second page and the third.
+    one.google.behaviour.meanwhile = (name, query) => { if (name === 'messages.list' && query.get('pageToken') === '1000') for (const ref of gone.splice(0)) one.box.removeElsewhere(ref); };
+    const all: string[] = [];
+    for await (const some of one.provider.all(never)) all.push(...some.map(({ ref }) => ref));
+    expect(all.sort()).toEqual(one.box.mails().map((mail) => mail.ref).sort());
+  });
+  it('says how a mail stands also when its labels change while the lists are made', async () => {
+    const [work, plans] = ['Work', 'Plans'].map((name) => one.box.makeLabel(name)) as [string, string], ids = Array.from({ length: 8 }, (_, i) => one.box.deliver({ messageId: `m${i}`, place: 'archive', unread: false, labels: [i % 2 ? work : plans] }));
+    // One goes from a list that is still to come into one that was read, and one the other way.
+    one.google.behaviour.meanwhile = (name, query) => {
+      if (name !== 'messages.list' || query.getAll('labelIds')[0] !== plans) return;
+      one.google.behaviour.meanwhile = null;
+      one.box.elsewhere(ids[0]!, { addLabels: [work], removeLabels: [plans] }); one.box.elsewhere(ids[2]!, { place: 'inbox', removeLabels: [plans] });
+    };
+    const all: { ref: string; place: string; labels: string[] }[] = [];
+    for await (const some of one.provider.all(never)) all.push(...some);
+    for (const mail of one.box.mails()) expect(all.find((it) => it.ref === mail.ref), mail.messageId!).toMatchObject({ place: mail.place, labels: mail.labels });
+  });
+});
+
+describe('a mail that Google says nothing about', () => {
+  const all = async (state: string) => { const { changes, ...rest } = await one.provider.changes(state, never); return { ...rest, news: changes.flatMap((change) => (change.is === 'new' ? [change.message.ref] : [])), gone: changes.flatMap((change) => (change.is === 'gone' ? [change.ref] : [])) }; };
+  it('is not gone, and neither are two of them: the others are told, and these are named', async () => {
+    one.box.deliver({ messageId: 'old' });
+    const { state } = await one.provider.changes(null, never), ids = Array.from({ length: 9 }, () => one.box.deliver()), sick = [ids[1]!, ids[7]!];
+    one.google.behaviour.sick.set(sick[0]!, 'always').set(sick[1]!, 'all');
+    const told = await all(state);
+    expect(told).toMatchObject({ news: ids.filter((id) => !sick.includes(id)), gone: [], later: sick, more: false });
+    // Both of them alone: another mail shows that it is they and not Google.
+    const later = new Set<string>();
+    expect(await one.provider.get(sick, never, later)).toEqual([]);
+    expect([...later]).toEqual(sick);
+    await expect(one.provider.get(sick, never)).rejects.toBeInstanceOf(NotNow);
+    await expect(one.provider.get([sick[0]!], never)).rejects.toMatchObject({ code: 'not-now', text: 'Google has trouble with this mail right now.' });
+    await expect(one.provider.raw(sick[0]!, never)).rejects.toBeInstanceOf(NotNow);
+    // Gone is what Google calls gone, and what its labels hide.
+    one.box.removeElsewhere(sick[0]!);
+    one.google.behaviour.sick.clear();
+    expect(await one.provider.get([sick[0]!], never)).toEqual([]);
+    await expect(one.provider.raw(sick[0]!, never)).rejects.toMatchObject({ code: 'gone' });
+  });
+  it('when it says nothing about any mail, nobody gets any further: not what is new, not what fills', async () => {
+    for (let i = 0; i < 12; i++) one.box.deliver({ at: Date.now() - (i + 5) * MINUTE });
+    const { state } = await one.provider.changes(null, never), { cursor } = await one.provider.page(null, 4, never);
+    one.box.deliver(); one.box.elsewhere(one.box.mails().at(-1)!.ref, { starred: true });
+    one.google.behaviour.mailsAway = true;
+    for (const work of [() => one.provider.changes(state, never), () => one.provider.page(null, 4, never), () => one.provider.page(cursor, 4, never), () => one.provider.get(one.box.mails().slice(0, 2).map((mail) => mail.ref), never, new Set())]) await expect(work()).rejects.toMatchObject({ code: 'google-away' });
+    // It goes away in the middle: what came counts, and the rest is told the next time.
+    const ids = Array.from({ length: 20 }, () => one.box.deliver());
+    let asked = 0;
+    one.google.behaviour.mailsAway = () => ++asked > 9;
+    const half = await all(state);
+    expect(half).toMatchObject({ more: true, gone: [] });
+    one.google.behaviour.mailsAway = false;
+    const rest = await all(half.state);
+    expect(ids.every((id) => half.news.includes(id) || half.later!.includes(id) || rest.news.includes(id))).toBe(true);
+  });
+  it('one that was only marked is named too, and does not stop the others', async () => {
+    const ids = Array.from({ length: 4 }, () => one.box.deliver()), { state } = await one.provider.changes(null, never);
+    for (const id of ids) one.box.elsewhere(id, { starred: true });
+    one.google.behaviour.sick.set(ids[2]!, 'always');
+    const { changes, later } = await one.provider.changes(state, never);
+    expect(changes.map((change) => change.is === 'changed' && change.ref)).toEqual(ids.filter((_, i) => i !== 2));
+    expect(later).toEqual([ids[2]]);
+  });
 });
 
 describe('changes', () => {
@@ -144,6 +229,34 @@ describe('changes', () => {
     expect(news.sort()).toEqual(ids.filter((_, i) => i < 50 || i >= 60).sort());
     expect(await one.provider.changes(at, never)).toMatchObject({ changes: [], more: false, lost: false });
   });
+  it('go entry by entry: what a label of now hides or shows moves nothing', async () => {
+    one.google.behaviour.labelsInHistory = true;
+    const { state } = await one.provider.changes(null, never), drafts = Array.from({ length: 10 }, () => one.box.deliver({ draft: true })), ids = Array.from({ length: 150 }, (_, i) => one.box.deliver({ messageId: `m${i}` })), told = new Set<string>();
+    const first = await one.provider.changes(state, never);
+    for (const change of first.changes) if (change.is === 'new') told.add(change.message.ref);
+    expect([told.size, first.more, /^\d+$/.test(first.state)]).toEqual([100, true, true]);
+    // The drafts of before are sent. The old entries show them as what they are now.
+    for (const id of drafts) one.box.relabel(one.box.find(id)!, ['SENT'], ['DRAFT']);
+    for (let at = first.state, more = true; more;) { const next = await one.provider.changes(at, never); for (const change of next.changes) if (change.is === 'new') told.add(change.message.ref); ({ state: at, more } = next); }
+    expect([...ids, ...drafts].filter((id) => !told.has(id))).toEqual([]);
+  });
+  it('what comes while the history is read is told the next time, and an older state with a count is read as its number', async () => {
+    const { state } = await one.provider.changes(null, never), ids = Array.from({ length: 30 }, () => one.box.deliver()), told = new Set<string>();
+    for (let round = 0; round < 12; round++) for (const id of ids) one.box.elsewhere(id, { starred: round % 2 === 0 }), one.box.elsewhere(id, { unread: round % 2 === 0 });
+    let late = '';
+    one.google.behaviour.meanwhile = (name, query) => { if (name === 'history.list' && query.get('pageToken')) { one.google.behaviour.meanwhile = null; late = one.box.deliver({ messageId: 'late' }); } };
+    let at = `${state}/20`;
+    for (let round = 0; round < 3; round++) { const next = await one.provider.changes(at, never); expect(next.lost).toBe(false); for (const change of next.changes) if (change.is === 'new') told.add(change.message.ref); at = next.state; }
+    expect([...ids, late].filter((id) => !told.has(id))).toEqual([]);
+    expect(await one.provider.changes(at, never)).toMatchObject({ changes: [], state: at, more: false });
+  });
+  it('an entry that is larger than one answer is worked off whole', async () => {
+    const big = (i: number) => new TextEncoder().encode(`Message-ID: <big${i}@far.example>\r\nSubject: Large ${i}\r\n\r\n${'x'.repeat(3 * 1024 * 1024)}`), { state } = await one.provider.changes(null, never), ids = Array.from({ length: 16 }, (_, i) => one.box.deliver({ raw: big(i) })), told: string[] = [];
+    let rounds = 0;
+    for (let at = state, more = true; more && rounds < 10; rounds++) { const next = await one.provider.changes(at, never); expect(next.state).not.toBe(at); for (const change of next.changes) if (change.is === 'new') told.push(change.message.ref); ({ state: at, more } = next); }
+    expect(told.sort()).toEqual(ids.sort());
+    expect(rounds).toBeGreaterThan(1);
+  }, 30_000);
   it('a point that is too old, or one that is none, is lost', async () => {
     const { state } = await one.provider.changes(null, never);
     one.box.loseState();
@@ -241,6 +354,24 @@ describe('sending', () => {
     expect(one.google.heard.filter((it) => it.path.endsWith('/send'))).toHaveLength(went ? 1 : 1 - Number(_ === 'a cut line'));
     expect(one.box.went).toHaveLength(went);
     expect((await one.provider.findSent(mail, Date.now() - MINUTE, never)).is).toBe(went ? 'found' : 'absent');
+  });
+  it.each([['a yes without an id', 'no-id'], ['an answer that is too long', 'too-long'], ['a 408', 408]] as const)('%s after the mail left is no yes and no no: it is looked for in Sent', async (_, odd) => {
+    one.google.behaviour.oddSendAnswer = odd;
+    const mail = frozen(one, [GOOD]);
+    expect(await one.provider.send(mail, never)).toEqual({ is: 'answered', ref: null, people: [{ email: GOOD, is: 'unsure', text: null }] });
+    expect(one.box.went).toHaveLength(1);
+    expect((await one.provider.findSent(mail, Date.now() - MINUTE, never)).is).toBe('found');
+  });
+  it('a line that breaks while the sign-in is renewed means that nothing went', async () => {
+    await one.provider.check(never);
+    // It has run out right between the look at the addresses and the mail.
+    one.google.behaviour.meanwhile = (name) => { if (name === 'sendAs.list') one.google.old(); };
+    one.google.behaviour.renew.push('cut');
+    expect(await send()).toMatchObject({ is: 'nothing-went', later: true, code: 'line' });
+    expect(one.box.went).toEqual([]);
+    one.google.behaviour.meanwhile = null;
+    expect(await send()).toMatchObject({ is: 'answered', people: [{ is: 'accepted' }] });
+    expect(one.box.went).toHaveLength(1);
   });
   it('told to stop: before it left nothing went, after it nobody knows', async () => {
     await one.provider.check(never);
@@ -342,6 +473,40 @@ describe('drafts', () => {
       await one.provider.dropDraft(await one.provider.saveDraft(null, write('two'), never), never);
       expect(there()).toEqual([]);
     }
+  });
+  it('is found among thousands, by the names it can have, and else in the newest of them, for a small price', async () => {
+    const raw = (id: string, of: string) => new TextEncoder().encode(`Message-ID: <${id}>\r\nSubject: ${of}\r\nX-Deft-Mail-Draft: ${of}\r\n\r\nHello`);
+    const place = one.box.newDraft(raw('d-7@second.example', 'd-7'), Date.now());
+    one.box.newDraft(raw('d-8@studio.example', 'd-8'), Date.now());
+    for (let i = 0; i < 1500; i++) one.box.newDraft(new TextEncoder().encode(`Message-ID: <own${i}@far.example>\r\nSubject: Mine\r\n\r\nx`), Date.now());
+    const late = one.box.newDraft(raw('new-name@far.example', 'd-9'), Date.now()), find = (draft: string, ids: string[] = []) => one.provider.findDraft(draft, never, ids);
+    expect(await spent(async () => { expect(await find('d-7', ['<d-7@studio.example>', '<d-7@second.example>'])).toContain(place); })).toBeLessThan(60);
+    // Another program has given it another name. It is one of the newest.
+    expect(await find('d-9', ['<d-9@studio.example>'])).toContain(late);
+    // What was read is not read again, also by a sign-in that is tried anew.
+    expect(await spent(async () => { expect(await one.more().findDraft('d-8', never, [])).toBeNull(); })).toBeLessThan(10);
+    expect(one.google.most.refused).toBe(0);
+  });
+  it('lies in the conversation it answers, also after a change, and all the same when that one is gone', async () => {
+    const asked = one.box.deliver({ messageId: 'question' }), at = () => one.box.find([...one.box.drafts.values()][0]!)!.threadId, save = (before: string | null, thread: string | null) => one.provider.saveDraft(before, write('one'), never, thread);
+    let ref = await save(null, decimal(asked));
+    expect(at()).toBe(asked);
+    ref = await save(ref, decimal(asked));
+    expect([at(), one.box.drafts.size]).toEqual([asked, 1]);
+    await save(ref, decimal('19b0000000fff000'));
+    await one.provider.dropDraft(`draft:${[...one.box.drafts.keys()][0]}:${[...one.box.drafts.values()][0]}`, never);
+    expect(one.box.drafts.size).toBe(0);
+    await save(null, decimal('19b0000000fff000'));
+    expect(one.box.drafts.size).toBe(1);
+  });
+  it('is taken away only when it is still the one we wrote or read last', async () => {
+    const ref = await one.provider.saveDraft(null, write('mine'), never), [draft] = [...one.box.drafts.keys()];
+    one.box.editDraft(draft!, (text) => text.replace('mine', 'theirs'));
+    expect(await one.provider.dropDraft(ref, never)).toBe('changed');
+    expect(there()).toEqual(['theirs']);
+    await one.provider.raw(ref, never);
+    expect(await one.provider.dropDraft(ref, never)).toBe('dropped');
+    expect(await one.provider.dropDraft(ref, never)).toBe('gone');
   });
   it('the newest of two is found', async () => {
     one.box.newDraft(write('new'), Date.now()); one.box.newDraft(write('old'), Date.now() - DAY);

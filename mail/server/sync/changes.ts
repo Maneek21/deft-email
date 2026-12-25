@@ -1,6 +1,7 @@
 /** What the provider tells, put into the mailbox file and told to the pages. */
 import { FORM, readForStoreApart, readOptionsFor } from '../content/index.ts';
 import type { Deps } from '../http.ts';
+import { wayOf } from '../mailboxes/way.ts';
 import type { MailProvider, Ref, RemoteChange, RemoteMessage } from '../providers/provider.ts';
 import { total, type Changed, type MailFile, type NewMail, type RemoteState } from '../store/mailbox.ts';
 import { isHeadless, marksOf, messageName, type Marks } from '../store/names.ts';
@@ -8,12 +9,14 @@ import { wake } from '../threads/snooze.ts';
 import { calledOf, note, ownOf, saidBy, sort } from '../threads/sort.ts';
 import { door, type Which } from './gate.ts';
 import { fileOf, isNoFaultOfMail, keepNames, sql, whole } from './file.ts';
-import { lay, wish } from './wishes.ts';
+import { lay, PAUSE, wish } from './wishes.ts';
 
 export type Here = {
   deps: Deps; mailbox: string; provider: MailProvider; signal: AbortSignal;
   /** The file at the beginning of the round. When it was thrown away in between, the round ends there and the next one begins with the new file. */
   file: MailFile;
+  /** The way in that `provider` belongs to. When the mailbox has changed it meanwhile, nothing that still comes by the old one is written. */
+  way: number;
   /** Asked before each thing the provider is asked: Deft must still let the person in, and somebody may have ended the work. */
   may(): Promise<void>;
   /** A mail has a label nobody told us about, or a folder went away: the labels are asked for again. */
@@ -28,7 +31,7 @@ export type Here = {
   gone?: Set<Ref>;
 };
 
-const DAY = 86_400_000;
+const MINUTE = 60_000, DAY = 86_400_000;
 /** The server does nothing else while mail is read and stored, so it is done in small pieces: about this long, then others have their turn. How many mails that are is learned on the way. */
 const PIECE_MS = 20, PIECE = 40, FEW = 5;
 let size = 20;
@@ -37,7 +40,13 @@ export const nextSize = (size: number, ms: number): number => (ms <= PIECE_MS ? 
   : ms <= 3 * PIECE_MS ? (size < FEW ? size + 1 : Math.max(FEW, Math.floor((size * PIECE_MS) / ms))) : Math.max(1, size >> 1, Math.floor((size * PIECE_MS) / ms)));
 const breathe = () => new Promise<void>((done) => { setImmediate(done); });
 const NOTHING: Changed = { threads: [], gone: [], arrived: [] };
-const samePlace = (here: Here): void => { if (here.deps.store.mail(here.mailbox) !== here.file) throw new Error('the file of this mailbox was thrown away meanwhile'); };
+export const samePlace = ({ deps: { store }, mailbox, file, way }: Pick<Here, 'deps' | 'mailbox' | 'file'> & { way?: number }): void => {
+  if (store.mail(mailbox) !== file) throw new Error('the file of this mailbox was thrown away meanwhile');
+  if (way !== undefined && wayOf(store, mailbox) !== way) throw new Error('this mailbox has another way in by now');
+};
+
+/** One step of the sync: whole or not at all, and only into the file and for the way in it began with. */
+export const step = <T>(here: Here, work: () => T): T => whole(here.deps, [here.mailbox], () => { samePlace(here); return work(); });
 
 // ── Mail comes in ───────────────────────────────────────────────
 type Come = { remote: RemoteMessage; marks: Marks; plain: string };
@@ -88,7 +97,7 @@ export async function put(here: Here, messages: RemoteMessage[], coming: Coming 
  * After that it is left out. So one mail never stops a mailbox.
  */
 function storeAll(here: Here, ready: Ready[], old: boolean): Changed[] {
-  const { deps, mailbox, file } = here, keep = (some: Ready[]) => whole(deps, [mailbox], () => store(here, some, old)), sick = (error: unknown) => { if (isNoFaultOfMail(deps, mailbox, error)) throw error; };
+  const { deps, mailbox, file } = here, keep = (some: Ready[]) => step(here, () => store(here, some, old)), sick = (error: unknown) => { if (isNoFaultOfMail(deps, mailbox, error)) throw error; };
   try { return [keep(ready)]; } catch (error) { sick(error); }
   const all: Changed[] = [], failed: { one: Ready; error: unknown }[] = [];
   for (const one of ready) try { all.push(keep([one])); } catch (error) { sick(error); failed.push({ one, error }); }
@@ -99,7 +108,7 @@ function storeAll(here: Here, ready: Ready[], old: boolean): Changed[] {
   for (const { one, error } of failed) { here.failed?.delete(one.remote.ref); leaveOut(here, one.remote.ref, error); }
   // What moved away from a place that is empty now is not there any more, also when its new self could not be stored.
   const lost = failed.flatMap(({ one }) => (one.was && file.byRef(one.was) ? [one.was] : []));
-  if (lost.length) all.push(whole(deps, [mailbox], () => told(here, [file.drop(lost)])));
+  if (lost.length) all.push(step(here, () => told(here, [file.drop(lost)])));
   return all;
 }
 
@@ -114,11 +123,55 @@ function leaveOut({ deps, mailbox }: Here, ref: Ref, error: unknown): void {
 export async function tryLeft(here: Here): Promise<void> {
   const { deps, file } = here, due = (sql(file, 'SELECT ref FROM core_left WHERE at < ? OR form <> ? LIMIT 200').all(deps.store.now() - AGAIN, FORM) as { ref: Ref }[]).map((one) => one.ref);
   if (!due.length) return;
-  const began = deps.store.now();
-  await fetchAll(here, due.filter((ref) => file.byRef(ref) === null), { old: true });
+  const began = deps.store.now(), later = new Set<Ref>();
+  await fetchAll(here, due.filter((ref) => file.byRef(ref) === null), { old: true }, 'rest', undefined, later);
   // What was left out once more has a new time.
   const drop = sql(file, 'DELETE FROM core_left WHERE ref = ? AND at < ?');
-  for (const ref of due) drop.run(ref, began);
+  step(here, () => { noteLater(here, later, true); for (const ref of due) drop.run(ref, began); });
+}
+
+// ── Mail the provider says nothing about now ────────────────────
+/** So often it is asked for before the rest goes on without it. After that a minute later, then two, four, and once a day at the most. */
+const ROUNDS = 3;
+const waitFor = (tries: number): number => Math.min(DAY, MINUTE * 2 ** Math.min(tries, 11));
+const isNoted = (file: MailFile, ref: Ref): boolean => sql(file, 'SELECT 1 FROM core_later WHERE ref = ?').get(ref) !== undefined;
+/** Asks some more times for what did not come. What is still missing then is given back: write it down (`noteLater`) in the same step that goes on without it. Until that step everything stands where it was, and all of it is asked for again after a stop. */
+export async function insist(here: Here, refs: Iterable<Ref>, coming: Coming, all: Changed[] = []): Promise<Ref[]> {
+  let left = [...refs].filter((ref) => !isNoted(here.file, ref));
+  for (let round = 1; left.length && round < ROUNDS; round++) {
+    await new Promise<void>((done) => { const end = () => { clearTimeout(timer); here.signal.removeEventListener('abort', end); done(); }, timer = setTimeout(end, PAUSE.ms * 2 ** (round - 1)); here.signal.addEventListener('abort', end, { once: true }); });
+    const later = new Set<Ref>();
+    all.push(await fetchAll(here, left, coming, 'look', undefined, later));
+    left = [...later];
+  }
+  return left;
+}
+export function noteLater({ deps, file }: Here, refs: Iterable<Ref>, old: boolean): void {
+  const put = sql(file, 'INSERT INTO core_later VALUES (?, 0, ?, ?) ON CONFLICT DO NOTHING');
+  for (const ref of refs) put.run(ref, deps.store.now() + waitFor(0), Number(old));
+}
+/** Asks once more for what was written down, when its time has come. */
+export async function askLater(here: Here): Promise<void> {
+  const { deps, file } = here, { now } = deps.store, due = sql(file, `SELECT ref, tries, old FROM core_later WHERE next_at <= @now OR next_at > @now + ${DAY} ORDER BY next_at LIMIT 200`).all({ now: now() }) as { ref: Ref; tries: number; old: number }[];
+  for (const [old, some] of Map.groupBy(due, (one) => one.old)) {
+    const later = new Set<Ref>(), gone = new Set(file.state<Ref[]>('doubt') ?? []);
+    await fetchAll(here, some.map((one) => one.ref), { old: old === 1, gone }, 'rest', undefined, later);
+    step(here, () => {
+      for (const { ref, tries } of some) if (later.has(ref)) sql(file, 'UPDATE core_later SET tries = ?, next_at = ? WHERE ref = ?').run(tries + 1, now() + waitFor(tries + 1), ref); else sql(file, 'DELETE FROM core_later WHERE ref = ?').run(ref);
+      file.setState('doubt', [...gone]);
+    });
+  }
+  await settleDoubt(here);
+}
+/**
+ * After a change of the way in every mail has another ref. When one of the new ones can not be fetched yet, its old self is among those that nobody named, and nobody knows which one it is. So all of these stay
+ * until everything that is there is here.
+ */
+async function settleDoubt(here: Here): Promise<void> {
+  const { file } = here, doubt = file.state<Ref[]>('doubt') ?? [];
+  if (!doubt.length || sql(file, 'SELECT 1 FROM core_later WHERE ref NOT IN (SELECT ref FROM messages) LIMIT 1').get()) return;
+  await drop(here, doubt);
+  step(here, () => { file.setState('doubt', []); file.setState('renamed', 0); });
 }
 
 /** The mail that has this very content and whose place is empty now. */
@@ -190,8 +243,7 @@ function leftElsewhere({ deps, file }: Here, states: ({ ref: Ref } & Pick<Remote
 async function change(here: Here, states: ({ ref: Ref } & RemoteState)[]): Promise<Changed> {
   const { deps, mailbox, file } = here, all: Changed[] = [];
   for (let at = 0; at < states.length; at += 200) {
-    samePlace(here);
-    all.push(whole(deps, [mailbox], () => {
+    all.push(step(here, () => {
       const some = states.slice(at, at + 200), awake = leftElsewhere(here, some);
       return told(here, [file.change(some), file.refresh(awake), lay(deps, mailbox)]);
     }));
@@ -202,9 +254,8 @@ async function change(here: Here, states: ({ ref: Ref } & RemoteState)[]): Promi
 async function drop(here: Here, refs: Ref[]): Promise<Changed> {
   const { deps, mailbox, file } = here, all: Changed[] = [];
   for (let at = 0; at < refs.length; at += 200) {
-    samePlace(here);
     const some = refs.slice(at, at + 200);
-    all.push(whole(deps, [mailbox], () => told(here, [keepNames(deps, file, some, () => file.drop(some)), lay(deps, mailbox)])));
+    all.push(step(here, () => told(here, [keepNames(deps, file, some, () => file.drop(some)), lay(deps, mailbox)])));
     await breathe();
   }
   return together(all);
@@ -218,15 +269,15 @@ const watchLabels = (here: Here, some: { labels: string[] }[]): void => {
 // ── What has changed ────────────────────────────────────────────
 /** Everything that happened since the last look. False when nothing did. When the provider has lost the thread, that is written down, and `compare` has work. */
 export async function look(here: Here): Promise<boolean> {
-  const { provider, signal, file, deps, mailbox } = here, all: Changed[] = [];
+  const { provider, signal, file, deps } = here, all: Changed[] = [];
   for (;;) {
     await here.may();
     const end = await door(deps.store, 'look').turn(signal);
     let next: Awaited<ReturnType<MailProvider['changes']>>;
     try { next = await provider.changes(file.state<string>('changes'), signal); if (!next.lost) all.push(...await take(here, next.changes)); } finally { end(); }
-    samePlace(here);
+    const later = await insist(here, next.later ?? [], here.gone ? { gone: here.gone } : {}, all);
     // Written down last: when the server stops before this, the same is read once more and changes nothing.
-    whole(deps, [mailbox], () => { if (next.lost) file.setState('compare', (file.state<number>('compare') ?? 0) + 1); file.setState('changes', next.state); });
+    step(here, () => { noteLater(here, later, false); if (next.lost) file.setState('compare', (file.state<number>('compare') ?? 0) + 1); file.setState('changes', next.state); });
     if (!next.more) break;
   }
   here.looks++;
@@ -239,28 +290,39 @@ export const mustCompare = (file: MailFile): boolean => (file.state<number>('com
 /** New mail first and what is gone last: a mail that was moved is there again before it goes, and stays the same mail. */
 async function take(here: Here, changes: RemoteChange[]): Promise<Changed[]> {
   // A mail can go away and be back at the same place in one answer. What was said about a place before that is over.
-  const refOf = (one: RemoteChange) => (one.is === 'new' ? one.message.ref : one.ref), begins = new Map(changes.flatMap((one, at) => (one.is === 'changed' ? [] : [[refOf(one), at] as const])));
+  const refOf = (one: RemoteChange): Ref => (one.is === 'new' ? one.message.ref : one.ref), begins = new Map(changes.flatMap((one, at) => (one.is === 'changed' ? [] : [[refOf(one), at] as const])));
   const counts = changes.filter((one, at) => at >= (begins.get(refOf(one)) ?? 0)), news = counts.flatMap((one) => (one.is === 'new' ? [one.message] : [])), states = counts.flatMap((one) => (one.is === 'changed' ? [one] : []));
   const left = counts.flatMap((one) => (one.is === 'gone' ? [one.ref] : [])), gone = here.gone ?? new Set<Ref>();
   // What is said to be there now came back while everything was compared.
   for (const one of [...news, ...states]) here.gone?.delete(one.ref);
   for (const ref of left) gone.add(ref);
+  // Whoever is gone is not waited for any more.
+  const over = left.filter((ref) => isNoted(here.file, ref));
+  if (over.length) step(here, () => { for (const ref of over) sql(here.file, 'DELETE FROM core_later WHERE ref = ?').run(ref); });
   watchLabels(here, [...news, ...states]);
   return [...(news.length ? [await put(here, news, { gone })] : []), ...(states.length ? [await change(here, states)] : []), ...(gone.size && !here.gone ? [await drop(here, [...gone])] : [])];
 }
 
 /** How much mail is fetched by name in one go. The sizes are not known before, so it feels its way. */
 const ROOM = 12 * 1024 * 1024;
-/** `between`: what else has its turn after each piece. */
-export async function fetchAll(here: Here, refs: Ref[], coming: Coming, which: Which = 'rest', between: () => Promise<void> = async () => {}): Promise<Changed> {
-  const { provider, signal, deps } = here, all: Changed[] = [];
+/**
+ * `between`: what else has its turn after each piece. `later`: takes what the provider says nothing about now. Whoever gives it wants to know of each mail what became of it, so one that is here and gone there goes.
+ * Without it a mail that does not come is left as it is.
+ */
+export async function fetchAll(here: Here, refs: Ref[], coming: Coming, which: Which = 'rest', between: () => Promise<void> = async () => {}, later?: Set<Ref>): Promise<Changed> {
+  const { provider, signal, deps, file } = here, all: Changed[] = [];
   for (let at = 0, count = 8; at < refs.length;) {
     await here.may();
     const end = await door(deps.store, which).turn(signal);
     try {
-      const some = await provider.get(refs.slice(at, at + count), signal), bytes = some.reduce((sum, one) => sum + (one.raw?.length ?? 0), 0);
+      const asked = refs.slice(at, at + count), not = new Set<Ref>(), some = await provider.get(asked, signal, not), bytes = some.reduce((sum, one) => sum + (one.raw?.length ?? 0), 0);
       watchLabels(here, some);
       all.push(await put(here, some, coming));
+      if (later) {
+        for (const ref of not) later.add(ref);
+        const came = new Set(some.map((one) => one.ref)), gone = asked.filter((ref) => !came.has(ref) && !not.has(ref) && file.byRef(ref) !== null);
+        if (gone.length) all.push(await drop(here, gone));
+      }
       at += count;
       count = Math.max(1, Math.min(100, count * 2, Math.floor((count * ROOM) / Math.max(bytes, 1))));
     } finally { end(); }
@@ -272,21 +334,30 @@ export async function fetchAll(here: Here, refs: Ref[], coming: Coming, which: W
 /**
  * The provider lost the thread of the changes. Everything it has is compared with everything here, and nothing is dropped before that is done. What was brought stays when this breaks off,
  * so the next try has less to do. It can take long, so what people do and what is new has its turn meanwhile: the point from which changes count is a new one already.
+ * The provider names the newest first (`all`), and what is missing is fetched in that order: people want the new mail first.
  */
 export async function compare(here: Here, filled: boolean, between: () => Promise<void>): Promise<boolean> {
-  const { provider, signal, file } = here, number = file.state<number>('compare')!, known = new Set(file.refs()), there = new Set<Ref>(), missing: Ref[] = [], all: Changed[] = [];
+  const { provider, signal, file } = here, number = file.state<number>('compare')!, known = new Set(file.refs()), there = new Set<Ref>(), missing: Ref[] = [], later = new Set<Ref>(), all: Changed[] = [], noted = sql(file, 'SELECT ref FROM core_later').pluck().all() as Ref[];
   for await (const some of provider.all(signal)) {
-    for (const { ref } of some) { there.add(ref); if (!known.has(ref)) missing.push(ref); }
+    for (const { ref } of some) { there.add(ref); if (!known.has(ref) && !isNoted(file, ref)) missing.push(ref); }
     all.push(await change(here, some.filter((one) => known.has(one.ref))));
     await here.may();
   }
   const gone = here.gone = new Set([...known].filter((ref) => !there.has(ref)));
-  // The newest come last in most mailboxes, and people want them first.
-  try { all.push(await fetchAll(here, missing.reverse(), { old: !filled, gone }, 'rest', between)); } finally { delete here.gone; }
-  all.push(await drop(here, [...gone]));
-  samePlace(here);
-  // Now everything is here, also what the filling had not reached yet.
-  whole(here.deps, [here.mailbox], () => { if (!filled) file.setState('fill', { cursor: null, done: there.size, over: true }); file.setState('compared', number); });
+  let left: Ref[];
+  try { all.push(await fetchAll(here, missing, { old: !filled, gone }, 'rest', between, later)); left = await insist(here, later, { old: !filled, gone }, all); } finally { delete here.gone; }
+  // Noted from before, and still without a copy here.
+  const waits = left.length > 0 || (sql(file, 'SELECT ref FROM core_later WHERE ref NOT IN (SELECT ref FROM messages)').pluck().all() as Ref[]).some((ref) => there.has(ref)), doubt = waits && file.state<number>('renamed') === 1;
+  if (!doubt) all.push(await drop(here, [...gone]));
+  // Now everything is here, also what the filling had not reached yet, or it is written down.
+  step(here, () => {
+    noteLater(here, left, !filled);
+    for (const ref of noted) if (!there.has(ref)) sql(file, 'DELETE FROM core_later WHERE ref = ?').run(ref);
+    file.setState('doubt', doubt ? [...gone] : []);
+    if (!doubt) file.setState('renamed', 0);
+    if (!filled) file.setState('fill', { cursor: null, done: there.size, over: true });
+    file.setState('compared', number);
+  });
   const changed = together(all);
   return changed.threads.length + changed.gone.length > 0;
 }

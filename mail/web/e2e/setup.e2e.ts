@@ -53,6 +53,16 @@ test('Google: over its own page and back, or with an app password and its steps'
   expect(await page.evaluate(() => localStorage.getItem('deft-email:connecting'))).toBeNull();
 });
 
+test('another account was chosen on the page of Google: it says which one is connected', async ({ page }) => {
+  await open(page, 'state=first-run');
+  await page.getByLabel('Email address').fill('ines@gmail.example');
+  await page.keyboard.press('Enter');
+  // They had typed another one before they chose this one there.
+  await page.addInitScript(() => { const key = 'deft-email:connecting', one = JSON.parse(localStorage.getItem(key) ?? 'null') as object | null; if (one && location.search.includes('code=')) localStorage.setItem(key, JSON.stringify({ ...one, typed: 'office@gmail.example' })); });
+  await page.getByRole('button', { name: 'Continue with Google' }).click();
+  await expect(toasts(page)).toContainText('ines@gmail.example is connected, not office@gmail.example. You chose that account at Gmail.');
+});
+
 test('somebody said no on the page of Google', async ({ page }) => {
   await open(page);
   await page.evaluate(() => localStorage.setItem('deft-email:connecting', JSON.stringify({ browser: 'x'.repeat(30), state: 'abc', at: Date.now(), provider: 'Gmail', again: null })));

@@ -1,6 +1,7 @@
 /**
  * A mailbox at Gmail that changes its way in, between IMAP and the API: every mail has a name in both. IMAP says Google's own id of a mail beside its number in a folder (X-GM-MSGID), in ten digits where the API
  * uses sixteen: https://developers.google.com/gmail/imap/imap-extensions. So nothing has to be compared or fetched again.
+ * When it is told to stop it gives what it has by then: each name is good for itself.
  */
 import { readBoxes, refOf } from '../imap/boxes.ts';
 import type { SignIn } from '../imap/index.ts';
@@ -22,5 +23,5 @@ export async function bothNames({ user, password, imap }: SignIn, net: Net, sign
       }
     });
     return all;
-  } finally { await lines.close(); }
+  } catch (error) { if (signal.aborted && all.size) return all; throw error; } finally { await lines.close(); }
 }

@@ -1,9 +1,10 @@
 /** Signing in with Google through the whole server, against a made-up Google. */
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { startFakeGoogle, CLIENT, MODIFY, type FakeGoogle, type GoogleMailbox } from '../../test/fake-google/index.ts';
+import { startFakeGoogle, CLIENT, EMAIL as MAIL, MODIFY, type FakeGoogle, type GoogleMailbox } from '../../test/fake-google/index.ts';
 import { rig, until, type Answered, type Page, type Rig } from '../../test/help/server.ts';
 import { readConfig } from '../config.ts';
 import { PAUSE } from '../sync/keep.ts';
+import { nextWay } from './way.ts';
 
 const EMAIL = 'maya@studio.example';
 let one: Rig, google: FakeGoogle, maya: Page, box: GoogleMailbox, answers: string[];
@@ -153,6 +154,101 @@ test('signed out at Google and in again: it says so, nothing is lost, and anothe
   expect([status, body.mailbox.id, body.mailbox.health.state]).toEqual([200, id, 'live']);
   await until(async () => (await rows()).length === 4, 'what came meanwhile is missing');
   expect(await rows()).toEqual(expect.arrayContaining(before));
+});
+
+describe('who signed in, and into what', () => {
+  test('is asked again when they come back: somebody who lost the right meanwhile gets a no, and nothing of the mailbox is used', async () => {
+    const { id } = (await connect()).body.mailbox, jonas = await one.signIn('u_jonas');
+    one.share(id, 'u_jonas', 'manage');
+    const back = await google.agree((await begin(jonas, id)).body.goTo, EMAIL), before = one.store.signIn(id);
+    one.store.db.prepare('DELETE FROM access').run();
+    const heard = google.heard.length;
+    expect((await finish(back, jonas)).status).toBe(404);
+    expect(google.heard.slice(heard).filter((it) => it.path.endsWith('/profile'))).toEqual([]);
+    expect(one.store.signIn(id)).toEqual(before);
+    // Maya still uses the permission.
+    expect(google.letsIn(EMAIL)).toBe(true);
+    // Lost while the new sign-in is tried: the step that would write it down says no, and the sync goes on with the old one.
+    one.share(id, 'u_jonas', 'manage');
+    google.behaviour.meanwhile = (name) => { if (name === 'sendAs.list') one.store.db.prepare('DELETE FROM access').run(); };
+    expect((await finish(await google.agree((await begin(jonas, id)).body.goTo, EMAIL), jonas)).status).toBe(404);
+    google.behaviour.meanwhile = null;
+    expect(one.store.signIn(id)).toEqual(before);
+    box.deliver({ subject: 'Goes on' });
+    await ask(maya, 'checkNow', { params: { id } });
+    await until(async () => (await ask(maya, 'threads', { in: { where: 'inbox' } })).body.total === 1, 'the sync does not go on');
+  });
+  test('a change of the way in that was begun before another one is over with it', async () => {
+    const { id } = (await connect()).body.mailbox, back = await google.agree((await begin(maya, id)).body.goTo, EMAIL);
+    nextWay(one.store, id);
+    expect((await finish(back)).body.error).toMatchObject({ code: 'changed-meanwhile', text: expect.stringMatching(/\w/), fix: expect.stringMatching(/\w/) });
+  });
+  test('is known by the number of the account, whatever its address is by now', async () => {
+    const { id } = (await connect()).body.mailbox, number = box.sub;
+    expect(one.store.db.prepare('SELECT account FROM ways WHERE mailbox = ?').pluck().get(id)).toBe(number);
+    // The address belongs to somebody else by now.
+    box.sub = 'another';
+    expect((await finish(await google.agree((await begin(maya, id)).body.goTo, EMAIL))).body.error).toMatchObject({ code: 'another-mailbox', text: `This is another account than the one this mailbox was connected with, though both are called ${EMAIL}.` });
+    // The same account, with a new address.
+    box.sub = number;
+    const now = google.account('maya.lindqvist@studio.example', 'Maya Lindqvist');
+    now.sub = number;
+    const { status, body } = await finish(await google.agree((await begin(maya, id)).body.goTo, now.email));
+    expect([status, body.mailbox.id, body.mailbox.email, body.mailbox.name]).toEqual([200, id, now.email, now.email]);
+    // And it is here already, for whoever wants to connect it once more.
+    expect((await connect(maya, now.email)).body.error).toMatchObject({ code: 'have-it' });
+  });
+});
+
+describe('a permission that nobody needs', () => {
+  const without = async (taken: string[], as = EMAIL) => finish(await google.agree((await begin()).body.goTo, as, { without: taken }));
+  test('is given back also when no address came with it', async () => {
+    expect((await without([MODIFY, MAIL])).body.error.code).toBe('permission-missing');
+    await until(() => !google.letsIn(EMAIL), 'the permission was not given back');
+  });
+  test('and not when a mailbox here may use it', async () => {
+    await connect();
+    expect((await without([MODIFY, MAIL])).body.error.code).toBe('permission-missing');
+    await new Promise((done) => setTimeout(done, 100));
+    expect(google.letsIn(EMAIL)).toBe(true);
+    // Another account is somebody else, by its number.
+    google.account('other@studio.example');
+    await without([MODIFY, MAIL], 'other@studio.example');
+    await until(() => !google.letsIn('other@studio.example'), 'the permission was not given back');
+    // When a mailbox here does not know its number, it may be that one.
+    one.store.db.prepare('UPDATE ways SET account = NULL').run();
+    google.account('third@studio.example');
+    await without([MODIFY, MAIL], 'third@studio.example');
+    await new Promise((done) => setTimeout(done, 100));
+    expect(google.letsIn('third@studio.example')).toBe(true);
+  });
+  test('ends before a new sign-in is begun, so that it does not end that one too', async () => {
+    const { id } = (await connect()).body.mailbox;
+    google.behaviour.slowRevokeMs = 300;
+    expect((await ask(maya, 'removeMailbox', { params: { id } })).status).toBe(200);
+    const { status, body } = await connect();
+    expect(status, JSON.stringify(body)).toBe(200);
+    await new Promise((done) => setTimeout(done, 400));
+    expect(google.letsIn(EMAIL)).toBe(true);
+    await until(() => one.store.mailbox(body.mailbox.id)!.health.state === 'live', 'the new one does not work');
+  });
+});
+
+test('a new refresh token that comes while the server stops is not lost', async () => {
+  const { id } = (await connect()).body.mailbox;
+  await until(() => one.store.mailbox(id)!.health.state === 'live', 'it did not fill');
+  google.behaviour.turnsTokens = true;
+  google.behaviour.slowRenewMs = 700;
+  google.old();
+  const before = google.heard.filter((it) => it.path === '/token').length;
+  await ask(maya, 'checkNow', { params: { id } });
+  await until(() => google.heard.filter((it) => it.path === '/token').length > before, 'it did not renew');
+  // From now on the old one is worth nothing.
+  await one.restart(async () => { await until(() => google.grants[0]!.before, 'Google gave no new one'); google.grants[0]!.before = undefined; google.behaviour.turnsTokens = false; google.behaviour.slowRenewMs = 0; });
+  expect(one.store.signIn(id)).toMatchObject({ refresh: google.grants[0]!.refresh });
+  box.deliver({ subject: 'After the stop' });
+  maya = await one.signIn('u_maya');
+  await until(async () => (await ask(maya, 'threads', { in: { where: 'inbox' } })).body.total === 1, 'the mailbox does not open any more');
 });
 
 test('removing a mailbox gives the permission back, once, and never waits for it', async () => {

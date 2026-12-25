@@ -69,22 +69,37 @@ export class SlowDown extends Error {
   readonly waitMs: number;
   constructor(waitMs: number) { super(`wait ${waitMs} ms`); this.waitMs = waitMs; }
 }
+/**
+ * The provider has this mail and says nothing about it right now, though it may answer about others. It is not gone: whoever asked keeps what is here, and asks again later. `text` and `fix` are for whoever wanted to see it.
+ */
+export class NotNow extends Error {
+  readonly code = 'not-now'; readonly text: string; readonly fix: string;
+  constructor(text: string, fix: string) { super(text); this.text = text; this.fix = fix; }
+}
 
 export interface MailProvider {
   readonly kind: ProviderKind;
   readonly can: { labels: boolean; searchAll: boolean };
   /** Signs in and says who this is. Throws SignedOut with words for a person when it cannot. */
   check(signal: AbortSignal): Promise<{ email: string; sendAs: Address[]; labels: { ref: string; name: string; color: string | null }[] }>;
-  /** The mailbox from the newest backwards. The first page is small, so that a screen fills in seconds. */
-  page(cursor: string | null, limit: number, signal: AbortSignal): Promise<{ messages: RemoteMessage[]; cursor: string | null; total: number | null }>;
-  /** Everything that changed since `state`, in its order: the last word about a ref is how it is now, so a place that is filled again is not `gone`. `lost` means the provider no longer knows that point: compare with `all` again, drop nothing before that is done. */
-  changes(state: string | null, signal: AbortSignal): Promise<{ changes: RemoteChange[]; state: string; more: boolean; lost: boolean }>;
+  /**
+   * The mailbox from the newest backwards. The first page is small, so that a screen fills in seconds.
+   * `later`, here and in `changes`: mail the provider says nothing about right now, though it answered about others. The cursor and the state are behind it already, so whoever goes on with them writes it down first and asks `get` for it.
+   * When the provider answers about no mail at all, nothing is given and it throws.
+   */
+  page(cursor: string | null, limit: number, signal: AbortSignal): Promise<{ messages: RemoteMessage[]; cursor: string | null; total: number | null; later?: Ref[] }>;
+  /** Everything that changed since `state`, in its order: the last word about a ref is how it is now, so a place that is filled again is not `gone`. The same can be told twice. `lost` means the provider no longer knows that point: compare with `all` again, drop nothing before that is done. */
+  changes(state: string | null, signal: AbortSignal): Promise<{ changes: RemoteChange[]; state: string; more: boolean; lost: boolean; later?: Ref[] }>;
   /** Calls back when something may have changed. Without it the server asks on a clock. */
   watch?(wake: () => void, signal: AbortSignal): Promise<void>;
-  /** Everything that exists now with its state but without its text, for finding what a gap has hidden. */
+  /** Everything that exists now with its state but without its text, for finding what a gap has hidden. The newest come first; where mail lies in folders, one folder after the other, the inbox before the others, and the newest first in each. */
   all(signal: AbortSignal): AsyncIterable<{ ref: Ref; place: Place; labels: string[]; unread: boolean; starred: boolean }[]>;
-  /** Messages by their refs, for a search hit or a gap. What is gone is left out. One alone comes whole. Of several, those over 32 MB come with their head only: whoever needs one of them whole asks for it alone. */
-  get(refs: Ref[], signal: AbortSignal): Promise<RemoteMessage[]>;
+  /**
+   * Messages by their refs, for a search hit or a gap. What is gone is left out. One alone comes whole. Of several, those over 32 MB come with their head only: whoever needs one of them whole asks for it alone.
+   * What the provider says nothing about right now is put into `later`. Without that set it throws `NotNow`, so that nobody takes it for gone.
+   */
+  get(refs: Ref[], signal: AbortSignal, later?: Set<Ref>): Promise<RemoteMessage[]>;
+  /** The bytes of one mail. Throws an error with the code `gone` when it is not there any more, and `NotNow` when nobody can say. */
   raw(ref: Ref, signal: AbortSignal): Promise<Uint8Array>;
   /** One answer for each mail. What the provider refuses, or what is not there any more, is `ok: false` with words. It throws only when it could not ask; then the same call comes again. */
   apply(refs: Ref[], change: Change, signal: AbortSignal): Promise<ChangeResult[]>;
@@ -95,12 +110,15 @@ export interface MailProvider {
   fileCopy?(mail: FrozenMail, signal: AbortSignal): Promise<Ref>;
   /** Looks in Sent for a send of ours. `absent` never proves that nothing went out. */
   findSent(what: { operation: string; messageId: string } | { draft: string }, since: number, signal: AbortSignal): Promise<{ is: 'found'; ref: Ref } | { is: 'absent' } | { is: 'cannot-tell' }>;
-  /** Keeps a copy of a draft in the provider's own Drafts. Returns its new place. */
-  saveDraft?(before: Ref | null, mime: Uint8Array, signal: AbortSignal): Promise<Ref>;
-  /** Only a copy of ours is deleted: what lies at this place must have our header. */
-  dropDraft?(ref: Ref, signal: AbortSignal): Promise<void>;
-  /** Looks in the provider's Drafts for the newest mail with our header for this draft. A draft that was edited in another program lies at another place than the one we know. */
-  findDraft?(draft: string, signal: AbortSignal): Promise<Ref | null>;
+  /** Keeps a copy of a draft in the provider's own Drafts. Returns its new place. `before` is written over only when it is still the one we wrote or read last. `threadRef`: the conversation it answers, for a provider that has them. */
+  saveDraft?(before: Ref | null, mime: Uint8Array, signal: AbortSignal, threadRef?: string | null): Promise<Ref>;
+  /** Takes the copy away when it is still the one we wrote or read last. `changed`: somebody went on with it since, and it stays. `gone`: nothing is at this place any more. */
+  dropDraft?(ref: Ref, signal: AbortSignal): Promise<'dropped' | 'changed' | 'gone'>;
+  /**
+   * Looks in the provider's Drafts for the newest mail with our header for this draft. A draft that was edited in another program lies at another place than the one we know.
+   * `messageIds`: the Message-IDs that the copy can have. It is looked for by them first. Null does not prove that there is none: where there are very many drafts, only the newest are looked through.
+   */
+  findDraft?(draft: string, signal: AbortSignal, messageIds?: string[]): Promise<Ref | null>;
   makeLabel?(name: string, signal: AbortSignal): Promise<{ ref: string; name: string }>;
   renameLabel?(ref: string, name: string, signal: AbortSignal): Promise<{ ref: string; name: string }>;
   dropLabel?(ref: string, signal: AbortSignal): Promise<{ ok: true } | { ok: false; text: string }>;

@@ -1,14 +1,14 @@
 /** One whole way with a mailbox at Google: connected, filled, read, starred, archived, answered, sent, searched, signed out at Google and in again, and changed to an app password and back. */
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { hurry } from '../../server/providers/gmail/test/world.ts';
-import { decimal } from '../../server/providers/gmail/mails.ts';
-import { fakeImap, type FakeImap, type Letter } from '../../server/providers/imap/test/fake-imap.ts';
-import { fakeSmtp, type FakeSmtp } from '../../server/providers/imap/test/fake-smtp.ts';
+import type { FakeImap } from '../../server/providers/imap/test/fake-imap.ts';
+import type { FakeSmtp } from '../../server/providers/imap/test/fake-smtp.ts';
 import { testNet } from '../../server/providers/imap/test/rig.ts';
 import { QUIET } from '../../server/send/copies.ts';
 import { PAUSE } from '../../server/sync/keep.ts';
 import { rig, until, type Page, type Rig } from '../help/server.ts';
 import { startFakeGoogle, type FakeGoogle, type GoogleMailbox } from './index.ts';
+import { overImap as shown } from './two-ways.ts';
 
 const EMAIL = 'maya@studio.example', INES = 'ines@northwind.example', MINUTE = 60_000;
 let one: Rig, google: FakeGoogle, box: GoogleMailbox, maya: Page, imap: FakeImap | undefined, smtp: FakeSmtp | undefined;
@@ -88,17 +88,7 @@ test('a lost answer is unsure for a moment, and what lies in Sent says that it w
 });
 
 /** The same mail in the other way in: Gmail over IMAP, with the ids that Google has for it. */
-const LABELS: Record<string, string> = { INBOX: '\\Inbox', SENT: '\\Sent', IMPORTANT: '\\Important' };
-async function overImap(): Promise<Map<string, Letter>> {
-  imap = await fakeImap(['Suppliers', 'Money']); smtp = await fakeSmtp();
-  const letters = new Map<string, Letter>(), name = (id: string) => box.labels.find((label) => label.id === id)?.name;
-  for (const mail of box.mails().reverse()) {
-    const letter = imap.add(Buffer.from(mail.raw), { at: new Date(mail.at), thread: decimal(mail.threadRef), area: mail.place === 'spam' ? 'spam' : mail.place === 'bin' ? 'bin' : 'all', flags: [...(mail.unread ? [] : ['\\Seen']), ...(mail.starred ? ['\\Flagged'] : [])], labels: mail.all.flatMap((label) => LABELS[label] ?? name(label) ?? []) });
-    letter.id = decimal(mail.ref);
-    letters.set(mail.ref, letter);
-  }
-  return letters;
-}
+async function overImap() { ({ imap, smtp } = await shown(box)); }
 const servers = () => ({ imap: { host: 'smtp.gmail.com', port: imap!.port, tls: 'tls' }, smtp: { host: 'smtp.gmail.com', port: smtp!.port, tls: 'tls' } });
 const byPassword = { kind: 'password', email: EMAIL, password: 'abcd efgh ijkl mnop' };
 /** Everything that is here, with what hangs on it. */
@@ -145,7 +135,7 @@ test('from an app password to Google and back: nothing is fetched twice, and eve
   expect(one.store.mail(id).refs().sort()).toEqual(box.mails().map((mail) => mail.ref).sort());
   expect(one.store.labels(id).find((label) => label.name === 'Money')!.color).toBe('#3b7a57');
   expect(box.drafts.size).toBe(1);
-  expect(one.store.db.prepare('SELECT ref FROM draft_copies').pluck().get()).toContain(draft);
+  await until(() => (one.store.db.prepare('SELECT ref FROM draft_copies').pluck().get() as string | null)?.includes(draft), 'the copy of the draft was not found');
 
   // New mail goes into the thread it belongs to, and what a person does is told to Google.
   box.deliver({ subject: 'Re: Letter 1', messageId: 'third', threadId: there('Letter 1').threadRef, text: 'No name of an older mail in it', answers: [] });

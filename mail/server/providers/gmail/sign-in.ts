@@ -44,15 +44,19 @@ async function ask(line: Line, client: Client, form: Record<string, string>, now
   return { access: { token, until: now() + (Number(said.expires_in) || 3600) * 1000 }, refresh: text(said.refresh_token), said };
 }
 
+/** So long an answer that is on its way is waited for when the mailbox is closed. Tests make it shorter. */
+export const GRACE = { ms: 5000 };
+const closed = () => new Trouble('closed', 'This mailbox was closed.', 'Nothing to do.');
 /** The access token of one mailbox. It is only in memory. */
 export class Key {
   readonly #line: Line; readonly #client: Client; readonly #keep: (signIn: SignIn) => void; readonly #now: () => number; readonly #stop = new AbortController();
-  #refresh: string; #access: Access | null; #renewing: Promise<string> | null = null;
+  #refresh: string; #access: Access | null; #renewing: Promise<string> | null = null; #over = false;
   constructor(line: Line, client: Client, { refresh, access }: SignIn, keep: (signIn: SignIn) => void, now: () => number) { this.#line = line; this.#client = client; this.#refresh = refresh; this.#access = access ?? null; this.#keep = keep; this.#now = now; }
 
   /** One that is good for some minutes more. `not`: one that Google did not take. */
   async token(signal: AbortSignal, not?: string): Promise<string> {
     if (this.#access && this.#access.token !== not && this.#access.until - this.#now() > 2 * 60_000) return this.#access.token;
+    if (this.#over) throw closed();
     // One renewal for everybody who waits. It goes on when one of them gives up.
     const renewing = this.#renewing ??= this.#renew().finally(() => { this.#renewing = null; });
     renewing.catch(() => {});
@@ -70,15 +74,20 @@ export class Key {
     this.#access = access;
     return access.token;
   }
-  close(): void { this.#stop.abort(new Trouble('closed', 'This mailbox was closed.', 'Nothing to do.')); }
+  /** Nothing is renewed any more. An answer that is on its way is waited for: a new refresh token can come with it, and the old one may be worth nothing by then. */
+  async close(): Promise<void> {
+    this.#over = true;
+    if (this.#renewing) { let timer: NodeJS.Timeout | undefined; await Promise.race([this.#renewing.catch(() => {}), new Promise((done) => { timer = setTimeout(done, GRACE.ms); })]); clearTimeout(timer); }
+    this.#stop.abort(closed());
+  }
 }
 
-/** The address in the token that says who signed in. It came from Google itself over a safe line, so its signature says nothing more: https://developers.google.com/identity/openid-connect/openid-connect */
-function whoIs(token: unknown, client: string, now: number): string | null {
+/** The address and the number of the account in the token that says who signed in. The number stays the same for good, an address can change. It came from Google itself over a safe line, so its signature says nothing more: https://developers.google.com/identity/openid-connect/openid-connect */
+function whoIs(token: unknown, client: string, now: number): { email: string | null; account: string | null } {
   try {
     const it = JSON.parse(Buffer.from(String(token).split('.')[1]!, 'base64url').toString('utf8')) as Record<string, unknown>;
-    return it.aud === client && (it.iss === PAGE || it.iss === 'accounts.google.com') && Number(it.exp) * 1000 > now ? text(it.email) : null;
-  } catch { return null; }
+    return it.aud === client && (it.iss === PAGE || it.iss === 'accounts.google.com') && Number(it.exp) * 1000 > now ? { email: text(it.email), account: text(it.sub) } : { email: null, account: null };
+  } catch { return { email: null, account: null }; }
 }
 
 /** Google, as a house where a person signs in. */
@@ -92,7 +101,7 @@ export function google({ google: client, net }: { google: Client | null; net: Ne
     }).toString()}`,
     trade: ({ back, code, verifier }, signal): Promise<Tokens> => once(async (line) => {
       const { access, refresh, said } = await ask(line, client, { grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: back }, Date.now, signal);
-      return { email: whoIs(said.id_token, client.id, Date.now()), scopes: text(said.scope)?.split(' ') ?? [], signIn: refresh ? { refresh, access } satisfies SignIn : null, access: access.token };
+      return { ...whoIs(said.id_token, client.id, Date.now()), scopes: text(said.scope)?.split(' ') ?? [], signIn: refresh ? { refresh, access } satisfies SignIn : null, access: access.token };
     }),
     keeps: (signIn) => ({ refresh: (signIn as SignIn).refresh } satisfies SignIn),
     async giveBack(token) { await once((line) => line.ask({ to: 'token', method: 'POST', path: '/revoke', headers: FORM, body: new URLSearchParams({ token: typeof token === 'string' ? token : (token as SignIn).refresh }).toString(), most: LONG, ms: 15_000 }, AbortSignal.timeout(15_000))); },

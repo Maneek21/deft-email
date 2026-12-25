@@ -271,6 +271,17 @@ describe('a mail that is passed on and too long for the text', () => {
     expect(names(read)).toContain('Long.eml');
     expect(wire).not.toMatch(/secret\.example|lanternbooks|of\.the\.first/);
   });
+  test('leaves with a file that somebody took out of the copy while the mail waited for its hour', async () => {
+    QUIET.ms = 40;
+    onTestFinished(() => { QUIET.ms = 4000; });
+    const draft = await begin();
+    await until(() => it.one.store.db.prepare('SELECT mark FROM draft_copies').pluck().get(), 'there is no copy');
+    const [[there, copy]] = it.box.drafts as unknown as [[string, Uint8Array]], text = Buffer.from(copy).toString('latin1'), at = text.search(/--[^\r\n]+\r\nContent-Type: text\/plain; name=one\.txt/);
+    it.box.drafts.set(there, Buffer.from(text.slice(0, at) + text.slice(text.indexOf('\r\n--', at + 10) + 2), 'latin1'));
+    await it.send(draft, { at: it.one.now() + 7_200_000 });
+    const own = await until(async () => { const some = await it.drafts(); return some.length === 1 && some[0]; }, 'what they did is not here');
+    expect([own.id === draft.id, names(own)]).toEqual([false, ['two.txt']]);
+  });
   test('keeps its place when the draft is changed in another mail program', async () => {
     QUIET.ms = 40;
     onTestFinished(() => { QUIET.ms = 4000; });

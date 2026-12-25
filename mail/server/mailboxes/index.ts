@@ -9,15 +9,19 @@ import type { MailProvider } from '../providers/provider.ts';
 import type { MailboxRow } from '../store/index.ts';
 import { sql, whole } from '../sync/file.ts';
 import { tellPages } from '../sync/changes.ts';
+import { quiet } from '../sync/index.ts';
 import { noteAgain, sort } from '../threads/sort.ts';
-import { comeBack, giveBack, goThere, look, moveOver, sameBox, type House, type Way } from './away.ts';
+import { comeBack, giveBack, goThere, isOf, look, moveOver, sameBox, type House, type Tokens, type Way } from './away.ts';
 import { changeLabel, dropLabel, makeLabel } from './labels.ts';
+import { accountOf, keepAccount, wayOf, wayTables } from './way.ts';
 import { inWords } from './words.ts';
 
 /** How long a person waits for a sign-in to be tried. */
 const PATIENCE = 60_000;
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const ADDRESS = /^[^\s@<>"(),;:]+@[^\s@<>"(),;:]+\.[^\s@<>"(),;:.]+$/u;
+
+export const migrations = wayTables;
 
 export const routes = (deps: Deps): Routes<'mailboxes'> => {
   const { store, events, inside } = deps;
@@ -36,35 +40,63 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
     finally { await provider?.close(); }
   };
   type Tried = Awaited<ReturnType<typeof attempt>>;
-  const have = (person: string, email: string) => { if (store.mailboxesOf(person).some((one) => sameBox(one.email, email))) throw new Refusal(409, 'have-it', 'This mailbox is here already.', 'Look for it in the menu.'); };
-  const another = (mailbox: MailboxRow, email: string) => new Refusal(409, 'another-mailbox', `This is the mailbox of ${mailbox.email}, not of ${email}.`, `Sign in as ${mailbox.email}, or connect the other one as a new mailbox.`);
+  type Signed = Pick<Tokens, 'email' | 'account'>;
+  const have = (person: string, who: Signed) => { if (store.mailboxesOf(person).some((one) => isOf(deps, one, who))) throw new Refusal(409, 'have-it', 'This mailbox is here already.', 'Look for it in the menu.'); };
+  const another = (mailbox: MailboxRow, email: string) => sameBox(email, mailbox.email) ? new Refusal(409, 'another-mailbox', `This is another account than the one this mailbox was connected with, though both are called ${mailbox.email}.`, 'Connect it as a new mailbox.')
+    : new Refusal(409, 'another-mailbox', `This is the mailbox of ${mailbox.email}, not of ${email}.`, `Sign in as ${mailbox.email}, or connect the other one as a new mailbox.`);
+  /** Somebody else, or the same person in another tab, was quicker. What was tried here began from what is over. */
+  const sameWay = (id: string, way: number) => { if (wayOf(store, id) !== way) throw new Refusal(409, 'changed-meanwhile', 'This mailbox has got another way to sign in meanwhile.', 'Look whether it works now. If it does not, sign in once more.'); };
   /** A mailbox that let us in, kept. */
-  const bringIn = (who: Asked<'connect'>['who'], kind: MailboxRow['kind'], name: string, signIn: unknown, { it, can, largest }: Tried) => {
+  const bringIn = (who: Asked<'connect'>['who'], kind: MailboxRow['kind'], name: string, signIn: unknown, { it, can, largest }: Tried, account: string | null = null) => {
     const id = store.db.transaction(() => {
       const made = store.addMailbox({ person: who.person.id, kind, name, email: it.email, signIn, sendAs: it.sendAs.map((one) => ({ ...one, from: 'provider' as const })), can });
       store.changeMailbox(made, { largest });
+      keepAccount(store, made, account);
       tell(made);
       return made;
     }).immediate();
     inside.emit('mailbox', id);
     return { mailbox: shown(who, id) };
   };
-  /** A new way in to a mailbox that is here. Everything that is here stays, and the sync goes on where it was. */
-  const letBack = (who: Asked<'reconnect'>['who'], id: string, signIn: unknown, { it, can, largest, way }: Tried) => {
-    stillMay(deps, who, 'manage', { mailbox: id });
-    const { kind, email } = row(id), before = store.signIn(id);
-    whole(deps, [id], () => {
-      store.keepSignIn(id, signIn);
-      if (way) moveOver(deps, id, way);
-      const known = it.sendAs.map((one) => ({ ...one, from: 'provider' as const })), filled = store.mail(id).state<{ done: number; over: boolean }>('fill');
-      store.changeMailbox(id, { can, sendAs: [...known, ...row(id).sendAs.filter((one) => one.from === 'person' && !known.some((other) => same(other.email, one.email)))], cannotSend: null, largest, health: filled?.over ? { state: 'live', checkedAt: store.now() } : { state: 'filling', done: filled?.done ?? 0, total: null } });
-      tell(id);
-    });
+  /**
+   * A new sign-in for a mailbox that is here, and with it perhaps a new way in. Everything that is here stays, and the sync goes on where it was. The work with the old one ends first. Then, in the step that writes the new one down,
+   * it is looked once more whether the person still may and whether the mailbox is as it was at the beginning (`from`). When something is not, the old one goes on.
+   */
+  const letBack = async (who: Asked<'reconnect'>['who'], id: string, from: number, signIn: unknown, { it, can, largest, way }: Tried, account: string | null = null) => {
+    let threads: string[] = [];
+    /** The sign-in of before, when nobody needs it any more. */
+    const over: (Signed & { signIn: unknown })[] = [];
+    await quiet(deps, id);
+    try {
+      whole(deps, [id], () => {
+        stillMay(deps, who, 'manage', { mailbox: id });
+        sameWay(id, from);
+        const { kind, email, name } = row(id), before = { email, account: accountOf(store, id), signIn: store.signIn(id) };
+        store.keepSignIn(id, signIn);
+        keepAccount(store, id, account);
+        if (way) threads = moveOver(deps, id, way);
+        const known = it.sendAs.map((one) => ({ ...one, from: 'provider' as const })), filled = store.mail(id).state<{ done: number; over: boolean }>('fill');
+        // The account can have got another address since.
+        const called = sameBox(it.email, email) ? {} : { email: it.email, ...(name === email ? { name: it.email } : {}) };
+        store.changeMailbox(id, { ...called, can, sendAs: [...known, ...row(id).sendAs.filter((one) => one.from === 'person' && !known.some((other) => same(other.email, one.email)))], cannotSend: null, largest, health: filled?.over ? { state: 'live', checkedAt: store.now() } : { state: 'filling', done: filled?.done ?? 0, total: null } });
+        if (way) events.say({ is: 'labels', mailbox: id, labels: store.labels(id) }, { mailbox: id });
+        tell(id);
+        if (way && kind === 'gmail') over.push(before);
+      });
+    } catch (error) { inside.emit('mailbox', id); throw error; }
     // The open one stops with its old sign-in at once.
     void deps.providers.close(id);
     inside.emit('mailbox', id);
-    if (way && kind === 'gmail' && houses.google) giveBack(deps, houses.google, email, before);
+    for (const one of over) if (houses.google) giveBack(deps, houses.google, one, one.signIn);
+    void showAgain(id, threads).catch(() => { /* The mailbox is gone, or the server stops. A page that asks again gets them. */ });
     return { mailbox: shown(who, id) };
+  };
+  /** Rows whose labels have other ids now, told to the pages in small pieces. */
+  const showAgain = async (id: string, threads: string[]) => {
+    for (let at = 0; at < threads.length && !deps.stopping.aborted && store.mailbox(id); at += 100) {
+      whole(deps, [id], () => { const file = store.mail(id); tellPages(deps, id, file.refresh(threads.slice(at, at + 100).filter((one) => file.hasThread(one)))); });
+      await new Promise<void>((done) => { setImmediate(done); });
+    }
   };
   /** Where people sign in on a page that is not ours. */
   const houses: Record<'google' | 'microsoft', House | null> = { google: google(deps.config), microsoft: null };
@@ -89,34 +121,36 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
       const { person } = who;
       if (given.kind !== 'password') { const house = houses[given.kind]; if (!house) throw notYet(given.kind); return goThere(deps, given.kind, house, { browser: given.browser, person: person.id, mailbox: null, email: typed.get(person.id) ?? null }); }
       const signal = patience(request), email = given.email.trim();
-      have(person.id, email);
+      have(person.id, { email, account: null });
       // Tried before it is kept: a password that does not work is said at once.
       const signIn = await signInFor({ ...given, email, name: person.name }, outside(deps.config.net), signal).catch((error: unknown) => { throw inWords(error); }), tried = await attempt('imap', email, signIn, signal);
       // The same press twice takes some seconds each time.
-      have(person.id, email);
+      have(person.id, { email, account: null });
       deps.auth.still(who);
       return bringIn(who, 'imap', given.name?.trim() || email, signIn, tried);
     },
 
     /** The person comes back from the page of the house. Tried like a password, and kept only then. */
     async connectFinish({ who, in: given, request }) {
-      const signal = patience(request), { house, tokens, mailbox: id } = await comeBack(deps, houses, { ...given, person: who.person.id }, signal).catch((error: unknown) => { throw inWords(error); });
+      const signal = patience(request), { house, tokens, mailbox: id, way } = await comeBack(deps, houses, { ...given, person: who.person.id }, signal).catch((error: unknown) => { throw inWords(error); });
+      const signed = { email: tokens.email, account: tokens.account };
       try {
-        const mailbox = id === null ? null : row(id), fits = (email: string) => { if (!mailbox) have(who.person.id, email); else if (!sameBox(email, mailbox.email)) throw another(mailbox, email); };
-        if (tokens.email) fits(tokens.email);
+        // The trade took a while. Before anything of the mailbox is used: is it still theirs, and as it was when they went there?
+        const now = deps.auth.still(who), mailbox = id === null ? null : row(id), fits = (it: Signed) => { if (!mailbox) have(who.person.id, it); else if (!isOf(deps, mailbox, it)) throw another(mailbox, it.email ?? 'another account'); };
+        if (mailbox) { deps.access.must(now, 'manage', { mailbox: mailbox.id }); sameWay(mailbox.id, way); }
+        if (signed.email !== null || (mailbox && signed.account !== null && accountOf(store, mailbox.id) !== null)) fits(signed);
         const change = mailbox && mailbox.kind !== house.kind, before = change ? store.signIn(mailbox.id) as SignIn : null;
-        const tried = await attempt(house.kind as 'gmail', tokens.email ?? '', tokens.signIn, signal, change ? (provider, it) => look(deps, mailbox.id, provider, it.labels, () => bothNames(before!, deps.config.net, signal), signal) : undefined);
-        // All of that took a while, and the address the mailbox itself says is the one that counts.
-        const now = deps.auth.still(who);
-        if (mailbox) deps.access.must(now, 'manage', { mailbox: mailbox.id });
-        fits(tried.it.email);
-        return mailbox ? letBack(now, mailbox.id, house.keeps(tokens.signIn), tried) : bringIn(now, house.kind, tried.it.email, house.keeps(tokens.signIn), tried);
-      } catch (error) { giveBack(deps, house, tokens.email, tokens.signIn); throw error; }
+        const tried = await attempt(house.kind as 'gmail', tokens.email ?? '', tokens.signIn, signal, change ? (provider, it) => look(provider, it.labels, (stop) => bothNames(before!, deps.config.net, stop), signal) : undefined);
+        // The address the mailbox itself says is the one that counts.
+        fits({ ...signed, email: tried.it.email });
+        const still = deps.auth.still(who), keep = house.keeps(tokens.signIn);
+        return mailbox ? await letBack(still, mailbox.id, way, keep, tried, tokens.account) : bringIn(still, house.kind, tried.it.email, keep, tried, tokens.account);
+      } catch (error) { giveBack(deps, house, signed, tokens.signIn); throw error; }
     },
 
     /** A new way in to the same mailbox. Everything that is here stays, and the sync goes on where it was. */
     async reconnect({ who, params: { id }, in: given, request }) {
-      const mailbox = row(id), signal = patience(request), atGoogle = mailbox.kind === 'gmail' || (mailbox.kind === 'imap' && (store.signIn(id) as SignIn).gmail);
+      const mailbox = row(id), from = wayOf(store, id), signal = patience(request), atGoogle = mailbox.kind === 'gmail' || (mailbox.kind === 'imap' && (store.signIn(id) as SignIn).gmail);
       if (given.kind !== 'password') {
         const house = houses[given.kind];
         if (!house) throw notYet(given.kind);
@@ -124,18 +158,21 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
         return goThere(deps, given.kind, house, { browser: given.browser, person: who.person.id, mailbox: id, email: mailbox.email });
       }
       if (!sameBox(given.email, mailbox.email)) throw another(mailbox, given.email.trim());
-      if (mailbox.kind === 'fake') { const signIn = store.signIn(id); return letBack(who, id, signIn, await attempt('fake', mailbox.email, signIn, signal)); }
+      if (mailbox.kind === 'fake') { const signIn = store.signIn(id); return letBack(who, id, from, signIn, await attempt('fake', mailbox.email, signIn, signal)); }
       if (mailbox.kind === 'graph') throw new Refusal(409, 'other-way', 'This mailbox was not connected with a password.', 'Sign in the same way as the first time.');
       const again = async (known: Partial<SignIn>) => {
         // Servers a person typed once are not asked for again.
         const { imap, smtp, user, name = who.person.name } = known, servers = given.servers ?? (imap && smtp ? { imap, smtp, ...(user === mailbox.email ? {} : { user }) } : undefined);
         return signInFor({ ...given, email: mailbox.email, name, ...(servers ? { servers } : {}) }, outside(deps.config.net), signal).catch((error: unknown) => { throw inWords(error); });
       };
-      if (mailbox.kind === 'imap') { const signIn = await again(store.signIn(id) as SignIn); return letBack(who, id, signIn, await attempt('imap', mailbox.email, signIn, signal)); }
+      if (mailbox.kind === 'imap') { const signIn = await again(store.signIn(id) as SignIn); return letBack(who, id, from, signIn, await attempt('imap', mailbox.email, signIn, signal)); }
       // From Google's page back to an app password.
       const signIn = await again({});
       if (!signIn.gmail) throw new Refusal(409, 'other-way', 'These are not the servers of Gmail.', 'Leave the servers out. They are known.');
-      return letBack(who, id, signIn, await attempt('imap', mailbox.email, signIn, signal, (provider, it) => look(deps, id, provider, it.labels, async () => new Map([...await bothNames(signIn, deps.config.net, signal)].map(([a, b]) => [b, a])), signal)));
+      // It has to be this very mailbox, also when the person typed the servers and a name for them.
+      const other = [signIn.user, signIn.smtpUser ?? signIn.user].find((name) => !sameBox(name, mailbox.email));
+      if (other !== undefined) throw another(mailbox, other);
+      return letBack(who, id, from, signIn, await attempt('imap', mailbox.email, signIn, signal, (provider, it) => look(provider, it.labels, async (stop) => new Map([...await bothNames(signIn, deps.config.net, stop)].map(([a, b]) => [b, a])), signal)));
     },
 
     changeMailbox({ who, params: { id }, in: { name, signature } }) {
@@ -152,10 +189,10 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
       const lost = [...some(count('drafts WHERE mailbox = ? AND sent_at IS NULL'), 'a draft', 'drafts'), ...some(count("outgoing WHERE mailbox = ? AND closed_at IS NULL AND state IN ('unsure', 'on-hold')"), 'a mail nobody is sure about', 'mails nobody is sure about')];
       if (lost.length && sure !== 'yes') throw new Refusal(409, 'has-writing', `${lost.join(' and ').replace(/^a/, 'A')} would go with this mailbox.`, 'Look at them first, or disconnect it all the same.');
       const people = new Set([mailbox.person, ...db.prepare('SELECT person FROM access WHERE mailbox = ?').pluck().all(id) as string[]]);
-      const house = houses.google?.kind === mailbox.kind ? houses.google : null, signIn = house && store.signIn(id);
+      const house = houses.google?.kind === mailbox.kind ? houses.google : null, signIn = house && store.signIn(id), account = accountOf(store, id);
       db.transaction(() => { store.removeMailbox(id); for (const person of people) events.say({ is: 'mailbox-gone', id }, { person }); }).immediate();
       inside.emit('mailbox-gone', id);
-      if (house) giveBack(deps, house, mailbox.email, signIn);
+      if (house) giveBack(deps, house, { email: mailbox.email, account }, signIn);
       return { ok: true };
     },
 

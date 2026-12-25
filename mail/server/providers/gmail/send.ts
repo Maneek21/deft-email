@@ -7,7 +7,7 @@ import { readHeaders } from '../../content/headers.ts';
 import { SignedOut, type FrozenMail, type SendResult } from '../provider.ts';
 import { Trouble } from '../imap/words.ts';
 import { LARGEST, type Api } from './api.ts';
-import { Broken } from './line.ts';
+import { Broken, TooLong } from './line.ts';
 import { hex, isId } from './mails.ts';
 import type { SendAs } from './labels.ts';
 
@@ -50,23 +50,25 @@ export async function send(api: Api, sendAs: (signal: AbortSignal) => Promise<Se
     try { answer = await api.once({ is: 'send', path: 'messages/send', mail: { raw: copy, threadId } }, signal); }
     catch (error) {
       // Whatever breaks before the first byte of the mail leaves is certain. After it nobody knows, also when we were told to stop.
-      if (error instanceof Broken && error.left) return unsure;
+      if ((error instanceof Broken && error.left) || error instanceof TooLong) return unsure;
       return early(error, signal);
     }
     const { status, said, body } = answer;
     if (status >= 200 && status < 300) {
       let id: unknown;
-      try { ({ id } = JSON.parse(body.toString('utf8')) as { id?: unknown }); } catch { /* It went, and look.ts finds where it lies. */ }
-      return { is: 'answered', ref: typeof id === 'string' && isId(id) ? id : null, people: people('accepted', null) };
+      try { id = (JSON.parse(body.toString('utf8')) as { id?: unknown } | null)?.id; } catch { /* No answer that says anything. */ }
+      // A yes that names no mail is none yet: it is looked for in Sent.
+      return typeof id === 'string' && isId(id) ? { is: 'answered', ref: id, people: people('accepted', null) } : unsure;
     }
-    if (status >= 500) return unsure;
+    // The mail had left by then.
+    if (status >= 500 || status === 408) return unsure;
     const busy = api.busy(said);
     // The door is closed for a while, and Google says for how long. Whoever sends waits for that.
     if (busy) throw busy;
     // The thread was deleted there. The mail is an answer all the same.
     if (status === 404 && threadId) { threadId = null; continue; }
     if (status === 413 || /too large|exceeds the maximum/i.test(said.text)) return tooBig();
-    if (status === 401 || status === 408) return nothing('google-away', 'Google does not take our sign-in right now.', 'It is tried again by itself.', true);
+    if (status === 401) return nothing('google-away', 'Google does not take our sign-in right now.', 'It is tried again by itself.', true);
     if (status === 403 && /^(domainPolicy|admin)/i.test(said.reason)) return nothing('not-allowed', 'Your company does not let this app send mail.', 'Ask the person who runs your company’s Google account to allow it.');
     if (/invalid (to|cc|bcc) header|recipient address/i.test(said.text)) return nothing('bad-address', `Gmail can not send to one of these addresses: “${said.text.slice(0, 200)}”.`, 'Look at the addresses, then send it again.');
     return nothing('refused', `Gmail did not take this mail${said.text ? `: “${said.text.slice(0, 200)}”` : ''}.`, 'Look at it, then send it again.');

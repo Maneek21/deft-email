@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS core_signs (message INTEGER PRIMARY KEY REFERENCES me
 CREATE TABLE IF NOT EXISTS core_people (email TEXT PRIMARY KEY, wrote INTEGER NOT NULL, got INTEGER NOT NULL, last_at INTEGER NOT NULL) WITHOUT ROWID, STRICT;
 -- Mail that could not be taken in. It is tried again now and then, and by every new reader.
 CREATE TABLE IF NOT EXISTS core_left (ref TEXT PRIMARY KEY, at INTEGER NOT NULL, form INTEGER NOT NULL) WITHOUT ROWID, STRICT;
+-- Mail the provider said nothing about, though it answered about others. The rest went on without it, and it is asked for again, later and later, until it comes or is gone. \`old\`: it is not new to the person.
+CREATE TABLE IF NOT EXISTS core_later (ref TEXT PRIMARY KEY, tries INTEGER NOT NULL, next_at INTEGER NOT NULL, old INTEGER NOT NULL) WITHOUT ROWID, STRICT;
 CREATE INDEX IF NOT EXISTS core_by_time ON messages (at DESC, id);
 CREATE INDEX IF NOT EXISTS core_unread ON messages (at DESC) WHERE unread = 1;
 CREATE INDEX IF NOT EXISTS core_starred ON messages (at DESC) WHERE starred = 1;

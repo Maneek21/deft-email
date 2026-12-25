@@ -6,7 +6,7 @@ import type { Deps } from '../http.ts';
 import { SignedOut, SlowDown, type Change, type ChangeResult, type Ref } from '../providers/provider.ts';
 import type { Changed, MailFile, RemoteState, StoredMessage } from '../store/mailbox.ts';
 import { plainName } from '../store/names.ts';
-import { tellPages, together, type Here } from './changes.ts';
+import { samePlace, step, tellPages, together, type Here } from './changes.ts';
 import { sort } from '../threads/sort.ts';
 import { carry, keepNames, sql, whole } from './file.ts';
 
@@ -105,14 +105,17 @@ export async function tell(here: Here, complete: boolean, asked: Asked): Promise
     }
     const byRef = new Map(answers.map((one) => [one.ref, one])), not = some.filter((one) => byRef.get(one.mail.ref)?.ok !== true);
     // The new places first. If the server stops right here, the same wish is told once more and changes nothing.
-    whole(deps, [mailbox], () => {
+    step(here, () => {
       const moved = answers.flatMap(({ ref, newRef, ok }) => (ok && newRef ? [{ ref, newRef }] : []));
       for (const one of some) if (!not.includes(one)) drop.run(one.id);
       if (moved.length) keepNames(deps, file, moved.flatMap((one) => [one.ref, one.newRef]), () => file.moved(moved));
     });
     if (!not.length) continue;
-    const there = new Map((await provider.get(not.map((one) => one.mail.ref), signal)).map((one) => [one.ref, one]));
-    const no = not.filter((one) => there.has(one.mail.ref) || enough(one.id, one.mail.ref)), elsewhere = not.filter((one) => !no.includes(one));
+    const later = new Set<Ref>(), there = new Map((await provider.get(not.map((one) => one.mail.ref), signal, later)).map((one) => [one.ref, one]));
+    // Nobody says now how it stands. So the wish waits.
+    const waits = not.filter((one) => later.has(one.mail.ref)), rest = not.filter((one) => !waits.includes(one));
+    for (const { id } of waits) { passed.add(id); db.prepare('UPDATE wishes SET tries = tries + 1, next_at = ? + ? * (1 << min(tries, 8)) WHERE id = ?').run(now(), PAUSE.ms, id); }
+    const no = rest.filter((one) => there.has(one.mail.ref) || enough(one.id, one.mail.ref)), elsewhere = rest.filter((one) => !no.includes(one));
     // Somebody moved it a moment ago. The next look finds it at its new place, and what the person did here comes last. Only when a whole look has found nothing it is gone.
     for (const { id } of elsewhere) { passed.add(id); told.again = true; }
     for (const { id } of no) asked.delete(id);
@@ -121,10 +124,11 @@ export async function tell(here: Here, complete: boolean, asked: Asked): Promise
 }
 
 /** Puts back what the provider does not do, and says so: to whoever did it, and in the answer that is kept for this press. The groups are worked out anew: what is back asks for something again. */
-export function refuse({ deps, mailbox, file }: Pick<Here, 'deps' | 'mailbox' | 'file'>, no: (Row & { mail: StoredMessage; text: string })[], there: Map<Ref, RemoteState>): void {
-  const { db } = deps.store, doer = db.prepare('SELECT person FROM actions WHERE id = ?').pluck();
+export function refuse(here: Pick<Here, 'deps' | 'mailbox' | 'file'> & { way?: number }, no: (Row & { mail: StoredMessage; text: string })[], there: Map<Ref, RemoteState>): void {
+  const { deps, mailbox, file } = here, { db } = deps.store, doer = db.prepare('SELECT person FROM actions WHERE id = ?').pluck();
   if (!no.length) return;
   whole(deps, [mailbox], () => {
+    samePlace(here);
     const drop = db.prepare('DELETE FROM wishes WHERE id = ?'), read = db.prepare('SELECT answer FROM actions WHERE id = ?').pluck(), write = db.prepare('UPDATE actions SET answer = ? WHERE id = ?'), noted = db.prepare('SELECT thread FROM action_messages WHERE action = ? AND message = ?').pluck();
     const first = file.change(no.flatMap(({ mail, id }) => {
       drop.run(id);
@@ -149,12 +153,14 @@ export function refuse({ deps, mailbox, file }: Pick<Here, 'deps' | 'mailbox' | 
   });
 }
 
-/** The provider answered other questions and not this one. It is asked again later and later, and one day it counts as a no. */
+/** The provider answered other questions and not this one. It is asked again later and later, and one day it counts as a no. Not while the provider says nothing about the mail itself: then the wish waits for that. */
 export async function struck(here: Here, { error, wishes }: NonNullable<Told['broke']>): Promise<void> {
   const { deps, file, provider, signal } = here, { db, now } = deps.store, given: (Row & { mail: StoredMessage; text: string })[] = [], text = (error as { text?: unknown }).text;
   for (const id of wishes) {
     const row = db.prepare('UPDATE wishes SET tries = tries + 1, next_at = ? + ? * (1 << min(tries, 8)) WHERE id = ? RETURNING id, message, change, action, tries').get(now(), PAUSE.ms, id) as Row | undefined, mail = row && file.message(row.message);
     if (row && mail && row.tries >= PATIENCE) given.push({ ...row, mail, text: typeof text === 'string' ? text : 'The mail server did not do it.' });
   }
-  if (given.length) refuse(here, given, new Map((await provider.get(given.map((one) => one.mail.ref), signal)).map((one) => [one.ref, one])));
+  if (!given.length) return;
+  const later = new Set<Ref>(), there = new Map((await provider.get(given.map((one) => one.mail.ref), signal, later)).map((one) => [one.ref, one]));
+  refuse(here, given.filter((one) => !later.has(one.mail.ref)), there);
 }

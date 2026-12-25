@@ -71,18 +71,18 @@ describe('our own copies', () => {
     await expect(provider.fileCopy!(mail, never)).rejects.toMatchObject({ code: 'not-shown' });
   });
 
-  it('a draft takes the place of the one before and of a copy left behind, and of nothing that was edited in another program', async () => {
+  it('a draft takes the place of the one before, and of nothing that was edited in another program, also when that one kept our headers', async () => {
     await plain();
     const before = await provider.saveDraft(null, draft('d', 'first', 'm1'), never);
-    put(draft('d', 'left behind', 'm2'));
+    put(draft('d', 'edited, and called the same', 'm2'));
     put(draft('d', 'edited elsewhere', 'other-program'));
     put(draft('e', 'another draft', 'm2'));
     put(mime('m2', { subject: 'not ours' }));
     await provider.saveDraft(before, draft('d', 'second', 'm2'), never);
-    expect(there()).toEqual(['edited elsewhere', 'another draft', 'not ours', 'second']);
+    expect(there()).toEqual(['edited, and called the same', 'edited elsewhere', 'another draft', 'not ours', 'second']);
     // A name that leads to something else takes nothing away.
     await provider.saveDraft(ref(DRAFTS, server.letters.find((one) => subject(one) === 'another draft')!), draft('d', 'third', 'm3'), never);
-    expect(there()).toEqual(['edited elsewhere', 'another draft', 'not ours', 'second', 'third']);
+    expect(there()).toEqual(['edited, and called the same', 'edited elsewhere', 'another draft', 'not ours', 'second', 'third']);
   });
   it('a draft is dropped only when it is ours', async () => {
     await plain();

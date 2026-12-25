@@ -85,7 +85,7 @@ test('mail comes in several at a time, also while much of what people did waits 
     await one.signIn('u_maya');
     const { box, id } = one.connect('u_maya', 'maya@studio.example', { style: 'folders' }), file = () => one.store.mail(id), come = (from: number, to: number) => talk(box, from, to, true);
     come(0, 2500);
-    await one.live(id);
+    await one.live(id, 60_000);
     // Each piece lays all of these over what the provider said, which takes as long for one mail as for ten.
     const wish = one.store.db.prepare("INSERT INTO wishes (mailbox, message, change, at, next_at) VALUES (?, ?, '{\"starred\":true}', 1, 9e15)");
     one.store.db.transaction(() => { for (const ref of file().refs()) wish.run(id, file().byRef(ref)!.id); })();

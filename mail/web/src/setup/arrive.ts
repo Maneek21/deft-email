@@ -1,7 +1,7 @@
 /** Back from the page of Google or Microsoft (going.ts). This browser keeps a secret of its own, and only with it the answer is worth something. */
 export const KEY = 'deft-email:connecting';
 const HOUR = 3_600_000;
-export type Gone = { browser: string; state: string; at: number; provider: string; again: string | null };
+export type Gone = { browser: string; state: string; at: number; provider: string; again: string | null; /** The address that was typed before. On their page a person can choose another one. */ typed?: string };
 const kept = (): Gone | null => { try { const one = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Gone | null; return one && Date.now() - one.at < HOUR ? one : null; } catch { return null; } };
 
 let came: { code: string | null; gone: Gone } | null = null;
