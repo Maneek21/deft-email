@@ -157,6 +157,23 @@ test('another tab has done the same send: this one asks what became of it and sa
   await settle();
   expect([(got as Outgoing).subject, sent().length, one.said, two.said, texts(one), texts(two), out(two).length]).toEqual(['Plan', 1, [], [], [], [], 1]);
 });
+test('a send that another tab took out of the line is asked for, also in a browser that can not say which tabs are open', async () => {
+  it.mute = true;
+  const { one, id } = await written(), { copy } = inside(one.mail), claim = copy!.claim.bind(copy);
+  await it.offline();
+  let go = () => {};
+  const wait = new Promise<void>((done) => { go = done; });
+  copy!.claim = async (...all) => { await wait; return claim(...all); };
+  const done = one.mail.send(id);
+  await settle();
+  const two = it.page();
+  void two.mail.enter();
+  await until(() => two.mail.waiting.length === 1);
+  await it.offline(false);
+  await until(() => !two.mail.waiting.length && sent().length === 1);
+  go();
+  expect([((await done) as Outgoing).subject, one.said, sent().length]).toEqual(['Plan', [], 1]);
+});
 test('a draft that is gone because it went out with another press is not called unsent', async () => {
   const { one, id } = await written(), slow = it.hold(/^POST \/api\/actions$/);
   one.mail.act(['po'], { do: 'star', star: true });

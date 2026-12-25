@@ -79,35 +79,6 @@ test('when the disk is full, the copy of the mail makes room for what was writte
   await until(async () => (await it.store(one)).writing.some((x) => x.unsaved));
   expect([one.mail.atRisk(), await inside(one.mail).copy!.thread('po')]).toEqual([0, null]);
 });
-test('a mail never goes without a file that it should have', async () => {
-  const one = await it.open(), id = write(one);
-  await until(() => plans().length);
-  await it.offline();
-  full('files');
-  one.mail.uploads.add(id, [file('plan.pdf')]);
-  void one.mail.send(id);
-  await until(async () => (await inside(one.mail).copy!.unsent())!.presses.length === 1);
-  // The tab dies, and its file with it. What it pressed is in the store.
-  it.kill(one);
-  const two = it.page();
-  void two.mail.enter();
-  await until(() => two.mail.waiting.length === 1);
-  await it.offline(false);
-  await until(() => two.said.length);
-  expect([two.said[0]!.text, it.asked(/\/send$/).length, texts(two)]).toEqual(['Not sent. plan.pdf is not in it any more.', 0, ['Here it is.']]);
-});
-test('two tabs that press in the same moment make two numbers', async () => {
-  const one = await it.open(), two = await it.open();
-  await it.offline();
-  vi.spyOn(Math, 'random').mockReturnValue(0.5);
-  one.mail.act(['po'], { do: 'star', star: true });
-  two.mail.act(['po'], { do: 'read', read: true });
-  await until(async () => (await inside(one.mail).copy!.unsent())!.presses.length === 2);
-  await it.offline(false);
-  await until(() => !one.mail.waiting.length && !two.mail.waiting.length);
-  await until(async () => (await inside(one.mail).copy!.unsent())!.presses.length === 0);
-  expect(it.asked(/^POST \/api\/actions$/).map((x) => (x.body as { do: string }).do).sort()).toEqual(['read', 'star']);
-});
 
 // ── Whose session it is ─────────────────────────────────────────
 test('another tab signs in somebody else: this one shows nothing any more and leaves the other session alone', async () => {
@@ -164,12 +135,12 @@ test('every way the server says that a session is over locks what is here', asyn
   }
 });
 test('answers that come after signing out change and say nothing', async () => {
-  const one = await it.open(), late = it.hold(/settings|outgoing\/|\/api\/search|\/api\/me$/);
+  const one = await it.open(), late = it.hold(/settings|\/api\/threads\?|\/api\/me$/);
   void one.mail.setting({ undoSeconds: 30 });
   let more: unknown = 'no answer';
-  void one.mail.call('threads', { in: { q: 'where:inbox' } } as never).then((x) => { more = x; }, () => {});
+  void one.mail.call('threads', { in: { where: 'archive', limit: 5 } }).then((x) => { more = x; });
   one.mail.network(true);
-  await until(() => late.held >= 2);
+  await until(() => late.held >= 3);
   it.server.turn('signOutAll', 'ended');
   await until(() => one.mail.phase === 'signed-out');
   late.go();

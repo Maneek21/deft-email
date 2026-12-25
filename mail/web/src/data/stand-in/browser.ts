@@ -6,6 +6,7 @@ import { Mail, type Say } from '../mail.ts';
 import type { Query } from '../rows.ts';
 import { SESSION } from '../session.ts';
 import type { Tabs } from '../tabs.ts';
+import type { Waiting } from '../waiting.ts';
 import { StandIn, type Options } from './server.ts';
 
 const DAY = 86_400_000;
@@ -72,6 +73,7 @@ export class Browser {
   }
   /** What lies in the store, as the next tab would find it. */
   async store(tab: Tab) { return (await inside(tab.mail).copy!.written())!; }
+  async waits(tab: Tab): Promise<Waiting[]> { return (await inside(tab.mail).copy!.in(['waiting'], 'readonly', (store) => new Promise<Waiting[]>((done) => { const ask = store('waiting').getAll(); ask.onsuccess = () => done(ask.result as Waiting[]); })))!; }
 }
 export const FELIX = { name: 'Felix Brandt', email: 'felix@northgatecycles.example' };
 export const write = ({ mail }: Tab, more = {}) => mail.drafts.write(null, { mode: 'new', mailbox: 'ines', from: 'ines@saltmarsh.example', thread: null, answers: null, to: [FELIX], cc: [], bcc: [], subject: 'Plan', html: '<div>Here it is.</div>', files: [], signature: true, quote: true, ...more });

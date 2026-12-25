@@ -1,5 +1,6 @@
 /** Drafts in several tabs and on several devices: one record for each, nothing written over, never three versions out of two. */
 import { afterEach, beforeEach, expect, test } from 'vitest';
+import type { Draft } from '../../../shared/types.ts';
 import { Browser, file, inside, settle, texts, until, write, type Tab } from './stand-in/browser.ts';
 
 let it: Browser;
@@ -24,6 +25,39 @@ test('a draft that one tab begins is one record in every tab and in the store, a
   expect([next.mail.drafts.all.get(id)!.id, one.mail.drafts.all.get(id)!.id]).toEqual([there!.id, there!.id]);
   one.mail.drafts.drop(id);
   await until(() => !plans().length && !texts(next).length);
+});
+
+test('a draft that another tab hears of before the first one has its answer is one record, also when that one is closed then', async () => {
+  const one = await it.open(), two = await it.open(), late = it.hold(/^POST \/api\/drafts$/), id = write(one);
+  await until(() => texts(two).length === 1);
+  await settle();
+  one.mail.uploads.add(id, [file('plan.pdf')]);
+  void one.mail.send(id);
+  const draft = plans()[0]!.id, kept = (await it.store(two)).writing.filter((x) => x.body.subject === 'Plan');
+  expect(kept.map((x) => [x.id, x.key])).toEqual([[draft, id]]);
+  // It hears of it once more. What was added and pressed under the first name goes along.
+  await until(async () => (await it.waits(two)).length === 1 && (await it.store(two)).files.length === 1);
+  it.server.turn('changeDraft', draft, '<div>Here it is.</div>');
+  await until(async () => (await it.waits(two)).every((x) => x.what.is === 'send' && x.what.draft === draft) && (await it.store(two)).files.every((x) => x.draft === draft));
+  it.kill(one); late.go(); await inside(two.mail).copy!.dropWaiting(...(await it.waits(two)).map((x) => x.n));
+  await it.reload(two);
+  expect(texts(it.tabs[0]!)).toEqual(['Here it is.']);
+});
+
+test('the step from the first name to the id of the server takes everything along that names it, in one go', async () => {
+  const one = await it.open(), { copy } = inside(one.mail), key = crypto.randomUUID(), body = { mode: 'new', mailbox: 'ines', subject: 'Plan', html: '<div>Here it is.</div>' } as const;
+  // A tab that is closed now had written it, and never heard the answer to its first save.
+  const mine = { id: key, key, asked: true, draft: null, body, unsaved: true, server: '1', at: it.clock, mayHaveGone: null, by: 'closed', mark: 'closed 1' };
+  await copy!.in(['writing', 'waiting', 'files'], 'readwrite', (store) => {
+    store('writing').put(mine); store('writing').put({ ...mine, id: 'other', key: 'other', of: key });
+    store('waiting').put({ n: 1, server: '1', at: it.clock, offline: true, what: { is: 'send', draft: key, key: 'k', goAt: null, sure: false, seen: null } });
+    store('files').put({ id: 'up-1', draft: key, name: 'plan.pdf', type: '', size: 1, inline: false, bytes: new Blob(['x']), state: 'waiting', sent: 0, problem: null });
+  });
+  const draft = { ...body, id: 'draft-9', key, from: 'ines@saltmarsh.example', thread: null, answers: null, to: [], cc: [], bcc: [], files: [], signature: true, quote: true, revision: 1, savedAt: it.clock, startedAt: it.clock, writtenBy: null, edited: true, mayHaveGone: null, askedToSend: null, versionOf: null } as Draft;
+  await copy!.hearWriting(draft, '1');
+  const { writing, files } = await it.store(one), [wait] = await it.waits(one);
+  expect(writing.filter((x) => x.body.subject === 'Plan').map((x) => [x.id, x.key, x.of])).toEqual([['draft-9', key, undefined], ['other', 'other', 'draft-9']]);
+  expect([files.map((x) => x.draft), (wait!.what as { draft: string }).draft]).toEqual([['draft-9'], 'draft-9']);
 });
 
 test('what waits under the first name goes along when the server gives the draft its id', async () => {
@@ -197,8 +231,10 @@ test('a second version that has files of the first one lives on when the first i
   const two = await it.open(), draft = plans()[0]!.id;
   await until(() => texts(two).length === 1);
   await it.offline();
-  one.mail.drafts.write(id, { html: '<div>First.</div>' }); await settle();
-  two.mail.drafts.write(draft, { html: '<div>Second.</div>' }); await settle();
+  one.mail.drafts.write(id, { html: '<div>First.</div>' });
+  await until(async () => (await it.store(one)).writing.some((x) => x.body.html === '<div>First.</div>'));
+  two.mail.drafts.write(draft, { html: '<div>Second.</div>' });
+  await until(() => two.mail.drafts.all.get(draft)?.body.html === '<div>First.</div>' && two.mail.drafts.twins(draft).length === 1);
   two.mail.drafts.drop(draft);
   await settle();
   await it.offline(false);
@@ -386,4 +422,15 @@ test('a file that waits belongs to the tab it was added in: the other one brings
   two.mail.uploads.look(then.files, new Set());
   await settle();
   expect([two.mail.uploads.of(draft).length, it.asked(/\/files$/).length, plans()[0]!.files.map((x) => x.name)]).toEqual([0, 1, ['one.pdf']]);
+  // Nor is one of its own taken up again.
+  const late = it.hold(/\/files$/);
+  two.mail.uploads.add(draft, [file('own.pdf')]);
+  await until(() => late.held);
+  const before = await it.store(two);
+  expect(before.files).toHaveLength(1);
+  late.go();
+  await until(() => plans()[0]!.files.length === 2 && !two.mail.drafts.unsent());
+  two.mail.uploads.look(before.files, new Set());
+  await settle();
+  expect([two.mail.uploads.of(draft).length, it.asked(/\/files$/).length]).toEqual([0, 2]);
 });

@@ -75,7 +75,12 @@ test('numbers that were asked for before something was told are asked for once m
   await until(() => mail.book.base.size && mail.arrived.size);
   const now = mail.book.total(NEEDS).count + mail.book.total({ where: 'inbox', group: 'rest' }).count;
   late.go();
-  await settle(100);
+  // The next question has no answer yet, and the older one has changed nothing.
+  const next = it.hold(/^GET \/api\/threads\?/);
+  await until(() => next.held);
+  expect(mail.book.total(NEEDS).count + mail.book.total({ where: 'inbox', group: 'rest' }).count).toBe(now);
+  next.go();
+  await settle();
   expect(mail.book.total(NEEDS).count + mail.book.total({ where: 'inbox', group: 'rest' }).count).toBe(now);
   expect(mail.book.total(NEEDS).count).toBeGreaterThanOrEqual(total);
 });
@@ -110,7 +115,11 @@ test('after the page was hidden for a minute, or the computer slept, the stream 
   mail.seen(false); it.clock += 20_000; mail.seen(true);
   await settle();
   expect(streams()).toBe(before);
-  mail.seen(false); it.clock += 61_000; mail.seen(true);
+  // Hidden for a minute, and the clock went on evenly all the time.
+  mail.seen(false);
+  for (let n = 0; n < 4; n++) { it.clock += 20_000; await settle(50); }
+  expect(streams()).toBe(before);
+  mail.seen(true);
   await until(() => streams() > before);
   // It goes on from the last event that was heard.
   expect(mail.line.up).toBe(true);
