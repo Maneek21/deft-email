@@ -223,6 +223,17 @@ test('throwing one version away never deletes the draft of the server that someb
   expect([it.asked(/^DELETE/), plain(), texts(two), texts(one)]).toEqual([[], ['I still need it.'], ['I still need it.'], ['I still need it.']]);
 });
 
+test('the store itself says no to a delete while another record names the same draft of the server', async () => {
+  const one = await it.open(), { copy } = inside(one.mail), id = write(one);
+  await saved(one, id);
+  const draft = plans()[0]!.id;
+  await until(async () => (await it.store(one)).writing.some((x) => x.id === draft && !x.unsaved));
+  const mine = (await it.store(one)).writing.find((x) => x.id === draft)!;
+  await copy!.in(['writing'], 'readwrite', (store) => { store('writing').put({ ...mine, thrown: it.clock }); store('writing').put({ ...mine, id: 'older', key: 'older' }); });
+  expect([await copy!.endWriting(draft, draft), await copy!.endWriting('older', draft)]).toEqual([false, false]);
+  await copy!.in(['writing'], 'readwrite', (store) => { store('writing').put({ ...mine, thrown: it.clock }); store('writing').delete('older'); });
+  expect(await copy!.endWriting(draft, draft)).toBe(true);
+});
 test('a second version that has files of the first one lives on when the first is thrown away', async () => {
   const one = await it.open(), id = write(one);
   one.mail.uploads.add(id, [file('plan.pdf')]);
