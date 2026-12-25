@@ -38,6 +38,8 @@ export class ImapProvider implements MailProvider {
   readonly #told = new Told();
   /** When each folder of a server that does not count changes was last compared in full. */
   readonly #compared = new Map<string, number>();
+  /** Marks of the copies of drafts that were written here. */
+  readonly #wrote = new Set<string>();
   /** Folders that did not open on a new line either. No line is given up for them. */
   readonly #shut = new Set<string>();
   #gmail: boolean;
@@ -156,7 +158,7 @@ export class ImapProvider implements MailProvider {
     } finally { clearInterval(ticking); }
   }
 
-  /** Between two pieces the line is free for others. */
+  /** Between two pieces the line is free for others. The newest have the highest numbers, and come first in their folder. */
   async *all(signal: AbortSignal): AsyncGenerator<Item[]> {
     const boxes = await this.#lines.use('back', signal, (line) => readBoxes(line, true));
     for (const box of boxes.shown) {
@@ -167,7 +169,7 @@ export class ImapProvider implements MailProvider {
       }));
       if (!found) continue;
       const { validity, marks } = found;
-      for (const some of pieces([...(marks?.all ?? found.all!)], 1000)) {
+      for (const some of pieces([...(marks?.all ?? found.all!)].sort((a, b) => b - a), 1000)) {
         if (marks) {
           const items = some.filter((uid) => !marks.deleted.has(uid)).map((uid) => ({ ref: refOf(box.path, validity, uid), ...stateOf(boxes, box, new Set([...(marks.unread.has(uid) ? [] : ['\\Seen']), ...(marks.starred.has(uid) ? ['\\Flagged'] : [])]))! }));
           for (const item of items) this.#told.note(item.ref, item);
@@ -178,7 +180,7 @@ export class ImapProvider implements MailProvider {
         yield await this.#lines.use('back', signal, async (line) => {
           if ((await openBox(line, box.path)).validity !== validity) throw new Trouble('reset', 'This folder was made new by the mail server.', 'It is read again by itself.');
           const items: Item[] = [];
-          for (const row of (await rowsOf(line, boxes, some, LOOK)).values()) {
+          for (const row of [...(await rowsOf(line, boxes, some, LOOK)).values()].sort((a, b) => b.uid - a.uid)) {
             const state = stateOf(boxes, box, row.flags!, row.labels), ref = refOf(box.path, validity, row.uid);
             this.#told.note(ref, state);
             if (state) items.push({ ref, ...state });
@@ -252,9 +254,9 @@ export class ImapProvider implements MailProvider {
     };
   }
   findSent(what: Wanted, since: number, signal: AbortSignal) { return this.#lines.use('front', signal, async (line) => findSent(line, await readBoxes(line), what, since)); }
-  saveDraft(before: Ref | null, mime: Uint8Array, signal: AbortSignal): Promise<Ref> { return this.#lines.use('front', signal, async (line) => saveDraft(line, await readBoxes(line), before, mime), false); }
+  saveDraft(before: Ref | null, mime: Uint8Array, signal: AbortSignal): Promise<Ref> { return this.#lines.use('front', signal, async (line) => saveDraft(line, await readBoxes(line), before, mime, this.#wrote), false); }
   findDraft(draft: string, signal: AbortSignal): Promise<Ref | null> { return this.#lines.use('front', signal, async (line) => findDraft(line, await readBoxes(line), draft)); }
-  dropDraft(ref: Ref, signal: AbortSignal): Promise<void> { return this.#lines.use('front', signal, async (line) => dropDraft(line, await readBoxes(line), ref)); }
+  dropDraft(ref: Ref, signal: AbortSignal): Promise<'dropped' | 'gone'> { return this.#lines.use('front', signal, async (line) => dropDraft(line, await readBoxes(line), ref)); }
 
   makeLabel(name: string, signal: AbortSignal): Promise<{ ref: string; name: string }> {
     return this.#lines.use('front', signal, async (line) => {

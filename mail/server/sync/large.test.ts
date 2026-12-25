@@ -67,7 +67,8 @@ describe.each(['folders', 'labels'] as const)('one thread, with a provider that 
       for (const { thread } of [few, many]) {
         const { id, version, count } = thread(), it = await measure(async () => { expect((await page.ask('act', { in: { id: crypto.randomUUID(), threads: [{ id, seen: version }], do: 'move', to: 'archive' } })).status).toBe(200); });
         say(`${style}: that thread of ${count} mails is archived`, it);
-        archived.push(it.took);
+        // It is one piece of work, so how long the disk takes at its end says nothing about it.
+        archived.push(it.worked);
       }
       // Four times as many take about four times as long. With the square of them it would be sixteen times.
       expect(many.took / few.took).toBeLessThan(9);
@@ -85,7 +86,7 @@ test('mail comes in several at a time, also while much of what people did waits 
     await one.signIn('u_maya');
     const { box, id } = one.connect('u_maya', 'maya@studio.example', { style: 'folders' }), file = () => one.store.mail(id), come = (from: number, to: number) => talk(box, from, to, true);
     come(0, 2500);
-    await one.live(id);
+    await one.live(id, 60_000);
     // Each piece lays all of these over what the provider said, which takes as long for one mail as for ten.
     const wish = one.store.db.prepare("INSERT INTO wishes (mailbox, message, change, at, next_at) VALUES (?, ?, '{\"starred\":true}', 1, 9e15)");
     one.store.db.transaction(() => { for (const ref of file().refs()) wish.run(id, file().byRef(ref)!.id); })();

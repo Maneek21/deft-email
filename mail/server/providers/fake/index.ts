@@ -50,6 +50,8 @@ export class FakeMailbox {
   /** Every mail that truly left, with the people it reached. What a test counts to see that nothing goes twice. */
   readonly went: { operation: string; draft: string; messageId: string; to: string[]; wire: Uint8Array }[] = [];
   readonly drafts = new Map<Ref, Uint8Array>();
+  /** What we wrote or read there last. Whatever else lies there is from somebody else. */
+  readonly #known = new Map<Ref, Uint8Array>();
   /** How often each method was called. */
   readonly calls: Record<string, number> = {};
   /** How it misbehaves. Every one can be changed at any time. */
@@ -204,7 +206,7 @@ export class FakeMailbox {
       // The copy of a draft is given back like any other mail, as IMAP does.
       raw: (ref, signal) => call('raw', signal, () => {
         const one = this.drafts.get(ref);
-        if (one) return one;
+        if (one) { this.#known.set(ref, one); return one; }
         const { raw } = this.#remote(this.#must(ref));
         if (!raw) throw Object.assign(new Error('this mail is not given'), { code: 'gone' });
         return raw;
@@ -235,9 +237,9 @@ export class FakeMailbox {
         const found = inSent((raw) => ('draft' in what ? header(raw, 'X-Deft-Mail-Draft') === what.draft : header(raw, 'X-Deft-Mail-Operation') === what.operation || header(raw, 'Message-ID')?.replace(/[<>]/g, '') === what.messageId.replace(/[<>]/g, '')), since);
         return found ? { is: 'found', ref: found.ref } : { is: 'absent' };
       }),
-      saveDraft: (before, bytes, signal) => call('saveDraft', signal, () => { if (before) this.drafts.delete(before); const ref = `draft/${this.#next++}`; this.drafts.set(ref, bytes); return ref; }),
+      saveDraft: (before, bytes, signal) => call('saveDraft', signal, () => { if (before) this.drafts.delete(before); const ref = `draft/${this.#next++}`; this.drafts.set(ref, bytes); this.#known.set(ref, bytes); return ref; }),
       findDraft: (draft, signal) => call('findDraft', signal, () => [...this.drafts].findLast(([, raw]) => header(raw, 'X-Deft-Mail-Draft') === draft)?.[0] ?? null),
-      dropDraft: (ref, signal) => call('dropDraft', signal, () => { this.drafts.delete(ref); }),
+      dropDraft: (ref, signal) => call('dropDraft', signal, () => { if (this.drafts.has(ref) && this.drafts.get(ref) !== this.#known.get(ref)) return 'changed'; return this.drafts.delete(ref) ? 'dropped' : 'gone'; }),
       makeLabel: (name, signal) => call('makeLabel', signal, () => { const label = { ref: `label/${this.#next++}`, name, color: null }; options.labels.push(label); return label; }),
       renameLabel: (ref, name, signal) => call('renameLabel', signal, () => { const label = options.labels.find((one) => one.ref === ref); if (!label) throw new Error('no such label'); label.name = name; return label; }),
       dropLabel: (ref, signal) => call('dropLabel', signal, () => {

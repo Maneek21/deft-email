@@ -91,8 +91,18 @@ export const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) <= 720;
 /** Everything that was asked with a change in it, as the server heard it. */
 export const heard = async (page: Page) => (await lines(page)).filter((one) => !one.line.startsWith('GET'));
 export const lines = async (page: Page) => behind.get(page)?.heard ?? page.evaluate(() => window.standIn.heard.map((one) => ({ line: one.line, server: one.server, body: one.body as Record<string, unknown> | null })));
-/** Nothing waits any more. */
-export const settled = async (page: Page) => { await page.waitForTimeout(250); };
+/** How much the page has written down that the server has not answered yet. What only the person can settle does not count. */
+const waits = (page: Page): Promise<number> => page.evaluate(async () => {
+  let n = 0;
+  for (const { name } of await indexedDB.databases()) {
+    const db = await new Promise<IDBDatabase | null>((go) => { const ask = indexedDB.open(name!); ask.onupgradeneeded = () => ask.transaction!.abort(); ask.onsuccess = () => go(ask.result); ask.onerror = () => go(null); });
+    if (db?.objectStoreNames.contains('waiting')) n += await new Promise<number>((go) => { const ask = db.transaction('waiting').objectStore('waiting').getAll(); ask.onsuccess = () => go((ask.result as { open?: unknown }[]).filter((one) => !one.open).length); ask.onerror = () => go(0); });
+    db?.close();
+  }
+  return n;
+}).catch(() => 0);
+/** Nothing waits any more. What can not go now, without a line for instance, is not waited for long. */
+export const settled = async (page: Page) => { await page.waitForTimeout(250); for (let i = 0; i < 25 && await waits(page); i++) await page.waitForTimeout(100); };
 /** Everything a finger could press that is smaller than 44 px. */
 export const small = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('button, a[href], input, textarea, select')].filter((el) => el.checkVisibility() && el.closest('main, .dialog, .menu, .toasts')).flatMap((el) => {
   const box = el.getBoundingClientRect(); if (!box.width || !box.height) return [];

@@ -144,7 +144,7 @@ test('a draft that moves to another mailbox leaves no line in the old one', asyn
   expect([(await it.show()).draft, await list()]).toEqual([null, 0]);
 });
 
-test('a draft that may have gone out has no copy: the one that is there goes away, and nothing is taken in from it', async () => {
+test('a draft that may have gone out has no copy. What somebody wrote in it is a draft of its own that warns too, and one that holds our words just goes', async () => {
   const place = folder(), backups = join(place.path, 'backups');
   mkdirSync(backups);
   it = await start('folders', { rig: { path: place.path, config: { backups } } });
@@ -158,8 +158,8 @@ test('a draft that may have gone out has no copy: the one that is there goes awa
   const maya = await it.one.signIn('u_maya', it.one.page());
   check();
   await until(() => it.box.drafts.size === 0, 'the copy lies there without its warning');
-  const [now, ...more] = await it.drafts(maya);
-  expect([words(now), more, now.mayHaveGone.includes('may have gone out')]).toEqual(['The grey one.', [], true]);
+  const all = await it.drafts(maya), warns = all.every((one: { mayHaveGone: string }) => one.mayHaveGone.includes('may have gone out'));
+  expect([all.map(words).sort(), warns]).toEqual([['Changed there.', 'The grey one.'], true]);
   await it.one.running.stop();
   place.remove();
 });

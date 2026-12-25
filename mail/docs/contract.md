@@ -11,7 +11,7 @@ The contract is `shared/types.ts`, `shared/api.ts`, `shared/events.ts` and `serv
 | `server/{mailboxes,sync,threads,search}` | connecting a mailbox, keeping it like the one at the provider, the threads and their three groups, what a person does with mail, search |
 | `server/{send,content}` | drafts and everything that goes out; what is inside of a mail |
 | `server/{store,auth,events}` | the files on the disk, who may do what, what the pages hear |
-| `server/providers` | what a provider can do, for each kind: `imap`, `gmail`, `graph`, and `fake` for tests |
+| `server/providers` | what a provider can do, for each kind: `imap`, `gmail`, `graph`, and `fake` for tests. `gmail` belongs to whoever has `mailboxes`: signing in there and changing the way in are one thing |
 | `server/{deft,team}` | tasks, pages, files, events, the panel, notes, who shares a mailbox |
 | `web/` | the page, see [web/README.md](../web/README.md) |
 
@@ -63,6 +63,7 @@ What a part gives to the others. Call these, do not write them again.
 
 ### `core`
 
+- **A change of the way in has a number** (`mailboxes/way.ts`). A ref, a point in the history and the place of a draft mean something only in the way they came by. Whoever waits for an answer of a provider takes `wayOf` before and compares it in the step that writes: `step` in `sync/changes.ts` does it for the keeper, `write` in `send/copies.ts` for the copies of drafts. The state `way` in the mailbox file says which number its refs belong to. When the two files differ, everything is compared once.
 - One keeper for each mailbox (`sync/keep.ts`) does everything in rounds, one thing after the other: `meet` or `relabel`, `tell`, `fill`, `look`, `tryLeft`. Put new work for a mailbox into the round, not beside it.
 - `meet` signs in anew and so runs seldom. A label nobody knows is asked for once, with `provider.labels` over the line that is open.
 - After `SignedOut` the keeper is shut: no clock, no ring and no `watch` opens it. `SignedOut.only === 'sending'` does not shut it: `mailboxes.cannot_send` says why sending waits.
@@ -74,6 +75,8 @@ What a part gives to the others. Call these, do not write them again.
 
 - One press is one row in `outgoing`, and it never becomes another. `takeBack` and `dispatch` both ask that row, in one `UPDATE … WHERE state IN …`, and only one of them gets it. Do it like that for whatever you add.
 - `dispatch.ts` is the only file that calls `provider.send`. `sending` is on the disk before.
+- Our own mail in Sent is found with `copyInSent` (`send/ours.ts`): by the place the provider named, by the mark of the operation or by our Message-ID, and by the last two only in Sent. Never compare the Message-ID alone: Google can write one of its own.
+- A mail that waits (`scheduled`, `queued`, `on-hold`) has no copy in the provider's Drafts. `clearToSend` in `send/copies.ts` is asked before a mail leaves.
 - After a stop in the middle, or a lost answer, a mail is `unsure`. `look.ts` asks `provider.findSent` for it, which mostly spares the person the question.
 - `send` with `people` is the yes to so many: it counts only while the mail goes to exactly that number.
 - `settle` closes a mail for the person, and `Outgoing.closed` tells the page to ask nothing more.
@@ -119,6 +122,7 @@ What a part gives to the others. Call these, do not write them again.
 ## Mail that is not whole
 
 - **Mail is read and built in two threads of their own** (`content/apart.ts`), with 10 seconds and 512 MB for each job. Everything outside of `content` uses the functions that end in `Apart`. `readForStoreApart` never fails: when a mail cannot be read it gives the head, and `unread` says why.
+- **"Not now" is not "gone".** `get` puts mail the provider says nothing about into the set `later`, or throws `NotNow` without one. `page` and `changes` name it in `later`, and their cursor and state are behind it already: go on only in the step that writes it down (`insist` and `noteLater` in `sync/changes.ts`, table `core_later`). It is asked for again with growing pauses. When a provider answers about no mail at all it throws, and nobody gets any further.
 - **A reading that was stopped is not the last word.** `View.stopped` says when that was and how often in a row. It never takes the place of words that are here. Whoever opens the thread has the mail read once more after a minute, and after twice as long each time, up to an hour. The route `message`, asked by a person, reads it at once: that is "Try again" on the page. Such mails are read one after the other in one of the two threads, and a thread shows its other mails without waiting for them.
 - **A mail that is too long to stand whole in one that passes it on** has `Message.original`: the whole mail as a file, without the Bcc line and our own marks. The page puts it behind the files of the mail in a new draft, with the id `original` (`ORIGINAL` in `content`), and `newDraft` does so when it gets no `files`. It goes along only while it stands in the list, and otherwise the text says that the rest is left out. It holds all files of the mail, so when a save lacks one of them the answer lacks `original` too.
 - What a person sees of a mail is decided in one place (`markSeen` in `content/css.ts`), on the whole page, before anything is taken out of it. Whoever reads the tree asks `gone`, `quiet` and `blind` of its elements.
@@ -161,6 +165,7 @@ What a part gives to the others. Call these, do not write them again.
 | `test/help/disk.ts` | `withDisk`: a disk that breaks, or that is watched |
 | `scripts/try-deft.ts` | the same with a real Deft API that is empty: two people, one is taken out, one only disconnects |
 | `test/provider-suite.ts` | what every provider must pass. Give it a `World` |
+| `test/fake-google` | the Gmail API and the sign-in, over real HTTP. `behaviour` lets it misbehave: `mailsAway` (5xx about every mail, and not about the history), `sick` (one mail), `say` (any answer, also inside a batch), `meanwhile` (something changes between two pages), `oddSendAnswer`. `two-ways.ts` is one mailbox that can be entered by the API and over IMAP |
 | `server/providers/imap/test` | real servers (`rig.ts`), made-up ones that misbehave (`fake-smtp.ts`), another mail program (`other.ts`) |
 | `sync/keep.ts` | set `PAUSE.ms` low, so that a test does not wait after a fault |
 | `test/e2e/journey.ts` | the whole way through page, server, Deft and mailbox. `journey.e2e.ts` walks it with the fake provider, `journey-imap.e2e.ts` with Dovecot and Postfix. **Add your steps here** |

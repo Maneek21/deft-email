@@ -8,12 +8,12 @@ export { wish, type Wish } from './wishes.ts';
 const DAY = 86_400_000;
 /** An old press cannot be taken back any more, and no page brings it again after so long. */
 const KEPT = 30 * DAY;
-const everyKeeper = new WeakMap<object, Map<string, Keeper>>();
+const everyKeeper = new WeakMap<object, Map<string, Keeper>>(), everyEnd = new WeakMap<object, (mailbox: string) => Promise<void>>();
 
 /** Begins the work in the background. What it returns ends it. */
 export function start(deps: Deps): () => Promise<void> {
   const { inside, store } = deps, keepers = new Map<string, Keeper>(), ending = new Set<Promise<void>>();
-  everyKeeper.set(store, keepers);
+  everyKeeper.set(store, keepers); everyEnd.set(store, (mailbox) => end(mailbox));
   const end = (mailbox: string) => { const one = keepers.get(mailbox); keepers.delete(mailbox); if (one) { const over = one.stop().finally(() => ending.delete(over)); ending.add(over); return over; } return Promise.resolve(); };
   // A mailbox that was connected again gets a new line with the new sign-in.
   const begin = async (mailbox: string) => { await end(mailbox); await deps.providers.close(mailbox); if (!deps.stopping.aborted && !keepers.has(mailbox) && store.mailbox(mailbox)) keepers.set(mailbox, keep(deps, mailbox)); };
@@ -40,6 +40,15 @@ export function start(deps: Deps): () => Promise<void> {
     await Promise.all([...keepers.keys()].map(end));
     await Promise.all(ending);
   };
+}
+
+/** So long a keeper that does not end at once is waited for. What it still brings is not written any more once the way in has changed. */
+const ENDS = 5000;
+/** Ends the work for one mailbox, before its sign-in changes. `inside.emit('mailbox', id)` begins it again, with the sign-in as it is then. */
+export async function quiet({ store }: Pick<Deps, 'store'>, mailbox: string): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([everyEnd.get(store)?.(mailbox), new Promise((done) => { timer = setTimeout(done, ENDS); })]);
+  clearTimeout(timer);
 }
 
 /** Asks the provider for mail that is not here yet, while a mailbox still fills. `no`: there is nobody to ask, or nothing is missing. `broke`: it could not be asked. */

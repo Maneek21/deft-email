@@ -21,7 +21,8 @@ export function writeState(points: Points): string {
   return text.length < 2000 ? `1${text}` : `2${deflateRawSync(text).toString('base64')}`;
 }
 export function readState(state: string): Points | null {
-  try { return pointsOf(Object.entries(JSON.parse(state[0] === '2' ? inflateRawSync(Buffer.from(state.slice(1), 'base64')).toString() : state[0] === '1' ? state.slice(1) : '') as Points)); } catch { return null; }
+  // The point of another way in can be readable too, as a number for instance. It says nothing here.
+  try { const all: unknown = JSON.parse(state[0] === '2' ? inflateRawSync(Buffer.from(state.slice(1), 'base64')).toString() : state[0] === '1' ? state.slice(1) : ''); return all && typeof all === 'object' && !Array.isArray(all) ? pointsOf(Object.entries(all as Points)) : null; } catch { return null; }
 }
 
 const counts = (line: ImapFlow, box: { highestModseq?: bigint | undefined; noModseq?: boolean | undefined }) => line.enabled.has('CONDSTORE') && !!box.highestModseq && !box.noModseq;

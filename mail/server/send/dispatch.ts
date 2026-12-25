@@ -7,9 +7,12 @@ import { needsUtf8 } from '../content/index.ts';
 import { Refusal, type Deps } from '../http.ts';
 import { SignedOut, SlowDown, type FrozenMail, type MailProvider, type SendResult } from '../providers/provider.ts';
 import { readKept, sweepFiles } from '../store/files.ts';
+import { wayOf } from '../mailboxes/way.ts';
 import { showAnswer } from './answers.ts';
+import { clearToSend, holdBack } from './copies.ts';
 import { bringBack, tellDraft } from './drafts.ts';
 import { BY_WORD, startLooking } from './look.ts';
+import { copyInSent } from './ours.ts';
 import { outgoingRow, peopleOf, QUIETLY, tellOutgoing, UNDO, type OutgoingRow } from './outgoing.ts';
 
 const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
@@ -17,6 +20,8 @@ const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 const PATIENCE = DAY;
 /** After so many tries the page says that the copy for Sent is missing. It is tried on, less and less often. */
 const COPIES = 10;
+/** So long a mail that has just been sent waits for the copy of its draft to be taken away. */
+const QUICK = 10 * SECOND;
 /** From this size on a no to a mail is most likely one to its size. */
 const LARGE = 5 * 1024 * 1024;
 /** When the server stops, a mail that is leaving gets this long to hear its answer. Cut off at once, nobody would know what became of it. */
@@ -96,6 +101,7 @@ const WAITS: OutgoingRow['state'][] = ['held', 'scheduled', 'queued'];
 async function dispatch(deps: Deps, row: OutgoingRow, signal: AbortSignal, pause: (ms: number) => Promise<void>, rests: Rests): Promise<void> {
   const { store, auth, access } = deps, { db, now } = store;
   const wait = (ms: number, text: string, fix: string) => { if (db.prepare("UPDATE outgoing SET state = 'queued', next_at = ?, waits_since = ?, text = ?, fix = ? WHERE id = ? AND closed_at IS NULL AND state IN ('held', 'scheduled', 'queued')").run(now() + ms, now(), text, fix, row.id).changes) tellOutgoing(deps, row.id); };
+  if (row.kind === 'mail' && !await cleared(deps, row, signal, wait)) return;
   // Read first, so that nothing takes time between the yes of Deft, the look at the rights and the mail.
   const mail = await frozen(deps, row);
   try {
@@ -131,6 +137,7 @@ async function dispatch(deps: Deps, row: OutgoingRow, signal: AbortSignal, pause
   if (db.prepare("UPDATE outgoing SET state = 'sending', started_at = ?, tries = tries + 1, next_at = NULL, text = NULL, fix = NULL WHERE id = ? AND closed_at IS NULL AND state IN ('held', 'scheduled', 'queued') AND goes_at <= ?").run(now(), row.id, now()).changes === 0) return;
   // Nothing may stand between the word and the mail. When the pages can not be told now, they hear the answer.
   try { tellOutgoing(deps, row.id); } catch { /* As said. */ }
+  const way = wayOf(store, row.mailbox);
   let result: SendResult, waitMs = 0, heard = true;
   try { result = await provider.send(mail, signal); }
   catch (error) {
@@ -143,7 +150,7 @@ async function dispatch(deps: Deps, row: OutgoingRow, signal: AbortSignal, pause
   }
   // What was answered is only known here. When the disk has no room for it, it is written as soon as there is some.
   for (;;) {
-    try { write(deps, row.id, provider, result, { size: mail.wire.length, waitMs, heard }, rests); return; }
+    try { write(deps, row.id, provider, result, { size: mail.wire.length, waitMs, heard, way }, rests); return; }
     catch (error) {
       if (outgoingRow(deps, row.id)?.state !== 'sending') throw error;
       deps.log(`send: an answer could not be written down: ${(error as { code?: string }).code ?? (error as Error).name}`);
@@ -153,10 +160,32 @@ async function dispatch(deps: Deps, row: OutgoingRow, signal: AbortSignal, pause
   }
 }
 
+/**
+ * A copy of the draft may still lie in Drafts, and somebody may have sent it from there. So it is taken away before the mail goes, or it is known what became of it. When that can not be asked, a mail that has waited waits on.
+ * One that was sent a moment ago goes: in these seconds the copy may lie there.
+ */
+async function cleared(deps: Deps, row: OutgoingRow, signal: AbortSignal, wait: (ms: number, text: string, fix: string) => void): Promise<boolean> {
+  if (!deps.store.db.prepare('SELECT 1 FROM draft_copies WHERE draft = ?').get(row.draft)) return true;
+  const just = row.state === 'held', stop = AbortSignal.any([signal, ...(just ? [AbortSignal.timeout(QUICK)] : [])]);
+  try {
+    const why = await Promise.race([clearToSend(deps, row.draft, stop), new Promise<never>((_, fail) => { stop.addEventListener('abort', () => fail(stop.reason as Error), { once: true }); })]);
+    if (why === null) return true;
+    holdBack(deps, row.draft, why);
+    return false;
+  } catch (error) {
+    // What is wrong with the person or the sign-in is said by the steps after this one.
+    if (just || error instanceof Refusal || error instanceof DeftAway || error instanceof SignedOut) return true;
+    wait(error instanceof SlowDown ? error.waitMs : MINUTE / 2, 'Its copy in your Drafts can not be looked at, so this waits.', 'It goes out by itself when your mail provider answers.');
+    return false;
+  }
+}
+
 /** Writes down what the provider said, all of it at once. */
-function write(deps: Deps, id: string, provider: MailProvider, result: SendResult, { size, waitMs, heard }: { size: number; waitMs: number; heard: boolean }, rests: Rests): void {
+function write(deps: Deps, id: string, provider: MailProvider, result: SendResult, { size, waitMs, heard, way }: { size: number; waitMs: number; heard: boolean; way: number }, rests: Rests): void {
   const { db, now } = deps.store, { tries, mailbox } = outgoingRow(deps, id)!, { largest, largestAt, cannotSend } = deps.store.mailbox(mailbox)!;
-  const learn = (what: { largest?: number | null; largestAt?: number; cannotSend?: { text: string; fix: string } | null }) => { deps.store.changeMailbox(mailbox, what); deps.events.say({ is: 'mailbox', mailbox: deps.store.mailboxFor(deps.store.mailbox(mailbox)!.person, mailbox)! }, { mailbox }); };
+  // What this one learned of the way in, and where it put the mail, says nothing about another way in that the mailbox may have by now.
+  const same = wayOf(deps.store, mailbox) === way, ref = result.is === 'answered' && same ? result.ref : null;
+  const learn = (what: { largest?: number | null; largestAt?: number; cannotSend?: { text: string; fix: string } | null }) => { if (!same) return; deps.store.changeMailbox(mailbox, what); deps.events.say({ is: 'mailbox', mailbox: deps.store.mailboxFor(deps.store.mailbox(mailbox)!.person, mailbox)! }, { mailbox }); };
   if (result.is === 'answered' && heard && cannotSend) learn({ cannotSend: null });
   if (result.is === 'nothing-went') {
     // A plain no to a small mail can have another reason, and then it would stand in the way of all that is larger. What was learned like this counts for a day.
@@ -182,7 +211,7 @@ function write(deps: Deps, id: string, provider: MailProvider, result: SendResul
     // Of somebody who was left out of the answer nobody can say anything, also when the mail lies in Sent.
     if (!heard || people.some((one) => !answers.has(one.email))) db.prepare('INSERT OR IGNORE INTO unheard VALUES (?)').run(id);
     // A provider that files by itself says where. When it does not, it is looked for (`file`).
-    db.prepare("UPDATE outgoing SET state = ?, settled_at = ?, tries = 0, copy = ?, copy_ref = ?, text = ?, fix = ? WHERE id = ? AND state = 'sending'").run(state, now(), state !== 'unsure' && provider.filesSent && result.ref !== null ? 'filed' : 'waiting', result.ref,
+    db.prepare("UPDATE outgoing SET state = ?, settled_at = ?, tries = 0, copy = ?, copy_ref = ?, text = ?, fix = ? WHERE id = ? AND state = 'sending'").run(state, now(), state !== 'unsure' && provider.filesSent && ref !== null ? 'filed' : 'waiting', ref,
       state === 'unsure' ? 'The line was cut while it went out.' : null, state === 'unsure' ? SAY : null, id);
   }).immediate();
   tellOutgoing(deps, id);
@@ -221,13 +250,13 @@ async function file(deps: Deps, row: OutgoingRow, rests: Rests): Promise<void> {
   const { db, now } = deps.store, done = db.prepare("UPDATE outgoing SET copy = ?, copy_ref = coalesce(?, copy_ref), tries = tries + 1, next_at = ?, waits_since = ? WHERE id = ? AND copy <> 'filed'");
   try {
     await deps.auth.check(deps.store.mailbox(row.mailbox)!.person, 'work');
-    const provider = deps.providers.of(row.mailbox), mail = await frozen(deps, row);
+    const way = wayOf(deps.store, row.mailbox), provider = deps.providers.of(row.mailbox), mail = await frozen(deps, row);
     // Nobody but the person says that this one went. Its copy carries that along, so that it is never taken for the word of the mail server (look.ts).
     if (mail && peopleOf(deps, row.id).some((one) => one.state === 'unsure' || one.state === 'waiting')) mail.copy = Buffer.concat([Buffer.from(`${BY_WORD}: person\r\n`), mail.copy]);
     if (!mail) return void db.transaction(() => { db.prepare("UPDATE outgoing SET copy = 'failed', mail = NULL WHERE id = ?").run(row.id); tellOutgoing(deps, row.id); })();
     const there = provider.fileCopy ? { is: 'found' as const, ref: await provider.fileCopy(mail, deps.stopping) } : await provider.findSent({ operation: row.id, messageId: row.message_id }, row.made_at - DAY, deps.stopping);
     if (there.is !== 'found') throw new Error('the copy is not there yet');
-    done.run('filed', there.ref, null, null, row.id);
+    done.run('filed', wayOf(deps.store, row.mailbox) === way ? there.ref : null, null, null, row.id);
     deps.inside.emit('check', row.mailbox);
   } catch (error) {
     if (deps.stopping.aborted) return;
@@ -241,9 +270,9 @@ async function file(deps: Deps, row: OutgoingRow, rests: Rests): Promise<void> {
 
 /** A copy that nobody could put there, or that the provider did not name, lies in Sent after all. */
 export function noticed(deps: Pick<Deps, 'store' | 'events'>): void {
-  const { store } = deps, rows = store.db.prepare("SELECT id, mailbox, message_id FROM outgoing WHERE state IN ('accepted', 'partly') AND copy <> 'filed' AND mail IS NOT NULL").all() as OutgoingRow[];
-  for (const { id, mailbox, message_id } of rows) {
-    const there = store.mail(mailbox).byMessageId(message_id.replace(/[<>]/g, '')).find((one) => one.remotePlace === 'sent');
+  const { store } = deps, rows = store.db.prepare("SELECT * FROM outgoing WHERE state IN ('accepted', 'partly') AND copy <> 'filed' AND mail IS NOT NULL").all() as OutgoingRow[];
+  for (const row of rows) {
+    const { id } = row, there = copyInSent(deps, row);
     if (there && store.db.prepare("UPDATE outgoing SET copy = 'filed', copy_ref = ?, next_at = NULL WHERE id = ? AND copy <> 'filed'").run(there.ref, id).changes) tellOutgoing(deps, id);
   }
 }
@@ -253,8 +282,8 @@ export function noticed(deps: Pick<Deps, 'store' | 'events'>): void {
  */
 export function tidy(deps: Pick<Deps, 'store' | 'config'>): void {
   const { store } = deps, { db, now } = store, old = now() - DAY;
-  const done = (db.prepare(`SELECT id, mailbox, message_id, settled_at, closed_at FROM outgoing WHERE mail IS NOT NULL AND copy = 'filed' AND (state = 'accepted' OR closed_at IS NOT NULL)`).all() as OutgoingRow[])
-    .filter((row) => (row.closed_at ?? row.settled_at ?? 0) < old || store.mail(row.mailbox).byMessageId(row.message_id.replace(/[<>]/g, '')).length > 0);
+  const done = (db.prepare(`SELECT * FROM outgoing WHERE mail IS NOT NULL AND copy = 'filed' AND (state = 'accepted' OR closed_at IS NOT NULL)`).all() as OutgoingRow[])
+    .filter((row) => (row.closed_at ?? row.settled_at ?? 0) < old || copyInSent(deps, row) !== null);
   db.transaction(() => {
     const drop = db.prepare('UPDATE outgoing SET mail = NULL WHERE id = ?');
     for (const { id } of done) drop.run(id);
