@@ -125,7 +125,7 @@ test('a private note that is refused after the page was loaded anew stands in it
   await field.fill('He is worth it.\nAsk him first.');
   await page.getByRole('button', { name: 'Add note' }).click();
   await expect(page.locator('.note').last()).toContainText('Saving');
-  // Until it is written down on this device the page asks before it is left.
+  // It takes some milliseconds until it is written down on this device, and nobody loads the page anew sooner than that.
   await expect.poll(() => page.evaluate(async () => {
     const [one] = await indexedDB.databases(), db = await new Promise<IDBDatabase>((go) => { const ask = indexedDB.open(one!.name!); ask.onsuccess = () => go(ask.result); }), all = await new Promise<unknown[]>((go) => { const ask = db.transaction('waiting').objectStore('waiting').getAll(); ask.onsuccess = () => go(ask.result); });
     db.close();
