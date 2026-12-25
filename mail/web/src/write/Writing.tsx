@@ -127,6 +127,8 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
     const all = [...list ?? []], ids = mail.uploads.add(id, all, true);
     rich.current.show(ids.flatMap((up_, i) => { const url = mail.uploads.urls.get(up_); return url ? [{ id: up_, name: all[i]!.name, url }] : []; }));
   };
+  /** A long mail that is passed on whole (`ORIGINAL` at the server) holds all of its files, so it goes with the first of them that is taken out. */
+  const without = (file: Attachment) => { const theirs = thread?.messages.find((x) => x.id === answers)?.files ?? one.start?.files ?? []; return files.filter((x) => x !== file && !(x.id === 'original' && theirs.some((y) => y.id === file.id))); };
   const cancel = (up_: Upload) => { mail.uploads.cancel(up_.id); if (up_.inline) rich.current.takeOut(up_.id); };
   const take = (event: React.DragEvent) => {
     const items = [...event.dataTransfer.items].filter((item) => item.kind === 'file'), folders = items.filter((item) => item.webkitGetAsEntry?.()?.isDirectory);
@@ -160,6 +162,8 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
       bytes: weigh(now.body, uploads), largest: mail.mailbox(now.body.mailbox)?.largest ?? null, counted: mail.counted.get(id) ?? null,
     }), count = mail.counted.get(id) ?? countPeople(now.body);
     const first = all.find((x) => !x.anyway || !accepted.current.has(x.id)) ?? null;
+    // What the page said under the answer is what goes, also when the text of the answered mail is there again by then.
+    if (!first && quote && mode !== 'forward' && thread?.messages.some((x) => x.id === answers && x.missing)) mail.drafts.write(id, { quote: false });
     if (!first) return void sendDraft(id, { sure: now.mayHaveGone !== null, ...(at ? { goAt: at } : {}), ...(count > MANY_PEOPLE ? { people: count } : {}) });
     setStop(first);
     if (first.id !== 'nobody' && first.id !== 'wrong') return;
@@ -217,7 +221,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
         <RichText start={html} label="Message" placeholder={fresh || mode === 'forward' ? 'Write your message' : `Write to ${to[0] ? firstName(to[0]) : 'them'}`} api={rich} onType={onType} onMarks={setMarks} onPictures={picture} onFiles={attach} owns={(file) => (mail.drafts.all.get(id)?.body.files ?? []).some((x) => x.id === (mail.uploads.names.get(file) ?? file)) || mail.uploads.of(id).some((x) => x.id === file)} picture={(file) => mail.draftPicture(id, file)} />
         {own && (signature ? <Signature html={own} onLeave={() => write({ signature: false })} /> : <button type="button" className="add-signature" onClick={() => write({ signature: true })}>Add your signature</button>)}
         {answers && <Quoted key={`${mode}${answers}`} mode={mode} answers={answers} thread={thread} files={files} on={quote} gone={orphan} onTurn={(on) => write({ quote: on })} />}
-        <Attached id={id} files={files} html={html} onRemove={(file: Attachment) => write({ files: files.filter((x) => x !== file) })} onCancel={cancel} />
+        <Attached id={id} files={files} html={html} onRemove={(file: Attachment) => write({ files: without(file) })} onCancel={cancel} />
         {(one.draft?.lacks ?? []).length > 0 && <p className="quiet" role="note">Changed in another mail program. {one.draft!.lacks.join(', ')} could not be taken over: add {one.draft!.lacks.length === 1 ? 'it' : 'them'} again here.</p>}
       </div>
       {link !== null && <LinkForm start={link} onDone={endLink} />}

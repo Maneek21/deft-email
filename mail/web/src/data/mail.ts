@@ -72,6 +72,8 @@ export class Mail {
   news = 0;
   /** The drafts and the mail on its way are known. Before that nobody can say that there are none. */
   written = false;
+  /** The first list of drafts is here. Before that nobody can say what became of one in another place, and no mail goes. */
+  private drafted = false; private drafting: Promise<void> | null = null;
   /** How often a search at a provider came to its end. */
   searched = 0;
   /** How many people the server counts for a draft it asked about. */
@@ -117,7 +119,7 @@ export class Mail {
   aside = new Map<number, number>(); fails = new Map<number, number>();
   /** The last word of the stream about each mail on its way: when, and whether it is still there. */
   private outs = new Map<string, { at: number; here: boolean }>();
-  /** When a send was asked for, on both clocks. */
+  /** When something that waited was asked for the first time, on each of the clocks. */
   asked_ = new Map<number, { beat: number; drafts: number; rows: number }>();
   /** Until which event the labels of each mailbox are known, and how often a setting was chosen. */
   labelled = new Map<string, number>(); private choices = 0; private choosing = 0;
@@ -126,6 +128,7 @@ export class Mail {
   /** What else holds something of the mail, and lets go of it with the rest. */
   private readonly forgets = new Set<() => void>();
   befores = new Map<string, Record<string, Before>>();
+  private begun_ = { session: '', texts: new Map<string, string>() };
   private answers = new Map<number, (one: unknown) => void>();
   /** This page, for the other pages of the same person. */
   readonly name = uuid();
@@ -139,6 +142,8 @@ export class Mail {
   unasked = new Set<string>();
   loading = new Set<string>();
   filling = false;
+  /** When the copy was last put in order. */
+  trimmedAt = 0;
 
   constructor(world: World) {
     this.world = world;
@@ -167,7 +172,7 @@ export class Mail {
     const files: UploadHost = {
       draft: async (id) => (await this.drafts.save(id) === 'gone' ? null : this.drafts.all.get(id)?.draft?.id ?? null),
       send: (id, file, signal, sent) => this.call('addFile', { at: { id }, file, signal, sent }),
-      has: (id) => this.drafts.all.has(id), arrived: (id, up, file) => this.drafts.arrived(id, up, file), now: (id) => this.drafts.all.now(id),
+      has: (id) => this.drafts.all.has(id), anew: (id) => { this.drafts.write(id, {}); }, arrived: (id, up, file) => this.drafts.arrived(id, up, file), now: (id) => this.drafts.all.now(id),
       keep: async (one) => await this.copy?.keepFile(one) ?? false, forget: (ids) => void this.copy?.dropFiles(ids), still: async ({ id, by }) => (await this.copy?.hasFile(id) === false ? 'gone' : by !== undefined && (await this.open_())?.has(by) ? 'busy' : 'here'), tab: this.name, up: host.up, changed: host.changed, wait: (n) => this.wait(n),
     };
     this.uploads = new Uploads(files);
@@ -329,10 +334,10 @@ export class Mail {
   }
   private async others() {
     // What is told, saved or sent while these lists are on their way is newer than they are.
-    const life = this.life, asked = this.drafts.asking(), was = new Map(this.outgoing);
+    const life = this.life, was = new Map(this.outgoing);
     const quiet = async <T>(ask: Promise<T>, take: (one: T) => void) => { try { const one = await ask; if (life === this.life) { take(one); this.changed(); } } catch { /* the screen says when there is no line */ } };
     await Promise.all([
-      quiet(this.call('drafts'), ({ drafts }) => this.drafts.toldAll(drafts, asked)),
+      this.readDrafts().catch(() => {}),
       quiet(this.call('outgoing'), ({ outgoing }) => {
         const same = (id: string) => this.outgoing.get(id) === was.get(id);
         for (const id of was.keys()) if (same(id) && !outgoing.some((one) => one.id === id)) this.outgoing.delete(id);
@@ -342,6 +347,12 @@ export class Mail {
     ]);
     if (life === this.life && !this.written) { this.written = true; this.changed(); }
   }
+  private readDrafts(): Promise<void> {
+    const { life } = this, asked = this.drafts.asking(), run = this.call('drafts').then(({ drafts }) => { if (life !== this.life) return; this.drafts.toldAll(drafts, asked); this.drafted = true; this.changed(); }).finally(() => { if (this.drafting === run) this.drafting = null; });
+    return this.drafting = run;
+  }
+  /** Waits for the first list of drafts. */
+  async draftsHere(): Promise<void> { if (!this.drafted) await (this.drafting ?? this.readDrafts()); }
   /** After a cut line, or when the server lost the thread of the events. */
   private async again(all: boolean) {
     const life = this.life;
@@ -359,7 +370,7 @@ export class Mail {
   // ── Going out ───────────────────────────────────────────────────
   /** Everything of the mail that is in memory. What the person wrote and pressed stays. */
   forgetMail() {
-    this.book.clear(); this.came = []; this.deft = null;
+    this.book.clear(); this.came = []; this.deft = null; this.drafted = false; this.drafting = null;
     for (const one of [this.threads, this.missing, this.outgoing, this.notes, this.links, this.panels, this.unknown, this.writers, this.defty, this.arrived, this.counted, this.asks, this.unasked, this.outs]) one.clear();
     this.forgets.forEach((run) => run());
   }
@@ -370,7 +381,7 @@ export class Mail {
     for (const one of [this.befores, this.answers, this.keeping, this.boxes, this.unkept, this.aside, this.fails, this.asked_, this.labelled]) one.clear();
     this.loading.clear();
     this.waiting = []; this.unsure = []; this.me = null; this.event = null; this.current = null; this.running = new Set(); this.tries = { mail: 0, deft: 0 }; this.tooOld = this.drafts.locked = false; this.written = false;
-    this.filling = this.restoring = false; this.pulses = this.choosing = 0; this.stale = false;
+    this.filling = this.restoring = false; this.trimmedAt = 0; this.pulses = this.choosing = 0; this.stale = false;
   }
   unsent() { return this.drafts.unsent() + this.waiting.length; }
   /** The session is over. The copy stays on this device, locked: nothing shows it until the same person signs in again. */
@@ -428,8 +439,9 @@ export class Mail {
   leaving = false;
   /** Something about the session was changed in another tab. This one shows nothing any more when the session that is kept is not its own. */
   outElsewhere() {
-    const mine = this.session ?? (this.was && { session: '', who: this.was }), kept = this.kept();
-    if (!mine) return;
+    const mine = this.session ?? (this.was && { session: '', who: this.was }), kept = this.kept(), { locked } = this.out;
+    // Locked here, and the same person has signed in again in another tab.
+    if (!mine) { if (this.phase === 'signed-out' && kept?.who && locked && nameOf(kept.who) === nameOf(locked.who)) void this.enter(this.may); return; }
     if (!kept) { this.was = null; if (this.phase !== 'signed-out') this.leave(this.keeper.locked() ? 'ended' : 'by-hand'); return; }
     if (kept.session === mine.session) return;
     const again = this.session === null;
@@ -627,6 +639,15 @@ export class Mail {
   }
   onRestored: (what: { lost: string; kept: number; not: string[] }) => void = () => {};
 
+  /** Notes that were begun and not said yet, by thread. They end with the session, so the next person never sees them. */
+  begun(): Map<string, string> { const session = this.kept()?.session ?? ''; if (this.begun_.session !== session) this.begun_ = { session, texts: new Map() }; return this.begun_.texts; }
+  /** A note that was not taken: all of its words stand in the field of its thread again, before what was begun there since. */
+  noteBack({ what }: Pick<Waiting, 'what'>) {
+    if (what.is !== 'ask' || what.ask.name !== 'addNote') return;
+    const all = this.begun(), id = what.thread ?? what.ask.at.id, now = all.get(id);
+    all.set(id, now ? `${what.ask.in.text}\n${now}` : what.ask.in.text);
+  }
+
   // ── Lists ───────────────────────────────────────────────────────
   private wanted = new Map<string, Query>();
   private numbers: Query[] = [];
@@ -647,8 +668,10 @@ export class Mail {
       if (life !== this.life) return;
       page.threads = this.stay(page.threads);
       if (!this.book.page(q, page, !more, asked)) this.countAgain();
-      void this.copy?.save({ rows: this.book.still(page.threads, asked) }, this.world.now());
+      // As the page holds them: one that was told anew while the list was on its way is not written down as it was before.
+      void this.copy?.save({ rows: page.threads.flatMap(({ id }) => this.book.base.get(id) ?? []) }, this.world.now());
       this.changed();
+      if (more) void this.fill();
     } catch (error) {
       if (life !== this.life || !(error instanceof Trouble)) return;
       if (!error.passing) { if (error.status !== 401 && error.code !== 'server-restored') this.onSay(error); return; }
@@ -818,9 +841,9 @@ export class Mail {
   }
   /** Found, or the person has seen to it. */
   settled(one: Waiting) { this.unsure = this.unsure.filter((x) => x.n !== one.n); void this.copy?.dropWaiting(one.n); this.changed(); }
-  /** What stands in the editor of this draft: with its files, also those that still go up, and the signature that goes along. */
-  sees({ body, draft, id }: Writing): Saw {
-    return { body, files: [...body.files ?? [], ...this.uploads.of(id)].map(({ id, name, inline }) => ({ id, name, inline })), signature: body.signature === false ? null : this.mailbox(body.mailbox)?.signature ?? null, revision: draft?.revision ?? null };
+  /** What stands in the editor of this draft: with its files, also those that still go up, the signature that goes along, and the warning over it. */
+  sees({ body, draft, id, mayHaveGone }: Writing): Saw {
+    return { body, files: [...body.files ?? [], ...this.uploads.of(id)].map(({ id, name, inline }) => ({ id, name, inline })), signature: body.signature === false ? null : this.mailbox(body.mailbox)?.signature ?? null, revision: draft?.revision ?? null, warning: mayHaveGone };
   }
   /**
    * Sends a draft, now or later. Pressed offline, the server decides whether it may still go. What goes is what stands there in this moment, or nothing.

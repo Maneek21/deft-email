@@ -381,6 +381,8 @@ export class StandIn {
     this.drafts.set(draft.id, draft);
     return draft;
   }
+  /** Says so when this draft has gone out as a mail. */
+  private notSent(is: (one: Draft) => boolean): void { if ([...this.sent].some(([out, one]) => is(one) && this.outgoing.has(out) && !this.drafts.has(one.id))) throw new Refuse(409, 'gone-out', 'This has gone out already.', 'Look in Sent.'); }
   /** A mail that is passed on whole holds all of its files, so it leaves the list with the first of them. */
   private withoutTaken(answers: string | null, files: Draft['files']): Draft['files'] {
     return !answers || this.message(answers).message.files.every((one) => one.inline || files.some((x) => x.id === one.id)) ? files : files.filter((one) => one.id !== 'original');
@@ -553,7 +555,7 @@ export class StandIn {
     newDraft: (_, { key, versionOf, ...body }) => {
       const known = [...this.drafts.values()].find((one) => one.key === key), first = versionOf ? this.drafts.get(versionOf) : undefined;
       if (known) return { ...known };
-      if ([...this.sent].some(([out, one]) => one.key === key && this.outgoing.has(out))) throw new Refuse(409, 'gone-out', 'This has gone out already.', 'Look in Sent.');
+      this.notSent((one) => one.key === key);
       if (body.files?.some((one) => one.id === 'original')) body.files = this.withoutTaken(body.answers ?? null, body.files);
       const draft = this.addDraft(body as Partial<DraftBody> & Pick<DraftBody, 'mode' | 'mailbox'>, this.now(), key, first ? first.versionOf ?? first.id : null);
       this.noteDraft(draft, draft.id); this.tell({ is: 'draft', draft: { ...draft } });
@@ -562,6 +564,7 @@ export class StandIn {
     saveDraft: ({ id }, { revision: named, ...body }) => {
       const revision = this.cameBack.get(id!) === named + 1 ? named + 1 : named;
       const draft = this.drafts.get(id!);
+      this.notSent((one) => one.id === id);
       if (!draft) throw notHere();
       if (body.thread) body.thread = this.joined.get(body.thread) ?? body.thread;
       let also: Draft | null = null;
@@ -580,7 +583,7 @@ export class StandIn {
     },
     dropDraft: ({ id }) => { const draft = this.drafts.get(id!); if (draft) { this.drafts.delete(id!); this.noteDraft(draft, null); this.tell({ is: 'draft-gone', id: id! }); } return { ok: true }; },
     // A key that is known is answered before anybody looks at the draft.
-    send: ({ id }, { revision, key, at, pressedAt, seen, sureItDidNotGo, people }) => {
+    send: ({ id }, { revision, key, at, pressedAt, seen, sureItDidNotGo, people, signature }) => {
       const known = this.done.get(`send ${key}`) as Outgoing | undefined;
       if (known && this.takenBack.has(known.id)) throw new Refuse(409, 'taken-back', 'This was taken back, so it does not go out.', 'Look in Drafts.');
       return known ? this.outgoing.get(known.id) ?? known : this.once(`send ${key}`, () => {
@@ -589,6 +592,7 @@ export class StandIn {
       if (draft.revision !== revision) throw new Refuse(409, 'newer-draft', 'Not sent. This draft was changed somewhere else.', 'Look at it, then send it.');
       if (draft.mayHaveGone && !sureItDidNotGo) throw new Refuse(409, 'may-have-gone', draft.mayHaveGone, 'Send it all the same, if you are sure.');
       if (draft.answers && ![...this.threads.values()].some((one) => one.messages.some((m) => m.id === draft.answers))) throw new Refuse(409, 'answered-gone', 'The mail you answer is not here any more.', 'Write a new message instead.');
+      if (draft.signature && signature !== undefined && signature !== this.boxes.find((one) => one.id === draft.mailbox)?.signature) throw new Refuse(409, 'other-signature', 'Not sent. The signature of this mailbox was changed after you pressed Send.', 'Look at it, then send it.');
       const everyone = new Map([...draft.to, ...draft.cc, ...draft.bcc].map((one) => [one.email.toLowerCase(), one])), to = [...everyone.values()], heavy = draft.files.reduce((sum, one) => sum + one.size * 1.37, 0), mb = (some: number) => (some / 1024 / 1024).toLocaleString('en-GB', { maximumFractionDigits: 1 });
       if (!to.length) throw new Refuse(409, 'no-people', 'This mail has nobody to go to.', 'Add an address.');
       if (this.largest !== null && heavy > this.largest) throw new Refuse(409, 'mail-too-big', `This mail is ${mb(heavy)} MB. Your mail server takes ${mb(this.largest)} MB at the most.`, 'Take a file out, or put it online and send a link.');
@@ -630,6 +634,7 @@ export class StandIn {
     }),
     addFile: ({ id }, given) => {
       const { name, type, size, data } = given as unknown as { name: string; type: string; size: number; data?: string }, draft = this.drafts.get(id!), file = { id: this.id('file'), name, type: type || 'application/octet-stream', size, inline: false };
+      this.notSent((one) => one.id === id);
       if (!draft) throw notHere();
       if (this.refuseFile) throw new Refuse(409, 'no-file', this.refuseFile.text, this.refuseFile.fix);
       if (size > 25 * 1024 * 1024) throw new Refuse(413, 'too-large', `${name} is too big.`, 'Put it online and send a link.');

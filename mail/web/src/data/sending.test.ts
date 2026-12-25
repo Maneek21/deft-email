@@ -341,3 +341,138 @@ test('the answer is lost and the mailbox is taken away: nobody says that the mai
   expect(await one.mail.send(id)).toBeNull();
   expect(one.said.map((x) => x.text)).toEqual(['Nobody can say here whether your mail was sent. The mailbox was taken away meanwhile.']);
 });
+
+// ── Sent from another device meanwhile ──────────────────────────
+/** Another device of this person sends the draft as the server has it. */
+async function fromPhone() {
+  const draft = plan()!, answer = await it.server.fetch(`/api/drafts/${draft.id}/send`, { method: 'POST', headers: { authorization: 'Bearer stand-in', 'x-email-server': '1' }, body: JSON.stringify({ revision: draft.revision, key: 'a5b2f3f0-0000-4000-8000-000000000001' }) });
+  expect(answer.status).toBe(200);
+}
+const GONE = 'Not sent. This has gone out already, from another place. Look in Sent before you send it.';
+/** What was pressed here has not gone, its words are here and warn, and they go once the person has read that. */
+async function askedFirst(one: Tab, id: string, done: Promise<Outgoing | null | undefined>, words: string) {
+  expect(await done).toBeNull();
+  await settle();
+  expect([it.asked(/\/send$/).length, one.said.map((x) => x.text), texts(one), out(one).length]).toEqual([1, [GONE], [words], 1]);
+  expect(one.mail.drafts.all.get(id)!.mayHaveGone).toBe('This has gone out already, from another place. Look in Sent before you send it.');
+  expect(((await one.mail.send(id, { sure: true })) as Outgoing).state).toBe('held');
+  expect(out(one)).toHaveLength(2);
+}
+test('changed and sent without a line, and sent from the phone meanwhile: the warning comes first, and the person decides', async () => {
+  const { one, id } = await written();
+  await it.offline();
+  one.mail.drafts.write(id, { html: '<div>Here it is, with a word more.</div>' });
+  const done = one.mail.send(id);
+  await settle();
+  it.server.offline = false;
+  await fromPhone();
+  await askedFirst(one, id, done, 'Here it is, with a word more.');
+});
+test('the same when the answer to the very first save was lost', async () => {
+  const one = await it.open(), lost = it.lose(/^POST \/api\/drafts$/), id = write(one);
+  await until(() => lost.lost);
+  it.server.offline = true;
+  one.mail.drafts.write(id, { html: '<div>Here it is, with a word more.</div>' });
+  const done = one.mail.send(id);
+  await settle();
+  it.server.offline = false;
+  await fromPhone();
+  await askedFirst(one, id, done, 'Here it is, with a word more.');
+});
+test('the same when only a file was added, and the file is in what the person sends then', async () => {
+  const { one, id } = await written();
+  await it.offline();
+  one.mail.uploads.add(id, [file('plan.pdf')]);
+  const done = one.mail.send(id);
+  await settle();
+  it.server.offline = false;
+  await fromPhone();
+  await askedFirst(one, id, done, 'Here it is.');
+  expect(it.server.messageOf(out(one).at(-1)!.id)!.files.map((x) => x.name)).toEqual(['plan.pdf']);
+});
+test('a warning that was read before Send was pressed holds nothing back, and another one than that does', async () => {
+  const { one, id } = await written(), { drafts } = one.mail, warn = (words: string) => void drafts.put({ ...drafts.all.get(id)!, mayHaveGone: words });
+  warn('This may have gone out already.');
+  const slow = it.hold(/^POST \/api\/actions$/);
+  one.mail.act(['po'], { do: 'star', star: true });
+  await until(() => slow.held);
+  const done = one.mail.send(id, { sure: true });
+  await settle(10);
+  warn('This has gone out already: it lies in Sent.');
+  slow.go();
+  expect([await done, sent(), one.said.at(-1)!.text]).toEqual([null, [], 'Not sent. This has gone out already: it lies in Sent.']);
+  expect(((await one.mail.send(id, { sure: true })) as Outgoing).state).toBe('held');
+});
+
+test('a send names the signature that was seen: with another one by then nothing goes, also when the same request comes again after its first try never arrived', async () => {
+  const { one, id } = await written(), seen = one.mail.mailbox('ines')!.signature, real = it.server.fetch, change = (signature: string) => real('/api/mailboxes/ines', { method: 'PATCH', headers: { authorization: 'Bearer stand-in', 'x-email-server': '1' }, body: JSON.stringify({ signature }) });
+  let tries = 0;
+  // The first try leaves and never arrives. Meanwhile somebody else who manages the mailbox writes another signature.
+  it.server.fetch = async (url, init) => { if (/\/send$/.test(String(url)) && !tries++) { await change('<p>Somebody else</p>'); throw new TypeError('cut'); } return real(url, init); };
+  expect(await one.mail.send(id)).toBeNull();
+  expect([tries, sent().map((x) => x.signature), one.said.map((x) => [x.text, x.fix]), out(one), texts(one)]).toEqual([2, [seen], [['Not sent. The signature of this mailbox was changed after you pressed Send.', 'Look at it, then send it.']], [], ['Here it is.']]);
+  it.server.fetch = real;
+  expect(((await one.mail.send(id)) as Outgoing).state).toBe('held');
+  expect(sent().at(-1)!.signature).toBe('<p>Somebody else</p>');
+  // Where none goes along, none is named.
+  const bare = write(one, { subject: 'Plan', signature: false });
+  await one.mail.send(bare);
+  expect(sent().at(-1)).not.toHaveProperty('signature');
+});
+
+test('a mail that nobody took comes back as a draft while its send is asked for again: the draft stays, here and after a reload', async () => {
+  for (const reload of [false, true]) {
+    it.close(); it = new Browser();
+    let { one, id } = await written();
+    const draft = plan()!, real = it.server.fetch, back = { ...draft, revision: draft.revision + 1 };
+    let tries = 0, open = false;
+    it.server.fetch = async (url, init) => {
+      if (!/\/send$/.test(String(url))) return real(url, init);
+      if (!tries++) { it.server.tell({ is: 'draft-gone', id: draft.id }); throw new TypeError('the answer was lost'); }
+      if (!open) throw new TypeError('cut');
+      return Response.json({ id: 'out-9', draft: draft.id, thread: null, mailbox: 'ines', state: 'refused', hold: null, kind: 'mail', to: draft.to, subject: 'Plan', goesAt: it.clock, startedAt: null, settledAt: it.clock, people: [], copy: 'waiting', text: 'Nobody took it.', fix: null, closed: false, words: null });
+    };
+    const done = one.mail.send(id);
+    await until(() => tries > 1);
+    if (reload) { it.kill(one); one = it.page(); void one.mail.enter(); id = draft.id; }
+    // The server tells that the draft is back, and only then a try gets through.
+    one.mail.drafts.told(back);
+    await settle();
+    open = true;
+    if (!reload) expect(((await done) as Outgoing).state).toBe('refused');
+    await until(() => !one.mail.waiting.length);
+    await settle();
+    expect([reload, texts(one), (await it.store(one)).writing.filter((x) => x.id === draft.id).length]).toEqual([reload, ['Here it is.'], 1]);
+  }
+});
+
+test('a send that waited since the last visit goes out only after the first list of drafts is here', async () => {
+  const { one, id } = await written();
+  await it.offline();
+  void one.mail.send(id);
+  await settle();
+  it.kill(one);
+  it.server.offline = false;
+  const list = it.hold(/^GET \/api\/drafts$/), two = it.page();
+  void two.mail.enter();
+  await until(() => list.held);
+  await settle(80);
+  expect([sent(), two.mail.waiting.length]).toEqual([[], 1]);
+  list.go();
+  await until(() => out(two).length === 1);
+  expect(sent()).toHaveLength(1);
+  // When that list can not be had it is asked for again, and the mail goes then.
+  it.close(); it = new Browser();
+  const next = await written();
+  await it.offline();
+  void next.one.mail.send(next.id);
+  await settle();
+  it.kill(next.one);
+  it.server.offline = false;
+  const real = it.server.fetch;
+  let no = 2;
+  it.server.fetch = async (url, init) => (/\/api\/drafts$/.test(String(url)) && init?.method === 'GET' && no-- > 0 ? new Response('{}', { status: 500 }) : real(url, init));
+  const three = it.page();
+  void three.mail.enter();
+  await until(() => out(three).length === 1);
+});

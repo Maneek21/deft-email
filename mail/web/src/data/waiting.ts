@@ -18,7 +18,7 @@ export type Pressed =
  * What a person saw when they pressed Send: the words, the people and the sender, each file by its name here or its id, and the signature that goes along. `revision`: of the draft, as far as it was saved.
  * When its turn comes the mail goes only if the draft is still this one.
  */
-export type Saw = { body: Body; files: { id: string; name: string; inline: boolean }[]; signature: string | null; revision: number | null };
+export type Saw = { body: Body; files: { id: string; name: string; inline: boolean }[]; signature: string | null; revision: number | null; /** What the page said then of a mail that may have gone out already. */ warning?: string | null };
 /** What was asked of the server. From the moment it has left, exactly this is asked again and nothing else, until there is a clear answer. */
 export type SendRequest = { draft: string; in: In<'send'> };
 export type Waiting = {

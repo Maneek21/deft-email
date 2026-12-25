@@ -499,6 +499,24 @@ test('a note says how the mailbox was when it was written, also when it goes muc
   expect(next.notes.get('proof')).toMatchObject([{ text: 'He always pays late.', own: true }]);
 });
 
+test('a note that the server refuses comes back with all its words, also after a reload, before what was begun in its place', async () => {
+  const mail = await start(), add = (one: Mail, text: string) => void one.later({ name: 'addNote', at: { id: 'proof' }, in: { key: crypto.randomUUID(), text, mentions: [], shared: false } }, 'proof'), words = 'He always pays late.\nAsk for half of it first.';
+  await read(mail);
+  server.offline = true;
+  await until(() => { void mail.call('me').catch(() => {}); return !mail.line.up; });
+  add(mail, words);
+  const next = await reload(mail);
+  expect([waitingNotes(next, 'proof').length, next.begun().size]).toEqual([1, 0]);
+  next.begun().set('proof', 'And something new.');
+  server.refuseNext = { text: 'You may not write notes here any more.', fix: null };
+  server.offline = false;
+  await until(() => !next.waiting.length);
+  expect([next.begun().get('proof'), said.map((one) => one.text), waitingNotes(next, 'proof')]).toEqual([`${words}\nAnd something new.`, ['You may not write notes here any more.'], []]);
+  // The next person never sees them.
+  next.keeper.keep({ session: 'another', until: clock + DAY, who: null, name: '' });
+  expect(next.begun().size).toBe(0);
+});
+
 test('a note that was saved before the list of notes came, or after that list failed, stays on the page', async () => {
   const mail = await start(), { fetch } = server, texts = () => notesOf(mail, 'proof').map((one) => one.text), add = (text: string) => mail.later({ name: 'addNote', at: { id: 'proof' }, in: { key: crypto.randomUUID(), text, mentions: [], shared: false } }, 'proof');
   await read(mail);

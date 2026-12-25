@@ -116,6 +116,25 @@ test('signed out: nothing is shown, and it all comes back after the sign-in', as
   expect(page.url()).not.toContain('code=');
 });
 
+test('a private note that is refused after the page was loaded anew stands in its field again, with all its words', async ({ page }) => {
+  standInOnly(page, 'the server refuses a note');
+  await open(page);
+  const field = page.getByRole('textbox', { name: 'Private note' }), details = async () => { await openRow(page, 'proof'); if (isPhone(page)) await page.getByRole('button', { name: 'Show details' }).click(); await expect(field).toBeVisible(); };
+  await details();
+  await turn(page, 'offline', true);
+  await field.fill('He is worth it.\nAsk him first.');
+  await page.getByRole('button', { name: 'Add note' }).click();
+  await expect(page.locator('.note').last()).toContainText('Saving');
+  await page.reload();
+  await details();
+  await expect(field).toHaveValue('');
+  await put(page, { refuseNext: { text: 'This note is too much.', fix: null } });
+  await turn(page, 'offline', false);
+  await page.clock.runFor(20_000);
+  await expect(field).toHaveValue('He is worth it.\nAsk him first.');
+  await expect(status(page)).toContainText('This note is too much.');
+});
+
 test('signing out by hand warns about what has not gone out, then leaves nothing', async ({ page }) => {
   await open(page);
   await settled(page);

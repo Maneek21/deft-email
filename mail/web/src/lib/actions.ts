@@ -150,7 +150,6 @@ export function block(row: ThreadRow, email: string, name: string) {
 /** Saves something behind a signed address. */
 export function download(url: string, name = '') { const link = document.createElement('a'); link.href = url; link.download = name; link.rel = 'noopener'; document.body.append(link); link.click(); link.remove(); }
 export async function original(message: string) { const one = await ask(mail.call('source', { at: { id: message } })); if (one) download(one.save, 'message.eml'); }
-/** Resolves with null when the note was refused: then its words belong back into the field. */
 /** `shared`: whether others could read the mailbox when it was written, as the page said it beside the field. */
 export const addNote = (thread: string, text: string, shared: boolean) => mail.later({ name: 'addNote', at: { id: thread }, in: { key: crypto.randomUUID(), text, mentions: [], shared } }, thread);
 
@@ -164,13 +163,15 @@ export async function checkMail() {
   if (boxes.some((one) => one.health.state === 'filling')) { toast('Your mail is still coming in. The newest is here first.'); return; }
   const { news, visit } = mail, before = boxes.map(({ id }) => ({ id, at: looked(id) })), live = before.filter((one) => one.at !== null), over = () => live.every(({ id, at }) => looked(id) !== at);
   set({ checking: true });
-  // The mailbox says itself when its look is over, and what is new has come before that.
-  if (await ask(mail.check(boxes).then(() => true))) await new Promise<void>((go) => {
-    const end = () => { stop(); clearTimeout(clock); go(); }, look = () => { if (over() || !mail.line.up || visit !== mail.visit) end(); }, stop = mail.subscribe(look), clock = setTimeout(end, PATIENCE);
-    look();
+  let told: boolean | null = false;
+  // The mailbox says itself when its look is over, and what is new has come before that. Whoever asked in a session that is over by now never gets an answer.
+  await new Promise<void>((go) => {
+    const end = () => { stop(); clearTimeout(clock); go(); }, look = () => { if (visit !== mail.visit || told === null || (told && (over() || !mail.line.up))) end(); }, stop = mail.subscribe(look), clock = setTimeout(end, PATIENCE);
+    void ask(mail.check(boxes).then(() => true)).then((done) => { told = done; look(); });
   });
   set({ checking: false });
-  if (visit !== mail.visit || !mail.line.up) return;
+  // Why it could not be asked was said already.
+  if (visit !== mail.visit || !mail.line.up || told === null) return;
   if (!over()) toast('This takes longer than usual.', { fix: 'New mail shows up by itself.' });
   else if (live.length === boxes.length && live.every(({ id }) => looked(id) !== null) && mail.news === news) toast('No new mail.', { ms: 2500 });
 }

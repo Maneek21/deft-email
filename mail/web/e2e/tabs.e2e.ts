@@ -1,7 +1,7 @@
 /** Two tabs of one browser, a tab that dies, an answer that gets lost: what was written stays, and a mail goes once, as it was seen. On the real server, which has the last word on what truly happened. */
 import { expect, type Page } from '@playwright/test';
 import { asked, composer, editor, file, fresh, goTo, later, reply, saved, send, stop, toasts } from './hand.ts';
-import { open, openRow, settled, tab, test, turn } from './page.ts';
+import { agree, open, openRow, settled, tab, test, turn } from './page.ts';
 import type { RealSite } from './real.ts';
 
 test.skip(({ real }) => !real, 'The stand-in lives in one tab.');
@@ -145,6 +145,62 @@ test('Send pressed without a line, and the draft is changed in another tab: noth
   expect(await asked(page, /\/send$/)).toHaveLength(0);
 });
 
+/** The phone of the same person sends the draft with these words, as the server has it. */
+async function fromPhone(site: RealSite, words: string) {
+  const one = (await site.drafts() as { id: string; html: string; revision?: number }[]).find((draft) => draft.html.includes(words))!;
+  await site.send(one.id);
+}
+const GONE = 'This has gone out already, from another place. Look in Sent before you send it.';
+test('a draft is changed and sent without a line, and the phone has sent it meanwhile: the page says so first, and the mail goes a second time only when the person says it', async ({ page, behind }) => {
+  await open(page);
+  await write(page, 'We meet at ten.');
+  await saved(page);
+  await turn(page, 'offline', true);
+  await editor(page).click(); await page.keyboard.press('ControlOrMeta+End'); await page.keyboard.type(' Bring the plan.');
+  await expect(page.locator('.saved').first()).toHaveText('Saved on this device');
+  await send(page);
+  await expect(toasts(page)).toContainText('You are offline. This goes out when you are back.');
+  await fromPhone(behind!, 'We meet at ten.');
+  behind!.later(11_000);
+  await expect.poll(() => behind!.went.length).toBe(1);
+  await turn(page, 'offline', false);
+  await page.clock.runFor(20_000);
+  await expect(toasts(page)).toContainText(`Not sent. ${GONE}`);
+  await expect(editor(page)).toHaveText('We meet at ten. Bring the plan.');
+  await expect(stop(page)).toContainText(GONE);
+  expect(await asked(page, /\/send$/)).toHaveLength(0);
+  await later(page, 30_000);
+  expect(behind!.went.length).toBe(1);
+  // The person has read it, and wants it to go all the same.
+  await send(page);
+  await expect(stop(page).getByRole('button', { name: 'Look in Sent' })).toBeVisible();
+  await stop(page).getByRole('button', { name: 'Send anyway' }).click();
+  await expect(toasts(page)).toContainText('Sending in');
+  await later(page, 30_000);
+  await expect.poll(() => behind!.went.length).toBe(2);
+});
+
+test('the answer to the very first save is lost and the phone sends the draft: Send stops here too', async ({ page, behind }) => {
+  await open(page);
+  behind!.lost = /^POST \/api\/drafts$/;
+  await write(page, 'We meet at ten.');
+  await expect.poll(async () => (await behind!.drafts()).some((one) => one.html.includes('We meet at ten.')) || behind!.lostNow > 3).toBe(true);
+  await turn(page, 'offline', true);
+  behind!.lost = null;
+  await editor(page).click(); await page.keyboard.press('ControlOrMeta+End'); await page.keyboard.type(' Bring the plan.');
+  await send(page);
+  const [first] = (await behind!.drafts() as unknown as { id: string; subject: string; to: unknown[] }[]).filter((one) => one.to.length && one.subject !== 'Labels for spring');
+  await behind!.send(first!.id);
+  behind!.later(11_000);
+  await expect.poll(() => behind!.went.length).toBe(1);
+  await turn(page, 'offline', false);
+  await page.clock.runFor(20_000);
+  await expect(toasts(page)).toContainText(`Not sent. ${GONE}`);
+  await expect(editor(page)).toHaveText('We meet at ten. Bring the plan.');
+  await later(page, 30_000);
+  expect(behind!.went.length).toBe(1);
+});
+
 test('Send pressed without a line can be taken back in the other tab, also after a reload, and then nothing goes', async ({ page, behind }) => {
   await open(page);
   await reply(page);
@@ -223,4 +279,34 @@ test('signing out counts what every tab has left, and a draft on the phone is no
   await two.getByRole('button', { name: /more options/ }).click();
   await two.getByRole('menuitem', { name: 'Sign out' }).click();
   await expect(two.getByRole('dialog').getByRole('alert')).toContainText('1 draft');
+});
+
+test('a look for new mail ends with its session: when another tab has signed in again nothing turns here, and one can look once more', async ({ page, behind }) => {
+  await open(page);
+  const turns = page.locator('.list-note .spin'), look = page.getByRole('button', { name: 'Check for new mail' });
+  // The answer never comes.
+  await page.route('**/check', () => {});
+  await look.click();
+  await expect(turns).toHaveCount(1);
+  const two = await tab(page), again = await behind!.rig.signIn('s_ines');
+  await two.evaluate(([session, until]) => localStorage.setItem('deft-email:session', JSON.stringify({ session, until, who: null, name: '' })), [again.session, behind!.rig.now() + 86_400_000 * 30] as const);
+  await expect(turns).toHaveCount(0);
+  await two.reload();
+  for (const one of [page, two]) await expect(one.locator('.row[data-row]').first()).toBeVisible();
+  await expect(look).toBeVisible();
+  await expect(turns).toHaveCount(0);
+  await page.unroute('**/check');
+  const before = behind!.heard.filter((one) => one.line.endsWith('/check')).length;
+  await look.click();
+  await expect.poll(() => behind!.heard.filter((one) => one.line.endsWith('/check')).length).toBeGreaterThan(before);
+});
+
+test('both tabs are locked when the session ends, and signing in again in one opens the other too', async ({ page }) => {
+  await open(page);
+  const two = await tab(page);
+  await turn(page, 'signOutAll', 'ended');
+  for (const one of [page, two]) await expect(one.getByRole('heading', { name: 'Welcome back, Ines' })).toBeVisible();
+  await two.getByRole('button', { name: 'Sign in with Deft' }).click();
+  await agree(two);
+  for (const one of [two, page]) await expect(one.locator('.row[data-row]').first()).toBeVisible();
 });

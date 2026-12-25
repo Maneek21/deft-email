@@ -385,7 +385,13 @@ export class Drafts {
   /** A thread has another name now. */
   moved(from: string, to: string) { for (const one of [...this.all.values()]) if (one.body.thread === from) void this.put({ ...one, body: { ...one.body, thread: to } }); }
   /** The server has it no more. One that left as a mail stays in sight until it is known what became of it. */
-  gone(id: string) { const one = this.byDraft(id); this.last.set(id, { at: ++this.clock, here: false }); if (one && !one.unsaved && !this.host.leaves(one.id)) this.forget(one.id); }
+  gone(id: string) {
+    const one = this.byDraft(id);
+    this.last.set(id, { at: ++this.clock, here: false });
+    if (!one || one.unsaved || this.host.leaves(one.id)) return;
+    // A file that was added here and is not up yet is something new in it, as words are.
+    if (this.host.busy(one.id)) this.write(one.id, {}); else this.forget(one.id);
+  }
   isGone(draft: string) { return this.last.get(draft)?.here === false; }
   /** Now it is known. */
   known(id: string) { const draft = this.all.get(id)?.draft?.id; if (draft && this.isGone(draft)) this.gone(draft); }

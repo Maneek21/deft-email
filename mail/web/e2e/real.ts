@@ -170,6 +170,11 @@ export class RealSite {
   }
   ours(name: string): string { return this.names.get(name) ?? name; }
   async drafts(): Promise<{ id: string; thread: string | null; html: string }[]> { return this.theirs((await this.person.ask('drafts')).body.drafts); }
+  /** Another device of this person sends a draft as the server has it. */
+  async send(id: string): Promise<void> {
+    const { revision } = (await this.person.ask('drafts')).body.drafts.find((one: { id: string }) => one.id === id), { status, body } = await this.person.ask('send', { params: { id }, in: { revision, key: randomUUID() } });
+    if (status !== 200) throw new Error(JSON.stringify(body));
+  }
   /** What has truly gone out, by its operation: whoever counts these knows how often a mail left. */
   get went() { return [...this.boxes.values()].flatMap(({ box }) => box.went); }
   /** Time passes for the server too. */

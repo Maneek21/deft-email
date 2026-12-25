@@ -183,6 +183,30 @@ test('when the store does not take a text, it does not count as kept', async () 
   expect([copy!.texts.has('x'), await copy!.thread('x')]).toEqual([false, null]);
 });
 
+test('rows that are read on are written down as the page holds them, get their texts for the time without a line, and the store is put in order once in a while', async () => {
+  it.close(); it = new Browser({ rows: 400 });
+  const one = await it.open(), { mail } = one, REST: Query = { where: 'inbox', group: 'rest' }, { copy } = inside(mail), order = vi.spyOn(copy!, 'trim');
+  await until(() => mail.book.list(REST).read && !mail.filling);
+  const before = new Set(mail.book.base.keys()), late = it.hold(/^GET \/api\/threads\?.*cursor/), more = mail.load(REST, true);
+  await until(() => late.held);
+  // One of them is archived while they are on their way.
+  const { threads } = await mail.call('threads', { in: { where: 'inbox', group: 'rest', limit: 120 } }), moved = threads.find((row) => !before.has(row.id))!;
+  tell(mail, { is: 'threads', rows: [{ ...moved, places: ['archive'], version: moved.version + 1 }], gone: [], arrived: [] });
+  await settle();
+  late.go();
+  await more;
+  const fresh = [...mail.book.base.values()].filter((row) => !before.has(row.id) && row.id !== moved.id);
+  expect(fresh.length).toBeGreaterThan(100);
+  await until(async () => { const all = await texts(one); return fresh.every((row) => all.has(row.id)); });
+  expect(await rowOf(one, moved.id)).toBeUndefined();
+  const times = order.mock.calls.length;
+  for (let i = 1; i < 6; i++) { tell(mail, { is: 'threads', rows: [{ ...mail.book.base.get('po')!, version: 100 + i }], gone: [], arrived: [] }); await until(() => !mail.filling); await settle(5); }
+  expect([times <= 1, order.mock.calls.length]).toEqual([true, times]);
+  it.clock += 11 * 60_000;
+  tell(mail, { is: 'threads', rows: [{ ...mail.book.base.get('po')!, version: 200 }], gone: [], arrived: [] });
+  await until(() => order.mock.calls.length === times + 1);
+});
+
 // ── Files ───────────────────────────────────────────────────────
 test('a file that failed waits before it is tried again, whatever else goes on', async () => {
   const { mail } = await it.open(), id = write({ mail } as Tab), real = it.server.fetch, { host } = mail.uploads;

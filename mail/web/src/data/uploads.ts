@@ -19,7 +19,7 @@ export type UploadHost = {
   draft: (id: string) => Promise<string | null>;
   send: (draft: string, file: { name: string; bytes: Blob }, signal: AbortSignal, sent: (bytes: number) => void) => Promise<Attachment>;
   /** False when nobody writes this draft any more. */
-  has: (draft: string) => boolean; arrived: (draft: string, up: string, file: Attachment) => void;
+  has: (draft: string) => boolean; /** The server has sent this draft or does not have it any more. The next save begins it anew. */ anew: (draft: string) => void; arrived: (draft: string, up: string, file: Attachment) => void;
   /** The name a draft has now. */
   now: (draft: string) => string;
   /** Says whether this device has it now. */

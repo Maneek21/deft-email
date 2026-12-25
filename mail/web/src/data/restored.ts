@@ -28,7 +28,7 @@ export async function restored(m: Mail) {
     m.me = null; m.event = null;
     const copy = m.copy;
     void copy?.dropWaiting(...dropped.filter((one) => !makes(one)).map((one) => one.n));
-    for (const one of dropped) if (makes(one)) lose(m, one, { text: 'The server was set back to an earlier copy, so nobody knows whether this was saved in Deft.', fix: null }); else m.tell_(one.n, null);
+    for (const one of dropped) if (makes(one)) lose(m, one, { text: 'The server was set back to an earlier copy, so nobody knows whether this was saved in Deft.', fix: null }); else { m.noteBack(one); m.tell_(one.n, null); }
     const forgotten = copy?.forgetMail();
     m.me = me;
     const kept = restored_(m.drafts, new Set(dropped.flatMap((one) => (one.what.is === 'send' ? [one.what.draft] : []))), drafts, open);

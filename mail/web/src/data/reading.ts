@@ -9,6 +9,8 @@ import { missing as textsFor } from './tidy.ts';
 import { makes } from './waiting.ts';
 
 const TEXTS = 25;
+/** So often the copy is put in order. */
+const TIDY = 10 * 60_000;
 
 /** `n`: how often it came older than what is known of it. The server gives an older one on purpose while it cannot fetch a mail, so the pauses grow. */
 export async function fetchThread(m: Mail, id: string, n = 0) {
@@ -56,7 +58,10 @@ export async function fill(m: Mail) {
       if (missing.some((id) => (copy.texts.get(id) ?? -1) < (m.book.base.get(id)?.version ?? 0))) break;
       m.changed();
     }
-    await m.copy?.trim(m.world.now());
+    // The clock of the device can go back too.
+    if (Math.abs(m.world.now() - m.trimmedAt) < TIDY) return;
+    m.trimmedAt = m.world.now();
+    await m.copy?.trim(m.trimmedAt);
   } catch { /* the next event starts it again */ } finally { m.filling = false; }
 }
 

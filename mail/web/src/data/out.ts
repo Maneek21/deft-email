@@ -101,7 +101,8 @@ async function claim(m: Mail, n: number, leaves = false, request?: SendRequest):
   return 'mine';
 }
 async function doIt(m: Mail, { n, what, server, offline, at }: Waiting): Promise<unknown> {
-  m.asked_.set(n, { beat: m.beat, drafts: m.drafts.asking(), rows: m.book.asking() });
+  // The first try counts: what was heard since then is newer than any answer. When that try was made in a page that is closed, everything heard here is.
+  if (!m.asked_.has(n)) m.asked_.set(n, m.waiting.some((one) => one.n === n && (one.tried || one.left)) ? { beat: 0, drafts: 0, rows: 0 } : { beat: m.beat, drafts: m.drafts.asking(), rows: m.book.asking() });
   switch (what.is) {
     case 'act': return m.call('act', { in: { id: what.id, threads: what.threads.map(({ id, seen }) => ({ id, seen })), ...what.do }, server });
     case 'undo': return m.call('undo', { at: { id: what.id }, server });
@@ -111,6 +112,7 @@ async function doIt(m: Mail, { n, what, server, offline, at }: Waiting): Promise
       return m.call(what.ask.name, { at: what.ask.at, in: what.ask.in, server } as Ask<typeof what.ask.name>);
     }
     case 'send': {
+      await m.draftsHere();
       const old = m.waiting.find((one) => one.n === n)?.what, asked = (old?.is === 'send' ? old.request : undefined) ?? await ready(m, n, what, offline, at);
       if (!('in' in asked)) return asked;
       // The same request, word for word. Only when it was pressed is added once that is long ago, so that nobody is surprised by a mail of the day before.
@@ -139,10 +141,12 @@ async function ready(m: Mail, n: number, what: Extract<Pressed, { is: 'send' }>,
   if (saved === 'gone' || !one?.draft || m.drafts.isGone(one.draft.id)) { const out = await became(m, what); if (out) return out; throw new Trouble('gone', 'Not sent. The draft was deleted.', null, 404); }
   // Whoever saved it, and whenever: as long as there is another version, the person chooses.
   if (saved === 'two' || m.drafts.twins(one.id).length) throw new Trouble('two-drafts', 'Not sent. This draft was also changed somewhere else.', 'Both are kept in Drafts. Choose one, then send it.', 409);
+  // A warning that was not on the screen when Send was pressed: the person reads it first, and decides.
+  if (one.mayHaveGone && (what.saw?.warning === undefined ? !what.sure : what.saw.warning !== one.mayHaveGone)) throw new Trouble('may-have-gone', `Not sent. ${one.mayHaveGone}`, null, 409);
   const other = what.saw ? differs(what.saw, m.sees(one), { ...one.names, ...Object.fromEntries(m.uploads.names) }) : null;
   if (other) throw new Trouble('changed', other === 'signature' ? 'Not sent. The signature of this mailbox was changed after you pressed Send.' : other === 'words' ? 'Not sent. This draft was changed after you pressed Send.' : `Not sent. ${other.file} is not in it any more.`, typeof other === 'object' ? 'Add it again, then send it.' : 'Look at it, then send it.', 409);
   if (one.unsaved) throw new Trouble('busy', '', null, 409);
-  const request: SendRequest = { draft: one.draft.id, in: { revision: one.draft.revision, key: what.key, ...(what.goAt ? { at: what.goAt } : {}), ...(offline || m.world.now() - at > OLD_PRESS ? { pressedAt: at } : {}), ...(what.seen !== null ? { seen: what.seen } : {}), ...(what.sure ? { sureItDidNotGo: true } : {}), ...(what.people ? { people: what.people } : {}), zone: Intl.DateTimeFormat().resolvedOptions().timeZone } };
+  const request: SendRequest = { draft: one.draft.id, in: { revision: one.draft.revision, key: what.key, ...(what.goAt ? { at: what.goAt } : {}), ...(offline || m.world.now() - at > OLD_PRESS ? { pressedAt: at } : {}), ...(what.seen !== null ? { seen: what.seen } : {}), ...(what.sure ? { sureItDidNotGo: true } : {}), ...(what.people ? { people: what.people } : {}), ...(typeof what.saw?.signature === 'string' ? { signature: what.saw.signature } : {}), zone: Intl.DateTimeFormat().resolvedOptions().timeZone } };
   await leaves(m, n, request);
   const now = m.waiting.find((x) => x.n === n)?.what;
   return (now?.is === 'send' ? now.request : undefined) ?? request;
@@ -197,6 +201,7 @@ function refused(m: Mail, { n, what }: Waiting, trouble: Trouble, tried = false)
   if (what.is === 'act' && !(tried && trouble.passing)) { m.waiting.filter((one) => one.what.is === 'undo' && one.what.id === what.id).forEach((one) => m.finish_(one)); m.befores.delete(what.id); }
   if (what.is === 'send' && trouble.people !== null) m.counted.set(what.draft, trouble.people);
   if (what.is === 'send') m.drafts.known(what.draft);
+  m.noteBack({ what });
   m.lay(); m.changed();
   // The action was never done there, so there is nothing to take back.
   if (what.is === 'undo' && trouble.status === 404) { m.tell_(n, null); return; }
