@@ -56,13 +56,14 @@ test('connect with servers typed by hand, read, and after a refused password sig
   one.deps.inside.emit('check', mailbox().id);
   await page.waitForTimeout(1000);
   expect(tries()).toBe(before);
+  // What came meanwhile is there after signing in again.
+  imap.add(Buffer.from('Message-ID: <after@made-up.example>\r\nFrom: Bea Oduya <bea@lanternbooks.example>\r\nTo: maya@studio.example\r\nSubject: After the change\r\n\r\nHere again.\r\n'));
   imap.login = null;
   await notice.getByRole('button', { name: 'Sign in again' }).click();
   await page.getByLabel('Password', { exact: true }).fill('the new one');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(notice).toHaveCount(0);
   await until(() => mailbox().health.state === 'live', 'the mailbox did not come back');
-  imap.add(Buffer.from('Message-ID: <after@made-up.example>\r\nFrom: Bea Oduya <bea@lanternbooks.example>\r\nTo: maya@studio.example\r\nSubject: After the change\r\n\r\nHere again.\r\n'));
   await expect(page.locator('.row', { hasText: 'After the change' })).toBeVisible({ timeout: 20_000 });
   expect(wrong).toEqual([]);
 });

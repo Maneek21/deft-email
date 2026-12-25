@@ -1,7 +1,7 @@
 /** What happens to a mail that did not simply go: some said no, nobody knows, it waits for its line, or it came back from a backup. `box.went` is every mail that truly left. */
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test } from 'vitest';
 import type { Numbered } from '../../shared/events.ts';
 import type { Outgoing } from '../../shared/types.ts';
 import { until } from '../../test/help/server.ts';
@@ -359,6 +359,7 @@ test('the database itself: the people with a clear no are offered again only onc
 describe('after a restore', () => {
   test('the word of the person is not taken for the word of the mail server', async () => {
     const place = folder(), backups = join(place.path, 'backups');
+    onTestFinished(place.remove);
     mkdirSync(backups);
     it = await start('folders', { rig: { path: place.path, config: { backups } } });
     it.box.behaviour.loseSendAnswer = true;
@@ -376,10 +377,10 @@ describe('after a restore', () => {
     expect(looks()).toBeGreaterThan(before);
     expect((await maya.ask('outgoing')).body.outgoing).toMatchObject([{ id, state: 'unsure', people: [{ is: 'unsure' }] }]);
     await it.one.running.stop();
-    place.remove();
   });
   test('nothing goes by itself, and what lies in Sent is said for certain', async () => {
     const place = folder(), backups = join(place.path, 'backups');
+    onTestFinished(place.remove);
     mkdirSync(backups);
     it = await start('labels', { rig: { path: place.path, config: { backups } } });
     // One goes after the backup, one never does, one is still a draft and is sent after it.
@@ -402,6 +403,5 @@ describe('after a restore', () => {
     expect([draft.subject, draft.mayHaveGone]).toEqual(['Second', expect.stringContaining('may have gone out already')]);
     expect(it.box.went.length).toBe(2);
     await it.one.running.stop();
-    place.remove();
   });
 });
