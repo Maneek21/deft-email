@@ -7,6 +7,8 @@ import { NotNow, SignedOut, SlowDown, type RemoteMessage } from '../providers/pr
 import type { Changed, MailFile, StoredMessage } from '../store/mailbox.ts';
 import { headerPart, mailboxOf } from '../store/names.ts';
 import { bccOf, lastAnswerTo, outgoingWhere, senderOf } from '../store/outgoing.ts';
+import { copyInSent } from '../send/ours.ts';
+import type { OutgoingRow } from '../send/outgoing.ts';
 import { tellPages, together } from '../sync/changes.ts';
 import { whole } from '../sync/file.ts';
 import { lay } from '../sync/wishes.ts';
@@ -47,10 +49,10 @@ const recentOf = (deps: Pick<Deps, 'store'>): Recent => { let one = recent.get(d
 type Needs = Pick<Deps, 'store' | 'providers' | 'auth' | 'stopping'>;
 
 const NO_TEXT = 'Your mail provider does not hand over the text of this mail.';
-/** The provider has the mail and gives nothing but its head. */
+/** The provider has the mail and gives nothing but its head: never, or not right now (`now`), and then its words say so. */
 export class NoText extends Refusal {
   readonly head: Uint8Array;
-  constructor(head: Uint8Array) { super(409, 'no-text', NO_TEXT, 'Look at it on the site of your mail provider.'); this.head = head; }
+  constructor(head: Uint8Array, now?: RemoteMessage['notNow']) { super(409, 'no-text', now?.text ?? NO_TEXT, now?.fix ?? 'Look at it on the site of your mail provider.'); this.head = head; }
 }
 
 /** The mail as it came. From here when it is small, otherwise from the provider. */
@@ -61,7 +63,7 @@ export async function rawOf(deps: Needs, message: StoredMessage): Promise<Uint8A
     if (message.whole) return atProvider(deps, mailbox, (provider, signal) => provider.raw(message.ref, signal));
     // Its text never came. The provider may have the mail all the same, and then it says so here.
     const remote = await fromProvider(deps, message);
-    if (!remote.raw) throw new NoText(remote.headers ?? new Uint8Array());
+    if (!remote.raw) throw new NoText(remote.headers ?? new Uint8Array(), remote.notNow);
     return remote.raw;
   });
 }
@@ -78,7 +80,7 @@ export async function toAnswer(deps: Needs, message: StoredMessage, passedOn: bo
     return { raw: headerPart(raw), quote: false };
   } catch (error) {
     if (!(error instanceof NoText)) throw error;
-    if (passedOn) throw new Refusal(409, 'no-text', `${NO_TEXT} So it can not be passed on.`, 'Pass it on from the site of your mail provider.');
+    if (passedOn) throw new Refusal(409, 'no-text', `${error.text} So it can not be passed on.`, error.text === NO_TEXT ? 'Pass it on from the site of your mail provider.' : 'Try again in a few minutes.');
     return { raw: error.head, quote: false };
   }
 }
@@ -137,7 +139,7 @@ export async function wholeMessage(deps: Needs & Pick<Deps, 'events'>, id: strin
     if (there.ref !== remote.ref) return wholeMessage(deps, id, person);
     // Without its text there may still be a head that was not here before.
     if (remote.raw || remote.headers?.length) keep(() => file.put([{ remote, read }], { filling: true, text: true }));
-    if (!remote.raw) return { ...messageFor(deps, file.byRef(message.ref) ?? message, { person }), missing: inFull(new NoText(new Uint8Array())) };
+    if (!remote.raw) return { ...messageFor(deps, file.byRef(message.ref) ?? message, { person }), missing: inFull(new NoText(new Uint8Array(), remote.notNow)) };
   } else {
     const anew = async () => {
       const raw = await rawOf(deps, message), read = await readAnewApart(raw, options, view?.stopped !== undefined);
@@ -174,10 +176,19 @@ export function messageFor(deps: Pick<Deps, 'store'>, message: StoredMessage, mo
   };
 }
 
-/** Which of our operations this mail is: by the place that the provider named, by the mark in it, or by our Message-ID. The last two only in Sent, because our own mail can come back to us with them (send/ours.ts). */
-function sentByUs({ store }: Pick<Deps, 'store'>, message: StoredMessage, view: View | null): { outgoing: Outgoing | null; draftedBy: string | null } {
+/**
+ * Which of our operations this mail is: by the place that the provider named, by the mark in it, or by our Message-ID. The last two only in Sent, because our own mail can come back to us with them. Where folders hold the
+ * mail, one that lay in Sent once and was put away since has another place: it is known like everywhere else (send/ours.ts).
+ */
+function sentByUs(deps: Pick<Deps, 'store'>, message: StoredMessage, view: View | null): { outgoing: Outgoing | null; draftedBy: string | null } {
+  const { store } = deps, known = { mailbox: mailboxOf(message.id), ref: message.ref, operation: view?.operation ?? null, id: message.messageId };
   // One Message-ID belongs to one operation. It was written down with its < >.
-  const marks = message.remotePlace === 'sent' ? { operation: view?.operation ?? null, id: message.messageId } : { operation: null, id: null };
-  const outgoing = outgoingWhere(store, `mailbox = @mailbox AND (copy_ref = @ref OR id = @operation OR message_id IN (@id, '<' || @id || '>')) ORDER BY copy_ref IS @ref DESC, id IS @operation DESC, made_at DESC LIMIT 1`, { mailbox: mailboxOf(message.id), ref: message.ref, ...marks })[0] ?? null;
+  const marks = message.remotePlace === 'sent' ? known : { ...known, operation: null, id: null };
+  const outgoing = outgoingWhere(store, `mailbox = @mailbox AND (copy_ref = @ref OR id = @operation OR message_id IN (@id, '<' || @id || '>')) ORDER BY copy_ref IS @ref DESC, id IS @operation DESC, made_at DESC LIMIT 1`, marks)[0] ?? putAway(deps, message);
   return { outgoing, draftedBy: outgoing && ((store.db.prepare('SELECT written_by FROM drafts WHERE id = ?').pluck().get(outgoing.draft) as string | null | undefined) ?? null) };
+}
+function putAway(deps: Pick<Deps, 'store'>, { id, messageId, remotePlace }: StoredMessage): Outgoing | null {
+  if (messageId === null || remotePlace === 'sent' || remotePlace === 'inbox') return null;
+  const row = deps.store.db.prepare("SELECT * FROM outgoing WHERE mailbox = ? AND copy = 'filed' AND message_id IN (@id, '<' || @id || '>') ORDER BY made_at DESC LIMIT 1").get(mailboxOf(id), { id: messageId }) as OutgoingRow | undefined;
+  return row && copyInSent(deps, row)?.id === id ? outgoingWhere(deps.store, 'id = ?', row.id)[0] ?? null : null;
 }

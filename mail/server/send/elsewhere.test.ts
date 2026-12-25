@@ -1,0 +1,245 @@
+/** Somebody goes on with the copy of a draft in another mail program, or sends it from there: nothing goes twice, no words are lost, and what we say about it is true, also after a stop in the middle. */
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import type { Draft } from '../../shared/types.ts';
+import { until } from '../../test/help/server.ts';
+import { buildMail, messageIdFor, plainDraft } from '../content/build.ts';
+import { readMail } from '../content/read.ts';
+import { mime } from '../providers/fake/index.ts';
+import type { MailProvider } from '../providers/provider.ts';
+import { NOBODY_KNOWS, QUIET, SENT_ELSEWHERE } from './copies.ts';
+import { BY_WORD } from './look.ts';
+import { quiet, start, type It } from './test/start.ts';
+
+let it: It;
+beforeEach(() => { QUIET.ms = 40; });
+afterEach(async () => { QUIET.ms = 4000; await it.one.stop(); });
+const MINUTE = 60_000, HOUR = 60 * MINUTE, me = { name: 'Maya', email: 'maya@studio.example' }, words = (draft: { html: string }) => draft.html.replace(/<[^>]*>/g, '').trim();
+type Row = { ref: string | null; mark: string | null; wrote: string | null; name: string | null; revision: number };
+const copy = (draft: string) => it.one.store.db.prepare('SELECT * FROM draft_copies WHERE draft = ?').get(draft) as Row | undefined;
+const copied = async (given = {}): Promise<Draft> => { const draft = await it.draft(given); await until(() => copy(draft.id)?.mark, 'no copy was made'); return draft; };
+const later = () => ({ at: it.one.now() + 2 * HOUR });
+const text = () => [...it.box.drafts.values()].map((raw) => readMail(raw).text.trim()).sort();
+const check = () => it.one.deps.inside.emit('check', it.mailbox);
+const provider = (): MailProvider => it.one.deps.providers.of(it.mailbox);
+/** Another program writes the copy anew, under the name it has. `place`: where. Left out: where it lies. */
+const goesOn = (says: string, place?: string) => {
+  const [[ref, old]] = [...it.box.drafts] as [[string, Uint8Array]], raw = mime({ messageId: 'theirs@x.example', from: me, to: [it.ines], subject: 'Samples', text: says, at: Date.now(), headers: { 'X-Deft-Mail-Draft': readMail(old).draft! } });
+  if (place) it.box.drafts.delete(ref);
+  it.box.drafts.set(place ?? ref, raw);
+};
+const sendThere = () => { const [[ref, raw]] = [...it.box.drafts] as [[string, Uint8Array]]; it.box.drafts.delete(ref); return it.box.deliver({ raw, place: 'sent' }); };
+/** One method of the provider does something first, once, or for as long as `more` says. */
+const before = <K extends 'readDraft' | 'findSent' | 'dropDraft' | 'saveDraft'>(name: K, work: () => Promise<void> | void) => { const one = provider(), real = (one[name] as (...given: unknown[]) => Promise<unknown>).bind(one); let done = false; Object.assign(one, { [name]: async (...given: unknown[]) => { if (!done) { done = true; await work(); } return real(...given); } }); };
+const alone = async (): Promise<Draft> => until(async () => { const all = await it.drafts(); return all.length === 1 && all[0]; }, 'there is not one draft');
+
+describe.each(['folders', 'labels'] as const)('in a mailbox with %s', (style) => {
+  test('a stop between the look in Sent and the hold leaves the copy known, so the mail is held after it', async () => {
+    it = await start(style);
+    const draft = await copied(), { db } = it.one.store;
+    sendThere();
+    db.exec("CREATE TRIGGER stopped BEFORE UPDATE OF state ON outgoing WHEN new.state = 'on-hold' BEGIN SELECT raise(ABORT, 'the server stopped'); END");
+    const looked = it.box.calls.findSent ?? 0, out = (await it.send(draft, later())).body;
+    await until(() => (it.box.calls.findSent ?? 0) > looked, 'nobody looked');
+    await quiet();
+    expect(copy(draft.id)).toBeDefined();
+    db.exec('DROP TRIGGER stopped');
+    it.go(3 * HOUR);
+    expect(await it.state(out.id, 'on-hold')).toMatchObject({ hold: 'restored' });
+    expect(it.box.went).toEqual([]);
+  });
+
+  test('Send is pressed while Sent is looked at: the mail that waits by then is held back', async () => {
+    it = await start(style);
+    const draft = await copied();
+    sendThere();
+    let out = { id: '' };
+    before('findSent', async () => { out = (await it.send(draft, later())).body; });
+    check();
+    await until(() => out.id, 'Sent was not looked at');
+    await it.state(out.id, 'on-hold');
+    it.go(3 * HOUR);
+    await quiet();
+    expect(it.box.went).toEqual([]);
+  });
+
+  test('the mail is taken back while Sent is looked at: then the draft warns', async () => {
+    it = await start(style);
+    const draft = await copied();
+    sendThere();
+    before('findSent', async () => { const [out] = await it.all(); await it.takeBack(out.id); });
+    await it.send(draft, later());
+    await until(async () => (await it.drafts())[0]?.mayHaveGone === SENT_ELSEWHERE, 'the draft does not warn');
+    expect(it.box.went).toEqual([]);
+  });
+
+  test('what somebody wrote after the press is a draft of its own, and stays the copy of it under the old name: a further change and a send from there are found', async () => {
+    it = await start(style);
+    const first = await copied();
+    goesOn('Changed there.');
+    const out = (await it.send(first, later())).body, own = await alone();
+    expect([own.id === first.id, copy(own.id)]).toMatchObject([false, { name: first.id }]);
+    goesOn('And once more.', 'draft/of-the-other-program');
+    check();
+    await until(async () => words(await alone()) === 'And once more.', 'the second change was not found');
+    expect((await alone()).id).toBe(own.id);
+    sendThere();
+    check();
+    await until(async () => (await alone()).mayHaveGone === SENT_ELSEWHERE, 'it does not say that it was sent');
+    // The mail of the first draft is another one, and goes in its hour.
+    it.go(3 * HOUR);
+    await it.state(out.id, 'accepted');
+    expect(it.box.went).toHaveLength(1);
+  });
+
+  test('its copy has its own name as soon as ours is written there, and no old one is left behind', async () => {
+    it = await start(style);
+    const first = await copied();
+    goesOn('Changed there.');
+    await it.send(first, later());
+    const own = await alone();
+    await until(() => copy(own.id)?.ref);
+    await it.save(own, { html: '<p>And here.</p>' });
+    await until(() => copy(own.id)?.name === null && copy(own.id)?.mark, 'it still goes by the old name');
+    expect([text(), readMail([...it.box.drafts.values()][0]!).draft]).toEqual([['And here.'], own.id]);
+  });
+
+  test('our own mail in Sent has the name of the draft too. Nobody says that another program sent it', async () => {
+    it = await start(style);
+    const first = await copied(), out = (await it.send(first)).body;
+    goesOn('Changed after the press.');
+    it.go();
+    await it.state(out.id, 'accepted');
+    const own = await alone();
+    await until(() => copy(own.id)?.ref && it.box.mails('sent').length === 1);
+    it.box.drafts.clear();
+    check();
+    await until(() => copy(own.id)?.ref === null, 'nobody looked');
+    await quiet();
+    expect((await alone()).mayHaveGone).toBeNull();
+  });
+
+  test('what was read and not taken in is not ours: Send is pressed right after the copy was read', async () => {
+    it = await start(style);
+    const draft = await copied();
+    goesOn('Changed there.');
+    const one = provider(), real = one.readDraft!.bind(one);
+    let out: { id: string } | null = null;
+    one.readDraft = async (...given) => { const read = await real(...given); if (!out) { out = { id: '' }; out = (await it.send(draft, later())).body; } return read; };
+    check();
+    await until(() => out?.id);
+    expect(words(await alone())).toBe('Changed there.');
+    expect(text()).toEqual(['Changed there.']);
+  });
+
+  test('what can not be taken in stays there, whatever becomes of ours', async () => {
+    it = await start(style);
+    const draft = await copied(), long = 'Too long for a draft. '.repeat(100_000), there = () => [...it.box.drafts.values()].some((raw) => raw.length > long.length);
+    for (const place of [undefined, 'draft/of-the-other-program']) {
+      goesOn(long, place);
+      const read = it.box.calls.readDraft ?? 0;
+      it.go(HOUR);
+      await until(() => (it.box.calls.readDraft ?? 0) > read, 'nobody looked');
+      await quiet(300);
+    }
+    await it.maya.ask('dropDraft', { params: { id: draft.id } });
+    for (let round = 0; round < 3; round++) { it.go(HOUR); await quiet(150); }
+    expect(there()).toBe(true);
+  }, 30_000);
+
+  test('a copy that was never made is not called gone: the draft does not warn, and its mail goes in its hour', async () => {
+    it = await start(style);
+    it.box.behaviour.cannotSearchSent = true;
+    let tries = 0;
+    provider().saveDraft = async () => { tries++; throw new Error('Google has trouble'); };
+    const draft = await it.draft();
+    await until(() => tries);
+    it.go(MINUTE);
+    await until(() => tries > 1 && copy(draft.id)?.wrote, 'it was not tried again');
+    expect((await it.drafts())[0].mayHaveGone).toBeNull();
+    const out = (await it.send(draft, later())).body;
+    it.go(3 * HOUR);
+    await it.state(out.id, 'accepted');
+    // One that lay there is another matter.
+    Object.assign(provider(), { saveDraft: it.box.open().saveDraft });
+    const known = await copied({ subject: 'Second' });
+    it.box.drafts.clear();
+    check();
+    await until(async () => (await it.drafts()).find((one: Draft) => one.id === known.id)?.mayHaveGone === NOBODY_KNOWS, 'nobody says that it is gone');
+  });
+
+  test('a draft that moved to another mailbox after its copy was sent from there says so before anybody presses Send', async () => {
+    it = await start(style);
+    const other = it.one.connect('u_maya', 'maya@second.example', { style });
+    await it.one.live(other.id);
+    const draft = await copied();
+    sendThere();
+    expect((await it.save(draft, { mailbox: other.id, from: 'maya@second.example' })).status).toBe(200);
+    await until(async () => (await it.drafts())[0].mayHaveGone === SENT_ELSEWHERE, 'the draft does not warn');
+  });
+
+  test('a mail that goes from another mailbox is held back all the same, and has no place in Sent that lies in the first one', async () => {
+    it = await start(style);
+    const other = it.one.connect('u_maya', 'maya@second.example', { style });
+    await it.one.live(other.id);
+    const draft = await copied();
+    // Whoever looks after the copies hears nothing before the press.
+    before('findSent', () => { throw new Error('the line was cut'); });
+    sendThere();
+    const moved = (await it.save(draft, { mailbox: other.id, from: 'maya@second.example' })).body.draft, out = (await it.send(moved, later())).body;
+    it.one.clock.ahead += 3 * HOUR;
+    it.one.deps.inside.emit('outgoing', other.id);
+    const held = await it.state(out.id, 'on-hold');
+    expect([held.hold, held.copy, held.text, it.one.store.db.prepare('SELECT copy_ref FROM outgoing WHERE id = ?').pluck().get(out.id)]).toEqual(['restored', 'waiting', 'The copy of this in your Drafts was sent from another mail program.', null]);
+    expect([it.box.went, other.box.went]).toEqual([[], []]);
+  });
+
+  test('a mail whose copy can never be looked at does not wait for ever: after a day its draft is back, and says why', async () => {
+    it = await start(style);
+    const draft = await copied(), one = provider();
+    one.dropDraft = one.readDraft = async () => { throw new Error('the line was cut'); };
+    const out = (await it.send(draft, later())).body;
+    it.go(3 * HOUR);
+    expect(await it.state(out.id, 'queued')).toMatchObject({ people: [{ is: 'waiting' }] });
+    it.go(24 * HOUR);
+    expect(await it.state(out.id, 'refused')).toMatchObject({ text: 'Its copy in your Drafts could not be looked at for a whole day, so this did not go.', fix: expect.stringContaining('Look in Sent') });
+    expect([(await it.drafts())[0].mayHaveGone, it.box.went]).toEqual(['This may have gone out already. Look in Sent before you send it.', []]);
+  });
+
+  test('a mail that was pressed right before the server was away for hours is no mail of a moment ago: its copy is looked at first', async () => {
+    it = await start(style);
+    const draft = await copied(), out = (await it.send(draft)).body;
+    // Drafts can not be looked at for a while after the start. In that time it waits, however much it was in a hurry when it was pressed.
+    const open = it.box.open.bind(it.box), cut = async (): Promise<never> => { if (away) throw new Error('the line was cut'); return null as never; };
+    let away = true;
+    it.box.open = () => { const real = open(), { readDraft, dropDraft } = real; return Object.assign(real, { readDraft: async (...given: Parameters<NonNullable<typeof readDraft>>) => { await cut(); return readDraft!(...given); }, dropDraft: async (...given: Parameters<NonNullable<typeof dropDraft>>) => { await cut(); return dropDraft!(...given); } }); };
+    await it.one.restart(() => { it.one.clock.ahead += 5 * HOUR; sendThere(); });
+    const maya = await it.one.signIn('u_maya'), state = async () => (await maya.ask('outgoing')).body.outgoing.find((mail: { id: string }) => mail.id === out.id)?.state;
+    await until(async () => await state() === 'queued', 'it does not wait');
+    away = false;
+    it.go(MINUTE);
+    await until(async () => await state() === 'on-hold', 'it is not held');
+    expect(it.box.went).toEqual([]);
+  });
+});
+
+test('what we put into Sent on the word of the person is no proof, also when the provider files its copies itself', async () => {
+  it = await start('labels');
+  Object.assign(it.box.behaviour, { loseSendAnswer: true, noSentCopy: true });
+  const draft = await it.draft(), out = (await it.send(draft)).body, from = me.email;
+  it.go();
+  await it.state(out.id, 'unsure');
+  const put = async (operation: string, said: boolean) => {
+    const { copy: raw } = await buildMail({ draft: plainDraft(it.ines, 'Samples', 'The grey one.'), from: me, messageId: messageIdFor(operation, from), operation, draftId: draft.id, date: it.one.now() });
+    it.box.deliver({ raw: said ? Buffer.concat([Buffer.from(`${BY_WORD}: person\r\n`), raw]) : raw, place: 'sent', at: it.one.now() });
+  };
+  await put(out.id, true);
+  const looked = it.box.calls.findSent ?? 0;
+  it.go(11 * MINUTE);
+  await until(() => (it.box.calls.findSent ?? 0) > looked || it.box.calls.get, 'nobody looked');
+  await quiet(200);
+  expect((await it.out(out.id)).state).toBe('unsure');
+  it.box.removeElsewhere(it.box.mails('sent')[0]!.ref);
+  await put(out.id, false);
+  it.go(HOUR);
+  await it.state(out.id, 'accepted');
+});

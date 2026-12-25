@@ -5,7 +5,7 @@ import type { Change, ChangeResult, FrozenMail, MailProvider, Ref, RemoteMessage
 import { Api } from './api.ts';
 import { apply } from './apply.ts';
 import { changes } from './changes.ts';
-import { Drafts, findSent, isDraft, type Wanted } from './drafts.ts';
+import { Drafts, findSent, type Wanted } from './drafts.ts';
 import { Fill } from './fill.ts';
 import { Heads } from './heads.ts';
 import { drop, labels, make, rename, sendAs } from './labels.ts';
@@ -61,7 +61,6 @@ export class GmailProvider implements MailProvider {
     return got.messages;
   }
   async raw(ref: Ref, signal: AbortSignal): Promise<Uint8Array> {
-    if (isDraft(ref)) return this.#drafts.raw(ref, signal);
     if (!isId(ref)) throw new Gone();
     const raw = await bytes(this.#api, ref, signal);
     if (!raw) throw new Gone();
@@ -72,6 +71,7 @@ export class GmailProvider implements MailProvider {
   send(mail: FrozenMail, signal: AbortSignal): Promise<SendResult> { return send(this.#api, (stop) => sendAs(this.#api, stop), mail, signal); }
   findSent(what: Wanted, since: number, signal: AbortSignal) { return findSent(this.#api, this.#heads, what, since, signal); }
   saveDraft(before: Ref | null, mime: Uint8Array, signal: AbortSignal, threadRef: string | null = null): Promise<Ref> { return this.#drafts.save(before, mime, threadRef, signal); }
+  readDraft(ref: Ref, signal: AbortSignal) { return this.#drafts.read(ref, signal); }
   dropDraft(ref: Ref, signal: AbortSignal) { return this.#drafts.drop(ref, signal); }
   findDraft(draft: string, signal: AbortSignal, messageIds: string[] = []): Promise<Ref | null> { return this.#drafts.find(draft, messageIds, signal); }
 

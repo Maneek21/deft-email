@@ -51,6 +51,8 @@ export const getting = (id: string, format: 'raw' | 'metadata' | 'minimal', more
 
 /** What Google says is about this one mail, or about nothing: not that it is gone. */
 const isSick = (error: unknown) => error instanceof TooLong || (error instanceof No && error.status >= 400);
+/** Google is not well, or the line broke. Nothing of that is about the mail. */
+const isTrouble = (error: unknown) => error instanceof Broken || (error instanceof No && error.status >= 500);
 const isFinal = (error: unknown, signal: AbortSignal) => signal.aborted || error instanceof SignedOut || error instanceof SlowDown || !(isSick(error) || error instanceof Broken);
 export const notNow = (): NotNow => new NotNow('Google has trouble with this mail right now.', 'It is still there. Open it again in a few minutes.');
 /** Google gave neither the mail nor its head, and why. */
@@ -63,7 +65,8 @@ async function one(api: Api, id: string, rank: Rank, most: number, signal: Abort
     try {
       const mail = await api.ask<Mail>(getting(id, format, { most: format === 'raw' ? inJson(most) : 2 * MB }), rank, signal);
       if (isHidden(mail.labelIds ?? [])) return null;
-      if (format !== 'minimal') return remote(mail);
+      // Only its text does not come, and not because of the mail: then it can come in a while.
+      if (format !== 'minimal') return { ...remote(mail), ...(isTrouble(why) ? { notNow: { text: notNow().text, fix: notNow().fix } } : {}) };
     } catch (error) {
       if (isGone(error)) return null;
       if (isFinal(error, signal)) throw error;
@@ -88,12 +91,12 @@ export async function bytes(api: Api, id: string, signal: AbortSignal): Promise<
 
 /** So many mails are asked for to know whether Google answers about mail at all. All of them can not be sick. */
 const ASKED = 5;
-/** Whether Google answers about other mail right now: then what it does not say is about these ones. */
+/** Whether Google answers about other mail right now: then what it does not say is about these ones. It is asked for no less than their heads, because a mail without its head counts as unsaid (`one`). */
 export async function answers(api: Api, not: Iterable<string>, rank: Rank, signal: AbortSignal): Promise<boolean> {
   const these = new Set(not);
   try {
     const others = (await list(api, { maxResults: 100 }, rank, signal, 100)).filter((id) => !these.has(id)), some = others.filter((_, at) => at % Math.ceil(others.length / ASKED) === 0);
-    return (await api.many<Mail>(some.map((id) => getting(id, 'minimal')), rank, signal)).some((it) => !(it instanceof No) || isGone(it));
+    return (await api.many<Mail>(some.map((id) => getting(id, 'metadata')), rank, signal)).some((it) => !(it instanceof No) || isGone(it));
   } catch (error) { if (isFinal(error, signal)) throw error; return false; }
 }
 
@@ -133,17 +136,18 @@ export async function list(api: Api, query: Query, rank: Rank, signal: AbortSign
     pageToken = page.nextPageToken;
   }
 }
-type Told = { message: { id: string } };
-/** The ids in all the pages of the history since a point, for what happened to them. */
-async function since(api: Api, startHistoryId: string, historyTypes: string[], rank: Rank, signal: AbortSignal): Promise<{ deleted: Set<string>; labelled: Set<string> }> {
-  const deleted = new Set<string>(), labelled = new Set<string>();
+type Told = { message: { id: string }; labelIds?: string[] };
+/** The ids in all the pages of the history since a point, for what happened to them. `lost`: the labels that some mail had taken off. */
+async function since(api: Api, startHistoryId: string, historyTypes: string[], rank: Rank, signal: AbortSignal): Promise<{ deleted: Set<string>; labelled: Set<string>; lost: Set<string> }> {
+  const deleted = new Set<string>(), labelled = new Set<string>(), lost = new Set<string>();
   for (let pageToken: string | undefined; ;) {
     const page = await api.ask<{ history?: { messagesDeleted?: Told[]; labelsAdded?: Told[]; labelsRemoved?: Told[] }[]; nextPageToken?: string }>({ is: 'history', path: 'history', query: { startHistoryId, historyTypes, maxResults: 500, pageToken }, most: 16 * MB }, rank, signal);
     for (const it of page.history ?? []) {
       for (const { message } of it.messagesDeleted ?? []) deleted.add(message.id);
       for (const { message } of [...it.labelsAdded ?? [], ...it.labelsRemoved ?? []]) labelled.add(message.id);
+      for (const { labelIds = [] } of it.labelsRemoved ?? []) for (const label of labelIds) lost.add(label);
     }
-    if (!page.nextPageToken) return { deleted, labelled };
+    if (!page.nextPageToken) return { deleted, labelled, lost };
     pageToken = page.nextPageToken;
   }
 }
@@ -170,16 +174,21 @@ export async function everything(api: Api, rank: Rank, signal: AbortSignal): Pro
   return [...ids, ...[...found].filter((id) => !last.has(id))].filter((id) => !gone.has(id) && !not.has(id));
 }
 /**
- * How every mail stands, out of one list for each label: that costs a little for each five hundred, and not something for each mail. A mail that gets another label meanwhile can stand in two lists or in none of them:
+ * How every mail stands, out of one list for each label: that costs a little for each five hundred, and not something for each mail. When a mail loses a label between two pages of its list, or is deleted, all behind it move up,
+ * and one that nobody touched can fall between the two. So that list is made again, and a mail that nobody touched has a label when any of its lists has it. One that was touched itself can stand in two lists or in none:
  * the history names it, and it is asked how it stands now. Null: it was deleted meanwhile.
  */
 export async function states(api: Api, rank: Rank, signal: AbortSignal): Promise<Map<string, string[] | null>> {
-  const began = await pointNow(api, rank, signal), { labels = [] } = await api.ask<{ labels?: { id: string }[] }>({ is: 'labels', path: 'labels' }, rank, signal), all = new Map<string, string[] | null>();
-  for (const { id: label } of labels) {
-    if (!isOwn(label) && !['INBOX', 'SENT', 'SPAM', 'TRASH', 'UNREAD', 'STARRED'].includes(label)) continue;
-    for (const id of await list(api, { labelIds: label }, rank, signal)) { const there = all.get(id); if (there) there.push(label); else all.set(id, [label]); }
+  const first = await pointNow(api, rank, signal), { labels = [] } = await api.ask<{ labels?: { id: string }[] }>({ is: 'labels', path: 'labels' }, rank, signal), all = new Map<string, string[] | null>();
+  const counts = labels.map(({ id }) => id).filter((label) => isOwn(label) || ['INBOX', 'SENT', 'SPAM', 'TRASH', 'UNREAD', 'STARRED'].includes(label)), lists = new Map(counts.map((label) => [label, new Set<string>()]));
+  for (let round = 0, due = counts; due.length && round < 4; round++) {
+    const began = round ? await pointNow(api, rank, signal) : first;
+    for (const label of due) for (const id of await list(api, { labelIds: label }, rank, signal)) lists.get(label)!.add(id);
+    const { deleted, lost } = await since(api, began, ['labelRemoved', 'messageDeleted'], rank, signal);
+    due = deleted.size ? counts : counts.filter((label) => lost.has(label));
   }
-  const { deleted, labelled } = await since(api, began, ['labelAdded', 'labelRemoved', 'messageDeleted'], rank, signal), again = [...labelled].filter((id) => !deleted.has(id));
+  for (const [label, ids] of lists) for (const id of ids) { const there = all.get(id); if (there) there.push(label); else all.set(id, [label]); }
+  const { deleted, labelled } = await since(api, first, ['labelAdded', 'labelRemoved', 'messageDeleted'], rank, signal), again = [...labelled].filter((id) => !deleted.has(id));
   // What Google says nothing about now stays as the lists have it. It is told once more with the changes, whose point is older than all of this.
   (await api.many<Mail>(again.map((id) => getting(id, 'minimal')), rank, signal)).forEach((it, i) => { if (!(it instanceof No)) all.set(again[i]!, it.labelIds ?? []); else if (isGone(it)) all.set(again[i]!, null); });
   for (const id of deleted) all.set(id, null);

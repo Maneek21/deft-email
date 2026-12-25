@@ -20,6 +20,8 @@ export type RemoteMessage = {
    * Null with empty `headers` means that only the marks are known: the place, the labels, unread, starred.
    */
   raw: Uint8Array | null; headers: Uint8Array | null; size: number;
+  /** Beside `raw: null`: the provider has the text and has trouble with it right now, so asking again can help. In words for whoever wants to read it. Left out: it does not hand the text over. */
+  notNow?: { text: string; fix: string };
 };
 export type RemoteChange =
   | { is: 'new'; message: RemoteMessage }
@@ -108,11 +110,19 @@ export interface MailProvider {
   readonly filesSent: boolean;
   /** Puts the copy in Sent. Safe to call again: it looks first. */
   fileCopy?(mail: FrozenMail, signal: AbortSignal): Promise<Ref>;
-  /** Looks in Sent for a send of ours. `absent` never proves that nothing went out. */
-  findSent(what: { operation: string; messageId: string } | { draft: string }, since: number, signal: AbortSignal): Promise<{ is: 'found'; ref: Ref } | { is: 'absent' } | { is: 'cannot-tell' }>;
-  /** Keeps a copy of a draft in the provider's own Drafts. Returns its new place. `before` is written over only when it is still the one we wrote or read last. `threadRef`: the conversation it answers, for a provider that has them. */
+  /**
+   * Looks in Sent for a send of ours. `absent` never proves that nothing went out, and it is only said when the provider showed all that could be the one.
+   * `elsewhere`: only a mail that another program sent out of the copy in Drafts. That one has the name of the draft, and no mark of an operation.
+   */
+  findSent(what: { operation: string; messageId: string } | { draft: string; elsewhere?: true }, since: number, signal: AbortSignal): Promise<{ is: 'found'; ref: Ref } | { is: 'absent' } | { is: 'cannot-tell' }>;
+  /**
+   * Keeps a copy of a draft in the provider's own Drafts. Returns its place. A place of a draft names one version: when somebody goes on with it, that one has another place, also where the provider keeps it under the same name.
+   * `before` is written over only while exactly this version lies there. Everything else stays, and ours is put beside it. So whoever names a place has all that is in it. `threadRef`: the conversation it answers, for a provider that has them.
+   */
   saveDraft?(before: Ref | null, mime: Uint8Array, signal: AbortSignal, threadRef?: string | null): Promise<Ref>;
-  /** Takes the copy away when it is still the one we wrote or read last. `changed`: somebody went on with it since, and it stays. `gone`: nothing is at this place any more. */
+  /** The draft that lies at this place now, with the place of the version that was read: another one than `ref` when somebody went on with it. Null: there is none any more. Provided with `saveDraft`. */
+  readDraft?(ref: Ref, signal: AbortSignal): Promise<{ ref: Ref; raw: Uint8Array } | null>;
+  /** Takes exactly this version away. `changed`: somebody went on with it, whether that was read here or not, and it stays. `gone`: nothing is at this place any more. */
   dropDraft?(ref: Ref, signal: AbortSignal): Promise<'dropped' | 'changed' | 'gone'>;
   /**
    * Looks in the provider's Drafts for the newest mail with our header for this draft. A draft that was edited in another program lies at another place than the one we know.

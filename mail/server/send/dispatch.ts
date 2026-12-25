@@ -9,19 +9,21 @@ import { SignedOut, SlowDown, type FrozenMail, type MailProvider, type SendResul
 import { readKept, sweepFiles } from '../store/files.ts';
 import { wayOf } from '../mailboxes/way.ts';
 import { showAnswer } from './answers.ts';
-import { clearToSend, holdBack } from './copies.ts';
+import { clearToSend } from './copies.ts';
 import { bringBack, tellDraft } from './drafts.ts';
 import { BY_WORD, startLooking } from './look.ts';
 import { copyInSent } from './ours.ts';
-import { outgoingRow, peopleOf, QUIETLY, tellOutgoing, UNDO, type OutgoingRow } from './outgoing.ts';
+import { MAY_HAVE_GONE, outgoingRow, peopleOf, QUIETLY, tellOutgoing, UNDO, type OutgoingRow } from './outgoing.ts';
 
 const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 /** A mail that could not leave is tried again by itself for this long. Then it is a draft again. */
 const PATIENCE = DAY;
 /** After so many tries the page says that the copy for Sent is missing. It is tried on, less and less often. */
 const COPIES = 10;
-/** So long a mail that has just been sent waits for the copy of its draft to be taken away. */
-const QUICK = 10 * SECOND;
+/** So long a mail that has just been sent waits for the copy of its draft to be taken away. It counts as that for a minute after its time: then nobody has had the copy for longer than it takes to press Send. */
+const QUICK = 10 * SECOND, JUST = MINUTE;
+/** Said while the copy can not be looked at. */
+const COPY_WAITS = 'Its copy in your Drafts can not be looked at, so this waits.';
 /** From this size on a no to a mail is most likely one to its size. */
 const LARGE = 5 * 1024 * 1024;
 /** When the server stops, a mail that is leaving gets this long to hear its answer. Cut off at once, nobody would know what became of it. */
@@ -121,6 +123,8 @@ async function dispatch(deps: Deps, row: OutgoingRow, signal: AbortSignal, pause
   const { sendAs, cannotSend } = store.mailbox(row.mailbox)!;
   if (!sendAs.some((one) => one.email.toLowerCase() === row.sender.toLowerCase())) return refuse(deps, row.id, `You can not send as ${row.sender} from this mailbox any more.`, 'Choose another address to send from.', WAITS);
   if (now() - row.goes_at > PATIENCE) {
+    // Nobody could say whether its copy was sent from there. So the draft warns.
+    if (row.state === 'queued' && row.text === COPY_WAITS) return refuse(deps, row.id, 'Its copy in your Drafts could not be looked at for a whole day, so this did not go.', 'Look in Sent whether it was sent from another mail program. If it was not, send it again.', ['queued'], () => { db.prepare('UPDATE drafts SET may_have_gone = ? WHERE id = ?').run(MAY_HAVE_GONE, row.draft); });
     if (row.state === 'queued') return refuse(deps, row.id, row.text ?? 'It could not be sent for a whole day.', 'Try again, or send it from another mailbox.', ['queued']);
     // Nobody was here to send it when it was time. So long after that the person looks at it first.
     db.prepare("UPDATE outgoing SET state = 'on-hold', hold = 'late', text = 'The server was not running when this should have gone out.', fix = 'Look at it again, then send it.' WHERE id = ? AND closed_at IS NULL AND state IN ('held', 'scheduled')").run(row.id);
@@ -162,20 +166,18 @@ async function dispatch(deps: Deps, row: OutgoingRow, signal: AbortSignal, pause
 
 /**
  * A copy of the draft may still lie in Drafts, and somebody may have sent it from there. So it is taken away before the mail goes, or it is known what became of it. When that can not be asked, a mail that has waited waits on.
- * One that was sent a moment ago goes: in these seconds the copy may lie there.
+ * One that was sent a moment ago goes: in these seconds the copy may lie there. After a day nothing goes any more, so nothing has to be looked at, and the steps after this one say so to the person.
  */
 async function cleared(deps: Deps, row: OutgoingRow, signal: AbortSignal, wait: (ms: number, text: string, fix: string) => void): Promise<boolean> {
-  if (!deps.store.db.prepare('SELECT 1 FROM draft_copies WHERE draft = ?').get(row.draft)) return true;
-  const just = row.state === 'held', stop = AbortSignal.any([signal, ...(just ? [AbortSignal.timeout(QUICK)] : [])]);
+  const late = deps.store.now() - row.goes_at;
+  if (late > PATIENCE || !deps.store.db.prepare('SELECT 1 FROM draft_copies WHERE draft = ?').get(row.draft)) return true;
+  const just = row.state === 'held' && late < JUST, stop = AbortSignal.any([signal, ...(just ? [AbortSignal.timeout(QUICK)] : [])]);
   try {
-    const why = await Promise.race([clearToSend(deps, row.draft, stop), new Promise<never>((_, fail) => { stop.addEventListener('abort', () => fail(stop.reason as Error), { once: true }); })]);
-    if (why === null) return true;
-    holdBack(deps, row.draft, why);
-    return false;
+    return await Promise.race([clearToSend(deps, row.draft, stop), new Promise<never>((_, fail) => { stop.addEventListener('abort', () => fail(stop.reason as Error), { once: true }); })]);
   } catch (error) {
     // What is wrong with the person or the sign-in is said by the steps after this one.
     if (just || error instanceof Refusal || error instanceof DeftAway || error instanceof SignedOut) return true;
-    wait(error instanceof SlowDown ? error.waitMs : MINUTE / 2, 'Its copy in your Drafts can not be looked at, so this waits.', 'It goes out by itself when your mail provider answers.');
+    wait(error instanceof SlowDown ? error.waitMs : MINUTE / 2, COPY_WAITS, 'It goes out by itself when your mail provider answers.');
     return false;
   }
 }

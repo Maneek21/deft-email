@@ -124,7 +124,8 @@ export function moveOver(deps: Pick<Deps, 'store'>, mailbox: string, { kind, poi
   // Where our sent mail lies. One nobody has a name for is known by its marks.
   for (const { id, copy_ref } of db.prepare('SELECT id, copy_ref FROM outgoing WHERE mailbox = ? AND copy_ref IS NOT NULL').all(mailbox) as { id: string; copy_ref: Ref }[]) db.prepare('UPDATE outgoing SET copy_ref = ? WHERE id = ?').run(refs.get(copy_ref) ?? null, id);
   // The copies of drafts have another place there. Whoever looks after them finds it, or makes them anew (send/copies.ts).
-  db.prepare('UPDATE draft_copies SET ref = NULL, seek = 1 WHERE mailbox = ? AND (ref IS NOT NULL OR wrote IS NOT NULL)').run(mailbox);
+  // One that was only begun has no place to lose, and is looked for all the same.
+  db.prepare('UPDATE draft_copies SET ref = NULL, seek = 1 WHERE mailbox = ? AND ref IS NOT NULL').run(mailbox);
   // What the provider said nothing about waits under its new name. One without a name is found by the comparison.
   for (const one of file.db.prepare('SELECT ref FROM core_later').pluck().all() as Ref[]) { const to = refs.get(one); if (to) file.db.prepare('UPDATE OR REPLACE core_later SET ref = ? WHERE ref = ?').run(to, one); else file.db.prepare('DELETE FROM core_later WHERE ref = ?').run(one); }
   file.db.prepare('DELETE FROM core_left').run();

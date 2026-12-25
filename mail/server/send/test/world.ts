@@ -50,15 +50,15 @@ export async function world(chance: ReturnType<typeof dice>, now: () => number, 
     changes: (state: string | null) => { const from = state === null ? mails.length : Number(state), some = mails.slice(from, from + 50); return { changes: some.map((message) => ({ is: 'new', message })), state: String(from + some.length), more: mails.length > from + 50, lost: false }; },
     all: () => mails.slice(-50).map(({ ref, place, labels, unread, starred }) => ({ ref, place, labels, unread, starred })),
     get: (refs: string[]) => mails.filter((one) => refs.includes(one.ref)),
-    raw: (ref: string) => drafts.get(ref) ?? mails.find((one) => one.ref === ref)?.raw ?? gone(),
+    raw: (ref: string) => mails.find((one) => one.ref === ref)?.raw ?? gone(),
     apply: (refs: string[]) => refs.map((ref) => ({ ref, newRef: null, ok: true, text: null })),
     fileCopy: ({ operation, copy }: { operation: string; copy: Uint8Array }) => { const there = sent.get(operation)?.[0]; return there === undefined ? file(copy) : mails[there]!.ref; },
-    findSent: (what: { operation: string } | { draft: string }) => {
-      const at = 'operation' in what ? sent.get(what.operation)?.[0] : mails.findIndex((one) => head(one.raw!, 'x-deft-mail-draft') === what.draft);
+    findSent: (what: { operation: string } | { draft: string; elsewhere?: true }) => {
+      const at = 'operation' in what ? sent.get(what.operation)?.[0] : mails.findIndex((one) => head(one.raw!, 'x-deft-mail-draft') === what.draft && !(what.elsewhere && head(one.raw!, OPERATION_HEADER)));
       return at === undefined || at < 0 ? { is: 'absent' } : { is: 'found', ref: mails[at]!.ref };
     },
     saveDraft: (before: string | null, bytes: Uint8Array) => { if (before) drafts.delete(before); const ref = `draft/${++count}`; drafts.set(ref, bytes); return ref; },
-    dropDraft: (ref: string) => { drafts.delete(ref); },
+    readDraft: (ref: string) => { const raw = drafts.get(ref); return raw ? { ref, raw } : null; }, dropDraft: (ref: string) => (drafts.delete(ref) ? 'dropped' : 'gone'),
   };
   const line: Server = createServer((request, response) => {
     const parts: Buffer[] = [];

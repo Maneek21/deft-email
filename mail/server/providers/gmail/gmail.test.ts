@@ -155,6 +155,16 @@ describe('filling', () => {
     for await (const some of one.provider.all(never)) all.push(...some.map(({ ref }) => ref));
     expect(all.sort()).toEqual(one.box.mails().map((mail) => mail.ref).sort());
   });
+  it.each([['taken out of the inbox', (id: string) => { one.box.elsewhere(id, { place: 'archive' }); }], ['deleted', (id: string) => { one.box.removeElsewhere(id); }]])('a mail that nobody touched keeps its place and its marks when one before it is %s between two pages of a list', async (_, change) => {
+    for (let i = 0; i < 1100; i++) one.box.deliver({ messageId: `m${i}`, at: Date.now() - i * MINUTE, starred: true });
+    const first = one.box.mails().slice(0, 30).map((mail) => mail.ref), all: { ref: string; place: string; unread: boolean; starred: boolean }[] = [];
+    // Everything behind it moves up while the second page of the inbox is asked for, and once more while it is listed again.
+    let times = 0;
+    one.google.behaviour.meanwhile = (name, query) => { if (name === 'messages.list' && query.getAll('labelIds')[0] === 'INBOX' && query.get('pageToken') === '500' && times++ < 2) for (const id of first.splice(0, 15)) change(id); };
+    for await (const some of one.provider.all(never)) all.push(...some);
+    const truth = one.box.mails();
+    expect([times > 2, all.filter((it) => { const mail = truth.find((other) => other.ref === it.ref); return mail && (mail.place !== it.place || mail.unread !== it.unread || mail.starred !== it.starred); })]).toEqual([true, []]);
+  });
   it('says how a mail stands also when its labels change while the lists are made', async () => {
     const [work, plans] = ['Work', 'Plans'].map((name) => one.box.makeLabel(name)) as [string, string], ids = Array.from({ length: 8 }, (_, i) => one.box.deliver({ messageId: `m${i}`, place: 'archive', unread: false, labels: [i % 2 ? work : plans] }));
     // One goes from a list that is still to come into one that was read, and one the other way.
@@ -189,6 +199,19 @@ describe('a mail that Google says nothing about', () => {
     one.google.behaviour.sick.clear();
     expect(await one.provider.get([sick[0]!], never)).toEqual([]);
     await expect(one.provider.raw(sick[0]!, never)).rejects.toMatchObject({ code: 'gone' });
+  });
+  it('when only the texts and the heads of all mail are away, that is Google too, and no mail is put aside for it', async () => {
+    for (let i = 0; i < 12; i++) one.google.behaviour.sick.set(one.box.deliver(), 'all');
+    await expect(one.provider.page(null, 4, never)).rejects.toMatchObject({ code: 'google-away' });
+    await expect(one.provider.get(one.box.mails().slice(0, 3).map((mail) => mail.ref), never, new Set())).rejects.toMatchObject({ code: 'google-away' });
+  });
+  it('its head can come without its text: then it is said that this passes, and a mail that is too large says nothing of the kind', async () => {
+    const [sick, well] = [one.box.deliver(), one.box.deliver()];
+    one.google.behaviour.sick.set(sick, 'raw');
+    expect((await one.provider.get([sick], never))[0]).toMatchObject({ raw: null, headers: expect.any(Uint8Array), notNow: { text: 'Google has trouble with this mail right now.', fix: 'It is still there. Open it again in a few minutes.' } });
+    expect((await one.provider.get([well], never))[0]).not.toHaveProperty('notNow');
+    const large = one.box.deliver({ raw: new TextEncoder().encode(`Subject: Large\r\n\r\n${'x'.repeat(14 * 1024 * 1024)}`) }), some = await one.provider.get([large, well], never);
+    expect([some[0]!.raw, 'notNow' in some[0]!]).toEqual([null, false]);
   });
   it('when it says nothing about any mail, nobody gets any further: not what is new, not what fills', async () => {
     for (let i = 0; i < 12; i++) one.box.deliver({ at: Date.now() - (i + 5) * MINUTE });
@@ -426,6 +449,24 @@ describe('our own mail in Sent', () => {
     // What was looked at once is not asked for again.
     expect(await spent(() => one.provider.findSent({ draft: 'another' }, since, never))).toBeLessThan(10);
   });
+  it('one that another program sent out of the copy in Drafts is told from our own, which has the same name', async () => {
+    const since = Date.now() - MINUTE, mail = frozen(one, [GOOD]), { ref } = await one.provider.send(mail, never) as { ref: string }, { draft } = mail;
+    expect([await one.provider.findSent({ draft }, since, never), await one.provider.findSent({ draft, elsewhere: true }, since, never)]).toEqual([{ is: 'found', ref }, { is: 'absent' }]);
+    const theirs = one.box.deliver({ place: 'sent', at: since + 1, headers: { 'X-Deft-Mail-Draft': draft } });
+    expect(await one.provider.findSent({ draft, elsewhere: true }, since, never)).toEqual({ is: 'found', ref: theirs });
+  });
+  it('is found beside a mail that Google says nothing about. When it is not, nobody can tell', async () => {
+    const mail = frozen(one, [GOOD]), since = Date.now() - MINUTE;
+    for (let i = 0; i < 30; i++) one.box.deliver({ place: 'sent', messageId: `other${i}` });
+    one.google.behaviour.sick.set(one.box.deliver({ place: 'sent', messageId: 'sick' }), 'all');
+    expect(await one.provider.findSent(mail, since, never)).toEqual({ is: 'cannot-tell' });
+    const { ref } = await one.provider.send(mail, never) as { ref: string };
+    for (const what of [mail, { draft: mail.draft }]) expect(await one.provider.findSent(what, since, never)).toEqual({ is: 'found', ref });
+    // When it says nothing about any mail, that is no answer.
+    one.google.behaviour.mailsAway = true;
+    one.box.deliver({ place: 'sent' });
+    await expect(one.provider.findSent({ draft: 'another' }, since, never)).rejects.toMatchObject({ code: 'google-away' });
+  });
   it('says that it can not tell when there is too much to look through', async () => {
     one.google.behaviour.counts = false;
     for (let i = 0; i < 205; i++) one.box.deliver({ place: 'sent' });
@@ -436,34 +477,35 @@ describe('our own mail in Sent', () => {
 describe('drafts', () => {
   const write = (subject: string, draft = 'd-1') => new TextEncoder().encode(`Message-ID: <${draft}@studio.example>\r\nSubject: ${subject}\r\nX-Deft-Mail-Draft: ${draft}\r\n\r\nHello`), subject = (raw: Uint8Array) => headers(raw).get('subject');
   const there = () => [...one.box.drafts.values()].map((id) => subject(one.box.find(id)!.raw)).sort();
+  const read = async (ref: string) => { const now = await one.provider.readDraft(ref, never); return [now?.ref, now && subject(now.raw)]; };
   it('stay one draft at Google, however often they are saved', async () => {
     let ref: string | null = null;
     for (const name of ['one', 'two', 'three']) ref = await one.provider.saveDraft(ref, write(name), never);
     expect(there()).toEqual(['three']);
-    expect(subject(await one.provider.raw(ref!, never))).toBe('three');
+    expect(await read(ref!)).toEqual([ref, 'three']);
     expect(await one.provider.findDraft('d-1', never)).toBe(ref);
     expect(await one.provider.findDraft('d-2', never)).toBeNull();
-    await one.provider.dropDraft(ref!, never);
-    await one.provider.dropDraft(ref!, never);
+    expect([await one.provider.dropDraft(ref!, never), await one.provider.dropDraft(ref!, never)]).toEqual(['dropped', 'gone']);
     expect(there()).toEqual([]);
-    await expect(one.provider.raw(ref!, never)).rejects.toMatchObject({ code: 'gone' });
+    expect(await one.provider.readDraft(ref!, never)).toBeNull();
     // It was deleted there: the next save makes a new one.
     await one.provider.saveDraft(ref, write('four'), never);
     expect(there()).toEqual(['four']);
   });
-  it('one that was changed in Gmail is found as changed, and written over only by somebody who has read it', async () => {
+  it('one that was changed in Gmail is found as changed, and written over only by somebody who names that version', async () => {
     const ref = await one.provider.saveDraft(null, write('mine'), never), [draft] = [...one.box.drafts.keys()];
     one.box.editDraft(draft!, (text) => text.replace('Subject: mine', 'Subject: theirs'));
-    // Nobody here has seen it: both stay.
-    const beside = await one.more().saveDraft(ref, write('mine too'), never);
+    // Whoever names the one before has not seen it, also when it was read here since: both stay.
+    const [now, words] = await read(ref);
+    expect([now === ref, words]).toEqual([false, 'theirs']);
+    const beside = await one.provider.saveDraft(ref, write('mine too'), never);
     expect(there()).toEqual(['mine too', 'theirs']);
     await one.provider.dropDraft(beside, never);
-    expect(subject(await one.provider.raw(ref, never))).toBe('theirs');
-    await one.provider.saveDraft(ref, write('both'), never);
+    const both = await one.provider.saveDraft(now!, write('both'), never);
     expect(there()).toEqual(['both']);
     // Gmail has left our mark out. Then it is the person's own, and is not deleted.
     one.box.editDraft(draft!, (text) => text.replace(/X-Deft-Mail-Draft: .*\r\n/, ''));
-    await one.provider.dropDraft(ref, never);
+    await one.provider.dropDraft(both, never);
     expect(there()).toEqual(['both']);
   });
   it('are not made twice when the answer was lost', async () => {
@@ -499,18 +541,31 @@ describe('drafts', () => {
     await save(null, decimal('19b0000000fff000'));
     expect(one.box.drafts.size).toBe(1);
   });
-  it('is taken away only when it is still the one we wrote or read last', async () => {
+  it('is taken away only when it is the version that is named, also after another one was read', async () => {
     const ref = await one.provider.saveDraft(null, write('mine'), never), [draft] = [...one.box.drafts.keys()];
     one.box.editDraft(draft!, (text) => text.replace('mine', 'theirs'));
-    expect(await one.provider.dropDraft(ref, never)).toBe('changed');
-    expect(there()).toEqual(['theirs']);
-    await one.provider.raw(ref, never);
-    expect(await one.provider.dropDraft(ref, never)).toBe('dropped');
-    expect(await one.provider.dropDraft(ref, never)).toBe('gone');
+    const [now] = await read(ref);
+    expect([await one.provider.dropDraft(ref, never), there()]).toEqual(['changed', ['theirs']]);
+    expect([await one.provider.dropDraft(now!, never), await one.provider.dropDraft(now!, never)]).toEqual(['dropped', 'gone']);
+  });
+  it.each(['after', 'middle'] as const)('is taken away also when the first answer to that is lost (%s): the second one says that nothing is there, and nobody calls it gone', async (how) => {
+    const ref = await one.provider.saveDraft(null, write('mine'), never);
+    one.google.behaviour.cut.push({ how, on: /^DELETE / });
+    expect([await one.provider.dropDraft(ref, never), there()]).toEqual(['dropped', []]);
+  });
+  it('is found beside others that Google says nothing about. When it is the one itself, nobody says that there is none', async () => {
+    const ref = await one.provider.saveDraft(null, write('mine', 'd-1'), never), sick = one.box.drafts.get(one.box.newDraft(write('sick', 'd-2'), Date.now()))!;
+    one.google.behaviour.sick.set(sick, 'all');
+    expect([await one.more().findDraft('d-1', never, []), await one.more().findDraft('d-3', never, ['<d-3@studio.example>'])]).toEqual([ref, null]);
+    await expect(one.more().findDraft('d-2', never, ['<d-2@studio.example>'])).rejects.toBeInstanceOf(NotNow);
+    // Google says nothing about any mail: that is no answer about one of them.
+    one.box.newDraft(write('new', 'd-4'), Date.now());
+    one.google.behaviour.mailsAway = true;
+    await expect(one.provider.findDraft('d-4', never, [])).rejects.toMatchObject({ code: 'google-away' });
   });
   it('the newest of two is found', async () => {
     one.box.newDraft(write('new'), Date.now()); one.box.newDraft(write('old'), Date.now() - DAY);
-    expect(subject(await one.provider.raw((await one.provider.findDraft('d-1', never))!, never))).toBe('new');
+    expect((await read((await one.provider.findDraft('d-1', never))!))[1]).toBe('new');
   });
 });
 

@@ -19,7 +19,7 @@ export type FakeOptions = {
   email: string; name?: string; sendAs?: Address[]; labels?: { ref: string; name: string; color: string | null }[];
   /**
    * `labels`: like Gmail. A mail keeps its ref when it moves, has a thread id, and the provider files the Sent copy.
-   * `folders`: like IMAP. A mail gets a new ref when it moves, threads have no id, and we file the Sent copy.
+   * `folders`: like IMAP. A mail gets a new ref when it moves, threads have no id, and we file the Sent copy. A draft takes the place of the one before only when both have the same name in their head.
    */
   style?: 'labels' | 'folders';
   /** Its clock, for what comes in without a time. */
@@ -42,6 +42,7 @@ export function mime(mail: FakeMail & { to: Address[]; from: Address; at: number
     : `Content-Type: multipart/alternative; boundary="made-up"\r\n\r\n--made-up\r\n${part('text/plain', text)}--made-up\r\n${part('text/html', mail.html)}--made-up--\r\n`;
   return new TextEncoder().encode(`${headers.filter(([, value]) => value).map(([name, value]) => `${name}: ${value}\r\n`).join('')}${body}`);
 }
+const DRAFT = 'X-Deft-Mail-Draft';
 const headOf = (raw: Uint8Array) => Buffer.from(raw).toString('latin1').split(/\r?\n\r?\n/, 1)[0]!.replace(/\r?\n[ \t]+/g, ' ');
 const header = (raw: Uint8Array, name: string) => new RegExp(`^${name}:[ \\t]*(.*)$`, 'im').exec(headOf(raw))?.[1]?.trim() ?? null;
 
@@ -50,8 +51,8 @@ export class FakeMailbox {
   /** Every mail that truly left, with the people it reached. What a test counts to see that nothing goes twice. */
   readonly went: { operation: string; draft: string; messageId: string; to: string[]; wire: Uint8Array }[] = [];
   readonly drafts = new Map<Ref, Uint8Array>();
-  /** What we wrote or read there last. Whatever else lies there is from somebody else. */
-  readonly #known = new Map<Ref, Uint8Array>();
+  /** The versions of each draft that were seen, as at Gmail: a draft that was changed where it lies has another ref, with a number behind its place. */
+  readonly #versions = new Map<Ref, { raw: Uint8Array; number: number }>();
   /** How often each method was called. */
   readonly calls: Record<string, number> = {};
   /** How it misbehaves. Every one can be changed at any time. */
@@ -203,10 +204,7 @@ export class FakeMailbox {
         for (let at = 0; at < all.length; at += 100) yield all.slice(at, at + 100).map(({ ref, place, labels, unread, starred }) => ({ ref, place, labels, unread, starred }));
       },
       get: (refs, signal) => call('get', signal, () => refs.map((ref) => this.#find(ref)).filter((one) => one !== undefined).map((one) => this.#remote(one))),
-      // The copy of a draft is given back like any other mail, as IMAP does.
       raw: (ref, signal) => call('raw', signal, () => {
-        const one = this.drafts.get(ref);
-        if (one) { this.#known.set(ref, one); return one; }
         const { raw } = this.#remote(this.#must(ref));
         if (!raw) throw Object.assign(new Error('this mail is not given'), { code: 'gone' });
         return raw;
@@ -234,12 +232,13 @@ export class FakeMailbox {
       } : {}),
       findSent: (what, since, signal) => call('findSent', signal, () => {
         if (behaviour.cannotSearchSent) return { is: 'cannot-tell' };
-        const found = inSent((raw) => ('draft' in what ? header(raw, 'X-Deft-Mail-Draft') === what.draft : header(raw, 'X-Deft-Mail-Operation') === what.operation || header(raw, 'Message-ID')?.replace(/[<>]/g, '') === what.messageId.replace(/[<>]/g, '')), since);
+        const found = inSent((raw) => ('draft' in what ? header(raw, DRAFT) === what.draft && !(what.elsewhere && header(raw, 'X-Deft-Mail-Operation')) : header(raw, 'X-Deft-Mail-Operation') === what.operation || header(raw, 'Message-ID')?.replace(/[<>]/g, '') === what.messageId.replace(/[<>]/g, '')), since);
         return found ? { is: 'found', ref: found.ref } : { is: 'absent' };
       }),
-      saveDraft: (before, bytes, signal) => call('saveDraft', signal, () => { if (before) this.drafts.delete(before); const ref = `draft/${this.#next++}`; this.drafts.set(ref, bytes); this.#known.set(ref, bytes); return ref; }),
-      findDraft: (draft, signal) => call('findDraft', signal, () => [...this.drafts].findLast(([, raw]) => header(raw, 'X-Deft-Mail-Draft') === draft)?.[0] ?? null),
-      dropDraft: (ref, signal) => call('dropDraft', signal, () => { if (this.drafts.has(ref) && this.drafts.get(ref) !== this.#known.get(ref)) return 'changed'; return this.drafts.delete(ref) ? 'dropped' : 'gone'; }),
+      saveDraft: (before, bytes, signal) => call('saveDraft', signal, () => { const old = before && this.#draftAt(before) === before ? this.drafts.get(placeOf(before))! : null; if (old && (!folders || header(old, DRAFT) === header(bytes, DRAFT))) this.drafts.delete(placeOf(before!)); const place = `draft/${this.#next++}`; this.drafts.set(place, bytes); return this.#draftAt(place)!; }),
+      readDraft: (ref, signal) => call('readDraft', signal, () => { const now = this.#draftAt(ref); return now === null ? null : { ref: now, raw: this.drafts.get(placeOf(ref))! }; }),
+      findDraft: (draft, signal) => call('findDraft', signal, () => { const place = [...this.drafts].findLast(([, raw]) => header(raw, DRAFT) === draft)?.[0]; return place === undefined ? null : this.#draftAt(place); }),
+      dropDraft: (ref, signal) => call('dropDraft', signal, () => { const now = this.#draftAt(ref); if (now !== ref) return now ? 'changed' : 'gone'; this.drafts.delete(placeOf(ref)); return 'dropped'; }),
       makeLabel: (name, signal) => call('makeLabel', signal, () => { const label = { ref: `label/${this.#next++}`, name, color: null }; options.labels.push(label); return label; }),
       renameLabel: (ref, name, signal) => call('renameLabel', signal, () => { const label = options.labels.find((one) => one.ref === ref); if (!label) throw new Error('no such label'); label.name = name; return label; }),
       dropLabel: (ref, signal) => call('dropLabel', signal, () => {
@@ -255,6 +254,14 @@ export class FakeMailbox {
   }
 
   // ── Inside ────────────────────────────────────────────────────
+  /** The ref of the draft at this place as it is now. */
+  #draftAt(ref: Ref): Ref | null {
+    const place = placeOf(ref), raw = this.drafts.get(place), seen = this.#versions.get(place);
+    if (!raw) return null;
+    const number = seen ? seen.number + Number(seen.raw !== raw) : 1;
+    this.#versions.set(place, { raw, number });
+    return number === 1 ? place : `${place}~${number}`;
+  }
   #newest(): Kept[] { return [...this.#mails.values()].sort((a, b) => b.at - a.at || b.key - a.key); }
   #find(ref: Ref): Kept | undefined { return [...this.#mails.values()].find((one) => one.ref === ref); }
   #must(ref: Ref): Kept { const one = this.#find(ref); if (!one) throw Object.assign(new Error('this mail is not there'), { code: 'gone' }); return one; }
@@ -287,6 +294,8 @@ export class FakeMailbox {
     return one.ref;
   }
 }
+/** Where a draft lies, without the number of its version. */
+const placeOf = (ref: Ref): Ref => ref.replace(/~\d+$/, '');
 const words = (raw: Uint8Array): string => {
   const text = Buffer.from(raw).toString('utf8');
   return `${text}\n${[...text.matchAll(/\r\n\r\n([A-Za-z0-9+/=\r\n]+)(?:--|$)/g)].map((match) => Buffer.from(match[1]!, 'base64').toString('utf8')).join('\n')}`.toLowerCase();

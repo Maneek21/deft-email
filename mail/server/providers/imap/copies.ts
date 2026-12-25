@@ -20,10 +20,10 @@ function headersOf(bytes: Uint8Array): Map<string, string> {
 }
 
 const bare = (id: string | undefined) => (id ?? '').replace(/[<>\s]/g, '');
-export type Wanted = { operation: string; messageId: string } | { draft: string };
+export type Wanted = { operation: string; messageId: string } | { draft: string; elsewhere?: true };
 /** Whether these headers are those of the mail we look for. */
 function fits(headers: Map<string, string>, wanted: Wanted): boolean {
-  if (!('messageId' in wanted)) return !!wanted.draft && headers.get(DRAFT) === wanted.draft;
+  if (!('messageId' in wanted)) return !!wanted.draft && headers.get(DRAFT) === wanted.draft && !(wanted.elsewhere && headers.get(OPERATION));
   return (!!wanted.operation && headers.get(OPERATION) === wanted.operation) || (!!bare(wanted.messageId) && bare(headers.get('message-id')) === bare(wanted.messageId));
 }
 
@@ -128,13 +128,15 @@ export async function findDraft(line: ImapFlow, boxes: Boxes, draft: string, ids
   return found && found !== 'nobody-knows' ? refOf(drafts!.path, found.validity, found.uid) : null;
 }
 
-export async function dropDraft(line: ImapFlow, boxes: Boxes, ref: Ref): Promise<'dropped' | 'gone'> {
+/** `seen`: whether an earlier try has seen it there. */
+export async function dropDraft(line: ImapFlow, boxes: Boxes, ref: Ref, seen: { it: boolean }): Promise<'dropped' | 'gone'> {
   const was = parse(ref), drafts = draftsOf(boxes);
   if (!was || !drafts || was.path !== drafts.path) return 'gone';
   const open = await openBox(line, drafts.path, { write: true }), ours: number[] = [];
   if (open.validity !== was.validity) return 'gone';
   // One that the server does not hand out is known by its number: what lies there never changes.
   ours.push(...await bring(line, boxes, [was.uid], { uid: true, headers: HEADERS }, (row) => { if (headersOf(row.headers!).get(DRAFT)) ours.push(row.uid); }));
+  seen.it ||= ours.length > 0;
   await remove(line, ours);
-  return ours.length ? 'dropped' : 'gone';
+  return seen.it ? 'dropped' : 'gone';
 }
