@@ -94,10 +94,9 @@ describe('the fake mailbox misbehaves as it is told', () => {
     one.drafts.set(ref, draft('edited'));
     const now = (await provider.readDraft!(ref, signal))!;
     expect([now.ref === ref, now.raw, await provider.findDraft!('d', signal), await provider.dropDraft!(ref, signal)]).toEqual([false, draft('edited'), now.ref, 'changed']);
-    await provider.saveDraft!(ref, draft('beside it'), signal);
-    expect(one.drafts.size).toBe(2);
+    await expect(provider.saveDraft!(ref, draft('over what nobody read'), signal)).rejects.toMatchObject({ code: 'gone' });
     await provider.saveDraft!(now.ref, draft('over it'), signal);
-    expect([...one.drafts.values()]).toEqual([draft('beside it'), draft('over it')]);
+    expect([...one.drafts.values()]).toEqual([draft('over it')]);
     expect(await provider.dropDraft!(now.ref, signal)).toBe('gone');
   });
   test('it finds the newest copy of a draft, also one that another program edited', async () => {

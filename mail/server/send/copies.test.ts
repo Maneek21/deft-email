@@ -80,11 +80,13 @@ test('changed here and there at once: ours is the true one, theirs stands beside
   it = await start();
   const draft = await it.draft();
   await settled('The grey one.');
-  QUIET.ms = 300;
+  QUIET.ms = 60_000;
   await it.save(draft, { html: '<p>Changed here.</p>' });
   elsewhere({ messageId: 'x@x.example', from: me, to: [it.ines], subject: 'Samples', text: 'Changed there.', at: Date.now() });
   const both = await until(async () => { const all = await it.drafts(); return all.length === 2 && all; }, 'there are not two');
   expect(both.map((one: { id: string; html: string }) => [one.id === draft.id, one.html.replace(/<[^>]*>/g, '').trim()]).sort()).toEqual([[false, 'Changed there.'], [true, 'Changed here.']]);
+  QUIET.ms = 60;
+  it.go(0);
   await until(() => it.box.drafts.size === 2 && text().sort().join() === 'Changed here.,Changed there.');
   await quiet(400);
   expect((await it.drafts()).length).toBe(2);

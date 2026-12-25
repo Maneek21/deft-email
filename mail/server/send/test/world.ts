@@ -57,7 +57,7 @@ export async function world(chance: ReturnType<typeof dice>, now: () => number, 
       const at = 'operation' in what ? sent.get(what.operation)?.[0] : mails.findIndex((one) => head(one.raw!, 'x-deft-mail-draft') === what.draft && !(what.elsewhere && head(one.raw!, OPERATION_HEADER)));
       return at === undefined || at < 0 ? { is: 'absent' } : { is: 'found', ref: mails[at]!.ref };
     },
-    saveDraft: (before: string | null, bytes: Uint8Array) => { if (before) drafts.delete(before); const ref = `draft/${++count}`; drafts.set(ref, bytes); return ref; },
+    saveDraft: (before: string | null, bytes: Uint8Array) => { if (before && !drafts.delete(before)) gone(); const ref = `draft/${++count}`; drafts.set(ref, bytes); return ref; },
     readDraft: (ref: string) => { const raw = drafts.get(ref); return raw ? { ref, raw } : null; }, dropDraft: (ref: string) => (drafts.delete(ref) ? 'dropped' : 'gone'),
   };
   const line: Server = createServer((request, response) => {

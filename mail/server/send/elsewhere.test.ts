@@ -133,6 +133,25 @@ describe.each(['folders', 'labels'] as const)('in a mailbox with %s', (style) =>
     expect(text()).toEqual(['Changed there.']);
   });
 
+  test('somebody goes on with it right before ours is written over it: theirs is a draft of its own, and nothing is lost', async () => {
+    it = await start(style);
+    const draft = await copied();
+    before('saveDraft', () => goesOn('Changed there.', style === 'folders' ? 'draft/of-the-other-program' : undefined));
+    await it.save(draft, { html: '<p>Changed here.</p>' });
+    const both: Draft[] = await until(async () => { it.go(1000); const all = await it.drafts(); return all.length === 2 && all; }, 'theirs was not found');
+    expect(both.map((one) => [one.id === draft.id, words(one)]).sort()).toEqual([[false, 'Changed there.'], [true, 'Changed here.']]);
+    await until(() => text().join() === 'Changed here.,Changed there.', 'they do not both have a copy');
+  });
+
+  test('somebody sends it right before ours is written over it: no new copy is made, and the draft warns', async () => {
+    it = await start(style);
+    const draft = await copied();
+    before('saveDraft', () => { sendThere(); });
+    await it.save(draft, { html: '<p>Changed here.</p>' });
+    await until(async () => { it.go(1000); return (await it.drafts())[0].mayHaveGone !== null; }, 'the draft does not warn');
+    expect(text()).toEqual([]);
+  });
+
   test('what can not be taken in stays there, whatever becomes of ours', async () => {
     it = await start(style);
     const draft = await copied(), long = 'Too long for a draft. '.repeat(100_000), there = () => [...it.box.drafts.values()].some((raw) => raw.length > long.length);

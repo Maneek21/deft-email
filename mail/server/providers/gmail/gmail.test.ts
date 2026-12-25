@@ -488,19 +488,18 @@ describe('drafts', () => {
     expect([await one.provider.dropDraft(ref!, never), await one.provider.dropDraft(ref!, never)]).toEqual(['dropped', 'gone']);
     expect(there()).toEqual([]);
     expect(await one.provider.readDraft(ref!, never)).toBeNull();
-    // It was deleted there: the next save makes a new one.
-    await one.provider.saveDraft(ref, write('four'), never);
-    expect(there()).toEqual(['four']);
+    // It was deleted or sent there: whoever writes over it hears so, and nothing is made in its place.
+    await expect(one.provider.saveDraft(ref, write('four'), never)).rejects.toMatchObject({ code: 'gone' });
+    expect(there()).toEqual([]);
   });
   it('one that was changed in Gmail is found as changed, and written over only by somebody who names that version', async () => {
     const ref = await one.provider.saveDraft(null, write('mine'), never), [draft] = [...one.box.drafts.keys()];
     one.box.editDraft(draft!, (text) => text.replace('Subject: mine', 'Subject: theirs'));
-    // Whoever names the one before has not seen it, also when it was read here since: both stay.
+    // Whoever names the one before has not seen it, also when it was read here since: it stays, and nothing is put beside it.
     const [now, words] = await read(ref);
     expect([now === ref, words]).toEqual([false, 'theirs']);
-    const beside = await one.provider.saveDraft(ref, write('mine too'), never);
-    expect(there()).toEqual(['mine too', 'theirs']);
-    await one.provider.dropDraft(beside, never);
+    await expect(one.provider.saveDraft(ref, write('mine too'), never)).rejects.toMatchObject({ code: 'gone' });
+    expect([there(), await one.provider.dropDraft(ref, never)]).toEqual([['theirs'], 'changed']);
     const both = await one.provider.saveDraft(now!, write('both'), never);
     expect(there()).toEqual(['both']);
     // Gmail has left our mark out. Then it is the person's own, and is not deleted.

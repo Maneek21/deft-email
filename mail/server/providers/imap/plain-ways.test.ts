@@ -160,6 +160,21 @@ describe('our own copies', () => {
     await provider.dropDraft(ref, never);
     expect(await provider.readDraft(ref, never)).toBeNull();
   });
+  it('one that another program changed or sent, and only marked as deleted, is not there any more: nothing is read, dropped or written in its place', async () => {
+    await plain();
+    const first = await provider.saveDraft(null, draft('d', 'ours'), never);
+    server.letters[0]!.flags.add('\\Deleted');
+    expect([await provider.readDraft(first, never), await provider.dropDraft(first, never), server.letters.length]).toEqual([null, 'gone', 1]);
+    await expect(provider.saveDraft(first, draft('d', 'ours again'), never)).rejects.toMatchObject({ code: 'gone' });
+    expect(there()).toEqual([]);
+  });
+  it.each(['sent', 'changed'])('one that is %s while ours is on its way stays the only one: ours goes again', async (what) => {
+    await plain();
+    const first = await provider.saveDraft(null, draft('d', 'ours'), never);
+    server.script = ({ name }) => { if (name === 'APPEND') { server.letters[0]!.flags.add('\\Deleted'); if (what === 'changed') put(draft('d', 'theirs', 'other-program')); } return false; };
+    await expect(provider.saveDraft(first, draft('d', 'ours again'), never)).rejects.toMatchObject({ code: 'gone' });
+    expect(there()).toEqual(what === 'changed' ? ['theirs'] : []);
+  });
   it('one that another program sent out of the copy in Drafts is told from our own, which has the same name', async () => {
     await plain();
     const since = Date.now() - 3_600_000, ours = server.add(mime('ours', { headers: 'X-Deft-Mail-Operation: op\r\nX-Deft-Mail-Draft: d' }), { labels: ['\\Sent'] });

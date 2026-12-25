@@ -115,7 +115,7 @@ test('a search that finds a mail which can not be had now does not count as comp
   await full();
 });
 
-test('somebody goes on with a draft in Gmail, and once more while we look for it after a lost answer: what we read comes in, and nothing of theirs is deleted', async () => {
+test('somebody goes on with a draft in Gmail, and once more while we look for it after a lost answer: all of it comes in, and nothing of theirs is deleted', async () => {
   bring(); await full();
   const provider = one.deps.providers.of(id), real = provider.saveDraft!.bind(provider), words = () => [...box.drafts.values()].map((mail) => Buffer.from(box.find(mail)!.raw).toString()), row = () => one.store.db.prepare('SELECT mark, wrote_revision AS wrote, revision FROM draft_copies').get() as { mark: string | null; wrote: number; revision: number } | undefined;
   const draft = (await maya.ask('newDraft', { in: { mode: 'new', mailbox: id, to: [{ name: '', email: 'ines@northwind.example' }], subject: 'Paper', html: '<p>First.</p>', key: crypto.randomUUID() } })).body;
@@ -133,7 +133,7 @@ test('somebody goes on with a draft in Gmail, and once more while we look for it
   expect(edits).toEqual([]);
   const there = () => words().map((text) => /Subject: (.*)/.exec(text)![1]!.trim()).sort();
   await until(() => there().join() === 'And once more,Changed there,Paper two', 'something is missing at Google');
-  expect((await maya.ask('drafts')).body.drafts.map((it: { subject: string }) => it.subject).sort()).toEqual(['Changed there', 'Paper two']);
+  expect((await maya.ask('drafts')).body.drafts.map((it: { subject: string }) => it.subject).sort()).toEqual(['And once more', 'Changed there', 'Paper two']);
 });
 
 test('the filling goes on past a mail that can not be had, and brings it later', async () => {

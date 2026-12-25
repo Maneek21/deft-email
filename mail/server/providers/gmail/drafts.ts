@@ -3,6 +3,7 @@
  * So a ref names both: `draft:<id>:<mail>`. The first finds it again, also after somebody went on with it in Gmail. The second says which version it is, and only that one is written over or taken away.
  */
 import type { Ref } from '../provider.ts';
+import { Gone } from '../imap/words.ts';
 import { isGone, No, type Api, type Query } from './api.ts';
 import { bytesOf, getting, hex, isId, list, notNow, type Mail } from './mails.ts';
 import { DRAFT, headers, MESSAGE_ID, OPERATION, ORIGINAL, type Heads } from './heads.ts';
@@ -30,9 +31,9 @@ export class Drafts {
     try { const draft = await this.#api.ask<Draft>({ is: 'raw', path: `drafts/${it.id}`, query: { format: 'raw' }, most: MOST }, 'person', signal); return { ref: refOf({ id: it.id, message: draft.message }), raw: bytesOf(draft.message.raw ?? '') }; }
     catch (error) { if (isGone(error)) return null; throw error; }
   }
-  /** Writes over the version that is named. One that was changed in Gmail since stays as it is, and ours gets a place of its own beside it. An answer lies in its conversation, as the mail does later. */
+  /** Writes over the version that is named. One that was changed in Gmail since, sent or deleted is `Gone`, and nothing is written. An answer lies in its conversation, as the mail does later. */
   async save(before: Ref | null, mime: Uint8Array, threadRef: string | null, signal: AbortSignal): Promise<Ref> {
-    const it = before ? parse(before) : null, name = headers(mime).get(DRAFT) ?? '', thread = threadRef === null ? '' : hex(threadRef);
+    const name = headers(mime).get(DRAFT) ?? '', thread = threadRef === null ? '' : hex(threadRef);
     /** The conversation can be gone there. The draft is an answer all the same. */
     const inThread = async (work: (threadId: string | null) => Promise<Draft>): Promise<Ref> => {
       const draft = !thread || !isId(thread) ? await work(null) : await work(thread).catch((error: unknown) => { if (isGone(error)) return work(null); throw error; });
@@ -40,10 +41,10 @@ export class Drafts {
       return refOf(draft);
     };
     const over = (id: string) => inThread((threadId) => this.#api.ask<Draft>({ is: 'changeDraft', method: 'PUT', path: `drafts/${id}`, mail: { raw: mime, draft: true, threadId } }, 'person', signal));
-    if (it && await this.#isStill(it, signal)) return over(it.id);
+    if (before !== null) { const it = parse(before); if (it && await this.#isStill(it, signal)) return over(it.id); throw new Gone(); }
     // An earlier try may have made it, and only its answer was lost.
     const made = this.#begun.has(name) ? parse(await this.find(name, [headers(mime).get(MESSAGE_ID) ?? ''], signal) ?? '') : null;
-    if (made && made.id !== it?.id) return over(made.id);
+    if (made) return over(made.id);
     this.#begun.add(name);
     const ref = await inThread((threadId) => this.#api.ask<Draft>({ is: 'newDraft', method: 'POST', path: 'drafts', mail: { raw: mime, draft: true, threadId }, single: true }, 'person', signal));
     this.#begun.delete(name);

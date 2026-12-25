@@ -101,9 +101,10 @@ test('signing in again on the same servers keeps the names for reading and for s
 
 test('at Gmail the user name is the address of the mailbox, at the first sign-in and at every new one. Nothing is asked of the server for another one', async () => {
   const jonas = await one.signIn('u_jonas'), email = 'jonas@company.example', at = (host: string, user?: string) => ({ imap: { host, port: imap.port, tls: 'tls' }, smtp: { host, port: smtp.port, tls: 'tls' }, ...(user === undefined ? {} : { user }) }), given = (servers: object) => ({ kind: 'password', email, password: 'abcd efgh', servers });
-  const heard = imap.heard.length, signedIn = () => imap.heard.slice(heard).filter((line) => /LOGIN|AUTHENTICATE/i.test(line)), no = { code: 'another-mailbox', text: `At Gmail the user name is the address of the mailbox, here ${email}, and not somebody@company.example.`, fix: `Leave the user name out, or type ${email} there.` };
+  /** Other mailboxes sign in here too, so it is asked who did. */
+  const heard = [imap, smtp].map((server) => server.heard.length), signedIn = (user: string) => [imap, smtp].map((server, i) => server.heard.slice(heard[i]).some((line) => line.split(/[\s"]+/).some((word) => word === user || Buffer.from(word, 'base64').toString().split('\0')[1] === user))), no = { code: 'another-mailbox', text: `At Gmail the user name is the address of the mailbox, here ${email}, and not somebody@company.example.`, fix: `Leave the user name out, or type ${email} there.` };
   expect(await jonas.ask('connect', { in: given(at('smtp.gmail.com', 'somebody@company.example')) })).toMatchObject({ status: 409, body: { error: no } });
-  expect([signedIn(), (await jonas.ask('me')).body.mailboxes]).toEqual([[], []]);
+  expect([signedIn('somebody@company.example'), (await jonas.ask('me')).body.mailboxes]).toEqual([[false, false], []]);
   const { status, body } = await jonas.ask('connect', { in: given(at('smtp.gmail.com', 'Jonas@Company.example')) }), { id } = body.mailbox;
   expect(status).toBe(200);
   expect(await jonas.ask('reconnect', { params: { id }, in: given(at('smtp.gmail.com', 'somebody@company.example')) })).toMatchObject({ status: 409, body: { error: no } });
@@ -113,6 +114,7 @@ test('at Gmail the user name is the address of the mailbox, at the first sign-in
   expect(one.store.signIn(id)).toMatchObject({ user: email, smtpUser: email });
   // Any other server may have names of its own.
   expect((await jonas.ask('reconnect', { params: { id }, in: given(at(HOST, 'somebody')) })).status).toBe(200);
+  expect([signedIn('somebody'), signedIn('somebody@company.example')]).toEqual([[true, true], [false, false]]);
   one.store.db.prepare('DELETE FROM mailboxes WHERE id = ?').run(id);
 });
 
