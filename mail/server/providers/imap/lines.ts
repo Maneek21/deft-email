@@ -11,7 +11,7 @@ export type Imap = { server: Server; user: string; password: string; net: Net; /
 export type Lane = 'front' | 'back';
 
 /** What the server said when it refused something, or which marks a folder does not keep. The library writes it to its log and answers only `false`. */
-type No = { responseStatus?: string; serverResponseCode?: string; response?: unknown; dropped?: string[] };
+type No = { responseStatus?: string; responseText?: string; serverResponseCode?: string; response?: unknown; dropped?: string[] };
 const refusals = new WeakMap<ImapFlow, No>();
 
 export async function openLine(imap: Imap, signal: AbortSignal, options: { silenceMs?: number; renewMs?: number } = {}): Promise<ImapFlow> {
@@ -126,9 +126,10 @@ async function untilStopped<T>(line: ImapFlow, signal: AbortSignal, work: Promis
  */
 export async function sure<T>(line: ImapFlow, work: () => Promise<T | false | undefined>): Promise<T> {
   refusals.delete(line); // what was said to something else before
-  const answer = await work();
-  if (answer !== false && answer !== undefined) return answer;
-  const said = refusals.get(line);
+  const answer = await work(), said = refusals.get(line);
+  // One no the library takes for a yes, because for a FETCH it is one: that some of the messages are gone. Then a server has moved, copied and marked nothing at all.
+  const nothing = said?.responseStatus === 'NO' && /no longer exist/i.test(said.responseText ?? '');
+  if (answer !== false && answer !== undefined && !nothing) return answer;
   if (!alive(line) || (said && !said.dropped && said.responseStatus !== 'NO' && said.responseStatus !== 'BAD')) throw Object.assign(new Error('the line broke'), { code: 'NoConnection' });
   if (said?.dropped) throw new Trouble('refused', `This folder does not keep ${said.dropped.includes('\\Flagged') ? 'stars' : 'this mark'}.`, 'Move the mail to another folder, or leave it as it is.');
   if (!said) throw refused(undefined);

@@ -31,14 +31,18 @@ const print = (row: FetchMessageObject) => {
 };
 const PRINT = { uid: true, size: true, internalDate: true, headers: ['message-id'] };
 
-/** Runs a command for all, or for each one alone when the server refuses all. Gives back the refused ones with its words. Where there is no room nobody is tried alone. */
+/**
+ * Runs a command for all, or for each one alone when the server refuses all. Gives back the refused ones with its words. Where there is no room nobody is tried alone.
+ * A server also refuses all when one of them has just gone. So it is looked first which are left, and those are tried together.
+ */
 async function each(line: ImapFlow, uids: number[], work: (range: string) => Promise<unknown>): Promise<Map<number, string>> {
   const failed = new Map<number, string>();
   for (const some of pieces(uids)) {
     try { await sure(line, () => work(pack(some))); } catch (error) {
       if (!(error instanceof Trouble) || (error.code !== 'refused' && error.code !== 'full')) throw error;
-      if (some.length === 1 || error.code === 'full') { for (const uid of some) failed.set(uid, error.text); continue; }
-      for (const uid of some) for (const [one, text] of await each(line, [uid], work)) failed.set(one, text);
+      const left = error.code === 'full' ? some : await find(line, { uid: pack(some) });
+      if (left.length === some.length && (some.length === 1 || error.code === 'full')) { for (const uid of some) failed.set(uid, error.text); continue; }
+      for (const group of left.length < some.length ? [left] : left.map((uid) => [uid])) for (const [one, text] of await each(line, group, work)) failed.set(one, text);
     }
   }
   return failed;
