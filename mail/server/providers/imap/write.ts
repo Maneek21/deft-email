@@ -115,8 +115,8 @@ async function move(line: ImapFlow, boxes: Boxes, from: Box, open: Open, rows: M
   const marks = new Map(moved.flatMap((uid) => { const mark = now.has(uid) ? undefined : moves.begun(ref(uid)); return mark ? [[uid, mark] as const] : []; }));
   if (marks.size) for (const [uid, there] of await look(line, boxes, to.path, marks)) now.set(uid, there);
   // What the server does not let go is still at its old place, so its copy goes again. Another program can have made the new place anew meanwhile: then the same numbers are other mail, and all of it stays.
-  const copies = [...stay.keys()].flatMap((uid) => now.get(uid) ?? []).map(readRef).filter((copy) => copy.path === to.path && copy.validity === validity).map((copy) => copy.uid);
-  if (copies.length && await stillOpen(line, to.path, validity)) await takeOut(line, copies);
+  const copies = new Map([...stay.keys()].flatMap((uid) => { const there = now.get(uid), copy = there && readRef(there); return copy && copy.path === to.path && copy.validity === validity ? [[copy.uid, rows.get(uid)!] as const] : []; }));
+  if (copies.size && await stillOpen(line, to.path, validity)) await takeOut(line, await theSame(line, boxes, [...copies.keys()], copies, true));
   for (const [uid, error] of stay) { now.delete(uid); failed.set(uid, error); }
   // What is in neither list left this folder, and nobody can say where to: someone else took it at the same moment.
   for (const uid of uids) { const there = now.get(uid); if (there) moves.done(ref(uid), there); else moves.forget(ref(uid)); }
