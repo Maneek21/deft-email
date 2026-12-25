@@ -129,7 +129,7 @@ describe('what is not sure', () => {
     moves.begin('8:1:Archive', unknown);
     expect(moves.late()).toEqual([]);
     moves.done('8:1:Archive', '7:2:Work');
-    expect([moves.late(), [...moves.places([mark])]]).toEqual([seen, ['7:1:Work', '7:2:Work']]);
+    expect([moves.late(), [...moves.places([{ ...mark, tries: 1, at: 0 }])]]).toEqual([seen, ['7:1:Work', '7:2:Work']]);
   });
 });
 
