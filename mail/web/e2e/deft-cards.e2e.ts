@@ -2,7 +2,7 @@
 import { expect, type Page } from '@playwright/test';
 import { lose, lostTask, newTask, notKnown } from './deft-states.ts';
 import { asked, toasts } from './hand.ts';
-import { isPhone, open, openRow, put, test } from './page.ts';
+import { isPhone, open, openRow, put, settled, test } from './page.ts';
 
 const tasks = (page: Page) => page.evaluate(() => (window.standIn as unknown as { links: { kind: string }[] }).links.filter((one) => one.kind === 'task').length);
 
@@ -180,6 +180,9 @@ test('when Deft refuses what is made anew, the question about the first one come
   const anew = notKnown(page).getByRole('button', { name: 'It is missing, make it anew' }), title = page.getByRole('dialog', { name: 'New task' }).locator('#task-title');
   await anew.click();
   await title.fill('Ask for a cooler grey');
+  // That the mail was read goes to the server a moment after it was opened, and must not be what is refused.
+  await expect.poll(async () => (await asked(page, /\/actions$/)).some((one) => (one.body as { do?: string }).do === 'read')).toBe(true);
+  await settled(page);
   await put(page, { refuseNext: { text: 'This project is closed.', fix: null } });
   await title.press('Enter');
   await expect(toasts(page)).toContainText('This project is closed.');
