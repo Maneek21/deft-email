@@ -129,6 +129,7 @@ What a part gives to the others. Call these, do not write them again.
 - What a person sees of a mail is decided in one place (`markSeen` in `content/css.ts`), on the whole page, before anything is taken out of it. Whoever reads the tree asks `gone`, `quiet` and `blind` of its elements.
 - `raw: null` from a provider: only the head is here. Empty `headers` beside it: only its marks are known, and its name comes from its ref.
 - `get` of several mails gives those over 32 MB with their head only. Whoever needs one whole asks for it alone.
+- `RemoteMessage.notNow` stands beside `raw: null` when the provider has trouble with the text and will most likely give it later. Without it, it does not hand the text over.
 - `findSent` says `cannot-tell` also when mail lies in Sent that the provider does not hand out and that could be the one that is looked for.
 - `raw: null` also after that: the provider does not hand it over. `Message.missing` has the words for the person. Our words about a mail are never its words: an answer goes without them, and passing it on or saving it fails with `NoText`.
 - `Message.copies` counts true copies of a mail in its thread. The page shows one of them.
