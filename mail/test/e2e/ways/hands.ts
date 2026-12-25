@@ -52,6 +52,7 @@ export class Watch {
       // Of a refusal the browser speaks by itself, and those are looked at below. axe and the clock of a test want to run in the frames of the mails too, and may not.
       if (one.type() === 'error' && !/Failed to load resource|Blocked script execution/.test(one.text())) this.wrong.push(one.text());
     });
+    context.on('requestfailed', (one) => { const { pathname } = new URL(one.url()), why = one.failure()?.errorText ?? ''; if (pathname.startsWith('/api/') && why !== 'net::ERR_ABORTED') this.lost.push(`${one.method()} ${pathname}: ${why}`); });
     context.on('response', (answer) => {
       const url = new URL(answer.url());
       if (answer.status() < 400 || !url.pathname.startsWith('/api/')) return;
@@ -60,6 +61,8 @@ export class Watch {
       void answer.json().then((body: { error?: { text?: string } }) => { one.text = body.error?.text ?? ''; }).catch(() => {});
     });
   }
+  /** Requests that got no answer at all. The page leaves some of them alone by itself, and those do not count. */
+  readonly lost: string[] = [];
   /** This may be refused without a word, because there is nothing a person should know. */
   quietly(what: RegExp): void { this.may.push(what); }
   /** Whether these words stood on the screen. */
@@ -68,6 +71,7 @@ export class Watch {
     const silent = () => this.failed.filter((one) => !this.may.some((may) => may.test(`${one.line} ${one.status}`)) && !(one.text && this.heard(one.text)));
     for (let i = 0; i < 20 && silent().length; i++) await new Promise((go) => setTimeout(go, 100));
     expect(silent().map(({ line, status, text }) => `${line} was answered with ${status} (${text}), and nothing on the screen says so`)).toEqual([]);
+    if (this.lost.length) expect(this.said.some((one) => /You are offline|Email does not answer|(cannot|could not|can not) be reached/.test(one.text)), `no answer to ${this.lost[0]}, and nothing on the screen says so`).toBe(true);
     expect(this.wrong).toEqual([]);
   }
 }
