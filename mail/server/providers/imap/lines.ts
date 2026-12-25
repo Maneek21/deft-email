@@ -159,7 +159,9 @@ export async function openBox(line: ImapFlow, path: string, how: { write?: boole
   } catch (error) {
     const { responseStatus, responseText = '', serverResponseCode = '', mailboxMissing } = error as { responseStatus?: string; responseText?: string; serverResponseCode?: string; mailboxMissing?: boolean };
     // A folder can stand in the list and not be there: Dovecot leaves half of one behind when two programs use it in the moment in which it is deleted. It says so only in words.
-    const missing = !!mailboxMissing || /NONEXISTENT/i.test(serverResponseCode) || /(does not|doesn't) exist|no such (mailbox|folder)/i.test(responseText);
+    // "Does not exist or permission denied" says neither of the two.
+    const shut = /NOPERM|CANNOT/i.test(serverResponseCode) || /denied|not permitted|not allowed/i.test(responseText);
+    const missing = !shut && (!!mailboxMissing || /NONEXISTENT/i.test(serverResponseCode) || /(does not|doesn't) exist|no such (mailbox|folder)/i.test(responseText));
     if (alive(line) && (responseStatus === 'NO' || responseStatus === 'BAD')) throw new Shut(path, missing || /NOPERM|CANNOT/i.test(serverResponseCode), missing);
     throw error;
   }

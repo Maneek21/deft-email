@@ -47,12 +47,14 @@ export async function bring(line: ImapFlow, boxes: Boxes, uids: readonly number[
     for (const uid of some.reverse()) await one(uid);
     const here = line.mailbox || null;
     if (came || !here) return came;
+    // Whoever asked goes on in this folder, also after a no in another one: there the same numbers are other mail.
+    const back = async () => { if ((await openBox(line, here.path, { write: !here.readOnly })).validity !== String(here.uidValidity ?? 0)) throw new Trouble('reset', 'This folder was made new by the mail server.', 'It is read again by itself.'); };
     let tried = 0;
-    for (const box of boxes.shown) if (!came && tried < 3 && box.path !== here.path && box.status?.messages !== 0) {
+    try { for (const box of boxes.shown) if (!came && tried < 3 && box.path !== here.path && box.status?.messages !== 0) {
       const there = await openBox(line, box.path).catch((error) => { if (error instanceof Shut) return null; throw error; }), uid = there?.exists ? (await find(line, { all: true })).at(-1) : undefined;
       if (uid !== undefined) { tried++; await one(uid); }
-    }
-    if ((await openBox(line, here.path, { write: !here.readOnly })).validity !== String(here.uidValidity ?? 0)) throw new Trouble('reset', 'This folder was made new by the mail server.', 'It is read again by itself.');
+    } } catch (error) { if (alive(line)) await back(); throw error; }
+    await back();
     return came;
   };
   for (const [size, some] of Map.groupBy(uids.filter((uid) => !suspects.hopeless(key(uid))), (uid) => suspects.group(key(uid)))) for (const group of size === Infinity ? [some] : pieces(some, size)) await mine(group);
