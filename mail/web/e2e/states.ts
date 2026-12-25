@@ -1,9 +1,16 @@
 import { expect, type Page } from '@playwright/test';
-import { isPhone, openRow, row, turn } from './page.ts';
+import { isPhone, open, openRow, row, turn } from './page.ts';
 import { DEFT_STATES } from './deft-states.ts';
+import { MORE_STATES } from './more-states.ts';
 import { WRITE_STATES } from './write-states.ts';
 
-export type State = { name: string; query?: string; on?: 'desk' | 'phone'; size?: { width: number; height: number }; go?: (page: Page) => Promise<void> };
+export type State = {
+  name: string; query?: string; on?: 'desk' | 'phone'; size?: { width: number; height: number }; go?: (page: Page) => Promise<void>;
+  /** Its own way in, in place of the address of the stand-in: `theme` is `light`, `dark` or `system`. */
+  by?: (page: Page, site: string, theme: string) => Promise<void>;
+  /** The browser itself says something about it, such as a file that did not come. */
+  noisy?: true;
+};
 const press = (...keys: string[]) => async (page: Page) => { for (const key of keys) await page.keyboard.press(key); };
 const thread = (id: string, then?: (page: Page) => Promise<void>) => async (page: Page) => { await openRow(page, id); await then?.(page); };
 const more = (name: string) => async (page: Page) => { await page.getByRole('button', { name: 'More', exact: true }).last().click(); await page.getByRole('menuitem', { name }).click(); };
@@ -81,6 +88,12 @@ export const STATES: State[] = [
   { name: '60-file-asks', query: 'asks', go: thread('proof', async (page) => { await page.getByRole('button', { name: /report-proof/ }).click(); await page.getByRole('button', { name: 'Save to Drive' }).click(); await expect(page.getByText('To save files')).toBeVisible(); }) },
   { name: '61-links', go: thread('proof', async (page) => { await linked(page); if (isPhone(page)) await page.getByRole('button', { name: 'Show details' }).click(); }) },
   { name: '55-small-phone-list', on: 'phone', size: { width: 320, height: 640 } },
-  ...WRITE_STATES, ...DEFT_STATES,
+  ...WRITE_STATES, ...DEFT_STATES, ...MORE_STATES,
 ];
+/** Brings a page into this state. */
+export async function enter(state: State, page: Page, site: string, theme: string): Promise<void> {
+  if (state.size) await page.setViewportSize(state.size);
+  if (state.by) await state.by(page, site, theme); else await open(page, `theme=${theme}&${state.query ?? ''}`);
+  await state.go?.(page);
+}
 export const fits = (state: State, phone: boolean) => !state.on || (state.on === 'phone') === phone;

@@ -208,7 +208,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
         {phone && !full && who}
         {full && <>
           {senders.length > 1 && <div className="to-row"><label htmlFor={`${id}-from`}>From</label><select id={`${id}-from`} className="from" value={sender} onChange={(event) => { const [mailbox = '', email = ''] = event.target.value.split(' '); write({ mailbox, from: email }); }}>{!senders.some((x) => `${x.mailbox} ${x.email}` === sender) && <option value={sender}>{from}</option>}{senders.map((x) => <option key={`${x.mailbox} ${x.email}`} value={`${x.mailbox} ${x.email}`}>{x.email}{senders.some((y) => y !== x && y.email === x.email) ? ` (${mail.mailbox(x.mailbox)?.name})` : ''}</option>)}</select></div>}
-          <div className="to-line">{people('to', 'To', to)}{!copies && <button type="button" className="btn ghost small" onClick={() => setCopies(true)}>Cc</button>}{!blind && <button type="button" className="btn ghost small" onClick={() => setBlind(true)}>Bcc</button>}</div>
+          <div className="to-line">{people('to', 'To', to)}{!copies && <button type="button" className="btn ghost small" onClick={() => { setCopies(true); focusOn('cc'); }}>Cc</button>}{!blind && <button type="button" className="btn ghost small" onClick={() => { setBlind(true); focusOn('bcc'); }}>Bcc</button>}</div>
           {copies && people('cc', 'Cc', cc)}{blind && people('bcc', 'Bcc', bcc)}
         </>}
         {(fresh || mode === 'forward') && <div className="to-row"><label htmlFor={`${id}-subject`}>Subject</label><input id={`${id}-subject`} className="subject" autoComplete="off" value={subject} maxLength={2000} onChange={(event) => write({ subject: event.target.value })} /></div>}
