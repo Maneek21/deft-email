@@ -65,14 +65,14 @@ describe('threads', () => {
     note(right, 'about the right one');
     const changed = file.put([newMail({ messageId: 'both@x.example', answers: ['left@x.example', 'right@x.example'], ref: 'both' })]);
     expect(changed).toEqual({ threads: [right], gone: [left], arrived: [right] });
-    expect(file.row(right)).toMatchObject({ count: 3, notes: 1 });
+    expect(file.row(right)).toMatchObject({ count: 3, notes: { '': 1 } });
     expect(list('inbox').total).toBe(1);
     // The other way round as well: the note moves with the thread that ends.
     file.put([newMail({ messageId: 'other@x.example', ref: 'other' })]);
     const other = file.byRef('other')!.thread;
     note(other, 'about the other one');
     file.put([newMail({ messageId: 'all@x.example', answers: ['other@x.example', 'both@x.example'], ref: 'all' })]);
-    expect(list('inbox').rows).toMatchObject([{ count: 5, notes: 2 }]);
+    expect(list('inbox').rows).toMatchObject([{ count: 5, notes: { '': 2 } }]);
   });
   test('the thread id of the provider decides when there is one', () => {
     const file = store.mail(mailbox);
@@ -266,11 +266,11 @@ describe('two copies of one mail', () => {
     again([head(mail('2', 'the second')), head(mail('1', 'the first'))]);
     file().put([mail('2', 'the second'), mail('1', 'the first')], { filling: true });
     expect(['1', '2'].map((ref) => file().byRef(ref)!.thread)).toEqual(threads);
-    expect(threads.map((thread) => file().row(thread))).toMatchObject([{ count: 1, notes: 1 }, { count: 1, notes: 1 }]);
+    expect(threads.map((thread) => file().row(thread))).toMatchObject([{ count: 1, notes: { '': 1 } }, { count: 1, notes: { '': 1 } }]);
     // Moved in another program: the note stays with it.
     file().put([mail('archive/1', 'the first', 'archive')], { filling: true });
     const changed = file().drop(['1']);
-    expect([file().byRef('archive/1')!.thread, file().row(threads[0]!)]).toMatchObject([threads[0], { count: 1, notes: 1, places: ['archive'] }]);
+    expect([file().byRef('archive/1')!.thread, file().row(threads[0]!)]).toMatchObject([threads[0], { count: 1, notes: { '': 1 }, places: ['archive'] }]);
     expect(changed).toMatchObject({ threads: [threads[0]], gone: [expect.any(String)] });
   });
   test('the same headers in two threads of the provider: they stay two, and each keeps its note', () => {
@@ -284,7 +284,7 @@ describe('two copies of one mail', () => {
       for (const mail_ of texts) file().put([mail_], { filling: true });
       expect([name('1'), name('2')]).toEqual(names);
       expect(['1', '2'].map((ref) => file().byRef(ref)!.thread)).toEqual(threads);
-      expect(threads.map((thread) => file().row(thread))).toMatchObject([{ count: 1, notes: 1 }, { count: 1, notes: 1 }]);
+      expect(threads.map((thread) => file().row(thread))).toMatchObject([{ count: 1, notes: { '': 1 } }, { count: 1, notes: { '': 1 } }]);
     }
   });
   test('a mail with a wish that waits, or with an action that can be undone, finds its name again', () => {
@@ -339,7 +339,7 @@ describe('what is written to two files', () => {
     store = storeIn(place.path);
     const changed = store.mail(mailbox).put([both]);
     expect(changed).toMatchObject({ threads: [expect.any(String)], gone: [expect.any(String)] });
-    expect(list('all').rows).toMatchObject([{ count: 3, notes: 2 }]);
+    expect(list('all').rows).toMatchObject([{ count: 3, notes: { '': 2 } }]);
     expect(new Set(store.db.prepare('SELECT thread FROM pins').pluck().all())).toEqual(new Set(changed.threads));
   });
   test('a mail that has arrived is told, also when its thread was joined to another in the same put', () => {
@@ -375,7 +375,7 @@ describe('a mailbox file that is thrown away and filled again', () => {
     const texts = (box = store.mail(mailbox)) => box.messages(second.thread).map((one) => [one.id, one.place, box.part<{ text: string }>(one.id, 'read')!.text]).sort();
     const before = picture(), copies = texts(), versions = file.row(second.thread)!.version;
     expect(before.find((row) => row.id === second.thread)).toMatchObject({ snoozedUntil: 99, places: expect.arrayContaining(['snoozed', 'inbox']) as string[] });
-    expect(before.find((row) => row.id === of('4').thread)).toMatchObject({ notes: 1, links: 1, drafts: [{ id: 'd', person }] });
+    expect(before.find((row) => row.id === of('4').thread)).toMatchObject({ notes: { '': 1 }, links: { [person]: 1 }, drafts: [{ id: 'd', person }] });
     expect(before.find((row) => row.id === of('3').thread)).toMatchObject({ group: 'needs', why: 'They asked' });
 
     store.emptyMailbox(mailbox);

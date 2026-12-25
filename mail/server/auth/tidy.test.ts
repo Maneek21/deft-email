@@ -54,7 +54,7 @@ test('thirty days after the refusal all of it goes, but not what others use too'
   // Her writing, keys and settings are gone. What the others see in their mailbox stays: the mail that went, and her note.
   for (const table of ['drafts', 'sessions', 'agents', 'actions', 'access', 'grants']) expect(count(`${table} WHERE person = ?`, maya), table).toBe(0);
   expect(one.store.db.prepare('SELECT id FROM outgoing').pluck().all()).toEqual(['o_went']);
-  expect(one.store.mail(theirs).row(thread)).toMatchObject({ drafts: [], notes: 1 });
+  expect(one.store.mail(theirs).row(thread)).toMatchObject({ drafts: [], notes: { '': 1 } });
   expect(one.store.db.prepare('SELECT name, email, settings FROM people WHERE id = ?').get(maya)).toEqual({ name: 'Maya Lindqvist', email: '', settings: '{}' });
   // The shared one goes when nobody is left who uses it.
   one.deft.remove('u_jonas');

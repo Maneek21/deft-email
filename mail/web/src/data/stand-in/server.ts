@@ -5,7 +5,7 @@
  */
 import { api, type Me as MeSchema } from '../../../../shared/api.ts';
 import type { Event, Numbered } from '../../../../shared/events.ts';
-import type { Address, DeftLink, Draft, DraftBody, Group, Label, Mailbox, MailboxHealth, Message, Note, Outgoing, Place, Thread, ThreadRow } from '../../../../shared/types.ts';
+import type { Address, DeftLink, Draft, DraftBody, Group, Label, Mailbox, MailboxHealth, Message, May, Note, Outgoing, Place, Thread, ThreadRow } from '../../../../shared/types.ts';
 import type { z } from 'zod';
 import type { In, Name, Out } from '../routes.ts';
 import { LABELS, talk, work } from './deft.ts';
@@ -22,7 +22,7 @@ type No = { status: number; code: string; text: string; fix: string | null };
 class Refuse extends Error { readonly no: No; constructor(status: number, code: string, text: string, fix: string | null = null) { super(text); this.no = { status, code, text, fix }; } }
 /** What was done, so that a reload brings the same state back. */
 export type Entry = { at: number } & ({ method: string; url: string; body: string | null; session: string | null } | { turn: Turn; args: unknown[] });
-export type Turn = 'offline' | 'signOutAll' | 'restore' | 'arrive' | 'arriveOn' | 'mailboxOut' | 'mailboxBack' | 'fillStart' | 'fillStep' | 'empty' | 'writingOn' | 'signInAs' | 'changeDraft' | 'nextSend' | 'askProvider' | 'onItsWay' | 'draftBy' | 'noMailboxes' | 'trouble' | 'plant' | 'stands';
+export type Turn = 'offline' | 'signOutAll' | 'restore' | 'arrive' | 'arriveOn' | 'mailboxOut' | 'mailboxBack' | 'fillStart' | 'fillStep' | 'empty' | 'writingOn' | 'signInAs' | 'changeDraft' | 'nextSend' | 'askProvider' | 'onItsWay' | 'draftBy' | 'noMailboxes' | 'trouble' | 'plant' | 'stands' | 'shareWith';
 export type Options = { now?: () => number; rows?: number; slow?: number; canAskDefty?: boolean; /** Deft must first be asked for the permissions to save files and to make events. */ asks?: boolean; /** Deft can not be reached. */ away?: boolean; theme?: 'light' | 'dark'; /** Deft's address. */ deft?: string; /** Where a sign-in on Deft's page comes back to. */ home?: string; note?: (entry: Entry) => void };
 
 const TYPES = { pdf: 'application/pdf', image: 'image/jpeg', doc: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', sheet: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', zip: 'application/zip' };
@@ -37,6 +37,8 @@ export class StandIn {
   slow: number;
   /** The next changing request is refused with these words. */
   refuseNext: { text: string; fix: string | null } | null = null;
+  /** The answer of the next thing for Deft is lost: it was made, or it was not. */
+  loseDeft: 'made' | 'not made' | null = null;
   /** Every file is refused with these words. */
   refuseFile: { text: string; fix: string | null } | null = null;
   /** What is wrong with the backup. */
@@ -88,7 +90,7 @@ export class StandIn {
   private health = new Map<string, MailboxHealth>();
   private boxes: { id: string; name: string; email: string; shared: boolean; folders: boolean; signature: string; sendAs: Mailbox['sendAs'] }[] = [];
   private blocked = new Map<string, Set<string>>();
-  private access = new Map<string, Map<string, 'read' | 'reply' | 'manage'>>();
+  private access = new Map<string, Map<string, May>>();
   private agents: Out<'agents'>['agents'] = [];
   private settings: z.infer<typeof MeSchema>['settings'] = { undoSeconds: 10, pictures: 'ask', theme: 'system', notify: 'needs' };
   private done = new Map<string, unknown>();
@@ -121,7 +123,7 @@ export class StandIn {
     this.boxes = BOXES.map((one) => ({ ...one, signature: `<p>Ines Marlow<br>Saltmarsh Studio${one.id === 'accounts' ? ', Accounts' : ''}</p>`, sendAs: [{ name: 'Ines Marlow', email: one.email, from: 'provider' }] }));
     for (const one of this.boxes) this.health.set(one.id, { state: 'live', checkedAt: this.now() });
     this.labels = LABELS.map((one) => ({ ...one }));
-    this.notes = talk(at).map((one, i) => ({ id: `n${i}`, mentions: [], ...one }));
+    this.notes = talk(at).map((one, i) => ({ id: `n${i}`, mentions: [], own: false, ...one }));
     this.links = [];
     this.access.set('hello', new Map(TEAM.map((one) => [one.id, one.id === ME ? 'manage' : 'reply'])));
     this.access.set('accounts', new Map([[ME, 'manage'], ['tomas', 'manage']]));
@@ -184,7 +186,7 @@ export class StandIn {
     if (!one) throw new Refuse(404, 'gone', 'This mailbox is not here any more.');
     let unread = 0;
     for (const held of this.threads.values()) if (held.mailbox === id && !held.hidden && held.messages.some((m) => m.unread && m.place === 'inbox')) unread++;
-    return { id, kind: 'fake', name: one.name, email: one.email, sendAs: one.sendAs, signature: one.signature, shared: one.shared, mine: !one.shared, health: this.health.get(id)!, can: { labels: !one.folders, searchAll: true }, unread };
+    return { id, kind: 'fake', name: one.name, email: one.email, sendAs: one.sendAs, signature: one.signature, shared: one.shared, mine: !one.shared, health: this.health.get(id)!, can: { labels: !one.folders, searchAll: true }, unread, may: this.access.get(id)?.get(ME) ?? 'manage' };
   }
   private label(one: Omit<Label, 'unread'>): Label { return { ...one, unread: [...this.threads.values()].filter((held) => held.labels.includes(one.id) && held.messages.some((m) => m.unread)).length }; }
   private deft(kind: DeftLink['kind'], id: string) { return `${this.options.deft ?? 'https://deft.example'}/${kind}/${id}`; }
@@ -232,7 +234,9 @@ export class StandIn {
       case 'writingOn': this.tell({ is: 'writing', thread: args[0] as string, who: args[1] as string, on: args[2] !== false }); return;
       case 'signInAs': this.deftPerson = args[0] as string; return;
       // Somebody changed or deleted a thing in Deft, and this server has just learned it.
-      case 'stands': { const link = this.links.find((one) => one.id === args[0]); if (link) { link.status = args[1] as string; this.tell({ is: 'link', link: { ...link } }); } return; }
+      case 'stands': { const link = this.links.find((one) => one.id === args[0]); if (link) { if (args[1] === 'gone') link.gone = true; else link.status = args[1] as string; this.tell({ is: 'link', link: { ...link } }); } return; }
+      // Somebody else changes the list of people of a mailbox: `shareWith('hello', 'jonas', 'read')`, or null to take them out.
+      case 'shareWith': { const all = this.access.get(args[0] as string) ?? new Map<string, May>([[ME, 'manage']]); if (args[2]) all.set(args[1] as string, args[2] as May); else all.delete(args[1] as string); this.access.set(args[0] as string, all); this.told(args[0] as string); return; }
       case 'askProvider': this.provider = { asks: args[0] as number, shows: args.slice(1) as string[] }; for (const id of this.provider.shows) this.threads.get(id)!.hidden = true; this.tell({ is: 'threads', rows: [], gone: this.provider.shows, arrived: [] }); return;
       case 'nextSend': this.outcomes.push(args[0] as Partial<Outgoing>); return;
       /** A mail of ours in this thread, or a new one, that stands as told: `onItsWay('ravi', { state: 'unsure' })`. */
@@ -337,8 +341,8 @@ export class StandIn {
     this.drafts.set(draft.id, draft);
     return draft;
   }
-  private link(kind: DeftLink['kind'], thread: string, title: string, seenBy: string, who: string | null = null, due: number | null = null): DeftLink {
-    const id = this.id(kind), link: DeftLink = { id, kind, ref: id, title, url: this.deft(kind, id), status: kind === 'task' ? 'Backlog' : null, seenBy, who, due, thread, by: ME, at: this.now() };
+  private link(kind: DeftLink['kind'], thread: string, key: string, title: string, seenBy: string, who: string | null = null, due: number | null = null, from: DeftLink['from'] = null): DeftLink {
+    const id = this.id(kind), link: DeftLink = { id, kind, ref: id, title, url: this.deft(kind, id), status: kind === 'task' ? 'Backlog' : null, seenBy, who, due, thread, by: ME, at: this.now(), gone: false, from, key };
     this.links.push(link);
     const held = this.get(thread); held.version++;
     this.tell({ is: 'link', link }); this.changed([held]);
@@ -598,23 +602,19 @@ export class StandIn {
 
     places: () => (this.away(), {
       projects: [['studio', 'Studio'], ['brightwell', 'Brightwell Dental'], ['kestrel', 'Kestrel Housing']].map(([id, name]) => ({ id: id!, name: name!, seenBy: 'Everyone in Saltmarsh Studio, and guests of the project' })), people: TEAM.map((one) => ({ id: one.id, name: one.name, email: one.email, picture: faces[`./faces/${one.id}.webp`] ?? null })),
-      pages: [{ audience: 'me', seenBy: 'Only you' }, { audience: 'team', seenBy: 'Everyone in Saltmarsh Studio, but no guests' }], canAskDefty: this.options.canAskDefty ?? false, filesAsk: this.asks('files'), eventsAsk: this.asks('events'),
+      pages: [{ audience: 'me', seenBy: 'Only you' }, { audience: 'team', seenBy: 'Everyone in Saltmarsh Studio, but no guests' }], canAskDefty: this.options.canAskDefty ?? false, filesAsk: this.asks('files'), eventsAsk: this.asks('events'), away: false, moreProjects: false, firstFile: !this.links.some((one) => one.kind === 'file'),
     }),
-    makeTask: ({ id }, { key, title, who, due, project }) => {
-      this.away();
-      if (!project) throw new Refuse(400, 'no-project', 'This task has no project.', 'Choose one: in Deft every task is in a project.');
-      return this.once(`task ${key}`, () => this.link('task', id!, title, 'Everyone in Saltmarsh Studio, and guests of the project', who && person(who).name, due && new Date(due).setUTCHours(12, 0, 0, 0)));
-    },
-    makePage: ({ id }, { key, title, audience }) => this.once(`page ${key}`, () => this.link('page', id!, title, audience === 'me' ? 'Only you' : 'Everyone in Saltmarsh Studio, but no guests')),
-    keepFile: ({ id }, { key, file }) => { this.need('files'); return this.once(`keep ${key}`, () => this.link('file', id!, this.get(id!).messages.flatMap((one) => one.files).find((one) => one.id === file)?.name ?? 'File', 'You, and people you share your drive with')); },
-    makeEvent: ({ id }, { key, title, start }) => { this.need('events'); return this.once(`event ${key}`, () => this.link('event', id!, title, 'Only you', null, start)); },
+    makeTask: ({ id }, { key, title, who, due }) => this.inDeft(`task ${key}`, () => this.link('task', id!, key, title, `Everyone in Saltmarsh Studio, ${who ? `guests of the project, and ${person(who).name}` : 'and guests of the project'}`, who && person(who).name, due && new Date(due).setUTCHours(12, 0, 0, 0))),
+    makePage: ({ id }, { key, title, audience }) => this.inDeft(`page ${key}`, () => this.link('page', id!, key, title, audience === 'me' ? 'Only you' : 'Everyone in Saltmarsh Studio, but no guests')),
+    keepFile: ({ id }, { key, message, file }) => { this.need('files'); return this.inDeft(`keep ${key}`, () => this.link('file', id!, key, this.get(id!).messages.flatMap((one) => one.files).find((one) => one.id === file)?.name ?? 'File', 'You, and people you share your drive with', null, null, { message, file })); },
+    makeEvent: ({ id }, { key, title, start }) => { this.need('events'); return this.inDeft(`event ${key}`, () => this.link('event', id!, key, title, 'Only you', null, start)); },
     links: ({ id }) => ({ links: this.links.filter((one) => one.thread === id).reverse() }),
     panel: ({ id }) => {
       const held = this.get(id!), them = (held.messages.findLast((one) => !one.mine && ![...PEOPLE.values()].some((x) => x.team && x.email === one.from.email)) ?? held.messages.findLast((one) => !one.mine))?.from ?? held.messages[0]!.to[0]!;
       const all = [...this.threads.values()].filter((one) => !one.hidden && one.messages.some((m) => m.from.email === them.email)), times = all.flatMap((one) => one.messages.filter((m) => m.from.email === them.email).map((m) => m.at)), team = TEAM.find((one) => one.email === them.email);
-      const known = work(this.at).filter((one) => held.client && one.client === held.client).map((one): DeftLink => ({ id: one.id, kind: one.kind, ref: one.id, title: one.title, url: this.deft(one.kind, one.id), status: one.status ?? null, seenBy: 'Everyone in Saltmarsh Studio', who: one.who ? person(one.who).name : null, due: one.due ?? null, thread: id!, by: one.who ?? ME, at: one.at }));
+      const known = work(this.at).filter((one) => held.client && one.client === held.client).map((one): DeftLink => ({ id: one.id, kind: one.kind, ref: one.id, title: one.title, url: this.deft(one.kind, one.id), status: one.status ?? null, seenBy: 'Everyone in Saltmarsh Studio', who: one.who ? person(one.who).name : null, due: one.due ?? null, thread: id!, by: one.who ?? ME, at: one.at, gone: false, from: null, key: null }));
       const mine = [...this.links.filter((one) => one.thread === id).reverse(), ...known];
-      return { address: them, team: team ? { id: team.id, name: team.name, email: team.email, picture: faces[`./faces/${team.id}.webp`] ?? null } : null, firstAt: times.length ? Math.min(...times) : null, lastAt: times.length ? Math.max(...times) : null, count: times.length, threads: all.filter((one) => one.id !== id).map((one) => this.row(one)).sort((a, b) => b.at - a.at).slice(0, 5), tasks: mine.filter((one) => one.kind === 'task'), pages: mine.filter((one) => one.kind === 'page'), files: mine.filter((one) => one.kind === 'file') };
+      return { address: them, team: team ? { id: team.id, name: team.name, email: team.email, picture: faces[`./faces/${team.id}.webp`] ?? null } : null, firstAt: times.length ? Math.min(...times) : null, lastAt: times.length ? Math.max(...times) : null, count: times.length, threads: all.filter((one) => one.id !== id).map((one) => this.row(one)).sort((a, b) => b.at - a.at).slice(0, 5), tasks: mine.filter((one) => one.kind === 'task'), pages: mine.filter((one) => one.kind === 'page'), files: mine.filter((one) => one.kind === 'file'), teamKnown: !held.messages.some((one) => !one.mine && one.from.email === them.email && one.warning) };
     },
     askDefty: ({ id }, { key, messages, text }) => {
       this.tell({ is: 'defty', thread: id!, key, state: 'working', draft: null, text: null, from: [], problem: null });
@@ -623,9 +623,14 @@ export class StandIn {
     },
 
     notes: ({ id }) => ({ notes: this.notes.filter((one) => one.thread === id) }),
-    addNote: ({ id }, { key, text, mentions }, mine) => this.once(`note ${key}`, () => { const note: Note = { id: this.id('note'), thread: id!, who: mine, at: this.now(), text, mentions }, held = this.get(id!); this.notes.push(note); held.version++; this.tell({ is: 'note', note }); this.changed([held]); return note; }),
-    access: ({ id }) => ({ people: [...this.access.get(id!) ?? new Map([[ME, 'manage' as const]])].map(([one, may]) => ({ id: one, name: person(one).name, email: person(one).email, picture: faces[`./faces/${one}.webp`] ?? null, may })) }),
-    setAccess: ({ id }, { people }) => { this.access.set(id!, new Map(people.map((one) => [one.id, one.may]))); return { ok: true }; },
+    addNote: ({ id }, { key, text, mentions }, mine) => this.once(`note ${key}`, () => { const note: Note = { id: this.id('note'), thread: id!, who: mine, at: this.now(), text, mentions, own: !this.box(this.get(id!).mailbox).shared }, held = this.get(id!); this.notes.push(note); held.version++; this.tell({ is: 'note', note }); this.changed([held]); return note; }),
+    access: ({ id }) => ({ people: [...this.access.get(id!) ?? new Map([[ME, 'manage' as const]])].map(([one, may]) => ({ id: one, name: person(one).name, email: person(one).email, picture: faces[`./faces/${one}.webp`] ?? null, may })), list: this.listOf(id!) }),
+    setAccess: ({ id }, { people, from }) => {
+      if (from !== this.listOf(id!)) throw new Refuse(409, 'list-changed', 'Somebody else has changed this list meanwhile, so nothing was saved.', 'Look at it as it is now, then make your change again.');
+      this.access.set(id!, new Map<string, May>([[ME, 'manage'], ...people.filter((one) => one.id !== ME).map((one): [string, May] => [one.id, one.may])]));
+      this.told(id!);
+      return { ok: true };
+    },
     writing: () => ({ ok: true }),
 
     agents: () => ({ agents: this.agents }),
@@ -634,6 +639,18 @@ export class StandIn {
     agentLog: () => ({ did: [], cursor: null }),
     events: () => { throw new Refuse(400, 'wrong', 'The stream is opened another way.'); },
   };
+  private listOf(mailbox: string) { return JSON.stringify([...this.access.get(mailbox) ?? []].sort()); }
+  /** The list of people of a mailbox is another one now. */
+  private told(mailbox: string) { const box = this.boxes.find((one) => one.id === mailbox)!; box.shared = this.access.get(mailbox)!.size > 1; this.tell({ is: 'mailbox', mailbox: this.box(mailbox) }); }
+  /** Makes a thing in Deft once. `loseDeft`: it is made, or not, and nobody can say which. */
+  private inDeft(key: string, make: () => DeftLink): DeftLink {
+    this.away();
+    const lost = this.loseDeft;
+    this.loseDeft = null;
+    if (lost === 'made') this.once(key, make);
+    if (lost) throw new Refuse(409, 'not-known', 'Nobody can say whether this is in Deft already.', 'Look there. If it is missing, make it anew.');
+    return this.once(key, make);
+  }
   private away() { if (this.options.away) throw new Refuse(503, 'deft-away', 'Deft can not be reached right now.', 'What is already here can be read. Try the rest again in a moment.'); }
   private asks(what: 'files' | 'events') { return (this.options.asks ?? false) && !this.allowed.has(what); }
   private need(what: 'files' | 'events') { if (this.asks(what)) throw new Refuse(403, `needs-${what}`, what === 'files' ? 'Deft must first allow Email to save files.' : 'Deft must first allow Email to make events.', 'Give the permission in Deft, then try again.'); }

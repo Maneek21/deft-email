@@ -107,8 +107,8 @@ function read(row: Row, who: Who, { access, store }: Deps, team: Set<string>): E
   if (row.mailbox && !access.may(who, 'read', { mailbox: row.mailbox })) return null;
   const said = JSON.parse(row.event) as Said;
   if (said.is === 'threads') return { ...said, rows: said.rows.map((one) => rowFor(one, who.person.id, team)) };
-  // A shared mailbox is `mine` only for the one who connected it.
-  if (said.is === 'mailbox') return { ...said, mailbox: { ...said.mailbox, mine: store.mailbox(said.mailbox.id)?.person === who.person.id } };
+  // A shared mailbox is `mine` only for the one who connected it, and not everybody may do the same in it.
+  if (said.is === 'mailbox') return { ...said, mailbox: { ...said.mailbox, mine: store.mailbox(said.mailbox.id)?.person === who.person.id, may: access.right(who.person.id, said.mailbox.id) ?? 'read' } };
   return said;
 }
 

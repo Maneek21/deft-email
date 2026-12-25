@@ -29,6 +29,8 @@ export const Event = z.discriminatedUnion('is', [
   }),
   /** `ended`: the session or Deft's grant ran out: the page locks its copy and keeps unsent writing for the same person. `refused`: Deft no longer lets this person in: the page wipes everything. */
   z.object({ is: z.literal('signed-out'), why: z.enum(['ended', 'refused']) }),
+  /** Something in Deft that belongs to this thread is new or stands otherwise. The page asks for its links, notes and panel again, and gets what this person may see. */
+  z.object({ is: z.literal('look-again'), thread: Id }),
 ]);
 export type Event = z.infer<typeof Event>;
 export type Numbered = { n: number; event: Event };

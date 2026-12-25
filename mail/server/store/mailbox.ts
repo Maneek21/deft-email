@@ -51,6 +51,9 @@ CREATE TRIGGER lists_change AFTER UPDATE OF grp, unread ON lists BEGIN
   UPDATE counts SET count = count - 1, unread = unread - OLD.unread WHERE list = OLD.list AND grp = OLD.grp;
   INSERT INTO counts VALUES (NEW.list, NEW.grp, 1, NEW.unread) ON CONFLICT DO UPDATE SET count = count + 1, unread = unread + NEW.unread;
 END;
+`, `
+-- How much somebody has written to us, and since when, however much it is.
+CREATE INDEX messages_from ON messages (lower(head ->> '$.from.email'), at) WHERE mine = 0;
 `];
 
 /** What the reader of mail made of one message. The store keeps it and does not look into `parts`. */
@@ -68,7 +71,9 @@ export type StoredMessage = Head & {
   since: number; mine: boolean; whole: boolean; size: number;
 };
 /** A row as it is kept: the same for everybody who may see it. `rowFor` in lists.ts makes the one for a person out of it. */
-export type StoredRow = Omit<ThreadRow, 'draft' | 'people'> & { drafts: { id: string; person: string }[]; people: (Address & { me: boolean })[] };
+export type StoredRow = Omit<ThreadRow, 'draft' | 'people' | 'links' | 'notes'> & { drafts: { id: string; person: string }[]; people: (Address & { me: boolean })[]; links: ForEach; notes: ForEach };
+/** A number for each person, by our own id. Under '' stands what everybody who may read the mailbox can see. */
+export type ForEach = Record<string, number>;
 export type Guess = { group: Group; why: string | null; due: number | null };
 export type RemoteState = { place: Place; labels: string[]; unread: boolean; starred: boolean };
 export type Changed = { threads: string[]; gone: string[]; arrived: string[] };
@@ -82,7 +87,7 @@ type Row = {
 /** What people did with a thread, as the workspace file has it. */
 type Ours = {
   snoozes: Map<string, { until: number; back_at: number | null }>; chosen: Guess | undefined; owner: string | null; drafts: { id: string; person: string }[];
-  sending: SendState | null; links: number; notes: number;
+  sending: SendState | null; links: ForEach; notes: ForEach;
 };
 /** What a name rests on in the workspace file: the thread it belongs to, a mark of the text, and whether the provider has this copy in Sent. */
 type Pin = { message: string; thread: string; body: string | null; sent: number };
@@ -94,7 +99,7 @@ const fits = (pin: Pin, mail: Looks): number => {
   return text && text + Number((pin.sent === 1) === mail.sent);
 };
 const looks = (row: Row): Looks => ({ body: row.body_mark, sent: row.remote_place === 'sent' });
-const NOTHING: Ours = { snoozes: new Map(), chosen: undefined, owner: null, drafts: [], sending: null, links: 0, notes: 0 };
+const NOTHING: Ours = { snoozes: new Map(), chosen: undefined, owner: null, drafts: [], sending: null, links: {}, notes: {} };
 
 const pack = (value: unknown): Buffer => {
   const bytes = value instanceof Uint8Array;
@@ -508,14 +513,16 @@ export class MailFile {
     };
   }
   #ours(thread: string): Ours {
-    const count = (table: string, also = '') => (this.#there(`SELECT count(*) AS n FROM ${table} WHERE thread = ? ${also}`).get(thread) as { n: number }).n;
+    const each = (sql: string): ForEach => Object.fromEntries((this.#there(sql).all({ thread }) as { person: string; n: number }[]).map((one) => [one.person, one.n]));
     return {
       snoozes: new Map((this.#there('SELECT message, until, back_at FROM snoozes WHERE thread = ?').all(thread) as { message: string; until: number; back_at: number | null }[]).map((one) => [one.message, one])),
       chosen: this.#there('SELECT grp AS "group", why, due FROM groups WHERE thread = ?').get(thread) as Guess | undefined,
       owner: (this.#there('SELECT p.person FROM owners o JOIN people p ON p.id = o.person WHERE o.thread = ?').get(thread) as { person: string } | undefined)?.person ?? null,
       drafts: this.#there('SELECT id, person FROM drafts WHERE thread = ? AND sent_at IS NULL ORDER BY saved_at DESC').all(thread) as { id: string; person: string }[],
       sending: (this.#there("SELECT state FROM outgoing WHERE thread = ? AND closed_at IS NULL AND state <> 'accepted' ORDER BY made_at DESC LIMIT 1").get(thread) as { state: SendState } | undefined)?.state ?? null,
-      links: count('links', "AND state = 'made'"), notes: count('notes'),
+      // What others made counts for somebody only when Deft has shown it to them.
+      links: each("SELECT person, count(*) AS n FROM (SELECT person FROM links WHERE thread = @thread AND state = 'made' UNION ALL SELECT s.person FROM links l JOIN link_seen s ON s.link = l.id AND s.may = 1 AND s.person <> l.person WHERE l.thread = @thread AND l.state = 'made') GROUP BY person"),
+      notes: each("SELECT iif(own = 1, person, '') AS person, count(*) AS n FROM notes WHERE thread = @thread GROUP BY 1"),
     };
   }
   #lies(name: string, place: Place): void { this.#there('UPDATE pins SET sent = ? WHERE message = ?').run(Number(place === 'sent'), name); }
