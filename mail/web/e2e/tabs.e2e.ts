@@ -88,14 +88,16 @@ test('different words in two tabs without a line: two versions, never three, a q
 
 test('the answer to the first save is lost, and the draft is changed on the phone: both are kept', async ({ page, behind }) => {
   await open(page);
+  const old = new Set((await behind!.drafts()).map((one) => one.id)), begun = async () => (await behind!.drafts()).filter((one) => !old.has(one.id));
+  // However much of it was written by the time of the first save: that one is asked again until there is an answer.
   behind!.lost = /^POST \/api\/drafts$/;
   await write(page, 'Mine.');
-  await expect.poll(() => plans(behind!)).toHaveLength(1);
-  await turn(page, 'changeDraft', (await plans(behind!))[0]!.id, '<div>From my phone.</div>');
+  await expect.poll(begun).toHaveLength(1);
+  await turn(page, 'changeDraft', (await begun())[0]!.id, '<div>From my phone.</div>');
   await page.keyboard.type(' More of mine.');
   behind!.lost = null;
   await page.clock.runFor(20_000);
-  await expect.poll(() => words(behind!)).toEqual(['From my phone.', 'Mine. More of mine.']);
+  await expect.poll(async () => (await begun()).map((one) => one.html.replace(/<[^>]+>/g, '')).sort()).toEqual(['From my phone.', 'Mine. More of mine.']);
   await expect(editor(page)).toHaveText('Mine. More of mine.');
   await expect(stop(page)).toContainText('This draft was also changed somewhere else.');
 });
