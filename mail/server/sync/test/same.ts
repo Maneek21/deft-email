@@ -28,6 +28,8 @@ export type World = {
   twice?(id: string, ours: Step[]): string | null;
   /** What the other program waits for right now. */
   waits?(): string;
+  /** What the server left behind and somebody had to tidy up, and how often. */
+  tidied?(): Record<string, number>;
 };
 const line = ({ id, place, labels, unread, starred }: There) => `${id} ${place}${labels.length ? ` [${[...labels].sort().join()}]` : ''}${unread ? ' unread' : ''}${starred ? ' starred' : ''}`;
 export const lines = (all: There[]) => all.map(line).sort();
@@ -154,6 +156,8 @@ export async function story(one: Rig, page: Page, mailbox: string, world: World,
       if (at > 0.6 && !told.restarts) { await step('the restart', one.restart()); page = one.page(page.session); page.server = one.store.server(); told.restarts++; }
       if (at > 0.7 && told.resets < 2) { await step('making a folder new again', world.reset()); told.resets++; }
       // Not while presses for mail that is not here yet wait, or for the second self of a mail, whose name a new file does not know: the story could not say then how those mails must end.
+      // When that moment does not come by itself, both sides rest a little for it.
+      if (at > 0.9 && !told.thrownAway) for (let i = 0; i < 1000 && (!filled() || two()); i++) await step('a moment to throw the file away', new Promise((next) => setTimeout(next, 20)));
       if (at > 0.8 && !told.thrownAway && filled() && !two()) { one.store.emptyMailbox(mailbox); one.deps.inside.emit('mailbox', mailbox); told.thrownAway++; }
     }
 
@@ -179,6 +183,6 @@ export async function story(one: Rig, page: Page, mailbox: string, world: World,
     }
     expect(new Set(both.mine).size).toBeGreaterThan(mails / 2);
     sound(file());
-    return { ...told, refused: no.size, noes, mails: both.there.length, certain: wanted.size, ...(world.twice ? { twice } : {}), ...(both.health === 'live' ? {} : { health: both.health }), seconds: Math.round((performance.now() - began) / 100) / 10 };
+    return { ...told, refused: no.size, noes, mails: both.there.length, certain: wanted.size, ...(world.twice ? { twice } : {}), ...(world.tidied ? { tidied: world.tidied() } : {}), ...(both.health === 'live' ? {} : { health: both.health }), seconds: Math.round((performance.now() - began) / 100) / 10 };
   } finally { clearInterval(looking); }
 }

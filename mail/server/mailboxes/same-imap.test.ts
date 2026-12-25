@@ -2,6 +2,7 @@
  * The same story as with the made-up provider (sync/test/same.ts), on a real mail server: Dovecot, a second mail program, and a line that is cut again and again.
  * It stands in this folder because CI runs the tests of this folder where real mail servers are installed.
  */
+import { rmSync, statSync } from 'node:fs';
 import type { MailboxObject } from 'imapflow';
 import { expect, test } from 'vitest';
 import { rig } from '../../test/help/server.ts';
@@ -22,7 +23,12 @@ const bare = (id: string) => id.replace(/[<>]/g, '');
  */
 async function outside(mail: Mail, cable: { cutAll(): number }, lose: () => void): Promise<World & { close(): void }> {
   const labels = ['Work', 'Plans'], boxes = [...Object.keys(PLACE), ...labels], known = new Map<string, { uid: number; id: string }[]>(), base = Date.now(), set = { uid: true };
-  let count = 0, resets = 0, other = await otherClient(mail);
+  let count = 0, resets = 0, locks = 0, other = await otherClient(mail);
+  /**
+   * Dovecot locks a folder with a file in it. When the folder gets another name while somebody holds the lock, the file goes along and nobody takes it away: then whoever opens the folder waits for
+   * two minutes. Whoever runs the server would delete the file, so that is done here. No lock is held for so long otherwise.
+   */
+  const tidying = setInterval(() => { for (let i = 1; i <= resets; i++) { const lock = `${mail.dir}/home/ana/mail/Old ${i}/dovecot-uidlist.lock`, since = statSync(lock, { throwIfNoEntry: false })?.mtimeMs; if (since && Date.now() - since > 10_000) { rmSync(lock, { force: true }); locks++; } } }, 1000);
   /** What the server said of its own moves, and where each mail is, for `twice`. A place is the number of the folder and of the mail in it: a folder keeps its number when it gets another name. */
   const moved: Step[] = [], placeOf = (ref: string) => ref.split(':', 2).join(':');
   let places = new Map<string, string[]>();
@@ -103,7 +109,8 @@ async function outside(mail: Mail, cable: { cutAll(): number }, lose: () => void
       known.clear();
     },
     waits: () => (other as unknown as { currentRequest?: { command: string } }).currentRequest?.command ?? 'nothing',
-    close: () => other.close(),
+    tidied: () => ({ 'a lock in a folder that got another name': locks }),
+    close: () => { clearInterval(tidying); other.close(); },
   };
 }
 
