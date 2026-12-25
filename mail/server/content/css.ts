@@ -213,7 +213,7 @@ export function windowsOf(css: string): Set<string>[] {
   const heads = [...new Set(says)].map((head) => ({ head, meant: meantFor(head) })).filter(({ meant }) => meant.length).slice(0, 50), out = new Map<string, Set<string>>();
   // A phone, and a wide window on a wide screen. Then every width at which the sheet says something else: a window as wide as each screen, and the narrower ones on it.
   const widths = (most: number, first: number[], which: 'window' | 'screen') => [...new Set([...first, ...heads.flatMap(({ meant }) => meant.flatMap(({ [which]: [min, max] }) => [...min > 0 ? [min, min - 1] : [], ...max < Infinity ? [max, max + 1] : []]))])].slice(0, most);
-  const windows = widths(40, [390, 1200], 'window'), screens = widths(20, [2560, 390], 'screen');
+  const windows = widths(40, [390, 1200], 'window'), screens = widths(20, [Math.max(2560, ...windows), 390], 'screen');
   for (const [width, screen] of [[390, 390], [1200, 2560], ...screens.flatMap((screen) => [...windows.filter((width) => width < screen), screen].map((width) => [width, screen]))] as [number, number][]) for (const more of [false, true]) {
     if (out.size === 12) return [...out.values()];
     const some = heads.filter(({ meant }) => meant.some((one) => width >= one.window[0] && width <= one.window[1] && screen >= one.screen[0] && screen <= one.screen[1] && (more || !one.more))).map(({ head }) => head);
