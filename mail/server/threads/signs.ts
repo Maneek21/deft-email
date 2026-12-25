@@ -1,6 +1,7 @@
 /**
  * What a mail says about itself, for the three groups and for the people a person writes with: a machine or a list wrote it, it asks something, it names a date.
  * Plain rules on the words that were written new. No rule knows a sender or a subject. When a rule changes, `FORM` goes up and the mail is looked at again.
+ * Anybody can write a mail, and these rules run while the server waits. So no pattern may have two ways to read the same words, and none may walk over many lines from each of them.
  */
 import type { Address, Invite } from '../../shared/types.ts';
 
@@ -27,11 +28,11 @@ const words = (...parts: string[]) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${parts.
 // ── Who writes ──────────────────────────────────────────────────
 const MACHINE = /(?:^|[._+-])(?:no-?reply|do-?not-?reply|nao-?responda|noresponder|mailer-daemon|postmaster|bounces?|notifications?|notify|alerts?|newsletters?|news|updates?|marketing|automated|auto|robot|system|root|daemon|cron|monitoring)(?:$|[._+-])/i;
 const ROLE = /^(?:info|office|support|service|services|help|helpdesk|sales|orders?|billing|invoices?|accounts?|shop|store|contact|team|hello|admin|customer[._-]?(?:service|care)|kundenservice|bestellung(?:en)?|rechnung(?:en)?|buchhaltung|booking|reservations?)$/i;
-const LEAVE = /(?:(?:click|tap|klicken).{0,30}|\bto |\bcan |\bmay )unsubscribe|\bunsubscribe (?:here|at any time|from (?:this|these|our))|^\W*unsubscribe\W*$|newsletter abbestellen|\bhier abmelden|vom newsletter abmelden|se désabonner|vous désinscrire|darse de baja|cancelar (?:la |a )?(?:suscripción|inscrição)|annulla(?:re)? l'iscrizione|disiscriv|avregistrera dig|\bafmelden voor/im;
+const LEAVE = /(?:(?:click|tap|klicken).{0,30}|\bto |\bcan |\bmay )unsubscribe|\bunsubscribe (?:here|at any time|from (?:this|these|our))|^[^\w\n\r\u2028\u2029]*unsubscribe[^\w\n\r\u2028\u2029]*$|newsletter abbestellen|\bhier abmelden|vom newsletter abmelden|se désabonner|vous désinscrire|darse de baja|cancelar (?:la |a )?(?:suscripción|inscrição)|annulla(?:re)? l'iscrizione|disiscriv|avregistrera dig|\bafmelden voor/im;
 
 // ── What is asked ───────────────────────────────────────────────
 const POLITE = /how are (?:you|things)|how(?:'s| is) (?:it|everything|life)|hope (?:you|all|this)|wie geht(?:'s|s| es)|alles gut|comment (?:vas-tu|allez-vous|ça va)|^ça va|qué tal|cómo est[áa]s?|come (?:stai|sta|va)|tudo bem|como (?:vai|está)|hur mår|hur är läget|hoe gaat het/i;
-const STOCK = /^(?:(?:do you |do |did |have |got |any |a |more |further |still |you |noch |des |una? )*(?:questions?|fragen|preguntas?|domande|perguntas?|frågor)|(?:do you )?need (?:any |some )?help|not you|was (?:this|that|it) (?:not )?you|(?:did(?:n't)? you |did )(?:not )?(?:you )?(?:ask|request|want|make|do)(?: for)? (?:it|this|that|one)|forgot (?:your )?password|brauchen sie hilfe|besoin d'aide)\s*\?/i;
+const STOCK = /^(?:(?:do |did |have |got |any |a |more |further |still |you |noch |des |una? )*(?:questions?|fragen|preguntas?|domande|perguntas?|frågor)|(?:do you )?need (?:any |some )?help|not you|was (?:this|that|it) (?:not )?you|(?:did(?:n't)? you |did )(?:not )?(?:you )?(?:ask|request|want|make|do)(?: for)? (?:it|this|that|one)|forgot (?:your )?password|brauchen sie hilfe|besoin d'aide)\s*\?/i;
 const YES_OR_NO = /^(?:yes|yep|no|nope|ja|nein|oui|non|sí|si|sim|não|nej)\s*(?:[,.!;:–-]|$)/iu;
 const REQUEST = words(
   'please (?!find |note |see |be (?:aware|advised|there)|do(?: not|n\'t) (?:hesitate|reply|answer)|accept |ignore )\\p{L}+', 'let (?:me|us) know(?! if you have (?:any )?questions)', '(?:tell|call|text) (?:me|us)', '(?:could|can|would) you',
@@ -50,10 +51,10 @@ const OVER = words('never mind', 'nevermind', 'forget (?:it|about it)', '(?:i )?
 
 /** The words without addresses, without the name under them, and without a mail that was only passed on. */
 export function spoken(text: string): string {
-  const plain = text.slice(0, 40_000).replace(/\u2019/g, "'").replace(/\r/g, ''), cut = plain.search(/^-- ?$|^\s*-{2,}\s*(?:forwarded message|original message|weitergeleitete nachricht|ursprüngliche nachricht|message transféré|mensaje reenviado)|^begin forwarded message:|^_{20,}$/im);
+  const plain = text.slice(0, 40_000).replace(/\u2019/g, "'").replace(/\r/g, ''), cut = plain.search(/^-- ?$|^[^\S\n\u2028\u2029]*-{2,}[^\S\n\u2028\u2029]*(?:forwarded message|original message|weitergeleitete nachricht|ursprüngliche nachricht|message transféré|mensaje reenviado)|^begin forwarded message:|^_{20,}$/im);
   return (cut < 0 ? plain : plain.slice(0, cut)).replace(/\bhttps?:\/\/\S+|\bwww\.\S+/gi, ' ').slice(0, 20_000);
 }
-const sentences = (text: string): string[] => text.split(/(?<=[.!?？؟…。][)"'”»]*)\s+|\n+/).map((one) => one.trim()).filter(Boolean);
+const sentences = (text: string): string[] => text.split(/(?<=[.!?？؟…。][)"'”»]{0,5})\s+|\n+/).map((one) => one.trim()).filter(Boolean);
 const isQuestion = (sentence: string) => /[?？؟][)"'”»\s]*$/.test(sentence) && /[\p{L}\p{N}]/u.test(sentence);
 
 function asks(all: string[], role: boolean): Signs['asks'] {
@@ -124,7 +125,7 @@ export function signsOf(mail: Spoken, called: string[]): Said {
   return {
     robot, sender, signs: {
       form: FORM, whole: mail.whole, asks: asks(all, role), due: dueIn(all, mail.at), over: OVER.test(text), role,
-      called: first.length > 0 && new RegExp(`(?:^|[\\n.!?,;]\\s*|(?:hi|hello|hey|dear|hallo|liebe[r]?|bonjour|hola|and|und|et|y)\\s+)(?:${first.join('|')})\\s*(?:[,:!?.–-]|$)`, 'imu').test(text),
+      called: first.length > 0 && new RegExp(`(?:^[^\\S\\n\\u2028\\u2029]*|[.!?,;]\\s*|(?:hi|hello|hey|dear|hallo|liebe[r]?|bonjour|hola|and|und|et|y)\\s+)(?:${first.join('|')})\\s*(?:[,:!?.–-]|$)`, 'imu').test(text),
       invite: mail.invite && { method: mail.invite.method, start: mail.invite.start, end: mail.invite.end, organiser: low(mail.invite.organiser.email) },
     },
   };

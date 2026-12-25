@@ -100,9 +100,11 @@ export class ImapProvider implements MailProvider {
         more ||= now.more;
       }
       for (const one of dealt) one();
+      // A folder can be read twice in one answer. A message that is there again the second time has not gone.
+      const last = new Map(found.flatMap((one, at) => (one.is === 'gone' ? [] : [[one.is === 'new' ? one.message.ref : one.ref, at] as const]))), left = found.filter((one, at) => one.is !== 'gone' || (last.get(one.ref) ?? -1) < at);
       // What is new comes first: a message that was moved is there again before it goes.
       const order = { new: 0, changed: 1, gone: 2 };
-      return { changes: found.sort((a, b) => order[a.is] - order[b.is]), state: writeState(points), more, lost: false };
+      return { changes: left.sort((a, b) => order[a.is] - order[b.is]), state: writeState(points), more, lost: false };
     });
   }
 

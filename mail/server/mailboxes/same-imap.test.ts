@@ -54,7 +54,7 @@ function outside(other: ImapFlow, cable: { cutAll(): number }, lose: () => void)
     },
     cut: () => { cable.cutAll(); },
     lose: async () => lose(),
-    /** The folder is made new with the same mail in it: every number in it is another one, and so is the number of the folder itself. The old one goes when it is empty, and never with mail in it. */
+    /** The folder is made new with the same mail in it: every number in it is another one, and so is the number of the folder itself. The old one goes when it is empty, and never with mail in it. Dovecot may need a moment before it moves out of a folder whose name just changed. */
     async reset() {
       await other.mailboxOpen('INBOX');
       await other.mailboxRename('Work', 'Old');
@@ -63,7 +63,8 @@ function outside(other: ImapFlow, cable: { cutAll(): number }, lose: () => void)
         await inside('Old', async () => { await other.noop(); if (other.mailbox && other.mailbox.exists) await other.messageMove('1:*', 'Work', { uid: true }); });
         await other.mailboxOpen('INBOX');
         left = (await other.status('Old', { messages: true }) as { messages: number }).messages;
-        if (tries > 20) throw new Error(`${left} mails stay in the old folder`);
+        if (left && tries > 100) throw new Error(`${left} mails stay in the old folder`);
+        if (left) await new Promise((done) => setTimeout(done, 50));
       }
       await other.mailboxDelete('Old');
       known.clear();

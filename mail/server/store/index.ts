@@ -113,7 +113,7 @@ function storeOver(db: Db, keys: Vault, data: string, now: () => number, say: (l
 
   // Files of mailboxes that are no longer known can not be opened by anyone.
   const known = new Set((db.prepare('SELECT id FROM mailboxes').all() as { id: string }[]).map((row) => row.id));
-  for (const file of readdirSync(mailboxFolder(data))) if (!known.has(file.replace(/\.db(-wal|-shm)?$/, ''))) rmSync(join(mailboxFolder(data), file), { force: true });
+  for (const file of readdirSync(mailboxFolder(data))) if (/\.db(-wal|-shm)?$/.test(file) && !known.has(file.replace(/\.db(-wal|-shm)?$/, ''))) rmSync(join(mailboxFolder(data), file), { force: true });
   // After a crash a row of a thread can be older than what a person did with it. These mailboxes still need their rows brought up to date, each when it is first opened.
   const behind = metaGet.get('closed well') === undefined ? new Set(known) : new Set<string>();
   db.prepare("DELETE FROM meta WHERE key = 'closed well'").run();
