@@ -35,7 +35,12 @@ test('the line goes right after the list came: when it is back, a thread opens a
   await open(page);
   await row(page, 'proof').locator('[data-main]').click();
   await expect(page.getByRole('alert').first()).toContainText('This part could not be loaded.');
-  if (!isPhone(page)) await page.keyboard.press('e');
+  if (isPhone(page)) {
+    // It has the whole screen, and a way out of its own.
+    await page.getByRole('button', { name: 'Back to the list' }).click();
+    await row(page, 'proof').locator('[data-main]').click();
+    await expect(page.getByRole('alert').first()).toContainText('This part could not be loaded.');
+  } else await page.keyboard.press('e');
   await settled(page);
   expect(await asked(page, /\/actions$/)).toEqual([]);
   away = false;

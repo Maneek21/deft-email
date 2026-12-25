@@ -130,6 +130,29 @@ test('Enter opens a hit of the words that stand in the field now, and never one 
   if (!isPhone(page)) await expect(page.locator('.thread')).toContainText('Homepage, round 3');
 });
 
+test('at the end of the hits the next page comes, also when the first one was asked for again in between', async ({ page }) => {
+  await open(page, 'rows=400');
+  standInOnly(page, 'a server that says each time where the next page begins');
+  await turn(page, 'askProvider', 1, 'po');
+  await page.evaluate(() => {
+    const real = window.standIn.fetch;
+    let n = 0;
+    window.standIn.fetch = async (url, init) => {
+      const at = new URL(String(url), location.href), cursor = at.searchParams.get('cursor');
+      if (at.pathname !== '/api/search') return real(url, init);
+      if (cursor) { at.searchParams.set('cursor', cursor.replace(/^\d+~/, '')); if (n < 2) await new Promise((go) => setTimeout(go, 2500)); return real(at.pathname + at.search, init); }
+      n++;
+      const answer = await real(url, init), body = await answer.json() as { cursor: string | null };
+      return Response.json({ ...body, cursor: body.cursor && `${n}~${body.cursor}` });
+    };
+  });
+  await begin(page);
+  await page.keyboard.type('the');
+  await expect(line(page)).toContainText('More than 50 threads found');
+  await page.locator('.rows').evaluate((el) => { el.scrollTop = 1e6; });
+  await expect(line(page)).toContainText('More than 100 threads found', { timeout: 8000 });
+});
+
 test('while the provider is asked, the pages that were read on stay, with their place', async ({ page }) => {
   await open(page, 'rows=400');
   await turn(page, 'askProvider', 3, 'po');

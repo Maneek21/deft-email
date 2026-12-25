@@ -88,8 +88,11 @@ export function useSearch(typed: string, box: string | null): { found: Found | n
     if (!cursor || reading.current || !found) return;
     reading.current = true;
     const asked = mail.book.asking();
+    let late = false;
     void mail.call('search', { in: { q: found.text, cursor, ...(found.box ? { mailbox: found.box } : {}) } })
-      .then((answer) => { if (last?.found.cursor === cursor) tell({ ...last.found, hits: once([...last.found.hits, ...answer.hits]), cursor: answer.cursor, pages: last.found.pages + 1 }, asked); }, () => { /* scrolling on asks again */ }).finally(() => { reading.current = false; });
+      .then((answer) => { if (last?.found.cursor === cursor) tell({ ...last.found, hits: once([...last.found.hits, ...answer.hits]), cursor: answer.cursor, pages: last.found.pages + 1 }, asked); else late = true; }, () => { /* scrolling on asks again */ })
+      // The first page was asked for again meanwhile, and the next one begins somewhere else now. The list is drawn once more, and asks for it when its end is in view.
+      .finally(() => { reading.current = false; if (late) setFound((one) => one && { ...one }); });
   };
   return { found: text ? found : null, busy, next, again: () => setTurn((n) => n + 1) };
 }
