@@ -86,13 +86,23 @@ async function outside(mail: Mail, cable: { cutAll(): number }, lose: () => void
       places = at;
       return all;
     }),
-    /** Dovecot makes the new copy before it takes the old one away. When two programs move a mail in the same moment, each makes its copy, and both are told that it was moved. */
+    /**
+     * Dovecot makes the new copy before it takes the old one away. When two programs move a mail in the same moment, each makes its copy, and both are told that it was moved.
+     * And it can say that it moved a mail and let the old one lie. We look after that, and the other program does not.
+     */
     twice(id, ours) {
-      const came = new Map([...ours.map((step) => ({ step, by: 'us' })), ...moved.map((step) => ({ step, by: 'other' }))].map(({ step, by }) => [placeOf(step.to), { from: placeOf(step.from), by }]));
-      /** All the places of a copy, back to the first one, each with who moved it there. */
-      const [first, ...rest] = (places.get(id) ?? []).map((last) => { const way: { at: string; by: string }[] = []; for (let at: string | undefined = last; at && way.length < 10_000; at = came.get(at)?.from) way.push({ at, by: came.get(at)?.by ?? '' }); return way.reverse(); });
-      const both = rest.every((way) => { const fork = way.findIndex((one, i) => one.at !== first![i]?.at); return fork > 0 && first![fork] && first![fork].by !== way[fork]!.by; });
-      return both ? 'both moved it in the same moment' : null;
+      const came = new Map([...ours.map((step) => ({ step, by: 'us' })), ...moved.map((step) => ({ step, by: 'other' }))].map(({ step, by }) => [placeOf(step.to), { from: placeOf(step.from), by, time: step.at }]));
+      /** All the places of a copy, back to the first one, each with who moved it there and when. */
+      const [first, ...rest] = (places.get(id) ?? []).map((last) => { const way: { at: string; by: string; time: number }[] = []; for (let at: string | undefined = last; at && way.length < 10_000; at = came.get(at)?.from) way.push({ at, by: came.get(at)?.by ?? '', time: came.get(at)?.time ?? 0 }); return way.reverse(); });
+      const how = rest.map((way) => {
+        let fork = 0;
+        while (way[fork] && way[fork]!.at === first![fork]?.at) fork++;
+        const [a, b] = [way[fork], first![fork]];
+        if (!fork) return null;
+        if (a && b) return a.by !== b.by && Math.abs(a.time - b.time) < 10_000 ? 'both moved it in the same moment' : null;
+        return (a ?? b)?.by === 'other' ? 'the other program moved it and the old one stayed' : null;
+      });
+      return how.includes(null) ? null : how[0] ?? null;
     },
     cut: () => { cable.cutAll(); },
     lose: async () => lose(),

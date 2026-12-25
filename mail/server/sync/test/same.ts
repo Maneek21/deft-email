@@ -112,13 +112,15 @@ export async function story(one: Rig, page: Page, mailbox: string, world: World,
     expect(status, JSON.stringify(body)).toBe(200);
     if (undo) told.undone++; else { told.ours++; presses.push(body.id); }
     const touched = undo ? (one.store.db.prepare('SELECT DISTINCT thread FROM action_messages WHERE action = ?').pluck().all(undo) as string[]) : rows.map((row) => row.id);
-    const stay = new Set(file().labels().filter((label) => world.labels.includes(label.name)).map((label) => label.id));
+    const stay = new Set(file().labels().filter((label) => world.labels.includes(label.name)).map((label) => label.id)), ends = new Map<string, string | null>();
     for (const mail of touched.flatMap((thread) => file().messages(thread))) {
       if (!mail.messageId?.startsWith('keep-')) continue;
       names.set(mail.id, mail.messageId);
-      // A folder that is being made new has another name for a moment, and then one that nobody here knows. Then the story cannot say how the mail must end.
-      if (mail.labels.every((label) => stay.has(label))) wanted.set(mail.messageId, line({ id: mail.messageId, place: mail.remotePlace, labels: labelRefs(file(), mail), unread: mail.unread, starred: mail.starred })); else wanted.delete(mail.messageId);
+      // A folder that is being made new has another name for a moment, and then one that nobody here knows. Then the story cannot say how the mail must end. Nor can it while a mail stands here twice and not in the same way.
+      const end = mail.labels.every((label) => stay.has(label)) ? line({ id: mail.messageId, place: mail.remotePlace, labels: labelRefs(file(), mail), unread: mail.unread, starred: mail.starred }) : null;
+      ends.set(mail.messageId, ends.has(mail.messageId) && ends.get(mail.messageId) !== end ? null : end);
     }
+    for (const [id, end] of ends) if (end) wanted.set(id, end); else wanted.delete(id);
     // An undo also counts for mail that is not here yet, while the file is filled again. What comes out of it is seen only later.
     if (undo) for (const name of one.store.db.prepare('SELECT message FROM action_messages WHERE action = ?').pluck().all(undo) as string[]) if (!file().hasMessage(name)) wanted.delete(names.get(name) ?? '');
     return true;
