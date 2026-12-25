@@ -320,3 +320,5 @@ textarea.input { display: block; padding-block: 7px; resize: none; }
   .labels-line { flex-wrap: wrap; }
   .labels-line .btn { min-height: 44px; }
 }
+/* On the narrowest phones the buttons of a thread have room beside each other when Defty is a picture alone. */
+@media (max-width: 22.5em) { .thread-bar .pill { font-size: 0; gap: 0; padding: 0 8px; } }
