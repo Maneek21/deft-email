@@ -12,7 +12,7 @@ import { readSettings } from './settings.ts';
 const DEFT = 'https://team.example', OTHER = 'https://other.example';
 let path: string, versions: Record<string, string>;
 beforeAll(async () => {
-  path = realpathSync(mkdtempSync(join(tmpdir(), 'deft é ū ')));
+  path = realpathSync(mkdtempSync(join(tmpdir(), 'deft é ू ')));
   // The form of tomorrow, one that runs with it, and one that brings the data to it and then breaks.
   const tomorrow = (put: (file: string, from: RegExp | string, to: string) => void) => put('server/store/workspace.ts', /`\];\s*$/, "`, 'CREATE TABLE from_tomorrow (id TEXT) STRICT'];\n");
   const [old, good, bad] = await Promise.all([

@@ -14,7 +14,7 @@ export const keyWords = (places: Places) => (existsSync(places.key)
 const run = promisify(execFile);
 const isFolder = (path: string) => { try { return isAbsolute(path) && statSync(path).isDirectory(); } catch { return false; } };
 /** The folder for downloads as the system knows it: it may have another name, or lie on another disk. Then the desktop, then the folder of the person. */
-async function foldersOf(user = homedir()): Promise<string[]> {
+export async function foldersOf(user = homedir()): Promise<string[]> {
   let known: string[] = [];
   if (process.platform === 'win32') {
     // The names of these two in the registry. What stands there may begin with %USERPROFILE%, and is given back whole.

@@ -71,7 +71,9 @@ function step(places: Places, folder: string, args: string[], signal: AbortSigna
     const work = spawn(process.execPath, ['--use-system-ca', ...args], { cwd: folder, env: without(process.env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, signal });
     let said = '';
     for (const pipe of [work.stdout, work.stderr]) pipe.on('data', (text: Buffer) => { said += text; });
-    work.once('error', fail).once('close', (code) => { appendFileSync(places.log, `${new Date().toISOString()} ${args.slice(0, 2).map((one) => basename(one)).join(' ')} ended with ${code}\n${code ? said : ''}`); done({ ok: code === 0, said }); });
+    let wrong: unknown = null;
+    // One that is stopped has to be over before anybody else touches the folder.
+    work.once('error', (error) => { wrong = error; if (work.pid === undefined) fail(error); }).once('close', (code) => { if (wrong) return fail(wrong); appendFileSync(places.log, `${new Date().toISOString()} ${args.slice(0, 2).map((one) => basename(one)).join(' ')} ended with ${code}\n${code ? said : ''}`); done({ ok: code === 0, said }); });
   });
 }
 const NO_NET = /\b(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ERR_SOCKET_TIMEOUT|EHOSTUNREACH|ENETUNREACH|network)\b/, NOT_TRUSTED = /\b(SELF_SIGNED_CERT_IN_CHAIN|DEPTH_ZERO_SELF_SIGNED_CERT|UNABLE_TO_(GET_ISSUER_CERT|VERIFY_LEAF_SIGNATURE)\w*|CERT_\w+)\b/;
@@ -93,9 +95,9 @@ function why(said: string, log: string): string {
 
 const stampIn = (root: string) => { try { return versionOf(root, { versions: '' }).stamp; } catch { return null; } };
 /** Makes a version ready to run. Each step that was finished before is left out, so it goes on where it was stopped. */
-export async function prepare(version: Version, root: string, places: Places, say: (line: string) => void, signal: AbortSignal): Promise<void> {
+export async function prepare(version: Version, root: string, places: Places, say: (line: string) => void, signal: AbortSignal, npm = findNpm): Promise<void> {
   if (isReady(version)) return;
-  const { folder } = version, npm = ['--ignore-scripts', '--no-audit', '--no-fund', '--no-update-notifier', '--loglevel=error', '--cache', places.cache];
+  const { folder } = version, quiet = ['--ignore-scripts', '--no-audit', '--no-fund', '--no-update-notifier', '--loglevel=error', '--cache', places.cache];
   const bad = onlyHashed(JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8')) as Parameters<typeof onlyHashed>[0]);
   if (bad.length) throw new Stop(`Not every part of this version has a hash to check it with (${bad[0]}), so Email does not take it.`);
   const run = async (args: string[]) => {
@@ -115,7 +117,7 @@ export async function prepare(version: Version, root: string, places: Places, sa
           for (const file of filesOf(root)) { const to = join(folder, ...file.split('/')); mkdirSync(dirname(to), { recursive: true }); await patiently(() => copyFileSync(join(root, file), to)); }
         }
         say('Fetching its parts from the internet, about 90 MB. This happens once and can take a few minutes.');
-        await run([findNpm(), 'ci', '--include=dev', ...npm, '--prefer-offline', '--fetch-retries=2', '--fetch-retry-mintimeout=1000', '--fetch-retry-maxtimeout=5000']);
+        await run([npm(), 'ci', '--include=dev', ...quiet, '--prefer-offline', '--fetch-retries=2', '--fetch-retry-mintimeout=1000', '--fetch-retry-maxtimeout=5000']);
         await write(at(version, 'packages'), '');
       }
       say('Putting it together.');
@@ -124,7 +126,7 @@ export async function prepare(version: Version, root: string, places: Places, sa
       await write(at(version, 'built'), '');
     }
     // What was only needed to build it goes again. This needs no internet.
-    try { await run([findNpm(), 'prune', '--omit=dev', '--no-save', '--offline', ...npm]); }
+    try { await run([npm(), 'prune', '--omit=dev', '--no-save', '--offline', ...quiet]); }
     catch (error) { if (error instanceof Stop) await unready(places, version); throw error; }
     await setReady(version);
   } catch (error) {
@@ -137,11 +139,11 @@ export async function prepare(version: Version, root: string, places: Places, sa
 /** The next `prepare` begins with its packages. `ready` goes last: as long as it is there, a version that is not whole is noticed. */
 const unready = async (places: Places, version: Version) => { for (const mark of ['packages', 'built', 'ready'] as const) await remove(places, at(version, mark)); };
 /** Puts a version together again of which something is damaged or gone: from its own files when they are whole, otherwise from the folder of the program. False: neither has them. */
-export async function mend(version: Version, root: string, places: Places, say: (line: string) => void, signal: AbortSignal): Promise<boolean> {
+export async function mend(version: Version, root: string, places: Places, say: (line: string) => void, signal: AbortSignal, npm = findNpm): Promise<boolean> {
   const from = [version.folder, root].find((one) => stampIn(one) === version.stamp);
   if (!from) return false;
   await unready(places, version);
-  await prepare(version, from, places, say, signal);
+  await prepare(version, from, places, say, signal, npm);
   return true;
 }
 /** Only the versions that are needed stay. One of them is the one whose window this is, when it was started from there. */

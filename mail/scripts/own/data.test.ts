@@ -9,7 +9,7 @@ import { nameOf, placesIn, type Places } from './places.ts';
 let path: string, places: Places;
 const put = (words: string, ...at: string[]) => { const file = join(...at as [string]); mkdirSync(join(file, '..'), { recursive: true }); writeFileSync(file, words); }, read = (...at: string[]) => readFileSync(join(...at as [string]), 'utf8');
 beforeEach(() => {
-  path = mkdtempSync(join(tmpdir(), 'deft é ū ')); places = placesIn(join(path, 'home'));
+  path = mkdtempSync(join(tmpdir(), 'deft é ू ')); places = placesIn(join(path, 'home'));
   for (const deft of ['team.example', 'other.example']) { put(`mail of ${deft}`, places.data, deft, 'workspace.db'); put('a file', places.data, deft, 'files', 'f1'); put('fetched', places.data, deft, 'mailboxes', 'mb.db'); }
   put('the key', places.key);
 });

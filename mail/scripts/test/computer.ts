@@ -35,7 +35,13 @@ export async function world() {
 }
 
 /** What stands in the window, and a hand that types into it. */
-export type Started = { said(): string; type(line: string): void; shows(words: string | RegExp, ms?: number): Promise<RegExpExecArray>; ended: Promise<number | null>; process: ChildProcess };
+export type Started = {
+  said(): string; type(line: string): void; shows(words: string | RegExp, ms?: number): Promise<RegExpExecArray>; ended: Promise<number | null>; process: ChildProcess;
+  /** Waits for each of these words after the ones before, and types the answer. */
+  talk(...pairs: [string | RegExp, string][]): Promise<void>;
+  /** Only what is said from now on counts for `shows`. */
+  mark(): void;
+};
 export class Computer {
   readonly env: NodeJS.ProcessEnv; readonly places: Places; readonly user: string;
   constructor(world: Pick<World, 'path' | 'env'>, name: string, more: NodeJS.ProcessEnv = {}) {
@@ -50,20 +56,22 @@ export class Computer {
     const program = windows
       ? spawn('cmd.exe', ['/d', '/s', '/c', `""${join(mail, 'Start Email.cmd')}" ${words.join(' ')}"`], { env: this.env, windowsVerbatimArguments: true, stdio: ['pipe', 'pipe', 'pipe'] })
       : spawn('sh', [join(mail, 'start.sh'), ...words], { env: this.env, stdio: ['pipe', 'pipe', 'pipe'] });
-    let said = '', code: number | null | undefined;
+    let said = '', from = 0, code: number | null | undefined;
     for (const pipe of [program.stdout, program.stderr]) pipe.setEncoding('utf8').on('data', (text: string) => { said += text; if (process.env.SHOW) process.stdout.write(text); });
     program.stdin.on('error', () => {});
     const ended = new Promise<number | null>((done) => program.once('close', (it) => { code = it; done(it); }));
-    return {
-      said: () => said, ended, process: program,
+    const it: Started = {
+      said: () => said.slice(from), ended, process: program, mark: () => { from = said.length; },
+      async talk(...pairs) { for (const [words, answer] of pairs) { await it.shows(words, 40_000); it.mark(); it.type(answer); } },
       type: (line) => { program.stdin.write(`${line}\n`); },
       // Lines are broken for people. Here they are read as they were meant.
       shows: (words, ms = 20_000) => until(() => {
-        const plain = said.replace(/\s+/g, ' '), found = typeof words === 'string' ? (plain.includes(words) ? /^/.exec('') : null) : words.exec(plain);
+        const plain = said.slice(from).replace(/\s+/g, ' '), found = typeof words === 'string' ? (plain.includes(words) ? /^/.exec('') : null) : words.exec(plain);
         if (!found && code !== undefined) throw new Error(`the window closed with ${code} and never said: ${words}\n${said}`);
         return found;
       }, `the window did not say: ${words}`, ms).catch((error: Error) => { throw new Error(`${error.message}\n--- it said:\n${said}`); }),
     };
+    return it;
   }
 }
 
@@ -89,9 +97,9 @@ export function install(it: Computer, made: string, stamp = versionOf(made, it.p
   return stamp;
 }
 /** A computer where that version is in use, with a door that no other test takes meanwhile. `new`: it was never started, and knows neither its Deft nor its door. */
-export async function computerWith(world: World, made: string, name: string, is: 'used' | 'new' = 'used'): Promise<Computer> {
-  const it = new Computer(world, name), version = install(it, made);
-  await saveSettings(it.places, { ...readSettings(it.places), version, ...(is === 'used' ? { deft: world.deft.url, port: await freePort() } : {}) });
+export async function computerWith(world: World, made: string, name: string, is: 'used' | 'new' = 'used', more: NodeJS.ProcessEnv = {}): Promise<Computer> {
+  const it = new Computer(world, name, more), version = install(it, made), port = await freePort();
+  await saveSettings(it.places, { ...readSettings(it.places), version, ...(is === 'used' ? { deft: world.deft.url, port, ports: [port] } : {}) });
   return it;
 }
 

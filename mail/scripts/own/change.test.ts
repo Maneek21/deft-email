@@ -9,7 +9,7 @@ import { PATIENCE, placesIn, type Places } from './places.ts';
 let path: string, places: Places, change: Change & { is: 'restore' };
 const usual = { ...PATIENCE }, put = (words: string, ...at: string[]) => { const file = join(...at as [string]); mkdirSync(join(file, '..'), { recursive: true }); writeFileSync(file, words); }, read = (...at: string[]) => { try { return readFileSync(join(...at as [string]), 'utf8'); } catch { return null; } };
 beforeEach(() => {
-  path = mkdtempSync(join(tmpdir(), 'deft é ū ')); places = placesIn(join(path, 'home'));
+  path = mkdtempSync(join(tmpdir(), 'deft é ू ')); places = placesIn(join(path, 'home'));
   put('mine', places.data, 'a'); put('my key', places.key);
   change = { is: 'restore', at: 0, then: {}, swap: { aside: 'x', built: false, parts: [{ path: 'data', had: true }, { path: 'master.key', had: true }, { path: 'backups', had: false }] } };
 });

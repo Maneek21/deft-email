@@ -28,13 +28,32 @@ test('q ends Email also in the middle of a question', async () => {
   window.onLine = (line) => heard.push(line);
   const answer = window.yes('Really?');
   type('q');
-  expect([await answer, heard]).toEqual([false, ['q']]);
+  expect([await answer, heard]).toEqual([null, ['q']]);
 });
-test('a window where nobody can type answers nothing, and nothing is taken for a yes', async () => {
-  const { window, end } = make(), open = window.ask('Who?');
+test('no answer is neither a yes nor a no', async () => {
+  const { window, type, end } = make();
+  for (const [typed, is] of [['y', true], ['YES', true], ['n', false], ['No', false], ['', null], ['maybe', null], ['q', null]] as const) { const answer = window.yes('Really?'); type(typed); expect([typed, await answer]).toEqual([typed, is]); }
+  const open = window.ask('Who?');
   end();
-  expect(await open).toBe(null);
-  expect(await window.yes('Really?')).toBe(false);
+  expect([await open, window.over, await window.yes('Really?')]).toEqual([null, true, null]);
+});
+test('when Email ends, the question that stands and every later one are answered with nothing', async () => {
+  const { window, type } = make(), open = window.ask('Who?');
+  window.end();
+  expect([await open, await window.ask('And who?')]).toEqual([null, null]);
+  // One more thing may be asked after the end.
+  window.again();
+  const last = window.ask('Sure?');
+  type('yes');
+  expect(await last).toBe('yes');
+});
+test('what is said while a question stands does not take the place for the answer away', async () => {
+  const { window, type, said } = make(), answer = window.ask('Where?');
+  window.say('Putting it together.');
+  await new Promise(setImmediate);
+  expect(said()).toBe('  Where?\n  > \n  Putting it together.\n  > ');
+  type('here');
+  expect(await answer).toBe('here');
 });
 test('a path is taken as people bring it', () => {
   const here = join(process.cwd(), 'a disk');
@@ -42,4 +61,4 @@ test('a path is taken as people bring it', () => {
   if (process.platform !== 'win32') expect(typedPath('/Volumes/My\\ disk\\ \\(2\\)')).toBe('/Volumes/My disk (2)');
   expect(typedPath('~/x')).toBe(resolve(homedir(), 'x'));
 });
-test('the folder on a disk has a name people know again', () => { expect([mailFolder(join('d', 'x')), mailFolder(join('d', 'Email backup'))]).toEqual([join('d', 'x', 'Email backup'), join('d', 'Email backup')]); });
+test('the folder on a disk has a name people know again', () => { expect([mailFolder(join('d', 'x')), mailFolder(join('d', 'Email backup')), mailFolder(join('d', 'Email backup', 'team.example abc123'))]).toEqual([join('d', 'x', 'Email backup'), join('d', 'Email backup'), join('d', 'Email backup')]); });

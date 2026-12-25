@@ -8,7 +8,7 @@ import { failing, withDisk } from '../../test/help/disk.ts';
 import { Ending, homeFolder, inWords, isInside, makeHome, move, nameOf, patiently, placesIn, remove, takeLock, waitForLock, write, type Places } from './places.ts';
 
 let path: string, places: Places;
-beforeEach(() => { path = mkdtempSync(join(tmpdir(), 'deft é ū ')); places = placesIn(join(path, 'home')); makeHome(places, join(path, 'code')); });
+beforeEach(() => { path = mkdtempSync(join(tmpdir(), 'deft é ू ')); places = placesIn(join(path, 'home')); makeHome(places, join(path, 'code')); });
 afterEach(() => rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
 
 test('each system has its own place for what is kept', () => {

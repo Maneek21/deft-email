@@ -9,7 +9,7 @@ import { Broken, Memory, newId, openSettings, readSettings, saveSettings } from 
 
 let path: string, places: Places;
 const usual = { ...PATIENCE };
-beforeEach(() => { path = mkdtempSync(join(tmpdir(), 'deft é ū ')); places = placesIn(join(path, 'home')); mkdirSync(places.home); });
+beforeEach(() => { path = mkdtempSync(join(tmpdir(), 'deft é ू ')); places = placesIn(join(path, 'home')); mkdirSync(places.home); });
 afterEach(() => { Object.assign(PATIENCE, usual); rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); });
 
 test('a file that is missing means a first start', async () => {

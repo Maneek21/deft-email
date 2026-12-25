@@ -11,7 +11,7 @@ import { readSettings } from './settings.ts';
 
 const DEFT = 'https://team.example', OTHER = 'https://other.example', NEW = 'https://new.example';
 let path: string, versions: Record<string, string>;
-beforeAll(async () => { path = realpathSync(mkdtempSync(join(tmpdir(), 'deft é ū '))); versions = { now: await putTogether({ path }, { name: 'now' }) }; }, 60_000);
+beforeAll(async () => { path = realpathSync(mkdtempSync(join(tmpdir(), 'deft é ू '))); versions = { now: await putTogether({ path }, { name: 'now' }) }; }, 60_000);
 afterAll(() => rmSync(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 const make = async (name: string, word: string, deft = DEFT) => { const places = await set(join(path, name), versions, { deft, version: 'now' }); await writeData(places, deft, word); return places; };
 const over = (places: Places) => { expect([existsSync(places.change), existsSync(places.next)]).toEqual([false, false]); };

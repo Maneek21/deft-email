@@ -105,7 +105,7 @@ export function serve(places: Places, version: Version, settings: Readonly<Setti
       await ended;
       clearTimeout(enough);
     },
-    backup: () => Promise.race([new Promise<Status>((done) => { asked.push(done); tell(child, 'backup'); }), ended.then(() => { throw new Stop('Email is not running.'); })]),
+    backup: () => { backupsOf(places, settings); return Promise.race([new Promise<Status>((done) => { asked.push(done); tell(child, 'backup'); }), ended.then(() => { throw new Stop('Email is not running.'); })]); },
   };
 }
 

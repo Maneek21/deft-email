@@ -40,7 +40,7 @@ test('a door that nobody has, and that cannot be had all the same, is only passe
   expect([door.port !== 1, door.keep, door.signOut]).toEqual([true, false, false]);
 });
 test('the folder for backups has the name of the Deft and of this installation, and is made as soon as its disk is there', () => {
-  const path = mkdtempSync(join(tmpdir(), 'deft é ū ')), disk = join(path, 'disk', 'Email backup'), places = placesIn(join(path, 'home'));
+  const path = mkdtempSync(join(tmpdir(), 'deft é ू ')), disk = join(path, 'disk', 'Email backup'), places = placesIn(join(path, 'home'));
   try {
     const one = { deft: 'https://team.example', backups: disk, id: 'abc123' };
     expect([backupsOf(places, one), existsSync(join(path, 'disk'))]).toEqual([join(disk, 'team.example abc123'), false]);
