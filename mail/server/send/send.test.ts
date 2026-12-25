@@ -74,8 +74,7 @@ test('a mail that becomes due while the server stops does not hold it up, and go
   const slow = { ...search, start: () => () => new Promise<void>((done) => { setTimeout(done, 50); }) };
   const it = await begin('folders', { now, parts: { search: slow } }), held = (await it.send(await it.draft())).body;
   one.deps.stopping.addEventListener('abort', () => { stopping = true; ahead = 11_000; one.deps.inside.emit('outgoing', it.id); }, { once: true });
-  await one.restart(() => { stopping = false; expect(it.box.went).toEqual([]); });
-  expect(asked).toBeLessThan(1000);
+  await one.restart(() => { expect(asked).toBeLessThan(1000); expect(it.box.went).toEqual([]); stopping = false; });
   await until(() => it.box.went.length > 0, 'it did not go at the next start');
   expect(it.box.went.map((mail) => mail.operation)).toEqual([held.id]);
 });
