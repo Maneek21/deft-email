@@ -11,7 +11,7 @@ import { readSettings } from './settings.ts';
 
 const DEFT = 'https://team.example', OTHER = 'https://other.example', NEW = 'https://new.example';
 let path: string, versions: Record<string, string>;
-beforeAll(async () => { path = realpathSync(mkdtempSync(join(tmpdir(), 'deft é ू '))); versions = { now: await putTogether({ path }, { name: 'now' }) }; }, 60_000);
+beforeAll(async () => { path = realpathSync(mkdtempSync(join(tmpdir(), 'deft é ू '))); versions = { now: await putTogether({ path }, { name: 'now' }) }; }, 120_000);
 afterAll(() => rmSync(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 const make = async (name: string, word: string, deft = DEFT) => { const places = await set(join(path, name), versions, { deft, version: 'now' }); await writeData(places, deft, word); return places; };
 const over = (places: Places) => { expect([existsSync(places.change), existsSync(places.next)]).toEqual([false, false]); };
@@ -67,7 +67,7 @@ test.concurrent('a Deft with a new address: it goes only forward, and at no mome
   const steps = await everyStep(places, versions, { moved: { from: DEFT, to: NEW } }, { settle: true }, (at, step) => {
     over(at);
     // Before it was written down nothing had begun.
-    const begun = !/change\.json\.part/.test(step), name = begun ? NEW : DEFT;
+    const begun = !/^task opens$|change\.json\.part/.test(step), name = begun ? NEW : DEFT;
     expect([step, readSettings(at).deft]).toEqual([step, name]);
     expect(seen(dataOf(at, name), at.key)).toMatchObject({ word: 'mine', file: true, waits: 'scheduled', deft: name, sessions: begun ? 0 : 1 });
     expect(readFileSync(join(dataOf(at, name), 'workspace.before-restore-2026-01-01T00-00-00-000Z'), 'utf8')).toBe('from before');

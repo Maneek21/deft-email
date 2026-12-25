@@ -1,6 +1,6 @@
 /** The end, and what goes on after it, with the real start command: the window is closed or killed, q comes in the middle of something, the computer starts it. Nothing here needs the internet. */
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { Page } from '../../test/help/server.ts';
@@ -142,6 +142,19 @@ describe('q in the middle of something', () => {
     await until(() => { const free = existsSync(it.places.busy) ? takeLock(it.places.busy) : null; free?.(); return existsSync(it.places.busy) && !free; }, 'the server was not begun');
     await isOver(it, one);
     expect(one.said()).not.toContain('Open Email here');
+  }, 120_000);
+  test('in a second window that has not got its turn: the first one can still be asked where it is', async () => {
+    const it = await at.computer(), one = at.start(it), base = (await one.shows(OPEN))[1]!, note = readFileSync(it.places.running, 'utf8');
+    // The first one does not answer for a moment, so the second one goes on asking.
+    writeFileSync(it.places.running, JSON.stringify({ port: 1, control: 'x' }));
+    const two = at.start(it);
+    await new Promise((done) => setTimeout(done, 1500));
+    two.type('q');
+    expect(await two.ended).toBe(0);
+    expect(existsSync(it.places.running)).toBe(true);
+    writeFileSync(it.places.running, note);
+    const three = at.start(it);
+    expect([await three.ended, three.said().includes(`Email is running already. Open it here: ${base}`)]).toEqual([0, true]);
   }, 120_000);
   test('at a question: no answer changes nothing', async () => {
     const it = await at.computer(), one = at.start(it), entry = entryOf(it.places.starter, { env: it.env, user: it.user }).path;

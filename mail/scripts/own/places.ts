@@ -28,8 +28,8 @@ export const placesIn = (home: string) => ({
   change: join(home, 'change.json'), next: join(home, 'next'),
   /** `lock` is held by the window, `busy` by the one process of ours that works with the data (a server, or a short piece of work), `building` by the one that puts a version together. */
   log: join(home, 'log.txt'), running: join(home, 'running.json'), lock: join(home, '.lock'), busy: join(home, '.busy'), building: join(home, '.building'), starter: join(home, 'start.mjs'),
-  /** A new version while it is unpacked. */
-  fresh: join(home, 'new'),
+  /** A new version while it is unpacked, and a key while it is tried. */
+  fresh: join(home, 'new'), trying: join(home, 'trying'),
 });
 
 /** Names that Windows keeps for itself, also with an ending. */

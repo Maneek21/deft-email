@@ -38,6 +38,8 @@ export class Window {
   }
   /** Nobody can type here. */
   get over(): boolean { return this.#closed || this.#ended; }
+  /** A question stands, and nothing goes on before it is answered. */
+  get asks(): boolean { return this.#asked !== null; }
   /** What is said while a question stands comes before the place for the answer. */
   say(text = ''): void { this.#out.write(`${this.#asked ? '\n' : ''}${wrap(text)}\n${this.#asked ? PROMPT : ''}`); }
   /** Null when nobody answers. */

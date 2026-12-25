@@ -1,7 +1,8 @@
 /** What a person can ask for in the window, one function for each letter. The one that brings a backup back stands in restore.ts. */
 import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { backupFolder, deftsIn } from './data.ts';
+import { isOpen } from './change.ts';
+import { backupFolder, dataToTry } from './data.ts';
 import { look } from './deft.ts';
 import { copyKey, keyIn, keyWords, putKey, tried } from './key.ts';
 import { startAtLogin, startsAtLogin } from './login.ts';
@@ -17,9 +18,9 @@ import { dayOf, mailFolder, typedPath, type Window } from './window.ts';
 /** What the letters work with. */
 export type Desk = {
   places: Places; window: Window; memory: Memory; service: Service; signal: AbortSignal;
-  /** The version Email runs with, as soon as it is put together. */
+  /** The version in use, whatever else was fetched meanwhile. When there is none yet: the first one, as soon as it is put together. */
   version(): Promise<Version>;
-  /** From now on this one is to run. */
+  /** From now on this one is to run. `service.inPlace` comes before that, and before any other work with the data: then what runs is also written down as the one in use. */
   use(version: Version): void;
   /** Begins again, when nothing runs. */
   start(): void;
@@ -42,8 +43,8 @@ export async function key({ places, window, memory }: Desk): Promise<void> {
 export async function giveKey(desk: Desk, typed: string): Promise<void> {
   const { places, window, memory } = desk, words = keyIn(typedPath(typed));
   if (!words) throw new Stop('That is not the file with the key. Pull your copy of the key (deft-email-key.txt) into this window and press Enter.');
-  const version = await desk.version(), names = deftsIn(places.data), now = memory.now.deft && nameOf(memory.now.deft), name = names.find((one) => one === now) ?? names[0]!;
-  if (!await tried(places, words, (file) => task(places, version, 'opens', file, join(places.data, name)))) throw new Stop('This key does not open your mail. Look for another copy, and pull it into this window.');
+  const version = await desk.version(), data = dataToTry(places.data, memory.now.deft && nameOf(memory.now.deft));
+  if (data && !await tried(places, words, (file) => task(places, version, 'opens', file, data))) throw new Stop('This key does not open your mail. Look for another copy, and pull it into this window.');
   await putKey(places, words);
   window.say('This is the right key. It lies in its place again.');
   desk.start();
@@ -78,10 +79,11 @@ export async function newest(desk: Desk): Promise<Version | null> {
   return version;
 }
 export async function update(desk: Desk): Promise<void> {
+  if (desk.service.serving) await desk.service.inPlace();
   const version = await newest(desk);
   if (!version) return;
   // Also when a change that was cut off cannot be settled: then the newest version is the way out.
-  if (!desk.memory.now.deft) return desk.start();
+  if (!desk.memory.now.deft) { desk.window.say('The new version is here. It starts as soon as Email knows your Deft.'); return desk.start(); }
   await desk.service.up(version);
   desk.ready(false);
 }
@@ -107,8 +109,11 @@ export async function backup({ places, window, memory, service }: Desk): Promise
 
 // ── Another Deft ────────────────────────────────────────────────
 export async function deft(desk: Desk): Promise<void> {
-  const { places, window, memory, service, signal } = desk, old = memory.now.deft;
-  if (!old) return window.say('Type the address of your Deft, as you see it at the top of your browser when Deft is open.');
+  const { places, window, memory, service, signal } = desk;
+  if (!memory.now.deft) return window.say('Type the address of your Deft, as you see it at the top of your browser when Deft is open.');
+  // Another address may still be under way. Only after that can it be said what there is.
+  await service.inPlace();
+  const old = memory.now.deft;
   const typed = await window.ask(`Your Deft is ${old}. Everything here belongs to it: your mailboxes, drafts, snoozes and notes. If you go to another Deft you begin anew there, and what you have here is kept. It comes back when you change back.\nType the address of the other Deft, or press Enter to leave it.`);
   if (!typed) return;
   const found = await look(typed, signal);
@@ -118,10 +123,14 @@ export async function deft(desk: Desk): Promise<void> {
   const moved = !there && has(old) && await window.yes(`Is ${found.deft} the same Deft as before, only with a new address? Then everything stays, and you only sign in again.`);
   if (moved === null) return window.say('Nothing was changed.');
   if (!moved && !await window.yes(`Go to ${found.deft}${there ? ', with what you had there before' : ' and begin anew there'}? What you have now is kept on this computer.`)) return window.say('Nothing was changed.');
-  const api = found.api === found.deft ? null : found.api, version = moved ? await desk.version() : null;
+  const api = found.api === found.deft ? null : found.api, version = moved ? await desk.version() : null, aside = `moved-${stampOf(Date.now())}`;
   await service.alone(async () => {
-    if (version) await service.moved({ is: 'moved', from: old, to: found.deft, api, with: version.stamp, aside: `moved-${stampOf(Date.now())}` });
+    if (version) await service.moved({ is: 'moved', from: old, to: found.deft, api, with: version.stamp, aside });
     else await memory.save({ deft: found.deft, api });
+  }, aside).catch(async (error: unknown) => {
+    // What is written down is still under way, and the next start says what became of it.
+    if (!await isOpen(places, aside).catch(() => true)) window.say(`Your Deft is ${memory.now.deft === old ? `still ${old}` : `${memory.now.deft} now`}.`);
+    throw error;
   });
   window.say(`Your Deft is ${found.deft} now.${service.url ? ` Open Email and sign in: ${service.url}` : ''}`);
   if (!service.serving) desk.start();

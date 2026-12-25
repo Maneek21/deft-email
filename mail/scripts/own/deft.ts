@@ -10,8 +10,8 @@ export type Found = { ok: true; deft: string; api: string } | { ok: false; text:
 const no = (text: string): Found => ({ ok: false, text });
 /** The names of this computer that a Deft may have on it, as on a developer's machine. */
 const local = (host: string) => ['localhost', '127.0.0.1', '[::1]'].includes(host);
-/** Every name and number that leads to this computer, however it is written. */
-const here = (host: string) => local(host) || /(^|\.)localhost\.?$|^127\.|^0\.0\.0\.0$|^\[::\]$|^\[::ffff:(7f|0:0\])/.test(host);
+/** Every name and number that leads to this computer, however it is written. A number always comes with its four parts here. A name can begin like one. */
+const here = (host: string) => local(host) || /(^|\.)localhost\.?$|^127(\.\d+){3}$|^0\.0\.0\.0$|^\[::\]$|^\[::ffff:(7f|0:0\])/.test(host);
 
 /** `team.example/inbox` becomes `https://team.example`. Null: this is no address. */
 export function clean(typed: string): string | null {
