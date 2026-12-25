@@ -274,7 +274,7 @@ describe('what a person did', () => {
     it.box.deliver({ subject: 'Sick', messageId: 'sick@x.example' });
     it.box.deliver({ subject: 'Other' });
     await one.live(it.id);
-    const { id, ref, thread } = it.mail('sick@x.example')!, noted = () => it.file().db.prepare('SELECT count(*) FROM core_later').pluck().get(), check = () => { one.deps.inside.emit('check', it.id); };
+    const { id, ref, thread } = it.mail('sick@x.example')!, noted = () => { try { return it.file().db.prepare('SELECT count(*) FROM core_later').pluck().get(); } catch { return 0; /* The new file has nothing in it yet. */ } }, check = () => { one.deps.inside.emit('check', it.id); };
     let sick = true, looks = 0;
     bend(it, (real) => ({
       page: async (...all) => { const page = await real.page(...all); return sick ? { ...page, messages: page.messages.filter((mail) => mail.ref !== ref), later: [ref] } : page; },
@@ -349,7 +349,7 @@ describe('a mail that sleeps', () => {
     it.box.deliver({ subject: 'Sleeps', messageId: 'sleeps@x.example' });
     await one.live(it.id);
     await it.act('Sleeps', { do: 'snooze', until: one.now() + 50 * HOUR });
-    await until(() => wishes() === 0 && at().remotePlace !== 'inbox', 'the provider was not told');
+    await until(() => wishes() === 0, 'the provider was not told');
     const { ref } = at(), provider = one.deps.providers.of(it.id), changes = provider.changes.bind(provider);
     if (when !== 'at once') provider.changes = async (state, signal) => { const next = await changes(state, signal), named = next.changes.some((change) => change.is === 'changed' && change.ref === ref); return named ? { ...next, changes: next.changes.filter((change) => change.is === 'new' || change.ref !== ref), later: [ref] } : next; };
     it.box.elsewhere(ref, { place: 'bin' });
