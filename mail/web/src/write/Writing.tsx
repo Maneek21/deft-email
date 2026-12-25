@@ -189,6 +189,9 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
     else if (event.key === 'Escape' && !event.defaultPrevented) on(stop && (event.target as HTMLElement).closest('.stop') ? () => { setStop(null); rich.current.focus(); } : close);
   };
 
+  /** A button that goes with its own press leaves the keyboard on the text, and not on nothing. */
+  const leaves = (run: () => void) => { const held = document.activeElement?.matches(':focus-visible') && section.current?.contains(document.activeElement); flushSync(run); if (held && !section.current?.contains(document.activeElement)) rich.current.focus(); };
+
   // ── What is seen ──
   // Said while there is still time to take something out, and not only when Send is pressed.
   const uploads = useMail((m) => m.uploads.of(id).map((x) => x.size).join()), big = tooBig(weigh(one.body, uploads ? uploads.split(',').map((size) => ({ size: Number(size) })) : []), box?.largest ?? null);
@@ -220,9 +223,9 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
       </div>
       <div className="writing" onClick={(event) => { if (event.target === event.currentTarget) rich.current.focus('end'); }}>
         <RichText start={html} label="Message" placeholder={fresh || mode === 'forward' ? 'Write your message' : `Write to ${to[0] ? firstName(to[0]) : 'them'}`} api={rich} onType={onType} onMarks={setMarks} onPictures={picture} onFiles={attach} owns={(file) => (mail.drafts.all.get(id)?.body.files ?? []).some((x) => x.id === (mail.uploads.names.get(file) ?? file)) || mail.uploads.of(id).some((x) => x.id === file)} picture={(file) => mail.draftPicture(id, file)} />
-        {own && (signature ? <Signature html={own} onLeave={() => write({ signature: false })} /> : <button type="button" className="add-signature" onClick={() => write({ signature: true })}>Add your signature</button>)}
-        {answers && <Quoted key={`${mode}${answers}`} mode={mode} answers={answers} thread={thread} files={files} on={quote} gone={orphan} onTurn={(on) => write({ quote: on })} />}
-        <Attached id={id} files={files} html={html} onRemove={(file: Attachment) => write({ files: without(file) })} onCancel={cancel} />
+        {own && (signature ? <Signature html={own} onLeave={() => leaves(() => write({ signature: false }))} /> : <button type="button" className="add-signature" onClick={() => leaves(() => write({ signature: true }))}>Add your signature</button>)}
+        {answers && <Quoted key={`${mode}${answers}`} mode={mode} answers={answers} thread={thread} files={files} on={quote} gone={orphan} onTurn={(on) => leaves(() => write({ quote: on }))} />}
+        <Attached id={id} files={files} html={html} onRemove={(file: Attachment) => leaves(() => write({ files: without(file) }))} onCancel={(up_) => leaves(() => cancel(up_))} />
         {(one.draft?.lacks ?? []).length > 0 && <p className="quiet" role="note">Changed in another mail program. {one.draft!.lacks.join(', ')} could not be taken over: add {one.draft!.lacks.length === 1 ? 'it' : 'them'} again here.</p>}
       </div>
       {link !== null && <LinkForm start={link} onDone={endLink} />}

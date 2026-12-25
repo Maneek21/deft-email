@@ -37,9 +37,11 @@ export function Sending({ out }: { out: Outgoing }) {
   useEffect(() => { busy.current = null; setPressed(null); }, [out.id, out.state]);
   // Two presses can come before the buttons are drawn anew.
   const press = (name: string, run: () => Promise<unknown>) => () => { if (pressed !== null || busy.current) return; const mine = busy.current = {}; setPressed(name); void run().finally(() => { if (busy.current !== mine) return; busy.current = null; if (here.current) setPressed(null); }); };
-  const later = useRef<HTMLButtonElement>(null), mine = out.kind === 'mail', missed = out.people.filter((one) => one.is === 'refused').length;
+  const later = useRef<HTMLButtonElement>(null), mine = out.kind === 'mail';
+  // Whoever was tried once more is in a mail of their own by now, which says how it stands with them.
+  const missed = useMail((m) => { const more = (out.thread ? m.threads.get(out.thread)?.messages ?? [] : []).flatMap(({ outgoing: one }) => (one && one.id !== out.id && one.subject === out.subject && one.goesAt > out.goesAt ? one.people.map((who) => who.email) : [])); return out.people.flatMap((one) => (one.is === 'refused' && !more.includes(one.email) ? [one.email] : [])).join(', '); });
   // The person has said the last word on it. Who did not get it can still be seen, and nothing is asked.
-  if (out.closed) return out.state === 'partly' && missed > 0 ? <p className="delivery"><AlertCircle size={13} aria-hidden="true" />{many(missed, 'person', 'people')} did not get it: {out.people.filter((one) => one.is === 'refused').map((one) => one.email).join(', ')}.</p> : null;
+  if (out.closed) return out.state === 'partly' && missed ? <p className="delivery"><AlertCircle size={13} aria-hidden="true" />{many(missed.split(', ').length, 'person', 'people')} did not get it: {missed}.</p> : null;
   if (out.state === 'accepted') return out.copy === 'failed' ? <p className="delivery"><AlertCircle size={13} aria-hidden="true" />Sent. The copy for your Sent folder could not be saved.</p> : null;
   const button = (name: string, run: () => Promise<unknown>, look = 'secondary') => <button key={name} type="button" className={`btn ${look} small`} disabled={pressed !== null} aria-busy={pressed === name || undefined} onClick={press(name, run)}>{name}</button>;
   if (['held', 'scheduled', 'queued', 'sending'].includes(out.state)) return <p className="delivery" role="status">{out.state === 'sending' ? <span className="ring" aria-hidden="true" /> : <Clock size={13} aria-hidden="true" />}{out.state === 'scheduled' ? `Goes out ${whenIn(out.goesAt)}` : STATE[out.state].row}
