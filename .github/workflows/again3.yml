@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: 92ef7d2
+          ref: 92ef7d24db55603690ac74e46a210330ebd45d80
           fetch-depth: 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
@@ -32,10 +32,12 @@ jobs:
         working-directory: mail
       - run: apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends dovecot-core dovecot-imapd dovecot-lmtpd postfix openssl
       - name: Again and again
+        shell: bash
         working-directory: mail
         env:
           REAL_SERVERS: 1
         run: |
+          set +e
           cat > /tmp/patch.cjs <<'T'
           const fs = require('fs'), must = (text, a, b) => { if (!text.includes(a)) throw new Error('not found: ' + a); return text.replace(a, () => b); };
           let other = fs.readFileSync('server/providers/imap/test/other.ts', 'utf8');
@@ -46,7 +48,7 @@ jobs:
           same = must(same, "if (left) await new Promise((done) => setTimeout(done, 50));", "if (!left && tries > 3) console.log(`EMPTY after ${tries} tries`);\n        if (left) await new Promise((done) => setTimeout(done, 50));");
           fs.writeFileSync('server/mailboxes/same-imap.test.ts', same);
           T
-          node /tmp/patch.cjs
+          node /tmp/patch.cjs || exit 1
           for round in 1 2 3 4 5 6; do
             timeout 200 npx vitest run server/mailboxes/same-imap.test.ts > /tmp/out.txt 2>&1; code=$?
             grep -E "EMPTY|the same as the mailbox" /tmp/out.txt | cut -c1-200
