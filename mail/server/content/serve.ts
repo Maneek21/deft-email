@@ -9,7 +9,7 @@ import { bccOf, lastAnswerTo, outgoingWhere, senderOf } from '../store/outgoing.
 import { tellPages, together } from '../sync/changes.ts';
 import { whole } from '../sync/file.ts';
 import { lay } from '../sync/wishes.ts';
-import { sort } from '../threads/sort.ts';
+import { noteAgain, sort } from '../threads/sort.ts';
 import { readForStoreApart } from './apart.ts';
 import { FORM, type View } from './kept.ts';
 import type { ReadOptions } from './read.ts';
@@ -119,7 +119,7 @@ export async function wholeMessage(deps: Needs & Pick<Deps, 'events'>, id: strin
   if (message.whole && view?.form === FORM) return messageFor(deps, message, { view, person });
   const options = readOptionsFor(deps, mailbox);
   /** One step for both files, as the sync does it. What is known now may move the thread to another group. */
-  const keep = (work: (file: MailFile) => Changed) => whole(deps, [mailbox], () => { const changed = work(file); tellPages(deps, mailbox, together([changed, lay(deps, mailbox), sort(deps, mailbox, changed.threads)])); });
+  const keep = (work: (file: MailFile) => Changed) => whole(deps, [mailbox], () => { const changed = work(file), now = file.byRef(message.ref); if (now) noteAgain(deps, mailbox, [now.id]); tellPages(deps, mailbox, together([changed, lay(deps, mailbox), sort(deps, mailbox, changed.threads)])); });
   if (!message.whole) {
     const remote = await fromProvider(deps, message), read = await readForStoreApart(remote, options), now = file.message(id);
     if (!now) throw notFound();

@@ -1,0 +1,85 @@
+/**
+ * What is large in one place: a thread of thousands of mails, and a word that stands in every mail. How long it takes, and the longest time nobody else had a turn.
+ * `MAILS=100000 npx vitest run --no-file-parallelism server/sync/large.test.ts` is the whole measurement, as the job `speed` prints it. Without it a smaller one watches that the time grows with what comes in, and not with what is there.
+ */
+import { monitorEventLoopDelay } from 'node:perf_hooks';
+import { describe, expect, test } from 'vitest';
+import { rig, until, type Rig } from '../../test/help/server.ts';
+import { newMail } from '../../test/help/store.ts';
+import type { FakeOptions } from '../providers/fake/index.ts';
+import { fileOf } from './file.ts';
+
+const WHOLE = process.env.MAILS !== undefined, MAILS = Number(process.env.MAILS ?? 4000), TALK = WHOLE ? 2000 : 400;
+/** How long something takes, and the longest time in it in which nobody else had a turn. */
+async function measure(work: () => Promise<unknown>): Promise<{ took: number; held: number }> {
+  const turns = monitorEventLoopDelay({ resolution: 5 });
+  turns.enable();
+  // It counts from its second turn on.
+  await new Promise((done) => setTimeout(done, 30));
+  turns.reset();
+  const began = performance.now();
+  await work();
+  const took = performance.now() - began;
+  // The clock itself has its turn every 5 ms.
+  await new Promise((done) => setTimeout(done, 20));
+  turns.disable();
+  return { took, held: Math.max(0, turns.max / 1e6 - 5) };
+}
+const say = (what: string, { took, held }: { took: number; held: number }) => console.log(`${what}: ${took.toFixed(0)} ms, ${held.toFixed(0)} ms at the most without a turn for others`);
+
+const HOUR = 3_600_000, people = ['ines', 'bob', 'bea', 'zoe'].map((name) => ({ name, email: `${name}@northwind.example` })), maya = { name: 'Maya', email: 'maya@studio.example' };
+/** One talk: each mail answers the one before, and names the first one and the last few, as mail programs do. `apart`: as many mails that have nothing to do with each other. */
+const talk = (box: ReturnType<Rig['connect']>['box'], from: number, to: number, apart: boolean) => {
+  for (let i = from; i < to; i++) {
+    const sent = i % 5 === 4;
+    box.deliver({ messageId: `m${i}@x.example`, answers: i && !apart ? [...new Set([0, i - 3, i - 2, i - 1])].filter((n) => n >= 0).map((n) => `m${n}@x.example`) : [], subject: apart ? `Letter ${i}` : i ? 'Re: The long talk' : 'The long talk', from: sent ? maya : people[i % 4]!, to: sent ? people : [maya],
+      text: `Number ${i}, and some words about paper, price and colour.${i % 7 ? '' : ' Can you look at it?'}`, place: sent ? 'sent' : 'inbox', unread: i % 3 === 0, at: Date.now() - HOUR * 24 * 300 + i * 60_000 });
+  }
+};
+
+describe.each(['folders', 'labels'] as const)('one thread, with a provider that has %s', (style: FakeOptions['style']) => {
+  test(`${TALK} mails of it come in, and then four times as many`, { timeout: 300_000 }, async () => {
+    const one = await rig({ checkAnswers: false });
+    try {
+      await one.signIn('u_maya');
+      const comes = async (count: number, apart = false) => {
+        const { box, id } = one.connect('u_maya', `maya${count}${apart}@studio.example`, { style }), file = () => one.store.mail(id), all = (n: number) => until(() => file().refs().length >= n, 'they did not come in', 280_000), what = apart ? 'mails of as many threads' : 'mails of one thread';
+        talk(box, 0, count / 2, apart);
+        const filled = await measure(async () => { one.deps.inside.emit('mailbox', id); await all(count / 2); });
+        await until(() => one.store.mailbox(id)!.health.state === 'live');
+        talk(box, count / 2, count, apart);
+        const came = await measure(async () => { one.deps.inside.emit('check', id); await all(count); });
+        if (!apart) { await until(() => file().list({ list: 'all', limit: 5 })[0]?.count === count); expect(file().list({ list: 'all', limit: 5 })).toMatchObject([{ count, unread: true }]); }
+        const both = { took: filled.took + came.took, held: Math.max(filled.held, came.held) };
+        say(`${style}: ${count} ${what}, half of them old and half of them new`, both);
+        return both;
+      };
+      const few = await comes(TALK), many = await comes(TALK * 4), apart = await comes(TALK, true);
+      // Four times as many take about four times as long. With the square of them it would be sixteen times.
+      expect(many.took / few.took).toBeLessThan(9);
+      // What each mail costs is to read, pack and index it, and to write it to the disk. That it belongs to a long thread costs next to nothing.
+      if (WHOLE) { expect(few.took / apart.took).toBeLessThan(2); expect(Math.max(few.held, many.held)).toBeLessThan(100); }
+    } finally { await one.stop(); }
+  });
+});
+
+test(`a word that stands in all of ${MAILS} mails is found at once, and others have their turn`, { timeout: 600_000 }, async () => {
+  const one = await rig({ checkAnswers: false });
+  try {
+    const page = await one.signIn('u_maya'), id = one.store.addMailbox({ person: one.person('u_maya'), kind: 'fake', name: 'Big', email: 'maya@big.example', signIn: { box: 'none' } }), file = fileOf(one.deps, id);
+    for (let i = 0; i < MAILS; i += 200) {
+      file.put(Array.from({ length: Math.min(200, MAILS - i) }, (_, n) => newMail({ ref: `r${i + n}`, from: people[n % 4]!, subject: `Letter ${i + n}`, text: `Paper and price number${i + n} ${'colour weight delivery studio '.repeat(8)}`, at: Date.now() - (MAILS - i - n) * 60_000 })), { filling: true });
+      await new Promise((done) => setImmediate(done));
+    }
+    let next: string | null = null;
+    for (const [what, q, hits] of [['the first page', 'paper', 50], ['the next page', 'paper', 50], ['a rare word beside it', `paper number${MAILS - 7}`, 1], ['all mails without it, and there are none', 'price -paper', 0]] as const) {
+      let found: any;
+      const it = await measure(async () => { found = await page.ask('search', { in: { q, ...(what === 'the next page' ? { cursor: next } : {}) } }); });
+      expect([found.status, found.body.hits.length], what).toEqual([200, hits]);
+      next = found.body.cursor;
+      say(`a word in all of ${MAILS} mails, ${what}`, it);
+      expect(it.held, what).toBeLessThan(WHOLE ? 50 : 150);
+      if (hits) expect(it.took, what).toBeLessThan(1000);
+    }
+  } finally { await one.stop(); }
+});

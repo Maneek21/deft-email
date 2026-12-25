@@ -242,6 +242,21 @@ describe('what still waits for a folder', () => {
   });
 });
 
+test('a mailbox full of mail from an address that becomes ours is gone through in pieces, and the last word counts', async () => {
+  const { box, id } = one.connect('u_maya', 'maya@many.example', { style: 'folders' }), at = { id, email: 'second@many.example' }, mine = () => one.store.mail(id).refs().filter((ref) => one.store.mail(id).byRef(ref)!.mine).length;
+  for (let i = 0; i < 260; i++) box.deliver({ subject: `Letter ${i}`, from: { name: '', email: 'Second@many.example' }, text: 'Can you send me the price?' });
+  await one.live(id);
+  const before = one.deps.events.newest(), add = () => maya.ask('addSendAs', { params: { id }, in: { address: { name: '', email: at.email } } });
+  expect([(await add()).status, mine()]).toEqual([200, 260]);
+  expect(one.store.db.prepare("SELECT count(*) FROM events WHERE n > ? AND event LIKE '{\"is\":\"threads\"%'").pluck().get(before)).toBeGreaterThanOrEqual(5);
+  expect(one.store.mail(id).list({ list: 'all', group: 'waiting', limit: 300 })).toHaveLength(260);
+  await maya.ask('dropSendAs', { params: at });
+  expect(mine()).toBe(0);
+  // Taken away again while it is still at it.
+  const [, gone] = await Promise.all([add(), new Promise((done) => setTimeout(done, 15)).then(() => maya.ask('dropSendAs', { params: at }))]);
+  expect([gone.status, mine()]).toEqual([200, 0]);
+});
+
 test('before a mailbox goes, it is said what was written here goes with it', async () => {
   const { id } = one.connect('u_maya', 'maya@leaving.example');
   await one.live(id);

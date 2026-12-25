@@ -110,3 +110,32 @@ test('the numbers of ticket systems are no part of what two subjects have in com
   expect(['', 'Re:', '[#12]', '...'].map(topicOf)).toEqual([null, null, null, null]);
   expect(topicOf('[Paper] Broken door')).not.toBe(topicOf('Broken door'));
 });
+
+/** Always the same numbers, so that a fault can be looked at again. */
+const dice = (seed: number) => { let state = seed * 7919 + 13; const next = () => { state = (state * 1103515245 + 12345) & 0x7fffffff; return state / 0x7fffffff; }, below = (n: number) => Math.floor(next() * n); return { below, one: <T>(all: readonly T[]): T => all[below(all.length)]! }; };
+test('whatever comes, goes and changes: a mail is in one thread with the one it hangs on, a thread adds up to its mails, and the order made no difference', () => {
+  for (let world = 0; world < 25; world++) {
+    const { below, one } = dice(world), mailbox = addMailbox(store, person), other = addMailbox(store, person, 'Maya', 'maya@other.example'), file = store.mail(mailbox), count = 16;
+    const mails = mailsOf(Object.fromEntries(Array.from({ length: count }, (_, i): [string, Talk[string]] => {
+      const names = [...new Set(Array.from({ length: below(4) }, () => below(count)))].filter((n) => n !== i).map((n) => `m${n}`), sent = below(4) === 0, person = one([ines, bob, bea, eve]);
+      return [`m${i}`, { subject: one(['Plan', 'Re: Plan', 'Prices', 'Re: Prices', '']), names, labels: below(4) ? [] : [one(['work', 'home'])], starred: !below(6), unread: !below(2), ...(sent ? { place: 'sent', to: [person] } : { from: person, cc: below(3) ? [] : [one([ines, bob])], place: one(['inbox', 'inbox', 'archive', 'spam'] as const) }) }];
+    })));
+    let away = [...mails];
+    const all = (query: string) => file.db.prepare(query).all();
+    for (let step = 0; step < 24; step++) {
+      const what = below(10);
+      if (what < 6 && away.length) file.put(Array.from({ length: 1 + below(Math.min(5, away.length)) }, () => away.splice(below(away.length), 1)[0]!), { filling: !below(2) });
+      else if (what < 8) { const gone = file.refs().filter(() => !below(5)); file.drop(gone); away.push(...mails.filter((mail) => gone.includes(mail.remote.ref))); }
+      else file.change(file.refs().filter((ref) => !below(4) && file.byRef(ref)!.remotePlace !== 'spam').map((ref) => ({ ref, place: one(['inbox', 'archive', 'bin'] as const), unread: !below(2), labels: below(3) ? [] : ['work'] })));
+      const how = `world ${world}, step ${step}`;
+      expect(all('SELECT m.ref FROM messages m JOIN messages h ON h.id = m.hangs WHERE h.thread <> m.thread'), how).toEqual([]);
+      expect(all('SELECT thread, what, n, unread FROM sums WHERE n <> 0 OR unread <> 0 ORDER BY thread, what'), how).toEqual(all('SELECT thread, what, sum(n) AS n, sum(unread) AS unread FROM adds GROUP BY thread, what HAVING sum(n) > 0 ORDER BY thread, what'));
+      for (const { id, count: mails_, unread } of file.list({ list: 'all', limit: 50 })) { const mine = file.messages(id); expect([mails_, unread], how).toEqual([mine.length, mine.some((mail) => mail.unread)]); }
+    }
+    file.put(away);
+    const straight = store.mail(other);
+    straight.put(mails);
+    const talks = (it: MailFile) => [...Map.groupBy(it.refs(), (ref) => it.byRef(ref)!.thread).values()].map((refs) => refs.sort().join(' ')).sort();
+    expect(talks(file), `world ${world}`).toEqual(talks(straight));
+  }
+});

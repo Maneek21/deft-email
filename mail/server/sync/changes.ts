@@ -30,7 +30,7 @@ export type Here = {
 
 const DAY = 86_400_000;
 /** The server does nothing else while mail is read and stored, so it is done in small pieces: about this long, then others have their turn. How many mails that are is learned on the way. */
-const PIECE_MS = 12, PIECE = 40;
+const PIECE_MS = 20, PIECE = 40;
 let each = 1;
 const breathe = () => new Promise<void>((done) => { setImmediate(done); });
 const NOTHING: Changed = { threads: [], gone: [], arrived: [] };

@@ -330,6 +330,7 @@ describe('two copies of one mail', () => {
     again([copy('out', 'sent'), copy('in')]);
     expect([name('in'), name('out')]).toEqual(names);
     db.exec('DELETE FROM pins; DELETE FROM wishes');
+    file().db.exec('UPDATE messages SET pinned = 0');
     file().refresh([thread]);
     expect(pins()).toHaveLength(2);
   });

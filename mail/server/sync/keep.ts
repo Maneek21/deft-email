@@ -10,7 +10,7 @@ import { SignedOut, SlowDown, type MailProvider } from '../providers/provider.ts
 import type { MailboxRow } from '../store/index.ts';
 import { FORM } from '../threads/signs.ts';
 import { nextToWake, wakeDue } from '../threads/snooze.ts';
-import { sort } from '../threads/sort.ts';
+import { noteAgain, sort } from '../threads/sort.ts';
 import { compare, fetchAll, look, mustCompare, put, tellNumbers, tellPages, together, tryLeft, type Here } from './changes.ts';
 import { behind, fileOf, isDamaged, isSick, whole } from './file.ts';
 import { door } from './gate.ts';
@@ -215,12 +215,12 @@ export function keep(deps: Deps, mailbox: string): Keeper {
   const renew = async (here: Here) => {
     const { file } = here;
     if (file.state<number>('signs') === FORM) return;
-    const next = file.db.prepare("SELECT m.id, m.thread FROM messages m LEFT JOIN core_signs s ON s.message = m.id WHERE m.id > ? AND (s.message IS NULL OR json_extract(s.signs, '$.form') <> ?) ORDER BY m.id LIMIT 25");
+    const next = file.db.prepare("SELECT m.id, m.name, m.thread FROM messages m LEFT JOIN core_signs s ON s.message = m.id WHERE m.id > ? AND (s.message IS NULL OR json_extract(s.signs, '$.form') <> ?) ORDER BY m.id LIMIT 25");
     for (let last = 0; !signal.aborted;) {
-      const some = next.all(last, FORM) as { id: number; thread: string }[];
+      const some = next.all(last, FORM) as { id: number; name: string; thread: string }[];
       if (!some.length) { file.setState('signs', FORM); return; }
       last = some.at(-1)!.id;
-      whole(deps, [mailbox], () => tellPages(deps, mailbox, sort(deps, mailbox, some.map((one) => one.thread))));
+      whole(deps, [mailbox], () => { noteAgain(deps, mailbox, some.map((one) => one.name)); tellPages(deps, mailbox, sort(deps, mailbox, some.map((one) => one.thread))); });
       await new Promise<void>((done) => { setImmediate(done); });
       if (deps.store.mail(mailbox) !== file) return;
     }

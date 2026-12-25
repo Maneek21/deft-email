@@ -27,16 +27,26 @@ export function note(file: MailFile, message: number, said: Said): void {
 export const saidBy = (mail: Pick<StoredMessage, 'from' | 'at' | 'mine' | 'whole'>, view: Pick<View, 'text' | 'list' | 'automatic' | 'invite'> | null, called: string[]): Said =>
   signsOf({ from: mail.from, at: mail.at, mine: mail.mine, whole: mail.whole, text: view?.text ?? '', list: view?.list ?? false, automatic: view?.automatic ?? false, invite: view?.invite ?? null }, called);
 
+/** The same for mails that are here already, when it may be different now: their text has come, the rules are newer, or an address became ours. */
+export function noteAgain(deps: Pick<Deps, 'store'>, mailbox: string, messages: string[]): void {
+  const file = fileOf(deps, mailbox), called = calledOf(deps, mailbox), id = sql(file, 'SELECT id FROM messages WHERE name = ?');
+  for (const name of messages) { const one = file.message(name); if (one) note(file, (id.get(name) as { id: number }).id, saidBy(one, file.part<View>(name, 'view'), called)); }
+}
+
+/** The rules read so many of the newest mails of a thread that count, out of the last so many. A question from further back is one that nobody waits for any more, and a long thread takes no longer than a short one. */
+const COUNT = 50, LOOK = 500;
 /** What the server thinks of these threads now. Only what is different is written down. Call it inside `whole`. */
 export function sort(deps: Pick<Deps, 'store'>, mailbox: string, threads: Iterable<string>): Changed {
   const file = fileOf(deps, mailbox), { db, now } = deps.store, own = ownOf(deps, mailbox), all: Changed[] = [];
   let called: string[] | undefined;
   const kept = sql(file, 'SELECT m.id, s.robot, s.signs FROM messages m LEFT JOIN core_signs s ON s.message = m.id WHERE m.name = ?'), before = sql(file, 'SELECT guess FROM threads WHERE id = ?');
   const over = db.prepare('SELECT at, ended_by AS "by" FROM groups WHERE thread = ? AND ended_at IS NOT NULL'), nameOf = sql(file, 'SELECT name FROM addresses WHERE email = ?');
+  const newest = sql(file, `SELECT m.name FROM (SELECT id, name, at, mine FROM messages WHERE thread = ? ORDER BY at DESC, name DESC LIMIT ${LOOK}) m LEFT JOIN core_signs s ON s.message = m.id
+    WHERE m.mine = 1 OR s.message IS NULL OR s.robot = 0 OR s.signs ->> '$.invite' IS NOT NULL ORDER BY m.at DESC, m.name DESC LIMIT ${COUNT}`).pluck();
   for (const thread of new Set(threads)) {
     // A person chose a group, and that is over: only what came in after the choice says something new. After the file was filled again that is known of the mail that ended it.
-    const choice = over.get(thread) as { at: number; by: string | null } | undefined, all_ = file.messages(thread), first = choice && all_.find((one) => one.id === choice.by);
-    const mails: Mail[] = (choice ? all_.filter((one) => one.since > choice.at || one === first || (first && one.at > first.at)) : all_).map((one) => {
+    const choice = over.get(thread) as { at: number; by: string | null } | undefined, some = (newest.all(thread) as string[]).reverse().map((name) => file.message(name)!), ender = choice?.by ? file.message(choice.by) : null, first = ender?.thread === thread ? ender : null;
+    const mails: Mail[] = (choice ? some.filter((one) => one.since > choice.at || one.id === first?.id || (first && one.at > first.at)) : some).map((one) => {
       const row = kept.get(one.id) as { id: number; robot: number | null; signs: string | null };
       let signs = row.signs === null ? null : JSON.parse(row.signs) as Signs, robot = row.robot === 1;
       if (!signs || signs.form !== FORM || signs.whole !== one.whole) {
