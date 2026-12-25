@@ -490,20 +490,21 @@ describe('a file', () => {
   });
 
   test('a second press stays written down when the first one, which it joined, comes to nothing', async () => {
-    const it = await begin('u_maya', [withFile()]), what = await fileIn(it), keep = (key: string) => it.page.ask('keepFile', { params: { id: it.thread }, in: { key, ...what } }), [first, second] = [crypto.randomUUID(), crypto.randomUUID()], real = one.deps.auth.call;
+    const it = await begin('u_maya', [withFile()]), what = await fileIn(it), keep = (key: string) => it.page.ask('keepFile', { params: { id: it.thread }, in: { key, ...what } }), [first, second, third] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()], real = one.deps.auth.call;
     await one.signIn('u_maya', it.page, 'files');
     let joined = () => {};
     const both = new Promise<void>((done) => { joined = done; });
     one.deps.auth.call = async (...args) => { if (args[1] !== 'drive_upload_prepare') return real(...args); one.deps.auth.call = real; await both; throw new DeftSaysNo(200, 'no', 'The drive is locked'); };
     const before = keep(first);
     await until(() => kept().join() === 'asked');
-    const after = keep(second);
-    await until(() => one.store.db.prepare('SELECT count(*) FROM link_presses').pluck().get() === 1);
+    const after = keep(second), last = keep(third);
+    await until(() => one.store.db.prepare('SELECT count(*) FROM link_presses').pluck().get() === 2);
     joined();
     expect((await before).body.ref).toBeUndefined();
     // Also when this answer is lost: the same press once more gets the file that is there.
     const { ref } = (await after).body;
-    expect((await keep(second)).body.ref).toBe(ref);
+    expect((await last).body.ref).toBe(ref);
+    for (const key of [second, third]) expect((await keep(key)).body.ref).toBe(ref);
     expect([one.deft.files.map((file) => file.id), kept()]).toEqual([[ref], ['made']]);
   });
 
@@ -608,14 +609,17 @@ describe('how things stand', () => {
     await new Promise((done) => setTimeout(done, 100));
     expect(reads()).toBe(0);
     one.clock.ahead += 60_000;
-    one.deft.behaviour.slowMs = 300;
+    one.deft.behaviour.slowMs = 1000;
     const at = performance.now();
     expect(await it.links()).toMatchObject([{ id: page.id }, { id: task.id, status: 'Backlog' }]);
     await it.links(); await it.page.ask('panel', { params: { id: it.thread } });
-    expect(performance.now() - at).toBeLessThan(150);
+    // Before Deft has answered at all, also on a computer with much else to do.
+    expect(performance.now() - at).toBeLessThan(900);
     expect((await stream.next())!.event).toMatchObject({ is: 'link', link: { id: task.id, title: 'Ask the mill again', status: 'In progress', who: 'Jonas Weber', due: Date.UTC(2026, 11, 31, 12) } });
     await until(() => reads() === 2);
-    one.clock.ahead += 59_000;
+    one.deft.behaviour.slowMs = 0;
+    // Less than a minute, with what this test has taken so far.
+    one.clock.ahead += 40_000;
     await it.links();
     await new Promise((done) => setTimeout(done, 400));
     expect(reads()).toBe(2);

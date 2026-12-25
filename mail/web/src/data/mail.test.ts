@@ -605,7 +605,7 @@ test('one more permission that comes back after a sign-out signs nobody in, and 
   await until(() => anew.next.phase === 'in' && anew.next.me);
   expect([heard, anew.asked]).toEqual([['This permission was asked for before the last sign-out, so it was not kept.'], 0]);
   // Also when that sign-in had run out by itself, which only the server knows.
-  const told: string[] = [], over = await back(async () => { server.turn('signOutAll', 'ended'); await signedIn(); }, { heard: told });
+  const told: string[] = [], over = await back(async (other) => { server.turn('signOutAll', 'ended'); await until(() => other.phase === 'signed-out'); await signedIn(); }, { heard: told });
   await until(() => over.next.phase === 'in' && over.next.me);
   expect([told, over.asked]).toEqual([heard, 1]);
 });

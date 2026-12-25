@@ -48,6 +48,7 @@ function throwAway(deps: Deps, person: string): void {
     // The row stays, because others may point at it, and so does the name as long as something of theirs is shown to them. Then the next tidy looks again.
     const shown = ['mailboxes', 'notes', 'links', 'outgoing'].some((table) => db.prepare(`SELECT 1 FROM ${table} WHERE person = ? LIMIT 1`).get(person));
     db.prepare(`UPDATE people SET email = '', picture = NULL, settings = '{}' ${shown ? '' : ", name = 'Somebody', refused_at = NULL"} WHERE id = ?`).run(person);
+    db.prepare('DELETE FROM faces WHERE name NOT IN (SELECT picture FROM people WHERE picture IS NOT NULL)').run();
     return named;
   }).immediate();
   for (const [mailbox, some] of Map.groupBy(threads, mailboxOf)) if (store.mailbox(mailbox)) tellPages(deps, mailbox, store.mail(mailbox).refresh(some));

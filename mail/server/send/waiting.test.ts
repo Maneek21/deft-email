@@ -220,11 +220,13 @@ test('one that somebody went on with after ours was thrown away here, or after i
   await until(() => it.box.drafts.size === 0, 'a copy that nobody changed stays');
   // Right after the press of Send, in the seconds before it goes.
   const second = await copied({ html: '<p>Second</p>' }), out = (await it.send(second)).body;
+  // Defty had written it. What a person makes of it is no word of Defty's any more.
+  it.one.store.db.prepare("UPDATE drafts SET written_by = 'Defty' WHERE id = ?").run(second.id);
   goesOn(second.id, 'Changed after the press.', true);
   it.go();
   await it.state(out.id, 'accepted');
   const all = await until(async () => { const some = await it.drafts(); return some.length === 1 && some; }, 'what they wrote was thrown away');
-  expect([all.map(words), it.box.went.length]).toEqual([['Changed after the press.'], 1]);
+  expect([all.map(words), all[0].edited, it.box.went.length]).toEqual([['Changed after the press.'], true, 1]);
 });
 
 test('a copy that was begun is found after a lost answer and a restart, and is not made twice', async () => {

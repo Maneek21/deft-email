@@ -64,7 +64,7 @@ The server believes a yes of Deft for five minutes, and asks again right before 
 | --- | --- |
 | Not a member any more | Sessions, streams, signed addresses, grants and agent keys end, sync stops. Nothing is deleted for thirty days. |
 | The grant has ended, or the answer to a refresh was lost | Reading, sync and scheduled mail wait until the person signs in again. |
-| Nothing (it cannot be reached) | Stored mail can be read for 24 hours. Sync, sending and whatever must be fetched from a provider wait. |
+| Nothing (it cannot be reached) | Stored mail can be read for 24 hours. Sending waits at once. Sync and whatever must be fetched from a provider go on for five minutes after the last yes, and wait then. |
 | That it goes by another address | A wrong setting, and said as one. Nobody is signed out for it. |
 
 Deft ends the grant of somebody it takes out, and in the same way when they only disconnect Email. So when a grant dies by a clear answer, a colleague who is in and is no guest is asked about them (`member_get`), before anybody is told anything. Not found means refused. Found, no answer or nobody to ask means signed out, and it is asked again when a colleague is next let in. A full list of members without them is a reason to ask too.

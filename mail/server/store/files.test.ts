@@ -205,7 +205,7 @@ describe('the backup', () => {
     const one = backup();
     let needed = 0;
     // The file goes a little later each time, until the copy was quicker at least once, however slow the computer is.
-    for (let round = 0; round < 12 || !needed; round++) {
+    for (let round = 0; round < 12 || (!needed && round < 40); round++) {
       draft(`d${round}`);
       await add(`d${round}`, 'a', randomBytes(400_000));
       const before = copies().length, running = one.run();

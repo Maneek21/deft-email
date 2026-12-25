@@ -66,7 +66,8 @@ export const isRunning = (deps: Deps, row: LinkRow) => runningIn(deps).has(row.k
 async function make(deps: Deps, who: Who, thread: string, key: string, plan: Plan): Promise<DeftLink> {
   const all = runningIn(deps), known = pressed(deps, key);
   if (known && (known.person !== who.person.id || known.thread !== thread || known.kind !== plan.kind)) throw new Refusal(409, 'other-press', 'This press belongs to something else.', 'Load the page again, then save it.');
-  if (known) ({ key } = known);
+  // One that comes again and had joined another press stays written down with that one (see `writeDown`).
+  if (known) { if (known.key !== key) plan = { ...plan, joined: key }; ({ key } = known); }
   const work = (async () => {
     // The same press at the same moment waits for the one that is under way, and then looks what became of it.
     for (let one; (one = all.get(key));) await one.catch(() => {});
@@ -85,7 +86,9 @@ async function go(deps: Deps, who: Who, thread: string, key: string, plan: Plan)
   /** For the one who pressed. */
   const answer = (row: LinkRow | null, wish: string): DeftLink => { if (!row) throw notFound(); return { ...linkOf(row, me), ...(wish === plan.wish ? {} : { earlier: true }) }; };
   let asked = first ? JSON.parse(first.asked) as Asked : { wish: plan.wish, first: plan.wish, key: '', sent: null };
-  if (first?.state === 'made') return answer(first, asked.wish);
+  /** The row that another press had joined can have gone with a clear no to the first one. */
+  const join = () => { if (plan.joined) db.prepare('INSERT OR IGNORE INTO link_presses VALUES (?, ?)').run(plan.joined, id); };
+  if (first?.state === 'made') { join(); return answer(first, asked.wish); }
 
   const keep = (more: Partial<Asked>) => { asked = { ...asked, ...more }; db.prepare('UPDATE link_state SET asked = ? WHERE link = ?').run(JSON.stringify(asked), id); };
   /** Written down before Deft is asked, and anew for another wish: who sees the thing is always what Deft is told with it. */
@@ -97,8 +100,7 @@ async function go(deps: Deps, who: Who, thread: string, key: string, plan: Plan)
       ON CONFLICT (id) DO UPDATE SET title = excluded.title, seen_by = excluded.seen_by, who = excluded.who, due = excluded.due`).run({ id, mailbox: mailboxOf(thread), thread, me, key, kind: plan.kind, title: plan.title, seenBy: plan.seenBy, name: plan.who, due: plan.due, since });
     db.prepare(`INSERT INTO link_state (link, private, asked, from_message, from_file) VALUES (@id, @private, @asked, @message, @file) ON CONFLICT (link) DO UPDATE SET private = excluded.private, asked = excluded.asked`)
       .run({ id, private: Number(plan.private), asked: JSON.stringify(asked), message: plan.from?.message ?? null, file: plan.from?.file ?? null });
-    // The row it had joined can have gone with a clear no to the first press.
-    if (plan.joined) db.prepare('INSERT OR IGNORE INTO link_presses VALUES (?, ?)').run(plan.joined, id);
+    join();
   })();
 
   // Asked in the last moment, because everything before it takes time.

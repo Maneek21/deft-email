@@ -40,9 +40,9 @@ const give = (ask: Making, id: string, title: string, done: string, open: string
 /** Deft lists a hundred projects at once. The others are found by typing. */
 function useProjects(kept: Project[]) {
   const places = useMail((m) => m.deft), [words, setWords] = useState(''), [found, setFound] = useState<Project[]>(kept), query = words.trim().toLowerCase();
-  const { busy, away } = useLook(query, (project) => ({ project }), ({ projects }) => setFound((old) => [...projects, ...old.filter((one) => !projects.some((x) => x.id === one.id))]));
+  const { busy, away, again } = useLook(query, (project) => ({ project }), ({ projects }) => setFound((old) => [...projects, ...old.filter((one) => !projects.some((x) => x.id === one.id))]));
   const all = [...places?.projects ?? [], ...found.filter((one) => !places?.projects.some((x) => x.id === one.id))];
-  return { all, found, more: places?.moreProjects ?? false, words, setWords, busy, away, fits: query ? all.filter((one) => one.name.toLowerCase().includes(query)) : places?.projects ?? [] };
+  return { all, found, more: places?.moreProjects ?? false, words, setWords, busy, away, again, fits: query ? all.filter((one) => one.name.toLowerCase().includes(query)) : places?.projects ?? [] };
 }
 
 export function TaskCard({ id, kept }: { id: string; kept?: TaskDraft }) {
@@ -70,7 +70,7 @@ export function TaskCard({ id, kept }: { id: string; kept?: TaskDraft }) {
         <label>Due<input type="date" className="input" value={it.due} onChange={(event) => change({ due: event.target.value })} /></label>
         <label>Project<select className="input" value={project?.id ?? ''} disabled={!options.length} onChange={(event) => change({ project: event.target.value })}>{options.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}</select></label></div>
       {choice.more && <label className="find-project">Find another project<input type="search" className="input" value={choice.words} maxLength={200} autoComplete="off" onChange={(event) => choice.setWords(event.target.value)} onKeyDown={(event) => { if (event.key !== 'Enter' || !choice.words.trim()) return; event.preventDefault(); const [first] = choice.fits; if (first) { change({ project: first.id }); choice.setWords(''); } }} />
-        <span className="quiet small-text" role="status">{!choice.words.trim() ? 'Deft lists 100 projects at once. The others are found by their name.' : choice.busy ? 'Asking Deft' : choice.fits.length ? `${choice.fits.length === 1 ? 'One project fits' : `${choice.fits.length} projects fit`}. Enter takes ${choice.fits[0]!.name}.${choice.away ? ` ${choice.away}, so there may be more.` : ''}` : choice.away ? `${choice.away}, so nobody knows whether there is a project with this name. It is looked for again by itself.` : 'No project with this name.'}</span></label>}
+        <span className="quiet small-text" role="status">{!choice.words.trim() ? 'Deft lists 100 projects at once. The others are found by their name.' : choice.busy ? 'Asking Deft' : choice.fits.length ? `${choice.fits.length === 1 ? 'One project fits' : `${choice.fits.length} projects fit`}. Enter takes ${choice.fits[0]!.name}.${choice.away ? ` ${choice.away}, so there may be more.` : ''}` : choice.away ? `${choice.away}, so nobody knows whether there is a project with this name.${choice.again ? ' It is looked for again by itself.' : ''}` : 'No project with this name.'}</span></label>}
       {!places?.projects.length && <NoDeft />}
       <div className="goes">
         <div className="goes-head"><span id="task-text">Text of the task</span>{mine && <label className="check"><input type="checkbox" checked={it.quote} onChange={(event) => quote(event.target.checked)} />Quote the mail</label>}</div>
