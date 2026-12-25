@@ -175,3 +175,14 @@ test('messages, menus and windows stay above the keyboard, and below what has sl
   await expect(page.getByRole('dialog', { name: 'New task' })).toBeVisible();
   await seen('.dialog');
 });
+
+test('a message never lies over what a menu offers', async ({ page }) => {
+  await open(page);
+  await openRow(page, 'ravi');
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Label' }).click();
+  for (const name of ['Clients', 'Print', 'Family']) await page.getByRole('menuitemcheckbox', { name }).click();
+  await expect(toasts(page)).toContainText('Label Family added.');
+  const menu = (await page.locator('.menu').boundingBox())!, last = (await page.locator('.toast').last().boundingBox())!;
+  expect(last.y + last.height).toBeLessThanOrEqual(menu.y + 1);
+});
