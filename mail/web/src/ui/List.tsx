@@ -1,8 +1,9 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AlertCircle, Archive, ArrowUp, ChevronDown, ChevronRight, Clock, Folder, Paperclip, PenLine, RefreshCw, Search, SquareCheck, Star, Tag, WifiOff, X, type LucideIcon } from 'lucide-react';
 import type { Group, Mailbox, ThreadRow } from '../../../shared/types.ts';
 import { archive, archiveWord, checkMail, choose, keepPlace, prune, show, toggleSelect, toInbox, visible } from '../lib/actions.ts';
 import { intoThread } from '../lib/commands.ts';
+import { letters, onLetters } from '../lib/letters.ts';
 import { GROUPS, isRead, itemsOf, placeOf, queries, type Item } from '../lib/lists.ts';
 import { framed, get, mail, maySort, set, useApp, useMail } from '../lib/store.ts';
 import { clock, dayDiff, dueWord, when, whenIn } from '../lib/time.ts';
@@ -20,6 +21,7 @@ export const Results = part(() => import('../search/index.tsx'), (it) => it.Resu
 const DraftRow = part(() => import('./Seldom.tsx'), (it) => it.DraftRow), OutRow = part(() => import('./Seldom.tsx'), (it) => it.OutRow);
 export const ChosenBar = part(() => import('./Seldom.tsx'), (it) => it.ChosenBar, { wait: <div className="list-top chosen-bar" /> });
 
+/** How high a row is, with letters as they come. */
 const SIZE = { desk: { big: 80, small: 60, head: 38, none: 40 }, phone: { big: 92, small: 70, head: 46, none: 48 } };
 const isBig = (row: ThreadRow, flat: boolean) => !flat && row.group !== 'rest';
 
@@ -116,7 +118,7 @@ export function Rows({ items, flat, marks }: { items: Item[]; flat: boolean; mar
   const phone = usePhone(), scroll = useRef<HTMLDivElement>(null), float = useRef<HTMLDivElement>(null);
   const current = useApp((s) => s.current), writing = useApp((s) => s.writing), selected = useApp((s) => s.selected), box = useApp((s) => s.box), label = useApp((s) => s.label), above = useApp((s) => s.above);
   const filling = useMail((m) => fills(m, box)), drafted = useMail((m) => m.drafts.all.size ? m.drafts.list().map((one) => one.body.thread ?? '').join(' ') : '');
-  const size = phone ? SIZE.phone : SIZE.desk;
+  const k = useSyncExternalStore(onLetters, letters), size = useMemo(() => { const { big, small, head, none } = phone ? SIZE.phone : SIZE.desk; return { big: big * k, small: small * k, head: head * k, none: none * k }; }, [phone, k]);
   const { tops, heights, total, index } = useMemo(() => {
     const tops_ = new Float64Array(items.length), heights_ = new Float64Array(items.length), index_ = new Map<string, number>();
     let y = 0;

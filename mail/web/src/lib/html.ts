@@ -4,6 +4,7 @@
 import DOMPurify from 'dompurify';
 import regular from '@fontsource/instrument-sans/files/instrument-sans-latin-400-normal.woff2?url';
 import bold from '@fontsource/instrument-sans/files/instrument-sans-latin-600-normal.woff2?url';
+import { letters } from './letters.ts';
 import { CLEAN_AGAIN, coloursOf, DATA_PICTURE, fillIn as fillPlace, messagePage, ready, type Colours, type Kind } from '../../../shared/message-page.ts';
 
 export type Clean = { body: DocumentFragment; plain: Colours; /** The mail's own pictures that are shown in it. */ files: string[] };
@@ -55,7 +56,7 @@ export function prepare(frame: HTMLIFrameElement, ours: boolean, dark: boolean, 
   doc.open();
   doc.write(messagePage({
     paper: !ours, dark, bleed, origin: location.origin,
-    look: { text: colour('--on-surface'), quiet: colour('--on-surface-variant'), link: colour('--primary'), quote: colour('--quote-bg'), line: colour('--ghost-border'), font: "'Instrument Sans',-apple-system,BlinkMacSystemFont,sans-serif", size: matchMedia('(max-width: 720px)').matches ? '16px/1.5' : '14.5px/1.58' },
+    look: { text: colour('--on-surface'), quiet: colour('--on-surface-variant'), link: colour('--primary'), quote: colour('--quote-bg'), line: colour('--ghost-border'), font: "'Instrument Sans',-apple-system,BlinkMacSystemFont,sans-serif", size: matchMedia('(max-width: 45em)').matches ? `${16 * letters()}px/1.5` : `${14.5 * letters()}px/1.58` },
   }));
   doc.close();
   const more = doc.createElement('style');

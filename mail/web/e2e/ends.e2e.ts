@@ -128,7 +128,7 @@ test('a draft that is sent or deleted elsewhere while it is open: the thread is 
     await expect(toasts(page)).toContainText(words);
     if (isPhone(page)) { await page.getByRole('button', { name: 'Back to the list' }).click(); continue; }
     await page.keyboard.press('s');
-    await expect(toasts(page)).toContainText(/Thread (not )?starred/);
+    await expect(toasts(page)).toContainText(/Thread starred|Star removed/);
   }
 });
 

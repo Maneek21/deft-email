@@ -9,7 +9,7 @@ import { Avatar, IconButton, Kbd, LOGO, MenuButton, useMedia, usePhone, type Men
 
 export const ICON: Record<Where, LucideIcon> = { inbox: Inbox, starred: Star, snoozed: Clock, drafts: FileText, scheduled: CalendarClock, sent: Send, archive: Archive, all: Mails, spam: ShieldAlert, bin: Trash2 };
 /** The page with names in its menu: by choice, and only when there is room. */
-export function useWideMenu() { const chosen = useApp((s) => s.wide), room = useMedia('(min-width: 1001px)'); return { wide: chosen && room, room }; }
+export function useWideMenu() { const chosen = useApp((s) => s.wide), room = useMedia('(min-width: 62.5625em)'); return { wide: chosen && room, room }; }
 
 function useCounts(): Partial<Record<Where, number>> {
   const box = useApp((s) => s.box) ?? undefined;
@@ -34,7 +34,7 @@ export function Places({ onGo }: { onGo?: () => void }) {
   const go = (to: Where) => { goTo(to); onGo?.(); };
   const row = (one: (typeof WHERE)[number]) => { const Icon = ICON[one.id], count = counts[one.id] ?? 0; return <button key={one.id} type="button" className="nav-row" aria-current={where === one.id && !label ? 'page' : undefined} onClick={() => go(one.id)}><Icon size={16} strokeWidth={1.5} aria-hidden="true" /><span className="grow">{one.name}</span>{count > 0 && (one.id === 'inbox' ? <span className="count strong">{count}<span className="sr-only"> need you</span></span> : <span className="count">{count}</span>)}</button>; };
   const mine = (labels ?? []).filter((one) => !box || one.mailbox === box), several = !box && new Set(mine.map((one) => one.mailbox)).size > 1, sorts = (mailboxes ?? []).some((one) => (!box || one.id === box) && one.may !== 'read');
-  return <nav aria-label="Mail" className="places">
+  return <nav aria-label="Places" className="places">
     {!phone && !onGo && <p className="nav-label">Mail</p>}{WHERE.slice(0, 6).map(row)}
     <button type="button" className="nav-row" aria-expanded={open} onClick={() => setMore(!open)}>{open ? <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" /> : <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />}<span className="grow">More</span></button>{open && WHERE.slice(6).map(row)}
     {mailboxes && mailboxes.length > 0 && <><p className="nav-label">Mailboxes</p>

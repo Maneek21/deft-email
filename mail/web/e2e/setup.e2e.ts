@@ -10,6 +10,8 @@ test('from the first page to a filled list in three steps', async ({ page }) => 
   await expect(page.getByRole('heading', { name: 'Bring in your mail' })).toBeVisible();
   // One: the address.
   await expect(page.getByLabel('Email address')).toBeFocused();
+  // Deft knows an address already. Whoever has another one types over it.
+  await expect(page.getByLabel('Email address')).toHaveValue('ines@saltmarsh.example');
   await page.keyboard.type('ines@saltmarsh');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('alert')).toContainText('That does not look like an email address.');
@@ -17,7 +19,7 @@ test('from the first page to a filled list in three steps', async ({ page }) => 
   await page.keyboard.press('Enter');
   // Two: how to sign in there.
   await expect(page.getByRole('heading', { name: 'Connect saltmarsh.example' })).toBeFocused();
-  await expect(page.getByText('Servers: imap.saltmarsh.example and smtp.saltmarsh.example.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use other servers' })).toBeVisible();
   await page.getByLabel('Password', { exact: true }).fill('wrong');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('alert')).toContainText('The mail server did not take this password. Many providers ask you to make one just for apps.');
@@ -27,7 +29,7 @@ test('from the first page to a filled list in three steps', async ({ page }) => 
   // Three: the mail comes in, and can be read while it does.
   await expect(page.getByText('messages. Newest first, so you can start now.')).toBeVisible();
   await expect(page.locator('.row[data-row]').first()).toBeVisible();
-  await expect(toasts(page)).toContainText('ines@saltmarsh.example is connected.');
+  await expect(page.locator('.list-note')).toContainText('Your mail is coming in');
   await expect(page.getByText('Newest first')).toHaveCount(0, { timeout: 15_000 });
   await expect(row(page, 'proof')).toBeVisible();
   const [connect] = await asked(page, /POST \/api\/mailboxes$/);
@@ -47,7 +49,6 @@ test('Google: over its own page and back, or with an app password and its steps'
   await page.getByRole('button', { name: 'Sign in with Google instead' }).click();
   await page.getByRole('button', { name: 'Continue with Google' }).click();
   await page.waitForURL((url) => !url.search.includes('code='));
-  await expect(toasts(page)).toContainText('ines@gmail.example is connected.');
   await expect(page.locator('.row[data-row]').first()).toBeVisible();
   expect(page.url()).not.toMatch(/state|code/);
   expect(await page.evaluate(() => localStorage.getItem('deft-email:connecting'))).toBeNull();
@@ -108,7 +109,7 @@ test('servers that were found stand in the form, and the person only presses Con
   await expect(smtp.getByLabel('Security')).toHaveValue('starttls');
   await page.getByLabel('Password', { exact: true }).fill('right');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
-  await expect(toasts(page)).toContainText('ines@found.example is connected.');
+  await expect(page.locator('.row[data-row]').first()).toBeVisible();
   expect((await asked(page, /POST \/api\/mailboxes$/))[0]!.body).toEqual({ kind: 'password', email: 'ines@found.example', password: 'right', servers: { imap: { host: 'mail.host.example', port: 1993, tls: 'tls' }, smtp: { host: 'out.host.example', port: 587, tls: 'starttls' } } });
 });
 

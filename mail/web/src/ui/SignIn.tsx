@@ -21,12 +21,12 @@ export function SignIn() {
   const [title, text] = out.why === 'refused' ? ['You cannot use Email here any more', 'Deft no longer lets you in. Your mail was deleted from this device, and is still with your mail provider.']
     : out.why === 'by-hand' ? ['You are signed out', 'Nothing of your mail is left on this device.']
       : locked ? [`Welcome back${first ? `, ${first}` : ''}`, `You were signed out, so your mail is locked here.${locked.unsent ? ` ${many(locked.unsent, 'thing')} you wrote or changed ${locked.unsent === 1 ? 'is' : 'are'} kept on this device and ${locked.unsent === 1 ? 'comes' : 'come'} back when you sign in.` : ''}`]
-        : ['Your mail, next to your work', 'Sign in with your Deft account.'];
+        : ['Your mail, next to your work', ''];
   // Nothing is tried again here by itself: the button does it.
   const said = problem ?? out.problem, wrong = said && { ...said, fix: said.fix?.replace(/ ?It tries again by itself\./, ' Then try again.') ?? null };
   return <main className="sign-in"><div className="first-box">
     <img src={dark ? LOGO.dark : LOGO.light} alt="Deft" height={30} width={99} />
-    <h1 className="page-title">{title}</h1><p className="lede">{text}</p>
+    <h1 className="page-title">{title}</h1>{text && <p className="lede">{text}</p>}
     {wrong && <p className="wrong" role="alert">{wrong.text} {wrong.fix}</p>}
     <button type="button" className="btn primary wide" aria-busy={busy} disabled={busy} onClick={() => void go()}>{busy ? 'Going to Deft' : out.why === 'refused' ? 'Try again with Deft' : 'Sign in with Deft'}</button>
     {framed && <a className="btn secondary wide" href={location.origin} target="_blank" rel="noopener">Open Email in its own tab</a>}

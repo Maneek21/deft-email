@@ -22,7 +22,8 @@ const said = (error: unknown): Said => { if (!(error instanceof Trouble)) throw 
 
 /** `again`: a mailbox that was signed out. Its address is known. */
 export function Connect({ again }: { again?: Mailbox }) {
-  const [email, setEmail] = useState(again?.email ?? ''), /** What was found, and for which address. */ [known, setKnown] = useState<(Guess & { of: string }) | null>(null), [busy, setBusy] = useState<'asking' | 'signing' | 'arriving' | null>(() => (arriving() ? 'arriving' : again ? 'asking' : null)), [wrong, setWrong] = useState<Said | null>(null);
+  // The address that Deft knows is mostly the one of the mailbox. It stands there marked, and the first letter takes its place.
+  const [email, setEmail] = useState(() => again?.email ?? (mail.me?.mailboxes.length ? '' : mail.me?.person.email ?? '')), /** What was found, and for which address. */ [known, setKnown] = useState<(Guess & { of: string }) | null>(null), [busy, setBusy] = useState<'asking' | 'signing' | 'arriving' | null>(() => (arriving() ? 'arriving' : again ? 'asking' : null)), [wrong, setWrong] = useState<Said | null>(null);
   const phone = usePhone(), person = useMail((m) => m.me?.person.name ?? ''), others = useMail((m) => (m.me?.mailboxes.length ?? 0) > 0), stop = useRef<AbortController | null>(null), top = useRef<HTMLHeadingElement>(null), provider = useRef(arriving()?.provider ?? ''), typed = useRef(arriving()?.typed);
   const leave = () => { stop.current?.abort(); leaveSetup(); };
   const cancel = () => { stop.current?.abort(); setBusy(null); };
@@ -33,7 +34,8 @@ export function Connect({ again }: { again?: Mailbox }) {
     goTo('inbox', { box: first ? null : box.id });
     const other = again ? null : notTheOneTyped(typed.current, box.email);
     if (other) toast(`${box.email} is connected, not ${other}.`, { fix: `You chose that account at ${provider.current}. The other one can be connected in Settings.`, ms: 15_000 });
-    else toast(again ? `${box.name} is connected again.` : `${box.email} is connected.`, { ms: 5000 });
+    // The first mailbox needs no message: its mail comes in before one's eyes, and the message would lie on it.
+    else if (!first) toast(again ? `${box.name} is connected again.` : `${box.email} is connected.`, { ms: 5000 });
   };
   const run = async (what: 'asking' | 'signing' | 'arriving', work: (signal: AbortSignal) => Promise<void>) => {
     const mine = stop.current = new AbortController();
@@ -70,7 +72,7 @@ export function Connect({ again }: { again?: Mailbox }) {
     return <div className="first-run"><form className="first-box" onSubmit={go} noValidate aria-label="Your address">
       {(others || again) && <button type="button" className="btn ghost back" onClick={leave}><ArrowLeft size={14} aria-hidden="true" />Back</button>}
       <div className="first-words"><h1 className="page-title">{again ? `Sign in to ${again.name} again` : others ? 'Connect another mailbox' : 'Bring in your mail'}</h1><p className="lede">{again ? 'Nothing that is here is lost.' : 'Your mail stays with your mail provider. You can disconnect at any time.'}</p></div>
-      <div className="card-form"><label>Email address<input className="input big-input" type="email" name="email" autoComplete="email" autoCapitalize="off" spellCheck={false} autoFocus={!again} readOnly={Boolean(again)} value={email} aria-invalid={wrong !== null || undefined} aria-describedby={wrong ? 'connect-wrong' : undefined} onChange={(event) => { setEmail(event.target.value); setWrong(null); cancel(); }} /></label></div>
+      <div className="card-form"><label>Email address<input className="input big-input" type="email" name="email" autoComplete="email" autoCapitalize="off" spellCheck={false} autoFocus={!again} onFocus={(event) => { if (!again) event.target.select(); }} readOnly={Boolean(again)} value={email} aria-invalid={wrong !== null || undefined} aria-describedby={wrong ? 'connect-wrong' : undefined} onChange={(event) => { setEmail(event.target.value); setWrong(null); cancel(); }} /></label></div>
       <Wrong said={wrong} />
       <button type="submit" className="btn primary wide" disabled={busy !== null} aria-busy={busy !== null}>{busy ? 'Looking up your mail provider' : 'Continue'}</button>
       {!others && !again && !framed && phone && <p className="center-line signed-in-as">{person}. <button type="button" className="text-link" onClick={() => set({ overlay: { kind: 'sign-out' } })}>Sign out</button></p>}
@@ -114,9 +116,7 @@ function How({ email, known, again, busy, wrong, top, onBack, onCancel, onPasswo
       <input className="sr-only" type="text" name="username" autoComplete="username" tabIndex={-1} aria-hidden="true" readOnly value={email} />
       <div className="field"><label htmlFor="connect-password">{known.steps.length > 1 ? 'The password you made' : 'Password'}</label><span className="with-button"><input ref={field} id="connect-password" className="input" type={seen ? 'text' : 'password'} name="password" autoComplete="current-password" autoCapitalize="off" spellCheck={false} value={password} aria-invalid={(missing ? missing.at === 'password' : wrong !== null) || undefined} aria-describedby={problem ? 'connect-wrong' : undefined} onChange={(event) => change(setPassword)(event.target.value)} /><button type="button" className="btn ghost small" aria-pressed={seen} onClick={() => setSeen(!seen)}>{seen ? 'Hide' : 'Show'}<span className="sr-only"> the password</span></button></span></div>
       {/* Email knows them, also when a person typed them. */}
-      {!byHand && again && <p className="server-line">The servers stay as they are. <button type="button" className="text-link" onClick={() => setByHand(true)}>Use other servers</button></p>}
-      {!byHand && !again && known.servers && <p className="server-line">Servers: {known.servers.imap.host} and {known.servers.smtp.host}. <button type="button" className="text-link" onClick={() => setByHand(true)}>Use other servers</button></p>}
-      {!byHand && !again && !known.servers && <p className="server-line">The servers are found from your address. <button type="button" className="text-link" onClick={() => setByHand(true)}>Type them by hand</button></p>}</div>}
+      {!byHand && <p className="server-line"><button type="button" className="text-link" onClick={() => setByHand(true)}>Use other servers</button></p>}</div>}
     <Wrong said={problem} />
     {byPassword ? <button type="submit" className="btn primary wide" aria-busy={busy} disabled={busy}>{busy ? `Asking ${byHand ? imap.host : !again && known.servers?.imap.host || 'your mail server'}` : again ? 'Sign in' : 'Connect'}</button>
       : !cannot && page && <button type="button" className="btn primary wide" aria-busy={busy} disabled={busy} onClick={() => onAway(page)}>{busy ? `Going to ${BRAND[page]}` : `Continue with ${BRAND[page]}`}</button>}

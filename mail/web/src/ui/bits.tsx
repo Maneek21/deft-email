@@ -2,7 +2,7 @@ import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from '
 import type { LucideIcon } from 'lucide-react';
 import type { Address } from '../../../shared/types.ts';
 import { nameOf } from '../lib/text.ts';
-import { useApp, useMail } from '../lib/store.ts';
+import { PHONE, useApp, useMail } from '../lib/store.ts';
 import icon from '../assets/icon.webp';
 import wordmarkDark from '../assets/wordmark-dark.webp';
 import wordmarkLight from '../assets/wordmark-light.webp';
@@ -15,7 +15,7 @@ export function useMedia(query: string): boolean {
   useEffect(() => { const media = matchMedia(query), on = () => setIs(media.matches); on(); media.addEventListener('change', on); return () => media.removeEventListener('change', on); }, [query]);
   return is;
 }
-export const usePhone = () => useMedia('(max-width: 720px)');
+export const usePhone = () => useMedia(PHONE);
 
 /** A person is a circle: a colleague with their picture, anyone else with a letter in the tint of their name. */
 export function Avatar({ who, size = 32, label }: { who: Address; size?: number; label?: boolean }) {
