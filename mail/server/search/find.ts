@@ -113,7 +113,7 @@ export async function find(deps: Pick<Deps, 'store'>, mailbox: string, terms: Te
 }
 const NOTHING: Found = { hits: [], until: null };
 
-const PIECE = 10_000;
+const PIECE = 5000;
 /**
  * The mails in which the index has these words. `few`: all of them, when they are not many. A word that stands in nearly every mail gives a list as long as the mailbox, and most of it nobody asks for:
  * then the index is asked piece by piece, for the mails that are looked at.
