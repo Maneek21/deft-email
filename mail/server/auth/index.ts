@@ -11,10 +11,14 @@ import { notAllowed, Refusal, signIn, type Deps, type Routes } from '../http.ts'
 import { newId, secret, sha256 } from '../store/cipher.ts';
 import type { AgentRight, Person, Thing, Who } from './access.ts';
 import { createDeft, DeftAway, DeftSaysNo, notAMember, notFoundThere, SCOPES, TOOLS, WrongAddress, type GrantKind, type Tokens, type Tool } from './deft.ts';
-import { createFaces } from './faces.ts';
+import { createFaces, migrations as faceSteps } from './faces.ts';
+import type { Migration } from '../store/file.ts';
 import { KEPT, tidying } from './tidy.ts';
 
-export { migrations } from './faces.ts';
+export const migrations: Migration[] = [...faceSteps, `
+-- One more permission of Deft gives the browser a new session. It names the one that all of them came from by signing in, and a sign-out ends them together. Null: it is that one itself.
+ALTER TABLE sessions ADD COLUMN root TEXT;
+`];
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 /** The longest time the server believes an answer of Deft. */
@@ -373,10 +377,11 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
   const agentGet = db.prepare<[string], { id: string; person: string; name: string; may: string; used_at: number | null }>('SELECT id, person, name, may, used_at FROM agents WHERE key = ? AND ended_at IS NULL');
   const agentById = db.prepare<[string], { person: string; name: string; may: string }>('SELECT person, name, may FROM agents WHERE id = ? AND ended_at IS NULL');
   const toPerson = (row: PersonRow): Person => ({ id: row.id, workspace: row.workspace, deft: row.deft, name: row.name, email: row.email, role: row.role });
-  const newSession = (person: string) => {
+  const rootOf = (session: string) => db.prepare('SELECT coalesce(root, id) FROM sessions WHERE id = ?').pluck().get(session) as string | undefined;
+  const newSession = (person: string, root: string | null) => {
     const value = `es_${secret()}`, at = now(), until = at + SESSION;
     db.prepare('DELETE FROM sessions WHERE until < ?').run(at);
-    db.prepare('INSERT INTO sessions (id, person, made_at, seen_at, until) VALUES (?, ?, ?, ?, ?)').run(hash(value), person, at, at, until);
+    db.prepare('INSERT INTO sessions (id, person, made_at, seen_at, until, root) VALUES (?, ?, ?, ?, ?, ?)').run(hash(value), person, at, at, until, root);
     return { session: value, until };
   };
   const bySession = (id: string): Who => {
@@ -421,8 +426,8 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
   const gone = () => new Refusal(404, 'not-found', 'This address has run out.', 'Open the mail again.');
   const thingOf = (thing: Exclude<SignedThing, { face: string }>): Thing => ('message' in thing ? { message: thing.message } : { draft: thing.draft });
 
-  /** Keeps the person, the grant and a new session, all in one step. Before it nothing of them is written down. */
-  const letIn = async (kind: GrantKind, held: Tokens, client: string, asked: string | null): Promise<{ person: string; session: string; until: number }> => {
+  /** Keeps the person, the grant and a new session, all in one step. Before it nothing of them is written down. `root`: the sign-in that one more permission was asked from. */
+  const letIn = async (kind: GrantKind, held: Tokens, client: string, asked: string | null, root: string | null): Promise<{ person: string; session: string; until: number }> => {
     if (SCOPES[kind].some((scope) => scope !== 'offline_access' && !held.scopes.includes(scope))) throw new Refusal(403, 'permission-missing', 'Deft did not give Email all it needs.', 'Sign in again and leave the permissions as they are.');
     const at = now();
     const says = await deft.ping(held.access).catch((error: unknown) => { throw notAMember(error) ? refused() : error instanceof DeftSaysNo ? over() : error; });
@@ -437,13 +442,16 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
         if (home() === null) { store.setMeta(HOME, says.workspace); log(`This server now belongs to the workspace ${says.workspace} of Deft. Nobody of another one can sign in.`); }
         person = save(context.org!, context.user!, at);
       } else {
+        // One more permission signs nobody in: they may have signed out while they were at Deft.
+        if (!db.prepare('SELECT 1 FROM sessions WHERE coalesce(root, id) = ? AND person = ? AND refused = 0 AND until > ?').get(root, asked, at)) throw new Refusal(401, 'sign-in', 'You are signed out, so this permission was not kept.', 'Sign in with Deft, then ask for it again.');
         person = byDeft.get(config.deft.url, says.workspace, says.person);
-        if (!person || person.id !== asked || person.standing !== 'in') throw new Refusal(403, 'another-person', 'In Deft you are signed in as somebody else.', 'Change to your own account in Deft and try again.');
+        if (person?.id === asked && person?.standing !== 'in') throw without(person!.id, 'basic');
+        if (!person || person.id !== asked) throw new Refusal(403, 'another-person', 'In Deft you are signed in as somebody else.', 'Change to your own account in Deft and try again.');
       }
       const { id } = person, before = grantGet.get(id, kind), old = before && openGrant(id, kind, before);
       putGrant(id, kind, { ...held, client });
       if (kind === 'basic') db.prepare("UPDATE people SET standing = 'in', refused_at = NULL, checked_at = ? WHERE id = ?").run(at, id);
-      return { person: id, old, ...newSession(id) };
+      return { person: id, old, ...newSession(id, root) };
     }).immediate();
     if (done.old) void deft.drop(done.old);
     return done;
@@ -546,23 +554,23 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
           store.setMeta('deft client', JSON.stringify(client));
         }
         const kind: GrantKind = alsoFor ?? 'basic', verifier = secret();
-        const state = auth.begin({ purpose: 'deft', browser, person: alsoFor ? who!.person.id : null, data: { kind, verifier, client: client.id } });
+        const state = auth.begin({ purpose: 'deft', browser, person: alsoFor ? who!.person.id : null, data: { kind, verifier, client: client.id, root: alsoFor && who?.is === 'person' ? rootOf(who.session) ?? null : null } });
         return { url: deft.consent({ client: client.id, redirect, kind, state, verifier }) };
       },
       async finish({ code, state, browser }) {
-        const { person: asked, data: { kind, verifier, client } } = auth.end<{ kind: GrantKind; verifier: string; client: string }>({ purpose: 'deft', state, browser });
+        const { person: asked, data: { kind, verifier, client, root = null } } = auth.end<{ kind: GrantKind; verifier: string; client: string; root?: string | null }>({ purpose: 'deft', state, browser });
         let held: Tokens;
         try { held = await deft.trade({ client, redirect, code, verifier }); }
         catch (error) { throw error instanceof DeftSaysNo ? over() : error; }
         // Whatever goes wrong from here on, nobody needs these tokens any more.
-        const session = await letIn(kind, held, client, asked).catch((error: unknown) => { void deft.drop(held); throw error; });
+        const session = await letIn(kind, held, client, asked, root).catch((error: unknown) => { void deft.drop(held); throw error; });
         if (kind === 'basic') {
           await learn(byId.get(session.person)!, held.access).catch(() => {});
           inside.emit('allowed', session.person);
         }
         return { session: session.session, until: session.until };
       },
-      out(who) { if (who.is === 'person') { db.prepare('DELETE FROM sessions WHERE id = ?').run(who.session); inside.emit('session-ended', who.person.id); } },
+      out(who) { if (who.is === 'person') { db.prepare('DELETE FROM sessions WHERE coalesce(root, id) = ?').run(rootOf(who.session) ?? who.session); inside.emit('session-ended', who.person.id); } },
     },
   };
   return auth;

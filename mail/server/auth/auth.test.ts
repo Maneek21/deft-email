@@ -576,6 +576,33 @@ describe('the tools of Deft', () => {
     expect(await code(auth.call(person, 'calendar_event_create', {}))).toBe('needs-events');
     expect(await code(one.page().ask('signInStart', { in: { way: 'page', browser: maya.browser, alsoFor: 'events' } }).then(({ body }) => { throw body.error; }))).toBe('sign-in');
   });
+  test('one more permission that comes back after the person signed out signs nobody in, and Deft gets the tokens back', async () => {
+    const maya = await one.signIn('u_maya'), person = one.person('u_maya'), { auth } = one.deps;
+    /** Asks for it, does something while the person is at Deft, and comes back. */
+    const comesBack = async (kind: 'files' | 'events', meanwhile: () => unknown) => {
+      const { url } = (await maya.ask('signInStart', { in: { way: 'page', browser: maya.browser, alsoFor: kind } })).body, back = await one.deft.agree(url, 'u_maya');
+      await meanwhile();
+      const { status, body } = await maya.ask('signInFinish', { session: null, in: { code: back.searchParams.get('code'), state: back.searchParams.get('state'), browser: maya.browser } });
+      return { status, ...body };
+    };
+    const sessions = () => one.store.db.prepare('SELECT count(*) FROM sessions').pluck().get(), said = { status: 401, error: { code: 'sign-in', text: 'You are signed out, so this permission was not kept.', fix: 'Sign in with Deft, then ask for it again.' } }, before = one.deft.living('u_maya');
+    expect(await comesBack('files', () => maya.ask('signOut'))).toEqual(said);
+    expect([sessions(), auth.has(person, 'files')]).toEqual([0, false]);
+    await until(() => one.deft.living('u_maya') === before, 'Deft did not get the tokens back');
+
+    // A session that a permission gave belongs to the same sign-in: with one of them all are over. Two that are asked for at once both work.
+    await one.signIn('u_maya', maya);
+    const first = maya.session;
+    const files = await comesBack('files', async () => { maya.session = (await comesBack('events', () => {})).session; });
+    expect([files.status, auth.has(person, 'files'), auth.has(person, 'events'), sessions()]).toEqual([200, true, true, 3]);
+    expect(await comesBack('events', async () => { maya.session = files.session; await maya.ask('signOut'); })).toEqual(said);
+    expect([sessions(), (await maya.ask('me', { session: first })).status]).toEqual([0, 401]);
+    // Another sign-in of the same person, in another browser, is no yes for this one.
+    await one.signIn('u_maya', maya);
+    await one.signIn('u_maya');
+    expect(await comesBack('files', () => maya.ask('signOut'))).toEqual(said);
+    expect(sessions()).toBe(1);
+  });
   test('a grant for files that is dead is forgotten and asked for again. The person stays signed in', async () => {
     const maya = await one.signIn('u_maya'), person = one.person('u_maya'), { auth } = one.deps, make = () => code(auth.call(person, 'document_create', { title: 'x' }));
     await one.signIn('u_maya', maya, 'files');

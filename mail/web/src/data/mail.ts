@@ -473,8 +473,8 @@ export class Mail {
   // ── Signing in ──────────────────────────────────────────────────
   /** Gives the address of Deft's own page. The person says yes there and comes back with a code. */
   async signIn(way: 'page' | 'frame', alsoFor?: 'files' | 'events'): Promise<string> { return (await load(() => import('./signing.ts'))).signIn(this, way, alsoFor); }
-  /** True when this browser asked for the code that came back. */
-  asked(state: string) { return this.keeper.asked(this.world.now(), state) !== null; }
+  /** True when this browser asked for the code that came back, and nobody has signed out since. */
+  asked(state: string) { const one = this.keeper.asked(this.world.now(), state); return one !== null && !one.over; }
   /** Trades the code of Deft for a session. */
   async finish(code: string, state: string): Promise<boolean> { return (await load(() => import('./signing.ts'))).finish(this, code, state); }
 

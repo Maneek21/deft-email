@@ -501,6 +501,35 @@ test('one more permission: whatever Deft says, the person stays signed in and no
   expect(mail.unsent()).toBe(0);
 });
 
+test('one more permission that comes back after a sign-out signs nobody in, and says that they are signed out', async () => {
+  const OUT = 'You are signed out, so this permission was not kept.', wasIn = () => JSON.parse(storage.getItem('deft-email:session') ?? 'null');
+  /** At Deft for a permission, while something happens in another page. Then the page comes back with what Deft gave. */
+  const back = async (meanwhile: (other: Mail) => Promise<unknown>, more: { heard?: string[]; late?: boolean } = {}) => {
+    storage = store(); indexedDB = new IDBFactory(); make();
+    const mail = await start(), other = await start();
+    await read(mail); await read(other);
+    const { searchParams } = new URL(await mail.signIn('page', 'files'));
+    await settle(mail); open = open.filter((one) => one !== mail); stop(mail);
+    if (!more.late) await meanwhile(other);
+    const next = page(), { fetch } = server, finish = () => server.heard.filter((one) => /auth\/finish$/.test(one.line)).length, before = finish();
+    // The answer of the server to the code is under way when the person signs out in the other page.
+    if (more.late) server.fetch = async (url, init) => { const answer = await fetch(url, init); if (/auth\/finish$/.test(String(url))) { server.fetch = fetch; await meanwhile(other); } return answer; };
+    await begin(next, { search: `?${searchParams}`, clean: () => {}, go: () => {}, said: (one) => more.heard?.push(one.text) });
+    return { next, asked: finish() - before };
+  };
+  // By hand: nothing is asked of the server any more.
+  const byHand = await back((other) => other.signOut());
+  expect([byHand.next.phase, byHand.next.out, byHand.asked, wasIn()]).toMatchObject(['signed-out', { why: 'by-hand', locked: null, problem: { text: OUT } }, 0, null]);
+  // In that moment. The new session is thrown away with the old one.
+  const late = await back((other) => other.signOut(), { late: true });
+  expect([late.next.phase, late.next.out.problem?.text, late.asked, wasIn()]).toEqual(['signed-out', OUT, 1, null]);
+  // And when somebody has signed in anew since, they stay in and are told of it.
+  const signedIn = async () => { const mail = page(); await mail.enter(); const { searchParams } = new URL(await mail.signIn('page')); expect(await mail.finish(searchParams.get('code')!, searchParams.get('state')!)).toBe(true); };
+  const heard: string[] = [], anew = await back(async (other) => { await other.signOut(); await signedIn(); }, { heard });
+  await until(() => anew.next.phase === 'in' && anew.next.me);
+  expect([heard, anew.asked]).toEqual([['This permission was asked for before the last sign-out, so it was not kept.'], 0]);
+});
+
 test('a restore is also noticed when nothing waits, after a reload', async () => {
   const mail = await start();
   await read(mail);

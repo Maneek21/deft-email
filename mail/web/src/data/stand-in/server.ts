@@ -103,8 +103,8 @@ export class StandIn {
   private settings: z.infer<typeof MeSchema>['settings'] = { undoSeconds: 10, pictures: 'ask', theme: 'system', notify: 'needs' };
   private done = new Map<string, unknown>();
   private undos = new Map<string, { id: string; back: Omit<Held, 'version'> }[]>();
-  private sessions = new Map<string, { person: string; over: 'ended' | 'grant' | 'refused' | null }>();
-  private codes = new Map<string, { person: string; browser: string; state: string; alsoFor?: string }>();
+  private sessions = new Map<string, { person: string; over: 'ended' | 'grant' | 'refused' | null; /** The sign-in it came from. */ root: string }>();
+  private codes = new Map<string, { person: string; browser: string; state: string; alsoFor?: string; root?: string }>();
   private deftPerson = ME;
   /** The permissions that were given on top of the first. */
   private allowed = new Set<string>();
@@ -117,7 +117,7 @@ export class StandIn {
     this.options = options; this.slow = options.slow ?? 0; this.now = () => this.clock || (options.now ?? Date.now)();
     const day = new Date(this.now());
     this.at = (days, clock) => { const [h = 0, m = 0] = clock.split(':').map(Number); return new Date(day.getFullYear(), day.getMonth(), day.getDate() + days, h, m).getTime(); };
-    this.sessions.set('stand-in', { person: ME, over: null });
+    this.sessions.set('stand-in', { person: ME, over: null, root: 'stand-in' });
     if (options.theme) this.settings.theme = options.theme;
     this.begin();
   }
@@ -415,9 +415,9 @@ export class StandIn {
   private patch<T extends object>(old: T, change: Partial<T>): T { return Object.assign(old, Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined))); }
 
   private readonly routes: { [K in Name]: (at: Record<string, string>, input: In<K>, mine: string, session: string | null) => Out<K> } = {
-    signInStart: (_, { way, browser, alsoFor }) => {
+    signInStart: (_, { way, browser, alsoFor }, __, asks) => {
       const code = `code-${++this.signedIn}`, state = `state-${this.signedIn}`;
-      this.codes.set(code, { person: this.deftPerson, browser, state, ...(alsoFor ? { alsoFor } : {}) });
+      this.codes.set(code, { person: this.deftPerson, browser, state, ...(alsoFor ? { alsoFor, root: this.sessions.get(asks ?? '')?.root ?? '' } : {}) });
       const url = new URL(way === 'frame' ? `${this.options.deft ?? 'https://deft.example'}/authorize` : this.options.home ?? 'https://email.example/');
       url.searchParams.set('code', code); url.searchParams.set('state', state);
       return { url: url.href };
@@ -426,12 +426,13 @@ export class StandIn {
       const one = this.codes.get(code);
       this.codes.delete(code);
       if (!one || one.state !== state || one.browser !== browser) throw new Refuse(400, 'used', 'This sign-in is over.', 'Start again.');
+      if (one.alsoFor && ![...this.sessions.values()].some((it) => it.root === one.root && !it.over)) throw new Refuse(401, 'sign-in', 'You are signed out, so this permission was not kept.', 'Sign in with Deft, then ask for it again.');
       if (one.alsoFor) this.allowed.add(one.alsoFor);
       const session = `session-${++this.signedIn}`;
-      this.sessions.set(session, { person: one.person, over: null });
+      this.sessions.set(session, { person: one.person, over: null, root: one.root ?? session });
       return { session, until: this.now() + 90 * 86_400_000 };
     },
-    signOut: (_, __, ___, session) => { this.sessions.delete(session!); this.streams.forEach((one) => { one.send({ n: this.n, event: { is: 'signed-out', why: 'ended' } }); one.cut(); }); this.streams.clear(); return { ok: true }; },
+    signOut: (_, __, ___, session) => { const root = this.sessions.get(session!)?.root; for (const [name, one] of this.sessions) if (one.root === root) this.sessions.delete(name); this.streams.forEach((one) => { one.send({ n: this.n, event: { is: 'signed-out', why: 'ended' } }); one.cut(); }); this.streams.clear(); return { ok: true }; },
     me: (_, __, mine) => ({
       person: { id: mine, name: person(mine).name, email: person(mine).email, picture: faces[`./faces/${mine}.webp`] ?? null }, workspace: { id: 'saltmarsh', name: 'Saltmarsh Studio', url: `${this.options.deft ?? 'https://deft.example'}/saltmarsh` }, role: 'owner',
       mailboxes: this.boxes.map((one) => this.box(one.id)), labels: this.labels.filter((one) => this.boxes.some((box) => box.id === one.mailbox)).map((one) => this.label(one)), settings: this.settings, server: String(this.number), event: this.n,
