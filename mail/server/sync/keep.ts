@@ -11,7 +11,7 @@ import type { MailboxRow } from '../store/index.ts';
 import { FORM } from '../threads/signs.ts';
 import { nextToWake, wakeDue } from '../threads/snooze.ts';
 import { noteAgain, sort } from '../threads/sort.ts';
-import { compare, fetchAll, look, mustCompare, put, tellNumbers, tellPages, together, tryLeft, type Here } from './changes.ts';
+import { askLater, compare, fetchAll, insist, look, mustCompare, noteLater, put, step, tellNumbers, tellPages, together, tryLeft, type Here } from './changes.ts';
 import { behind, fileOf, isDamaged, isSick, whole } from './file.ts';
 import { door } from './gate.ts';
 import { lay, PAUSE, struck, tell, type Asked, type Told } from './wishes.ts';
@@ -183,16 +183,17 @@ export function keep(deps: Deps, mailbox: string): Keeper {
       const at = file.state<Filled>('fill') ?? { cursor: null, done: 0, over: false };
       if (at.over) return;
       const first = (count.get(SCREEN) as number) < SCREEN, end = await door(store, first ? 'first' : 'rest').turn(signal);
+      let page: Awaited<ReturnType<MailProvider['page']>>;
       try {
         await here.may();
-        const page = await provider.page(at.cursor, first ? FIRST : PAGE, signal);
+        page = await provider.page(at.cursor, first ? FIRST : PAGE, signal);
         await put(here, page.messages, { old: true });
-        const now = { cursor: page.cursor, done: at.done + page.messages.length, over: page.cursor === null };
-        file.setState('fill', now);
-        if (!now.over) health({ state: 'filling', done: now.done, total: page.total }, true);
-        tellNumbers(deps, mailbox, false);
-        rest(here);
       } finally { end(); }
+      const left = await insist(here, page.later ?? [], { old: true }), now = { cursor: page.cursor, done: at.done + page.messages.length, over: page.cursor === null };
+      step(here, () => { noteLater(here, left, true); file.setState('fill', now); });
+      if (!now.over) health({ state: 'filling', done: now.done, total: page.total }, true);
+      tellNumbers(deps, mailbox, false);
+      rest(here);
       slow = 0;
       await between(here);
     }
@@ -261,6 +262,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     health({ state: 'live', checkedAt: store.now() }, news || loud);
     await deepen(here);
     await tryLeft(here);
+    await askLater(here);
     await renew(here);
     rest(here);
   };

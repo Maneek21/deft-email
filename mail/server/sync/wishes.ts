@@ -111,8 +111,11 @@ export async function tell(here: Here, complete: boolean, asked: Asked): Promise
       if (moved.length) keepNames(deps, file, moved.flatMap((one) => [one.ref, one.newRef]), () => file.moved(moved));
     });
     if (!not.length) continue;
-    const there = new Map((await provider.get(not.map((one) => one.mail.ref), signal)).map((one) => [one.ref, one]));
-    const no = not.filter((one) => there.has(one.mail.ref) || enough(one.id, one.mail.ref)), elsewhere = not.filter((one) => !no.includes(one));
+    const later = new Set<Ref>(), there = new Map((await provider.get(not.map((one) => one.mail.ref), signal, later)).map((one) => [one.ref, one]));
+    // Nobody says now how it stands. So the wish waits.
+    const waits = not.filter((one) => later.has(one.mail.ref)), rest = not.filter((one) => !waits.includes(one));
+    for (const { id } of waits) { passed.add(id); db.prepare('UPDATE wishes SET tries = tries + 1, next_at = ? + ? * (1 << min(tries, 8)) WHERE id = ?').run(now(), PAUSE.ms, id); }
+    const no = rest.filter((one) => there.has(one.mail.ref) || enough(one.id, one.mail.ref)), elsewhere = rest.filter((one) => !no.includes(one));
     // Somebody moved it a moment ago. The next look finds it at its new place, and what the person did here comes last. Only when a whole look has found nothing it is gone.
     for (const { id } of elsewhere) { passed.add(id); told.again = true; }
     for (const { id } of no) asked.delete(id);
@@ -149,12 +152,14 @@ export function refuse({ deps, mailbox, file }: Pick<Here, 'deps' | 'mailbox' | 
   });
 }
 
-/** The provider answered other questions and not this one. It is asked again later and later, and one day it counts as a no. */
+/** The provider answered other questions and not this one. It is asked again later and later, and one day it counts as a no. Not while the provider says nothing about the mail itself: then the wish waits for that. */
 export async function struck(here: Here, { error, wishes }: NonNullable<Told['broke']>): Promise<void> {
   const { deps, file, provider, signal } = here, { db, now } = deps.store, given: (Row & { mail: StoredMessage; text: string })[] = [], text = (error as { text?: unknown }).text;
   for (const id of wishes) {
     const row = db.prepare('UPDATE wishes SET tries = tries + 1, next_at = ? + ? * (1 << min(tries, 8)) WHERE id = ? RETURNING id, message, change, action, tries').get(now(), PAUSE.ms, id) as Row | undefined, mail = row && file.message(row.message);
     if (row && mail && row.tries >= PATIENCE) given.push({ ...row, mail, text: typeof text === 'string' ? text : 'The mail server did not do it.' });
   }
-  if (given.length) refuse(here, given, new Map((await provider.get(given.map((one) => one.mail.ref), signal)).map((one) => [one.ref, one])));
+  if (!given.length) return;
+  const later = new Set<Ref>(), there = new Map((await provider.get(given.map((one) => one.mail.ref), signal, later)).map((one) => [one.ref, one]));
+  refuse(here, given.filter((one) => !later.has(one.mail.ref)), there);
 }

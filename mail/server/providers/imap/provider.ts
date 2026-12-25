@@ -156,7 +156,7 @@ export class ImapProvider implements MailProvider {
     } finally { clearInterval(ticking); }
   }
 
-  /** Between two pieces the line is free for others. */
+  /** Between two pieces the line is free for others. The newest have the highest numbers, and come first in their folder. */
   async *all(signal: AbortSignal): AsyncGenerator<Item[]> {
     const boxes = await this.#lines.use('back', signal, (line) => readBoxes(line, true));
     for (const box of boxes.shown) {
@@ -167,7 +167,7 @@ export class ImapProvider implements MailProvider {
       }));
       if (!found) continue;
       const { validity, marks } = found;
-      for (const some of pieces([...(marks?.all ?? found.all!)], 1000)) {
+      for (const some of pieces([...(marks?.all ?? found.all!)].sort((a, b) => b - a), 1000)) {
         if (marks) {
           const items = some.filter((uid) => !marks.deleted.has(uid)).map((uid) => ({ ref: refOf(box.path, validity, uid), ...stateOf(boxes, box, new Set([...(marks.unread.has(uid) ? [] : ['\\Seen']), ...(marks.starred.has(uid) ? ['\\Flagged'] : [])]))! }));
           for (const item of items) this.#told.note(item.ref, item);
@@ -178,7 +178,7 @@ export class ImapProvider implements MailProvider {
         yield await this.#lines.use('back', signal, async (line) => {
           if ((await openBox(line, box.path)).validity !== validity) throw new Trouble('reset', 'This folder was made new by the mail server.', 'It is read again by itself.');
           const items: Item[] = [];
-          for (const row of (await rowsOf(line, boxes, some, LOOK)).values()) {
+          for (const row of [...(await rowsOf(line, boxes, some, LOOK)).values()].sort((a, b) => b.uid - a.uid)) {
             const state = stateOf(boxes, box, row.flags!, row.labels), ref = refOf(box.path, validity, row.uid);
             this.#told.note(ref, state);
             if (state) items.push({ ref, ...state });

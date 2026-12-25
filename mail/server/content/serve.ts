@@ -2,7 +2,7 @@
 import type { Message, Outgoing } from '../../shared/types.ts';
 import { DeftAway } from '../auth/deft.ts';
 import { notFound, Refusal, type Deps } from '../http.ts';
-import { SignedOut, SlowDown, type RemoteMessage } from '../providers/provider.ts';
+import { NotNow, SignedOut, SlowDown, type RemoteMessage } from '../providers/provider.ts';
 import type { Changed, MailFile, StoredMessage } from '../store/mailbox.ts';
 import { headerPart, mailboxOf } from '../store/names.ts';
 import { bccOf, lastAnswerTo, outgoingWhere, senderOf } from '../store/outgoing.ts';
@@ -97,6 +97,7 @@ async function atProvider<T>(deps: Needs, mailbox: string, ask: (provider: Retur
   catch (error) {
     if (error instanceof SignedOut) throw new Refusal(409, 'mailbox-signed-out', error.text, error.fix);
     if (error instanceof SlowDown) throw new Refusal(503, 'mailbox-busy', 'The mail server asks us to wait a little.', 'Try again in a minute.');
+    if (error instanceof NotNow) throw new Refusal(503, 'mail-not-now', error.text, error.fix);
     throw new Refusal(502, 'mailbox-away', 'The mail server could not give us this mail.', 'Try again in a minute. If the mail was deleted or moved in another program, look for it in its new place.');
   }
 }

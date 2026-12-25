@@ -159,14 +159,17 @@ test('a new refresh token that comes while the server stops is not lost', async 
   const { id } = (await connect()).body.mailbox;
   await until(() => one.store.mailbox(id)!.health.state === 'live', 'it did not fill');
   google.behaviour.turnsTokens = true;
-  google.behaviour.slowRenewMs = 200;
+  google.behaviour.slowRenewMs = 700;
   google.old();
   const before = google.heard.filter((it) => it.path === '/token').length;
   await ask(maya, 'checkNow', { params: { id } });
   await until(() => google.heard.filter((it) => it.path === '/token').length > before, 'it did not renew');
-  await one.restart();
+  // From now on the old one is worth nothing.
+  await one.restart(async () => { await until(() => google.grants[0]!.before, 'Google gave no new one'); google.grants[0]!.before = undefined; google.behaviour.turnsTokens = false; google.behaviour.slowRenewMs = 0; });
   expect(one.store.signIn(id)).toMatchObject({ refresh: google.grants[0]!.refresh });
-  await until(() => one.store.mailbox(id)!.health.state === 'live', 'the mailbox does not open any more');
+  box.deliver({ subject: 'After the stop' });
+  maya = await one.signIn('u_maya');
+  await until(async () => (await ask(maya, 'threads', { in: { where: 'inbox' } })).body.total === 1, 'the mailbox does not open any more');
 });
 
 test('removing a mailbox gives the permission back, once, and never waits for it', async () => {

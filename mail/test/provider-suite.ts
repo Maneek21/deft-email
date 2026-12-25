@@ -127,6 +127,14 @@ export function providerSuite(name: string, make: () => Promise<World>): void {
       expect(seen.find((one) => one.ref === two.ref)!.unread).toBe(false);
     });
 
+    test('`all` names the newest first in each place', async () => {
+      const subjects = Array.from({ length: 5 }, (_, i) => `In a row ${i}`);
+      for (const [i, subject] of subjects.entries()) await world.deliver({ subject, at: Date.now() - (10 - i) * 60_000 });
+      const names = new Map((await everything()).map((one) => [one.ref, subjectIn(one)])), seen: string[] = [];
+      for await (const some of provider.all(signal())) seen.push(...some.filter((one) => one.place === 'inbox').map((one) => names.get(one.ref)!));
+      expect(seen.filter((subject) => subjects.includes(subject))).toEqual(subjects.toReversed());
+    });
+
     test('moves, stars and marks, and says where the mail is now', async () => {
       await world.deliver({ subject: 'Move me' });
       const { ref } = await find('Move me');
