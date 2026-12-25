@@ -66,7 +66,30 @@ Everything that takes time can outlive a session. So it is looked at once more a
 
 ## Access
 
-`auth/access.ts` answers one question: may this person, or this agent, read, reply in or manage this mailbox? The one who connected a mailbox manages it. Others need a line in its list. An owner or admin of the workspace has no right of their own. What is somebody else's looks the same as what does not exist. An agent never may more than its person. It reads only with the right to read; one that only drafts sees its own drafts and nothing else. A guest is told of nobody else in the team.
+`auth/access.ts` answers one question: may this person, or this agent, read, sort, reply in or manage this mailbox? The one who connected a mailbox manages it. Others need a line in its list. An owner or admin of the workspace has no right of their own. What is somebody else's looks the same as what does not exist. An agent never may more than its person. It reads only with the right to read; one that only drafts sees its own drafts and nothing else. A guest is told of nobody else in the team.
+
+Who shares a mailbox says who sees it (`team`). The whole list is saved at once, and only by somebody who began from the list as it is, so nobody who was taken out comes back by accident. A note that was written while the mailbox was one person's alone stays theirs. Whoever is taken out gets `mailbox-gone` over the open stream.
+
+## Deft
+
+**One press, one thing.** A press has a key. It is written down with everything the person wants before Deft is asked, and right before each call that changes something the server asks again whether the person is still signed in and may still read the mail. Deft answers a key that it knows with what it made then. So the same wish always goes with the same key, and another wish under the same press goes with another one, made from both.
+
+**When an answer is lost, the server looks first.** The last line of every task and event is the way back to the mail, with a mark of this one press (`?press=`, the first twelve signs of its key). The look goes by the mark and by nothing else:
+
+| | how | when it can not say "not there" |
+| --- | --- | --- |
+| task | the newest tasks of its project, back to the time of the press | there are too many newer ones |
+| page | its own address, which is made from the press | never |
+| event | the search of Deft, which reads titles and texts of events | never |
+| file | the end of its upload once more, for ten minutes | after that, or after Deft was started anew |
+
+What is there is the answer. What is not there is asked for again. When the look can not say, the server stops and answers `not-known`, and the person decides. A file has no key in Deft, so it is only sent again after a new press. Only an answer of the tool itself is a clear no; what is said at the door (401, 403, 5xx) leaves it open.
+
+**Who is told of a link.** The maker always is. Others who read the mailbox are told of a task or of a page for all only after Deft has shown it to them: the server asks with their own sign-in when they open the thread and keeps the answer in `link_seen`. Until then they get `look-again` without a word about what it is, and it does not count in their lists. Files, events and pages for oneself are for the maker alone.
+
+**How things stand** is asked when somebody opens the thread, ten at most in one look and thirty calls a minute for one person, so that sending always gets through. One that can not be asked does not hold up the others. A file is never asked for, because that would begin an upload.
+
+What a mail says goes to Deft as plain words: in a task as rich text in which only our own link is a link, in a page as Markdown in which every sign that means something is written as the sign itself.
 
 ## Sync
 

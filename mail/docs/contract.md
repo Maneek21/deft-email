@@ -11,7 +11,7 @@ The contract is `shared/types.ts`, `shared/api.ts`, `shared/events.ts` and `serv
 | `core` | `server/{mailboxes,sync,threads,search}` | `guess`, `reconnect`, changing and removing a mailbox, send-as addresses, labels; the other things in `act` (snooze, label, group, own), `block`; the groups; waking what sleeps; search and people |
 | `send` | `server/send` | files of a draft, forwarding, new messages, `send-again`, looking in Sent after a lost answer, the provider's copy of a draft, `unsubscribe`, `answerInvite`, the crash test |
 | `write` | `web/src/{write,search,setup}` | the editor, new messages and forwarding, the search results, settings, connecting a mailbox, the first run |
-| `deft` | `server/{deft,team}`, `web/src/ui/{Rail,Defty}.tsx` | tasks, pages, files, events, the panel, notes |
+| `deft` | `server/{deft,team}`, `web/src/{deft,team}`, `web/src/ui/{Rail,Defty}.tsx` | tasks, pages, files, events, the panel, notes |
 
 - **Nobody's alone:** `server/{auth,store,events,content,providers}`, `server/{main,http,config}.ts`, `shared/message-page.ts`, `test/`, `package.json`, and in the page `data/`, `lib/`, `styles/` and the rest of `ui/`. Correct a fault there when it stops you: small, with a test, in a commit of its own that says so. Do not tidy up there.
 - **Nobody's yet:** `server/agents`, `server/providers/{gmail,graph}`. Leave them.
@@ -40,7 +40,7 @@ export const migrations = [`CREATE TABLE …`];                                 
 - `deps.events.say(event, { mailbox })` tells the pages. For `threads` use `tellPages`, below. A draft is for its writer only: `{ mailbox, person }`. `mailbox-gone` goes to `{ person }`, who has no access any more.
 - **A session can end while you wait.** http.ts looks at it again when a body has come in, also a raw one that you read yourself with `readBytes`. After any other long wait, before you do or send something: `who = deps.auth.still(who)`. It throws when the session or key has ended, and gives the person as they are now. `alive(who)` is the same as a question.
 - `deps.auth.settings(person)` are the settings of a person, with the defaults filled in.
-- `deps.auth.call(person, tool, args)` is the only way to Deft. Give writing tools an `idempotency_key`: after a lost answer (`DeftAway` with `sent`) call again with the same one. `needs-files` and `needs-events` tell the page to use `signInStart` with `alsoFor`, also when a grant for them has died.
+- `deps.auth.call(person, tool, args)` is the only way to Deft. Give writing tools an `idempotency_key`: after a lost answer (`DeftAway` with `sent`) call again with the same one. The fourth argument runs right before the request leaves, for what may have changed while it waited: is the person still signed in, may they still read the mail. `needs-files` and `needs-events` tell the page to use `signInStart` with `alsoFor`, also when a grant for them has died.
 - `deps.auth.sign(who, { message, part })` makes a signed address and `deps.auth.signed(what)` reads it. `deps.auth.begin` and `end` are the one-time secrets for a sign-in at Google or Microsoft.
 - A provider exports `open: OpenProvider` from `server/providers/<kind>/index.ts`. Get the open one with `deps.providers.of(mailbox)`. After its sign-in changed: `keepSignIn`, then `inside.emit('mailbox', id)`, which closes it and begins again.
 - `agents` exports `mcp(request, deps)` for `/mcp`. `deps.auth.agent(key, need)` says whose key it is.
@@ -84,7 +84,12 @@ What a part gives to the others. Call these, do not write them again.
 
 ### `deft`
 
-- `links` and `notes` have tables, events and places on the screen already. A link is written down as `asked` before Deft is asked, so that a lost answer is asked for again with the same key.
+- One press makes one thing. How is in [design.md](design.md#deft). `make.ts` asks for it, `find.ts` looks for it after a lost answer, `rows.ts` says who is told of it.
+- `not-known` means that nobody can say whether it was made. With 503 the page asks again by itself, with 409 only the person can. `other-press`: this key belongs to another person, thread or kind.
+- `DeftLink.key` and `from` are for the maker only. `gone` says that it was deleted there or is not shown to this person any more. `earlier`: the answer to a press shows what an earlier wish with this key made.
+- `Note.own` is a note that only its writer sees, also in a shared mailbox.
+- `setAccess` sends back `list` as `from`, as `access` gave it. `list-changed` (409) says that somebody else changed the list since then.
+- `places` takes a part of the name of a project or a person, for those beyond the first 100 or 200.
 - The panel of a thread is asked for once and kept (`mail.panels`). When it cannot be had, the page shows the sender and says "Not known right now."
 - To keep a file in Deft one more tool is needed, `drive_list`, for the drive it goes to. It is on the list of tools. The list is empty until the person has made a first document in Deft: then only `document_create` can make their drive.
 - Deft lists at most 200 people at once. `auth.colleagues` has those; the others are found by name with `member_list`.
@@ -105,7 +110,7 @@ What a part gives to the others. Call these, do not write them again.
 - Every request with a body in our schema says `Content-Type: application/json`, or it is answered with 415. Raw bytes (`addFile`) say what they are.
 - Every request that is not GET and not `open` needs `X-Email-Server`, also `threadsById`, `addresses` and `guess`, which only read. One rule is easier to keep than a list.
 - The page Deft sends the browser back to is `/signed-in?code=…&state=…`.
-- Codes a page must know: `sign-in`, `sign-in-again` (Deft's grant ended), `refused` (wipe everything), `server-restored`, `deft-away`, `needs-files`, `needs-events`, `not-found`, `not-allowed`, `not-understood`, `not-built`, `newer-draft` and `may-have-gone` (from `send`), `too-late` (from `takeBack` and `undo`), `person-has-it` (an agent and a draft the person changed). At the end of a sign-in also `another-workspace` and `workspace-not-set`; and `wrong-setting`, when Deft goes by another address than this server has for it.
+- Codes a page must know: `sign-in`, `sign-in-again` (Deft's grant ended), `refused` (wipe everything), `server-restored`, `deft-away`, `needs-files`, `needs-events`, `not-found`, `not-allowed`, `not-understood`, `not-built`, `newer-draft` and `may-have-gone` (from `send`), `too-late` (from `takeBack` and `undo`), `person-has-it` (an agent and a draft the person changed), `not-known`, `other-press` and `list-changed` (see `deft`). At the end of a sign-in also `another-workspace` and `workspace-not-set`; and `wrong-setting`, when Deft goes by another address than this server has for it.
 - Ids of threads, messages and labels begin with the id of their mailbox and a dot.
 - A changed draft is looked at as it will be: mailbox, thread and answered mail belong together. Whether they are there is asked only for what changes, so writing can be saved when the answered mail is gone.
 - A press of Send that comes again gets its mail only for the same person, key and draft.
@@ -126,6 +131,7 @@ What a part gives to the others. Call these, do not write them again.
 | `test/help/server.ts` | `rig()`: a whole server with a small Deft and a clock (`clock.ahead`). `signIn`, `connect` (a made-up mailbox), `live` (begins its sync and waits until all is here), `share`, `agent`, `restart`, and `page.ask('route', { params, in })`. `until(look, why)` waits for something |
 | `server/providers/fake` | `box.deliver`, `box.elsewhere`, `box.mails`, and `box.behaviour` to let it misbehave. `box.went` is every mail that truly left. `style: 'labels'` is like Gmail, `'folders'` like IMAP: try both |
 | `test/fake-deft` | can remove people, lose answers and be unreachable. `remove` ends their grants and tokens, as Deft does, so sign in a colleague who can be asked; `removeButKeepTokens` is the other case. `behaviour.meanwhile` does something while an answer is on its way |
+| `test/fake-deft/try-real.ts` | the link with a real Deft API that is empty, over a line that is cut: what the small Deft does is held to it |
 | `test/help/disk.ts` | `withDisk`: a disk that breaks, or that is watched |
 | `scripts/try-deft.ts` | the same with a real Deft API that is empty: two people, one is taken out, one only disconnects |
 | `test/provider-suite.ts` | what every provider must pass. Give it a `World` |

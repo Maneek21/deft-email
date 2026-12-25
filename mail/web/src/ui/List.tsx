@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AlertCircle, Archive, ArrowUp, ChevronDown, ChevronRight, Clock, Inbox, Mail, MoveRight, Paperclip, PenLine, RefreshCw, Search, SquareCheck, Star, Tag, Trash2, WifiOff, X } from 'lucide-react';
 import type { Group, Mailbox, Outgoing, ThreadRow } from '../../../shared/types.ts';
 import type { Writing } from '../data/drafts.ts';
@@ -8,11 +8,14 @@ import { framed, get, mail, set, useApp, useMail } from '../lib/store.ts';
 import { clock, dayDiff, dueWord, when, whenFull, whenIn } from '../lib/time.ts';
 import { firstName, gist, nameOf, names } from '../lib/text.ts';
 import { compose, openDraft, openOut } from '../write/index.tsx';
-import { Results } from '../search/index.tsx';
 import { pieces } from '../search/words.ts';
 import { IconButton, usePhone } from './bits.tsx';
 import { LabelMark, useWideMenu } from './Shell.tsx';
-import { STATE } from './Sending.tsx';
+import { STATE } from '../lib/sending.ts';
+
+/** It comes right after the list, see App.tsx. */
+export const search = () => import('../search/index.tsx');
+const Results = lazy(async () => ({ default: (await search()).Results }));
 
 const SIZE = { desk: { big: 80, small: 60, head: 38, none: 40 }, phone: { big: 92, small: 70, head: 46, none: 48 } };
 const isBig = (row: ThreadRow, flat: boolean) => !flat && row.group !== 'rest';
@@ -263,7 +266,7 @@ export function List() {
         </div>
       )}
       {field && <div className="search-wrap">{field}</div>}
-      {search !== null ? <Results text={search} /> : <>
+      {search !== null ? <Suspense fallback={null}><Results text={search} /></Suspense> : <>
         <Notices />
         {items.length ? <Rows key={`${where} ${box} ${label}`} items={items} flat={flat} /> : !ready || filling ? <Skeleton />
           : <Empty title={where === 'inbox' ? (box ? `Nothing in ${boxName}` : 'Your inbox is empty') : label ? `Nothing in ${name}` : `Nothing in ${place.name}`} text={label ? 'Mail you put here is listed here.' : place.empty} />}

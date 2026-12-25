@@ -1,12 +1,9 @@
-/**
- * Going to Deft and coming back to the same place: for one more permission, or for a sign-in that a link to a thread began with.
- * What is kept of the place holds ids and what the person typed. It belongs to the one way it was left by, so two tabs have two of them. It is gone as soon as it was looked at, and with a sign-out.
- */
+/** Going to Deft for one more permission, and coming back to the same place. It is loaded when somebody goes or comes back. */
 import type { Making } from '../data/waiting.ts';
 import { ask, goTo, show } from '../lib/actions.ts';
-import { framed, get, mail, set, toast, type State } from '../lib/store.ts';
+import { framed, get, mail, set, toast } from '../lib/store.ts';
 import { toField } from '../lib/time.ts';
-import type { EventDraft } from './drafts.ts';
+import { remember, type Over, type Place } from './place.ts';
 
 export type Need = 'files' | 'events';
 /** One sentence, at the moment it is needed. */
@@ -14,16 +11,6 @@ export const WHY: Record<Need, string> = {
   files: 'To save files, Email needs one more permission from Deft, and it uses it only when you press Save.',
   events: 'To put events in your calendar, Email needs one more permission from Deft, and it uses it only when you press Save.',
 };
-/** The window that was open: a file of a message, or an event that was being written. */
-type Over = { is: 'file'; message: string; file: string } | { is: 'event'; kept: EventDraft };
-type Place = { person: string | null; where: State['where']; box: string | null; label: string | null; thread: string | null; over: Over | null; /** The draft in the editor. */ writing: string | null };
-
-export function remember(url: string, over: Over | null, thread = get().current): void {
-  const { where, box, label, writing } = get();
-  let state: string | null = null;
-  try { state = new URL(url).searchParams.get('state'); } catch { /* then nothing is found again */ }
-  if (state) mail.keeper.leaveAt(state, Date.now(), { person: mail.me?.person.id ?? null, where, box, label, thread, over, writing } satisfies Place);
-}
 /** Asks Deft for the permission. Deft shows its own page and sends the person back. `thread`: where it is needed, whatever is open by now. */
 export async function allow(need: Need, over: Over | null, thread: string): Promise<void> {
   const url = await ask(mail.signIn('page', need));

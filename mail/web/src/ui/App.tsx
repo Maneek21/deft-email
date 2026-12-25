@@ -1,6 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react';
 import { Archive, Clock, CornerUpLeft, EllipsisVertical, Inbox, Menu as MenuIcon, PenLine, Search, SquareCheck } from 'lucide-react';
-import { allowFor } from '../deft/allow.ts';
 import { archive, goTo } from '../lib/actions.ts';
 import { back, focusSearch, onKey, runCommand } from '../lib/commands.ts';
 import { useBackStep } from '../lib/back.ts';
@@ -10,12 +9,12 @@ import { many, names } from '../lib/text.ts';
 import { closeWriting, compose, openDraft } from '../write/index.tsx';
 import { Setup } from '../setup/index.tsx';
 import { Tooltips, useMedia, usePhone } from './bits.tsx';
-import { List } from './List.tsx';
+import { List, search } from './List.tsx';
 import { Sidebar, Toasts } from './Shell.tsx';
 import { Asking, SignIn } from './SignIn.tsx';
 
 // The list is on the screen first. What a thread needs comes right after it.
-const later = { thread: () => import('./Thread.tsx'), rail: () => import('./Rail.tsx'), overlays: () => import('./Overlays.tsx') };
+const later = { thread: () => import('./Thread.tsx'), rail: () => import('./Rail.tsx'), overlays: () => import('./Overlays.tsx'), search };
 const Thread = lazy(async () => ({ default: (await later.thread()).Thread })), Rail = lazy(async () => ({ default: (await later.rail()).Rail })), Overlays = lazy(async () => ({ default: (await later.overlays()).Overlays }));
 
 function BottomBar({ inThread }: { inThread: boolean }) {
@@ -58,9 +57,9 @@ function Home() {
   const opened = useApp((s) => s.opened), current = useApp((s) => s.current), writing = useApp((s) => s.writing), rail = useApp((s) => s.rail), several = useApp((s) => s.selected.size > 1), known = useMail((m) => Boolean(current && m.book.row(current))), fresh = useMail((m) => writing !== null && !m.drafts.all.get(writing)?.body.thread), overlay = useApp((s) => s.overlay !== null), chosen = useApp((s) => s.setup);
   const setup = chosen ?? (empty ? 'connect' : null);
   useEffect(() => { addEventListener('keydown', onKey); return () => removeEventListener('keydown', onKey); }, []);
-  useEffect(() => { idle(() => { void later.thread(); void later.overlays(); void later.rail(); }); }, []);
+  useEffect(() => { idle(() => { void later.thread(); void later.overlays(); void later.rail(); void later.search(); }); }, []);
   useEffect(() => {
-    mail.onSay = ({ text, fix, not, needs, draft }) => { if (not) unsay(not); if (draft && draft === get().writing) return; toast(text, { fix: fix ?? null, action: needs ? { label: 'Allow in Deft', run: () => allowFor(needs.for, needs.ask, needs.thread) } : undefined }); };
+    mail.onSay = ({ text, fix, not, needs, draft }) => { if (not) unsay(not); if (draft && draft === get().writing) return; toast(text, { fix: fix ?? null, action: needs ? { label: 'Allow in Deft', run: () => void import('../deft/allow.ts').then(({ allowFor }) => allowFor(needs.for, needs.ask, needs.thread)) } : undefined }); };
     mail.onRestored = ({ lost, kept, not }) => { unsay(not); set({ current: get().current, writing: null, news: { title: 'Email was brought back from a backup.', text: `${lost}${kept ? `${kept === 1 ? 'What you were writing is' : `${kept} things you were writing are`} kept in Drafts. It may have gone out already, so look in Sent before you send it.` : lost ? 'Look at your mail and do it again.' : 'What happened in the last hours before that may be missing.'}` } }); };
   }, []);
   // On a phone the system's own back gesture leaves a menu, the editor, then the thread, not the page.

@@ -106,6 +106,13 @@ test('a mailbox that somebody takes away goes at once, also with its open thread
   await expect(page.getByText('New website for a law firm')).toHaveCount(0);
 });
 
+test('a mailbox of one’s own that was disconnected in another page goes here too, in other words', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => (window.standIn as unknown as { tell: (event: unknown) => void }).tell({ is: 'mailbox-gone', id: 'ines' }));
+  await expect(toasts(page)).toContainText('Ines is disconnected.');
+  await expect(toasts(page)).not.toContainText('taken you out');
+});
+
 test('the way back of the phone closes the list of people first, and the settings after it', async ({ page }) => {
   test.skip(!isPhone(page));
   await open(page);

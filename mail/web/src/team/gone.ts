@@ -11,5 +11,7 @@ export function leaveMailbox(box: Mailbox, told: boolean): void {
     ...((overlay && !here(overlay)) || (s.overlay && 'ids' in s.overlay && !s.overlay.ids.every(here)) ? { overlay: null } : {}), selected: new Set([...s.selected].filter(here)), ...(typeof s.setup === 'object' && s.setup?.reconnect === box.id ? { setup: 'settings' as const } : {}),
   });
   mail.look(queries(get()));
-  if (told) toast(`You do not see ${box.name} any more.`, { fix: 'Somebody who manages it has taken you out.' });
+  // One's own was disconnected in another page. Nobody can be taken out of that.
+  if (told && box.mine) toast(`${box.name} is disconnected.`);
+  else if (told) toast(`You do not see ${box.name} any more.`, { fix: 'Somebody who manages it has taken you out.' });
 }
