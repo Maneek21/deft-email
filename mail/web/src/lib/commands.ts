@@ -26,6 +26,7 @@ export const askDefty = () => { const id = seen(); if (id && mail.deft?.canAskDe
 export const into = { thread: null as string | null, named: null as string | null };
 export const intoThread = (id: string) => { into.thread = id; const here = document.querySelector<HTMLElement>(`[data-thread-scroll="${CSS.escape(id)}"]`); if (here) { into.thread = null; here.focus(); } };
 const inThread = (detail: string) => () => dispatchEvent(new CustomEvent('thread-key', { detail }));
+// Archive is also what one does to a thread, and the two stand in one list.
 const place = (id: string, name: string, keys: string[] = []): Command => ({ id: `go-${id}`, name, keys, group: 'Go to', run: () => goTo(id as 'inbox') });
 /** What the person has marked in one of the messages. Each has a page of its own. */
 export const selected = () => [...document.querySelectorAll<HTMLIFrameElement>('.mail-frame')].flatMap((one) => { const text = one.contentDocument?.getSelection()?.toString().trim(); return text ? [{ text, message: Number(one.closest<HTMLElement>('[data-message]')?.dataset.message) - 1 }] : []; })[0];
@@ -81,7 +82,7 @@ export const COMMANDS: Command[] = [
   { id: 'search', name: 'Search mail', keys: ['/'], group: 'Go to', run: focusSearch },
   { id: 'palette', name: 'Commands', keys: ['mod+k'], group: 'Go to', run: () => openOver('palette'), hidden: true },
   place('inbox', 'Inbox', ['g i']), place('starred', 'Starred', ['g s']), place('snoozed', 'Snoozed', ['g b']), place('drafts', 'Drafts', ['g d']), place('sent', 'Sent', ['g t']), place('all', 'All mail', ['g a']),
-  ...WHERE.filter((one) => ['scheduled', 'archive', 'spam', 'bin'].includes(one.id)).map((one) => place(one.id, one.name)),
+  ...WHERE.filter((one) => ['scheduled', 'archive', 'spam', 'bin'].includes(one.id)).map((one) => place(one.id, one.id === 'archive' ? 'Go to the archive' : one.name)),
   { id: 'check', name: 'Check for new mail', keys: [], group: 'Go to', run: () => void checkMail() },
   { id: 'dark', name: 'Light or dark', keys: [], group: 'Go to', run: setTheme },
   { id: 'settings', name: 'Settings', keys: [], group: 'Go to', run: () => set({ setup: 'settings' }) },

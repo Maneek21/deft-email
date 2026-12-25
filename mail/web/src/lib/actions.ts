@@ -42,6 +42,11 @@ export function step(by: number, extend = false) {
   if (extend) { const selected = new Set(s.selected); if (s.current && there.has(s.current)) selected.add(s.current); selected.add(next); set({ selected }); }
   show(next);
 }
+/** Whether there is a thread after the open one in the list, or before it. */
+export function hasStep(by: number): boolean {
+  const ids = visible(), { current } = get(), there = new Set(ids), all = current ? placeIn(ids, current) : ids, here = current ? all.indexOf(current) : -1;
+  return here !== -1 && (by > 0 ? all.slice(here + 1) : all.slice(0, here)).some((id) => there.has(id));
+}
 /** The same, without what the person may only read. */
 export const sortable = (s: State = get()): string[] => targets(s).filter((id) => maySort(id));
 /** The thread one sees: open in the reader and not hidden by the settings, a new message or, on a phone, the list. There it is the one that is marked in the list. */
