@@ -105,12 +105,19 @@ test('an address that comes while the page takes a step off the history opens it
   await openRow(page, 'ravi');
   await steps(page, 1);
   // After a new load nothing is open, and the page goes back that step by itself.
-  await page.addInitScript(() => { const { go } = History.prototype; History.prototype.go = function (n) { History.prototype.go = go; go.call(this, n); location.hash = '#/t/proof'; }; });
+  await page.goBack();
+  const id = (await row(page, 'proof').getAttribute('data-row'))!;
+  await openRow(page, 'ravi');
+  await page.addInitScript((one) => { const { go } = History.prototype; History.prototype.go = function (n) { History.prototype.go = go; go.call(this, n); location.hash = `#/t/${one}`; }; }, id);
   await page.reload();
   await expect(page.locator('.thread')).toHaveAttribute('aria-label', /proof for sign-off/);
   await steps(page, 1);
   await page.goBack();
   await expect(list(page)).toBeVisible();
+  // And it stays there: no step of the page itself is left over.
+  await page.waitForTimeout(700);
+  await expect(list(page)).toBeVisible();
+  await steps(page, 0);
 });
 
 test('in a tab that was copied, with steps behind it that are not there, back works all the same', async ({ page }) => {

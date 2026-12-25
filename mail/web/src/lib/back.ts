@@ -55,7 +55,10 @@ let at = here() ?? 0, goal: number | null = null, asked = false, late: ReturnTyp
 /** So long may the browser take to go back. In a tab that was copied or brought back there can be nothing to go back to, and then it says nothing. */
 const LATE = 500;
 
-function soon() { if (!asked) { asked = true; queueMicrotask(follow); } }
+/** Not before the address of the page was read: a step back can take it away. */
+let begun = false;
+export const followHistory = () => { begun = true; soon(); };
+function soon() { if (begun && !asked) { asked = true; queueMicrotask(follow); } }
 const push = (n: number) => { while (at < n) history.pushState({ step: ++at }, ''); };
 function follow() {
   asked = false;
@@ -75,10 +78,10 @@ function follow() {
 }
 addEventListener('popstate', () => {
   const to = here(), from = goal ?? at;
+  // Without a number it is a new address in the same place, and no way back. One that was asked for is still to come.
+  if (to === undefined) return soon();
   clearTimeout(late);
   goal = null;
-  // Without a number it is a new address in the same place, and no way back.
-  if (to === undefined) return soon();
   at = to;
   // One press of the person closes one thing. What the page itself asked for has closed already.
   for (const away of open().slice(Math.min(0, to - from) || Infinity).reverse()) close(away);
@@ -87,4 +90,3 @@ addEventListener('popstate', () => {
 });
 subscribe(soon);
 matchMedia('(max-width: 720px)').addEventListener('change', soon);
-soon();

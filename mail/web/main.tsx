@@ -7,6 +7,7 @@ import { fetched, Trouble } from './src/data/client.ts';
 import { SESSION } from './src/data/session.ts';
 import { addressOf, start, startInFrame } from './src/data/start.ts';
 import { goTo, show } from './src/lib/actions.ts';
+import { followHistory } from './src/lib/back.ts';
 import { into } from './src/lib/commands.ts';
 import { framed, get, mail, set } from './src/lib/store.ts';
 import { threadIn } from './src/lib/text.ts';
@@ -25,13 +26,10 @@ document.addEventListener('visibilitychange', () => mail.seen(document.visibilit
 setInterval(() => mail.checkAge(), 3_600_000);
 
 /** `/t/<id>` and `#/t/<id>` open one thread: a link from a task, or from Deft. Any other address means nothing, and there the inbox is. */
-let early: string | null = null;
 const openNamed = (at: Pick<URL, 'pathname' | 'hash'> = location) => {
-  const now = threadIn(at);
-  // It came before the mail did. The history of the browser may move on until then.
-  if (mail.phase !== 'in') { early = now ?? early; return; }
-  const id = now ?? early, url = new URL(location.href), lost = Boolean(at.hash) && id === null;
-  early = null; url.hash = ''; if (!/\.html$/.test(url.pathname)) url.pathname = '/'; url.searchParams.delete('press');
+  if (mail.phase !== 'in') return;
+  const id = threadIn(at), url = new URL(location.href), lost = Boolean(at.hash) && id === null;
+  url.hash = ''; if (!/\.html$/.test(url.pathname)) url.pathname = '/'; url.searchParams.delete('press');
   if (url.href !== location.href) history.replaceState(history.state, '', url);
   if (id !== null) { into.named = id; show(id, true); } else if (lost) goTo('inbox');
 };
@@ -40,7 +38,7 @@ addEventListener('hashchange', (event) => openNamed(new URL(event.newURL)));
 // Back from Deft: to the place that was left, with what Deft had to say.
 const returned = new URLSearchParams(location.search).get('state');
 let problem: { text: string; fix: string | null } | null = null;
-const stop = mail.subscribe(() => { if (mail.phase === 'in' && mail.me) { stop(); setTimeout(() => { if (returned || problem) void fetched(() => import('./src/deft/allow.ts')).then(({ comeBack }) => comeBack(returned, problem)); if (arriving()) set({ setup: 'connect' }); else openNamed(); }, 0); } });
+const stop = mail.subscribe(() => { if (mail.phase === 'in' && mail.me) { stop(); setTimeout(() => { if (returned || problem) void fetched(() => import('./src/deft/allow.ts')).then(({ comeBack }) => comeBack(returned, problem)); if (arriving()) set({ setup: 'connect' }); else openNamed(); followHistory(); }, 0); } });
 
 if (framed) {
   const written = document.querySelector<HTMLMetaElement>('meta[name="deft-address"]')?.content || null;
