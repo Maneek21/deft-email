@@ -136,6 +136,7 @@ What a part gives to the others. Call these, do not write them again.
 - A draft belongs to the one who writes it, also in a shared mailbox. Outgoing mail is seen by all who may read the mailbox; its sender, or somebody who manages the mailbox, may change it.
 - `ThreadRow.draft` differs from person to person in a shared mailbox. The server takes care of it; a page must not share rows between people.
 - An agent's key: a person needs `manage` to open a mailbox to an agent.
+- A draft that comes back, because its mail was taken back or refused, has a higher `revision`. Send it with that one: an older press gets `newer-draft`.
 - `outgoing.closed_at` is set when the person took a mail back or settled it. The row stays, so its key never sends again. For `send-again` set `again_of`: the database takes a new mail for a draft that has reached somebody only with it, only for the same draft, and never after `accepted`. After `unsure` the person settles it first, and then a new one needs no `again_of`.
 - No state of a mailbox says "waits because its person must sign in to Deft again". The page learns it from the code `sign-in-again`.
 

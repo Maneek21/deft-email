@@ -8,7 +8,7 @@ import { Refusal, type Deps } from '../http.ts';
 import { SignedOut, SlowDown, type FrozenMail, type MailProvider, type SendResult } from '../providers/provider.ts';
 import { readKept, sweepFiles } from '../store/files.ts';
 import { showAnswer } from './answers.ts';
-import { tellDraft } from './drafts.ts';
+import { bringBack, tellDraft } from './drafts.ts';
 import { BY_WORD, startLooking } from './look.ts';
 import { outgoingRow, peopleOf, QUIETLY, tellOutgoing, UNDO, type OutgoingRow } from './outgoing.ts';
 
@@ -197,7 +197,7 @@ function refuse(deps: Deps, id: string, text: string, fix: string, states: Outgo
     if (!db.prepare(`UPDATE outgoing SET state = 'refused', settled_at = ?, text = ?, fix = ?, next_at = NULL WHERE id = ? AND closed_at IS NULL AND state IN (${states.map(() => '?').join(', ')})`).run(now(), text, fix, id, ...states).changes) return false;
     also();
     // An answer to an invitation or to a list was never a draft. The person presses it again.
-    if (row.kind === 'mail') db.prepare('UPDATE drafts SET sent_at = NULL WHERE id = ?').run(row.draft);
+    if (row.kind === 'mail') bringBack(deps, row.draft);
     return true;
   }).immediate();
   if (!done) return;

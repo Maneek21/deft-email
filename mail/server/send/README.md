@@ -19,6 +19,7 @@ One promise: nobody ever gets the same mail twice because of us, and we never sa
 - **One row, one winner.** Taking back, letting go, sending and settling all ask the same row with `UPDATE … WHERE state IN …`. Whoever changes it has won. Do it like that for whatever you add.
 - **Any doubt stays a doubt.** An `unsure` mail is never tried again. It becomes `accepted` only when it lies in Sent, and then only for people of whom we know that they were not refused (`unheard`). A copy that we put there on the word of the person carries `X-Deft-Mail-Said` and proves nothing. Nothing turns a doubt into "not sent".
 - **`send-again` has a draft of its own** that names only the people with a clear no. So it can be taken back and corrected, and still never goes to the others. The database allows it once for each mail.
+- **A draft that comes back has a new number** (`bringBack`). Send may have been pressed in two tabs: the second press was for the draft before, so it is told that the draft changed, and sends nothing by itself after a refusal or after the person took it back.
 - **Files are part of a draft.** A save names the files that stay. A file that was added since the revision it names is no other version, and it stays too. The bytes are written whole before a row names them, and go when no row does.
 - **A draft that may have gone out has no copy at the provider.** It would lie there without its warning. Neither has a draft in a mailbox that a colleague connected: they would read it.
 

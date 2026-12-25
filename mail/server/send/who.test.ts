@@ -61,6 +61,35 @@ describe('back to a draft', () => {
   });
 });
 
+describe('two tabs in which Send was pressed at the same moment', () => {
+  test.each(['refused', 'taken back'])('when the first mail was %s before the second press is heard, nothing goes, and the draft says that it changed', async (how) => {
+    it = await start();
+    const draft = await it.draft(), { id } = (await it.send(draft)).body;
+    if (how === 'refused') { it.box.behaviour.people = { [at('ines')]: 'refused' }; it.go(); await it.state(id, 'refused'); it.box.behaviour.people = {}; } else await it.takeBack(id);
+    expect((await it.send(draft)).body.error).toMatchObject({ code: 'newer-draft', fix: 'Look at it, then send it.' });
+    it.go();
+    await quiet();
+    expect(it.box.went).toEqual([]);
+    // Whoever looks at it as it is now can send it. Saying once more that it is to come back changes nothing about it.
+    const [now] = await it.drafts();
+    expect((await it.takeBack(id)).body.draft.revision).toBe(now.revision);
+    const { id: second } = (await it.send(now)).body;
+    it.go();
+    await it.state(second, 'accepted');
+    expect(it.box.went.length).toBe(1);
+  });
+  test('the copy in Drafts is still the same one when the draft comes back', async () => {
+    it = await start();
+    const copy = () => it.one.store.db.prepare('SELECT c.revision, c.mark, d.revision AS now FROM draft_copies c JOIN drafts d ON d.id = c.draft').get() as { revision: number; mark: string | null; now: number } | undefined;
+    const draft = await it.draft();
+    await until(() => copy()?.mark);
+    const calls = it.box.calls.saveDraft;
+    await it.takeBack((await it.send(draft)).body.id);
+    expect(copy()).toMatchObject({ revision: draft.revision + 1, now: draft.revision + 1 });
+    expect(it.box.calls.saveDraft).toBe(calls);
+  });
+});
+
 describe('after a restore', () => {
   /** The server comes back as it was when `before` ended. */
   const back = async (before: () => Promise<unknown>, after: () => Promise<unknown> = async () => {}, style: FakeOptions['style'] = 'folders') => {

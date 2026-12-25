@@ -101,6 +101,13 @@ function write({ store }: Pick<Deps, 'store'>, who: { person: { id: string } } &
   db.prepare('UPDATE drafts SET body = ? WHERE id = ?').run(JSON.stringify({ ...body, files }), id);
 }
 
+/**
+ * A draft comes back, because its mail did not go. It has a new number: a press of Send for the one before, which is still on its way from another tab, is told that the draft changed and sends nothing. Its copy in Drafts holds the same words.
+ */
+export function bringBack({ store: { db } }: Pick<Deps, 'store'>, id: string): void {
+  if (db.prepare('UPDATE drafts SET sent_at = NULL, revision = revision + 1 WHERE id = ? AND sent_at IS NOT NULL').run(id).changes) db.prepare('UPDATE draft_copies SET revision = revision + 1 WHERE draft = @id AND revision = (SELECT revision - 1 FROM drafts WHERE id = @id)').run({ id });
+}
+
 // ── Save ────────────────────────────────────────────────────────
 type Change = Partial<DraftBody> & { revision: number };
 /** Copies a draft as it is now into one of its own. */

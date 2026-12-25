@@ -17,7 +17,7 @@ import { outgoingOf, outgoingWhere } from '../store/outgoing.ts';
 import { tellPages } from '../sync/changes.ts';
 import { isFilling } from '../sync/file.ts';
 import { showAnswer } from './answers.ts';
-import { bodyOf, copyDraft, draftOf, draftRow, filesOf, tellDraft } from './drafts.ts';
+import { bodyOf, bringBack, copyDraft, draftOf, draftRow, filesOf, tellDraft } from './drafts.ts';
 
 type Pressed = z.output<typeof api.send.in>;
 export type OutgoingRow = {
@@ -201,7 +201,8 @@ function close(deps: Deps, who: Who, id: string, states: Outgoing['state'][], ma
     if (db.prepare(`UPDATE outgoing SET closed_at = ? WHERE id = ? AND closed_at IS NULL AND state IN (${states.map(() => '?').join(', ')})`).run(now(), id, ...states).changes === 0) return false;
     if (row.kind !== 'mail') return true;
     if (own !== row.draft) copyDraft(deps, row.draft, { id: own });
-    db.prepare('UPDATE drafts SET sent_at = NULL, may_have_gone = coalesce(?, may_have_gone) WHERE id = ?').run(mayHaveGone, own);
+    bringBack(deps, own);
+    db.prepare('UPDATE drafts SET may_have_gone = coalesce(?, may_have_gone) WHERE id = ?').run(mayHaveGone, own);
     // Whoever said yes has it, and whoever is in a second try is looked after there. The draft that comes back is only for the others.
     const others = later(deps, id), has = peopleOf(deps, id).filter((one) => one.state === 'accepted' || others.get(one.email) === 'has').map((one) => one.email), of = (how: 'goes' | 'draft') => [...others].filter(([email, is]) => is === how && !has.includes(email)).map(([email]) => email);
     const goes = of('goes'), stand = of('draft'), out = [...has, ...goes, ...stand], draft = out.length ? draftRow(deps, own) : null, are = (all: string[]) => `${all.join(', ')} ${all.length === 1 ? 'is' : 'are'}`;
