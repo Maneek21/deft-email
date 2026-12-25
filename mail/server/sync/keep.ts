@@ -117,9 +117,9 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     store.db.transaction(() => { store.changeMailbox(mailbox, what); events.say({ is: 'mailbox', mailbox: store.mailboxFor(store.mailbox(mailbox)!.person, mailbox)! }, { mailbox }); })();
   };
   /** Who is this, and what can it do. This signs in anew, so it is done now and then only. While the server that sends refuses us it is not asked again by itself. */
-  const meet = async (here: Here): Promise<void> => {
+  const meet = async (here: Here, hand = false): Promise<void> => {
     const { file, provider } = here, known = file.state<boolean>('met') === true, low = (email: string) => email.toLowerCase();
-    if (store.mailbox(mailbox)!.cannotSend && !byHand) { if (provider.labels) await relabel(here); met = store.now(); return; }
+    if (store.mailbox(mailbox)!.cannotSend && !hand) { if (provider.labels) await relabel(here); met = store.now(); return; }
     await here.may();
     try {
       await labelsBy(here, () => provider.check(signal), (it) => {
@@ -227,18 +227,18 @@ export function keep(deps: Deps, mailbox: string): Keeper {
   };
 
   const round = async () => {
-    const loud = asked;
-    // Taken back before anything can go wrong, so that a round that breaks off is followed by a pause.
-    rung = false; asked = false;
+    const loud = asked, hand = byHand;
+    // Taken back before anything can go wrong, so that a round that breaks off is followed by a pause. What is pressed from now on counts for the next one.
+    rung = false; asked = false; byHand = false;
     const row = store.mailbox(mailbox);
     if (!row) return;
     let checked = 0;
     // Deft's yes counts for minutes, so this costs nothing most of the time.
     const may = async () => { signal.throwIfAborted(); if (Date.now() - checked < SECOND) return; await deps.auth.check(row.person, 'work'); checked = Date.now(); signal.throwIfAborted(); };
     await may();
-    const file = fileOf(deps, mailbox), provider = deps.providers.of(mailbox, byHand), here: Here = { deps, mailbox, provider, signal, file, may, relabel: false, strangers, failed: notStored, looks };
+    const file = fileOf(deps, mailbox), provider = deps.providers.of(mailbox, hand), here: Here = { deps, mailbox, provider, signal, file, may, relabel: false, strangers, failed: notStored, looks };
     if (loud) for (const [query, state] of queries) if (state === 'known') queries.delete(query);
-    if (!met || store.now() - met > MEET || (byHand && (store.mailbox(mailbox)!.cannotSend || store.now() - met > MINUTE))) await meet(here);
+    if (!met || store.now() - met > MEET || (hand && (store.mailbox(mailbox)!.cannotSend || store.now() - met > MINUTE))) await meet(here, hand);
     const told = await hear(here);
     await search(here);
     await begin(here);
@@ -249,7 +249,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     // Everything else was answered, so it is this one thing that does not work.
     if (told.broke) await struck(here, told.broke);
     if (here.relabel) await relabel(here);
-    failed = 0; slow = 0; byHand = false;
+    failed = 0; slow = 0;
     health({ state: 'live', checkedAt: store.now() }, news || loud);
     await deepen(here);
     await tryLeft(here);
@@ -326,7 +326,6 @@ export function keep(deps: Deps, mailbox: string): Keeper {
       try { if (signal.aborted || !store.mailbox(mailbox)) break; if (await locked()) continue; await round(); await wait(pauseNow()); }
       catch (error) {
         if (signal.aborted) break;
-        byHand = false;
         // Even the words for what went wrong may not get written, for example when the disk is full. One mailbox must never end the server or hold it up.
         try { await wrong(error); } catch (worse) { rung = false; if (failed++ % 20 === 0) deps.log(`sync: what went wrong in one mailbox could not be written down: ${(worse as { code?: string })?.code ?? (worse as Error)?.name}`); await wait(Math.min(5 * MINUTE, PAUSE.ms * 2 ** Math.min(failed, 10)), false); }
       }

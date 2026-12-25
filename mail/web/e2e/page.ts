@@ -59,6 +59,8 @@ export async function open(page: Page, query = '', clock = true): Promise<void> 
   const real = behind.get(page);
   if (real && /state=|away|asks|defty/.test(query)) only(query);
   if (clock) await page.clock.install({ time: DAY });
+  // Thousands of mails are truly fetched, read and stored there.
+  if (real && /rows=/.test(query)) test.setTimeout(90_000);
   if (real) { await real.fill(Number(/rows=(\d+)/.exec(query)?.[1] ?? 0)); await real.open(); } else await page.goto(`/stand-in.html?${query}`);
   if (!/state=(signed-out|first-run|empty|filling)/.test(query)) await expect(page.locator('.row[data-row]').first()).toBeVisible();
 }

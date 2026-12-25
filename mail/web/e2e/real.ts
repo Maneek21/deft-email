@@ -90,7 +90,7 @@ export class RealSite {
     }
     for (const { id } of TEAM) if (id !== ME) one.share(this.names.get('hello')!, `s_${id}`, 'reply');
     one.share(this.names.get('accounts')!, 's_tomas', 'manage');
-    await Promise.all([...this.boxes.values()].map(({ id }) => one.live(id)));
+    await Promise.all([...this.boxes.values()].map(({ id }) => one.live(id, rows ? 60_000 : 10_000)));
     for (const seed of all) this.name(seed);
     for (const seed of all) this.sorted(seed);
     const { db } = one.store;

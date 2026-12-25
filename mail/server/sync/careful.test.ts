@@ -312,3 +312,18 @@ test('a mail that goes away and comes back to its old ref in the same round stay
   await rest();
   expect(it.file().byRef(ref)).toMatchObject({ id, place: 'inbox', unread: false });
 });
+
+test('"check now" that is pressed while a round runs counts for the next one', async () => {
+  const it = mailbox('folders');
+  await one.live(it.id);
+  one.clock.ahead += 2 * 60_000;
+  // A round is on its way, and waits for the provider.
+  it.box.behaviour.slowMs = 150;
+  const looks = it.box.calls.changes ?? 0;
+  one.deps.inside.emit('check', it.id);
+  await until(() => (it.box.calls.changes ?? 0) > looks);
+  it.box.options.labels.push({ ref: 'f/new', name: 'New', color: null });
+  await maya.ask('checkNow', { params: { id: it.id } });
+  it.box.behaviour.slowMs = 0;
+  await until(() => it.file().labels().some((label) => label.name === 'New'), 'the press was forgotten', 3000);
+});
