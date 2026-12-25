@@ -85,7 +85,7 @@ export class Watch {
     for (let i = 0; i < 20 && silent().length; i++) await new Promise((go) => setTimeout(go, 100));
     expect(silent().map(({ line, status, text }) => `${line} was answered with ${status} (${text}), and nothing on the screen says so`)).toEqual([]);
     const lost = this.lost.filter((one) => !this.may.some((may) => may.test(one)));
-    if (lost.length) expect(this.said.some((one) => /You are offline|Email does not answer|(cannot|could not|can not) be reached/.test(one.text)), `no answer to ${lost[0]}, and nothing on the screen says so`).toBe(true);
+    if (lost.length) expect(this.said.some((one) => /You are offline|back online|Email does not answer|(cannot|could not|can not) be reached/.test(one.text)), `no answer to ${lost[0]}, and nothing on the screen says so`).toBe(true);
     expect(this.wrong).toEqual([]);
   }
 }

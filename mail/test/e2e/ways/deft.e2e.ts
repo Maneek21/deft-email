@@ -178,7 +178,7 @@ test.describe('somebody is taken out of Deft', () => {
     await until(() => outgoing(way, `Re: ${PAPER}`)?.state === 'held');
     one.deft.remove('u_maya');
     way.later(6 * 60_000);
-    await expect(page.locator('.row')).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.locator('.row, .thread')).toHaveCount(0, { timeout: 15_000 });
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     expect(await page.content()).not.toMatch(/Paper samples|a little warm/);
     await expect.poll(() => page.evaluate(async () => (await indexedDB.databases()).length)).toBe(0);

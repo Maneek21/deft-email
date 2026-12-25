@@ -128,7 +128,7 @@ test('a private note that is refused after the page was loaded anew stands in it
   await page.reload();
   await details();
   await expect(field).toHaveValue('');
-  await put(page, { refuseNext: { text: 'This note is too much.', fix: null } });
+  await put(page, { refuseNext: { text: 'This note is too much.', fix: null, of: 'addNote' } });
   await turn(page, 'offline', false);
   await page.clock.runFor(20_000);
   await expect(field).toHaveValue('He is worth it.\nAsk him first.');

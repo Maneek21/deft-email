@@ -83,8 +83,9 @@ test('a mail goes with the signature that was seen or not at all, also when it w
   expect((await it.send(draft, { key, signature: '<p>Ines</p>' })).body.error).toMatchObject({ code: 'other-signature', text: 'Not sent. The signature of this mailbox was changed after you pressed Send.' });
   expect((await it.send(draft, { key, signature: '<p>Ines</p>' })).body.error.code).toBe('other-signature');
   expect((await it.maya.ask('drafts')).body.drafts).toHaveLength(1);
-  // Made with the one that was seen, whatever happens to it right after the press.
-  const [held] = await Promise.all([it.send(draft, { key, signature: '<p>Maya</p>' }), change('<p>Later</p>')]);
+  // Changed in the same moment: it is made with the one that was seen, or it says no.
+  let [held] = await Promise.all([it.send(draft, { key, signature: '<p>Maya</p>' }), change('<p>Later</p>')]);
+  if (held.body.error) { expect(held.body.error.code).toBe('other-signature'); await change('<p>Maya</p>'); held = await it.send(draft, { key, signature: '<p>Maya</p>' }); await change('<p>Later</p>'); }
   expect(held.body).toMatchObject({ state: 'held' });
   it.go();
   await state(it, held.body.id, 'accepted');

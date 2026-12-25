@@ -67,7 +67,7 @@ test('snoozed until tomorrow it is gone, and comes back by itself at its hour; u
   await way.goTo('Inbox');
   await expect(way.row(LUNCH)).toHaveCount(0);
   // An hour before nothing happens.
-  const [{ until: hour }] = way.one.store.db.prepare('SELECT until FROM snoozes').all() as [{ until: number }];
+  const { until: hour } = await until(() => way.one.store.db.prepare('SELECT until FROM snoozes').get() as { until: number } | undefined, 'the server did not hear of the snooze');
   way.later(hour - way.one.now() - 3_600_000);
   await way.page.waitForTimeout(300);
   await expect(way.row(LUNCH)).toHaveCount(0);

@@ -44,7 +44,8 @@ async function connect(way: Way, at: Servers, wrong = false): Promise<void> {
     at.wrong(true);
     await way.fill(password(way), 'not this one');
     await enter(way, 'Connect');
-    await expect(page.getByRole('alert')).toContainText('did not accept this address and password');
+    // Real servers take their time with a no.
+    await expect(page.getByRole('alert')).toContainText('did not accept this address and password', { timeout: 20_000 });
     // Everything else stays as it was typed, and the cursor is where it is put right.
     await expect(password(way)).toBeFocused();
     await expect(page.getByRole('group', { name: 'Incoming mail (IMAP)' }).getByLabel('Port')).toHaveValue(String(at.imap));
@@ -120,6 +121,8 @@ test.describe('later', () => {
     await expect(way.editor).toHaveText('Number 14, please.');
     await way.press(way.button('Close, keep as draft', way.composer));
 
+    // What the page asks about this mailbox in the moment in which it goes finds nothing any more.
+    way.watch.quietly(/^GET \/api\/threads 404$/);
     // Taken out of Email. It says what is lost with it, and at the provider nothing changes.
     const there = at.mails();
     await way.settings();

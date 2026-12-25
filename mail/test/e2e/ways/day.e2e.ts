@@ -8,7 +8,7 @@ const STEP = 5 * 60_000, STEPS = 96, HOUR = 12, MAILS = 120, ANSWERS = 40;
 /** From this step on, for so many steps. */
 const within = (step: number, spans: [number, number][]) => spans.some(([from, many]) => step >= from && step < from + many);
 const ASLEEP: [number, number][] = [[28, 9], [62, 9]], NO_LINE: [number, number][] = [[18, 2], [50, 1], [80, 2]], RESTART = 42;
-type Now = { place: string; unread: boolean; starred: boolean };
+type Now = { place: string; starred: boolean; /** Opened by the person. The page also opens the next one by itself, so of the others nobody can say it here. */ read: boolean };
 
 test('a day of work', async ({ way, hand }) => {
   test.skip(hand !== 'mouse', 'one day is enough');
@@ -20,14 +20,16 @@ test('a day of work', async ({ way, hand }) => {
   await way.load();
   const size = async () => { for (let i = 0; i < 3; i++) await cdp.send('HeapProfiler.collectGarbage'); return (await cdp.send('Runtime.getHeapUsage') as { usedSize: number }).usedSize / 1024 / 1024; };
   const all = new Map<string, Now>(), answered: string[] = [], name = (n: number) => `Letter ${String(n).padStart(3, '0')}`, id = (n: number) => `day-${n}@made-up.example`;
-  const come = () => { const n = all.size + 1; box.deliver({ from: [BEA, OSCAR, IVO][n % 3]!, subject: name(n), text: `This is letter ${n}. ${'Some words that make it a letter. '.repeat(12)}`, messageId: id(n), at: one.now() }); all.set(name(n), { place: 'inbox', unread: true, starred: false }); };
-  let first = 0, awake = 0, slept = 0;
+  const come = () => { const n = all.size + 1; box.deliver({ from: [BEA, OSCAR, IVO][n % 3]!, subject: name(n), text: `This is letter ${n}. ${'Some words that make it a letter. '.repeat(12)}`, messageId: id(n), at: one.now() }); all.set(name(n), { place: 'inbox', starred: false, read: false }); };
+  /** Opens it, and stays long enough to have read it. */
+  const look = async (subject: string, state: Now) => { await way.open(subject); await page.clock.runFor(1200); state.read = true; };
+  let first = 0, awake = 0, slept = 0, seen = 0;
   for (let step = 0; step < STEPS; step++) {
     if (step === HOUR) first = await size();
     way.later(STEP);
     come();
     if (step % 4 === 0) come();
-    const newest = name(all.size), now = all.get(newest)!;
+    const newest = name(all.size);
     if (within(step, ASLEEP)) { if (!slept++) await cdp.send('Page.setWebLifecycleState', { state: 'frozen' }); continue; }
     if (slept) { await cdp.send('Page.setWebLifecycleState', { state: 'active' }); await page.clock.fastForward(slept * STEP); slept = 0; }
     await page.clock.fastForward(STEP);
@@ -36,11 +38,12 @@ test('a day of work', async ({ way, hand }) => {
     // New mail is there without a press.
     if (!down) await expect(way.row(newest)).toBeVisible({ timeout: 15_000 });
     if (down) await context.setOffline(true);
-    const subject = down ? name(all.size - 3) : newest, state = down ? all.get(subject)! : now;
+    // Without a line one goes on with the newest mail that is there.
+    if (!down) seen = all.size;
+    const [subject, state] = [...all].slice(0, seen).findLast(([, one]) => one.place === 'inbox')!;
     if (step === RESTART) await one.restart();
-    if (what % 2 === 0 && answered.length < ANSWERS) {
-      await way.open(subject);
-      state.unread = false;
+    if ((what % 2 === 0 || step === STEPS - 1) && answered.length < ANSWERS) {
+      await look(subject, state);
       await way.write('reply');
       await way.say(`The answer to ${subject}.`);
       await way.send();
@@ -55,8 +58,7 @@ test('a day of work', async ({ way, hand }) => {
       answered.push(subject);
       if (answered.length % 3 === 0) { await way.act('archive'); state.place = 'archive'; }
     } else {
-      await way.open(subject);
-      state.unread = false;
+      await look(subject, state);
       const kind = what % 10;
       if (kind === 1 || kind === 5) { await way.act('archive'); state.place = 'archive'; }
       if (kind === 3) { await way.act('star'); state.starred = true; }
@@ -72,8 +74,9 @@ test('a day of work', async ({ way, hand }) => {
   // Every answer once, to the one who wrote.
   expect(way.went.map((mail) => /^Subject: Re: (.*?)\r?$/m.exec(Buffer.from(mail.wire).toString())![1]).sort()).toEqual([...answered].sort());
   // What the person did is what lies at the provider.
-  const there = () => Object.fromEntries(box.mails().filter((mail) => mail.messageId?.startsWith('day-')).map((mail) => [name(Number(/\d+/.exec(mail.messageId!)![0])), { place: mail.place, unread: mail.unread, starred: mail.starred }]).sort());
-  await until(() => JSON.stringify(there()) === JSON.stringify(Object.fromEntries([...all].sort())), '', 20_000).catch(() => { expect(there()).toEqual(Object.fromEntries(all)); });
+  const there = () => box.mails().filter((mail) => mail.messageId?.startsWith('day-')).map((mail) => { const subject = name(Number(/\d+/.exec(mail.messageId!)![0])), { read } = all.get(subject)!; return `${subject} ${mail.place}${mail.starred ? ' starred' : ''}${read ? mail.unread ? ' unread' : ' read' : ''}`; }).sort();
+  const wanted = [...all].map(([subject, one]) => `${subject} ${one.place}${one.starred ? ' starred' : ''}${one.read ? ' read' : ''}`).sort();
+  await until(() => String(there()) === String(wanted), '', 20_000).catch(() => { expect(there()).toEqual(wanted); });
   expect(box.mails().filter((mail) => mail.place === 'sent').length).toBe(ANSWERS);
   expect(await page.evaluate(() => navigator.onLine)).toBe(true);
   const last = await size();
