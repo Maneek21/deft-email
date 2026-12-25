@@ -47,13 +47,15 @@ const without = (env: NodeJS.ProcessEnv) => Object.fromEntries(Object.entries(en
 /** Runs one step quietly. What it said goes to the log, and comes back when it failed. */
 function step(places: Places, folder: string, args: string[], signal: AbortSignal): Promise<{ ok: boolean; said: string }> {
   return new Promise((done, fail) => {
-    const work = spawn(process.execPath, args, { cwd: folder, env: without(process.env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, signal });
+    const work = spawn(process.execPath, ['--use-system-ca', ...args], { cwd: folder, env: without(process.env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, signal });
     let said = '';
     for (const pipe of [work.stdout, work.stderr]) pipe.on('data', (text: Buffer) => { said += text; });
     work.once('error', fail).once('close', (code) => { appendFileSync(places.log, `${new Date().toISOString()} ${args.slice(0, 2).map((one) => basename(one)).join(' ')} ended with ${code}\n${code ? said : ''}`); done({ ok: code === 0, said }); });
   });
 }
 const NO_NET = /\b(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ERR_SOCKET_TIMEOUT|EHOSTUNREACH|ENETUNREACH|network)\b/, NOT_TRUSTED = /\b(SELF_SIGNED_CERT_IN_CHAIN|DEPTH_ZERO_SELF_SIGNED_CERT|UNABLE_TO_(GET_ISSUER_CERT|VERIFY_LEAF_SIGNATURE)\w*|CERT_\w+)\b/;
+/** npm does not always say what was wrong with the line. Then we knock ourselves. */
+const knock = () => fetch('https://registry.npmjs.org/', { signal: AbortSignal.timeout(10_000) }).then(() => '', (error: { cause?: { code?: string }; name: string }) => ` ${error.cause?.code ?? 'ETIMEDOUT'}`);
 /** The same trouble may be gone a moment later, when a virus scanner has looked at the file. */
 const HELD = /\b(EPERM|EBUSY|EACCES|ENOTEMPTY|EMFILE)\b/;
 function why(said: string, log: string): string {
@@ -76,7 +78,8 @@ export async function prepare(version: Version, root: string, places: Places, sa
       await before();
       const { ok, said } = await step(places, folder, args, signal);
       if (ok) return;
-      if (round === 2 || !HELD.test(said) || NO_NET.test(said)) throw new Stop(why(said, places.log));
+      const known = NO_NET.test(said) || NOT_TRUSTED.test(said), all = known || HELD.test(said) || args[1] !== 'ci' ? said : said + await knock();
+      if (round === 2 || known || !HELD.test(all)) throw new Stop(why(all, places.log));
       await new Promise((done) => setTimeout(done, 5000));
     }
   };

@@ -1,6 +1,6 @@
 /** Computers for tests: each has a person with folders of their own, and Email is started there as the person does it. The world outside is a made-up Deft and a made-up mail server. */
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -21,7 +21,8 @@ export type World = Awaited<ReturnType<typeof world>>;
 export async function world() {
   const path = realpathSync(mkdtempSync(join(tmpdir(), 'deft-email-own-'))), deft = await startFakeDeft(), imap = await fakeImap(), smtp = await fakeSmtp(), ca = join(path, 'ca.crt');
   imap.can = PLAIN;
-  writeFileSync(ca, certificates().ca);
+  // This machine may need an authority of its own to reach the packages.
+  writeFileSync(ca, `${process.env.NODE_EXTRA_CA_CERTS ? `${readFileSync(process.env.NODE_EXTRA_CA_CERTS, 'utf8')}\n` : ''}${certificates().ca}`);
   const servers = { imap: { host: 'mail.example', port: imap.port, tls: 'tls' }, smtp: { host: 'mail.example', port: smtp.port, tls: 'tls' } } as const;
   return {
     path, deft, imap, smtp, servers,
