@@ -152,7 +152,8 @@ function Messages({ thread }: { thread: ThreadType }) {
   // The newest message starts at the top of what is seen, not its last line.
   useLayoutEffect(() => { const el = pane(), last = el.querySelector<HTMLElement>(sought ? `[data-message="${messages.findIndex((one) => one.id === sought) + 1}"]` : '.message:last-child'); if (last && last.offsetTop + last.offsetHeight > el.clientHeight && last.offsetTop > el.clientHeight * 0.4) el.scrollTop = Math.max(0, last.offsetTop - 60); }, []);
 
-  useEffect(() => {
+  // Together with the messages: a key that comes right after they are drawn finds them.
+  useLayoutEffect(() => {
     const on = (event: Event) => {
       const what = (event as CustomEvent<string>).detail, el = pane();
       if (what === 'unfold' || what === 'fold') { setUnfolded(true); setOpen(new Set(what === 'unfold' ? messages.map((one) => one.id) : [])); return; }

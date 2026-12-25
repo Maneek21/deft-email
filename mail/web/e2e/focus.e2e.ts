@@ -1,7 +1,7 @@
 /** Where the keyboard is: in what has opened from its first moment, inside a window until it closes, and on a heading however the list grows. And what is kept of a mail for the next drawing. */
 import { expect, type Page } from '@playwright/test';
 import { editor, openSettings } from './hand.ts';
-import { open, openRow, settled, standInOnly, test, turn } from './page.ts';
+import { current, open, openRow, settled, standInOnly, test, turn } from './page.ts';
 
 /** Whether the keyboard is there in the same step in which this comes to the page. Later is too late for somebody quick. */
 const watch = (page: Page, what: string) => page.evaluate((css) => {
@@ -26,6 +26,21 @@ test('what opens has the keyboard from its first moment', async ({ page, isMobil
   await early(page);
 });
 
+test('keys that come faster than a thread is drawn go to that thread, and not to the one before', async ({ page, isMobile }) => {
+  test.skip(isMobile);
+  await open(page);
+  await openRow(page, 'proof');
+  await expect(page.locator('.thread')).toHaveAttribute('aria-label', /proof for sign-off/);
+  await page.evaluate(() => { for (const key of ['j', 'j', 'o', 'n']) document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
+  const id = await current(page);
+  expect(id).not.toBe('proof');
+  await expect(page.locator('.thread')).not.toHaveAttribute('aria-label', /proof for sign-off/);
+  await settled(page);
+  expect(await page.evaluate(() => Boolean(document.activeElement?.closest('.thread')))).toBe(true);
+  await page.keyboard.press('n');
+  expect(await page.evaluate(() => Boolean(document.activeElement?.closest('.thread .message')))).toBe(true);
+});
+
 test('Tab stays inside a window, also when what had the keyboard has gone', async ({ page, isMobile }) => {
   test.skip(isMobile);
   await open(page);
@@ -35,7 +50,10 @@ test('Tab stays inside a window, also when what had the keyboard has gone', asyn
   await expect(dialog).toBeVisible();
   const inside = () => dialog.evaluate((el) => el.contains(document.activeElement)), n = await dialog.locator('button, input, select, textarea').count();
   for (const key of ['Tab', 'Shift+Tab']) for (let i = 0; i < n + 2; i++) { await page.keyboard.press(key); expect(await inside(), `${key} ${i}`).toBe(true); }
+  // From the end of it, and from its beginning.
   for (const key of ['Tab', 'Shift+Tab']) {
+    const edge = dialog.locator('button:enabled, input, select, textarea');
+    await (key === 'Tab' ? edge.last() : edge.first()).focus();
     await page.evaluate(() => (document.activeElement as HTMLElement).blur());
     await page.keyboard.press(key);
     expect(await inside(), key).toBe(true);
@@ -77,12 +95,13 @@ test('a message that is open is not cleaned again, however much was read in betw
   await turn(page, 'arriveOn', 'ravi', 'Thank you, that is fine.');
   await openRow(page, 'ravi');
   await expect(page.locator('.thread')).toContainText(/20\d earlier messages/);
+  await page.locator('.thread .message.folded button').first().click();
   await page.getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Print' }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { printed?: boolean }).printed)).toBe(true);
   const cleaned = () => page.evaluate(() => (window as unknown as { cleaned: number }).cleaned), before = await cleaned();
   expect(before).toBeGreaterThan(200);
-  await page.getByRole('button', { name: /All addresses$/ }).last().click();
+  await page.getByRole('button', { name: /All addresses$/ }).first().click();
   await expect(page.locator('.thread .who')).toBeVisible();
   expect(await cleaned()).toBe(before);
 });
