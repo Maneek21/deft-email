@@ -97,6 +97,13 @@ jobs:
         run: npx vitest run server/providers server/mailboxes server/send
         env:
           REAL_SERVERS: 1
+      - name: Show hostile mail in the frame, in every browser
+        if: matrix.part.tests == 'web/e2e'
+        run: npx vitest run server/content/frame.test.ts
+        env:
+          ALL_BROWSERS: 1
+          # Firefox does not start as root when this folder belongs to somebody else.
+          HOME: /root
       - run: npx playwright test ${{ matrix.part.tests }}
         env:
           REAL_SERVERS: 1

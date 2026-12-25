@@ -17,9 +17,6 @@ import { STATE } from '../lib/sending.ts';
 export const search = () => import('../search/index.tsx');
 const Results = lazy(async () => ({ default: (await search()).Results }));
 
-// Searching comes a moment after the first load (App.tsx), like the reader.
-const Results = lazy(async () => ({ default: (await import('../search/index.tsx')).Results }));
-
 const SIZE = { desk: { big: 80, small: 60, head: 38, none: 40 }, phone: { big: 92, small: 70, head: 46, none: 48 } };
 const isBig = (row: ThreadRow, flat: boolean) => !flat && row.group !== 'rest';
 
