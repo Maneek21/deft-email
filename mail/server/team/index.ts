@@ -38,6 +38,7 @@ export const routes = (deps: Deps): Routes<'team'> => {
     /** A note lies in the workspace file, beside the mail and never in it. Nothing that builds, quotes, sends or finds mail reads this table. */
     addNote({ who, params, in: { key, text, mentions } }) {
       const mine = noteFor(deps, who.person), known = () => db.prepare(`${NOTES} WHERE n.person = ? AND n.key = ?`).get(who.person.id, key) as NoteRow | undefined, before = known();
+      if (before && before.thread !== params.id) throw new Refusal(409, 'other-press', 'This press belongs to something else.', 'Load the page again, then save it.');
       if (before) return mine(before);
       const mailbox = mailboxOf(params.id), words = text.trim(), own = !store.mailbox(mailbox)!.shared;
       if (!words) throw new Refusal(400, 'no-text', 'This note is empty.', 'Write something first.');

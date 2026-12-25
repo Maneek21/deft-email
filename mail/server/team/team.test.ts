@@ -96,6 +96,21 @@ describe('private notes', () => {
     expect(await it.notes(it.maya)).toHaveLength(1);
   });
 
+  test('a key that is known and another thread is refused like any other press, and gives out nothing', async () => {
+    const it = await begin(), key = crypto.randomUUID();
+    const other = one.connect('u_maya', 'hello@studio.example');
+    other.box.deliver({ subject: 'Another one', text: 'Hello.' });
+    await one.live(other.id);
+    const at = one.store.mail(other.id).list({ list: 'inbox', limit: 1 })[0]!.id;
+    await it.note(it.maya, 'He always pays late.', { key });
+    const answer = await it.maya.ask('addNote', { params: { id: at }, in: { key, text: 'Something else.', mentions: [] } });
+    expect([answer.status, answer.body.error.code]).toEqual([409, 'other-press']);
+    expect(JSON.stringify(answer.body)).not.toMatch(/pays late/);
+    expect([(await it.maya.ask('notes', { params: { id: at } })).body.notes, (await it.notes(it.maya)).length]).toEqual([[], 1]);
+    // In its own thread it is the same note, as often as it comes.
+    expect((await it.note(it.maya, 'He always pays late.', { key })).status).toBe(200);
+  });
+
   test('stay with their thread when the mail is fetched again', async () => {
     const it = await begin();
     await it.note(it.maya, 'Still here.');
