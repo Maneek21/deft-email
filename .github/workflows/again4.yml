@@ -1,0 +1,40 @@
+# For a short time only: two stories of the page, many times.
+name: Stories again
+on:
+  push:
+    branches: ['claude/email-cloud-check']
+permissions:
+  contents: read
+concurrency:
+  group: stories-${{ github.run_id }}
+  cancel-in-progress: true
+jobs:
+  again:
+    name: ${{ matrix.part.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --ipc=host --init
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: 'permission 1', run: 'test/e2e/team.e2e.ts:111 --repeat-each 10' }
+          - { name: 'permission 2', run: 'test/e2e/team.e2e.ts:111 --repeat-each 10' }
+          - { name: 'keys', run: 'web/e2e/writing.e2e.ts:152 --project desk --repeat-each 60' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: b5c3871132fe2b7b09c160b2a83acc44283cfefc
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - run: npm ci --no-audit --no-fund
+        working-directory: mail
+      - run: npm run build
+        working-directory: mail
+      - run: npx playwright test ${{ matrix.part.run }}
+        working-directory: mail
+        env:
+          REAL_SERVERS: 1
