@@ -1,0 +1,62 @@
+# For a short time only: the long stories of two sides that change one mailbox, many times.
+name: Stories again
+on:
+  push:
+    branches: ['claude/email-cloud-check']
+permissions:
+  contents: read
+concurrency:
+  group: stories-${{ github.run_id }}
+  cancel-in-progress: true
+jobs:
+  again:
+    name: ${{ matrix.what }} ${{ matrix.machine }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --ipc=host --init
+    strategy:
+      fail-fast: false
+      max-parallel: 9
+      matrix:
+        what: [server/mailboxes/same-imap.test.ts]
+        machine: [1, 2, 3, 4, 5, 6, 7, 8]
+        include:
+          - { what: server/sync/same-, machine: 1 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: 024c3be16eeadc6c1f5d53850f56afe991465773
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - run: npm ci --no-audit --no-fund
+        working-directory: mail
+      - run: apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends dovecot-core dovecot-imapd dovecot-lmtpd postfix openssl
+      - name: Again and again
+        shell: bash
+        working-directory: mail
+        env:
+          REAL_SERVERS: 1
+          CHANGES: 10000
+        run: |
+          mkdir -p /tmp/keep
+          side() {
+            for round in 1 2 3 4 5 6 7 8 9 10; do
+              began=$SECONDS
+              npx vitest run ${{ matrix.what }} > /tmp/keep/$1-$round.txt 2>&1; code=$?
+              echo "side $1 round $round: $code, $((SECONDS - began)) s"
+              if [ $code != 0 ]; then echo x >> /tmp/bad; sed 's/\x1b\[[0-9;]*m//g' /tmp/keep/$1-$round.txt | grep -vE '^\s*$' | cut -c1-900 | head -50; else rm /tmp/keep/$1-$round.txt; fi
+            done
+          }
+          side a & side b & wait
+          echo "failed: $(cat /tmp/bad 2>/dev/null | wc -l) of 20"
+          [ ! -e /tmp/bad ]
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stories ${{ matrix.machine }}
+          path: /tmp/keep
+          if-no-files-found: ignore
+          retention-days: 3
