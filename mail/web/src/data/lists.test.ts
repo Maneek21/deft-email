@@ -55,6 +55,14 @@ test('what is gone since a page of a list, a text or an action was asked for doe
   await settle();
   expect([mail.book.base.has('po'), mail.book.rows(NEEDS).some((x) => x.id === 'po'), await rowOf(one, 'po')]).toEqual([false, false, undefined]);
 });
+test('an event about a thread of a mailbox that was taken away does not bring it back', async () => {
+  const one = await it.open(), { mail } = one, row = mail.book.base.get('lead')!;
+  tell(mail, { is: 'mailbox-gone', id: row.mailbox });
+  expect(mail.book.base.has('lead')).toBe(false);
+  tell(mail, { is: 'threads', rows: [{ ...row, version: row.version + 1, unread: false }], gone: [], arrived: ['lead'] });
+  await settle();
+  expect([mail.book.base.has('lead'), await rowOf(one, 'lead'), mail.arrived.has('lead')]).toEqual([false, undefined, false]);
+});
 test('a thread that changed while it was read is read again', async () => {
   const one = await it.open(), { mail } = one;
   const late = it.hold(/^GET \/api\/threads\/po$/);

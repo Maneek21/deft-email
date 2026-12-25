@@ -519,15 +519,16 @@ export class Mail {
     switch (event.is) {
       case 'start-again': void this.again(true); return;
       case 'threads': {
-        const fresh = event.rows.filter((row) => event.arrived.includes(row.id) && (this.book.base.get(row.id)?.version ?? -1) < row.version);
-        if (this.book.tell(event.rows, event.gone)) this.countAgain();
+        // One of a mailbox that was taken away can still be on its way.
+        const rows = this.stay(event.rows), fresh = rows.filter((row) => event.arrived.includes(row.id) && (this.book.base.get(row.id)?.version ?? -1) < row.version);
+        if (this.book.tell(rows, event.gone)) this.countAgain();
         // The one on the screen stays until the server has said whether it is one with another now.
         event.gone.forEach((id) => { if (id !== this.current) this.threads.delete(id); this.missing.delete(id); });
         // It may be one with another thread now. The server knows both names.
         if (this.current && event.gone.includes(this.current)) void this.fetchThread(this.current);
-        save({ rows: event.rows, gone: event.gone });
+        save({ rows, gone: event.gone });
         const { current } = this;
-        if (current && event.rows.some((row) => row.id === current && row.version > (this.threads.get(current)?.version ?? 0))) void this.fetchThread(current);
+        if (current && rows.some((row) => row.id === current && row.version > (this.threads.get(current)?.version ?? 0))) void this.fetchThread(current);
         fresh.forEach((row) => this.arrived.add(row.id));
         if (fresh.length) this.onArrived(fresh);
         void this.fill();
