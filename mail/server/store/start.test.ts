@@ -52,6 +52,16 @@ describe('the lock', () => {
     } finally { other.kill('SIGKILL'); await ended; }
     await expect.poll(() => { try { lock(data)(); return true; } catch { return false; } }, { timeout: 10_000 }).toBe(true);
   });
+  test('of two that start in the same moment one gets it, always', { timeout: 60_000 }, async () => {
+    // Both wait for the same tick of the clock, ten times, each time with another folder. Who does not get it has waited for half a second.
+    const at = Date.now() + 2500, code = `const { lock } = await import(${JSON.stringify(new URL('./lock.ts', import.meta.url).href)}); const got = [];
+      for (let i = 0; i < 10; i++) { while (Date.now() < ${at} + i * 700); try { lock(${JSON.stringify(place.path)} + '/' + i); got.push(i); } catch { /* the other one */ } } console.log(JSON.stringify(got)); setInterval(() => {}, 1000);`;
+    const two = [0, 1].map(() => spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'inherit'] })), ended = two.map((one) => new Promise((done) => one.once('exit', done)));
+    try {
+      const got = await Promise.all(two.map((one) => new Promise<number[]>((done) => one.stdout.once('data', (text: Buffer) => done(JSON.parse(text.toString()) as number[])))));
+      expect(got.flat().sort((a, b) => a - b)).toEqual(Array.from({ length: 10 }, (_, i) => i));
+    } finally { for (const one of two) one.kill('SIGKILL'); await Promise.all(ended); }
+  });
 });
 
 describe('the master key', () => {

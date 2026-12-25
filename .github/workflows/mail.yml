@@ -50,6 +50,20 @@ jobs:
         run: node scripts/try-build.ts
       - name: Start npm run dev, sign in and see the made-up mail
         run: node scripts/try-dev.ts
+  speed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - name: Install exactly what is in the lock file
+        run: npm ci --no-audit --no-fund
+      - name: Print how long a list, a thread, an archive and a search take out of 100,000 mails
+        run: npx vitest run --no-file-parallelism test/speed.test.ts server/sync/speed.test.ts
+        env:
+          MAILS: 100000
   browser:
     name: browser (${{ matrix.part.name }})
     runs-on: ubuntu-latest

@@ -10,7 +10,10 @@ import { outgoing, outgoingTables, send, settle, takeBack } from './outgoing.ts'
 export { askToSend } from './drafts.ts';
 export { onTheirWay } from './outgoing.ts';
 
-export const migrations: Migration[] = [copyTables + outgoingTables + answerTables];
+export const migrations: Migration[] = [copyTables + outgoingTables + answerTables, `
+-- The largest mail a mailbox takes stands with the mailbox. What stood in an invitation before it was answered stands in the mail itself.
+DROP TABLE too_big;
+ALTER TABLE invite_answers DROP COLUMN before;`];
 export function start(deps: Deps): () => Promise<void> {
   const ends = [dispatch.start(deps), startCopies(deps)];
   return async () => { await Promise.all(ends.map((end) => end())); };
@@ -25,7 +28,7 @@ export const routes = (deps: Deps): Routes<'send'> => ({
   draftFile: ({ who, params }) => draftFile(deps, who, params.id, params.file),
   send: ({ who, params, in: pressed }) => send(deps, who, params.id, pressed),
   outgoing: ({ who }) => ({ outgoing: outgoing(deps, who) }),
-  takeBack: ({ params }) => takeBack(deps, params.id),
+  takeBack: ({ params }) => ({ draft: takeBack(deps, params.id) }),
   settle: ({ who, params, in: given }) => settle(deps, who, params.id, given),
   unsubscribe: ({ who, params, in: given }) => unsubscribe(deps, who, params.id, given),
   answerInvite: ({ who, params, in: given }) => answerInvite(deps, who, params.id, given),

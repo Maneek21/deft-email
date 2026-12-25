@@ -151,6 +151,29 @@ describe('lists and counts', () => {
   });
 });
 
+describe('a mail that is read once more', () => {
+  test('gets its head, its words and its parts anew; its name, its place and what was done with it stay', () => {
+    const file = store.mail(mailbox), mail = newMail({ ref: 'r', subject: 'Old words', text: 'before', starred: true });
+    file.put([mail]);
+    const old = file.byRef('r')!, version = file.row(old.thread)!.version;
+    const read = { ...mail.read, subject: 'New words', snippet: 'after', to: [{ name: 'Kim', email: 'kim@studio.example' }], text: 'after', parts: { read: { html: '<p>after</p>', text: 'after' } } };
+    expect(file.renew(old.id, read).threads).toEqual([old.thread]);
+    expect(file.row(old.thread)!.subject).toBe('New words');
+    expect(file.message(old.id)).toMatchObject({ id: old.id, thread: old.thread, ref: 'r', subject: 'New words', snippet: 'after', to: [{ email: 'kim@studio.example' }], place: 'inbox', starred: true, unread: true, whole: true });
+    expect([file.find('before', { limit: 5 }).length, file.find('after', { limit: 5 }).length]).toEqual([0, 1]);
+    expect(file.part(old.id, 'read')).toEqual({ html: '<p>after</p>', text: 'after' });
+    expect(file.row(old.thread)!.version).toBeGreaterThan(version);
+    // One that is not here is passed over.
+    expect(file.renew(`${old.id}x`, read)).toEqual({ threads: [], gone: [], arrived: [] });
+  });
+  test('a row says who a mail went to while only we wrote, and who answered after that', () => {
+    const file = store.mail(mailbox), me = { name: 'Maya Lindqvist', email: 'maya@studio.example' }, ines = { name: 'Ines Duarte', email: 'ines@northwind.example' }, people = () => file.row(file.byRef('s')!.thread)!.people.map((one) => one.email);
+    file.put([newMail({ ref: 's', place: 'sent', from: me, to: [ines, me], messageId: 's@x.example', at: 1000 })]);
+    expect(people()).toEqual([me.email, ines.email]);
+    file.put([newMail({ ref: 'a', from: { name: 'Bea', email: 'bea@northwind.example' }, to: [me], messageId: 'a@x.example', answers: ['s@x.example'], at: 2000 })]);
+    expect(people()).toEqual([me.email, 'bea@northwind.example']);
+  });
+});
 describe('two copies of one mail', () => {
   const base = { messageId: 'copy@x.example', subject: 'To all of us', text: 'Hello', at: 7000 };
   const copy = (ref: string, place: 'inbox' | 'sent' | 'archive' | 'bin' = 'inbox', more: Parameters<typeof newMail>[0] = {}) => newMail({ ...base, ref, place, ...more });

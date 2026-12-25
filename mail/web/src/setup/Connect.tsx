@@ -78,9 +78,11 @@ const Wrong = ({ said: one }: { said: Said | null }) => <p id="connect-wrong" cl
 const BRAND = { google: 'Google', microsoft: 'Microsoft' };
 /** How one signs in there, with the steps of that provider. */
 function How({ email, known, again, busy, wrong, top, onBack, onCancel, onPassword, onAway, onClear }: { email: string; known: Guess; again: Mailbox | undefined; busy: boolean; wrong: Said | null; top: React.RefObject<HTMLHeadingElement | null>; onBack: () => void; onCancel: () => void; onPassword: (given: Extract<In<'connect'>, { kind: 'password' }>) => void; onAway: (kind: 'google' | 'microsoft') => void; onClear: () => void }) {
-  const page = known.way === 'google' || known.way === 'microsoft' ? known.way : null, [byPassword, setByPassword] = useState(!page), [byHand, setByHand] = useState(known.way === 'servers');
+  const page = known.way === 'google' || known.way === 'microsoft' ? known.way : null, [byPassword, setByPassword] = useState(!page), [byHand, setByHand] = useState(known.way === 'servers' && !again);
   const [password, setPassword] = useState(''), [seen, setSeen] = useState(false), [user, setUser] = useState(''), [missing, setMissing] = useState<{ text: string; at: 'imap' | 'smtp' | 'password' } | null>(null), field = useRef<HTMLInputElement>(null);
-  const [imap, setImap] = useState<Door>({ host: known.servers?.imap ?? '', port: '993', tls: 'tls' }), [smtp, setSmtp] = useState<Door>({ host: known.servers?.smtp ?? '', port: '465', tls: 'tls' });
+  // What was found stands in the fields already: the person looks at it and presses Connect.
+  const start = (kind: 'imap' | 'smtp'): Door => { const one = known.servers?.[kind]; return one ? { ...one, port: String(one.port) } : { host: '', port: PORTS[kind].tls, tls: 'tls' }; };
+  const [imap, setImap] = useState<Door>(() => start('imap')), [smtp, setSmtp] = useState<Door>(() => start('smtp'));
   const change = <T,>(put: (value: T) => void) => (value: T) => { put(value); setMissing(null); onClear(); };
   const go = (event: React.FormEvent) => {
     event.preventDefault();
@@ -93,7 +95,7 @@ function How({ email, known, again, busy, wrong, top, onBack, onCancel, onPasswo
   };
   // What went wrong is mostly the password. It is put right where the cursor already stands.
   useEffect(() => { if (wrong && byPassword) field.current?.focus(); }, [wrong]); // eslint-disable-line react-hooks/exhaustive-deps
-  const problem = missing ? { text: missing.text, fix: null } : wrong, steps = byPassword ? known.steps : known.way === 'microsoft' ? known.steps : [];
+  const problem = missing ? { text: missing.text, fix: null } : wrong, steps = again && known.way === 'servers' && !byHand ? [] : byPassword || known.way === 'microsoft' ? known.steps : [];
   const cannot = page === 'microsoft' && known.steps.length > 0;
   return <div className="first-run"><form className="first-box" onSubmit={go} noValidate aria-label={`Sign in at ${known.provider}`}>
     <button type="button" className="btn ghost back" onClick={onBack}><ArrowLeft size={14} aria-hidden="true" />Back</button>
@@ -106,10 +108,12 @@ function How({ email, known, again, busy, wrong, top, onBack, onCancel, onPasswo
       {/* So that a password manager knows whose password this is. */}
       <input className="sr-only" type="text" name="username" autoComplete="username" tabIndex={-1} aria-hidden="true" readOnly value={email} />
       <div className="field"><label htmlFor="connect-password">{known.steps.length > 1 ? 'The password you made' : 'Password'}</label><span className="with-button"><input ref={field} id="connect-password" className="input" type={seen ? 'text' : 'password'} name="password" autoComplete="current-password" autoCapitalize="off" spellCheck={false} value={password} aria-invalid={(missing ? missing.at === 'password' : wrong !== null) || undefined} aria-describedby={problem ? 'connect-wrong' : undefined} onChange={(event) => change(setPassword)(event.target.value)} /><button type="button" className="btn ghost small" aria-pressed={seen} onClick={() => setSeen(!seen)}>{seen ? 'Hide' : 'Show'}<span className="sr-only"> the password</span></button></span></div>
-      {!byHand && known.servers && <p className="server-line">Mail comes from {known.servers.imap} and goes out over {known.servers.smtp}. <button type="button" className="text-link" onClick={() => setByHand(true)}>Use other servers</button></p>}
-      {!byHand && !known.servers && <p className="server-line">The servers are found from your address. <button type="button" className="text-link" onClick={() => setByHand(true)}>Type them by hand</button></p>}</div>}
+      {/* Email knows them, also when a person typed them. */}
+      {!byHand && again && <p className="server-line">The mail servers stay as they are. <button type="button" className="text-link" onClick={() => setByHand(true)}>Use other servers</button></p>}
+      {!byHand && !again && known.servers && <p className="server-line">Mail comes from {known.servers.imap.host} and goes out over {known.servers.smtp.host}. <button type="button" className="text-link" onClick={() => setByHand(true)}>Use other servers</button></p>}
+      {!byHand && !again && !known.servers && <p className="server-line">The servers are found from your address. <button type="button" className="text-link" onClick={() => setByHand(true)}>Type them by hand</button></p>}</div>}
     <Wrong said={problem} />
-    {byPassword ? <button type="submit" className="btn primary wide" aria-busy={busy} disabled={busy}>{busy ? `Asking ${byHand ? imap.host : known.servers?.imap ?? 'your mail server'}` : again ? 'Sign in' : 'Connect'}</button>
+    {byPassword ? <button type="submit" className="btn primary wide" aria-busy={busy} disabled={busy}>{busy ? `Asking ${byHand ? imap.host : !again && known.servers?.imap.host || 'your mail server'}` : again ? 'Sign in' : 'Connect'}</button>
       : !cannot && page && <button type="button" className="btn primary wide" aria-busy={busy} disabled={busy} onClick={() => onAway(page)}>{busy ? `Going to ${BRAND[page]}` : `Continue with ${BRAND[page]}`}</button>}
     {busy && <p className="center-line" role="status">This takes a few seconds. <button type="button" className="text-link" onClick={onCancel}>Cancel</button></p>}
     {!busy && page && known.alsoPassword && <p className="center-line"><button type="button" className="text-link" onClick={() => { setByPassword(!byPassword); setMissing(null); onClear(); }}>{byPassword ? `Sign in with ${BRAND[page]} instead` : 'Use an app password instead'}</button></p>}

@@ -71,12 +71,12 @@ const cannotRead = () => new CannotBuild('cannot-read', 'This mail could not be 
 const orSay = <T>(work: Promise<T>, error: () => CannotBuild): Promise<T> => work.catch((why: unknown) => { throw why instanceof CannotBuild ? why : error(); });
 const buffer = (bytes: Uint8Array): Buffer => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
-/** Like `readMail`. When the reading was stopped there is what its head says, and an honest line in place of the text. It never fails. */
+/** Like `readMail`. When the reading was stopped there is what its head says, and `unread` says why there is no text. It never fails. */
 export function readMailApart(raw: Uint8Array, options: ReadOptions = {}): Promise<ReadMail> {
   const { own } = threads;
   return own.do('read', [raw, options]).catch(() => own.do('head', [raw, options], own.headMs)).catch(() => unreadable(null));
 }
-/** The same for whoever must have the true words of a mail: it fails with `CannotBuild` in place of giving a line of our own. */
+/** The same for whoever must have the words of a mail: it fails with `CannotBuild` when there are none to be had. */
 export const readWholeApart = (raw: Uint8Array, options: ReadOptions = {}): Promise<ReadMail> => orSay(threads.own.do('read', [raw, options]), cannotRead);
 /** Like `readForStore`, and like `readMailApart`: it never fails. */
 export const readForStoreApart = async (remote: Pick<RemoteMessage, 'raw' | 'headers'>, options: ReadOptions = {}): Promise<KeptMail> =>

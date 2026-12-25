@@ -27,13 +27,13 @@ export type DraftHost = {
 };
 export const MAY_HAVE_GONE = 'This may have gone out already. Look in Sent before you send it.';
 /** The words, the people and the rest that a person wrote are the same in both, but for the files. */
-const sameWords = (a: DraftBody, b: DraftBody) => (['mode', 'from', 'subject', 'html', 'signature'] as const).every((one) => a[one] === b[one]) && (['to', 'cc', 'bcc'] as const).every((one) => JSON.stringify(a[one]) === JSON.stringify(b[one]));
-const bodyOf = ({ mode, mailbox, from, thread, answers, to, cc, bcc, subject, html, files, signature }: Draft): DraftBody => ({ mode, mailbox, from, thread, answers, to, cc, bcc, subject, html, files, signature });
+const sameWords = (a: DraftBody, b: DraftBody) => (['mode', 'from', 'subject', 'html', 'signature', 'quote'] as const).every((one) => a[one] === b[one]) && (['to', 'cc', 'bcc'] as const).every((one) => JSON.stringify(a[one]) === JSON.stringify(b[one]));
+const bodyOf = ({ mode, mailbox, from, thread, answers, to, cc, bcc, subject, html, files, signature, quote }: Draft): DraftBody => ({ mode, mailbox, from, thread, answers, to, cc, bcc, subject, html, files, signature, quote });
 
 export class Drafts {
   readonly all = new Map<string, Writing>();
   private readonly host: DraftHost;
-  private timers = new Map<string, ReturnType<typeof setTimeout>>();
+  private timers = new Map<string, { due: number; timer: ReturnType<typeof setTimeout> }>();
   private saving = new Map<string, Promise<'saved' | 'two' | 'gone'>>();
   /** When each draft of the server was last told or left, counted in steps of `clock`. */
   private last = new Map<string, number>();
@@ -54,10 +54,10 @@ export class Drafts {
     if (!one.unsaved) return 'saved';
     return this.host.up() ? (this.troubled.has(id) ? 'not' : 'saving') : this.loose.has(id) ? 'not' : 'here';
   }
-  /** Other versions of the same draft: somebody saved it in two places. They began in the same moment. */
+  /** Other versions of the same draft: somebody saved it in two places. Each names the one it is a version of. */
   twins(id: string): Writing[] {
-    const one = this.all.get(id);
-    return one?.draft ? [...this.all.values()].filter((x) => x.id !== id && x.draft && x.draft.startedAt === one.draft!.startedAt && (x.body.thread ?? null) === (one.body.thread ?? null) && (x.body.answers ?? null) === (one.body.answers ?? null) && (x.body.mode === 'new') === (one.body.mode === 'new')) : [];
+    const first = (one: Writing | undefined) => one?.draft && (one.draft.versionOf ?? one.draft.id), mine = first(this.all.get(id));
+    return mine ? [...this.all.values()].filter((x) => x.id !== id && first(x) === mine) : [];
   }
   /** A picture that was taken out of the text again is not part of the mail. */
   tidy(id: string) { const body = this.all.get(id)?.body, files = body?.files?.filter((one) => !one.inline || body.html?.includes(`mail-file:${one.id}`)); if (files && files.length < body!.files!.length) this.write(id, { files }); }
@@ -82,7 +82,14 @@ export class Drafts {
     this.soon(one.id);
     return one.id;
   }
-  private soon(id: string, wait = this.host.gap) { clearTimeout(this.timers.get(id)); this.timers.set(id, setTimeout(() => { if (this.host.up()) void this.save(id).catch((error: unknown) => { if (error instanceof Trouble && error.passing && !error.silent && this.all.get(id)?.unsaved) this.soon(id, 10_000); }); }, wait)); }
+  /** Saves a moment later. Whoever types on does not put it off: what was written in the last second is on the server in the next. */
+  private soon(id: string, wait = this.host.gap) {
+    const due = Date.now() + wait, before = this.timers.get(id);
+    if (before && before.due <= due) return;
+    clearTimeout(before?.timer);
+    this.timers.set(id, { due, timer: setTimeout(() => { this.timers.delete(id); if (this.host.up()) void this.save(id).catch((error: unknown) => { if (error instanceof Trouble && error.passing && !error.silent && this.all.get(id)?.unsaved) this.soon(id, 10_000); }); }, wait) });
+  }
+  private notSoon(id: string) { clearTimeout(this.timers.get(id)?.timer); this.timers.delete(id); }
   /** The line is back: everything that is only here goes to the server. */
   saveAll() { for (const one of this.all.values()) if (one.unsaved) this.soon(one.id, 0); }
 
@@ -95,7 +102,7 @@ export class Drafts {
     return run;
   }
   private async saveNow(id: string): Promise<'saved' | 'two' | 'gone'> {
-    clearTimeout(this.timers.get(id));
+    this.notSoon(id);
     let two = false;
     for (;;) {
       const one = this.all.get(id);
@@ -127,7 +134,8 @@ export class Drafts {
       // The event of it came before the answer, as if it were another one.
       if (draft.id !== id && this.all.has(draft.id)) { this.all.delete(draft.id); this.host.forget(draft.id); }
       this.troubled.delete(id);
-      this.put({ ...now, draft, unsaved: now.at !== at || !whole });
+      // Its thread may have become one with another meanwhile. The server knows its name.
+      this.put({ ...now, draft, body: now.body.thread && now.body.thread === body.thread ? { ...now.body, thread: draft.thread } : now.body, unsaved: now.at !== at || !whole });
       if (also) { two = true; this.told(also); this.host.say('This draft was also changed somewhere else. Both are kept in Drafts.', 'Choose one, then send it.', id); }
     }
   }
@@ -152,7 +160,7 @@ export class Drafts {
   private dropping = new Map<string, { go: () => void; timer: ReturnType<typeof setTimeout> }>();
   /** The session ends: what was thrown away goes now. */
   dropNow() { for (const { go, timer } of [...this.dropping.values()]) { clearTimeout(timer); go(); } }
-  forget(id: string) { clearTimeout(this.timers.get(id)); const draft = this.all.get(id)?.draft; if (draft) this.last.set(draft.id, ++this.clock); this.all.delete(id); this.troubled.delete(id); this.loose.delete(id); this.host.forget(id); this.host.changed(); }
+  forget(id: string) { this.notSoon(id); const draft = this.all.get(id)?.draft; if (draft) this.last.set(draft.id, ++this.clock); this.all.delete(id); this.troubled.delete(id); this.loose.delete(id); this.host.forget(id); this.host.changed(); }
 
   /** The server says how a draft is now. What is written here and not saved yet is never replaced. */
   told(draft: Draft) {
@@ -178,6 +186,8 @@ export class Drafts {
     for (const one of [...this.all.values()]) if (one.draft && !one.unsaved && !here.has(one.draft.id) && !newer(one.draft.id)) this.forget(one.id);
     drafts.filter((one) => !newer(one.id)).forEach((one) => this.told(one));
   }
+  /** A thread has another name now. */
+  moved(from: string, to: string) { for (const one of [...this.all.values()]) if (one.body.thread === from) this.put({ ...one, body: { ...one.body, thread: to } }); }
   gone(id: string) { const one = this.byDraft(id); if (one && !one.unsaved) this.forget(one.id); }
 
   /**
@@ -198,5 +208,5 @@ export class Drafts {
     drafts.forEach((one) => this.told(one));
     return kept;
   }
-  clear() { this.timers.forEach((one) => clearTimeout(one)); this.timers.clear(); this.all.clear(); this.saving.clear(); this.last.clear(); this.troubled.clear(); this.loose.clear(); this.dropping.forEach((one) => clearTimeout(one.timer)); this.dropping.clear(); this.leaving.clear(); }
+  clear() { this.timers.forEach((one) => clearTimeout(one.timer)); this.timers.clear(); this.all.clear(); this.saving.clear(); this.last.clear(); this.troubled.clear(); this.loose.clear(); this.dropping.forEach((one) => clearTimeout(one.timer)); this.dropping.clear(); this.leaving.clear(); }
 }

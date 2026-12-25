@@ -29,6 +29,10 @@ export const Event = z.discriminatedUnion('is', [
   }),
   /** `ended`: the session or Deft's grant ran out: the page locks its copy and keeps unsent writing for the same person. `refused`: Deft no longer lets this person in: the page wipes everything. */
   z.object({ is: z.literal('signed-out'), why: z.enum(['ended', 'refused']) }),
+  /** The mail provider did not do what somebody did here. It is shown as it is at the provider again. Told to the one who did it. `action` is null when the server did it by itself. */
+  z.object({ is: z.literal('refused'), mailbox: Id, action: z.uuid().nullable(), threads: z.array(Id), text: z.string(), fix: z.string() }),
+  /** The search at the provider of this mailbox is over. What it found is here, so a search that got `asking-provider` can be asked once more. */
+  z.object({ is: z.literal('searched'), mailbox: Id }),
 ]);
 export type Event = z.infer<typeof Event>;
 export type Numbered = { n: number; event: Event };

@@ -18,18 +18,18 @@ import { startOf } from './people.ts';
 export type Body = Omit<DraftBody, 'mailbox' | 'thread' | 'answers'>;
 export type DraftRow = {
   id: string; person: string; mailbox: string; key: string; thread: string | null; answers: string | null; body: string; revision: number; saved_at: number; started_at: number;
-  agent: string | null; written_by: string | null; edited: number; may_have_gone: string | null; asked_to_send: string | null; sent_at: number | null;
+  agent: string | null; written_by: string | null; edited: number; may_have_gone: string | null; asked_to_send: string | null; sent_at: number | null; version_of: string | null;
 };
 type Needs = Pick<Deps, 'store' | 'events'>;
 type FileRow = { id: string; name: string; type: string; size: number; file: string; mark: string; revision: number };
 
 export const draftRow = ({ store }: Pick<Deps, 'store'>, id: string) => store.db.prepare('SELECT * FROM drafts WHERE id = ?').get(id) as DraftRow | undefined;
-export const bodyOf = (row: Pick<DraftRow, 'body'>): Body => ({ mode: 'new', from: '', to: [], cc: [], bcc: [], subject: '', html: '', files: [], signature: true, ...JSON.parse(row.body) as Partial<Body> });
+export const bodyOf = (row: Pick<DraftRow, 'body'>): Body => ({ mode: 'new', from: '', to: [], cc: [], bcc: [], subject: '', html: '', files: [], signature: true, quote: true, ...JSON.parse(row.body) as Partial<Body> });
 export const filesOf = ({ store }: Pick<Deps, 'store'>, draft: string) => store.db.prepare('SELECT * FROM draft_files WHERE draft = ?').all(draft) as FileRow[];
 export function draftOf(row: DraftRow): Draft {
   return {
     ...bodyOf(row), id: row.id, mailbox: row.mailbox, thread: row.thread, answers: row.answers, revision: row.revision, savedAt: row.saved_at, startedAt: row.started_at,
-    writtenBy: row.written_by, edited: row.edited === 1, mayHaveGone: row.may_have_gone, askedToSend: row.asked_to_send === null ? null : JSON.parse(row.asked_to_send),
+    writtenBy: row.written_by, edited: row.edited === 1, mayHaveGone: row.may_have_gone, askedToSend: row.asked_to_send === null ? null : JSON.parse(row.asked_to_send), versionOf: row.version_of,
   };
 }
 
@@ -66,7 +66,7 @@ export async function newDraft(deps: Deps, who: Who, { key, mailbox, thread = nu
   const again = known();
   if (again) return again;
   const at = store.now(), id = newId('d'), { thread: found, ...start } = begun;
-  const body: Body = { to: [], cc: [], bcc: [], subject: '', html: '', files: [], signature: true, ...start, ...given };
+  const body: Body = { to: [], cc: [], bcc: [], subject: '', html: '', files: [], signature: true, quote: true, ...start, ...given };
   db.transaction(() => {
     db.prepare('INSERT INTO drafts (id, person, mailbox, key, thread, answers, body, revision, saved_at, started_at, agent, written_by) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)')
       .run(id, who.person.id, mailbox, key, thread ?? found, answers, '{}', at, at, who.is === 'agent' ? who.agent : null, who.is === 'agent' ? who.name : null);
@@ -99,10 +99,10 @@ function write({ store }: Pick<Deps, 'store'>, who: { person: { id: string } } &
 // ── Save ────────────────────────────────────────────────────────
 type Change = Partial<DraftBody> & { revision: number };
 /** Copies a draft as it is now into one of its own. */
-export function copyDraft({ store }: Pick<Deps, 'store'>, id: string, more: { id?: string; person?: string; body?: Body; sentAt?: number } = {}): string {
+export function copyDraft({ store }: Pick<Deps, 'store'>, id: string, more: { id?: string; person?: string; body?: Body; sentAt?: number; /** It is the other version of the one it is copied from. */ version?: true } = {}): string {
   const { db } = store, other = more.id ?? newId('d');
-  db.prepare(`INSERT INTO drafts (id, person, mailbox, key, thread, answers, body, revision, saved_at, started_at, agent, written_by, edited, may_have_gone, sent_at)
-    SELECT ?, coalesce(?, person), mailbox, ?, thread, answers, coalesce(?, body), 1, saved_at, started_at, agent, written_by, edited, may_have_gone, ? FROM drafts WHERE id = ?`).run(other, more.person ?? null, randomUUID(), more.body ? JSON.stringify(more.body) : null, more.sentAt ?? null, id);
+  db.prepare(`INSERT INTO drafts (id, person, mailbox, key, thread, answers, body, revision, saved_at, started_at, agent, written_by, edited, may_have_gone, sent_at, version_of)
+    SELECT ?, coalesce(?, person), mailbox, ?, thread, answers, coalesce(?, body), 1, saved_at, started_at, agent, written_by, edited, may_have_gone, ?, ? FROM drafts WHERE id = ?`).run(other, more.person ?? null, randomUUID(), more.body ? JSON.stringify(more.body) : null, more.sentAt ?? null, more.version ? id : null, id);
   db.prepare('INSERT INTO draft_files SELECT ?, id, name, type, size, file, mark, 0 FROM draft_files WHERE draft = ?').run(other, id);
   return other;
 }
@@ -122,7 +122,7 @@ export function saveDraft(deps: Deps, who: Who, id: string, { revision, mailbox,
     const next: Body = { ...old, ...change, files }, place = [mailbox ?? row.mailbox, thread === undefined ? row.thread : thread, answers === undefined ? row.answers : answers] as const;
     // The same words once more, because the answer to the first save was lost.
     if (two && JSON.stringify([next, ...place]) === JSON.stringify([old, row.mailbox, row.thread, row.answers])) return 'same';
-    const other = two ? copyDraft(deps, id) : null;
+    const other = two ? copyDraft(deps, id, { version: true }) : null;
     if (other && theirs) { write(deps, who, other, next); return other; }
     write(deps, who, id, next);
     db.prepare('UPDATE drafts SET mailbox = ?, thread = ?, answers = ?, revision = revision + 1, saved_at = ?, edited = ? WHERE id = ?').run(...place, store.now(), touched(row, who), id);

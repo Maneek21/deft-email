@@ -25,7 +25,7 @@ import * as fake from './providers/fake/index.ts';
 import * as gmail from './providers/gmail/index.ts';
 import * as graph from './providers/graph/index.ts';
 import * as imap from './providers/imap/index.ts';
-import type { MailProvider } from './providers/provider.ts';
+import { SignedOut, type MailProvider } from './providers/provider.ts';
 import * as search from './search/index.ts';
 import * as send from './send/index.ts';
 import { createBackup } from './store/backup.ts';
@@ -56,11 +56,12 @@ function openProviders(config: Config, store: Store, fakes: boolean): Providers 
   };
   const close = async (mailbox: string) => { const one = kept.get(mailbox); kept.delete(mailbox); await one?.close(); };
   return {
-    of(mailbox) {
-      const there = kept.get(mailbox);
-      if (there) return there;
+    of(mailbox, again = false) {
       const row = store.mailbox(mailbox);
       if (!row) throw new Error('no such mailbox');
+      if (row.health.state === 'signed-out' && !again) throw new SignedOut(row.health.text, row.health.fix);
+      const there = kept.get(mailbox);
+      if (there) return there;
       // One that was closed meanwhile, because a newer sign-in took its place, may not write its own over it.
       const made: MailProvider = make(row.kind, row.email, store.signIn(mailbox), (signIn) => { if (kept.get(mailbox) === made) store.keepSignIn(mailbox, signIn); });
       kept.set(mailbox, made);

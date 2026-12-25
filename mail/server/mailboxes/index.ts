@@ -31,7 +31,7 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
   /** Signs in for reading and for sending, and says no in words when one of them does not work. Nothing is kept here. */
   const attempt = async (kind: 'imap' | 'gmail' | 'graph' | 'fake', email: string, signIn: unknown, signal: AbortSignal, over?: (provider: MailProvider, it: Awaited<ReturnType<MailProvider['check']>>) => Promise<Way>) => {
     let provider: MailProvider | undefined;
-    try { provider = deps.providers.attempt(kind, email, signIn); const it = await provider.check(signal); return { it, can: provider.can, way: await over?.(provider, it) }; }
+    try { provider = deps.providers.attempt(kind, email, signIn); const it = await provider.check(signal); return { it, can: provider.can, largest: provider.largest ?? null, way: await over?.(provider, it) }; }
     catch (error) { throw inWords(error); }
     finally { await provider?.close(); }
   };
@@ -39,9 +39,10 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
   const have = (person: string, email: string) => { if (store.mailboxesOf(person).some((one) => sameBox(one.email, email))) throw new Refusal(409, 'have-it', 'This mailbox is here already.', 'Look for it in the menu.'); };
   const another = (mailbox: MailboxRow, email: string) => new Refusal(409, 'another-mailbox', `This is the mailbox of ${mailbox.email}, not of ${email}.`, `Sign in as ${mailbox.email}, or connect the other one as a new mailbox.`);
   /** A mailbox that let us in, kept. */
-  const bringIn = (who: Asked<'connect'>['who'], kind: MailboxRow['kind'], name: string, signIn: unknown, { it, can }: Tried) => {
+  const bringIn = (who: Asked<'connect'>['who'], kind: MailboxRow['kind'], name: string, signIn: unknown, { it, can, largest }: Tried) => {
     const id = store.db.transaction(() => {
       const made = store.addMailbox({ person: who.person.id, kind, name, email: it.email, signIn, sendAs: it.sendAs.map((one) => ({ ...one, from: 'provider' as const })), can });
+      store.changeMailbox(made, { largest });
       tell(made);
       return made;
     }).immediate();
@@ -49,13 +50,13 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
     return { mailbox: shown(who, id) };
   };
   /** A new way in to a mailbox that is here. Everything that is here stays, and the sync goes on where it was. */
-  const letBack = (who: Asked<'reconnect'>['who'], id: string, signIn: unknown, { it, can, way }: Tried) => {
+  const letBack = (who: Asked<'reconnect'>['who'], id: string, signIn: unknown, { it, can, largest, way }: Tried) => {
     const { kind, email } = row(id), before = store.signIn(id);
     whole(deps, [id], () => {
       store.keepSignIn(id, signIn);
       if (way) moveOver(deps, id, way);
       const known = it.sendAs.map((one) => ({ ...one, from: 'provider' as const })), filled = store.mail(id).state<{ done: number; over: boolean }>('fill');
-      store.changeMailbox(id, { can, sendAs: [...known, ...row(id).sendAs.filter((one) => one.from === 'person' && !known.some((other) => same(other.email, one.email)))], health: filled?.over ? { state: 'live', checkedAt: store.now() } : { state: 'filling', done: filled?.done ?? 0, total: null } });
+      store.changeMailbox(id, { can, sendAs: [...known, ...row(id).sendAs.filter((one) => one.from === 'person' && !known.some((other) => same(other.email, one.email)))], cannotSend: null, largest, health: filled?.over ? { state: 'live', checkedAt: store.now() } : { state: 'filling', done: filled?.done ?? 0, total: null } });
       tell(id);
     });
     // The open one stops with its old sign-in at once.
@@ -179,7 +180,7 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
 
     checkNow({ params }) {
       row(params.id);
-      inside.emit('check', params.id);
+      inside.emit('check', params.id, true);
       return { ok: true };
     },
   };

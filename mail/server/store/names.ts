@@ -44,13 +44,16 @@ export type Marks = {
   mark: string;
   /** A mark of the text, when it is here. It tells apart two mails with the same headers. */
   body: string | null;
+  /** Not even its head is here, only its marks. Then it is called after its place, so that two of them are never one. */
+  headless: boolean;
 };
 
 const ids = (value: string | undefined) => [...(value ?? '').matchAll(/<([^<>\s]+)>/g)].map((match) => match[1]!);
 
-export function marksOf(mail: { raw: Uint8Array | null; headers: Uint8Array | null }): Marks {
+export function marksOf(mail: { ref?: string; raw: Uint8Array | null; headers: Uint8Array | null }): Marks {
   const bytes = mail.raw ? headerPart(mail.raw) : mail.headers;
   if (!bytes) throw new Error('a mail needs its headers');
+  if (!mail.raw && !bytes.length) return { messageId: null, answers: [], mark: digest('no head', mail.ref ?? ''), body: null, headless: true };
   const headers = headersOf(bytes);
   const first = (name: string) => headers.get(name)?.[0];
   const messageId = ids(first('message-id'))[0] ?? (first('message-id') || null);
@@ -58,11 +61,13 @@ export function marksOf(mail: { raw: Uint8Array | null; headers: Uint8Array | nu
     messageId,
     answers: [...new Set([...ids(first('references')), ...ids(first('in-reply-to'))])].filter((id) => id !== messageId),
     mark: digest(...MARKED.map((name) => (headers.get(name) ?? []).join('\n'))),
-    body: mail.raw ? sha256(mail.raw.subarray(bodyAt(mail.raw))).toString('base64url').slice(0, 22) : null,
+    body: mail.raw ? sha256(mail.raw.subarray(bodyAt(mail.raw))).toString('base64url').slice(0, 22) : null, headless: false,
   };
 }
 
-export const messageName = (mailbox: string, marks: Pick<Marks, 'messageId' | 'mark'>) => `${mailbox}.m${digest(mailbox, marks.messageId ?? '', marks.mark)}`;
+export const messageName = (mailbox: string, marks: Pick<Marks, 'messageId' | 'mark'> & { headless?: boolean }) => `${mailbox}.${marks.headless ? 'n' : 'm'}${digest(mailbox, marks.messageId ?? '', marks.mark)}`;
+/** The name of a mail of which only the marks were known when it came. */
+export const isHeadless = (name: string) => name[name.indexOf('.') + 1] === 'n';
 export const numbered = (name: string, count: number) => (count === 1 ? name : `${name}~${count}`);
 export const plainName = (name: string) => name.replace(/~\d+$/, '');
 export const threadName = (mailbox: string, root: string) => `${mailbox}.t${digest(mailbox, root)}`;

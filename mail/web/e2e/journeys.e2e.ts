@@ -1,6 +1,6 @@
 /** What a person does with their mail, with keys on a computer and with a thumb on a phone. */
 import { expect, type Page } from '@playwright/test';
-import { current, heard, isPhone, open, openRow, row, settled, shown, sideways, small, test, turn } from './page.ts';
+import { agree, current, heard, isPhone, open, openRow, put, row, settled, shown, sideways, small, standInOnly, test, turn } from './page.ts';
 
 const status = (page: Page) => page.locator('.toasts');
 /** Moves a row with a finger. */
@@ -111,6 +111,7 @@ test('signed out: nothing is shown, and it all comes back after the sign-in', as
   await expect(page.getByRole('heading', { name: 'Welcome back, Ines' })).toBeVisible();
   expect(await page.content()).not.toContain('Pressworks');
   await page.getByRole('button', { name: 'Sign in with Deft' }).click();
+  await agree(page);
   await expect(row(page, 'proof')).toBeVisible();
   expect(page.url()).not.toContain('code=');
 });
@@ -156,7 +157,7 @@ test('at the top of the list new mail simply comes in', async ({ page }) => {
 
 test('a change the server refuses goes back with its reason', async ({ page }) => {
   await open(page);
-  await page.evaluate(() => { window.standIn.refuseNext = { text: 'Accounts is read only for you.', fix: 'Ask Tomás for more.' }; });
+  await put(page, { refuseNext: { text: 'Accounts is read only for you.', fix: 'Ask Tomás for more.' } });
   if (isPhone(page)) await swipe(page, 'proof', 220); else { await openRow(page, 'proof'); await page.keyboard.press('e'); }
   await expect(status(page)).toContainText('Accounts is read only for you. Ask Tomás for more.');
   await expect(status(page)).not.toContainText('archived');
@@ -239,7 +240,7 @@ test('pictures from outside load only when asked, the mail\'s own are kept here'
   await expect(page.locator('.mail-frame').first().contentFrame().locator('img[src^="blob:"]')).toHaveCount(1);
 });
 
-test('a private note, a task and a list to leave', async ({ page }) => {
+test('a private note and a task', async ({ page }) => {
   await open(page);
   await openRow(page, 'ravi');
   if (isPhone(page)) await page.getByRole('button', { name: 'Show details' }).click();
@@ -254,6 +255,11 @@ test('a private note, a task and a list to leave', async ({ page }) => {
   await card.getByLabel('Project').selectOption('kestrel');
   await card.getByRole('button', { name: 'Create task' }).click();
   await expect(status(page)).toContainText('The task is in Deft.');
+});
+
+test('a list to leave with one press', async ({ page }) => {
+  await open(page);
+  standInOnly(page, 'the list is outside, and nothing goes there from a test');
   await openRow(page, 'gutter');
   await page.getByRole('button', { name: 'Unsubscribe' }).click();
   await expect(page.getByRole('dialog')).toContainText('thegutter.example');
@@ -323,6 +329,7 @@ test('printing puts every message on the paper, unfolded', async ({ page }) => {
 
 test('on paper stands the older mail under the first message too, and each message keeps its own background', async ({ page }) => {
   test.skip(isPhone(page));
+  standInOnly(page, 'two messages made by hand');
   await open(page);
   await page.evaluate(() => {
     const real = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentWindow')!;

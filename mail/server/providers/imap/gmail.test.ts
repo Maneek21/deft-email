@@ -19,6 +19,13 @@ const ref = (path: string, letter: Letter) => `${gmail.folders.get(path)!.validi
 const ago = (days: number) => new Date(Math.floor(Date.now() / 1000) * 1000 - days * 86_400_000);
 
 describe('Gmail', () => {
+  it('gives its list of labels over the line that is open, without signing in once more', async () => {
+    const signIns = () => gmail.heard.filter((line) => /AUTHENTICATE|LOGIN/.test(line)).length, names = async () => (await provider.labels(never)).map((one) => one.name).sort();
+    expect(await names()).toEqual(['Räder', 'Work', 'Work/Plans']);
+    const before = signIns();
+    expect(await names()).toEqual(['Räder', 'Work', 'Work/Plans']);
+    expect(signIns()).toBe(before);
+  });
   it('shows one mail in many labels as one message, with its thread', async () => {
     const one = gmail.add(mime('a'), { labels: ['\\Inbox', '\\Important', 'Work', 'Räder'], at: ago(1), thread: '77' });
     gmail.add(mime('b'), { labels: ['\\Sent'], flags: ['\\Seen'], at: ago(2), thread: '77' });

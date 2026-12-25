@@ -36,6 +36,12 @@ export const Mailbox = z.object({
   /** What the provider can do. The page hides what is not there. */
   can: z.object({ labels: z.boolean(), searchAll: z.boolean() }),
   unread: z.number().int(),
+  /** What this person may do in it: only read, also answer and sort, or also change the mailbox itself, its labels and who is blocked. The page shows no button that the server refuses. */
+  may: z.enum(['read', 'reply', 'manage']),
+  /** Set when mail comes in and only the server that sends refuses the sign-in: why, in words for a person. */
+  cannotSend: z.object({ text: z.string(), fix: z.string() }).nullable(),
+  /** The largest finished mail its provider takes, in bytes. Files grow by a third on the way. Null: not known. */
+  largest: z.number().int().nullable(),
 });
 export type Mailbox = z.infer<typeof Mailbox>;
 
@@ -96,6 +102,10 @@ export const Outgoing = z.object({
   /** The copy in Sent is a step of its own. A missing copy never means that the mail did not go. */
   copy: z.enum(['waiting', 'filed', 'failed']),
   text: z.string().nullable(), fix: z.string().nullable(),
+  /** The person has taken it back or said what is true. It asks nothing any more. */
+  closed: z.boolean(),
+  /** Its words, plain, when it stands in no thread yet. So it can be read before it goes. */
+  words: z.string().nullable(),
 });
 export type Outgoing = z.infer<typeof Outgoing>;
 
@@ -123,13 +133,17 @@ export const Message = z.object({
    * When its copy in Sent comes in, that one takes its place, under another id. Until then its files, pictures and source cannot be asked for by the message.
    */
   outgoing: Outgoing.nullable(),
+  /** Set when the words of the mail are not here: why, in words for a person. Only its head is true then, `html` and `text` are empty, and nothing may take this line for the words of the mail. */
+  missing: z.string().nullable(),
+  /** How many true copies of it lie in the mailbox. They are shown as one. */
+  copies: z.number().int(),
 });
 export type Message = z.infer<typeof Message>;
 
 /** One line of a list. Everything a row shows, and nothing it does not. */
 export const ThreadRow = z.object({
   id: Id, mailbox: Id, subject: z.string(), snippet: z.string(), at: Time,
-  /** The people in it, the latest writer last. `team` is a member of this Deft workspace. */
+  /** Who wrote in it, the latest writer last. Where only we did, also who it went to. `team` is a member of this Deft workspace. */
   people: z.array(Address.extend({ team: z.boolean(), me: z.boolean() })), count: z.number().int(),
   unread: z.boolean(), starred: z.boolean(), files: z.number().int(), places: z.array(Place), labels: z.array(Id),
   group: Group,
@@ -171,6 +185,8 @@ export const DraftBody = z.object({
   mode: DraftMode, mailbox: Id, from: z.string(), thread: Id.nullable(), answers: Id.nullable(),
   to: z.array(Address), cc: z.array(Address), bcc: z.array(Address), subject: z.string().max(2000), html: z.string().max(2_000_000),
   files: z.array(Attachment), signature: z.boolean(),
+  /** False: the answered mail is not quoted under an answer. A mail that is passed on always goes along. */
+  quote: z.boolean(),
 });
 export const Draft = DraftBody.extend({
   id: Id,
@@ -183,6 +199,8 @@ export const Draft = DraftBody.extend({
   mayHaveGone: z.string().nullable(),
   /** An agent asks the person to send it. Only the person can. */
   askedToSend: z.object({ by: z.string(), at: Time, note: z.string() }).nullable(),
+  /** The draft that this one is the other version of. Both are kept until the person chooses. */
+  versionOf: Id.nullable(),
 });
 export type DraftBody = z.infer<typeof DraftBody>;
 export type Draft = z.infer<typeof Draft>;
@@ -208,5 +226,5 @@ export type PersonPanel = z.infer<typeof PersonPanel>;
 
 // ── Problems ────────────────────────────────────────────────────
 /** Every failed answer looks like this. `text` says what happened and `fix` what to do, in words for a person. */
-export const Problem = z.object({ error: z.object({ code: z.string(), text: z.string(), fix: z.string().nullable() }) });
+export const Problem = z.object({ error: z.object({ code: z.string(), text: z.string(), fix: z.string().nullable(), /** With `many-people`: how many. `send` gives it back as the yes. */ people: z.number().int().optional() }) });
 export type Problem = z.infer<typeof Problem>;

@@ -51,8 +51,6 @@ export const PAUSE = { ms: 1000 };
 /** So often the provider is asked for one thing while it answers everything else. After that it counts as a no. */
 const PATIENCE = 6;
 export type Told = {
-  /** What the provider did not do, in its own words, with the subject of the mail. */
-  refused: { subject: string; text: string }[];
   /** A mail was not where we thought. After the next look it is asked for once more. */
   again: boolean;
   /** Something could not be asked. Only when the provider answers other questions is that a reason to give up one day. */
@@ -65,7 +63,7 @@ export type Told = {
  * and its wishes wait for it. `asked`: wishes for mail that was not at its place, with the number of looks there had been then. What people do meanwhile is told in the next round, so that somebody who does a lot does not hold up new mail.
  */
 export async function tell(here: Here, complete: boolean, asked: Map<number, number>): Promise<Told> {
-  const { deps, mailbox, provider, signal, file } = here, { db, now } = deps.store, told: Told = { refused: [], again: false, broke: null }, passed = new Set<number>(), last = (db.prepare('SELECT max(id) FROM wishes').pluck().get() as number | null) ?? 0;
+  const { deps, mailbox, provider, signal, file } = here, { db, now } = deps.store, told: Told = { again: false, broke: null }, passed = new Set<number>(), last = (db.prepare('SELECT max(id) FROM wishes').pluck().get() as number | null) ?? 0;
   const due = db.prepare(`SELECT id, message, change, action, tries FROM wishes AS w WHERE mailbox = ? AND id <= ? AND next_at <= ? AND NOT EXISTS (SELECT 1 FROM wishes WHERE mailbox = w.mailbox AND message = w.message AND id < w.id) ORDER BY id LIMIT ${LOOK_AT}`);
   const drop = db.prepare('DELETE FROM wishes WHERE id = ?');
   for (;;) {
@@ -103,13 +101,13 @@ export async function tell(here: Here, complete: boolean, asked: Map<number, num
     // Somebody moved it a moment ago. The next look finds it at its new place, and what the person did here comes last. Only when a whole look has found nothing it is gone.
     for (const { id } of elsewhere) { passed.add(id); told.again = true; if (!asked.has(id)) asked.set(id, here.looks); }
     for (const { id } of no) asked.delete(id);
-    refuse(here, no.map((one) => ({ ...one, text: byRef.get(one.mail.ref)?.text ?? 'The mail server did not do it.' })), told, there);
+    refuse(here, no.map((one) => ({ ...one, text: byRef.get(one.mail.ref)?.text ?? 'The mail server did not do it.' })), there);
   }
 }
 
-/** Puts back what the provider does not do, and says so: to the pages, and in the answer that is kept for this press. */
-function refuse({ deps, mailbox, file }: Here, no: (Row & { mail: StoredMessage; text: string })[], told: Told, there: Map<Ref, RemoteState>): void {
-  const { db } = deps.store;
+/** Puts back what the provider does not do, and says so: to whoever did it, and in the answer that is kept for this press. */
+function refuse({ deps, mailbox, file }: Here, no: (Row & { mail: StoredMessage; text: string })[], there: Map<Ref, RemoteState>): void {
+  const { db } = deps.store, doer = db.prepare('SELECT person FROM actions WHERE id = ?').pluck();
   if (!no.length) return;
   whole(deps, [mailbox], () => {
     const drop = db.prepare('DELETE FROM wishes WHERE id = ?'), read = db.prepare('SELECT answer FROM actions WHERE id = ?').pluck(), write = db.prepare('UPDATE actions SET answer = ? WHERE id = ?');
@@ -120,7 +118,11 @@ function refuse({ deps, mailbox, file }: Here, no: (Row & { mail: StoredMessage;
     }));
     for (const [action, some] of Map.groupBy(no, (one) => one.action)) {
       // That a mail was deleted elsewhere is no news for the screen: it goes from there by itself.
-      told.refused.push(...some.filter((one) => there.has(one.mail.ref)).map(({ mail, text }) => ({ subject: mail.subject, text })));
+      const told = some.filter((one) => there.has(one.mail.ref)), [first] = told, person = (action && doer.get(action) as string | undefined) || deps.store.mailbox(mailbox)!.person;
+      if (first) deps.events.say({
+        is: 'refused', mailbox, action, threads: [...new Set(told.map((one) => one.mail.thread))], fix: 'It is shown as it is there. Try it again, or do it on the site of your mail provider.',
+        text: `Your mail provider did not do ${told.length === 1 ? `what you did with “${first.mail.subject || '(no subject)'}”` : `${told.length} of your changes`}. ${first.text}`,
+      }, { mailbox, person });
       const kept = action && read.get(action) as string | undefined;
       if (!kept) continue;
       const answer = JSON.parse(kept) as { threads: { id: string; ok: boolean; text: string | null }[] }, texts = new Map(some.map((one) => [one.mail.thread, one.text]));
@@ -132,11 +134,11 @@ function refuse({ deps, mailbox, file }: Here, no: (Row & { mail: StoredMessage;
 }
 
 /** The provider answered other questions and not this one. It is asked again later and later, and one day it counts as a no. */
-export async function struck(here: Here, { error, wishes }: NonNullable<Told['broke']>, told: Told): Promise<void> {
+export async function struck(here: Here, { error, wishes }: NonNullable<Told['broke']>): Promise<void> {
   const { deps, file, provider, signal } = here, { db, now } = deps.store, given: (Row & { mail: StoredMessage; text: string })[] = [], text = (error as { text?: unknown }).text;
   for (const id of wishes) {
     const row = db.prepare('UPDATE wishes SET tries = tries + 1, next_at = ? + ? * (1 << min(tries, 8)) WHERE id = ? RETURNING id, message, change, action, tries').get(now(), PAUSE.ms, id) as Row | undefined, mail = row && file.message(row.message);
     if (row && mail && row.tries >= PATIENCE) given.push({ ...row, mail, text: typeof text === 'string' ? text : 'The mail server did not do it.' });
   }
-  if (given.length) refuse(here, given, told, new Map((await provider.get(given.map((one) => one.mail.ref), signal)).map((one) => [one.ref, one])));
+  if (given.length) refuse(here, given, new Map((await provider.get(given.map((one) => one.mail.ref), signal)).map((one) => [one.ref, one])));
 }

@@ -3,7 +3,7 @@ import type { ImapFlow } from 'imapflow';
 import { afterEach, describe, expect, test } from 'vitest';
 import type { Outgoing } from '../../shared/types.ts';
 import { rig, until, type Rig } from '../../test/help/server.ts';
-import { readMail } from '../content/index.ts';
+import { readMail } from '../content/read.ts';
 import { fakeSmtp, type FakeSmtp } from '../providers/imap/test/fake-smtp.ts';
 import { otherClient } from '../providers/imap/test/other.ts';
 import { HOST, mailServers, realServers, testNet, type Mail } from '../providers/imap/test/rig.ts';

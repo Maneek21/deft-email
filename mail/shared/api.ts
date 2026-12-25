@@ -36,23 +36,27 @@ export const Me = z.object({
   event: z.number().int(),
 });
 
+/** A mail server: its name, its port, and how the line is made safe. */
+export const Door = z.object({ host: z.string(), port: z.number().int(), tls: z.enum(['tls', 'starttls']) });
 /** How a mailbox is connected. Secrets go in and never come out. */
 export const Connect = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('password'), email: z.string().max(320), password: z.string().max(500), name: z.string().max(200).optional(),
     /** Left out for the providers we know: found from the address. */
-    servers: z.object({ imap: z.object({ host: z.string(), port: z.number().int(), tls: z.enum(['tls', 'starttls']) }), smtp: z.object({ host: z.string(), port: z.number().int(), tls: z.enum(['tls', 'starttls']) }), user: z.string().optional() }).optional() }),
+    servers: z.object({ imap: Door, smtp: Door, user: z.string().optional() }).optional() }),
   /** `browser`: a secret this browser made and keeps. `connectFinish` takes the answer only with the same one. */
   z.object({ kind: z.literal('google'), browser: z.string().min(20).max(200) }), z.object({ kind: z.literal('microsoft'), browser: z.string().min(20).max(200) }),
 ]);
 /** What the setup screen shows once an address is typed: whose mail it is, how to sign in, and the steps to get an app password. */
 export const Guess = z.object({
   provider: z.string(), way: z.enum(['google', 'microsoft', 'password', 'servers']), alsoPassword: z.boolean(),
-  steps: z.array(z.object({ text: z.string(), url: z.string().nullable() })), servers: z.object({ imap: z.string(), smtp: z.string() }).nullable(),
+  steps: z.array(z.object({ text: z.string(), url: z.string().nullable() })), /** Found from the address. With `servers` they are a proposal: the page fills them in and the person looks at them. */ servers: z.object({ imap: Door, smtp: Door }).nullable(),
 });
 
 const Page = z.object({ threads: z.array(ThreadRow), cursor: Cursor.nullable(), total: z.number().int(), groups: z.record(Group, z.object({ count: z.number().int(), unread: z.number().int() })).nullable() });
 const Done = z.object({ id: z.uuid(), threads: z.array(z.object({ id: Id, ok: z.boolean(), text: z.string().nullable() })), rows: z.array(ThreadRow), undoUntil: Time.nullable() });
 const Hit = z.object({ thread: ThreadRow, message: Id, /** The found words are between \u0001 and \u0002. */ text: z.string() });
+/** A mail to more people than this is asked about once. */
+export const MANY_PEOPLE = 50;
 export const Agent = z.object({ id: Id, name: z.string(), mailboxes: z.array(Id), may: z.array(z.enum(['read', 'file', 'draft'])), madeAt: Time, usedAt: Time.nullable() });
 
 export const api = {
@@ -93,6 +97,8 @@ export const api = {
 
   /** From now on mail from this address goes to the bin in this mailbox. */
   block: route({ method: 'POST', path: '/api/mailboxes/:id/blocked', by: 'threads', in: z.object({ email: z.string().max(320), on: z.boolean() }), out: z.object({ blocked: z.array(z.string()) }) }),
+  /** Who is blocked in this mailbox, the newest first. */
+  blocked: route({ method: 'GET', path: '/api/mailboxes/:id/blocked', by: 'threads', out: z.object({ blocked: z.array(z.string()) }) }),
 
   search: route({ method: 'GET', path: '/api/search', by: 'search', agent: 'read', in: z.object({ q: z.string().max(1000), mailbox: Id.optional(), cursor: Cursor.optional() }), out: z.object({ hits: z.array(Hit), cursor: Cursor.nullable(), more: z.enum(['no', 'asking-provider']) }) }),
   people: route({ method: 'GET', path: '/api/people', by: 'search', in: z.object({ q: z.string().max(200) }), out: z.object({ people: z.array(Address.extend({ team: z.boolean(), count: z.number().int() })) }) }),
@@ -107,9 +113,10 @@ export const api = {
    * Pressed offline (`pressedAt`): it ends as `on-hold`, with the reason, when more than an hour has passed or the thread has mail newer than `seen`.
    * When a save of the same draft answered with `also`, the page does not send by itself: the person chooses first.
    */
-  send: route({ method: 'POST', path: '/api/drafts/:id/send', by: 'send', in: z.object({ revision: z.number().int(), key: z.uuid(), at: Time.optional(), /** When the person pressed Send, if that was offline. */ pressedAt: Time.optional(), /** The version of the thread the person was looking at. */ seen: z.number().int().optional(), /** The person read `mayHaveGone` and sends it all the same. */ sureItDidNotGo: z.boolean().optional(), /** The person's time zone, `Europe/Berlin`: for the line over the quoted mail, "On 3 March 2026 at 10:15". */ zone: z.string().max(100).optional() }), out: Outgoing }),
+  send: route({ method: 'POST', path: '/api/drafts/:id/send', by: 'send', in: z.object({ revision: z.number().int(), key: z.uuid(), at: Time.optional(), /** When the person pressed Send, if that was offline. */ pressedAt: Time.optional(), /** The version of the thread the person was looking at. */ seen: z.number().int().optional(), /** The person read `mayHaveGone` and sends it all the same. */ sureItDidNotGo: z.boolean().optional(), /** The person's time zone, `Europe/Berlin`: for the line over the quoted mail, "On 3 March 2026 at 10:15". */ zone: z.string().max(100).optional(), /** To more than `MANY_PEOPLE`: the number of people the person has seen and said yes to. Without it, or with another number, the answer is `many-people` and names the right one. */ people: z.number().int().optional() }), out: Outgoing }),
   outgoing: route({ method: 'GET', path: '/api/outgoing', by: 'send', out: z.object({ outgoing: z.array(Outgoing) }) }),
-  takeBack: route({ method: 'POST', path: '/api/outgoing/:id/take-back', by: 'send', out: Draft }),
+  /** `draft` is null for an answer to an invitation and for a mail to a list: nobody wrote those. The same with `settle`. */
+  takeBack: route({ method: 'POST', path: '/api/outgoing/:id/take-back', by: 'send', out: z.object({ draft: Draft.nullable() }) }),
   /**
    * For `unsure`, `partly` and `on-hold`: the person looked and says what is true, or wants more done.
    * `send-again` makes a new operation for the people whose answer was a clear `refused`, and for nobody else.
@@ -117,7 +124,7 @@ export const api = {
    * `release` is only for `late` and `newer-mail`, which certainly never started. It is refused for `restored`, whatever the backup says
    * and even when Sent is empty: there the person says it went, or takes it back as a draft that warns.
    */
-  settle: route({ method: 'POST', path: '/api/outgoing/:id/settle', by: 'send', in: z.object({ key: z.uuid(), say: z.enum(['it-went', 'send-again', 'back-to-draft', 'release']) }), out: z.union([z.object({ outgoing: Outgoing }), z.object({ draft: Draft })]) }),
+  settle: route({ method: 'POST', path: '/api/outgoing/:id/settle', by: 'send', in: z.object({ key: z.uuid(), say: z.enum(['it-went', 'send-again', 'back-to-draft', 'release']) }), out: z.union([z.object({ outgoing: Outgoing }), z.object({ draft: Draft.nullable() })]) }),
 
   /** A file for one draft: raw bytes, its name in `X-File-Name`. */
   addFile: route({ method: 'POST', path: '/api/drafts/:id/files', by: 'send', out: Attachment }),

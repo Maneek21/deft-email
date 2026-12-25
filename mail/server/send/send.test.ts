@@ -49,7 +49,7 @@ describe.each(['folders', 'labels'] as const)('a mailbox with %s', (style) => {
   test('taken back in time: nothing goes, the draft is back as it was, and can go later', async () => {
     const it = await begin(style), draft = await it.draft(), first = (await it.send(draft)).body;
     const back = await it.maya.ask('takeBack', { params: { id: first.id } });
-    expect(back.body).toMatchObject({ id: draft.id, html: draft.html, thread: it.thread, mayHaveGone: null });
+    expect(back.body.draft).toMatchObject({ id: draft.id, html: draft.html, thread: it.thread, mayHaveGone: null });
     // The answer was lost and the page asks once more.
     expect((await it.maya.ask('takeBack', { params: { id: first.id } })).body).toEqual(back.body);
     expect(await it.out(first.id)).toBeUndefined();
@@ -57,7 +57,7 @@ describe.each(['folders', 'labels'] as const)('a mailbox with %s', (style) => {
     await new Promise((done) => setTimeout(done, 80));
     expect(it.box.went).toEqual([]);
     expect((await it.show()).messages.length).toBe(1);
-    const second = (await it.send(back.body)).body;
+    const second = (await it.send(back.body.draft)).body;
     expect(second.id).not.toBe(first.id);
     it.go();
     await state(it, second.id, 'accepted');
@@ -246,6 +246,6 @@ test('pressed offline: too late, or after newer mail, it waits for a word of the
   expect(it.box.went).toEqual([]);
   expect((await it.maya.ask('settle', { params: { id: newer.id }, in: { key: crypto.randomUUID(), say: 'release' } })).body.outgoing.state).toBe('queued');
   await state(it, newer.id, 'accepted');
-  expect((await it.maya.ask('takeBack', { params: { id: late.id } })).body.mayHaveGone).toBeNull();
+  expect((await it.maya.ask('takeBack', { params: { id: late.id } })).body.draft.mayHaveGone).toBeNull();
   expect(it.box.went.length).toBe(1);
 });

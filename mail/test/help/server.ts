@@ -94,9 +94,9 @@ export async function rig(options: Options & { path?: string; deft?: FakeDeft; c
       return { box, id: running.deps.store.addMailbox({ person: person.id, kind: 'fake', name: person.name, email, signIn: { box: email } }) };
     },
     /** Begins the sync of a mailbox and waits until all of its mail is here. */
-    async live(mailbox: string) {
+    async live(mailbox: string, ms = 10_000) {
       running.deps.inside.emit('mailbox', mailbox);
-      await until(() => { const { health } = running.deps.store.mailbox(mailbox)!; if (health.state === 'signed-out' || health.state === 'trouble') throw new Error(health.text); return health.state === 'live' && running.deps.store.mail(mailbox).state('fill') !== null; }, 'the mailbox did not fill');
+      await until(() => { const { health } = running.deps.store.mailbox(mailbox)!; if (health.state === 'signed-out' || health.state === 'trouble') throw new Error(health.text); return health.state === 'live' && running.deps.store.mail(mailbox).state('fill') !== null; }, 'the mailbox did not fill', ms);
     },
     share(mailbox: string, deftPerson: string, may: 'read' | 'reply' | 'manage') {
       const { store } = running.deps;

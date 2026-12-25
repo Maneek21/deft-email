@@ -2,7 +2,7 @@
  * Who may do what with which mail. Everything that takes the id of a mailbox, thread, message, label, draft, outgoing mail, action or agent asks here.
  * An id that is somebody else's gets the same answer as an id that does not exist. An owner or admin of the workspace has no right of their own to anybody's mail.
  */
-import type { Api } from '../../shared/api.ts';
+import { api, type Api } from '../../shared/api.ts';
 import { notAllowed, notFound, Refusal, type Asked } from '../http.ts';
 import { mailboxOf } from '../store/names.ts';
 import type { Store } from '../store/index.ts';
@@ -76,6 +76,7 @@ export const guards: { [K in keyof Api]: 'open' | Check<K> } = {
   },
   undo: ({ params }, access, who) => access.must(who, 'reply', { action: params.id }),
   block: ({ params }, access, who) => access.must(who, 'manage', { mailbox: params.id }),
+  blocked: ({ params }, access, who) => access.must(who, 'manage', { mailbox: params.id }),
 
   search: (asked, access, who) => { if (asked.in.mailbox) access.must(who, 'read', { mailbox: asked.in.mailbox }); },
   people: nothing,
@@ -142,6 +143,8 @@ function named(will: Names, was: Names | null, access: Access, who: Who): void {
   if ([will.thread, will.answers].some((one) => one && mailboxOf(one) !== will.mailbox)) throw new Refusal(400, 'not-understood', 'This answer belongs to another mailbox.', 'Open the mail and answer it there.');
 }
 
+/** Where a request can name a thread. */
+type Named = { params: Record<string, string>; in: { thread?: string | null; ids?: string[]; threads?: { id: string }[] } | undefined };
 export function createAccess(store: Store): Access {
   const { db } = store;
   const mailboxRow = db.prepare<[string], { workspace: string; deft: string; person: string; shared: number }>(
@@ -167,6 +170,15 @@ export function createAccess(store: Store): Access {
     // An agent: its own list of mailboxes, never more than its person, and it never manages anything.
     if (right === 'manage' || !agentMailbox.get(who.agent, id)) return false;
     return right === 'read' ? who.may.includes('read') : who.may.includes('file') || who.may.includes('draft');
+  };
+
+  /** Two threads can turn out to be one while a page is open. What it still says about the one that is gone is meant for the one that stayed. */
+  const follow = (name: keyof Api, { params, in: given }: Named, who: Who): void => {
+    const now = (thread: string) => { const box = mailboxOf(thread); return mailbox(who, 'read', box) || mailbox(who, 'reply', box) ? store.mail(box).nowThread(thread) : thread; };
+    if (api[name].path.startsWith('/api/threads/:id')) params.id = now(params.id!);
+    if (typeof given?.thread === 'string') given.thread = now(given.thread);
+    if (given?.ids) given.ids = [...new Set(given.ids.map(now))];
+    if (given?.threads) given.threads = given.threads.map((one) => ({ ...one, id: now(one.id) }));
   };
 
   const access: Access = {
@@ -211,6 +223,7 @@ export function createAccess(store: Store): Access {
       const check = guards[name];
       if (check === 'open') return;
       if (!asked.who) throw notFound();
+      follow(name, asked as Named, asked.who);
       (check as (asked: unknown, access: Access, who: Who) => void)(asked, access, asked.who);
     },
   };

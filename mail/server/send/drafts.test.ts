@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { until } from '../../test/help/server.ts';
 import { filesIn, folder } from '../../test/help/store.ts';
-import { readMail } from '../content/index.ts';
+import { readMail } from '../content/read.ts';
 import { filesFolder } from '../store/files.ts';
 import { restore } from '../store/restore.ts';
 import { askToSend } from './index.ts';
@@ -195,7 +195,7 @@ describe('an agent', () => {
     expect([now.edited, now.html, now.askedToSend.by]).toEqual([true, '<p>Better.</p>', 'Helper']);
     // Only the person sends it. Then the question is answered.
     const out = (await it.send(now)).body;
-    expect((await it.takeBack(out.id)).body.askedToSend).toBeNull();
+    expect((await it.takeBack(out.id)).body.draft.askedToSend).toBeNull();
   });
 });
 const quietly = () => new Promise((done) => setTimeout(done, 80));

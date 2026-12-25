@@ -66,6 +66,9 @@ export const mail = new Mail({
 /** One value out of the mail, under the same rule. */
 export const useMail = <T>(select: (m: Mail) => T): T => useSyncExternalStore(mail.subscribe, () => select(mail));
 
+/** Whether the person may answer and sort in the mailbox of this thread, and not only read. What the server would refuse is not offered. */
+export const maySort = (id: string | null | undefined, m: Mail = mail) => { const row = id ? m.book.row(id) : undefined; return !row || m.mailbox(row.mailbox)?.may !== 'read'; };
+
 let toastId = 1;
 const clocks = new Map<number, ReturnType<typeof setTimeout>>();
 export function toast(text: string, more: Omit<Toast, 'id' | 'text'> & { ms?: number } = {}): number {
@@ -85,3 +88,5 @@ export const holdToasts = (on: boolean) => { for (const { id } of state.toasts) 
 export const idle = (run: () => void) => { if ('requestIdleCallback' in window) window.requestIdleCallback(run, { timeout: 400 }); else setTimeout(run, 150); };
 export const isPhone = () => matchMedia('(max-width: 720px)').matches;
 export const framed = window.parent !== window;
+/** The first name of a thread that got another one while it was open. What stands on the screen, and what is being written in it, stays as it is. */
+export const calledBefore = new Map<string, string>();

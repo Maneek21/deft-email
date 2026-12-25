@@ -10,7 +10,7 @@ export type Pressed =
   /** Takes back an action that the server already has. `back` is how the rows were. */
   | { is: 'undo'; id: string; back: Record<string, Before> }
   | { is: 'ask'; ask: LaterAsk; thread: string | null }
-  | { is: 'send'; draft: string; key: string; goAt: number | null; sure: boolean; seen: number | null };
+  | { is: 'send'; draft: string; key: string; goAt: number | null; sure: boolean; seen: number | null; /** To many people: the number the person said yes to. */ people?: number };
 export type Waiting = {
   /** The order, also over two pages of the same person. */
   n: number;

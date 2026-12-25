@@ -59,8 +59,8 @@ const sender: Part = {
   },
 };
 type Row = Record<string, never> & { id: string; person: string; mailbox: string; draft: string; state: string; may_have_gone: string | null };
-const draft = (row: Row, mode: DraftBody['mode']) => ({ id: row.id, mode, mailbox: row.mailbox, from: 'maya@studio.example', thread: null, answers: null, to: [], cc: [], bcc: [], subject: '', html: '', files: [], signature: true, revision: 1, savedAt: 1, startedAt: 1, writtenBy: null, edited: false, mayHaveGone: row.may_have_gone, askedToSend: null });
-const outgoing = (row: Row) => ({ id: row.id, draft: row.draft, thread: null, mailbox: row.mailbox, state: row.state as never, hold: row.hold ?? null, kind: 'mail' as const, to: [], subject: '', goesAt: Number(row.goes_at), startedAt: null, settledAt: null, people: [], copy: 'waiting' as const, text: row.text ?? null, fix: row.fix ?? null });
+const draft = (row: Row, mode: DraftBody['mode']) => ({ id: row.id, mode, mailbox: row.mailbox, from: 'maya@studio.example', thread: null, answers: null, to: [], cc: [], bcc: [], subject: '', html: '', files: [], signature: true, quote: true, revision: 1, savedAt: 1, startedAt: 1, writtenBy: null, edited: false, mayHaveGone: row.may_have_gone, askedToSend: null, versionOf: null });
+const outgoing = (row: Row) => ({ id: row.id, draft: row.draft, thread: null, mailbox: row.mailbox, state: row.state as never, hold: row.hold ?? null, kind: 'mail' as const, to: [], subject: '', goesAt: Number(row.goes_at), startedAt: null, settledAt: null, people: [], copy: 'waiting' as const, text: row.text ?? null, fix: row.fix ?? null, closed: false, words: null });
 
 const begin = async () => { one = await rig({ path: place.path, deft, config: { backups }, parts: { send: sender } }); return one; };
 const newest = () => join(backups, readdirSync(backups).filter((name) => timeOf(name) !== null).sort().at(-1)!);

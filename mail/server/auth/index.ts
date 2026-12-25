@@ -6,11 +6,10 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { api, type Api, type Me } from '../../shared/api.ts';
 import type { z } from 'zod';
-import { CannotStart, onThisMachine, type Config } from '../config.ts';
+import { CannotStart, onThisMachine } from '../config.ts';
 import { notAllowed, Refusal, signIn, type Deps, type Routes } from '../http.ts';
 import { newId, secret, sha256 } from '../store/cipher.ts';
-import type { Store } from '../store/index.ts';
-import type { Access, AgentRight, Person, Thing, Who } from './access.ts';
+import type { AgentRight, Person, Thing, Who } from './access.ts';
 import { createDeft, DeftAway, DeftSaysNo, notAMember, notFoundThere, SCOPES, TOOLS, WrongAddress, type GrantKind, type Tokens, type Tool } from './deft.ts';
 import { KEPT, tidying } from './tidy.ts';
 

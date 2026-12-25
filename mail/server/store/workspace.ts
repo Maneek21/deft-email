@@ -243,4 +243,17 @@ ALTER TABLE outgoing ADD COLUMN mail TEXT REFERENCES files;
 -- Where in it the bytes begin that go over the line. Before them stands the line with the Bcc people, for our own Sent only.
 ALTER TABLE outgoing ADD COLUMN wire_at INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX outgoing_mail ON outgoing (mail) WHERE mail IS NOT NULL;
+`, `
+-- Why the server that sends refuses the sign-in, while the one for reading takes it. The largest finished mail the provider takes, as far as it is known.
+ALTER TABLE mailboxes ADD COLUMN cannot_send TEXT;
+ALTER TABLE mailboxes ADD COLUMN largest INTEGER;
+-- Two threads turned out to be one. A page that still names the old one is led to the one that stayed.
+CREATE TABLE joined_threads (old TEXT PRIMARY KEY, now TEXT NOT NULL, mailbox TEXT NOT NULL REFERENCES mailboxes ON DELETE CASCADE) WITHOUT ROWID, STRICT;
+CREATE INDEX joined_threads_now ON joined_threads (now);
+-- The place of the provider's copy stands in \`draft_copies\`.
+ALTER TABLE drafts DROP COLUMN remote;
+-- The draft that this one is the other version of.
+ALTER TABLE drafts ADD COLUMN version_of TEXT;
+-- The words of a mail that stands in no thread yet, so that it can be read before it goes.
+ALTER TABLE outgoing ADD COLUMN words TEXT;
 `];

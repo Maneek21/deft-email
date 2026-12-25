@@ -20,7 +20,7 @@ const whose = () => mail.me?.person.id ?? '';
 const once = (hits: Hit[]) => { const seen = new Set<string>(); return hits.filter((one) => !seen.has(one.thread.id) && seen.add(one.thread.id)); };
 
 export function useSearch(typed: string, box: string | null): { found: Found | null; busy: boolean; next: () => void; again: () => void } {
-  const text = typed.trim(), up = useMail((m) => m.line.up), same = (one: Found | undefined) => one?.text === text && one.box === box && !one.here;
+  const text = typed.trim(), up = useMail((m) => m.line.up), over = useMail((m) => m.searched), hurry = useRef<(() => void) | null>(null), same = (one: Found | undefined) => one?.text === text && one.box === box && !one.here;
   const [found, setFound] = useState<Found | null>(() => (last?.who === whose() && same(last.found) ? last.found : null)), [busy, setBusy] = useState(false), [turn, setTurn] = useState(0), reading = useRef(false);
   const tell = (one: Found) => { last = { who: whose(), found: one }; mail.book.tell(one.hits.map((hit) => hit.thread)); mail.changed(); setFound(one); };
   useEffect(() => {
@@ -40,7 +40,8 @@ export function useSearch(typed: string, box: string | null): { found: Found | n
         // Pages that were read on stay. What the provider found comes in at the top of its day.
         setBusy(false);
         tell({ text, box, hits: once(answer.hits), cursor: answer.cursor, more: !asking ? 'no' : wait ? 'asking' : 'slow', here: false, problem: null });
-        if (asking && wait) timer = setTimeout(() => void ask(n + 1), wait);
+        // The server says when the search at the provider is over. The clock is for a page that did not hear it.
+        if (asking && wait) { timer = setTimeout(() => void ask(n + 1), wait); hurry.current = () => { hurry.current = null; clearTimeout(timer); void ask(n + 1); }; }
       } catch (error) {
         if (stop.signal.aborted) return;
         if (!(error instanceof Trouble)) throw error;
@@ -52,8 +53,9 @@ export function useSearch(typed: string, box: string | null): { found: Found | n
     const known = last?.who === who && same(last.found) && !turn ? last.found : null;
     setBusy(!known);
     timer = setTimeout(() => void ask(0), known ? 0 : PAUSE);
-    return () => { stop.abort(); clearTimeout(timer); };
+    return () => { stop.abort(); clearTimeout(timer); hurry.current = null; };
   }, [text, box, up, turn]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { hurry.current?.(); }, [over]);
 
   const next = () => {
     const { cursor } = found ?? {};
