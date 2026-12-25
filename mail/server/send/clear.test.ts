@@ -124,11 +124,10 @@ describe('a mail on its way', () => {
   test('of a mailbox that is asked to wait: every mail waits as long as was said, also one that is pressed meanwhile', async () => {
     it = await start();
     const first = (await it.send(await it.draft())).body;
-    it.box.behaviour.slowDown.push(5 * 60_000);
     // Only the one that sends is asked to wait.
     const provider = it.one.deps.providers.of(it.mailbox), real = provider.send.bind(provider);
     let knocks = 0;
-    provider.send = async (mail, signal) => { knocks++; return real(mail, signal); };
+    provider.send = async (mail, signal) => { if (!knocks++) it.box.behaviour.slowDown.push(5 * 60_000); return real(mail, signal); };
     it.one.clock.ahead += 11_000;
     it.one.deps.inside.emit('outgoing', it.mailbox);
     await until(() => it.row(first.id).state === 'queued');
