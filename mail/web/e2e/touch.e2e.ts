@@ -100,6 +100,19 @@ test('back puts a new message away and keeps it, and an answer before its thread
   await expect(editor(page)).toContainText('One word.');
 });
 
+test('an address that comes while the page takes a step off the history opens its thread', async ({ page }) => {
+  await open(page);
+  await openRow(page, 'ravi');
+  await steps(page, 1);
+  // After a new load nothing is open, and the page goes back that step by itself.
+  await page.addInitScript(() => { const { go } = History.prototype; History.prototype.go = function (n) { History.prototype.go = go; go.call(this, n); location.hash = '#/t/proof'; }; });
+  await page.reload();
+  await expect(page.locator('.thread')).toHaveAttribute('aria-label', /proof for sign-off/);
+  await steps(page, 1);
+  await page.goBack();
+  await expect(list(page)).toBeVisible();
+});
+
 test('in a tab that was copied, with steps behind it that are not there, back works all the same', async ({ page }) => {
   await open(page);
   await page.evaluate(() => history.replaceState({ step: 9 }, ''));

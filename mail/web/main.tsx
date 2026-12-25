@@ -25,14 +25,18 @@ document.addEventListener('visibilitychange', () => mail.seen(document.visibilit
 setInterval(() => mail.checkAge(), 3_600_000);
 
 /** `/t/<id>` and `#/t/<id>` open one thread: a link from a task, or from Deft. Any other address means nothing, and there the inbox is. */
-const openNamed = () => {
-  if (mail.phase !== 'in') return;
-  const id = threadIn(location), url = new URL(location.href), lost = Boolean(location.hash) && id === null;
-  url.hash = ''; if (!/\.html$/.test(url.pathname)) url.pathname = '/'; url.searchParams.delete('press');
+let early: string | null = null;
+const openNamed = (at: Pick<URL, 'pathname' | 'hash'> = location) => {
+  const now = threadIn(at);
+  // It came before the mail did. The history of the browser may move on until then.
+  if (mail.phase !== 'in') { early = now ?? early; return; }
+  const id = now ?? early, url = new URL(location.href), lost = Boolean(at.hash) && id === null;
+  early = null; url.hash = ''; if (!/\.html$/.test(url.pathname)) url.pathname = '/'; url.searchParams.delete('press');
   if (url.href !== location.href) history.replaceState(history.state, '', url);
   if (id !== null) { into.named = id; show(id, true); } else if (lost) goTo('inbox');
 };
-addEventListener('hashchange', openNamed);
+// What the event says: by now the browser can stand somewhere else again.
+addEventListener('hashchange', (event) => openNamed(new URL(event.newURL)));
 // Back from Deft: to the place that was left, with what Deft had to say.
 const returned = new URLSearchParams(location.search).get('state');
 let problem: { text: string; fix: string | null } | null = null;
