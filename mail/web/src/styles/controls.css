@@ -95,6 +95,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .empty-icon { display: inline-flex; flex: none; width: 40px; height: 40px; align-items: center; justify-content: center; border-radius: var(--radius-md); background: var(--surface-container-high); color: var(--on-surface-variant); }
 .skeletons { flex: 1; min-height: 0; padding-top: 38px; overflow: hidden; } .skeletons > div { display: grid; align-content: center; gap: 9px; height: 80px; padding: 0 20px 0 32px; }
 .skeletons[data-flat] { padding-top: 0; } .skeletons[data-flat] > div { height: 60px; }
-.skeleton { height: 11px; border-radius: 6px; background: var(--surface-container-high); animation: breathe 1.6s ease-in-out infinite; } @keyframes breathe { 50% { opacity: .5; } }
+/* What is here at once shows no sign of waiting. */
+.skeleton { height: 11px; border-radius: 6px; background: var(--surface-container-high); animation: breathe 1.6s ease-in-out .2s infinite, fade .12s .2s backwards; } @keyframes breathe { 50% { opacity: .5; } }
 .text-link { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition: none !important; } }

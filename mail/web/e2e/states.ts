@@ -41,7 +41,7 @@ export const STATES: State[] = [
   { name: '12-leave-list', go: thread('gutter', async (page) => { await page.getByRole('button', { name: 'Unsubscribe' }).click(); }) },
   { name: '13-file', go: thread('home', async (page) => { await page.locator('.folded button').last().click(); await page.getByRole('button', { name: /homepage-round-3/ }).click(); await expect(page.locator('.files-stage img')).toBeVisible(); }) },
   { name: '14-not-sent', go: thread('labels') },
-  { name: '15-chosen', go: async (page) => { if (isPhone(page)) { await row(page, 'po').locator('[data-main]').click({ delay: 600 }); await row(page, 'lead').locator('[data-main]').click(); } else await press('j', 'x', 'Shift+J', 'Shift+J')(page); } },
+  { name: '15-chosen', go: async (page) => { if (isPhone(page)) { await row(page, 'po').locator('[data-main]').click({ delay: 600 }); await row(page, 'lead').locator('[data-main]').click(); } else await press('j', 'x', 'Shift+J', 'Shift+J')(page); await expect(page.locator('.chosen-bar p')).toBeVisible(); } },
   { name: '16-row-hover', on: 'desk', go: async (page) => { await row(page, 'lead').hover(); } },
   { name: '17-snooze', go: thread('proof', async (page) => { await page.getByRole('button', { name: 'Snooze' }).last().click(); }) },
   { name: '18-move', on: 'desk', go: thread('proof', press('v')) },

@@ -31,15 +31,15 @@ export function Rail() {
   // What came out of this thread first, whatever became of it. Then what is open with the same person.
   const both = (kind: DeftLink['kind'], known: DeftLink[] = []) => { const mine = made.filter((one) => one.kind === kind), ids = new Set(mine.map((one) => one.id)); return [...mine, ...known.filter((one) => !ids.has(one.id) && !one.gone && !isDone(one))].slice(0, 6); };
   const tasks = both('task', panel?.tasks), newTasks = useWaiting(id, 'makeTask'), newPages = useWaiting(id, 'makePage'), newFiles = useWaiting(id, 'keepFile'), newEvents = useWaiting(id, 'makeEvent');
-  // Without the server's answer the mail itself says who it is from.
-  const them = panel?.address ?? (unknown ? row?.people.findLast((one) => !one.me) : undefined);
+  // Until the server has answered the mail itself says who it is from: somebody from outside first, as there.
+  const them = panel?.address ?? row?.people.findLast((one) => !one.me && !one.team) ?? row?.people.findLast((one) => !one.me);
   // Until it is known what there is, nothing stands below the person: the notes would jump down when the rest comes. Whoever goes there with a key sees them.
   const waits = !panel && !unknown && up;
   return <div className="rail-inside" data-waits={waits || undefined}>
     <section aria-label="Contact">{them ? <>
       <div className="rail-person"><Avatar who={them} size={40} /><div className="grow"><h3 className="ellipsis" title={nameOf(them)}>{nameOf(them)}</h3>{them.name && <p className="quiet ellipsis" title={them.email}>{them.email}</p>}</div></div>
-      {panel && <p className="rail-about">{!panel.teamKnown ? '' : panel.team ? 'In your team. ' : 'Not in your team. '}{panel.count === 0 ? 'Has not written to you yet.' : `${many(panel.count, 'message')} from them${panel.firstAt ? `${panel.count === 1 ? ', in' : ', the first in'} ${monthName(panel.firstAt)}` : ''}.`}</p>}
-    </> : up ? <div aria-hidden="true"><div className="rail-person"><span className="skeleton face-wait" /><div className="grow rail-wait"><span className="skeleton" style={{ width: '55%' }} /><span className="skeleton" style={{ width: '85%' }} /></div></div><div className="rail-about rail-wait"><span className="skeleton" /><span className="skeleton" style={{ width: '50%' }} /></div></div> : <p className="quiet">Details show when you are back online.</p>}</section>
+      {panel && <p className="rail-about">{!panel.teamKnown ? '' : panel.team ? 'In your team. ' : 'Not in your team. '}{panel.count === 0 ? 'Has not written to you yet.' : `${many(panel.count, 'message')} from them${panel.firstAt ? `${panel.count === 1 ? ', in' : ', the first in'} ${monthName(panel.firstAt)}` : ''}.`}</p>}</> : up && <div className="rail-person" aria-hidden="true"><span className="skeleton face-wait" /><div className="grow rail-wait"><span className="skeleton" style={{ width: '55%' }} /><span className="skeleton" style={{ width: '85%' }} /></div></div>}
+      {!panel && !unknown && (up ? <div className="rail-about rail-wait" aria-hidden="true"><span className="skeleton" /><span className="skeleton" style={{ width: '50%' }} /></div> : <p className="rail-about quiet">Details show when you are back online.</p>)}</section>
     <div className="rail-rest"><section aria-label="Tasks">
       <div className="rail-title"><h3>Tasks</h3><IconButton icon={Plus} size={14} label="Make a task" keys="T" onClick={() => set({ overlay: { kind: 'task', id } })} /></div>
       {tasks.length + newTasks.length ? <ul>{newTasks.map((name, i) => <Waits key={`waits-${i}`} name={name} icon={<Circle size={14} aria-hidden="true" />} />)}{tasks.map((one) => {

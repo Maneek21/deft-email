@@ -13,7 +13,7 @@
 .tooltip kbd { background: transparent; border-color: color-mix(in srgb, currentColor 35%, transparent); color: inherit; height: 16px; min-width: 16px; padding: 0 4px; }
 .menu-item > .label-mark { color: var(--on-surface-variant); } .menu-item[role="menuitemcheckbox"][aria-checked="true"]::after { content: "✓"; color: var(--primary); font-weight: 700; }
 @media (max-width: 720px) {
-  .menu { position: static; width: 100%; max-width: none; max-height: 100%; padding: 8px 8px calc(12px + env(safe-area-inset-bottom)); border-radius: 20px 20px 0 0; border-width: 1px 0 0; animation: up var(--motion-slow) var(--ease-enter); } .menu-title { padding: 8px 12px; font-size: 16px; font-weight: 600; } .menu-item { position: relative; min-height: 48px; font-size: 15px; gap: 13px; } .menu-item > svg { width: 20px; height: 20px; } .menu-note { font-size: 13px; }
+  .menu { position: static; width: 100%; max-width: none; max-height: 100%; padding: 8px 8px calc(12px + env(safe-area-inset-bottom)); border-radius: 20px 20px 0 0; border-width: 1px 0 0; animation: up var(--motion-base) var(--ease-enter); } .menu-title { padding: 8px 12px; font-size: 16px; font-weight: 600; } .menu-item { position: relative; min-height: 48px; font-size: 15px; gap: 13px; } .menu-item > svg { width: 20px; height: 20px; } .menu-note { font-size: 13px; }
 }
 select.input { appearance: none; padding-right: 26px !important; background-image: var(--select-arrow); background-repeat: no-repeat; background-position: right 9px center; background-size: 12px; text-overflow: ellipsis; }
 .split { display: inline-flex; flex: none; gap: 1px; }

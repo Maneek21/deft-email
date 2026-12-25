@@ -44,7 +44,7 @@ const Row = memo(function Row({ row, found, marks, top, height, current, chosen,
   };
   const snippet = gist(row.snippet);
   return (
-    <div role="listitem" aria-setsize={count} aria-posinset={index} className="row" data-row={id} data-current={current} data-chosen={chosen} data-choosing={choosing || undefined} data-unread={row.unread} data-tall={tall || undefined} style={{ transform: `translateY(${top}px)`, height }}>
+    <div role="listitem" aria-setsize={count} aria-posinset={index} className="row" data-at={id} data-row={id} data-current={current} data-chosen={chosen} data-choosing={choosing || undefined} data-unread={row.unread} data-tall={tall || undefined} style={{ transform: `translateY(${top}px)`, height }}>
       {phone && <div className="row-under" aria-hidden="true"><span><Archive size={18} strokeWidth={1.5} /> {toInbox([id]) ? 'To the inbox' : 'Archive'}</span><span>Snooze <Clock size={18} strokeWidth={1.5} /></span></div>}
       <div className="row-slide" ref={swipe.ref} {...swipe.on}>
         <button type="button" data-main className="row-main" tabIndex={tab ? 0 : -1} aria-current={current || undefined} onClick={press}>
@@ -104,7 +104,7 @@ function Head({ group, count, unread, top, height, float }: { group: Group; coun
   const toggle = () => set((s) => ({ collapsed: { ...s.collapsed, [group]: !s.collapsed[group] } }));
   const inside = <button type="button" className="group-head" onClick={toggle} aria-expanded={!shut} tabIndex={float ? -1 : 0}>{shut ? <ChevronRight size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}<span>{name}</span><span className="group-count">{count.toLocaleString('en-US')}{unread > 0 && <span className="sr-only">, {unread} unread</span>}</span></button>;
   if (float) return inside;
-  return <div role="listitem" className="group" style={{ transform: `translateY(${top}px)`, height }}><h2>{inside}</h2></div>;
+  return <div role="listitem" className="group" data-at={`head-${group}`} style={{ transform: `translateY(${top}px)`, height }}><h2>{inside}</h2></div>;
 }
 
 /** Someone reads or points at the list right now, so nothing in it may move by itself. */
@@ -126,7 +126,7 @@ export function Rows({ items, flat, marks }: { items: Item[]; flat: boolean; mar
   const find = useCallback((y: number) => { let low = 0, high = tops.length - 1; while (low < high) { const mid = (low + high + 1) >> 1; if (tops[mid]! <= y) low = mid; else high = mid - 1; } return low; }, [tops]);
   const [range, setRange] = useState({ from: 0, to: 24, first: 0, y: 0 });
   /** The rows in view and where they stand, to hold them there when the list changes around them. */
-  const seen = useRef<{ id: string; y: number }[]>([]), drawn = useRef(items);
+  const seen = useRef<{ id: string; y: number }[]>([]), drawn = useRef(items), was = useRef({ tops, index, scroll: 0 });
   const measure = useCallback(() => {
     const el = scroll.current; if (!el) return;
     const first = find(el.scrollTop), last = find(el.scrollTop + el.clientHeight);
@@ -152,7 +152,10 @@ export function Rows({ items, flat, marks }: { items: Item[]; flat: boolean; mar
           if (move > 0) { const old = new Set(before.map((one) => one.id)), top = index.get(anchor.id)!; let fresh = 0; for (let i = 0; i < top; i++) { const item = items[i]!; if (item.kind === 'thread' && !old.has(item.id) && mail.arrived.has(item.id)) fresh++; } if (fresh) set((s) => ({ above: s.above + fresh })); }
         }
       }
+      // A row that the person sent away closes, and one that comes back opens. What came by itself is just there.
+      if (!filling) close(el, before, items, was.current, { tops, index, scroll: el.scrollTop });
     }
+    was.current = { tops, index, scroll: el.scrollTop };
     measure();
   });
   useEffect(() => { const watch = new ResizeObserver(measure); watch.observe(scroll.current!); return () => watch.disconnect(); }, [measure]);
@@ -180,7 +183,7 @@ export function Rows({ items, flat, marks }: { items: Item[]; flat: boolean; mar
   for (const i of [...heads.filter((one) => one < range.from), ...Array.from({ length: Math.max(0, to - range.from) }, (_, n) => range.from + n), ...heads.filter((one) => one >= to)]) {
     const item = items[i]!, top = tops[i]!, height = heights[i]!;
     if (item.kind === 'head') shown.push(<Head key={item.id} group={item.group} count={item.count} unread={item.unread} top={top} height={height} />);
-    else if (item.kind === 'none') shown.push(<p key={item.id} role="listitem" className="group-none" style={{ transform: `translateY(${top}px)`, height }}>{filling ? 'Nothing here yet.' : GROUPS.find((one) => one.id === item.group)!.none}</p>);
+    else if (item.kind === 'none') shown.push(<p key={item.id} role="listitem" className="group-none" data-at={item.id} style={{ transform: `translateY(${top}px)`, height }}>{filling ? 'Nothing here yet.' : GROUPS.find((one) => one.id === item.group)!.none}</p>);
     else if (item.kind === 'more') shown.push(<More key={item.id} top={top} rows={item.rows} row={size.small} scroll={scroll} />);
     else if (item.kind === 'draft') shown.push(<DraftRow key={item.id} draft={item.draft} top={top} height={height} current={writing === item.id} />);
     else if (item.kind === 'out') shown.push(<OutRow key={item.id} out={item.out} top={top} height={height} current={(current === item.out.thread && current !== null) || writing === item.id} />);
@@ -193,6 +196,18 @@ export function Rows({ items, flat, marks }: { items: Item[]; flat: boolean; mar
       <div ref={scroll} className="rows" onScroll={() => { touch(); measure(); }} onPointerMove={touch} onKeyDown={touch} role="list" aria-label="Threads"><div style={{ height: total + 8 }} role="presentation" />{shown}</div>
     </div>
   );
+}
+type Stand = { tops: Float64Array; index: Map<string, number>; scroll: number };
+/** The rows around a few that left or came back slide to their new place. */
+function close(list: HTMLElement, before: Item[], items: Item[], was: Stand, now: Stand) {
+  const left = before.filter((one) => one.kind !== 'more' && !now.index.has(one.id)), came = items.filter((one) => one.kind !== 'more' && !was.index.has(one.id));
+  if (!(left.length + came.length) || left.length + came.length > 5 || came.some((one) => mail.arrived.has(one.id)) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  for (const el of list.querySelectorAll<HTMLElement>('[data-at]')) {
+    const id = el.dataset.at!, old = was.index.get(id), here = now.index.get(id);
+    if (old === undefined || here === undefined) continue;
+    const from = was.tops[old]! - was.scroll + now.scroll, to = now.tops[here]!;
+    if (Math.abs(from - to) > 0.5 && Math.abs(from - to) < list.clientHeight) el.animate({ transform: [`translateY(${from}px)`, `translateY(${to}px)`] }, { duration: 160, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+  }
 }
 /** Room for what is still on its way. Only the lines in view are drawn. */
 function More({ top, rows, row, scroll }: { top: number; rows: number; row: number; scroll: React.RefObject<HTMLDivElement | null> }) {
