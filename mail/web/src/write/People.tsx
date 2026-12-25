@@ -20,7 +20,7 @@ export function People({ label, value, others, focus, wrong, typed, onChange }: 
   const now = useRef(finish);
   now.current = () => { const letters = field.current?.value ?? ''; if (letters.trim()) { field.current!.value = ''; add(readList(letters)); } };
   useEffect(() => { const all = typed.current, take = () => now.current(); all.add(take); return () => { all.delete(take); }; }, [typed]);
-  const remove = (one: Address) => { onChange(value.filter((x) => x !== one)); setSaid(`${nameOf(one)} taken out.`); field.current?.focus(); };
+  const remove = (one: Address) => { onChange(value.filter((x) => x !== one)); setSaid(`${nameOf(one)} removed.`); field.current?.focus(); };
   const chips = () => [...line.current!.querySelectorAll<HTMLElement>('.to-chip button')];
   const onChip = (event: React.KeyboardEvent, i: number) => {
     const { key } = event;
@@ -40,13 +40,13 @@ export function People({ label, value, others, focus, wrong, typed, onChange }: 
     else if (key === 'Enter' && !event.metaKey && !event.ctrlKey) event.preventDefault();
   };
   const paste = (event: React.ClipboardEvent) => { const list = readList(event.clipboardData.getData('text')); if (list.length > 1 || (list.length === 1 && isAddress(list[0]!.email) && !text)) { event.preventDefault(); add([...(text.trim() ? readList(text) : []), ...list]); } };
-  return <div className="to-row"><label htmlFor={`${id}-field`}>{label}</label><div className="to-chips" ref={line} onClick={(event) => { if (event.target === event.currentTarget) field.current!.focus(); }}>
+  return <div className="to-row"><label htmlFor={`${id}-field`}>{label}{value.length > 9 && <span className="num"> {value.length}</span>}</label><div className="to-chips" ref={line} onClick={(event) => { if (event.target === event.currentTarget) field.current!.focus(); }}>
     {value.map((one, i) => { const bad = !isAddress(one.email); return <span key={one.email} className="chip to-chip" data-bad={bad || undefined} title={one.email}>
       <span className="ellipsis" onClick={bad ? () => { onChange(value.filter((x) => x !== one)); setText(one.email); field.current!.focus(); } : undefined}>{nameOf(one)}{bad && <span className="sr-only">, not an email address</span>}</span>
       <button type="button" tabIndex={-1} aria-label={`Remove ${nameOf(one)}`} onClick={() => remove(one)} onKeyDown={(event) => onChip(event, i)}><X size={12} aria-hidden="true" /></button></span>; })}
     <input ref={field} id={`${id}-field`} type="text" inputMode="email" role="combobox" aria-expanded={shown} aria-controls={`${id}-list`} aria-autocomplete="list" aria-invalid={wrong ? true : undefined} aria-describedby={wrong ? `${id}-wrong` : undefined} aria-activedescendant={shown && offers[at] ? `${id}-${at}` : undefined} autoComplete="off" autoCapitalize="off" spellCheck={false} value={text}
       onChange={(event) => { setText(event.target.value); setAt(0); setOpen(true); }} onBlur={(event) => { setOpen(false); if (!line.current!.contains(event.relatedTarget)) finish(); }} onKeyDown={onKey} onPaste={paste} />
-    {wrong && <p id={`${id}-wrong`} className="to-wrong">{wrong}</p>}
+    {wrong && <p id={`${id}-wrong`} className="to-wrong sr-only">{wrong}</p>}
     <span className="sr-only" role="status">{said}{shown && ` ${many(offers.length, 'person', 'people')} offered.`}</span></div>
     <ul id={`${id}-list`} role="listbox" aria-label="People" className="offers" hidden={!shown}>{shown && offers.map((one, i) => <li key={one.email} id={`${id}-${i}`} role="option" aria-selected={i === at} onPointerDown={(event) => event.preventDefault()} onClick={() => { add([one]); field.current!.focus(); }}><strong className="ellipsis">{nameOf(one)}</strong><span className="ellipsis">{one.name ? one.email : ''}{one.team ? ', works with you' : ''}</span></li>)}</ul>
   </div>;

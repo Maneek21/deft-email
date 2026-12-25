@@ -1,6 +1,6 @@
 import '../styles/later.css';
 import { createElement, useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, Ban, BookPlus, CalendarPlus, ChevronLeft, ChevronRight, Clock, CornerUpLeft, Download, FileCode, FolderPlus, Forward, Mail, MailOpen, MoveRight, Pencil, Plus, Printer, ReplyAll, Search, ShieldAlert, SquareCheck, Star, Tag, Trash2 } from 'lucide-react';
+import { Archive, Ban, BookPlus, CalendarPlus, ChevronLeft, ChevronRight, Clock, CornerUpLeft, Download, FileCode, FolderPlus, Forward, Mail, MailOpen, Mails, MoveRight, Pencil, Plus, Printer, ReplyAll, Search, ShieldAlert, SquareCheck, Star, Tag, Trash2 } from 'lucide-react';
 import type { Attachment, ThreadRow } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
 import { ask, block, download, goTo, moveTo, original, putLabel, regroup, show, snooze, toggleLabel, toggleStar, toggleUnread } from '../lib/actions.ts';
@@ -37,7 +37,7 @@ export function timeItems(run: (at: number) => void, verb: string): MenuItem[] {
   const today = new Date(now()), monday = (8 - today.getDay()) % 7 || 7;
   // On a Sunday, Monday is tomorrow.
   const options: [string, number][] = [...(today.getHours() < 14 ? [['Later today', at(0, 15)] as [string, number]] : []), ['Tomorrow morning', at(1, 8)], ...(monday > 1 ? [['Monday morning', at(monday, 8)] as [string, number]] : [])];
-  return [...options.map(([label, t]) => ({ label, note: whenFull(t).replace(/^(Today|Tomorrow), /, ''), icon: Clock, run: () => run(t) })), { custom: <PickTime verb={verb} run={(t) => { close(); run(t); }} /> }];
+  return [...options.map(([label, t]) => ({ label, note: whenFull(t).replace(/^(Today|Tomorrow|Mon), /, ''), icon: Clock, run: () => run(t) })), { custom: <PickTime verb={verb} run={(t) => { close(); run(t); }} /> }];
 }
 
 // ── A file, large ───────────────────────────────────────────────
@@ -53,8 +53,8 @@ function FilesView({ files, start, message, thread, told }: { files: Attachment[
   return <Dialog title={file.name} onClose={close} width={860} className="files-dialog">
     <div className="files-view" onKeyDown={(event) => { if (files.length > 1 && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) turn(event.key === 'ArrowRight' ? 1 : -1); }}>
       <div className="files-stage" aria-busy={!address && !problem}>{problem ? <p role="alert" className="no-preview">{problem}</p> : !address ? <span className="ring big" role="img" aria-label="Opening the file" />
-        : address.show && kind === 'image' ? <img src={address.show} alt={file.name} /> : address.show ? <iframe src={address.show} title={file.name} /> : <div className="no-preview"><KindIcon kind={kind} size={32} /><p>{kind === 'zip' ? 'A zip has no preview. Download it to look inside.' : 'No preview for this file. Download it to open it.'}</p></div>}</div>
-      <div className="files-foot">{files.length > 1 && <><IconButton icon={ChevronLeft} label="Previous file" onClick={() => turn(-1)} /><span className="quiet small-text" role="status">{i + 1} of {files.length}</span><IconButton icon={ChevronRight} label="Next file" onClick={() => turn(1)} /></>}<span className="quiet small-text">{size(file.size)}</span><span className="file-to" id="file-to" role="status">{drive.goes}</span><span className="grow" />
+        : address.show && kind === 'image' ? <img src={address.show} alt={file.name} /> : address.show ? <iframe src={address.show} title={file.name} /> : <div className="no-preview"><KindIcon kind={kind} size={32} /><p>{kind === 'zip' ? 'A zip file has no preview. Download it to look inside.' : 'This file has no preview. Download it to open it.'}</p></div>}</div>
+      <div className="files-foot">{files.length > 1 && <><IconButton icon={ChevronLeft} label="Previous file" onClick={() => turn(-1)} /><span className="quiet small-text keep" role="status">{i + 1} of {files.length}</span><IconButton icon={ChevronRight} label="Next file" onClick={() => turn(1)} /></>}<span className="quiet small-text keep">{size(file.size)}</span><span className="file-to grow" id="file-to" role="status">{drive.goes}</span>
         <button type="button" className="btn secondary" id="keep-file" aria-describedby="file-to" disabled={drive.kept || drive.waits} onClick={drive.keep}><FolderPlus size={14} aria-hidden="true" />{drive.words}</button><button type="button" className="btn secondary" disabled={!address} onClick={() => download(address!.save, file.name)}><Download size={14} aria-hidden="true" />Download</button></div>
       {drive.asking && <div className="notice files-ask" data-tone="progress" role="alert"><p>{drive.says}</p><button type="button" className="btn ghost small" onClick={drive.stop}>Not now</button><button type="button" className="btn primary small" onClick={drive.go}>Allow in Deft</button></div>}
     </div></Dialog>;
@@ -62,10 +62,12 @@ function FilesView({ files, start, message, thread, told }: { files: Attachment[
 
 // ── Commands ────────────────────────────────────────────────────
 const nameOfCommand = (one: Command) => one.says?.() ?? one.name;
+/** What is done most stands first: with a thread open that is sorting it, and without one it is writing. */
+const FIRST: CommandGroup[] = ['Sort', 'Write', 'With Deft', 'Go to', 'Choose', 'Move'], ALONE: CommandGroup[] = ['Write', 'Go to', 'Sort', 'With Deft', 'Choose', 'Move'];
 function Palette() {
   const [text, setText] = useState(''), [here, setHere] = useState(0), list = useRef<HTMLDivElement>(null), q = text.trim().toLowerCase();
   // What can be done now is worked out once, for the thread that was open when this opened.
-  const ready = useMemo(() => [...COMMANDS, ...boxCommands(), ...labelCommands()].filter((one) => !one.hidden && (!one.ready || one.ready())), []);
+  const ready = useMemo(() => { const all = [...COMMANDS, ...boxCommands(), ...labelCommands()].filter((one) => !one.hidden && (!one.ready || one.ready())), order = all.some((one) => one.id === 'archive') ? FIRST : ALONE; return all.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group)); }, []);
   const low = (one: Command) => nameOfCommand(one).toLowerCase(), found = ready.filter((one) => !q || low(one).includes(q) || one.name.toLowerCase().includes(q)).sort((a, b) => Number(low(b).startsWith(q)) - Number(low(a).startsWith(q)));
   const commands = q ? found.slice(0, 7) : ready;
   // Only rows that are here already. The whole mail is searched with "/".
@@ -95,13 +97,13 @@ function Help() {
   const groups: CommandGroup[] = ['Move', 'Choose', 'Sort', 'Write', 'With Deft', 'Go to'], can = useMail((m) => m.deft?.canAskDefty), boxes = useMail((m) => m.me?.mailboxes.length ?? 0);
   const all = COMMANDS.filter((one) => one.keys.length && (one.id !== 'defty' || can));
   return <Dialog title="Keyboard shortcuts" onClose={close} width={860}><div className="help" tabIndex={0} role="region" aria-label="All shortcuts">{groups.map((group) => <section key={group}><h3>{group}</h3><ul>{all.filter((one) => one.group === group).map((one) => <li key={one.id}><span>{one.name}</span><span className="either">{one.keys.map((key, i) => <span key={key}>{i > 0 && <span className="quiet"> or </span>}<Kbd keys={caps(key)} /></span>)}</span></li>)}
-    {group === 'Go to' && boxes > 0 && <li><span>A mailbox</span><Kbd keys={['1', '…', String(Math.min(9, boxes + 1))]} /></li>}</ul></section>)}</div><p className="help-note quiet">They are the keys of Gmail where Gmail has one. Shortcuts rest while you type.</p></Dialog>;
+    {group === 'Go to' && boxes > 0 && <li><span>A mailbox</span><Kbd keys={['1', '…', String(Math.min(9, boxes + 1))]} /></li>}</ul></section>)}</div><p className="help-note quiet">Most are the keys of Gmail. They rest while you type.</p></Dialog>;
 }
 
 // ── Asking first ────────────────────────────────────────────────
 function LeaveList({ overlay }: { overlay: Extract<Overlay, { kind: 'leave-list' }> }) {
   const { way, to, from } = overlay;
-  return <Dialog title={`Leave the list of ${from}?`} onClose={close} width={440} first=".btn.primary"><div className="card-form"><p>{way === 'mail' ? <>A mail goes from you to <strong>{to}</strong>. It says that you want to leave.</> : way === 'page' ? <>This list wants you to leave on its own page: <strong className="address">{to}</strong>. It will know that you opened it.</> : <>The server tells <strong>{to}</strong> that you want to leave. You do not have to open anything.</>}</p>
+  return <Dialog title={`Leave the list of ${from}?`} onClose={close} width={440} first=".btn.primary"><div className="card-form"><p>{way === 'mail' ? <>A mail goes from you to <strong>{to}</strong>. It says that you want to leave.</> : way === 'page' ? <>You can only leave this list on its own page: <strong className="address">{to}</strong></> : <>Email tells <strong>{to}</strong> that you want to leave.</>}</p>
     <div className="card-foot"><button type="button" className="btn ghost" onClick={close}>Cancel</button>{way === 'page' ? <a className="btn primary" href={/^https?:\/\//i.test(to) ? to : undefined} target="_blank" rel="noopener noreferrer" onClick={() => setTimeout(close, 0)}>Open the page</a> : <button type="button" className="btn primary" onClick={() => void leaveList(overlay.message, overlay.thread, to)}>Unsubscribe</button>}</div></div></Dialog>;
 }
 function SignOut() {
@@ -113,7 +115,7 @@ function SignOut() {
   if (!all) return null;
   return <Dialog title="Sign out of Email?" onClose={close} width={440} first={unsent ? '.btn.ghost' : '.btn.primary'}><div className="card-form">
     {unsent > 0 && <div className="notice unsent" data-tone="blocked" role="alert"><p><strong>There {unsent === 1 ? 'is' : 'are'} {what}.</strong> {mail.line.up ? `Wait a moment, or ${unsent === 1 ? 'it is' : 'they are'} lost.` : `Email cannot be reached. If you sign out now, ${unsent === 1 ? 'it is' : 'they are'} lost.`}</p></div>}
-    <p>Everything of your mail is deleted from this device. Your mail itself stays with your provider.</p><p className="quiet small-text">{FAR}</p>
+    <p>Your mail is deleted from this device. It stays with your mail provider.</p><p className="quiet small-text">{FAR}</p>
     <div className="card-foot"><button type="button" className="btn ghost" onClick={close}>Stay signed in</button><button type="button" className={unsent ? 'btn danger' : 'btn primary'} aria-busy={busy} disabled={busy} onClick={() => { setBusy(true); void mail.signOut().finally(close); }}>{unsent ? `Sign out and lose ${unsent === 1 ? 'it' : 'them'}` : 'Sign out'}</button></div></div></Dialog>;
 }
 
@@ -131,7 +133,7 @@ function MenuFor({ overlay }: { overlay: Extract<Overlay, { ids: string[] }> }) 
   if (kind === 'label') {
     const mine = labels.filter((one) => one.kind === 'label'), folders = labels.filter((one) => one.kind === 'folder');
     const items: MenuItem[] = [...mine.map((one): MenuItem => { const on = rows.every((row) => row.labels.includes(one.id)); return { label: one.name, mark: <LabelMark label={one} />, on, many: true, run: () => toggleLabel(ids, one.id, !on) }; }), ...(folders.length ? [{ heading: 'Move to a folder' }, ...folders.map((one): MenuItem => ({ label: one.name, mark: <LabelMark label={one} />, on: rows.every((row) => row.labels.includes(one.id)), run: () => putLabel(ids, one.id) }))] : [])];
-    if (boxes.size > 1) return <Menu label="Label" anchor={anchor} onClose={away} items={[{ heading: 'Choose threads of one mailbox to label them.' }, { label: 'Close', run: () => {} }]} />;
+    if (boxes.size > 1) return <Menu label="Label" anchor={anchor} onClose={away} items={[{ heading: 'These are from more than one mailbox. Choose from one at a time.' }, { label: 'Close', run: () => {} }]} />;
     const what = mail.mailbox(first.mailbox)?.can.labels === false ? 'folder' : 'label', chosen = get().selected;
     // The threads stay chosen while a new one is made for them.
     const go = (more: { chosen?: string[] }) => () => setTimeout(() => set({ overlay: { kind: 'labels', box: first.mailbox, ...more }, ...(more.chosen ? { selected: chosen } : {}) }), 0);
@@ -154,20 +156,20 @@ function moreItems(ids: string[], first: ThreadRow): MenuItem[] {
     ...(phone && one && maySend(first.id) ? [{ label: 'Reply all', icon: ReplyAll, run: () => compose('all') }, { label: 'Forward', icon: Forward, run: () => compose('forward') }] as MenuItem[] : []),
     ...(phone && one ? [{ label: 'Save to Knowledge', icon: BookPlus, run: () => setTimeout(() => set({ overlay: { kind: 'save', id: ids[0]! } }), 0) }] as MenuItem[] : []),
     ...(may ? [{ label: first.unread ? 'Mark read' : 'Mark unread', icon: first.unread ? MailOpen : Mail, keys: caps(first.unread ? 'shift+i' : 'shift+u'), run: () => { toggleUnread(ids); if (phone) set({ opened: false }); } },
-    ...(phone ? [] : [{ label: first.starred ? 'Take the star off' : 'Star', icon: Star, keys: ['S'], run: () => toggleStar(ids) }]),
+    ...(phone ? [] : [{ label: first.starred ? 'Remove the star' : 'Star', icon: Star, keys: ['S'], run: () => toggleStar(ids) }]),
     { label: 'Label', icon: Tag, keys: ['L'], run: over('label') }, { label: 'Move to', icon: MoveRight, keys: ['V'], run: over('move') },
     ...(first.places.includes('inbox') ? [] : [{ label: 'Back to the inbox', icon: CornerUpLeft, run: () => moveTo(ids, 'inbox') }])] as MenuItem[] : []),
     ...(one ? [{ label: 'Make an event', icon: CalendarPlus, run: () => setTimeout(() => set({ overlay: { kind: 'event', id: one.id } }), 0) }] : []),
     ...(one ? [{ label: 'Print', icon: Printer, run: () => void printThread(one) }] : []),
     ...(them ? [{ label: 'Save the original', icon: FileCode, run: () => void original(them.id) }] : []),
     ...(may ? [{ label: first.places.includes('spam') ? 'Not spam' : 'Mark as spam', icon: ShieldAlert, keys: ['!'], run: () => moveTo(ids, first.places.includes('spam') ? 'inbox' : 'spam') }] : []),
-    ...(them && !them.mine && box?.may === 'manage' ? [{ label: `Block ${nameOf(them.from)}`, icon: Ban, run: () => block(first, them.from.email, nameOf(them.from)) }] : []),
+    ...(them && !them.mine && box?.may === 'manage' ? [{ label: `Block ${nameOf(them.from)}`, icon: Ban, run: () => block(first, them.from.email) }] : []),
     ...(may ? [{ label: 'Delete', icon: Trash2, keys: ['#'], danger: true, run: () => moveTo(ids, 'bin') }] : []),
   ];
 }
 function Boxes() {
   const boxes = useMail((m) => m.me?.mailboxes) ?? [], box = useApp((s) => s.box), where = useApp((s) => s.where);
-  return <Menu label="Mailbox" onClose={close} items={[{ label: 'All mailboxes', on: !box, run: () => goTo(where, { box: null }) }, ...boxes.map((one): MenuItem => ({ label: one.name, note: one.shared ? 'Shared' : 'Only you', mark: <BoxMark id={one.id} name={one.name} />, on: box === one.id, run: () => goTo(where, { box: one.id }) }))]} />;
+  return <Menu label="Mailbox" onClose={close} items={[{ label: 'All mailboxes', icon: Mails, on: !box, run: () => goTo(where, { box: null }) }, ...boxes.map((one): MenuItem => ({ label: one.name, note: one.shared ? 'Shared' : 'Only you', mark: <BoxMark id={one.id} name={one.name} />, on: box === one.id, run: () => goTo(where, { box: one.id }) }))]} />;
 }
 
 /** What was opened last lies on top. What it was opened over stays as it is. */
@@ -186,7 +188,7 @@ function Over({ overlay }: { overlay: Overlay }) {
     case 'event': return <EventCard id={overlay.id} {...(overlay.invite ? { invite: overlay.invite } : {})} {...(overlay.kept ? { kept: overlay.kept } : {})} {...(overlay.told ? { told: overlay.told } : {})} />;
     case 'files': return <FilesView files={overlay.files} start={overlay.at} message={overlay.message} thread={overlay.thread} {...(overlay.told ? { told: overlay.told } : {})} />;
     case 'details': return <Dialog title="Details" onClose={close} width={360} className="side-sheet"><Rail /></Dialog>;
-    case 'menu': return <Dialog title="Mail" onClose={close} width={320} className="drawer"><Places onGo={close} /></Dialog>;
+    case 'menu': return <Dialog title="Places" onClose={close} width={320} className="drawer"><Places onGo={close} /></Dialog>;
     case 'boxes': return <Boxes />;
     case 'labels': return <Labels {...(overlay.box ? { box: overlay.box } : {})} {...(overlay.chosen ? { ids: overlay.chosen } : {})} />;
     case 'leave-list': return <LeaveList overlay={overlay} />;

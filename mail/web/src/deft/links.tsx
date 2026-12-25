@@ -42,7 +42,7 @@ export function LinkChips({ id }: { id: string }) {
     {links?.map((one) => { const Icon = ICON[one.kind], inside = <><Icon size={12} aria-hidden="true" /><span className="ellipsis">{one.title}</span></>;
       return one.gone ? <span key={one.id} className="chip gone-chip" title={goneTip}>{inside}<span className="gone-word">{GONE}</span></span>
         : <a key={one.id} className="chip" href={one.url} {...linkTarget} title={`${one.status ? `${one.status}. ` : ''}Seen by: ${one.seenBy}`}>{inside}{one.seenBy === 'Only you' && <Lock size={11} role="img" aria-label="Only you see it" />}</a>; })}
-    {waits && <span className="chip" role="status">Saving in Deft</span>}
+    {waits && <span className="chip" role="status"><span className="ring" aria-hidden="true" />Saving in Deft</span>}
     {unsure && mail.unsureFor(id).map((one) => <Unsure key={one.n} id={id} one={one} />)}
   </>;
 }

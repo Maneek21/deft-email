@@ -4,6 +4,7 @@
 import DOMPurify from 'dompurify';
 import regular from '@fontsource/instrument-sans/files/instrument-sans-latin-400-normal.woff2?url';
 import bold from '@fontsource/instrument-sans/files/instrument-sans-latin-600-normal.woff2?url';
+import { letters } from './letters.ts';
 import { CLEAN_AGAIN, coloursOf, DATA_PICTURE, fillIn as fillPlace, messagePage, ready, type Colours, type Kind } from '../../../shared/message-page.ts';
 
 export type Clean = { body: DocumentFragment; plain: Colours; /** The mail's own pictures that are shown in it. */ files: string[] };
@@ -43,15 +44,26 @@ let faces: FontFace[] = [];
 export const facesReady = Promise.all([[regular, '400'], [bold, '600']].map(async ([url, weight]) => new FontFace('Instrument Sans', await (await fetch(url!)).arrayBuffer(), { weight: weight! }))).then((all) => { faces = all; }).catch(() => {});
 export const lend = (doc: Document) => { for (const face of faces) try { doc.fonts.add(face); } catch { /* another face will do */ } };
 
+/** Each line runs the way of its own letters. */
+const LINES = 'p,div,li,blockquote,h1,h2,h3{unicode-bidi:plaintext}';
+/** A picture that is not here shows its words on a plain ground, without the browser's sign for something broken. Before anybody asked for the pictures (`data-off`) it takes little room. */
+const CLEAR = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+const places = (ground: string, words: string) => `img:not([src]){position:relative}img:not([src])::after{content:attr(alt);position:absolute;inset:0;padding:6px 10px;border-radius:inherit;background:${ground};color:${words}}img:not([src])[alt=""]{padding:0;background:${ground};content:url("${CLEAR}")}:root[data-off] img[data-picture]:not([src]){max-height:96px!important}`;
+
 /** Empties the frame and gives it its head. `ours`: our colours and type. Without it: white paper, as the sender expects. The mail goes into `page`. */
 export function prepare(frame: HTMLIFrameElement, ours: boolean, dark: boolean, bleed = false): { doc: Document; page: HTMLElement } {
   const doc = frame.contentDocument!, style = getComputedStyle(document.documentElement), colour = (name: string) => style.getPropertyValue(name).trim();
   doc.open();
   doc.write(messagePage({
     paper: !ours, dark, bleed, origin: location.origin,
-    look: { text: colour('--on-surface'), quiet: colour('--on-surface-variant'), link: colour('--primary'), quote: colour('--quote-bg'), line: colour('--ghost-border'), font: "'Instrument Sans',-apple-system,BlinkMacSystemFont,sans-serif", size: matchMedia('(max-width: 720px)').matches ? '16px/1.5' : '14.5px/1.58' },
+    look: { text: colour('--on-surface'), quiet: colour('--on-surface-variant'), link: colour('--primary'), quote: colour('--quote-bg'), line: colour('--ghost-border'), font: "'Instrument Sans',-apple-system,BlinkMacSystemFont,sans-serif", size: matchMedia('(max-width: 45em)').matches ? `${16 * letters()}px/1.5` : `${14.5 * letters()}px/1.58` },
   }));
   doc.close();
+  const more = doc.createElement('style');
+  more.textContent = ours ? LINES + places(colour('--surface-container-high'), colour('--on-surface-variant')) : places('#e5e3de', '#57524a');
+  doc.head.append(more);
+  // A mail in letters that run from right to left stands on their side. What its sender drew has a side of its own.
+  if (ours) doc.getElementById('mail')!.dir = 'auto';
   lend(doc);
   return { doc, page: doc.getElementById('mail')! };
 }

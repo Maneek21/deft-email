@@ -63,7 +63,7 @@ test('a file whose answer was lost says so in its own window, and goes again onl
   await open(page);
   await openRow(page, 'proof');
   await page.getByRole('button', { name: /report-proof/ }).click();
-  await expect(page.locator('#file-to')).toContainText('People you share that drive with see it too. The first time, a page “Files from mail” is made there.');
+  await expect(page.locator('#file-to')).toContainText('People who share that drive see it too. A page “Files from mail” is made for it.');
   await lose(page, 'not made');
   await page.getByRole('button', { name: 'Save to Drive' }).click();
   await expect(page.locator('#file-to')).toContainText('Nobody knows whether report-proof-v4.pdf is in your drive already.');
@@ -100,7 +100,7 @@ test('while Deft is away nobody says that there is no such project, and when it 
   const said = page.locator('.find-project [role="status"]');
   await page.evaluate(() => { window.standIn.deftAway = true; });
   await page.getByLabel('Find another project').fill('harb');
-  await expect(said).toHaveText('Deft can not be reached right now, so nobody knows whether there is a project with this name. It is looked for again by itself.');
+  await expect(said).toHaveText('Deft cannot be reached right now, so nobody knows whether there is a project with this name. The search goes on by itself.');
   await page.evaluate(() => { window.standIn.deftAway = false; });
   await expect(said).toHaveText('One project fits. Enter takes Harbour office.');
 });
@@ -216,6 +216,6 @@ test('when Deft is away the card says so, and not that there is no project', asy
   await open(page, 'away');
   await openRow(page, 'proof');
   await newTask(page);
-  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('Deft can not be reached right now.');
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('Deft cannot be reached right now.');
   await expect(page.getByRole('dialog')).not.toContainText('no project');
 });
