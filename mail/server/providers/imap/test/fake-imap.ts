@@ -100,7 +100,7 @@ export async function fakeImap(labels: string[] = []): Promise<FakeImap> {
         const key = keys[i]!, next = () => String(keys[++i]);
         if (Array.isArray(key)) { if (!match(key, uid, one)) return false; continue; }
         const up = key.toUpperCase(), text = one.raw.toString('utf8').toLowerCase();
-        const ok = up === 'ALL' || (up === 'UID' ? inSet(next(), uid, top()) : up === 'UNSEEN' ? !one.flags.has('\\Seen') : up === 'SEEN' ? one.flags.has('\\Seen') : up === 'UNDELETED' ? !one.flags.has('\\Deleted') : up === 'FLAGGED' ? one.flags.has('\\Flagged') : up === 'DELETED' ? one.flags.has('\\Deleted')
+        const ok = up === 'ALL' || (up === 'UID' ? inSet(next(), uid, top()) : up === 'UNSEEN' ? !one.flags.has('\\Seen') : up === 'SEEN' ? one.flags.has('\\Seen') : up === 'UNFLAGGED' ? !one.flags.has('\\Flagged') : up === 'UNDELETED' ? !one.flags.has('\\Deleted') : up === 'FLAGGED' ? one.flags.has('\\Flagged') : up === 'DELETED' ? one.flags.has('\\Deleted')
           : up === 'SINCE' ? one.at.getTime() >= Date.parse(`${next()} 00:00 UTC`) : up === 'X-GM-MSGID' ? one.id === next()
             : up === 'X-GM-RAW' ? ((raw) => raw === 'in:draft' ? one.labels.has('\\Draft') || one.labels.has('\\Drafts') : raw === 'in:inbox' ? one.labels.has('\\Inbox') : raw === 'in:sent' ? one.labels.has('\\Sent') : raw.split(' ').every((word) => word.startsWith('label:') ? one.labels.has(word.slice(6)) : text.includes(word.toLowerCase())))(next())
               : up === 'TEXT' ? text.includes(next().toLowerCase()) : up === 'NOT' ? !match([keys[++i]!, ...(/^(TEXT)$/i.test(String(keys[i])) ? [keys[++i]!] : [])], uid, one) : up === 'HEADER' ? ((name) => header(one.raw, name).includes(next()))(next()) : up === 'CHARSET' ? (next(), true) : (() => { throw new Error(`search ${up}`); })());
@@ -168,6 +168,9 @@ export async function fakeImap(labels: string[] = []): Promise<FakeImap> {
           }
           if (refused) no('Some messages could not be FETCHed (Failure)'); else ok();
         } else if (verb === 'STORE') {
+          // Only where nothing has changed since: the others are named, and nothing is done to them.
+          const until = Number((words[1] as Word[])[0] === 'UNCHANGEDSINCE' ? (words[1] as string[])[1] : Infinity), late = some.filter(([, one]) => one.modseq > until).map(([uid]) => uid);
+          if (until !== Infinity) { words.splice(1, 1); for (const uid of late) some.splice(some.findIndex(([n]) => n === uid), 1); }
           const [, how, given] = words as [string, string, Word], gmail = how.includes('X-GM-LABELS'), list = ([given].flat() as string[]).map((one) => gmail ? dec(one) : one);
           for (const [, one] of some) {
             const set = gmail ? one.labels : one.flags;
@@ -175,7 +178,7 @@ export async function fakeImap(labels: string[] = []): Promise<FakeImap> {
             one.modseq = ++modseq;
           }
           for (const [, one] of some) settle(one);
-          ok();
+          ok(late.length ? `[MODIFIED ${late.join(',')}] some have changed` : undefined);
         } else if (verb === 'MOVE' || verb === 'COPY') {
           const to = dec(String(words[1])), target = folders.get(to);
           if (!target) return no('[TRYCREATE] no folder');

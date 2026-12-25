@@ -118,6 +118,8 @@ When a provider no longer knows what has changed, everything it has is compared 
 
 Two mails can have the same head. What was done to one of them is told to the provider only when its text says which of the two it is. The texts are fetched for that; when they are not to be had, nothing is done and the person hears it.
 
+**Marks over IMAP.** A server goes on with a command of a line that was cut, and can come to it after the next line has done something newer. So a mark is set only where nothing has changed since we looked (`UNCHANGEDSINCE`), at every server that counts changes; what somebody else has changed is looked at again.
+
 **Moving over IMAP.** Before a move it is written down where the mail goes and how to know it: its Message-ID, its time, its size. When the line breaks, the next try looks first at both places. A server can finish a move that nobody waits for any more, so a second copy can come late. It is taken away for ten minutes after the last try, and only while the first one is surely there, beside it or where it was moved on to, and says the very same. Whatever is taken away is looked at right before, in the folder that is open for it, because another program can have put another folder in its place. When it is not certain, the mail stays.
 
 A mail that the provider says nothing about is not gone. It is asked for some more times, then written down in the step in which the rest goes on, and asked for again after a minute, two, four, and once a day at the most. When the provider says nothing about any mail, nothing moves.

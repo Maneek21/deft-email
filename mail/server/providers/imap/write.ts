@@ -1,12 +1,14 @@
 /**
  * Changing messages: marks, labels and places. Groups go in one command. When the server refuses a group, each one is tried alone, so that one bad message does not stop the rest.
  * Doing it twice is harmless. Before a move we write down what we need to find the messages again: when the line breaks in the middle, the next try looks first.
+ * A server also goes on with a mark of a line that was cut, and can come to it after a newer one. So a mark is only set where nothing has changed since we looked, when the server counts changes.
  * A server goes on with a move when nobody hears it any more. It makes the new copy first and takes the old one away after that, and a slow one can do either long after we looked.
  */
 import { createHash } from 'node:crypto';
 import type { FetchMessageObject, ImapFlow } from 'imapflow';
 import type { Change, ChangeResult, Ref } from '../provider.ts';
 import { boxFor, readBoxes, readRef, refOf, stateOf, type Box, type Boxes } from './boxes.ts';
+import { counts } from './changes.ts';
 import { openBox, Shut, sure, type Open } from './lines.ts';
 import { bring, find, LOOK, refusal, rowsOf, time } from './load.ts';
 import { pack, pieces } from './uids.ts';
@@ -243,6 +245,24 @@ async function goal(line: ImapFlow, boxes: Boxes, box: Box, change: Change): Pro
   return leaves ? to('inbox') : null;
 }
 
+/** Sets a mark or takes it off (RFC 7162, 3.1.3). Where something has changed since we looked it is looked at again, and what is still not as wanted has its turn once more. Gives back the refused ones. */
+async function flag(line: ImapFlow, { path, validity }: { path: string; validity: string }, first: Open, uids: number[], name: '\\Seen' | '\\Flagged', on: boolean): Promise<Map<number, Trouble>> {
+  const failed = new Map<number, Trouble>(), not = name === '\\Seen' ? { seen: !on } : { flagged: !on };
+  let some = uids, open = first;
+  // Somebody else can change the same mails again and again. After a few rounds it is done whatever has changed.
+  for (let round = 0; some.length; round++) {
+    const how = { uid: true, ...(round < 3 && counts(line, open) ? { unchangedSince: open.highestModseq! } : {}) }, left: number[] = [];
+    for (const [uid, error] of await each(line, some, (range) => (on ? line.messageFlagsAdd(range, [name], how) : line.messageFlagsRemove(range, [name], how)))) failed.set(uid, error);
+    if (!('unchangedSince' in how)) break;
+    for (const part of pieces(some.filter((uid) => !failed.has(uid)))) left.push(...await find(line, { uid: pack(part), ...not }));
+    some = left;
+    if (!some.length) break;
+    open = await openBox(line, path, { write: true, fresh: true });
+    if (open.validity !== validity) { for (const uid of some) failed.set(uid, new Gone()); break; }
+  }
+  return failed;
+}
+
 /** Applies one change. `told` holds the answers so far, also when the line breaks: then the next try does the rest. `refused`: those the server itself said no to. It can say so only because of what it keeps for this line. */
 export async function apply(line: ImapFlow, boxes: Boxes, refs: Ref[], change: Change, moves: Moves, told: Map<Ref, ChangeResult>, refused: Set<Ref>, say: (ref: Ref, state: { unread: boolean; starred: boolean }) => void): Promise<void> {
   const gone = (ref: Ref) => told.set(ref, { ref, newRef: null, ok: false, text: new Gone().text });
@@ -280,9 +300,9 @@ export async function apply(line: ImapFlow, boxes: Boxes, refs: Ref[], change: C
       const some = [...rows].filter(([uid, row]) => !failed.has(uid) && which(row)).map(([uid]) => uid);
       for (const [uid, error] of await each(line, some, work)) failed.set(uid, error);
     };
-    for (const [flag, on] of [['\\Seen', change.unread === undefined ? undefined : !change.unread], ['\\Flagged', change.starred]] as const) {
+    for (const [name, on] of [['\\Seen', change.unread === undefined ? undefined : !change.unread], ['\\Flagged', change.starred]] as const) {
       if (on === undefined) continue;
-      await mark((row) => row.flags!.has(flag) !== on, (range) => on ? line.messageFlagsAdd(range, [flag], { uid: true }) : line.messageFlagsRemove(range, [flag], { uid: true }));
+      for (const [uid, error] of await flag(line, { path, validity }, open, [...rows].filter(([uid, row]) => !failed.has(uid) && row.flags!.has(name) !== on).map(([uid]) => uid), name, on)) failed.set(uid, error);
     }
     if (boxes.gmail) {
       const has = (row: FetchMessageObject, label: string) => [...row.labels ?? []].some((one) => one.toLowerCase() === label.toLowerCase());

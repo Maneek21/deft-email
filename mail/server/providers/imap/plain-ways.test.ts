@@ -329,3 +329,27 @@ describe('names of folders', () => {
     expect(names.filter((line) => /CLOSE|UNSELECT|SELECT "?Work/.test(line))).toEqual([]);
   });
 });
+
+describe('a mark', () => {
+  beforeEach(() => plain());
+  it('goes only where nothing has changed since it was looked at, and then once more where it is still missing', async () => {
+    const a = server.add(mime('a')), b = server.add(mime('b')), refs = [ref('INBOX', a), ref('INBOX', b)];
+    let first = true;
+    // Right before the server gets to it, another program stars one of the two.
+    server.script = ({ name }) => { if (name === 'UID STORE' && first) { first = false; server.relabel(a, () => { a.flags.add('\\Flagged'); }); } return false; };
+    expect(await provider.apply(refs, { unread: false }, never)).toMatchObject([{ ok: true }, { ok: true }]);
+    expect([a, b].map((one) => [...one.flags].sort())).toEqual([['\\Flagged', '\\Seen'], ['\\Seen']]);
+    const told = heard(/UID STORE/);
+    expect(told).toHaveLength(2);
+    expect(told.every((line) => /\(UNCHANGEDSINCE \d+\) \+FLAGS/.test(line))).toBe(true);
+    expect(told[1]).toMatch(new RegExp(`UID STORE ${server.uid('INBOX', a)} `));
+  });
+  it('is simply set at a server that does not count changes', async () => {
+    server.can = server.can.replace(' CONDSTORE', '');
+    server.uncounted.add('INBOX');
+    const a = server.add(mime('a'));
+    expect(await provider.apply([ref('INBOX', a)], { starred: true }, never)).toMatchObject([{ ok: true }]);
+    expect(heard(/UID STORE/)).toEqual([expect.stringMatching(/UID STORE \d+ \+FLAGS/)]);
+    expect(a.flags.has('\\Flagged')).toBe(true);
+  });
+});
