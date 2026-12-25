@@ -3,8 +3,8 @@ import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync,
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { failing, withDisk } from '../../test/help/disk.ts';
-import { backUp, seen, set } from '../test/cut.ts';
-import { breaks, DEFT, form, NEW, now, services } from '../test/service.ts';
+import { backUp, seen, set, writeData } from '../test/cut.ts';
+import { breaks, DEFT, form, NEW, now, OTHER, services } from '../test/service.ts';
 import { noteChange, readChange, type Change } from './change.ts';
 import { copyBefore } from './data.ts';
 import type { Places } from './places.ts';
@@ -179,6 +179,14 @@ describe('the way back to the version before', () => {
     rmSync(places.before, { recursive: true });
     await service.settle();
     expect([memory.now.version, await word(places, service), await readChange(places)]).toEqual(['good', ['mine', 'on-hold restored', true], null]);
+  }, 120_000);
+  test('the data of another Deft that nobody can read keeps nothing from going back, and stays where it is', async () => {
+    const { places, service, memory } = await at.make('another is damaged');
+    await writeData(places, OTHER, 'theirs');
+    const file = join(dataOf(places, OTHER), 'workspace.db'), bytes = Buffer.alloc(8192, 5);
+    writeFileSync(file, bytes);
+    await service.up(service.version('bad'));
+    expect([memory.now.version, await word(places, service), readFileSync(file).equals(bytes)]).toEqual(['good', ['mine', 'on-hold restored', true], true]);
   }, 120_000);
   test('the data was new with that version: it goes aside whole, and the window does not speak of a copy', async () => {
     const { places, service, said, memory } = await at.make('new with it');
