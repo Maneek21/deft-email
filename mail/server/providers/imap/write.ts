@@ -150,9 +150,10 @@ async function move(line: ImapFlow, boxes: Boxes, from: Box, open: Open, rows: M
     return back.validity === open.validity ? (await theSame(line, boxes, some, looks, false)).filter((uid) => moves.follow(ref(uid)) === ref(uid)) : [];
   };
   // Asked for once more after it was given up: what the server did then counts first.
-  const before = all.filter((uid) => moves.again(ref(uid), to.path, validity)), here = before.length ? new Set(await rest(before, true)) : null;
-  for (const uid of here ? before : []) if (!here!.has(uid)) { const there = moves.follow(ref(uid)); if (there !== ref(uid)) now.set(uid, there); }
-  const uids = here ? all.filter((uid) => here.has(uid) || !before.includes(uid)) : all;
+  // The folder is opened anew for that, so all of them are looked at once more.
+  const before = all.filter((uid) => moves.again(ref(uid), to.path, validity)), here = before.length ? new Set(await rest(all, true)) : null;
+  for (const uid of before) if (!here!.has(uid)) { const there = moves.follow(ref(uid)); if (there !== ref(uid)) now.set(uid, there); }
+  const uids = here ? all.filter((uid) => here.has(uid)) : all;
   for (const uid of uids) moves.begin(ref(uid), { path: to.path, validity, from: next, print: print(rows.get(uid)!), looks: looks.get(uid)! });
   const failed = await each(line, uids, async (range) => {
     const answer = atomic ? await line.messageMove(range, to.path, { uid: true }) : await line.messageCopy(range, to.path, { uid: true });
@@ -226,26 +227,22 @@ async function texts(line: ImapFlow, boxes: Boxes, uids: number[]): Promise<Map<
 }
 /**
  * The same for mails that are alike with others and can still be read at their old place: which one lies where their words say (`said`), letter for letter. One whose words nobody can read is not found: it is moved once more, and
- * never taken away for another one. Those that are `marked` as deleted have left already, so they come first. Others that are alike (`moves`, and `gone` of these very `refs`) can lie there too, with words that nobody knows. Any place
- * can be theirs. Only when some places say what no other one says, as many of them are there. So one that still stands at its old place needs one more copy of its words than there are others left.
+ * never taken away for another one. Those that are `marked` as deleted have left already, so they come first, and then those whose copy is surely there. Others that are alike can lie there too, with words that nobody knows: those in `moves` that are none of
+ * these `refs`, and those of them that have `gone`. Any place can be theirs. So one that still stands at its old place needs one more copy of its words than there are others, unless the server has
+ * said that its copy is there.
  */
 async function lookByWords(line: ImapFlow, boxes: Boxes, path: string, marks: Map<Ref, Mark>, said: ReadonlyMap<number, string>, moves: Moves, refs: ReadonlySet<Ref>, marked: (ref: Ref) => boolean = () => false, gone: ReadonlyMap<string, number> = new Map()): Promise<Map<Ref, Ref>> {
   const found = new Map<Ref, Ref>();
   if (!marks.size) return found;
   const { validity, of } = await prints(line, boxes, path, [...marks.values()]);
   for (const [key, alike] of Map.groupBy([...marks].filter(([, mark]) => mark.validity === validity), ([, mark]) => mark.print)) {
-    const from = Math.min(...alike.map(([, mark]) => mark.from)), own = new Set(alike.flatMap(([ref]) => said.get(readRef(ref).uid) ?? [])), sure = moves.places([alike[0]![1]], true);
+    const from = Math.min(...alike.map(([, mark]) => mark.from)), sure = moves.places([alike[0]![1]], true);
     const there = await texts(line, boxes, (of.get(key) ?? []).filter((uid) => uid >= from && !sure.has(refOf(path, validity, uid))));
-    let short = moves.others(alike[0]![1], refs) + (gone.get(key) ?? 0);
-    const others = new Set([...there.values()].filter((words) => !own.has(words)));
-    if (short && others.size) {
-      // What says the same as one whose place is sure can be its second copy, and nobody's place. When one of those can not be read, any of these can be that.
-      const known = await texts(line, boxes, [...sure].map((ref) => readRef(ref).uid));
-      if (known.size === sure.size) { for (const words of known.values()) others.delete(words); short = Math.max(0, short - others.size); }
-    }
-    for (const [ref, mark] of alike.sort(([a], [b]) => Number(marked(b)) - Number(marked(a)))) {
+    const short = moves.others(alike[0]![1], refs) + (gone.get(key) ?? 0) + alike.filter(([ref]) => !said.has(readRef(ref).uid)).length;
+    const surely = ([ref, mark]: [Ref, Mark]) => (marked(ref) ? 2 : mark.copied ? 1 : 0);
+    for (const [ref, mark] of alike.sort((a, b) => surely(b) - surely(a))) {
       const words = said.get(readRef(ref).uid), some = words === undefined ? [] : [...there].filter(([uid, its]) => its === words && uid >= mark.from).map(([uid]) => uid);
-      if (some.length <= (marked(ref) ? 0 : short)) continue;
+      if (some.length <= (surely([ref, mark]) ? 0 : short)) continue;
       found.set(ref, refOf(path, validity, some[0]!));
       there.delete(some[0]!);
     }
@@ -280,6 +277,8 @@ export async function dropSecond(line: ImapFlow, boxes: Boxes, moves: Moves): Pr
       if (!await stillOpen(line, path, validity)) break;
       const said = await texts(line, boxes, others), same = Map.groupBy(others.filter((uid) => first.has(said.get(uid) ?? '')), (uid) => said.get(uid)!);
       const second = [...same.values()].flatMap((uids) => uids.slice(0, Math.max(0, uids.length - one.guess.length))).slice(0, one.more);
+      // Meanwhile one that is alike can have begun to come back to this folder, on the other line. Then what we saw can be its only copy.
+      if (!moves.late().includes(one)) continue;
       await remove(line, second);
       one.more -= second.length;
     }

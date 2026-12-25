@@ -195,6 +195,14 @@ describe.each([['UID MOVE', []], ['UID COPY', ['MOVE']]] as const)('a line that 
     expect((await work(refs.slice(1))).map((one) => one.ok)).toEqual([false]);
     expect([words('INBOX'), words('Work')]).toEqual([['two'], ['one']]);
   });
+  it('keeps both of two mails that say the very same when a third one that is alike can not be read for a while', async () => {
+    await plain([...less]);
+    const all = ['one', 'one', 'two'].map((text) => letter('same', text)), [a, , c] = all as [Letter, Letter, Letter], refs = all.map((one) => ref('INBOX', one));
+    cutOnce(() => { copyTo('Work', a); takeAway(a); copyTo('Work', c); server.sick = (one, what) => (one === c && /BODY\.PEEK\[\]/.test(what) ? 'no' : null); });
+    await work(refs);
+    server.sick = null;
+    expect([...words('INBOX'), ...words('Work')].filter((text) => text === 'one').length).toBeGreaterThan(1);
+  });
   it('takes nothing for the copy of a mail that says something else, also when the server could not say what the other one is', async () => {
     const { a, refs } = await twins();
     server.sick = (one, what) => (one === a && /HEADER/.test(what) ? 'no' : null);
