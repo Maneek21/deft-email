@@ -136,6 +136,28 @@ describe('our own copies', () => {
     expect(there()).toEqual(['Letter other']);
     await expect(provider.raw(copy, never)).rejects.toMatchObject({ code: 'gone' });
   });
+  it('a draft is dropped also when the line breaks right after it went, and nobody calls it gone', async () => {
+    await plain();
+    const ref = await provider.saveDraft(null, draft('d', 'ours'), never);
+    let cuts = 0;
+    server.script = ({ line, cut }) => { if (!/EXPUNGE/.test(line) || cuts++) return false; server.letters.splice(0, 1); server.folders.get(DRAFTS)!.uids.clear(); cut(); return true; };
+    expect([await provider.dropDraft(ref, never), cuts]).toEqual(['dropped', 1]);
+    expect(await provider.dropDraft(ref, never)).toBe('gone');
+  });
+  it('a place of a draft is the version that lies there, and one that is empty gives none', async () => {
+    await plain();
+    const ref = await provider.saveDraft(null, draft('d', 'ours'), never), read = await provider.readDraft(ref, never);
+    expect([read!.ref, Buffer.from(read!.raw).toString()]).toEqual([ref, draft('d', 'ours').toString()]);
+    await provider.dropDraft(ref, never);
+    expect(await provider.readDraft(ref, never)).toBeNull();
+  });
+  it('one that another program sent out of the copy in Drafts is told from our own, which has the same name', async () => {
+    await plain();
+    const since = Date.now() - 3_600_000, ours = server.add(mime('ours', { headers: 'X-Deft-Mail-Operation: op\r\nX-Deft-Mail-Draft: d' }), { labels: ['\\Sent'] });
+    expect([await provider.findSent({ draft: 'd' }, since, never), await provider.findSent({ draft: 'd', elsewhere: true }, since, never)]).toEqual([{ is: 'found', ref: ref(SENT, ours) }, { is: 'absent' }]);
+    const theirs = server.add(mime('theirs', { headers: 'X-Deft-Mail-Draft: d' }), { labels: ['\\Sent'] });
+    expect(await provider.findSent({ draft: 'd', elsewhere: true }, since, never)).toEqual({ is: 'found', ref: ref(SENT, theirs) });
+  });
   it('the newest of a draft is found, also after another program put it under a new number', async () => {
     await plain();
     expect(await provider.findDraft!('d', never)).toBeNull();

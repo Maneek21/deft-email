@@ -2,7 +2,7 @@
 import { FORM, readForStoreApart, readOptionsFor } from '../content/index.ts';
 import type { Deps } from '../http.ts';
 import { wayOf } from '../mailboxes/way.ts';
-import type { MailProvider, Ref, RemoteChange, RemoteMessage } from '../providers/provider.ts';
+import { NotNow, type MailProvider, type Ref, type RemoteChange, type RemoteMessage } from '../providers/provider.ts';
 import { total, type Changed, type MailFile, type NewMail, type RemoteState } from '../store/mailbox.ts';
 import { isHeadless, marksOf, messageName, type Marks } from '../store/names.ts';
 import { wake } from '../threads/snooze.ts';
@@ -307,10 +307,11 @@ async function take(here: Here, changes: RemoteChange[]): Promise<Changed[]> {
 const ROOM = 12 * 1024 * 1024;
 /**
  * `between`: what else has its turn after each piece. `later`: takes what the provider says nothing about now. Whoever gives it wants to know of each mail what became of it, so one that is here and gone there goes.
- * Without it a mail that does not come is left as it is.
+ * Without it a mail that does not come is left as it is, and at the end it throws `NotNow` when the provider said nothing about one: so nobody thinks that all of it is here.
  */
 export async function fetchAll(here: Here, refs: Ref[], coming: Coming, which: Which = 'rest', between: () => Promise<void> = async () => {}, later?: Set<Ref>): Promise<Changed> {
   const { provider, signal, deps, file } = here, all: Changed[] = [];
+  let unsaid = false;
   for (let at = 0, count = 8; at < refs.length;) {
     await here.may();
     const end = await door(deps.store, which).turn(signal);
@@ -318,6 +319,7 @@ export async function fetchAll(here: Here, refs: Ref[], coming: Coming, which: W
       const asked = refs.slice(at, at + count), not = new Set<Ref>(), some = await provider.get(asked, signal, not), bytes = some.reduce((sum, one) => sum + (one.raw?.length ?? 0), 0);
       watchLabels(here, some);
       all.push(await put(here, some, coming));
+      unsaid ||= not.size > 0;
       if (later) {
         for (const ref of not) later.add(ref);
         const came = new Set(some.map((one) => one.ref)), gone = asked.filter((ref) => !came.has(ref) && !not.has(ref) && file.byRef(ref) !== null);
@@ -328,6 +330,7 @@ export async function fetchAll(here: Here, refs: Ref[], coming: Coming, which: W
     } finally { end(); }
     await between();
   }
+  if (unsaid && !later) throw new NotNow('Your mail provider has trouble with some of this mail right now.', 'Try again in a few minutes.');
   return together(all);
 }
 

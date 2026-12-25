@@ -99,6 +99,23 @@ test('signing in again on the same servers keeps the names for reading and for s
   one.store.db.prepare('DELETE FROM mailboxes WHERE id = ?').run(id);
 });
 
+test('at Gmail the user name is the address of the mailbox, at the first sign-in and at every new one. Nothing is asked of the server for another one', async () => {
+  const jonas = await one.signIn('u_jonas'), email = 'jonas@company.example', at = (host: string, user?: string) => ({ imap: { host, port: imap.port, tls: 'tls' }, smtp: { host, port: smtp.port, tls: 'tls' }, ...(user === undefined ? {} : { user }) }), given = (servers: object) => ({ kind: 'password', email, password: 'abcd efgh', servers });
+  const heard = imap.heard.length, signedIn = () => imap.heard.slice(heard).filter((line) => /LOGIN|AUTHENTICATE/i.test(line)), no = { code: 'another-mailbox', text: `At Gmail the user name is the address of the mailbox, here ${email}, and not somebody@company.example.`, fix: `Leave the user name out, or type ${email} there.` };
+  expect(await jonas.ask('connect', { in: given(at('smtp.gmail.com', 'somebody@company.example')) })).toMatchObject({ status: 409, body: { error: no } });
+  expect([signedIn(), (await jonas.ask('me')).body.mailboxes]).toEqual([[], []]);
+  const { status, body } = await jonas.ask('connect', { in: given(at('smtp.gmail.com', 'Jonas@Company.example')) }), { id } = body.mailbox;
+  expect(status).toBe(200);
+  expect(await jonas.ask('reconnect', { params: { id }, in: given(at('smtp.gmail.com', 'somebody@company.example')) })).toMatchObject({ status: 409, body: { error: no } });
+  // A name from before does not stay either.
+  one.store.keepSignIn(id, { ...one.store.signIn(id) as object, user: 'somebody@company.example', smtpUser: 'somebody@company.example' });
+  expect((await jonas.ask('reconnect', { params: { id }, in: { kind: 'password', email, password: 'abcd efgh' } })).status).toBe(200);
+  expect(one.store.signIn(id)).toMatchObject({ user: email, smtpUser: email });
+  // Any other server may have names of its own.
+  expect((await jonas.ask('reconnect', { params: { id }, in: given(at(HOST, 'somebody')) })).status).toBe(200);
+  one.store.db.prepare('DELETE FROM mailboxes WHERE id = ?').run(id);
+});
+
 test('what is known about an address is said before anything is typed, and only ways that work here are offered', async () => {
   const guess = async (email: string) => (await maya.ask('guess', { in: { email } })), at = (domain: string) => `${'x'.repeat(3)}@${domain}`;
   expect((await guess(at('gmail.com'))).body).toMatchObject({ provider: 'Gmail', way: 'password', servers: { imap: { host: 'imap.gmail.com', port: 993, tls: 'tls' }, smtp: { host: 'smtp.gmail.com', port: 465, tls: 'tls' } }, steps: expect.arrayContaining([expect.objectContaining({ url: expect.stringContaining('https://') })]) });

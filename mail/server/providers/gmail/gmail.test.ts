@@ -157,13 +157,13 @@ describe('filling', () => {
   });
   it.each([['taken out of the inbox', (id: string) => { one.box.elsewhere(id, { place: 'archive' }); }], ['deleted', (id: string) => { one.box.removeElsewhere(id); }]])('a mail that nobody touched keeps its place and its marks when one before it is %s between two pages of a list', async (_, change) => {
     for (let i = 0; i < 1100; i++) one.box.deliver({ messageId: `m${i}`, at: Date.now() - i * MINUTE, starred: true });
-    const first = one.box.mails().slice(0, 30).map((mail) => mail.ref), all: { ref: string; place: string; unread: boolean; starred: boolean }[] = [];
-    // Everything behind it moves up while the second page of the inbox is asked for, and once more while it is listed again.
+    const first = one.box.mails().slice(0, 28).map((mail) => mail.ref), all: { ref: string; place: string; unread: boolean; starred: boolean }[] = [];
+    // Everything behind it moves up while the second page of the inbox is asked for, and again each time it is listed again.
     let times = 0;
-    one.google.behaviour.meanwhile = (name, query) => { if (name === 'messages.list' && query.getAll('labelIds')[0] === 'INBOX' && query.get('pageToken') === '500' && times++ < 2) for (const id of first.splice(0, 15)) change(id); };
+    one.google.behaviour.meanwhile = (name, query) => { if (name === 'messages.list' && query.getAll('labelIds')[0] === 'INBOX' && query.get('pageToken') === '500' && times++ < 4) for (const id of first.splice(0, 7)) change(id); };
     for await (const some of one.provider.all(never)) all.push(...some);
     const truth = one.box.mails();
-    expect([times > 2, all.filter((it) => { const mail = truth.find((other) => other.ref === it.ref); return mail && (mail.place !== it.place || mail.unread !== it.unread || mail.starred !== it.starred); })]).toEqual([true, []]);
+    expect([times, all.filter((it) => { const mail = truth.find((other) => other.ref === it.ref); return mail && (mail.place !== it.place || mail.unread !== it.unread || mail.starred !== it.starred); })]).toEqual([4, []]);
   });
   it('says how a mail stands also when its labels change while the lists are made', async () => {
     const [work, plans] = ['Work', 'Plans'].map((name) => one.box.makeLabel(name)) as [string, string], ids = Array.from({ length: 8 }, (_, i) => one.box.deliver({ messageId: `m${i}`, place: 'archive', unread: false, labels: [i % 2 ? work : plans] }));
