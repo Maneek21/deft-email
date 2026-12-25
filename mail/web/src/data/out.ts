@@ -115,6 +115,9 @@ async function doIt(m: Mail, { n, what, server, offline, at }: Waiting): Promise
         // This press made no mail, and the draft is not there. It can have gone out by another one.
         const out = error instanceof Trouble && error.status === 404 ? await became(m, what) : null;
         if (out) return out;
+        // A mailbox that was taken away takes the news of its mail along. What was asked before may have gone.
+        const box = what.saw?.body.mailbox, tried = m.waiting.find((one) => one.n === n)?.tried;
+        if (tried && box && error instanceof Trouble && error.status === 404 && !(await m.askMe()).mailboxes.some((one) => one.id === box)) throw new Trouble('nobody-knows', 'Nobody can say here whether your mail was sent. The mailbox was taken away meanwhile.', 'Look in its Sent folder, or ask the person.', 404);
         throw error instanceof Trouble && error.status === 404 ? new Trouble('gone', 'Not sent. The draft was deleted.', null, 404) : error;
       }
     }

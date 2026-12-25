@@ -326,3 +326,18 @@ test('a mail that left stays in sight as long as nobody knows what became of it,
   await settle();
   expect([texts(two), out(two).length, texts(other), (await it.store(two)).writing.filter((x) => x.body.subject === 'Plan').length, sent().length]).toEqual([[], 1, [], 0, 2]);
 });
+
+test('the answer is lost and the mailbox is taken away: nobody says that the mail was not sent', async () => {
+  const { one, id } = await written(), real = it.server.fetch;
+  let tries = 0;
+  it.server.fetch = async (url, init) => {
+    if (!/\/send$/.test(String(url))) return real(url, init);
+    if (++tries > 1) return Response.json({ error: { code: 'not-found', text: 'This is not here.', fix: null } }, { status: 404 });
+    // It goes, and with the mailbox every word of it goes too.
+    await real(url, init);
+    await one.mail.call('removeMailbox', { at: { id: 'ines' } });
+    throw new TypeError('cut');
+  };
+  expect(await one.mail.send(id)).toBeNull();
+  expect(one.said.map((x) => x.text)).toEqual(['Nobody can say here whether your mail was sent. The mailbox was taken away meanwhile.']);
+});

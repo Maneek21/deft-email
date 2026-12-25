@@ -4,6 +4,7 @@ import { asked, composer, editor, file, fresh, goTo, later, reply, saved, send, 
 import { open, openRow, settled, tab, test, turn } from './page.ts';
 import type { RealSite } from './real.ts';
 
+test.skip(({ real }) => !real, 'The stand-in lives in one tab.');
 const FELIX = 'felix@northgatecycles.example';
 const plans = async (site: RealSite) => ((await site.drafts()) as unknown as { subject: string; html: string; id: string; files: { name: string }[] }[]).filter((one) => one.subject === 'Plan');
 const words = async (site: RealSite) => (await plans(site)).map((one) => one.html.replace(/<[^>]+>/g, '')).sort();

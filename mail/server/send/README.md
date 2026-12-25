@@ -29,6 +29,7 @@ One promise: nobody ever gets the same mail twice because of us, and we never sa
 - `X-File-Name` holds the name as `encodeURIComponent` writes it.
 - `takeBack` on an answer to an invitation or on a mail to a list gives `draft: null`: there is nothing to write on.
 - `Outgoing.closed`: the person has settled it, and nothing is asked any more. `Outgoing.words` is the text of a mail that has no thread yet.
+- `newDraft` with a key that is known gives that draft as it is now. When it has gone out since, the answer is `gone-out`. `versionOf` names the draft of which this one is another version; the first of them all is kept, so versions lie side by side.
 - What an answer needs can be left out of `newDraft`: with `mode`, `mailbox` and `answers`, the server fills in the people, the address, the subject, and the files of a forwarded mail.
 - A `queued` mail has no words in its events for the first two minutes. When words come, the person should see them.
 

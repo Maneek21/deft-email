@@ -11,7 +11,7 @@ export default defineConfig<{ real: boolean }>({
   testDir: join(import.meta.dirname, 'e2e'), testMatch: '*.e2e.ts', outputDir: join(import.meta.dirname, '../test-results/web'),
   forbidOnly: !!process.env.CI, fullyParallel: true, workers: 4, reporter: 'list', timeout: 20_000, expect: { timeout: 4000 }, use: { actionTimeout: 5000 },
   projects: [
-    { name: 'desk', use: desk, testIgnore: ['*speed*', tabs] }, { name: 'phone', use: phone, testIgnore: ['*speed*', tabs] },
+    { name: 'desk', use: desk, testIgnore: '*speed*' }, { name: 'phone', use: phone, testIgnore: '*speed*' },
     { name: 'real-desk', use: { ...desk, real: true }, testMatch: [day, tabs] }, { name: 'real-phone', use: { ...phone, real: true }, testMatch: day },
     // Alone, and after the others: a busy machine would be measured, not the page.
     { name: 'speed', use: desk, testMatch: '*speed*', dependencies: ['desk', 'phone'], workers: 1 },
