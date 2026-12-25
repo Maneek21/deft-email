@@ -92,6 +92,59 @@ describe('our own copies', () => {
     await provider.dropDraft(ref(DRAFTS, theirs).replace(/:\d+:/, ':99:'), never);
     expect(there()).toEqual(['theirs']);
   });
+  describe('beside mail in Sent that the server does not hand out', () => {
+    const hour = 3_600_000, at = (ago: number) => new Date(Math.floor(Date.now() / 1000) * 1000 - ago);
+    const dated = (when: Date): FrozenMail => { const copy = Buffer.from(sent.toString().replace(/^Date: .*$/m, `Date: ${when.toUTCString()}`)); return { ...mail, wire: copy, copy }; };
+    const sickOnes = new Set<Letter>(), hide = (what: Partial<{ raw: Buffer; at: Date }> = {}) => { const one = server.add(what.raw ?? mime('sick'), { labels: ['\\Sent'], at: what.at ?? new Date() }); sickOnes.add(one); return one; };
+    const inSent = () => server.letters.filter((one) => one.labels.has('\\Sent')).length;
+    beforeEach(async () => { await plain(); sickOnes.clear(); server.sick = (one, what) => (sickOnes.has(one) && /BODY/.test(what) ? 'no' : null); });
+
+    it('nobody says that a copy is not there, and none is put there', async () => {
+      server.add(mime('other'), { labels: ['\\Sent'] });
+      hide();
+      expect(await provider.findSent(mail, Date.now() - hour, never)).toEqual({ is: 'cannot-tell' });
+      await expect(provider.fileCopy!(dated(at(hour)), never)).rejects.toMatchObject({ code: 'refused', text: 'We could not look into your Sent folder.' });
+      expect(inSent()).toBe(2);
+    });
+    it('nor when another folder, in which one good mail is looked for, does not let itself be searched', async () => {
+      hide(); hide();
+      // The same numbers are other mail there, and older than ours.
+      for (const id of ['a', 'b']) server.add(mime(id), { labels: ['Work'], at: at(50 * hour) });
+      let open = '', once = true;
+      server.script = ({ name, line, tag, say }) => { if (/^(SELECT|EXAMINE)$/.test(name)) open = line; if (name !== 'UID SEARCH' || !open.includes('Work') || !once) return false; once = false; say(`${tag} NO [SERVERBUG] not now`); return true; };
+      await expect(provider.fileCopy!(dated(at(hour)), never)).rejects.toMatchObject({ code: 'refused' });
+      expect([once, inSent()]).toEqual([false, 2]);
+    });
+    it('the one that the server itself finds by its Message-ID is the copy', async () => {
+      server.add(mime('other'), { labels: ['\\Sent'] });
+      const copy = hide({ raw: sent });
+      hide();
+      expect(await provider.findSent(mail, Date.now() - hour, never)).toEqual({ is: 'found', ref: ref(SENT, copy) });
+      expect(await provider.fileCopy!(dated(at(hour)), never)).toBe(ref(SENT, copy));
+      expect(inSent()).toBe(3);
+      // One that somebody has marked as deleted is not there any more.
+      copy.flags.add('\\Deleted');
+      expect(await provider.findSent(mail, Date.now() - hour, never)).toEqual({ is: 'cannot-tell' });
+    });
+    it.each([['one', 1], ['two, and nothing else', 2]])('%s from before the mail was written is another one, and stops no copy', async (_, count) => {
+      for (let i = 0; i < count; i++) hide({ at: at(hour) });
+      const filed = await provider.fileCopy!(dated(at(60_000)), never);
+      expect(await provider.fileCopy!(dated(at(60_000)), never)).toBe(filed);
+      expect(inSent()).toBe(count + 1);
+    });
+  });
+  it('the copy of a draft that the server does not hand out is found by its Message-ID and dropped by its number, and nobody calls it gone', async () => {
+    await plain();
+    const copy = await provider.saveDraft(null, draft('d', 'ours', 'm1'), never);
+    server.sick = (one, what) => (one === server.letters[0] && /BODY/.test(what) ? 'silent' : null);
+    put(mime('other'));
+    expect(await provider.findDraft!('d', never)).toBeNull();
+    expect(await provider.findDraft!('d', never, ['<other-domain@x.example>', '<m1@far.example>'])).toBe(copy);
+    await expect(provider.raw(copy, never)).rejects.toMatchObject({ code: 'not-now' });
+    expect(await provider.dropDraft(copy, never)).toBe('dropped');
+    expect(there()).toEqual(['Letter other']);
+    await expect(provider.raw(copy, never)).rejects.toMatchObject({ code: 'gone' });
+  });
   it('the newest of a draft is found, also after another program put it under a new number', async () => {
     await plain();
     expect(await provider.findDraft!('d', never)).toBeNull();
@@ -233,6 +286,21 @@ describe('searching', () => {
     expect(await provider.search('label:Work', 10, never)).toEqual([ref(ALL, a)]);
     expect(await provider.search('label:Work', 1, never)).toEqual([ref(ALL, a)]);
     expect(await provider.search('  ', 10, never)).toEqual([]);
+  });
+});
+
+describe('a folder that may not be opened', () => {
+  it.each(['[NOPERM] Permission denied', '[CANNOT] not this one', 'Mailbox was deleted under us (0.001 + 0.000 secs).', '[NOPERM] Mailbox does not exist or permission denied', 'Mailbox does not exist or permission denied'])('is not empty: it stays, and the person reads why (%s)', async (no) => {
+    await plain();
+    server.add(mime('a'), { labels: ['Work'] });
+    server.script = ({ name, line, tag, say }) => { if (!/^(SELECT|EXAMINE)$/.test(name) || !line.includes('Work')) return false; say(`${tag} NO ${no}`); return true; };
+    expect(await provider.dropLabel('Work', never)).toEqual({ ok: false, text: 'We can not look into this folder, so there may be mail in it, and it stays. Delete it on the site of your mail provider.' });
+    expect(server.folders.has('Work')).toBe(true);
+    expect(heard(/ (DELETE|UNSUBSCRIBE) /)).toEqual([]);
+    // The server says that it is not there, and names it no more.
+    server.folders.delete('Work');
+    server.script = null;
+    expect(await provider.dropLabel('Work', never)).toEqual({ ok: true });
   });
 });
 

@@ -112,7 +112,7 @@ export function whyMissing(error: unknown): string | null {
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE;
 /** A mail whose reading was stopped rests for a minute, and twice as long after each time that it is stopped again, up to an hour. A clock that was set back does not keep it longer. */
-const rests = ({ at, times }: NonNullable<View['stopped']>, now: number): boolean => now >= at && now - at < Math.min(HOUR, MINUTE * 2 ** (times - 1));
+export const rests = ({ at, times }: NonNullable<View['stopped']>, now: number): boolean => now >= at && now - at < Math.min(HOUR, MINUTE * 2 ** (times - 1));
 /** So long whoever opens a thread waits for a mail in it whose last reading was stopped. When it takes longer, the others are shown first, and the page hears of this one when it is read. */
 export const PATIENCE = { ms: 1500 };
 /** The mails that are read once more right now. Whoever opens one meanwhile waits for the same reading. */

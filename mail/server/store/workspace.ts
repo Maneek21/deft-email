@@ -301,4 +301,10 @@ ALTER TABLE mailboxes ADD COLUMN largest_at INTEGER;
 `, `
 -- The revision a draft got when it came back because its mail did not go. Its words are the ones of the revision before.
 ALTER TABLE drafts ADD COLUMN back INTEGER;
+`, `
+-- A new try is for the people a mail was refused for, so it can only name a mail that somebody refused.
+DROP TRIGGER outgoing_again;
+CREATE TRIGGER outgoing_again BEFORE INSERT ON outgoing
+  WHEN NEW.again_of IS NOT NULL AND NOT EXISTS (SELECT 1 FROM outgoing o JOIN outgoing_people p ON p.outgoing = o.id AND p.state = 'refused' WHERE o.id = NEW.again_of AND o.kind = 'mail' AND o.state IN ('accepted', 'partly', 'unsure'))
+  BEGIN SELECT RAISE(ABORT, 'this new try is for no mail that somebody refused'); END;
 `];

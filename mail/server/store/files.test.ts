@@ -204,7 +204,8 @@ describe('the backup', () => {
   test('a file that is dropped while the backup is made still goes along', async () => {
     const one = backup();
     let needed = 0;
-    for (let round = 0; round < 12; round++) {
+    // The file goes a little later each time, until the copy was quicker at least once, however slow the computer is.
+    for (let round = 0; round < 12 || (!needed && round < 60); round++) {
       draft(`d${round}`);
       await add(`d${round}`, 'a', randomBytes(400_000));
       const before = copies().length, running = one.run();

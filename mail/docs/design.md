@@ -52,7 +52,7 @@ A mail says what a person sees of it, and only that goes into the list, the sear
 
 ## Sign-in
 
-One server belongs to one workspace. `DEFT_EMAIL_WORKSPACE` names it. Without it, a server that only its own machine can open takes the workspace of the first sign-in and writes that to its log; every other server lets nobody in, and tells whoever tries which id to set. Once known it stays: another setting stops the start. Somebody of another workspace is refused before anything of them is kept, and Deft gets their tokens back.
+One server belongs to one workspace. `DEFT_EMAIL_WORKSPACE` names it. Without it, a server that only its own machine can open, by its address and by where it listens (`DEFT_EMAIL_HOST`), takes the workspace of the first sign-in and writes that to its log; every other server lets nobody in, and tells whoever tries which id to set. Once known it stays: another setting stops the start. Somebody of another workspace is refused before anything of them is kept, and Deft gets their tokens back.
 
 A person signs in at Deft (OAuth with PKCE). The secret of the sign-in works once and only in the browser that began it. Deft says who the person is; the server keeps them as Deft address, workspace and person. The first grant reads the workspace and writes tasks and pages. Saving files and making events are asked for when they are first needed.
 
@@ -67,9 +67,9 @@ The server believes a yes of Deft for five minutes, and asks again right before 
 | Nothing (it cannot be reached) | Stored mail can be read for 24 hours. Sync, sending and whatever must be fetched from a provider wait. |
 | That it goes by another address | A wrong setting, and said as one. Nobody is signed out for it. |
 
-Deft ends the grant of somebody it takes out, and in the same way when they only disconnect Email. So when a grant dies by a clear answer, a colleague who is in and is no guest is asked about them (`member_get`), before anybody is told anything. Not found means refused. Found, no answer or nobody to ask means signed out, and it is asked again when a colleague is next let in. A full list of members without them says the same.
+Deft ends the grant of somebody it takes out, and in the same way when they only disconnect Email. So when a grant dies by a clear answer, a colleague who is in and is no guest is asked about them (`member_get`), before anybody is told anything. Not found means refused. Found, no answer or nobody to ask means signed out, and it is asked again when a colleague is next let in. A full list of members without them is a reason to ask too.
 
-Thirty days after a refusal what is kept for the person is thrown away: their mailboxes, drafts with their files, mail that never went, keys, settings, and what only they could see of Deft. A mailbox others use stays for them, with the mail that went and the notes in it. Whoever Deft has let in again by then loses nothing, and whoever is only signed out never does. A colleague is asked once more before anything goes.
+Thirty days after a refusal what is kept for the person is thrown away: their mailboxes, drafts with their files, mail that never went, keys, settings, and what only they could see of Deft. A mailbox that others use too stays, with the mail that went and the notes that were not for the writer alone, until the thirty days of all of them are over. Whoever Deft has let in again by then loses nothing, and whoever is only signed out never does. A colleague is asked once more before anything goes, and right before it goes the server looks whether it is still the same refusal.
 
 A refresh token works once. That is written down before it is used, and Deft is asked for a sign of life first. Tokens nobody waits for any more, because the grant was replaced or taken away meanwhile, go back to Deft.
 
@@ -114,7 +114,11 @@ What a person does is written down first, together with how each mail stood befo
 
 Two threads can turn out to be one. The name that goes leads to the one that stays, so an open page, a draft and an action go on.
 
-When a provider no longer knows what has changed, everything it has is compared with everything here, and nothing is dropped before that is done.
+When a provider no longer knows what has changed, everything it has is compared with everything here, and nothing is dropped before that is done and it was asked once more what has changed meanwhile.
+
+Two mails can have the same head. What was done to one of them is told to the provider only when its text says which of the two it is. The texts are fetched for that; when they are not to be had, nothing is done and the person hears it.
+
+**Moving over IMAP.** Before a move it is written down where the mail goes and how to know it: its Message-ID, its time, its size. When the line breaks, the next try looks first at both places. A server can finish a move that nobody waits for any more, so a second copy can come late. It is taken away for ten minutes after the last try, and only while the first one is surely there, beside it or where it was moved on to, and says the very same. Whatever is taken away is looked at right before, in the folder that is open for it, because another program can have put another folder in its place. When it is not certain, the mail stays.
 
 A mail that the provider says nothing about is not gone. It is asked for some more times, then written down in the step in which the rest goes on, and asked for again after a minute, two, four, and once a day at the most. When the provider says nothing about any mail, nothing moves.
 

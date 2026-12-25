@@ -138,10 +138,10 @@ export async function sure<T>(line: ImapFlow, work: () => Promise<T | false | un
   throw inWords(typeof code === 'string' ? { ...said, serverResponseCode: code } : said, 'imap', '');
 }
 
-/** A folder that does not open. `certain`: it is not there, or not for us. Otherwise it may open the next time. */
+/** A folder that does not open. `certain`: it is not there, or not for us. Otherwise it may open the next time. `missing`: the server says that it is not there. Of every other one nobody knows what is in it. */
 export class Shut extends Trouble {
-  readonly certain: boolean;
-  constructor(path: string, certain: boolean) { super('shut', `The folder “${path}” does not open.`, 'It is tried again by itself.'); this.certain = certain; }
+  readonly certain: boolean; readonly missing: boolean;
+  constructor(path: string, certain: boolean, missing = false) { super('shut', `The folder “${path}” does not open.`, 'It is tried again by itself.'); this.certain = certain; this.missing = missing; }
 }
 /** The numbers of a folder as they were when it was opened. */
 export type Open = Pick<MailboxObject, 'exists' | 'uidNext' | 'highestModseq' | 'noModseq' | 'readOnly'> & { validity: string; /** The server itself said the next number. */ named: boolean };
@@ -159,8 +159,10 @@ export async function openBox(line: ImapFlow, path: string, how: { write?: boole
   } catch (error) {
     const { responseStatus, responseText = '', serverResponseCode = '', mailboxMissing } = error as { responseStatus?: string; responseText?: string; serverResponseCode?: string; mailboxMissing?: boolean };
     // A folder can stand in the list and not be there: Dovecot leaves half of one behind when two programs use it in the moment in which it is deleted. It says so only in words.
-    const none = !!mailboxMissing || /NONEXISTENT|NOPERM|CANNOT/i.test(serverResponseCode) || /(does not|doesn't) exist|no such (mailbox|folder)/i.test(responseText);
-    if (alive(line) && (responseStatus === 'NO' || responseStatus === 'BAD')) throw new Shut(path, none);
+    // "Does not exist or permission denied" says neither of the two.
+    const shut = /NOPERM|CANNOT/i.test(serverResponseCode) || /denied|not permitted|not allowed/i.test(responseText);
+    const missing = !shut && (!!mailboxMissing || /NONEXISTENT/i.test(serverResponseCode) || /(does not|doesn't) exist|no such (mailbox|folder)/i.test(responseText));
+    if (alive(line) && (responseStatus === 'NO' || responseStatus === 'BAD')) throw new Shut(path, missing || /NOPERM|CANNOT/i.test(serverResponseCode), missing);
     throw error;
   }
   if (!box) throw Object.assign(new Error('the line broke'), { code: 'NoConnection' });

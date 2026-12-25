@@ -134,6 +134,26 @@ test('what was read behind the answer is told to the page', async () => {
   expect(await open(id)).toMatchObject({ text: 'This takes a while' });
 });
 
+test('our own mail that is on its way is read once more like any other, and the page hears of it', async () => {
+  const id = await arrive(mail('Which one?')), thread = threadOf(id), draft = (await maya.ask('newDraft', { in: { mode: 'reply', mailbox: box.id, thread, answers: id, to: [{ name: 'Pat', email: 'pat@a.example' }], html: '<p>This never ends, but it says teapot</p>', key: crypto.randomUUID() } })).body;
+  // It goes tomorrow, so no copy of it lies in Sent.
+  expect((await maya.ask('send', { params: { id: draft.id }, in: { revision: draft.revision, key: crypto.randomUUID(), at: one.now() + 24 * 60 * MINUTE } })).status).toBe(200);
+  const own = async () => (await maya.ask('thread', { params: { id: thread } })).body.messages.find((it: { mine: boolean }) => it.mine), times = async (minutes: number) => { const read = readings(), before = read(); one.clock.ahead += minutes * MINUTE; const shown = await own(); return [read() - before, shown.text.includes('teapot'), shown.missing === null]; };
+  threads.own = sick();
+  expect(await own()).toMatchObject({ text: '', missing: expect.stringMatching(/^This mail could not be read\./) });
+  expect(await times(0)).toEqual([0, false, false]);
+  // Stopped once more: now it rests for two minutes.
+  expect(await times(1.1)).toEqual([1, false, false]);
+  expect(await times(1.1)).toEqual([0, false, false]);
+  threads.own = healthy;
+  // Whoever opens the thread does not wait for long, and hears when it is there.
+  PATIENCE.ms = 0;
+  const events = await maya.listen(one.deps.events.newest());
+  await times(1);
+  await until(() => events.heard.some(({ event }) => event.is === 'threads' && event.rows.some((row) => row.id === thread)), 'the page was not told');
+  expect(await times(0)).toEqual([0, true, true]);
+  await events.stop();
+});
 test('one that can not be fetched is shown as it is here, and that is no stopped reading', async () => {
   threads.own = sick();
   const id = await arrive(mail(`This never ends ${'and goes on '.repeat(15_000)}`));

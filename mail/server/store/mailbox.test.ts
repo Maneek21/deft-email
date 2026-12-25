@@ -264,6 +264,46 @@ describe('two copies of one mail', () => {
     file().put([one('1')], { filling: true });
     expect([name('1'), file().byRef('1')!.place]).toEqual([names[0], 'inbox']);
   });
+  test('two mails with the same headers, fetched again with their heads only and in the other order: what was done to each stays with it when their texts come after the filling', () => {
+    const one = (ref: string) => copy(ref, 'inbox', { text: 'the first' }), two = (ref: string) => copy(ref, 'inbox', { text: 'the second one' }), at = store.now() - 1000;
+    file().put([one('1'), two('2')]);
+    const names = [name('1')!, name('2')!], act = (id: string, message: string, when: number, what = 'snooze') => {
+      store.db.prepare("INSERT INTO actions (id, person, what, answer, at) VALUES (?, ?, ?, '{}', ?)").run(id, person, JSON.stringify({ do: what }), when);
+      store.db.prepare("INSERT INTO action_messages (action, message, mailbox, thread, before) VALUES (?, ?, ?, ?, '{}')").run(id, message, mailbox, file().message(message)!.thread);
+      store.db.prepare('INSERT INTO wishes (mailbox, message, change, action, at, next_at) VALUES (?, ?, ?, ?, ?, ?)').run(mailbox, message, `{"starred":true,"unread":${id === 'a2'}}`, id, when, when);
+    };
+    act('a1', names[0]!, at); act('a2', names[1]!, at);
+    snooze('1');
+    const done = () => ({ actions: store.db.prepare('SELECT action, message FROM action_messages ORDER BY action').raw().all(), wishes: store.db.prepare('SELECT action, message FROM wishes ORDER BY action').raw().all(), snoozes: store.db.prepare('SELECT message FROM snoozes').pluck().all() }), before = done();
+    expect(before).toEqual({ actions: [['a1', names[0]], ['a2', names[1]]], wishes: [['a1', names[0]], ['a2', names[1]]], snoozes: [names[0]] });
+    for (const order of [['2', '1'], ['1', '2']]) for (const texts of [[one('1'), two('2')], [two('2'), one('1')]]) {
+      again(order.map((ref) => head(ref === '1' ? one('1') : two('2'))));
+      file().setState('fill', { cursor: null, done: 2, over: true });
+      for (const mail of texts) file().put([mail], { filling: true });
+      expect([name('1'), name('2')]).toEqual(names);
+      expect(done()).toEqual(before);
+    }
+    // What is done while a mail has the name of the other one goes with it.
+    again([head(two('2')), head(one('1'))]);
+    file().setState('fill', { cursor: null, done: 2, over: true });
+    expect(name('2')).toBe(names[0]);
+    act('a3', names[0]!, store.now(), 'star');
+    file().put([two('2')], { filling: true });
+    expect(done()).toEqual({ ...before, actions: [...before.actions, ['a3', names[1]]], wishes: [...before.wishes, ['a3', names[1]]] });
+  });
+  test('while no text is here, a mail that is gone leaves its name only to one with the same head and size', () => {
+    file().put([head(copy('1')), head(copy('2', 'inbox', { text: 'Something else, and longer' }))]);
+    const first = name('1'), second = name('2');
+    snooze('1');
+    file().drop(['1']);
+    expect([name('2'), file().byRef('2')!.place, store.db.prepare('SELECT message FROM snoozes').pluck().all()]).toEqual([second, 'inbox', [first]]);
+    // The same mail, which was moved.
+    file().put([head(copy('3', 'archive'))], { filling: true });
+    expect([name('3'), file().byRef('3')!.place]).toEqual([first, 'snoozed']);
+    file().put([head(copy('4', 'bin'))], { filling: true });
+    file().drop(['3']);
+    expect([name('4'), file().byRef('4')!.place, name('2')]).toEqual([first, 'snoozed', second]);
+  });
   test('four that differ in their text or in being in Sent, in every order and with any of their texts later', () => {
     const all = (['the first', 'the second'] as const).flatMap((text) => (['inbox', 'sent'] as const).map((place) => ({ ref: `${text}/${place}`, mail: copy(`${text}/${place}`, place, { text }) })));
     file().put(all.map((one) => one.mail));
@@ -373,6 +413,32 @@ describe('what is written to two files', () => {
     const changed = file.put([newMail({ messageId: 'new@x.example', answers: ['both@x.example'], ref: 'new' }), newMail({ messageId: 'both@x.example', answers: ['old@x.example'], ref: 'both', unread: false })]);
     expect(changed).toMatchObject({ threads: [file.byRef('old')!.thread], arrived: [file.byRef('old')!.thread] });
   });
+});
+
+test('when a thread goes to another one that goes on to a third in the same step, what people did with it ends where the mail is', () => {
+  const file = store.mail(mailbox), mail = (ref: string, at: number, ...answers: string[]) => newMail({ ref, messageId: `${ref}@x.example`, subject: 'Plan', text: ref, at, answers: answers.map((one) => `${one}@x.example`) });
+  // The older talk holds the last thread and the one in the middle, the newer one the middle and the first.
+  const mails = [mail('c', 1000), mail('b1', 2000, 'c'), mail('b2', 3000), mail('a', 4000, 'b2')];
+  file.put(mails);
+  // As they were called once. Two mails of the thread in the middle are in two talks now.
+  const names = Object.fromEntries(['a', 'b1', 'b2', 'c'].map((ref) => [ref, file.byRef(ref)!.id])), called = (letter: string) => `${mailbox}.t${letter.repeat(20)}`;
+  store.db.prepare('DELETE FROM pins').run();
+  for (const [ref, letter] of [['a', 'A'], ['b1', 'B'], ['b2', 'B'], ['c', 'C']] as const) store.db.prepare('INSERT INTO pins (mailbox, message, thread, body, sent) VALUES (?, ?, ?, NULL, 0)').run(mailbox, names[ref], called(letter));
+  const rest = (letter: string) => {
+    const thread = called(letter);
+    store.db.prepare("INSERT INTO notes (id, mailbox, thread, person, key, text, at) VALUES (?, ?, ?, ?, ?, 'x', 1)").run(`n${letter}`, mailbox, thread, person, letter);
+    store.db.prepare("INSERT INTO drafts (id, person, mailbox, key, thread, body, revision, saved_at, started_at) VALUES (?, ?, ?, ?, ?, '{}', 1, 1, 1)").run(`d${letter}`, person, mailbox, letter, thread);
+    store.db.prepare("INSERT INTO links (id, mailbox, thread, person, key, state, kind, ref, title, url, at) VALUES (?, ?, ?, ?, ?, 'made', 'task', 'r', 'x', 'https://team.example/x', 1)").run(`l${letter}`, mailbox, thread, person, letter);
+  };
+  rest('C');
+  store.emptyMailbox(mailbox);
+  const now = store.mail(mailbox);
+  now.put(mails, { filling: true });
+  const thread = now.byRef('c')!.thread;
+  expect(now.messages(thread).length).toBeGreaterThan(1);
+  for (const table of ['notes', 'drafts', 'links', 'pins']) for (const at of store.db.prepare(`SELECT DISTINCT thread FROM ${table}`).pluck().all() as string[]) expect(now.hasThread(at), `${table} ${at}`).toBe(true);
+  expect(store.db.prepare('SELECT thread FROM notes').pluck().get()).toBe(thread);
+  expect(now.nowThread(called('C'))).toBe(thread);
 });
 
 describe('a mailbox file that is thrown away and filled again', () => {

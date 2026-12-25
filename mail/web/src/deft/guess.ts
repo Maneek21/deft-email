@@ -9,8 +9,8 @@ export const bare = (subject: string) => subject.replace(/^((re|fwd?|aw|wg|sv|an
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'], MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const DAY = `(?:sun|mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?)(?:day)?`, MONTH = `(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)`;
 const DATE = `(?<iso>\\d{4}-\\d{2}-\\d{2})|(?<dots>\\d{1,2}\\.\\d{1,2}\\.(?:\\d{4})?)|(?<d1>\\d{1,2})(?:st|nd|rd|th)?(?: of)? (?<m1>${MONTH})\\b\\.?(?:,? (?<y1>\\d{4}))?|(?<m2>${MONTH})\\.? (?<d2>\\d{1,2})(?:st|nd|rd|th)?\\b(?:,? (?<y2>\\d{4}))?|(?<rel>today|tonight|tomorrow)|(?:(?<which>next|this|coming) )?(?<day>${DAY})\\b`;
-/** Only an hour that a clock has. After a day, "10:75" and "13pm" are something else, and the day stands without an hour. */
-const HOUR = `(?:,? (?:at |by )?(?:(?<noon>noon|midday)|(?<h>1[0-2]|0?[1-9])(?::(?<min>[0-5]\\d))? ?(?<half>am|pm|a\\.m\\.|p\\.m\\.)|(?<h24>[01]?\\d|2[0-3]):(?<min24>[0-5]\\d)(?!\\d)))?`;
+/** Only an hour that a clock has. After a day, "10:75", "13pm" and "0:30 pm" are something else, and the day stands without an hour. */
+const HOUR = `(?:,? (?:at |by )?(?:(?<noon>noon|midday)|(?<h>1[0-2]|0?[1-9])(?::(?<min>[0-5]\\d))? ?(?<half>am|pm|a\\.m\\.|p\\.m\\.)|(?!00?:\\d\\d ?[ap]\\.?m\\b)(?<h24>[01]?\\d|2[0-3]):(?<min24>[0-5]\\d)(?!\\d)))?`;
 /** Words that make a day the last one. */
 const LAST = `(?:by|before|until|till|due(?: on| by)?|no later than|not later than|latest(?: on| by)?|deadline(?: is| on)?:?|bis(?: zum)?) (?:the )?`;
 const midnight = (y: number, m: number, d: number) => new Date(y, m, d).getTime();

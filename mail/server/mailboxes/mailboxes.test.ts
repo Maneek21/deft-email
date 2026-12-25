@@ -9,7 +9,7 @@ import { HOST, testNet } from '../providers/imap/test/rig.ts';
 import { mime } from '../providers/imap/test/other.ts';
 
 let one: Rig, maya: Page, imap: Awaited<ReturnType<typeof fakeImap>>, smtp: FakeSmtp;
-beforeAll(async () => { imap = await fakeImap(); smtp = await fakeSmtp(); one = await rig({ config: { net: testNet() } }); maya = await one.signIn('u_maya'); });
+beforeAll(async () => { imap = await fakeImap(); smtp = await fakeSmtp(); one = await rig({ config: { net: { ...testNet(), lookup: async (host) => (host === 'smtp.gmail.com' ? [{ address: '127.0.0.1', family: 4 }] : testNet().lookup!(host)), allowPrivate: [HOST, 'smtp.gmail.com'] } } }); maya = await one.signIn('u_maya'); });
 afterAll(async () => { await one.stop(); await imap.close(); await smtp.close(); });
 const connect = (more: object = {}) => maya.ask('connect', { in: { kind: 'password', email: 'maya@home.example', password: 'abcd efgh', servers: { imap: { host: HOST, port: imap.port, tls: 'tls' }, smtp: { host: HOST, port: smtp.port, tls: 'tls' } }, ...more } });
 
@@ -81,6 +81,22 @@ test('a new password for the same mailbox keeps everything, and asks for no serv
   await until(async () => (await rows()).length === 3 && (await box()).health.state === 'live', 'it did not go on');
   expect((await maya.ask('threads', { in: { where: 'snoozed', mailbox: id } })).body.threads.map((row: { id: string }) => row.id)).toEqual([before[0]]);
   expect(JSON.stringify(body)).not.toContain('new one');
+});
+
+test('signing in again on the same servers keeps the names for reading and for sending, and what is known of the servers', async () => {
+  const jonas = await one.signIn('u_jonas'), { id } = (await jonas.ask('connect', { in: { kind: 'password', email: 'jonas@home.example', password: 'x', servers: { imap: { host: HOST, port: imap.port, tls: 'tls' }, smtp: { host: HOST, port: smtp.port, tls: 'tls' } } } })).body.mailbox;
+  const kept = () => one.store.signIn(id) as { user: string; smtpUser: string; password: string; filesSent: string }, servers = (more: object = {}) => ({ imap: { host: HOST.toUpperCase(), port: imap.port, tls: 'tls' }, smtp: { host: HOST, port: smtp.port, tls: 'tls' }, ...more });
+  // As it is found from an address whose company names two different ones.
+  one.store.keepSignIn(id, { ...kept(), user: 'jonas', smtpUser: 'jonas-out', filesSent: 'yes' });
+  const again = async (more: object = {}) => { smtp.heard.length = 0; expect((await jonas.ask('reconnect', { params: { id }, in: { kind: 'password', email: 'jonas@home.example', password: 'newer one', ...more } })).status).toBe(200); return { ...kept(), said: smtp.heard.filter((line) => line.startsWith('AUTH PLAIN')).map((line) => Buffer.from(line.split(' ')[2]!, 'base64').toString().split('\0')[1]) }; };
+  expect(await again()).toMatchObject({ user: 'jonas', smtpUser: 'jonas-out', said: expect.arrayContaining(['jonas-out']), password: 'newer one', filesSent: 'yes' });
+  // The same servers, typed once more.
+  expect(await again({ servers: servers() })).toMatchObject({ user: 'jonas', smtpUser: 'jonas-out', said: expect.arrayContaining(['jonas-out']), filesSent: 'yes' });
+  // A name that is typed is meant for both.
+  expect(await again({ servers: servers({ user: 'j.jonas' }) })).toMatchObject({ user: 'j.jonas', smtpUser: 'j.jonas', said: expect.arrayContaining(['j.jonas']), filesSent: 'yes' });
+  // Of another server nothing is known.
+  expect(await again({ servers: servers({ smtp: { host: 'smtp.gmail.com', port: smtp.port, tls: 'tls' } }) })).toMatchObject({ user: 'jonas@home.example', smtpUser: 'jonas@home.example', filesSent: 'maybe' });
+  one.store.db.prepare('DELETE FROM mailboxes WHERE id = ?').run(id);
 });
 
 test('what is known about an address is said before anything is typed, and only ways that work here are offered', async () => {

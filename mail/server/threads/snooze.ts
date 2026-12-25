@@ -16,16 +16,19 @@ export function nextToWake({ store }: Pick<Deps, 'store'>, mailbox: string): num
 
 /** Brings back what is due, or with `threads` everything that sleeps in them, because an answer came. Call it inside `whole`. */
 export function wake(deps: Pick<Deps, 'store' | 'events'>, mailbox: string, threads?: string[]): Changed {
-  const { db, now } = deps.store, file = fileOf(deps, mailbox), at = now(), back = db.prepare('UPDATE snoozes SET back_at = ? WHERE message = ?');
+  const { db, now } = deps.store, file = fileOf(deps, mailbox), at = now(), back = db.prepare('UPDATE snoozes SET back_at = ? WHERE message = ?'), drop = db.prepare('DELETE FROM snoozes WHERE message = ?');
   // One that is not here yet wakes as soon as it comes.
   for (const thread of threads ?? []) db.prepare('UPDATE snoozes SET until = min(until, ?) WHERE mailbox = ? AND thread = ? AND back_at IS NULL').run(at, mailbox, thread);
   const due = ((threads ? threads.flatMap((thread) => db.prepare('SELECT message, thread, restored FROM snoozes WHERE mailbox = ? AND thread = ? AND back_at IS NULL').all(mailbox, thread))
     : db.prepare('SELECT message, thread, restored FROM snoozes WHERE mailbox = ? AND back_at IS NULL AND until <= ?').all(mailbox, at)) as { message: string; thread: string; restored: number }[]).filter(({ message }) => file.hasMessage(message));
   if (!due.length) return NOTHING;
   for (const { message, restored } of due) {
+    const place = file.message(message)!.remotePlace;
+    // Whoever put it into the bin or into spam in another program is done with it. While the mailbox is filled anew nobody sees that happen, so it is known only from where it lies now.
+    if (place === 'bin' || place === 'spam') { drop.run(message); continue; }
     back.run(at, message);
     // It was asleep outside of the inbox: then its place is made sure of. What slept before a restore stands where the provider has it: nobody knows what was done with it since.
-    if (!restored && file.message(message)?.remotePlace !== 'inbox') wish(deps, mailbox, [{ message, change: { place: 'inbox' }, action: null }]);
+    if (!restored && place !== 'inbox') wish(deps, mailbox, [{ message, change: { place: 'inbox' }, action: null }]);
   }
   return together([file.refresh([...new Set(due.map((one) => one.thread))].filter((thread) => file.hasThread(thread))), lay(deps, mailbox)]);
 }

@@ -97,8 +97,8 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
   const HOME = 'workspace', kept = store.meta(HOME);
   if (config.workspace && kept && config.workspace !== kept) throw new CannotStart(`This data belongs to the workspace ${kept} of Deft, but DEFT_EMAIL_WORKSPACE says ${config.workspace}. Set it to ${kept}, or give the other workspace a server with a folder of its own (DEFT_EMAIL_DATA).`);
   if (config.workspace && !kept) store.setMeta(HOME, config.workspace);
-  /** Only a server that nobody else can open may take the first workspace that comes. */
-  const mayTake = onThisMachine(config.url);
+  /** Only a server that nobody else can open may take the first workspace that comes: its address leads to this machine, and it listens on this machine alone. */
+  const mayTake = onThisMachine(config.url) && ['127.0.0.1', '::1', 'localhost'].includes(config.host);
   if (!config.workspace && !mayTake) log('DEFT_EMAIL_WORKSPACE is not set, so nobody can sign in. Set it to the id Deft has for your workspace. Whoever tries to sign in is told the id.');
   const home = () => config.workspace ?? (mayTake ? store.meta(HOME) : null);
   /** Lets this workspace in, or says why not. Asked before anything about the person is kept, and once more in the step that keeps it. */
@@ -138,8 +138,8 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
     if (context.org?.id !== person.workspace || context.user?.id !== person.deftPerson) throw new DeftSaysNo(200, 'another-person', '');
     const workspace = { id: context.org.id, name: context.org.name };
     const members = await deft.call(access, 'member_list', { include_agents: false, limit: 200 }) as (Told & { is_active?: boolean })[];
-    // A guest is not shown everybody, and a long list is cut: only a full list says who has left.
-    const full = context.user.role !== 'guest' && members.length < 200;
+    // A guest is not shown everybody, and a long list is cut: only a full list says who has left. They can have become a guest between the two questions, and then the list says so.
+    const role = members.find((member) => member.id === person.deftPerson)?.role ?? context.user.role, full = role !== 'guest' && members.length < 200;
     db.transaction(() => {
       const at = now();
       for (const member of members) save(workspace, member, at);
@@ -147,9 +147,11 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
       save(workspace, context.user!, at);
       db.prepare('UPDATE people SET profile_at = ? WHERE id = ?').run(at, person.id);
     })();
-    if (full) for (const one of signedOut.all(person.deft, person.workspace)) if (!members.some((member) => member.id === one.deftPerson)) refuse(one.id);
-    // A guest is not shown everybody. Whoever signs in has the pictures with their first page, unless Deft takes its time.
-    if (context.user.role !== 'guest') await Promise.race([faces.look(person.workspace, [...members, context.user], (tool, args) => deft.call(access, tool, args)).catch(() => {}), new Promise((done) => { setTimeout(done, 1000).unref(); })]);
+    /** Of whom nobody could say anything is asked with the next list. */
+    const left = async () => { for (const one of full ? signedOut.all(person.deft, person.workspace) : []) if (!members.some((member) => member.id === one.deftPerson) && await lookUp(byId.get(person.id)!, one).catch(() => null) === 'out' && byId.get(one.id)?.standing === 'signed-out') refuse(one.id); };
+    // A guest is not shown everybody. Whoever signs in has the pictures with their first page, unless Deft takes its time. Then this goes on without them.
+    const look = context.user.role === 'guest' ? null : faces.look(person.workspace, [...members, context.user], (tool, args) => deft.call(access, tool, args));
+    await Promise.race([Promise.all([left(), look]).catch(() => {}), new Promise((done) => { setTimeout(done, 1000).unref(); })]);
     return byId.get(person.id)!;
   };
 

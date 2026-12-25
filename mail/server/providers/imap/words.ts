@@ -1,5 +1,5 @@
 /** What went wrong, in words for a person: what happened, and what to do. */
-import { SignedOut, SlowDown } from '../provider.ts';
+import { NotNow, SignedOut, SlowDown } from '../provider.ts';
 
 /** Something that may pass by itself. `code` is for the program, the rest is for the person. */
 export class Trouble extends Error {
@@ -29,7 +29,7 @@ const CERTIFICATE = /^(CERT_|DEPTH_ZERO|SELF_SIGNED|UNABLE_TO|ERR_TLS_CERT|HOSTN
 
 /** Turns whatever a mail library threw into one of ours. */
 export function inWords(error: unknown, side: Side, host: string): Error {
-  if (error instanceof SignedOut || error instanceof SlowDown || error instanceof Trouble) return error;
+  if (error instanceof SignedOut || error instanceof SlowDown || error instanceof NotNow || error instanceof Trouble) return error;
   if (error instanceof Error && error.name === 'AbortError') return error;
   const it = (error ?? {}) as Failure & { originalCode?: string }, text = said(it), code = it.originalCode ?? it.code ?? '';
   const auth = it.authenticationFailed === true || it.code === 'EAUTH';

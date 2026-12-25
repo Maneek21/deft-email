@@ -275,6 +275,8 @@ describe('the database itself', () => {
   beforeEach(() => { store = start(); person = addPerson(store); mailbox = addMailbox(store, person); });
   const add = (key: string, draft: string, state: string, more: { hold?: string; again?: string } = {}) => store.db.prepare(`INSERT INTO outgoing (id, person, mailbox, key, draft, revision, again_of, kind, state, hold, subject, goes_at, made_at, message_id, sender)
     VALUES (?, ?, ?, ?, ?, 1, ?, 'mail', ?, ?, '', 1, 1, 'x', 'x')`).run(key, person, mailbox, key, draft, more.again ?? null, state, more.hold ?? null);
+  /** What was said about single people of this mail. */
+  const people = (id: string, ...states: string[]) => states.forEach((state, i) => store.db.prepare("INSERT INTO outgoing_people (outgoing, email, name, field, state) VALUES (?, ?, '', 'to', ?)").run(id, `p${i}@x.example`, state));
   const set = (id: string, change: string) => store.db.prepare(`UPDATE outgoing SET ${change} WHERE id = ?`).run(id);
 
   test('lets a draft have at most one live operation, and a key works once', () => {
@@ -305,12 +307,17 @@ describe('the database itself', () => {
       expect(() => store.db.prepare(`INSERT INTO outgoing (id, person, mailbox, key, draft, revision, kind, state, subject, goes_at, made_at, message_id, sender) VALUES ('x', ?, ?, 'x', ?, 7, 'mail', 'held', '', 1, 1, 'x', 'x')`).run(person, mailbox, state), state).toThrow(/has reached somebody/);
     }
     // For those it was refused for there is a new try, and it says of which mail.
+    people('partly', 'accepted', 'refused');
     add('rest', 'partly', 'held', { again: 'partly' });
-    expect(() => add('nobody left', 'accepted', 'held', { again: 'accepted' })).toThrow(/has reached somebody/);
+    expect(() => add('nobody left', 'accepted', 'held', { again: 'accepted' })).toThrow(/has reached somebody|for no mail/);
   });
-  test('a new try names a mail that went to some of its people, and has a draft of its own', () => {
+  test('a new try names a mail that somebody refused, and has a draft of its own', () => {
     add('first', 'd', 'partly');
     expect(() => add('none', 'd', 'held', { again: 'nothing' })).toThrow(/for no mail/);
+    // Somebody of it must have been refused.
+    people('first', 'accepted', 'unsure');
+    expect(() => add('nobody', 'own', 'held', { again: 'first' })).toThrow(/for no mail/);
+    store.db.prepare("UPDATE outgoing_people SET state = 'refused' WHERE state = 'unsure'").run();
     for (const state of ['held', 'refused']) { add(state, state, state); expect(() => add(`${state} again`, 'other', 'held', { again: state }), state).toThrow(/for no mail/); }
     add('second', 'own', 'held', { again: 'first' });
     // Unsure, and the person has said that it did not go.
@@ -321,6 +328,7 @@ describe('the database itself', () => {
   test('asks the person first when a mail may have gone, but lets them try again for those it was refused for', () => {
     add('first', 'd', 'unsure');
     expect(() => add('second', 'd', 'held')).toThrow(/may have gone out/);
+    people('first', 'unsure', 'refused');
     add('again', 'd', 'held', { again: 'first' });
     expect(() => add('again twice', 'd', 'held', { again: 'first' })).toThrow(/UNIQUE/);
     set('again', 'closed_at = 1');

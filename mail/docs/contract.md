@@ -111,6 +111,7 @@ What a part gives to the others. Call these, do not write them again.
 - `store.db` is the workspace file; its tables are in `store/workspace.ts`. **After every change to a row there that names a thread, call `store.mail(mailbox).refresh([thread])`** and give what comes back to `tellPages`. It brings the row, the lists and the counts up to date and gives the thread a new version.
 - `listPage` and `rowFor` in `store/lists.ts` make a page of a list and the `ThreadRow` of one person.
 - **A mail that comes costs the same in a thread of two and in one of thousands.** The row is made out of what the mails add up to (table `sums`, kept by triggers), the rules of the groups read the newest 50 mails that count, and a thread that hangs together moves as one. `messages(thread)` reads all of it: call it for a person who opens or moves a thread, never for each mail that comes in. `sync/large.test.ts` watches over it.
+- `surely` says whether a mail is the one its name was given to, also while the mailbox fills. `unproved` names the mails whose text must be read before anybody can say which of several with the same head was meant.
 - When the provider gave a mail a new ref, call `moved` before `change`, so that it stays the same mail. It gives back what changed, like the others: a second copy can go with it. Give that to `tellPages`.
 - **A mail can get another name** when its text comes after its headers (`put` of a ref that is here). Keep the ref over a `put`, and look the mail up with `byRef`.
 - `refresh` also pins mail with a wish that waits. So write the wish first, then change the mail.
@@ -128,6 +129,7 @@ What a part gives to the others. Call these, do not write them again.
 - What a person sees of a mail is decided in one place (`markSeen` in `content/css.ts`), on the whole page, before anything is taken out of it. Whoever reads the tree asks `gone`, `quiet` and `blind` of its elements.
 - `raw: null` from a provider: only the head is here. Empty `headers` beside it: only its marks are known, and its name comes from its ref.
 - `get` of several mails gives those over 32 MB with their head only. Whoever needs one whole asks for it alone.
+- `findSent` says `cannot-tell` also when mail lies in Sent that the provider does not hand out and that could be the one that is looked for.
 - `raw: null` also after that: the provider does not hand it over. `Message.missing` has the words for the person. Our words about a mail are never its words: an answer goes without them, and passing it on or saving it fails with `NoText`.
 - `Message.copies` counts true copies of a mail in its thread. The page shows one of them.
 
@@ -139,9 +141,9 @@ What a part gives to the others. Call these, do not write them again.
 - Codes a page must know: `sign-in`, `sign-in-again` (Deft's grant ended), `refused` (wipe everything), `server-restored`, `deft-away`, `needs-files`, `needs-events`, `not-found`, `not-allowed`, `not-understood`, `not-built`, `newer-draft` and `may-have-gone` (from `send`), `gone-out` (from `newDraft`: the draft of this key has gone out), `many-people` (with `people`, how many) and `mail-too-big` (from `send`), `too-late` (from `takeBack` and `undo`), `person-has-it` (an agent and a draft the person changed), `not-known`, `cannot-find`, `other-press` and `list-changed` (see `deft`). At the end of a sign-in also `another-workspace` and `workspace-not-set`; and `wrong-setting`, when Deft goes by another address than this server has for it.
 - Ids of threads, messages and labels begin with the id of their mailbox and a dot.
 - A changed draft is looked at as it will be: mailbox, thread and answered mail belong together. Whether they are there is asked only for what changes, so writing can be saved when the answered mail is gone.
-- A press of Send that comes again gets its mail only for the same person, key and draft, and before the draft is looked at.
+- A press of Send that comes again gets its mail only for the same person, key and draft, while the mailbox it was sent from is open to them, and before the draft is looked at.
 - `newDraft` with a known key gives the draft of that key as it is now, which may be newer than what is asked. `Draft.key` is that key, for its writer. `versionOf` in `newDraft`: the draft of which this one is another version.
-- An agent with `file` or `draft` and without `read` reads nothing but its own drafts: `mailboxes(who)` is empty for it, `mailboxes(who, 'reply')` is not. What a route gives back must keep to that too: `act` gives it no rows, and says nothing of a mail in what was refused.
+- For an agent `sort` is the right to `file` and `reply` the right to `draft`; neither stands for the other. With one of them and without `read` it reads nothing but its own drafts: `mailboxes(who)` is empty for it, `mailboxes(who, 'sort')` or `mailboxes(who, 'reply')` is not. What a route gives back must keep to that too: `act` gives it no rows, and says nothing of a mail in what was refused.
 - `Mailbox.may` is what this person may do there. The page shows no button that the server would refuse. Who is blocked (`blocked`) is for those who may manage it.
 - The event `refused` goes to the person whose action the provider did not do, with its words. `searched` says that the provider has looked to the end.
 - `teamOf` gives a guest only themselves.

@@ -6,7 +6,7 @@ import type { Deps } from '../http.ts';
 import { SignedOut, SlowDown, type Change, type ChangeResult, type Ref } from '../providers/provider.ts';
 import type { Changed, MailFile, RemoteState, StoredMessage } from '../store/mailbox.ts';
 import { plainName } from '../store/names.ts';
-import { samePlace, step, tellPages, together, type Here } from './changes.ts';
+import { fetchAll, samePlace, step, tellPages, together, told as shown, type Here } from './changes.ts';
 import { sort } from '../threads/sort.ts';
 import { carry, keepNames, sql, whole } from './file.ts';
 
@@ -65,12 +65,13 @@ export type Told = {
  * `complete`: all of the mailbox is here, and the last look was not broken off. Before that, a mail that is not here may still come (a move takes it away first and brings it a moment later),
  * and its wishes wait for it. Another mail can have its name for a while then, so the provider is told only about mail that is surely the one that was meant.
  * `asked`: wishes for mail that was not at its place, with that place and the number of looks there had been then. It is given up only when a whole look has begun after that, with everything here, and the mail has not moved again.
+ * With everything here two mails can still have the same headers and no text yet, and nobody knows which of them has which name. Then those texts are fetched first. When they do not come, nothing is done to either, and the person hears it.
  * What people do meanwhile is told in the next round, so that somebody who does a lot does not hold up new mail.
  */
 export type Asked = Map<number, { ref: Ref | null; looks: number }>;
 export async function tell(here: Here, complete: boolean, asked: Asked): Promise<Told> {
   const { deps, mailbox, provider, signal, file } = here, { db, now } = deps.store, told: Told = { again: false, broke: null }, passed = new Set<number>(), last = (db.prepare('SELECT max(id) FROM wishes').pluck().get() as number | null) ?? 0;
-  const due = db.prepare(`SELECT id, message, change, action, tries FROM wishes AS w WHERE mailbox = ? AND id <= ? AND next_at <= ? AND NOT EXISTS (SELECT 1 FROM wishes WHERE mailbox = w.mailbox AND message = w.message AND id < w.id) ORDER BY id LIMIT ${LOOK_AT}`);
+  const due = db.prepare(`SELECT id, message, change, action, tries, at FROM wishes AS w WHERE mailbox = ? AND id <= ? AND next_at <= ? AND NOT EXISTS (SELECT 1 FROM wishes WHERE mailbox = w.mailbox AND message = w.message AND id < w.id) ORDER BY id LIMIT ${LOOK_AT}`);
   const drop = db.prepare('DELETE FROM wishes WHERE id = ?');
   /** Looked for long enough: a look that began after it was missed at this place has ended. Otherwise it is noted, and looked for once more. */
   const enough = (id: number, ref: Ref | null): boolean => { const before = asked.get(id); if (complete && before?.ref === ref && before.looks < here.looks) return true; if (!complete || before?.ref !== ref) asked.set(id, { ref, looks: here.looks }); return false; };
@@ -80,13 +81,34 @@ export async function tell(here: Here, complete: boolean, asked: Asked): Promise
     const self = file.hasMessage(message) ? undefined : sql(file, 'SELECT name FROM messages WHERE plain = ? AND body_mark = ? ORDER BY length(name), name').get(plainName(message), text.get(message) ?? null) as { name: string } | undefined;
     if (self) db.transaction(() => carry(db, message, self.name))();
   }
+  const wait = ({ id }: { id: number }) => { passed.add(id); db.prepare('UPDATE wishes SET tries = tries + 1, next_at = ? + ? * (1 << min(tries, 8)) WHERE id = ?').run(now(), PAUSE.ms, id); };
+  const doubtful = () => (complete ? due.all(mailbox, last, now()) as (Row & { at: number })[] : []).flatMap((row) => { const refs = file.unproved(row.message, row.at); return refs.length ? [{ row, refs }] : []; });
+  const texts = new Set(doubtful().flatMap((one) => one.refs));
+  if (texts.size) {
+    const later = new Set<Ref>();
+    // One alone comes whole, however large it is.
+    for (const ref of texts) await fetchAll(here, [ref], { old: true }, 'first', undefined, later);
+    const [waits, never] = [true, false].map((yes) => doubtful().filter((one) => one.refs.some((ref) => later.has(ref)) === yes));
+    for (const { row } of waits!) wait(row);
+    const no = never!.map(({ row }) => ({ ...row, mail: file.message(row.message)!, text: 'There is another mail with the same head, and nobody can say which of the two you meant.' }));
+    const still = new Set<Ref>(), there = new Map((no.length ? await provider.get(no.map((one) => one.mail.ref), signal, still) : []).map((one) => [one.ref, one]));
+    // Nobody can say now how it stands there, so nobody can put it back here either.
+    for (const row of no) if (still.has(row.mail.ref)) wait(row);
+    const said = no.filter((row) => !still.has(row.mail.ref));
+    if (said.length) refuse(here, said, there);
+  }
+  /** The provider has mail that it can not give now. Nobody knows whether it is the one that is missed. One that was asked for all day long is not waited for. */
+  const hidden = sql(file, 'SELECT 1 FROM core_later WHERE tries < 10 AND ref NOT IN (SELECT ref FROM messages) LIMIT 1').get() !== undefined;
   for (;;) {
     const some: (Row & { mail: StoredMessage })[] = [], gone: number[] = [];
-    for (const row of due.all(mailbox, last, now()) as Row[]) {
+    for (const row of due.all(mailbox, last, now()) as (Row & { at: number })[]) {
       if (passed.has(row.id) || (some[0] && some[0].change !== row.change)) continue;
       const mail = file.message(row.message);
+      if (!mail && hidden) { passed.add(row.id); continue; }
       if (!mail) { if (enough(row.id, null)) gone.push(row.id); else { passed.add(row.id); told.again ||= complete; } continue; }
       if (!complete && !file.surely(row.message)) { passed.add(row.id); continue; }
+      // One that has just become the first for its mail: it was not among those that were looked at above. The next round begins with it.
+      if (complete && file.unproved(row.message, row.at).length) { passed.add(row.id); told.again = true; continue; }
       some.push({ ...row, mail });
       // What went wrong before goes alone, so that one bad mail does not hold up the others.
       if (some.length === (some[0]!.tries > 1 ? 1 : AT_ONCE)) break;
@@ -108,16 +130,16 @@ export async function tell(here: Here, complete: boolean, asked: Asked): Promise
     step(here, () => {
       const moved = answers.flatMap(({ ref, newRef, ok }) => (ok && newRef ? [{ ref, newRef }] : []));
       for (const one of some) if (!not.includes(one)) drop.run(one.id);
-      if (moved.length) keepNames(deps, file, moved.flatMap((one) => [one.ref, one.newRef]), () => file.moved(moved));
+      if (moved.length) shown(here, [keepNames(deps, file, moved.flatMap((one) => [one.ref, one.newRef]), () => file.moved(moved))]);
     });
     if (!not.length) continue;
     const later = new Set<Ref>(), there = new Map((await provider.get(not.map((one) => one.mail.ref), signal, later)).map((one) => [one.ref, one]));
     // Nobody says now how it stands. So the wish waits.
     const waits = not.filter((one) => later.has(one.mail.ref)), rest = not.filter((one) => !waits.includes(one));
-    for (const { id } of waits) { passed.add(id); db.prepare('UPDATE wishes SET tries = tries + 1, next_at = ? + ? * (1 << min(tries, 8)) WHERE id = ?').run(now(), PAUSE.ms, id); }
+    for (const one of waits) wait(one);
     const no = rest.filter((one) => there.has(one.mail.ref) || enough(one.id, one.mail.ref)), elsewhere = rest.filter((one) => !no.includes(one));
-    // Somebody moved it a moment ago. The next look finds it at its new place, and what the person did here comes last. Only when a whole look has found nothing it is gone.
-    for (const { id } of elsewhere) { passed.add(id); told.again = true; }
+    // Somebody moved it a moment ago. The next look finds it at its new place, and what the person did here comes last. Only when a whole look has found nothing it is gone. While not all of the mailbox is here, that look comes in its own time.
+    for (const { id } of elsewhere) { passed.add(id); told.again ||= complete; }
     for (const { id } of no) asked.delete(id);
     refuse(here, no.map((one) => ({ ...one, text: byRef.get(one.mail.ref)?.text ?? 'The mail server did not do it.' })), there);
   }
