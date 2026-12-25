@@ -45,7 +45,7 @@ export async function places(deps: Deps, who: Who, { project: words, person: nam
   return {
     projects: projects.map((one) => ({ ...one, seenBy: seenBy.project(workspace) })), people: colleagues(deps, who).filter((one) => !wanted || (found ? found.has(one.id) : one.name.toLowerCase().includes(wanted.toLowerCase()))),
     pages: [{ audience: 'me', seenBy: seenBy.me }, ...(person.role === 'guest' ? [] : [{ audience: 'team' as const, seenBy: seenBy.team(workspace) }])],
-    canAskDefty: false, filesAsk: !auth.has(person.id, 'files'), eventsAsk: !auth.has(person.id, 'events'), away: listed.away, moreProjects: listed.all.length >= LISTED, firstFile: firstFile(deps, person),
+    canAskDefty: false, filesAsk: !auth.has(person.id, 'files'), eventsAsk: !auth.has(person.id, 'events'), away: listed.away || Boolean(wanted && !found), moreProjects: listed.all.length >= LISTED, firstFile: firstFile(deps, person),
   };
 }
 /** A guest gets the names of those Deft shows them, and no address but their own. */

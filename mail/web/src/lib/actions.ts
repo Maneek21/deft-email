@@ -151,7 +151,8 @@ export function block(row: ThreadRow, email: string, name: string) {
 export function download(url: string, name = '') { const link = document.createElement('a'); link.href = url; link.download = name; link.rel = 'noopener'; document.body.append(link); link.click(); link.remove(); }
 export async function original(message: string) { const one = await ask(mail.call('source', { at: { id: message } })); if (one) download(one.save, 'message.eml'); }
 /** Resolves with null when the note was refused: then its words belong back into the field. */
-export const addNote = (thread: string, text: string) => mail.later({ name: 'addNote', at: { id: thread }, in: { key: crypto.randomUUID(), text, mentions: [] } }, thread);
+/** `shared`: whether others could read the mailbox when it was written, as the page said it beside the field. */
+export const addNote = (thread: string, text: string, shared: boolean) => mail.later({ name: 'addNote', at: { id: thread }, in: { key: crypto.randomUUID(), text, mentions: [], shared } }, thread);
 
 /** So long a look may take before it is said that it does. */
 const PATIENCE = 90_000;

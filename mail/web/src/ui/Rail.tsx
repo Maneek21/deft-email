@@ -1,8 +1,9 @@
 import '../styles/later.css';
 import { useState } from 'react';
 import { BookOpen, CalendarDays, CircleCheck, Circle, CircleDotDashed, CircleSlash, Lock, Mail, Plus, type LucideIcon } from 'lucide-react';
-import type { DeftLink, Note } from '../../../shared/types.ts';
-import { GONE, goneTip, isDone, linkTarget, localDay, useBeside, useWaiting, waitingNotes } from '../deft/links.tsx';
+import type { DeftLink } from '../../../shared/types.ts';
+import { GONE, goneTip, isDone, linkTarget, localDay, useBeside, useWaiting } from '../deft/links.tsx';
+import { notesOf, waitingNotes } from '../deft/notes.ts';
 import { addNote, show } from '../lib/actions.ts';
 import { mail, set, useApp, useMail } from '../lib/store.ts';
 import { dayDiff, dueWord, monthName, when, whenFull } from '../lib/time.ts';
@@ -25,7 +26,7 @@ const Waits = ({ name, icon }: { name: string; icon: React.ReactNode }) => <li><
 
 /** What Deft already knows, beside the mail: who this is, the work, the files, and what colleagues say among themselves. */
 export function Rail() {
-  const id = useApp((s) => s.current)!, panel = useMail((m) => m.panels.get(id)), made = useMail((m) => m.links.get(id) ?? NOTHING), unknown = useMail((m) => m.unknown.has(id)), row = useMail((m) => m.book.row(id)), up = useMail((m) => m.line.up);
+  const id = useApp((s) => s.current)!, panel = useMail((m) => m.panels.get(id)), made = useMail((m) => m.links.get(id) ?? NOTHING), unknown = useMail((m) => m.unknown.has(id)), row = useMail((m) => m.book.row(id)), shared = useMail((m) => m.mailbox(m.book.row(id)?.mailbox ?? '')?.shared ?? false), up = useMail((m) => m.line.up);
   useBeside(id);
   // What came out of this thread first, whatever became of it. Then what is open with the same person.
   const both = (kind: DeftLink['kind'], known: DeftLink[] = []) => { const mine = made.filter((one) => one.kind === kind), ids = new Set(mine.map((one) => one.id)); return [...mine, ...known.filter((one) => !ids.has(one.id) && !one.gone && !isDone(one))].slice(0, 6); };
@@ -48,24 +49,24 @@ export function Rail() {
     <Section title="Files" links={both('file', panel?.files)} waits={newFiles} icon={(name) => <KindIcon kind={fileKind('', name)} size={14} />} end={(one) => <span className="quiet small-text">{when(one.at)}</span>} />
     <Section title="Calendar" links={both('event')} waits={newEvents} icon={() => <CalendarDays size={14} strokeWidth={1.5} aria-hidden="true" />} end={(one) => one.due !== null && <span className="quiet small-text">{whenFull(one.due)}</span>} />
     {panel && panel.threads.length > 0 && <section aria-label="Other mail"><div className="rail-title"><h3>Other mail</h3></div><ul>{panel.threads.slice(0, 5).map((one) => <li key={one.id}><button type="button" className="rail-row" onClick={() => { set({ overlay: null }); mail.book.show([one]); show(one.id, true); }}><Mail size={14} strokeWidth={1.5} aria-hidden="true" /><span className="grow ellipsis">{one.subject}</span><span className="quiet small-text">{when(one.at)}</span></button></li>)}</ul></section>}
-    <Notes key={id} id={id} shared={row ? mail.mailbox(row.mailbox)?.shared ?? false : false} />
+    <Notes key={id} id={id} shared={shared} />
   </div>;
 }
 
-const NONE: Note[] = [];
 /** What was begun and not said yet, by thread. It ends with the session, so the next person never sees it. */
 let begun = { session: '', texts: new Map<string, string>() };
 function begunTexts() { const session = mail.kept()?.session ?? ''; if (begun.session !== session) begun = { session, texts: new Map() }; return begun.texts; }
 /** Beside the mail and never in it. In a mailbox of one's own nobody else sees them. */
 function Notes({ id, shared }: { id: string; shared: boolean }) {
-  const notes = useMail((m) => m.notes.get(id) ?? NONE), waiting = useMail((m) => waitingNotes(m, id).join('\u0000')), me = useMail((m) => m.me?.person), [text, setText] = useState(() => begunTexts().get(id) ?? '');
+  useMail((m) => m.notes.get(id)); useMail((m) => m.came);
+  const notes = notesOf(mail, id), waiting = JSON.parse(useMail((m) => JSON.stringify(waitingNotes(m, id)))) as ReturnType<typeof waitingNotes>, me = useMail((m) => m.me?.person), [text, setText] = useState(() => begunTexts().get(id) ?? '');
   const write = (next: string) => { setText(next); if (next.trim()) begunTexts().set(id, next); else begunTexts().delete(id); };
-  const say = () => { const words = text.trim(); if (!words) return; write(''); void addNote(id, words).then((done) => { if (done !== null) return; const all = begunTexts(), now = all.get(id); all.set(id, now ? `${words}\n${now}` : words); setText(all.get(id)!); }); };
+  const say = () => { const words = text.trim(); if (!words) return; write(''); void addNote(id, words, shared).then((done) => { if (done !== null) return; const all = begunTexts(), now = all.get(id); all.set(id, now ? `${words}\n${now}` : words); setText(all.get(id)!); }); };
   const line = (key: string, who: string, at: string, words: string, own = false) => { const one = mail.person(who); return <div key={key} className="note"><Avatar who={one ?? { name: '?', email: '' }} size={24} /><div className="grow"><p className="note-head"><strong>{one?.name ?? 'A colleague'}</strong>{own && <Lock size={11} className="quiet" role="img" aria-label="Only you see it" />}<span className="note-at">{at}</span></p><p className="note-text">{words}</p></div></div>; };
   return <section aria-label="Private notes" className="notes">
     <div className="rail-title"><h3>Private notes</h3><span className="quiet small-text lock"><Lock size={11} aria-hidden="true" />{shared ? 'Team only' : 'Only you'}</span></div>
     {notes.map((one) => line(one.id, one.who, when(one.at), one.text, shared && one.own))}
-    {waiting && me && waiting.split('\u0000').map((words, i) => line(`waiting-${i}`, me.id, 'Saving', words))}
+    {me && waiting.map((one, i) => line(`waiting-${i}`, me.id, shared && one.shared ? 'Saving, for the team' : 'Saving, for you alone', one.text, shared && !one.shared))}
     <form className="note-form" onSubmit={(event) => { event.preventDefault(); say(); }}>
       <textarea id="team-note" className="input" rows={2} maxLength={10_000} aria-label={shared ? 'Private note for the team' : 'Private note'} placeholder={notes.length ? (shared ? 'Answer, or add a note' : 'Add a note') : shared ? 'A note only your team can see' : 'A note only you can see'} value={text} onChange={(event) => write(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); say(); } if (event.key === 'Escape' && !event.currentTarget.closest('[role="dialog"]')) { event.preventDefault(); event.currentTarget.blur(); } }} />
       {text.trim() && <button type="submit" className="btn secondary small">Add note</button>}

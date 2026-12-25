@@ -2,6 +2,7 @@
 import type { In, Name, Out, Places } from './routes.ts';
 import type { Before, Do, Seen } from './rows.ts';
 import type { Body } from './versions.ts';
+import type { Card } from '../deft/drafts.ts';
 
 /** What may wait besides changes to threads and sending. Each carries its own key, so that twice is once. */
 export type Later = 'addNote' | 'block' | 'answerInvite' | 'unsubscribe' | 'makeTask' | 'makePage' | 'keepFile' | 'makeEvent' | 'askDefty' | 'settle';
@@ -11,7 +12,7 @@ export type Pressed =
   | { is: 'act'; id: string; do: Do; threads: Seen[]; back?: Record<string, Before> }
   /** Takes back an action that the server already has. `back` is how the rows were. */
   | { is: 'undo'; id: string; back: Record<string, Before> }
-  | { is: 'ask'; ask: LaterAsk; thread: string | null }
+  | { is: 'ask'; ask: LaterAsk; thread: string | null; /** For something that goes to Deft: the card it was typed in, to open it again. */ card?: Card }
   | { is: 'send'; draft: string; key: string; goAt: number | null; sure: boolean; seen: number | null; /** To many people: the number the person said yes to. */ people?: number; /** What stood in the editor when Send was pressed. */ saw?: Saw; /** Written down in the moment it leaves. */ request?: SendRequest };
 /**
  * What a person saw when they pressed Send: the words, the people and the sender, each file by its name here or its id, and the signature that goes along. `revision`: of the draft, as far as it was saved.
@@ -34,7 +35,7 @@ export type Waiting = {
   /** It was handed over, and no clear answer came. */
   tried?: boolean;
   /** Something for Deft of which nobody can say whether it is there. It goes out no more by itself: the person looks, or tries the same again. In words. */
-  open?: { text: string; fix: string | null };
+  open?: { text: string; fix: string | null; /** Asking again never helps. The person looks in Deft, and makes it anew when it is missing. */ anew?: boolean };
 };
 /** The same for the same press, in whatever tab and after whatever was written down of it since. */
 export const pressOf = (what: Pressed): string => (what.is === 'act' ? `act ${what.id}` : what.is === 'undo' ? `undo ${what.id}` : what.is === 'send' ? `send ${what.key}` : `ask ${JSON.stringify(what.ask)}`);

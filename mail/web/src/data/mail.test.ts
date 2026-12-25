@@ -6,6 +6,7 @@ import { Mail, type Say } from './mail.ts';
 import type { Query } from './rows.ts';
 import { StandIn, type Options } from './stand-in/server.ts';
 import { start as begin } from './start.ts';
+import { notesOf, waitingNotes } from '../deft/notes.ts';
 
 const store = () => { const all = new Map<string, string>(); return { getItem: (key: string) => all.get(key) ?? null, setItem: (key: string, value: string) => void all.set(key, value), removeItem: (key: string) => void all.delete(key), clear: () => all.clear(), key: () => null, get length() { return all.size; } } as Storage; };
 const NEEDS: Query = { where: 'inbox', group: 'needs' }, REST: Query = { where: 'inbox', group: 'rest' }, ARCHIVE: Query = { where: 'archive' };
@@ -479,6 +480,81 @@ test('how a thing stands is brought up to date wherever it is shown, and it keep
   expect(mail.links.get('proof')!.map((one) => one.title)).toEqual(['Second', 'First']);
 });
 
+test('a note says how the mailbox was when it was written, also when it goes much later, and it says meanwhile who will read it', async () => {
+  const mail = await start();
+  await read(mail);
+  expect(mail.mailbox(mail.book.row('proof')!.mailbox)).toMatchObject({ id: 'ines', shared: false });
+  server.offline = true;
+  await until(() => { void mail.call('me').catch(() => {}); return !mail.line.up; });
+  void mail.later({ name: 'addNote', at: { id: 'proof' }, in: { key: crypto.randomUUID(), text: 'He always pays late.', mentions: [], shared: false } }, 'proof');
+  expect(waitingNotes(mail, 'proof')).toEqual([{ text: 'He always pays late.', shared: false }]);
+  server.turn('shareWith', 'ines', 'jonas', 'read');
+  // Also over a reload.
+  const next = await reload(mail);
+  expect(waitingNotes(next, 'proof')).toEqual([{ text: 'He always pays late.', shared: false }]);
+  server.offline = false;
+  await until(() => !next.waiting.length);
+  expect(server.heard.filter((one) => /notes$/.test(one.line) && one.line.startsWith('POST')).map((one) => (one.body as { shared: boolean }).shared).at(-1)).toBe(false);
+  await next.beside('proof');
+  expect(next.notes.get('proof')).toMatchObject([{ text: 'He always pays late.', own: true }]);
+});
+
+test('a note that was saved before the list of notes came, or after that list failed, stays on the page', async () => {
+  const mail = await start(), { fetch } = server, texts = () => notesOf(mail, 'proof').map((one) => one.text), add = (text: string) => mail.later({ name: 'addNote', at: { id: 'proof' }, in: { key: crypto.randomUUID(), text, mentions: [], shared: false } }, 'proof');
+  await read(mail);
+  await add('Before.');
+  expect([texts(), waitingNotes(mail, 'proof')]).toEqual([['Before.'], []]);
+  // The list can not be had.
+  server.fetch = async (url, init) => (/\/notes$/.test(String(url)) && init?.method === 'GET' ? new Response('{}', { status: 500 }) : fetch(url, init));
+  await mail.beside('proof');
+  await add('After it failed.');
+  expect([texts(), mail.notes.has('proof')]).toEqual([['Before.', 'After it failed.'], false]);
+  server.fetch = fetch;
+  await mail.beside('proof');
+  expect([texts(), mail.notes.get('proof')!.length]).toEqual([['Before.', 'After it failed.'], 2]);
+});
+
+test('trying again while Deft is away does not make it certain that nothing was saved, and what never helps leads to the card', async () => {
+  const mail = await start(), wish = { name: 'makeTask' as const, at: { id: 'proof' }, in: { key: crypto.randomUUID(), title: 'Ask the mill', text: '', project: 'studio', who: null, due: null } }, card = { kind: 'task' as const, kept: { key: wish.in.key, title: 'Ask the mill', who: '', due: '', project: 'studio', text: '', quote: false, found: [] } };
+  await read(mail);
+  server.loseDeft = 'not made';
+  expect(await mail.make(wish, 'proof', card)).toEqual({ is: 'open' });
+  server.deftAway = true;
+  expect(await mail.tryAgainFor(mail.unsure[0]!)).toEqual({ is: 'open' });
+  expect([mail.unsure.length, mail.unsure[0]!.open!.anew, mail.unsure[0]!.what]).toMatchObject([1, undefined, { card }]);
+  // The server does not know this mail any more. That says nothing about Deft, and asking again will not either.
+  server.deftAway = false;
+  const { fetch } = server;
+  server.fetch = async (url, init) => (/task$/.test(String(url)) ? Response.json({ error: { code: 'not-found', text: 'This is not here.', fix: null } }, { status: 404 }) : fetch(url, init));
+  expect(await mail.tryAgainFor(mail.unsure[0]!)).toEqual({ is: 'open' });
+  expect(mail.unsure[0]!.open).toMatchObject({ anew: true });
+  server.fetch = fetch;
+  expect(await mail.tryAgainFor(mail.unsure[0]!)).toMatchObject({ is: 'made', link: { title: 'Ask the mill' } });
+  expect(mail.unsure).toEqual([]);
+});
+
+test('when Deft has taken a permission back, the page knows it from the refusal on', async () => {
+  make({ asks: true });
+  const mail = await start();
+  await read(mail);
+  await until(() => mail.deft);
+  mail.deft = { ...mail.deft!, filesAsk: false, eventsAsk: false };
+  expect(await mail.make({ name: 'makeEvent', at: { id: 'proof' }, in: { key: crypto.randomUUID(), title: 'Review', start: 1, end: 2, place: '' } }, 'proof')).toEqual({ is: 'not' });
+  expect([mail.deft.eventsAsk, mail.deft.filesAsk]).toEqual([true, false]);
+});
+
+test('what Deft may not show any more is not kept for a thread that is opened again later', async () => {
+  const mail = await start();
+  await read(mail);
+  await task(mail, 'Ask the mill');
+  await mail.beside('proof'); await mail.beside('home');
+  mail.current = 'home';
+  expect([mail.links.get('proof')!.length, mail.panels.has('proof')]).toEqual([1, true]);
+  server.tell({ is: 'look-again', thread: 'proof' });
+  await until(() => !mail.links.has('proof'));
+  expect([mail.panels.has('proof'), mail.links.has('home')]).toEqual([false, true]);
+});
+
 test('one more permission: whatever Deft says, the person stays signed in and nothing of theirs is lost', async () => {
   let mail = await start();
   await read(mail);
@@ -499,6 +575,35 @@ test('one more permission: whatever Deft says, the person stays signed in and no
   await back(() => {});
   expect(heard).toHaveLength(2);
   expect(mail.unsent()).toBe(0);
+});
+
+test('one more permission that comes back after a sign-out signs nobody in, and says that they are signed out', async () => {
+  const OUT = 'You are signed out, so this permission was not kept.', wasIn = () => JSON.parse(storage.getItem('deft-email:session') ?? 'null');
+  /** At Deft for a permission, while something happens in another page. Then the page comes back with what Deft gave. */
+  const back = async (meanwhile: (other: Mail) => Promise<unknown>, more: { heard?: string[]; late?: boolean } = {}) => {
+    storage = store(); indexedDB = new IDBFactory(); make();
+    const mail = await start(), other = await start();
+    await read(mail); await read(other);
+    const { searchParams } = new URL(await mail.signIn('page', 'files'));
+    await settle(mail); open = open.filter((one) => one !== mail); stop(mail);
+    if (!more.late) await meanwhile(other);
+    const next = page(), { fetch } = server, finish = () => server.heard.filter((one) => /auth\/finish$/.test(one.line)).length, before = finish();
+    // The answer of the server to the code is under way when the person signs out in the other page.
+    if (more.late) server.fetch = async (url, init) => { const answer = await fetch(url, init); if (/auth\/finish$/.test(String(url))) { server.fetch = fetch; await meanwhile(other); } return answer; };
+    await begin(next, { search: `?${searchParams}`, clean: () => {}, go: () => {}, said: (one) => more.heard?.push(one.text) });
+    return { next, asked: finish() - before };
+  };
+  // By hand: nothing is asked of the server any more.
+  const byHand = await back((other) => other.signOut());
+  expect([byHand.next.phase, byHand.next.out, byHand.asked, wasIn()]).toMatchObject(['signed-out', { why: 'by-hand', locked: null, problem: { text: OUT } }, 0, null]);
+  // In that moment. The new session is thrown away with the old one.
+  const late = await back((other) => other.signOut(), { late: true });
+  expect([late.next.phase, late.next.out.problem?.text, late.asked, wasIn()]).toEqual(['signed-out', OUT, 1, null]);
+  // And when somebody has signed in anew since, they stay in and are told of it.
+  const signedIn = async () => { const mail = page(); await mail.enter(); const { searchParams } = new URL(await mail.signIn('page')); expect(await mail.finish(searchParams.get('code')!, searchParams.get('state')!)).toBe(true); };
+  const heard: string[] = [], anew = await back(async (other) => { await other.signOut(); await signedIn(); }, { heard });
+  await until(() => anew.next.phase === 'in' && anew.next.me);
+  expect([heard, anew.asked]).toEqual([['This permission was asked for before the last sign-out, so it was not kept.'], 0]);
 });
 
 test('a restore is also noticed when nothing waits, after a reload', async () => {

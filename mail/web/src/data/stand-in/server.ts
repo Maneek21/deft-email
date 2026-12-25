@@ -40,7 +40,9 @@ export class StandIn {
   /** The next changing request is refused with these words. */
   refuseNext: { text: string; fix: string | null } | null = null;
   /** The answer of the next thing for Deft is lost: it was made, or it was not. */
-  loseDeft: 'made' | 'not made' | null = null;
+  loseDeft: 'made' | 'not made' | 'too much since' | null = null;
+  /** Deft can not be reached. What it said a moment ago is still known: the first projects and people, but nothing can be looked for. */
+  deftAway = false;
   /** What stands in mails whose reading was stopped. */
   private readonly stopped = new Map<string, Partial<Mail>>();
   /** More projects than Deft lists at once: one of them is found only by its name. */
@@ -103,8 +105,8 @@ export class StandIn {
   private settings: z.infer<typeof MeSchema>['settings'] = { undoSeconds: 10, pictures: 'ask', theme: 'system', notify: 'needs' };
   private done = new Map<string, unknown>();
   private undos = new Map<string, { id: string; back: Omit<Held, 'version'> }[]>();
-  private sessions = new Map<string, { person: string; over: 'ended' | 'grant' | 'refused' | null }>();
-  private codes = new Map<string, { person: string; browser: string; state: string; alsoFor?: string }>();
+  private sessions = new Map<string, { person: string; over: 'ended' | 'grant' | 'refused' | null; /** The sign-in it came from. */ root: string }>();
+  private codes = new Map<string, { person: string; browser: string; state: string; alsoFor?: string; root?: string }>();
   private deftPerson = ME;
   /** The permissions that were given on top of the first. */
   private allowed = new Set<string>();
@@ -117,7 +119,7 @@ export class StandIn {
     this.options = options; this.slow = options.slow ?? 0; this.now = () => this.clock || (options.now ?? Date.now)();
     const day = new Date(this.now());
     this.at = (days, clock) => { const [h = 0, m = 0] = clock.split(':').map(Number); return new Date(day.getFullYear(), day.getMonth(), day.getDate() + days, h, m).getTime(); };
-    this.sessions.set('stand-in', { person: ME, over: null });
+    this.sessions.set('stand-in', { person: ME, over: null, root: 'stand-in' });
     if (options.theme) this.settings.theme = options.theme;
     this.begin();
   }
@@ -415,9 +417,9 @@ export class StandIn {
   private patch<T extends object>(old: T, change: Partial<T>): T { return Object.assign(old, Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined))); }
 
   private readonly routes: { [K in Name]: (at: Record<string, string>, input: In<K>, mine: string, session: string | null) => Out<K> } = {
-    signInStart: (_, { way, browser, alsoFor }) => {
+    signInStart: (_, { way, browser, alsoFor }, __, asks) => {
       const code = `code-${++this.signedIn}`, state = `state-${this.signedIn}`;
-      this.codes.set(code, { person: this.deftPerson, browser, state, ...(alsoFor ? { alsoFor } : {}) });
+      this.codes.set(code, { person: this.deftPerson, browser, state, ...(alsoFor ? { alsoFor, root: this.sessions.get(asks ?? '')?.root ?? '' } : {}) });
       const url = new URL(way === 'frame' ? `${this.options.deft ?? 'https://deft.example'}/authorize` : this.options.home ?? 'https://email.example/');
       url.searchParams.set('code', code); url.searchParams.set('state', state);
       return { url: url.href };
@@ -426,12 +428,13 @@ export class StandIn {
       const one = this.codes.get(code);
       this.codes.delete(code);
       if (!one || one.state !== state || one.browser !== browser) throw new Refuse(400, 'used', 'This sign-in is over.', 'Start again.');
+      if (one.alsoFor && ![...this.sessions.values()].some((it) => it.root === one.root && !it.over)) throw new Refuse(401, 'sign-in', 'You are signed out, so this permission was not kept.', 'Sign in with Deft, then ask for it again.');
       if (one.alsoFor) this.allowed.add(one.alsoFor);
       const session = `session-${++this.signedIn}`;
-      this.sessions.set(session, { person: one.person, over: null });
+      this.sessions.set(session, { person: one.person, over: null, root: one.root ?? session });
       return { session, until: this.now() + 90 * 86_400_000 };
     },
-    signOut: (_, __, ___, session) => { this.sessions.delete(session!); this.streams.forEach((one) => { one.send({ n: this.n, event: { is: 'signed-out', why: 'ended' } }); one.cut(); }); this.streams.clear(); return { ok: true }; },
+    signOut: (_, __, ___, session) => { const root = this.sessions.get(session!)?.root; for (const [name, one] of this.sessions) if (one.root === root) this.sessions.delete(name); this.streams.forEach((one) => { one.send({ n: this.n, event: { is: 'signed-out', why: 'ended' } }); one.cut(); }); this.streams.clear(); return { ok: true }; },
     me: (_, __, mine) => ({
       person: { id: mine, name: person(mine).name, email: person(mine).email, picture: faces[`./faces/${mine}.webp`] ?? null }, workspace: { id: 'saltmarsh', name: 'Saltmarsh Studio', url: `${this.options.deft ?? 'https://deft.example'}/saltmarsh` }, role: 'owner',
       mailboxes: this.boxes.map((one) => this.box(one.id)), labels: this.labels.filter((one) => this.boxes.some((box) => box.id === one.mailbox)).map((one) => this.label(one)), settings: this.settings, server: String(this.number), event: this.n,
@@ -669,9 +672,9 @@ export class StandIn {
       return this.goOut('invite-answer', null, held.mailbox, [message.invite.organiser], message.invite.title);
     }),
 
-    places: (_, { person: name, project }) => (this.away(), {
-      projects: [['studio', 'Studio'], ['brightwell', 'Brightwell Dental'], ['kestrel', 'Kestrel Housing'], ...(this.moreProjects && project ? [['harbour', 'Harbour office']] : [])].filter((one) => !project || one[1]!.toLowerCase().includes(project.toLowerCase())).map(([id, name]) => ({ id: id!, name: name!, seenBy: 'Everyone in Saltmarsh Studio, and guests of the project' })), people: TEAM.filter((one) => !name || one.name.toLowerCase().includes(name.toLowerCase())).map((one) => ({ id: one.id, name: one.name, email: one.email, picture: faces[`./faces/${one.id}.webp`] ?? null })),
-      pages: [{ audience: 'me', seenBy: 'Only you' }, { audience: 'team', seenBy: 'Everyone in Saltmarsh Studio, but no guests' }], canAskDefty: this.options.canAskDefty ?? false, filesAsk: this.asks('files'), eventsAsk: this.asks('events'), away: false, moreProjects: this.moreProjects, firstFile: !this.links.some((one) => one.kind === 'file'),
+    places: (_, { person: name, project }) => (this.options.away && this.away(), {
+      projects: [['studio', 'Studio'], ['brightwell', 'Brightwell Dental'], ['kestrel', 'Kestrel Housing'], ...(this.moreProjects && project ? [['harbour', 'Harbour office']] : [])].filter((one) => !project || (!this.deftAway && one[1]!.toLowerCase().includes(project.toLowerCase()))).map(([id, name]) => ({ id: id!, name: name!, seenBy: 'Everyone in Saltmarsh Studio, and guests of the project' })), people: TEAM.filter((one) => !name || one.name.toLowerCase().includes(name.toLowerCase())).map((one) => ({ id: one.id, name: one.name, email: one.email, picture: faces[`./faces/${one.id}.webp`] ?? null })),
+      pages: [{ audience: 'me', seenBy: 'Only you' }, { audience: 'team', seenBy: 'Everyone in Saltmarsh Studio, but no guests' }], canAskDefty: this.options.canAskDefty ?? false, filesAsk: this.asks('files'), eventsAsk: this.asks('events'), away: this.deftAway && Boolean(name || project), moreProjects: this.moreProjects, firstFile: !this.links.some((one) => one.kind === 'file'),
     }),
     makeTask: ({ id }, { key, title, who, due }) => this.inDeft(`task ${key}`, () => this.link('task', id!, key, title, `Everyone in Saltmarsh Studio, ${who ? `guests of the project, and ${person(who).name}` : 'and guests of the project'}`, who && person(who).name, due && new Date(due).setUTCHours(12, 0, 0, 0))),
     makePage: ({ id }, { key, title, audience }) => this.inDeft(`page ${key}`, () => this.link('page', id!, key, title, audience === 'me' ? 'Only you' : 'Everyone in Saltmarsh Studio, but no guests')),
@@ -692,8 +695,8 @@ export class StandIn {
     },
 
     notes: ({ id }) => ({ notes: this.notes.filter((one) => one.thread === id) }),
-    addNote: ({ id }, { key, text, mentions }, mine) => this.once(`note ${key}`, () => { const note: Note = { id: this.id('note'), thread: id!, who: mine, at: this.now(), text, mentions, own: !this.box(this.get(id!).mailbox).shared, key }, held = this.get(id!); this.notes.push(note); held.version++; this.tell({ is: 'note', note }); this.changed([held]); return note; }),
-    access: ({ id }) => ({ people: [...this.access.get(id!) ?? new Map([[ME, 'manage' as const]])].map(([one, may]) => ({ id: one, name: person(one).name, email: person(one).email, picture: faces[`./faces/${one}.webp`] ?? null, may })), list: this.listOf(id!) }),
+    addNote: ({ id }, { key, text, mentions, shared }, mine) => this.once(`note ${key}`, () => { const note: Note = { id: this.id('note'), thread: id!, who: mine, at: this.now(), text, mentions, own: !shared || !this.box(this.get(id!).mailbox).shared, key }, held = this.get(id!); this.notes.push(note); held.version++; this.tell({ is: 'note', note }); this.changed([held]); return note; }),
+    access: ({ id }) => ({ people: [...this.access.get(id!) ?? new Map([[ME, 'manage' as const]])].map(([one, may]) => ({ id: one, name: person(one).name, email: person(one).email, picture: faces[`./faces/${one}.webp`] ?? null, may })), list: this.listOf(id!), notes: this.notes.filter((one) => !one.own && this.threads.get(one.thread)?.mailbox === id).length }),
     setAccess: ({ id }, { people, from }) => {
       if (from !== this.listOf(id!)) throw new Refuse(409, 'list-changed', 'Somebody else has changed this list meanwhile, so nothing was saved.', 'Look at it as it is now, then make your change again.');
       this.access.set(id!, new Map<string, May>([[ME, 'manage'], ...people.filter((one) => one.id !== ME).map((one): [string, May] => [one.id, one.may])]));
@@ -717,10 +720,11 @@ export class StandIn {
     const lost = this.loseDeft;
     this.loseDeft = null;
     if (lost === 'made') this.once(key, make);
+    if (lost === 'too much since') throw new Refuse(409, 'cannot-find', 'So much was made in Deft since that nobody can say whether this is there.', 'Look there. If it is missing, make it anew.');
     if (lost) throw new Refuse(409, 'not-known', 'Nobody can say whether this is in Deft already.', 'Look there. If it is missing, make it anew.');
     return this.once(key, make);
   }
-  private away() { if (this.options.away) throw new Refuse(503, 'deft-away', 'Deft can not be reached right now.', 'What is already here can be read. Try the rest again in a moment.'); }
+  private away() { if (this.options.away || this.deftAway) throw new Refuse(503, 'deft-away', 'Deft can not be reached right now.', 'What is already here can be read. Try the rest again in a moment.'); }
   private asks(what: 'files' | 'events') { return (this.options.asks ?? false) && !this.allowed.has(what); }
   private need(what: 'files' | 'events') { if (this.asks(what)) throw new Refuse(403, `needs-${what}`, what === 'files' ? 'Deft must first allow Email to save files.' : 'Deft must first allow Email to make events.', 'Give the permission in Deft, then try again.'); }
   private tellLabels(mailbox: string) { this.tell({ is: 'labels', mailbox, labels: this.labels.filter((one) => one.mailbox === mailbox).map((one) => this.label(one)) }); }

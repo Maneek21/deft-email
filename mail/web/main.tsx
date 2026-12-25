@@ -49,6 +49,6 @@ if (framed) {
   // From the page of a mail provider, to a mailbox that is being connected.
   if (comesBack(location.search)) clean();
   // A way back from Deft that nobody here asked for.
-  else if (location.pathname === '/signed-in' && !mail.asked(new URLSearchParams(location.search).get('state') ?? '')) clean();
+  else if (location.pathname === '/signed-in' && !mail.keeper.asked(Date.now(), new URLSearchParams(location.search).get('state') ?? '')) clean();
   void start(mail, { search: location.search, clean, go: (url) => location.assign(url), said: (one) => { problem = one; } });
 }

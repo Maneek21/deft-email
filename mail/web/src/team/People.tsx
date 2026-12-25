@@ -4,6 +4,7 @@ import { Search, X } from 'lucide-react';
 import type { DeftPerson, Mailbox, May } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
 import type { Out } from '../data/routes.ts';
+import { useLook } from '../deft/look.ts';
 import { ask } from '../lib/actions.ts';
 import { mail, toast, useMail } from '../lib/store.ts';
 import { many } from '../lib/text.ts';
@@ -88,35 +89,30 @@ function People({ box, onClose }: { box: Mailbox; onClose: () => void }) {
           {i === 0 && !guest ? <span className="team-right quiet">Connected it, and manages it</span> : manages ? <><Right value={chosen.get(one.id) ?? one.may} label={`What ${one.name} may do`} onChange={(may) => void choose(one, may)} />
             <IconButton icon={X} size={14} label={one.id === me ? 'Leave this mailbox' : `Take ${one.name} out`} disabled={busy} onClick={() => void drop(one)} /></> : <span className="team-right quiet">{wordFor(one.may)}</span>}
         </li>)}</ul>
-        {manages && <Add here={now.people} busy={busy} first={others === 0} onAdd={(one, may) => save([...now.people, { id: one.id, may }], now, `${one.name} sees this mailbox now.`)} />}
+        {manages && <Add here={now.people} busy={busy} first={others === 0} notes={now.notes} onAdd={(one, may) => save([...now.people, { id: one.id, may }], now, `${one.name} sees this mailbox now.`)} />}
         {guest && <p className="quiet small-text">Guests are not told who else sees a mailbox.</p>}</>}
       <p className="small-text team-said" role="status">{said}</p>
     </div></Dialog>;
 }
 
 /** Somebody of the workspace, found by their name, and what they may do. */
-function Add({ here, busy, first, onAdd }: { here: Member[]; busy: boolean; first: boolean; onAdd: (one: DeftPerson, may: May) => Promise<boolean> }) {
-  const known = useMail((m) => m.deft?.people), [words, setWords] = useState(''), [found, setFound] = useState<DeftPerson[] | null>(null), [chosen, setChosen] = useState<DeftPerson | null>(null), [may, setMay] = useState<May>('read'), field = useRef<HTMLInputElement>(null), part = useRef<HTMLDivElement>(null), id = useId(), query = words.trim().toLowerCase();
-  useEffect(() => {
-    if (!query) { setFound(null); return; }
-    let mine = true;
-    // Those who are here are shown at once. In a large workspace Deft knows more.
-    const timer = setTimeout(() => { mail.call('places', { in: { person: query } }).then(({ people }) => { if (mine) setFound(people); }, () => {}); }, 200);
-    return () => { mine = false; clearTimeout(timer); };
-  }, [query]);
-  const all = [...known ?? [], ...(found ?? []).filter((one) => !known?.some((x) => x.id === one.id))], fits = query ? all.filter((one) => one.name.toLowerCase().includes(query) && !here.some((x) => x.id === one.id)).slice(0, 6) : [];
+function Add({ here, busy, first, notes, onAdd }: { here: Member[]; busy: boolean; first: boolean; /** How many notes from an earlier time are for others too. */ notes: number; onAdd: (one: DeftPerson, may: May) => Promise<boolean> }) {
+  const known = useMail((m) => m.deft?.people), [words, setWords] = useState(''), [found, setFound] = useState<DeftPerson[]>([]), [chosen, setChosen] = useState<DeftPerson | null>(null), [may, setMay] = useState<May>('read'), field = useRef<HTMLInputElement>(null), part = useRef<HTMLDivElement>(null), id = useId(), query = words.trim().toLowerCase();
+  // Those who are here are shown at once. In a large workspace Deft knows more.
+  const { busy: looks, away } = useLook(query, (person) => ({ person }), ({ people }) => setFound(people));
+  const all = [...known ?? [], ...found.filter((one) => !known?.some((x) => x.id === one.id))], fits = query ? all.filter((one) => one.name.toLowerCase().includes(query) && !here.some((x) => x.id === one.id)).slice(0, 6) : [];
   // A long list stands above it: who is found is seen without scrolling.
   useEffect(() => { if (query) part.current?.scrollIntoView({ block: 'nearest' }); }, [query, found, fits.length]);
   const choose = (one: DeftPerson) => { setChosen(one); setWords(''); setMay('read'); }, returns = useRef(false), back = () => { returns.current = true; setChosen(null); };
   // Together with the field: whoever is quick types the next name already.
   useLayoutEffect(() => { if (!chosen && returns.current) { returns.current = false; field.current?.focus(); } }, [chosen]);
-  const sentence = first && <p className="team-sentence"><strong>Whoever you add sees all mail in this mailbox, the old mail too, and all that comes.</strong> They never see the notes you wrote before.</p>;
+  const sentence = first && <p className="team-sentence"><strong>Whoever you add sees all mail in this mailbox, the old mail too, and all that comes.</strong> {!notes ? 'They never see the notes you wrote before.' : `This mailbox was shared before. They also see the ${notes === 1 ? 'note' : `${notes} notes`} that others could read then, but never those that only you see.`}</p>;
   if (chosen) return <form className="team-add" onSubmit={(event) => { event.preventDefault(); void onAdd(chosen, may).then((done) => { if (done) back(); }); }}>
     {sentence}<div className="team-new"><Avatar who={chosen} size={32} /><span className="team-name"><strong className="ellipsis">{chosen.name}</strong><span className="quiet ellipsis">{chosen.email}</span></span><Right value={may} label={`What ${chosen.name} may do`} busy={busy} onChange={setMay} /></div>
     <div className="card-foot"><button type="button" className="btn ghost" onClick={back}>Cancel</button><button type="submit" className="btn primary" autoFocus disabled={busy} aria-busy={busy}>{first ? `Share it with ${chosen.name}` : `Add ${chosen.name}`}</button></div></form>;
   return <div className="team-add" ref={part}>{sentence}
     <label htmlFor={id} className="team-find">Add somebody of your workspace</label><div className="team-field"><Search size={15} strokeWidth={1.5} aria-hidden="true" /><input id={id} ref={field} className="input" type="search" autoComplete="off" spellCheck={false} placeholder="Name" value={words} maxLength={200} onChange={(event) => setWords(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); if (fits[0]) choose(fits[0]); } if (event.key === 'ArrowDown' && fits.length) { event.preventDefault(); event.currentTarget.closest('.team-add')!.querySelector<HTMLElement>('.team-found button')?.focus(); } }} /></div>
     {fits.length > 0 && <ul className="team-found" aria-label="People with this name">{fits.map((one) => <li key={one.id}><button type="button" onClick={() => choose(one)}><Avatar who={one} size={24} /><span className="ellipsis">{one.name}</span><span className="quiet small-text ellipsis">{one.email}</span></button></li>)}</ul>}
-    <p className="sr-only" role="status">{!query ? '' : fits.length ? `${many(fits.length, 'person', 'people')} found.` : found ? 'Nobody found.' : 'Looking'}</p>
-    {query && !fits.length && found && <p className="quiet small-text">Nobody with this name can be added. {all.some((one) => one.name.toLowerCase().includes(query)) ? 'They see it already.' : 'Only people of your workspace in Deft can.'}</p>}</div>;
+    <p className="sr-only" role="status">{!query ? '' : fits.length ? `${many(fits.length, 'person', 'people')} found.` : looks ? 'Looking' : away ? `${away}.` : 'Nobody found.'}</p>
+    {query && !fits.length && !looks && <p className="quiet small-text">{away ? `${away}, so nobody knows whether there is somebody with this name. They are looked for again by themselves.` : `Nobody with this name can be added. ${all.some((one) => one.name.toLowerCase().includes(query)) ? 'They see it already.' : 'Only people of your workspace in Deft can.'}`}</p>}</div>;
 }

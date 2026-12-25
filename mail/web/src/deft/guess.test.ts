@@ -21,6 +21,16 @@ describe('a date in a mail', () => {
     ['before the 3rd of March', '2027-3-3', 'before the 3rd of March'],
     ['by 29 February 2028', '2028-2-29', 'by 29 February 2028'],
     ['Can we talk today at 4:30 pm?', '2026-12-8 16:30', 'today at 4:30 pm'],
+    ['Lunch on Thursday at 12 pm?', '2026-12-10 12:00', 'Thursday at 12 pm'],
+    ['The night train, Thursday at 12:05 am.', '2026-12-10 0:05', 'Thursday at 12:05 am'],
+    ['Thursday, 23:59 at the latest.', '2026-12-10 23:59', 'Thursday, 23:59'],
+    // No hours, but the day is one.
+    ['Thursday, 10:75 is what the receipt says.', '2026-12-10', 'Thursday'],
+    ['Thursday, 25:00 would be nice.', '2026-12-10', 'Thursday'],
+    ['Thursday at 0pm?', '2026-12-10', 'Thursday'],
+    ['Thursday at 13pm?', '2026-12-10', 'Thursday'],
+    ['Thursday at 4:60 pm?', '2026-12-10', 'Thursday'],
+    ['Thursday, 10:300 sheets.', '2026-12-10', 'Thursday'],
   ])('%s', (text, wanted, words) => { const found = findDate(text, NOW, NOW); expect([day(found), found?.words]).toEqual([wanted, words]); });
   test.each(['Nothing at all.', 'Since March 2024 we work with them.', 'Invoice 2026-118 is ready.', 'In May I may be away.', 'It came on 2026-11-02.', 'The 45.99. offer', 'Version 3.12. is out', 'We sat down, and the sun was out.', 'By 31 February.', 'Due 2027-02-30', 'bis 31.04.', 'By February 29, 2027.', 'By June 31st'])('none in: %s', (text) => { expect(findDate(text, NOW, NOW)).toBeNull(); });
   test('counts from the day of the mail, and what is over by now is no date any more', () => {
@@ -66,4 +76,5 @@ test('an event stands at the hour the mail names, or tomorrow at nine', () => {
   const at = (h: number, d = 10) => new Date(2026, 11, d, h).getTime();
   expect(guessEvent(row(), [message('Would Thursday at 14:00 work?')], NOW)).toEqual({ title: 'Paper samples', start: at(14), end: at(15), place: '' });
   expect(guessEvent(row(), [message('Let us talk.')], NOW)).toMatchObject({ start: at(9, 9), end: at(10, 9) });
+  expect(guessEvent(row(), [message('Thursday at 13pm?')], NOW)).toMatchObject({ start: at(9), end: at(10) });
 });
