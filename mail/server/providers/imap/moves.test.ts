@@ -77,6 +77,17 @@ describe('copies that go again', () => {
   });
 });
 
+describe('a server without MOVE that says no to the copy', () => {
+  it.each([['another number', 9000], ['the same number', null]] as const)('because the folder was made anew right then, with %s: nothing is taken out of the new one', async (_, number) => {
+    await plain(['MOVE']);
+    const old = ref('Work', letter('a', 'a', ['Work'])), { validity } = server.folders.get('Work')!;
+    let once = true;
+    server.script = ({ name, tag, say }) => { if (name !== 'UID COPY' || !once) return false; once = false; anew('Work', number ?? validity, ['x']); say(`${tag} NO [CANNOT] no`); return true; };
+    await provider.apply([old], { place: 'archive', removeLabels: ['Work'] }, never);
+    expect([once, words('Work'), words('Archive')]).toEqual([false, ['x'], []]);
+  });
+});
+
 describe.each([['UID MOVE', []], ['UID COPY', ['MOVE']]] as const)('a line that is cut inside %s', (command, less) => {
   const cutOnce = (before: () => void, then: (heard: Heard) => boolean | void = () => false) => { let once = true; server.script = (heard) => { if (heard.name !== command || !once) return then(heard); once = false; before(); heard.cut(); return true; }; };
 

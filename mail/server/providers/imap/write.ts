@@ -70,16 +70,16 @@ async function theSame(line: ImapFlow, boxes: Boxes, uids: number[], rows: Reado
 
 /**
  * Runs a command for all, or for each one alone when the server refuses all. Gives back the refused ones with its words. Where there is no room nobody is tried alone.
- * A server also refuses all when one of them has just gone. So it is looked first which are left (`rest`), and those are tried together.
+ * A server also refuses all when one of them has just gone. So it is looked first which are left (`rest`), and those are tried together. `done`: those the server said yes to.
  */
-async function each(line: ImapFlow, uids: number[], work: (range: string) => Promise<unknown>, rest = (some: number[]) => find(line, { uid: pack(some) })): Promise<Map<number, Trouble>> {
+async function each(line: ImapFlow, uids: number[], work: (range: string) => Promise<unknown>, rest = (some: number[]) => find(line, { uid: pack(some) }), done = new Set<number>()): Promise<Map<number, Trouble>> {
   const failed = new Map<number, Trouble>();
   for (const some of pieces(uids)) {
-    try { await sure(line, () => work(pack(some))); } catch (error) {
+    try { await sure(line, () => work(pack(some))); for (const uid of some) done.add(uid); } catch (error) {
       if (!(error instanceof Trouble) || !['refused', 'not-kept', 'full'].includes(error.code)) throw error;
       const left = error.code !== 'refused' ? some : await rest(some);
       if (left.length === some.length && (some.length === 1 || error.code !== 'refused')) { for (const uid of some) failed.set(uid, error); continue; }
-      for (const group of left.length < some.length ? [left] : left.map((uid) => [uid])) for (const [one, no] of await each(line, group, work, rest)) failed.set(one, no);
+      for (const group of left.length < some.length ? [left] : left.map((uid) => [uid])) for (const [one, no] of await each(line, group, work, rest, done)) failed.set(one, no);
     }
   }
   return failed;
@@ -91,9 +91,11 @@ async function move(line: ImapFlow, boxes: Boxes, from: Box, open: Open, rows: M
   const target = await sure(line, () => line.status(to.path, { uidNext: true, uidValidity: true }));
   const validity = String(target.uidValidity ?? 0), next = target.uidNext ?? 1;
   for (const [uid, row] of rows) moves.begin(ref(uid), { path: to.path, validity, from: next, print: print(row), looks: looksOf(row) });
-  const atomic = line.capabilities.has('MOVE'), taken = new Map<number, number>();
+  const atomic = line.capabilities.has('MOVE'), taken = new Map<number, number>(), copied = new Set<number>();
+  let again = false;
   /** What must still be moved after a no. A server that moves can have made the copies and not have let the old ones go: that is finished first. */
   const rest = async (some: number[]) => {
+    again = true;
     if (atomic) await finishMoves(line, boxes, some.map(ref), moves);
     const back = await openBox(line, from.path, { write: true });
     return back.validity === open.validity ? (await theSame(line, boxes, some, rows, false)).filter((uid) => moves.follow(ref(uid)) === ref(uid)) : [];
@@ -102,8 +104,10 @@ async function move(line: ImapFlow, boxes: Boxes, from: Box, open: Open, rows: M
     const answer = atomic ? await line.messageMove(range, to.path, { uid: true }) : await line.messageCopy(range, to.path, { uid: true });
     if (answer && answer.uidMap && String(answer.uidValidity) === validity) for (const [old, uid] of answer.uidMap) taken.set(old, uid);
     return answer;
-  }, rest);
-  const moved = uids.filter((uid) => !failed.has(uid)), old = atomic ? [] : moved;
+  }, rest, copied);
+  const moved = uids.filter((uid) => !failed.has(uid)), old: number[] = [];
+  // Only what was surely copied goes. After a no the folder was opened anew, and another program can have made it anew before that: then the same numbers are other mail.
+  if (!atomic && copied.size && (!again || await stillOpen(line, from.path, open.validity))) old.push(...(again ? await theSame(line, boxes, [...copied], rows, true) : copied));
   // Dovecot can name the copies, say that it moved the mail, and let the old one lie when another program was at it in the same moment. So it is looked after. At Gmail it is one mail in two places.
   if (atomic && !boxes.gmail && taken.size && await stillOpen(line, from.path, open.validity)) old.push(...await theSame(line, boxes, moved.filter((uid) => taken.has(uid)), rows, true));
   const stay = await takeOut(line, old);
