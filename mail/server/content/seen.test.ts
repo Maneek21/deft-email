@@ -113,9 +113,9 @@ describe('what a link shows', () => {
     ['words without size', 'https://bank<b style="font-size:0"> nope </b>.example'], ['and without sight', 'https://bank<b style="visibility:hidden"> nope </b>.example'], ['a word that is seen in one that is not', '<b style="font-size:0">nope <i style="font-size:12px">https://bank.example</i></b>'],
     ['a line of its own', 'Shop<span style="display:block">example.com</span>now'], ['and one by the sheet', 'Shop<span class="b">example.com</span>now'],
   ])('%s', (_name, words) => { expect(said(`<style>.h{display:none}.i{display:inline}.b{display:block}</style>${link(words)}`)).toBe(true); });
-  test('its own address twice, and one of them only for another screen, is no other address', () => {
-    expect(readMail(page('<style>.m{display:none}</style><a href="https://www.example.com"><span>example.com</span><span class="m">example.com</span></a>')).html).not.toContain('goes to');
-  });
+  test.each([
+    ['its own address twice, and one of them only for another screen', '<span>example.com</span><span class="h">example.com</span>'], ['two lines by the sheet', '<span class="b">Read</span><span class="b">example.com</span>'], ['the end of a word on a line that is hidden', 'Read<div class="h">.org</div>'],
+  ])('no note behind an honest link: %s', (_name, words) => { expect(readMail(page(`<style>.h{display:none}.b{display:block}</style><a href="https://www.example.com">${words}</a>`)).html).not.toContain('goes to'); });
   test.each([
     ['a hidden address', 'Shop<span style="display:none">https://bank.example</span>'], ['one without size', 'Shop<b style="font-size:0">https://bank.example</b>'], ['two lines', 'Shop<br>.example.com'], ['a word in a sentence', 'Shop<span>example.com</span>now'], ['its own address in two pieces', '<div style="display:inline">https://evil</div><div style="display:inline">.example</div>'], ['a hidden one in what we take off', 'Shop<label style="display:none">https://bank.example</label>'],
   ])('no note: %s', (_name, words) => { expect(said(link(words))).toBe(false); });
@@ -123,7 +123,7 @@ describe('what a link shows', () => {
     ['the body is no body any more', '<style>body > a > .x{display:none}</style>', '<b class="x">https://bank.example</b>'], ['a form is taken off', '<style>form .x{display:none}</style><form>', '<b class="x">https://bank.example</b>'],
     ['and so is its style', '', '<label style="font-size:0">https://bank.example</label>'], ['and its line', '', '<form>https://bank</form><form>.example</form>'],
     ['another window', '<style>.x{display:none}@media (min-width:1px){.x{display:inline!important}}</style>', '<b class="x">https://bank.example</b>'], ['only Outlook hides it', '', '<b style="mso-hide:all">https://bank.example</b>'],
-    ['a line of its own', '<style>body > a > .x{display:none}</style>', 'Log in at <div class="x">example.com</div>'],
+    ['no line ends there', '<style>body > a > span{display:block}</style>', '<span>example</span><span>.com</span>'], ['a line of its own', '<style>body > a > .x{display:none}</style>', 'Log in at <div class="x">example.com</div>'],
   ])('the page we show is another one than the one that came: %s', (_name, before, words) => { expect(said(before + link(words))).toBe(true); });
   test('in a part that only another screen shows it counts too', () => {
     expect(said('<style>@media (min-width:1px){.m{font-size:16px!important}}</style><a href="https://evil.example" style="font-size:0"><span class="m" style="font-size:0">https://bank.example</span></a>')).toBe(true);

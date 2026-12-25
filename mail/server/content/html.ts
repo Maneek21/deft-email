@@ -59,7 +59,7 @@ export class Cleaner {
   private sheet = '';
   private readonly notes = new Set<string>();
   /** What stands in each link, by each reading of it, for links in links. */
-  private readonly links = { seen: new Map<El, string>(), styles: new Map<El, string>(), all: new Map<El, string>() };
+  private readonly links = { seen: new Map<El, string>(), styles: new Map<El, string>(), lines: new Map<El, string>(), all: new Map<El, string>() };
 
   constructor(options: CleanOptions, styles: string[] = []) {
     this.options = options;
@@ -166,18 +166,20 @@ export class Cleaner {
     if (note) this.out.push(`<small style="${NOTE_LOOK}"> (${escapeHtml(note)})</small>`);
   }
 
-  /** An address that is seen by one of two readings is enough for a note. Where neither finds a word in a link that has no size or sight, all of its words count: another screen may show them. */
+  /** An address that is seen by one of the first two readings is enough for a note. The others are asked where these two find none: so two lines that belong to an honest link are never put together. `all` only where they find no word either. */
   private noteFor(link: El, href: string): string {
-    const seen = this.wordsIn(link, 'seen'), styles = this.wordsIn(link, 'styles');
-    return elsewhere(seen, href) || elsewhere(styles, href) || (link.quiet && !(seen + styles).trim() ? elsewhere(this.wordsIn(link, 'all'), href) : '');
+    const seen = this.wordsIn(link, 'seen'), styles = this.wordsIn(link, 'styles'), note = elsewhere(seen, href) || elsewhere(styles, href);
+    if (note || addressesIn(`${seen}\n${styles}`).length) return note;
+    return elsewhere(this.wordsIn(link, 'lines'), href) || (link.quiet && !(seen + styles).trim() ? elsewhere(this.wordsIn(link, 'all'), href) : '');
   }
   /**
    * What stands in a link, in its lines, and no more of it than somebody reads:
    * - `seen`: what a person sees of the page as it came;
    * - `styles`: all that is not hidden by a style of its own. The sheet hides less in the page we show, because that one is built a little differently, and on another screen it may show more;
+   * - `lines`: the same, and it is not the sheet either that says where a line ends;
    * - `all`: also what has no size or sight.
    */
-  private wordsIn(link: El, by: 'seen' | 'styles' | 'all'): string {
+  private wordsIn(link: El, by: 'seen' | 'styles' | 'lines' | 'all'): string {
     const known = this.links[by].get(link), out = new Front(20_000);
     if (known !== undefined) return known;
     const visit = (el: El, around: Around | null): void => {
@@ -188,14 +190,14 @@ export class Cleaner {
         const is = around && byStyle(kid, around), off = is !== null && !KEPT.has(RENAMED.get(kid.tag) ?? kid.tag);
         if (is ? is.gone && (!off || kid.gone) : kid.gone) continue;
         // What only the sheet hides is no part of the word beside it.
-        const line = kid.gone || kid.tag === 'br' || (!off && standsAlone(kid));
+        const own = by === 'lines', line = kid.tag === 'br' || (kid.gone && !own) || (!off && standsAlone(kid, own ? is!.display : kid.display));
         if (line) out.line();
         // The words of a link in a link are not read twice.
         if (kid.tag === 'a') for (const [i, one] of this.wordsIn(kid, by).split('\n').entries()) { if (i) out.line(); out.add(one); } else visit(kid, off ? around : is);
         if (line) out.line();
       }
     };
-    visit(link, by === 'styles' ? { tiny: false, blind: false } : null);
+    visit(link, by === 'styles' || by === 'lines' ? { tiny: false, blind: false } : null);
     const words = out.text.slice(0, out.limit);
     this.links[by].set(link, words);
     return words;
@@ -224,7 +226,7 @@ export class Cleaner {
 }
 
 /** Does it begin a line, and end one? Its style says it, and without one its kind. */
-const standsAlone = (el: El): boolean => el.display === undefined ? BLOCKS.has(el.tag) || el.tag === 'td' || el.tag === 'th' : /^(block|flex|grid|table|list-item|flow-root|table-(?!column).*)$/.test(el.display);
+const standsAlone = (el: El, display: string | undefined): boolean => display === undefined ? BLOCKS.has(el.tag) || el.tag === 'td' || el.tag === 'th' : /^(block|flex|grid|table|list-item|flow-root|table-(?!column).*)$/.test(display);
 
 function isPlainBlack([name, value]: Look): boolean {
   return name === 'color' && /^(black|#000|#000000|rgb\(0,\s*0,\s*0\)|rgba\(0,\s*0,\s*0,\s*1(\.0+)?\))(\s*!\s*important)?$/i.test(value.trim());
