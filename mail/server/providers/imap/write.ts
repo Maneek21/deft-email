@@ -23,11 +23,12 @@ export class Moves {
   readonly #begun = new Map<Ref, Mark>();
   #late: Late[] = [];
   follow(ref: Ref): Ref { let now = ref; for (let i = 0; i < 20; i++) { const next = this.#to.get(now); if (!next) break; now = next; } return now; }
-  done(ref: Ref, now: Ref): void {
+  /** `over`: of so many tries it is known what they did. The others can still make a copy. */
+  done(ref: Ref, now: Ref, over = 1): void {
     const mark = this.begun(ref);
     this.#begun.delete(ref);
     if (mark) for (const one of this.late()) if (one.mark.path === mark.path && one.mark.print === mark.print) one.ours.add(now);
-    if (mark && mark.tries > 1) this.#late.push({ mark, ours: new Set([now]), more: mark.tries - 1 });
+    if (mark && mark.tries > over) this.#late.push({ mark, ours: new Set([now]), more: mark.tries - over });
     if (ref === now) return;
     this.#to.delete(now);
     keep(this.#to, ref, now);
@@ -51,16 +52,17 @@ const PRINT = { uid: true, size: true, internalDate: true, headers: ['message-id
 
 /**
  * Runs a command for all, or for each one alone when the server refuses all. Gives back the refused ones with its words. Where there is no room nobody is tried alone.
- * A server also refuses all when one of them has just gone. So it is looked first which are left, and those are tried together.
+ * A server also refuses all when one of them has just gone. So it is looked first which are left, and those are tried together. With the others nothing was done (`away`).
  */
-async function each(line: ImapFlow, uids: number[], work: (range: string) => Promise<unknown>): Promise<Map<number, Trouble>> {
+async function each(line: ImapFlow, uids: number[], work: (range: string) => Promise<unknown>, away = new Set<number>()): Promise<Map<number, Trouble>> {
   const failed = new Map<number, Trouble>();
   for (const some of pieces(uids)) {
     try { await sure(line, () => work(pack(some))); } catch (error) {
       if (!(error instanceof Trouble) || !['refused', 'not-kept', 'full'].includes(error.code)) throw error;
       const left = error.code !== 'refused' ? some : await find(line, { uid: pack(some) });
       if (left.length === some.length && (some.length === 1 || error.code !== 'refused')) { for (const uid of some) failed.set(uid, error); continue; }
-      for (const group of left.length < some.length ? [left] : left.map((uid) => [uid])) for (const [one, no] of await each(line, group, work)) failed.set(one, no);
+      for (const uid of some) if (!left.includes(uid)) away.add(uid);
+      for (const group of left.length < some.length ? [left] : left.map((uid) => [uid])) for (const [one, no] of await each(line, group, work, away)) failed.set(one, no);
     }
   }
   return failed;
@@ -72,12 +74,12 @@ async function move(line: ImapFlow, boxes: Boxes, from: Box, open: Open, rows: M
   const target = await sure(line, () => line.status(to.path, { uidNext: true, uidValidity: true }));
   const validity = String(target.uidValidity ?? 0), next = target.uidNext ?? 1;
   for (const [uid, row] of rows) moves.begin(ref(uid), { path: to.path, validity, from: next, print: print(row) });
-  const taken = new Map<number, number>();
+  const taken = new Map<number, number>(), away = new Set<number>();
   const failed = await each(line, uids, async (range) => {
     const answer = line.capabilities.has('MOVE') ? await line.messageMove(range, to.path, { uid: true }) : await line.messageCopy(range, to.path, { uid: true });
     if (answer && answer.uidMap && String(answer.uidValidity) === validity) for (const [old, uid] of answer.uidMap) taken.set(old, uid);
     return answer;
-  });
+  }, away);
   const moved = uids.filter((uid) => !failed.has(uid)), stay = line.capabilities.has('MOVE') ? new Map<number, Trouble>() : await takeOut(line, moved);
   for (const uid of moved) if (taken.has(uid)) now.set(uid, refOf(to.path, validity, taken.get(uid)!));
   const unknown = moved.filter((uid) => !now.has(uid));
@@ -90,7 +92,8 @@ async function move(line: ImapFlow, boxes: Boxes, from: Box, open: Open, rows: M
   if (copies.length) { await openBox(line, to.path, { write: true }); await takeOut(line, copies); }
   for (const [uid, error] of stay) { now.delete(uid); failed.set(uid, error); }
   // What is in neither list left this folder, and nobody can say where to: someone else took it at the same moment.
-  for (const uid of uids) { const there = now.get(uid); if (there) moves.done(ref(uid), there); else moves.forget(ref(uid)); }
+  // One with which nothing was done now, and which is there, came by an earlier try: then both are over.
+  for (const uid of uids) { const there = now.get(uid); if (there) moves.done(ref(uid), there, away.has(uid) ? 2 : 1); else moves.forget(ref(uid)); }
   return { now, failed };
 }
 

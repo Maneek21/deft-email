@@ -124,5 +124,7 @@ test.skipIf(!realServers)(`${CHANGES} changes from both sides, on Dovecot with c
     const told = await story(one, maya, id, world, { mails: MAILS, changes: CHANGES });
     console.log(`the same as the mailbox, Dovecot: ${JSON.stringify(told)}`);
     expect(told.elsewhere + told.ours + told.undone).toBe(CHANGES);
+    // A folder that is being made new is not there for a moment. Nothing else was in anybody's way here, so nobody may hear that something was not done.
+    expect(Object.keys(told.noes).filter((text) => !text.endsWith('This folder is not there any more.'))).toEqual([]);
   } finally { await one.stop(); world?.close(); await cable.close(); await smtp.close(); await mail.stop(); }
 });

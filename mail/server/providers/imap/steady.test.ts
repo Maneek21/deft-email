@@ -72,6 +72,22 @@ describe.each([['UID MOVE', []], ['UID COPY', ['MOVE']]] as const)('a line that 
     await mirror.follow();
     expect(subjects('Work')).toEqual(['a', 'a', 'new', 'other']);
   });
+  it('and an equal mail that somebody puts there later stays, when the server said that the second try found nothing', async () => {
+    await begin(({ name, tag, say, cut }) => {
+      if (name !== command) return false;
+      if (tries === 1) { cut(); return true; }
+      if (tries > 2) return false;
+      // The first try has just ended.
+      copyTo('Work', a);
+      takeAway(a);
+      say(`${tag} NO ${SOME_GONE}`);
+      return true;
+    });
+    expect(await move()).toEqual([{ ref: old, newRef: work(), ok: true, text: null }]);
+    copyTo('Work', a);
+    await provider.changes(null, never);
+    expect(subjects('Work')).toEqual(['a', 'a', 'other']);
+  });
   it('and an equal mail that we put there too stays: both were there before', async () => {
     await begin(({ name, cut }) => { if (name !== command || tries > 1) return false; cut(); return true; });
     const twin = copyTo('Archive', a), theirs = ref('Archive', twin);
