@@ -1,6 +1,6 @@
 /** What a key does is decided by what is on the screen: the mail one sees, or nothing. */
 import { expect, type Page } from '@playwright/test';
-import { asked, composer, editor, openSettings, reply, toasts } from './hand.ts';
+import { asked, command, composer, editor, openSettings, reply, toasts } from './hand.ts';
 import { current, isReal, open, openRow, row, settled, shown, standInOnly, test, turn } from './page.ts';
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -137,8 +137,7 @@ test('a row in Drafts, in Scheduled and in a list opens with Enter', async ({ pa
   await expect(composer(page)).toHaveCount(0);
   // In the made-up mail of the real server nothing waits to be sent.
   if (!isReal(page)) {
-    await press(page, 'Control+k');
-    await page.keyboard.type('scheduled');
+    await command(page, 'scheduled');
     await press(page, 'Enter');
     await expect(title(page)).toHaveText('Scheduled');
     await page.locator('.row[data-row] [data-main]').first().focus();
@@ -236,8 +235,7 @@ test('Archive says what it will do: where nothing lies in the inbox it brings ba
   await row(page, 'proof').getByRole('checkbox').check();
   await expect(page.locator('.chosen-bar').getByRole('button', { name: 'Archive' })).toHaveCount(0);
   await expect(page.locator('.chosen-bar').getByRole('button', { name: 'Back to the inbox' })).toBeVisible();
-  await press(page, 'Control+k');
-  await page.keyboard.type('inbox');
+  await command(page, 'inbox');
   await expect(page.getByRole('option', { name: /Back to the inbox/ })).toBeVisible();
   await press(page, 'Escape');
   await page.locator('.chosen-bar').getByRole('button', { name: 'Back to the inbox' }).click();

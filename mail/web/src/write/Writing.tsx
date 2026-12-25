@@ -1,5 +1,6 @@
 /** The editor and what can stand in its place: two versions to choose from, or a mail that is on its way. In a thread it stands at its foot, for a new message in place of the thread. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { AlertCircle, ChevronDown, Clock, ImagePlus, Paperclip, Send, Trash2, X } from 'lucide-react';
 import type { Address, Attachment, Thread } from '../../../shared/types.ts';
 import type { Body, Writing as Draft } from '../data/versions.ts';
@@ -169,7 +170,8 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   };
   const anyway = () => { if (stop && stop.id !== 'two') accepted.current.add(stop.id); go(goAt.current); };
   const pickTime = () => set({ overlay: { kind: 'later', title: 'Send later', verb: 'Send', anchor: later.current!.getBoundingClientRect(), run: (at) => go(at) } });
-  const close = () => { takeIn(); keep(); closeWriting(); setTimeout(() => !get().writing && ['[data-thread-scroll]', `.row[data-row="${CSS.escape(id)}"] [data-main]`, '.row[data-current="true"] [data-main]', '.row [data-main][tabindex="0"]'].map((what) => document.querySelector<HTMLElement>(what)).find(Boolean)?.focus(), 0); };
+  // The keyboard goes back in the same step: what is opened right after this keeps it.
+  const close = () => { takeIn(); keep(); flushSync(closeWriting); if (!get().writing) ['[data-thread-scroll]', `.row[data-row="${CSS.escape(id)}"] [data-main]`, '.row[data-current="true"] [data-main]', '.row [data-main][tabindex="0"]'].map((what) => document.querySelector<HTMLElement>(what)).find(Boolean)?.focus(); };
   // Escape and the way back of a phone come here too, wherever the keyboard is.
   const leave = useRef(close);
   leave.current = close;

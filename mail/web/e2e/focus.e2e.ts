@@ -1,6 +1,6 @@
 /** Where the keyboard is: in what has opened from its first moment, inside a window until it closes, and on a heading however the list grows. And what is kept of a mail for the next drawing. */
 import { expect, type Page } from '@playwright/test';
-import { editor, openSettings } from './hand.ts';
+import { command, editor, openSettings, reply } from './hand.ts';
 import { current, open, openRow, settled, standInOnly, test, turn } from './page.ts';
 
 /** Whether the keyboard is there in the same step in which this comes to the page. Later is too late for somebody quick. */
@@ -22,7 +22,7 @@ test('what opens has the keyboard from its first moment', async ({ page, isMobil
   await expect(editor(page)).toHaveCount(0);
   if (isMobile) await page.goBack();
   await watch(page, '.settings-top');
-  if (isMobile) await openSettings(page); else { await page.keyboard.press('Control+k'); await page.keyboard.type('settings'); await page.keyboard.press('Enter'); }
+  if (isMobile) await openSettings(page); else { await command(page, 'settings'); await page.keyboard.press('Enter'); }
   await early(page);
 });
 
@@ -39,6 +39,16 @@ test('keys that come faster than a thread is drawn go to that thread, and not to
   expect(await page.evaluate(() => Boolean(document.activeElement?.closest('.thread')))).toBe(true);
   await page.keyboard.press('n');
   expect(await page.evaluate(() => Boolean(document.activeElement?.closest('.thread .message')))).toBe(true);
+});
+
+test('when the editor closes the keyboard is back in the same step, and stays in what opens next', async ({ page, isMobile }) => {
+  test.skip(isMobile);
+  await open(page);
+  await reply(page, 'ravi');
+  await expect(editor(page)).toBeFocused();
+  expect(await page.evaluate(() => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); return document.activeElement?.hasAttribute('data-thread-scroll'); })).toBe(true);
+  await command(page, 'settings');
+  await expect(page.getByRole('combobox')).toHaveValue('settings');
 });
 
 test('Tab stays inside a window, also when what had the keyboard has gone', async ({ page, isMobile }) => {

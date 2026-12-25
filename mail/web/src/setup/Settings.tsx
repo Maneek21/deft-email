@@ -1,6 +1,7 @@
 /** The settings: the mailboxes first, then how Email behaves, how the server is doing, and the way out. What is chosen counts at once. */
 import '../styles/later.css';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { ArrowLeft, ChevronDown, ChevronRight, Plus, X } from 'lucide-react';
 import type { Mailbox } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
@@ -92,7 +93,7 @@ function Addresses({ box }: { box: Mailbox }) {
   const add = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!isAddress(email.trim())) { setWrong('That does not look like an email address.'); field.current!.focus(); return; }
-    try { mail.connected(await mail.call('addSendAs', { at: { id: box.id }, in: { address: { name: name.trim(), email: email.trim() } } })); setAdding(false); setEmail(''); setTimeout(() => more.current?.focus(), 0); }
+    try { mail.connected(await mail.call('addSendAs', { at: { id: box.id }, in: { address: { name: name.trim(), email: email.trim() } } })); flushSync(() => { setAdding(false); setEmail(''); }); more.current?.focus(); }
     catch (error) { if (!(error instanceof Trouble)) throw error; setWrong(`${error.text} ${error.fix ?? ''}`.trim()); }
   };
   const drop = async (address: string) => { const now = await ask(mail.call('dropSendAs', { at: { id: box.id, email: address } })); if (now) { mail.connected(now); more.current?.focus(); } };

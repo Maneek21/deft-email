@@ -1,6 +1,6 @@
 /** What a finger expects on a phone: back closes what is on top, a long press chooses, and nothing lies under the keyboard. */
 import { expect, type Page } from '@playwright/test';
-import { composer, editor, fresh, reply, toasts } from './hand.ts';
+import { command, composer, editor, fresh, reply, toasts } from './hand.ts';
 import { open, openRow, row, standInOnly, test, turn } from './page.ts';
 
 test.skip(({ isMobile }) => !isMobile, 'Fingers are for a phone.');
@@ -47,8 +47,7 @@ test('back leaves the settings and what was opened out of them, one after the ot
   await expect(row(page, 'proof')).toBeVisible();
   // Settings that were opened with a key over an open thread lead back to it.
   await openRow(page, 'ravi');
-  await page.keyboard.press('Control+k');
-  await page.keyboard.type('settings');
+  await command(page, 'settings');
   await page.keyboard.press('Enter');
   await expect(settings(page)).toBeVisible();
   await steps(page, 2);
