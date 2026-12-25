@@ -1,5 +1,5 @@
 /** Where everything of Email lies on this computer, the few things it remembers, and how it is written without losing anything. */
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs';
+import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -87,4 +87,3 @@ export async function waitForLock(places: Pick<Places, 'lock'>, ms = 30_000): Pr
     await new Promise((done) => setTimeout(done, 200));
   }
 }
-export const hasFile = (path: string) => existsSync(path);
