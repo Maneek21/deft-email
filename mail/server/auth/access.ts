@@ -2,7 +2,8 @@
  * Who may do what with which mail. Everything that takes the id of a mailbox, thread, message, label, draft, outgoing mail, action or agent asks here.
  * An id that is somebody else's gets the same answer as an id that does not exist. An owner or admin of the workspace has no right of their own to anybody's mail.
  */
-import type { Api } from '../../shared/api.ts';
+import { api, type Api } from '../../shared/api.ts';
+import type { May } from '../../shared/types.ts';
 import { notAllowed, notFound, Refusal, type Asked } from '../http.ts';
 import { mailboxOf } from '../store/names.ts';
 import type { Store } from '../store/index.ts';
@@ -13,14 +14,14 @@ export type Who =
   | { is: 'person'; person: Person; session: string }
   /** An agent works for one person and never may more than that person. */
   | { is: 'agent'; person: Person; agent: string; name: string; may: AgentRight[] };
-export type Right = 'read' | 'reply' | 'manage';
+export type Right = May;
 export type Thing = { mailbox: string } | { thread: string } | { message: string } | { label: string } | { draft: string } | { outgoing: string } | { action: string } | { agent: string }
   /** The mail that one press of Send made, by the key of that press and the draft it was for. */
   | { pressed: string; of: string };
 /** What a draft names: where it is written, and the thread and the mail it answers. */
 type Names = { mailbox: string; thread: string | null; answers: string | null };
 
-const RANK: Record<Right, number> = { read: 1, reply: 2, manage: 3 };
+const RANK: Record<Right, number> = { read: 1, sort: 2, reply: 3, manage: 4 };
 
 export type Access = {
   /** The one question. True only when the thing is there and this person or agent may. */
@@ -29,6 +30,8 @@ export type Access = {
   must(who: Who, right: Right, thing: Thing): void;
   /** The mailboxes a person or agent may read (or more), for lists, search and counts. */
   mailboxes(who: Who, right?: Right): string[];
+  /** What a person may do in a mailbox, or null. */
+  right(person: string, mailbox: string): Right | null;
   /** What a draft names now, for the guard of a change to it. */
   names(draft: string): Names;
   /** Called by http.ts for every request, before the part sees it. */
@@ -52,7 +55,7 @@ export const guards: { [K in keyof Api]: 'open' | Check<K> } = {
   removeMailbox: ({ params }, access, who) => access.must(who, 'manage', { mailbox: params.id }),
   addSendAs: ({ params }, access, who) => access.must(who, 'manage', { mailbox: params.id }),
   dropSendAs: ({ params }, access, who) => access.must(who, 'manage', { mailbox: params.id }),
-  makeLabel: ({ params }, access, who) => access.must(who, 'reply', { mailbox: params.id }),
+  makeLabel: ({ params }, access, who) => access.must(who, 'sort', { mailbox: params.id }),
   changeLabel: ({ params }, access, who) => access.must(who, 'manage', { label: params.id }),
   dropLabel: ({ params }, access, who) => access.must(who, 'manage', { label: params.id }),
   checkNow: ({ params }, access, who) => access.must(who, 'read', { mailbox: params.id }),
@@ -69,13 +72,14 @@ export const guards: { [K in keyof Api]: 'open' | Check<K> } = {
   },
   act: (asked, access, who) => {
     if (who.is === 'agent' && ((asked.in.do === 'move' && (asked.in.to === 'bin' || asked.in.to === 'spam')) || asked.in.do === 'own')) throw notAllowed('An agent may not do that.', 'Ask the person to do it.');
-    asked.missing = asked.in.threads.map((one) => one.id).filter((thread) => !access.may(who, 'reply', { thread }));
+    asked.missing = asked.in.threads.map((one) => one.id).filter((thread) => !access.may(who, 'sort', { thread }));
     asked.in.threads = asked.in.threads.filter((one) => !asked.missing.includes(one.id));
     if (asked.in.threads.length === 0) throw notFound();
-    if (asked.in.do === 'label') access.must(who, 'reply', { label: asked.in.label });
+    if (asked.in.do === 'label') access.must(who, 'sort', { label: asked.in.label });
   },
-  undo: ({ params }, access, who) => access.must(who, 'reply', { action: params.id }),
+  undo: ({ params }, access, who) => access.must(who, 'sort', { action: params.id }),
   block: ({ params }, access, who) => access.must(who, 'manage', { mailbox: params.id }),
+  blocked: ({ params }, access, who) => access.must(who, 'manage', { mailbox: params.id }),
 
   search: (asked, access, who) => { if (asked.in.mailbox) access.must(who, 'read', { mailbox: asked.in.mailbox }); },
   people: nothing,
@@ -144,6 +148,8 @@ function named(will: Names, was: Names | null, access: Access, who: Who): void {
   if ([will.thread, will.answers].some((one) => one && mailboxOf(one) !== will.mailbox)) throw new Refusal(400, 'not-understood', 'This answer belongs to another mailbox.', 'Open the mail and answer it there.');
 }
 
+/** Where a request can name a thread. */
+type Named = { params: Record<string, string>; in: { thread?: string | null; ids?: string[]; threads?: { id: string }[] } | undefined };
 export function createAccess(store: Store): Access {
   const { db } = store;
   const mailboxRow = db.prepare<[string], { workspace: string; deft: string; person: string; shared: number }>(
@@ -160,15 +166,25 @@ export function createAccess(store: Store): Access {
   const actionMailboxes = db.prepare<[string], { mailbox: string }>('SELECT DISTINCT mailbox FROM action_messages WHERE action = ?');
   const agentRow = db.prepare<[string], { person: string }>('SELECT person FROM agents WHERE id = ? AND ended_at IS NULL');
 
+  const rightIn = (person: string, id: string, row: { person: string; shared: number } | undefined): Right | undefined => (row?.person === person ? 'manage' : row?.shared ? shareRow.get(id, person)?.may : undefined);
   const mailbox = (who: Who, right: Right, id: string): boolean => {
     const row = mailboxRow.get(id);
     if (!row || row.workspace !== who.person.workspace || row.deft !== who.person.deft) return false;
-    const has: Right | undefined = row.person === who.person.id ? 'manage' : row.shared ? shareRow.get(id, who.person.id)?.may : undefined;
+    const has = rightIn(who.person.id, id, row);
     if (!has || RANK[has] < RANK[right]) return false;
     if (who.is === 'person') return true;
     // An agent: its own list of mailboxes, never more than its person, and it never manages anything.
     if (right === 'manage' || !agentMailbox.get(who.agent, id)) return false;
     return right === 'read' ? who.may.includes('read') : who.may.includes('file') || who.may.includes('draft');
+  };
+
+  /** Two threads can turn out to be one while a page is open. What it still says about the one that is gone is meant for the one that stayed. */
+  const follow = (name: keyof Api, { params, in: given }: Named, who: Who): void => {
+    const now = (thread: string) => { const box = mailboxOf(thread); return mailbox(who, 'read', box) || mailbox(who, 'reply', box) ? store.mail(box).nowThread(thread) : thread; };
+    if (api[name].path.startsWith('/api/threads/:id')) params.id = now(params.id!);
+    if (typeof given?.thread === 'string') given.thread = now(given.thread);
+    if (given?.ids) given.ids = [...new Set(given.ids.map(now))];
+    if (given?.threads) given.threads = given.threads.map((one) => ({ ...one, id: now(one.id) }));
   };
 
   const access: Access = {
@@ -202,17 +218,19 @@ export function createAccess(store: Store): Access {
       if ('action' in thing) {
         const action = actionRow.get(thing.action);
         if (!action || action.person !== who.person.id || (who.is === 'agent' && action.agent !== who.agent)) return false;
-        return actionMailboxes.all(thing.action).every((one) => mailbox(who, 'reply', one.mailbox));
+        return actionMailboxes.all(thing.action).every((one) => mailbox(who, 'sort', one.mailbox));
       }
       return who.is === 'person' && agentRow.get(thing.agent)?.person === who.person.id;
     },
     must(who, right, thing) { if (!access.may(who, right, thing)) throw notFound(); },
+    right: (person, id) => rightIn(person, id, mailboxRow.get(id)) ?? null,
     names: (draft) => namesRow.get(draft)!,
     mailboxes: (who, right = 'read') => near.all({ person: who.person.id }).map((row) => row.id).filter((id) => mailbox(who, right, id)),
     guard(name, asked) {
       const check = guards[name];
       if (check === 'open') return;
       if (!asked.who) throw notFound();
+      follow(name, asked as Named, asked.who);
       (check as (asked: unknown, access: Access, who: Who) => void)(asked, access, asked.who);
     },
   };

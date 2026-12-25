@@ -1,6 +1,7 @@
 /** From a mail into Deft and back, with nothing made up in between but the mailbox and a small Deft: a task, a page, a file, an event and a private note. */
 import { AxeBuilder } from '@axe-core/playwright';
 import type { Locator, Page } from '@playwright/test';
+import { markOf } from '../../shared/back.ts';
 import { rig, until, type Rig } from '../help/server.ts';
 import { signIn } from './journey.ts';
 import { expect, isPhone, test as base } from './site.ts';
@@ -56,30 +57,36 @@ test('a task in two keys, with the words of the card, and back to the mail from 
   await expect(card).toContainText('Who sees it: Everyone in Studio, and guests of the project');
   await expect(card).toContainText('Date from “by Friday”');
   const shown = await card.locator('.goes-text').innerText(), due = await card.getByLabel('Due').inputValue();
-  expect(shown).toBe(`Mail: ${back}`);
   await noFindings(page);
   await page.keyboard.press('Enter');
   await expect(toasts(page)).toContainText('The task is in Deft.');
-  expect(one.deft.tasks).toMatchObject([{ title: 'Ask the mill for a cooler <grey>', assignee_id: 'u_maya', project_id: 'pr_site', due_date: `${due}T00:00:00.000Z`, description: `<p>Mail: <a href="${back}">${back}</a></p>` }]);
+  // The way back carries the mark of this one press.
+  const pressed = () => `${back}?press=${markOf(String(one.deft.calls.findLast((call) => call.what === 'task_create')!.args!.idempotency_key))}`;
+  expect(shown).toBe(`Mail: ${pressed()}`);
+  expect(one.deft.tasks).toMatchObject([{ title: 'Ask the mill for a cooler <grey>', assignee_id: 'u_maya', project_id: 'pr_site', due_date: `${due}T00:00:00.000Z`, description: `<p>Mail: <a href="${pressed()}">${pressed()}</a></p>` }]);
   await expect(page.locator('.links a.chip')).toHaveAttribute('href', `${one.deft.url}/tasks?task=${one.deft.tasks[0]!.id}`);
 
   // Quoting the mail is a choice. What stands in the field is what goes.
   if (isPhone(page)) await page.getByRole('navigation', { name: 'This thread' }).getByRole('button', { name: 'Task' }).click(); else await page.keyboard.press('t');
   await card.getByLabel('Quote the mail').check();
-  const text = await card.getByLabel('Text of the task').inputValue();
+  const text = await card.getByRole('textbox', { name: 'Text of the task' }).inputValue();
   expect(text).toContain('> Could you ask the mill for a cooler <grey>? I need it by Friday.');
+  // Who gets it sees it too, and is named.
+  await card.getByLabel('Person').selectOption('u_hanne');
+  await expect(card).toContainText('Hanne Vik gets it, and sees it too.');
   await card.locator('#task-title').fill('Look at the paper');
   await noFindings(page);
   await card.getByRole('button', { name: 'Create task' }).click();
   await expect(page.locator('.links a.chip')).toHaveCount(2);
   const said = await one.deps.auth.call(one.person('u_maya'), 'task_get', { task_id: one.deft.tasks[1]!.id }) as { task: { description: string } };
-  expect(said.task.description.replace(/\s+/g, ' ')).toBe(text.replace(/\s+/g, ' '));
+  expect(said.task.description.replace(/\s+/g, ' ')).toBe(`${text} Mail: ${pressed()}`.replace(/\s+/g, ' '));
+  expect(one.deft.tasks[1]!.assignee_id).toBe('u_hanne');
 
   // Somebody finishes one and deletes the other in Deft. A minute later the thread is opened again.
   Object.assign(one.deft.tasks[0]!, { status: 'done' });
   one.deft.trash(String(one.deft.tasks[1]!.id));
   one.clock.ahead += 60_000;
-  await page.goto(back);
+  await page.goto(pressed());
   await expect(page.locator('.links .gone-chip')).toContainText('Look at the paper');
   await expect(page.locator('.links a.chip')).toHaveAttribute('title', /^Done\./);
   await expect(page).toHaveURL(`${url}/`);
@@ -119,13 +126,15 @@ test('a page for oneself, then one for the team, and neither writes over anythin
     await expect(card).toContainText('Who sees it: Only you');
     await card.getByLabel('Who reads it').selectOption(audience);
     await expect(card).toContainText(`Who sees it: ${words}`);
+    // Who wrote it and when stands first.
+    await expect(card.getByLabel('What to keep')).toHaveValue(/^Bea Oduya wrote on \w+ \d+, \d{4} at .*:\n\nHi Maya,/);
     await card.getByLabel('What to keep').fill(text);
     await noFindings(page);
     await card.getByRole('button', { name: /^Save/ }).click();
     await expect(page.locator('.links a.chip')).toHaveCount(audience === 'me' ? 1 : 2);
   }
-  const back = `Mail: ${url}/t/${threadOf(world, SUBJECT)}`;
-  expect(one.deft.pages.map((one) => [one.title, one.scope, one.user, one.content, one.version])).toEqual([[SUBJECT, 'org', 'u_hanne', 'What Hanne wrote.', 1], [SUBJECT, 'user', 'u_maya', `The uncoated one.\n\n${back}`, 1], [SUBJECT, 'org', 'u_maya', `The grey one.\n\n${back}`, 1]]);
+  const back = `Mail: <${url}/t/${threadOf(world, SUBJECT)}?press=…>`;
+  expect(one.deft.pages.map((one) => [one.title, one.scope, one.user, one.content.replace(/press=\w{12}>/, 'press=…>'), one.version])).toEqual([[SUBJECT, 'org', 'u_hanne', 'What Hanne wrote.', 1], [SUBJECT, 'user', 'u_maya', `The uncoated one.\n\n${back}`, 1], [SUBJECT, 'org', 'u_maya', `The grey one.\n\n${back}`, 1]]);
   await leave(page);
 });
 
@@ -209,6 +218,63 @@ test('a file: Deft is asked for one more permission, and the person comes back t
   await leave(page);
 });
 
+test('when Deft has taken the permission back, the file is open again after it is given, also from another thread', async ({ page, world, quiet }) => {
+  const { one, url } = world, files = page.getByRole('dialog', { name: 'Cover v4.zip' });
+  // The browser says of the refusal that it was one.
+  void quiet;
+  await signIn(page, url, 'Maya');
+  const look = async () => { await open(page, 'Proof of the cover'); await page.getByRole('button', { name: /Cover v4\.zip/ }).click(); };
+  await look();
+  await files.getByRole('button', { name: 'Save to Drive' }).click();
+  await files.getByRole('button', { name: 'Allow in Deft' }).click();
+  await page.getByRole('button', { name: /Allow as Maya/ }).click();
+  await expect(files.getByRole('button', { name: 'Save to Drive' })).toBeEnabled();
+  // The page believes that it may, until it is told otherwise.
+  one.deft.endGrant('u_maya', 'write:workspace');
+  await files.getByRole('button', { name: 'Save to Drive' }).click();
+  await expect(toasts(page)).toContainText('Deft must first allow Email to save files.');
+  await page.keyboard.press('Escape');
+  if (isPhone(page)) await page.getByRole('button', { name: 'Back to the list' }).click();
+  await open(page, SUBJECT);
+  await toasts(page).getByRole('button', { name: 'Allow in Deft' }).click();
+  await page.getByRole('button', { name: /Allow as Maya/ }).click();
+  await expect(files).toBeVisible();
+  await files.getByRole('button', { name: 'Save to Drive' }).click();
+  await expect(files.getByRole('button', { name: 'In Drive' })).toBeDisabled();
+  expect(one.deft.files).toHaveLength(1);
+  await leave(page);
+});
+
+test('a file whose answer was lost: nobody knows, and it goes again only when the person says so', async ({ page, world, quiet }) => {
+  const { one, url } = world, files = page.getByRole('dialog', { name: 'Cover v4.zip' });
+  void quiet;
+  await signIn(page, url, 'Maya');
+  await open(page, 'Proof of the cover');
+  await page.getByRole('button', { name: /Cover v4\.zip/ }).click();
+  await files.getByRole('button', { name: 'Save to Drive' }).click();
+  await files.getByRole('button', { name: 'Allow in Deft' }).click();
+  await page.getByRole('button', { name: /Allow as Maya/ }).click();
+  // Deft has the file, its answer is lost, and it is started anew before it is asked again.
+  one.deft.behaviour.loseToolAnswer = 'drive_upload_finalize';
+  one.deft.behaviour.meanwhile = (what) => { if (what === 'drive_upload_finalize') { one.deft.behaviour.meanwhile = null; one.deft.forget(); } };
+  await files.getByRole('button', { name: 'Save to Drive' }).click();
+  await expect(files.locator('#file-to')).toContainText('Nobody knows whether Cover v4.zip is in your drive already.', { timeout: 15_000 });
+  expect(one.deft.files).toHaveLength(1);
+  // It stays so, also after the page is loaded anew, and nothing goes by itself.
+  await page.reload();
+  await open(page, 'Proof of the cover');
+  const notice = page.locator('.unsure');
+  await expect(notice).toContainText('Nobody knows whether “Cover v4.zip” was saved in Deft. Look in your drive. If it is missing, save it once more.');
+  await noFindings(page);
+  expect(one.deft.files).toHaveLength(1);
+  one.deft.files.length = 0;
+  await notice.getByRole('button', { name: 'Save it once more' }).click();
+  await expect(toasts(page)).toContainText('Saved in Deft.');
+  await expect(notice).toHaveCount(0);
+  expect(one.deft.files).toHaveLength(1);
+  await leave(page);
+});
+
 test('an event keeps what was typed while Deft is asked, and stands in the person’s own calendar', async ({ page, world, quiet }) => {
   const { one, url } = world, card = page.getByRole('dialog', { name: 'New event' });
   quiet(page);
@@ -226,7 +292,7 @@ test('an event keeps what was typed while Deft is asked, and stands in the perso
   await noFindings(page);
   await card.getByRole('button', { name: /^Save/ }).click();
   await expect(toasts(page)).toContainText('The event is in your calendar.');
-  expect(one.deft.events).toMatchObject([{ title: 'Talk about the cover', user_id: 'u_maya', body: `Mail: ${url}/t/${threadOf(world, 'Proof of the cover')}`, metadata: { location: 'Studio 2', attendees: [], start: new Date(await page.evaluate((value) => new Date(value).getTime(), begins)).toISOString() } }]);
+  expect(one.deft.events).toMatchObject([{ title: 'Talk about the cover', user_id: 'u_maya', body: expect.stringMatching(/^Mail: http.*\?press=[0-9a-f]{12}$/), metadata: { location: 'Studio 2', attendees: [], start: new Date(await page.evaluate((value) => new Date(value).getTime(), begins)).toISOString() } }]);
   await leave(page);
 });
 

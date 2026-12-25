@@ -6,15 +6,16 @@ import './src/styles/mail.css';
 import { Trouble } from './src/data/client.ts';
 import { SESSION } from './src/data/session.ts';
 import { addressOf, start, startInFrame } from './src/data/start.ts';
-import { comeBack } from './src/deft/allow.ts';
 import { show } from './src/lib/actions.ts';
 import { framed, get, mail, set } from './src/lib/store.ts';
 import { arriving, comesBack } from './src/setup/arrive.ts';
+import { leaveMailbox } from './src/team/gone.ts';
 import { App } from './src/ui/App.tsx';
 
 document.documentElement.className = get().dark ? 'dark' : 'light';
 createRoot(document.getElementById('root')!).render(<App />);
 
+mail.onGone = leaveMailbox;
 addEventListener('online', () => mail.network(true));
 addEventListener('offline', () => mail.network(false));
 addEventListener('storage', (event) => { if (event.key === SESSION || event.key === null) mail.outElsewhere(); });
@@ -22,12 +23,12 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 setInterval(() => mail.checkAge(), 3_600_000);
 
 /** `/t/<id>` and `#/t/<id>` open one thread: a link from a task, or from Deft. */
-const openNamed = () => { const id = /^#?\/t\/(.+)$/.exec(location.hash || location.pathname)?.[1]; if (!id || mail.phase !== 'in') return; history.replaceState(history.state, '', (location.hash ? location.pathname : '/') + location.search); show(decodeURIComponent(id), true); };
+const openNamed = () => { const id = /^#?\/t\/(.+)$/.exec(location.hash || location.pathname)?.[1]; if (!id || mail.phase !== 'in') return; const url = new URL(location.href); url.hash = ''; if (!location.hash) url.pathname = '/'; url.searchParams.delete('press'); history.replaceState(history.state, '', url); show(decodeURIComponent(id.replace(/\?.*$/, '')), true); };
 addEventListener('hashchange', openNamed);
 // Back from Deft: to the place that was left, with what Deft had to say.
 const returned = new URLSearchParams(location.search).get('state');
 let problem: { text: string; fix: string | null } | null = null;
-const stop = mail.subscribe(() => { if (mail.phase === 'in' && mail.me) { stop(); setTimeout(() => { comeBack(returned, problem); if (arriving()) set({ setup: 'connect' }); else openNamed(); }, 0); } });
+const stop = mail.subscribe(() => { if (mail.phase === 'in' && mail.me) { stop(); setTimeout(() => { if (returned || problem) void import('./src/deft/allow.ts').then(({ comeBack }) => comeBack(returned, problem)); if (arriving()) set({ setup: 'connect' }); else openNamed(); }, 0); } });
 
 if (framed) {
   const written = document.querySelector<HTMLMetaElement>('meta[name="deft-address"]')?.content || null;

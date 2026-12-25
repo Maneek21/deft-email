@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { isPhone, openRow, row, turn } from './page.ts';
+import { DEFT_STATES } from './deft-states.ts';
 import { WRITE_STATES } from './write-states.ts';
 
 export type State = { name: string; query?: string; on?: 'desk' | 'phone'; size?: { width: number; height: number }; go?: (page: Page) => Promise<void> };
@@ -12,7 +13,7 @@ const task = async (page: Page) => { await page.getByRole('button', { name: isPh
 const linked = async (page: Page) => {
   await task(page); await page.getByRole('button', { name: 'Create task' }).click(); await expect(page.locator('a.chip')).toHaveCount(1);
   for (const [title, audience] of [['What we agreed', 'me'], ['Paper for reports', 'team']] as const) { if (isPhone(page)) await more('Save to Knowledge')(page); else await page.keyboard.press('Shift+S'); await page.locator('#save-title').fill(title); await page.getByLabel('Who reads it').selectOption(audience); await page.locator('.dialog button[type=submit]').click(); await expect(page.locator('a.chip', { hasText: title })).toBeVisible(); }
-  await page.evaluate(() => { const [link] = (window.standIn as unknown as { links: { id: string; title: string }[] }).links.filter((one) => one.title === 'What we agreed'); window.standIn.turn('stands', link!.id, 'Gone from Deft'); });
+  await page.evaluate(() => { const [link] = (window.standIn as unknown as { links: { id: string; title: string }[] }).links.filter((one) => one.title === 'What we agreed'); window.standIn.turn('stands', link!.id, 'gone'); });
   await expect(page.locator('.gone-chip')).toBeVisible();
 };
 
@@ -79,6 +80,6 @@ export const STATES: State[] = [
   { name: '60-file-asks', query: 'asks', go: thread('proof', async (page) => { await page.getByRole('button', { name: /report-proof/ }).click(); await page.getByRole('button', { name: 'Save to Drive' }).click(); await expect(page.getByText('To save files')).toBeVisible(); }) },
   { name: '61-links', go: thread('proof', async (page) => { await linked(page); if (isPhone(page)) await page.getByRole('button', { name: 'Show details' }).click(); }) },
   { name: '55-small-phone-list', on: 'phone', size: { width: 320, height: 640 } },
-  ...WRITE_STATES,
+  ...WRITE_STATES, ...DEFT_STATES,
 ];
 export const fits = (state: State, phone: boolean) => !state.on || (state.on === 'phone') === phone;

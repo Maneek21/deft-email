@@ -39,8 +39,8 @@ function readCursor(cursor: string): { at: number; id: string } | null {
 export const teamOf = (store: Store, person: Pick<Person, 'deft' | 'workspace' | 'role' | 'email'>): Set<string> =>
   new Set(person.role === 'guest' ? [person.email.toLowerCase()].filter(Boolean) : (store.db.prepare("SELECT lower(email) AS email FROM people WHERE deft = ? AND workspace = ? AND listed_at IS NOT NULL AND email <> ''").all(person.deft, person.workspace) as { email: string }[]).map((row) => row.email));
 
-/** A row for one person: with their own draft and nobody else's. */
+/** A row for one person: with their own draft and nobody else's, and with the things and notes that are for them. */
 export function rowFor(row: StoredRow, person: string, team: Set<string>): ThreadRow {
-  const { drafts, people, ...rest } = row;
-  return { ...rest, draft: drafts.find((draft) => draft.person === person)?.id ?? null, people: people.map((one) => ({ ...one, team: team.has(one.email.toLowerCase()) })) };
+  const { drafts, people, links, notes, ...rest } = row;
+  return { ...rest, links: links[person] ?? 0, notes: (notes[''] ?? 0) + (notes[person] ?? 0), draft: drafts.find((draft) => draft.person === person)?.id ?? null, people: people.map((one) => ({ ...one, team: team.has(one.email.toLowerCase()) })) };
 }

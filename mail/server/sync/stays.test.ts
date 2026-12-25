@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { rig, until, type Rig } from '../../test/help/server.ts';
 import { newMail } from '../../test/help/store.ts';
-import { readForStore } from '../content/index.ts';
+import { readForStore } from '../content/kept.ts';
 import type { FakeMail, FakeOptions } from '../providers/fake/index.ts';
 import type { MailProvider, RemoteMessage } from '../providers/provider.ts';
 import { wholeThread } from '../threads/index.ts';

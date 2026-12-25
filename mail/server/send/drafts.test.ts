@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { until } from '../../test/help/server.ts';
 import { filesIn, folder } from '../../test/help/store.ts';
-import { readMail } from '../content/index.ts';
+import { readMail } from '../content/read.ts';
 import { filesFolder } from '../store/files.ts';
 import { restore } from '../store/restore.ts';
 import { askToSend } from './index.ts';

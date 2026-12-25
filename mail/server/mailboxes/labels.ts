@@ -8,8 +8,7 @@ import { labelName, mailboxOf } from '../store/names.ts';
 import { tellPages } from '../sync/changes.ts';
 import { fileOf, whole } from '../sync/file.ts';
 import type { Change, RemoteMessage } from '../providers/provider.ts';
-import { sayRefused } from '../sync/index.ts';
-import { labelRefs, refuse, type Row, type Told } from '../sync/wishes.ts';
+import { labelRefs, refuse, type Row } from '../sync/wishes.ts';
 import { inWords } from './words.ts';
 
 type Known = { ref: string; name: string; color: string | null };
@@ -66,7 +65,7 @@ export async function makeLabel(deps: Deps, who: Who, mailbox: MailboxRow, given
   const name = tidy(given.name), before = known(deps, mailbox.id), there = before.find((one) => one.name.toLowerCase() === name.toLowerCase());
   if (!name) throw new Refusal(400, 'no-name', `A ${mailbox.can.labels ? 'label' : 'folder'} needs a name.`, 'Give it one.');
   // The same press once more, or somebody else was quicker: there is one, and that is what was wanted.
-  const made = there ?? await ask(deps, who, 'reply', mailbox, async (provider) => { if (!provider.makeLabel) throw none(mailbox); return { ...await provider.makeLabel(name, signal), color: null }; }), id = labelName(mailbox.id, made.ref);
+  const made = there ?? await ask(deps, who, 'sort', mailbox, async (provider) => { if (!provider.makeLabel) throw none(mailbox); return { ...await provider.makeLabel(name, signal), color: null }; }), id = labelName(mailbox.id, made.ref);
   keep(deps, mailbox, [...known(deps, mailbox.id).filter((one) => one.ref !== made.ref), made], () => { if (given.color !== null) colour(deps, mailbox.id, id, given.color); });
   return labelOf(deps, id);
 }
@@ -108,12 +107,11 @@ export async function dropLabel(deps: Deps, who: Who, id: string, signal: AbortS
     there = new Map((await provider.get(waitingFor(deps, mailbox.id, ref).map((one) => one.mail.ref), signal).catch(() => [])).map((one) => [one.ref, one]));
     return known(deps, mailbox.id).filter((one) => one.ref !== ref);
   });
-  const { name, kind } = labelOf(deps, id), told: Told = { refused: [], again: false, broke: null };
+  const { name, kind } = labelOf(deps, id);
   keep(deps, mailbox, list, () => {
     colour(deps, mailbox.id, id, null);
-    refuse({ deps, mailbox: mailbox.id, file: fileOf(deps, mailbox.id) }, waitingFor(deps, mailbox.id, ref).filter((one) => there.has(one.mail.ref)).map(({ row, mail }) => ({ ...row, mail, text: `The ${kind} ${name} was deleted before your mail provider heard of this.` })), told, there);
+    refuse({ deps, mailbox: mailbox.id, file: fileOf(deps, mailbox.id) }, waitingFor(deps, mailbox.id, ref).filter((one) => there.has(one.mail.ref)).map(({ row, mail }) => ({ ...row, mail, text: `The ${kind} ${name} was deleted before your mail provider heard of this.` })), there);
     carry(deps, mailbox.id, id, null);
   });
-  sayRefused(deps, mailbox.id, told);
   deps.inside.emit('check', mailbox.id);
 }

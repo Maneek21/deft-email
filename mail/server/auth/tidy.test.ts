@@ -1,9 +1,10 @@
 /** What Email keeps for somebody Deft has refused, and for how long. */
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { newMail } from '../../test/help/store.ts';
 import { rig, until, type Rig } from '../../test/help/server.ts';
+import { keepFile } from '../store/files.ts';
 import { mailboxFolder } from '../store/index.ts';
 import type { Refusal } from '../http.ts';
 
@@ -54,7 +55,7 @@ test('thirty days after the refusal all of it goes, but not what others use too'
   // Her writing, keys and settings are gone. What the others see in their mailbox stays: the mail that went, and her note.
   for (const table of ['drafts', 'sessions', 'agents', 'actions', 'access', 'grants']) expect(count(`${table} WHERE person = ?`, maya), table).toBe(0);
   expect(one.store.db.prepare('SELECT id FROM outgoing').pluck().all()).toEqual(['o_went']);
-  expect(one.store.mail(theirs).row(thread)).toMatchObject({ drafts: [], notes: 1 });
+  expect(one.store.mail(theirs).row(thread)).toMatchObject({ drafts: [], notes: { '': 1 } });
   expect(one.store.db.prepare('SELECT name, email, settings FROM people WHERE id = ?').get(maya)).toEqual({ name: 'Maya Lindqvist', email: '', settings: '{}' });
   // The shared one goes when nobody is left who uses it.
   one.deft.remove('u_jonas');
@@ -64,6 +65,34 @@ test('thirty days after the refusal all of it goes, but not what others use too'
   await until(() => mailboxes().length === 0, 'a mailbox is still there');
   await after(1);
   expect(one.store.db.prepare('SELECT name FROM people WHERE id = ?').pluck().get(maya)).toBe('Somebody');
+});
+
+test('what only the one who is gone could see goes too: their drives and projects in Deft, links nobody else knew of, links that were never made, and their files', async () => {
+  const maya = one.person('u_maya'), jonas = one.person('u_jonas'), { db } = one.store, folder = join(one.config.data, 'files');
+  insert('deft_drives', { person: maya, drive: 'dr_1' });
+  insert('deft_projects', { person: maya, projects: '[]', at: 1 });
+  insert('deft_projects', { person: jonas, projects: '[]', at: 1 });
+  const link = (id: string, person: string, state: string, hidden: number) => {
+    insert('links', { id, mailbox: theirs, thread, person, key: id, state, kind: 'task', ref: 'r', title: 'x', url: 'https://team.example/x', at: 1 });
+    insert('link_state', { link: id, private: hidden, asked: '{}' });
+  };
+  link('l_seen', maya, 'made', 0); link('l_private', maya, 'made', 1); link('l_asked', maya, 'asked', 0); link('l_his', jonas, 'made', 1);
+  // A file in a draft, and the finished bytes of a mail that waits. One of a draft of his stays.
+  await keepFile(one.deps, Buffer.from('plan'), (file) => insert('draft_files', { draft: 'd_maya', id: 'f_1', name: 'a.txt', type: 'text/plain', size: 4, file, mark: 'm', revision: 1 }));
+  await keepFile(one.deps, Buffer.from('mail'), (file) => db.prepare("UPDATE outgoing SET mail = ? WHERE id = 'o_waits'").run(file));
+  insert('drafts', { id: 'd_jonas', person: jonas, mailbox: theirs, key: 'k', body: '{}', revision: 1, saved_at: 1, started_at: 1 });
+  const his = await keepFile(one.deps, Buffer.from('his'), (file) => { insert('draft_files', { draft: 'd_jonas', id: 'f_2', name: 'b.txt', type: 'text/plain', size: 3, file, mark: 'm', revision: 1 }); return file; });
+  one.store.mail(theirs).refresh([thread]);
+  const links = () => Object.values(one.store.mail(theirs).row(thread)!.links).reduce((sum, n) => sum + n, 0);
+  expect([links(), readdirSync(folder).length]).toEqual([3, 3]);
+  one.deft.remove('u_maya');
+  expect(await send('u_maya')).toBe('refused');
+  await after(31);
+  await until(() => !mailboxes().includes(own), 'the mailbox is still there');
+  expect(one.store.db.prepare('SELECT id FROM links ORDER BY id').pluck().all()).toEqual(['l_his', 'l_seen']);
+  expect([count('deft_drives'), one.store.db.prepare('SELECT person FROM deft_projects').pluck().all()]).toEqual([0, [jonas]]);
+  expect(links()).toBe(2);
+  expect([readdirSync(folder), count('files')]).toEqual([[his], 1]);
 });
 
 test('somebody who is only signed out loses nothing', async () => {

@@ -1,6 +1,6 @@
 /** What the screen shows right now. The mail itself is in `data/`. */
 import { useSyncExternalStore } from 'react';
-import type { Attachment, Group, Invite, Where } from '../../../shared/types.ts';
+import type { Attachment, Group, Invite, Mailbox, Where } from '../../../shared/types.ts';
 import { Mail } from '../data/mail.ts';
 import { upload } from '../data/upload.ts';
 import type { EventDraft, PageDraft, TaskDraft } from '../deft/drafts.ts';
@@ -11,7 +11,7 @@ export type Overlay =
   | { kind: 'files'; files: Attachment[]; at: number; message: string; thread: string; /** What Deft had to say, when the person comes back from there. */ told?: string }
   | { kind: 'leave-list'; message: string; thread: string; way: 'press' | 'mail' | 'page'; to: string; from: string }
   /** `kept`: what stood in the card before, when it is opened again. */
-  | { kind: 'task'; id: string; kept?: TaskDraft } | { kind: 'save'; id: string; text?: string; kept?: PageDraft } | { kind: 'event'; id: string; invite?: Invite; kept?: EventDraft; told?: string }
+  | { kind: 'task'; id: string; kept?: TaskDraft } | { kind: 'save'; id: string; picked?: { text: string; message: string | null }; kept?: PageDraft } | { kind: 'event'; id: string; invite?: Invite; kept?: EventDraft; told?: string }
   /** A time for a mail to go out. */
   | { kind: 'later'; title: string; verb: string; anchor: DOMRect | null; run: (at: number) => void };
 export type Toast = { id: number; text: string; fix?: string | null | undefined; undo?: (() => void) | undefined; action?: { label: string; run: () => void } | undefined; /** The actions it speaks of. When one is refused, the message goes. */ acts?: string[]; /** Counts down to this moment behind the text. */ until?: number };
@@ -66,6 +66,12 @@ export const mail = new Mail({
 /** One value out of the mail, under the same rule. */
 export const useMail = <T>(select: (m: Mail) => T): T => useSyncExternalStore(mail.subscribe, () => select(mail));
 
+/** In a mailbox of others somebody may only read, or only read and sort. */
+export const sends = (box: Mailbox | undefined) => box?.may !== 'read' && box?.may !== 'sort';
+/** Whether the person may answer in the mailbox of this thread, and whether they may sort it. What the server would refuse is not offered. */
+export const maySend = (id: string | null | undefined, m: Mail = mail) => { const row = id ? m.book.row(id) : undefined; return !row || sends(m.mailbox(row.mailbox)); };
+export const maySort = (id: string | null | undefined, m: Mail = mail) => { const row = id ? m.book.row(id) : undefined; return !row || m.mailbox(row.mailbox)?.may !== 'read'; };
+
 let toastId = 1;
 const clocks = new Map<number, ReturnType<typeof setTimeout>>();
 export function toast(text: string, more: Omit<Toast, 'id' | 'text'> & { ms?: number } = {}): number {
@@ -85,3 +91,5 @@ export const holdToasts = (on: boolean) => { for (const { id } of state.toasts) 
 export const idle = (run: () => void) => { if ('requestIdleCallback' in window) window.requestIdleCallback(run, { timeout: 400 }); else setTimeout(run, 150); };
 export const isPhone = () => matchMedia('(max-width: 720px)').matches;
 export const framed = window.parent !== window;
+/** The first name of a thread that got another one while it was open. What stands on the screen, and what is being written in it, stays as it is. */
+export const calledBefore = new Map<string, string>();

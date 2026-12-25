@@ -1,10 +1,15 @@
 /** Mail on its way from the store to the page: the message as the contract has it, and the mail as it came. */
 import type { Message, Outgoing } from '../../shared/types.ts';
+import { DeftAway } from '../auth/deft.ts';
 import { notFound, Refusal, type Deps } from '../http.ts';
-import { SignedOut, SlowDown } from '../providers/provider.ts';
-import type { StoredMessage } from '../store/mailbox.ts';
-import { mailboxOf } from '../store/names.ts';
-import { outgoingWhere } from '../store/outgoing.ts';
+import { SignedOut, SlowDown, type RemoteMessage } from '../providers/provider.ts';
+import type { Changed, MailFile, StoredMessage } from '../store/mailbox.ts';
+import { headerPart, mailboxOf } from '../store/names.ts';
+import { bccOf, lastAnswerTo, outgoingWhere, senderOf } from '../store/outgoing.ts';
+import { tellPages, together } from '../sync/changes.ts';
+import { whole } from '../sync/file.ts';
+import { lay } from '../sync/wishes.ts';
+import { sort } from '../threads/sort.ts';
 import { readForStoreApart } from './apart.ts';
 import { FORM, type View } from './kept.ts';
 import type { ReadOptions } from './read.ts';
@@ -40,13 +45,49 @@ const recentOf = (deps: Pick<Deps, 'store'>): Recent => { let one = recent.get(d
 
 type Needs = Pick<Deps, 'store' | 'providers' | 'auth' | 'stopping'>;
 
+const NO_TEXT = 'Your mail provider does not hand over the text of this mail.';
+/** The provider has the mail and gives nothing but its head. */
+export class NoText extends Refusal {
+  readonly head: Uint8Array;
+  constructor(head: Uint8Array) { super(409, 'no-text', NO_TEXT, 'Look at it on the site of your mail provider.'); this.head = head; }
+}
+
 /** The mail as it came. From here when it is small, otherwise from the provider. */
 export async function rawOf(deps: Needs, message: StoredMessage): Promise<Uint8Array> {
   const mailbox = mailboxOf(message.id), kept = deps.store.mail(mailbox).part<Uint8Array>(message.id, 'raw');
   if (kept) return kept;
-  return recentOf(deps).get(`${message.id} ${message.ref}`, () => atProvider(deps, mailbox, (provider, signal) => provider.raw(message.ref, signal)));
+  return recentOf(deps).get(`${message.id} ${message.ref}`, async () => {
+    if (message.whole) return atProvider(deps, mailbox, (provider, signal) => provider.raw(message.ref, signal));
+    // Its text never came. The provider may have the mail all the same, and then it says so here.
+    const remote = await fromProvider(deps, message);
+    if (!remote.raw) throw new NoText(remote.headers ?? new Uint8Array());
+    return remote.raw;
+  });
+}
+/**
+ * A mail for whoever answers it or passes it on. `quote` is false when its words can not be had: then only its head is here, which is enough to answer it. What can not be had can not be passed on.
+ * So nothing we say about a mail ever goes out as its words.
+ */
+export async function toAnswer(deps: Needs, message: StoredMessage, passedOn: boolean): Promise<{ raw: Uint8Array; quote: boolean }> {
+  const unread = deps.store.mail(mailboxOf(message.id)).part<View>(message.id, 'view')?.unread ?? null;
+  try {
+    const raw = await rawOf(deps, message);
+    if (unread === null) return { raw, quote: true };
+    if (passedOn) throw new Refusal(409, 'cannot-read', 'This mail could not be read, so it can not be passed on.', 'Save its original, and add that to a new message.');
+    return { raw: headerPart(raw), quote: false };
+  } catch (error) {
+    if (!(error instanceof NoText)) throw error;
+    if (passedOn) throw new Refusal(409, 'no-text', `${NO_TEXT} So it can not be passed on.`, 'Pass it on from the site of your mail provider.');
+    return { raw: error.head, quote: false };
+  }
 }
 
+async function fromProvider(deps: Needs, message: StoredMessage): Promise<RemoteMessage> {
+  // Asked for alone, so it comes whole however large it is.
+  const [remote] = await atProvider(deps, mailboxOf(message.id), (provider, signal) => provider.get([message.ref], signal));
+  if (!remote) throw new Refusal(404, 'not-found', 'This mail is not at this place any more.', 'It was moved or deleted in another program. It shows up in its new place by itself.');
+  return remote;
+}
 async function atProvider<T>(deps: Needs, mailbox: string, ask: (provider: ReturnType<Deps['providers']['of']>, signal: AbortSignal) => Promise<T>): Promise<T> {
   const owner = deps.store.mailbox(mailbox)?.person;
   if (!owner) throw notFound();
@@ -60,45 +101,58 @@ async function atProvider<T>(deps: Needs, mailbox: string, ask: (provider: Retur
   }
 }
 
-/** One message as the contract has it. When only its head is here, or it was read by an older reader, it is read (again) first. */
-export async function wholeMessage(deps: Needs, id: string): Promise<Message> {
-  const file = deps.store.mail(mailboxOf(id));
-  const message = file.message(id);
+const inFull = ({ text, fix }: Refusal) => `${text} ${fix ?? 'Open it again in a minute.'}`;
+/** Why a mail can not be shown whole now, for whoever shows the rest of its thread. Null when it is a fault and no word for a person. */
+export function whyMissing(error: unknown): string | null {
+  if (error instanceof DeftAway) return 'Deft can not be reached, so the text of this mail could not be fetched. Open it again in a minute.';
+  return error instanceof Refusal ? inFull(error) : null;
+}
+
+/**
+ * One message as the contract has it. When only its head is here, or it was read by an older reader, it is read (again) first.
+ * `person`: who looks. What only the sender may know is shown to nobody else.
+ */
+export async function wholeMessage(deps: Needs & Pick<Deps, 'events'>, id: string, person?: string): Promise<Message> {
+  const mailbox = mailboxOf(id), file = deps.store.mail(mailbox), message = file.message(id);
   if (!message) throw notFound();
   const view = file.part<View>(id, 'view');
-  if (message.whole && view?.form === FORM) return messageFor(deps, message, view);
-  const mailbox = mailboxOf(id), options = readOptionsFor(deps, mailbox);
+  if (message.whole && view?.form === FORM) return messageFor(deps, message, { view, person });
+  const options = readOptionsFor(deps, mailbox);
+  /** One step for both files, as the sync does it. What is known now may move the thread to another group. */
+  const keep = (work: (file: MailFile) => Changed) => whole(deps, [mailbox], () => { const changed = work(file); tellPages(deps, mailbox, together([changed, lay(deps, mailbox), sort(deps, mailbox, changed.threads)])); });
   if (!message.whole) {
-    const [remote] = await atProvider(deps, mailbox, (provider, signal) => provider.get([message.ref], signal));
-    if (!remote?.raw) throw notFound();
-    const read = await readForStoreApart(remote, options), now = file.message(id);
+    const remote = await fromProvider(deps, message), read = await readForStoreApart(remote, options), now = file.message(id);
     if (!now) throw notFound();
     // Moved in the meantime: what was fetched lies in its old place.
-    if (now.ref !== remote.ref) return wholeMessage(deps, id);
-    file.put([{ remote, read }], { filling: true, text: true });
+    if (now.ref !== remote.ref) return wholeMessage(deps, id, person);
+    // Without its text there may still be a head that was not here before.
+    if (remote.raw || remote.headers?.length) keep(() => file.put([{ remote, read }], { filling: true, text: true }));
+    if (!remote.raw) return { ...messageFor(deps, file.byRef(message.ref) ?? message, { person }), missing: inFull(new NoText(new Uint8Array())) };
   } else {
     try {
-      const { parts, files } = await readForStoreApart({ raw: await rawOf(deps, message), headers: null }, options);
-      for (const [name, value] of Object.entries(parts)) file.setPart(id, name, value);
-      if (JSON.stringify(files) !== JSON.stringify(message.files)) {
-        // The store takes the head of a mail once, when it comes in. Its files are found by the reader, so they change with it.
-        file.db.prepare("UPDATE messages SET head = json_set(head, '$.files', json(?)) WHERE name = ?").run(JSON.stringify(files), id);
-        file.refresh([message.thread]);
-      }
+      const read = await readForStoreApart({ raw: await rawOf(deps, message), headers: null }, options);
+      if (file.hasMessage(id)) keep(() => file.renew(id, read));
       // It cannot be had right now: then it is shown as it is here, and read again the next time.
     } catch (error) { if (!view) throw error; }
   }
   // With its text it may have got another name: the one that something of ours rests on.
-  return messageFor(deps, file.byRef(message.ref) ?? message);
+  return messageFor(deps, file.byRef(message.ref) ?? message, { person });
 }
 
 /** The same without waiting: what is here now. For lists of messages, by whoever serves threads. */
-export function messageFor(deps: Pick<Deps, 'store'>, message: StoredMessage, view = deps.store.mail(mailboxOf(message.id)).part<View>(message.id, 'view')): Message {
+export function messageFor(deps: Pick<Deps, 'store'>, message: StoredMessage, more: { view?: View | null; person?: string } = {}): Message {
+  const file = deps.store.mail(mailboxOf(message.id)), view = more.view === undefined ? file.part<View>(message.id, 'view') : more.view;
   const { outgoing, draftedBy } = message.mine ? sentByUs(deps, message) : { outgoing: null, draftedBy: null };
+  // Not every provider names the Bcc people in its own copy in Sent. Who wrote to them may know it.
+  const bcc = message.bcc.length || !outgoing || !more.person || senderOf(deps.store, outgoing.id) !== more.person ? message.bcc : bccOf(deps.store, outgoing.id);
+  const invite = view?.invite ?? null;
   return {
-    id: message.id, thread: message.thread, place: message.place, unread: message.unread, from: message.from, to: message.to, cc: message.cc, bcc: message.bcc, replyTo: message.replyTo, at: message.at,
-    html: view?.html ?? '', quoted: view?.quoted ?? null, text: view?.text ?? '', files: message.files, invite: view?.invite ?? null, pictures: view?.pictures ?? 0,
+    id: message.id, thread: message.thread, place: message.place, unread: message.unread, from: message.from, to: message.to, cc: message.cc, bcc, replyTo: message.replyTo, at: message.at,
+    html: view?.html ?? '', quoted: view?.quoted ?? null, text: view?.text ?? '', files: message.files,
+    // What was answered here counts more than what stood in the mail, and it is still known when the mailbox file was filled again.
+    invite: invite && { ...invite, answer: lastAnswerTo(deps.store, message.id) ?? invite.answer }, pictures: view?.pictures ?? 0,
     unsubscribe: message.mine ? null : view?.unsubscribe ?? null, warning: message.mine ? null : view?.warning ?? null, mine: message.mine, draftedBy, outgoing,
+    missing: message.whole ? view?.unread ?? null : 'The text of this mail is not here yet. Open it again in a minute.', copies: file.copies(message.id),
   };
 }
 

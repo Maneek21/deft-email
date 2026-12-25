@@ -9,9 +9,12 @@ import { withDisk } from '../../test/help/disk.ts';
 import { addMailbox, addPerson, filesIn, folder, newMail, storeIn } from '../../test/help/store.ts';
 import { CannotStart, readConfig } from '../config.ts';
 import { vault } from './cipher.ts';
-import { migrate, openFile, TooNew } from './file.ts';
+import { migrations as send } from '../send/index.ts';
+import { migrate, openFile, TooNew, type Db, type Migration } from './file.ts';
 import { openStore, openWorkspace, workspacePath, type Store } from './index.ts';
 import { lock } from './lock.ts';
+import { mailboxSteps } from './mailbox.ts';
+import { workspaceSteps } from './workspace.ts';
 
 let place: ReturnType<typeof folder>, open: Store[] = [];
 const start = (options: Parameters<typeof storeIn>[1] = {}) => { const store = storeIn(place.path, options); open.push(store); return store; };
@@ -51,6 +54,16 @@ describe('the lock', () => {
       expect(() => lock(data)).toThrow(CannotStart);
     } finally { other.kill('SIGKILL'); await ended; }
     await expect.poll(() => { try { lock(data)(); return true; } catch { return false; } }, { timeout: 10_000 }).toBe(true);
+  });
+  test('of two that start in the same moment one gets it, always', { timeout: 60_000 }, async () => {
+    // Both wait for the same tick of the clock, ten times, each time with another folder. Who does not get it has waited for half a second.
+    const at = Date.now() + 2500, code = `const { lock } = await import(${JSON.stringify(new URL('./lock.ts', import.meta.url).href)}); const got = [];
+      for (let i = 0; i < 10; i++) { while (Date.now() < ${at} + i * 700); try { lock(${JSON.stringify(place.path)} + '/' + i); got.push(i); } catch { /* the other one */ } } console.log(JSON.stringify(got)); setInterval(() => {}, 1000);`;
+    const two = [0, 1].map(() => spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'inherit'] })), ended = two.map((one) => new Promise((done) => one.once('exit', done)));
+    try {
+      const got = await Promise.all(two.map((one) => new Promise<number[]>((done) => one.stdout.once('data', (text: Buffer) => done(JSON.parse(text.toString()) as number[])))));
+      expect(got.flat().sort((a, b) => a - b)).toEqual(Array.from({ length: 10 }, (_, i) => i));
+    } finally { for (const one of two) one.kill('SIGKILL'); await Promise.all(ended); }
   });
 });
 
@@ -162,6 +175,21 @@ describe('the form of the files', () => {
     expect(() => migrate(db, ['CREATE TABLE a (x)'])).toThrow(TooNew);
     db.close();
   });
+  test('a file that had a later step under the number of an earlier one gets the one it missed', () => {
+    const form = (db: Db) => (db.prepare("SELECT name FROM sqlite_schema WHERE type IN ('table', 'index', 'trigger') ORDER BY name").pluck().all() as string[]).map((name) => [name, (db.prepare('SELECT name FROM pragma_table_info(?) ORDER BY name').pluck().all(name) as string[]).join()].join(' '));
+    const open = () => openFile(join(place.path, `${randomBytes(4).toString('hex')}.db`), randomBytes(32));
+    // Which step stood where, in the files of both kinds, and in the tables that the part for sending brings.
+    for (const [name, steps, taken, late] of [['workspace', workspaceSteps, 3, 5], ['mailbox', mailboxSteps, 1, 2], ['send', [...workspaceSteps, ...send], workspaceSteps.length + 1, workspaceSteps.length + 2]] as [string, Migration[], number, number][]) {
+      const straight = open(), other = open();
+      migrate(straight, steps);
+      migrate(other, steps.slice(0, taken));
+      (steps[late] as (db: Db) => void)(other);
+      other.pragma(`user_version = ${taken + 1}`);
+      migrate(other, steps);
+      expect(form(other), name).toEqual(form(straight));
+      straight.close(); other.close();
+    }
+  });
   test('data of a newer server is left alone', () => {
     const store = start();
     store.db.pragma('user_version = 99');
@@ -186,7 +214,7 @@ describe('the form of the files', () => {
     db.prepare("DELETE FROM meta WHERE key = 'closed well'").run();
     db.close();
     const again = start();
-    expect(again.mail(mailbox).row(thread)!.notes).toBe(2);
+    expect(again.mail(mailbox).row(thread)!.notes).toEqual({ '': 2 });
   });
 });
 
@@ -197,7 +225,7 @@ describe('after a stop that was not clean', () => {
     store.db.prepare('INSERT INTO notes (id, mailbox, thread, person, key, text, at) VALUES (?, ?, ?, ?, ?, ?, 1)').run(key, mailbox, thread, person, key, 'x');
     return thread;
   };
-  const notes = (store: Store, mailbox: string) => { const file = store.mail(mailbox); return file.row(file.byRef('x')!.thread)!.notes; };
+  const notes = (store: Store, mailbox: string) => { const file = store.mail(mailbox); return file.row(file.byRef('x')!.thread)!.notes[''] ?? 0; };
   /** The server dies: nothing says that it has closed well. */
   const die = (store: Store) => { store.close(); const { data, keyFile } = filesIn(place.path), db = openWorkspace(workspacePath(data), vault(Buffer.from(readFileSync(keyFile, 'utf8'), 'base64'))); db.prepare("DELETE FROM meta WHERE key = 'closed well'").run(); db.close(); };
   beforeEach(() => {

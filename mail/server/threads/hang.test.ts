@@ -57,7 +57,7 @@ describe.each(talks)('%s', (_name, talk, together) => {
     for (const order of orders(mails).filter((_, i, all) => i % Math.ceil(all.length / 24) === 0)) {
       store.emptyMailbox(mailbox);
       for (const one of order) file().put([one], { filling: true });
-      expect([groups(file()), ids(file()), Object.values(notes()).every((n) => n === 1)]).toEqual([together, before, true]);
+      expect([groups(file()), ids(file()), Object.values(notes()).every((n) => n?.[''] === 1)]).toEqual([together, before, true]);
     }
   });
 });
@@ -86,7 +86,7 @@ test('the wait for a mail gives nobody a right to its name', () => {
   file.put([b!]);
   // The mail that was waited for has its own name, and the note went along with the one it is about.
   expect([file.byRef('a')!.thread, file.byRef('b')!.thread]).toEqual([waited, waited]);
-  expect([file.row(waited)!.notes, file.row(file.byRef('s')!.thread)!.notes]).toEqual([0, 1]);
+  expect([file.row(waited)!.notes, file.row(file.byRef('s')!.thread)!.notes]).toEqual([{}, { '': 1 }]);
 });
 test('a mail with the Message-ID of another one takes nothing out of a thread', () => {
   const mailbox = addMailbox(store, person), file = store.mail(mailbox);

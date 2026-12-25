@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test as base, type Page } from '@playwright/test';
 import { build, preview } from 'vite';
+import { RealSite } from './real.ts';
 import { policy } from './vite.config.ts';
 import type { StandIn } from '../src/data/stand-in/server.ts';
 
@@ -17,7 +18,7 @@ const configFile = join(import.meta.dirname, 'vite.config.ts');
  * A page that fails the test when anything in it goes wrong without a word. The built client with the stand-in comes with it, one for
  * each worker, under the page policy of the real server.
  */
-export const test = base.extend<{ quiet: string[] }, { built: string; site: string }>({
+export const test = base.extend<{ quiet: string[]; real: boolean; behind: RealSite | null }, { built: string; site: string }>({
   built: [async ({}, use) => { // eslint-disable-line no-empty-pattern
     const outDir = await mkdtemp(join(tmpdir(), 'deft-email-web-'));
     await build({ configFile, build: { outDir, emptyOutDir: true } });
@@ -31,30 +32,62 @@ export const test = base.extend<{ quiet: string[] }, { built: string; site: stri
     await server.close();
   }, { scope: 'worker' }],
   baseURL: async ({ site }, use) => use(site),
+  /** The same journey on the real server: the projects `real-desk` and `real-phone`. */
+  real: [false, { option: true }],
+  behind: [async ({ page, built, real }, use, info) => {
+    if (!real) { await use(null); return; }
+    const one = await RealSite.start(page, built, 5400 + info.parallelIndex, DAY);
+    behind.set(page, one);
+    await use(one);
+    await page.close(); await one.stop();
+  }, { auto: true }],
   timezoneId: 'Europe/Berlin', locale: 'en-US', contextOptions: { reducedMotion: 'reduce' },
-  quiet: [async ({ page }, use) => {
+  quiet: [async ({ page, real }, use) => {
     const wrong: string[] = [];
     page.on('pageerror', (error) => wrong.push(String(error.stack ?? error)));
-    // The fake clock of the tests wants to run in the frames of the mails too, and may not. 501: a part of the server that another session builds.
-    page.on('console', (one) => { if (one.type() === 'error' && !/Blocked script execution|status of 501/.test(one.text())) wrong.push(one.text()); });
+    // Of the real server the browser says each refusal by itself. The fake clock of the tests wants to run in the frames of the mails too, and may not. 501: a part of the server that another session builds.
+    page.on('console', (one) => { if (one.type() === 'error' && !(real ? /Blocked script execution|Failed to load resource/ : /Blocked script execution|status of 501/).test(one.text())) wrong.push(one.text()); });
     await use(wrong);
     expect(wrong).toEqual([]);
   }, { auto: true }],
 });
+const behind = new WeakMap<Page, RealSite>();
+/** Leaves a journey that needs something only the stand-in has. */
+export const standInOnly = (page: Page, why: string) => { if (behind.has(page)) only(why); };
+const only = (why: string): never => { test.skip(true, `Only on the stand-in: ${why}.`); throw new Error('not reached'); };
 export async function open(page: Page, query = '', clock = true): Promise<void> {
+  const real = behind.get(page);
+  if (real && /state=|away|asks|defty/.test(query)) only(query);
   if (clock) await page.clock.install({ time: DAY });
-  await page.goto(`/stand-in.html?${query}`);
+  // Thousands of mails are truly fetched, read and stored there.
+  if (real && /rows=/.test(query)) test.setTimeout(90_000);
+  if (real) { await real.fill(Number(/rows=(\d+)/.exec(query)?.[1] ?? 0)); await real.open(); } else await page.goto(`/stand-in.html?${query}`);
   if (!/state=(signed-out|first-run|empty|filling)/.test(query)) await expect(page.locator('.row[data-row]').first()).toBeVisible();
 }
-export const turn = (page: Page, ...args: Turn) => page.evaluate((all) => window.standIn.turn(...all), args);
-export const row = (page: Page, id: string) => page.locator(`.row[data-row="${id}"]`);
+export const turn = async (page: Page, ...args: Turn): Promise<void> => {
+  const real = behind.get(page);
+  if (!real) await page.evaluate((all) => window.standIn.turn(...all), args); else if (!(await real.turn(args[0], args.slice(1)))) only(args[0]);
+};
+/** Settings of the stand-in, such as `refuseNext`. */
+export const put = async (page: Page, what: Partial<Pick<StandIn, 'refuseNext' | 'refuseFile' | 'fileMs' | 'slow' | 'backup'>>): Promise<void> => { if (behind.has(page)) only(Object.keys(what).join(', ')); await page.evaluate((one) => { Object.assign(window.standIn, one); }, what); };
+/** The drafts as the server has them. */
+export const drafts = async (page: Page): Promise<{ id: string; thread: string | null; html: string }[]> => behind.get(page)?.drafts() ?? page.evaluate(() => window.standIn.draftList());
+/** The page first: what the server then says is new to it. */
+export const later = async (page: Page, ms: number): Promise<void> => { await page.clock.fastForward(ms); behind.get(page)?.later(ms); };
+export const isReal = (page: Page) => behind.has(page);
+/** Agrees on the page of Deft, where there is one. The stand-in sends back at once. */
+export const agree = async (page: Page) => { if (behind.has(page)) await page.getByRole('button', { name: /Allow as Ines/ }).click(); };
+const ours = (page: Page, id: string) => behind.get(page)?.ours(id) ?? id;
+export const row = (page: Page, id: string) => page.locator(`.row[data-row="${ours(page, id)}"]`);
 /** By its row when that is in view, or else by its address: only the rows in view are in the page. */
-export const openRow = async (page: Page, id: string) => { if (await row(page, id).count()) await row(page, id).locator('[data-main]').click(); else await page.evaluate((one) => { location.hash = `#/t/${one}`; }, id); await expect(page.locator('.thread')).toBeVisible(); await expect(page.locator('.mail-frame').first()).toBeAttached(); };
-export const shown = (page: Page) => page.$$eval('.row[data-row]', (all) => all.map((one) => (one as HTMLElement).dataset.row!));
-export const current = (page: Page) => page.evaluate(() => document.querySelector<HTMLElement>('.row[data-current="true"]')?.dataset.row ?? null);
+export const openRow = async (page: Page, id: string) => { if (await row(page, id).count()) await row(page, id).locator('[data-main]').click(); else await page.evaluate((one) => { location.hash = `#/t/${one}`; }, ours(page, id)); await expect(page.locator('.thread')).toBeVisible(); await expect(page.locator('.mail-frame').first()).toBeAttached(); };
+const named = <T>(page: Page, what: T): T => behind.get(page)?.theirs(what) ?? what;
+export const shown = async (page: Page) => named(page, await page.$$eval('.row[data-row]', (all) => all.map((one) => (one as HTMLElement).dataset.row!)));
+export const current = async (page: Page) => named(page, await page.evaluate(() => document.querySelector<HTMLElement>('.row[data-current="true"]')?.dataset.row ?? null));
 export const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) <= 720;
 /** Everything that was asked with a change in it, as the server heard it. */
-export const heard = (page: Page) => page.evaluate(() => window.standIn.heard.filter((one) => !one.line.startsWith('GET')).map((one) => ({ line: one.line, server: one.server, body: one.body as Record<string, unknown> | null })));
+export const heard = async (page: Page) => (await lines(page)).filter((one) => !one.line.startsWith('GET'));
+export const lines = async (page: Page) => behind.get(page)?.heard ?? page.evaluate(() => window.standIn.heard.map((one) => ({ line: one.line, server: one.server, body: one.body as Record<string, unknown> | null })));
 /** Nothing waits any more. */
 export const settled = async (page: Page) => { await page.waitForTimeout(250); };
 /** Everything a finger could press that is smaller than 44 px. */
@@ -66,7 +99,7 @@ export const small = (page: Page) => page.evaluate(() => [...document.querySelec
   const foot = Math.min(innerHeight - 100, (document.querySelector('.toasts > *')?.getBoundingClientRect().top ?? innerHeight) - 24);
   const reach = (dx: number, dy: number) => { let n = 0; while (n < 60 && hits(dx * (n + 1), dy * (n + 1))) n++; return n; };
   // What is half out of view is met whole after a little scrolling.
-  if (y < 44 && el.closest('.thread-scroll, .rows, .settings-body, .first-run, .writing') || y > foot && el.closest('.thread-scroll, .rows, .settings-body, .first-run, .writing') || !hits(0, 0)) return [];
+  if (y < 44 && el.closest('.thread-scroll, .rows, .settings-body, .first-run, .writing, .team-body') || y > foot && el.closest('.thread-scroll, .rows, .settings-body, .first-run, .writing, .team-body') || !hits(0, 0)) return [];
   const high = 1 + reach(0, -1) + reach(0, 1), wide = 1 + reach(-1, 0) + reach(1, 0);
   return high >= 43 && wide >= 43 ? [] : [`${el.getAttribute('aria-label') ?? el.textContent!.trim().slice(0, 30)} ${wide}x${high}`];
 }));

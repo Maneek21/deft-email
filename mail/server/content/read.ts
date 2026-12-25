@@ -35,6 +35,8 @@ export type ReadMail = Pick<Message, 'from' | 'to' | 'cc' | 'bcc' | 'replyTo' | 
   operation: string | null; draft: string | null;
   /** True when something was too long, too deep or too slow and was left out. The text says so. */
   cut: boolean;
+  /** Set when the mail could not be read at all: why, in words for a person. Then `html` and `text` are empty, so that nobody takes our words for its own. */
+  unread: string | null;
 };
 export type ReadOptions = {
   /** The addresses of the mailbox. */
@@ -108,7 +110,7 @@ function read(raw: Uint8Array, options: ReadOptions, level: number): ReadMail {
   return {
     ...head, html, quoted, text: wellFormed(text),
     snippet: snippet(text) || snippet(notes[0] ?? '') || (invite ? snippet(invite.title) || invite.title.slice(0, LIMITS.snippet).toWellFormed() : '') || attachments.filter((file) => !file.inline).map((file) => file.name).join(', ').slice(0, LIMITS.snippet),
-    files: attachments, invite: invite && plainInvite(invite), pictures: cleaner.outside.length, outside: cleaner.outside, cut,
+    files: attachments, invite: invite && plainInvite(invite), pictures: cleaner.outside.length, outside: cleaner.outside, cut, unread: null,
   };
 }
 
@@ -132,7 +134,7 @@ function treeOf(pieces: Piece[], plain: Piece[], file: (address: string) => stri
 /** The plain text: of the parts themselves, or of what stood beside HTML that says nothing. */
 const plainOf = (pieces: Piece[], plain: Piece[]): string => (pieces.some((piece) => piece.html) ? plain : pieces).map((piece) => piece.text).join('\n\n').trim();
 
-type Head = Omit<ReadMail, 'html' | 'quoted' | 'text' | 'snippet' | 'files' | 'invite' | 'pictures' | 'outside' | 'cut'>;
+type Head = Omit<ReadMail, 'html' | 'quoted' | 'text' | 'snippet' | 'files' | 'invite' | 'pictures' | 'outside' | 'cut' | 'unread'>;
 function readHead(headers: Headers, options: ReadOptions): Head {
   const named = readAddresses(headers.all('from').join(', ')), withAddress = (all: Address[]) => all.find((one) => one.email.includes('@')) ?? all[0];
   const from = withAddress(named) ?? withAddress(readAddresses(headers.get('sender'))) ?? { name: '', email: (headers.get('return-path') ?? '').replace(/[<>\s]/g, '').slice(0, 320) };
@@ -146,11 +148,11 @@ function readHead(headers: Headers, options: ReadOptions): Head {
     operation: mark(headers.get(OPERATION_HEADER)), draft: mark(headers.get(DRAFT_HEADER)),
   };
 }
-/** What is kept of a mail that could not be read: what its head says, when that can be had, and one line in place of the text. */
+/** What is kept of a mail that could not be read: what its head says, when that can be had, and one line of ours beside it. */
 export function unreadable(raw: Uint8Array | null, options: ReadOptions = {}): ReadMail {
   let head: Head = { from: { name: '', email: '' }, to: [], cc: [], bcc: [], replyTo: [], subject: '', unsubscribe: null, warning: null, date: null, messageId: null, inReplyTo: [], references: [], list: false, automatic: false, operation: null, draft: null };
   if (raw) try { head = readHead(readHeaders(Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength)).headers, options); } catch { /* Then the line alone. */ }
-  return { ...head, html: `<p><em>${escapeHtml(NOTE.unread)}</em></p>`, quoted: null, text: NOTE.unread, snippet: NOTE.unread, files: [], invite: null, pictures: 0, outside: [], cut: true };
+  return { ...head, html: '', quoted: null, text: '', snippet: NOTE.unread, files: [], invite: null, pictures: 0, outside: [], cut: true, unread: NOTE.unread };
 }
 const mark = (value: string | null): string | null => value && /^[\w.:-]{1,200}$/.test(value) ? value : null;
 /** The contract's part of it. */

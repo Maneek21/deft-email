@@ -6,11 +6,10 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { api, type Api, type Me } from '../../shared/api.ts';
 import type { z } from 'zod';
-import { CannotStart, onThisMachine, type Config } from '../config.ts';
+import { CannotStart, onThisMachine } from '../config.ts';
 import { notAllowed, Refusal, signIn, type Deps, type Routes } from '../http.ts';
 import { newId, secret, sha256 } from '../store/cipher.ts';
-import type { Store } from '../store/index.ts';
-import type { Access, AgentRight, Person, Thing, Who } from './access.ts';
+import type { AgentRight, Person, Thing, Who } from './access.ts';
 import { createDeft, DeftAway, DeftSaysNo, notAMember, notFoundThere, SCOPES, TOOLS, WrongAddress, type GrantKind, type Tokens, type Tool } from './deft.ts';
 import { KEPT, tidying } from './tidy.ts';
 
@@ -59,7 +58,7 @@ export type Auth = {
    */
   colleagues(of: Person): (Person & { deftPerson: string; picture: string | null })[];
   /** Calls one tool of Deft for a person. Throws DeftSaysNo or DeftAway. `needs-files` and `needs-events` mean that the person must be asked for one more permission. */
-  call(person: string, tool: Tool, args: Record<string, unknown>): Promise<unknown>;
+  call(person: string, tool: Tool, args: Record<string, unknown>, /** Runs when everything else is done and the question leaves next, again before a second try. It may throw. */ last?: () => void): Promise<unknown>;
   has(person: string, kind: GrantKind): boolean;
   upload(prepared: { upload_url: string; headers: Record<string, string> }, bytes: Uint8Array<ArrayBuffer>): Promise<void>;
   /** The first half of a sign-in anywhere: keeps `data` for ten minutes and gives the `state` to send along. */
@@ -483,13 +482,13 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
     colleague: (of, deftPerson) => auth.colleagues(of).find((one) => one.deftPerson === deftPerson) ?? null,
     // Deft shows a guest only some people, and this server can not tell which.
     colleagues: (of) => listed.all(of.deft, of.workspace).filter((one) => of.role !== 'guest' || one.id === of.id),
-    async call(person, tool, args) {
+    async call(person, tool, args, last) {
       const kind: GrantKind = TOOLS[tool];
       if (!kind) throw new Error('this tool is not on the list');
       await check(person, 'work');
       const had = grantGet.get(person, kind)?.id;
       try {
-        const answer = await withToken(person, kind, (access) => deft.call(access, tool, args));
+        const answer = await withToken(person, kind, (access) => { last?.(); return deft.call(access, tool, args); });
         // Deft lists at most 200 people. Somebody found by their name is known from then on.
         if (tool === 'member_list') { const { workspace, workspaceName } = byId.get(person)!; for (const one of answer as Told[]) save({ id: workspace, name: workspaceName }, one, now()); }
         return answer;

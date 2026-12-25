@@ -13,8 +13,8 @@ export type Config = {
   host: string; port: number;
   /** The folder with the data, the file with the master key, and the folder for backups. */
   data: string; keyFile: string; key: string | null; backups: string | null;
-  /** Our own app at Google and Microsoft. Without it that way of connecting is not offered. */
-  google: { id: string; secret: string } | null;
+  /** Our own app at Google and Microsoft. Without it that way of connecting is not offered. `at`: a made-up Google on this machine, for tests only. */
+  google: { id: string; secret: string; at?: string } | null;
   microsoft: { id: string; secret: string } | null;
   /** Mail servers in a private network that may be used, by name. Every other one must have a public address. Tests also bring their own names and authority here. */
   net: Net;
@@ -48,15 +48,18 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     if (!id !== !secret) throw new CannotStart(`DEFT_EMAIL_${name}_ID and DEFT_EMAIL_${name}_SECRET belong together. Set both, or neither.`);
     return id && secret ? { id, secret } : null;
   };
+  const url = address('DEFT_EMAIL_URL', env.DEFT_EMAIL_URL ?? `http://localhost:${port}`), google = app('GOOGLE'), at = env.DEFT_EMAIL_GOOGLE_AT ? address('DEFT_EMAIL_GOOGLE_AT', env.DEFT_EMAIL_GOOGLE_AT) : null;
+  // Sign-ins would go to whatever answers there. So it is for tests on one machine, and a server that others can open does not start with it.
+  if (at && (!onThisMachine(at) || !onThisMachine(url) || env.NODE_ENV === 'production')) throw new CannotStart('DEFT_EMAIL_GOOGLE_AT is only for tests on this machine. Take it away.');
   return {
-    url: address('DEFT_EMAIL_URL', env.DEFT_EMAIL_URL ?? `http://localhost:${port}`),
+    url,
     deft: { url: deft, api: env.DEFT_API_URL ? address('DEFT_API_URL', env.DEFT_API_URL) : deft },
     workspace: env.DEFT_EMAIL_WORKSPACE?.trim() || null,
     host: env.DEFT_EMAIL_HOST ?? '127.0.0.1', port,
     data: resolve(env.DEFT_EMAIL_DATA ?? join(home, 'data')),
     keyFile: resolve(env.DEFT_EMAIL_KEY_FILE ?? join(home, 'master.key')), key: env.DEFT_EMAIL_KEY || null,
     backups: env.DEFT_EMAIL_BACKUPS ? resolve(env.DEFT_EMAIL_BACKUPS) : null,
-    google: app('GOOGLE'), microsoft: app('MICROSOFT'),
+    google: google && at ? { ...google, at } : google, microsoft: app('MICROSOFT'),
     net: { allowPrivate: (env.DEFT_EMAIL_PRIVATE_HOSTS ?? '').split(',').map((one) => one.trim()).filter(Boolean) },
   };
 }

@@ -1,10 +1,11 @@
 import { expect, test } from 'vitest';
 import type { Address, Message } from '../../../shared/types.ts';
-import { stops, type ToCheck } from './check.ts';
+import * as api from '../../../shared/api.ts';
+import { MANY_PEOPLE, stops, type ToCheck } from './check.ts';
 
 const one = (email: string, name = ''): Address => ({ name, email }), amara = one('amara@brightwell.example', 'Amara Oduya'), felix = one('felix@northgate.example', 'Felix Brandt'), me = one('ines@saltmarsh.example');
 const message = (from: Address, to: Address[], cc: Address[] = []): Pick<Message, 'from' | 'to' | 'cc' | 'bcc' | 'replyTo'> => ({ from, to, cc, bcc: [], replyTo: [] });
-const mail = (more: Partial<ToCheck> = {}): ToCheck => ({ mode: 'reply', to: [amara], cc: [], bcc: [], subject: 'Re: Homepage', text: 'Good, thank you.', files: 0, thread: [message(amara, [me])], mine: [me.email], writer: null, mayHaveGone: null, failed: null, ...more });
+const mail = (more: Partial<ToCheck> = {}): ToCheck => ({ mode: 'reply', to: [amara], cc: [], bcc: [], subject: 'Re: Homepage', text: 'Good, thank you.', files: 0, thread: [message(amara, [me])], mine: [me.email], writer: null, bytes: 0, largest: null, counted: null, mayHaveGone: null, failed: null, ...more });
 const says = (more?: Partial<ToCheck>) => stops(mail(more)).map((x) => x.id);
 
 test('nothing stands in the way of a plain answer', () => { expect(says()).toEqual([]); });
@@ -41,3 +42,16 @@ test('what may have gone already asks first, whatever else there is to say', () 
   expect(all[0]!.anyway).toBe(true);
 });
 test('a file that did not go up keeps the mail here', () => { expect(stops(mail({ failed: 'plan.pdf' }))[0]).toEqual({ id: 'file-failed', text: 'plan.pdf is not up yet. Try it again, or take it out.', anyway: false }); });
+
+test('a mail that is too large for its mailbox is said with both sizes, before anything is sent', () => {
+  const MB = 1024 * 1024;
+  expect(stops(mail({ files: 1, bytes: 20 * MB, largest: 25 * MB }))[0]).toEqual({ id: 'too-big', text: 'This mail is too big: with its files it is about 27 MB on its way, and this mailbox takes 25 MB at the most. Take a file out, or put it online and send a link.', anyway: false });
+  expect([says({ files: 1, bytes: 18 * MB, largest: 25 * MB }), says({ files: 1, bytes: 90 * MB })]).toEqual([[], []]);
+});
+test('many people are asked about once, with their number: each counts once, and what the server counted counts more', () => {
+  const some = (count: number) => Array.from({ length: count }, (_, i) => one(`p${i}@northgate.example`));
+  expect(says({ mode: 'new', to: some(MANY_PEOPLE), cc: [one('P1@northgate.example')] })).toEqual([]);
+  expect(stops(mail({ mode: 'new', to: some(30), bcc: some(51) }))).toEqual([{ id: 'many', text: 'This goes to 51 people.', anyway: true }]);
+  expect(stops(mail({ mode: 'new', to: some(51), counted: 52 }))[0]!.text).toBe('This goes to 52 people.');
+  expect(MANY_PEOPLE).toBe(api.MANY_PEOPLE);
+});

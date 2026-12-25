@@ -10,18 +10,32 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: mail-checks-${{ github.ref }}
-  cancel-in-progress: true
-
 defaults:
   run:
     working-directory: mail
 
 jobs:
+  # What has changed since the last push of this branch, or since the branch of the pull request was made. When nobody can say, everything is tried.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.look.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - id: look
+        working-directory: .
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node mail/scripts/try-changes.mjs "$BEFORE" >> "$GITHUB_OUTPUT"
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    concurrency:
+      group: mail-checks-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
@@ -36,10 +50,27 @@ jobs:
         run: node scripts/try-build.ts
       - name: Start npm run dev, sign in and see the made-up mail
         run: node scripts/try-dev.ts
+  speed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - name: Install exactly what is in the lock file
+        run: npm ci --no-audit --no-fund
+      - name: Print how long a list, a thread, an archive and a search take out of 100,000 mails
+        run: npx vitest run --no-file-parallelism test/speed.test.ts server/sync/speed.test.ts
+        env:
+          MAILS: 100000
   browser:
     name: browser (${{ matrix.part.name }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
+    concurrency:
+      group: mail-browser-${{ matrix.part.name }}-${{ github.ref }}
+      cancel-in-progress: true
     # The browser of the Playwright version in package.json. Raise both together.
     container:
       image: mcr.microsoft.com/playwright:v1.63.0-noble
@@ -66,6 +97,13 @@ jobs:
         run: npx vitest run server/providers server/mailboxes server/send
         env:
           REAL_SERVERS: 1
+      - name: Show hostile mail in the frame, in every browser
+        if: matrix.part.tests == 'web/e2e'
+        run: npx vitest run server/content/frame.test.ts
+        env:
+          ALL_BROWSERS: 1
+          # Firefox does not start as root when this folder belongs to somebody else.
+          HOME: /root
       - run: npx playwright test ${{ matrix.part.tests }}
         env:
           REAL_SERVERS: 1
@@ -77,8 +115,14 @@ jobs:
           path: mail/test-results
           if-no-files-found: ignore
   windows:
+    needs: changes
+    # A run that is left out stops no other.
+    if: needs.changes.outputs.code == 'true'
     runs-on: windows-latest
     timeout-minutes: 15
+    concurrency:
+      group: mail-windows-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
@@ -93,3 +137,40 @@ jobs:
         run: node scripts/try-build.ts
       - name: Start npm run dev, sign in and see the made-up mail
         run: node scripts/try-dev.ts
+  own-computer:
+    name: own computer (${{ matrix.on }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 15
+    env:
+      FOLDER: é ू my program (1) & co, sorted by year, by month and by the person who sent it
+    concurrency:
+      group: mail-own-${{ matrix.on }}-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - name: Install exactly what is in the lock file, for the made-up Deft and mail server of the tests
+        run: npm ci --no-audit --no-fund
+      # On Windows the usual place for passing files is on the slow disk of the machine.
+      - name: Test the parts of the start
+        run: npx vitest run --config scripts/vitest.config.ts
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+      - name: A clean clone, in a folder with a long name of spaces and other letters
+        shell: bash
+        run: git clone -q .. "$RUNNER_TEMP/$FOLDER"
+      - name: Start it with the one command, read mail, stop, back up, move to a new computer, update, go back, remove
+        shell: bash
+        run: node scripts/try-own.ts "$RUNNER_TEMP/$FOLDER/mail"
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}

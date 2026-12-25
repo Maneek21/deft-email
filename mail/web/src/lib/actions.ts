@@ -3,7 +3,7 @@ import type { Group, Message, ThreadRow, Where } from '../../../shared/types.ts'
 import { Trouble } from '../data/client.ts';
 import type { Do } from '../data/rows.ts';
 import { GROUPS, onScreen, queries, threadIds } from './lists.ts';
-import { dismiss, get, idle, isPhone, mail, set, toast, type State } from './store.ts';
+import { dismiss, get, idle, isPhone, mail, maySort, set, toast, type State } from './store.ts';
 import { whenIn } from './time.ts';
 import { firstName, many } from './text.ts';
 
@@ -21,7 +21,7 @@ export function show(id: string | null, open = false) {
   mail.arrived.delete(id);
   // What is on this device is shown at once. The server is asked when the person stays.
   if (open) void mail.open(id); else { void mail.bring(id); openTimer = setTimeout(() => void mail.open(id), 90); }
-  if (mail.book.row(id)?.unread) readTimer = setTimeout(() => { if (get().current === id && mail.book.row(id)?.unread) mail.act([id], { do: 'read', read: true }); }, open ? 300 : 1000);
+  if (mail.book.row(id)?.unread && maySort(id)) readTimer = setTimeout(() => { if (get().current === id && mail.book.row(id)?.unread) mail.act([id], { do: 'read', read: true }); }, open ? 300 : 1000);
   const ids = visible(), i = ids.indexOf(id);
   if (i >= 0) idle(() => { for (const next of [ids[i + 1], ids[i - 1], ids[i + 2]]) if (next) void mail.bring(next); });
 }
@@ -32,6 +32,8 @@ export function step(by: number, extend = false) {
   if (extend) { const selected = new Set(s.selected); if (s.current) selected.add(s.current); selected.add(next); set({ selected }); }
   show(next);
 }
+/** The same, without what the person may only read. */
+export const sortable = (s: State = get()): string[] => targets(s).filter((id) => maySort(id));
 /** What an action is for: the chosen rows, or else the open thread. */
 export const targets = (s: State = get()): string[] => (s.selected.size ? [...s.selected] : s.current && mail.book.row(s.current) ? [s.current] : []);
 export function goTo(where: Where, more: { box?: string | null; label?: string | null } = {}) {
@@ -52,6 +54,7 @@ export const chooseBy = (is: (row: ThreadRow) => boolean) => set({ selected: new
 
 // ── Changes that can be taken back ──────────────────────────────
 function change(ids: string[], what: Do, text: string, leaves = false, then: 'next' | 'previous' = 'next') {
+  ids = ids.filter((id) => maySort(id));
   if (!ids.length) return;
   const s = get(), next = leaves ? after(ids, visible(), then) : undefined, wasOpen = s.current, done = mail.act(ids, what);
   if (!done) return;
@@ -77,6 +80,7 @@ export const archive = (ids = targets(), then?: 'next' | 'previous') => moveTo(i
 export const snooze = (ids: string[], until: number) => change(ids, { do: 'snooze', until }, `Snoozed until ${whenIn(until)}.`, !stillHere('snooze'));
 export const regroup = (ids: string[], group: Group) => change(ids, { do: 'group', group }, `Moved to ${GROUPS.find((one) => one.id === group)!.name}.`);
 export function markRead(ids: string[], read: boolean) {
+  ids = ids.filter((id) => maySort(id));
   if (!ids.length) return;
   clearTimeout(readTimer);
   const done = mail.act(ids, { do: 'read', read });
@@ -85,6 +89,7 @@ export function markRead(ids: string[], read: boolean) {
 }
 export const toggleUnread = (ids = targets()) => markRead(ids, ids.some((id) => mail.book.row(id)?.unread));
 export function toggleStar(ids = targets()) {
+  ids = ids.filter((id) => maySort(id));
   if (!ids.length) return;
   const star = ids.some((id) => !mail.book.row(id)?.starred);
   mail.act(ids, { do: 'star', star });
@@ -113,7 +118,8 @@ export const addNote = (thread: string, text: string) => void mail.later({ name:
 
 export async function checkMail() {
   if (get().checking || !mail.me) return;
-  const { box } = get(), boxes = mail.me.mailboxes.filter((one) => (!box || one.id === box) && one.health.state !== 'signed-out');
+  // One that is signed out is asked too: this is the one press that tries its sign-in once more.
+  const { box } = get(), boxes = mail.me.mailboxes.filter((one) => !box || one.id === box);
   set({ checking: true });
   const before = mail.book.base.size;
   await ask(mail.check(boxes));

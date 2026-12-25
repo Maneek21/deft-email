@@ -59,8 +59,8 @@ const sender: Part = {
   },
 };
 type Row = Record<string, never> & { id: string; person: string; mailbox: string; draft: string; state: string; may_have_gone: string | null };
-const draft = (row: Row, mode: DraftBody['mode']) => ({ id: row.id, mode, mailbox: row.mailbox, from: 'maya@studio.example', thread: null, answers: null, to: [], cc: [], bcc: [], subject: '', html: '', files: [], signature: true, revision: 1, savedAt: 1, startedAt: 1, writtenBy: null, edited: false, mayHaveGone: row.may_have_gone, askedToSend: null, lacks: [] });
-const outgoing = (row: Row) => ({ id: row.id, draft: row.draft, thread: null, mailbox: row.mailbox, state: row.state as never, hold: row.hold ?? null, kind: 'mail' as const, to: [], subject: '', goesAt: Number(row.goes_at), startedAt: null, settledAt: null, people: [], copy: 'waiting' as const, text: row.text ?? null, fix: row.fix ?? null });
+const draft = (row: Row, mode: DraftBody['mode']) => ({ id: row.id, mode, mailbox: row.mailbox, from: 'maya@studio.example', thread: null, answers: null, to: [], cc: [], bcc: [], subject: '', html: '', files: [], signature: true, quote: true, revision: 1, savedAt: 1, startedAt: 1, writtenBy: null, edited: false, mayHaveGone: row.may_have_gone, askedToSend: null, versionOf: null, lacks: [] });
+const outgoing = (row: Row) => ({ id: row.id, draft: row.draft, thread: null, mailbox: row.mailbox, state: row.state as never, hold: row.hold ?? null, kind: 'mail' as const, to: [], subject: '', goesAt: Number(row.goes_at), startedAt: null, settledAt: null, people: [], copy: 'waiting' as const, text: row.text ?? null, fix: row.fix ?? null, closed: false, words: null });
 
 const begin = async () => { one = await rig({ path: place.path, deft, config: { backups }, parts: { send: sender } }); return one; };
 const newest = () => join(backups, readdirSync(backups).filter((name) => timeOf(name) !== null).sort().at(-1)!);
@@ -120,7 +120,7 @@ describe('the drill', () => {
 
     // What people did is there again as soon as the mail is, and an old place in the stream begins again.
     one!.store.mail(mailbox).put([newMail({ ref: 'new', messageId: 'x@x.example', at: 1000 })], { filling: true });
-    expect(one!.store.mail(mailbox).row(thread)?.notes).toBe(1);
+    expect(one!.store.mail(mailbox).row(thread)?.notes).toEqual({ '': 1 });
     expect((await (await back.listen(event)).next())!.event.is).toBe('start-again');
     expect(one!.deps.backup.status().restoredAt).toBeGreaterThan(0);
     // Only the person can send it now, knowing what they do.

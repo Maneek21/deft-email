@@ -1,4 +1,7 @@
-/** A list page and a thread out of 100,000 mails in under 5 ms, 95 times of 100. */
+/**
+ * A list page and a thread out of 100,000 mails in under 5 ms, 95 times of 100. That is promised of a machine that does nothing else: `MAILS=100000 npx vitest run test/speed.test.ts`, as the job `speed` does it.
+ * Beside all the other tests half of them must keep to it, and only something truly slow is a fault.
+ */
 import { expect, test } from 'vitest';
 import { listPage } from '../server/store/lists.ts';
 import type { NewMail } from '../server/store/mailbox.ts';
@@ -57,6 +60,6 @@ test(`lists and threads out of ${MAILS} mails in two mailboxes are quick`, { tim
     });
     const show = (name: string, one: ReturnType<typeof times>) => `${name}: half under ${one.half.toFixed(2)} ms, 95 of 100 under ${one.p95.toFixed(2)} ms, worst ${one.worst.toFixed(2)} ms`;
     console.log([`filled ${MAILS} mails in ${(filled / 1000).toFixed(1)} s (${(filled / MAILS).toFixed(2)} ms each)`, show('list page', page), show('list page of a group', group), show('thread', thread)].join('\n'));
-    for (const one of [page, group, thread]) expect(one.p95).toBeLessThan(5);
+    for (const one of [page, group, thread]) { expect(one.half).toBeLessThan(5); expect(one.p95).toBeLessThan(process.env.MAILS ? 5 : 50); }
   } finally { store.close(); place.remove(); }
 });

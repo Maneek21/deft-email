@@ -1,13 +1,13 @@
 /** What the provider tells, put into the mailbox file and told to the pages. */
-import { readForStore, readForStoreApart, readOptionsFor } from '../content/index.ts';
+import { FORM, readForStoreApart, readOptionsFor } from '../content/index.ts';
 import type { Deps } from '../http.ts';
 import type { MailProvider, Ref, RemoteChange, RemoteMessage } from '../providers/provider.ts';
 import { total, type Changed, type MailFile, type NewMail, type RemoteState } from '../store/mailbox.ts';
-import { marksOf, messageName, type Marks } from '../store/names.ts';
+import { isHeadless, marksOf, messageName, type Marks } from '../store/names.ts';
 import { wake } from '../threads/snooze.ts';
 import { calledOf, note, ownOf, saidBy, sort } from '../threads/sort.ts';
 import { door, type Which } from './gate.ts';
-import { keepNames, sql, whole } from './file.ts';
+import { fileOf, isNoFaultOfMail, keepNames, sql, whole } from './file.ts';
 import { lay, wish } from './wishes.ts';
 
 export type Here = {
@@ -18,8 +18,10 @@ export type Here = {
   may(): Promise<void>;
   /** A mail has a label nobody told us about, or a folder went away: the labels are asked for again. */
   relabel: boolean;
-  /** Labels nobody knows, also after they were asked for: some providers hide a label from us and still name it on a mail. They are not asked for again and again. */
+  /** Labels that were asked for once and that nobody knows: some providers hide a label from us and still name it on a mail. */
   strangers: Set<string>;
+  /** Mail that could not be stored in the round before. When it fails once more it is left out. */
+  failed?: Set<Ref>;
   /** How many looks have come to their end, to know whether one has happened since something else. */
   looks: number;
   /** While everything is compared: places that were empty when the provider listed them. They are cleared at the end, so that a mail that moves meanwhile finds its old self. */
@@ -44,25 +46,74 @@ export type Coming = { /** Mail that is not new to the person. */ old?: boolean;
  * Mail is read in a thread of its own first. What is here can change meanwhile, so only after that it is looked at what each mail is.
  */
 export async function put(here: Here, messages: RemoteMessage[], coming: Coming = {}): Promise<Changed> {
-  const { file, mailbox, deps } = here, options = readOptionsFor(deps, mailbox), all: Changed[] = [], known = sql(file, 'SELECT whole FROM messages WHERE ref = ?');
-  const standing = ({ remote, marks, plain }: Come) => { const was = coming.gone?.size ? twin(file, plain, marks.body, coming.gone) : null, there = known.get(was ?? remote.ref) as { whole: number } | undefined; return { was, kept: there !== undefined && (there.whole === 1 || !remote.raw) }; };
+  const { file, mailbox, deps } = here, options = readOptionsFor(deps, mailbox), all: Changed[] = [], known = sql(file, 'SELECT whole, plain FROM messages WHERE ref = ?');
+  /** What each mail is. One that comes under a new ref takes the place of one old self, and the next copy of it finds the others. */
+  const standing = (some: Come[]) => {
+    const free = new Set(coming.gone);
+    return some.map((one) => {
+      const { remote, marks, plain } = one, was = free.size ? twin(file, plain, marks.body, free) : null, there = known.get(was ?? remote.ref) as { whole: number; plain: string } | undefined;
+      if (was) free.delete(was);
+      return { ...one, was, kept: there !== undefined && (there.whole === 1 || (!remote.raw && (marks.headless || !isHeadless(there.plain)))) };
+    });
+  };
   for (let at = 0; at < messages.length;) {
     samePlace(here);
     const most = Math.max(1, Math.min(PIECE, Math.floor(PIECE_MS / each))), some = messages.slice(at, at + most).flatMap((remote): Come[] => {
-      try { const marks = marksOf(remote); return [{ remote, marks, plain: messageName(mailbox, marks) }]; }
-      // It is named in the log and left out. It never holds up the others.
-      catch (error) { deps.log(`sync: one mail could not be taken in: ${(error as Error)?.name}`); return []; }
+      try { const marks = marksOf(remote); return [{ remote, marks, plain: messageName(mailbox, marks) }]; } catch (error) { leaveOut(here, remote.ref, error); return []; }
     });
     at += most;
     if (!some.length) continue;
-    const reads = await Promise.all(some.map((one) => (standing(one).kept ? null : readForStoreApart(one.remote, options))));
-    samePlace(here);
-    const began = performance.now(), ready = some.map((one, i): Ready => { const { was, kept } = standing(one); if (was) coming.gone!.delete(was); return { ...one, was, read: kept ? null : reads[i] ?? readForStore(one.remote, options) }; });
-    all.push(whole(deps, [mailbox], () => store(here, ready, coming.old ?? false)));
+    const reads = new Map<RemoteMessage, NewMail['read']>();
+    let now = standing(some);
+    // While one is read, another mail can go and leave its name. Then this one has to be read after all.
+    for (let missing = now; (missing = now.filter((one) => !one.kept && !reads.has(one.remote))).length; now = standing(some)) {
+      await Promise.all(missing.map(async ({ remote }) => { reads.set(remote, await readForStoreApart(remote, options)); }));
+      samePlace(here);
+    }
+    const began = performance.now(), ready = now.map(({ kept, ...one }): Ready => { if (one.was) coming.gone!.delete(one.was); return { ...one, read: kept ? null : reads.get(one.remote)! }; });
+    all.push(...storeAll(here, ready, coming.old ?? false));
     each = each * 0.8 + ((performance.now() - began) / some.length) * 0.2;
     await breathe();
   }
   return together(all);
+}
+
+/**
+ * Stores a piece in one step. When that fails and neither a file nor the disk is at fault, each mail has a step of its own. The one that fails there too has a second try in the next round, because some faults pass.
+ * After that it is left out. So one mail never stops a mailbox.
+ */
+function storeAll(here: Here, ready: Ready[], old: boolean): Changed[] {
+  const { deps, mailbox, file } = here, keep = (some: Ready[]) => whole(deps, [mailbox], () => store(here, some, old)), sick = (error: unknown) => { if (isNoFaultOfMail(deps, mailbox, error)) throw error; };
+  try { return [keep(ready)]; } catch (error) { sick(error); }
+  const all: Changed[] = [], failed: { one: Ready; error: unknown }[] = [];
+  for (const one of ready) try { all.push(keep([one])); } catch (error) { sick(error); failed.push({ one, error }); }
+  const first = failed.find(({ one }) => !here.failed?.has(one.remote.ref));
+  // Many in a row and none that can be stored: that is no fault of theirs.
+  if (first && here.failed) { for (const { one } of failed) here.failed.add(one.remote.ref); throw first.error; }
+  if (failed.length >= 10 && failed.length === ready.length) throw failed[0]!.error;
+  for (const { one, error } of failed) { here.failed?.delete(one.remote.ref); leaveOut(here, one.remote.ref, error); }
+  // What moved away from a place that is empty now is not there any more, also when its new self could not be stored.
+  const lost = failed.flatMap(({ one }) => (one.was && file.byRef(one.was) ? [one.was] : []));
+  if (lost.length) all.push(whole(deps, [mailbox], () => told(here, [file.drop(lost)])));
+  return all;
+}
+
+const AGAIN = DAY;
+/** The log names it, and it is tried again later. */
+function leaveOut({ deps, mailbox }: Here, ref: Ref, error: unknown): void {
+  const { code, name, stack } = error as { code?: string; name?: string; stack?: string };
+  deps.log(`sync: one mail could not be taken in, and is left out: ${name ?? ''} ${code ?? ''} ${(stack ?? '').split('\n').find((line) => line.startsWith('    at '))?.trim() ?? ''}`);
+  sql(fileOf(deps, mailbox), 'INSERT INTO core_left VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET at = excluded.at, form = excluded.form').run(ref, deps.store.now(), FORM);
+}
+/** Mail that could not be taken in, once a day and after every new version of the reader. Whatever came by itself meanwhile, or is gone, is not asked for any more. */
+export async function tryLeft(here: Here): Promise<void> {
+  const { deps, file } = here, due = (sql(file, 'SELECT ref FROM core_left WHERE at < ? OR form <> ? LIMIT 200').all(deps.store.now() - AGAIN, FORM) as { ref: Ref }[]).map((one) => one.ref);
+  if (!due.length) return;
+  const began = deps.store.now();
+  await fetchAll(here, due.filter((ref) => file.byRef(ref) === null), { old: true });
+  // What was left out once more has a new time.
+  const drop = sql(file, 'DELETE FROM core_left WHERE ref = ? AND at < ?');
+  for (const ref of due) drop.run(ref, began);
 }
 
 /** The mail that has this very content and whose place is empty now. */

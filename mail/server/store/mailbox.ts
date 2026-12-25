@@ -8,7 +8,7 @@ import type { Address, Attachment, Group, Label, Place, SendState, ThreadRow } f
 import type { RemoteMessage } from '../providers/provider.ts';
 import { answers, goesTo, goesWith, isAnswer, NEAR, topicOf, type Paired } from '../threads/hang.ts';
 import type { Db, Migration, Statement } from './file.ts';
-import { labelName, marksOf, messageName, numbered, threadName } from './names.ts';
+import { isHeadless, labelName, marksOf, messageName, numbered, threadName, type Marks } from './names.ts';
 
 export const mailboxSteps: Migration[] = [`
 CREATE TABLE state (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID, STRICT;
@@ -53,6 +53,11 @@ CREATE TRIGGER lists_change AFTER UPDATE OF grp, unread ON lists BEGIN
   INSERT INTO counts VALUES (NEW.list, NEW.grp, 1, NEW.unread) ON CONFLICT DO UPDATE SET count = count + 1, unread = unread + NEW.unread;
 END;
 `, `
+-- How much somebody has written to us, and since when, however much it is.
+CREATE INDEX messages_from ON messages (lower(head ->> '$.from.email'), at) WHERE mine = 0;
+`,
+// This step and the one with `messages_from` once had the same number. A file that had this one first gets the other one here.
+(db) => db.exec(db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'names'").get() ? mailboxSteps[1] as string : `
 -- Without thread ids of the provider a mail hangs on one other mail, and what hangs together is a thread (threads/hang.ts). Which mails a mail names, the nearest first (near 0). One that is named may not be here yet.
 CREATE TABLE names (message INTEGER NOT NULL REFERENCES messages ON DELETE CASCADE, near INTEGER NOT NULL, id TEXT NOT NULL, PRIMARY KEY (message, near)) WITHOUT ROWID, STRICT;
 CREATE INDEX names_of ON names (id);
@@ -70,7 +75,7 @@ CREATE INDEX messages_topic ON messages (topic, at) WHERE topic IS NOT NULL;
 -- What was fetched before does not say what it names. It is fetched again.
 DELETE FROM threads; DELETE FROM messages; DELETE FROM thread_keys; DELETE FROM addresses; DELETE FROM counts; DELETE FROM labels; DELETE FROM state;
 INSERT INTO words (words) VALUES ('delete-all');
-`];
+`)];
 
 /** What the reader of mail made of one message. The store keeps it and does not look into `parts`. */
 export type ReadMail = {
@@ -88,7 +93,9 @@ export type StoredMessage = Head & {
   since: number; mine: boolean; whole: boolean; size: number;
 };
 /** A row as it is kept: the same for everybody who may see it. `rowFor` in lists.ts makes the one for a person out of it. */
-export type StoredRow = Omit<ThreadRow, 'draft' | 'people'> & { drafts: { id: string; person: string }[]; people: (Address & { me: boolean })[] };
+export type StoredRow = Omit<ThreadRow, 'draft' | 'people' | 'links' | 'notes'> & { drafts: { id: string; person: string }[]; people: (Address & { me: boolean })[]; links: ForEach; notes: ForEach };
+/** A number for each person, by our own id. Under '' stands what everybody who may read the mailbox can see. */
+export type ForEach = Record<string, number>;
 export type Guess = { group: Group; why: string | null; due: number | null };
 export type RemoteState = { place: Place; labels: string[]; unread: boolean; starred: boolean };
 export type Changed = { threads: string[]; gone: string[]; arrived: string[] };
@@ -110,7 +117,7 @@ const paired = (row: Row): Paired => ({ ...JSON.parse(row.head) as Head, sent: r
 /** What people did with a thread, as the workspace file has it. */
 type Ours = {
   snoozes: Map<string, { until: number; back_at: number | null }>; chosen: Guess | undefined; owner: string | null; drafts: { id: string; person: string }[];
-  sending: SendState | null; /** One of its mails waits for its hour. */ scheduled: boolean; links: number; notes: number;
+  sending: SendState | null; /** One of its mails waits for its hour. */ scheduled: boolean; links: ForEach; notes: ForEach;
 };
 /** What a name rests on in the workspace file: the thread it belongs to, a mark of the text, and whether the provider has this copy in Sent. */
 type Pin = { message: string; thread: string; body: string | null; sent: number };
@@ -122,7 +129,7 @@ const fits = (pin: Pin, mail: Looks): number => {
   return text && text + Number((pin.sent === 1) === mail.sent);
 };
 const looks = (row: Row): Looks => ({ body: row.body_mark, sent: row.remote_place === 'sent' });
-const NOTHING: Ours = { snoozes: new Map(), chosen: undefined, owner: null, drafts: [], sending: null, scheduled: false, links: 0, notes: 0 };
+const NOTHING: Ours = { snoozes: new Map(), chosen: undefined, owner: null, drafts: [], sending: null, scheduled: false, links: {}, notes: {} };
 
 const pack = (value: unknown): Buffer => {
   const bytes = value instanceof Uint8Array;
@@ -155,9 +162,13 @@ export class MailFile {
       const own = this.#ownAddresses(), touched = new Set<string>(), arrived = new Set<string>(), fresh: { id: number; arrives: boolean }[] = [];
       for (const { remote, read, filling = options.filling ?? false, quiet = false } of mails) {
         const known = this.#here('SELECT * FROM messages WHERE ref = ?').get(remote.ref) as Row | undefined;
-        if (known) {
+        // Only its marks were known, and now its head is here too: it comes in once more under its own name. When something rests on the name it had, it keeps that one.
+        const headCame = known !== undefined && !known.whole && isHeadless(known.plain) && Boolean(remote.raw ?? remote.headers?.length), anew = headCame && !this.#rests(known.name);
+        if (anew) for (const thread of this.#remove(known)) touched.add(thread);
+        if (known && !anew) {
           if (!options.text) this.#setState(known, remote);
           touched.add(known.thread);
+          if (headCame) { if (!remote.raw) this.#keep(known.id, read, null, false); this.#meet(known.id, remote.at, read); if (!known.keyed) this.#says(known.id, marksOf(remote), read.subject); }
           // Only the headers were here, now the whole mail is.
           if (!known.whole && remote.raw) for (const thread of this.#fill(known, read, { body: marksOf(remote).body, sent: remote.place === 'sent' })) touched.add(thread);
           continue;
@@ -168,21 +179,17 @@ export class MailFile {
         for (const one of moved) touched.add(one);
         // Without a thread id of the provider its place is found below, when all of these mails are here.
         const keyed = remote.threadRef !== null, thread = keyed ? this.#threadFor(`r:${remote.threadRef}`, pinned) : '';
-        const mine = remote.place === 'sent' || own.has(low(read.from.email)), since = Math.min(remote.at, this.#now());
+        const mine = remote.place === 'sent' || own.has(low(read.from.email)), since = anew ? known.since : Math.min(remote.at, this.#now());
         const { text: _, parts: __, ...head } = read;
-        const id = Number(this.#here(`INSERT INTO messages (name, plain, thread, ref, message_id, at, remote_place, place, unread, starred, labels, since, mine, whole, body_mark, size, head, first, topic, loose, keyed)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, ?, ?)`).run(name, plain, thread, remote.ref, marks.messageId, remote.at, remote.place, remote.place, Number(remote.unread),
-          Number(remote.starred), JSON.stringify(remote.labels.map((ref) => labelName(this.mailbox, ref))), since, Number(mine), remote.size, JSON.stringify(head),
-          marks.answers[0] ?? null, keyed ? null : topicOf(read.subject), Number(!keyed && !marks.answers.length && isAnswer(read.subject)), Number(keyed)).lastInsertRowid);
+        const id = Number(this.#here(`INSERT INTO messages (name, plain, thread, ref, message_id, at, remote_place, place, unread, starred, labels, since, mine, whole, body_mark, size, head, keyed)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?)`).run(name, plain, thread, remote.ref, marks.messageId, remote.at, remote.place, remote.place, Number(remote.unread),
+          Number(remote.starred), JSON.stringify(remote.labels.map((ref) => labelName(this.mailbox, ref))), since, Number(mine), remote.size, JSON.stringify(head), Number(keyed)).lastInsertRowid);
+        if (anew && options.text) this.#here('UPDATE messages SET remote_place = ?, place = ?, unread = ?, starred = ?, labels = ? WHERE id = ?').run(known.remote_place, known.place, known.unread, known.starred, known.labels, id);
         this.#keep(id, read, marks.body, remote.raw !== null);
         this.#meet(id, remote.at, read);
-        if (!keyed) {
-          marks.names.slice(0, NEARS.names).forEach((named, near) => this.#here('INSERT INTO names VALUES (?, ?, ?)').run(id, near, named));
-          this.#open.add(id);
-          this.#wake(id);
-        }
+        if (!keyed) this.#says(id, marks, read.subject);
         touched.add(thread);
-        if (!filling) fresh.push({ id, arrives: !quiet && !mine && remote.unread && remote.place === 'inbox' });
+        if (!filling && !anew) fresh.push({ id, arrives: !quiet && !mine && remote.unread && remote.place === 'inbox' });
       }
       for (const thread of this.#hang()) touched.add(thread);
       const versions = new Map<string, number>();
@@ -193,6 +200,16 @@ export class MailFile {
         if (arrives) arrived.add(thread);
       }
       return this.#refresh([...touched].filter(Boolean), arrived);
+    });
+  }
+
+  /** A mail that is here whole was read once more, by a newer reader: its head, its words and its parts are written anew. Its name, its place and what was done with it stay. */
+  renew(id: string, read: ReadMail): Changed {
+    return this.#write(() => {
+      const row = this.#here('SELECT * FROM messages WHERE name = ?').get(id) as Row | undefined;
+      if (!row) return { threads: [], gone: [], arrived: [] };
+      this.#keep(row.id, read, row.body_mark, true);
+      return this.#refresh([row.thread]);
     });
   }
 
@@ -258,6 +275,12 @@ export class MailFile {
   hasMessage(id: string): boolean { return this.#here('SELECT 1 FROM messages WHERE name = ?').get(id) !== undefined; }
   hasLabel(id: string): boolean { return this.#here('SELECT 1 FROM labels WHERE id = ?').get(id) !== undefined; }
 
+  /** The thread that is meant by this id: itself, or the one it was joined with since. */
+  nowThread(id: string): string {
+    if (this.hasThread(id)) return id;
+    return (this.#there('SELECT now FROM joined_threads WHERE old = ?').get(id) as { now: string } | undefined)?.now ?? id;
+  }
+
   row(thread: string): StoredRow | null {
     const found = this.#here('SELECT row FROM threads WHERE id = ?').get(thread) as { row: string } | undefined;
     return found ? JSON.parse(found.row) : null;
@@ -272,6 +295,10 @@ export class MailFile {
   }
   /** Mails with this Message-ID, true copies too. */
   byMessageId(messageId: string): StoredMessage[] { return (this.#here('SELECT * FROM messages WHERE message_id = ? ORDER BY name').all(messageId) as Row[]).map(stored); }
+  /** How many true copies of this mail lie in its thread, itself among them. While its text is not here nobody can say, and then it counts alone. */
+  copies(id: string): number {
+    return Math.max(1, (this.#here('SELECT count(*) AS n FROM messages a JOIN messages b ON b.plain = a.plain AND b.thread = a.thread AND b.body_mark = a.body_mark WHERE a.name = ?').get(id) as { n: number }).n);
+  }
   /** The messages of a thread, the oldest first. */
   messages(thread: string): StoredMessage[] { return (this.#here('SELECT * FROM messages WHERE thread = ? ORDER BY at, name').all(thread) as Row[]).map(stored); }
   /** The provider's own id of a thread, when it has one. An answer is sent with it. */
@@ -436,6 +463,13 @@ export class MailFile {
   /** Mails of which it must be looked at anew what they hang on, before this step ends. */
   readonly #open = new Set<number>();
   #mail(id: number): Row | undefined { return this.#here('SELECT * FROM messages WHERE id = ?').get(id) as Row | undefined; }
+  /** The head of a mail is here: what it is called, what it names and what it is about say where it belongs. */
+  #says(id: number, { messageId, answers, names }: Marks, subject: string): void {
+    this.#here('UPDATE messages SET message_id = ?, first = ?, topic = ?, loose = ? WHERE id = ?').run(messageId, answers[0] ?? null, topicOf(subject), Number(!answers.length && isAnswer(subject)), id);
+    names.slice(0, NEARS.names).forEach((named, near) => this.#here('INSERT INTO names VALUES (?, ?, ?)').run(id, near, named));
+    this.#open.add(id);
+    this.#wake(id);
+  }
   /** A mail has come, or has left spam: these may hang on it now. They name it, are copies of it, or are answers without a name that have its subject. */
   #wake(id: number): void {
     const { message_id, topic, at, remote_place } = this.#mail(id)!;
@@ -512,7 +546,8 @@ export class MailFile {
     // Two threads can change their names with each other, so all of them step aside first.
     const aside = [...moves].some(([, to]) => moves.has(to));
     if (aside) for (const from of moves.keys()) moveThread(this.workspace, from, `${from}!`);
-    for (const [from, to] of moves) { moveThread(this.workspace, aside ? `${from}!` : from, to); if (!taken.has(from)) this.#joined.set(from, to); }
+    for (const [from, to] of moves) moveThread(this.workspace, aside ? `${from}!` : from, to);
+    for (const [from, to] of moves) if (!taken.has(from)) { let id = to; while (!taken.has(id) && moves.has(id)) id = moves.get(id)!; this.#joins(from, id); }
     for (const id of taken.keys()) this.#here(`INSERT OR IGNORE INTO threads (id, version, row) VALUES (?, 0, '')`).run(id);
     for (const [row, id] of target) if (row.thread !== id) { this.#here('UPDATE messages SET thread = ? WHERE id = ?').run(id, row.id); changed.add(id); if (row.thread) changed.add(row.thread); }
     return [...changed];
@@ -546,7 +581,13 @@ export class MailFile {
     this.#here('UPDATE messages SET thread = ? WHERE thread = ?').run(to, from);
     this.#here('UPDATE thread_keys SET thread = ? WHERE thread = ?').run(to, from);
     moveThread(this.workspace, from, to);
+    this.#joins(from, to);
+  }
+  /** This thread is a part of that one from now on. A page that still names it is led there. */
+  #joins(from: string, to: string): void {
     this.#joined.set(from, to);
+    this.#there('UPDATE joined_threads SET now = ? WHERE now = ?').run(to, from);
+    this.#there('INSERT INTO joined_threads VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET now = excluded.now').run(from, to, this.mailbox);
   }
   #standing(thread: string): string { let id = thread; while (this.#joined.has(id) && !this.hasThread(id)) id = this.#joined.get(id)!; return id; }
   /** Takes a mail away. Gives back the threads that changed. */
@@ -622,7 +663,8 @@ export class MailFile {
 
     const lists = new Map<string, number>();
     const stand = (list: string, unread: number) => lists.set(list, Math.max(lists.get(list) ?? 0, unread));
-    const people = new Map<string, Address & { me: boolean }>();
+    const people = new Map<string, Address & { me: boolean }>(), alone = rows.every((row) => row.mine === 1);
+    const there = (one: Address) => { const email = low(one.email); people.delete(email); people.set(email, { ...one, me: own.has(email) }); };
     const places = new Set<Place>(), labels = new Set<string>();
     let at = 0, snoozedUntil: number | null = null, files = 0;
     for (const row of rows) {
@@ -633,9 +675,9 @@ export class MailFile {
       at = Math.max(at, row.at, snooze?.back_at ?? 0);
       if (place === 'snoozed') snoozedUntil = Math.min(snoozedUntil ?? Infinity, snooze!.until);
       files += head.files.filter((file) => !file.inline).length;
-      const email = low(head.from.email);
-      people.delete(email);
-      people.set(email, { ...head.from, me: own.has(email) });
+      there(head.from);
+      // Nobody has answered yet: what counts is who it went to.
+      if (alone) (head.to.length ? head.to : head.cc).filter((one) => !own.has(low(one.email))).slice(0, 20).forEach(there);
       places.add(place);
       stand(place, row.unread);
       if (place !== 'spam' && place !== 'bin') stand('all', row.unread);
@@ -664,7 +706,7 @@ export class MailFile {
     };
   }
   #ours(thread: string): Ours {
-    const count = (table: string, also = '') => (this.#there(`SELECT count(*) AS n FROM ${table} WHERE thread = ? ${also}`).get(thread) as { n: number }).n;
+    const each = (sql: string): ForEach => Object.fromEntries((this.#there(sql).all({ thread }) as { person: string; n: number }[]).map((one) => [one.person, one.n]));
     return {
       snoozes: new Map((this.#there('SELECT message, until, back_at FROM snoozes WHERE thread = ?').all(thread) as { message: string; until: number; back_at: number | null }[]).map((one) => [one.message, one])),
       chosen: this.#there('SELECT grp AS "group", why, due FROM groups WHERE thread = ? AND ended_at IS NULL').get(thread) as Guess | undefined,
@@ -672,7 +714,9 @@ export class MailFile {
       drafts: this.#there('SELECT id, person FROM drafts WHERE thread = ? AND sent_at IS NULL ORDER BY saved_at DESC').all(thread) as { id: string; person: string }[],
       sending: (this.#there("SELECT state FROM outgoing WHERE thread = ? AND closed_at IS NULL AND state <> 'accepted' ORDER BY made_at DESC LIMIT 1").get(thread) as { state: SendState } | undefined)?.state ?? null,
       scheduled: this.#there("SELECT 1 FROM outgoing WHERE thread = ? AND closed_at IS NULL AND state = 'scheduled' LIMIT 1").get(thread) !== undefined,
-      links: count('links', "AND state = 'made'"), notes: count('notes'),
+      // What others made counts for somebody only when Deft has shown it to them.
+      links: each("SELECT person, count(*) AS n FROM (SELECT person FROM links WHERE thread = @thread AND state = 'made' UNION ALL SELECT s.person FROM links l JOIN link_seen s ON s.link = l.id AND s.may = 1 AND s.person <> l.person WHERE l.thread = @thread AND l.state = 'made') GROUP BY person"),
+      notes: each("SELECT iif(own = 1, person, '') AS person, count(*) AS n FROM notes WHERE thread = @thread GROUP BY 1"),
     };
   }
   #lies(name: string, place: Place): void { this.#there('UPDATE pins SET sent = ? WHERE message = ?').run(Number(place === 'sent'), name); }

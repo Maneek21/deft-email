@@ -62,9 +62,12 @@ function step(line: Line, signal: AbortSignal, start: (done: (error?: Error | nu
   });
 }
 
-/** Only signs in. Throws words for a person. */
-export async function signIn(smtp: Smtp, signal: AbortSignal): Promise<void> {
-  (await open(smtp, AbortSignal.any([signal, AbortSignal.timeout(60_000)]))).quit();
+/** Only signs in. Throws words for a person. Gives back the largest mail the server says it takes, when it says so. */
+export async function signIn(smtp: Smtp, signal: AbortSignal): Promise<number | null> {
+  const line = await open(smtp, AbortSignal.any([signal, AbortSignal.timeout(60_000)]));
+  line.quit();
+  // Private in the library, like the list of what the server can do below. A test watches over it.
+  return (line as unknown as { _maxAllowedSize?: number })._maxAllowedSize || null;
 }
 
 const nothing = (code: string, text: string, fix: string, later: boolean): SendResult => ({ is: 'nothing-went', code, text, fix, later });

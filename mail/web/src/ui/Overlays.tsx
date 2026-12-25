@@ -6,14 +6,13 @@ import { ask, block, download, goTo, moveTo, original, putLabel, regroup, show, 
 import { boxCommands, caps, COMMANDS, labelCommands, type Command, type CommandGroup } from '../lib/commands.ts';
 import { GROUPS, placeOf } from '../lib/lists.ts';
 import { printThread } from '../lib/print.ts';
-import { get, isPhone, mail, set, useApp, useMail, type Overlay } from '../lib/store.ts';
+import { get, isPhone, mail, maySend, maySort, set, useApp, useMail, type Overlay } from '../lib/store.ts';
 import { at, fromField, now, toField, whenFull } from '../lib/time.ts';
 import { fileKind, many, nameOf, names, size } from '../lib/text.ts';
 import { compose, leaveList } from '../write/index.tsx';
 import { Dialog, IconButton, Kbd, KindIcon, Menu, type MenuItem } from './bits.tsx';
 import { EventCard, SaveCard, TaskCard, useKeepFile } from '../deft/cards.tsx';
 import { lastFrom } from '../deft/guess.ts';
-import { isGone } from '../deft/links.tsx';
 import { Rail } from './Rail.tsx';
 import { BoxMark, LabelMark, Places } from './Shell.tsx';
 
@@ -35,7 +34,7 @@ export function timeItems(run: (at: number) => void, verb: string): MenuItem[] {
 
 // ── A file, large ───────────────────────────────────────────────
 function FilesView({ files, start, message, thread, told }: { files: Attachment[]; start: number; message: string; thread: string; told?: string }) {
-  const [i, setI] = useState(start), file = files[i]!, [address, setAddress] = useState<{ show: string | null; save: string } | null>(null), [problem, setProblem] = useState(''), kept = useMail((m) => m.links.get(thread)?.some((one) => one.kind === 'file' && one.title === file.name && !isGone(one)) ?? false), drive = useKeepFile(thread, message, file, told);
+  const [i, setI] = useState(start), file = files[i]!, [address, setAddress] = useState<{ show: string | null; save: string } | null>(null), [problem, setProblem] = useState(''), drive = useKeepFile(thread, message, file, told);
   const turn = (by: number) => { drive.stop(); setI((i + by + files.length) % files.length); }, kind = fileKind(file.type, file.name);
   useEffect(() => {
     let mine = true;
@@ -47,8 +46,8 @@ function FilesView({ files, start, message, thread, told }: { files: Attachment[
     <div className="files-view" onKeyDown={(event) => { if (files.length > 1 && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) turn(event.key === 'ArrowRight' ? 1 : -1); }}>
       <div className="files-stage" aria-busy={!address && !problem}>{problem ? <p role="alert" className="no-preview">{problem}</p> : !address ? <span className="ring big" role="img" aria-label="Opening the file" />
         : address.show && kind === 'image' ? <img src={address.show} alt={file.name} /> : address.show ? <iframe src={address.show} title={file.name} /> : <div className="no-preview"><KindIcon kind={kind} size={32} /><p>{kind === 'zip' ? 'A zip has no preview. Download it to look inside.' : 'No preview for this file. Download it to open it.'}</p></div>}</div>
-      <div className="files-foot">{files.length > 1 && <><IconButton icon={ChevronLeft} label="Previous file" onClick={() => turn(-1)} /><span className="quiet small-text" role="status">{i + 1} of {files.length}</span><IconButton icon={ChevronRight} label="Next file" onClick={() => turn(1)} /></>}<span className="quiet small-text">{size(file.size)}</span><span className="file-to">It goes to your own drive in Deft.</span><span className="grow" />
-        <button type="button" className="btn secondary" id="keep-file" disabled={kept || drive.waits} onClick={() => void drive.keep()}><FolderPlus size={14} aria-hidden="true" />{kept ? 'In Drive' : drive.waits ? 'Saving' : 'Save to Drive'}</button><button type="button" className="btn secondary" disabled={!address} onClick={() => download(address!.save, file.name)}><Download size={14} aria-hidden="true" />Download</button></div>
+      <div className="files-foot">{files.length > 1 && <><IconButton icon={ChevronLeft} label="Previous file" onClick={() => turn(-1)} /><span className="quiet small-text" role="status">{i + 1} of {files.length}</span><IconButton icon={ChevronRight} label="Next file" onClick={() => turn(1)} /></>}<span className="quiet small-text">{size(file.size)}</span><span className="file-to" id="file-to" role="status">{drive.goes}</span><span className="grow" />
+        <button type="button" className="btn secondary" id="keep-file" aria-describedby="file-to" disabled={drive.kept || drive.waits} onClick={drive.keep}><FolderPlus size={14} aria-hidden="true" />{drive.words}</button><button type="button" className="btn secondary" disabled={!address} onClick={() => download(address!.save, file.name)}><Download size={14} aria-hidden="true" />Download</button></div>
       {drive.asking && <div className="notice files-ask" data-tone="progress" role="alert"><p>{drive.says}</p><button type="button" className="btn ghost small" onClick={drive.stop}>Not now</button><button type="button" className="btn primary small" onClick={drive.go}>Allow in Deft</button></div>}
     </div></Dialog>;
 }
@@ -131,19 +130,21 @@ function MenuFor({ overlay }: { overlay: Extract<Overlay, { ids: string[] }> }) 
   return <Menu label="More" anchor={anchor} onClose={away} items={moreItems(ids, first)} />;
 }
 function moreItems(ids: string[], first: ThreadRow): MenuItem[] {
+  const may = ids.some((id) => maySort(id)), box = mail.mailbox(first.mailbox);
   const phone = isPhone(), one = ids.length === 1 ? mail.threads.get(ids[0]!) : undefined, them = one && lastFrom(one.messages), over = (kind: 'move' | 'label') => () => setTimeout(() => set({ overlay: { kind, ids } }), 0);
   return [
-    ...(phone && one ? [{ label: 'Reply all', icon: ReplyAll, run: () => compose('all') }, { label: 'Forward', icon: Forward, run: () => compose('forward') }, { label: 'Save to Knowledge', icon: BookPlus, run: () => setTimeout(() => set({ overlay: { kind: 'save', id: ids[0]! } }), 0) }] as MenuItem[] : []),
-    { label: first.unread ? 'Mark read' : 'Mark unread', icon: first.unread ? MailOpen : Mail, keys: caps(first.unread ? 'shift+i' : 'shift+u'), run: () => { toggleUnread(ids); if (phone) set({ opened: false }); } },
+    ...(phone && one && maySend(first.id) ? [{ label: 'Reply all', icon: ReplyAll, run: () => compose('all') }, { label: 'Forward', icon: Forward, run: () => compose('forward') }] as MenuItem[] : []),
+    ...(phone && one ? [{ label: 'Save to Knowledge', icon: BookPlus, run: () => setTimeout(() => set({ overlay: { kind: 'save', id: ids[0]! } }), 0) }] as MenuItem[] : []),
+    ...(may ? [{ label: first.unread ? 'Mark read' : 'Mark unread', icon: first.unread ? MailOpen : Mail, keys: caps(first.unread ? 'shift+i' : 'shift+u'), run: () => { toggleUnread(ids); if (phone) set({ opened: false }); } },
     ...(phone ? [] : [{ label: first.starred ? 'Take the star off' : 'Star', icon: Star, keys: ['S'], run: () => toggleStar(ids) }]),
     { label: 'Label', icon: Tag, keys: ['L'], run: over('label') }, { label: 'Move to', icon: MoveRight, keys: ['V'], run: over('move') },
-    ...(first.places.includes('inbox') ? [] : [{ label: 'Back to the inbox', icon: CornerUpLeft, run: () => moveTo(ids, 'inbox') }]),
+    ...(first.places.includes('inbox') ? [] : [{ label: 'Back to the inbox', icon: CornerUpLeft, run: () => moveTo(ids, 'inbox') }])] as MenuItem[] : []),
     ...(one ? [{ label: 'Make an event', icon: CalendarPlus, run: () => setTimeout(() => set({ overlay: { kind: 'event', id: one.id } }), 0) }] : []),
     ...(one ? [{ label: 'Print', icon: Printer, run: () => void printThread(one) }] : []),
     ...(them ? [{ label: 'Save the original', icon: FileCode, run: () => void original(them.id) }] : []),
-    { label: first.places.includes('spam') ? 'Not spam' : 'Mark as spam', icon: ShieldAlert, keys: ['!'], run: () => moveTo(ids, first.places.includes('spam') ? 'inbox' : 'spam') },
-    ...(them && !them.mine ? [{ label: `Block ${nameOf(them.from)}`, icon: Ban, run: () => block(first, them.from.email, nameOf(them.from)) }] : []),
-    { label: 'Delete', icon: Trash2, keys: ['#'], danger: true, run: () => moveTo(ids, 'bin') },
+    ...(may ? [{ label: first.places.includes('spam') ? 'Not spam' : 'Mark as spam', icon: ShieldAlert, keys: ['!'], run: () => moveTo(ids, first.places.includes('spam') ? 'inbox' : 'spam') }] : []),
+    ...(them && !them.mine && box?.may === 'manage' ? [{ label: `Block ${nameOf(them.from)}`, icon: Ban, run: () => block(first, them.from.email, nameOf(them.from)) }] : []),
+    ...(may ? [{ label: 'Delete', icon: Trash2, keys: ['#'], danger: true, run: () => moveTo(ids, 'bin') }] : []),
   ];
 }
 function Boxes() {
@@ -159,7 +160,7 @@ export function Overlays() {
     case 'help': return <Help />;
     case 'later': return <Menu label={overlay.title} anchor={overlay.anchor} align="end" onClose={() => set((s) => (s.overlay === overlay ? { overlay: null } : {}))} items={timeItems(overlay.run, overlay.verb)} />;
     case 'task': return <TaskCard id={overlay.id} {...(overlay.kept ? { kept: overlay.kept } : {})} />;
-    case 'save': return <SaveCard id={overlay.id} {...(overlay.text ? { picked: overlay.text } : {})} {...(overlay.kept ? { kept: overlay.kept } : {})} />;
+    case 'save': return <SaveCard id={overlay.id} {...(overlay.picked ? { picked: overlay.picked } : {})} {...(overlay.kept ? { kept: overlay.kept } : {})} />;
     case 'event': return <EventCard id={overlay.id} {...(overlay.invite ? { invite: overlay.invite } : {})} {...(overlay.kept ? { kept: overlay.kept } : {})} {...(overlay.told ? { told: overlay.told } : {})} />;
     case 'files': return <FilesView files={overlay.files} start={overlay.at} message={overlay.message} thread={overlay.thread} {...(overlay.told ? { told: overlay.told } : {})} />;
     case 'details': return <Dialog title="Details" onClose={close} width={360} className="side-sheet"><Rail /></Dialog>;

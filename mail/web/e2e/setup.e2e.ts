@@ -85,6 +85,23 @@ test('servers of one\'s own, typed by hand', async ({ page }) => {
   expect((await asked(page, /POST \/api\/mailboxes$/))[0]!.body).toEqual({ kind: 'password', email: 'ines@own.example', password: 'right', servers: { imap: { host: 'mail.own.example', port: 993, tls: 'tls' }, smtp: { host: 'mail.own.example', port: 587, tls: 'starttls' }, user: 'ines' } });
 });
 
+test('servers that were found stand in the form, and the person only presses Connect', async ({ page }) => {
+  await open(page, 'state=first-run');
+  await page.getByLabel('Email address').fill('ines@found.example');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('We found these servers')).toBeVisible();
+  const imap = page.getByRole('group', { name: 'Incoming mail (IMAP)' }), smtp = page.getByRole('group', { name: 'Outgoing mail (SMTP)' });
+  await expect(imap.getByLabel('Server')).toHaveValue('mail.host.example');
+  await expect(imap.getByLabel('Port')).toHaveValue('1993');
+  await expect(smtp.getByLabel('Server')).toHaveValue('out.host.example');
+  await expect(smtp.getByLabel('Port')).toHaveValue('587');
+  await expect(smtp.getByLabel('Security')).toHaveValue('starttls');
+  await page.getByLabel('Password', { exact: true }).fill('right');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect(toasts(page)).toContainText('ines@found.example is connected.');
+  expect((await asked(page, /POST \/api\/mailboxes$/))[0]!.body).toEqual({ kind: 'password', email: 'ines@found.example', password: 'right', servers: { imap: { host: 'mail.host.example', port: 1993, tls: 'tls' }, smtp: { host: 'out.host.example', port: 587, tls: 'starttls' } } });
+});
+
 test('a mailbox that was signed out is signed in again, and nothing is lost', async ({ page }) => {
   await open(page, 'state=expired');
   await page.getByRole('button', { name: 'Sign in again' }).click();

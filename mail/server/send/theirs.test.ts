@@ -6,7 +6,7 @@ import type { Draft } from '../../shared/types.ts';
 import { until } from '../../test/help/server.ts';
 import { filesIn, folder } from '../../test/help/store.ts';
 import type { Who } from '../auth/access.ts';
-import { readMail } from '../content/index.ts';
+import { readMail } from '../content/read.ts';
 import { mime } from '../providers/fake/index.ts';
 import { restore } from '../store/restore.ts';
 import { QUIET } from './copies.ts';

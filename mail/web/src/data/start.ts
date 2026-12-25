@@ -12,9 +12,9 @@ export async function start(mail: Mail, place: Place): Promise<void> {
   if (state && mail.asked(state)) {
     place.clean();
     // Somebody who is signed in and was asked for one more permission stays signed in, whatever Deft says.
-    const more = mail.kept() !== null && mail.keeper.asked(mail.world.now())?.alsoFor !== undefined;
+    const more = mail.kept() !== null && mail.keeper.asked(mail.world.now(), state)?.alsoFor !== undefined;
     if (!code) {
-      mail.keeper.answered();
+      mail.keeper.answered(state);
       if (!more) return mail.leave('new', { text: 'Deft did not sign you in.', fix: 'Try again, or ask an admin of your workspace.' });
       place.said?.({ text: 'Deft did not give the permission.', fix: 'Nothing was saved. You can ask again at any time.' });
     } else if (!(await mail.finish(code, state))) {

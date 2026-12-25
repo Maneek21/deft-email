@@ -2,12 +2,12 @@
  * Everything about what is inside a mail. Other parts take what they need from here.
  *
  * Mail is opened and built in a thread of its own, so that no mail can hold up the server: the functions that end in `Apart` do that and return a promise.
- * They give what the ones without it give. Of a mail that cannot be read, or not in time, `readForStoreApart` and `readMailApart` give its head and an honest line;
- * all the others then fail with `CannotBuild`, which has words for a person. The ones without `Apart` hold up the server for as long as they take.
+ * Of a mail that cannot be read, or not in time, `readForStoreApart` and `readMailApart` give its head, and say in `unread` why the rest is not there;
+ * all the others then fail with `CannotBuild`, which has words for a person. What does the work in place is in read.ts, kept.ts and build.ts, for work.ts and for tests.
  *
  * - `readForStoreApart`, `readMailApart`, `readFileApart`, `originalFilesApart`, `mailInviteApart`, `mailWayOutApart`, `readForQuoteApart`, `readWholeApart`, `buildMailApart`.
- * - sync and threads: `readForStore`, `readOptionsFor` (into the store), `messageFor`, `wholeMessage` (out of it).
- * - send: `messageIdFor`, `needsUtf8`, `subjectFor`, `quoteBlock`, `originalFiles`, `checkFile`, `rawOf`, `filePart`; for lists `mailWayOut` and `pressOut`; for invitations `mailInvite`, `inviteAnswer`; `plainDraft` for both.
+ * - sync and threads: `readOptionsFor` (into the store), `messageFor`, `wholeMessage`, `whyMissing` (out of it).
+ * - send: `messageIdFor`, `needsUtf8`, `subjectFor`, `quoteBlock`, `checkFile`, `rawOf`, `toAnswer`, `filePart`; for lists `pressOut`; for invitations `inviteAnswer`; `plainDraft` for both.
  * - the page of one message: `shared/message-page.ts`. It needs nothing of the server.
  */
 import { notFound, Refusal, type Deps, type Routes } from '../http.ts';
@@ -20,14 +20,14 @@ import { Pictures, Refused } from './outside.ts';
 import { rawOf, wholeMessage } from './serve.ts';
 
 export { buildMailApart, mailInviteApart, mailWayOutApart, originalFilesApart, readFileApart, readForQuoteApart, readForStoreApart, readMailApart, readWholeApart } from './apart.ts';
-export { buildMail, CannotBuild, messageIdFor, needsUtf8, plainDraft, quoteBlock, referencesFor, type BuiltMail, type FileBytes, type MailToBuild } from './build.ts';
+export { CannotBuild, messageIdFor, needsUtf8, plainDraft, quoteBlock, referencesFor, type BuiltMail, type FileBytes, type MailToBuild } from './build.ts';
 export { checkFile, downloadHeaders, realType, safeName, SHOWN, typeOf, type FileCheck } from './files.ts';
 export { inviteAnswer, readInvite, type Answer, type ReadInvite } from './invite.ts';
 export { LIMITS } from './limits.ts';
 export { pressOut } from './outside.ts';
-export { DRAFT_HEADER, mailInvite, mailWayOut, OPERATION_HEADER, originalFiles, readFile, readForQuote, readMail, type ReadMail, type ReadOptions } from './read.ts';
-export { FORM, readForStore, type View } from './kept.ts';
-export { messageFor, rawOf, readOptionsFor, wholeMessage } from './serve.ts';
+export { DRAFT_HEADER, OPERATION_HEADER, readFile, type ReadMail, type ReadOptions } from './read.ts';
+export { FORM, type View } from './kept.ts';
+export { messageFor, NoText, rawOf, readOptionsFor, toAnswer, wholeMessage, whyMissing } from './serve.ts';
 export { bareSubject, subjectFor, tidySubject } from './subject.ts';
 export { snippet, textToHtml } from './text.ts';
 
@@ -45,7 +45,7 @@ export function routes(deps: Deps, pictures = new Pictures()): Routes<'content'>
   const bytes = (file: { name: string; type: string; bytes: Uint8Array }, show: boolean) => new Response(new Uint8Array(file.bytes), { headers: downloadHeaders({ ...file, size: file.bytes.length }, show, around) });
 
   return {
-    message: ({ params }) => wholeMessage(deps, params.id),
+    message: ({ who, params }) => wholeMessage(deps, params.id, who.person.id),
 
     file({ who, params }) {
       const file = messageOf(params.id).files.find((one) => one.id === params.file);

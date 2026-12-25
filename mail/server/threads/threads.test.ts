@@ -103,7 +103,7 @@ test('a snooze wakes by itself in its own second, after a restart, and when the 
   maya = one.page(maya.session); maya.server = one.store.server();
   await until(() => String(file().row(next)!.places) === 'inbox', 'it did not wake up after the restart');
   box.box.behaviour.signedOut = false;
-  one.deps.inside.emit('check', box.id);
+  expect((await maya.ask('checkNow', { params: { id: box.id } })).status).toBe(200);
   await until(() => one.store.mailbox(box.id)!.health.state === 'live');
 });
 
@@ -132,7 +132,7 @@ test('an answer wakes a thread, archiving it elsewhere ends its sleep, and an un
 test('a folder holds a thread instead of the inbox, and an undo finds the way back from everywhere', async () => {
   box.box.options.labels.push({ ref: 'f/work', name: 'Work', color: null }, { ref: 'f/home', name: 'Home', color: null });
   one.clock.ahead += 2 * 60_000;
-  one.deps.inside.emit('check', box.id);
+  await maya.ask('checkNow', { params: { id: box.id } });
   const label = await until(() => file().labels().find((label_) => label_.name === 'Work')?.id), home = file().labels().find((label_) => label_.name === 'Home')!.id;
   const id = await arrive({ subject: 'Into a folder' }), row = () => { const { places, labels } = file().row(id)!; return [places, labels]; };
   const there = async () => { await until(() => one.store.db.prepare('SELECT count(*) FROM wishes').pluck().get() === 0); return until(() => { const mail = box.box.mails().find((mail_) => mail_.ref === file().messages(id)[0]!.ref); return mail && [mail.place, mail.labels]; }); };

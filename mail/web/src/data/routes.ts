@@ -21,7 +21,7 @@ export const routes = {
   makeLabel: 'POST /api/mailboxes/:id/labels', changeLabel: 'PATCH /api/labels/:id', dropLabel: 'DELETE /api/labels/:id', checkNow: 'POST /api/mailboxes/:id/check',
 
   threads: 'GET /api/threads', thread: 'GET /api/threads/:id', threadsById: 'POST /api/threads/read', act: 'POST /api/actions', undo: 'POST /api/actions/:id/undo',
-  block: 'POST /api/mailboxes/:id/blocked', search: 'GET /api/search', people: 'GET /api/people',
+  block: 'POST /api/mailboxes/:id/blocked', blocked: 'GET /api/mailboxes/:id/blocked', search: 'GET /api/search', people: 'GET /api/people',
 
   drafts: 'GET /api/drafts', newDraft: 'POST /api/drafts', saveDraft: 'PUT /api/drafts/:id', dropDraft: 'DELETE /api/drafts/:id', send: 'POST /api/drafts/:id/send',
   outgoing: 'GET /api/outgoing', takeBack: 'POST /api/outgoing/:id/take-back', settle: 'POST /api/outgoing/:id/settle', addFile: 'POST /api/drafts/:id/files', draftFile: 'GET /api/drafts/:id/files/:file',

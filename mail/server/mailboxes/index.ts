@@ -1,6 +1,7 @@
 /** Connecting mailboxes, their settings, their addresses and their labels. What is missing here answers 501. */
 import { notFound, Refusal, stillMay, type Asked, type Deps, type Routes } from '../http.ts';
-import { open as gmail } from '../providers/gmail/index.ts';
+import { bothNames } from '../providers/gmail/both.ts';
+import { google } from '../providers/gmail/index.ts';
 import { open as graph } from '../providers/graph/index.ts';
 import { signInFor, type SignIn } from '../providers/imap/index.ts';
 import { forPage, guess, outside } from '../providers/known.ts';
@@ -9,6 +10,7 @@ import type { MailboxRow } from '../store/index.ts';
 import { sql, whole } from '../sync/file.ts';
 import { tellPages } from '../sync/changes.ts';
 import { sort } from '../threads/sort.ts';
+import { comeBack, giveBack, goThere, look, moveOver, sameBox, type House, type Way } from './away.ts';
 import { changeLabel, dropLabel, makeLabel } from './labels.ts';
 import { inWords } from './words.ts';
 
@@ -27,67 +29,113 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
   const change = (id: string, what: Parameters<typeof store.changeMailbox>[1]) => store.db.transaction(() => { store.changeMailbox(id, what); tell(id); }).immediate();
 
   /** Signs in for reading and for sending, and says no in words when one of them does not work. Nothing is kept here. */
-  const attempt = async (kind: 'imap' | 'fake', email: string, signIn: unknown, signal: AbortSignal) => {
+  const attempt = async (kind: 'imap' | 'gmail' | 'graph' | 'fake', email: string, signIn: unknown, signal: AbortSignal, over?: (provider: MailProvider, it: Awaited<ReturnType<MailProvider['check']>>) => Promise<Way>) => {
     let provider: MailProvider | undefined;
-    try { provider = deps.providers.attempt(kind, email, signIn); return { it: await provider.check(signal), can: provider.can }; }
+    try { provider = deps.providers.attempt(kind, email, signIn); const it = await provider.check(signal); return { it, can: provider.can, largest: provider.largest ?? null, way: await over?.(provider, it) }; }
     catch (error) { throw inWords(error); }
     finally { await provider?.close(); }
   };
-  /** Only a password can be used until the sign-ins at Google and Microsoft are built and set up. */
+  type Tried = Awaited<ReturnType<typeof attempt>>;
+  const have = (person: string, email: string) => { if (store.mailboxesOf(person).some((one) => sameBox(one.email, email))) throw new Refusal(409, 'have-it', 'This mailbox is here already.', 'Look for it in the menu.'); };
+  const another = (mailbox: MailboxRow, email: string) => new Refusal(409, 'another-mailbox', `This is the mailbox of ${mailbox.email}, not of ${email}.`, `Sign in as ${mailbox.email}, or connect the other one as a new mailbox.`);
+  /** A mailbox that let us in, kept. */
+  const bringIn = (who: Asked<'connect'>['who'], kind: MailboxRow['kind'], name: string, signIn: unknown, { it, can, largest }: Tried) => {
+    const id = store.db.transaction(() => {
+      const made = store.addMailbox({ person: who.person.id, kind, name, email: it.email, signIn, sendAs: it.sendAs.map((one) => ({ ...one, from: 'provider' as const })), can });
+      store.changeMailbox(made, { largest });
+      tell(made);
+      return made;
+    }).immediate();
+    inside.emit('mailbox', id);
+    return { mailbox: shown(who, id) };
+  };
+  /** A new way in to a mailbox that is here. Everything that is here stays, and the sync goes on where it was. */
+  const letBack = (who: Asked<'reconnect'>['who'], id: string, signIn: unknown, { it, can, largest, way }: Tried) => {
+    stillMay(deps, who, 'manage', { mailbox: id });
+    const { kind, email } = row(id), before = store.signIn(id);
+    whole(deps, [id], () => {
+      store.keepSignIn(id, signIn);
+      if (way) moveOver(deps, id, way);
+      const known = it.sendAs.map((one) => ({ ...one, from: 'provider' as const })), filled = store.mail(id).state<{ done: number; over: boolean }>('fill');
+      store.changeMailbox(id, { can, sendAs: [...known, ...row(id).sendAs.filter((one) => one.from === 'person' && !known.some((other) => same(other.email, one.email)))], cannotSend: null, largest, health: filled?.over ? { state: 'live', checkedAt: store.now() } : { state: 'filling', done: filled?.done ?? 0, total: null } });
+      tell(id);
+    });
+    // The open one stops with its old sign-in at once.
+    void deps.providers.close(id);
+    inside.emit('mailbox', id);
+    if (way && kind === 'gmail' && houses.google) giveBack(deps, houses.google, email, before);
+    return { mailbox: shown(who, id) };
+  };
+  /** Where people sign in on a page that is not ours. */
+  const houses: Record<'google' | 'microsoft', House | null> = { google: google(deps.config), microsoft: null };
+  /** The address somebody has just typed, to be there already on the page they go to. */
+  const typed = new Map<string, string>();
+  /** Only a password can be used where no app of ours is set up. */
   const notYet = (kind: 'google' | 'microsoft'): Refusal => kind === 'google' ? new Refusal(501, 'not-built', 'This server can not sign in with Google yet.', 'Connect your mailbox with an app password instead.')
     : new Refusal(501, 'not-built', 'This server can not sign in with Microsoft yet.', 'Ask the person who runs this server.');
 
   return {
-    async guess({ in: { email }, request }) {
+    async guess({ who, in: { email }, request }) {
+      typed.set(who.person.id, email.trim());
       let known: ReturnType<typeof forPage>;
       try { known = forPage(await guess(email, outside(deps.config.net), AbortSignal.any([request.signal, deps.stopping, AbortSignal.timeout(15_000)]))); } catch (error) { throw inWords(error); }
       // A way that does not work on this server is not offered.
-      if (known.way === 'google' && !(gmail && deps.config.google)) return { ...known, way: 'password', alsoPassword: false };
+      if (known.way === 'google' && !deps.config.google) return { ...known, way: 'password', alsoPassword: false };
       if (known.way === 'microsoft' && !(graph && deps.config.microsoft)) return { ...known, steps: [{ text: 'This server can not sign in with Microsoft yet, and Microsoft takes no passwords from mail programs. Ask the person who runs this server.', url: null }] };
       return known;
     },
 
     async connect({ who, in: given, request }) {
-      if (given.kind !== 'password') throw notYet(given.kind);
-      const signal = patience(request), email = given.email.trim(), { person } = who;
-      const have = () => { if (store.mailboxesOf(person.id).some((one) => same(one.email, email))) throw new Refusal(409, 'have-it', 'This mailbox is here already.', 'Look for it in the menu.'); };
-      have();
+      const { person } = who;
+      if (given.kind !== 'password') { const house = houses[given.kind]; if (!house) throw notYet(given.kind); return goThere(deps, given.kind, house, { browser: given.browser, person: person.id, mailbox: null, email: typed.get(person.id) ?? null }); }
+      const signal = patience(request), email = given.email.trim();
+      have(person.id, email);
       // Tried before it is kept: a password that does not work is said at once.
-      const signIn = await signInFor({ ...given, email, name: person.name }, outside(deps.config.net), signal).catch((error: unknown) => { throw inWords(error); }), { it, can } = await attempt('imap', email, signIn, signal);
+      const signIn = await signInFor({ ...given, email, name: person.name }, outside(deps.config.net), signal).catch((error: unknown) => { throw inWords(error); }), tried = await attempt('imap', email, signIn, signal);
       // The same press twice takes some seconds each time.
-      have();
+      have(person.id, email);
       deps.auth.still(who);
-      const id = store.db.transaction(() => {
-        const made = store.addMailbox({ person: person.id, kind: 'imap', name: given.name?.trim() || email, email: it.email, signIn, sendAs: it.sendAs.map((one) => ({ ...one, from: 'provider' as const })), can });
-        tell(made);
-        return made;
-      }).immediate();
-      inside.emit('mailbox', id);
-      return { mailbox: shown(who, id) };
+      return bringIn(who, 'imap', given.name?.trim() || email, signIn, tried);
+    },
+
+    /** The person comes back from the page of the house. Tried like a password, and kept only then. */
+    async connectFinish({ who, in: given, request }) {
+      const signal = patience(request), { house, tokens, mailbox: id } = await comeBack(deps, houses, { ...given, person: who.person.id }, signal).catch((error: unknown) => { throw inWords(error); });
+      try {
+        const mailbox = id === null ? null : row(id), fits = (email: string) => { if (!mailbox) have(who.person.id, email); else if (!sameBox(email, mailbox.email)) throw another(mailbox, email); };
+        if (tokens.email) fits(tokens.email);
+        const change = mailbox && mailbox.kind !== house.kind, before = change ? store.signIn(mailbox.id) as SignIn : null;
+        const tried = await attempt(house.kind as 'gmail', tokens.email ?? '', tokens.signIn, signal, change ? (provider, it) => look(deps, mailbox.id, provider, it.labels, () => bothNames(before!, deps.config.net, signal), signal) : undefined);
+        // All of that took a while, and the address the mailbox itself says is the one that counts.
+        const now = deps.auth.still(who);
+        if (mailbox) deps.access.must(now, 'manage', { mailbox: mailbox.id });
+        fits(tried.it.email);
+        return mailbox ? letBack(now, mailbox.id, house.keeps(tokens.signIn), tried) : bringIn(now, house.kind, tried.it.email, house.keeps(tokens.signIn), tried);
+      } catch (error) { giveBack(deps, house, tokens.email, tokens.signIn); throw error; }
     },
 
     /** A new way in to the same mailbox. Everything that is here stays, and the sync goes on where it was. */
     async reconnect({ who, params: { id }, in: given, request }) {
-      if (given.kind !== 'password') throw notYet(given.kind);
-      const mailbox = row(id), signal = patience(request);
-      if (!same(given.email, mailbox.email)) throw new Refusal(409, 'another-mailbox', `This is the mailbox of ${mailbox.email}, not of ${given.email.trim()}.`, `Sign in as ${mailbox.email}, or connect the other one as a new mailbox.`);
-      let signIn: unknown;
-      if (mailbox.kind === 'fake') signIn = store.signIn(id);
-      else if (mailbox.kind === 'imap') {
+      const mailbox = row(id), signal = patience(request), atGoogle = mailbox.kind === 'gmail' || (mailbox.kind === 'imap' && (store.signIn(id) as SignIn).gmail);
+      if (given.kind !== 'password') {
+        const house = houses[given.kind];
+        if (!house) throw notYet(given.kind);
+        if (!(given.kind === 'google' && atGoogle)) throw new Refusal(409, 'other-way', `This mailbox is not at ${house.name}.`, 'Sign in the same way as the first time.');
+        return goThere(deps, given.kind, house, { browser: given.browser, person: who.person.id, mailbox: id, email: mailbox.email });
+      }
+      if (!sameBox(given.email, mailbox.email)) throw another(mailbox, given.email.trim());
+      if (mailbox.kind === 'fake') { const signIn = store.signIn(id); return letBack(who, id, signIn, await attempt('fake', mailbox.email, signIn, signal)); }
+      if (mailbox.kind === 'graph') throw new Refusal(409, 'other-way', 'This mailbox was not connected with a password.', 'Sign in the same way as the first time.');
+      const again = async (known: Partial<SignIn>) => {
         // Servers a person typed once are not asked for again.
-        const { imap, smtp, user, name } = store.signIn(id) as SignIn, servers = given.servers ?? { imap, smtp, ...(user === mailbox.email ? {} : { user }) };
-        signIn = await signInFor({ ...given, email: mailbox.email, name, servers }, outside(deps.config.net), signal).catch((error: unknown) => { throw inWords(error); });
-      } else throw new Refusal(409, 'other-way', 'This mailbox was not connected with a password.', 'Sign in the same way as the first time.');
-      const { it, can } = await attempt(mailbox.kind, mailbox.email, signIn, signal), now = row(id);
-      stillMay(deps, who, 'manage', { mailbox: id });
-      store.db.transaction(() => {
-        store.keepSignIn(id, signIn);
-        const known = it.sendAs.map((one) => ({ ...one, from: 'provider' as const })), filled = store.mail(id).state<{ done: number; over: boolean }>('fill');
-        store.changeMailbox(id, { can, sendAs: [...known, ...now.sendAs.filter((one) => one.from === 'person' && !known.some((other) => same(other.email, one.email)))], health: filled?.over ? { state: 'live', checkedAt: store.now() } : { state: 'filling', done: filled?.done ?? 0, total: null } });
-        tell(id);
-      }).immediate();
-      inside.emit('mailbox', id);
-      return { mailbox: shown(who, id) };
+        const { imap, smtp, user, name = who.person.name } = known, servers = given.servers ?? (imap && smtp ? { imap, smtp, ...(user === mailbox.email ? {} : { user }) } : undefined);
+        return signInFor({ ...given, email: mailbox.email, name, ...(servers ? { servers } : {}) }, outside(deps.config.net), signal).catch((error: unknown) => { throw inWords(error); });
+      };
+      if (mailbox.kind === 'imap') { const signIn = await again(store.signIn(id) as SignIn); return letBack(who, id, signIn, await attempt('imap', mailbox.email, signIn, signal)); }
+      // From Google's page back to an app password.
+      const signIn = await again({});
+      if (!signIn.gmail) throw new Refusal(409, 'other-way', 'These are not the servers of Gmail.', 'Leave the servers out. They are known.');
+      return letBack(who, id, signIn, await attempt('imap', mailbox.email, signIn, signal, (provider, it) => look(deps, id, provider, it.labels, async () => new Map([...await bothNames(signIn, deps.config.net, signal)].map(([a, b]) => [b, a])), signal)));
     },
 
     changeMailbox({ who, params: { id }, in: { name, signature } }) {
@@ -104,8 +152,10 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
       const lost = [...some(count('drafts WHERE mailbox = ? AND sent_at IS NULL'), 'a draft', 'drafts'), ...some(count("outgoing WHERE mailbox = ? AND closed_at IS NULL AND state IN ('unsure', 'on-hold')"), 'a mail nobody is sure about', 'mails nobody is sure about')];
       if (lost.length && sure !== 'yes') throw new Refusal(409, 'has-writing', `${lost.join(' and ').replace(/^a/, 'A')} would go with this mailbox.`, 'Look at them first, or disconnect it all the same.');
       const people = new Set([mailbox.person, ...db.prepare('SELECT person FROM access WHERE mailbox = ?').pluck().all(id) as string[]]);
+      const house = houses.google?.kind === mailbox.kind ? houses.google : null, signIn = house && store.signIn(id);
       db.transaction(() => { store.removeMailbox(id); for (const person of people) events.say({ is: 'mailbox-gone', id }, { person }); }).immediate();
       inside.emit('mailbox-gone', id);
+      if (house) giveBack(deps, house, mailbox.email, signIn);
       return { ok: true };
     },
 
@@ -135,7 +185,7 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
 
     checkNow({ params }) {
       row(params.id);
-      inside.emit('check', params.id);
+      inside.emit('check', params.id, true);
       return { ok: true };
     },
   };

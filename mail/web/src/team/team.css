@@ -1,0 +1,14 @@
+/* Who may do what in a mailbox. */
+.team-line { display: flex; align-items: center; gap: 10px; min-height: 32px; font-size: 13px; line-height: 18px; }
+.team-body { gap: 14px; } .team-first { margin-top: -8px; font-size: 13px; line-height: 18px; } .card-form .team-first { color: var(--on-surface-variant); } .team-first:focus { outline: none; }
+.team-list { display: grid; } .team-list li, .team-new { display: flex; align-items: center; gap: 10px; min-height: 52px; } .team-list li + li { border-top: 1px solid var(--ghost-border); }
+.team-name { display: grid; flex: 1 1 150px; min-width: 0; font-size: 13px; line-height: 18px; } .team-name .quiet { font-size: 12px; line-height: 16px; }
+.team .input[aria-label] { flex: none; width: 178px; } .team-right { flex: none; font-size: 12px; line-height: 16px; }
+.team-add { display: grid; gap: 8px; padding-top: 14px; border-top: 1px solid var(--ghost-border); } .team-sentence { margin-bottom: 4px; padding: 10px 12px; border-radius: 12px; background: var(--status-progress-bg); font-size: 13px; line-height: 19px; } .team-sentence strong { font-weight: 600; }
+.team-field { position: relative; } .team-field svg { position: absolute; left: 11px; top: 50%; z-index: 1; translate: 0 -50%; color: var(--outline); pointer-events: none; } .team-field .input { width: 100%; padding-left: 33px; }
+.team-found { display: grid; gap: 2px; } .team-found button { display: flex; width: 100%; min-height: 36px; align-items: center; gap: 9px; padding: 4px 9px; border-radius: 10px; font-size: 13px; text-align: start; } .team-found button:hover { background: var(--surface-container-high); } .team-found .small-text { margin-left: auto; }
+.card-form .team-said { color: var(--status-done-fg); } .team-said:empty { margin-top: -14px; }
+@media (max-width: 720px) {
+  .team-list li, .team-new { flex-wrap: wrap; padding-block: 8px; } .team-name { flex-basis: calc(100% - 100px); } .team .input[aria-label] { flex: 1 1 180px; min-height: 44px; margin-left: 42px; order: 3; } .team-list li > .icon-button { order: 2; } .team-right { flex-basis: 100%; padding-left: 42px; }
+  .team-found button { min-height: 44px; } .team-line .btn { min-height: 44px; } .team-field .input { min-height: 44px; }
+}

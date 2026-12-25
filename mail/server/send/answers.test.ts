@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { until } from '../../test/help/server.ts';
-import { readMail } from '../content/index.ts';
+import { readMail } from '../content/read.ts';
 import { doors } from './answers.ts';
 import { quiet, start, type It } from './test/start.ts';
 

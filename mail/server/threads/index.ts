@@ -1,18 +1,16 @@
 /** Lists, threads, and what a person does to them. */
 import type { Message, Thread } from '../../shared/types.ts';
-import { messageFor, wholeMessage } from '../content/index.ts';
+import { messageFor, wholeMessage, whyMissing } from '../content/index.ts';
 import { notFound, Refusal, type Deps, type Routes } from '../http.ts';
 import { onTheirWay } from '../send/index.ts';
 import { labelList, listName, listPage, rowFor, teamOf } from '../store/lists.ts';
 import type { MailFile, StoredMessage } from '../store/mailbox.ts';
 import { mailboxOf, plainName } from '../store/names.ts';
 import type { Person } from '../auth/access.ts';
-import { tellPages } from '../sync/changes.ts';
-import { sql, whole } from '../sync/file.ts';
+import { sql } from '../sync/file.ts';
 import { mended } from '../sync/index.ts';
-import { lay } from '../sync/wishes.ts';
 import { act, undo } from './actions.ts';
-import { ownOf, sort } from './sort.ts';
+import { ownOf } from './sort.ts';
 
 const NO_LIST = { rows: [], cursor: null, total: 0, groups: { needs: { count: 0, unread: 0 }, waiting: { count: 0, unread: 0 }, rest: { count: 0, unread: 0 } } };
 export const routes = (deps: Deps): Routes<'threads'> => {
@@ -26,6 +24,7 @@ export const routes = (deps: Deps): Routes<'threads'> => {
       return page(asked, 1);
     }
   };
+  const blockedIn = (mailbox: string) => store.db.prepare('SELECT email FROM blocked WHERE mailbox = ? ORDER BY at DESC, email').pluck().all(mailbox) as string[];
   return {
     threads({ who, in: { where, mailbox, label, group, cursor, limit } }) {
       const list = label ? labelList(label) : listName(where, who.person.id), team = teamOf(store, who.person), mailboxes = label ? [mailboxOf(label)] : mailbox ? [mailbox] : access.mailboxes(who);
@@ -49,8 +48,9 @@ export const routes = (deps: Deps): Routes<'threads'> => {
       if (on && ownOf(deps, id).has(address)) throw new Refusal(409, 'own-address', 'This is an address of this mailbox.', 'Choose the address of somebody else.');
       if (on) db.prepare('INSERT OR IGNORE INTO blocked (mailbox, email, person, at) VALUES (?, ?, ?, ?)').run(id, address, who.person.id, store.now());
       else db.prepare('DELETE FROM blocked WHERE mailbox = ? AND email = ?').run(id, address);
-      return { blocked: db.prepare('SELECT email FROM blocked WHERE mailbox = ? ORDER BY at DESC, email').pluck().all(id) as string[] };
+      return { blocked: blockedIn(id) };
     },
+    blocked: ({ params: { id } }) => ({ blocked: blockedIn(id) }),
   };
 };
 
@@ -77,25 +77,20 @@ const TRIES = 3;
 
 /**
  * A thread with its messages, the oldest first, and with our own that is still on its way. A mail of which only the head is here is fetched now.
- * When one cannot be had, the others are shown and it says why. The number of such a thread is one lower than that of its row: so the page knows that there is more to fetch, and asks again.
- * `complete`: then it throws instead. Mail can come and go while it is read. Then it is read once more, and when it never stands still its number is one lower too.
+ * When one can not be had right now, because Deft or the mail server is away, the others are shown and it says why in `missing`. The number of such a thread is one lower than that of its row:
+ * so the page knows that there is more to fetch, and asks again. `complete`: then it throws instead. A mail whose text the provider does not hand over at all is as whole as it will ever be.
+ * Mail can come and go while it is read. Then it is read once more, and when it never stands still its number is one lower too.
  */
 export async function wholeThread(deps: Deps, person: Person, id: string, complete = false, tries = 1): Promise<Thread | null> {
-  const { store } = deps, mailbox = mailboxOf(id), file = store.mail(mailbox), all = file.messages(id), shown = once(file, id, all), fetched = shown.filter((one) => !one.whole);
+  const { store } = deps, mailbox = mailboxOf(id), file = store.mail(mailbox), all = file.messages(id), shown = once(file, id, all);
   let missing = 0;
   const messages: Message[] = await some(shown, async (one) => {
-    try { return { ...await wholeMessage(deps, one.id), unread: one.unread }; }
-    catch (error) { if (complete || !(error instanceof Refusal)) throw error; missing++; return without(messageFor(deps, one), error); }
+    try { return { ...await wholeMessage(deps, one.id, person.id), unread: one.unread }; }
+    catch (error) { const why = complete ? null : whyMissing(error); if (why === null) throw error; missing++; return { ...messageFor(deps, one, { person: person.id }), missing: why }; }
   });
-  // Now that their words are here, the group may be another one. The provider may not have heard yet what was done with them.
-  if (fetched.length > missing && file.hasThread(id)) whole(deps, [mailbox], () => { lay(deps, mailbox); sort(deps, mailbox, [id]); tellPages(deps, mailbox, { threads: [id], gone: [], arrived: [] }); });
   const still = file.messages(id).map((one) => one.ref).join() === all.map((one) => one.ref).join();
   if (!still && tries < TRIES) return wholeThread(deps, person, id, complete, tries + 1);
   // Read after the messages: fetching one whole changes the row. What changes while our own are read has a higher number, and the page asks again.
   const version = file.row(id)?.version, own = await onTheirWay(deps, id), row = file.row(id);
   return row && { ...rowFor(row, person.id, teamOf(store, person)), version: Math.min(row.version, version ?? row.version) - Number(missing > 0 || !still), messages: [...messages, ...own].sort((a, b) => a.at - b.at) };
-}
-function without(message: Message, { text, fix }: Refusal): Message {
-  const words = `${text} ${fix ?? 'Open it again in a minute.'}`;
-  return { ...message, text: words, html: `<p><em>${words.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</em></p>` };
 }

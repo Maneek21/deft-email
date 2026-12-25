@@ -3,11 +3,11 @@
  * So taking it back and sending it can never both win, and what was answered is never sent again. The database holds the same rules once more, see store/workspace.ts.
  */
 import type { z } from 'zod';
-import type { api } from '../../shared/api.ts';
+import { MANY_PEOPLE, type api } from '../../shared/api.ts';
 import type { Address, Draft, Message, Outgoing } from '../../shared/types.ts';
 import type { Who } from '../auth/access.ts';
 import { emailKey } from '../content/addresses.ts';
-import { buildMailApart, CannotBuild, messageIdFor, rawOf, readMailApart, readOptionsFor, type BuiltMail } from '../content/index.ts';
+import { buildMailApart, CannotBuild, messageIdFor, readMailApart, readOptionsFor, toAnswer, type BuiltMail } from '../content/index.ts';
 import { notFound, Refusal, stillMay, type Deps } from '../http.ts';
 import { newId } from '../store/cipher.ts';
 import { keepFile, readKept } from '../store/files.ts';
@@ -23,16 +23,16 @@ type Pressed = z.output<typeof api.send.in>;
 export type OutgoingRow = {
   id: string; person: string; mailbox: string; key: string; draft: string; revision: number; thread: string | null; answers: string | null; again_of: string | null; kind: Outgoing['kind']; state: Outgoing['state']; hold: Outgoing['hold'];
   subject: string; goes_at: number; made_at: number; started_at: number | null; settled_at: number | null; closed_at: number | null; message_id: string; sender: string; mail: string | null; wire_at: number;
-  copy: Outgoing['copy']; copy_ref: string | null; tries: number; next_at: number | null; text: string | null; fix: string | null; restored: number;
+  copy: Outgoing['copy']; copy_ref: string | null; tries: number; next_at: number | null; text: string | null; fix: string | null; words: string | null; restored: number;
 };
 type PersonRow = { email: string; name: string; field: 'to' | 'cc' | 'bcc'; state: Outgoing['people'][number]['is'] };
 const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 /** Pressed offline and sent much later: the person looks at it once more. */
 const LATE = HOUR;
-/** A mail to more people than this is asked about once. */
-export const MANY = 50;
 /** So long a person has to take a mail back at the most (`undoSeconds`). An hour after that is one they chose. */
 export const UNDO = 30 * SECOND;
+/** So many letters of a mail are kept to be read before it goes. The rest is in the mail itself. */
+const WORDS = 100_000;
 /** A mail that waits for its line is tried again quietly at first. After this long the person is told. */
 export const QUIETLY = 2 * MINUTE;
 export const MAY_HAVE_GONE = 'This may have gone out already. Look in Sent before you send it.';
@@ -88,7 +88,7 @@ export const undoMs = ({ auth }: Pick<Deps, 'auth'>, person: string) => auth.set
 export type One = {
   id: string; person: string; mailbox: string; key: string; kind: Outgoing['kind']; draft: string; revision: number; thread: string | null; answers: string | null; againOf?: string;
   subject: string; /** Left out: the time to take it back begins when it is written down. */ goesAt?: number; state?: 'held' | 'scheduled' | 'on-hold'; hold?: { hold: 'late' | 'newer-mail'; text: string; fix: string } | null;
-  messageId: string; sender: string; bytes: Uint8Array; wireAt: number; people: Pick<PersonRow, 'email' | 'name' | 'field'>[];
+  messageId: string; sender: string; bytes: Uint8Array; wireAt: number; /** What was written, for a mail that stands in no thread. */ words: string | null; people: Pick<PersonRow, 'email' | 'name' | 'field'>[];
 };
 /**
  * Writes one operation down: the sender, everybody with Bcc, and the finished bytes, in one transaction. `also` runs in it, before anything else, and can still say no, or name a mail that is there already.
@@ -102,9 +102,9 @@ export async function begin(deps: Deps, given: One, of: For, also: (at: number) 
     const at = store.now(), now = also(at);
     if ('instead' in now) return sameMail(deps, given.person, given.key, now.instead);
     const one = { goesAt: at + undoMs(deps, given.person), state: 'held', ...given, ...now };
-    db.prepare(`INSERT INTO outgoing (id, person, mailbox, key, draft, revision, thread, answers, again_of, kind, state, hold, subject, goes_at, made_at, message_id, sender, mail, wire_at, text, fix)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(one.id, one.person, one.mailbox, one.key, one.draft, one.revision, one.thread, one.answers, one.againOf ?? null, one.kind, one.state, one.hold?.hold ?? null,
-      one.subject, one.goesAt, at, one.messageId, one.sender, mail, one.wireAt, one.hold?.text ?? null, one.hold?.fix ?? null);
+    db.prepare(`INSERT INTO outgoing (id, person, mailbox, key, draft, revision, thread, answers, again_of, kind, state, hold, subject, goes_at, made_at, message_id, sender, mail, wire_at, text, fix, words)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(one.id, one.person, one.mailbox, one.key, one.draft, one.revision, one.thread, one.answers, one.againOf ?? null, one.kind, one.state, one.hold?.hold ?? null,
+      one.subject, one.goesAt, at, one.messageId, one.sender, mail, one.wireAt, one.hold?.text ?? null, one.hold?.fix ?? null, one.thread === null ? one.words?.slice(0, WORDS) ?? null : null);
     const person = db.prepare('INSERT INTO outgoing_people (outgoing, email, name, field) VALUES (?, ?, ?, ?)');
     for (const { email, name, field } of one.people) person.run(one.id, email, name, field);
     return outgoingOf(store, one.id)!;
@@ -129,10 +129,11 @@ export async function send(deps: Deps, who: Who, id: string, pressed: Pressed): 
   const row = check(), draft = draftOf(row), at = store.now(), operation = newId('o'), undo = undoMs(deps, who.person.id);
   const { built, sender } = await freeze(deps, draft, { operation, date: Math.max(pressed.at ?? 0, at + undo), zone: pressed.zone });
   tooBig(deps, row.mailbox, built.wire.length);
-  askAboutMany(store, id, pressed, built.people.length, at);
+  const count = built.people.length;
+  if (count > MANY_PEOPLE && pressed.people !== count) throw new Refusal(409, 'many-people', `Not sent yet. This mail goes to ${count} people.`, 'If that is right, send it to all of them.', count);
   const out = await begin(deps, {
     id: operation, person: who.person.id, mailbox: row.mailbox, key: pressed.key, kind: 'mail', draft: id, revision: row.revision, thread: row.thread, answers: row.answers, subject: draft.subject,
-    messageId: built.messageId, sender, bytes: built.copy, wireAt: built.copy.length - built.wire.length, people: built.people,
+    messageId: built.messageId, sender, bytes: built.copy, wireAt: built.copy.length - built.wire.length, words: built.words, people: built.people,
   }, of, (now) => {
     // Reading files and the answered mail took time. What is written down is what the person saw, or nothing. The time to take it back, and whether it still fits, count from now.
     stillMay(deps, who, 'reply', { draft: id });
@@ -155,24 +156,10 @@ function fits({ store }: Deps, thread: string | null, { pressedAt, seen }: Press
   return file && seen !== undefined && file.messages(thread).some((one) => one.since > seen && !one.mine) ? { hold: 'newer-mail', text: 'New mail came to this thread after you pressed Send.', fix: 'Read it first, then send yours.' } : null;
 }
 
-/** What each server takes is not known before it says no once. For a day from then on a mail of that size is refused before anybody waits for it. */
+/** What a server takes is known when it says so at the sign-in, or once it has refused one. The person hears it before anybody waits for it. */
 function tooBig({ store }: Pick<Deps, 'store'>, mailbox: string, size: number): void {
-  const bytes = store.db.prepare('SELECT bytes FROM too_big WHERE mailbox = ? AND at > ?').pluck().get(mailbox, store.now() - DAY) as number | undefined, mb = (some: number) => Math.max(1, Math.round(some / 1024 / 1024));
-  if (bytes !== undefined && size >= bytes) throw new Refusal(409, 'mail-too-big', `This mail is ${mb(size)} MB. Your mail server did not take one of ${mb(bytes)} MB.`, 'Take a file out, or put it online and send a link.');
-}
-
-/** The question for each draft, and the presses it was given to. It is asked again after a restart, which hurts nobody. */
-const asked = new WeakMap<Store, Map<string, { revision: number; keys: Set<string>; at: number }>>();
-/**
- * More than fifty people: the first press gets the question as its answer, and the next one is the yes. A press that only comes again, because its answer was lost, has the same key and is no yes. Neither is the second click of a double click.
- */
-function askAboutMany(store: Store, draft: string, { revision, key }: Pressed, count: number, at: number): void {
-  if (count <= MANY) return;
-  const all = asked.get(store) ?? new Map<string, { revision: number; keys: Set<string>; at: number }>(), before = all.get(draft);
-  if (before && before.revision === revision && !before.keys.has(key) && at - before.at >= SECOND) { all.delete(draft); return; }
-  all.set(draft, { revision, at, keys: new Set([...(before?.revision === revision ? before.keys : []), key]) });
-  asked.set(store, all);
-  throw new Refusal(409, 'many-people', `Not sent yet. This mail goes to ${count} people.`, 'If that is right, press Send once more.');
+  const { largest } = store.mailbox(mailbox)!, mb = (some: number) => (some / 1024 / 1024).toLocaleString('en-GB', { maximumFractionDigits: 1 });
+  if (largest !== null && size > largest) throw new Refusal(409, 'mail-too-big', `This mail is ${mb(size)} MB. Your mail server takes ${mb(largest)} MB at the most.`, 'Take a file out, or put it online and send a link.');
 }
 
 async function freeze(deps: Deps, draft: Draft, more: { operation: string; date: number; zone?: string }): Promise<{ built: BuiltMail; sender: string }> {
@@ -183,8 +170,9 @@ async function freeze(deps: Deps, draft: Draft, more: { operation: string; date:
   // One that is not here is left out, and `buildMailApart` says which: the mail does not go without it.
   const files = (await Promise.all(filesOf(deps, draft.id).map(async ({ id, name, type, file }) => { const bytes = await readKept(deps, file); return bytes && { id, name, type, bytes }; }))).filter((one) => one !== null);
   try {
+    const old = answered && draft.mode !== 'new' ? await toAnswer(deps, answered, draft.mode === 'forward') : null;
     const built = await buildMailApart({
-      draft, from: { name: from.name, email: from.email }, messageId: messageIdFor(more.operation, from.email), operation: more.operation, draftId: draft.id, date: more.date, signature: mailbox.signature, answers: answered && await rawOf(deps, answered), ...(more.zone ? { zone: more.zone } : {}), files,
+      draft: { ...draft, quote: draft.quote && (old?.quote ?? true) }, from: { name: from.name, email: from.email }, messageId: messageIdFor(more.operation, from.email), operation: more.operation, draftId: draft.id, date: more.date, signature: mailbox.signature, answers: old?.raw ?? null, ...(more.zone ? { zone: more.zone } : {}), files,
     });
     return { built, sender: from.email };
   } catch (error) { throw inWords(error); }
@@ -295,7 +283,7 @@ async function sendAgain(deps: Deps, who: Who, row: OutgoingRow, key: string, no
   if (messageId === row.message_id || !marked.includes(messageId)) throw new Error('the marks of this mail were not found');
   const out = await begin(deps, {
     id, person: who.person.id, mailbox: row.mailbox, key, kind: 'mail', draft: other, revision: 1, thread: row.thread, answers: row.answers, againOf: row.id, subject: row.subject,
-    messageId, sender: row.sender, bytes: Buffer.concat([marked, bytes.subarray(at)]), wireAt: row.wire_at, people: refused,
+    messageId, sender: row.sender, bytes: Buffer.concat([marked, bytes.subarray(at)]), wireAt: row.wire_at, words: row.words, people: refused,
   }, of, (now) => {
     stillMay(deps, who, 'reply', { outgoing: row.id });
     const { thread, answers, state } = check();
@@ -310,7 +298,7 @@ async function sendAgain(deps: Deps, who: Who, row: OutgoingRow, key: string, no
 }
 
 // ── In its thread before the mailbox has it ─────────────────────
-type Read = Pick<Message, 'from' | 'to' | 'cc' | 'bcc' | 'replyTo' | 'html' | 'quoted' | 'text' | 'files' | 'pictures'>;
+type Read = Pick<Message, 'from' | 'to' | 'cc' | 'bcc' | 'replyTo' | 'html' | 'quoted' | 'text' | 'files' | 'pictures' | 'missing'>;
 /** What stands in the finished bytes, read once: a page asks for the thread at every change. */
 const read = new WeakMap<Store, Map<string, Read>>();
 /** Our own mail to this thread that no copy in Sent stands for yet, read from the frozen bytes like any other mail. */
@@ -323,15 +311,15 @@ export async function onTheirWay(deps: Pick<Deps, 'store' | 'config'>, thread: s
   await Promise.all(rows().filter((row) => !known.has(row.id)).map(async (row) => {
     const bytes = await readKept(deps, row.mail!);
     if (!bytes) return;
-    const { from, to, cc, bcc, replyTo, html, quoted, text, files, pictures } = await readMailApart(bytes, readOptionsFor(deps, mailbox));
+    const { from, to, cc, bcc, replyTo, html, quoted, text, files, pictures, unread } = await readMailApart(bytes, readOptionsFor(deps, mailbox));
     if (known.size >= 100) known.delete(known.keys().next().value!);
-    known.set(row.id, { from, to, cc, bcc, replyTo, html, quoted, text, files, pictures });
+    known.set(row.id, { from, to, cc, bcc, replyTo, html, quoted, text, files, pictures, missing: unread });
   }));
   // Reading took a moment. Meanwhile one may have been taken back, or lie in Sent.
   return rows().flatMap((row): Message[] => {
     const one = known.get(row.id);
     return !one ? [] : [{
-      ...one, id: `${mailbox}.${row.id}`, thread, place: 'sent', unread: false, at: row.goes_at, invite: null, unsubscribe: null, warning: null, mine: true, draftedBy: draftRow(deps, row.draft)?.written_by ?? null, outgoing: outgoingOf(store, row.id),
+      ...one, id: `${mailbox}.${row.id}`, thread, place: 'sent', unread: false, at: row.goes_at, invite: null, unsubscribe: null, warning: null, mine: true, draftedBy: draftRow(deps, row.draft)?.written_by ?? null, outgoing: outgoingOf(store, row.id), copies: 1,
     }];
   });
 }

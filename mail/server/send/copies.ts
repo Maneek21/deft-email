@@ -7,7 +7,7 @@ import type { Draft } from '../../shared/types.ts';
 import type { Who } from '../auth/access.ts';
 import { looksLikeEmail } from '../content/addresses.ts';
 import { QUOTE_CLASS } from '../content/html.ts';
-import { buildMailApart, checkFile, messageIdFor, rawOf, readFileApart, readWholeApart, type ReadMail } from '../content/index.ts';
+import { buildMailApart, checkFile, messageIdFor, rawOf, readFileApart, readWholeApart, toAnswer, type ReadMail } from '../content/index.ts';
 import type { Deps } from '../http.ts';
 import { SignedOut, type MailProvider } from '../providers/provider.ts';
 import { digest, newId } from '../store/cipher.ts';
@@ -26,9 +26,7 @@ CREATE TABLE draft_copies (
 export const copyWrites = `
 -- A mark of what was written there last, and the revision that was: noted before it goes. After a stop in the middle it tells our own words from what somebody wrote there.
 ALTER TABLE draft_copies ADD COLUMN wrote TEXT;
-ALTER TABLE draft_copies ADD COLUMN wrote_revision INTEGER;
--- When a mail server called a mail too big. It is believed for a day.
-ALTER TABLE too_big ADD COLUMN at INTEGER NOT NULL DEFAULT 0;`;
+ALTER TABLE draft_copies ADD COLUMN wrote_revision INTEGER;`;
 type Copy = { draft: string; mailbox: string; revision: number; ref: string | null; mark: string | null; wrote: string | null; wrote_revision: number | null };
 
 const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE;
@@ -53,7 +51,7 @@ export function startCopies(deps: Deps): () => Promise<void> {
     OR (d.sent_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM outgoing o WHERE o.draft = d.id AND o.closed_at IS NULL AND o.state IN ('held', 'scheduled', 'queued', 'sending', 'on-hold')))`);
   // A draft that may have gone out would lie there without its warning.
   const stale = db.prepare(`SELECT d.* FROM drafts d JOIN mailboxes m ON m.id = d.mailbox AND m.person = d.person LEFT JOIN draft_copies c ON c.draft = d.id
-    WHERE d.sent_at IS NULL AND d.may_have_gone IS NULL AND d.revision > coalesce(c.revision, 0)`);
+    WHERE d.sent_at IS NULL AND d.may_have_gone IS NULL AND d.revision > coalesce(c.revision, 0) AND (c.draft IS NULL OR c.mailbox = d.mailbox)`);
   const kept = db.prepare('SELECT c.* FROM draft_copies c JOIN drafts d ON d.id = c.draft WHERE d.sent_at IS NULL AND d.may_have_gone IS NULL AND d.mailbox = c.mailbox AND c.ref IS NOT NULL');
   const weight = (row: DraftRow) => bodyOf(row).files.reduce((sum, file) => sum + file.size, 0);
 
@@ -66,7 +64,7 @@ export function startCopies(deps: Deps): () => Promise<void> {
       if (other) await provider.dropDraft?.(other, stopping);
       db.prepare('DELETE FROM draft_copies WHERE draft = ?').run(copy.draft);
     } })),
-    ...(stale.all() as DraftRow[]).filter((row) => !empty(row) || copyRow(deps, row.id)?.ref).map((row) => ({ at: row.saved_at + QUIET.ms + weight(row) / QUIET.bytesPerMs, id: row.id, mailbox: row.mailbox, work: (provider: MailProvider) => put(deps, provider, row.id) })),
+    ...(stale.all() as DraftRow[]).filter((row) => !empty(row) || copyRow(deps, row.id)?.ref).map((row) => ({ at: row.saved_at + QUIET.ms + weight(row) / QUIET.bytesPerMs, id: row.id, mailbox: row.mailbox, work: (provider: MailProvider) => put(deps, provider, row.id, row.mailbox) })),
     ...(kept.all() as Copy[]).filter((copy) => weight(draftRow(deps, copy.draft)!) < HEAVY).map((copy) => ({ at: (looked.get(copy.draft) ?? 0) + LOOK, id: copy.draft, mailbox: copy.mailbox, work: async (provider: MailProvider) => {
       looked.set(copy.draft, now());
       await takeIn(deps, provider, copy);
@@ -124,9 +122,12 @@ const copyRow = ({ store }: Pick<Deps, 'store'>, draft: string) => store.db.prep
 /** Somebody pressed Reply and wrote nothing yet. */
 const empty = (row: DraftRow): boolean => { const { html, files, mode, subject, to } = bodyOf(row); return !html.replace(/<(?!img)[^>]*>|&nbsp;|\s/g, '') && !files.length && (mode !== 'new' || (!subject.trim() && !to.length)); };
 
-/** Puts the newest revision there. What lies there is read first, so that nothing somebody changed there is written over. */
-async function put(deps: Deps, provider: MailProvider, id: string): Promise<void> {
-  const { db } = deps.store;
+/**
+ * Puts the newest revision there. What lies there is read first, so that nothing somebody changed there is written over. The person may move the draft to another mailbox at any moment: then it is not for this one any more.
+ */
+async function put(deps: Deps, provider: MailProvider, id: string, mailbox: string): Promise<void> {
+  const { db } = deps.store, here = (): DraftRow | null => { const row = draftRow(deps, id); return row && row.mailbox === mailbox && row.sent_at === null && row.may_have_gone === null ? row : null; };
+  if (!here()) return;
   let before = copyRow(deps, id);
   // The server may have stopped right after the copy was taken. Then it lies there, and only the provider knows where.
   if (before?.wrote && !before.ref) {
@@ -134,9 +135,10 @@ async function put(deps: Deps, provider: MailProvider, id: string): Promise<void
     if (found) { db.prepare('UPDATE draft_copies SET ref = ? WHERE draft = ? AND ref IS NULL').run(found, id); before = copyRow(deps, id); }
   }
   if (before?.ref) await takeIn(deps, provider, before);
-  const row = draftRow(deps, id), copy = copyRow(deps, id);
-  if (!row || row.sent_at !== null || row.may_have_gone !== null || row.revision <= (copy?.revision ?? 0)) return;
+  const row = here(), copy = copyRow(deps, id);
+  if (!row || row.revision <= (copy?.revision ?? 0)) return;
   const bytes = await asMail(deps, row), wrote = looksLike(await readParts(bytes));
+  if (!here()) return;
   // Noted first: when the server stops right after the copy was taken, it knows its own words again.
   db.prepare('INSERT INTO draft_copies (draft, mailbox, revision, wrote, wrote_revision) VALUES (?, ?, 0, ?, ?) ON CONFLICT DO UPDATE SET wrote = excluded.wrote, wrote_revision = excluded.wrote_revision').run(id, row.mailbox, wrote, row.revision);
   const ref = await provider.saveDraft!(copy?.ref ?? null, bytes, deps.stopping), keep = db.prepare('UPDATE draft_copies SET mailbox = ?, revision = ?, ref = ?, mark = ? WHERE draft = ?');
@@ -153,9 +155,11 @@ async function asMail(deps: Deps, row: DraftRow): Promise<Buffer> {
   const from = box.sendAs.find((one) => one.email.toLowerCase() === body.from.toLowerCase()) ?? { name: box.name, email: box.email }, answered = row.answers ? store.mail(mailboxOf(row.answers)).message(row.answers) : null;
   const own = filesOf(deps, row.id), files = (await Promise.all(own.map(async ({ id, name, type, file }) => { const bytes = await readKept(deps, file); return bytes && { id, name, type, bytes }; }))).filter((one) => one !== null);
   const lost = new Set(own.filter((one) => !files.some((file) => file.id === one.id)).map((one) => one.id));
+  // The mail it answers may have no words to show. The copy goes without them.
+  const old = answered && body.mode !== 'new' ? await toAnswer(deps, answered, false) : null;
   const { copy } = await buildMailApart({
-    draft: { ...body, ...people, ...(nobody ? { to: [{ name: '', email: 'nobody@mail.invalid' }] } : {}), files: body.files.filter((one) => !lost.has(one.id)) }, from, messageId: messageIdFor(row.id, from.email), operation: 'none', draftId: row.id, date: row.saved_at,
-    signature: box.signature, answers: answered && await rawOf(deps, answered), files,
+    draft: { ...body, ...people, quote: body.quote && (old?.quote ?? true), ...(nobody ? { to: [{ name: '', email: 'nobody@mail.invalid' }] } : {}), files: body.files.filter((one) => !lost.has(one.id)) }, from, messageId: messageIdFor(row.id, from.email), operation: 'none', draftId: row.id, date: row.saved_at,
+    signature: box.signature, answers: old?.raw ?? null, files,
   });
   // It is no send of ours, so it carries no mark of one.
   const at = copy.indexOf('\r\n\r\n'), head = copy.toString('latin1', 0, at + 2).replace(/^X-Deft-Mail-Operation:.*\r\n(?:[ \t].*\r\n)*/im, '').replace(nobody ? /^To:.*\r\n(?:[ \t].*\r\n)*/im : /$^/, '');
@@ -225,7 +229,7 @@ async function takeIn(deps: Deps, provider: MailProvider, copy: Copy): Promise<v
     }
     const point = (html: string) => html.replace(/mail-file:([\w.-]+)/g, (all, id: string) => (ours.has(id) ? `mail-file:${ours.get(id)!.id}` : all));
     // The signature and the older mail are in its words by now.
-    const html = `${point(read.html)}${old.mode === 'new' && read.quoted === null ? '' : `<div class="${QUOTE_CLASS}">${point(read.quoted ?? '')}</div>`}`;
+    const html = `${point(read.html)}${(old.mode === 'new' || !old.quote) && read.quoted === null ? '' : `<div class="${QUOTE_CLASS}">${point(read.quoted ?? '')}</div>`}`;
     takeTheirs(deps, who, copy.draft, copy.mark === null ? null : copy.revision, { from, to: read.to, cc: read.cc, bcc: read.bcc, subject: read.subject, signature: false, html, files: [...ours.values()], lacks }, ({ row: now, beside }) => {
       // The provider has exactly this, except when theirs stands beside ours: then ours is written over it, and theirs has a copy of its own.
       db.prepare('UPDATE draft_copies SET revision = ?, mark = ? WHERE draft = ?').run(beside ? Math.min(copy.revision, now.revision - 1) : now.revision, mark, copy.draft);

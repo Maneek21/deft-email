@@ -4,11 +4,12 @@ import { api, type Api } from '../../shared/api.ts';
 import { newMail } from '../../test/help/store.ts';
 import { rig, type Asking, type Page, type Rig } from '../../test/help/server.ts';
 import type { Refusal } from '../http.ts';
+import { listOf } from '../team/index.ts';
 import { guards, type AgentRight, type Person, type Right } from './access.ts';
 
 type Kind = { asking: Asking; needs: Right | 'anyone' | 'open' | 'admin' };
 let one: Rig;
-let pages: Record<'maya' | 'jonas' | 'reader' | 'replier' | 'manager' | 'hanne' | 'priya', Page>;
+let pages: Record<'maya' | 'jonas' | 'reader' | 'sorter' | 'replier' | 'manager' | 'hanne' | 'priya', Page>;
 let personal: string, shared: string, elsewhere: string;
 const uuid = () => crypto.randomUUID();
 const ids = { thread: '', message: '', label: '', draft: '', outgoing: '', action: '', agent: '' };
@@ -22,12 +23,12 @@ beforeAll(async () => {
   const names = { maya: 'u_maya', jonas: 'u_jonas', hanne: 'u_hanne' } as const;
   const signed = Object.fromEntries(await Promise.all(Object.entries(names).map(async ([name, id]) => [name, await one.signIn(id)] as const))) as Record<keyof typeof names, Page>;
   // More colleagues, for each kind of access to the shared mailbox.
-  for (const name of ['reader', 'replier', 'manager']) one.deft.people.push({ id: `u_${name}`, workspace: 'w_studio', name, email: `${name}@studio.example`, role: 'member', active: true });
-  pages = { ...signed, priya, reader: await one.signIn('u_reader'), replier: await one.signIn('u_replier'), manager: await one.signIn('u_manager') };
+  for (const name of ['reader', 'sorter', 'replier', 'manager']) one.deft.people.push({ id: `u_${name}`, workspace: 'w_studio', name, email: `${name}@studio.example`, role: 'member', active: true });
+  pages = { ...signed, priya, reader: await one.signIn('u_reader'), sorter: await one.signIn('u_sorter'), replier: await one.signIn('u_replier'), manager: await one.signIn('u_manager') };
   personal = one.connect('u_maya', 'maya@studio.example').id;
   shared = one.connect('u_jonas', 'hello@studio.example').id;
   elsewhere = one.connect('u_priya', 'priya@harbour.example').id;
-  for (const may of ['read', 'reply', 'manage'] as const) one.share(shared, { read: 'u_reader', reply: 'u_replier', manage: 'u_manager' }[may], may);
+  for (const may of ['read', 'sort', 'reply', 'manage'] as const) one.share(shared, { read: 'u_reader', sort: 'u_sorter', reply: 'u_replier', manage: 'u_manager' }[may], may);
 });
 afterAll(async () => { await one.stop(); });
 
@@ -62,15 +63,16 @@ const cases: { [K in keyof Api]: (it: typeof ids & { mailbox: string }) => Kind 
   removeMailbox: ({ mailbox }) => ({ needs: 'manage', asking: { params: { id: mailbox } } }),
   addSendAs: ({ mailbox }) => ({ needs: 'manage', asking: { params: { id: mailbox }, in: { address: { name: '', email: 'a@b.example' } } } }),
   dropSendAs: ({ mailbox }) => ({ needs: 'manage', asking: { params: { id: mailbox, email: 'a@b.example' } } }),
-  makeLabel: ({ mailbox }) => ({ needs: 'reply', asking: { params: { id: mailbox }, in: { name: 'x', color: null } } }),
+  makeLabel: ({ mailbox }) => ({ needs: 'sort', asking: { params: { id: mailbox }, in: { name: 'x', color: null } } }),
   changeLabel: ({ label }) => ({ needs: 'manage', asking: { params: { id: label }, in: { name: 'x' } } }),
   dropLabel: ({ label }) => ({ needs: 'manage', asking: { params: { id: label } } }),
   checkNow: ({ mailbox }) => ({ needs: 'read', asking: { params: { id: mailbox } } }),
   threads: ({ mailbox }) => ({ needs: 'read', asking: { in: { where: 'inbox', mailbox } } }),
   thread: ({ thread }) => ({ needs: 'read', asking: { params: { id: thread } } }),
   threadsById: ({ thread }) => ({ needs: 'read', asking: { in: { ids: [thread] } } }),
-  act: ({ thread }) => ({ needs: 'reply', asking: { in: { id: uuid(), threads: [{ id: thread, seen: 1 }], do: 'move', to: 'archive' } } }),
-  undo: ({ action }) => ({ needs: 'reply', asking: { params: { id: action } } }),
+  act: ({ thread }) => ({ needs: 'sort', asking: { in: { id: uuid(), threads: [{ id: thread, seen: 1 }], do: 'move', to: 'archive' } } }),
+  undo: ({ action }) => ({ needs: 'sort', asking: { params: { id: action } } }),
+  blocked: ({ mailbox }) => ({ needs: 'manage', asking: { params: { id: mailbox } } }),
   block: ({ mailbox }) => ({ needs: 'manage', asking: { params: { id: mailbox }, in: { email: 'a@b.example', on: true } } }),
   search: ({ mailbox }) => ({ needs: 'read', asking: { in: { q: 'x', mailbox } } }),
   people: () => ({ needs: 'anyone', asking: { in: { q: 'x' } } }),
@@ -91,7 +93,7 @@ const cases: { [K in keyof Api]: (it: typeof ids & { mailbox: string }) => Kind 
   unsubscribe: ({ message }) => ({ needs: 'reply', asking: { params: { id: message }, in: { key: uuid(), to: 'x' } } }),
   answerInvite: ({ message }) => ({ needs: 'reply', asking: { params: { id: message }, in: { key: uuid(), answer: 'yes' } } }),
   places: () => ({ needs: 'anyone', asking: {} }),
-  makeTask: ({ thread }) => ({ needs: 'read', asking: { params: { id: thread }, in: { key: uuid(), title: 'x', text: '', project: null, who: null, due: null } } }),
+  makeTask: ({ thread }) => ({ needs: 'read', asking: { params: { id: thread }, in: { key: uuid(), title: 'x', text: '', project: 'pr_site', who: null, due: null } } }),
   makePage: ({ thread }) => ({ needs: 'read', asking: { params: { id: thread }, in: { key: uuid(), title: 'x', text: '', audience: 'me' } } }),
   keepFile: ({ thread, message }) => ({ needs: 'read', asking: { params: { id: thread }, in: { key: uuid(), message, file: '1' } } }),
   makeEvent: ({ thread }) => ({ needs: 'read', asking: { params: { id: thread }, in: { key: uuid(), title: 'x', start: 1, end: 2, place: '' } } }),
@@ -101,8 +103,7 @@ const cases: { [K in keyof Api]: (it: typeof ids & { mailbox: string }) => Kind 
   notes: ({ thread }) => ({ needs: 'read', asking: { params: { id: thread } } }),
   addNote: ({ thread }) => ({ needs: 'read', asking: { params: { id: thread }, in: { key: uuid(), text: 'x', mentions: [] } } }),
   access: ({ mailbox }) => ({ needs: 'read', asking: { params: { id: mailbox } } }),
-  // Who has access already keeps it, for the cases after this one.
-  setAccess: ({ mailbox }) => ({ needs: 'manage', asking: { params: { id: mailbox }, in: { people: mailbox === shared ? [{ id: 'u_reader', may: 'read' }, { id: 'u_replier', may: 'reply' }, { id: 'u_manager', may: 'manage' }] : [] } } }),
+  setAccess: ({ mailbox }) => ({ needs: 'manage', asking: { params: { id: mailbox }, in: { people: [], from: listOf(one.deps, mailbox) } } }),
   writing: ({ thread }) => ({ needs: 'reply', asking: { params: { id: thread }, in: { on: true } } }),
   agents: () => ({ needs: 'anyone', asking: {} }),
   newAgent: ({ mailbox }) => ({ needs: 'manage', asking: { in: { name: 'x', mailboxes: [mailbox], may: ['read'] } } }),
@@ -112,8 +113,13 @@ const cases: { [K in keyof Api]: (it: typeof ids & { mailbox: string }) => Kind 
 };
 /** What belongs to one person, whoever else may use the mailbox. */
 const OWN = new Set<keyof Api>(['undo', 'saveDraft', 'dropDraft', 'send', 'addFile', 'draftFile', 'dropAgent']);
-/** Not walked with success, because it would end the session or the mailbox of the others. */
+/** Not walked with success, because it would end the session of the others. */
 const ENDS = new Set<keyof Api>(['signOut']);
+/** What these take away is truly gone after them. (`dropAgent` belongs here too once somebody builds it.) */
+const REMOVES = new Set<keyof Api>(['removeMailbox', 'dropSendAs', 'dropLabel', 'dropDraft', 'setAccess']);
+/** These change the mailbox itself, so each request gets one that nobody else needs. */
+const WHOLE = new Set<keyof Api>(['removeMailbox', 'setAccess']);
+let mailboxes = 0;
 const names = Object.keys(api) as (keyof Api)[];
 
 /** "In": the person came through all checks. What the part then says does not matter here. */
@@ -144,7 +150,15 @@ test('every route of the contract has its guard and its case', () => {
 
 describe.each(names)('%s', (name) => {
   const route = api[name] as { open?: true; agent?: AgentRight };
-  const about = (mailbox: string, person: string) => cases[name]({ mailbox, ...furnish(mailbox, person) });
+  /** One request with things of its own: what one of them has removed, or sent, or taken back is not missing for the next. */
+  const about = (mailbox: string, person: string) => {
+    if (!WHOLE.has(name)) return cases[name]({ mailbox, ...furnish(mailbox, person) });
+    const { id } = one.connect(person, `own${++mailboxes}@studio.example`);
+    if (mailbox === shared) for (const may of ['read', 'sort', 'reply', 'manage'] as const) one.share(id, { read: 'u_reader', sort: 'u_sorter', reply: 'u_replier', manage: 'u_manager' }[may], may);
+    return cases[name]({ mailbox: id, ...ids });
+  };
+  /** Said by the route itself, and not only by the checks before it. */
+  const removed = async (page: Page, { asking }: Kind) => { const { status } = await page.ask(name, asking); return status; };
 
   test('without a session, and with a made-up one', async () => {
     const { needs, asking } = about(personal, 'u_maya');
@@ -176,19 +190,18 @@ describe.each(names)('%s', (name) => {
       return;
     }
     expect(await said(pages.maya, name, mine.asking)).toBe('in');
+    if (REMOVES.has(name)) expect(await removed(pages.maya, about(personal, 'u_maya'))).toBe(200);
     if (mine.needs === 'anyone') return;
-    // The things of Jonas in the mailbox he shares.
-    const { needs, asking } = about(shared, 'u_jonas'), rank = { read: 1, reply: 2, manage: 3 };
-    expect(await said(pages.jonas, name, asking)).toBe('in');
-    for (const [page, has] of [[pages.reader, 'read'], [pages.replier, 'reply'], [pages.manager, 'manage']] as const) {
-      const ownOnly = OWN.has(name) || ((name === 'takeBack' || name === 'settle') && has !== 'manage');
-      // A label that somebody has deleted is not there for the next one, so each of them gets one of their own.
-      const theirs = name === 'dropLabel' ? about(shared, 'u_jonas').asking : asking;
-      expect(await said(page, name, theirs), `${has} for ${name}`).toBe(!ownOnly && rank[has] >= rank[needs as Right] ? 'in' : HIDDEN);
+    // The things of Jonas in the mailbox he shares, new ones for each request.
+    const rank = { read: 1, sort: 2, reply: 3, manage: 4 }, theirs = () => about(shared, 'u_jonas'), { needs } = theirs();
+    expect(await said(pages.jonas, name, theirs().asking)).toBe('in');
+    for (const [page, has] of [[pages.reader, 'read'], [pages.sorter, 'sort'], [pages.replier, 'reply'], [pages.manager, 'manage']] as const) {
+      const ownOnly = OWN.has(name) || ((name === 'takeBack' || name === 'settle') && has !== 'manage'), may = !ownOnly && rank[has] >= rank[needs as Right];
+      expect(await said(page, name, theirs().asking), `${has} for ${name}`).toBe(may ? 'in' : HIDDEN);
+      if (may && REMOVES.has(name)) expect(await removed(page, theirs()), `${has} for ${name}`).toBe(200);
     }
-    const other = name === 'dropLabel' ? about(shared, 'u_jonas').asking : asking;
-    expect(await said(pages.hanne, name, other)).toBe(HIDDEN);
-    expect(stranger(name, other)).toBe(HIDDEN);
+    expect(await said(pages.hanne, name, theirs().asking)).toBe(HIDDEN);
+    expect(stranger(name, theirs().asking)).toBe(HIDDEN);
   });
 
   test('an agent’s key: without the right, with it, and for another mailbox', async () => {
@@ -329,4 +342,5 @@ test('a person’s own mailboxes come first, then the shared ones', async () => 
   expect(after.map((box) => box.id)).toEqual([...mailboxes.map((box) => box.id), shared]);
   expect(after.at(-1)!.mine).toBe(false);
   expect(after[0]!.id).toBe(personal);
+  one.store.db.prepare('DELETE FROM access WHERE mailbox = ? AND person = ?').run(shared, one.person('u_maya'));
 });

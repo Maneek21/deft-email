@@ -24,8 +24,11 @@ export const GRACE = { ms: 8 * SECOND };
 /** What is due: a mail whose time has come, or a copy for Sent that is still missing. */
 const DUE = `((closed_at IS NULL AND state IN ('held', 'scheduled', 'queued')) OR (state IN ('accepted', 'partly') AND copy <> 'filed' AND mail IS NOT NULL))`, WHEN = 'max(goes_at, coalesce(next_at, 0))';
 
+/** Mailboxes whose provider asked us to wait, since when and until when. */
+type Rests = Map<string, { asked: number; until: number }>;
+
 export function start(deps: Deps): () => Promise<void> {
-  const { store, inside, stopping } = deps, { db, now } = store, busy = new Map<string, Promise<void>>(), told = new Set<string>(), leaving = new AbortController();
+  const { store, inside, stopping } = deps, { db, now } = store, busy = new Map<string, Promise<void>>(), rests: Rests = new Map(), told = new Set<string>(), leaving = new AbortController();
   let timer: NodeJS.Timeout | undefined, over = false;
 
   // The server ended while these were leaving. The answer is lost, so nobody can say what became of them.
@@ -40,32 +43,34 @@ export function start(deps: Deps): () => Promise<void> {
     db.prepare(`UPDATE outgoing SET state = 'scheduled' WHERE state = 'queued' AND closed_at IS NULL AND goes_at > @now + 1000 AND goes_at > made_at + ${UNDO}`),
     db.prepare("UPDATE outgoing SET goes_at = @now, made_at = @now WHERE state = 'queued' AND closed_at IS NULL AND goes_at > @now + 1000"),
   ];
+  /** Until when a mailbox was asked to wait. A clock that was set back does not make it longer. */
+  const restsUntil = (mailbox: string): number => { const one = rests.get(mailbox); return one && one.asked <= now() + SECOND && one.until > now() ? one.until : 0; };
   /** One mail after the other in each mailbox, and the mailboxes beside each other. */
   const look = () => {
     clearTimeout(timer);
-    // The server stops: whatever is due now would be begun again and again until this part is ended too.
+    // From the first word that the server stops, nothing is begun. A mail that is due would be looked at and left alone again and again, and nothing else would ever get a turn.
     if (over || stopping.aborted) return;
     for (const one of setBack) one.run({ now: now() });
     for (const mailbox of db.prepare(`SELECT DISTINCT mailbox FROM outgoing WHERE ${DUE} AND ${WHEN} <= ?`).pluck().all(now()) as string[]) {
-      if (!busy.has(mailbox)) busy.set(mailbox, work(mailbox).catch((error: unknown) => { deps.log(`send: ${(error as Error)?.name} ${((error as Error)?.stack ?? '').split('\n')[1]?.trim() ?? ''}`); return pause(5 * SECOND); }).finally(() => { busy.delete(mailbox); look(); }));
+      if (!busy.has(mailbox) && !restsUntil(mailbox)) busy.set(mailbox, work(mailbox).catch((error: unknown) => { deps.log(`send: ${(error as Error)?.name} ${((error as Error)?.stack ?? '').split('\n')[1]?.trim() ?? ''}`); return pause(5 * SECOND); }).finally(() => { busy.delete(mailbox); look(); }));
     }
     const slow = (db.prepare("SELECT id, goes_at FROM outgoing WHERE state = 'queued' AND closed_at IS NULL AND text IS NOT NULL").all() as Pick<OutgoingRow, 'id' | 'goes_at'>[]).filter((one) => !told.has(one.id));
     for (const { id } of slow.filter((one) => now() - one.goes_at >= QUIETLY)) { told.add(id); tellOutgoing(deps, id); }
     const waiting = db.prepare(`SELECT mailbox, min(${WHEN}) AS at FROM outgoing WHERE ${DUE} GROUP BY mailbox`).all() as { mailbox: string; at: number }[];
-    const next = Math.min(...waiting.filter((one) => !busy.has(one.mailbox)).map((one) => one.at), ...slow.filter((one) => !told.has(one.id)).map((one) => one.goes_at + QUIETLY));
+    const next = Math.min(...waiting.filter((one) => !busy.has(one.mailbox)).map((one) => Math.max(one.at, restsUntil(one.mailbox))), ...slow.filter((one) => !told.has(one.id)).map((one) => one.goes_at + QUIETLY));
     if (Number.isFinite(next)) timer = setTimeout(look, Math.min(MINUTE, Math.max(0, next - now())));
   };
   const pause = (ms: number) => new Promise<void>((done) => { const end = () => { clearTimeout(clock); stopping.removeEventListener('abort', end); done(); }, clock = setTimeout(end, ms); stopping.addEventListener('abort', end, { once: true }); });
   const work = async (mailbox: string) => {
     for (;;) {
       const row = db.prepare(`SELECT * FROM outgoing WHERE mailbox = ? AND ${DUE} AND ${WHEN} <= ? ORDER BY state IN ('accepted', 'partly'), ${WHEN} LIMIT 1`).get(mailbox, now()) as OutgoingRow | undefined;
-      if (!row || over || stopping.aborted) return;
-      if (row.state === 'accepted' || row.state === 'partly') await file(deps, row); else await dispatch(deps, row, leaving.signal, pause);
+      if (!row || over || stopping.aborted || restsUntil(mailbox)) return;
+      if (row.state === 'accepted' || row.state === 'partly') await file(deps, row, rests); else await dispatch(deps, row, leaving.signal, pause, rests);
     }
   };
   const allowed = (person: string) => { db.prepare("UPDATE outgoing SET next_at = NULL WHERE person = ? AND state = 'queued' AND closed_at IS NULL").run(person); look(); };
-  /** Connected again, perhaps to another server: what the old one did not take says nothing any more. */
-  const fresh = (mailbox: string) => { db.prepare('DELETE FROM too_big WHERE mailbox = ?').run(mailbox); };
+  /** Connected again: whatever was in the way before does not count any more. */
+  const fresh = (mailbox: string) => { rests.delete(mailbox); db.prepare("UPDATE outgoing SET next_at = NULL WHERE mailbox = ? AND ((closed_at IS NULL AND state = 'queued') OR state IN ('accepted', 'partly'))").run(mailbox); look(); };
   inside.on('outgoing', look).on('allowed', allowed).on('mailbox', fresh);
   const tidying = setInterval(() => { noticed(deps); tidy(deps); }, 5 * MINUTE), stopLooking = startLooking(deps);
   look();
@@ -88,7 +93,7 @@ async function frozen(deps: Deps, row: OutgoingRow): Promise<FrozenMail | null> 
 }
 
 const WAITS: OutgoingRow['state'][] = ['held', 'scheduled', 'queued'];
-async function dispatch(deps: Deps, row: OutgoingRow, signal: AbortSignal, pause: (ms: number) => Promise<void>): Promise<void> {
+async function dispatch(deps: Deps, row: OutgoingRow, signal: AbortSignal, pause: (ms: number) => Promise<void>, rests: Rests): Promise<void> {
   const { store, auth, access } = deps, { db, now } = store;
   const wait = (ms: number, text: string, fix: string) => { if (db.prepare("UPDATE outgoing SET state = 'queued', next_at = ?, waits_since = ?, text = ?, fix = ? WHERE id = ? AND closed_at IS NULL AND state IN ('held', 'scheduled', 'queued')").run(now() + ms, now(), text, fix, row.id).changes) tellOutgoing(deps, row.id); };
   // Read first, so that nothing takes time between the yes of Deft, the look at the rights and the mail.
@@ -107,7 +112,8 @@ async function dispatch(deps: Deps, row: OutgoingRow, signal: AbortSignal, pause
   // Removed while Deft was asked, with all that was in it.
   if (!store.mailbox(row.mailbox)) return;
   if (!person || !access.may({ is: 'person', person, session: '' }, 'reply', { mailbox: row.mailbox })) return refuse(deps, row.id, 'You may not send from this mailbox any more.', 'Ask the person who manages it.', WAITS);
-  if (!store.mailbox(row.mailbox)!.sendAs.some((one) => one.email.toLowerCase() === row.sender.toLowerCase())) return refuse(deps, row.id, `You can not send as ${row.sender} from this mailbox any more.`, 'Choose another address to send from.', WAITS);
+  const { sendAs, cannotSend } = store.mailbox(row.mailbox)!;
+  if (!sendAs.some((one) => one.email.toLowerCase() === row.sender.toLowerCase())) return refuse(deps, row.id, `You can not send as ${row.sender} from this mailbox any more.`, 'Choose another address to send from.', WAITS);
   if (now() - row.goes_at > PATIENCE) {
     if (row.state === 'queued') return refuse(deps, row.id, row.text ?? 'It could not be sent for a whole day.', 'Try again, or send it from another mailbox.', ['queued']);
     // Nobody was here to send it when it was time. So long after that the person looks at it first.
@@ -115,6 +121,8 @@ async function dispatch(deps: Deps, row: OutgoingRow, signal: AbortSignal, pause
     return tellOutgoing(deps, row.id);
   }
 
+  // The server that sends refuses us. A press of a person tries it once more, the clock does not.
+  if (cannotSend && row.state !== 'held') return refuse(deps, row.id, cannotSend.text, cannotSend.fix, WAITS);
   let provider: MailProvider;
   if (!mail) return refuse(deps, row.id, 'The finished mail is not here any more.', 'Look at it, then send it again.', WAITS);
   try { provider = deps.providers.of(row.mailbox); }
@@ -135,7 +143,7 @@ async function dispatch(deps: Deps, row: OutgoingRow, signal: AbortSignal, pause
   }
   // What was answered is only known here. When the disk has no room for it, it is written as soon as there is some.
   for (;;) {
-    try { write(deps, row.id, provider, result, { size: mail.wire.length, waitMs, heard }); return; }
+    try { write(deps, row.id, provider, result, { size: mail.wire.length, waitMs, heard }, rests); return; }
     catch (error) {
       if (outgoingRow(deps, row.id)?.state !== 'sending') throw error;
       deps.log(`send: an answer could not be written down: ${(error as { code?: string }).code ?? (error as Error).name}`);
@@ -146,16 +154,20 @@ async function dispatch(deps: Deps, row: OutgoingRow, signal: AbortSignal, pause
 }
 
 /** Writes down what the provider said, all of it at once. */
-function write(deps: Deps, id: string, provider: MailProvider, result: SendResult, { size, waitMs, heard }: { size: number; waitMs: number; heard: boolean }): void {
-  const { db, now } = deps.store, { tries, mailbox } = outgoingRow(deps, id)!;
+function write(deps: Deps, id: string, provider: MailProvider, result: SendResult, { size, waitMs, heard }: { size: number; waitMs: number; heard: boolean }, rests: Rests): void {
+  const { db, now } = deps.store, { tries, mailbox } = outgoingRow(deps, id)!, { largest, largestAt, cannotSend } = deps.store.mailbox(mailbox)!;
+  const learn = (what: { largest?: number | null; largestAt?: number; cannotSend?: { text: string; fix: string } | null }) => { deps.store.changeMailbox(mailbox, what); deps.events.say({ is: 'mailbox', mailbox: deps.store.mailboxFor(deps.store.mailbox(mailbox)!.person, mailbox)! }, { mailbox }); };
+  if (result.is === 'answered' && heard && cannotSend) learn({ cannotSend: null });
   if (result.is === 'nothing-went') {
-    // A plain no to a small mail can have another reason, and then it would stand in the way of all that is larger.
-    if (result.code === 'too-big' && (result.certain || size > LARGE)) db.prepare('INSERT INTO too_big (mailbox, bytes, at) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET bytes = CASE WHEN at > excluded.at - 86400000 THEN min(bytes, excluded.bytes) ELSE excluded.bytes END, at = excluded.at').run(mailbox, size, now());
+    // A plain no to a small mail can have another reason, and then it would stand in the way of all that is larger. What was learned like this counts for a day.
+    if (result.code === 'too-big' && (result.certain || size > LARGE) && (largest === null || size <= largest)) learn({ largest: size - 1, largestAt: now() });
+    // When this was thrown, reading does not work either, and the sync says so.
+    if (result.code === 'signed-out' && heard) learn({ cannotSend: { text: result.text, fix: result.fix } });
     if (!result.later) return refuse(deps, id, result.text, result.fix, ['sending']);
     const next = now() + Math.max(waitMs, Math.min(10 * MINUTE, 5 * SECOND * 2 ** Math.min(tries, 10)));
     db.prepare("UPDATE outgoing SET state = 'queued', next_at = ?, waits_since = ?, text = ?, fix = ? WHERE id = ? AND state = 'sending'").run(next, now(), result.text, result.fix, id);
-    // Who is asked to wait does not knock with the next mail at once.
-    if (result.code === 'slow-down') db.prepare(`UPDATE outgoing SET next_at = @next, waits_since = @now WHERE mailbox = @mailbox AND closed_at IS NULL AND state IN ('held', 'scheduled', 'queued') AND ${WHEN} < @next`).run({ next, mailbox, now: now() });
+    // Who is asked to wait does not knock with another mail either, also with one that is only pressed now.
+    if (result.code === 'slow-down') rests.set(mailbox, { asked: now(), until: next });
     return tellOutgoing(deps, id);
   }
   // Somebody the provider said nothing about is not known either.
@@ -166,7 +178,7 @@ function write(deps: Deps, id: string, provider: MailProvider, result: SendResul
   db.transaction(() => {
     note();
     // A larger one was taken, so the no of before had another reason, or is over.
-    if (said.has('accepted')) db.prepare('DELETE FROM too_big WHERE mailbox = ? AND bytes <= ?').run(mailbox, size);
+    if (said.has('accepted') && largestAt !== null && largest !== null && size > largest) learn({ largest: null });
     // Of somebody who was left out of the answer nobody can say anything, also when the mail lies in Sent.
     if (!heard || people.some((one) => !answers.has(one.email))) db.prepare('INSERT OR IGNORE INTO unheard VALUES (?)').run(id);
     // A provider that files by itself says where. When it does not, it is looked for (`file`).
@@ -205,7 +217,7 @@ function unsure(deps: Deps, id: string, text: string): void {
 /** So long after this try the next one comes: some seconds, then hours, and once a day for as long as it takes. */
 const nextCopy = (tries: number): number => (tries + 1 < COPIES ? Math.min(2 * HOUR, 5 * SECOND * 4 ** tries) : Math.min(DAY, 2 * HOUR * 2 ** Math.min(tries + 1 - COPIES, 10)));
 /** Puts the copy into Sent, where the provider does not do it. Where it does, the copy is looked for: nothing is called filed that nobody saw. A copy that is missing never means that the mail did not go. */
-async function file(deps: Deps, row: OutgoingRow): Promise<void> {
+async function file(deps: Deps, row: OutgoingRow, rests: Rests): Promise<void> {
   const { db, now } = deps.store, done = db.prepare("UPDATE outgoing SET copy = ?, copy_ref = coalesce(?, copy_ref), tries = tries + 1, next_at = ?, waits_since = ? WHERE id = ? AND copy <> 'filed'");
   try {
     await deps.auth.check(deps.store.mailbox(row.mailbox)!.person, 'work');
@@ -219,8 +231,9 @@ async function file(deps: Deps, row: OutgoingRow): Promise<void> {
     deps.inside.emit('check', row.mailbox);
   } catch (error) {
     if (deps.stopping.aborted) return;
-    // Deft must say yes first. That is no try.
-    if (error instanceof Refusal && now() - (row.settled_at ?? 0) < DAY) { db.prepare('UPDATE outgoing SET next_at = ?, waits_since = ? WHERE id = ?').run(now() + 5 * MINUTE, now(), row.id); return; }
+    if (error instanceof SlowDown) rests.set(row.mailbox, { asked: now(), until: now() + error.waitMs });
+    // Deft must say yes first, or the person must sign in to the mailbox again. That is no try.
+    if ((error instanceof Refusal || error instanceof SignedOut || error instanceof SlowDown) && now() - (row.settled_at ?? 0) < DAY) { db.prepare('UPDATE outgoing SET next_at = ?, waits_since = ? WHERE id = ?').run(now() + 5 * MINUTE, now(), row.id); return; }
     done.run(row.tries + 1 >= COPIES ? 'failed' : 'waiting', null, now() + nextCopy(row.tries), now(), row.id);
   }
   tellOutgoing(deps, row.id);

@@ -5,9 +5,9 @@ import type { ReadMail as KeptMail } from '../store/mailbox.ts';
 import { readMail, unreadable, type ReadMail, type ReadOptions } from './read.ts';
 
 /** Goes up when reading or cleaning gets better. A message that was kept with a lower number is read again from its bytes when somebody opens it. */
-export const FORM = 3;
+export const FORM = 4;
 /** What is kept for the page under the name `view`. `list` and `automatic` help to sort: a mail to many people, a mail a machine wrote by itself. */
-export type View = Pick<Message, 'html' | 'quoted' | 'text' | 'invite' | 'pictures' | 'unsubscribe' | 'warning'> & { form: number; list: boolean; automatic: boolean; operation: string | null; draft: string | null; cut: boolean };
+export type View = Pick<Message, 'html' | 'quoted' | 'text' | 'invite' | 'pictures' | 'unsubscribe' | 'warning'> & { form: number; list: boolean; automatic: boolean; operation: string | null; draft: string | null; cut: boolean; /** Why it could not be read, in words for a person. */ unread: string | null };
 
 /** Small mails keep their bytes here, so that answering, saving and pictures work at once. The bytes of larger ones come from the provider when they are asked for. */
 const KEEP_RAW = 128 * 1024;
@@ -24,7 +24,7 @@ export function keptOf(read: ReadMail, remote: Pick<RemoteMessage, 'raw'>): Kept
   const { from, to, cc, bcc, replyTo, subject, snippet, files, text } = read;
   const view: View = {
     form: FORM, html: read.html, quoted: read.quoted, text, invite: read.invite, pictures: read.pictures, unsubscribe: read.unsubscribe, warning: read.warning,
-    list: read.list, automatic: read.automatic, operation: read.operation, draft: read.draft, cut: read.cut,
+    list: read.list, automatic: read.automatic, operation: read.operation, draft: read.draft, cut: read.cut, unread: read.unread,
   };
   return { from, to, cc, bcc, replyTo, subject, snippet, files, text, parts: { view, outside: read.outside, ...(remote.raw && remote.raw.length <= KEEP_RAW ? { raw: remote.raw } : {}) } };
 }

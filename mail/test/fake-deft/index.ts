@@ -18,7 +18,8 @@ export const PEOPLE: DeftUser[] = [
   { id: 'u_priya', workspace: 'w_harbour', name: 'Priya Nair', email: 'priya@harbour.example', role: 'owner', active: true },
 ];
 export const WORKSPACES: Record<string, string> = { w_studio: 'Studio', w_harbour: 'Harbour' };
-const PROJECTS = [{ id: 'pr_site', workspace: 'w_studio', name: 'Website', prefix: 'WEB' }, { id: 'pr_print', workspace: 'w_studio', name: 'Print room', prefix: 'PRT' }, { id: 'pr_dock', workspace: 'w_harbour', name: 'Dock', prefix: 'DCK' }];
+/** `guests`: a guest belongs to a project through a room they share. */
+export const PROJECTS: { id: string; workspace: string; name: string; prefix: string; guests?: string[] }[] = [{ id: 'pr_site', workspace: 'w_studio', name: 'Website', prefix: 'WEB', guests: ['u_gil'] }, { id: 'pr_print', workspace: 'w_studio', name: 'Print room', prefix: 'PRT' }, { id: 'pr_dock', workspace: 'w_harbour', name: 'Dock', prefix: 'DCK' }];
 const READ = ['read:workspace', 'read:wiki', 'read:tasks', 'read:messages', 'read:calendar', 'read:modules'];
 const KNOWN = new Set([...READ, 'write:tasks', 'write:messages', 'write:wiki', 'write:calendar', 'write:modules', 'write:workspace', 'approve:actions', 'read:apps', 'invoke:apps', 'read:app-runs', 'offline_access']);
 
@@ -54,9 +55,15 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
   const grants: Grant[] = [], tasks: Record<string, unknown>[] = [], pages: Page[] = [], documents: Record<string, unknown>[] = [], events: Record<string, unknown>[] = [], receipts = new Map<string, unknown>();
   /** People who have a drive of their own. As in Deft it is made with their first document, and before that there is none to put a file in. */
   const drives = new Set(['u_jonas', 'u_hanne']);
+  /** More projects than Deft lists at once, the ones changed last first. */
+  const projects = PROJECTS.map((one) => ({ ...one }));
+  /** Who shares a room with a guest. A guest sees nobody else. */
+  const met: { guest: string; with: string }[] = [];
+  /** How Deft calls the own drive of somebody, when it is not as usual. */
+  const drivesAre = new Map<string, { kind: string; role: string }>();
   /** Somebody lets a colleague into their own drive. The list of drives does not say whose a drive is. */
   const shared: { of: string; to: string; role: 'full' | 'edit' | 'view' }[] = [];
-  const drivesOf = (user: DeftUser) => [...(drives.has(user.id) ? [{ id: `dr_${user.id}`, name: 'My drive', kind: 'personal', role: 'full' }] : []), ...shared.filter((one) => one.to === user.id).map((one) => ({ id: `dr_${one.of}`, name: 'My drive', kind: 'personal', role: one.role }))];
+  const drivesOf = (user: DeftUser) => [...(drives.has(user.id) ? [{ id: `dr_${user.id}`, name: 'My drive', kind: 'personal', role: 'full', ...drivesAre.get(user.id) }] : []), ...shared.filter((one) => one.to === user.id).map((one) => ({ id: `dr_${one.of}`, name: 'My drive', kind: 'personal', role: one.role }))];
   const tickets = new Map<string, Ticket>(), files: DriveFile[] = [];
   /** Every call that reached it, with the person. */
   const calls: { what: string; user: string | null; args?: Record<string, unknown> }[] = [];
@@ -68,12 +75,20 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
     loseToolAnswer: false as boolean | string,
     /** The next call of this tool never arrives: the line is cut and nothing was done. */
     loseToolCall: null as string | null,
+    /** The next call of this tool, or the next few, is answered at the door with this status. `done`: the work was done before. */
+    door: null as { tool: string; status: 401 | 403 | 500 | 502; done?: boolean; times?: number } | null,
+    /** The next call of this tool does its work and then breaks: the route says so with 200, and the tool itself says nothing. */
+    throwsAfter: null as string | null,
+    /** The line of the next call of this tool is cut at once, and Deft goes on with it until `finish`. Until then the same key is told to wait. */
+    stillAtWork: null as string | null,
     /** Everything is answered with 429 or 503. */
     status: null as 429 | 503 | null,
     /** The 429 comes from something before Deft, and is no JSON. */
     plainWords: false,
     /** Deft knows itself under another address than the one it is asked at: every token is for somebody else. */
     otherAddress: false,
+    /** The search of Deft fails for tasks, and its answer looks as if there were none. */
+    searchLosesTasks: false,
     /** Every tool says that something went wrong. That is no word about anybody. */
     brokenTools: false,
     /** Each answer takes this long. */
@@ -207,40 +222,51 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
   type Args = Record<string, unknown>;
   const said = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
   const inWorkspace = (user: DeftUser) => people.filter((one) => one.workspace === user.workspace && one.active);
+  /** A guest sees only the people who share a room with them. */
+  const seenBy = (user: DeftUser) => inWorkspace(user).filter((one) => user.role !== 'guest' || one.id === user.id || met.some((it) => it.guest === user.id && it.with === one.id));
+  const projectsOf = (user: DeftUser) => projects.filter((one) => one.workspace === user.workspace && (user.role !== 'guest' || one.guests?.includes(user.id)));
   /** A guest sees no email address but their own. */
   const shown = (user: DeftUser, one: DeftUser) => ({ id: one.id, name: one.name, email: user.role === 'guest' && one.id !== user.id ? null : one.email, role: one.role, is_agent: one.agent ?? false });
+  /** What Deft is still at work on, although nobody listens any more. */
+  let unfinished: { place: string; work: () => void } | null = null;
+  const CUT = text('');
   const once = (tool: string, grant: Grant, args: Args, work: () => ReturnType<typeof text>) => {
     const key = said(args.idempotency_key);
     if (!key) return work();
     const place = JSON.stringify([grant.user.id, grant.client, tool, key.slice(0, 160)]);
+    if (unfinished?.place === place) return text('in_progress: Request still running. Retry with the same arguments.', true);
+    if (behaviour.stillAtWork === tool) { behaviour.stillAtWork = null; unfinished = { place, work: () => { const result = work(); if (!result.isError) receipts.set(place, result); } }; return CUT; }
     if (!receipts.has(place)) { const result = work(); if (!result.isError) receipts.set(place, result); return result; }
     // A guest is told only that it is done.
     return grant.user.role === 'guest' ? text({ status: 'already_completed', replayed: true, message: 'This request was already completed. Read the current state with the matching read tool.' }) : receipts.get(place) as ReturnType<typeof text>;
   };
   const mayRead = (user: DeftUser, one: Page) => one.workspace === user.workspace && !one.is_deleted && (one.scope === 'user' ? one.user === user.id : user.role !== 'guest');
-  const taskOf = (user: DeftUser, id: unknown) => tasks.find((one) => one.id === id && one.org_id === user.workspace && !one.is_deleted);
+  /** A task that names people is seen by them alone. A guest sees the tasks of their projects, and those they made or have. */
+  const seesTask = (user: DeftUser, one: Record<string, unknown>) => one.org_id === user.workspace && !one.is_deleted && (one.assignee_id === user.id || one.created_by === user.id || (!one.only && projectsOf(user).some((project) => project.id === one.project_id)));
+  const taskOf = (user: DeftUser, id: unknown) => tasks.find((one) => one.id === id && seesTask(user, one));
   const eventsOf = (user: DeftUser) => events.filter((one) => one.org_id === user.workspace && one.user_id === user.id && !one.is_deleted);
   const tools: Record<string, { scope: string; run(args: Args, grant: Grant): ReturnType<typeof text> }> = {
     platform_context: { scope: 'read:workspace', run: (_, { user }) => text({
       generated_at: new Date(now()).toISOString(), org: { id: user.workspace, name: WORKSPACES[user.workspace] }, user: { id: user.id, name: user.name, email: user.email, role: user.role },
-      teammates: inWorkspace(user).map((one) => shown(user, one)), active_projects: PROJECTS.filter((one) => one.workspace === user.workspace).map(({ id, name, prefix }) => ({ id, name, prefix })), teams: [], relevant_wiki_snippets: [], mcp_principal: 'human',
+      teammates: seenBy(user).map((one) => shown(user, one)), active_projects: projectsOf(user).slice(0, 25).map(({ id, name, prefix }) => ({ id, name, prefix })), teams: [], relevant_wiki_snippets: [], mcp_principal: 'human',
     }) },
-    project_list: { scope: 'read:workspace', run: (args, { user }) => text(PROJECTS.filter((one) => one.workspace === user.workspace && one.name.toLowerCase().includes((said(args.query) ?? '').toLowerCase()))
+    project_list: { scope: 'read:workspace', run: (args, { user }) => text(projectsOf(user).filter((one) => [one.name, one.prefix].some((name) => name.toLowerCase().includes((said(args.query) ?? '').toLowerCase()))).slice(0, Math.min(Math.max(1, Number(args.limit ?? 50)), 100))
       .map(({ id, name, prefix }) => ({ id, name, prefix, lead_id: null, lead_name: null, is_archived: false, created_at: '2026-01-05T09:00:00.000Z', updated_at: '2026-01-05T09:00:00.000Z', open_tasks: tasks.filter((task) => task.project_id === id).length }))) },
-    member_list: { scope: 'read:workspace', run: (args, { user }) => text(inWorkspace(user).filter((one) => args.include_agents !== false || !one.agent)
+    member_list: { scope: 'read:workspace', run: (args, { user }) => text(seenBy(user).filter((one) => args.include_agents !== false || !one.agent)
       .filter((one) => `${one.name}\n${user.role === 'guest' ? '' : one.email}`.toLowerCase().includes((said(args.query) ?? '').toLowerCase())).sort((a, b) => a.name.localeCompare(b.name)).slice(0, Math.min(Math.max(1, Number(args.limit ?? 100)), 200)).map((one) => ({ ...shown(user, one), is_active: true }))) },
     member_get: { scope: 'read:workspace', run: (args, { user }) => {
       if (!said(args.user_id) && !said(args.email)) return text('member_get requires user_id or email', true);
-      // A guest finds only the people who share a space with them. Here that is nobody.
-      const one = inWorkspace(user).find((person) => (said(args.user_id) ? person.id === args.user_id : person.email === args.email) && (user.role !== 'guest' || person.id === user.id));
+      // A guest finds nobody by an address.
+      const one = seenBy(user).find((person) => (said(args.user_id) ? person.id === args.user_id : user.role !== 'guest' && person.email === args.email));
       return one ? text({ ...shown(user, one), is_active: true }) : text('member_get: member not found', true);
     } },
     task_create: { scope: 'write:tasks', run: (args, grant) => once('task_create', grant, args, () => {
-      const title = said(args.title), project = PROJECTS.find((one) => one.workspace === grant.user.workspace && (args.project_id ? one.id === args.project_id : true));
+      const title = said(args.title), project = projects.find((one) => one.workspace === grant.user.workspace && (args.project_id ? one.id === args.project_id : true));
       if (!title) return text('task_create requires title', true);
       // Without a project Deft takes the one that was changed last.
       if (!project) return text(args.project_id ? 'task_create: project not found' : 'task_create: no project available', true);
-      const assignee = said(args.assignee_id) ? inWorkspace(grant.user).find((one) => one.id === args.assignee_id) : undefined;
+      if (!projectsOf(grant.user).includes(project)) return text({ error: 'task_create: Guests can add tasks only in a project shared with one of their rooms. Ask a member of the workspace to add this one.', code: 'FORBIDDEN' }, true);
+      const assignee = said(args.assignee_id) ? seenBy(grant.user).find((one) => one.id === args.assignee_id) : undefined;
       if (said(args.assignee_id) && !assignee) return text('task_create assignee: member not found', true);
       const number = tasks.filter((task) => task.project_id === project.id).length + 1, id = randomUUID();
       const task = { id, task_id: id, org_id: grant.user.workspace, created_by: grant.user.id, is_deleted: false, project_id: project.id, number, identifier: `${project.prefix}-${number}`, title, description: said(args.description) && kept(said(args.description)!), status: 'backlog', priority: said(args.priority) ?? 'p2', assignee_id: assignee?.id ?? null,
@@ -250,9 +276,12 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
       return text(task);
     }) },
     task_get: { scope: 'read:tasks', run: (args, { user }) => { const task = taskOf(user, args.task_id); return task ? text({ task: { ...task, description: task.description ? plain(String(task.description)) : null, created_at: raw(task.created_at), due_date: raw(task.due_date) }, recent_comments: [], recent_activity: [] }) : text('task_get: task not found', true); } },
-    // The newest first, without the text and without who made it.
-    task_query: { scope: 'read:tasks', run: (args, { user }) => text(tasks.filter((one) => one.org_id === user.workspace && !one.is_deleted && (!args.project_id || one.project_id === args.project_id)).reverse().slice(0, Math.min(Math.max(1, Number(args.limit ?? 20)), 100))
-      .map(({ id, task_key, title, status, priority, assignee_id, assignee_name, due_date, project_id, project_name, created_at }) => ({ id, task_key, title, status, priority, assignee_id, assignee_name, start_date: null, due_date, estimation: null, project_id, project_name, updated_at: created_at, allowed_next_statuses: [], labels: [] }))) },
+    // Without the text and without who made it. Those changed last first, or those with the highest number.
+    task_query: { scope: 'read:tasks', run: (args, { user }) => {
+      const field = (args.sort as { field?: string } | undefined)?.field === 'number' ? 'number' : 'updated_at', down = (args.sort as { direction?: string } | undefined)?.direction === 'asc' ? 1 : -1;
+      return text(tasks.filter((one) => seesTask(user, one) && (!args.project_id || one.project_id === args.project_id)).map((one) => ({ ...one, updated_at: one.updated_at ?? one.created_at }) as Record<string, any>).sort((a, b) => (a[field] < b[field] ? -down : a[field] > b[field] ? down : 0)).slice(0, Math.min(Math.max(1, Number(args.limit ?? 20)), 100))
+        .map(({ id, task_key, title, status, priority, assignee_id, assignee_name, due_date, project_id, project_name, updated_at }) => ({ id, task_key, title, status, priority, assignee_id, assignee_name, start_date: null, due_date, estimation: null, project_id, project_name, updated_at, allowed_next_statuses: [], labels: [] })));
+    } },
     fetch: { scope: 'read:workspace', run: (args, { user }) => {
       const [, kind, id] = /^(\w+):(.+)$/.exec(String(args.id ?? '')) ?? [];
       if (kind === 'wiki') { const one = pages.find((page) => page.slug === id && mayRead(user, page)); return one ? text({ id: one.id, slug: one.slug, title: one.title, summary: one.content.slice(0, 240), content: one.content, type: 'fact', updated_at: new Date(now()).toISOString() }) : text('fetch: wiki page not found', true); }
@@ -260,10 +289,12 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
       if (kind === 'task') { const one = taskOf(user, id); return one ? text(one) : text('fetch: task not found', true); }
       return text(`fetch: unsupported id type ${kind}`, true);
     } },
-    // Only events are found here: nothing else is looked for this way.
+    // Events by the signs in them, tasks by whole words. When the part for tasks fails, Deft leaves them out and does not say so. Events come first, because only they have a time here.
     search: { scope: 'read:workspace', run: (args, { user }) => {
       const query = (said(args.query) ?? '').toLowerCase();
-      return query ? text(eventsOf(user).filter((one) => `${one.title} ${one.body ?? ''}`.toLowerCase().includes(query)).slice(0, 20).map((one) => ({ id: `event:${one.id}`, type: 'event', title: one.title, snippet: one.body ?? 'native calendar event', url: `/calendar?event=${one.id}`, updated_at: one.timestamp }))) : text('search requires query', true);
+      const words = (one: unknown) => String(one ?? '').toLowerCase().split(/[^\p{L}\p{N}]+/u), found = behaviour.searchLosesTasks ? [] : tasks.filter((one) => seesTask(user, one) && words(`${String(one.title)} ${plain(String(one.description ?? '')).replace(/https?:\S+/g, '')}`).includes(query));
+      const more = found.slice(0, 20).map((one) => ({ id: `task:${String(one.id)}`, type: 'task', title: one.title, snippet: '', url: `/tasks?task=${String(one.id)}`, score: 0.1, updated_at: null }));
+      return query ? text([...eventsOf(user).filter((one) => `${one.title} ${one.body ?? ''}`.toLowerCase().includes(query)).slice(0, 20).map((one) => ({ id: `event:${one.id}`, type: 'event', title: one.title, snippet: one.body ?? 'native calendar event', url: `/calendar?event=${one.id}`, updated_at: one.timestamp })), ...more].slice(0, Math.min(Math.max(1, Number(args.limit ?? 10)), 20))) : text('search requires query', true);
     } },
     // As in Deft: a page with the same address, or else the same title, is overwritten.
     wiki_upsert: { scope: 'write:wiki', run: (args, grant) => once('wiki_upsert', grant, args, () => {
@@ -338,7 +369,13 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
     if (!tool) return c.json(text(`Unknown tool: ${name}`, true));
     if (!grant.scopes.includes(tool.scope)) return refuse(c, 403, 'insufficient_scope', `Missing MCP scope: ${tool.scope}`);
     if (behaviour.brokenTools) return c.json(text('Something went wrong', true));
+    const door = behaviour.door?.tool === name ? behaviour.door : null;
+    if (door && (door.times = (door.times ?? 1) - 1) < 1) behaviour.door = null;
+    if (door && !door.done) return c.json({ error: { code: 'refused', message: 'Not now' } }, door.status);
     const result = tool.run(args, grant);
+    if (result === CUT) return cut(c);
+    if (door) return c.json({ error: { code: 'broken', message: 'Something went wrong' } }, door.status);
+    if (behaviour.throwsAfter === name) { behaviour.throwsAfter = null; return c.json(text(`Tool "${String(name)}" threw: Something went wrong`, true)); }
     if (behaviour.loseToolAnswer === true || behaviour.loseToolAnswer === name) { behaviour.loseToolAnswer = false; return cut(c); }
     return c.json(result);
   });
@@ -370,7 +407,9 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
   };
   const must = (id: string) => { const one = people.find((person) => person.id === id); if (!one) throw new Error(`no such person: ${id}`); return one; };
   return {
-    url, people, calls, behaviour, tasks, pages, documents, events, files, grants, shared,
+    url, people, calls, behaviour, tasks, pages, documents, events, files, grants, shared, projects, met, drivesAre,
+    /** Deft comes to the end of what it was still at work on. */
+    finish() { const { work } = unfinished!; unfinished = null; work(); },
     agree,
     /** The owner takes a person out of the workspace. As in Deft, their grants and tokens end in the same step. */
     remove(id: string) { must(id).active = false; end(id); },

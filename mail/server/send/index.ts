@@ -10,7 +10,12 @@ import { outgoing, outgoingTables, send, settle, takeBack } from './outgoing.ts'
 export { askToSend } from './drafts.ts';
 export { onTheirWay } from './outgoing.ts';
 
-export const migrations: Migration[] = [copyTables + outgoingTables + answerTables, copyWrites];
+export const migrations: Migration[] = [copyTables + outgoingTables + answerTables, `
+-- The largest mail a mailbox takes stands with the mailbox. What stood in an invitation before it was answered stands in the mail itself.
+DROP TABLE too_big;
+ALTER TABLE invite_answers DROP COLUMN before;`,
+// This step and the one before once had the same number. A file that had this one first gets the other one here.
+(db) => db.exec(db.prepare("SELECT 1 FROM pragma_table_info('draft_copies') WHERE name = 'wrote'").get() ? migrations[1] as string : copyWrites)];
 export function start(deps: Deps): () => Promise<void> {
   const ends = [dispatch.start(deps), startCopies(deps)];
   return async () => { await Promise.all(ends.map((end) => end())); };

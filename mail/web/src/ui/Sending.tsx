@@ -1,24 +1,22 @@
 /** What a message of ours is doing on its way out, in words, with the one thing a person can do about it. */
 import { useRef } from 'react';
 import { AlertCircle, Check, CircleHelp, Clock, X } from 'lucide-react';
-import type { Outgoing, SendState } from '../../../shared/types.ts';
+import type { Outgoing } from '../../../shared/types.ts';
 import { mail, set, toast } from '../lib/store.ts';
 import { whenIn } from '../lib/time.ts';
+import { STATE } from '../lib/sending.ts';
 import { many } from '../lib/text.ts';
 import { backWith, changeTime, openDraft, sayOut, takeBack } from '../write/index.tsx';
 
-export const STATE: Record<SendState, { row: string; wrong?: boolean }> = {
-  held: { row: 'Goes out in a moment' }, scheduled: { row: 'Goes out later' }, queued: { row: 'Waits to go out' }, sending: { row: 'Sending' }, accepted: { row: 'Sent' },
-  partly: { row: 'Not sent to everyone', wrong: true }, refused: { row: 'Not sent', wrong: true }, unsure: { row: 'Nobody can say whether this was sent', wrong: true }, 'on-hold': { row: 'Not sent, it waits for you', wrong: true },
-};
 type Say = 'it-went' | 'send-again' | 'back-to-draft' | 'release';
 async function settle(out: Outgoing, say: Say) {
   const done = await mail.later({ name: 'settle', at: { id: out.id }, in: { key: crypto.randomUUID(), say } }, out.thread);
   if (!done) return;
   if ('draft' in done) { const { draft, writer } = done; mail.outgoing.delete(out.id); if (draft) mail.drafts.told(draft); mail.changed(); if (writer) toast(backWith(writer), { ms: 6000 }); if (draft) openDraft(mail.drafts.list().find((one) => one.draft?.id === draft.id)!.id); return; }
-  // What the person settled is on its way no more. A new try has an id of its own.
-  if (say === 'it-went' || done.outgoing.id !== out.id) mail.outgoing.delete(out.id);
-  if (say !== 'it-went') { mail.outgoing.set(done.outgoing.id, done.outgoing); sayOut(done.outgoing); }
+  // What the person settled asks nothing any more. A new try has an id of its own.
+  if (done.outgoing.id !== out.id) mail.outgoing.set(out.id, { ...out, closed: true });
+  mail.outgoing.set(done.outgoing.id, done.outgoing);
+  if (say !== 'it-went') sayOut(done.outgoing);
   mail.changed();
 }
 
@@ -33,7 +31,9 @@ function People({ out }: { out: Outgoing }) {
  * Each state with the words and the buttons the contract allows. What may have gone is never offered to be sent again here: the person says that it went, or takes it back as a draft that warns.
  */
 export function Sending({ out }: { out: Outgoing }) {
-  const later = useRef<HTMLButtonElement>(null), mine = out.kind === 'mail';
+  const later = useRef<HTMLButtonElement>(null), mine = out.kind === 'mail', missed = out.people.filter((one) => one.is === 'refused').length;
+  // The person has said the last word on it. Who did not get it can still be seen, and nothing is asked.
+  if (out.closed) return out.state === 'partly' && missed > 0 ? <p className="delivery"><AlertCircle size={13} aria-hidden="true" />{many(missed, 'person', 'people')} did not get it: {out.people.filter((one) => one.is === 'refused').map((one) => one.email).join(', ')}.</p> : null;
   if (out.state === 'accepted') return out.copy === 'failed' ? <p className="delivery"><AlertCircle size={13} aria-hidden="true" />Sent. The copy for your Sent folder could not be saved.</p> : null;
   const button = (name: string, run: () => void, look = 'secondary') => <button key={name} type="button" className={`btn ${look} small`} onClick={run}>{name}</button>;
   if (['held', 'scheduled', 'queued', 'sending'].includes(out.state)) return <p className="delivery" role="status">{out.state === 'sending' ? <span className="ring" aria-hidden="true" /> : <Clock size={13} aria-hidden="true" />}{out.state === 'scheduled' ? `Goes out ${whenIn(out.goesAt)}` : STATE[out.state].row}

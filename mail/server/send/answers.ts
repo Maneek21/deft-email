@@ -1,12 +1,12 @@
 /** Mail that a person sends with one press and never writes: the answer to an invitation, and the mail that leaves a list. It goes the same way as every other mail, with the same time to take it back. */
-import type { Invite, Outgoing } from '../../shared/types.ts';
+import type { Outgoing } from '../../shared/types.ts';
 import type { Who } from '../auth/access.ts';
-import { buildMailApart, inviteAnswer, mailInviteApart, mailWayOutApart, messageIdFor, plainDraft, pressOut, rawOf, readOptionsFor, type Answer as Said, type MailToBuild, type View } from '../content/index.ts';
+import { buildMailApart, inviteAnswer, mailInviteApart, mailWayOutApart, messageIdFor, plainDraft, pressOut, rawOf, readOptionsFor, type Answer as Said, type MailToBuild } from '../content/index.ts';
 import { notFound, Refusal, stillMay, type Answer, type Deps } from '../http.ts';
 import { newId } from '../store/cipher.ts';
 import type { StoredMessage } from '../store/mailbox.ts';
 import { mailboxOf } from '../store/names.ts';
-import { outgoingOf } from '../store/outgoing.ts';
+import { NOT_GONE, outgoingOf } from '../store/outgoing.ts';
 import { tellPages, together } from '../sync/changes.ts';
 import { whole } from '../sync/file.ts';
 import { sort } from '../threads/sort.ts';
@@ -14,16 +14,14 @@ import { begin, inWords, pressedBefore, sameMail, tellOutgoing, undoMs, type Out
 import { answersAs } from './people.ts';
 
 export const answerTables = `
--- What the person answered to an invitation, and what stood in it before.
+-- What the person answered to an invitation.
 CREATE TABLE invite_answers (outgoing TEXT PRIMARY KEY REFERENCES outgoing ON DELETE CASCADE, answer TEXT NOT NULL CHECK (answer IN ('yes', 'maybe', 'no')), before TEXT) WITHOUT ROWID, STRICT;
 -- Lists that were left by one press. It is done once for each message.
 CREATE TABLE left_lists (message TEXT PRIMARY KEY, mailbox TEXT NOT NULL REFERENCES mailboxes ON DELETE CASCADE, at INTEGER NOT NULL) WITHOUT ROWID, STRICT;`;
 
 /** Tests give their own. */
 export const doors = { pressOut };
-/** Taken back, a clear no, or the person said that it did not go: then it may be pressed again. */
-const NOT_GONE = "(state = 'refused' OR (closed_at IS NOT NULL AND state IN ('held', 'scheduled', 'queued', 'on-hold', 'unsure')))";
-/** The mail that went for this message before, or is about to. */
+/** The mail that went for this message before, or is about to. Otherwise it may be pressed again. */
 const before = ({ store }: Pick<Deps, 'store'>, message: string, kind: Outgoing['kind']) =>
   store.db.prepare(`SELECT * FROM outgoing WHERE answers = ? AND kind = ? AND NOT ${NOT_GONE} ORDER BY made_at DESC, rowid DESC LIMIT 1`).get(message, kind) as OutgoingRow | undefined;
 
@@ -40,7 +38,7 @@ async function mailFor(deps: Deps, who: Who, it: { key: string; kind: 'invite-an
     return await begin(deps, {
       // It is no part of the thread of the message: it goes to the organiser or to a machine, and its copy in Sent stands alone.
       id, person: who.person.id, mailbox: mailboxOf(it.message.id), key: it.key, kind: it.kind, draft: draftId, revision: 1, thread: null, answers: it.message.id, subject: it.draft.subject,
-      messageId: built.messageId, sender: email, bytes: built.copy, wireAt: built.copy.length - built.wire.length, people: built.people,
+      messageId: built.messageId, sender: email, bytes: built.copy, wireAt: built.copy.length - built.wire.length, words: built.words, people: built.people,
     }, { kind: it.kind, answers: it.message.id, ...(it.answer ? { answer: it.answer } : {}) }, (at) => { stillMay(deps, who, 'reply', { mailbox: mailboxOf(it.message.id) }); return also(id, at); });
   } catch (error) { throw inWords(error); }
 }
@@ -90,7 +88,7 @@ export async function answerInvite(deps: Deps, who: Who, id: string, { key, answ
   const { message, mailbox } = messageOf(deps, id), invite = await mailInviteApart(await rawOf(deps, message), readOptionsFor(deps, mailbox.id)).catch((error: unknown) => { throw inWords(error); });
   const me = mailbox.sendAs.find((one) => one.email === answersAs(message, mailbox.sendAs)) ?? { name: mailbox.name, email: mailbox.email }, mail = invite && inviteAnswer(invite, answer, { name: me.name, email: me.email }, store.now());
   if (!mail) throw new Refusal(409, 'no-answer', 'There is nobody to answer here.', 'Write to the person who invited you.');
-  const stood = store.mail(mailbox.id).part<View>(id, 'view')?.invite?.answer ?? null, closed: string[] = [];
+  const closed: string[] = [];
   const out = await mailFor(deps, who, { key, kind: 'invite-answer', message, from: { name: me.name, email: me.email }, draft: plainDraft(mail.to, mail.subject, mail.text), calendar: mail.calendar, answer }, (outgoing, at) => {
     // Another press may have given it while this one was built.
     const instead = same();
@@ -99,7 +97,7 @@ export async function answerInvite(deps: Deps, who: Who, id: string, { key, answ
     closed.push(...db.prepare("UPDATE outgoing SET closed_at = ? WHERE answers = ? AND kind = 'invite-answer' AND closed_at IS NULL AND state IN ('held', 'queued') RETURNING id").pluck().all(at, id) as string[]);
     // The row of the operation comes right after this, in the same transaction.
     db.pragma('defer_foreign_keys = ON');
-    db.prepare('INSERT INTO invite_answers VALUES (?, ?, ?)').run(outgoing, answer, stood);
+    db.prepare('INSERT INTO invite_answers VALUES (?, ?)').run(outgoing, answer);
     return {};
   });
   for (const one of closed) tellOutgoing(deps, one);
@@ -107,15 +105,9 @@ export async function answerInvite(deps: Deps, who: Who, id: string, { key, answ
   return out;
 }
 
-/** The invitation shows the answer that went last, or what stood in it before any was given. The mailbox file only keeps a copy of that: see `Asks for` in the report. */
+/** The invitation shows the answer that went last (`messageFor`), so the pages are told that its thread is another one now. */
 export function showAnswer(deps: Pick<Deps, 'store' | 'events'>, id: string): void {
-  const { store } = deps, mailbox = mailboxOf(id), file = store.mailbox(mailbox) && store.mail(mailbox), message = file && file.message(id), view = file && file.part<View>(id, 'view');
-  if (!file || !message || !view?.invite) return;
-  const last = before(deps, id, 'invite-answer'), row = store.db.prepare('SELECT a.answer, a.before FROM invite_answers a JOIN outgoing o ON o.id = a.outgoing WHERE o.answers = ? ORDER BY o.id = ? DESC, o.made_at, o.rowid LIMIT 1').get(id, last?.id ?? '') as { answer: Said; before: Invite['answer'] } | undefined;
-  if (!row) return;
+  const { store } = deps, mailbox = mailboxOf(id), message = store.mailbox(mailbox) && store.mail(mailbox).message(id);
   // Once it is answered nobody waits for the person any more, so its group may be another one too.
-  whole(deps, [mailbox], () => {
-    file.setPart(id, 'view', { ...view, invite: { ...view.invite, answer: last ? row.answer : row.before } });
-    tellPages(deps, mailbox, together([file.refresh([message.thread]), sort(deps, mailbox, [message.thread])]));
-  });
+  if (message) whole(deps, [mailbox], () => tellPages(deps, mailbox, together([store.mail(mailbox).refresh([message.thread]), sort(deps, mailbox, [message.thread])])));
 }

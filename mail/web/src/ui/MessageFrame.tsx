@@ -40,9 +40,8 @@ export function MessageFrame({ message, html, title }: { message: Message; html:
       const said = mailtoOf((event.target as Element).closest?.('a')?.getAttribute('href') ?? '');
       if (!said) return;
       event.preventDefault();
-      // `compose` takes what it knows of this: the people, and the subject and the text once it can.
-      const { subject, text } = said, more = { to: said.to.map((one) => { const [, name = '', email = one] = /^([^<]*)<([^<>]+)>$/.exec(one) ?? []; return { name: name.trim(), email: email.trim() }; }), subject, text };
-      compose('new', more);
+      const { subject, text } = said, to = said.to.map((one) => { const [, name = '', email = one] = /^([^<]*)<([^<>]+)>$/.exec(one) ?? []; return { name: name.trim(), email: email.trim() }; });
+      compose('new', { to, subject, text });
     });
     if (part.files.length) void mail.pictures(message, part.files, (file, blob) => { if (!going) return; const url = URL.createObjectURL(blob); urls.push(url); fillIn(doc, 'file', file, url); }).catch(() => { /* the words are there; the pictures come the next time */ });
     return () => { going = false; watch.disconnect(); urls.forEach((url) => URL.revokeObjectURL(url)); page.current = null; };

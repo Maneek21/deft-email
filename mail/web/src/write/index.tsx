@@ -6,7 +6,7 @@ import type { Address, Attachment, Message, Outgoing, Thread } from '../../../sh
 import type { Writing } from '../data/drafts.ts';
 import type { LaterAsk, Waiting } from '../data/waiting.ts';
 import { ask, show } from '../lib/actions.ts';
-import { dismiss, get, isPhone, mail, set, toast } from '../lib/store.ts';
+import { dismiss, get, isPhone, mail, sends, set, toast } from '../lib/store.ts';
 import { firstName } from '../lib/text.ts';
 import { whenIn } from '../lib/time.ts';
 
@@ -37,26 +37,29 @@ function whoGets(one: Message, mode: 'reply' | 'all', mine: (who: Address) => bo
   return mode === 'reply' ? { to: from, cc: [] } : { to: [...from, ...(one.mine ? [] : others(one.to))], cc: others(one.cc) };
 }
 
-/** Starts writing: a new message, or an answer to the open thread. `to`: a pressed mailto link. */
-export function compose(mode: Mode, more: { to?: Address[] } = {}): void {
+/** The words of a link as words, never as looks. */
+const asHtml = (text: string) => text.split(/\r?\n/).map((line) => `<div>${line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') || '<br>'}</div>`).join('');
+/** Starts writing: a new message, or an answer to the open thread. What a pressed mailto link brings along (`to`, `subject`, `text`) stands in the editor, and nothing is sent by it. */
+export function compose(mode: Mode, more: { to?: Address[]; subject?: string; text?: string } = {}): void {
   if (mode === 'new') {
-    const boxes = mail.me?.mailboxes ?? [], box = boxes.find((one) => one.id === get().box) ?? boxes.find((one) => one.mine) ?? boxes[0];
-    if (!box) { set({ setup: 'connect' }); return; }
-    return openDraft(mail.drafts.write(null, { mode, mailbox: box.id, thread: null, answers: null, from: box.sendAs[0]?.email ?? box.email, to: more.to ?? [], cc: [], bcc: [], subject: '', html: '', files: [], signature: true }));
+    const boxes = (mail.me?.mailboxes ?? []).filter(sends), box = boxes.find((one) => one.id === get().box) ?? boxes.find((one) => one.mine) ?? boxes[0];
+    if (!box) { if (mail.me?.mailboxes.length) toast('You may not send from this mailbox.', { fix: 'Ask whoever shares it with you for more.' }); else set({ setup: 'connect' }); return; }
+    return openDraft(mail.drafts.write(null, { mode, mailbox: box.id, thread: null, answers: null, from: box.sendAs[0]?.email ?? box.email, to: more.to ?? [], cc: [], bcc: [], subject: more.subject?.replace(/\s+/g, ' ').trim().slice(0, 2000) ?? '', html: more.text?.trim() ? asHtml(more.text.slice(0, 100_000)) : '', files: [], signature: true, quote: true }));
   }
   const id = get().current, thread = id ? mail.threads.get(id) : undefined, waiting = id ? mail.drafts.ofThread(id) : undefined;
   // One draft for each thread: going back to it opens what is there, and another kind of answer turns it into that.
   if (waiting) { if (waiting.body.mode !== mode && thread && !mail.sending(waiting.id)) turnInto(waiting.id, mode, thread); return openDraft(waiting.id); }
+  if (thread && !sends(mail.mailbox(thread.mailbox))) { toast('You may not send from this mailbox.', { fix: 'Ask whoever shares it with you for more.' }); return; }
   const body = thread && begin(thread, mode);
   if (!body) { toast('The text of this thread is not here yet.', { ms: 3000 }); return; }
-  openDraft(mail.drafts.write(null, { ...body, html: '', signature: true }));
+  openDraft(mail.drafts.write(null, { ...body, html: '', signature: true, quote: true }));
 }
 /** The words stay. The people, the subject and the files of the other mail follow the new kind. */
 export function turnInto(id: string, mode: Exclude<Mode, 'new'>, thread: Thread): void {
   const old = mail.drafts.all.get(id)?.body, body = begin(thread, mode);
   if (!old || !body) return;
   const theirs = new Set(thread.messages.flatMap((one) => one.files.map((file) => file.id)));
-  mail.drafts.write(id, { mode, answers: body.answers, to: body.to, cc: body.cc, bcc: [], subject: body.subject, files: [...(old.files ?? []).filter((file) => !theirs.has(file.id)), ...body.files] });
+  mail.drafts.write(id, { mode, answers: body.answers, to: body.to, cc: body.cc, bcc: [], subject: body.subject, quote: true, files: [...(old.files ?? []).filter((file) => !theirs.has(file.id)), ...body.files] });
 }
 
 /** The list was on the screen of the phone before, so it comes back after the editor. */
@@ -96,7 +99,7 @@ const bars = new Map<string, number>();
 const heldUntil = (out: Outgoing) => { const most = Date.now() + (mail.me?.settings.undoSeconds ?? 10) * 1000; return out.goesAt > Date.now() && out.goesAt < most ? out.goesAt : most; };
 
 /** Sends a draft and shows for how long it can be taken back. Without a line, or while a file goes up, it waits, and says so. */
-export async function sendDraft(id: string, how: { sure?: boolean; goAt?: number } = {}): Promise<void> {
+export async function sendDraft(id: string, how: { sure?: boolean; goAt?: number; people?: number } = {}): Promise<void> {
   const fresh = !mail.drafts.all.get(id)?.body.thread;
   set({ writing: null, ...(fresh && isPhone() ? { opened: false } : {}) });
   // An answer that waits says so at the foot of its thread.
@@ -109,9 +112,9 @@ export async function sendDraft(id: string, how: { sure?: boolean; goAt?: number
 }
 const stopped = new Set<string>();
 /** Stops a send that still waits on this device, and opens the words again. */
-export function stopSending(id: string): void {
+export async function stopSending(id: string): Promise<void> {
   stopped.add(id);
-  if (mail.unsend(id)) { openDraft(id); return; }
+  if (await mail.unsend(id)) { openDraft(id); return; }
   stopped.delete(id);
   toast('It may be on its way already.', { fix: 'You can take it back when Email answers again.' });
 }
@@ -153,9 +156,9 @@ function press<A extends Extract<LaterAsk, { name: 'answerInvite' | 'unsubscribe
   if (one && !mail.line.up) { const bar = toast('You are offline. This goes out when you are back.', { undo: () => stopPress(one) }); void answer.then(() => dismiss(bar)); }
   return answer;
 }
-export function stopPress(one: Waiting): void {
+export async function stopPress(one: Waiting): Promise<void> {
   const now = mail.waiting.find((x) => x.n === one.n);
-  if (now && !mail.stop(now)) toast('It may be on its way already.', { fix: 'You can take it back when Email answers again.' });
+  if (now && !await mail.stop(now)) toast('It may be on its way already.', { fix: 'You can take it back when Email answers again.' });
 }
 /** The answer that went last, for each invitation. */
 const said = new Map<string, string>();
@@ -179,5 +182,5 @@ export async function leaveList(message: string, thread: string, to: string) {
 /** Another time for a mail that waits for its hour. It is taken back and pressed once more, so it never goes twice. */
 export async function changeTime(out: Outgoing, goAt: number): Promise<void> {
   const id = await takeBack(out, 'quiet');
-  if (id) await sendDraft(id, { goAt, ...(mail.drafts.all.get(id)?.mayHaveGone ? { sure: true } : {}) });
+  if (id) await sendDraft(id, { goAt, ...(mail.drafts.all.get(id)?.mayHaveGone ? { sure: true } : {}), people: out.people.length });
 }
