@@ -540,6 +540,24 @@ describe('what a careful reader found', () => {
     expect(it.box.mails()).toMatchObject([{ unread: false, starred: true, place: 'inbox' }]);
   });
 
+  test('what was done to a mail that is gone is not done to another one that only has the same headers', async () => {
+    const it = await begin('folders'), mail = { subject: 'Same', messageId: 'same@x.example', at: Date.now() - 60_000 }, first = it.box.deliver({ ...mail, text: 'One text.' });
+    let away = false;
+    bend(it, (real) => ({ apply: async (...asked) => { if (away) throw new Error('the line is away'); return real.apply(...asked); } }));
+    await one.live(it.id);
+    away = true;
+    await press(it, 'Same', { do: 'star', star: true });
+    const second = it.box.deliver({ ...mail, text: 'Another text.' });
+    await until(() => it.file().refs().length === 2);
+    it.box.removeElsewhere(first);
+    one.store.emptyMailbox(it.id);
+    one.deps.inside.emit('mailbox', it.id);
+    await until(() => it.file().refs().join() === second);
+    away = false;
+    await until(quiet);
+    expect(it.box.mails()).toMatchObject([{ ref: second, starred: false }]);
+  });
+
   test('a mail keeps its folder while only a mark of it is changed, also when the folder is missing in the list for a moment', async () => {
     const it = await begin('folders');
     bend(it, () => ({ apply: async () => { throw new Error('the line is away'); } }));
