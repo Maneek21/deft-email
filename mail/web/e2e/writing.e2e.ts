@@ -120,6 +120,33 @@ test('pass a mail on with its files, and turn an answer into another kind', asyn
   await expect(composer(page).locator('.quoted')).toContainText('On 8 December 2026 at 09:31 CET, Marcus Hale <marcus.hale@kestrelhousing.example> wrote:');
 });
 
+test('a long mail that is passed on stands among the files itself, and leaves with the first of its own', async ({ page }) => {
+  await open(page);
+  await turn(page, 'long', 'proof');
+  await openRow(page, 'proof');
+  const pass = async () => { if (isPhone(page)) { await page.getByRole('button', { name: 'More', exact: true }).click(); await page.getByRole('menuitem', { name: 'Forward' }).click(); } else await page.keyboard.press('f'); };
+  const files = page.getByRole('list', { name: 'Files of this mail' }), whole = files.getByRole('button', { name: /^Remove .*\.eml$/ });
+  await pass();
+  await expect(files).toContainText('report-proof-v4.pdf');
+  await expect(whole).toBeVisible();
+  await expect(composer(page)).toContainText('What does not fit here is in the file “Annual report_ printer\'s proof for sign-off.eml”.');
+  await files.getByRole('button', { name: 'Remove report-proof-v4.pdf' }).click();
+  await expect(files).toHaveCount(0);
+  await expect(composer(page)).toContainText('This is a long mail. What does not fit here is left out.');
+  // It is no file of an answer.
+  await composer(page).getByRole('button', { name: 'Forward' }).click();
+  await page.getByRole('menuitem', { name: 'Reply', exact: true }).click();
+  await expect(composer(page).locator('.who-line')).toContainText('Marcus Hale');
+  await expect(files).toHaveCount(0);
+  await composer(page).getByRole('button', { name: 'Reply', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Forward' }).click();
+  await expect(whole).toBeVisible();
+  // By itself it can be taken out too, and its files stay.
+  await whole.click();
+  await expect(whole).toHaveCount(0);
+  await expect(files).toContainText('report-proof-v4.pdf');
+});
+
 test('bold, italic, lists, a quote, a link, and plain again', async ({ page }) => {
   await open(page);
   await reply(page);

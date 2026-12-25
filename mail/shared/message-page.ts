@@ -12,6 +12,8 @@
 /** Same origin, so that the page can measure and catch clicks. Never add `allow-scripts`: the two together open the frame. */
 export const FRAME_SANDBOX = 'allow-same-origin allow-popups allow-popups-to-escape-sandbox';
 
+/** The pictures that may stand in an address themselves: the kinds that the server lets through, and no SVG. DOMPurify lets every kind through in a picture, whatever its settings say, so the page asks this too. */
+export const DATA_PICTURE = /^data:image\/(?:png|jpe?g|gif|webp|bmp)[;,]/i;
 /**
  * Settings for DOMPurify. Tested on every sample mail: it finds nothing to take out of what the server cleaned, and the markers stay.
  * Its rule for addresses is asked about every attribute, so the last part of it lets plain values like `_blank` through.
@@ -20,7 +22,7 @@ export const CLEAN_AGAIN = {
   USE_PROFILES: { html: true }, FORCE_BODY: true, ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false, ADD_ATTR: ['target', 'data-file', 'data-picture'],
   FORBID_TAGS: ['form', 'input', 'button', 'textarea', 'select', 'option', 'label', 'dialog', 'video', 'audio', 'source', 'track', 'picture', 'map', 'area', 'slot', 'template'],
   FORBID_ATTR: ['srcset', 'ping', 'autofocus', 'tabindex', 'contenteditable', 'popover', 'action', 'poster', 'background', 'cite'],
-  ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|tel:|mail-file:|mail-picture:|data:image\/(?:png|jpe?g|gif|webp|bmp|svg\+xml)[;,]|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))/i,
+  ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|tel:|mail-file:|mail-picture:|data:image\/(?:png|jpe?g|gif|webp|bmp)[;,]|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))/i,
 };
 
 /** The colours and letters of the page around it, for a mail that has none of its own. */

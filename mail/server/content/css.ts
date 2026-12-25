@@ -101,60 +101,175 @@ function cleanValue(name: string, raw: string, picture: Picture): string | null 
 
 export const looksText = (looks: Look[]): string => looks.map(([name, value]) => `${name}:${value}`).join(';');
 
-/** True when the person would not see it. Such text is not read out, not searched and not in the short line of a list. */
-export function isHidden(looks: Look[]): boolean {
-  let still = false;
-  for (const [name, raw] of looks) {
-    const value = raw.toLowerCase().replace(/\s*!\s*important$/, '');
-    if (name === 'display' && value === 'none') return true;
-    if (name === 'visibility' && (value === 'hidden' || value === 'collapse')) return true;
-    if (name === 'opacity' && Number(value) === 0) return true;
-    if (name === 'font-size' && /^0(\.0+)?([a-z%]*)$/.test(value)) return true;
-    if ((name === 'max-height' || name === 'height') && /^0(px|pt|em)?$/.test(value)) still = true;
-    if (name === 'overflow' && value === 'hidden' && looks.some(([other, size]) => (other === 'max-height' || other === 'height') && /^0(px|pt|em)?(\s*!\s*important)?$/i.test(size))) return true;
-  }
-  return still && looks.some(([name]) => name === 'overflow');
+// ── What a person does not see ──────────────────────────────────
+/** One thing a style says about being seen. `must`: it says `!important`. */
+type Says = { name: string; value: string; must: boolean };
+/** The looks that decide it. Two of them are another name for one, or hold it. */
+const SEEING = new Map([['font', 'font-size'], ['overflow-y', 'overflow'], ...['display', 'visibility', 'opacity', 'font-size', 'height', 'max-height', 'overflow'].map((name) => [name, name] as const)]);
+
+function measure(value: string): { number: number; unit: string } | null {
+  const [, digits = '', unit = ''] = /^\+?([\d.]+(?:e[+-]?\d+)?)([a-z]*|%)$/.exec(value) ?? [], number = Number(digits || NaN);
+  return Number.isNaN(number) ? null : { number, unit };
+}
+const isNothing = (value: string | undefined): boolean => value !== undefined && measure(value)?.number === 0;
+/** `same`: as large as the words around it, or a part of that, and a part of nothing is nothing. Null: no browser takes it for a size. */
+function sizeOf(value: string): 'none' | 'some' | 'same' | null {
+  if (/^(smaller|larger|inherit|unset|revert|revert-layer|math)$/.test(value)) return 'same';
+  if (/^((x{1,2}-)?(small|large)|xxx-large|medium|initial)$/.test(value)) return 'some';
+  if (/^(calc|min|max|clamp)\(/.test(value)) return !/[1-9]/.test(value) ? 'none' : /\d(px|pt|pc|cm|mm|in|q|rem|vw|vi)\b/.test(value) ? 'some' : 'same';
+  const size = measure(value);
+  if (!size) return null;
+  return size.number === 0 ? 'none' : /^(em|%|ex|ch|cap|ic|lh)$/.test(size.unit) ? 'same' : /^(px|pt|pc|cm|mm|in|q|rem|rex|rch|ric|rcap|rlh|[sld]?v[wi])$/.test(size.unit) ? 'some' : null;
+}
+/** The size in `font: bold 12px/1.5 Arial`. Null when there is none in it. */
+function sizeInFont(value: string): string | null {
+  if (/^(inherit|initial|unset|revert|revert-layer)$/.test(value)) return value;
+  if (/^(caption|icon|menu|message-box|small-caption|status-bar)$/.test(value)) return 'medium';
+  const pieces = value.replace(/ ?\/ ?/g, '/').split(' ').map((piece) => piece.split('/', 1)[0]!), at = pieces.findIndex((piece) => sizeOf(piece) !== null);
+  // Without the name of a letter behind it, it counts for nothing.
+  return at === -1 || at === pieces.length - 1 ? null : pieces[at]!;
 }
 
-const hiddenStyles = new Map<string, boolean>();
-/** Text the sender made invisible. Nobody reads it here: not a person, not the search, not an agent. */
-export function hidden(el: El, names?: Set<string>): boolean {
-  if (el.attrs.hidden !== undefined) return true;
-  if (names?.size && !/display\s*:\s*(?!none)/i.test(el.attrs.style ?? '') && (names.has(`#${el.attr('id')}`) || el.classes().some((name) => names.has(`.${name}`)))) return true;
-  const style = el.attrs.style;
-  if (!style || !/none|hidden|collapse|opacity|font-size|hide/i.test(style)) return false;
-  let is = hiddenStyles.get(style);
-  if (is === undefined) {
-    is = /mso-hide\s*:\s*all/i.test(style) || isHidden(cleanLooks(style, () => null));
-    if (hiddenStyles.size > 2000) hiddenStyles.clear();
-    hiddenStyles.set(style, is);
+const NOTHING: Says[] = [], said = new Map<string, Says[]>();
+/** What the declarations of one style say about being seen. */
+function seeing(css: string): Says[] {
+  if (!/display|visibility|opacity|font|height|overflow|mso-hide/i.test(css)) return NOTHING;
+  let out = said.get(css);
+  if (out) return out;
+  out = /(?:^|[;\s])mso-hide\s*:\s*all/i.test(css) ? [{ name: 'mso-hide', value: 'all', must: true }] : [];
+  for (const [look, raw] of cleanLooks(css, () => null)) {
+    const name = SEEING.get(look), whole = raw.toLowerCase(), must = /!\s*important$/.test(whole), plain = must ? whole.slice(0, whole.lastIndexOf('!')).trim() : whole, value = look === 'font' ? sizeInFont(plain) : plain;
+    if (name && value !== null && (name !== 'font-size' || sizeOf(value) !== null)) out.push({ name, value, must });
   }
-  return is;
-}
-
-/** The classes and ids that a sheet hides outright: `.pre`, `span.pre`, `#pre`. Rules for special windows do not count. */
-export function hiddenNames(css: string): Set<string> {
-  const out = new Set<string>();
-  if (!/none|hidden|collapse|opacity|font-size/i.test(css)) return out;
-  for (const rule of cleanSheet(css, () => null).replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*\}/g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    if (!isHidden(cleanLooks(rule[2]!, () => null))) continue;
-    for (const one of rule[1]!.split(',')) { const name = /^\s*\w*([.#][\w-]+)\s*$/.exec(one)?.[1]; if (name) out.add(name); }
-  }
+  if (said.size > 2000) said.clear();
+  said.set(css, out);
   return out;
 }
 
+/** How strong a style is that stands on the element itself, and what `!important` adds. The rules of a sheet are weaker: names count more than tags, and the later one more than the one before. */
+const OWN = 1e12, MUST = 1e13;
+/** `div#x > p.a`, taken apart: one step for each element. `last` stands on the element that the rule is for. */
+type Step = { first: boolean; child: boolean; tag: string; names: string[]; last: { says: Says[]; rank: number } | null };
+/** The rules of a sheet that say something about being seen, found by a name or a tag of each step. Rules for special windows do not count, and neither do selectors with more in them than tags, names, spaces and `>`. */
+function stepsOf(css: string): { steps: Step[]; byKey: Map<string, number[]> } {
+  const steps: Step[] = [], byKey = new Map<string, number[]>();
+  if (!css) return { steps, byKey };
+  let order = 0;
+  for (const [head, inside] of rulesIn(css)) {
+    if (head.startsWith('@') || inside.includes('{')) continue;
+    const says = seeing(inside);
+    if (!says.length) continue;
+    order++;
+    for (const selector of head.split(',')) {
+      const chain = chainOf(selector);
+      if (!chain) continue;
+      const rank = chain.reduce((sum, one) => sum + (one.tag ? 1 : 0) + one.names.reduce((all, name) => all + (name.startsWith('#') ? 10_000 : 100), 0), 0) * 1e6 + order;
+      chain.forEach((one, i) => {
+        const key = one.names.find((name) => name.startsWith('#')) ?? one.names[0] ?? one.tag, known = byKey.get(key);
+        if (known) known.push(steps.length); else byKey.set(key, [steps.length]);
+        steps.push({ ...one, first: i === 0, last: i === chain.length - 1 ? { says, rank: Math.min(rank, OWN - 1) } : null });
+      });
+    }
+  }
+  return { steps, byKey };
+}
+function chainOf(selector: string): Pick<Step, 'child' | 'tag' | 'names'>[] | null {
+  if (selector.length > 500) return null;
+  const out: Pick<Step, 'child' | 'tag' | 'names'>[] = [];
+  for (const piece of selector.trim().replace(/ ?> ?/g, ' >').split(' ')) {
+    const [all, child, tag = '', names = ''] = /^(>?)([a-z][a-z0-9]*)?((?:[.#][\w-]+)*)$/i.exec(piece) ?? [];
+    if (all === undefined || !(tag || names) || (child && !out.length)) return null;
+    out.push({ child: child !== '', tag: tag.toLowerCase(), names: names.match(/[.#][^.#]+/g) ?? [] });
+  }
+  // What is read here begins with the body.
+  if (out.length > 1 && out[0]!.tag === 'html' && !out[0]!.names.length) out.shift();
+  return out;
+}
+
+/**
+ * Marks every element of a page with what a person sees of it: `gone`, `quiet`, `blind` and `display` (see tree.ts). It is the one place that decides it, and it is done before anything is taken out of the page, because what hides words can stand far above them.
+ * - `display: none`, `opacity: 0`, no height with hidden overflow, `mso-hide` and the attribute `hidden` hide everything below.
+ * - No size and `visibility: hidden` go down to the children, and end where a child has a size or `visible` of its own.
+ * True when the time was over. What was not looked at then is not in the page any more.
+ */
+export function markSeen(root: El, css = '', until = Infinity): boolean {
+  const { steps, byKey } = stepsOf(css), above = new Uint32Array(steps.length), none = new Set<number>();
+  let work = 0, over = false;
+  /** The steps that end at this element. `parent`: those that end at the one it stands in. */
+  const stepsAt = (tag: string, names: string[], parent: Set<number>): Set<number> => {
+    if (!steps.length) return none;
+    const out = new Set<number>();
+    for (const key of [tag, ...names]) for (const i of byKey.get(key) ?? []) {
+      if ((++work & 4095) === 0 && Date.now() > until) { over = true; return out; }
+      const one = steps[i]!;
+      if ((one.tag === '' || one.tag === tag) && one.names.every((name) => names.includes(name)) && (one.first || (one.child ? parent.has(i - 1) : above[i - 1]! > 0))) out.add(i);
+    }
+    return out;
+  };
+  const visit = (el: El, parent: Set<number>, tiny: boolean, blind: boolean): void => {
+    const id = el.attrs.id, names = [...el.attrs.class ? el.classes().filter(Boolean).map((name) => `.${name}`) : [], ...id ? [`#${id}`] : []];
+    const at = stepsAt(el.tag, names, parent), own = el.attrs.style ? seeing(el.attrs.style) : NOTHING;
+    const sheet = at.size ? [...at].flatMap((i) => steps[i]!.last ?? []) : [];
+    const is: Seen = own.length || sheet.length || el.attrs.hidden !== undefined || el.tag === 'font' ? judge(el, own, sheet, tiny, blind) : { gone: false, tiny, blind, display: undefined, sheet: '' };
+    el.gone = is.gone; el.quiet = is.tiny || is.blind; el.blind = is.blind; el.display = is.display; el.shows = '';
+    // The sheet shows what the style alone would hide. Without the sheet the element has to say it itself.
+    if (sheet.length && !is.gone && !el.quiet) { const alone = judge(el, own, [], tiny, blind); if (alone.gone || alone.tiny || alone.blind) el.shows = is.sheet; }
+    if (!el.kids.length) return;
+    for (const i of at) above[i]!++;
+    // A browser puts a `tbody` around rows that have none.
+    const body = el.tag === 'table' && steps.length ? stepsAt('tbody', [], at) : none;
+    for (const [i, kid] of el.kids.entries()) {
+      if ((++work & 4095) === 0 && Date.now() > until) over = true;
+      if (over) { el.kids.length = i; break; }
+      if (typeof kid === 'string') continue;
+      const row = body.size > 0 && kid.tag === 'tr';
+      if (row) for (const one of body) above[one]!++;
+      visit(kid, row ? new Set([...at, ...body]) : at, is.tiny, is.blind);
+      if (row) for (const one of body) above[one]!--;
+    }
+    for (const i of at) above[i]!--;
+  };
+  visit(root, none, false, false);
+  return over;
+}
+/** Does the style of this picture hide it? What only Outlook hides is not hidden here, and neither is what a sheet hides, because on another screen it may show it. */
+export function hidesItself(el: El): boolean {
+  const is = judge(el, el.attrs.style ? seeing(el.attrs.style).filter((one) => one.name !== 'mso-hide') : NOTHING, [], false, false);
+  return is.gone || is.blind;
+}
+type Seen = { gone: boolean; tiny: boolean; blind: boolean; display: string | undefined; /** What the sheet decided, as a style. */ sheet: string };
+/** Of everything that is said about one element the strongest counts, as in a browser. `tiny` and `blind`: how it is around it. */
+function judge(el: El, own: Says[], sheet: { says: Says[]; rank: number }[], tiny: boolean, blind: boolean): Seen {
+  const wins = new Map<string, { value: string; weight: number }>();
+  for (const { says, rank } of [...sheet, { says: own, rank: OWN }]) for (const { name, value, must } of says) {
+    const weight = rank + (must ? MUST : 0);
+    if (weight >= (wins.get(name)?.weight ?? 0)) wins.set(name, { value, weight });
+  }
+  const is = (name: string) => wins.get(name)?.value, size = is('font-size'), sight = is('visibility');
+  const how = size !== undefined ? sizeOf(size) : el.tag === 'font' && /^\s*[+-]?\d/.test(el.attr('size')) ? 'some' : 'same';
+  return {
+    gone: el.attrs.hidden !== undefined || is('display') === 'none' || is('mso-hide') !== undefined || isNothing(is('opacity')) || (['height', 'max-height'].some((name) => isNothing(is(name)) && !is(name)!.endsWith('%')) && /hidden|clip|auto|scroll/.test(is('overflow') ?? '')),
+    tiny: how === 'same' ? tiny : how === 'none', blind: sight === 'hidden' || sight === 'collapse' ? true : sight === 'visible' || sight === 'initial' ? false : blind,
+    display: is('display'), sheet: [...wins].filter(([, { weight }]) => weight % MUST < OWN).map(([name, { value }]) => `${name}:${value}`).join(';'),
+  };
+}
+
+/** The rules of a sheet: what stands before the bracket, and what stands in it. */
+function* rulesIn(css: string): Generator<[head: string, inside: string]> {
+  const text = noComments(css).replace(/<!--|-->/g, ' ');
+  for (let at = 0; at < text.length;) {
+    const open = next(text, at, '{;');
+    if (open === -1) return;
+    if (text[open] === ';') { at = open + 1; continue; }
+    const close = closingBrace(text, open);
+    yield [text.slice(at, open).replace(/\s+/g, ' ').trim(), text.slice(open + 1, close)];
+    at = close + 1;
+  }
+}
 /** A whole `<style>`: plain rules and `@media` by size. Fonts, imports, movement and everything unknown are left out. */
 export function cleanSheet(css: string, picture: Picture, nested = false): string {
-  const text = noComments(css).replace(/<!--|-->/g, ' ');
-  let out = '', at = 0;
-  while (at < text.length) {
-    const open = next(text, at, '{;');
-    if (open === -1) break;
-    if (text[open] === ';') { at = open + 1; continue; }
-    const head = text.slice(at, open).replace(/\s+/g, ' ').trim();
-    const close = closingBrace(text, open);
-    const inside = text.slice(open + 1, close);
-    at = close + 1;
+  let out = '';
+  for (const [head, inside] of rulesIn(css)) {
     if (head.startsWith('@')) {
       // A question about the height of the window has no good answer: the frame grows with its mail, and the two would push each other for ever.
       const media = /^@media\s+([\w\s():,.<>=/-]{1,500})$/i.exec(head)?.[1]!.split(',').map((one) => one.trim()).filter((one) => one && !/prefers-|<|orientation|aspect-ratio|(?<!device-)\bheight|block-size|\d[sld]?v(?:h|b|min|max)\b/i.test(one)).join(', ');

@@ -683,7 +683,7 @@ export class Mail {
     const row = this.book.base.get(id);
     if (row) void this.copy?.open(row, this.world.now());
     const { life } = this, here = this.threads.get(id) ?? await this.bring(id);
-    if (life === this.life && (!here || here.version < (row?.version ?? 0))) await this.fetchThread(id);
+    if (life === this.life && (!here || here.version < (row?.version ?? 0) || here.messages.some((one) => one.missing))) await this.fetchThread(id);
   }
   /** From the disk into memory. Used ahead for the threads next to the open one. */
   async bring(id: string): Promise<Thread | null> {
@@ -701,7 +701,13 @@ export class Mail {
   }
   async fetchThread(id: string): Promise<void> { await this.reading('fetchThread', id); }
   private async fill(): Promise<void> { await this.reading('fill'); }
-  tryAgain(id: string) { this.missing.delete(id); this.changed(); void this.fetchThread(id); }
+  /** A mail that could not be read is read once more at once when it is asked for by itself. */
+  async tryAgain(id: string): Promise<void> {
+    const { life } = this;
+    this.missing.delete(id); this.changed();
+    await Promise.all((this.threads.get(id)?.messages ?? []).map((one) => one.missing && this.call('message', { at: { id: one.id } }).catch(() => {})));
+    if (life === this.life) await this.fetchThread(id);
+  }
 
   // ── Beside the thread ───────────────────────────────────────────
   async beside(id: string): Promise<void> { await this.reading('beside', id); }

@@ -282,6 +282,8 @@ test('a long list loads as it is scrolled, and draws only what is seen', async (
 test('everything can be reached and used with the keyboard alone', async ({ page }) => {
   test.skip(isPhone(page));
   await open(page);
+  // The groups come one by one, and j goes to the first row that is there.
+  await expect(page.locator('.row[data-row]').first()).toContainText('Annual report');
   await page.keyboard.press('j');
   await page.keyboard.press('Enter');
   await expect(page.locator('.rail').getByText('messages from them')).toBeVisible();

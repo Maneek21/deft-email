@@ -4,7 +4,7 @@
 import DOMPurify from 'dompurify';
 import regular from '@fontsource/instrument-sans/files/instrument-sans-latin-400-normal.woff2?url';
 import bold from '@fontsource/instrument-sans/files/instrument-sans-latin-600-normal.woff2?url';
-import { CLEAN_AGAIN, coloursOf, fillIn as fillPlace, messagePage, ready, type Colours, type Kind } from '../../../shared/message-page.ts';
+import { CLEAN_AGAIN, coloursOf, DATA_PICTURE, fillIn as fillPlace, messagePage, ready, type Colours, type Kind } from '../../../shared/message-page.ts';
 
 export type Clean = { body: DocumentFragment; plain: Colours; /** The mail's own pictures that are shown in it. */ files: string[] };
 
@@ -22,7 +22,7 @@ export function clean(html: string): Clean {
       continue;
     }
     const marker = el.dataset.file ?? el.dataset.picture;
-    if (marker || !/^data:/i.test(el.getAttribute('src') ?? '')) el.removeAttribute('src');
+    if (marker || !DATA_PICTURE.test(el.getAttribute('src') ?? '')) el.removeAttribute('src');
     const width = el.getAttribute('width') ?? '', wide = parseInt(width, 10), high = parseInt(el.getAttribute('height') ?? '', 10);
     if (!marker || !(wide > 2) || width.includes('%')) continue;
     // Room for a picture that is still on its way, so that nothing jumps.

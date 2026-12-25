@@ -15,7 +15,7 @@ function begin(thread: Thread, mode: Exclude<Mode, 'new'>) {
   if (!box || !answered) return null;
   const ours = new Set([...box.sendAs, ...(mail.me?.mailboxes ?? []).filter((one) => one.mine).flatMap((one) => one.sendAs), mail.me!.person].map((one) => one.email.toLowerCase())), mine = (one: Address) => ours.has(one.email.toLowerCase());
   const from = [...answered.to, ...answered.cc, answered.from].find((one) => box.sendAs.some((other) => same(other.email, one.email)))?.email ?? box.sendAs[0]?.email ?? box.email;
-  const people = mode === 'forward' ? { to: [], cc: [] } : whoGets(answered, mode, mine), files: Attachment[] = mode === 'forward' ? answered.files.filter((one) => !one.inline) : [];
+  const people = mode === 'forward' ? { to: [], cc: [] } : whoGets(answered, mode, mine), files: Attachment[] = mode === 'forward' ? [...answered.files.filter((one) => !one.inline), ...(answered.original ? [answered.original] : [])] : [];
   return { mode, mailbox: thread.mailbox, thread: thread.id, answers: answered.id, from, ...people, bcc: [], subject: subjectFor(thread.subject, mode), files };
 }
 /** The people of an answer, without ourselves and each of them once. */
@@ -40,7 +40,7 @@ begins.answer = answer;
 export function turnInto(id: string, mode: Exclude<Mode, 'new'>, thread: Thread): void {
   const one = mail.drafts.all.get(id), body = begin(thread, mode);
   if (!one || !body) return;
-  const old = one.body, was: Partial<Body> | null = one.start ?? (old.mode === 'new' ? null : begin(thread, old.mode)), theirs = new Set(thread.messages.flatMap((message) => message.files.map((file) => file.id)));
+  const old = one.body, was: Partial<Body> | null = one.start ?? (old.mode === 'new' ? null : begin(thread, old.mode)), theirs = new Set(thread.messages.flatMap((message) => [...message.files, ...(message.original ? [message.original] : [])].map((file) => file.id)));
   const known = [...was?.to ?? [], ...was?.cc ?? []], has = (all: Address[], who: Address) => all.some((x) => same(x.email, who.email)), added = (line: Address[] = []) => line.filter((who) => !has(known, who) && !has([...body.to, ...body.cc], who));
   const next = { mode, answers: body.answers, to: [...body.to, ...added(old.to)], cc: [...body.cc, ...added(old.cc)], bcc: old.bcc ?? [], subject: was && old.subject !== was.subject ? old.subject ?? '' : body.subject, quote: mode === 'forward' || (old.quote ?? true), files: [...(old.files ?? []).filter((file) => !theirs.has(file.id)), ...body.files] };
   mail.drafts.write(id, next);

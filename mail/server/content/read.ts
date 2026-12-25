@@ -4,11 +4,11 @@
  */
 import type { Address, Attachment, Message } from '../../shared/types.ts';
 import { readAddresses } from './addresses.ts';
-import { decodeBytes, wellFormed } from './charset.ts';
-import { hidden, hiddenNames } from './css.ts';
+import { decodeBytes, isUtf16, wellFormed } from './charset.ts';
+import { markSeen } from './css.ts';
 import { strip, TURNED } from './ends.ts';
 import { namesApart, SHOWN, safeName, typeOf } from './files.ts';
-import { Headers, cleanLine, readHeaders } from './headers.ts';
+import { Headers, cleanLine, readHeaders, withoutLines } from './headers.ts';
 import { Cleaner } from './html.ts';
 import { readInvite, type ReadInvite } from './invite.ts';
 import { LIMITS } from './limits.ts';
@@ -33,6 +33,8 @@ export type ReadMail = Pick<Message, 'from' | 'to' | 'cc' | 'bcc' | 'replyTo' | 
   list: boolean; automatic: boolean;
   /** The marks our own mail carries. */
   operation: string | null; draft: string | null;
+  /** The whole mail as a file, when it is too long to stand whole in one that passes it on. The person sees it among the files of such a draft from the start. */
+  original: Attachment | null;
   /** True when something was too long, too deep or too slow and was left out. The text says so. */
   cut: boolean;
   /** Set when the mail could not be read at all: why, in words for a person. Then `html` and `text` are empty, so that nobody takes our words for its own. */
@@ -50,6 +52,8 @@ export type ReadOptions = {
 
 export const OPERATION_HEADER = 'x-deft-mail-operation';
 export const DRAFT_HEADER = 'x-deft-mail-draft';
+/** The id that the whole mail has among the files of a draft. No file in a mail has such a one. */
+export const ORIGINAL = 'original';
 
 type FileSource = { id: string; name: string | null; type: string; calendar?: 'named' | 'unnamed'; cid: string | null; location: string | null; bytes: (limit?: number) => Buffer; size: () => number };
 type Piece = { html: boolean; text: string };
@@ -87,11 +91,11 @@ function read(raw: Uint8Array, options: ReadOptions, level: number): ReadMail {
 
   const tree = treeOf(pieces, found.plain, file, until);
   if (tree) {
-    cleaner = new Cleaner({ file, until }, tree.styles, tree.hidden);
+    cleaner = new Cleaner({ file, until }, tree.styles);
     const parted = partHtml(tree.root, subject);
     html = cleaner.clean(parted.fresh);
     quoted = parted.quoted ? cleaner.clean(parted.quoted) : null;
-    text = parted.quoted ? textOf(parted.fresh, tree) : tree.words;
+    text = parted.quoted ? textOf(parted.fresh) : tree.words;
     cut ||= tree.cut || cleaner.cut;
   } else {
     const parted = partText(plainOf(pieces, found.plain), subject);
@@ -107,14 +111,33 @@ function read(raw: Uint8Array, options: ReadOptions, level: number): ReadMail {
   const attachments: Attachment[] = files.map((file, i) => ({ id: file.id, name: names[i]!, type: typeOf(names[i]!, file.type, file.bytes(4096)), size: file.size(), inline: cleaner.shown.has(file.id) }));
 
   const head = readHead(headers, options), invite = firstInvite(found.calendars, options);
+  let original: Attachment | null = null;
+  if (level === 0 && (cut || isLong(html, quoted, cleaner.outside))) { const { bytes, ...file } = whole(raw, subject, names); original = { id: ORIGINAL, ...file, size: bytes.length, inline: false }; }
   return {
-    ...head, html, quoted, text: wellFormed(text),
+    ...head, html, quoted, text: wellFormed(text), original,
     snippet: snippet(text) || snippet(notes[0] ?? '') || (invite ? snippet(invite.title) || invite.title.slice(0, LIMITS.snippet).toWellFormed() : '') || attachments.filter((file) => !file.inline).map((file) => file.name).join(', ').slice(0, LIMITS.snippet),
     files: attachments, invite: invite && plainInvite(invite), pictures: cleaner.outside.length, outside: cleaner.outside, cut, unread: null,
   };
 }
 
-type Tree = { root: El; styles: string[]; /** What the sheet hides. */ hidden: Set<string>; words: string; cut: boolean };
+/**
+ * Will something of it stay behind when it is passed on? What counts there is how long it is with the addresses of its pictures in place of their numbers, and without its sheet (`readForQuote`).
+ * That is only known when it is made. So a mail that comes near to it counts too: then the file is one too many, and nothing is lost.
+ */
+function isLong(html: string, quoted: string | null, outside: string[]): boolean {
+  let length = 0;
+  for (const part of [html, quoted ?? '']) {
+    length += part.length;
+    for (const [all, sheet, number] of part.matchAll(/<style>([^<]*)<\/style>|mail-picture:(\d+)/g)) length += (sheet === undefined ? outside[Number(number) - 1]?.length ?? 0 : 0) - all.length;
+  }
+  return length > 0.8 * (quoted === null ? LIMITS.quoteMost : LIMITS.quoteWhole);
+}
+/** The mail itself as a file: as it came, but without what was only for its sender: the Bcc line of our own copy, and our marks. */
+function whole(raw: Uint8Array, subject: string, names: string[]): ReadFile {
+  return { name: namesApart([...names, safeName(`${subject || 'Mail'}.eml`, 'message/rfc822')]).at(-1)!, type: 'message/rfc822', bytes: withoutLines(Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength), /^(bcc|x-deft-mail-.*)$/) };
+}
+
+type Tree = { root: El; styles: string[]; words: string; cut: boolean };
 /** The text of a mail as one tree. Null when it is plain text, and also when its HTML says nothing and a plain text beside it does. */
 function treeOf(pieces: Piece[], plain: Piece[], file: (address: string) => string | null, until: number): Tree | null {
   if (!pieces.some((piece) => piece.html)) return null;
@@ -127,14 +150,16 @@ function treeOf(pieces: Piece[], plain: Piece[], file: (address: string) => stri
     if (pieces.length === 1) { root.attrs = page.root.attrs; for (const kid of page.root.kids) root.add(kid); }
     else { page.root.tag = 'div'; root.add(page.root); }
   }
-  const hidden = hiddenNames(styles.join('')), words = textOf(root, { hidden });
+  // The sheets of all pieces count for all of them.
+  if (pieces.length > 1 && styles.length) cut = markSeen(root, styles.join(''), until) || cut;
+  const words = textOf(root);
   // A picture says something too, but not one that only tells the sender that the mail was opened.
-  return words || !plain.length || new Cleaner({ file, until }).clean(root).includes('<img src=') ? { root, styles, hidden, words, cut } : null;
+  return words || !plain.length || new Cleaner({ file, until }).clean(root).includes('<img src=') ? { root, styles, words, cut } : null;
 }
 /** The plain text: of the parts themselves, or of what stood beside HTML that says nothing. */
 const plainOf = (pieces: Piece[], plain: Piece[]): string => (pieces.some((piece) => piece.html) ? plain : pieces).map((piece) => piece.text).join('\n\n').trim();
 
-type Head = Omit<ReadMail, 'html' | 'quoted' | 'text' | 'snippet' | 'files' | 'invite' | 'pictures' | 'outside' | 'cut' | 'unread'>;
+type Head = Omit<ReadMail, 'original' | 'html' | 'quoted' | 'text' | 'snippet' | 'files' | 'invite' | 'pictures' | 'outside' | 'cut' | 'unread'>;
 function readHead(headers: Headers, options: ReadOptions): Head {
   const named = readAddresses(headers.all('from').join(', ')), withAddress = (all: Address[]) => all.find((one) => one.email.includes('@')) ?? all[0];
   const from = withAddress(named) ?? withAddress(readAddresses(headers.get('sender'))) ?? { name: '', email: (headers.get('return-path') ?? '').replace(/[<>\s]/g, '').slice(0, 320) };
@@ -152,19 +177,20 @@ function readHead(headers: Headers, options: ReadOptions): Head {
 export function unreadable(raw: Uint8Array | null, options: ReadOptions = {}): ReadMail {
   let head: Head = { from: { name: '', email: '' }, to: [], cc: [], bcc: [], replyTo: [], subject: '', unsubscribe: null, warning: null, date: null, messageId: null, inReplyTo: [], references: [], list: false, automatic: false, operation: null, draft: null };
   if (raw) try { head = readHead(readHeaders(Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength)).headers, options); } catch { /* Then the line alone. */ }
-  return { ...head, html: '', quoted: null, text: '', snippet: NOTE.unread, files: [], invite: null, pictures: 0, outside: [], cut: true, unread: NOTE.unread };
+  return { ...head, html: '', quoted: null, text: '', snippet: NOTE.unread, files: [], invite: null, pictures: 0, outside: [], original: null, cut: true, unread: NOTE.unread };
 }
 const mark = (value: string | null): string | null => value && /^[\w.:-]{1,200}$/.test(value) ? value : null;
 /** The contract's part of it. */
 const plainInvite = ({ source: _, ...invite }: ReadInvite): Message['invite'] => invite;
 
-/** The bytes of one file by its id from `files`. Null when this mail has no such file. */
+/** The bytes of one file by its id from `files`, or of the whole mail by `ORIGINAL`. Null when this mail has no such file. */
 export const readFile = (raw: Uint8Array, id: string): ReadFile | null => filesOf(raw)(id);
 export type ReadFile = { name: string; type: string; bytes: Buffer };
 /** The same for many files of one mail, which is opened once. */
 export function filesOf(raw: Uint8Array): (id: string) => ReadFile | null {
-  const files = collect(readTree(raw).root).files.slice(0, LIMITS.files), names = namesApart(files.map((file) => nameOf(file)));
+  const { root } = readTree(raw), files = collect(root).files.slice(0, LIMITS.files), names = namesApart(files.map((file) => nameOf(file)));
   return (id) => {
+    if (id === ORIGINAL) return whole(raw, root.headers.text('subject').slice(0, LIMITS.subject), names);
     const index = files.findIndex((file) => file.id === id);
     if (index === -1) return null;
     const bytes = files[index]!.bytes(), name = names[index]!;
@@ -255,7 +281,10 @@ function words(part: Part, found: Found): string {
 /** One kind of line end, and no signs that are none or that turn the others around. */
 const tidy = (text: string): string => wellFormed(text.replace(/\r\n?/g, '\n').replace(TURNED, '').replace(/[\0-\x08\x0b\x0e-\x1f\x7f]/g, ''));
 /** HTML can name its own character set. It counts when the mail names none. Whoever could read this name in single bytes knows that UTF-16 is not true: browsers take UTF-8 then. */
-const charsetInside = (bytes: Buffer): string | null => /<meta[^>]{0,200}charset\s*=\s*["']?([\w-]{2,40})/i.exec(bytes.toString('latin1', 0, 2048))?.[1]?.replace(/^utf-?16.*$/i, 'utf-8') ?? null;
+function charsetInside(bytes: Buffer): string | null {
+  const name = /<meta[^>]{0,200}charset\s*=\s*["']?([\w-]{2,40})/i.exec(bytes.toString('latin1', 0, 2048))?.[1];
+  return name === undefined ? null : isUtf16(name) ? 'utf-8' : name;
+}
 
 /** Several forms of the same words. The last one is the best; the plain one is kept for when the best says nothing. */
 function alternative(part: Part, found: Found, related: boolean): void {
@@ -363,7 +392,7 @@ export type QuoteSource = Pick<ReadMail, 'from' | 'to' | 'cc' | 'subject' | 'dat
   html: string; fileIds: string[];
   /** Its own pictures that stand in `html`. */
   shown: string[];
-  /** True when not everything it said is in here, because it is too long. */
+  /** True when not everything it said is in here, because it is too long. Then `original` was set in `readMail`. */
   short: boolean;
 };
 export function readForQuote(raw: Uint8Array): QuoteSource {
@@ -371,21 +400,25 @@ export function readForQuote(raw: Uint8Array): QuoteSource {
   const make = (whole: boolean): Pick<QuoteSource, 'html' | 'text' | 'shown'> => {
     const until = Date.now() + LIMITS.readMs, tree = treeOf(found.pieces, found.plain, file, until);
     if (!tree) { const text = whole ? plainOf(found.pieces, found.plain) || mail.text : mail.text; return { html: textToHtml(text), text, shown: [] }; }
-    // The sheet of the old mail would reach the words of the new one. It stays behind, and so does what it hid.
-    withoutHidden(tree.root, tree.hidden);
+    // The sheet of the old mail would reach the words of the new one. It stays behind, and so does what nobody saw.
+    withoutHidden(tree.root);
     const root = whole ? tree.root : partHtml(tree.root, mail.subject).fresh;
     const cleaner = new Cleaner({ file, sending: true, until }), html = cleaner.clean(root);
     return { html, text: textOf(root), shown: [...cleaner.shown] };
   };
   let old = make(true), short = mail.cut;
   // A thread that quotes itself again and again grows without end. Then only the newest words go along.
-  if (old.html.length > 600_000) { old = make(false); short = true; }
-  if (old.html.length > 1_500_000) { const text = `${mail.text.slice(0, 100_000).toWellFormed()}…`; old = { html: textToHtml(text), text, shown: [] }; }
+  if (mail.quoted !== null && old.html.length > LIMITS.quoteWhole) { old = make(false); short = true; }
+  if (old.html.length > LIMITS.quoteMost) { short = true; const text = `${mail.text.slice(0, 100_000).toWellFormed()}…`; old = { html: textToHtml(text), text, shown: [] }; }
   return { from: mail.from, to: mail.to, cc: mail.cc, subject: mail.subject, date: mail.date, messageId: mail.messageId, inReplyTo: mail.inReplyTo, references: mail.references, outside: mail.outside, fileIds: files.map((file) => file.id), short, ...old };
 }
-function withoutHidden(el: El, names: Set<string>): void {
-  el.kids = el.kids.filter((kid) => typeof kid === 'string' || !hidden(kid, names));
-  for (const kid of el.kids) if (typeof kid !== 'string') withoutHidden(kid, names);
+/** Takes out what nobody sees. What is only seen because the sheet says so says it itself from here on. */
+function withoutHidden(el: El): void {
+  el.kids = el.kids.filter((kid) => typeof kid === 'string' || (!kid.gone && !(kid.tag === 'img' && kid.blind)));
+  if (el.quiet) el.kids = el.kids.map((kid) => typeof kid !== 'string' ? kid : /\s/.test(kid) ? ' ' : '');
+  if (el.shows) el.attrs.style = `${el.attrs.style ?? ''};${el.shows}`;
+  for (const kid of el.kids) if (typeof kid !== 'string') withoutHidden(kid);
 }
-/** The files a forwarded mail takes along. The person sees them in the draft and can take one out. */
-export const originalFiles = (raw: Uint8Array): Attachment[] => readMail(raw).files.filter((file) => !file.inline);
+/** The files a mail takes along when it is passed on, and the mail itself when it is too long for the text. The person sees them in the draft and can take one out. */
+export const filesToPassOn = ({ files, original }: { files: Attachment[]; original?: Attachment | null | undefined }): Attachment[] => [...files.filter((file) => !file.inline), ...(original ? [original] : [])];
+export const originalFiles = (raw: Uint8Array): Attachment[] => filesToPassOn(readMail(raw));

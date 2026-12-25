@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test } from 'vitest';
 import { buildMail, messageIdFor, plainDraft } from './build.ts';
 import { inviteAnswer, readInvite, ruleInWords } from './invite.ts';
 import { mailInvite, readMail } from './read.ts';
@@ -48,6 +48,19 @@ describe('a time without a zone', () => {
     expect(at(`X-WR-TIMEZONE:Our office\r\n${zone('Other', '+0100')}${zone('Our office', '+0300')}`, nine)).toBe(utc(6));
     // Of two nobody can say which, so it is the zone of the person.
     expect(at(zone('A', '+0100') + zone('B', '+0300'), nine, 'Asia/Kolkata')).toBe(utc(3, 30));
+  });
+  test('is read in the zone of this computer when the file names none either', () => {
+    const before = process.env.TZ;
+    onTestFinished(() => { if (before === undefined) delete process.env.TZ; else process.env.TZ = before; });
+    process.env.TZ = 'Asia/Kolkata';
+    expect(at('', nine)).toBe(utc(3, 30));
+    expect(at('', nine, 'Europe/Berlin')).toBe(utc(7));
+    expect(mailInvite(Buffer.from(`Content-Type: text/calendar; method=REQUEST\r\n\r\n${event(nine)}`))?.start).toBe(utc(3, 30));
+    // Everything else says more than this computer.
+    expect([at('', 'DTSTART:20270715T090000Z'), at('', 'DTSTART;TZID=Europe/Berlin:20270715T090000'), at('X-WR-TIMEZONE:Europe/Berlin\r\n', nine), at(zone('Our office', '+0300'), nine)]).toEqual([utc(9), utc(7), utc(7), utc(6)]);
+    // A file that names one nobody knows, or two, is read as ever. A whole day is that day, and the last day is said as it is written.
+    expect([at('X-WR-TIMEZONE:Nowhere\r\n', nine), at(zone('A', '+0100') + zone('B', '+0300'), nine), at('', 'DTSTART;TZID=Nowhere:20270715T090000'), at('', 'DTSTART;VALUE=DATE:20270715')]).toEqual([utc(9), utc(9), utc(9), utc(0)]);
+    expect(readInvite(event(`${nine}\r\nRRULE:FREQ=DAILY;UNTIL=20271220T000000`))?.repeats).toBe('Every day, until 20 December 2027');
   });
   test('an unknown zone is the only one of the file, never the first of several', () => {
     expect(at(zone('Our office', '+0300'), 'DTSTART;TZID=Elsewhere:20270715T090000')).toBe(utc(6));

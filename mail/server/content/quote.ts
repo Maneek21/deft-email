@@ -1,6 +1,5 @@
 /** Finding the older mail under an answer, so that the page can fold it away. When it is not certain, everything stays where it is. */
-import { hidden } from './css.ts';
-import { strip } from './ends.ts';
+import { Front, strip } from './ends.ts';
 import { BLOCKS, El } from './tree.ts';
 
 const WROTE = `wrote|writes|schrieb|schreibt|a écrit|a ecrit|escribió|escribio|ha scritto|scrisse|escreveu|schreef|het volgende geschreven|skrev|kirjoitti|napisał\\(a\\)|napisała|napisał|pisze|napsal\\(a\\)|napsala|napsal|napísal\\(a\\)|napísala|napísal|ezt írta|a scris|написала|написал\\(а\\)|написал|написа|пишет|написав|написала|пише|έγραψε|şunu yazdı|yazdı|napisao\\/la|napisao|je napisala|pisal|va escriure|rašė|rakstīja|kirjutas|skrifaði|ने लिखा|लिखा|লিখেছেন|写道|写到|のメール|님이 작성`;
@@ -131,10 +130,13 @@ export function partHtml(root: El, subject = ''): Parted<El> {
   if (!before && !behind) return whole;
   if (behind && before && !isFooter(wordsBehind(root, last))) return whole;
   if (behind && hasQuote(root, last)) return whole;
-  const quoted = new El('body', { ...root.attrs }, found.at.kids.splice(found.from, found.to - found.from + 1));
+  const kids = found.at.kids.splice(found.from, found.to - found.from + 1);
+  // What hides words can stand around them, and then it goes along.
+  const quoted = kids.some((kid) => hides(kid, found.at)) ? within(root, found.at.like(kids), found.at) : root.like(kids);
   if (!behind) withoutEmptyEnd(root);
   return { fresh: root, quoted };
 }
+const hides = (node: El | string, at: El): boolean => typeof node === 'string' ? at.quiet : node.gone || node.quiet || node.kids.some((kid) => hides(kid, node));
 /** The empty lines that stood between the words and the older mail say nothing any more. */
 function withoutEmptyEnd(el: El): void {
   const blank = (kid: El | string): boolean => typeof kid === 'string' ? !kid.trim() : kid.tag === 'br' || (LINES.has(kid.tag) && kid.kids.every(blank));
@@ -151,13 +153,14 @@ function find(root: El): Found {
     for (let i = 0; i < el.kids.length; i++) {
       const kid = el.kids[i]!;
       if (typeof kid === 'string') {
-        const text = kid.trim();
+        const text = el.quiet ? '' : kid.trim();
         if (!text) continue;
         if (says(ORIGINAL, text)) { result = { how: 'end', ...top(root, { at: el, index: i }) }; return true; }
         if (says(PASSED_ON, text)) { result = 'stays'; return true; }
         if (text.length < 60 && isFrom.test(headOf(`${text}${text.includes(':') ? '' : ':'}`)) && tries-- > 0 && isHeadBlock(linesFrom(root, { at: el, index: i }))) { result = { how: 'end', ...top(root, { at: el, index: i }) }; return true; }
         continue;
       }
+      if (kid.gone) continue;
       const holder = kid.classes().some((name) => HOLDERS.has(name)) || HOLDER_IDS.test(kid.attr('id')) || /^messageReplySection$/i.test(kid.attr('name'));
       const cite = kid.tag === 'blockquote' && (/^cite$/i.test(kid.attr('type')) || kid.attrs.cite !== undefined);
       if (holder || cite || kid.tag === 'blockquote') {
@@ -190,9 +193,9 @@ function hasAnswers(holder: El): boolean {
   const visit = (el: El): void => {
     for (const kid of el.kids) {
       if (text.length >= 500) return;
-      if (typeof kid === 'string') { if (quote) text += kid; }
+      if (typeof kid === 'string') { if (quote && !el.quiet) text += kid; }
       else if (kid.tag === 'blockquote') quote = true;
-      else if (!hidden(kid)) { if (quote && (kid.tag === 'br' || BLOCKS.has(kid.tag))) text += '\n'; visit(kid); }
+      else if (!kid.gone) { if (quote && (kid.tag === 'br' || BLOCKS.has(kid.tag))) text += '\n'; visit(kid); }
     }
   };
   visit(holder);
@@ -204,7 +207,7 @@ function introBefore(el: El, index: number): number {
   let text = '', count = 0;
   for (let i = index - 1; i >= 0 && count < 12; i--) {
     const kid = el.kids[i]!;
-    const own = typeof kid === 'string' ? kid : words(kid, 500);
+    const own = typeof kid === 'string' ? el.quiet ? '' : kid : words(kid, 500);
     if (typeof kid !== 'string' && (kid.tag === 'br' || BLOCKS.has(kid.tag)) && text.trim()) break;
     count++; text = own + text;
     if (text.length > 450) return 0;
@@ -216,20 +219,17 @@ function introBefore(el: El, index: number): number {
 
 /** Climbs as long as nothing stands before it in the same element, so that borders and empty lines go along. */
 function top(root: El, { at, index }: Place): Place {
-  const says = (kid: El | string) => typeof kid === 'string' ? kid.trim() !== '' : !isRule(kid) && words(kid, 50).trim() !== '';
+  const says = (kid: El | string) => typeof kid === 'string' ? !at.quiet && kid.trim() !== '' : !isRule(kid) && words(kid, 50).trim() !== '';
   while (at !== root && at.parent && !at.kids.slice(0, index).some(says)) { index = at.parent.kids.indexOf(at); at = at.parent; }
   for (let i = index - 1; i >= 0 && i >= index - 3 && !says(at.kids[i]!); i--) if (isRule(at.kids[i])) return { at, index: i };
   return { at, index };
 }
 
 /** Everything from this place on moves into a new tree. The elements around it are made again, so that a table stays a table. */
-function cutFrom(root: El, { at, index }: Place): El {
-  let here = at, moved = new El(at.tag, { ...at.attrs }, at.kids.splice(index));
-  while (here !== root && here.parent) {
-    const { parent } = here;
-    moved = new El(parent.tag, { ...parent.attrs }, [moved, ...parent.kids.splice(parent.kids.indexOf(here) + 1)]);
-    here = parent;
-  }
+const cutFrom = (root: El, { at, index }: Place): El => within(root, at.like(at.kids.splice(index)), at, true);
+/** `moved` was a part of `at`. It gets the elements that stand around `at`, up to the root, and `rest`: with all that stands behind it in them. */
+function within(root: El, moved: El, at: El, rest = false): El {
+  for (let here = at; here !== root && here.parent; here = here.parent) moved = here.parent.like([moved, ...(rest ? here.parent.kids.splice(here.parent.kids.indexOf(here) + 1) : [])]);
   return moved;
 }
 
@@ -239,8 +239,8 @@ function through(root: El, place: Place, side: 'before' | 'behind', look: (node:
   const visit = (el: El): boolean => {
     for (const [i, kid] of el.kids.entries()) {
       if (el === place.at && i === place.index) { if (on) over = true; on = true; if (over) return false; continue; }
-      if (on && look(kid)) return true;
-      if (typeof kid !== 'string' && !hidden(kid) && visit(kid)) return true;
+      if (typeof kid === 'string') { if (on && !el.quiet && look(kid)) return true; }
+      else if (!kid.gone && ((on && look(kid)) || visit(kid))) return true;
       if (over) return false;
     }
     return false;
@@ -249,7 +249,7 @@ function through(root: El, place: Place, side: 'before' | 'behind', look: (node:
 }
 const SEEN = /[^\s\u00a0\u200b-\u200f\ufeff]/;
 /** Is there anything for a person before or behind this node? A picture counts too. */
-const seen = (root: El, place: Place, side: 'before' | 'behind'): boolean => through(root, place, side, (node) => typeof node === 'string' ? SEEN.test(node) : node.tag === 'img' && Boolean(node.attrs.src) && !/^\s*[012]\s*$/.test((node.attrs.width ?? '9').slice(0, 20)));
+const seen = (root: El, place: Place, side: 'before' | 'behind'): boolean => through(root, place, side, (node) => typeof node === 'string' ? SEEN.test(node) : node.tag === 'img' && !node.blind && Boolean(node.attrs.src) && !/^\s*[012]\s*$/.test((node.attrs.width ?? '9').slice(0, 20)));
 function wordsBehind(root: El, place: Place): string {
   let out = '';
   through(root, place, 'behind', (node) => { if (typeof node === 'string') out += node; else if (node.tag === 'br' || BLOCKS.has(node.tag)) out += '\n'; return out.length >= 500; });
@@ -257,20 +257,20 @@ function wordsBehind(root: El, place: Place): string {
 }
 const hasQuote = (root: El, place: Place): boolean => through(root, place, 'behind', (node) => typeof node !== 'string' && node.tag === 'blockquote');
 
-/** The first words in an element, or those from a place in it on, with line ends where a person sees them. */
-function words(node: El | string, limit: number, from: Place | null = null): string {
-  let out = '', on = !from;
-  const visit = (one: El | string): void => {
-    if (out.length >= limit) return;
-    if (typeof one === 'string') { if (on) out += one.replace(/[\s\u00a0]+/g, ' '); return; }
-    if (one.tag === 'br') { if (on) out += '\n'; return; }
-    const block = BLOCKS.has(one.tag);
-    if (block && !out.endsWith('\n') && out) out += '\n';
-    for (const [i, kid] of one.kids.entries()) { if (out.length >= limit) return; on ||= one === from!.at && i === from!.index; visit(kid); }
-    if (block && !out.endsWith('\n') && out) out += '\n';
+/** The first words that a person sees in an element, or those from a place in it on, with line ends where a person sees them. */
+function words(node: El, limit: number, from: Place | null = null): string {
+  const out = new Front(limit);
+  let on = !from;
+  const visit = (el: El): void => {
+    if (el.gone) return;
+    const line = BLOCKS.has(el.tag);
+    if (el.tag === 'br') { if (on) out.text += '\n'; return; }
+    if (line) out.line();
+    for (const [i, kid] of el.kids.entries()) { if (out.full) return; on ||= el === from!.at && i === from!.index; if (typeof kid !== 'string') visit(kid); else if (on && !el.quiet) out.add(kid); }
+    if (line) out.line();
   };
   visit(node);
-  return out.slice(0, limit);
+  return out.text.slice(0, limit);
 }
 /** The lines from this place on, across the borders of elements. */
 const linesFrom = (root: El, place: Place): string[] => words(root, 6000, place).split('\n').filter((line) => line.trim());

@@ -6,7 +6,7 @@
  */
 import { DeftAway, DeftSaysNo, type Tool } from '../auth/deft.ts';
 import type { Who } from '../auth/access.ts';
-import { readFile, rawOf } from '../content/index.ts';
+import { CannotBuild, rawOf, readFileApart } from '../content/index.ts';
 import { notAllowed, notFound, Refusal, type Deps } from '../http.ts';
 import { digest, newId, sha256 } from '../store/cipher.ts';
 import { mailboxOf } from '../store/names.ts';
@@ -199,7 +199,8 @@ export async function keepFile(deps: Deps, who: Who, thread: string, { key, mess
   const plan: Plan = {
     kind: 'file', title: name, private: true, seenBy: seenBy.drive, who: null, due: null, from: { message: id, file: fileId }, wish: wishOf('file', id, fileId), more: {},
     async ask(_, it) {
-      const drive = await ownDrive(deps, person, it.write), file = readFile(await rawOf(deps, message), fileId);
+      const drive = await ownDrive(deps, person, it.write), raw = await rawOf(deps, message);
+      const file = await readFileApart(raw, fileId).catch((error: unknown) => { throw error instanceof CannotBuild ? new Refusal(409, error.code, error.text, error.fix) : error; });
       if (!file) throw noFile();
       if (file.bytes.length === 0) throw new Refusal(409, 'file-empty', 'This file is empty.', 'There is nothing to save.');
       const ticket = await it.write<{ upload_id: string; upload_url: string; headers: Record<string, string> }>('drive_upload_prepare', {

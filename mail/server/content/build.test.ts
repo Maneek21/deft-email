@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import type { Attachment } from '../../shared/types.ts';
 import { buildMail, CannotBuild, messageIdFor, plainDraft, referencesFor, type MailToBuild } from './build.ts';
 import { safeName } from './files.ts';
-import { readFile, readForQuote, readMail } from './read.ts';
+import { withoutLines } from './headers.ts';
+import { filesToPassOn, ORIGINAL, originalFiles, readFile, readForQuote, readMail } from './read.ts';
 import { subjectFor, tidySubject } from './subject.ts';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -174,17 +175,27 @@ describe('nothing of what we send gets lost in silence', () => {
     // Deep, but not too deep: every word is there.
     expect(readMail((await buildMail(mail({ html: `${'<div>'.repeat(300)}The end` }))).wire).text).toBe('The end');
   });
-  test('a forwarded mail that is too long for the text goes along whole, and the text says so', async () => {
-    const long = old('', `${'A long line of words.\r\n'.repeat(90_000)}The very end.`), before = Buffer.from(long);
-    const built = await buildMail(mail({ mode: 'forward', html: '<div>For you.</div>' }, { answers: long })), back = readMail(built.wire);
+  const long = old('', `${'A long line of words.\r\n'.repeat(90_000)}The very end.`), LEFT = '[The rest of this mail is left out, because it is too long.]';
+  test('a forwarded mail that is too long for the text goes along whole when it is among the files, and the text says so', async () => {
+    const files = originalFiles(long), before = Buffer.from(long);
+    expect(files).toEqual([{ id: ORIGINAL, name: 'Plans.eml', type: 'message/rfc822', size: long.length, inline: false }]);
+    const built = await buildMail(mail({ mode: 'forward', html: '<div>For you.</div>', files }, { answers: long })), back = readMail(built.wire);
     expect(back.text).toMatch(/^For you\.[^]*From: Sam Roe <sam@b\.example>[^]*Subject: Plans\nTo: pat@a\.example\n\nThis mail is too long to stand here whole\. All of it is in the file “Plans\.eml”\.\n\nA long line of words\./);
     expect(back.text).not.toContain('The very end.');
     expect((await PostalMime.parse(built.wire)).text).toContain('All of it is in the file “Plans.eml”.');
+    expect(built.wire.toString()).not.toContain(LEFT);
     expect(back.files.map((one) => [one.name, one.type])).toEqual([['Plans.eml', 'message/rfc822']]);
     expect(readFile(built.wire, back.files[0]!.id)!.bytes.equals(before)).toBe(true);
     expect(built.wire.toString()).toMatch(/Content-Type: message\/rfc822/);
     // One that fits stands in the text and brings no file.
+    expect(readMail(old()).original).toBeNull();
     expect(readMail((await buildMail(mail({ mode: 'forward' }, { answers: old() }))).wire).files).toEqual([]);
+  });
+  test('when the person took it out it does not go along, and the text says that the rest is left out, as in an answer', async () => {
+    const built = await buildMail(mail({ mode: 'forward', html: '<div>For you.</div>' }, { answers: long })), back = readMail(built.wire);
+    expect([back.files, back.text.includes('A long line of words.'), back.text.trimEnd().endsWith(LEFT)]).toEqual([[], true, true]);
+    expect((await PostalMime.parse(built.wire)).text!.trimEnd().endsWith(LEFT)).toBe(true);
+    expect(built.wire.toString()).not.toMatch(/All of it is|too long to stand here/);
   });
   test('an answer to a mail that is too long says that a part of it is left out', async () => {
     const built = await buildMail(mail({ mode: 'reply' }, { answers: old('', `${'A long line of words.\r\n'.repeat(90_000)}The very end.`) }));
@@ -198,6 +209,58 @@ describe('nothing of what we send gets lost in silence', () => {
     expect(await code(buildMail(mail({ html: '<table background="mail-file:pic1"><tr><td>x</td></tr></table>' })))).toBe('file-gone');
     await expect(buildMail(mail({ html, files: [file('pic1', 'photo.png', 'image/png', 9, true)] }))).rejects.toMatchObject({ text: expect.stringContaining('photo.png') });
   });
+});
+
+describe('what is in no list never goes out', () => {
+  const part = (type: string, name: string, body: string) => `--b\r\nContent-Type: ${type}\r\nContent-Disposition: attachment; filename="${name}"\r\n\r\n${body}\r\n`;
+  const mixed = (body: string, files: string) => old('', 'x').toString().replace(/Content-Type:[^]*$/, `MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\n${body}\r\n${files}--b--\r\n`);
+  const words = 'A long line of words.\r\n'.repeat(90_000), two = part('text/plain', 'one.txt', 'one') + part('text/plain', 'Plans.eml', 'two');
+  const quotes = `Content-Type: text/html\r\n\r\n<p>New words.</p><blockquote type="cite">${'<p>Old words in a long thread.</p>\r\n'.repeat(20_000)}</blockquote>`;
+  const bcc = 'Bcc: Quiet Kim <kim@secret.example>,\r\n Zoe <zoe@secret.example>\r\nX-Deft-Mail-Operation: o_1\r\nX-Deft-Mail-Draft: d_1\r\n';
+  /** The other reader takes the liberty to write line ends of its own. */
+  const plain = (bytes: Buffer) => bytes.toString('latin1').replaceAll('\r', '').trimEnd();
+  const kinds: Record<string, Buffer> = {
+    'a short one': old(), 'one with two files': Buffer.from(mixed('Content-Type: text/plain\r\n\r\nSee both.', two)), 'a long one': old('', words), 'a long one with two files': Buffer.from(mixed(`Content-Type: text/plain\r\n\r\n${words}`, two)),
+    'a long thread with two files': Buffer.from(mixed(quotes, two)), 'one that is too deep': Buffer.from(mixed(`Content-Type: text/html\r\n\r\n${'<div>'.repeat(2500)}The end`, two)), 'our own with Bcc': Buffer.concat([Buffer.from(bcc), old()]), 'our own long one with Bcc': Buffer.concat([Buffer.from(bcc), old('', words)]),
+    ...Object.fromEntries(['body-inline-picture', 'body-newsletter', 'body-only-picture', 'file-winmail', 'file-mail-in-mail', 'file-only-a-mail', 'file-bounce', 'invite-request', 'look-mjml', 'broken-cut-off'].map((name) => [name, mails(name)])),
+  };
+  test.each(Object.entries(kinds))('%s', { timeout: 60_000 }, async (_name, raw) => {
+    const read = readMail(raw), all = filesToPassOn(read), own = { id: 'f_1', name: 'mine.txt', type: 'text/plain', bytes: Buffer.from('mine') };
+    const lists = [all, [], all.slice(1), all.slice(0, -1), [...all, file('f_1', 'mine.txt', 'text/plain', 4)]].filter((list, i, every) => every.findIndex((other) => JSON.stringify(other) === JSON.stringify(list)) === i);
+    for (const mode of ['forward', 'reply', 'new'] as const) for (const files of mode === 'forward' ? lists : [[], [file('f_1', 'mine.txt', 'text/plain', 4)]]) for (const quote of mode === 'reply' ? [true, false] : [true]) {
+      const built = await buildMail(mail({ mode, files, quote, html: '<p>See.</p>' }, { answers: raw, files: files.some((one) => one.id === 'f_1') ? [own] : [] })), { attachments, html } = await PostalMime.parse(built.wire), where = [mode, quote, files.map((one) => one.name)];
+      const listed = attachments.filter((one) => one.disposition !== 'inline').map((one) => [one.filename, plain(Buffer.from(one.content as ArrayBuffer))]);
+      expect([where, listed]).toEqual([where, files.map((one) => [one.name, plain(one.id === 'f_1' ? own.bytes : readFile(raw, one.id)!.bytes)])]);
+      // The rest are pictures that stand in the text.
+      for (const one of attachments.filter((one) => one.disposition === 'inline')) expect(html).toContain(`cid:${one.contentId!.replace(/[<>]/g, '')}`);
+      if (mode === 'new' || !quote) expect(attachments.filter((one) => one.disposition === 'inline')).toEqual([]);
+      expect(built.wire.toString('latin1')).not.toMatch(/secret\.example|^X-Deft-Mail-Operation: o_1/m);
+    }
+  });
+  test('the mail itself is offered exactly when something of it stays behind', () => {
+    for (const [name, raw] of Object.entries(kinds)) expect([name, readMail(raw).original !== null]).toEqual([name, readForQuote(raw).short]);
+    expect(filesToPassOn(readMail(kinds['a long one with two files']!)).map((one) => one.name)).toEqual(['one.txt', 'Plans.eml', 'Plans (2).eml']);
+    // A long letter that quotes nothing stands whole in the text. One whose pictures have long addresses is longer than it looks.
+    expect(readMail(old('', 'A long line of words.\r\n'.repeat(35_000))).original).toBeNull();
+    const pictures = page(`<p>New.</p><blockquote type="cite">${Array.from({ length: 300 }, (_one, i) => `<img src="https://a.example/${i}${'x'.repeat(3000)}">`).join('')}</blockquote>`);
+    expect([readMail(pictures).original?.name, readForQuote(pictures).short]).toEqual(['Mail.eml', true]);
+  });
+});
+const page = (html: string) => Buffer.from(`From: x@a.example\r\nContent-Type: text/html; charset=utf-8\r\n\r\n${html}`);
+
+test('the Bcc line and our own marks are taken out of a head, folded lines and all, and not one other byte changes', () => {
+  const names = /^(bcc|x-deft-mail-.*)$/, out = (text: string) => withoutLines(Buffer.from(text, 'latin1'), names).toString('latin1');
+  const rest = 'From: a@a.example\r\nX-Bcc: stays\r\nSubject: Bcc: x\r\n folded \xfc\r\n', body = '\r\nBcc: these are words\r\nX-Deft-Mail-Draft: too\r\n\0\xff';
+  for (const ours of ['Bcc: a@b.example\r\n', 'BCC:\r\n a@b.example,\r\n\tc@d.example\r\n', 'bcc : a@b.example\r\nX-Deft-Mail-Operation: o\r\nX-DEFT-MAIL-DRAFT: d\r\n d\r\n', 'Bcc: a\r\nBcc: b\r\n']) for (const text of [ours + rest, rest + ours, rest.replace('X-Bcc', `${ours}X-Bcc`)]) expect([text, out(text + body)]).toEqual([text, rest + body]);
+  // Other line ends, a head without an end, and the first line of an old mailbox file.
+  expect(out('From x\nA: b\nBcc: c\n d\nE: f\n\nBcc: g')).toBe('From x\nA: b\nE: f\n\nBcc: g');
+  expect(out('A: b\rBcc: c\r d\rE: f\r\rBcc: g')).toBe('A: b\rE: f\r\rBcc: g');
+  expect([out('A: b\r\nBcc: c'), out('Bcc: c\r\n\r\n'), out('Hello\r\nBcc: c'), out('')]).toEqual(['A: b\r\n', '\r\n', 'Hello\r\nBcc: c', '']);
+  // Longer than what is read of a head.
+  const many = `A: b\r\n${'X: y\r\n'.repeat(3000)}Bcc: ${'a@b.example,\r\n '.repeat(100_000)}z@b.example\r\nE: f\r\n\r\nHi`;
+  expect(out(many)).toBe(`A: b\r\n${'X: y\r\n'.repeat(3000)}E: f\r\n\r\nHi`);
+  const same = Buffer.from(rest + body, 'latin1');
+  expect(withoutLines(same, names)).toBe(same);
 });
 
 describe('the text part', () => {
@@ -239,6 +302,13 @@ test('what we send is cleaned too', async () => {
   const text = built.wire.toString();
   expect(text).not.toMatch(/onclick|script|iframe|evil/);
   expect(text).toContain('https://pic.example/a.png');
+});
+
+test('both forms of a mail say the same: a sheet in a draft goes with neither, and hides nothing in the text', async () => {
+  const built = await buildMail(mail({ html: '<style>.x{display:none}</style><p class="x">One</p><p style="font-size:0">no<b style="font-size:12px">Two</b></p>' })), { text, html } = await PostalMime.parse(built.wire);
+  expect(text!.trim()).toBe('One\n\nTwo');
+  expect(html).toMatch(/<p>One<\/p>/);
+  expect(html).not.toContain('<style');
 });
 
 test('a long line of letters is cut on the way and whole at the end', async () => {
