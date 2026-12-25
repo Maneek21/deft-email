@@ -96,6 +96,16 @@ describe('what is not sure', () => {
     expect((await work(refs)).map((one) => one.ok)).toEqual([true, true]);
     expect([stays, cuts > 0, words('INBOX'), words('Work')]).toEqual(['2', true, [], ['one', 'one']]);
   });
+  it('a mail of which the server gave no head does not make another one, that is nothing like it, be there twice', async () => {
+    await plain(['MOVE', 'UIDPLUS']);
+    const a = letter('a', 'a', undefined, new Date('2026-02-01T10:00:00Z')), b = letter('b', 'b'), old = ref('INBOX', b);
+    server.sick = (one, what) => (one === a && /HEADER/.test(what) ? 'no' : null);
+    await work([ref('INBOX', a)]);
+    let cuts = 0;
+    server.script = ({ name, cut }) => { if (name !== 'UID COPY' || cuts++) return false; copyTo('Work', b); cut(); return true; };
+    expect(await work([old])).toMatchObject([{ ok: true }]);
+    expect([words('INBOX'), words('Work')]).toEqual([[], ['a', 'b']]);
+  });
   it('a mail that the server copies late, after it was told twice and a copy went again, is found when it is asked for once more', async () => {
     await plain(['MOVE']);
     const a = letter('a', 'a'), old = ref('INBOX', a);
@@ -354,6 +364,22 @@ describe.each([['UID MOVE', []], ['UID COPY', ['MOVE']]] as const)('a line that 
     expect((await work(refs.slice(0, 1))).map((one) => one.ok)).toEqual([true]);
     const { state } = await provider.changes(null, never);
     await provider.changes(state, never);
+    expect([words('INBOX'), words('Work')]).toEqual([[], ['one', 'one']]);
+  });
+  it.each([['has no Message-ID', null], ['has a size that the server never says', /SIZE/], ['has a head that the server never gives', /HEADER/]])('has a mail once that %s, when the line breaks after its copy was made', async (_, part) => {
+    await plain([...less]);
+    const raw = (id: string) => Buffer.from(mime(id, { body: id }).toString().replace(/^Message-ID:.*\r\n/im, (head) => (part ? head : ''))), [a, b] = ['a', 'b'].map((id) => server.add(raw(id), { labels: ['\\Inbox'], at: new Date('2026-03-01T10:00:00Z') })) as [Letter, Letter];
+    server.sick = (one, what) => (one.raw.equals(a.raw) && part?.test(what) ? 'no' : null);
+    cutOnce(() => { copyTo('Work', a); });
+    expect((await work([a, b].map((one) => ref('INBOX', one)))).map((one) => one.ok)).toEqual([true, true]);
+    server.sick = null;
+    expect([words('INBOX'), words('Work')]).toEqual([[], ['a', 'b']]);
+  });
+  it('has both of two mails without a Message-ID that say the very same, when only one of them was moved', async () => {
+    await plain([...less]);
+    const raw = Buffer.from(mime('a', { body: 'one' }).toString().replace(/^Message-ID:.*\r\n/im, '')), [a, b] = [1, 2].map(() => server.add(raw, { labels: ['\\Inbox'], at: new Date('2026-03-01T10:00:00Z') })) as [Letter, Letter];
+    cutOnce(() => { copyTo('Work', a); takeAway(a); });
+    expect((await work([a, b].map((one) => ref('INBOX', one))))[1]).toMatchObject({ ok: true });
     expect([words('INBOX'), words('Work')]).toEqual([[], ['one', 'one']]);
   });
   it.each([['later', false], ['in the same breath', true]])('does not take a mail that says the very same for a second copy, when the server could not say what it is and it goes there %s', async (_, together) => {

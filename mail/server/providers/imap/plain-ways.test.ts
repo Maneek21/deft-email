@@ -84,6 +84,20 @@ describe('our own copies', () => {
     await provider.saveDraft(ref(DRAFTS, server.letters.find((one) => subject(one) === 'another draft')!), draft('d', 'third', 'm3'), never);
     expect(there()).toEqual(['edited, and called the same', 'edited elsewhere', 'another draft', 'not ours', 'second', 'third']);
   });
+  it('a draft stays that lies at the same number in a folder that was made anew right before ours goes', async () => {
+    await plain();
+    const old = ref(DRAFTS, put(draft('d', 'ours')));
+    let anew = false;
+    server.script = ({ name, line }) => {
+      if (name !== 'SELECT' || !line.includes('Drafts') || anew) return false;
+      anew = true;
+      server.letters.splice(0);
+      server.folders.set(DRAFTS, { validity: 9000, next: 1, uids: new Map() });
+      put(draft('e', 'another one'));
+      return false;
+    };
+    expect([await provider.dropDraft(old, never), anew, there()]).toEqual(['gone', true, ['another one']]);
+  });
   it('a draft is dropped only when it is ours', async () => {
     await plain();
     const theirs = put(mime('x', { subject: 'theirs' })), ours = put(draft('d', 'ours'));

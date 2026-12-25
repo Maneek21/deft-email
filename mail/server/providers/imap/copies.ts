@@ -143,8 +143,9 @@ export async function findDraft(line: ImapFlow, boxes: Boxes, draft: string, ids
 /** `seen`: whether an earlier try has seen it there. */
 export async function dropDraft(line: ImapFlow, boxes: Boxes, ref: Ref, seen: { it: boolean }): Promise<'dropped' | 'gone'> {
   if (!await isDraft(line, boxes, ref)) return seen.it ? 'dropped' : 'gone';
-  const { path, uid } = readRef(ref), ours: number[] = [];
-  await openBox(line, path, { write: true });
+  const { path, uid, validity } = readRef(ref), ours: number[] = [];
+  // Another program can have made the folder anew since we looked. Then the same number is another draft.
+  if ((await openBox(line, path, { write: true })).validity !== validity) return seen.it ? 'dropped' : 'gone';
   // One that the server does not hand out is known by its number: what lies there never changes.
   ours.push(...await bring(line, boxes, [uid], { uid: true, headers: HEADERS }, (row) => { if (headersOf(row.headers!).get(DRAFT)) ours.push(row.uid); }));
   seen.it ||= ours.length > 0;

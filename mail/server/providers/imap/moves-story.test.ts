@@ -1,6 +1,6 @@
 /**
  * Moves in every order of what can go wrong: a no, a no to one of them for good, a line that breaks before the server did it, after it, or in the middle, a long pause, words or a head that can not be read for a while.
- * None is ever lost, also when mails are alike in all but their words, or in their words too. Those that can be told apart are not there twice either, unless more than two things go wrong in one move, or a server takes longer than
+ * None is ever lost, also when mails are alike in all but their words, or in their words too, or have no Message-ID. Those that can be told apart are not there twice either, unless more than two things go wrong in one move, or a server takes longer than
  * ten minutes. Of those that are alike in their Message-ID, their time and their size one can be there once more than before: rather that than a guess that takes one away.
  */
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
@@ -23,7 +23,7 @@ async function round(seed: number, less: readonly string[]): Promise<{ lost: str
   try {
     // Some say the very same, too.
     const apart = chance(0.5), words = ['one', chance(0.25) ? 'one' : 'two', 'six', 'ten'].slice(0, 2 + below(3)), at = new Date('2026-03-01T10:00:00Z');
-    const letters = words.map((text, i) => server.add(mime(apart ? `mail-${i}` : i === 3 ? 'other' : 'same', { body: text }), { labels: ['\\Inbox'], at }));
+    const bare = chance(0.2), letters = words.map((text, i) => { const raw = mime(apart ? `mail-${i}` : i === 3 ? 'other' : 'same', { body: text }); return server.add(bare ? Buffer.from(raw.toString().replace(/^Message-ID:.*\r\n/im, '')) : raw, { labels: ['\\Inbox'], at }); });
     let refs = letters.map((letter) => `${server.folders.get('INBOX')!.validity}:${server.uid('INBOX', letter)}:INBOX`), open = 'INBOX', faults = 1 + below(5), late = false;
     /** The number of a mail that the server does not let go, or does not take, whatever it is told. */
     const stuck = chance(0.35) ? 1 + below(words.length) : 0, turned = chance(0.5), sick = chance(0.4) ? one(letters) : null, /** Its words, or what it is. */ part = one([/BODY\.PEEK\[\]/, /HEADER/]);
@@ -79,7 +79,7 @@ async function round(seed: number, less: readonly string[]): Promise<{ lost: str
     const there = ['INBOX', 'Work'].flatMap((path) => [...server.folders.get(path)!.uids.values()].filter((letter) => !letter.flags.has('\\Deleted')).map((letter) => letter.raw.toString().split('\r\n\r\n')[1]!.trim()));
     const more = (text: string) => there.filter((other) => other === text).length - words.filter((other) => other === text).length;
     const twice = words.filter((text) => more(text) > 0);
-    return { lost: words.filter((text) => more(text) < 0), twice, said, hard: many || late || !(apart || twice.includes('ten')) };
+    return { lost: words.filter((text) => more(text) < 0), twice, said, hard: many || late || bare || !(apart || twice.includes('ten')) };
   } finally { await provider.close(); await server.close(); }
 }
 
