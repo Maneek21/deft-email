@@ -62,9 +62,9 @@ export function tellOutgoing(deps: Pick<Deps, 'store' | 'events'>, id: string): 
   if (row.thread && file.hasThread(row.thread)) tellPages(deps, row.mailbox, file.refresh([row.thread]));
 }
 
-/** What is on its way or wants a word of the person, and what was sent in the last day. */
-export const outgoing = ({ store, access }: Deps, who: Who): Outgoing[] => access.mailboxes(who).flatMap((mailbox) =>
-  outgoingWhere(store, "mailbox = ? AND closed_at IS NULL AND (state <> 'accepted' OR settled_at > ?) ORDER BY made_at DESC LIMIT 500", mailbox, store.now() - DAY));
+/** All that is on its way or wants a word of the person, and the newest of what was sent in the last day. */
+export const outgoing = ({ store, access }: Deps, who: Who): Outgoing[] => access.mailboxes(who).flatMap((mailbox) => outgoingWhere(store, `mailbox = ? AND closed_at IS NULL AND (state <> 'accepted'
+  OR id IN (SELECT id FROM outgoing WHERE mailbox = ? AND closed_at IS NULL AND state = 'accepted' AND settled_at > ? ORDER BY made_at DESC LIMIT 500)) ORDER BY made_at DESC`, mailbox, mailbox, store.now() - DAY));
 
 // ── One operation ───────────────────────────────────────────────
 /** What a press is for: one draft, one mail, one kind, and with an invitation one answer. */
