@@ -211,10 +211,10 @@ const meantFor = (head: string): Meant[] => head.slice(6).split(',').flatMap((on
 export function windowsOf(css: string): Set<string>[] {
   const says = [...rulesIn(css)].flatMap(([head, inside]) => /^@media\b/i.test(head) && [...rulesIn(inside)].some(([, looks]) => seeing(looks).length) ? [head] : []);
   const heads = [...new Set(says)].map((head) => ({ head, meant: meantFor(head) })).filter(({ meant }) => meant.length).slice(0, 50), out = new Map<string, Set<string>>();
-  // A phone, and a wide window on a wide screen. Then every width at which the sheet says something else, also that of a narrow window on a wide screen.
+  // A phone, and a wide window on a wide screen. Then every width at which the sheet says something else: a window as wide as each screen, and the narrower ones on it.
   const widths = (most: number, first: number[], which: 'window' | 'screen') => [...new Set([...first, ...heads.flatMap(({ meant }) => meant.flatMap(({ [which]: [min, max] }) => [...min > 0 ? [min, min - 1] : [], ...max < Infinity ? [max, max + 1] : []]))])].slice(0, most);
   const windows = widths(40, [390, 1200], 'window'), screens = widths(20, [2560, 390], 'screen');
-  for (const [width, screen] of [[390, 390], [1200, 2560], ...screens.flatMap((screen) => windows.filter((width) => width <= screen).map((width) => [width, screen]))] as [number, number][]) for (const more of [false, true]) {
+  for (const [width, screen] of [[390, 390], [1200, 2560], ...screens.flatMap((screen) => [...windows.filter((width) => width < screen), screen].map((width) => [width, screen]))] as [number, number][]) for (const more of [false, true]) {
     if (out.size === 12) return [...out.values()];
     const some = heads.filter(({ meant }) => meant.some((one) => width >= one.window[0] && width <= one.window[1] && screen >= one.screen[0] && screen <= one.screen[1] && (more || !one.more))).map(({ head }) => head);
     out.set(some.join('\n'), new Set(some));
