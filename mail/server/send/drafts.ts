@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import type { Attachment, Draft, DraftBody } from '../../shared/types.ts';
 import type { Who } from '../auth/access.ts';
 import { CannotBuild, checkFile, filePart, LIMITS, originalFilesApart, rawOf, SHOWN, type View } from '../content/index.ts';
-import { notFound, readBytes, Refusal, type Answer, type Deps } from '../http.ts';
+import { notFound, readBytes, Refusal, stillMay, type Answer, type Deps } from '../http.ts';
 import { newId } from '../store/cipher.ts';
 import { keepFile, markOf } from '../store/files.ts';
 import { mailboxOf } from '../store/names.ts';
@@ -69,6 +69,7 @@ export async function newDraft(deps: Deps, who: Who, { key, mailbox, thread = nu
   const begun = answers ? await fromAnswered(deps, answers, given, own) : { from: own[0]!.email, thread: null };
   const again = known();
   if (again) return again;
+  stillMay(deps, who, 'reply', { mailbox });
   const at = store.now(), id = newId('d'), { thread: found, ...start } = begun;
   const body: Body = { to: [], cc: [], bcc: [], subject: '', html: '', files: [], signature: true, ...start, ...given };
   db.transaction(() => {
@@ -183,6 +184,7 @@ export async function putFile(deps: Deps, who: Who, id: string, given: { name: s
   if ('id' in first) return first;
   const made = await keepFile(deps, given.bytes, (file) => {
     // Writing it took a moment. Another file may have come meanwhile, or the draft has gone.
+    stillMay(deps, who, 'reply', { draft: id });
     const one = check();
     if ('id' in one) return one;
     const draft = row(), body = bodyOf(draft), added: Attachment = { id: newId('f'), name: one.name, type: one.type, size: one.size, inline: given.inline ?? false };

@@ -1,5 +1,5 @@
 /** Connecting mailboxes, their settings, their addresses and their labels. What is missing here answers 501. */
-import { notFound, Refusal, type Asked, type Deps, type Routes } from '../http.ts';
+import { notFound, Refusal, stillMay, type Asked, type Deps, type Routes } from '../http.ts';
 import { open as gmail } from '../providers/gmail/index.ts';
 import { open as graph } from '../providers/graph/index.ts';
 import { signInFor, type SignIn } from '../providers/imap/index.ts';
@@ -56,6 +56,7 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
       const signIn = await signInFor({ ...given, email, name: person.name }, outside(deps.config.net), signal).catch((error: unknown) => { throw inWords(error); }), { it, can } = await attempt('imap', email, signIn, signal);
       // The same press twice takes some seconds each time.
       have();
+      deps.auth.still(who);
       const id = store.db.transaction(() => {
         const made = store.addMailbox({ person: person.id, kind: 'imap', name: given.name?.trim() || email, email: it.email, signIn, sendAs: it.sendAs.map((one) => ({ ...one, from: 'provider' as const })), can });
         tell(made);
@@ -78,6 +79,7 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
         signIn = await signInFor({ ...given, email: mailbox.email, name, servers }, outside(deps.config.net), signal).catch((error: unknown) => { throw inWords(error); });
       } else throw new Refusal(409, 'other-way', 'This mailbox was not connected with a password.', 'Sign in the same way as the first time.');
       const { it, can } = await attempt(mailbox.kind, mailbox.email, signIn, signal), now = row(id);
+      stillMay(deps, who, 'manage', { mailbox: id });
       store.db.transaction(() => {
         store.keepSignIn(id, signIn);
         const known = it.sendAs.map((one) => ({ ...one, from: 'provider' as const })), filled = store.mail(id).state<{ done: number; over: boolean }>('fill');
@@ -124,9 +126,9 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
       return shown(who, id);
     },
 
-    makeLabel: ({ params, in: given, request }) => makeLabel(deps, row(params.id), given, patience(request)),
-    changeLabel: ({ params, in: given, request }) => changeLabel(deps, params.id, given, patience(request)),
-    dropLabel: async ({ params, request }) => { await dropLabel(deps, params.id, patience(request)); return { ok: true }; },
+    makeLabel: ({ who, params, in: given, request }) => makeLabel(deps, who, row(params.id), given, patience(request)),
+    changeLabel: ({ who, params, in: given, request }) => changeLabel(deps, who, params.id, given, patience(request)),
+    dropLabel: async ({ who, params, request }) => { await dropLabel(deps, who, params.id, patience(request)); return { ok: true }; },
 
     checkNow({ params }) {
       row(params.id);

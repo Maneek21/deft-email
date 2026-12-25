@@ -11,7 +11,7 @@ import { Hono } from 'hono';
 import type { z } from 'zod';
 import { api, type Api, type Folder } from '../shared/api.ts';
 import { Id, type Problem, type ProviderKind } from '../shared/types.ts';
-import type { Access, Who } from './auth/access.ts';
+import type { Access, Right, Thing, Who } from './auth/access.ts';
 import type { Auth } from './auth/index.ts';
 import type { Config } from './config.ts';
 import type { Events } from './events/index.ts';
@@ -92,6 +92,9 @@ export const notFound = () => new Refusal(404, 'not-found', 'This is not here.',
 export const signIn = () => new Refusal(401, 'sign-in', 'You are not signed in.', 'Sign in with Deft.');
 export const notAllowed = (text: string, fix: string | null = null) => new Refusal(403, 'not-allowed', text, fix);
 
+/** After a wait, right before something is written down or sent out: the session is still good, and the person still may. */
+export const stillMay = ({ auth, access }: Pick<Deps, 'auth' | 'access'>, who: Who, right: Right, thing: Thing): void => access.must(auth.still(who), right, thing);
+
 const problem = (refusal: Refusal) => Response.json({ error: { code: refusal.code, text: refusal.text, fix: refusal.fix } } satisfies Problem, { status: refusal.status });
 
 // ── Headers ─────────────────────────────────────────────────────
@@ -162,6 +165,9 @@ function watched(request: Request, look: () => unknown): Request {
   return new Request(request, init);
 }
 
+/** The routes that give out mail. Reading it takes a moment, and somebody may have lost the mailbox meanwhile. */
+const GIVES_MAIL = new Set<keyof Api>(['threads', 'thread', 'threadsById', 'search', 'message', 'file', 'drafts']);
+
 export type AppOptions = {
   parts: Record<Folder, Part>;
   /** The folder with the built page. Null: this server has no page (when it is developed, vite serves it). */
@@ -217,7 +223,17 @@ export function createApp(deps: Deps, options: AppOptions): Hono {
         deps.access.guard(name, asked);
         const handler = handlers.get(name) as ((asked: unknown) => unknown) | undefined;
         if (!handler) throw new Refusal(501, 'not-built', 'This is not built yet.');
-        const answer = await handler(asked);
+        const open = (one: Who | null) => (one ? JSON.stringify([deps.access.mailboxes(one), deps.access.mailboxes(one, 'reply')]) : '');
+        let mine = open(who), answer = await handler(asked);
+        // While the same mailboxes are open to them, the answer is theirs. Otherwise it is made anew with what they may do now.
+        while (GIVES_MAIL.has(name)) {
+          asked.who = deps.auth.still(asked.who!);
+          const now = open(asked.who);
+          if (now === mine) break;
+          mine = now;
+          deps.access.guard(name, asked);
+          answer = await handler(asked);
+        }
         if (route.out === 'stream' || route.out === 'bytes') return finish(answer as Response, extra);
         if (options.checkAnswers) {
           const read = (route.out as z.ZodType).safeParse(answer);

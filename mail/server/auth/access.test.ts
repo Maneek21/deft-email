@@ -210,10 +210,13 @@ describe.each(names)('%s', (name) => {
       }
       return;
     }
-    expect(await say([route.agent], personal)).toBe('in');
+    // A draft that answers a mail also takes the right to read it.
+    const may: AgentRight[] = name === 'newDraft' ? ['read', route.agent] : [route.agent];
+    if (name === 'newDraft') expect(await say([route.agent], personal)).toBe('not allowed');
+    expect(await say(may, personal)).toBe('in');
     if (needs !== 'anyone') {
-      expect(await say([route.agent], shared)).toBe(HIDDEN);
-      expect(await say([route.agent], elsewhere, about(elsewhere, 'u_priya').asking)).toBe(HIDDEN);
+      expect(await say(may, shared)).toBe(HIDDEN);
+      expect(await say(may, elsewhere, about(elsewhere, 'u_priya').asking)).toBe(HIDDEN);
     }
   });
 });

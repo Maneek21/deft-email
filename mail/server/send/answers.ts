@@ -2,7 +2,7 @@
 import type { Invite, Outgoing } from '../../shared/types.ts';
 import type { Who } from '../auth/access.ts';
 import { buildMailApart, inviteAnswer, mailInviteApart, mailWayOutApart, messageIdFor, plainDraft, pressOut, rawOf, readOptionsFor, type Answer as Said, type MailToBuild, type View } from '../content/index.ts';
-import { notFound, Refusal, type Answer, type Deps } from '../http.ts';
+import { notFound, Refusal, stillMay, type Answer, type Deps } from '../http.ts';
 import { newId } from '../store/cipher.ts';
 import type { StoredMessage } from '../store/mailbox.ts';
 import { mailboxOf } from '../store/names.ts';
@@ -39,7 +39,7 @@ async function mailFor(deps: Deps, who: Who, it: { key: string; kind: 'invite-an
       // It is no part of the thread of the message: it goes to the organiser or to a machine, and its copy in Sent stands alone.
       id, person: who.person.id, mailbox: mailboxOf(it.message.id), key: it.key, kind: it.kind, draft: draftId, revision: 1, thread: null, answers: it.message.id, subject: it.draft.subject,
       messageId: built.messageId, sender: email, bytes: built.copy, wireAt: built.copy.length - built.wire.length, people: built.people,
-    }, { kind: it.kind, answers: it.message.id, ...(it.answer ? { answer: it.answer } : {}) }, (at) => also(id, at));
+    }, { kind: it.kind, answers: it.message.id, ...(it.answer ? { answer: it.answer } : {}) }, (at) => { stillMay(deps, who, 'reply', { mailbox: mailboxOf(it.message.id) }); return also(id, at); });
   } catch (error) { throw inWords(error); }
 }
 
@@ -50,6 +50,7 @@ export async function unsubscribe(deps: Deps, who: Who, id: string, { key, to }:
   if (known) return { outgoing: known };
   if (left()) return { done: true };
   const { message, mailbox } = messageOf(deps, id), way = await mailWayOutApart(await rawOf(deps, message)).catch((error: unknown) => { throw inWords(error); });
+  stillMay(deps, who, 'reply', { mailbox: mailbox.id });
   if (!way) throw new Refusal(409, 'no-way-out', 'This mail names no way to leave its list.', 'Block the sender instead.');
   if (way.to !== to) throw new Refusal(409, 'another-address', 'This is not the address you were shown, so nothing was done.', 'Look at it again, then press once more.');
   if (way.way === 'page') return { goTo: way.url! };

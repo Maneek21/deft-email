@@ -171,7 +171,7 @@ describe('an answer that the page did not fill in', () => {
 describe('an agent', () => {
   test('changes only its own drafts, only until the person has touched them, and sends nothing', async () => {
     it = await start();
-    const { id: agentId, key } = it.one.agent('u_maya', ['draft'], [it.mailbox]), helper = it.one.page(key);
+    const { id: agentId, key } = it.one.agent('u_maya', ['read', 'draft'], [it.mailbox]), helper = it.one.page(key);
     helper.server = it.maya.server;
     const mine = await it.draft(), secret = (await it.maya.ask('newDraft', { in: { mode: 'new', mailbox: it.mailbox, key: '3f0a2f0e-2f3a-4a52-9d6f-0b1a7f3f1c11', html: 'Mine alone.' } })).body;
     expect((await it.save(mine, { html: 'x' }, helper)).status).toBe(404);
@@ -181,7 +181,7 @@ describe('an agent', () => {
     const draft = await it.draft({ mode: 'reply', answers: it.message, thread: it.thread }, helper);
     expect([draft.writtenBy, draft.edited]).toEqual(['Helper', false]);
     const better = (await it.save(draft, { html: '<p>Better.</p>' }, helper)).body.draft;
-    const who = { is: 'agent' as const, agent: agentId, name: 'Helper', may: ['draft' as const], person: it.one.deps.auth.person(it.one.person('u_maya'))! };
+    const who = { is: 'agent' as const, agent: agentId, name: 'Helper', may: ['read' as const, 'draft' as const], person: it.one.deps.auth.person(it.one.person('u_maya'))! };
     expect(askToSend(it.one.deps, who, draft.id, 'The person waits for it.').askedToSend).toMatchObject({ by: 'Helper', note: 'The person waits for it.' });
     it.go();
     await quietly();

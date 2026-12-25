@@ -98,7 +98,7 @@ export const api = {
   people: route({ method: 'GET', path: '/api/people', by: 'search', in: z.object({ q: z.string().max(200) }), out: z.object({ people: z.array(Address.extend({ team: z.boolean(), count: z.number().int() })) }) }),
 
   drafts: route({ method: 'GET', path: '/api/drafts', by: 'send', out: z.object({ drafts: z.array(Draft) }) }),
-  /** An agent's draft says who wrote it. An agent can change only its own drafts, and only until the person has touched them. */
+  /** An agent's draft says who wrote it. An agent can change only its own drafts, and only until the person has touched them. It names a thread or a mail only with the right `read`: with `draft` alone it writes new mail. */
   newDraft: route({ method: 'POST', path: '/api/drafts', by: 'send', agent: 'draft', in: DraftBody.partial().extend({ mode: DraftBody.shape.mode, mailbox: Id, key: z.uuid() }), out: Draft }),
   saveDraft: route({ method: 'PUT', path: '/api/drafts/:id', by: 'send', agent: 'draft', in: DraftBody.partial().extend({ revision: z.number().int() }), out: z.object({ draft: Draft, /** Set when someone else had saved: both are kept, this is the other one. */ also: Draft.nullable() }) }),
   dropDraft: route({ method: 'DELETE', path: '/api/drafts/:id', by: 'send', out: Ok }),

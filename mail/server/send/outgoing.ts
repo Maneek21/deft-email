@@ -8,7 +8,7 @@ import type { Address, Draft, Message, Outgoing } from '../../shared/types.ts';
 import type { Who } from '../auth/access.ts';
 import { emailKey } from '../content/addresses.ts';
 import { buildMailApart, CannotBuild, messageIdFor, rawOf, readMailApart, readOptionsFor, type BuiltMail } from '../content/index.ts';
-import { notFound, Refusal, type Deps } from '../http.ts';
+import { notFound, Refusal, stillMay, type Deps } from '../http.ts';
 import { newId } from '../store/cipher.ts';
 import { keepFile, readKept } from '../store/files.ts';
 import type { Store } from '../store/index.ts';
@@ -135,6 +135,7 @@ export async function send(deps: Deps, who: Who, id: string, pressed: Pressed): 
     messageId: built.messageId, sender, bytes: built.copy, wireAt: built.copy.length - built.wire.length, people: built.people,
   }, of, (now) => {
     // Reading files and the answered mail took time. What is written down is what the person saw, or nothing. The time to take it back, and whether it still fits, count from now.
+    stillMay(deps, who, 'reply', { draft: id });
     const { thread, answers } = check(), hold = fits(deps, thread, pressed, now), later = pressed.at !== undefined && pressed.at > now + undo;
     // An older try that the server refused has said all it had to say.
     db.prepare("UPDATE outgoing SET closed_at = ? WHERE draft = ? AND state = 'refused' AND closed_at IS NULL").run(now, id);
@@ -296,6 +297,7 @@ async function sendAgain(deps: Deps, who: Who, row: OutgoingRow, key: string, no
     id, person: who.person.id, mailbox: row.mailbox, key, kind: 'mail', draft: other, revision: 1, thread: row.thread, answers: row.answers, againOf: row.id, subject: row.subject,
     messageId, sender: row.sender, bytes: Buffer.concat([marked, bytes.subarray(at)]), wireAt: row.wire_at, people: refused,
   }, of, (now) => {
+    stillMay(deps, who, 'reply', { outgoing: row.id });
     const { thread, answers, state } = check();
     // Its draft belongs to the one who wrote the first.
     copyDraft(deps, row.draft, { id: other, body: without(draft, people.filter((one) => one.state !== 'refused').map((one) => one.email)), sentAt: now });
