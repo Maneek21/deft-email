@@ -302,6 +302,18 @@ describe('taken out of the workspace, or only signed out', () => {
     one.deft.disconnect('u_maya');
     expect([await ask('u_maya'), stand('u_maya')]).toEqual(['sign-in-again', 'signed-out']);
   });
+  test('whoever signs in does not wait until Deft has said who has left', async () => {
+    for (const person of ['u_maya', 'u_jonas']) await one.signIn(person);
+    one.deft.behaviour.meanwhile = (what) => { if (what === 'member_get') throw new Error('Deft is broken'); };
+    one.deft.remove('u_maya');
+    expect([await ask('u_maya'), stand('u_maya')]).toEqual(['sign-in-again', 'signed-out']);
+    // Two questions for each of them.
+    one.deft.behaviour.meanwhile = (what) => (what === 'member_get' ? new Promise((done) => setTimeout(done, 2000)) : undefined);
+    const at = performance.now();
+    await one.signIn('u_jonas');
+    expect(performance.now() - at).toBeLessThan(3000);
+    await until(() => stand('u_maya') === 'refused', 'nobody was asked', 8000);
+  });
   test('somebody who is missing in a full list of members is asked about, and refused only then. A cut list says nothing', async () => {
     for (const person of ['u_maya', 'u_jonas']) await one.signIn(person);
     // Nobody can be asked about her.

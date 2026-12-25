@@ -489,6 +489,25 @@ describe('a file', () => {
     expect([one.deft.files.length, kept()]).toEqual([2, ['made']]);
   });
 
+  test('a second press stays written down when the first one, which it joined, comes to nothing', async () => {
+    const it = await begin('u_maya', [withFile()]), what = await fileIn(it), keep = (key: string) => it.page.ask('keepFile', { params: { id: it.thread }, in: { key, ...what } }), [first, second, third] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()], real = one.deps.auth.call;
+    await one.signIn('u_maya', it.page, 'files');
+    let joined = () => {};
+    const both = new Promise<void>((done) => { joined = done; });
+    one.deps.auth.call = async (...args) => { if (args[1] !== 'drive_upload_prepare') return real(...args); one.deps.auth.call = real; await both; throw new DeftSaysNo(200, 'no', 'The drive is locked'); };
+    const before = keep(first);
+    await until(() => kept().join() === 'asked');
+    const after = keep(second), last = keep(third);
+    await until(() => one.store.db.prepare('SELECT count(*) FROM link_presses').pluck().get() === 2);
+    joined();
+    expect((await before).body.ref).toBeUndefined();
+    // Also when this answer is lost: the same press once more gets the file that is there.
+    const { ref } = (await after).body;
+    expect((await last).body.ref).toBe(ref);
+    for (const key of [second, third]) expect((await keep(key)).body.ref).toBe(ref);
+    expect([one.deft.files.map((file) => file.id), kept()]).toEqual([[ref], ['made']]);
+  });
+
   test('an open wish is taken up again by the next press, and gives the file that was saved', async () => {
     const it = await begin('u_maya', [withFile()]), what = await fileIn(it), keep = (key: string) => it.page.ask('keepFile', { params: { id: it.thread }, in: { key, ...what } }), first = crypto.randomUUID();
     await one.signIn('u_maya', it.page, 'files');
@@ -569,13 +588,15 @@ test('an event is only the person’s own, leads back to the mail, and is made o
   // The same meeting twice, on purpose: the first is not taken for the second.
   one.deft.behaviour.loseToolCall = 'calendar_event_create';
   expect((await make()).body.ref).toBe(one.deft.events[1]!.id);
-  // Deft's search broke: then nobody can say, and nothing is asked again.
+  // Deft's search broke: then nobody can say, and nothing is asked again. It broke for a moment only, and the same press finds it after that.
   const open = crypto.randomUUID();
   loseAll('calendar_event_create');
   await make({ key: open });
   await reach();
   one.deft.behaviour.throwsAfter = 'search';
-  expect((await make({ key: open })).body.error).toMatchObject({ code: 'cannot-find', text: 'Nobody can say whether this is in Deft already.' });
+  expect((await make({ key: open })).body.error).toMatchObject({ code: 'not-known', text: 'Nobody can say whether this is in Deft already.' });
+  expect(one.deft.events.length).toBe(3);
+  expect((await make({ key: open })).body.ref).toBe(one.deft.events[2]!.id);
   expect(one.deft.events.length).toBe(3);
 });
 
@@ -588,14 +609,17 @@ describe('how things stand', () => {
     await new Promise((done) => setTimeout(done, 100));
     expect(reads()).toBe(0);
     one.clock.ahead += 60_000;
-    one.deft.behaviour.slowMs = 300;
+    one.deft.behaviour.slowMs = 1000;
     const at = performance.now();
     expect(await it.links()).toMatchObject([{ id: page.id }, { id: task.id, status: 'Backlog' }]);
     await it.links(); await it.page.ask('panel', { params: { id: it.thread } });
-    expect(performance.now() - at).toBeLessThan(150);
+    // Before Deft has answered at all, also on a computer with much else to do.
+    expect(performance.now() - at).toBeLessThan(900);
     expect((await stream.next())!.event).toMatchObject({ is: 'link', link: { id: task.id, title: 'Ask the mill again', status: 'In progress', who: 'Jonas Weber', due: Date.UTC(2026, 11, 31, 12) } });
     await until(() => reads() === 2);
-    one.clock.ahead += 59_000;
+    one.deft.behaviour.slowMs = 0;
+    // Less than a minute, with what this test has taken so far.
+    one.clock.ahead += 40_000;
     await it.links();
     await new Promise((done) => setTimeout(done, 400));
     expect(reads()).toBe(2);

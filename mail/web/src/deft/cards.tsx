@@ -29,16 +29,20 @@ function NoDeft() {
 /** Gives it to Deft and says what became of it. The card opens again with all that was typed when nothing was saved. */
 const give = (ask: Making, id: string, title: string, done: string, open: string, card: Card) => {
   close();
-  for (const one of mail.unsureFor(id)) if (makes(one)?.in.key === card.kept.instead) mail.settled(one);
-  void became(mail.make(ask, id, card), id, title, done, open, () => set({ overlay: { ...card, id } }));
+  const old = mail.unsureFor(id).filter((one) => makes(one)?.in.key === card.kept.instead);
+  old.forEach((one) => mail.settled(one));
+  void became(mail.make(ask, id, card), id, title, done, open, () => set({ overlay: { ...card, id } })).then(({ is }) => {
+    // Deft did not take the new one. What nobody knows of the old one is as open as before, and the card keeps what was typed.
+    if (is === 'not') for (const one of old) if (one.what.is === 'ask') { const back = { ...one, what: { ...one.what, card } }; mail.unsure = [...mail.unsure, back]; mail.keepWaiting(back); mail.changed(); }
+  });
 };
 
 /** Deft lists a hundred projects at once. The others are found by typing. */
 function useProjects(kept: Project[]) {
   const places = useMail((m) => m.deft), [words, setWords] = useState(''), [found, setFound] = useState<Project[]>(kept), query = words.trim().toLowerCase();
-  const { busy, away } = useLook(query, (project) => ({ project }), ({ projects }) => setFound((old) => [...projects, ...old.filter((one) => !projects.some((x) => x.id === one.id))]));
+  const { busy, away, again } = useLook(query, (project) => ({ project }), ({ projects }) => setFound((old) => [...projects, ...old.filter((one) => !projects.some((x) => x.id === one.id))]));
   const all = [...places?.projects ?? [], ...found.filter((one) => !places?.projects.some((x) => x.id === one.id))];
-  return { all, found, more: places?.moreProjects ?? false, words, setWords, busy, away, fits: query ? all.filter((one) => one.name.toLowerCase().includes(query)) : places?.projects ?? [] };
+  return { all, found, more: places?.moreProjects ?? false, words, setWords, busy, away, again, fits: query ? all.filter((one) => one.name.toLowerCase().includes(query)) : places?.projects ?? [] };
 }
 
 export function TaskCard({ id, kept }: { id: string; kept?: TaskDraft }) {
@@ -66,7 +70,7 @@ export function TaskCard({ id, kept }: { id: string; kept?: TaskDraft }) {
         <label>Due<input type="date" className="input" value={it.due} onChange={(event) => change({ due: event.target.value })} /></label>
         <label>Project<select className="input" value={project?.id ?? ''} disabled={!options.length} onChange={(event) => change({ project: event.target.value })}>{options.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}</select></label></div>
       {choice.more && <label className="find-project">Find another project<input type="search" className="input" value={choice.words} maxLength={200} autoComplete="off" onChange={(event) => choice.setWords(event.target.value)} onKeyDown={(event) => { if (event.key !== 'Enter' || !choice.words.trim()) return; event.preventDefault(); const [first] = choice.fits; if (first) { change({ project: first.id }); choice.setWords(''); } }} />
-        <span className="quiet small-text" role="status">{!choice.words.trim() ? 'Deft lists 100 projects at once. The others are found by their name.' : choice.busy ? 'Asking Deft' : choice.fits.length ? `${choice.fits.length === 1 ? 'One project fits' : `${choice.fits.length} projects fit`}. Enter takes ${choice.fits[0]!.name}.${choice.away ? ` ${choice.away}, so there may be more.` : ''}` : choice.away ? `${choice.away}, so nobody knows whether there is a project with this name. It is looked for again by itself.` : 'No project with this name.'}</span></label>}
+        <span className="quiet small-text" role="status">{!choice.words.trim() ? 'Deft lists 100 projects at once. The others are found by their name.' : choice.busy ? 'Asking Deft' : choice.fits.length ? `${choice.fits.length === 1 ? 'One project fits' : `${choice.fits.length} projects fit`}. Enter takes ${choice.fits[0]!.name}.${choice.away ? ` ${choice.away}, so there may be more.` : ''}` : choice.away ? `${choice.away}, so nobody knows whether there is a project with this name.${choice.again ? ' It is looked for again by itself.' : ''}` : 'No project with this name.'}</span></label>}
       {!places?.projects.length && <NoDeft />}
       <div className="goes">
         <div className="goes-head"><span id="task-text">Text of the task</span>{mine && <label className="check"><input type="checkbox" checked={it.quote} onChange={(event) => quote(event.target.checked)} />Quote the mail</label>}</div>
@@ -80,7 +84,7 @@ export function TaskCard({ id, kept }: { id: string; kept?: TaskDraft }) {
 }
 
 export function SaveCard({ id, picked, kept }: { id: string; picked?: { text: string; message: string | null }; kept?: PageDraft }) {
-  const row = mail.book.row(id), pages = useMail((m) => m.deft?.pages);
+  const row = mail.book.row(id), pages = useMail((m) => m.deft?.pages), workspace = useMail((m) => m.me?.workspace.name);
   const [it, setIt] = useState<PageDraft>(() => {
     if (kept) return kept;
     // Who wrote it and when stands first: on a page of its own nobody could tell any more.
@@ -88,15 +92,17 @@ export function SaveCard({ id, picked, kept }: { id: string; picked?: { text: st
     return { key: uuid(), title: bare(row?.subject ?? ''), text: from ? `${nameOf(from.from)} wrote on ${DATE.format(from.at)}:\n\n${text}` : text, audience: 'me' };
   });
   const change = (more: Partial<PageDraft>) => setIt((old) => ({ ...old, ...more })), ready = it.title.trim() !== '' && it.text.trim() !== '', link = lastLine(id, it.key);
-  const save = () => { const title = it.title.trim(); if (ready) give({ name: 'makePage', at: { id }, in: { key: it.key, title, text: `${it.text.trim()}\n\n${link}`, audience: it.audience } }, id, title, 'Saved in Knowledge.', 'Open page', { kind: 'save', kept: it }); };
-  const choices = pages ?? [{ audience: 'me' as const, seenBy: 'Only you' }], seenBy = choices.find((one) => one.audience === it.audience)?.seenBy ?? 'Only you';
+  const save = () => { const title = it.title.trim(); if (ready) give({ name: 'makePage', at: { id }, in: { key: it.key, title, text: `${it.text.trim()}\n\n${link}`, audience } }, id, title, 'Saved in Knowledge.', 'Open page', { kind: 'save', kept: { ...it, audience } }); };
+  // What is shown is what is sent. Before Deft has said what there is, a page that was meant for the team still says so. Where Deft has no such choice for this person, it is for them alone.
+  const choices = pages ?? [{ audience: 'me' as const, seenBy: 'Only you' }, ...(it.audience === 'team' ? [{ audience: 'team' as const, seenBy: `Everyone in ${workspace ?? 'your workspace'}, but no guests` }] : [])];
+  const { audience, seenBy } = choices.find((one) => one.audience === it.audience) ?? choices[0]!;
   useEffect(() => { void askPlaces(); }, []);
   return <Dialog title="Save to Knowledge" onClose={close} width={500} first="#save-title">
     <form className="card-form" onSubmit={(event) => { event.preventDefault(); save(); }}>
       <label className="sr-only" htmlFor="save-title">Title</label><input id="save-title" className="input big-input" value={it.title} maxLength={500} onChange={(event) => change({ title: event.target.value })} onFocus={(event) => event.target.select()} />
       <div className="goes"><label>What to keep<textarea className="input" rows={7} value={it.text} maxLength={190_000} onChange={(event) => change({ text: event.target.value })} onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); save(); } }} /></label>
         <p className="goes-text"><span className="sr-only">At its end stands: </span>{link}</p></div>
-      <label>Who reads it<select className="input" value={it.audience} onChange={(event) => change({ audience: event.target.value as 'me' | 'team' })}>{choices.map((one) => <option key={one.audience} value={one.audience}>{one.seenBy}</option>)}</select></label>
+      <label>Who reads it<select className="input" value={audience} onChange={(event) => change({ audience: event.target.value as 'me' | 'team' })}>{choices.map((one) => <option key={one.audience} value={one.audience}>{one.seenBy}</option>)}</select></label>
       <p className="source"><Mail size={14} strokeWidth={1.5} aria-hidden="true" /><span>Exactly this text goes to a new page in Deft, as plain words. Who sees it: <strong>{seenBy}</strong>. The mail itself stays yours.</span></p>
       <div className="card-foot"><button type="button" className="btn ghost" onClick={close}>Cancel</button><button type="submit" className="btn primary" disabled={!ready}>Save<Kbd keys={['Enter']} /></button></div>
     </form></Dialog>;

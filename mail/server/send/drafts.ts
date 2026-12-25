@@ -253,7 +253,8 @@ export function takeAlone(deps: Deps, person: string, mailbox: string, id: strin
     const put = db.prepare('INSERT INTO draft_files (draft, id, name, type, size, file, mark, revision) VALUES (?, ?, ?, ?, ?, ?, ?, 0)');
     for (const one of files) if ('mark' in one) put.run(to, one.id, one.name, one.type, one.size, one.file, one.mark);
     write(deps, { is: 'person', person: { id: person } }, to, { ...old, ...words, files: withoutTaken(deps, row?.answers ?? null, files.map(({ id, name, type, size, inline }) => ({ id, name, type, size, inline })), row ? { id, files: old.files } : null) });
-    db.prepare('UPDATE drafts SET saved_at = ?, mailbox = ? WHERE id = ?').run(at, mailbox, to);
+    // Whoever wrote ours, these are the words of a person.
+    db.prepare('UPDATE drafts SET saved_at = ?, mailbox = ?, edited = iif(written_by IS NULL, edited, 1) WHERE id = ?').run(at, mailbox, to);
     also(to);
     return to;
   }).immediate();

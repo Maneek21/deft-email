@@ -45,6 +45,13 @@ export class Moves {
     const was = this.begun(ref), again = was?.path === mark.path && was.validity === mark.validity ? was : null;
     keep(this.#begun, ref, { ...mark, from: Math.min(mark.from, again?.from ?? mark.from), tries: (again?.tries ?? 0) + 1, at: Date.now() });
   }
+  /** Whether another mail that is alike in all that is written down goes to the same folder too, or went there a moment ago. Then only the words of the two tell which one is there. */
+  alike(ref: Ref): boolean {
+    const mark = this.begun(ref), late = mark?.print ? this.#late.get(`${mark.validity}:${mark.path}:${mark.print}`) : undefined;
+    if (!mark?.print || (late && fresh(late))) return !!mark?.print;
+    for (const [other, one] of this.#begun) if (other !== ref && one.print === mark.print && one.path === mark.path && one.validity === mark.validity) return true;
+    return false;
+  }
   begun(ref: Ref): Mark | undefined { const mark = this.#begun.get(ref); return mark && Date.now() - mark.at < HELD ? mark : undefined; }
   late(): Late[] { for (const [key, one] of this.#late) if (!fresh(one)) this.#late.delete(key); return [...this.#late.values()].filter((one) => one.more > 0); }
   forget(ref: Ref): void { this.#begun.delete(ref); }
@@ -70,16 +77,16 @@ async function theSame(line: ImapFlow, boxes: Boxes, uids: number[], rows: Reado
 
 /**
  * Runs a command for all, or for each one alone when the server refuses all. Gives back the refused ones with its words. Where there is no room nobody is tried alone.
- * A server also refuses all when one of them has just gone. So it is looked first which are left (`rest`), and those are tried together.
+ * A server also refuses all when one of them has just gone. So it is looked first which are left (`rest`), and those are tried together. `done`: those the server said yes to.
  */
-async function each(line: ImapFlow, uids: number[], work: (range: string) => Promise<unknown>, rest = (some: number[]) => find(line, { uid: pack(some) })): Promise<Map<number, Trouble>> {
+async function each(line: ImapFlow, uids: number[], work: (range: string) => Promise<unknown>, rest = (some: number[]) => find(line, { uid: pack(some) }), done = new Set<number>()): Promise<Map<number, Trouble>> {
   const failed = new Map<number, Trouble>();
   for (const some of pieces(uids)) {
-    try { await sure(line, () => work(pack(some))); } catch (error) {
+    try { await sure(line, () => work(pack(some))); for (const uid of some) done.add(uid); } catch (error) {
       if (!(error instanceof Trouble) || !['refused', 'not-kept', 'full'].includes(error.code)) throw error;
       const left = error.code !== 'refused' ? some : await rest(some);
       if (left.length === some.length && (some.length === 1 || error.code !== 'refused')) { for (const uid of some) failed.set(uid, error); continue; }
-      for (const group of left.length < some.length ? [left] : left.map((uid) => [uid])) for (const [one, no] of await each(line, group, work, rest)) failed.set(one, no);
+      for (const group of left.length < some.length ? [left] : left.map((uid) => [uid])) for (const [one, no] of await each(line, group, work, rest, done)) failed.set(one, no);
     }
   }
   return failed;
@@ -91,9 +98,11 @@ async function move(line: ImapFlow, boxes: Boxes, from: Box, open: Open, rows: M
   const target = await sure(line, () => line.status(to.path, { uidNext: true, uidValidity: true }));
   const validity = String(target.uidValidity ?? 0), next = target.uidNext ?? 1;
   for (const [uid, row] of rows) moves.begin(ref(uid), { path: to.path, validity, from: next, print: print(row), looks: looksOf(row) });
-  const atomic = line.capabilities.has('MOVE'), taken = new Map<number, number>();
+  const atomic = line.capabilities.has('MOVE'), taken = new Map<number, number>(), copied = new Set<number>();
+  let again = false;
   /** What must still be moved after a no. A server that moves can have made the copies and not have let the old ones go: that is finished first. */
   const rest = async (some: number[]) => {
+    again = true;
     if (atomic) await finishMoves(line, boxes, some.map(ref), moves);
     const back = await openBox(line, from.path, { write: true });
     return back.validity === open.validity ? (await theSame(line, boxes, some, rows, false)).filter((uid) => moves.follow(ref(uid)) === ref(uid)) : [];
@@ -102,8 +111,10 @@ async function move(line: ImapFlow, boxes: Boxes, from: Box, open: Open, rows: M
     const answer = atomic ? await line.messageMove(range, to.path, { uid: true }) : await line.messageCopy(range, to.path, { uid: true });
     if (answer && answer.uidMap && String(answer.uidValidity) === validity) for (const [old, uid] of answer.uidMap) taken.set(old, uid);
     return answer;
-  }, rest);
-  const moved = uids.filter((uid) => !failed.has(uid)), old = atomic ? [] : moved;
+  }, rest, copied);
+  const moved = uids.filter((uid) => !failed.has(uid)), old: number[] = [];
+  // Only what was surely copied goes. After a no the folder was opened anew, and another program can have made it anew before that: then the same numbers are other mail.
+  if (!atomic && copied.size && (!again || await stillOpen(line, from.path, open.validity))) old.push(...(again ? await theSame(line, boxes, [...copied], rows, true) : copied));
   // Dovecot can name the copies, say that it moved the mail, and let the old one lie when another program was at it in the same moment. So it is looked after. At Gmail it is one mail in two places.
   if (atomic && !boxes.gmail && taken.size && await stillOpen(line, from.path, open.validity)) old.push(...await theSame(line, boxes, moved.filter((uid) => taken.has(uid)), rows, true));
   const stay = await takeOut(line, old);
@@ -111,8 +122,8 @@ async function move(line: ImapFlow, boxes: Boxes, from: Box, open: Open, rows: M
   const marks = new Map(moved.flatMap((uid) => { const mark = now.has(uid) ? undefined : moves.begun(ref(uid)); return mark ? [[uid, mark] as const] : []; }));
   if (marks.size) for (const [uid, there] of await look(line, boxes, to.path, marks)) now.set(uid, there);
   // What the server does not let go is still at its old place, so its copy goes again. Another program can have made the new place anew meanwhile: then the same numbers are other mail, and all of it stays.
-  const copies = [...stay.keys()].flatMap((uid) => now.get(uid) ?? []).map(readRef).filter((copy) => copy.path === to.path && copy.validity === validity).map((copy) => copy.uid);
-  if (copies.length && await stillOpen(line, to.path, validity)) await takeOut(line, copies);
+  const copies = new Map([...stay.keys()].flatMap((uid) => { const there = now.get(uid), copy = there && readRef(there); return copy && copy.path === to.path && copy.validity === validity ? [[copy.uid, rows.get(uid)!] as const] : []; }));
+  if (copies.size && await stillOpen(line, to.path, validity)) await takeOut(line, await theSame(line, boxes, [...copies.keys()], copies, true));
   for (const [uid, error] of stay) { now.delete(uid); failed.set(uid, error); }
   // What is in neither list left this folder, and nobody can say where to: someone else took it at the same moment.
   for (const uid of uids) { const there = now.get(uid); if (there) moves.done(ref(uid), there); else moves.forget(ref(uid)); }
@@ -132,12 +143,12 @@ async function prints(line: ImapFlow, boxes: Boxes, path: string, marks: Mark[])
 }
 /**
  * Finds messages by what was written down before they were moved. Several can be alike in all of it and still be different mails. So what is there belongs first to those that are not at their old place (`stays`) any more. And for
- * the others there must be one each: with fewer nobody can say which of them it is, and none counts as found.
+ * the others there must be one each: with fewer nobody can say which of them it is, and none counts as found. `known`: places that belong to others.
  */
-async function look<K>(line: ImapFlow, boxes: Boxes, path: string, marks: Map<K, Mark>, stays: (key: K) => boolean = () => false): Promise<Map<K, Ref>> {
+async function look<K>(line: ImapFlow, boxes: Boxes, path: string, marks: Map<K, Mark>, stays: (key: K) => boolean = () => false, known: ReadonlySet<Ref> = new Set()): Promise<Map<K, Ref>> {
   const found = new Map<K, Ref>(), { validity, of } = await prints(line, boxes, path, [...marks.values()]);
   for (const alike of Map.groupBy([...marks].filter(([, mark]) => mark.validity === validity), ([, mark]) => mark.print).values()) {
-    const there = [...of.get(alike[0]![1].print) ?? []], [left, still] = [false, true].map((one) => alike.filter(([key]) => stays(key) === one));
+    const there = (of.get(alike[0]![1].print) ?? []).filter((uid) => !known.has(refOf(path, validity, uid))), [left, still] = [false, true].map((one) => alike.filter(([key]) => stays(key) === one));
     for (const some of [left!, still!]) {
       const all = some.flatMap(([key, mark]) => { const at = there.findIndex((uid) => uid >= mark.from); return at < 0 ? [] : [[key, refOf(path, validity, there.splice(at, 1)[0]!)] as const]; });
       if (some === left || all.length === some.length) for (const [key, ref] of all) found.set(key, ref);
@@ -151,6 +162,19 @@ async function texts(line: ImapFlow, boxes: Boxes, uids: number[]): Promise<Map<
   const all = new Map<number, string>();
   for (const uid of uids) await bring(line, boxes, [uid], { uid: true, source: true }, (row) => { all.set(uid, createHash('sha256').update(row.source!).digest('base64')); });
   return all;
+}
+/** The same for mails that are still at their old place and are alike there with others. Which one it is their words say (`said`), letter for letter. One whose words nobody can read is not found: it is moved once more, and never taken away for another one. */
+async function lookByWords(line: ImapFlow, boxes: Boxes, path: string, marks: Map<Ref, Mark>, said: ReadonlyMap<number, string>): Promise<Map<Ref, Ref>> {
+  const found = new Map<Ref, Ref>();
+  if (!marks.size) return found;
+  const { validity, of } = await prints(line, boxes, path, [...marks.values()]), read = new Map<number, string>(), used = new Set<number>();
+  for (const [ref, mark] of marks) {
+    const some = mark.validity === validity ? (of.get(mark.print) ?? []).filter((uid) => uid >= mark.from) : [], own = said.get(readRef(ref).uid);
+    for (const [uid, words] of await texts(line, boxes, some.filter((uid) => !read.has(uid)))) read.set(uid, words);
+    const uid = own === undefined ? undefined : some.find((one) => !used.has(one) && read.get(one) === own);
+    if (uid !== undefined) { used.add(uid); found.set(ref, refOf(path, validity, uid)); }
+  }
+  return found;
 }
 /** What the first ones say: ours, wherever they lie now, also when we have moved them on to another folder since. What is nowhere, or can not be read, is not among them. */
 async function firstOnes(line: ImapFlow, boxes: Boxes, ours: Iterable<Ref>, mark: Mark): Promise<Set<string>> {
@@ -329,9 +353,13 @@ async function finishMoves(line: ImapFlow, boxes: Boxes, refs: Ref[], moves: Mov
       return left;
     };
     const there = await still(false), looking = some.filter((ref) => !boxes.gmail || !there.has(readRef(ref).uid)), arrived = new Map<Ref, Ref>();
+    // The folder they were in is open. What stands there beside others that are alike goes only when its very words are at the new place.
+    const alike = new Set(looking.filter((ref) => there.has(readRef(ref).uid) && moves.alike(ref))), said = await texts(line, boxes, [...alike].map((ref) => readRef(ref).uid));
     for (const [to, group] of Map.groupBy(looking, (ref) => moves.begun(ref)!.path)) {
-      const found = await look(line, boxes, to, new Map(group.map((ref) => [ref, moves.begun(ref)!])), (ref) => there.has(readRef(ref).uid)).catch(quietly(new Map<Ref, Ref>()));
-      for (const [ref, now] of found) arrived.set(ref, now);
+      const marks = (yes: boolean) => new Map(group.filter((ref) => alike.has(ref) === yes).map((ref) => [ref, moves.begun(ref)!] as const)), none = quietly(new Map<Ref, Ref>());
+      const words = await lookByWords(line, boxes, to, marks(true), said).catch(none), rest = marks(false);
+      const found = rest.size ? await look(line, boxes, to, rest, (ref) => there.has(readRef(ref).uid), new Set(words.values())).catch(none) : [];
+      for (const [ref, now] of [...words, ...found]) arrived.set(ref, now);
     }
     // The old one goes first and only then the move counts as done: if the line breaks here, the next try finds everything as it was.
     // Another folder can stand there by now, also with the same number. So in the one that is open for writing each of them is looked at once more.

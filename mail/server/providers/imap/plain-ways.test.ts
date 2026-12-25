@@ -106,6 +106,15 @@ describe('our own copies', () => {
       await expect(provider.fileCopy!(dated(at(hour)), never)).rejects.toMatchObject({ code: 'refused', text: 'We could not look into your Sent folder.' });
       expect(inSent()).toBe(2);
     });
+    it('nor when another folder, in which one good mail is looked for, does not let itself be searched', async () => {
+      hide(); hide();
+      // The same numbers are other mail there, and older than ours.
+      for (const id of ['a', 'b']) server.add(mime(id), { labels: ['Work'], at: at(50 * hour) });
+      let open = '', once = true;
+      server.script = ({ name, line, tag, say }) => { if (/^(SELECT|EXAMINE)$/.test(name)) open = line; if (name !== 'UID SEARCH' || !open.includes('Work') || !once) return false; once = false; say(`${tag} NO [SERVERBUG] not now`); return true; };
+      await expect(provider.fileCopy!(dated(at(hour)), never)).rejects.toMatchObject({ code: 'refused' });
+      expect([once, inSent()]).toEqual([false, 2]);
+    });
     it('the one that the server itself finds by its Message-ID is the copy', async () => {
       server.add(mime('other'), { labels: ['\\Sent'] });
       const copy = hide({ raw: sent });
@@ -281,7 +290,7 @@ describe('searching', () => {
 });
 
 describe('a folder that may not be opened', () => {
-  it.each(['[NOPERM] Permission denied', '[CANNOT] not this one', 'Mailbox was deleted under us (0.001 + 0.000 secs).'])('is not empty: it stays, and the person reads why (%s)', async (no) => {
+  it.each(['[NOPERM] Permission denied', '[CANNOT] not this one', 'Mailbox was deleted under us (0.001 + 0.000 secs).', '[NOPERM] Mailbox does not exist or permission denied', 'Mailbox does not exist or permission denied'])('is not empty: it stays, and the person reads why (%s)', async (no) => {
     await plain();
     server.add(mime('a'), { labels: ['Work'] });
     server.script = ({ name, line, tag, say }) => { if (!/^(SELECT|EXAMINE)$/.test(name) || !line.includes('Work')) return false; say(`${tag} NO ${no}`); return true; };

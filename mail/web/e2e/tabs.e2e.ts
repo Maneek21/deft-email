@@ -1,7 +1,7 @@
 /** Two tabs of one browser, a tab that dies, an answer that gets lost: what was written stays, and a mail goes once, as it was seen. On the real server, which has the last word on what truly happened. */
 import { expect, type Page } from '@playwright/test';
 import { asked, composer, editor, file, fresh, goTo, later, reply, saved, send, stop, toasts } from './hand.ts';
-import { agree, open, openRow, settled, tab, test, turn } from './page.ts';
+import { agree, open, openRow, row, settled, tab, test, turn } from './page.ts';
 import type { RealSite } from './real.ts';
 
 test.skip(({ real }) => !real, 'The stand-in lives in one tab.');
@@ -223,7 +223,7 @@ test('Send pressed without a line can be taken back in the other tab, also after
 
 test('an archive whose answer is lost is undone at the server, also after a reload', async ({ page, behind }) => {
   await open(page);
-  const id = (await page.locator('.row[data-unread="false"]').first().getAttribute('data-row'))!, one = page.locator(`.row[data-row="${id}"]`);
+  const one = row(page, 'ravi');
   behind!.lost = /^POST \/api\/actions$/;
   await one.locator('[data-main]').click();
   await page.keyboard.press('e');

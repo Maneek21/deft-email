@@ -5,6 +5,8 @@ import type { Mail } from './mail.ts';
 import type { Place } from './start.ts';
 import { secret } from './session.ts';
 
+/** They have signed in anew since, here or in another tab. */
+const BEFORE = { text: 'This permission was asked for before the last sign-out, so it was not kept.', fix: 'You can ask for it again at any time.' };
 /** One more permission signs nobody in. */
 const signedOut = () => new Trouble('sign-in', 'You are signed out, so this permission was not kept.', 'Sign in with Deft, then ask for it again.', 401);
 /** Gives the address of Deft's own page. The person says yes there and comes back with a code. */
@@ -65,7 +67,7 @@ export async function comeBack(mail: Mail, place: Place): Promise<void> {
       mail.keeper.answered(state);
       if (!mail.kept()) return mail.leave(asked.over ? 'by-hand' : 'new', signedOut());
       // Somebody has signed in since.
-      place.said?.({ text: 'This permission was asked for before the last sign-out, so it was not kept.', fix: 'You can ask for it again at any time.' });
+      place.said?.(BEFORE);
       return mail.enter();
     }
     // Somebody who is signed in and was asked for one more permission stays signed in, whatever Deft says.
@@ -76,7 +78,8 @@ export async function comeBack(mail: Mail, place: Place): Promise<void> {
       place.said?.({ text: 'Deft did not give the permission.', fix: 'Nothing was saved. You can ask again at any time.' });
     } else if (!(await mail.finish(code, state))) {
       if (!more || !mail.kept()) return;
-      place.said?.(mail.out.problem ?? { text: 'Deft did not give the permission.', fix: 'Try again.' });
+      const no = mail.out.problem;
+      place.said?.(no instanceof Trouble && no.code === 'sign-in' ? BEFORE : no ?? { text: 'Deft did not give the permission.', fix: 'Try again.' });
     }
   }
   await mail.enter();
