@@ -7,7 +7,7 @@
  *
  * - `readForStoreApart`, `readMailApart`, `readFileApart`, `originalFilesApart`, `mailInviteApart`, `mailWayOutApart`, `readForQuoteApart`, `readWholeApart`, `buildMailApart`.
  * - sync and threads: `readOptionsFor` (into the store), `messageFor`, `wholeMessage`, `whyMissing` (out of it).
- * - send: `messageIdFor`, `needsUtf8`, `subjectFor`, `quoteBlock`, `checkFile`, `rawOf`, `toAnswer`, `filePart`; for lists `pressOut`; for invitations `inviteAnswer`; `plainDraft` for both.
+ * - send: `messageIdFor`, `needsUtf8`, `subjectFor`, `quoteBlock`, `checkFile`, `rawOf`, `toAnswer`, `filePart`, `filesToPassOn` with `ORIGINAL`; for lists `pressOut`; for invitations `inviteAnswer`; `plainDraft` for both.
  * - the page of one message: `shared/message-page.ts`. It needs nothing of the server.
  */
 import { notFound, Refusal, type Deps, type Routes } from '../http.ts';
@@ -25,7 +25,7 @@ export { checkFile, downloadHeaders, realType, safeName, SHOWN, typeOf, type Fil
 export { inviteAnswer, readInvite, type Answer, type ReadInvite } from './invite.ts';
 export { LIMITS } from './limits.ts';
 export { pressOut } from './outside.ts';
-export { DRAFT_HEADER, OPERATION_HEADER, type ReadMail, type ReadOptions } from './read.ts';
+export { DRAFT_HEADER, filesToPassOn, OPERATION_HEADER, ORIGINAL, type ReadMail, type ReadOptions } from './read.ts';
 export { FORM, type View } from './kept.ts';
 export { messageFor, NoText, rawOf, readOptionsFor, toAnswer, wholeMessage, whyMissing } from './serve.ts';
 export { bareSubject, subjectFor, tidySubject } from './subject.ts';

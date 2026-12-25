@@ -24,7 +24,7 @@ class Refuse extends Error { readonly no: No; constructor(status: number, code: 
 const notHere = () => new Refuse(404, 'not-found', 'This is not here.', 'It may have been moved or deleted. Go back to the list.');
 /** What was done, so that a reload brings the same state back. */
 export type Entry = { at: number } & ({ method: string; url: string; body: string | null; session: string | null } | { turn: Turn; args: unknown[] });
-export type Turn = 'offline' | 'signOutAll' | 'restore' | 'arrive' | 'arriveOn' | 'mailboxOut' | 'mailboxBack' | 'fillStart' | 'fillStep' | 'empty' | 'writingOn' | 'signInAs' | 'changeDraft' | 'nextSend' | 'askProvider' | 'onItsWay' | 'draftBy' | 'noMailboxes' | 'trouble' | 'plant' | 'stands' | 'may' | 'cannotSend' | 'largest' | 'refuse' | 'keepBack' | 'stopReading' | 'join' | 'shareWith';
+export type Turn = 'offline' | 'signOutAll' | 'restore' | 'arrive' | 'arriveOn' | 'mailboxOut' | 'mailboxBack' | 'fillStart' | 'fillStep' | 'empty' | 'writingOn' | 'signInAs' | 'changeDraft' | 'nextSend' | 'askProvider' | 'onItsWay' | 'draftBy' | 'noMailboxes' | 'trouble' | 'plant' | 'stands' | 'may' | 'cannotSend' | 'largest' | 'refuse' | 'keepBack' | 'stopReading' | 'long' | 'join' | 'shareWith';
 export type Options = { now?: () => number; rows?: number; slow?: number; canAskDefty?: boolean; /** Deft must first be asked for the permissions to save files and to make events. */ asks?: boolean; /** Deft can not be reached. */ away?: boolean; theme?: 'light' | 'dark'; /** Deft's address. */ deft?: string; /** Where a sign-in on Deft's page comes back to. */ home?: string; note?: (entry: Entry) => void };
 
 const TYPES = { pdf: 'application/pdf', image: 'image/jpeg', doc: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', sheet: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', zip: 'application/zip' };
@@ -262,6 +262,8 @@ export class StandIn {
       case 'keepBack': { const held = this.get(args[0] as string), last = held.messages.at(-1)!; Object.assign(last, { html: '', text: '', quoted: null, files: [], missing: 'Your mail provider does not hand over the text of this mail. Look at it on the site of your mail provider.' }); held.version++; this.changed([held]); return; }
       /** The reading of the newest mail in this thread was stopped. Whoever asks for that mail by itself has it read once more, and then its words are here. */
       case 'stopReading': { const held = this.get(args[0] as string), last = held.messages.at(-1)!, { html, text, quoted, files } = last; this.stopped.set(last.id, { html, text, quoted, files, missing: null }); Object.assign(last, { html: '', text: '', quoted: null, files: [], missing: 'This mail could not be read. Save the original to see what is in it.' }); held.version++; this.changed([held]); return; }
+      /** The newest mail in this thread is too long to stand whole in one that passes it on. */
+      case 'long': { const held = this.get(args[0] as string); held.messages.at(-1)!.original = { id: 'original', name: `${held.subject.replace(/[:/]/g, '_')}.eml`, type: 'message/rfc822', size: 1_400_000, inline: false }; held.version++; this.changed([held]); return; }
       /** Two threads turn out to be one. The second goes, and its mail stands in the first. */
       case 'join': {
         const stays = this.get(args[0] as string), goes = this.get(args[1] as string);
@@ -376,6 +378,10 @@ export class StandIn {
     const draft: Draft = { from: person(ME).email, thread: null, answers: null, to: [], cc: [], bcc: [], subject: '', html: '', files: [], signature: true, quote: true, ...body, id: this.id('draft'), revision: 1, savedAt, startedAt: savedAt, writtenBy: null, edited: false, mayHaveGone: null, askedToSend: null, versionOf, lacks: [], key };
     this.drafts.set(draft.id, draft);
     return draft;
+  }
+  /** A mail that is passed on whole holds all of its files, so it leaves the list with the first of them. */
+  private withoutTaken(answers: string | null, files: Draft['files']): Draft['files'] {
+    return !answers || this.message(answers).message.files.every((one) => one.inline || files.some((x) => x.id === one.id)) ? files : files.filter((one) => one.id !== 'original');
   }
   private link(kind: DeftLink['kind'], thread: string, key: string, title: string, seenBy: string, who: string | null = null, due: number | null = null, from: DeftLink['from'] = null): DeftLink {
     const id = this.id(kind), link: DeftLink = { id, kind, ref: id, title, url: this.deft(kind, id), status: kind === 'task' ? 'Backlog' : null, seenBy, who, due, thread, by: ME, at: this.now(), gone: false, from, key };
@@ -545,6 +551,7 @@ export class StandIn {
       const known = [...this.drafts.values()].find((one) => one.key === key), first = versionOf ? this.drafts.get(versionOf) : undefined;
       if (known) return { ...known };
       if ([...this.sent].some(([out, one]) => one.key === key && this.outgoing.has(out))) throw new Refuse(409, 'gone-out', 'This has gone out already.', 'Look in Sent.');
+      if (body.files?.some((one) => one.id === 'original')) body.files = this.withoutTaken(body.answers ?? null, body.files);
       const draft = this.addDraft(body as Partial<DraftBody> & Pick<DraftBody, 'mode' | 'mailbox'>, this.now(), key, first ? first.versionOf ?? first.id : null);
       this.noteDraft(draft, draft.id); this.tell({ is: 'draft', draft: { ...draft } });
       return { ...draft };
@@ -557,6 +564,7 @@ export class StandIn {
       let also: Draft | null = null;
       const added = draft.files.filter((one) => (this.filedAt.get(one.id) ?? 0) > revision);
       if (body.files) body.files = [...body.files, ...added.filter((one) => !body.files!.some((x) => x.id === one.id))];
+      if (body.files?.some((one) => one.id === 'original')) body.files = this.withoutTaken(body.answers === undefined ? draft.answers : body.answers, body.files);
       if (draft.revision - revision !== added.length) {
         // The same words once more, because the answer to the first save was lost.
         if (JSON.stringify({ ...draft, ...body }) === JSON.stringify(draft)) return { draft: { ...draft }, also: null };

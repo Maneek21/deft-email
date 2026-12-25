@@ -205,7 +205,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
       <div className="writing" onClick={(event) => { if (event.target === event.currentTarget) rich.current.focus('end'); }}>
         <RichText start={html} label="Message" placeholder={fresh || mode === 'forward' ? 'Write your message' : `Write to ${to[0] ? firstName(to[0]) : 'them'}`} api={rich} onType={onType} onMarks={setMarks} onPictures={picture} onFiles={attach} owns={(file) => (mail.drafts.all.get(id)?.body.files ?? []).some((x) => x.id === (mail.uploads.names.get(file) ?? file)) || mail.uploads.of(id).some((x) => x.id === file)} picture={(file) => mail.draftPicture(id, file)} />
         {own && (signature ? <Signature html={own} onLeave={() => write({ signature: false })} /> : <button type="button" className="add-signature" onClick={() => write({ signature: true })}>Add your signature</button>)}
-        {answers && <Quoted key={`${mode}${answers}`} mode={mode} answers={answers} thread={thread} on={quote} onTurn={(on) => write({ quote: on })} />}
+        {answers && <Quoted key={`${mode}${answers}`} mode={mode} answers={answers} thread={thread} files={files} on={quote} onTurn={(on) => write({ quote: on })} />}
         <Attached id={id} files={files} html={html} onRemove={(file: Attachment) => write({ files: files.filter((x) => x !== file) })} onCancel={cancel} />
         {(one.draft?.lacks ?? []).length > 0 && <p className="quiet" role="note">Changed in another mail program. {one.draft!.lacks.join(', ')} could not be taken over: add {one.draft!.lacks.length === 1 ? 'it' : 'them'} again here.</p>}
       </div>

@@ -8,6 +8,7 @@ import { filesIn, folder } from '../../test/help/store.ts';
 import { readMail } from '../content/read.ts';
 import { filesFolder } from '../store/files.ts';
 import { restore } from '../store/restore.ts';
+import { QUIET } from './copies.ts';
 import { askToSend } from './index.ts';
 import { newest, start, type It } from './test/start.ts';
 
@@ -200,6 +201,79 @@ describe('an answer that the page did not fill in', () => {
     await it.state(id, 'accepted');
     const read = readMail(it.box.went[0]!.wire);
     expect([read.files.map((one) => one.name), read.html + read.quoted]).toEqual([['two.txt', 'three.txt'], expect.stringContaining('See both.')]);
+  });
+});
+
+describe('a mail that is passed on and too long for the text', () => {
+  const part = (name: string, body: string) => `--b\r\nContent-Type: text/plain\r\nContent-Disposition: attachment; filename=${name}\r\n\r\n${body}\r\n`, LEFT = '[The rest of this mail is left out, because it is too long.]';
+  /** Small, but deeper than anybody writes, so a part of it stays behind. */
+  const long = (head = '') => Buffer.from(`${head}Message-ID: <long@x.example>\r\nFrom: ines@northwind.example\r\nTo: maya@studio.example\r\nSubject: Long\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/html\r\n\r\n<p>See both.</p>${'<div>'.repeat(2500)}The end\r\n${part('one.txt', 'one')}${part('two.txt', 'two')}--b--\r\n`);
+  const begin = async (raw = long(), more: object = {}) => { it = await start('folders', { mail: { raw, ...more } }); return (await it.maya.ask('newDraft', { in: { mode: 'forward', mailbox: it.mailbox, answers: it.message, to: [it.ines], key: crypto.randomUUID() } })).body; };
+  const names = (draft: { files: { name: string }[] }) => draft.files.map((one) => one.name);
+  const goes = async (draft: { id: string; revision: number }) => { const { id } = (await it.send(draft)).body; it.go(); await it.state(id, 'accepted'); return readMail(it.box.went.at(-1)!.wire); };
+
+  test('stands among the files of the draft from the start, beside its own, and goes along as it came', async () => {
+    const draft = await begin();
+    expect(draft.files.at(-1)).toEqual({ id: 'original', name: 'Long.eml', type: 'message/rfc822', size: long().length, inline: false });
+    expect(names(draft)).toEqual(['one.txt', 'two.txt', 'Long.eml']);
+    // The page has it with the mail, so its own draft begins with the same list, also before the server was asked.
+    const { original, files } = (await it.show()).messages[0];
+    expect([...files, original]).toEqual(draft.files);
+    const { save } = (await it.maya.ask('draftFile', { params: { id: draft.id, file: 'original' } })).body;
+    expect(Buffer.from(await (await fetch(it.maya.base + save)).arrayBuffer()).equals(long())).toBe(true);
+    const read = await goes(draft);
+    expect([names(read), read.html.includes('All of it is in the file “Long.eml”.')]).toEqual([['one.txt', 'two.txt', 'Long.eml'], true]);
+  });
+  test('leaves the list with the first of its files that is taken out, in the same answer, and then the text says that the rest is left out', async () => {
+    const draft = await begin();
+    await it.addFile(draft, 'three.txt', 'three');
+    const [now] = await it.drafts();
+    // A file of the draft itself is not in it.
+    const without = (await it.save(now, { files: draft.files })).body.draft;
+    expect(names(without)).toEqual(['one.txt', 'two.txt', 'Long.eml']);
+    const wish = { files: [draft.files[1], draft.files[2]] }, saved = (await it.save(without, wish)).body;
+    expect([names(saved.draft), saved.also]).toEqual([['two.txt'], null]);
+    // The same save once more, because its answer was lost, makes no second version.
+    expect((await it.save(without, wish)).body).toEqual({ draft: saved.draft, also: null });
+    expect(names((await it.save(saved.draft, { ...wish, html: '<p>See.</p>' })).body.draft)).toEqual(['two.txt']);
+    const read = await goes((await it.drafts())[0]);
+    expect([names(read), read.text.trimEnd().endsWith(LEFT), Buffer.from(it.box.went[0]!.wire).toString('latin1').includes('one.txt')]).toEqual([['two.txt'], true, false]);
+  });
+  test('can be taken out by itself, and stays out', async () => {
+    const draft = await begin(), saved = (await it.save(draft, { files: draft.files.slice(0, 2) })).body.draft, again = (await it.save(saved, { html: '<p>See.</p>' })).body.draft;
+    expect([names(saved), names(again)]).toEqual([['one.txt', 'two.txt'], ['one.txt', 'two.txt']]);
+    const read = await goes(again);
+    expect([names(read), read.text.trimEnd().endsWith(LEFT)]).toEqual([['one.txt', 'two.txt'], true]);
+  });
+  test('is not taken from a page that has left one of its files out already, and comes back when an answer is turned into a mail that passes it on', async () => {
+    const { files } = await begin(), given = (some: object[]) => it.draft({ mode: 'forward', answers: it.message, files: some });
+    expect([names(await given(files)), names(await given(files.slice(1))), names(await given(files.slice(0, 2)))]).toEqual([['one.txt', 'two.txt', 'Long.eml'], ['two.txt'], ['one.txt', 'two.txt']]);
+    const answer = await it.draft({ mode: 'reply', answers: it.message });
+    expect([names(answer), names((await it.save(answer, { mode: 'forward', files })).body.draft)]).toEqual([[], ['one.txt', 'two.txt', 'Long.eml']]);
+  });
+  test('of our own it goes without the Bcc line and our marks, and its size says so', async () => {
+    const ours = 'Bcc: Bea <bea@lanternbooks.example>,\r\n kim@secret.example\r\nX-Deft-Mail-Operation: o_1\r\nX-Deft-Mail-Draft: d_1\r\n', draft = await begin(long(ours));
+    expect((await it.show()).messages[0].bcc).toHaveLength(2);
+    expect(draft.files.at(-1).size).toBe(long().length);
+    const read = await goes(draft), wire = Buffer.from(it.box.went[0]!.wire).toString('latin1');
+    expect(names(read)).toContain('Long.eml');
+    expect(wire).not.toMatch(/secret\.example|lanternbooks|o_1|d_1/);
+  });
+  test('keeps its place when the draft is changed in another mail program', async () => {
+    QUIET.ms = 40;
+    onTestFinished(() => { QUIET.ms = 4000; });
+    const draft = await begin();
+    await until(() => it.one.store.db.prepare('SELECT mark FROM draft_copies').pluck().get(), 'there is no copy');
+    const [[ref, raw]] = it.box.drafts as unknown as [[string, Uint8Array]];
+    it.box.drafts.set(ref, Buffer.from(Buffer.from(raw).toString('latin1').replace('Subject: Fwd: Long', 'Subject: Fwd: Look at this'), 'latin1'));
+    it.one.deps.inside.emit('check', it.mailbox);
+    const now = await until(async () => { const [one] = await it.drafts(); return one.subject === 'Fwd: Look at this' && one; }, 'the change did not come back');
+    expect(now.files.map((one: { id: string }) => one.id)).toEqual(draft.files.map((one: { id: string }) => one.id));
+    // Somebody takes a file out there.
+    const [[there, copy]] = it.box.drafts as unknown as [[string, Uint8Array]], text = Buffer.from(copy).toString('latin1'), at = text.search(/--[^\r\n]+\r\nContent-Type: text\/plain; name=one\.txt/);
+    it.box.drafts.set(there, Buffer.from(text.slice(0, at) + text.slice(text.indexOf('\r\n--', at + 10) + 2), 'latin1'));
+    it.one.deps.inside.emit('check', it.mailbox);
+    expect(names(await until(async () => { const [one] = await it.drafts(); return one.files.length < 3 && one; }, 'the file is still there'))).toEqual(['two.txt']);
   });
 });
 

@@ -169,7 +169,7 @@ export function messageFor(deps: Pick<Deps, 'store'>, message: StoredMessage, mo
     // What was answered here counts more than what stood in the mail, and it is still known when the mailbox file was filled again.
     invite: invite && { ...invite, answer: lastAnswerTo(deps.store, message.id) ?? invite.answer }, pictures: view?.pictures ?? 0,
     unsubscribe: message.mine ? null : view?.unsubscribe ?? null, warning: message.mine ? null : view?.warning ?? null, mine: message.mine, draftedBy, outgoing,
-    missing: message.whole ? view?.unread ?? null : 'The text of this mail is not here yet. Open it again in a minute.', copies: file.copies(message.id),
+    ...(view?.original ? { original: view.original } : {}), missing: message.whole ? view?.unread ?? null : 'The text of this mail is not here yet. Open it again in a minute.', copies: file.copies(message.id),
   };
 }
 
