@@ -20,7 +20,7 @@ export function shownTo({ store }: Pick<Deps, 'store'>, person: Pick<Person, 'id
   return new Set([me, ...(kept ? JSON.parse(kept) as string[] : [])]);
 }
 
-export async function places(deps: Deps, { person }: Who, { project: words }: Asked<'places'>['in']): Promise<Answer<'places'>> {
+export async function places(deps: Deps, { person }: Who, { project: words, person: name }: Asked<'places'>['in']): Promise<Answer<'places'>> {
   const { store, auth } = deps, { db, now } = store, workspace = workspaceName(deps, person);
   const list = async (query?: string) => (await auth.call(person.id, 'project_list', { limit: LISTED, ...(query ? { query } : {}) }) as (Project & { is_archived?: boolean })[]).filter((one) => !one.is_archived).map(({ id, name }) => ({ id, name }));
   /** What was kept is given at once when it is new enough, and when Deft is slow or away. `away` says that it did not come from Deft now. */
@@ -32,16 +32,18 @@ export async function places(deps: Deps, { person }: Who, { project: words }: As
     let clock: ReturnType<typeof setTimeout> | undefined;
     return Promise.race([asked, new Promise<typeof old>((done) => { clock = setTimeout(() => done(old), SOON.ms); })]).finally(() => clearTimeout(clock));
   };
-  const query = words?.trim();
-  const [listed] = await Promise.all([
+  const query = words?.trim(), wanted = name?.trim();
+  const [listed, , found] = await Promise.all([
     query ? list(query).then((all) => ({ all, away: false }), () => ({ all: [], away: true })) : known<Project[]>('deft_projects', 'projects', [], () => list()),
     person.role === 'guest' ? known<string[]>('deft_shown', 'people', [], async () => (await auth.call(person.id, 'member_list', { include_agents: false, limit: 200 }) as { id: string }[]).map((one) => one.id)) : null,
+    // Whoever is found is known from then on, also to the list below.
+    wanted ? (auth.call(person.id, 'member_list', { query: wanted, include_agents: false, limit: 20 }) as Promise<{ id: string }[]>).then((all) => new Set(all.map((one) => one.id)), () => null) : null,
   ]);
   // The project of the last task from a mail comes first: it is the one that is chosen when nothing else says which.
   const [last] = linksWhere(deps, "l.person = ? AND l.kind = 'task' AND l.state = 'made' ORDER BY l.at DESC LIMIT 1", person.id), used = last && (JSON.parse(last.asked) as Partial<Wish>).project;
   const projects = [...listed.all.filter((one) => one.id === used), ...listed.all.filter((one) => one.id !== used)];
   return {
-    projects: projects.map((one) => ({ ...one, seenBy: seenBy.project(workspace) })), people: colleagues(deps, person),
+    projects: projects.map((one) => ({ ...one, seenBy: seenBy.project(workspace) })), people: colleagues(deps, person).filter((one) => !wanted || (found ? found.has(one.id) : one.name.toLowerCase().includes(wanted.toLowerCase()))),
     pages: [{ audience: 'me', seenBy: seenBy.me }, ...(person.role === 'guest' ? [] : [{ audience: 'team' as const, seenBy: seenBy.team(workspace) }])],
     canAskDefty: false, filesAsk: !auth.has(person.id, 'files'), eventsAsk: !auth.has(person.id, 'events'), away: listed.away, moreProjects: listed.all.length >= LISTED, firstFile: firstFile(deps, person),
   };

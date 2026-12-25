@@ -600,8 +600,8 @@ export class StandIn {
       return this.goOut('invite-answer', null, held.mailbox, [message.invite.organiser], message.invite.title);
     }),
 
-    places: () => (this.away(), {
-      projects: [['studio', 'Studio'], ['brightwell', 'Brightwell Dental'], ['kestrel', 'Kestrel Housing']].map(([id, name]) => ({ id: id!, name: name!, seenBy: 'Everyone in Saltmarsh Studio, and guests of the project' })), people: TEAM.map((one) => ({ id: one.id, name: one.name, email: one.email, picture: faces[`./faces/${one.id}.webp`] ?? null })),
+    places: (_, { person: name }) => (this.away(), {
+      projects: [['studio', 'Studio'], ['brightwell', 'Brightwell Dental'], ['kestrel', 'Kestrel Housing']].map(([id, name]) => ({ id: id!, name: name!, seenBy: 'Everyone in Saltmarsh Studio, and guests of the project' })), people: TEAM.filter((one) => !name || one.name.toLowerCase().includes(name.toLowerCase())).map((one) => ({ id: one.id, name: one.name, email: one.email, picture: faces[`./faces/${one.id}.webp`] ?? null })),
       pages: [{ audience: 'me', seenBy: 'Only you' }, { audience: 'team', seenBy: 'Everyone in Saltmarsh Studio, but no guests' }], canAskDefty: this.options.canAskDefty ?? false, filesAsk: this.asks('files'), eventsAsk: this.asks('events'), away: false, moreProjects: false, firstFile: !this.links.some((one) => one.kind === 'file'),
     }),
     makeTask: ({ id }, { key, title, who, due }) => this.inDeft(`task ${key}`, () => this.link('task', id!, key, title, `Everyone in Saltmarsh Studio, ${who ? `guests of the project, and ${person(who).name}` : 'and guests of the project'}`, who && person(who).name, due && new Date(due).setUTCHours(12, 0, 0, 0))),

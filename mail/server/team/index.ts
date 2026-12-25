@@ -2,7 +2,7 @@
 import type { May, Note } from '../../shared/types.ts';
 import type { Who } from '../auth/access.ts';
 import { shownTo } from '../deft/places.ts';
-import { Refusal, type Deps, type Routes } from '../http.ts';
+import { notAllowed, Refusal, type Deps, type Routes } from '../http.ts';
 import { digest, newId } from '../store/cipher.ts';
 import { mailboxOf } from '../store/names.ts';
 import { tellPages } from '../sync/changes.ts';
@@ -54,6 +54,8 @@ export const routes = (deps: Deps): Routes<'team'> => {
     access: ({ who, params }) => ({ people: people(deps, params.id).filter((one) => who.person.role !== 'guest' || one.mine === who.person.id).map(({ mine: _, role: __, ...one }) => one), list: listOf(deps, params.id) }),
     /** The whole list, as it shall be from now on. The one who connected the mailbox always manages it and can not be taken out. */
     setAccess({ who, params: { id }, in: given }) {
+      // They would take out everybody they are not told of.
+      if (who.person.role === 'guest') throw notAllowed('Guests can not change who sees a mailbox.', 'Ask whoever connected it.');
       const { person: owner } = store.mailbox(id)!, wanted = new Map<string, May>();
       for (const one of given.people) {
         const colleague = auth.colleague(who.person, one.id) ?? here(deps, id, one.id);

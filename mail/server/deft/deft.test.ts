@@ -682,6 +682,17 @@ describe('what a person can choose from', () => {
     expect((await places()).projects.length).toBe(100);
   });
 
+  test('of more people than Deft lists, the others are found by their name', async () => {
+    const it = await begin(), people = async (person: string) => (await it.page.ask('places', { in: { person } })).body.people.map((one: { id: string }) => one.id);
+    for (let i = 0; i < 210; i++) one.deft.people.push({ id: `u_${i}`, workspace: 'w_studio', name: `Colleague ${String(i).padStart(3, '0')}`, email: `c${i}@studio.example`, role: 'member', active: true });
+    one.deft.people.push({ id: 'u_zoe', workspace: 'w_studio', name: 'Zoe Zimmer', email: 'zoe@studio.example', role: 'member', active: true });
+    expect(await people('zimm')).toEqual(['u_zoe']);
+    // While Deft is away, those who are known are looked through here.
+    await one.deft.unreachable();
+    expect([await people('zimm'), await people('jon')]).toEqual([['u_zoe'], ['u_jonas']]);
+    await one.deft.reachable();
+  });
+
   test('a guest gets the people Deft shows them, without their addresses, and nobody else', async () => {
     const it = await begin('u_gil'), people = async () => (await it.page.ask('places')).body.people;
     await one.signIn('u_maya');

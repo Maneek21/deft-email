@@ -196,6 +196,10 @@ describe('who may do what in a mailbox', () => {
     const it = await begin(), gil = await one.signIn('u_gil');
     await it.set(it.maya, [{ id: 'u_jonas', may: 'reply' }, { id: 'u_gil', may: 'read' }]);
     expect([await it.list(gil), await it.list(it.jonas)]).toEqual([['u_gil read'], ['u_maya manage', 'u_gil read', 'u_jonas reply']]);
+    // With the list they are shown, everybody else would be out.
+    await it.set(it.maya, [{ id: 'u_jonas', may: 'reply' }, { id: 'u_gil', may: 'manage' }]);
+    expect((await it.set(gil, [{ id: 'u_gil', may: 'manage' }])).body.error.code).toBe('not-allowed');
+    expect(await it.list(it.maya)).toEqual(['u_maya manage', 'u_gil manage', 'u_jonas reply']);
   });
 
   test('a list that has changed since is refused, so that nobody who was taken out comes back', async () => {
