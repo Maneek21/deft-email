@@ -317,7 +317,7 @@ export class Service {
   async moved(change: Moved): Promise<void> {
     try {
       await this.#inPlace(this.#hears.say);
-      if (await readChange(this.#places)) throw new Stop('Email was cut off in the middle of a new version, and that has to come to its end first. Type o to go on with it, or u to fetch the newest version. Your Deft was not changed.');
+      if (await readChange(this.#places)) throw new Stop('Email was cut off in the middle of a new version, and that has to come to its end first. Type o to go on with it, or u to fetch the newest version.');
       await this.#withKey(this.version(change.with), join(this.#places.data, nameOf(change.from)));
     } catch (error) { throw this.#explain(error); }
     await noteChange(this.#places, change);

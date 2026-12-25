@@ -66,7 +66,7 @@ describe('a Deft with a new address', () => {
     const { places, service } = await at.make('version first', { version: 'old' }), note = { is: 'version', from: 'old', to: 'gone', copy: 'version-1' } as const;
     await copyBefore(places, 'version-1');
     await noteChange(places, note);
-    await expect(service.moved(to())).rejects.toThrow('Your Deft was not changed.');
+    await expect(service.moved(to())).rejects.toThrow('that has to come to its end first');
     expect([await readChange(places), now(places)]).toMatchObject([note, { deft: DEFT, sessions: 1 }]);
   }, 120_000);
 });

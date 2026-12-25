@@ -1,6 +1,7 @@
 /** What a person can ask for in the window, one function for each letter. The one that brings a backup back stands in restore.ts. */
 import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { isOpen } from './change.ts';
 import { backupFolder, dataToTry } from './data.ts';
 import { look } from './deft.ts';
 import { copyKey, keyIn, keyWords, putKey, tried } from './key.ts';
@@ -125,7 +126,11 @@ export async function deft(desk: Desk): Promise<void> {
   await service.alone(async () => {
     if (version) await service.moved({ is: 'moved', from: old, to: found.deft, api, with: version.stamp, aside });
     else await memory.save({ deft: found.deft, api });
-  }, aside);
+  }, aside).catch(async (error: unknown) => {
+    // What is written down is still under way, and the next start says what became of it.
+    if (!await isOpen(places, aside).catch(() => true)) window.say(`Your Deft is ${memory.now.deft === old ? `still ${old}` : `${memory.now.deft} now`}.`);
+    throw error;
+  });
   window.say(`Your Deft is ${found.deft} now.${service.url ? ` Open Email and sign in: ${service.url}` : ''}`);
   if (!service.serving) desk.start();
 }

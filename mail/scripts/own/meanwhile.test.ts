@@ -21,7 +21,7 @@ beforeAll(async () => {
   next = await putTogether(at.outside, { name: 'the next', change: (put) => { put('package.json', '"version": "0.1.0"', `"version": "${NEXT}"`); put('server/store/workspace.ts', /`\];\s*$/, "`, 'CREATE TABLE from_tomorrow (id TEXT) STRICT'];\n"); } });
   const packed = join(at.outside.path, 'packed');
   for (const file of filesOf(next)) { mkdirSync(join(packed, 'mail', file, '..'), { recursive: true }); copyFileSync(join(next, file), join(packed, 'mail', file)); }
-  const git = (...args: string[]) => execFileSync('git', ['-C', packed, '-c', 'core.autocrlf=false', '-c', 'user.name=Test', '-c', 'user.email=test@home.example', ...args], { maxBuffer: 50_000_000 });
+  const git = (...args: string[]) => execFileSync('git', ['-C', packed, '-c', 'core.autocrlf=false', '-c', 'core.longpaths=true', '-c', 'user.name=Test', '-c', 'user.email=test@home.example', ...args], { maxBuffer: 50_000_000 });
   git('init', '-q'); git('add', '-A'); git('commit', '-qm', 'x');
   const bytes = git('archive', '--format=tar.gz', '--prefix=deft-email-main/', 'HEAD');
   github = createServer((_, to) => to.end(bytes));
@@ -79,8 +79,7 @@ describe('a start after a cut', () => {
     await one.talk([/^/, 'r'], ['type its folder', folder], ['Bring it back?', 'yes'], ['Where is your copy of the key?', stick]);
     await one.shows(/The disk is full\. Make room on it, then try again\. Type o to try again\./);
     expect([readSettings(it.places).deft, existsSync(it.places.change), one.said().includes('Your mail is back')]).toEqual([null, true, false]);
-    one.process.kill('SIGKILL');
-    await one.ended;
+    await at.kill(one);
     disk.room();
     const two = at.start(it), base = (await two.shows(OPEN))[1]!;
     expect(two.said()).toContain('Email was cut off while a backup was brought back. That is finished now');
@@ -113,6 +112,7 @@ describe('a start after a cut', () => {
       await one.shows('The key that opens your mail is missing.');
       // Nothing is written down that cannot work.
       await one.talk([/^/, 'd'], ['Type the address of the other Deft', moved.url], ['the same Deft as before', 'yes']);
+      await one.shows(`Your Deft is still ${at.outside.deft.url}.`);
       await one.shows('The key that opens your mail is missing.');
       expect([existsSync(it.places.change), existsSync(it.places.key), readSettings(it.places).deft]).toEqual([false, false, at.outside.deft.url]);
       await at.quit(one);
