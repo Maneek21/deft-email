@@ -60,8 +60,9 @@ test('while one mailbox comes in for the first time, what is empty elsewhere say
 
 test('the steps to sign in always belong to the address on the screen', async ({ page }) => {
   await open(page, 'state=first-run');
-  await page.evaluate(() => { const real = window.standIn.fetch; window.standIn.fetch = async (url, init) => { if (/guess$/.test(String(url))) await new Promise((go) => setTimeout(go, 700)); return real(url, init); }; });
   const field = page.getByLabel('Email address');
+  await expect(field).toBeVisible();
+  await page.evaluate(() => { const real = window.standIn.fetch; window.standIn.fetch = async (url, init) => { if (/guess$/.test(String(url))) await new Promise((go) => setTimeout(go, 700)); return real(url, init); }; });
   await field.fill('ines@gmail.example');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: 'Looking up your provider' })).toBeVisible();

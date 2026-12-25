@@ -1,6 +1,6 @@
 /** No dead end: what is missing, broken or gone says so in its own place, and there is a way on. */
 import { expect, type Page } from '@playwright/test';
-import { asked, composer, editor, goTo, openSettings, reply, saved, send, toasts } from './hand.ts';
+import { asked, composer, editor, fresh, goTo, openSettings, reply, saved, send, toasts } from './hand.ts';
 import { drafts, isPhone, open, openRow, row, settled, standInOnly, test, turn } from './page.ts';
 
 type Inside = { threads: Map<string, { version: number; messages: { invite: { start: number; end: number } | null }[] }>; tell: (event: unknown) => void };
@@ -49,6 +49,26 @@ test('the line goes right after the list came: when it is back, a thread opens a
   await expect.poll(async () => { await page.clock.runFor(2000); return page.locator('.thread .message').count(); }, { timeout: 10_000 }).toBeGreaterThan(0);
   expect(loads).toBe(1);
   quiet.length = 0;
+});
+
+test('an editor that was opened before its file was here stays the same one, whatever changes around it', async ({ page }) => {
+  await page.route('**/assets/Thread-*.js*', async (route) => { await new Promise((go) => setTimeout(go, 600)); await route.continue(); });
+  await open(page);
+  await fresh(page);
+  await page.getByLabel('Subject').fill('Plan');
+  await editor(page).click();
+  await page.keyboard.type('One');
+  await editor(page).evaluate((el) => { (el as HTMLElement).dataset.same = 'yes'; });
+  await turn(page, 'offline', true);
+  await page.evaluate(() => { dispatchEvent(new Event('offline')); });
+  await page.keyboard.type(' two');
+  await turn(page, 'offline', false);
+  await page.evaluate(() => { dispatchEvent(new Event('online')); });
+  await saved(page);
+  await page.keyboard.type(' three');
+  await expect(editor(page)).toHaveText('One two three');
+  await expect(editor(page)).toHaveAttribute('data-same', 'yes');
+  await expect(editor(page)).toBeFocused();
 });
 
 test('after an update of the server the page is loaded anew, when somebody tries again', async ({ page, quiet }) => {

@@ -2,7 +2,7 @@
  * The page in parts. One that breaks, or that can not be loaded, says so in its own place with a way to try it again, and the rest goes on.
  * Without a line a part that was never needed is not here. After an update of the server the names of its files are others, and only a page that is loaded anew knows them.
  */
-import { Component, lazy, Suspense, useMemo, useState, type ComponentType, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { fetched } from '../data/client.ts';
 import { mail, useMail } from '../lib/store.ts';
 
@@ -47,7 +47,11 @@ export function part<M, P extends object>(load: () => Promise<M>, pick: (it: M) 
   let now = make();
   function Part({ on, ...props }: P & { on?: unknown }) {
     // When the line is back, or when something else is shown, it is worth a new try.
-    const up = useMail((m) => m.line.up), [n, turn] = useState(0), key = `${String(on)} ${up} ${n}`, One = useMemo(() => { if (failed) { failed = false; now = make(); } return ready ?? now; }, [key]) as unknown as ComponentType<object>;
+    const up = useMail((m) => m.line.up), [n, turn] = useState(0), key = `${String(on)} ${up} ${n}`, held = useRef<{ key: string; One: unknown } | null>(null);
+    // What came once stays the same for as long as it stands here: somebody may be writing in it. Only one that failed is taken anew.
+    if (!held.current || (failed && held.current.key !== key)) { if (failed) { failed = false; now = make(); } held.current = { key, One: ready ?? now }; }
+    held.current.key = key;
+    const One = held.current.One as ComponentType<object>;
     return <Fence on={key} {...(say ? { say: (it: Say) => say(it, props as unknown as P) } : {})} again={() => { pressed = true; turn(n + 1); }}><Suspense fallback={wait}><One {...props} /></Suspense></Fence>;
   }
   // What is here already is drawn in the same moment. Whoever opens it is typing by then.
