@@ -14,10 +14,14 @@ export function when(t: number): string {
   if (d > -7 && d < 0) return SHORT.format(t);
   return thisYear(t) ? DATE.format(t) : YEAR.format(t);
 }
+const ZONED = f({ hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+/** In the night when the clocks go back an hour comes twice. Then only the zone says which one is meant. */
+export const twice = (t: number): boolean => [30, 60].some((n) => [n, -n].some((by) => toField(t + by * 60_000) === toField(t)));
+export const clockFor = (t: number) => (twice(t) ? ZONED : CLOCK).format(t);
 /** Over a message: "Today, 9:12 AM", "Fri, Dec 4, 3:10 PM". */
 export function whenFull(t: number): string {
   const d = dayDiff(t);
-  return `${d === 0 ? 'Today' : d === -1 ? 'Yesterday' : d === 1 ? 'Tomorrow' : thisYear(t) || Math.abs(d) < 60 ? FULL.format(t) : YEAR.format(t)}, ${clock(t)}`;
+  return `${d === 0 ? 'Today' : d === -1 ? 'Yesterday' : d === 1 ? 'Tomorrow' : thisYear(t) || Math.abs(d) < 60 ? FULL.format(t) : YEAR.format(t)}, ${clockFor(t)}`;
 }
 /** The same inside a sentence: "today, 9:12 AM". */
 export const whenIn = (t: number) => whenFull(t).replace(/^(Today|Yesterday|Tomorrow)/, (word) => word.toLowerCase());

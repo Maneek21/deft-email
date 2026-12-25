@@ -8,8 +8,9 @@ import { boxCommands, caps, COMMANDS, labelCommands, type Command, type CommandG
 import { GROUPS, placeOf } from '../lib/lists.ts';
 import { printThread } from '../lib/print.ts';
 import { closeOverlay, get, isPhone, mail, maySend, maySort, set, useApp, useMail, type Overlay } from '../lib/store.ts';
-import { at, fromField, now, toField, whenFull } from '../lib/time.ts';
+import { at, clockFor, fromField, now, toField, twice, whenFull } from '../lib/time.ts';
 import { fileKind, many, nameOf, names, size } from '../lib/text.ts';
+import { FAR } from '../setup/words.ts';
 import { compose, leaveList } from '../write/index.tsx';
 import { IconButton, Kbd, Menu, type MenuItem } from './bits.tsx';
 import { Dialog, KindIcon } from './Dialog.tsx';
@@ -24,8 +25,10 @@ const failed = (error: unknown) => (error instanceof Trouble ? `${error.text} ${
 
 // ── A time later on ─────────────────────────────────────────────
 function PickTime({ verb, run }: { verb: string; run: (at: number) => void }) {
-  const [value, setValue] = useState(() => toField(at(1, 9))), t = fromField(value), past = !(t > now());
-  return <form className="pick-time" onSubmit={(event) => { event.preventDefault(); if (!past) run(t); }}><label htmlFor="pick-time">Another time</label><div><input id="pick-time" type="datetime-local" className="input" value={value} min={toField(now())} onChange={(event) => setValue(event.target.value)} /><button type="submit" className="btn secondary small" disabled={past}>{verb}</button></div></form>;
+  const [value, setValue] = useState(() => toField(at(1, 9))), t = fromField(value), past = !(t > now()), what = verb === 'Snooze' ? 'It comes back' : 'It goes out';
+  // The clocks change: the hour that was chosen is not there that night, or it is there twice.
+  const real = past ? '' : toField(t) !== value.slice(0, 16) ? `The clocks go forward then, and this hour is left out. ${what} at ${clockFor(t)}.` : twice(t) ? `The clocks go back then, and this hour comes twice. ${what} the first time, at ${clockFor(t)}.` : '';
+  return <form className="pick-time" onSubmit={(event) => { event.preventDefault(); if (!past) run(t); }}><label htmlFor="pick-time">Another time</label><div><input id="pick-time" type="datetime-local" className="input" value={value} min={toField(now())} onChange={(event) => setValue(event.target.value)} /><button type="submit" className="btn secondary small" disabled={past}>{verb}</button></div><p className="small-text" role="status">{real}</p></form>;
 }
 /** Snooze and send later ask the same way. */
 export function timeItems(run: (at: number) => void, verb: string): MenuItem[] {
@@ -108,7 +111,7 @@ function SignOut() {
   if (!all) return null;
   return <Dialog title="Sign out of Email?" onClose={close} width={440} first={unsent ? '.btn.ghost' : '.btn.primary'}><div className="card-form">
     {unsent > 0 && <div className="notice unsent" data-tone="blocked" role="alert"><p><strong>There {unsent === 1 ? 'is' : 'are'} {what}.</strong> {mail.line.up ? `Wait a moment, or ${unsent === 1 ? 'it is' : 'they are'} lost.` : `Email cannot be reached. If you sign out now, ${unsent === 1 ? 'it is' : 'they are'} lost.`}</p></div>}
-    <p>Everything of your mail is deleted from this device. Your mail itself stays with your provider.</p>
+    <p>Everything of your mail is deleted from this device. Your mail itself stays with your provider.</p><p className="quiet small-text">{FAR}</p>
     <div className="card-foot"><button type="button" className="btn ghost" onClick={close}>Stay signed in</button><button type="button" className={unsent ? 'btn danger' : 'btn primary'} aria-busy={busy} disabled={busy} onClick={() => { setBusy(true); void mail.signOut().finally(close); }}>{unsent ? `Sign out and lose ${unsent === 1 ? 'it' : 'them'}` : 'Sign out'}</button></div></div></Dialog>;
 }
 

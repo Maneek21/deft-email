@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 const desk = { browserName: 'chromium', viewport: { width: 1280, height: 800 } } as const, phone = { browserName: 'chromium', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } as const;
 /** What a person does all day, on the real server too. */
-const day = /(careful|journeys|writing|answers|search|safe)\.e2e\.ts$/;
+const day = /(careful|journeys|writing|answers|search|safe|keys|touch|ends|words)\.e2e\.ts$/;
 /** Two tabs, a reload in the middle, an answer that got lost: only the real server can say what became of it. */
 const tabs = /tabs\.e2e\.ts$/;
 export default defineConfig<{ real: boolean }>({

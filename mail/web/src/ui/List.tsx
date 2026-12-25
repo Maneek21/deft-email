@@ -136,7 +136,7 @@ const touch = () => { touchedAt = Date.now(); };
 export function Rows({ items, flat, marks }: { items: Item[]; flat: boolean; marks?: RegExp | null }) {
   const phone = usePhone(), scroll = useRef<HTMLDivElement>(null), float = useRef<HTMLDivElement>(null);
   const current = useApp((s) => s.current), writing = useApp((s) => s.writing), selected = useApp((s) => s.selected), box = useApp((s) => s.box), label = useApp((s) => s.label), above = useApp((s) => s.above);
-  const filling = useMail((m) => Boolean(m.me?.mailboxes.some((one) => one.health.state === 'filling'))), drafted = useMail((m) => m.drafts.all.size ? m.drafts.list().map((one) => one.body.thread ?? '').join(' ') : '');
+  const filling = useMail((m) => fills(m, box)), drafted = useMail((m) => m.drafts.all.size ? m.drafts.list().map((one) => one.body.thread ?? '').join(' ') : '');
   const size = phone ? SIZE.phone : SIZE.desk;
   const { tops, heights, total, index } = useMemo(() => {
     const tops_ = new Float64Array(items.length), heights_ = new Float64Array(items.length), index_ = new Map<string, number>();
@@ -221,6 +221,8 @@ function More({ top, rows, row, scroll }: { top: number; rows: number; row: numb
   return <div role="listitem" className="row more" style={{ transform: `translateY(${top}px)`, height: rows * row }}><span className="sr-only">More mail is on its way.</span>{Array.from({ length: Math.min(12, rows - from) }, (_, i) => <span key={i} className="skeleton-row" aria-hidden="true" style={{ top: (from + i) * row, height: row }}><span className="skeleton" style={{ width: `${40 + ((from + i) * 13) % 30}%` }} /><span className="skeleton" style={{ width: `${65 + ((from + i) * 17) % 30}%` }} /></span>)}</div>;
 }
 
+/** Whether mail still comes in for the first time where one looks. */
+const fills = (m: typeof mail, box: string | null) => inView(m.me?.mailboxes, box).some((one) => one.health.state === 'filling');
 const inView = (boxes: Mailbox[] | undefined, box: string | null) => (boxes ?? []).filter((one) => !box || one.id === box);
 function SyncLine() {
   const line = useMail((m) => m.line), box = useApp((s) => s.box), checking = useApp((s) => s.checking), boxes = useMail((m) => m.me?.mailboxes), mine = inView(boxes, box);
@@ -254,7 +256,7 @@ export function List() {
   const phone = usePhone(), { wide } = useWideMenu();
   const rev = useMail((m) => m.rev), where = useApp((s) => s.where), box = useApp((s) => s.box), label = useApp((s) => s.label), collapsed = useApp((s) => s.collapsed), search = useApp((s) => s.search), choosing = useApp((s) => s.selected.size > 0);
   const found = useApp((s) => s.found), chosen = useApp((s) => s.selected);
-  const phase = useMail((m) => m.phase), labels = useMail((m) => m.book.labels), boxName = useMail((m) => (box ? m.mailbox(box)?.name : null)), filling = useMail((m) => Boolean(m.me?.mailboxes.some((one) => one.health.state === 'filling')));
+  const phase = useMail((m) => m.phase), labels = useMail((m) => m.book.labels), boxName = useMail((m) => (box ? m.mailbox(box)?.name : null)), written = where === 'drafts' || where === 'scheduled', filling = useMail((m) => !written && fills(m, box ?? (label ? m.book.labels.get(label)?.mailbox : null) ?? null)), known = useMail((m) => m.written || !m.line.up);
   useEffect(() => { if (phase === 'in') mail.look(queries({ where, box, label })); }, [phase, where, box, label]);
   const items = useSteady(useMemo(() => itemsOf(mail, { where, box, label }, collapsed), [rev, where, box, label, collapsed])); // eslint-disable-line react-hooks/exhaustive-deps
   // What has left the list is not chosen any more, before anybody can press something.
@@ -275,7 +277,7 @@ export function List() {
         }} />
       {search !== null ? <IconButton icon={X} size={14} label="Close search" className="tiny" onClick={() => set({ search: null })} /> : <kbd aria-hidden="true">/</kbd>}</div>
   );
-  const ready = phase === 'in' && (isRead(mail, { where, box, label }) || where === 'drafts' || where === 'scheduled');
+  const ready = phase === 'in' && (written ? known : isRead(mail, { where, box, label }));
   return (
     <section className="list" aria-label="Mail list">
       {choosing ? <ChosenBar /> : (

@@ -16,6 +16,7 @@ import { BoxMark } from '../ui/Shell.tsx';
 import { isAddress } from '../write/address.ts';
 import { LinkForm, RichText, Tools, type Rich } from '../write/RichText.tsx';
 import '../write/write.css';
+import { FAR } from './words.ts';
 import './setup.css';
 
 type Choices = Out<'me'>['settings'];
@@ -42,7 +43,7 @@ export function Settings() {
         <Notifications value={settings.notify} onChange={(notify) => put({ notify })} /></section>
       {(me.role === 'owner' || me.role === 'admin') && <Server />}
       <section aria-labelledby="set-you"><h2 id="set-you">You</h2><p>{me.person.name}, {me.person.email}, in {me.workspace.name}.</p>
-        {framed ? <p className="quiet">Here you are signed in as long as you are signed in to Deft.</p> : <button type="button" className="btn secondary" onClick={() => set({ overlay: { kind: 'sign-out' } })}>Sign out</button>}</section>
+        {framed ? <p className="quiet">Here you are signed in as long as you are signed in to Deft.</p> : <button type="button" className="btn secondary" onClick={() => set({ overlay: { kind: 'sign-out' } })}>Sign out</button>}<p className="quiet small-text">{FAR}</p></section>
     </div></section>;
 }
 

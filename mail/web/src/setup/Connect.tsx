@@ -21,7 +21,7 @@ const said = (error: unknown): Said => { if (!(error instanceof Trouble)) throw 
 
 /** `again`: a mailbox that was signed out. Its address is known. */
 export function Connect({ again }: { again?: Mailbox }) {
-  const [email, setEmail] = useState(again?.email ?? ''), [known, setKnown] = useState<Guess | null>(null), [busy, setBusy] = useState<'asking' | 'signing' | 'arriving' | null>(() => (arriving() ? 'arriving' : again ? 'asking' : null)), [wrong, setWrong] = useState<Said | null>(null);
+  const [email, setEmail] = useState(again?.email ?? ''), /** What was found, and for which address. */ [known, setKnown] = useState<(Guess & { of: string }) | null>(null), [busy, setBusy] = useState<'asking' | 'signing' | 'arriving' | null>(() => (arriving() ? 'arriving' : again ? 'asking' : null)), [wrong, setWrong] = useState<Said | null>(null);
   const phone = usePhone(), person = useMail((m) => m.me?.person.name ?? ''), others = useMail((m) => (m.me?.mailboxes.length ?? 0) > 0), stop = useRef<AbortController | null>(null), top = useRef<HTMLHeadingElement>(null), provider = useRef(arriving()?.provider ?? '');
   const leave = () => { stop.current?.abort(); leaveSetup(); };
   const cancel = () => { stop.current?.abort(); setBusy(null); };
@@ -38,9 +38,9 @@ export function Connect({ again }: { again?: Mailbox }) {
     try { await work(mine.signal); if (!mine.signal.aborted) setBusy(null); } catch (error) { if (mine.signal.aborted) return; setBusy(null); setWrong(said(error)); }
   };
   const ask = (address: string) => run('asking', async (signal) => {
-    try { setKnown(await mail.call('guess', { in: { email: address }, signal })); }
+    try { const guess = await mail.call('guess', { in: { email: address }, signal }); setKnown({ ...guess, of: address }); }
     // A server that cannot say whose mail this is still takes a password, and finds the servers by itself.
-    catch (error) { if (!(error instanceof Trouble) || error.status !== 501) throw error; setKnown({ provider: address.split('@')[1] ?? '', way: 'password', alsoPassword: false, steps: [], servers: null }); }
+    catch (error) { if (!(error instanceof Trouble) || error.status !== 501) throw error; setKnown({ of: address, provider: address.split('@')[1] ?? '', way: 'password', alsoPassword: false, steps: [], servers: null }); }
   });
   useEffect(() => {
     if (arriving()) void run('arriving', async () => { const box = await handIn(); if (box) done(box); else setWrong({ text: `${provider.current} did not let us in.`, fix: 'Try again, or use another way to sign in.' }); });
@@ -67,14 +67,14 @@ export function Connect({ again }: { again?: Mailbox }) {
     return <div className="first-run"><form className="first-box" onSubmit={go} noValidate aria-label="Your address">
       {(others || again) && <button type="button" className="btn ghost back" onClick={leave}><ArrowLeft size={14} aria-hidden="true" />Back</button>}
       <div className="first-words"><h1 className="page-title">{again ? `Sign in to ${again.name} again` : others ? 'Connect another mailbox' : 'Bring in your mail'}</h1><p className="lede">{again ? 'Nothing that is here is lost.' : 'Read and answer it here, next to your work. Your mail stays with your provider too.'}</p></div>
-      <div className="card-form"><label>Email address<input className="input big-input" type="email" name="email" autoComplete="email" autoCapitalize="off" spellCheck={false} autoFocus={!again} readOnly={Boolean(again)} value={email} aria-invalid={wrong !== null || undefined} aria-describedby={wrong ? 'connect-wrong' : undefined} onChange={(event) => { setEmail(event.target.value); setWrong(null); }} /></label></div>
+      <div className="card-form"><label>Email address<input className="input big-input" type="email" name="email" autoComplete="email" autoCapitalize="off" spellCheck={false} autoFocus={!again} readOnly={Boolean(again)} value={email} aria-invalid={wrong !== null || undefined} aria-describedby={wrong ? 'connect-wrong' : undefined} onChange={(event) => { setEmail(event.target.value); setWrong(null); cancel(); }} /></label></div>
       <Wrong said={wrong} />
       <button type="submit" className="btn primary wide" disabled={busy !== null} aria-busy={busy !== null}>{busy ? 'Looking up your provider' : 'Continue'}</button>
       {!others && !again && <ul className="can"><li>Email can read, sort and file your mail.</li><li>It sends a message only when you press Send.</li><li>You can disconnect at any time.</li></ul>}
       {!others && !again && !framed && phone && <p className="center-line signed-in-as">{person}. <button type="button" className="text-link" onClick={() => set({ overlay: { kind: 'sign-out' } })}>Sign out</button></p>}
     </form></div>;
   }
-  return <How key={email} email={email.trim()} known={known} again={again} busy={busy === 'signing'} wrong={wrong} top={top} onBack={() => { cancel(); setWrong(null); if (again) leave(); else setKnown(null); }} onCancel={cancel} onPassword={signIn} onAway={away} onClear={() => setWrong(null)} />;
+  return <How key={known.of} email={known.of} known={known} again={again} busy={busy === 'signing'} wrong={wrong} top={top} onBack={() => { cancel(); setWrong(null); if (again) leave(); else setKnown(null); }} onCancel={cancel} onPassword={signIn} onAway={away} onClear={() => setWrong(null)} />;
 }
 
 const Wrong = ({ said: one }: { said: Said | null }) => <p id="connect-wrong" className="wrong" role="alert">{one && <>{one.text} {one.fix}</>}</p>;

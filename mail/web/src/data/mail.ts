@@ -67,6 +67,10 @@ export class Mail {
   /** Threads with mail that came in and was not looked at yet. */
   readonly arrived = new Set<string>();
   readonly defty = new Map<string, Extract<Numbered['event'], { is: 'defty' }>>();
+  /** How often mail has come in, also into threads that were here. */
+  news = 0;
+  /** The drafts and the mail on its way are known. Before that nobody can say that there are none. */
+  written = false;
   /** How often a search at a provider came to its end. */
   searched = 0;
   /** How many people the server counts for a draft it asked about. */
@@ -335,6 +339,7 @@ export class Mail {
       }),
       quiet(this.call('places'), (one) => { this.deft = one; }),
     ]);
+    if (life === this.life && !this.written) { this.written = true; this.changed(); }
   }
   /** After a cut line, or when the server lost the thread of the events. */
   private async again(all: boolean) {
@@ -363,7 +368,7 @@ export class Mail {
     this.forgetMail(); this.drafts.clear(); this.uploads.clear();
     for (const one of [this.befores, this.answers, this.keeping, this.boxes, this.unkept, this.aside, this.fails, this.asked_, this.labelled]) one.clear();
     this.loading.clear();
-    this.waiting = []; this.unsure = []; this.me = null; this.event = null; this.current = null; this.running = new Set(); this.tries = { mail: 0, deft: 0 }; this.tooOld = this.drafts.locked = false;
+    this.waiting = []; this.unsure = []; this.me = null; this.event = null; this.current = null; this.running = new Set(); this.tries = { mail: 0, deft: 0 }; this.tooOld = this.drafts.locked = false; this.written = false;
     this.filling = this.restoring = false; this.pulses = this.choosing = 0; this.stale = false;
   }
   unsent() { return this.drafts.unsent() + this.waiting.length; }
@@ -529,7 +534,7 @@ export class Mail {
         save({ rows, gone: event.gone });
         const { current } = this;
         if (current && rows.some((row) => row.id === current && row.version > (this.threads.get(current)?.version ?? 0))) void this.fetchThread(current);
-        fresh.forEach((row) => this.arrived.add(row.id));
+        fresh.forEach((row) => this.arrived.add(row.id)); this.news += fresh.length;
         if (fresh.length) this.onArrived(fresh);
         void this.fill();
         break;

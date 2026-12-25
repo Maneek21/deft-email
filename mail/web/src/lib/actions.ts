@@ -153,16 +153,25 @@ export async function original(message: string) { const one = await ask(mail.cal
 /** Resolves with null when the note was refused: then its words belong back into the field. */
 export const addNote = (thread: string, text: string) => mail.later({ name: 'addNote', at: { id: thread }, in: { key: crypto.randomUUID(), text, mentions: [] } }, thread);
 
+/** So long a look may take before it is said that it does. */
+const PATIENCE = 90_000;
 export async function checkMail() {
   if (get().checking || !mail.me) return;
   // One that is signed out is asked too: this is the one press that tries its sign-in once more.
-  const { box } = get(), boxes = mail.me.mailboxes.filter((one) => !box || one.id === box);
+  const { box } = get(), boxes = mail.me.mailboxes.filter((one) => !box || one.id === box), looked = (id: string) => { const health = mail.mailbox(id)?.health; return health?.state === 'live' ? health.checkedAt : null };
+  if (!boxes.length) return;
+  if (boxes.some((one) => one.health.state === 'filling')) { toast('Your mail is still coming in. The newest is here first.'); return; }
+  const { news, visit } = mail, before = boxes.map(({ id }) => ({ id, at: looked(id) })), live = before.filter((one) => one.at !== null), over = () => live.every(({ id, at }) => looked(id) !== at);
   set({ checking: true });
-  const before = mail.book.base.size;
-  await ask(mail.check(boxes));
-  await new Promise((go) => setTimeout(go, 600));
+  // The mailbox says itself when its look is over, and what is new has come before that.
+  if (await ask(mail.check(boxes).then(() => true))) await new Promise<void>((go) => {
+    const end = () => { stop(); clearTimeout(clock); go(); }, look = () => { if (over() || !mail.line.up || visit !== mail.visit) end(); }, stop = mail.subscribe(look), clock = setTimeout(end, PATIENCE);
+    look();
+  });
   set({ checking: false });
-  if (mail.line.up && mail.book.base.size === before) toast('No new mail.', { ms: 2500 });
+  if (visit !== mail.visit || !mail.line.up) return;
+  if (!over()) toast('This takes longer than usual.', { fix: 'New mail shows up by itself.' });
+  else if (live.length === boxes.length && live.every(({ id }) => looked(id) !== null) && mail.news === news) toast('No new mail.', { ms: 2500 });
 }
 /** Deft opens where it is: around the frame, or beside this page. */
 export const openInDeft = (url: string) => { if (window.parent !== window) window.open(url, '_top'); else window.open(url, '_blank', 'noopener'); };
