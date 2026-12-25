@@ -174,7 +174,8 @@ describe('a colleague who reads the mailbox', () => {
     await it.links('u_maya');
     await until(() => cut > 0, 'he was not asked');
     await it.quietly();
-    expect([await it.titles('u_jonas'), await it.count('u_jonas')]).toEqual([['Ask the mill'], 1]);
+    // The number first: his next look at the thread asks again.
+    expect([await it.count('u_jonas'), await it.titles('u_jonas')]).toEqual([1, ['Ask the mill']]);
     await until(async () => await it.count('u_jonas') === 0, 'he was not asked again');
   });
 
