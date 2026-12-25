@@ -158,9 +158,9 @@ export async function story(one: Rig, page: Page, mailbox: string, world: World,
       if (at > 0.6 && !told.restarts) { await step('the restart', one.restart()); page = one.page(page.session); page.server = one.store.server(); told.restarts++; }
       if (at > 0.7 && told.resets < 2) { await step('making a folder new again', world.reset()); told.resets++; }
       // Not while presses for mail that is not here yet wait, or for the second self of a mail, whose name a new file does not know: the story could not say then how those mails must end.
-      // When that moment does not come by itself, both sides rest a little for it.
-      if (at > 0.9 && !told.thrownAway) for (let i = 0; i < 1000 && (!filled() || two()); i++) await step('a moment to throw the file away', new Promise((next) => setTimeout(next, 20)));
-      if (at > 0.8 && !told.thrownAway && filled() && !two()) { one.store.emptyMailbox(mailbox); one.deps.inside.emit('mailbox', mailbox); told.thrownAway++; }
+      // When that moment does not come by itself, both sides rest a little for it. What stands here twice after that must be there twice as well.
+      if (at > 0.9 && !told.thrownAway) for (let i = 0; i < 1000 && (!filled() || two()); i++) await step(`a moment to throw the file away ${now}`, new Promise((next) => setTimeout(next, 20)));
+      if (at > 0.8 && !told.thrownAway && filled() && (!two() || (at > 0.9 && await settled()))) { one.store.emptyMailbox(mailbox); one.deps.inside.emit('mailbox', mailbox); told.thrownAway++; }
     }
 
     // A slow machine may take its time, as long as something moves.
@@ -173,8 +173,8 @@ export async function story(one: Rig, page: Page, mailbox: string, world: World,
     // A folder is not there for a moment while another program makes it new. What the provider refused then went back, and the answer to that press says so.
     const no = new Set((one.store.db.prepare('SELECT a.answer, m.message, m.thread FROM actions a JOIN action_messages m ON m.action = a.id').all() as { answer: string; message: string; thread: string }[]).flatMap(({ answer, message, thread }) => ((JSON.parse(answer) as { threads: { id: string; ok: boolean }[] }).threads.some((it) => it.id === thread && !it.ok) ? [file().message(message)?.messageId ?? ''] : [])));
     for (const id of no) wanted.delete(id);
-    // What was done here to mail that nobody else touched.
-    const end = new Map(both.there.map((text) => [text.split(' ')[0]!, text])), wrong = [...wanted].filter(([id, text]) => end.get(id) !== text).map(([id, text]) => `${text} -> ${end.get(id)}\n${how(id, file())}`);
+    // What was done here to mail that nobody else touched. Where the server made a second one, one of the two stands as it must.
+    const end = Map.groupBy(both.there, (text) => text.split(' ')[0]!), wrong = [...wanted].filter(([id, text]) => !end.get(id)?.includes(text)).map(([id, text]) => `${text} -> ${end.get(id)?.join(' and ')}\n${how(id, file())}`);
     if (wrong.length) throw new Error(`${wrong.length} mails that only a person here touched stand in another way:\n${wrong.slice(0, 3).join('\n')}`);
     // Nobody has made a copy, so no mail is there twice. Where the server did it by itself it is said how, and counted.
     const twice: Record<string, number> = {};
