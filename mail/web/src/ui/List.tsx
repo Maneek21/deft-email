@@ -37,7 +37,7 @@ const Row = memo(function Row({ row, found, marks, top, height, current, chosen,
     if (event.metaKey || event.ctrlKey || (phone && choosing)) return toggleSelect(id);
     show(id, true);
     // Pressed with a key: the keyboard goes along.
-    if (!event.detail) intoThread();
+    if (!event.detail) intoThread(id);
   };
   const snippet = gist(row.snippet);
   return (

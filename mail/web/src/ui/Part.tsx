@@ -37,13 +37,15 @@ export class Fence extends Component<{ on?: unknown; again?: () => void; say?: (
 
 /** A part that is loaded when it is needed. `ahead` brings it before that. */
 export function part<P extends object>(load: () => Promise<ComponentType<P>>, { wait = null, say }: { wait?: ReactNode; say?: (it: Say) => ReactNode } = {}) {
-  let failed = false, pressed = false;
-  const make = () => lazy(async () => { try { return { default: await fetched(load) }; } catch (error) { failed = true; if (pressed && await isOld()) location.reload(); throw error; } finally { pressed = false; } });
+  let failed = false, pressed = false, ready: ComponentType<P> | null = null;
+  const bring = async () => { ready = await fetched(load); return { default: ready }; };
+  const make = () => lazy(async () => { try { return await bring(); } catch (error) { failed = true; if (pressed && await isOld()) location.reload(); throw error; } finally { pressed = false; } });
   let now = make();
   function Part({ on, ...props }: P & { on?: unknown }) {
     // When the line is back, or when something else is shown, it is worth a new try.
-    const up = useMail((m) => m.line.up), [n, turn] = useState(0), key = `${String(on)} ${up} ${n}`, One = useMemo(() => { if (failed) { failed = false; now = make(); } return now; }, [key]) as unknown as ComponentType<object>;
+    const up = useMail((m) => m.line.up), [n, turn] = useState(0), key = `${String(on)} ${up} ${n}`, One = useMemo(() => { if (failed) { failed = false; now = make(); } return ready ?? now; }, [key]) as unknown as ComponentType<object>;
     return <Fence on={key} {...(say ? { say } : {})} again={() => { pressed = true; turn(n + 1); }}><Suspense fallback={wait}><One {...props} /></Suspense></Fence>;
   }
-  return Object.assign(Part, { ahead: () => { void fetched(load).catch(() => {}); } });
+  // What is here already is drawn in the same moment. Whoever opens it is typing by then.
+  return Object.assign(Part, { ahead: () => { void bring().catch(() => {}); } });
 }

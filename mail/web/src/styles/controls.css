@@ -66,7 +66,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .count { flex: none; min-width: 18px; padding: 1px 5px; border-radius: 999px; background: var(--surface-container-highest); color: var(--on-surface-variant); font-size: 11px; font-weight: 600; line-height: 16px; text-align: center; }
 .count.strong { background: var(--accent-fill); color: var(--on-primary-container); }
 
-.scrim, .menu-back { position: fixed; inset: 0; z-index: 40; }
+.scrim, .menu-back { position: fixed; inset: 0; z-index: 40; } .scrim { inset: var(--view-top, 0px) 0 auto; height: var(--view-height, 100dvh); }
 .scrim { display: flex; align-items: flex-start; justify-content: center; padding: 12vh 16px 16px; background: color-mix(in srgb, var(--surface-lowest) 72%, transparent); animation: fade var(--motion-fast) var(--ease-enter); }
 .light .scrim { background: color-mix(in srgb, var(--on-surface) 40%, transparent); }
 @keyframes fade { from { opacity: 0; } }

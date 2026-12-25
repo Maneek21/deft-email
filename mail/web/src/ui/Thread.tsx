@@ -4,7 +4,7 @@ import { Archive, ArrowLeft, BookOpen, CalendarDays, Clock, CornerUpLeft, Ellips
 import type { Address, Attachment, Invite, Message, Thread as ThreadType, ThreadRow } from '../../../shared/types.ts';
 import { archive, moveTo, toggleStar } from '../lib/actions.ts';
 import { leaveThread } from '../lib/back.ts';
-import { askDefty, caps, command, runCommand, showDetails } from '../lib/commands.ts';
+import { askDefty, caps, command, into, runCommand, showDetails } from '../lib/commands.ts';
 import { clean } from '../lib/html.ts';
 import { calledBefore, get, mail, maySend, maySort, set, useApp, useMail } from '../lib/store.ts';
 import { clock, dateHere, dayDiff, dayName, monthShort, when, whenFull } from '../lib/time.ts';
@@ -100,6 +100,7 @@ function OneThread({ row, thread }: { row: ThreadRow; thread: ThreadType | undef
   const writing = useApp((s) => s.writing), waiting = useMail((m) => m.drafts.ofThread(id)?.id), sent = useMail((m) => Boolean(waiting && m.sending(waiting))), asking = useApp((s) => s.asking === id), rail = useApp((s) => s.rail), canAsk = useMail((m) => m.deft?.canAskDefty ?? false);
   const last = thread?.messages.at(-1), everyone = last ? new Set([...last.to, ...last.cc, last.from].map((one) => one.email)).size > 2 : false;
   useEffect(() => { if (asking) scroll.current?.scrollTo({ top: 1e6 }); }, [asking]);
+  useLayoutEffect(() => { if (into.thread === id) { into.thread = null; scroll.current!.focus({ preventScroll: true }); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <article className="thread" ref={bar} aria-label={row.subject}>
       <div className="thread-bar">
@@ -115,7 +116,7 @@ function OneThread({ row, thread }: { row: ThreadRow; thread: ThreadType | undef
         {canAsk && <button type="button" className="pill" data-tip="Ask Defty" data-keys="D" aria-pressed={asking} onClick={askDefty}><DeftyMark size={16} />Ask Defty</button>}
         <IconButton icon={PanelRight} size={phone ? 20 : 16} label={rail && !phone ? 'Hide details' : 'Show details'} keys="I" onClick={showDetails} />
       </div>
-      <div ref={scroll} className="thread-scroll" data-thread-scroll tabIndex={0} role="region" aria-label="Messages" onScroll={(event) => bar.current!.toggleAttribute('data-scrolled', event.currentTarget.scrollTop > 2)}>
+      <div ref={scroll} className="thread-scroll" data-thread-scroll={id} tabIndex={0} role="region" aria-label="Messages" onScroll={(event) => bar.current!.toggleAttribute('data-scrolled', event.currentTarget.scrollTop > 2)}>
         <header className="thread-head"><Title className="place-title">{row.subject || '(no subject)'}</Title><Links row={row} /></header>
         {thread ? <Messages thread={thread} /> : <Waiting id={id} />}
       </div>

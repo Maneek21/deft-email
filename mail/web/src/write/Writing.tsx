@@ -99,15 +99,6 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   // What is still in the field is taken out of it before the field goes.
   const leaving = useCallback((el: HTMLElement | null) => { section.current = el; return () => { takeIn(); keep(); }; }, [keep, takeIn]);
 
-  // The phone's own keyboard takes its part of the screen, and the editor keeps to what is left.
-  useEffect(() => {
-    const view = window.visualViewport;
-    if (!phone || !view) return;
-    const fit = () => { const zoomed = view.scale > 1.01, el = section.current; el?.style.setProperty('--view-top', `${zoomed ? 0 : Math.max(0, Math.round(view.offsetTop))}px`); el?.style.setProperty('--view-height', `${Math.round(view.height * view.scale)}px`); };
-    fit();
-    view.addEventListener('resize', fit); view.addEventListener('scroll', fit);
-    return () => { view.removeEventListener('resize', fit); view.removeEventListener('scroll', fit); };
-  }, [phone]);
   // Colleagues see that somebody writes here. It ends by itself.
   const shared = box?.shared && one.body.thread;
   useEffect(() => {
@@ -166,7 +157,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   };
   const anyway = () => { if (stop && stop.id !== 'two') accepted.current.add(stop.id); go(goAt.current); };
   const pickTime = () => set({ overlay: { kind: 'later', title: 'Send later', verb: 'Send', anchor: later.current!.getBoundingClientRect(), run: (at) => go(at) } });
-  const close = () => { takeIn(); keep(); closeWriting(); setTimeout(() => !get().writing && (document.querySelector<HTMLElement>('[data-thread-scroll]') ?? document.querySelector<HTMLElement>('.row[data-current="true"] [data-main], .row [data-main][tabindex="0"]'))?.focus(), 0); };
+  const close = () => { takeIn(); keep(); closeWriting(); setTimeout(() => !get().writing && ['[data-thread-scroll]', `.row[data-row="${CSS.escape(id)}"] [data-main]`, '.row[data-current="true"] [data-main]', '.row [data-main][tabindex="0"]'].map((what) => document.querySelector<HTMLElement>(what)).find(Boolean)?.focus(), 0); };
   // Escape and the way back of a phone come here too, wherever the keyboard is.
   const leave = useRef(close);
   leave.current = close;

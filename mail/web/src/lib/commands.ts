@@ -22,8 +22,9 @@ export const focusSearch = () => { flushSync(() => set({ opened: false, setup: n
 export const showDetails = () => { if (wide()) set((s) => ({ rail: !s.rail })); else set({ overlay: { kind: 'details' } }); };
 export function writeNote() { flushSync(() => set(wide() ? { rail: true } : { overlay: { kind: 'details' } })); const go = () => document.querySelector<HTMLTextAreaElement>('#team-note')?.focus(); go(); if (document.activeElement?.id !== 'team-note') setTimeout(go, 50); }
 export const askDefty = () => { const id = seen(); if (id && mail.deft?.canAskDefty) set({ asking: id, writing: null }); };
-/** The keyboard goes to the messages, as soon as they are there. */
-export const intoThread = () => setTimeout(() => document.querySelector<HTMLElement>('[data-thread-scroll]')?.focus(), 0);
+/** The keyboard goes to the messages of this thread, as soon as they are drawn: Thread.tsx looks here. */
+export const into = { thread: null as string | null };
+export const intoThread = (id: string) => { into.thread = id; const here = document.querySelector<HTMLElement>(`[data-thread-scroll="${CSS.escape(id)}"]`); if (here) { into.thread = null; here.focus(); } };
 const inThread = (detail: string) => () => dispatchEvent(new CustomEvent('thread-key', { detail }));
 const place = (id: string, name: string, keys: string[] = []): Command => ({ id: `go-${id}`, name, keys, group: 'Go to', run: () => goTo(id as 'inbox') });
 /** What the person has marked in one of the messages. Each has a page of its own. */
@@ -32,7 +33,7 @@ export const selected = () => [...document.querySelectorAll<HTMLIFrameElement>('
 export const COMMANDS: Command[] = [
   { id: 'next', name: 'Next thread', keys: ['j', 'ArrowDown'], group: 'Move', run: () => step(1), hidden: true },
   { id: 'previous', name: 'Previous thread', keys: ['k', 'ArrowUp'], group: 'Move', run: () => step(-1), hidden: true },
-  { id: 'open', name: 'Go into the thread', keys: ['o', 'Enter'], group: 'Move', run: () => { const id = seen(); if (id) { show(id, true); intoThread(); } }, hidden: true, ready: open },
+  { id: 'open', name: 'Go into the thread', keys: ['o', 'Enter'], group: 'Move', run: () => { const id = seen(); if (id) { show(id, true); intoThread(id); } }, hidden: true, ready: open },
   { id: 'back', name: 'Back to the list', keys: ['u', 'Escape'], group: 'Move', run: () => back(), hidden: true },
   { id: 'message-next', name: 'Next message', keys: ['n'], group: 'Move', run: inThread('next'), hidden: true, ready: open },
   { id: 'message-previous', name: 'Previous message', keys: ['p'], group: 'Move', run: inThread('previous'), hidden: true, ready: open },

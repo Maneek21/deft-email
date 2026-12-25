@@ -45,7 +45,18 @@ export function App() {
   const phase = useMail((m) => m.phase), dark = useApp((s) => s.dark), look = useMail((m) => m.me?.settings.theme);
   useLayoutEffect(() => { document.documentElement.className = dark ? 'dark' : 'light'; }, [dark]);
   useEffect(() => { if (look) theme(look); }, [look]);
-  useEffect(() => { const view = window.visualViewport; if (!view) return; const fit = () => document.documentElement.style.setProperty('--app-height', `${Math.round(view.height * view.scale)}px`); fit(); view.addEventListener('resize', fit); return () => view.removeEventListener('resize', fit); }, []);
+  // The keyboard of a phone takes its part of the screen, and some browsers slide the page under it. The page, its windows and its messages keep to what is left. Somebody who enlarges the page has no keyboard there.
+  useEffect(() => {
+    const view = window.visualViewport;
+    if (!view) return;
+    const fit = () => {
+      const high = Math.round(view.height * view.scale), top = view.scale > 1.01 ? 0 : Math.max(0, Math.round(view.offsetTop)), { style } = document.documentElement;
+      for (const [name, px] of [['--app-height', high], ['--view-height', high], ['--view-top', top], ['--under', Math.max(0, innerHeight - top - high)]] as const) style.setProperty(name, `${px}px`);
+    };
+    fit();
+    view.addEventListener('resize', fit); view.addEventListener('scroll', fit);
+    return () => { view.removeEventListener('resize', fit); view.removeEventListener('scroll', fit); };
+  }, []);
   // Whoever comes in next starts at the inbox, without anything of the one before.
   useEffect(() => { if (phase === 'signed-out' || phase === 'asking') set({ where: 'inbox', box: null, label: null, current: null, opened: false, writing: null, selected: new Set(), search: null, overlay: null, toasts: [], asking: null, setup: null, above: 0, news: null }); }, [phase]);
   if (phase === 'signed-out' || phase === 'asking') return phase === 'asking' ? <Asking /> : <SignIn />;
