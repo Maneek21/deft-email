@@ -166,7 +166,7 @@ function storeOver(db: Db, keys: Vault, data: string, now: () => number, say: (l
     meta: (key) => metaGet.get(key)?.value ?? null,
     setMeta: (key, value) => { if (value === null) db.prepare('DELETE FROM meta WHERE key = ?').run(key); else metaSet.run(key, value); },
     mailbox: (id) => read(mailboxGet.get(id) as Record<string, unknown> | undefined),
-    mailboxesOf: (person) => (db.prepare('SELECT id FROM mailboxes WHERE person = ? ORDER BY made_at, id').all(person) as { id: string }[]).map((row) => store.mailbox(row.id)!),
+    mailboxesOf: (person) => (db.prepare('SELECT id FROM mailboxes WHERE person = ? ORDER BY made_at, rowid').all(person) as { id: string }[]).map((row) => store.mailbox(row.id)!),
     addMailbox({ person, kind, name, email, signIn, sendAs, can }) {
       const id = newId('mb');
       const { workspace } = db.prepare('SELECT workspace FROM people WHERE id = ?').get(person) as { workspace: string };

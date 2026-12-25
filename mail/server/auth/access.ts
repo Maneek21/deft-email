@@ -160,7 +160,7 @@ export function createAccess(store: Store): Access {
   const shareRow = db.prepare<[string, string], { may: Right }>('SELECT may FROM access WHERE mailbox = ? AND person = ?');
   const agentMailbox = db.prepare<[string, string], { mailbox: string }>('SELECT mailbox FROM agent_mailboxes WHERE agent = ? AND mailbox = ?');
   // A person's own mailboxes first, then the shared ones, each in the order they came.
-  const near = db.prepare<{ person: string }, { id: string }>(`SELECT id FROM mailboxes WHERE person = @person OR (shared = 1 AND id IN (SELECT mailbox FROM access WHERE person = @person)) ORDER BY person <> @person, made_at, id`);
+  const near = db.prepare<{ person: string }, { id: string }>(`SELECT id FROM mailboxes WHERE person = @person OR (shared = 1 AND id IN (SELECT mailbox FROM access WHERE person = @person)) ORDER BY person <> @person, made_at, rowid`);
   const draftRow = db.prepare<[string], { person: string; mailbox: string; agent: string | null; edited: number }>('SELECT person, mailbox, agent, edited FROM drafts WHERE id = ? AND sent_at IS NULL');
   const sentRow = db.prepare<[string, string], { mailbox: string }>('SELECT mailbox FROM drafts WHERE id = ? AND person = ? AND sent_at IS NOT NULL');
   const outgoingRow = db.prepare<[string], { person: string; mailbox: string }>('SELECT person, mailbox FROM outgoing WHERE id = ?');

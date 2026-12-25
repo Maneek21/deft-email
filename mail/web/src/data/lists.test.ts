@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Event, Numbered } from '../../../shared/events.ts';
 import type { ThreadRow } from '../../../shared/types.ts';
+import { itemsOf, queries } from '../lib/lists.ts';
 import type { Mail } from './mail.ts';
 import type { Query } from './rows.ts';
 import { Browser, FELIX, file, inside, settle, until, write, type Tab } from './stand-in/browser.ts';
@@ -205,6 +206,27 @@ test('rows that are read on are written down as the page holds them, get their t
   it.clock += 11 * 60_000;
   tell(mail, { is: 'threads', rows: [{ ...mail.book.base.get('po')!, version: 200 }], gone: [], arrived: [] });
   await until(() => order.mock.calls.length === times + 1);
+});
+
+// ── On the screen ───────────────────────────────────────────────
+test('the groups come on the screen from the top: none says that there is nothing while its mail is on its way, and nothing stands below it that would move', async () => {
+  const [needs, rest] = [it.hold(/group=needs/), it.hold(/group=rest/)], view = { where: 'inbox', box: null, label: null } as const, open = { needs: false, waiting: false, rest: false };
+  it.signedIn();
+  const { mail } = it.page(), seen = (closed = open) => itemsOf(mail, view, closed).flatMap((one) => (one.kind === 'thread' ? [] : [one.id]));
+  void mail.enter();
+  await until(() => mail.phase === 'in' && mail.me);
+  mail.look(queries(view));
+  await until(() => mail.book.list({ where: 'inbox', group: 'waiting' }).read && needs.held && rest.held);
+  expect(mail.book.total(NEEDS).count).toBeGreaterThan(0);
+  expect(itemsOf(mail, view, open)).toEqual([]);
+  // One that is closed shows no mail, so nothing waits for it.
+  expect(seen({ ...open, needs: true })).toEqual(['head-needs', 'head-waiting']);
+  rest.go();
+  await until(() => mail.book.list({ where: 'inbox', group: 'rest' }).read);
+  expect(itemsOf(mail, view, open)).toEqual([]);
+  needs.go();
+  await until(() => mail.book.list(NEEDS).read);
+  expect(seen().slice(0, 3)).toEqual(['head-needs', 'head-waiting', 'head-rest']);
 });
 
 // ── Files ───────────────────────────────────────────────────────

@@ -22,6 +22,11 @@ beforeEach(() => { place = folder(); });
 afterEach(() => { for (const store of open.splice(0)) if (store.db.open) store.close(); place.remove(); });
 const files = (path: string): string[] => readdirSync(path, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => join(one.parentPath, one.name));
 
+test('the mailboxes of a person stand in the order in which they were connected, also when two came in the same moment', () => {
+  const store = start({ now: () => 1_000 }), person = addPerson(store), all = Array.from({ length: 12 }, () => addMailbox(store, person));
+  expect(store.mailboxesOf(person).map((one) => one.id)).toEqual(all);
+});
+
 describe('settings', () => {
   const base = { DEFT_URL: 'https://team.example' };
   test('one address is enough', () => {

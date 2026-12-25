@@ -53,6 +53,8 @@ export function itemsOf(mail: Mail, view: View, collapsed: State['collapsed']): 
   for (const q of queries(view)) {
     const rows = mail.book.rows(q), { count, unread } = mail.book.total(q), list = mail.book.list(q), { group } = q;
     all += count;
+    // The numbers of all groups come with the first one that is read. While the mail of this one is still on its way nobody says that there is none, and nothing stands below that would move, and be pressed by mistake, when it comes.
+    if (group && count && !rows.length && !list.read && !collapsed[group]) break;
     if (group) { items.push({ kind: 'head', id: `head-${group}`, group, count, unread }); if (collapsed[group]) continue; }
     for (const row of rows) items.push({ kind: 'thread', id: row.id, row });
     if (list.cursor) items.push({ kind: 'more', id: `more-${group ?? ''}`, q, rows: Math.max(1, Math.min(AHEAD, count - rows.length)) });
