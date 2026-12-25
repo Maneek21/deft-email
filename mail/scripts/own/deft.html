@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Email</title>
+    <style nonce="{{nonce}}">
+      :root { color-scheme: light dark; --ground: light-dark(#fbfaf8, #0f0e0d); --words: light-dark(#1b1a18, #eeeae3); --quiet: light-dark(#5d584f, #b4aea4); --line: light-dark(#867f73, #867f73); --press: #6f60dc; --wrong: light-dark(#a3341f, #ee8a73); }
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--ground); color: var(--words); font: 16px/1.5 "Instrument Sans", system-ui, sans-serif; }
+      main { width: min(26rem, calc(100vw - 3rem)); padding: 2rem 0; }
+      h1 { font-size: 1.75rem; line-height: 1.2; margin: 0 0 .5rem; font-weight: 600; }
+      p { margin: .5rem 0 1rem; color: var(--quiet); }
+      label { display: block; font-weight: 600; margin-top: 1.5rem; }
+      input { box-sizing: border-box; width: 100%; min-height: 44px; margin-top: .4rem; padding: .5rem .75rem; font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 10px; }
+      button { width: 100%; min-height: 44px; margin-top: 1rem; font: inherit; font-weight: 600; color: #fff; background: var(--press); border: 0; border-radius: 10px; cursor: pointer; }
+      button[disabled] { opacity: .7; cursor: default; }
+      :focus-visible { outline: 3px solid var(--press); outline-offset: 2px; }
+      .wrong { color: var(--wrong); min-height: 1.5em; }
+      [hidden] { display: none; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <form id="ask" novalidate>
+        <h1>Where is your Deft?</h1>
+        <p>Email signs you in with it. Type the address you see at the top of your browser when Deft is open.</p>
+        <label for="address">Address of your Deft</label>
+        <input id="address" name="address" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="team.example" aria-describedby="wrong" autofocus />
+        <p id="wrong" class="wrong" role="alert"></p>
+        <button id="go">Continue</button>
+        <p>Do you have a backup from another computer? Then go to the window of Email and type r there.</p>
+      </form>
+      <section id="wait" role="status" hidden>
+        <h1>Your mail opens here in a moment</h1>
+        <p id="doing"></p>
+        <p>You can leave this page open. Nothing more to do.</p>
+      </section>
+    </main>
+    <script nonce="{{nonce}}">
+      const at = (id) => document.getElementById(id), here = location.pathname;
+      const over = 'The window of Email was closed. Start Email again.';
+      const wrong = (text) => { at('ask').hidden = false; at('wait').hidden = true; at('wrong').textContent = text; at('go').disabled = false; at('go').textContent = 'Continue'; };
+      let timer = 0, given = false;
+      const look = async () => {
+        let state;
+        try { state = await (await fetch(here + 'state')).json(); } catch { given = false; return wrong(over); }
+        if (state.url) return location.replace(state.url);
+        if (state.wrong) { given = false; return wrong(state.wrong); }
+        if (state.given) { at('ask').hidden = true; at('wait').hidden = false; at('doing').textContent = state.doing; }
+        timer = setTimeout(look, 1000);
+      };
+      at('ask').onsubmit = async (event) => {
+        event.preventDefault();
+        at('go').disabled = true; at('go').textContent = 'Looking for your Deft'; at('wrong').textContent = '';
+        try {
+          const answer = await (await fetch(here + 'deft', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ address: at('address').value }) })).json();
+          if (answer.wrong) { wrong(answer.wrong); at('address').focus(); return; }
+          clearTimeout(timer); void look();
+        } catch { wrong(over); }
+      };
+      void look();
+    </script>
+  </body>
+</html>
