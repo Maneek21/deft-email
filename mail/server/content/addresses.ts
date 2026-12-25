@@ -146,6 +146,12 @@ export function hasRealEnding(host: string): boolean {
   return isIcann === true && (domain !== null || publicSuffix?.includes('.') === true);
 }
 
+/** `www.gov.uk` is the site `gov.uk`, though others have their names under that. `www.github.io` stays as it is: anybody can be `www` there. */
+export function withoutWww(host: string): string {
+  const name = hostName(host), bare = name.replace(/^www\./, ''), { domain, isIcann } = parse(bare, { extractHostname: false, validateHostname: false });
+  return domain === null && isIcann === true ? bare : name;
+}
+
 /** Two spellings of one mailbox. Only the sure rule: capitals do not count. */
 export const sameEmail = (a: string, b: string): boolean => emailKey(a) === emailKey(b);
 export function emailKey(email: string): string {

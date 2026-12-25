@@ -135,7 +135,7 @@ test('links', () => {
 });
 
 test('what is taken off hides what its style has hidden, and shows what the sheet shows', () => {
-  expect(body('a<form style="display:none">b</form><label hidden>c</label><form style="color:red">d</form>')).toBe('ad');
+  expect(body('a<form style="display:none">b</form><label hidden>c</label><form style="color:red">d</form>')).toBe('a<div style="display:none">b</div><div style="display:none">c</div>d');
   expect(clean('<style>.s{display:block!important}</style><form class="s" style="display:none">Seen</form>')).toContain('Seen');
 });
 

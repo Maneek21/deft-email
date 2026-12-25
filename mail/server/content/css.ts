@@ -209,8 +209,11 @@ export function markSeen(root: El, css = '', until = Infinity): boolean {
   const visit = (el: El, parent: Set<number>, tiny: boolean, blind: boolean): void => {
     const id = el.attrs.id, names = [...el.attrs.class ? el.classes().filter(Boolean).map((name) => `.${name}`) : [], ...id ? [`#${id}`] : []];
     const at = stepsAt(el.tag, names, parent), own = el.attrs.style ? seeing(el.attrs.style) : NOTHING;
-    const sheet = at.size ? [...at].flatMap((i) => steps[i]!.last ?? []) : [];
-    const is: Seen = own.length || sheet.length || el.attrs.hidden !== undefined || el.tag === 'font' ? judge(el, own, sheet, tiny, blind) : { gone: false, tiny, blind, display: undefined, sheet: '' };
+    const rules = (some: number[]) => some.flatMap((i) => steps[i]!.last ?? []);
+    let sheet = at.size ? rules([...at]) : [];
+    let is: Seen = own.length || sheet.length || el.attrs.hidden !== undefined || el.tag === 'font' ? judge(el, own, sheet, tiny, blind) : { gone: false, tiny, blind, display: undefined, sheet: '' };
+    // The page we show has a body of its own, and this one is an element in it. A rule for `body` hides nothing there, so it hides nothing here. What it shows is written on it (`Cleaner`).
+    if (el === root && sheet.length && (is.gone || is.tiny || is.blind)) { sheet = rules([...at].filter((i) => steps[i]!.tag !== 'body')); is = judge(el, own, sheet, tiny, blind); }
     el.gone = is.gone; el.quiet = is.tiny || is.blind; el.blind = is.blind; el.display = is.display; el.shows = '';
     // The sheet shows what the style alone would hide: it, or only things in it. Without the sheet the element has to say it itself.
     if (sheet.length && !is.gone) { const alone = byStyle(el, { tiny, blind }); if (alone.gone || (alone.tiny && !is.tiny) || (alone.blind && !is.blind)) el.shows = is.sheet; }
