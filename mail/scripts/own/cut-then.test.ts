@@ -47,10 +47,12 @@ const make = async (name: string) => {
   return { places, file, others };
 };
 const looks = (places: Places, what: string) => {
-  const { deft, version } = readSettings(places), all = everything(places), live = seen(dataOf(places, deft!), places.key), words = [...all.values()].map((one) => one.word);
+  const { deft, version } = readSettings(places), all = everything(places), words = [...all.values()].map((one) => one.word);
+  // Whoever goes to a Deft whose data went aside with its key begins anew there.
+  const anew = deft === OTHER && [...all].some(([where, one]) => /^before\/restore-/.test(where) && one.word === 'theirs'), live = anew ? null : seen(dataOf(places, deft!), places.key);
   expect([what, existsSync(places.change), existsSync(places.next), existsSync(places.trying)]).toEqual([what, false, false, false]);
   // Email has data, and the version in use can read it: it ran.
-  expect([what, live?.file, version]).toEqual([what, true, expect.any(String)]);
+  expect([what, anew || live?.file, version]).toEqual([what, true, expect.any(String)]);
   for (const word of ['mine', 'theirs']) expect([what, words]).toEqual([what, expect.arrayContaining([word])]);
   // Each of them is live once at most, and what a version that broke has had does not go out by itself from the copy.
   const alive = [...all].filter(([where]) => where.startsWith('data/'));

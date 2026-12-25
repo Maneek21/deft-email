@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { holdsNothing } from './data.ts';
-import { inWords, move, onDisk, patiently, remove, Stop, write, type Places } from './places.ts';
+import { inWords, move, onDisk, patiently, remove, stampOf, Stop, write, type Places } from './places.ts';
 import type { Settings } from './settings.ts';
 
 /**
@@ -65,6 +65,8 @@ export async function build(places: Places, change: Change, swap: Swap, make: ()
   swap.built = true;
   await noteChange(places, change);
 }
+/** Something may have come into the place of a part while its change was open, a key perhaps. It makes room, and is kept. */
+const makeRoom = async (places: Places, live: string, path: string) => { if (existsSync(live)) await move(places, live, join(places.before, `between-${stampOf(Date.now())}`, path)); };
 /** What was built for a change is not there any more. */
 export class Gone extends Error {}
 /** First everything that was live goes aside, then the new comes in. Nothing makes room for something that is gone. */
@@ -73,7 +75,7 @@ export async function bringIn(places: Places, { aside, parts }: Swap): Promise<v
   // An earlier version did not write down for which parts something was built. It was for all but the backups.
   for (const { path, had, comes = path !== 'backups' } of parts) { const { live, next, old } = at(path); if (comes && !existsSync(next) && !(existsSync(live) && (!had || existsSync(old)))) throw new Gone(`${path} was built, and is gone`); }
   for (const { path, had } of parts) { const { live, old } = at(path); if (had && !existsSync(old) && existsSync(live)) await move(places, live, old); }
-  for (const { path } of parts) { const { live, next } = at(path); if (existsSync(next)) await move(places, next, live); }
+  for (const { path } of parts) { const { live, next } = at(path); if (existsSync(next)) { await makeRoom(places, live, path); await move(places, next, live); } }
 }
 /** The way back. What lies aside is looked for first, and only then does anything that is live make room for it. */
 export async function takeBack(places: Places, { aside, parts }: Swap): Promise<void> {
@@ -82,7 +84,7 @@ export async function takeBack(places: Places, { aside, parts }: Swap): Promise<
     // Nothing of it was touched, or it is back already.
     if (had && !existsSync(old)) continue;
     if (existsSync(live) && !existsSync(next)) await move(places, live, next);
-    if (had) await move(places, old, live);
+    if (had) { await makeRoom(places, live, path); await move(places, old, live); }
   }
   if (holdsNothing(join(places.before, aside))) await remove(places, join(places.before, aside));
 }

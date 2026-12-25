@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
@@ -70,6 +70,21 @@ test('one part is in its place and the next one is gone: all of them are where t
   expect(now()).toEqual(['theirs', 'my key']);
   await expect(swapOver(places, change)).rejects.toThrow(Gone);
   expect([now(), aside()]).toEqual([['mine', 'my key'], [null, null]]);
+});
+test('a key came into the free place while the change was open: it is kept, and both ways still go to their end', async () => {
+  const between = () => readdirSync(places.before).filter((name) => name.startsWith('between-')).map((name) => read(places.before, name, 'master.key'));
+  await build(places, change, change.swap, make);
+  await bringIn(places, { ...change.swap, parts: change.swap.parts.slice(0, 1) });
+  mkdirSync(join(places.before, 'x'), { recursive: true });
+  renameSync(places.key, join(places.before, 'x', 'master.key'));
+  put('of a stick', places.key);
+  await bringIn(places, change.swap);
+  expect([now(), aside(), between()]).toEqual([['theirs', 'their key'], ['mine', 'my key'], ['of a stick']]);
+  // The same on the way back.
+  renameSync(places.key, join(places.next, 'master.key'));
+  put('of another stick', places.key);
+  await takeBack(places, change.swap);
+  expect([now(), aside(), between().sort()]).toEqual([['mine', 'my key'], [null, null], ['of a stick', 'of another stick']]);
 });
 test('a note of an earlier version does not say which parts were built. All but the backups were', async () => {
   await build(places, change, change.swap, make);
