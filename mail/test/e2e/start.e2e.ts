@@ -58,6 +58,7 @@ test('a person agrees in Deft and comes back with a code that works', async ({ p
 });
 
 test('on one\'s own computer: the Deft is asked for once, a mailbox is connected, and the page about the key gives a copy of it', async ({ page: tab, context }) => {
+  test.skip(isPhone(tab), 'Email is started on a computer');
   test.setTimeout(90_000);
   const outside = await world();
   try {
@@ -93,7 +94,7 @@ test('on one\'s own computer: the Deft is asked for once, a mailbox is connected
     const [copy] = await Promise.all([about.waitForEvent('download'), about.getByRole('button', { name: 'Save a copy of the key' }).click()]);
     expect([copy.suggestedFilename(), readFileSync(await copy.path(), 'utf8')]).toEqual(['deft-email-key.txt', readFileSync(maya.places.key, 'utf8')]);
     await expect(about.getByRole('status')).toContainText('Move it to a USB stick');
-    if (process.env.PICTURES) for (const theme of ['light', 'dark'] as const) { await about.emulateMedia({ colorScheme: theme }); await about.screenshot({ path: `test-results/own/key-${isPhone(tab) ? 'phone' : 'desk'}-${theme}.png` }); }
+    if (process.env.PICTURES) for (const theme of ['light', 'dark'] as const) { await about.emulateMedia({ colorScheme: theme }); await about.screenshot({ path: `test-results/own/key-${theme}.png` }); }
     await about.getByRole('link', { name: 'Go to my mail' }).click();
     await expect(about.locator('.row[data-row]', { hasText: 'Paper samples' })).toBeVisible();
     expect(wrong).toEqual([]);
