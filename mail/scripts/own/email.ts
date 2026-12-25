@@ -15,7 +15,7 @@ import { isReady, isWhole, mend, prepare, versionOf, type Version } from './vers
 import { dayOf, QUIT, type Window } from './window.ts';
 
 export type How = { /** The computer starts it: no page opens. */ login?: boolean; /** What to do first. */ first?: string };
-type Told = { url?: string | null; wrong?: string | null; /** It was started with the computer and nobody can type there. */ windowless?: boolean; /** It finishes what is under way, and then it is gone. */ ending?: boolean };
+type Told = { url?: string | null; wrong?: string | null; /** It waits for an answer in its window. */ asks?: boolean; /** It was started with the computer and nobody can type there. */ windowless?: boolean; /** It finishes what is under way, and then it is gone. */ ending?: boolean };
 /** Asks the Email that runs already, until `enough`. Null: it does not answer. */
 export async function askRunning(places: Places, what: 'open' | 'stop', enough: () => boolean = () => false): Promise<Told | null> {
   for (let round = 0; round < 25 && !enough(); round++) {
@@ -79,6 +79,7 @@ export class Email {
   #second(told: Told | null): number | null {
     // Whoever answers there says where to go. It is never another computer.
     if (told?.url && /^http:\/\/127\.0\.0\.1:\d+(\/[\w/-]*)?$/.test(told.url)) { this.#say(`\nEmail is running already. Open it here: ${told.url}`); openInBrowser(told.url); return 0; }
+    if (told?.asks) { this.#say('\nEmail runs in another window, and it waits there for your answer. Go to that window.'); return null; }
     if (!told?.wrong) { this.#say('\nEmail is just starting in another window. It opens its page by itself when it is ready.'); return 0; }
     this.#say(`\nEmail runs in another window, but it cannot go on: ${told.wrong}\nGo to that window. It says what helps.`);
     return null;
@@ -123,7 +124,7 @@ export class Email {
       state: () => ({ given: memory.now.deft !== null, doing: this.#doing, url: this.#service.url, wrong: this.#wrong }), deft: (address) => this.#take(address),
       key: { path: places.key, open: () => this.#keyOpen(), copy: async () => { const path = await copyKey(places); await this.#keyDone(); return path; }, done: () => void this.#keyDone() },
       again: (which) => this.#say(`The page about your ${which === 'key' ? 'key' : 'Deft'} was opened a second time with the same address, and that is refused. Type o to open it anew. If you did not open it twice, somebody else on this computer was faster.${which === 'deft' && memory.now.deft ? ` Your Deft is now ${memory.now.deft}. If that is not yours, type d before you sign in.` : ''}`),
-      open: () => ({ url: this.#service.url ?? (this.#wrong || memory.now.deft ? null : this.#pages!.link('deft')), wrong: this.#wrong, windowless: this.#windowless, ending: this.#ending } satisfies Told),
+      open: () => ({ url: this.#service.url ?? (this.#wrong || memory.now.deft ? null : this.#pages!.link('deft')), wrong: this.#wrong, asks: this.#window.asks, windowless: this.#windowless, ending: this.#ending } satisfies Told),
       stop: () => { this.#say('\nEmail goes on in another window. You can close this one.'); void this.quit(); },
     });
     await write(places.running, JSON.stringify({ port: this.#pages.port, control: this.#pages.control }));
@@ -194,7 +195,7 @@ export class Email {
     const answer = !way ? null : copied === null
       ? await window.yes(`${why} Go back to the one before? Everything you have stays as it is.`) && '2'
       : await window.ask(`${why} Best is a newer one. Type 1, and Email fetches the newest: everything you have stays as it is.\nType 2 to go back to the version before. That one cannot read your data as it is now, so it goes on with the copy of ${dayOf(copied)}. Mail that waited to go out is on hold then. What you wrote since that day is not in Email any more, and is kept aside in this folder:\n  ${join(this.#places.before, way.back!.aside)}\nPress Enter to do neither.`);
-    if (way && window.over) nobody();
+    if (this.#ending || (way && window.over)) nobody();
     if (way && answer === '2') { await service.goBack(way, 'Email went back to the version before.'); return true; }
     const newer = answer === '1' ? await newest(this.#desk) : null;
     if (newer) { await service.up(newer); return true; }

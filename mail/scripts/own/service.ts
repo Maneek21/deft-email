@@ -25,6 +25,8 @@ type Hears = {
 type NewVersion = Change & { is: 'version' };
 type Restored = Change & { is: 'restore' };
 type Moved = Change & { is: 'moved' };
+/** The folder for what the version before cannot read. */
+const asideNow = () => `not-used-${stampOf(Date.now())}`;
 
 export class Service {
   readonly #places: Places; readonly #root: string; readonly #memory: Memory; readonly #hears: Hears; readonly #signal: AbortSignal;
@@ -167,7 +169,7 @@ export class Service {
         // The version that began it may be gone meanwhile. Any other one can do it too.
         const { version: inUse } = this.#memory.now, begun = this.version(left.with), version = [begun, ...(inUse ? [this.version(inUse)] : []), ...(or ? [or] : [])].find((one) => isWhole(one)) ?? begun;
         if (!isWhole(version)) await this.#mend(version);
-        await this.#withKey(version);
+        await this.#withKey(version, this.#movesFrom(left));
         await this.#move(left, version);
         say(`Email was cut off while your Deft moved to its new address. That is finished now: your Deft is ${left.to}.`);
       } else if (this.#isOver(left)) { await changeIsOver(this.#places); say(left.back ? 'Email went back to the version before.' : 'The new version is in use.'); }
@@ -228,7 +230,7 @@ export class Service {
     await tidyCopies(this.#places, before?.copy ?? null);
   }
   /** What the version before cannot read as it is now has to come out of the copy. */
-  async #unread(old: Version): Promise<Swap> {
+  async #unread(old: Version): Promise<Swap['parts']> {
     const parts: Swap['parts'] = [], { deft } = this.#memory.now;
     await this.#withKey(old);
     for (const name of deftsIn(this.#places.data)) {
@@ -236,7 +238,7 @@ export class Service {
       const fits = await task(this.#places, old, 'fits', this.#places.key, join(this.#places.data, name)).catch((error: Error) => { if (inWords(error) || (deft && name === nameOf(deft))) throw error; this.#hears.note(`cannot be read: ${error.message}`); return true; });
       if (!fits) parts.push({ path: `data/${name}`, had: true });
     }
-    return { aside: `not-used-${stampOf(Date.now())}`, parts, built: false };
+    return parts;
   }
   /** What it would mean to go back to the version before, for one that runs badly. Null: there is no such way. */
   async wayBack(): Promise<NewVersion | null> {
@@ -244,10 +246,10 @@ export class Service {
     if (!before || before.for !== version) return null;
     const old = this.version(before.version), copy = before.copy;
     if (!isWhole(old)) return null;
-    const back = await this.#unread(old).catch((error: unknown) => { throw this.#explain(error); }), isThere = (...at: string[]) => copy !== null && existsSync(join(this.#places.before, copy, ...at));
+    const parts = await this.#unread(old).catch((error: unknown) => { throw this.#explain(error); }), isThere = (...at: string[]) => copy !== null && existsSync(join(this.#places.before, copy, ...at));
     // What the person sees has to be in the copy. Another Deft that came later is put aside whole.
-    if (back.parts.length && !isThere() || back.parts.some(({ path }) => path === `data/${nameOf(deft!)}` && !isThere(nameOf(deft!)))) return null;
-    return { is: 'version', from: before.version, to: before.for, copy: copy ?? '', back };
+    if (parts.length && !isThere() || parts.some(({ path }) => path === `data/${nameOf(deft!)}` && !isThere(nameOf(deft!)))) return null;
+    return { is: 'version', from: before.version, to: before.for, copy: copy ?? '', back: { aside: asideNow(), parts, built: false } };
   }
   async goBack(change: NewVersion, words: string): Promise<void> { try { await this.#goBack(change, words); } catch (error) { throw this.#explain(error); } }
   /** Mostly the data stays as it is. What is taken from the copy is put on hold there: what waited in it may have gone out since. */
@@ -255,22 +257,24 @@ export class Service {
     const old = this.version(change.from), { key, next, before } = this.#places;
     await this.halt();
     if (!isWhole(old)) await this.#mend(old);
-    const back = change.back ??= await this.#unread(old);
-    if (!back.built && back.parts.length) {
-      if (!change.copy || !existsSync(join(before, change.copy))) throw new Trouble('The version before cannot read your data as it is now, and the copy from before is gone.', 'Type u to fetch the newest version. Your data stays as it is.');
-      await this.#withKey(old);
-    }
-    const make = () => build(this.#places, change, back, async () => {
-      for (const { path } of back.parts) {
-        const copy = join(before, change.copy, basename(path));
-        if (!existsSync(copy)) continue;
-        await copyDeft(copy, join(next, path));
-        await task(this.#places, old, 'hold', key, join(next, path));
+    const back = change.back ??= { aside: asideNow(), parts: [], built: false };
+    for (let round = 0; ; round++) {
+      // Until all is built the data lies where it was, so it is looked at as it is now.
+      if (!back.built) {
+        back.parts = await this.#unread(old);
+        if (back.parts.length && !(change.copy && existsSync(join(before, change.copy)))) throw new Trouble('The version before cannot read your data as it is now, and the copy from before is gone.', 'Type u to fetch the newest version. Your data stays as it is.');
       }
-    });
-    await make();
-    try { await bringIn(this.#places, back); }
-    catch (error) { if (!(error instanceof Gone)) throw error; await this.#notBuilt(change, back); await make(); await bringIn(this.#places, back); }
+      await build(this.#places, change, back, async () => {
+        for (const { path } of back.parts) {
+          const copy = join(before, change.copy, basename(path));
+          if (!existsSync(copy)) continue;
+          await copyDeft(copy, join(next, path));
+          await task(this.#places, old, 'hold', key, join(next, path));
+        }
+      });
+      try { await bringIn(this.#places, back); break; }
+      catch (error) { if (!(error instanceof Gone) || round) throw error; await this.#notBuilt(change, back); }
+    }
     await this.#run(old);
     await this.#nowIs(change.from, change.to, { before: null });
     const kept = `is kept in this folder:\n  ${join(before, back.aside)}`;
@@ -316,10 +320,12 @@ export class Service {
     await noteChange(this.#places, change);
     await this.#move(change, this.version(change.with));
   }
+  /** Where the data is that moves: under its old name, or under the new one already. */
+  #movesFrom({ from, to }: Moved): string | null { return [from, to].map((deft) => join(this.#places.data, nameOf(deft))).find((folder) => existsSync(join(folder, 'workspace.db'))) ?? null; }
   async #move(change: Moved, version: Version): Promise<void> {
-    const { data, key, before } = this.#places, was = join(data, nameOf(change.from)), now = join(data, nameOf(change.to)), still = existsSync(join(was, 'workspace.db'));
-    await task(this.#places, version, 'moved', key, still ? was : now, change.from, change.to);
-    if (still) {
+    const { data, key, before } = this.#places, was = join(data, nameOf(change.from)), now = join(data, nameOf(change.to)), at = this.#movesFrom(change);
+    if (at) await task(this.#places, version, 'moved', key, at, change.from, change.to);
+    if (at === was) {
       if (holdsNothing(now)) await remove(this.#places, now); else await move(this.#places, now, join(before, change.aside));
       await move(this.#places, was, now);
     }

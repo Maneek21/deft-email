@@ -333,6 +333,17 @@ describe('the way back to the version before', () => {
       expect([cut, next, now(places)?.word, now(places)?.file]).toEqual([cut, next, 'mine', true]);
     }
   }, 120_000);
+  test('it had come in, and somebody made room on the disk by throwing away what was put aside: what is here is what counts', async () => {
+    const { places, service, memory, left } = await halfway('made room');
+    // Cut off after everything had come in, and before that was written down.
+    await service.settle();
+    await service.halt();
+    await noteChange(places, { ...left, back: { ...left.back!, built: true, parts: left.back!.parts.map((one) => ({ ...one, comes: true })) } });
+    await memory.save({ replaced: [] });
+    rmSync(places.before, { recursive: true });
+    await service.settle();
+    expect([memory.now.version, await word(places, service), await readChange(places)]).toEqual(['good', ['mine', 'on-hold restored', true], null]);
+  }, 120_000);
   test('the data was new with that version: it goes aside whole, and the window does not speak of a copy', async () => {
     const { places, service, said, memory } = await make('new with it', { version: 'good' });
     rmSync(places.data, { recursive: true });

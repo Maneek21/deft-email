@@ -47,6 +47,33 @@ describe('a version that ends again and again', () => {
     const kept = join(it.places.before, aside(it)[0]!, 'data');
     expect(existsSync(join(kept, readdirSync(kept)[0]!, 'workspace.db'))).toBe(true);
   }, 180_000);
+  test('q at the question is no answer, and neither is a window that is closed: the next start asks again, and does not run it before', async () => {
+    const { it, page, old } = await at.inUse(), one = comes(it, made.falls), ASKS = `${OFTEN} Go back to the one before?`;
+    await one.shows(ASKS, 80_000);
+    await at.quit(one);
+    for (const end of ['q', 'closed']) {
+      const next = at.from(made.falls, it);
+      await next.shows(ASKS);
+      const second = at.from(made.falls, it);
+      await second.shows('Email runs in another window, and it waits there for your answer. Go to that window.');
+      if (end === 'q') next.type('q'); else next.process.stdin!.end();
+      expect(await next.ended).toBe(end === 'q' ? 0 : 1);
+      expect([end, next.said().includes('Open Email here'), readSettings(it.places).fell]).toEqual([end, false, stampOf(made.falls)]);
+    }
+    const last = at.from(made.falls, it);
+    await last.talk([ASKS, 'yes']);
+    await last.shows(OPEN);
+    expect([await at.waits(page), readSettings(it.places)]).toMatchObject([[['scheduled', null]], { version: old, fell: null }]);
+  }, 180_000);
+  test('Enter at that question is an answer: it is tried again', async () => {
+    const { it } = await at.inUse(), one = comes(it, made.falls);
+    await one.shows(OFTEN, 80_000);
+    await at.quit(one);
+    const next = at.from(made.falls, it);
+    await next.talk([OFTEN, '']);
+    await next.shows(OPEN);
+    expect(readSettings(it.places)).toMatchObject({ version: stampOf(made.falls), fell: null });
+  }, 180_000);
   test('when there is none before it, it stops there, and the window stays', async () => {
     const it = await at.computer(undefined, { made: made.falls }), one = at.from(made.falls, it);
     await one.shows(`${OFTEN} There is no version before it to go back to. Type u to fetch the newest one, or o to try again.`, 80_000);
