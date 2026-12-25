@@ -4,7 +4,7 @@
  */
 import { mailtoOf } from '../../shared/message-page.ts';
 import { domainOf, hasRealEnding, hostName, sameEmail, siteOf, withoutWww } from './addresses.ts';
-import { byStyle, cleanLooks, cleanSheet, hidesItself, looksText, seenHere, type Here, type Look } from './css.ts';
+import { byStyle, cleanLooks, cleanSheet, hidesItself, looksText, seenHere, windowsOf, type Here, type Look } from './css.ts';
 import { Front, NO_ROOM, strip, TURNED } from './ends.ts';
 import { LIMITS } from './limits.ts';
 import { BLOCKS, El, escapeHtml } from './tree.ts';
@@ -18,7 +18,7 @@ export const isHtml = (text: string): boolean => [...text.matchAll(/<\/?([a-z][a
 const DROPPED = new Set(['input', 'link', 'meta', 'base', 'basefont', 'bgsound', 'source', 'track', 'param', 'keygen', 'isindex', 'portal', 'area', 'map']);
 const VOID = new Set(['br', 'hr', 'img', 'col', 'wbr']);
 /** What an element is in the page we show. Null: it is taken off with its style, and what is in it stays. Where that style hides it, something stands there with the same style, because another window may show it. */
-const tagHere = (el: El): string | null => { const tag = RENAMED.get(el.tag) ?? el.tag; return KEPT.has(tag) ? tag : el.gone && byStyle(el).gone ? 'span' : null; };
+const tagHere = (el: El): string | null => { const tag = RENAMED.get(el.tag) ?? el.tag; return KEPT.has(tag) ? tag : el.gone && byStyle(el).gone ? BLOCKS.has(tag) ? 'div' : 'span' : null; };
 /** The page as it is shown, for the words of its links. They are kept for links in links. */
 type ShownPage = { is: Map<El, Here>; seen: Map<El, string>; all: Map<El, string> };
 // All of these look at a value without the spaces around it.
@@ -63,7 +63,7 @@ export class Cleaner {
   private sheet = '';
   private readonly notes = new Set<string>();
   private root = new El('body');
-  /** Without and with what the sheet says for special windows. Made for the first link. */
+  /** One for each window in which the sheet says something else. Made for the first link. */
   private pages: ShownPage[] | null = null;
 
   constructor(options: CleanOptions, styles: string[] = []) {
@@ -167,9 +167,9 @@ export class Cleaner {
     if (note) this.out.push(`<small style="${NOTE_LOOK}"> (${escapeHtml(note)})</small>`);
   }
 
-  /** The words behind a link that shows another address than it opens, in this window or in a special one. Where a link has no size or sight and no word of it is seen in any window, all of them count. */
+  /** The words behind a link that shows another address than it opens, in any window. Where a link has no size or sight and no word of it is seen in any window, all of them count. */
   private noteFor(link: El, href: string): string {
-    const pages = this.pages ??= (this.sheet.includes('@media') ? [false, true] : [false]).map((special) => ({ is: seenHere(this.root, this.sheet, this.options.until ?? Infinity, { tag: tagHere, special }), seen: new Map(), all: new Map() }));
+    const pages = this.pages ??= windowsOf(this.sheet).map((window) => ({ is: seenHere(this.root, this.sheet, this.options.until ?? Infinity, { tag: tagHere, window }), seen: new Map(), all: new Map() }));
     for (const page of pages) { const note = elsewhere(this.wordsIn(link, page), href); if (note) return note; }
     const [page] = pages as [ShownPage];
     return page.is.get(link)?.quiet && !pages.some((one) => this.wordsIn(link, one).trim()) ? elsewhere(this.wordsIn(link, page, true), href) : '';
