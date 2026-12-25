@@ -24,7 +24,7 @@ class Refuse extends Error { readonly no: No; constructor(status: number, code: 
 const notHere = () => new Refuse(404, 'not-found', 'This is not here.', 'It may have been moved or deleted. Go back to the list.');
 /** What was done, so that a reload brings the same state back. */
 export type Entry = { at: number } & ({ method: string; url: string; body: string | null; session: string | null } | { turn: Turn; args: unknown[] });
-export type Turn = 'offline' | 'signOutAll' | 'restore' | 'arrive' | 'arriveOn' | 'mailboxOut' | 'mailboxBack' | 'fillStart' | 'fillStep' | 'empty' | 'writingOn' | 'signInAs' | 'changeDraft' | 'nextSend' | 'askProvider' | 'onItsWay' | 'draftBy' | 'noMailboxes' | 'trouble' | 'plant' | 'stands' | 'may' | 'cannotSend' | 'largest' | 'refuse' | 'keepBack' | 'join' | 'shareWith';
+export type Turn = 'offline' | 'signOutAll' | 'restore' | 'arrive' | 'arriveOn' | 'mailboxOut' | 'mailboxBack' | 'fillStart' | 'fillStep' | 'empty' | 'writingOn' | 'signInAs' | 'changeDraft' | 'nextSend' | 'askProvider' | 'onItsWay' | 'draftBy' | 'noMailboxes' | 'trouble' | 'plant' | 'stands' | 'may' | 'cannotSend' | 'largest' | 'refuse' | 'keepBack' | 'stopReading' | 'join' | 'shareWith';
 export type Options = { now?: () => number; rows?: number; slow?: number; canAskDefty?: boolean; /** Deft must first be asked for the permissions to save files and to make events. */ asks?: boolean; /** Deft can not be reached. */ away?: boolean; theme?: 'light' | 'dark'; /** Deft's address. */ deft?: string; /** Where a sign-in on Deft's page comes back to. */ home?: string; note?: (entry: Entry) => void };
 
 const TYPES = { pdf: 'application/pdf', image: 'image/jpeg', doc: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', sheet: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', zip: 'application/zip' };
@@ -41,6 +41,8 @@ export class StandIn {
   refuseNext: { text: string; fix: string | null } | null = null;
   /** The answer of the next thing for Deft is lost: it was made, or it was not. */
   loseDeft: 'made' | 'not made' | null = null;
+  /** What stands in mails whose reading was stopped. */
+  private readonly stopped = new Map<string, Partial<Mail>>();
   /** More projects than Deft lists at once: one of them is found only by its name. */
   moreProjects = false;
   /** Every file is refused with these words. */
@@ -258,6 +260,8 @@ export class StandIn {
       }
       /** The provider does not hand over the text of the newest mail in this thread. */
       case 'keepBack': { const held = this.get(args[0] as string), last = held.messages.at(-1)!; Object.assign(last, { html: '', text: '', quoted: null, files: [], missing: 'Your mail provider does not hand over the text of this mail. Look at it on the site of your mail provider.' }); held.version++; this.changed([held]); return; }
+      /** The reading of the newest mail in this thread was stopped. Whoever asks for that mail by itself has it read once more, and then its words are here. */
+      case 'stopReading': { const held = this.get(args[0] as string), last = held.messages.at(-1)!, { html, text, quoted, files } = last; this.stopped.set(last.id, { html, text, quoted, files, missing: null }); Object.assign(last, { html: '', text: '', quoted: null, files: [], missing: 'This mail could not be read. Save the original to see what is in it.' }); held.version++; this.changed([held]); return; }
       /** Two threads turn out to be one. The second goes, and its mail stands in the first. */
       case 'join': {
         const stays = this.get(args[0] as string), goes = this.get(args[1] as string);
@@ -629,7 +633,12 @@ export class StandIn {
     draftFile: ({ id, file }) => { const one = this.drafts.get(id!)?.files.find((x) => x.id === file); if (!one) throw new Refuse(404, 'no-file', 'This file is not in the mail.', 'Open the mail again.'); return { show: this.pictures.has(one.id) ? `/api/signed/${one.id}` : null, save: 'data:text/plain,Stand-in', until: this.now() + 300_000 }; },
 
     file: ({ id, file }) => { const one = this.message(id!).message.files.find((x) => x.id === file); if (!one) throw new Refuse(404, 'no-file', 'This file is not in the mail.', 'Open the mail again.'); return { show: one.type.startsWith('image/') ? photo(one.name) : null, save: `data:text/plain,${encodeURIComponent(`${one.name}\n\nA stand-in. There is no real file here.`)}`, until: this.now() + 300_000 }; },
-    message: ({ id }) => { const { since: _, ...one } = this.message(id!).message; return one; },
+    message: ({ id }) => {
+      const { held, message } = this.message(id!), words = this.stopped.get(id!);
+      if (words) { this.stopped.delete(id!); Object.assign(message, words); held.version++; this.changed([held]); }
+      const { since: _, ...one } = message;
+      return one;
+    },
     addresses: ({ id }, { outside }) => {
       const { message } = this.message(id!), until = this.now() + 300_000;
       return { files: Object.fromEntries(message.files.filter((one) => one.inline).map((one) => [one.id, `/api/signed/${encodeURIComponent(one.name)}`])), pictures: outside ? Object.fromEntries(Array.from({ length: message.pictures }, (_, i) => [String(i + 1), PICTURES[`${message.thread}/${i + 1}`] ?? photo(String(i))])) : {}, until };

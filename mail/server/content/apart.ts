@@ -14,7 +14,7 @@ import { unreadable, type QuoteSource, type ReadMail, type ReadOptions } from '.
 import type { WayOut } from './unsubscribe.ts';
 import { packed, type Done, type Job, type Jobs } from './work.ts';
 
-type Waiting = { job: Job; ms: number; done: (value: unknown) => void; fail: (error: Error) => void };
+type Waiting = { job: Job; ms: number; /** Its last reading was stopped. */ doubtful: boolean; done: (value: unknown) => void; fail: (error: Error) => void };
 type Thread = { worker: Worker; /** What it works on. */ now: Waiting | null; timer: NodeJS.Timeout | undefined };
 
 export class Threads {
@@ -22,23 +22,29 @@ export class Threads {
   private readonly line: Waiting[] = [];
   private idle: Thread[] = [];
   private busy = 0;
+  /** One of the threads reads a mail whose last reading was stopped. */
+  private doubting = false;
   readonly ms: number; readonly headMs: number;
   /** Only tests give their own. */
   constructor({ file = new URL(import.meta.url.endsWith('.ts') ? './work.ts' : './work.js', import.meta.url), job = 'mail', ms = LIMITS.workMs, headMs = LIMITS.workHeadMs, memory = LIMITS.workMemory }: { file?: URL; job?: string; ms?: number; headMs?: number; memory?: number } = {}) {
     this.file = file; this.job = job; this.ms = ms; this.headMs = headMs; this.memory = memory;
   }
 
-  do<K extends keyof Jobs>(name: K, given: Parameters<Jobs[K]>, ms = this.ms): Promise<Awaited<ReturnType<Jobs[K]>>> {
-    return new Promise((done, fail) => { this.line.push({ job: { name, given } as Job, ms, done: done as Waiting['done'], fail }); this.next(); });
+  /** `doubtful`: it was stopped before, and may take all its time again. Such jobs go one after the other, so there is always a thread for the others. */
+  do<K extends keyof Jobs>(name: K, given: Parameters<Jobs[K]>, ms = this.ms, doubtful = false): Promise<Awaited<ReturnType<Jobs[K]>>> {
+    return new Promise((done, fail) => { this.line.push({ job: { name, given } as Job, ms, doubtful, done: done as Waiting['done'], fail }); this.next(); });
   }
 
   private next(): void {
-    while (this.busy < LIMITS.workers && this.line.length) {
-      const job = this.line.shift()!, known = this.idle.pop();
+    while (this.busy < LIMITS.workers) {
+      const at = this.line.findIndex((one) => !one.doubtful || !this.doubting);
+      if (at === -1) return;
+      const [job] = this.line.splice(at, 1) as [Waiting], known = this.idle.pop();
       let one: Thread;
       // The computer can refuse one more thread. Then this job has failed, and its place is free for the next.
       try { one = known ?? this.fresh(); } catch { job.fail(new Error('stopped')); continue; }
       this.busy++;
+      this.doubting ||= job.doubtful;
       one.now = job;
       // A thread with nothing to do does not keep the server from ending.
       one.worker.ref();
@@ -63,6 +69,7 @@ export class Threads {
     one.now = null; clearTimeout(one.timer);
     if (said) { one.worker.unref(); this.idle.push(one); } else void one.worker.terminate();
     this.busy--;
+    if (now.doubtful) this.doubting = false;
     if (said?.ok) now.done(said.value); else now.fail(said?.cannot ? new CannotBuild(said.cannot.code, said.cannot.text, said.cannot.fix) : new Error('stopped'));
     this.next();
   }
@@ -85,6 +92,8 @@ export const readWholeApart = (raw: Uint8Array, options: ReadOptions = {}): Prom
 /** Like `readForStore`, and like `readMailApart`: it never fails. */
 export const readForStoreApart = async (remote: Pick<RemoteMessage, 'raw' | 'headers'>, options: ReadOptions = {}): Promise<KeptMail> =>
   keptOf(await readMailApart(remote.raw ?? remote.headers ?? new Uint8Array(), options), remote);
+/** A mail that is here already, once more. Null when the reading was stopped. `doubtful`: the last one was stopped too. */
+export const readAnewApart = (raw: Uint8Array, options: ReadOptions, doubtful: boolean): Promise<KeptMail | null> => threads.own.do('read', [raw, options], threads.own.ms, doubtful).then((read) => keptOf(read, { raw }), () => null);
 /** Like `buildMail`. It fails with `CannotBuild` only. */
 export async function buildMailApart(mail: MailToBuild): Promise<BuiltMail> {
   const built = await orSay(threads.own.do('build', [mail]), () => new CannotBuild('cannot-build', 'This mail could not be made ready to send.', 'Make it shorter or take a file out, then send it again.'));

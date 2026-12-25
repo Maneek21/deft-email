@@ -116,6 +116,8 @@ What a part gives to the others. Call these, do not write them again.
 ## Mail that is not whole
 
 - **Mail is read and built in two threads of their own** (`content/apart.ts`), with 10 seconds and 512 MB for each job. Everything outside of `content` uses the functions that end in `Apart`. `readForStoreApart` never fails: when a mail cannot be read it gives the head, and `unread` says why.
+- **A reading that was stopped is not the last word.** `View.stopped` says when that was and how often in a row. It never takes the place of words that are here. Whoever opens the thread has the mail read once more after a minute, and after twice as long each time, up to an hour. The route `message`, asked by a person, reads it at once: that is "Try again" on the page. Such mails are read one after the other in one of the two threads, and a thread shows its other mails without waiting for them.
+- What a person sees of a mail is decided in one place (`markSeen` in `content/css.ts`), on the whole page, before anything is taken out of it. Whoever reads the tree asks `gone`, `quiet` and `blind` of its elements.
 - `raw: null` from a provider: only the head is here. Empty `headers` beside it: only its marks are known, and its name comes from its ref.
 - `get` of several mails gives those over 32 MB with their head only. Whoever needs one whole asks for it alone.
 - `raw: null` also after that: the provider does not hand it over. `Message.missing` has the words for the person. Our words about a mail are never its words: an answer goes without them, and passing it on or saving it fails with `NoText`.

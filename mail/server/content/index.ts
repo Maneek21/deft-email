@@ -45,7 +45,8 @@ export function routes(deps: Deps, pictures = new Pictures()): Routes<'content'>
   const bytes = (file: { name: string; type: string; bytes: Uint8Array }, show: boolean) => new Response(new Uint8Array(file.bytes), { headers: downloadHeaders({ ...file, size: file.bytes.length }, show, around) });
 
   return {
-    message: ({ who, params }) => wholeMessage(deps, params.id, who.person.id),
+    // A person who asks for this one mail has pressed "Try again": it is read at once, however long ago its reading was stopped.
+    message: ({ who, params }) => wholeMessage(deps, params.id, who.person.id, who.is === 'person'),
 
     file({ who, params }) {
       const file = messageOf(params.id).files.find((one) => one.id === params.file);
