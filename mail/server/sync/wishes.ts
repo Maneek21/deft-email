@@ -69,8 +69,9 @@ export async function tell(here: Here, complete: boolean, asked: Map<number, num
   const due = db.prepare(`SELECT id, message, change, action, tries FROM wishes AS w WHERE mailbox = ? AND id <= ? AND next_at <= ? AND NOT EXISTS (SELECT 1 FROM wishes WHERE mailbox = w.mailbox AND message = w.message AND id < w.id) ORDER BY id LIMIT ${LOOK_AT}`);
   const drop = db.prepare('DELETE FROM wishes WHERE id = ?');
   // A mail that stood here twice can go by its other name now (see `keepNames`), also after the file was filled again. What was done to the self that is gone is meant for the one that is left, in the order it was done.
-  if (complete) for (const message of db.prepare('SELECT DISTINCT message FROM wishes WHERE mailbox = ?').pluck().all(mailbox) as string[]) {
-    const self = file.hasMessage(message) ? undefined : sql(file, 'SELECT name FROM messages WHERE plain = ? ORDER BY length(name), name').get(plainName(message)) as { name: string } | undefined;
+  // Another mail that only has the same headers gets nothing of it: the pin of the name knows the text.
+  if (complete) for (const { message, body } of db.prepare('SELECT DISTINCT w.message, p.body FROM wishes w JOIN pins p ON p.message = w.message WHERE w.mailbox = ?').all(mailbox) as { message: string; body: string | null }[]) {
+    const self = file.hasMessage(message) ? undefined : sql(file, 'SELECT name FROM messages WHERE plain = ? AND body_mark = ? ORDER BY length(name), name').get(plainName(message), body) as { name: string } | undefined;
     if (self) db.transaction(() => carry(db, message, self.name))();
   }
   for (;;) {
