@@ -144,6 +144,8 @@ test('a button under a mail is pressed once, and shows it', async ({ page }) => 
   await expect(again).toHaveAttribute('aria-busy', 'true');
   await expect(page.getByRole('button', { name: 'Leave it' })).toBeDisabled();
   await expect(page.locator('.notice-do')).toHaveCount(0);
+  // A second one would go right after the first.
+  await settled(page);
   expect(await asked(page, /settle$/)).toHaveLength(1);
 });
 
