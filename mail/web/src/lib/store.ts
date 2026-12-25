@@ -2,7 +2,8 @@
 import { useSyncExternalStore } from 'react';
 import type { Attachment, Group, Invite, Mailbox, Where } from '../../../shared/types.ts';
 import { Mail } from '../data/mail.ts';
-import { upload } from '../data/upload.ts';
+import { placeOf } from '../data/session.ts';
+import { tabsOf } from '../data/tabs.ts';
 import type { EventDraft, PageDraft, TaskDraft } from '../deft/drafts.ts';
 
 export type Overlay =
@@ -61,7 +62,9 @@ system.addEventListener('change', () => theme(look.theme));
 
 export const mail = new Mail({
   // Looked up at each call: the stand-in puts itself in the way.
-  fetch: (...args) => window.fetch(...args), upload, storage: localStorage, indexedDB: (() => { try { return window.indexedDB; } catch { return null; } })(), now: () => Date.now(), online: () => navigator.onLine,
+  fetch: (...args) => window.fetch(...args), upload: async (...args) => (await import('../data/upload.ts')).upload(...args),
+  // A browser can refuse each of these, in a frame or by a setting.
+  storage: placeOf(() => window.localStorage), second: placeOf(() => window.sessionStorage), indexedDB: placeOf(() => window.indexedDB), tabs: tabsOf(placeOf(() => navigator.locks) ?? undefined), now: () => Date.now(), online: () => navigator.onLine,
 });
 /** One value out of the mail, under the same rule. */
 export const useMail = <T>(select: (m: Mail) => T): T => useSyncExternalStore(mail.subscribe, () => select(mail));

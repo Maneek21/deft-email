@@ -1,12 +1,13 @@
 /** What a message of ours is doing on its way out, in words, with the one thing a person can do about it. */
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Check, CircleHelp, Clock, X } from 'lucide-react';
 import type { Outgoing } from '../../../shared/types.ts';
-import { mail, set, toast } from '../lib/store.ts';
+import { mail, set, toast, useMail } from '../lib/store.ts';
 import { whenIn } from '../lib/time.ts';
 import { STATE } from '../lib/sending.ts';
 import { many } from '../lib/text.ts';
-import { backWith, changeTime, openDraft, sayOut, takeBack } from '../write/index.tsx';
+import { backWith, changeTime, sayOut, takeBack } from '../write/going.ts';
+import { openDraft } from '../write/index.tsx';
 
 type Say = 'it-went' | 'send-again' | 'back-to-draft' | 'release';
 async function settle(out: Outgoing, say: Say) {
@@ -15,7 +16,6 @@ async function settle(out: Outgoing, say: Say) {
   if ('draft' in done) { const { draft, writer } = done; mail.outgoing.delete(out.id); if (draft) mail.drafts.told(draft); mail.changed(); if (writer) toast(backWith(writer), { ms: 6000 }); if (draft) openDraft(mail.drafts.list().find((one) => one.draft?.id === draft.id)!.id); return; }
   // What the person settled asks nothing any more. A new try has an id of its own.
   if (done.outgoing.id !== out.id) mail.outgoing.set(out.id, { ...out, closed: true });
-  mail.outgoing.set(done.outgoing.id, done.outgoing);
   if (say !== 'it-went') sayOut(done.outgoing);
   mail.changed();
 }
@@ -31,19 +31,25 @@ function People({ out }: { out: Outgoing }) {
  * Each state with the words and the buttons the contract allows. What may have gone is never offered to be sent again here: the person says that it went, or takes it back as a draft that warns.
  */
 export function Sending({ out }: { out: Outgoing }) {
+  // One press at a time: until there is an answer the buttons show that they were pressed. It ends with what the press has changed, or when nothing came of it.
+  const [held, setPressed] = useState<string | null>(null), here = useRef(true), busy = useRef<object | null>(null), waits = useMail((m) => m.waiting.some(({ what }) => what.is === 'ask' && what.ask.name === 'settle' && what.ask.at.id === out.id)), pressed = held ?? (waits ? '' : null);
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
+  useEffect(() => { busy.current = null; setPressed(null); }, [out.id, out.state]);
+  // Two presses can come before the buttons are drawn anew.
+  const press = (name: string, run: () => Promise<unknown>) => () => { if (pressed !== null || busy.current) return; const mine = busy.current = {}; setPressed(name); void run().finally(() => { if (busy.current !== mine) return; busy.current = null; if (here.current) setPressed(null); }); };
   const later = useRef<HTMLButtonElement>(null), mine = out.kind === 'mail', missed = out.people.filter((one) => one.is === 'refused').length;
   // The person has said the last word on it. Who did not get it can still be seen, and nothing is asked.
   if (out.closed) return out.state === 'partly' && missed > 0 ? <p className="delivery"><AlertCircle size={13} aria-hidden="true" />{many(missed, 'person', 'people')} did not get it: {out.people.filter((one) => one.is === 'refused').map((one) => one.email).join(', ')}.</p> : null;
   if (out.state === 'accepted') return out.copy === 'failed' ? <p className="delivery"><AlertCircle size={13} aria-hidden="true" />Sent. The copy for your Sent folder could not be saved.</p> : null;
-  const button = (name: string, run: () => void, look = 'secondary') => <button key={name} type="button" className={`btn ${look} small`} onClick={run}>{name}</button>;
+  const button = (name: string, run: () => Promise<unknown>, look = 'secondary') => <button key={name} type="button" className={`btn ${look} small`} disabled={pressed !== null} aria-busy={pressed === name || undefined} onClick={press(name, run)}>{name}</button>;
   if (['held', 'scheduled', 'queued', 'sending'].includes(out.state)) return <p className="delivery" role="status">{out.state === 'sending' ? <span className="ring" aria-hidden="true" /> : <Clock size={13} aria-hidden="true" />}{out.state === 'scheduled' ? `Goes out ${whenIn(out.goesAt)}` : STATE[out.state].row}
-    {out.state !== 'sending' && button(mine ? 'Stop and edit' : 'Stop', () => void takeBack(out), 'ghost')}
-    {out.state === 'scheduled' && mine && <button ref={later} type="button" className="btn ghost small" aria-haspopup="dialog" onClick={() => set({ overlay: { kind: 'later', title: 'Change the time', verb: 'Change', anchor: later.current!.getBoundingClientRect(), run: (at) => void changeTime(out, at) } })}>Change the time</button>}</p>;
+    {out.state !== 'sending' && button(mine ? 'Stop and edit' : 'Stop', () => takeBack(out), 'ghost')}
+    {out.state === 'scheduled' && mine && <button ref={later} type="button" className="btn ghost small" disabled={pressed !== null} aria-haspopup="dialog" onClick={() => set({ overlay: { kind: 'later', title: 'Change the time', verb: 'Change', anchor: later.current!.getBoundingClientRect(), run: (at) => press('time', () => changeTime(out, at))() } })}>Change the time</button>}</p>;
   const no = out.people.filter((one) => one.is === 'refused'), late = out.hold === 'late' || out.hold === 'newer-mail', unknown = out.people.some((one) => one.is === 'unsure');
   const [title, text] = out.state === 'refused' ? ['Not sent.', out.text ?? 'The mail server did not take it.'] : out.state === 'partly' ? [no.length === 1 ? `${no[0]!.email} did not get it.` : no.length ? `${many(no.length, 'person', 'people')} did not get it.` : 'Not everyone got it.', out.text ?? (unknown ? 'For the others nobody can say.' : 'Everyone else has it.')]
     : out.state === 'unsure' ? ['Nobody can say whether this was sent.', out.text ?? 'The line was cut while it went out. Look in Sent, or ask the person.'] : ['Not sent yet.', out.text ?? (out.hold === 'restored' ? 'Email was brought back from a backup, so this may have gone out already.' : 'It waits for your word.')];
   const back = mine ? 'Back to a draft' : 'It was not sent';
-  const doing = out.state === 'refused' ? [button(mine ? 'Edit' : 'Leave it', () => void takeBack(out), 'primary')] : out.state === 'partly' ? [...(out.hold === 'restored' ? [button(back, () => void settle(out, 'back-to-draft'), 'primary')] : no.length ? [button(no.length === 1 ? 'Send to them again' : `Send to these ${no.length} again`, () => void settle(out, 'send-again'), 'primary')] : []), button('Leave it', () => void settle(out, 'it-went'), 'ghost')]
-    : late ? [button('Send it now', () => void settle(out, 'release'), 'primary'), button(mine ? 'Edit' : 'Do not send it', () => void settle(out, 'back-to-draft'))] : [button('It was sent', () => void settle(out, 'it-went'), 'primary'), button(back, () => void settle(out, 'back-to-draft'))];
+  const doing = out.state === 'refused' ? [button(mine ? 'Edit' : 'Leave it', () => takeBack(out), 'primary')] : out.state === 'partly' ? [...(out.hold === 'restored' ? [button(back, () => settle(out, 'back-to-draft'), 'primary')] : no.length ? [button(no.length === 1 ? 'Send to them again' : `Send to these ${no.length} again`, () => settle(out, 'send-again'), 'primary')] : []), button('Leave it', () => settle(out, 'it-went'), 'ghost')]
+    : late ? [button('Send it now', () => settle(out, 'release'), 'primary'), button(mine ? 'Edit' : 'Do not send it', () => settle(out, 'back-to-draft'))] : [button('It was sent', () => settle(out, 'it-went'), 'primary'), button(back, () => settle(out, 'back-to-draft'))];
   return <div className="notice failed" data-tone="blocked" role="alert"><AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" /><p><strong>{title}</strong> {text} {out.fix}</p>{(out.state === 'partly' || (out.people.length > 1 && out.people.some((one) => one.text))) && <People out={out} />}<span className="notice-do">{doing}</span></div>;
 }

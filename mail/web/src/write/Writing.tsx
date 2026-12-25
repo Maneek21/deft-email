@@ -2,18 +2,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, ChevronDown, Clock, ImagePlus, Paperclip, Send, Trash2, X } from 'lucide-react';
 import type { Address, Attachment, Thread } from '../../../shared/types.ts';
-import type { Body, Writing as Draft } from '../data/drafts.ts';
+import type { Body, Writing as Draft } from '../data/versions.ts';
 import type { Upload } from '../data/uploads.ts';
 import { goTo } from '../lib/actions.ts';
 import { MOD } from '../lib/commands.ts';
-import { clean } from '../lib/html.ts';
 import { get, mail, sends, set, toast, useMail } from '../lib/store.ts';
 import { firstName, nameOf } from '../lib/text.ts';
 import { clock, dayDiff, when } from '../lib/time.ts';
 import { DeftyMark, IconButton, MenuButton, usePhone, type MenuItem } from '../ui/bits.tsx';
+import { isAddress } from './address.ts';
 import { Attached } from './Attached.tsx';
 import { countPeople, MANY_PEOPLE, stops, tooBig, type Stop } from './check.ts';
-import { closeWriting, discard, isBlank, sendDraft, turnInto } from './index.tsx';
+import { sendDraft } from './going.ts';
+import { forEditor } from './clean.ts';
+import { closeWriting, discard, isBlank } from './index.tsx';
+import { turnInto } from './answer.ts';
 import { People } from './People.tsx';
 import { Quoted } from './Quoted.tsx';
 import { LinkForm, RichText, Tools, type Rich, type Tool } from './RichText.tsx';
@@ -26,41 +29,51 @@ const PAUSE = 400, LONGEST = 1000;
 
 /** It is shown while `writing` in the store is set. */
 export function Writing({ draft: id, thread }: { draft: string; thread: Thread | null }) {
-  const one = useMail((m) => m.drafts.all.get(id)), waits = useMail((m) => m.sending(id)), out = useMail((m) => m.outgoing.get(id)), [both, setBoth] = useState(() => mail.drafts.twins(id).length > 0);
+  const one = useMail((m) => m.drafts.all.get(id)), waits = useMail((m) => m.sending(id)), out = useMail((m) => m.outgoing.get(id) ?? (m.drafts.all.has(id) ? undefined : [...m.outgoing.values()].find((x) => !x.closed && m.drafts.all.every(id).includes(x.draft)))), gone = !one, [both, setBoth] = useState(() => mail.drafts.twins(id).length > 0);
+  // It has left while somebody looked at it: a mail without a thread is shown where it is now, and one in a thread stands there. When nothing is left of it, nothing stays open.
+  useEffect(() => { if (gone && out?.id !== id) { if (out) set({ writing: out.thread ? null : out.id }); else closeWriting(); } }, [gone, out, id]);
   if (!one) return out ? <OnItsWay out={out} /> : null;
   if (waits) return <Waits key={id} one={one} waits={waits} />;
   if (both && mail.drafts.twins(id).length) return <Choose id={id} />;
-  return <Editor key={id} id={id} one={one} thread={thread} onBoth={() => setBoth(true)} />;
+  // The place in the page stays when the draft gets another name: the server gives it one, or another tab has written in it too.
+  return <Editor key={mail.drafts.seat(id)} id={id} one={one} thread={thread} onBoth={() => setBoth(true)} />;
 }
 
+type Line = 'to' | 'cc' | 'bcc';
+const LINES: Line[] = ['to', 'cc', 'bcc'];
 const NO_STOP = { id: 'two', text: 'This draft was also changed somewhere else.', anyway: false } as const;
 function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: Thread | null; onBoth: () => void }) {
   const phone = usePhone(), state = useMail((m) => m.drafts.state(id)), two = useMail((m) => m.drafts.twins(id).length > 0), box = useMail((m) => m.mailbox(one.body.mailbox)), boxes = useMail((m) => m.me?.mailboxes);
   const { to = [], cc = [], bcc = [], files = [], subject = '', signature = true, quote = true, mode, html = '', from = '', answers = null } = one.body, fresh = !one.body.thread;
   const section = useRef<HTMLElement>(null), rich = useRef<Rich>(null!), pick = useRef<HTMLInputElement>(null), pickPicture = useRef<HTMLInputElement>(null), later = useRef<HTMLButtonElement>(null);
   const [typing, setTyping] = useState(false), [marks, setMarks] = useState(''), [link, setLink] = useState<string | null>(null), [drop, setDrop] = useState(false), [stop, setStop] = useState<Stop | typeof NO_STOP | null>(null);
-  const [full, setFull] = useState(fresh || mode === 'forward' || !to.length), [copies, setCopies] = useState(cc.length + bcc.length > 0), [blind, setBlind] = useState(bcc.length > 0), [focus, setFocus] = useState(to.length ? 0 : 1);
+  const [full, setFull] = useState(fresh || mode === 'forward' || !to.length), [copies, setCopies] = useState(cc.length + bcc.length > 0), [blind, setBlind] = useState(bcc.length > 0), [focus, setFocus] = useState<{ line: Line; n: number }>({ line: 'to', n: to.length ? 0 : 1 }), focusOn = (line: Line) => setFocus(({ n }) => ({ line, n: n + 1 })), [bad, setBad] = useState<{ line: Line; text: string } | null>(null);
 
   // ── What is written ──
-  const mine = useRef(html), dirty = useRef(0), timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const mine = useRef(html), dirty = useRef(0), timer = useRef<ReturnType<typeof setTimeout>>(undefined), typed = useRef(new Set<() => void>());
+  /** The name the draft has now, for what began under another one. */
+  const here = useRef(id);
+  here.current = id;
   /** What was passed with "Send anyway". Anything that changes is asked about again. */
   const accepted = useRef(new Set<string>()), goAt = useRef<number | undefined>(undefined);
-  const write = (change: Partial<Body>) => { setStop(null); accepted.current.clear(); if (change.to || change.cc || change.bcc) mail.counted.delete(id); mail.drafts.write(id, change); };
+  const write = (change: Partial<Body>) => { setStop(null); setBad(null); accepted.current.clear(); if (change.to || change.cc || change.bcc) mail.counted.delete(id); mail.drafts.write(id, change); };
   const keep = useCallback(() => {
     clearTimeout(timer.current);
     if (!dirty.current || !rich.current) return;
     dirty.current = 0; setTyping(false);
     const now = mail.uploads.named(rich.current.html());
-    if (now === mail.uploads.named(mine.current) || !mail.drafts.all.has(id)) return;
+    if (now === mail.uploads.named(mine.current) || !mail.drafts.all.has(here.current)) return;
     mine.current = now;
-    mail.drafts.write(id, { html: now });
-  }, [id]);
+    mail.drafts.write(here.current, { html: now });
+  }, []);
+  /** Letters that stand in a line of people and are no chip yet count too: taken in before anything is sent or closed. */
+  const takeIn = useCallback(() => typed.current.forEach((take) => take()), []);
   /** Runs with every key, so it does next to nothing. */
   const onType = useCallback(() => {
     if (!dirty.current) {
       dirty.current = performance.now(); setTyping(true); setStop(null); accepted.current.clear();
       // From the first letter on it is not saved, so that a version from somewhere else cannot take its place.
-      if (mail.drafts.all.has(id)) mail.drafts.write(id, {});
+      if (mail.drafts.all.has(here.current)) mail.drafts.write(here.current, {});
     }
     clearTimeout(timer.current);
     timer.current = setTimeout(keep, Math.max(0, Math.min(PAUSE, dirty.current + LONGEST - performance.now())));
@@ -70,17 +83,18 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   useEffect(() => {
     if (to.length) rich.current.focus(mode === 'forward' ? undefined : 'end');
     // Nothing is lost when the page is put away.
-    const away = () => { if (document.visibilityState === 'hidden') keep(); }, warn = (event: BeforeUnloadEvent) => { keep(); if (mail.drafts.state(id) === 'not') event.preventDefault(); };
-    document.addEventListener('visibilitychange', away); addEventListener('pagehide', keep); addEventListener('beforeunload', warn);
+    const away = () => { if (document.visibilityState === 'hidden') { takeIn(); keep(); } }, gone = () => { takeIn(); keep(); };
+    // Asked before anybody counts what is only in this page.
+    document.addEventListener('visibilitychange', away); addEventListener('pagehide', gone); addEventListener('beforeunload', gone, true);
     return () => {
-      document.removeEventListener('visibilitychange', away); removeEventListener('pagehide', keep); removeEventListener('beforeunload', warn);
+      document.removeEventListener('visibilitychange', away); removeEventListener('pagehide', gone); removeEventListener('beforeunload', gone, true);
       // An answer that was begun and left without a word is not a draft.
-      const last = mail.drafts.all.get(id);
+      const id = here.current, last = mail.drafts.all.get(id);
       if (last && isBlank(last) && get().writing !== id && !mail.sending(id)) mail.drafts.drop(id);
     };
-  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // What is still in the field is taken out of it before the field goes.
-  const leaving = useCallback((el: HTMLElement | null) => { section.current = el; return () => keep(); }, [keep]);
+  const leaving = useCallback((el: HTMLElement | null) => { section.current = el; return () => { takeIn(); keep(); }; }, [keep, takeIn]);
 
   // The phone's own keyboard takes its part of the screen, and the editor keeps to what is left.
   useEffect(() => {
@@ -127,7 +141,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
 
   // ── Going ──
   const go = (at?: number) => {
-    keep();
+    takeIn(); keep();
     goAt.current = at;
     const now = mail.drafts.all.get(id);
     if (!now) return;
@@ -141,11 +155,15 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
     const first = all.find((x) => !x.anyway || !accepted.current.has(x.id)) ?? null;
     if (!first) return void sendDraft(id, { sure: now.mayHaveGone !== null, ...(at ? { goAt: at } : {}), ...(count > MANY_PEOPLE ? { people: count } : {}) });
     setStop(first);
-    if (first.id === 'nobody' || first.id === 'wrong') { setFull(true); setFocus((n) => n + 1); }
+    if (first.id !== 'nobody' && first.id !== 'wrong') return;
+    // Said at the line where it is wrong, too.
+    const line = (first.id === 'wrong' && LINES.find((x) => (now.body[x] ?? []).some((one) => !isAddress(one.email)))) || 'to';
+    setFull(true); if (line === 'cc') setCopies(true); if (line === 'bcc') setBlind(true);
+    setBad({ line, text: first.text }); focusOn(line);
   };
   const anyway = () => { if (stop && stop.id !== 'two') accepted.current.add(stop.id); go(goAt.current); };
   const pickTime = () => set({ overlay: { kind: 'later', title: 'Send later', verb: 'Send', anchor: later.current!.getBoundingClientRect(), run: (at) => go(at) } });
-  const close = () => { keep(); closeWriting(); setTimeout(() => (document.querySelector<HTMLElement>('[data-thread-scroll]') ?? document.querySelector<HTMLElement>('.row[data-current="true"] [data-main], .row [data-main][tabindex="0"]'))?.focus(), 0); };
+  const close = () => { takeIn(); keep(); closeWriting(); setTimeout(() => (document.querySelector<HTMLElement>('[data-thread-scroll]') ?? document.querySelector<HTMLElement>('.row[data-current="true"] [data-main], .row [data-main][tabindex="0"]'))?.focus(), 0); };
   const keys = (event: React.KeyboardEvent) => {
     const mod = event.metaKey || event.ctrlKey, on = (what: () => void) => { event.preventDefault(); event.stopPropagation(); what(); };
     if (event.nativeEvent.isComposing) return;
@@ -161,12 +179,12 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   const saved = one.draft?.savedAt, words = typing || state === 'saving' ? (isBlank(one) && !typing ? 'Nothing to save yet' : 'Saving') : state === 'saved' ? (saved && !isBlank(one) ? `Saved ${dayDiff(saved) === 0 ? clock(saved) : when(saved)}` : 'Nothing to save yet') : state === 'here' ? 'Saved on this device' : 'Not saved', wrong = state === 'not' && !typing;
   const savedLine = <span className="saved" data-wrong={wrong || undefined}>{words}</span>;
   const names = (all: Address[]) => all.map(nameOf).join(', '), short = box && (box.shared || box.sendAs.length > 1) ? `, from ${box.shared ? `${from.split('@')[0]}@` : from}` : '';
-  const who = <button type="button" className="who-line" data-tip="Change who gets this" onClick={() => { setCopies(cc.length + bcc.length > 0); setBlind(bcc.length > 0); setFocus((n) => n + 1); setFull(true); }}><span className="quiet">to</span> {names(to)}{cc.length > 0 && <><span className="quiet">, cc</span> {names(cc)}</>}{bcc.length > 0 && <><span className="quiet">, bcc</span> {names(bcc)}</>}{short && <span className="quiet">{short}</span>}<span className="sr-only">. Change</span></button>;
-  const kinds = (): MenuItem[] => (['reply', 'all', 'forward'] as const).map((kind) => ({ label: TITLES[kind], on: mode === kind, run: () => { if (kind === mode || !thread) return; keep(); turnInto(id, kind, thread); const next = mail.drafts.all.get(id)!.body; setFull(kind === 'forward'); if (kind === 'forward') setFocus((n) => n + 1); setCopies((next.cc ?? []).length > 0); setBlind(false); setStop(null); } }));
+  const who = <button type="button" className="who-line" data-tip="Change who gets this" onClick={() => { setCopies(cc.length + bcc.length > 0); setBlind(bcc.length > 0); focusOn('to'); setFull(true); }}><span className="quiet">to</span> {names(to)}{cc.length > 0 && <><span className="quiet">, cc</span> {names(cc)}</>}{bcc.length > 0 && <><span className="quiet">, bcc</span> {names(bcc)}</>}{short && <span className="quiet">{short}</span>}<span className="sr-only">. Change</span></button>;
+  const kinds = (): MenuItem[] => (['reply', 'all', 'forward'] as const).map((kind) => ({ label: TITLES[kind], on: mode === kind, run: () => { if (kind === mode || !thread) return; takeIn(); keep(); turnInto(id, kind, thread); const next = mail.drafts.all.get(id)!.body; setFull(kind === 'forward'); if (kind === 'forward') focusOn('to'); setCopies((next.cc ?? []).length > 0); setBlind((next.bcc ?? []).length > 0); setStop(null); } }));
   const kind = thread && mode !== 'new' ? <MenuButton label="Kind of answer" items={kinds} className="mode-button">{TITLES[mode]}<ChevronDown size={12} aria-hidden="true" /></MenuButton> : TITLES[mode];
   const sendButton = <span className="split"><button type="button" className="btn primary" data-tip="Send" data-keys={`${MOD} Enter`} onClick={() => go()}><Send size={14} aria-hidden="true" />Send</button><button type="button" ref={later} className="btn primary split-more" aria-label="Send later" aria-haspopup="dialog" data-tip="Send later" data-keys={`${MOD} Shift Enter`} onClick={pickTime}>{phone ? <Clock size={16} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}</button></span>;
   const own = box?.signature.trim() ? box.signature : '';
-  const people = (line: 'to' | 'cc' | 'bcc', label: string, value: Address[]) => <People label={label} value={value} others={[...to, ...cc, ...bcc].filter((x) => !value.includes(x))} focus={line === 'to' ? focus : 0} onChange={(next) => write({ [line]: next })} />;
+  const people = (line: Line, label: string, value: Address[]) => <People label={label} value={value} others={[...to, ...cc, ...bcc].filter((x) => !value.includes(x))} focus={line === focus.line ? focus.n : 0} wrong={bad?.line === line ? bad.text : null} typed={typed} onChange={(next) => write({ [line]: next })} />;
 
   return (
     <section ref={leaving} className={`composer${fresh ? ' fresh' : ''}`} aria-label={TITLES[mode]} onKeyDown={keys}
@@ -184,7 +202,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
         {(fresh || mode === 'forward') && <div className="to-row"><label htmlFor={`${id}-subject`}>Subject</label><input id={`${id}-subject`} className="subject" autoComplete="off" value={subject} maxLength={2000} onChange={(event) => write({ subject: event.target.value })} /></div>}
       </div>
       <div className="writing" onClick={(event) => { if (event.target === event.currentTarget) rich.current.focus('end'); }}>
-        <RichText start={html} label="Message" placeholder={fresh || mode === 'forward' ? 'Write your message' : `Write to ${to[0] ? firstName(to[0]) : 'them'}`} api={rich} onType={onType} onMarks={setMarks} onPictures={picture} onFiles={attach} picture={(file) => mail.draftPicture(id, file)} />
+        <RichText start={html} label="Message" placeholder={fresh || mode === 'forward' ? 'Write your message' : `Write to ${to[0] ? firstName(to[0]) : 'them'}`} api={rich} onType={onType} onMarks={setMarks} onPictures={picture} onFiles={attach} owns={(file) => (mail.drafts.all.get(id)?.body.files ?? []).some((x) => x.id === (mail.uploads.names.get(file) ?? file)) || mail.uploads.of(id).some((x) => x.id === file)} picture={(file) => mail.draftPicture(id, file)} />
         {own && (signature ? <Signature html={own} onLeave={() => write({ signature: false })} /> : <button type="button" className="add-signature" onClick={() => write({ signature: true })}>Add your signature</button>)}
         {answers && <Quoted key={`${mode}${answers}`} mode={mode} answers={answers} thread={thread} on={quote} onTurn={(on) => write({ quote: on })} />}
         <Attached id={id} files={files} html={html} onRemove={(file: Attachment) => write({ files: files.filter((x) => x !== file) })} onCancel={cancel} />
@@ -216,7 +234,8 @@ function By({ one: { draft } }: { one: Draft }) {
 /** As the mailbox has it. The server puts it under the text. */
 function Signature({ html, onLeave }: { html: string; onLeave: () => void }) {
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => { box.current!.replaceChildren(/<[a-z][^>]*>/i.test(html) ? document.importNode(clean(html).body, true) : html); }, [html]);
+  // Whoever manages the mailbox wrote it. It stands in this page itself, so it is cleaned like a draft.
+  useEffect(() => { const page = document.createElement('template'); if (/<[a-z][^>]*>/i.test(html)) page.innerHTML = forEditor(html); box.current!.replaceChildren(page.innerHTML ? document.importNode(page.content, true) : html); }, [html]);
   return <div className="signature"><div ref={box} className="signature-text" role="group" aria-label="Your signature" /><IconButton icon={X} size={12} className="tiny" label="Leave the signature out" onClick={onLeave} /></div>;
 }
 /** What stands in the way, once, beside Send. `grab`: the keyboard goes to the answer. */

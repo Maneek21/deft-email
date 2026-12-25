@@ -207,6 +207,8 @@ export const Draft = DraftBody.extend({
   versionOf: Id.nullable(),
   /** Files that stood in it in another mail program and could not be taken in, by name: too large, empty, or not to be read. The person adds them again here. */
   lacks: z.array(z.string()),
+  /** The key it was begun with. A page that has not heard the answer to its first save knows its draft by it, and so does every other tab of the same browser. */
+  key: z.string().optional(),
 });
 export type DraftBody = z.infer<typeof DraftBody>;
 export type Draft = z.infer<typeof Draft>;

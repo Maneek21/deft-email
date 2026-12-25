@@ -11,10 +11,10 @@ import { Setup } from '../setup/index.tsx';
 import { Tooltips, useMedia, usePhone } from './bits.tsx';
 import { List, search } from './List.tsx';
 import { Sidebar, Toasts } from './Shell.tsx';
-import { Asking, SignIn } from './SignIn.tsx';
 
 // The list is on the screen first. What a thread needs comes right after it.
-const later = { thread: () => import('./Thread.tsx'), rail: () => import('./Rail.tsx'), overlays: () => import('./Overlays.tsx'), search };
+const later = { thread: () => import('./Thread.tsx'), rail: () => import('./Rail.tsx'), out: () => import('./SignIn.tsx'), overlays: () => import('./Overlays.tsx'), search };
+const Asking = lazy(async () => ({ default: (await later.out()).Asking })), SignIn = lazy(async () => ({ default: (await later.out()).SignIn }));
 const Thread = lazy(async () => ({ default: (await later.thread()).Thread })), Rail = lazy(async () => ({ default: (await later.rail()).Rail })), Overlays = lazy(async () => ({ default: (await later.overlays()).Overlays }));
 
 function BottomBar({ inThread }: { inThread: boolean }) {
@@ -48,8 +48,7 @@ export function App() {
   useEffect(() => { const view = window.visualViewport; if (!view) return; const fit = () => document.documentElement.style.setProperty('--app-height', `${Math.round(view.height * view.scale)}px`); fit(); view.addEventListener('resize', fit); return () => view.removeEventListener('resize', fit); }, []);
   // Whoever comes in next starts at the inbox, without anything of the one before.
   useEffect(() => { if (phase === 'signed-out' || phase === 'asking') set({ where: 'inbox', box: null, label: null, current: null, opened: false, writing: null, selected: new Set(), search: null, overlay: null, toasts: [], asking: null, setup: null, above: 0, news: null }); }, [phase]);
-  if (phase === 'signed-out') return <SignIn />;
-  if (phase === 'asking') return <Asking />;
+  if (phase === 'signed-out' || phase === 'asking') return <Suspense fallback={null}>{phase === 'asking' ? <Asking /> : <SignIn />}</Suspense>;
   return <Home />;
 }
 
@@ -58,7 +57,7 @@ function Home() {
   const opened = useApp((s) => s.opened), current = useApp((s) => s.current), writing = useApp((s) => s.writing), rail = useApp((s) => s.rail), several = useApp((s) => s.selected.size > 1), known = useMail((m) => Boolean(current && m.book.row(current))), fresh = useMail((m) => writing !== null && !m.drafts.all.get(writing)?.body.thread), overlay = useApp((s) => s.overlay !== null), chosen = useApp((s) => s.setup);
   const setup = chosen ?? (empty ? 'connect' : null);
   useEffect(() => { addEventListener('keydown', onKey); return () => removeEventListener('keydown', onKey); }, []);
-  useEffect(() => { idle(() => { void later.thread(); void later.overlays(); void later.rail(); void later.search(); }); }, []);
+  useEffect(() => { idle(() => { void later.thread(); void later.out(); void later.overlays(); void later.rail(); void later.search(); }); }, []);
   useEffect(() => {
     mail.onSay = ({ text, fix, not, needs, draft }) => { if (not) unsay(not); if (draft && draft === get().writing) return; toast(text, { fix: fix ?? null, action: needs ? { label: 'Allow in Deft', run: () => void import('../deft/allow.ts').then(({ allowFor }) => allowFor(needs.for, needs.ask, needs.thread)) } : undefined }); };
     // The thread on the screen is one with another now. It stays open under its new name.

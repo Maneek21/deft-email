@@ -39,11 +39,11 @@ export type Listen = {
   /** No sign of life for this long counts as a cut line. */
   silence?: number;
 };
-export type Listening = { stop: () => void; /** Try now, do not wait. */ now: () => void };
+export type Listening = { stop: () => void; /** Try now, do not wait. */ now: () => void; /** Whatever is open may be dead: begin again at once, from the last number. */ anew: () => void };
 
 export function listen(how: Listen): Listening {
   const wait = how.wait ?? ((n) => Math.min(15_000, 500 * 2 ** n) * (0.75 + Math.random() / 2)), silence = how.silence ?? 90_000;
-  let stopped = false, current = new AbortController(), wake: (() => void) | null = null;
+  let stopped = false, current = new AbortController(), wake: (() => void) | null = null, hurry = false;
   void (async () => {
     let tries = 0, before = false;
     while (!stopped) {
@@ -61,9 +61,10 @@ export function listen(how: Listen): Listening {
       } catch (error) { if (!stopped && !how.cut(error)) stopped = true; }
       clearTimeout(quiet);
       if (stopped) return;
+      if (hurry) { hurry = false; tries = 0; continue; }
       await new Promise<void>((go) => { const timer = setTimeout(go, wait(tries++)); wake = () => { clearTimeout(timer); go(); }; });
       wake = null;
     }
   })();
-  return { stop: () => { stopped = true; current.abort(); wake?.(); }, now: () => wake?.() };
+  return { stop: () => { stopped = true; current.abort(); wake?.(); }, now: () => wake?.(), anew: () => { if (wake) { wake(); return; } hurry = true; current.abort(new Error('begun again')); } };
 }

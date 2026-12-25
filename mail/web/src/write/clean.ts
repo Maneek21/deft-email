@@ -23,6 +23,8 @@ class Builder {
   /** Pictures that cannot come along: their address leads somewhere this page may not look. */
   lost = 0;
   private into: Element = this.root;
+  private readonly owns: (file: string) => boolean;
+  constructor(owns: (file: string) => boolean) { this.owns = owns; }
   /** The line that is being filled. */
   private line: Element | null = null;
   private loose = false;
@@ -63,7 +65,16 @@ class Builder {
   }
   private picture(el: Element, marks: Marks) {
     const src = (el.getAttribute('src') ?? '').replace(/\s+/g, ''), width = parseInt(el.getAttribute('width') ?? '', 10), high = parseInt(el.getAttribute('height') ?? '', 10);
-    if (!/^data:image\/(png|jpe?g|gif|webp);base64,/i.test(src)) { if (!(width <= 2 || high <= 2)) this.lost++; return; }
+    // Cut out here and put in again. That it says so proves nothing: the draft must have this file.
+    const file = el.getAttribute('data-file') ?? '';
+    if (/^[\w.-]+$/.test(file) && this.owns(file)) {
+      const img = make('img');
+      img.setAttribute('data-file', file); img.setAttribute('alt', el.getAttribute('alt') ?? '');
+      if (width > 2) img.setAttribute('width', String(width));
+      this.place(marks).append(img);
+      return;
+    }
+    if (!/^data:image\/(png|jpe?g|gif|webp);base64,[\w+/]+=*$/i.test(src)) { if (!(width <= 2 || high <= 2)) this.lost++; return; }
     const img = make('img');
     img.setAttribute('src', src); img.setAttribute('alt', el.getAttribute('alt') ?? '');
     if (width > 2) img.setAttribute('width', String(width));
@@ -181,9 +192,9 @@ class Builder {
 }
 const lastOf = (node: Node): Node => { let at = node; while (at.lastChild) at = at.lastChild; return at; };
 
-/** `lost`: how many pictures of a page could not come along. */
-export function cleanPaste(html: string): { html: string; lost: number } {
-  const page = new DOMParser().parseFromString(html, 'text/html'), builder = new Builder();
+/** `lost`: how many pictures of a page could not come along. `owns`: whether the draft has this file already. */
+export function cleanPaste(html: string, owns: (file: string) => boolean = () => false): { html: string; lost: number } {
+  const page = new DOMParser().parseFromString(html, 'text/html'), builder = new Builder(owns);
   // The page that is read stays apart from ours: in there nothing loads and nothing runs.
   builder.walk(page.body, { on: new Set(), link: null });
   return { html: builder.done(), lost: builder.lost };
@@ -191,14 +202,26 @@ export function cleanPaste(html: string): { html: string; lost: number } {
 
 /** Looks that change letters and lines, and nothing that could lie over the page around the text. */
 const LOOKS = /^(color|background-color|font(-(family|size|style|weight|variant))?|line-height|letter-spacing|text-(align|decoration|decoration-line|indent|transform)|vertical-align|white-space|list-style(-type)?|(margin|padding|border)(-(left|right|top|bottom))?(-(width|style|color))?|border-(collapse|spacing|radius)|(max-)?width|height)$/;
-/** A draft as it was saved, for the editor: it keeps its looks. A picture of the draft becomes a place that waits for its bytes. */
+const FOR_HERE = { ...CLEAN_AGAIN, FORBID_TAGS: [...CLEAN_AGAIN.FORBID_TAGS, 'style'], FORBID_ATTR: [...CLEAN_AGAIN.FORBID_ATTR, 'id', 'name', 'data-picture'], ADD_ATTR: [...CLEAN_AGAIN.ADD_ATTR, 'data-away'], RETURN_DOM_FRAGMENT: true } as const;
+/**
+ * What was written somewhere else, for the page itself: a draft as it was saved, a signature, the words of a mail on its way. It keeps its looks, and nothing in it can reach the page around it:
+ * no styles, no class or id that the page knows, no link but to a page, a mail or a call. A picture of the draft becomes a place that waits for its bytes. One from anywhere else is not asked for:
+ * its address waits in `data-away`, and goes back with the words when they are saved.
+ */
 export function forEditor(html: string): string {
-  const marked = html.replace(/\ssrc="mail-file:([\w.-]+)"/g, ' data-file="$1"'), body = DOMPurify.sanitize(marked, { ...CLEAN_AGAIN, RETURN_DOM_FRAGMENT: true }) ?? document.createDocumentFragment(), box = document.createElement('div');
-  for (const el of body.querySelectorAll<HTMLElement>('[style], [class], [id]')) {
-    const looks = (el.getAttribute('style') ?? '').split(';').map((one) => one.split(':')).filter(([name = '', ...value]) => LOOKS.test(name.trim().toLowerCase()) && value.length && !/url|expression|var\(|-\d/i.test(value.join(':'))).map((one) => one.join(':').trim()), names = [...el.classList].filter((one) => /^gmail_(quote|signature)$/.test(one));
-    if (looks.length) el.setAttribute('style', looks.join(';')); else el.removeAttribute('style');
+  const marked = html.replace(/\ssrc="mail-file:([\w.-]+)"/g, ' data-file="$1"'), body = DOMPurify.sanitize(marked, FOR_HERE as unknown as typeof CLEAN_AGAIN & { RETURN_DOM_FRAGMENT: true }) ?? document.createDocumentFragment(), box = document.createElement('div');
+  for (const el of body.querySelectorAll<HTMLElement>('*')) {
+    if (el.hasAttribute('style')) {
+      const looks = el.getAttribute('style')!.split(';').map((one) => one.split(':')).filter(([name = '', ...value]) => LOOKS.test(name.trim().toLowerCase()) && value.length && !/url|expression|var\(|-\d/i.test(value.join(':'))).map((one) => one.join(':').trim());
+      if (looks.length) el.setAttribute('style', looks.join(';')); else el.removeAttribute('style');
+    }
+    const names = [...el.classList].filter((one) => /^gmail_(quote|signature)$/.test(one));
     if (names.length) el.className = names.join(' '); else el.removeAttribute('class');
-    if (el.id && !/^squire-/.test(el.id)) el.removeAttribute('id');
+    if (el.hasAttribute('href') && !(el.tagName === 'A' && linkOf(el))) el.removeAttribute('href');
+    if (!el.hasAttribute('src') && !el.hasAttribute('data-away')) continue;
+    const src = el.getAttribute('src') ?? el.getAttribute('data-away')!;
+    el.removeAttribute('src');
+    if (el.tagName === 'IMG' && !el.dataset.file && /^(https?:|data:image\/)/i.test(src)) el.setAttribute('data-away', src); else el.removeAttribute('data-away');
   }
   box.append(body);
   return box.innerHTML;

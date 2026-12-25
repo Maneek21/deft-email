@@ -22,10 +22,12 @@ type Host = {
   onType: () => void; onMarks: (marks: string) => void;
   /** Pictures out of the clipboard. Without it only words can be pasted. */
   onPictures?: (files: File[]) => void; onFiles?: (files: File[]) => void;
+  /** Whether the draft has this file. */
+  owns?: (file: string) => boolean;
   /** Where the picture of a file can be seen. */
   picture?: (file: string) => Promise<string | null>;
 };
-const OURS = '<!-- squire -->', KEY = isMac ? 'Meta-' : 'Ctrl-';
+const KEY = isMac ? 'Meta-' : 'Ctrl-';
 const fragment = (html: string) => { const box = document.createElement('template'); box.innerHTML = html; return document.importNode(box.content, true); };
 /** A page of its own that shows and loads nothing. */
 const still = document.implementation.createHTMLDocument('');
@@ -35,6 +37,8 @@ const toBlob = (data: string) => { const [head = '', body = ''] = data.split(','
 export function RichText({ start, label, placeholder, api, ...host }: { start: string; label: string; placeholder: string; api: Ref<Rich> } & Host) {
   const box = useRef<HTMLDivElement>(null), squire = useRef<Squire>(null!), asked = useRef(host);
   asked.current = host;
+  /** Only while the editor itself puts something in. Nothing in the text can say that of itself: whatever else comes in is foreign. */
+  const ours = useRef(false), own = <T,>(run: () => T): T => { ours.current = true; try { return run(); } finally { ours.current = false; } };
 
   // On the element around it: Squire takes every change of its own for something that was written.
   const show = () => { const root = box.current!; root.parentElement!.toggleAttribute('data-empty', root.childElementCount < 2 && !root.textContent!.replace(/\u200b/g, '') && !root.querySelector('img, li, blockquote')); };
@@ -42,23 +46,26 @@ export function RichText({ start, label, placeholder, api, ...host }: { start: s
   const fill = () => {
     for (const img of box.current!.querySelectorAll<HTMLImageElement>('img[data-file]:not([src])')) void asked.current.picture?.(img.dataset.file!).then((url) => { if (url && img.isConnected && squire.current) squire.current.modifyDocument(() => { img.src = url; }); });
   };
-  const paste = (html: string) => {
-    const { html: clean, lost } = cleanPaste(html), data: File[] = [];
-    const found = fragment(clean);
-    for (const img of found.querySelectorAll('img')) { data.push(toBlob(img.src)); img.remove(); }
-    const words = document.createElement('div');
-    words.append(found);
-    if (words.innerHTML) squire.current.insertHTML(OURS + words.innerHTML, true);
-    if (data.length) asked.current.onPictures?.(data);
-    if (lost) toast(`${many(lost, 'picture')} of that page could not come along.`, { fix: 'Copy a picture by itself, then paste it here.' });
+  /** What was pasted or dropped, whatever it says of itself: only words, links, lists and tables of it stay, and its pictures go up like any other. */
+  const foreign = (html: string): string => {
+    const { html: clean, lost: away } = cleanPaste(html, (file) => asked.current.owns?.(file) ?? false), data: File[] = [], words = document.createElement('div');
+    let lost = away;
+    words.append(fragment(clean));
+    // An address can say that it is a picture and hold nothing that can be read.
+    for (const img of words.querySelectorAll('img:not([data-file])')) { try { data.push(toBlob(img.getAttribute('src')!)); } catch { lost++; } img.remove(); }
+    // After the words are in.
+    setTimeout(() => {
+      if (data.length) asked.current.onPictures?.(data);
+      if (lost) toast(`${many(lost, 'picture')} of that page could not come along.`, { fix: 'Copy a picture by itself, then paste it here.' });
+      if (box.current) fill();
+    }, 0);
+    return words.innerHTML;
   };
 
   useLayoutEffect(() => {
     const root = box.current!;
     // A new line is as bold as the end of the last one was, also when bold was only just switched off there. Asked before Squire makes the line, and put right after it.
-    let off: string[] = [], dropped = false;
-    // What is dragged in from another page goes straight to Squire. It is as foreign as what is pasted.
-    root.addEventListener('drop', () => { dropped = true; setTimeout(() => { dropped = false; }, 0); }, true);
+    let off: string[] = [];
     root.addEventListener('beforeinput', (event) => {
       off = event.inputType === 'insertParagraph' ? ['B', 'I'].filter((tag) => !one.hasFormat(tag)) : [];
     }, true);
@@ -66,8 +73,8 @@ export function RichText({ start, label, placeholder, api, ...host }: { start: s
       blockTag: 'DIV',
       // A long mail keeps its last steps only, so that it does not fill the memory.
       undo: { documentSizeThreshold: 100_000, undoLimit: 40 },
-      // What the editor itself wrote keeps its looks.
-      sanitizeToDOMFragment: (html) => fragment(forEditor(dropped && !html.startsWith(OURS) ? cleanPaste(html).html : html)),
+      // What the editor puts in itself keeps its looks. Squire asks the same for what is dragged in.
+      sanitizeToDOMFragment: (html) => fragment(forEditor(ours.current ? html : foreign(html))),
       didError: (error: unknown) => { throw error; },
     });
     squire.current = one;
@@ -77,7 +84,7 @@ export function RichText({ start, label, placeholder, api, ...host }: { start: s
     watch.disconnect(); watch.observe(root, { childList: true, characterData: true, subtree: true });
     // Its handles around a picture can only be dragged, and take the keys away from the text.
     inner._imageResizer.destroy();
-    one.setHTML(OURS + start);
+    own(() => one.setHTML(start));
     const does = (tool: Tool) => (_: Squire, event: KeyboardEvent) => { event.preventDefault(); run(tool); };
     // The keys of Gmail. Page up and down are the browser's own, and code and small letters have none here.
     for (const [key, tool] of [['Shift-7', 'ol'], ['Shift-8', 'ul'], ['Shift-9', 'quote'], ['\\', 'clear']] as const) one.setKeyHandler(KEY + key, does(tool));
@@ -113,12 +120,12 @@ export function RichText({ start, label, placeholder, api, ...host }: { start: s
   useImperativeHandle(api, (): Rich => ({
     html() {
       const copy = still.importNode(box.current!, true);
-      for (const img of copy.querySelectorAll('img')) { if (img.dataset.file) { img.setAttribute('src', `mail-file:${img.dataset.file}`); img.removeAttribute('data-file'); } }
+      for (const img of copy.querySelectorAll('img')) { if (img.dataset.file) { img.setAttribute('src', `mail-file:${img.dataset.file}`); img.removeAttribute('data-file'); } else if (img.dataset.away) { img.setAttribute('src', img.dataset.away); img.removeAttribute('data-away'); } }
       const html = copy.innerHTML.replace(/\u200b/g, '');
       return copy.textContent!.replace(/[\s\u200b]/g, '') || copy.querySelector('img') ? html : '';
     },
     words: () => box.current!.innerHTML.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&'),
-    set(html) { squire.current.setHTML(OURS + html); show(); fill(); },
+    set(html) { own(() => squire.current.setHTML(html)); show(); fill(); },
     focus(where) { if (where) squire.current.moveCursorToEnd(); squire.current.focus(); },
     run,
     link: () => inside(squire.current, 'a')?.getAttribute('href') ?? null,
@@ -153,9 +160,8 @@ export function RichText({ start, label, placeholder, api, ...host }: { start: s
     event.preventDefault(); event.stopPropagation();
     // A picture copied in a browser comes with a little HTML that only names it. Word and Excel put a picture of their words beside the words.
     if (files.length && (!html || (!text.trim() && /<img/i.test(html)))) { const pictures = files.filter((one) => /^image\/(png|jpe?g|gif|webp)$/.test(one.type)), rest = files.filter((one) => !pictures.includes(one)); if (pictures.length) asked.current.onPictures?.(pictures); if (rest.length) asked.current.onFiles?.(rest); }
-    else if (html.startsWith(OURS) || html.includes(OURS)) { squire.current.insertHTML(OURS + html.slice(html.indexOf(OURS) + OURS.length).replace(/<!--EndFragment-->[^]*$/, ''), true); fill(); }
-    else if (html && text !== '') paste(html);
-    else if (text) squire.current.insertPlainText(text, true);
+    else if (html && text !== '') { const words = foreign(html); if (words) own(() => squire.current.insertHTML(words, true)); }
+    else if (text) own(() => squire.current.insertPlainText(text, true));
   };
   return <div className="rich" data-placeholder={placeholder}><div ref={box} className="editor" data-editor role="textbox" aria-multiline="true" aria-label={label} spellCheck onPasteCapture={onPaste} /></div>;
 }

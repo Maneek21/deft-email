@@ -16,7 +16,7 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 
 | Folder | What is in it |
 | --- | --- |
-| `src/data/` | The mail as the page knows it. `mail.ts` holds it together, `book.ts` rows and lists, `rows.ts` what a press does to a row, `drafts.ts` what is written, `uploads.ts` the files that go up, `waiting.ts` what waits, `copy.ts` the local copy, `stream.ts` the events, `session.ts` who is signed in, `start.ts` and `frame.ts` the two homes |
+| `src/data/` | The mail as the page knows it. `mail.ts` holds it together, `book.ts` rows and lists, `rows.ts` what a press does to a row, `drafts.ts` what is written, `versions.ts` when two versions of a draft are one, `uploads.ts` the files that go up, `waiting.ts` what waits, `copy.ts` the local copy, `stream.ts` the events, `session.ts` who is signed in, `tabs.ts` which tabs are open, `start.ts` and `frame.ts` the two homes. Loaded right after the first picture: `out.ts` what was pressed goes out, `saving.ts`, `upload.ts`, `reading.ts`, `signing.ts`, `tidy.ts`, `restored.ts`, `framed.ts` |
 | `src/data/stand-in/` | A made-up server inside the page that answers the whole contract. Not in the built client |
 | `src/lib/` | State of the screen, keys, words, times, the page of one message |
 | `src/ui/` | The screens |
@@ -25,7 +25,7 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 | `src/team/` | Who may do what in a mailbox |
 | `src/search/` | Looking for mail |
 | `src/setup/` | The first run, connecting and signing in again, the settings |
-| `e2e/` | Tests in a browser. `states.ts` lists every state (`write-states.ts` those of writing, search and setup, `deft-states.ts` those of Deft and of sharing), `hand.ts` what a hand does when it writes |
+| `e2e/` | Tests in a browser. `states.ts` lists every state (`write-states.ts` those of writing, search and setup, `deft-states.ts` those of Deft and of sharing), `hand.ts` what a hand does when it writes, `real.ts` the real server, `tabs.e2e.ts` two tabs, closed tabs and lost answers on it |
 
 ## How the data works
 
@@ -34,6 +34,13 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 - **The local copy** is one IndexedDB database for each Deft address, workspace and person: the inbox and opened threads of 30 days, 1,000 threads at most. After 30 days without an answer of the server it is thrown away; unsent writing stays.
 - **A row with a lower `version` never replaces a newer one.** Only after a restore everything starts again.
 - **Several tabs are one person.** Before every try a tab takes the waiting thing in one step in the browser's store, or finds that it was stopped or done elsewhere. Without a line nothing is taken, so everything can still be stopped in every tab.
+- **A draft of the server is one record** in the browser's store, whichever tab began it or heard of it. Its first name is a key made here; the step to the server's id takes the waiting press, the files and the other version along in one transaction, and `mail.drafts.all` leads whoever still holds the key to the id.
+- **Each record says which tab wrote it (`by`) and which words these are (`mark`).** A tab writes over words it has seen, and over its own. Words of another tab that it has not seen stay, and its own are kept beside them with a key and files of their own (`of`). `onParted` tells the editor which of the two it goes on with.
+- **A save or a send that left and has no answer is repeated word for word** (`Writing.going`, `Waiting.what.request`) before anything newer is said.
+- **What the browser does not keep** stays in memory and is tried again. `mail.atRisk()` counts it, for the one warning before the page is left. The other tabs hear of it through a lock of the browser with the number in its name.
+- **A session of somebody else** in the store ends this tab, and this tab never ends that session (`mail.foreign`). `mail.call` gives no answer any more when the session it was asked with is over; whoever waits for something else looks at `mail.life` afterwards.
+- **While there is no line** the page asks by itself with growing pauses, and begins the stream again after a sleep or a minute out of sight (`mail.seen`).
+- **Rows that the page fetched by itself** go in with `book.show`, which changes no number. `book.tell` is for what the server tells of its own accord.
 - **`mail.unsure`** holds what was meant for Deft and of which nobody knows whether it was made. It goes out no more by itself: `mail.tryAgainFor(one)` or `mail.settled(one)`.
 - **A mailbox that was taken away** leaves with its threads, notes, links and panels (`mail.disconnected`, `mail.onGone`), and an answer that was on its way does not bring it back.
 - The screen reads with `useMail(select)` and `useApp(select)`. A selector must give the same thing back while nothing it reads has changed: pick a value, do not build an object.
@@ -45,11 +52,11 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 
 ## Writing
 
-- **`src/write/index.tsx`** is what the rest of the page calls: `compose(mode, { to, subject, text })`, `openDraft(id)`, `sendDraft(id, { sure, goAt, people })`, `stopSending(id)`, `takeBack(out)`, `changeTime(out, at)`, `discard(id)`, `answerInvite(…)`, `leaveList(…)`. The editor (`Writing.tsx`) comes with the thread and is not part of the first load. It is shown when `writing` in the store is the id of a draft in `mail.drafts`: at the foot of its thread, in place of a thread for a new message, over the whole page on a phone.
-- **`RichText.tsx`** is the field, on Squire. What is pasted or dropped is built anew by `clean.ts`: words, bold, italic, lists, links, quotes, tables and pictures that came with it, nothing else. A saved draft keeps the looks it has. A picture in the text is an upload whose place is `mail-file:<id>`, as the contract says.
+- **`src/write/index.tsx`** is what the rest of the page calls: `compose(mode, { to, subject, text })`, `openDraft(id)`, `sendDraft(id, { sure, goAt, people })`, `stopSending(id)`, `takeBack(out)`, `changeTime(out, at)`, `discard(id)`, `answerInvite(…)`, `leaveList(…)`. What an answer begins with is in `answer.ts`, and what happens from Send on in `going.ts`. The editor (`Writing.tsx`) comes with the thread and is not part of the first load. It is shown when `writing` in the store is the id of a draft in `mail.drafts`: at the foot of its thread, in place of a thread for a new message, over the whole page on a phone.
+- **`RichText.tsx`** is the field, on Squire. What is pasted or dropped is built anew by `clean.ts`: words, bold, italic, lists, links, quotes, tables and pictures that came with it, nothing else, whatever the clipboard says of itself. `forEditor` is for words that were saved elsewhere and are shown in the page itself: their looks stay, but no styles, names or addresses that this page would follow. The address of a picture from outside waits in `data-away` and goes back with the words. A saved draft keeps the looks it has. A picture in the text is an upload whose place is `mail-file:<id>`, as the contract says.
 - **`mail.drafts.write(id, change)`** keeps every change on the device at once and saves it a moment later, and each second while a person types on. `mail.drafts.state(id)` is what the small word beside Send says: `saved`, `saving`, `here` (on this device only) or `not`. `mail.drafts.twins(id)` are other versions of the same draft (`versionOf`): both are shown and the person chooses.
 - **`check.ts`** decides what stands in the way of sending, one thing after the other. Only some of it can be passed with "Send anyway".
-- **A press waits** in `mail.waiting` with its own key until the server answers. `mail.unsend(draft)` and `mail.stop(one)` take it away only while nothing can have left (`Waiting.left`).
+- **A press waits** in `mail.waiting` with its own key until the server answers. `mail.unsend(draft)` and `mail.stop(one)` take it away only while nothing can have left (`Waiting.left`). The press holds what the person saw (`what.saw`): when the draft is another mail by the time it is its turn, nothing goes and the person is asked. `mail.inDoubt(one)`: it has left, and nobody can say yet what became of it. "Not sent" is said only when the server said so.
 - **`ui/Sending.tsx`** has the words and the buttons for each `SendState` and `hold`. What nobody can say was sent never gets a button that sends it again.
 - Mark every field that takes keys for itself with `data-editor`, so that the shortcuts rest there.
 
@@ -61,6 +68,8 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 ## The stand-in
 
 `standIn.turn(name, …)` in the console of `stand-in.html` changes the made-up world: `offline`, `arrive`, `restore`, `nextSend` (how the next mail ends), `onItsWay` (a mail in any state), `draftBy` (a draft of an agent), `changeDraft` (the same draft from another device), `askProvider` (the provider is still looking), `refuse` (it does not do the last thing that was done to a thread), `keepBack` (it does not hand over the text of a mail), `join` (two threads become one), `may` (what the person may do in a mailbox), `cannotSend`, `largest`, `shareWith` (somebody changes who sees a mailbox), `stands` (how a thing stands in Deft, or `gone`). Fields: `refuseNext`, `refuseFile`, `fileMs`, `backup`, `loseDeft` (the next answer of Deft is lost), `moreProjects`. Addresses at `gmail.example`, `outlook.example`, `own.example` and `found.example` show the other ways to connect; the password `wrong` is refused.
+
+`stand-in/browser.ts` is for tests without a browser: several tabs over one store, a clock, tabs that die (`kill`, `reload`), answers that get lost (`lose`) or come late (`hold`).
 
 `e2e/real.ts` gives the real server the same mail and turns these switches into what they stand for. A journey that uses one without a counterpart there is left out on the real server, and says so.
 

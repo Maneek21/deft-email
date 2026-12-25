@@ -52,6 +52,7 @@ function letter(seed: Seed, i: number, box: (typeof BOXES)[number], port: string
     : one.name ? `Content-Disposition: attachment; filename="${one.name}"\r\n` : ''}Content-Transfer-Encoding: base64\r\n\r\n${lines(one.bytes)}\r\n`).join('')}--around--\r\n`, 'latin1');
 }
 
+declare global { interface Window { /** Ends the stream of events in this tab. */ cutStream?: () => void } }
 export type Heard = { line: string; server: string | null; body: Record<string, unknown> | null };
 export class RealSite {
   readonly rig: Rig; readonly heard: Heard[] = [];
@@ -59,6 +60,10 @@ export class RealSite {
   /** Our own names in place of those of the stand-in, and back. */
   private readonly names = new Map<string, string>();
   private readonly boxes = new Map<string, { id: string; box: FakeMailbox }>();
+  /** The server does what fits these, and nobody hears of it. */
+  lost: RegExp | null = null; lostNow = 0;
+  /** And with it the line goes, so that no event tells of it either. */
+  cut = false;
   private person!: Caller; private away = false; private begun = false; private came = 0;
   private constructor(one: Rig, shop: Server, page: Page, day: Date) {
     this.rig = one; this.shop = shop; this.page = page;
@@ -120,20 +125,36 @@ export class RealSite {
   }
 
   // ── What a test asks for ────────────────────────────────────────
-  /** Signed in already, as the stand-in is. */
-  async open(): Promise<void> {
+  /** Signed in already, as the stand-in is, or not. */
+  async open(signedIn = true): Promise<void> {
     const { page } = this, session = { session: this.person.session, until: this.rig.now() + 90 * 86_400_000, who: null, name: '' };
     if (this.begun) { await page.goto(this.rig.config.url); return; }
     this.begun = true;
-    await page.route('**/api/**', (route) => { if (this.away) return route.abort('internetdisconnected'); this.note(route.request()); return route.continue(); });
-    await page.addInitScript((one) => { if (window !== top || sessionStorage.getItem('begun')) return; sessionStorage.setItem('begun', 'yes'); localStorage.setItem('deft-email:session', JSON.stringify(one)); }, session);
+    // For every tab of this browser.
+    await page.context().addInitScript(() => {
+      const real = window.fetch;
+      let stop = new AbortController();
+      window.cutStream = () => { stop.abort(new TypeError('cut')); stop = new AbortController(); };
+      window.fetch = (what, how) => real(what, String(what).includes('/api/events') ? { ...how, signal: AbortSignal.any([stop.signal, ...(how?.signal ? [how.signal] : [])]) } : how);
+    });
+    await page.context().route('**/api/**', async (route) => {
+      if (this.away) return route.abort('internetdisconnected');
+      const line = this.note(route.request());
+      if (!this.lost?.test(line)) return route.continue();
+      if (this.cut) { this.away = true; await Promise.all(this.page.context().pages().map((one) => one.evaluate(() => window.cutStream?.()))); }
+      await route.fetch(); this.lostNow++;
+      return route.abort('connectionreset');
+    });
+    if (signedIn) await page.addInitScript((one) => { if (window !== top || sessionStorage.getItem('begun')) return; sessionStorage.setItem('begun', 'yes'); localStorage.setItem('deft-email:session', JSON.stringify(one)); }, session);
     await page.goto(this.rig.config.url);
   }
-  private note(request: Request): void {
+  async tab(shown: boolean): Promise<Page> { const two = await this.page.context().newPage(); if (!shown) return two; await two.goto(this.rig.config.url); await two.locator('.row[data-row]').first().waitFor(); await two.waitForFunction(() => document.querySelector('link[href*="/search-"]')); await two.waitForTimeout(200); return two; }
+  private note(request: Request): string {
     const url = new URL(request.url());
     let body: unknown = null;
     try { body = request.postDataJSON(); } catch { /* A file. */ }
     this.heard.push(this.theirs({ line: `${request.method()} ${decodeURIComponent(url.pathname)}${url.search}`, server: request.headers()['x-email-server'] ?? null, body }) as Heard);
+    return `${request.method()} ${url.pathname}`;
   }
   /** Says it with the names of the stand-in. */
   theirs<T>(what: T): T {
@@ -143,6 +164,8 @@ export class RealSite {
   }
   ours(name: string): string { return this.names.get(name) ?? name; }
   async drafts(): Promise<{ id: string; thread: string | null; html: string }[]> { return this.theirs((await this.person.ask('drafts')).body.drafts); }
+  /** What has truly gone out, by its operation: whoever counts these knows how often a mail left. */
+  get went() { return [...this.boxes.values()].flatMap(({ box }) => box.went); }
   /** Time passes for the server too. */
   later(ms: number): void { this.rig.clock.ahead += ms; for (const { id } of this.boxes.values()) { this.rig.deps.inside.emit('outgoing', id); this.rig.deps.inside.emit('check', id); } }
 

@@ -44,7 +44,8 @@ export const test = base.extend<{ quiet: string[]; real: boolean; behind: RealSi
   timezoneId: 'Europe/Berlin', locale: 'en-US', contextOptions: { reducedMotion: 'reduce' },
   quiet: [async ({ page, real }, use) => {
     const wrong: string[] = [];
-    page.on('pageerror', (error) => wrong.push(String(error.stack ?? error)));
+    // Of every tab.
+    page.context().on('weberror', (one) => { const error = one.error(); wrong.push(String(error.stack ?? error)); });
     // Of the real server the browser says each refusal by itself. The fake clock of the tests wants to run in the frames of the mails too, and may not. 501: a part of the server that another session builds.
     page.on('console', (one) => { if (one.type() === 'error' && !(real ? /Blocked script execution|Failed to load resource/ : /Blocked script execution|status of 501/).test(one.text())) wrong.push(one.text()); });
     await use(wrong);
@@ -52,6 +53,8 @@ export const test = base.extend<{ quiet: string[]; real: boolean; behind: RealSi
   }, { auto: true }],
 });
 const behind = new WeakMap<Page, RealSite>();
+/** One more tab of the same browser. `shown`: as soon as it is there, without waiting for its list. */
+export const tab = async (page: Page, shown = true): Promise<Page> => { const site = behind.get(page)!, two = await site.tab(shown); behind.set(two, site); return two; };
 /** Leaves a journey that needs something only the stand-in has. */
 export const standInOnly = (page: Page, why: string) => { if (behind.has(page)) only(why); };
 const only = (why: string): never => { test.skip(true, `Only on the stand-in: ${why}.`); throw new Error('not reached'); };

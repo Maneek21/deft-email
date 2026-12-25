@@ -102,7 +102,7 @@ test('offline: files and the pressed send wait, survive a reload, and go once', 
   const pressed = mail.sending(id)!.what as { key: string };
   mail = await reload(mail);
   expect(mail.uploads.of(id).map((one) => [one.name, one.state])).toEqual([['plan.pdf', 'waiting']]);
-  expect(mail.sending(id)?.what).toMatchObject({ is: 'send', draft: id, key: pressed.key });
+  expect(mail.sending(id)?.what).toMatchObject({ is: 'send', key: pressed.key });
   server.turn('offline', false);
   await until(() => mail.outgoing.size > 1 && !mail.sending(id));
   const sent = asked(/\/send$/);

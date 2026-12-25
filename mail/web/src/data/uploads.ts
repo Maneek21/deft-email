@@ -3,25 +3,34 @@
  * Until then a picture in the text is named by its place here (`mail-file:up-…`), afterwards by the file it became.
  */
 import type { Attachment } from '../../../shared/types.ts';
-import { Trouble } from './client.ts';
-import type { Body } from './drafts.ts';
+import { load, Trouble } from './client.ts';
+import { named } from './versions.ts';
 
 export type Upload = {
   id: string; draft: string; name: string; type: string; size: number; inline: boolean; bytes: Blob;
   state: 'waiting' | 'going' | 'failed'; sent: number;
   /** Why it did not go up, in words. */
   problem: string | null;
+  /** The tab it was added in. */
+  by?: string;
 };
 export type UploadHost = {
   /** Sees to it that the server knows the draft, and gives its id there. Null: the draft is gone. */
   draft: (id: string) => Promise<string | null>;
   send: (draft: string, file: { name: string; bytes: Blob }, signal: AbortSignal, sent: (bytes: number) => void) => Promise<Attachment>;
-  body: (draft: string) => Body | undefined; write: (draft: string, change: Partial<Body>) => void;
-  keep: (one: Upload) => void; forget: (ids: string[]) => void; up: () => boolean; changed: () => void; wait: (n: number) => number;
+  /** False when nobody writes this draft any more. */
+  has: (draft: string) => boolean; arrived: (draft: string, up: string, file: Attachment) => void;
+  /** The name a draft has now. */
+  now: (draft: string) => string;
+  /** Says whether this device has it now. */
+  keep: (one: Upload) => Promise<boolean>; forget: (ids: string[]) => void;
+  /** Whether it still waits in the store, and whether the tab it was added in is there to see to it. */
+  still: (one: Upload) => Promise<'here' | 'gone' | 'busy'>;
+  tab: string; up: () => boolean; changed: () => void; wait: (n: number) => number;
 };
 /** The server says the same (`LIMITS.file`). Said here first, nobody waits for a no. */
 export const FILE_MOST = 25 * 1024 * 1024;
-const AT_ONCE = 2, TRIES = 3;
+const AT_ONCE = 2;
 
 export class Uploads {
   readonly all = new Map<string, Upload>();
@@ -29,89 +38,110 @@ export class Uploads {
   readonly names = new Map<string, string>();
   /** Pictures that are in the text, by both of their names, to show them without asking for them again. */
   readonly urls = new Map<string, string>();
-  private readonly host: UploadHost;
-  private readonly going = new Map<string, AbortController>();
-  private readonly tries = new Map<string, number>();
+  /** The draft each picture belongs to. */
+  private readonly of_ = new Map<string, string>();
+  readonly host: UploadHost;
+  readonly going = new Map<string, AbortController>();
+  /** How often the server could not take it, and how often the line was cut. */
+  readonly tries = new Map<string, number>(); readonly cuts = new Map<string, number>();
+  /** One that failed waits before it is tried again. */
+  readonly pauses = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Drafts that were thrown away and can still come back. */
+  private readonly resting = new Set<string>();
+  /** What this device did not keep, and what it did. */
+  readonly loose = new Set<string>(); private readonly safe = new Set<string>();
+  /** Taken out here. An older look at the store does not bring it back. */
+  private readonly over = new Set<string>();
+  private again_: ReturnType<typeof setTimeout> | undefined;
   private waiting: (() => void)[] = [];
-  private timer: ReturnType<typeof setTimeout> | undefined;
   constructor(host: UploadHost) { this.host = host; }
 
-  of(draft: string): Upload[] { return [...this.all.values()].filter((one) => one.draft === draft); }
+  of(draft: string): Upload[] { const id = this.host.now(draft); return [...this.all.values()].filter((one) => one.draft === id && !this.resting.has(id)); }
+  /** What is kept nowhere but in this page. One that is too big never leaves it. */
+  atRisk(): string[] { return [...this.loose].filter((id) => (this.all.get(id)?.size ?? Infinity) <= FILE_MOST); }
+  /** Those that are in the store now, before it is looked at. */
+  kept() { return new Set(this.safe); }
+  /** What the other tabs have done since: a file that is not in the store any more is up, or was taken out. `safe`: what this tab had put there before that look. */
+  look(there: Upload[], safe: ReadonlySet<string>) {
+    const here = new Set(there.map((one) => one.id));
+    this.recall(there.filter((one) => this.host.has(one.draft)));
+    for (const one of [...this.all.values()]) if ((one.by !== this.host.tab || safe.has(one.id)) && !here.has(one.id) && !this.loose.has(one.id) && !this.going.has(one.id)) this.take(one.id);
+    this.changed(); this.run();
+  }
   /** From the local copy. */
-  recall(kept: Upload[]) { for (const one of kept) { this.all.set(one.id, one.state === 'failed' ? one : { ...one, state: 'waiting', sent: 0 }); if (one.inline) this.urls.set(one.id, URL.createObjectURL(one.bytes)); } }
-  private put(one: Upload, keep = true) { this.all.set(one.id, one); if (keep) this.host.keep(one); this.changed(); }
-  private changed() { this.host.changed(); const all = this.waiting; this.waiting = []; all.forEach((go) => go()); }
+  recall(kept: Upload[]) { for (const one of kept) { if (this.all.has(one.id) || this.over.has(one.id) || this.names.has(one.id)) continue; if (one.by === this.host.tab) this.safe.add(one.id); this.all.set(one.id, one.state === 'failed' ? one : { ...one, state: 'waiting', sent: 0 }); if (one.inline) this.show(one.draft, one.id, one.bytes); } }
+  put(one: Upload, keep = true) { this.all.set(one.id, one); if (keep) this.keep(one); this.changed(); }
+  private keep(one: Upload) {
+    void this.host.keep(one).then((kept) => {
+      if (kept) { this.safe.add(one.id); if (this.loose.delete(one.id)) this.host.changed(); if (!this.all.has(one.id)) this.host.forget([one.id]); return; }
+      if (!this.all.has(one.id)) return;
+      if (!this.loose.has(one.id)) { this.loose.add(one.id); this.host.changed(); }
+      clearTimeout(this.again_);
+      this.again_ = setTimeout(() => { for (const id of this.loose) { const x = this.all.get(id); if (x) this.keep(x); else this.loose.delete(id); } }, this.host.wait(4));
+    });
+  }
+  changed() { this.host.changed(); const all = this.waiting; this.waiting = []; all.forEach((go) => go()); }
+  /** A picture of a draft that is shown from here. Its address is given back when the draft is gone. */
+  show(draft: string, id: string, bytes: Blob, name = id): string { const url = URL.createObjectURL(bytes); this.urls.set(id, url); this.urls.set(name, url); this.of_.set(url, this.host.now(draft)); return url; }
 
   /** Gives back a name for each, in order. */
   add(draft: string, files: readonly File[], inline = false): string[] {
     const ids = files.map((file) => {
       const id = `up-${crypto.randomUUID()}`, big = file.size > FILE_MOST;
-      if (inline && !big) this.urls.set(id, URL.createObjectURL(file));
+      if (inline && !big) this.show(draft, id, file);
       // A name can be empty for a picture out of the clipboard.
-      this.put({ id, draft, name: file.name || 'picture.png', type: file.type, size: file.size, inline, bytes: file, state: big ? 'failed' : 'waiting', sent: 0, problem: big ? `${file.name} is ${Math.round(file.size / 1024 / 1024)} MB. One file can have ${FILE_MOST / 1024 / 1024} MB. Put it online and send a link.` : null }, !big);
+      this.put({ id, draft: this.host.now(draft), name: file.name || 'picture.png', type: file.type, size: file.size, inline, bytes: file, state: big ? 'failed' : 'waiting', sent: 0, problem: big ? `${file.name} is ${Math.round(file.size / 1024 / 1024)} MB. One file can have ${FILE_MOST / 1024 / 1024} MB. Put it online and send a link.` : null, by: this.host.tab }, !big);
       return id;
     });
     this.run();
     return ids;
   }
-  cancel(id: string) {
-    this.going.get(id)?.abort();
-    this.going.delete(id); this.all.delete(id); this.tries.delete(id); this.host.forget([id]);
-    this.changed(); this.run();
+  take(id: string) { this.going.get(id)?.abort(); this.going.delete(id); this.all.delete(id); this.tries.delete(id); this.cuts.delete(id); this.loose.delete(id); this.safe.delete(id); clearTimeout(this.pauses.get(id)); this.pauses.delete(id); }
+  cancel(id: string) { this.take(id); this.over.add(id); this.host.forget([id]); this.changed(); this.run(); }
+  again(id: string) { const one = this.all.get(id); if (!one || one.size > FILE_MOST) return; this.tries.delete(id); clearTimeout(this.pauses.get(id)); this.pauses.delete(id); this.put({ ...one, state: 'waiting', sent: 0, problem: null }); this.run(); }
+  /** The draft was sent, or is gone for good. */
+  forget(draft: string) {
+    const ids = [...this.all.values()].filter((one) => one.draft === draft).map((one) => one.id);
+    this.resting.delete(draft);
+    for (const [url, of] of this.of_) if (of === draft) { URL.revokeObjectURL(url); this.of_.delete(url); for (const [name, one] of this.urls) if (one === url) this.urls.delete(name); }
+    if (!ids.length) return;
+    for (const id of ids) this.take(id);
+    this.host.forget(ids); this.changed();
   }
-  again(id: string) { const one = this.all.get(id); if (!one || one.size > FILE_MOST) return; this.tries.delete(id); this.put({ ...one, state: 'waiting', sent: 0, problem: null }); this.run(); }
-  /** The draft was sent or thrown away. */
-  forget(draft: string) { const ids = this.of(draft).map((one) => one.id); if (!ids.length) return; for (const id of ids) { this.going.get(id)?.abort(); this.going.delete(id); this.all.delete(id); } this.host.forget(ids); this.changed(); }
+  /** While a draft is thrown away and can still come back, its files stay and nothing goes up. */
+  rest(draft: string, on: boolean) {
+    if (!on) { if (this.resting.delete(draft)) { this.changed(); this.run(); } return; }
+    this.resting.add(draft);
+    for (const one of [...this.all.values()]) if (one.draft === draft && this.going.has(one.id)) { this.going.get(one.id)!.abort(); this.going.delete(one.id); this.all.set(one.id, { ...one, state: 'waiting', sent: 0 }); }
+    this.changed();
+  }
+  /** The draft has another name. `mine`: only the files of this tab go along. */
+  move(from: string, to: string, mine = false) {
+    for (const one of [...this.all.values()]) if (one.draft === from && (!mine || one.by === this.host.tab)) { const now = { ...one, draft: to }; this.all.set(one.id, now); if (mine && one.size <= FILE_MOST) this.keep(now); }
+    for (const [url, of] of this.of_) if (of === from) this.of_.set(url, to);
+    if (this.resting.delete(from)) this.resting.add(to);
+  }
   /** The same HTML with the names the files have now. */
-  named(html: string): string { return this.names.size && html.includes('mail-file:up-') ? html.replace(/mail-file:(up-[\w-]+)/g, (all, id: string) => (this.names.has(id) ? `mail-file:${this.names.get(id)}` : all)) : html; }
+  named(html: string): string { return this.names.size && html.includes('mail-file:up-') ? named(html, Object.fromEntries(this.names)) : html; }
 
   /** Begins what can begin. Called when something was added, is done, or the line is back. */
   run() {
     if (!this.host.up()) return;
     for (const one of this.all.values()) {
       if (this.going.size >= AT_ONCE) return;
-      if (one.state === 'waiting' && !this.going.has(one.id)) void this.one(one);
+      if (one.state === 'waiting' && !this.going.has(one.id) && !this.pauses.has(one.id) && !this.resting.has(one.draft)) void this.one(one);
     }
   }
-  private async one({ id, draft, name, bytes }: Upload) {
-    const stop = new AbortController(), here = () => this.going.get(id) === stop && this.all.get(id);
+  private async one({ id }: Upload) {
+    const stop = new AbortController();
     this.going.set(id, stop);
     this.put({ ...this.all.get(id)!, state: 'going', sent: 0 }, false);
-    try {
-      const at = await this.host.draft(draft);
-      if (!here()) return;
-      if (at === null) { this.forget(draft); return; }
-      // A file that was moved or changed since it was chosen would look like a line that was cut.
-      try { await bytes.slice(0, 1).arrayBuffer(); } catch { throw new Trouble('unreadable', `${name} can not be read any more.`, 'Take it out and choose it again.', 409); }
-      let shown = 0;
-      const file = await this.host.send(at, { name, bytes }, stop.signal, (sent) => {
-        const now = here();
-        // Not for every packet: a few steps are enough to see that it moves.
-        if (now && (sent - shown > now.size / 40 || sent >= now.size)) { shown = sent; this.put({ ...now, sent: Math.min(sent, now.size) }, false); }
-      });
-      const one = here(), body = this.host.body(draft);
-      if (!one || !body) return;
-      this.names.set(id, file.id);
-      const url = this.urls.get(id);
-      if (url) this.urls.set(file.id, url);
-      this.going.delete(id); this.all.delete(id); this.tries.delete(id);
-      this.host.write(draft, { files: [...(body.files ?? []).filter((x) => x.id !== file.id), { ...file, inline: one.inline || file.inline }], ...(body.html ? { html: this.named(body.html) } : {}) });
-      this.host.forget([id]);
-      this.changed();
-    } catch (error) {
-      const one = here();
-      if (!one) return;
-      if (!(error instanceof Trouble)) throw error;
-      this.going.delete(id);
-      const n = (this.tries.get(id) ?? 0) + 1;
-      if (error.passing && (error.silent || n < TRIES)) {
-        // Without a line it waits. A server that answers but cannot take it now is asked again a few times.
-        if (!error.silent) this.tries.set(id, n);
-        this.put({ ...one, state: 'waiting', sent: 0 });
-        clearTimeout(this.timer);
-        this.timer = setTimeout(() => this.run(), this.host.wait(n));
-      } else { this.tries.delete(id); this.put({ ...one, state: 'failed', sent: 0, problem: [error.text, error.fix].filter(Boolean).join(' ') }); }
-    } finally { if (this.going.get(id) === stop) this.going.delete(id); this.run(); }
+    const how = await load(import('./upload.ts')).catch(() => null);
+    if (how) return how.bringUp(this, id, stop);
+    if (this.going.get(id) !== stop) return;
+    this.going.delete(id);
+    this.pauses.set(id, setTimeout(() => { this.pauses.delete(id); this.run(); }, this.host.wait(3)));
+    this.put({ ...this.all.get(id)!, state: 'waiting' }, false);
   }
   /** Before a draft goes out: waits until all of its files are up. */
   async ready(draft: string): Promise<void> {
@@ -124,5 +154,12 @@ export class Uploads {
       await new Promise<void>((go) => this.waiting.push(go));
     }
   }
-  clear() { clearTimeout(this.timer); this.going.forEach((one) => one.abort()); this.going.clear(); this.all.clear(); this.tries.clear(); this.names.clear(); new Set(this.urls.values()).forEach((url) => URL.revokeObjectURL(url)); this.urls.clear(); const all = this.waiting; this.waiting = []; all.forEach((go) => go()); }
+  /** The server is another one now: what was on its way to the old one begins again. */
+  restart() { this.going.forEach((one) => one.abort()); this.going.clear(); for (const one of [...this.all.values()]) if (one.state === 'going') this.all.set(one.id, { ...one, state: 'waiting', sent: 0 }); this.changed(); }
+  clear() {
+    clearTimeout(this.again_); this.pauses.forEach((one) => clearTimeout(one)); this.going.forEach((one) => one.abort());
+    this.of_.forEach((_, url) => URL.revokeObjectURL(url));
+    for (const one of [this.pauses, this.going, this.all, this.tries, this.cuts, this.names, this.urls, this.of_, this.resting, this.loose, this.safe, this.over]) one.clear();
+    const all = this.waiting; this.waiting = []; all.forEach((go) => go());
+  }
 }

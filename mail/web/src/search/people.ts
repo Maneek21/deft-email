@@ -8,6 +8,7 @@ import { isAddress } from '../write/address.ts';
 type Known = Address & { team: boolean; count: number };
 let known: { rev: number; all: Map<string, Known> } | null = null, whose = '';
 const heard = new Map<string, Known[]>();
+mail.onForget(() => { known = null; heard.clear(); });
 /** What one person knows is not for the next one who signs in here. */
 function forWhom(): string { const now = mail.me?.person.id ?? ''; if (now !== whose) { whose = now; known = null; heard.clear(); } return now; }
 /** Everyone this device has mail from, and the colleagues. Enough to offer someone before the server has answered, and without a line. */

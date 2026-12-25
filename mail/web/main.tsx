@@ -19,7 +19,7 @@ mail.onGone = leaveMailbox;
 addEventListener('online', () => mail.network(true));
 addEventListener('offline', () => mail.network(false));
 addEventListener('storage', (event) => { if (event.key === SESSION || event.key === null) mail.outElsewhere(); });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { mail.checkAge(); if (!mail.line.up) mail.network(true); } });
+document.addEventListener('visibilitychange', () => mail.seen(document.visibilityState === 'visible'));
 setInterval(() => mail.checkAge(), 3_600_000);
 
 /** `/t/<id>` and `#/t/<id>` open one thread: a link from a task, or from Deft. */

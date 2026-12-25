@@ -16,13 +16,14 @@ export type Found = {
 const PAUSE = 140, AGAIN = [1200, 1800, 2500, 4000, 5000, 5000, 8000, 8000, 10_000, 10_000, 15_000, 15_000];
 let last: { who: string; found: Found } | null = null;
 const whose = () => mail.me?.person.id ?? '';
+mail.onForget(() => { last = null; });
 /** One row for each thread, with the first place where the words were found. */
 const once = (hits: Hit[]) => { const seen = new Set<string>(); return hits.filter((one) => !seen.has(one.thread.id) && seen.add(one.thread.id)); };
 
 export function useSearch(typed: string, box: string | null): { found: Found | null; busy: boolean; next: () => void; again: () => void } {
   const text = typed.trim(), up = useMail((m) => m.line.up), over = useMail((m) => m.searched), hurry = useRef<(() => void) | null>(null), same = (one: Found | undefined) => one?.text === text && one.box === box && !one.here;
   const [found, setFound] = useState<Found | null>(() => (last?.who === whose() && same(last.found) ? last.found : null)), [busy, setBusy] = useState(false), [turn, setTurn] = useState(0), reading = useRef(false);
-  const tell = (one: Found) => { last = { who: whose(), found: one }; mail.book.tell(one.hits.map((hit) => hit.thread)); mail.changed(); setFound(one); };
+  const tell = (one: Found) => { last = { who: whose(), found: one }; mail.book.show(one.hits.map((hit) => hit.thread)); mail.changed(); setFound(one); };
   useEffect(() => {
     if (!text) { setFound(null); setBusy(false); return; }
     if (!up) {

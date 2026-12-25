@@ -95,8 +95,12 @@ function LeaveList({ overlay }: { overlay: Extract<Overlay, { kind: 'leave-list'
     <div className="card-foot"><button type="button" className="btn ghost" onClick={close}>Cancel</button>{way === 'page' ? <a className="btn primary" href={/^https?:\/\//i.test(to) ? to : undefined} target="_blank" rel="noopener noreferrer" onClick={() => setTimeout(close, 0)}>Open the page</a> : <button type="button" className="btn primary" onClick={() => void leaveList(overlay.message, overlay.thread, to)}>Unsubscribe</button>}</div></div></Dialog>;
 }
 function SignOut() {
-  const drafts = useMail((m) => m.drafts.unsent()), presses = useMail((m) => m.waiting.length), unsent = drafts + presses, [busy, setBusy] = useState(false);
+  // Counted in every tab and in what they keep together, again and again while this is open.
+  const rev = useMail((m) => m.rev), [all, setAll] = useState<{ drafts: number; presses: number } | null>(null), [busy, setBusy] = useState(false);
+  useEffect(() => { let on = true; const look = () => void mail.unsentAll().then((now) => { if (on) setAll(now); }, () => { if (on) setAll({ drafts: mail.drafts.unsent(), presses: mail.waiting.length }); }); look(); const clock = setInterval(look, 1000); return () => { on = false; clearInterval(clock); }; }, [rev]);
+  const drafts = all?.drafts ?? 0, presses = all?.presses ?? 0, unsent = drafts + presses;
   const what = [drafts && many(drafts, 'draft that is not saved', 'drafts that are not saved'), presses && many(presses, 'change that has not gone out', 'changes that have not gone out')].filter(Boolean).join(' and ');
+  if (!all) return null;
   return <Dialog title="Sign out of Email?" onClose={close} width={440} first={unsent ? '.btn.ghost' : '.btn.primary'}><div className="card-form">
     {unsent > 0 && <div className="notice unsent" data-tone="blocked" role="alert"><p><strong>There {unsent === 1 ? 'is' : 'are'} {what}.</strong> {mail.line.up ? `Wait a moment, or ${unsent === 1 ? 'it is' : 'they are'} lost.` : `Email cannot be reached. If you sign out now, ${unsent === 1 ? 'it is' : 'they are'} lost.`}</p></div>}
     <p>Everything of your mail is deleted from this device. Your mail itself stays with your provider.</p>

@@ -1,0 +1,229 @@
+/**
+ * What was pressed goes out from here: one after the other, once, whatever tab it was pressed in, and only as far as it is known that it may. It belongs to `Mail` and works on its fields;
+ * it is a file of its own because the first picture does not need it.
+ */
+import type { Out } from './routes.ts';
+import type { DeftLink, Note, Outgoing } from '../../../shared/types.ts';
+import { Trouble, type Ask } from './client.ts';
+import type { Mail } from './mail.ts';
+import { named, same } from './versions.ts';
+import { ELSEWHERE, laneOf, makes, many, OPEN, pressOf, sends, type Lane, type Pressed, type Saw, type SendRequest, type Waiting } from './waiting.ts';
+
+/** Pressed this long ago, the world may have moved on, whether the line was gone or only seemed to be there. */
+const OLD_PRESS = 60_000;
+/** For so long an answer proves the line. */
+const PROVED = 5000;
+/** What it is about. Two things about the same go in their order; everything else does not wait for one that has to. */
+const about = ({ what }: Waiting): string[] => (what.is === 'act' ? [what.id, ...what.threads.map((one) => one.id)] : what.is === 'undo' ? [what.id, ...Object.keys(what.back)] : what.is === 'send' ? [what.draft] : 'id' in what.ask.at ? [what.ask.at.id] : []);
+/** The first one that may go now. */
+function nextOf(m: Mail, all: Waiting[]): Waiting | undefined {
+  const now = Date.now(), held = new Set<string>();
+  return all.find((one) => { const names = about(one), free = (m.aside.get(one.n) ?? 0) <= now && !names.some((name) => held.has(name)); if (!free) names.forEach((name) => held.add(name)); return free; });
+}
+export async function runLane(m: Mail, lane: Lane): Promise<void> {
+  const mine = () => m.waiting.filter((one) => laneOf(one) === lane), again = (ms: number) => { clearTimeout(m.retry[lane]); m.retry[lane] = setTimeout(() => void runLane(m, lane), ms); };
+  if (m.running.has(lane) || !mine().length) return;
+  m.running.add(lane);
+  clearTimeout(m.retry[lane]);
+  const { life } = m, soon = m.world.hurry ? 5 : 1500;
+  try {
+    // Without a line nothing is taken, so that it can be stopped in every page. When it is back, this runs again.
+    while (life === m.life && m.phase === 'in' && m.session && !m.restoring && m.line.up) {
+      const all = mine(), next = nextOf(m, all);
+      if (!next) { if (all.length) again(Math.max(5, Math.min(...all.flatMap((one) => m.aside.get(one.n) ?? [])) - Date.now())); return; }
+      // The store may have given it another number.
+      await m.keeping.get(next.n);
+      if (life !== m.life) return;
+      const one = m.waiting.find((x) => pressOf(x.what) === pressOf(next.what));
+      if (!one) continue;
+      // In one step with a look at it: it may have been stopped or done in another page.
+      const is = await claim(m, one.n);
+      // Signed out meanwhile: what waited belongs to that session and not to the next one.
+      if (life !== m.life) return;
+      if (is === 'busy') { m.aside.set(one.n, Date.now() + soon); continue; }
+      try {
+        if (is === 'gone') {
+          // Another page has seen to it. What became of a mail is asked, and until then it is not known here.
+          const out = one.what.is === 'send' ? await became(m, one.what) : null;
+          if (life !== m.life) return;
+          m.waiting = m.waiting.filter((x) => x.n !== one.n); m.lay(); m.changed();
+          if (out) answered(m, one, out); else m.tell_(one.n, ELSEWHERE);
+          continue;
+        }
+        const answer = await doIt(m, one);
+        if (life !== m.life) return;
+        m.tries[lane] = 0;
+        m.finish_(one);
+        answered(m, one, answer);
+      } catch (error) {
+        if (life !== m.life) return;
+        // Stopped by the person while it got ready, here or in another page.
+        const now = m.waiting.find((x) => x.n === one.n);
+        if (!now) { m.tries[lane] = 0; continue; }
+        if (!(error instanceof Trouble)) throw error;
+        if (error.code === 'server-restored') return;
+        if (error.code === 'busy') { m.aside.set(one.n, Date.now() + soon); continue; }
+        // Deft was certainly not asked when the server says that it is away. Any other silence leaves it open what was done.
+        const tried = now.tried || (error.passing && error.code !== 'deft-away'), left = sends(one) && now.left;
+        if (tried || is === 'gone') { m.waiting = m.waiting.map((x) => (x.n === one.n ? { ...x, tried: true, ...(is === 'gone' ? { left: true } : {}) } : x)); m.changed(); }
+        if (error.passing && error.silent) { void m.copy?.release(one.n, m.name, tried); if (m.line.up) again(m.wait(m.tries[lane]++)); return; }
+        // A server that answers but cannot do it is asked a few times, so that it does not hold up the rest for ever.
+        // A mail that has left is asked about for as long as it takes, with growing pauses, and the rest goes on meanwhile.
+        if (error.passing && (left || is === 'gone' || m.tries[lane] < 5)) {
+          void m.copy?.release(one.n, m.name, tried);
+          const n = m.fails.get(one.n) ?? 0;
+          m.fails.set(one.n, n + 1);
+          if ((left || is === 'gone') && n >= 2) { m.tries[lane] = 0; m.aside.set(one.n, Date.now() + m.wait(n)); continue; }
+          again(m.wait(m.tries[lane]++));
+          return;
+        }
+        m.tries[lane] = 0;
+        // Only Deft itself can say no to something that may have been made before.
+        if (makes(one) && (error.code === 'not-known' || (tried && error.code !== 'deft-said-no' && !error.code.startsWith('needs-')))) { lose(m, one, error.code === 'not-known' ? error : { text: 'Email gave no clear answer, so nobody knows whether this was saved in Deft.', fix: 'Look in Deft, or try the same once more.' }); m.changed(); continue; }
+        m.finish_(one);
+        refused(m, one, error, tried);
+      }
+    }
+  } finally { if (life === m.life) m.running.delete(lane); }
+}
+/** Takes a waiting thing for this page. A browser that keeps nothing has no other page. */
+async function claim(m: Mail, n: number, leaves = false, request?: SendRequest): Promise<'mine' | 'gone' | 'busy'> {
+  const kept = await (m.keeping.get(n) ?? true), is = kept ? await m.copy?.claim(n, m.name, m.world.now(), leaves, request, await m.open_()) ?? null : null;
+  if (is === 'gone' || is === 'busy') return is;
+  // What another page has asked for before counts, and not what this one would ask for.
+  const asked = is?.what.is === 'send' ? is.what.request : request;
+  if (is?.tried || leaves || asked) { m.waiting = m.waiting.map((one) => (one.n === n ? { ...one, ...(is?.tried ? { tried: true } : {}), ...(leaves || is?.left ? { left: true } : {}), ...(asked && one.what.is === 'send' ? { what: { ...one.what, request: asked } } : {}) } : one)); m.changed(); }
+  return 'mine';
+}
+async function doIt(m: Mail, { n, what, server, offline, at }: Waiting): Promise<unknown> {
+  m.asked_.set(n, { beat: m.beat, drafts: m.drafts.asking(), rows: m.book.asking() });
+  switch (what.is) {
+    case 'act': return m.call('act', { in: { id: what.id, threads: what.threads.map(({ id, seen }) => ({ id, seen })), ...what.do }, server });
+    case 'undo': return m.call('undo', { at: { id: what.id }, server });
+    case 'ask': {
+      // What goes out as mail must prove the line first, so that it can be stopped for as long as nothing left.
+      if (sends({ what })) { if (!m.waiting.find((one) => one.n === n)?.left) await prove(m); await leaves(m, n); }
+      return m.call(what.ask.name, { at: what.ask.at, in: what.ask.in, server } as Ask<typeof what.ask.name>);
+    }
+    case 'send': {
+      const old = m.waiting.find((one) => one.n === n)?.what, asked = (old?.is === 'send' ? old.request : undefined) ?? await ready(m, n, what, offline, at);
+      if (!('in' in asked)) return asked;
+      // The same request, word for word. Only when it was pressed is added once that is long ago, so that nobody is surprised by a mail of the day before.
+      const ask = asked.in.pressedAt === undefined && m.world.now() - at > OLD_PRESS ? { ...asked.in, pressedAt: at } : asked.in;
+      try { return await m.call('send', { at: { id: asked.draft }, server, in: ask }); }
+      catch (error) {
+        // This press made no mail, and the draft is not there. It can have gone out by another one.
+        const out = error instanceof Trouble && error.status === 404 ? await became(m, what) : null;
+        if (out) return out;
+        // A mailbox that was taken away takes the news of its mail along. What was asked before may have gone.
+        const box = what.saw?.body.mailbox, tried = m.waiting.find((one) => one.n === n)?.tried;
+        if (tried && box && error instanceof Trouble && error.status === 404 && !(await m.askMe()).mailboxes.some((one) => one.id === box)) throw new Trouble('nobody-knows', 'Nobody can say here whether your mail was sent. The mailbox was taken away meanwhile.', 'Look in its Sent folder, or ask the person.', 404);
+        throw error instanceof Trouble && error.status === 404 ? new Trouble('gone', 'Not sent. The draft was deleted.', null, 404) : error;
+      }
+    }
+  }
+}
+/** Gets a draft ready to leave, and writes down exactly what is asked of the server. Nothing goes when it is another mail by now than the one that was seen. */
+async function ready(m: Mail, n: number, what: Extract<Pressed, { is: 'send' }>, offline: boolean, at: number): Promise<SendRequest | Outgoing> {
+  await m.uploads.ready(what.draft);
+  m.drafts.tidy(what.draft);
+  await m.catchUp();
+  const saved = await m.drafts.save(what.draft);
+  await prove(m);
+  const one = m.drafts.all.get(what.draft);
+  if (saved === 'gone' || !one?.draft || m.drafts.isGone(one.draft.id)) { const out = await became(m, what); if (out) return out; throw new Trouble('gone', 'Not sent. The draft was deleted.', null, 404); }
+  // Whoever saved it, and whenever: as long as there is another version, the person chooses.
+  if (saved === 'two' || m.drafts.twins(one.id).length) throw new Trouble('two-drafts', 'Not sent. This draft was also changed somewhere else.', 'Both are kept in Drafts. Choose one, then send it.', 409);
+  const other = what.saw ? differs(what.saw, m.sees(one), { ...one.names, ...Object.fromEntries(m.uploads.names) }) : null;
+  if (other) throw new Trouble('changed', other === 'signature' ? 'Not sent. The signature of this mailbox was changed after you pressed Send.' : other === 'words' ? 'Not sent. This draft was changed after you pressed Send.' : `Not sent. ${other.file} is not in it any more.`, typeof other === 'object' ? 'Add it again, then send it.' : 'Look at it, then send it.', 409);
+  if (one.unsaved) throw new Trouble('busy', '', null, 409);
+  const request: SendRequest = { draft: one.draft.id, in: { revision: one.draft.revision, key: what.key, ...(what.goAt ? { at: what.goAt } : {}), ...(offline || m.world.now() - at > OLD_PRESS ? { pressedAt: at } : {}), ...(what.seen !== null ? { seen: what.seen } : {}), ...(what.sure ? { sureItDidNotGo: true } : {}), ...(what.people ? { people: what.people } : {}), zone: Intl.DateTimeFormat().resolvedOptions().timeZone } };
+  await leaves(m, n, request);
+  const now = m.waiting.find((x) => x.n === n)?.what;
+  return (now?.is === 'send' ? now.request : undefined) ?? request;
+}
+/** Until here everything can be stopped. So the line is asked first whether it is there, unless it has just said so. */
+async function prove(m: Mail) {
+  if (m.line.up && !m.stale && m.world.now() - m.heardAt < PROVED) return;
+  const { life } = m, me = await m.askMe();
+  if (life === m.life && m.me?.server === me.server) m.take(me);
+}
+/** What became of the mail of a draft, whichever press it went with. */
+async function became(m: Mail, { draft, request }: Extract<Pressed, { is: 'send' }>): Promise<Outgoing | null> {
+  const ids = new Set([request?.draft, m.drafts.all.get(draft)?.draft?.id, ...m.drafts.all.every(draft)]);
+  return (await m.call('outgoing')).outgoing.find((one) => ids.has(one.draft) && !one.closed && one.state !== 'refused') ?? null;
+}
+/** Written down before it leaves: also after a reload nobody may believe that it can still be stopped here. */
+async function leaves(m: Mail, n: number, request?: SendRequest) {
+  const { life } = m, is = m.waiting.some((one) => one.n === n) ? await claim(m, n, true, request) : 'gone';
+  if (is === 'mine') return;
+  // Its files took their time, and another page has stopped it or is at it meanwhile.
+  if (is === 'gone' && life === m.life) m.waiting = m.waiting.filter((one) => one.n !== n);
+  throw new Trouble(is === 'busy' ? 'busy' : 'stopped', '', null, 409);
+}
+function answered(m: Mail, { n, what }: Waiting, answer: unknown) {
+  const asked = m.asked_.get(n) ?? { beat: m.beat, drafts: m.drafts.asking(), rows: m.book.asking() };
+  m.asked_.delete(n);
+  if (what.is === 'act' || what.is === 'undo') {
+    const done = answer as Out<'act'>, rows = m.book.still(m.stay(done.rows), asked.rows), not = done.threads.filter((one) => !one.ok);
+    if (m.book.tell(rows)) m.countAgain();
+    void m.copy?.save({ rows }, m.world.now());
+    if (not.length) m.onSay({ text: `${not.length === done.threads.length && not.length === 1 ? 'That did not work.' : `${many(not.length, 'thread')} did not change.`} ${not[0]!.text ?? ''}`.trim() });
+    if (what.is === 'undo') m.befores.delete(what.id);
+  } else if (what.is === 'send') {
+    const out = answer as Outgoing, now = m.took(out, asked.beat);
+    // Taken back or refused by the time the answer is here: the draft is there again, and stays.
+    if (!((!now || now.state === 'refused') && m.drafts.isBack(out.draft, asked.drafts))) m.drafts.forget(what.draft);
+    answer = now ?? ELSEWHERE;
+  } else {
+    const { name } = what.ask;
+    if (name === 'addNote') m.cameIn({ note: answer as Note });
+    if (name === 'answerInvite') answer = m.took(answer as Outgoing, asked.beat) ?? ELSEWHERE;
+    if (name === 'settle' && 'outgoing' in (answer as object)) { const { outgoing } = answer as { outgoing: Outgoing }; answer = { outgoing: m.took(outgoing, asked.beat) ?? { ...outgoing, closed: true } }; }
+    if (makes({ what }) && what.thread) { const { earlier: _, ...link } = answer as DeftLink; if (!m.links.has(what.thread)) m.links.set(what.thread, []); m.cameIn({ link }); }
+  }
+  m.changed();
+  m.tell_(n, answer);
+}
+/** The server said no: what was shown goes back, and the person hears why. */
+function refused(m: Mail, { n, what }: Waiting, trouble: Trouble, tried = false) {
+  m.asked_.delete(n);
+  // It may have been done all the same. Then its undo still goes to the server.
+  if (what.is === 'act' && !(tried && trouble.passing)) { m.waiting.filter((one) => one.what.is === 'undo' && one.what.id === what.id).forEach((one) => m.finish_(one)); m.befores.delete(what.id); }
+  if (what.is === 'send' && trouble.people !== null) m.counted.set(what.draft, trouble.people);
+  if (what.is === 'send') m.drafts.known(what.draft);
+  m.lay(); m.changed();
+  // The action was never done there, so there is nothing to take back.
+  if (what.is === 'undo' && trouble.status === 404) { m.tell_(n, null); return; }
+  const ask = makes({ what }), need = trouble.code === 'needs-files' ? 'files' : trouble.code === 'needs-events' ? 'events' : null;
+  m.onSay({ text: trouble.text, fix: trouble.fix, ...(need && ask && what.is === 'ask' && what.thread ? { needs: { for: need, ask, thread: what.thread } } : {}), ...(what.is === 'act' ? { not: [what.id] } : {}) });
+  m.tell_(n, null);
+}
+
+/** Nobody can say whether it was made. It is kept with these words, and goes out no more by itself. */
+export function lose(m: Mail, one: Waiting, { text, fix }: { text: string; fix: string | null }) {
+  const { taken: _, ...rest } = one, open: Waiting = { ...rest, open: { text, fix } }, { key } = makes(one)!.in;
+  m.waiting = m.waiting.filter((x) => x.n !== one.n);
+  // The stream has told of it before: then it is there.
+  const there = [...m.came.map((x) => x.link), ...m.beside_(one.what.is === 'ask' ? one.what.thread ?? '' : '')].find((link) => link?.key === key);
+  if (there) { void m.copy?.dropWaiting(one.n); m.tell_(one.n, there); return; }
+  // Two pages can come to this for the same press.
+  m.unsure = [...m.unsure.filter((x) => makes(x)!.in.key !== key), open];
+  m.keepWaiting(open);
+  m.tell_(one.n, OPEN);
+}
+
+// ── What was seen when Send was pressed ─────────────────────────
+type Seen = Pick<Saw, 'body' | 'files' | 'signature'>;
+/**
+ * Why the draft is not the one that was seen any more, or null when it is. What the page does by itself after the press is no difference: the ids that files get when they are up,
+ * a picture that is not in the text any more and is taken out, the revision each file makes.
+ */
+export function differs(saw: Seen, now: Seen, names: Record<string, string>): 'words' | 'signature' | { file: string } | null {
+  const plain = ({ body, files }: Seen) => { const html = named(body.html ?? '', names), all = files.map((one) => ({ ...one, id: names[one.id] ?? one.id })).filter((one) => !one.inline || html.includes(`mail-file:${one.id}`)); return { body: { ...body, html }, files: new Map(all.map((one) => [one.id, one.name])) }; };
+  const then = plain(saw), is = plain(now), lost = [...then.files].find(([id]) => !is.files.has(id));
+  if (lost) return { file: lost[1] };
+  // What the page left open was filled in by the server.
+  if (!same({ ...is.body, ...then.body }, is.body, false) || then.files.size !== is.files.size) return 'words';
+  return (then.body.signature ?? true) && (saw.signature ?? '') !== (now.signature ?? '') ? 'signature' : null;
+}

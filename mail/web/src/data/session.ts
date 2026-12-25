@@ -5,40 +5,64 @@ export type Session = { session: string; until: number; /** How long it lasts fr
 /** After an ended session: whose copy is locked here, and how much of it was never sent. */
 export type Locked = { who: Who; name: string; unsent: number };
 /** A sign-in that is on its way. `browser` is the secret that only this browser knows. */
-export type Asked = { browser: string; state: string | null; at: number; /** Not a sign-in, but one more permission for somebody who is signed in. */ alsoFor?: 'files' | 'events' };
+export type Asked = { browser: string; state: string | null; at: number; /** Not a sign-in, but one more permission for somebody who is signed in. */ alsoFor?: 'files' | 'events'; /** And who that is. */ who?: Who | null };
 
-const read = <T>(storage: Storage, key: string): T | null => { try { return JSON.parse(storage.getItem(key) ?? 'null') as T | null; } catch { return null; } };
+const DAY = 86_400_000;
+/** How long the server keeps a session from its last use. Said here for a device whose clock tells something else than the server's. */
+const LASTS = 30 * DAY;
+
+/** A browser can refuse to give a place to keep something. Then there is none, and the page works all the same. */
+export const placeOf = <T>(give: () => T): T | null => { try { return give() ?? null; } catch { return null; } };
 export const SESSION = 'deft-email:session', LOCKED = 'deft-email:locked', ASKED = 'deft-email:asked', LEAVING = 'deft-email:leaving', PLACES = 'deft-email:places';
 
 export class Keeper {
-  private readonly storage: Storage;
-  constructor(storage: Storage) { this.storage = storage; }
-  private write(key: string, value: unknown) { try { if (value === null) this.storage.removeItem(key); else this.storage.setItem(key, JSON.stringify(value)); } catch { /* A browser that keeps nothing: signed in until the page is closed. */ } }
-  session(now: number): Session | null { const one = read<Session>(this.storage, SESSION); return one && one.until > now ? one : null; }
+  private readonly storage: Storage | null; private readonly second: Storage | null;
+  /** What no place took. It counts until the page is closed. */
+  private readonly here = new Map<string, unknown>();
+  /** `second`: for this tab alone, when the first one does not take something because it is full. It outlives the way to Deft and back. */
+  constructor(storage: Storage | null, second: Storage | null = null) { this.storage = storage; this.second = second; }
+  private read<T>(key: string): T | null {
+    if (this.here.has(key)) return this.here.get(key) as T | null;
+    for (const place of [this.second, this.storage]) try { const text = place?.getItem(key); if (text) return JSON.parse(text) as T | null; } catch { /* the next one */ }
+    return null;
+  }
+  private write(key: string, value: unknown) {
+    const text = JSON.stringify(value), put = (place: Storage | null, keep: boolean) => { try { if (!place) return !keep; if (keep) place.setItem(key, text); else place.removeItem(key); return true; } catch { return false; } };
+    this.here.delete(key);
+    // What stands there from before is not true any more, also where nothing new goes in.
+    if (value === null || !put(this.storage, true)) { if (!put(this.storage, false)) this.here.set(key, value); }
+    else { put(this.second, false); return; }
+    if (value === null) put(this.second, false); else if (!put(this.second, true)) this.here.set(key, value);
+  }
+  session(now: number): Session | null { const one = this.read<Session>(SESSION); return one && one.until > now ? one : null; }
   /** `state`: the sign-in it came from. Those that other pages are on their way with stay. */
   keep(session: Session, state: string | null = null) { this.write(SESSION, session); this.write(LOCKED, null); this.answered(state); this.write(LEAVING, null); }
+  /** A new one from the server, by the clock of this device. That one can be wrong by weeks, and then what the server says would be over already, or last for years. */
+  begin(session: string, until: number, now: number, who: Who | null, name: string, state: string | null) { const says = until - now, days = says > DAY && says < 400 * DAY ? says : LASTS; this.keep({ session, until: now + days, days, who, name }, state); }
+  /** Whether this is the one that is kept here now. Another page can have begun one for somebody else. */
+  has(session: string | undefined): boolean { return session !== undefined && this.read<Session>(SESSION)?.session === session; }
   /** The server took it just now, so it lasts its whole time again. */
-  longer(now: number) { const one = this.session(now); if (one?.days) this.write(SESSION, { ...one, until: now + one.days }); }
+  longer(now: number, session: string) { const one = this.session(now); if (one?.days && one.session === session) this.write(SESSION, { ...one, until: now + one.days }); }
   forget() { this.write(SESSION, null); }
   /** The person signs out by hand, in one of the pages of this browser. */
   leaving() { this.write(LEAVING, true); }
-  isLeaving() { return read<boolean>(this.storage, LEAVING) === true; }
-  locked() { return read<Locked>(this.storage, LOCKED); }
+  isLeaving() { return this.read<boolean>(LEAVING) === true; }
+  locked() { return this.read<Locked>(LOCKED); }
   lock(one: Locked | null) { this.write(LOCKED, one); }
   /** The sign-ins that are on their way. Two pages can each be on theirs. */
-  private asking(now: number): Asked[] { const all = read<Asked[] | Asked>(this.storage, ASKED); return (Array.isArray(all) ? all : all ? [all] : []).filter((one) => now - one.at < 3_600_000); }
+  private asking(now: number): Asked[] { const all = this.read<Asked[] | Asked>(ASKED); return (Array.isArray(all) ? all : all ? [all] : []).filter((one) => now - one.at < 3_600_000); }
   /** The one that this state belongs to. */
   asked(now: number, state: string): Asked | null { return this.asking(now).find((one) => one.state === null || one.state === state) ?? null; }
-  ask(state: string | null, browser: string, now: number, alsoFor?: Asked['alsoFor']) { this.write(ASKED, [...this.asking(now).slice(-9), { browser, state, at: now, ...(alsoFor ? { alsoFor } : {}) } satisfies Asked]); }
+  ask(state: string | null, browser: string, now: number, alsoFor?: Asked['alsoFor'], who: Who | null = null) { this.write(ASKED, [...this.asking(now).slice(-9), { browser, state, at: now, ...(alsoFor ? { alsoFor, who } : {}) } satisfies Asked]); }
   /** It works once. */
-  answered(state: string | null) { const all = read<Asked[] | Asked>(this.storage, ASKED), left = (Array.isArray(all) ? all : []).filter((one) => one.state !== null && one.state !== state); this.write(ASKED, left.length ? left : null); }
+  answered(state: string | null) { const all = this.read<Asked[] | Asked>(ASKED), left = (Array.isArray(all) ? all : []).filter((one) => one.state !== null && one.state !== state); this.write(ASKED, left.length ? left : null); }
   /** Where somebody was when they went to Deft, by the state they went with. */
-  private places(now: number): Record<string, { at: number; place: unknown }> { return Object.fromEntries(Object.entries(read<Record<string, { at: number; place: unknown }>>(this.storage, PLACES) ?? {}).filter(([, one]) => now - one.at < 3_600_000)); }
+  private places(now: number): Record<string, { at: number; place: unknown }> { return Object.fromEntries(Object.entries(this.read<Record<string, { at: number; place: unknown }>>(PLACES) ?? {}).filter(([, one]) => now - one.at < 3_600_000)); }
   leaveAt(state: string, now: number, place: unknown) { this.write(PLACES, { ...this.places(now), [state]: { at: now, place } }); }
   /** Given back once. */
   backAt<T>(state: string, now: number): T | null { const { [state]: mine, ...others } = this.places(now); this.write(PLACES, Object.keys(others).length ? others : null); return (mine?.place as T | undefined) ?? null; }
   /** The person signs out: no page of theirs that is on its way to Deft for a permission brings anything back. */
-  forgetPlaces() { this.write(PLACES, null); const all = read<Asked[] | Asked>(this.storage, ASKED), left = (Array.isArray(all) ? all : []).filter((one) => !one.alsoFor); this.write(ASKED, left.length ? left : null); }
+  forgetPlaces() { this.write(PLACES, null); const all = this.read<Asked[] | Asked>(ASKED), left = (Array.isArray(all) ? all : []).filter((one) => !one.alsoFor); this.write(ASKED, left.length ? left : null); }
 }
 /** 256 random bits, made here and never shown to Deft. */
 export const secret = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
