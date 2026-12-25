@@ -269,6 +269,29 @@ describe('what a person did', () => {
     it.box.removeElsewhere(gone);
     await until(() => wishes() === 0 && !it.file().refs().length, 'it was never given up');
   });
+  test('waits for a mail that the provider can not give for a while after the mailbox was filled again', async () => {
+    const it = await begin('labels');
+    it.box.deliver({ subject: 'Sick', messageId: 'sick@x.example' });
+    it.box.deliver({ subject: 'Other' });
+    await one.live(it.id);
+    const { id, ref, thread } = it.mail('sick@x.example')!, noted = () => it.file().db.prepare('SELECT count(*) FROM core_later').pluck().get(), check = () => { one.deps.inside.emit('check', it.id); };
+    let sick = true, looks = 0;
+    bend(it, (real) => ({
+      page: async (...all) => { const page = await real.page(...all); return sick ? { ...page, messages: page.messages.filter((mail) => mail.ref !== ref), later: [ref] } : page; },
+      get: async (refs, signal, later) => { if (sick && refs.includes(ref)) later?.add(ref); return real.get(refs.filter((other) => !sick || other !== ref), signal, later); },
+      changes: async (...all) => { looks++; return real.changes(...all); },
+    }));
+    one.store.db.prepare("INSERT INTO wishes (mailbox, message, change, at, next_at) VALUES (?, ?, '{\"starred\":true}', 1, 1)").run(it.id, id);
+    it.file().refresh([thread]);
+    filling(it);
+    await until(() => noted() === 1 && it.file().state<{ over: boolean }>('fill')?.over, 'it was not filled');
+    for (const began = looks; looks < began + 4;) { check(); await new Promise((done) => setTimeout(done, 30)); }
+    expect([wishes(), it.at('sick@x.example').starred]).toEqual([1, false]);
+    sick = false;
+    it.file().db.prepare('UPDATE core_later SET next_at = 0').run();
+    check();
+    await until(() => wishes() === 0 && it.at('sick@x.example').starred && it.mail('sick@x.example')?.starred, 'it was never told');
+  });
   test('and was refused is found in the answer of its press, also when the thread is another one by now', async () => {
     const it = await begin('folders');
     it.box.deliver({ subject: 'What Bob says', from: { name: 'Bob', email: 'bob@northwind.example' }, messageId: 'c@x.example', answers: ['b@x.example'], at: Date.now() - HOUR });
@@ -320,6 +343,23 @@ describe('a mail that sleeps', () => {
     await until(() => at()?.place === place, 'it still sleeps, or it is somewhere else');
     await new Promise((done) => setTimeout(done, 100));
     expect([it.at('sleeps@x.example').place, at()!.place, wishes(), one.store.db.prepare('SELECT count(*) FROM snoozes').pluck().get()]).toEqual([place, place, 0, 0]);
+  });
+  test.each(['at once', 'only when it is asked for once more'])('and is thrown away in another program does not come back. The provider says how it stands %s', async (when) => {
+    const it = await begin('labels'), at = () => it.mail('sleeps@x.example')!, sleeps = () => one.store.db.prepare('SELECT count(*) FROM snoozes WHERE back_at IS NULL').pluck().get();
+    it.box.deliver({ subject: 'Sleeps', messageId: 'sleeps@x.example' });
+    await one.live(it.id);
+    await it.act('Sleeps', { do: 'snooze', until: one.now() + 50 * HOUR });
+    await until(() => wishes() === 0 && at().remotePlace !== 'inbox', 'the provider was not told');
+    const { ref } = at(), provider = one.deps.providers.of(it.id), changes = provider.changes.bind(provider);
+    if (when !== 'at once') provider.changes = async (state, signal) => { const next = await changes(state, signal), named = next.changes.some((change) => change.is === 'changed' && change.ref === ref); return named ? { ...next, changes: next.changes.filter((change) => change.is === 'new' || change.ref !== ref), later: [ref] } : next; };
+    it.box.elsewhere(ref, { place: 'bin' });
+    one.deps.inside.emit('check', it.id);
+    await until(() => at().remotePlace === 'bin', 'the new place did not come');
+    await until(() => sleeps() === 0, 'it still sleeps');
+    one.clock.ahead += 60 * HOUR;
+    one.deps.inside.emit('check', it.id);
+    await new Promise((done) => setTimeout(done, 100));
+    expect([at().place, it.at('sleeps@x.example').place, wishes()]).toEqual(['bin', 'bin', 0]);
   });
   test('and is put into the inbox in another program is awake', async () => {
     const it = await begin('folders');

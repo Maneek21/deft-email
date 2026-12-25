@@ -91,15 +91,24 @@ export async function tell(here: Here, complete: boolean, asked: Asked): Promise
     const [waits, never] = [true, false].map((yes) => doubtful().filter((one) => one.refs.some((ref) => later.has(ref)) === yes));
     for (const { row } of waits!) wait(row);
     const no = never!.map(({ row }) => ({ ...row, mail: file.message(row.message)!, text: 'There is another mail with the same head, and nobody can say which of the two you meant.' }));
-    if (no.length) refuse(here, no, new Map((await provider.get(no.map((one) => one.mail.ref), signal, later)).map((one) => [one.ref, one])));
+    const still = new Set<Ref>(), there = new Map((no.length ? await provider.get(no.map((one) => one.mail.ref), signal, still) : []).map((one) => [one.ref, one]));
+    // Nobody can say now how it stands there, so nobody can put it back here either.
+    for (const row of no) if (still.has(row.mail.ref)) wait(row);
+    const said = no.filter((row) => !still.has(row.mail.ref));
+    if (said.length) refuse(here, said, there);
   }
+  /** The provider has mail that it can not give now. Nobody knows whether it is the one that is missed. One that was asked for all day long is not waited for. */
+  const hidden = sql(file, 'SELECT 1 FROM core_later WHERE tries < 10 AND ref NOT IN (SELECT ref FROM messages) LIMIT 1').get() !== undefined;
   for (;;) {
     const some: (Row & { mail: StoredMessage })[] = [], gone: number[] = [];
-    for (const row of due.all(mailbox, last, now()) as Row[]) {
+    for (const row of due.all(mailbox, last, now()) as (Row & { at: number })[]) {
       if (passed.has(row.id) || (some[0] && some[0].change !== row.change)) continue;
       const mail = file.message(row.message);
+      if (!mail && hidden) { passed.add(row.id); continue; }
       if (!mail) { if (enough(row.id, null)) gone.push(row.id); else { passed.add(row.id); told.again ||= complete; } continue; }
       if (!complete && !file.surely(row.message)) { passed.add(row.id); continue; }
+      // One that has just become the first for its mail: it was not among those that were looked at above. The next round begins with it.
+      if (complete && file.unproved(row.message, row.at).length) { passed.add(row.id); told.again = true; continue; }
       some.push({ ...row, mail });
       // What went wrong before goes alone, so that one bad mail does not hold up the others.
       if (some.length === (some[0]!.tries > 1 ? 1 : AT_ONCE)) break;

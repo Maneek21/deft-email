@@ -187,7 +187,8 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
   const same = sql(file, 'SELECT 1 FROM messages WHERE plain = ?'), sameId = sql(file, 'SELECT 1 FROM messages WHERE message_id = ?'), row = sql(file, 'SELECT id, name, thread, mine FROM messages WHERE ref = ?');
 
   const moved = some.flatMap(({ was, remote }) => (was ? [{ ref: was, newRef: remote.ref }] : []));
-  leftElsewhere(here, some.flatMap(({ was, remote }) => (was ? [{ ...remote, ref: was }] : [])));
+  // Also what is known by this very place: its new state can come with the mail, when the provider had none to give at first.
+  const awake = leftElsewhere(here, some.map(({ was, remote }) => ({ ...remote, ref: was ?? remote.ref })));
   if (moved.length) all.push(keepNames(deps, file, moved.flatMap((one) => [one.ref, one.newRef]), () => file.moved(moved)));
   const states = some.filter((one) => !one.read).map(({ remote: { ref, place, labels, unread, starred } }) => ({ ref, place, labels, unread, starred }));
   if (states.length) all.push(file.change(states));
@@ -202,6 +203,7 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
     return [{ remote, read, mine, news, just, shut, ends: news && remote.place !== 'spam' && remote.place !== 'bin' && (mine || !blocked.has(sender)) }];
   });
   if (fresh.length) all.push(file.put(fresh.map(({ remote, read, news, just, shut }): NewMail => ({ remote, read, filling: !news, quiet: !just || shut }))));
+  if (awake.length) all.push(file.refresh(awake.filter((thread) => file.hasThread(thread))));
   const answers = new Set<string>(), ended = new Set<string>(), over = db.prepare("UPDATE groups SET ended_at = ?, ended_by = ? WHERE thread = ? AND ended_at IS NULL AND (grp = 'needs') = ?");
   for (const { remote, read, mine, news, shut, ends } of fresh) {
     const at = row.get(remote.ref) as { id: number; name: string; thread: string; mine: number }, said = saidBy({ from: read.from, at: remote.at, mine: at.mine === 1, whole: remote.raw !== null }, read.parts.view as Parameters<typeof saidBy>[1], called);
