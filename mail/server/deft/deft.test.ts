@@ -609,13 +609,15 @@ describe('how things stand', () => {
     await new Promise((done) => setTimeout(done, 100));
     expect(reads()).toBe(0);
     one.clock.ahead += 60_000;
-    one.deft.behaviour.slowMs = 300;
+    one.deft.behaviour.slowMs = 1000;
     const at = performance.now();
     expect(await it.links()).toMatchObject([{ id: page.id }, { id: task.id, status: 'Backlog' }]);
     await it.links(); await it.page.ask('panel', { params: { id: it.thread } });
-    expect(performance.now() - at).toBeLessThan(150);
+    // Before Deft has answered at all, also on a computer with much else to do.
+    expect(performance.now() - at).toBeLessThan(900);
     expect((await stream.next())!.event).toMatchObject({ is: 'link', link: { id: task.id, title: 'Ask the mill again', status: 'In progress', who: 'Jonas Weber', due: Date.UTC(2026, 11, 31, 12) } });
     await until(() => reads() === 2);
+    one.deft.behaviour.slowMs = 0;
     one.clock.ahead += 59_000;
     await it.links();
     await new Promise((done) => setTimeout(done, 400));
