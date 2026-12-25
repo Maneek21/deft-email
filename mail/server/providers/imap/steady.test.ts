@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { ImapProvider } from './provider.ts';
 import { fakeImap, type FakeImap, type Heard, type Letter } from './test/fake-imap.ts';
-import { mime } from './test/other.ts';
+import { mime, Mirror } from './test/other.ts';
 import { HOST, testNet } from './test/rig.ts';
 
 const never = new AbortController().signal, GONE = 'This message is no longer there.', SOME_GONE = '[EXPUNGEISSUED] Some of the requested messages no longer exist (0.001 + 0.000 secs).';
@@ -19,6 +19,67 @@ const ref = (path: string, letter: Letter) => `${server.folders.get(path)!.valid
 const takeAway = (letter: Letter) => { server.letters.splice(server.letters.indexOf(letter), 1); server.relabel(letter, () => {}); };
 const subjects = (path: string) => [...server.folders.get(path)!.uids.values()].map((one) => /Subject: Letter (.*)/.exec(one.raw.toString())![1]!.trim()).sort();
 const heard = (what: RegExp) => server.heard.filter((line) => what.test(line));
+
+/** A second copy of a mail in another folder, as a server makes it from the mail as it was. */
+const copyTo = (path: string, letter: Letter) => server.add(letter.raw, { labels: [path], flags: [...letter.flags].filter((flag) => flag !== '\\Deleted'), at: letter.at });
+
+describe.each([['UID MOVE', []], ['UID COPY', ['MOVE']]] as const)('a line that is cut inside %s', (command, less) => {
+  let a: Letter, old: string, tries: number;
+  const begin = async (at: (heard: Heard, tries: number) => boolean | void) => {
+    await plain([...less]);
+    server.add(mime('other'), { labels: ['Work'] });
+    a = server.add(mime('a'));
+    old = ref('INBOX', a);
+    tries = 0;
+    server.script = (heard) => { if (heard.name === command) tries++; return at(heard, tries); };
+  };
+  const move = () => provider.apply([old], { addLabels: ['Work'] }, never), work = () => ref('Work', [...server.folders.get('Work')!.uids.values()].at(-1)!);
+
+  it('after the copy was made and before the old one went: the old one goes, and nothing is moved again', async () => {
+    await begin(({ name, cut }) => { if (name !== command) return false; copyTo('Work', a); cut(); return true; });
+    expect(await move()).toEqual([{ ref: old, newRef: work(), ok: true, text: null }]);
+    expect([subjects('INBOX'), subjects('Work'), tries]).toEqual([[], ['a', 'other'], 1]);
+  });
+  it.each([['before', 'NOOP'], ['after', 'STATUS']])('and the server ends its work right %s the mail was looked at: nobody hears that it is gone', async (_, moment) => {
+    let done = false;
+    await begin(({ name, cut }) => {
+      if (name === command && tries === 1) { cut(); return true; }
+      if (tries === 1 && !done && name === moment) { done = true; copyTo('Work', a); takeAway(a); }
+      return false;
+    });
+    expect(await move()).toEqual([{ ref: old, newRef: work(), ok: true, text: null }]);
+    expect([subjects('INBOX'), subjects('Work')]).toEqual([[], ['a', 'other']]);
+  });
+  it('and the server does it once more after it was asked again: the second copy goes with the next look, before anybody sees it', async () => {
+    await begin(({ name, cut }) => { if (name !== command || tries > 1) return false; cut(); return true; });
+    const mirror = new Mirror(provider);
+    await mirror.begin();
+    while (await mirror.fill(10));
+    const [answer] = await move();
+    expect(answer).toEqual({ ref: old, newRef: work(), ok: true, text: null });
+    await mirror.follow();
+    copyTo('Work', a);
+    // An equal mail that somebody put there before, and another one that comes now, have nothing to do with it.
+    server.add(mime('new'), { labels: ['Work'] });
+    expect(subjects('Work')).toEqual(['a', 'a', 'new', 'other']);
+    await mirror.follow();
+    expect(subjects('Work')).toEqual(['a', 'new', 'other']);
+    expect(server.uid('Work', server.letters.find((one) => ref('Work', one) === answer!.newRef)!)).toBeDefined();
+    expect([...mirror.view().keys()].sort()).toEqual(['<a@far.example>', '<new@far.example>', '<other@far.example>']);
+    // One try can leave one copy behind. Whoever puts an equal mail there after that wants it there.
+    copyTo('Work', a);
+    await mirror.follow();
+    expect(subjects('Work')).toEqual(['a', 'a', 'new', 'other']);
+  });
+  it('and an equal mail that we put there too stays: both were there before', async () => {
+    await begin(({ name, cut }) => { if (name !== command || tries > 1) return false; cut(); return true; });
+    const twin = copyTo('Archive', a), theirs = ref('Archive', twin);
+    expect((await move())[0]!.ok).toBe(true);
+    expect((await provider.apply([theirs], { addLabels: ['Work'] }, never))[0]!.ok).toBe(true);
+    await provider.changes(null, never);
+    expect(subjects('Work')).toEqual(['a', 'a', 'other']);
+  });
+});
 
 describe.each([['UID MOVE', []], ['UID COPY', ['MOVE']]] as const)('a server that is told where to put mail with %s', (command, less) => {
   it('is asked once more for the rest when it did nothing because one of them had just gone', async () => {

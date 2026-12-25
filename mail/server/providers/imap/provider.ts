@@ -14,7 +14,7 @@ import { search } from './search.ts';
 import { send, signIn, type Smtp } from './send.ts';
 import { pieces } from './uids.ts';
 import { Gone, inWords, Trouble } from './words.ts';
-import { apply, Moves } from './write.ts';
+import { apply, dropSecond, Moves } from './write.ts';
 
 export type Settings = {
   email: string; name: string; user: string; password: string; imap: Server; smtp: Server; net: Net;
@@ -76,6 +76,7 @@ export class ImapProvider implements MailProvider {
   changes(state: string | null, signal: AbortSignal): Promise<{ changes: RemoteChange[]; state: string; more: boolean; lost: boolean }> {
     return this.#lines.use('back', signal, async (line) => {
       const boxes = await readBoxes(line, true), was = state === null ? null : readState(state);
+      if (!boxes.gmail) await dropSecond(line, boxes, this.#moves);
       const start = async (lost: boolean) => {
         const points = pointsOf();
         for (const box of boxes.shown) { const point = await pointNow(line, boxes, box).catch(shut); if (point) points[box.path] = point; }
