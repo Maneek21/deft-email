@@ -133,7 +133,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
     setDrop(false);
     if (!items.length) return;
     event.preventDefault();
-    if (folders.length) toast('A folder can not go into a mail.', { fix: 'Pack it into a zip file first.' });
+    if (folders.length) toast('A folder cannot go into a mail.', { fix: 'Pack it into a zip file first.' });
     attach(items.filter((item) => !folders.includes(item)).flatMap((item) => item.getAsFile() ?? []));
   };
 
@@ -188,9 +188,9 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   // Said while there is still time to take something out, and not only when Send is pressed.
   const uploads = useMail((m) => m.uploads.of(id).map((x) => x.size).join()), big = tooBig(weigh(one.body, uploads ? uploads.split(',').map((size) => ({ size: Number(size) })) : []), box?.largest ?? null);
   const senders = (fresh ? (boxes ?? []).filter(sends) : box ? [box] : []).flatMap((x) => x.sendAs.map((address) => ({ mailbox: x.id, name: address.name, email: address.email }))), sender = `${one.body.mailbox} ${from}`;
-  const saved = one.draft?.savedAt, words = typing || state === 'saving' ? (isBlank(one) && !typing ? 'Nothing to save yet' : 'Saving') : state === 'saved' ? (saved && !isBlank(one) ? `Saved ${dayDiff(saved) === 0 ? clock(saved) : when(saved)}` : 'Nothing to save yet') : state === 'here' ? 'Saved on this device' : 'Not saved', wrong = state === 'not' && !typing;
+  const saved = one.draft?.savedAt, words = typing || state === 'saving' ? (isBlank(one) && !typing ? '' : 'Saving') : state === 'saved' ? (saved && !isBlank(one) ? `Saved ${dayDiff(saved) === 0 ? clock(saved) : when(saved)}` : '') : state === 'here' ? 'Saved on this device' : 'Not saved', wrong = state === 'not' && !typing;
   const savedLine = <span className="saved" data-wrong={wrong || undefined}>{words}</span>;
-  const names = (all: Address[]) => all.map(nameOf).join(', '), short = box && (box.shared || box.sendAs.length > 1) ? `, from ${box.shared ? `${from.split('@')[0]}@` : from}` : '';
+  const names = (all: Address[]) => (all.length > 3 ? `${all.slice(0, 2).map(firstName).join(', ')} and ${all.length - 2} more` : all.map(nameOf).join(', ')), short = box && (box.shared || box.sendAs.length > 1) ? `, from ${box.shared ? `${from.split('@')[0]}@` : from}` : '';
   const who = <button type="button" className="who-line" data-tip="Change who gets this" onClick={() => { setCopies(cc.length + bcc.length > 0); setBlind(bcc.length > 0); focusOn('to'); setFull(true); }}><span className="quiet">to</span> {names(to)}{cc.length > 0 && <><span className="quiet">, cc</span> {names(cc)}</>}{bcc.length > 0 && <><span className="quiet">, bcc</span> {names(bcc)}</>}{short && <span className="quiet">{short}</span>}<span className="sr-only">. Change</span></button>;
   const kinds = (): MenuItem[] => (['reply', 'all', 'forward'] as const).map((kind) => ({ label: TITLES[kind], on: mode === kind, run: () => { if (kind === mode || !thread) return; takeIn(); keep(); turnInto(id, kind, thread); const next = mail.drafts.all.get(id)!.body; setFull(kind === 'forward'); if (kind === 'forward') focusOn('to'); setCopies((next.cc ?? []).length > 0); setBlind((next.bcc ?? []).length > 0); setStop(null); } }));
   const kind = thread && mode !== 'new' ? <MenuButton label="Kind of answer" items={kinds} className="mode-button">{TITLES[mode]}<ChevronDown size={12} aria-hidden="true" /></MenuButton> : TITLES[mode];
@@ -214,7 +214,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
         {(fresh || mode === 'forward') && <div className="to-row"><label htmlFor={`${id}-subject`}>Subject</label><input id={`${id}-subject`} className="subject" autoComplete="off" value={subject} maxLength={2000} onChange={(event) => write({ subject: event.target.value })} /></div>}
       </div>
       <div className="writing" onClick={(event) => { if (event.target === event.currentTarget) rich.current.focus('end'); }}>
-        <RichText start={html} label="Message" placeholder={fresh || mode === 'forward' ? 'Write your message' : `Write to ${to[0] ? firstName(to[0]) : 'them'}`} api={rich} onType={onType} onMarks={setMarks} onPictures={picture} onFiles={attach} owns={(file) => (mail.drafts.all.get(id)?.body.files ?? []).some((x) => x.id === (mail.uploads.names.get(file) ?? file)) || mail.uploads.of(id).some((x) => x.id === file)} picture={(file) => mail.draftPicture(id, file)} />
+        <RichText start={html} label="Message" placeholder={fresh || mode === 'forward' ? 'Write your message' : to.length + cc.length === 1 ? `Write to ${firstName(to[0] ?? cc[0]!)}` : 'Write your reply'} api={rich} onType={onType} onMarks={setMarks} onPictures={picture} onFiles={attach} owns={(file) => (mail.drafts.all.get(id)?.body.files ?? []).some((x) => x.id === (mail.uploads.names.get(file) ?? file)) || mail.uploads.of(id).some((x) => x.id === file)} picture={(file) => mail.draftPicture(id, file)} />
         {own && (signature ? <Signature html={own} onLeave={() => write({ signature: false })} /> : <button type="button" className="add-signature" onClick={() => write({ signature: true })}>Add your signature</button>)}
         {answers && <Quoted key={`${mode}${answers}`} mode={mode} answers={answers} thread={thread} files={files} on={quote} gone={orphan} onTurn={(on) => write({ quote: on })} />}
         <Attached id={id} files={files} html={html} onRemove={(file: Attachment) => write({ files: files.filter((x) => x !== file) })} onCancel={cancel} />

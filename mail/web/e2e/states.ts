@@ -82,7 +82,7 @@ export const STATES: State[] = [
   { name: '53-one-column', on: 'desk', size: { width: 760, height: 800 }, go: thread('home') },
   { name: '54-small-phone', on: 'phone', size: { width: 320, height: 640 }, go: thread('home') },
   { name: '56-task-quoted', go: thread('home', async (page) => { await task(page); await page.getByLabel('Quote the mail').check(); }) },
-  { name: '57-task-without-deft', query: 'away', go: thread('home', async (page) => { await task(page); await expect(page.getByText('Deft can not be reached right now.')).toBeVisible(); }) },
+  { name: '57-task-without-deft', query: 'away', go: thread('home', async (page) => { await task(page); await expect(page.getByText('Deft cannot be reached right now.')).toBeVisible(); }) },
   { name: '58-event', go: thread('walk', async (page) => { await page.getByRole('button', { name: 'Put it in my calendar' }).click(); }) },
   { name: '59-event-asks', query: 'asks', go: thread('proof', async (page) => { await more('Make an event')(page); await expect(page.getByText('To put events in your calendar')).toBeVisible(); }) },
   { name: '60-file-asks', query: 'asks', go: thread('proof', async (page) => { await page.getByRole('button', { name: /report-proof/ }).click(); await page.getByRole('button', { name: 'Save to Drive' }).click(); await expect(page.getByText('To save files')).toBeVisible(); }) },

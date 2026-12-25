@@ -42,7 +42,7 @@ export const MORE_STATES: State[] = [
   { name: '149-one-picture-shown', go: odd('odd-picture', async (page) => { await button(page, 'Show pictures').click(); await page.waitForTimeout(300); }) },
   { name: '150-eleven-files', go: odd('odd-files') },
   { name: '151-long-words', go: odd('odd-long') },
-  { name: '152-nothing-in-it', go: odd('odd-empty') },
+  { name: '152-nothing-in-it', go: async (page) => { await bring(page, 'odd-empty'); await page.evaluate(() => { location.hash = '#/t/odd-empty'; }); await expect(page.getByText('This mail has no text.')).toBeVisible(); } },
   { name: '153-invitation-of-days', go: odd('odd-invite-days') },
   { name: '154-invitation-cancelled', go: odd('odd-invite-off') },
   { name: '155-copies', go: odd('odd-copies', async (page) => { await button(page, /All addresses/).click(); }) },
@@ -120,7 +120,7 @@ export const MORE_STATES: State[] = [
   { name: '245-goes-to-deft', query: 'state=signed-out', go: async (page) => { await wait(page); await button(page, /Sign in with Deft/).click(); await expect(page.locator('[aria-busy=true]')).toBeVisible(); } },
   { name: '246-deft-does-not-answer', query: 'state=signed-out', go: async (page) => { await turn(page, 'offline', true); await button(page, /Sign in with Deft/).click(); await expect(page.getByRole('alert')).toBeVisible(); } },
   { name: '247-settings-below', go: async (page) => { await openSettings(page); await page.locator('#set-you').scrollIntoViewIfNeeded(); } },
-  { name: '248-somebody-blocked', go: async (page) => { await openRow(page, 'ravi'); await more(page, 'Block Ravi Anand'); await expect(toasts(page)).toContainText('goes to the bin'); if (isPhone(page)) await button(page, 'Back to the list').click(); await openSettings(page); const box = page.locator('.set-box').first(); await box.getByRole('button').first().click(); await button(page, 'Show them').first().click(); await expect(box.getByRole('button', { name: /^Let/ })).toBeVisible(); await box.getByRole('button', { name: /^Let/ }).scrollIntoViewIfNeeded(); } },
+  { name: '248-somebody-blocked', go: async (page) => { await openRow(page, 'ravi'); await more(page, 'Block Ravi Anand'); await expect(toasts(page)).toContainText('goes to the bin'); if (isPhone(page)) await button(page, 'Back to the list').click(); await openSettings(page); const box = page.locator('.set-box').first(); await box.getByRole('button').first().click(); await button(page, 'Show them').first().click(); await expect(box.getByRole('button', { name: /^Unblock/ })).toBeVisible(); await box.getByRole('button', { name: /^Unblock/ }).scrollIntoViewIfNeeded(); } },
   { name: '249-signature-link', go: async (page) => { await openSettings(page); const box = page.locator('.set-box').first(); await box.getByRole('button').first().click(); await box.getByRole('textbox', { name: 'Signature' }).click(); await box.getByRole('button', { name: 'Link' }).click(); await expect(page.getByRole('textbox', { name: /address/i }).last()).toBeVisible(); } },
   { name: '250-one-mailbox-in-settings', go: async (page) => { await page.evaluate(() => { const world = window.standIn as unknown as { boxes: { id: string }[]; tell: (event: unknown) => void }; for (const { id } of world.boxes.splice(1)) world.tell({ is: 'mailbox-gone', id }); }); for (const close of await button(page, 'Close this message').all()) await close.click().catch(() => {}); await openSettings(page); } },
 

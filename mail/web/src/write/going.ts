@@ -86,15 +86,15 @@ export async function answerInvite(thread: string, message: Message, answer: 'ye
   const out = await press({ name: 'answerInvite', at: { id: message.id }, in: { key: crypto.randomUUID(), answer } }, thread);
   if (!out) return;
   said.set(message.id, out.id);
-  sayOut(out, `${{ yes: 'You said yes', maybe: 'You said maybe', no: 'You said no' }[answer]}. ${firstName(message.invite!.organiser)} gets your answer by mail.`);
+  sayOut(out, `${{ yes: 'You said yes', maybe: 'You said maybe', no: 'You said no' }[answer]}. The mail to ${firstName(message.invite!.organiser)} goes`);
 }
 export async function leaveList(message: string, thread: string, to: string) {
   set({ overlay: null });
   const done = await press({ name: 'unsubscribe', at: { id: message }, in: { key: crypto.randomUUID(), to } }, thread);
   if (!done) return;
-  if ('outgoing' in done) { mail.took(done.outgoing); mail.changed(); sayOut(done.outgoing, `A mail goes to ${to}. Leaving can take a few days.`); }
-  else if ('goTo' in done) toast('This list wants you to leave on its own page.', { action: { label: 'Open page', run: () => window.open(done.goTo, '_blank', 'noopener,noreferrer') } });
-  else toast('You have left this list. It can take a few days.');
+  if ('outgoing' in done) { mail.took(done.outgoing); mail.changed(); sayOut(done.outgoing, `You leave this list. The mail to ${to} goes`); }
+  else if ('goTo' in done) toast('You can only leave this list on its own page.', { action: { label: 'Open page', run: () => window.open(done.goTo, '_blank', 'noopener,noreferrer') } });
+  else toast('You have left this list. Mail can still come for a few days.');
 }
 /** Another time for a mail that waits for its hour. It is taken back and pressed once more, so it never goes twice. */
 export async function changeTime(out: Outgoing, goAt: number): Promise<void> {

@@ -7,7 +7,7 @@ import { draftsOf, outgoing, waitingOf, WHERE } from '../lib/lists.ts';
 import { dismiss, framed, holdToasts, mail, set, useApp, useMail } from '../lib/store.ts';
 import { Avatar, IconButton, Kbd, LOGO, MenuButton, useMedia, usePhone, type MenuItem } from './bits.tsx';
 
-const ICON: Record<Where, LucideIcon> = { inbox: Inbox, starred: Star, snoozed: Clock, drafts: FileText, scheduled: CalendarClock, sent: Send, archive: Archive, all: Mails, spam: ShieldAlert, bin: Trash2 };
+export const ICON: Record<Where, LucideIcon> = { inbox: Inbox, starred: Star, snoozed: Clock, drafts: FileText, scheduled: CalendarClock, sent: Send, archive: Archive, all: Mails, spam: ShieldAlert, bin: Trash2 };
 /** The page with names in its menu: by choice, and only when there is room. */
 export function useWideMenu() { const chosen = useApp((s) => s.wide), room = useMedia('(min-width: 1001px)'); return { wide: chosen && room, room }; }
 
@@ -35,7 +35,7 @@ export function Places({ onGo }: { onGo?: () => void }) {
   const row = (one: (typeof WHERE)[number]) => { const Icon = ICON[one.id], count = counts[one.id] ?? 0; return <button key={one.id} type="button" className="nav-row" aria-current={where === one.id && !label ? 'page' : undefined} onClick={() => go(one.id)}><Icon size={16} strokeWidth={1.5} aria-hidden="true" /><span className="grow">{one.name}</span>{count > 0 && (one.id === 'inbox' ? <span className="count strong">{count}<span className="sr-only"> need you</span></span> : <span className="count">{count}</span>)}</button>; };
   const mine = (labels ?? []).filter((one) => !box || one.mailbox === box), several = !box && new Set(mine.map((one) => one.mailbox)).size > 1, sorts = (mailboxes ?? []).some((one) => (!box || one.id === box) && one.may !== 'read');
   return <nav aria-label="Mail" className="places">
-    {!phone && <p className="nav-label">Mail</p>}{WHERE.slice(0, 6).map(row)}
+    {!phone && !onGo && <p className="nav-label">Mail</p>}{WHERE.slice(0, 6).map(row)}
     <button type="button" className="nav-row" aria-expanded={open} onClick={() => setMore(!open)}>{open ? <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" /> : <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />}<span className="grow">More</span></button>{open && WHERE.slice(6).map(row)}
     {mailboxes && mailboxes.length > 0 && <><p className="nav-label">Mailboxes</p>
       {mailboxes.length > 1 && <button type="button" className="nav-row" aria-current={box === null ? 'true' : undefined} data-all onClick={() => { goTo(where, { box: null }); onGo?.(); }}><Mails size={16} strokeWidth={1.5} aria-hidden="true" /><span className="grow">All mailboxes</span></button>}
@@ -59,6 +59,8 @@ function PersonRow() {
 /** The menu of the page at its own address. In Deft there is none: Deft has its own beside the frame. */
 export function Sidebar() {
   const { wide, room } = useWideMenu(), dark = useApp((s) => s.dark), where = useApp((s) => s.where), label = useApp((s) => s.label), me = useMail((m) => m.me), counts = useCounts();
+  // Without a mailbox there is no place to go to yet.
+  if (me?.mailboxes.length === 0) return <aside className="sidebar" data-narrow aria-label="Menu"><div className="brand"><img src={LOGO.icon} alt="Deft" height={22} width={27} /></div><div className="side-scroll" /><MenuButton label="More options" className="me-button" aria-label={`${me.person.name}, more options`} data-tip="More options" items={() => personItems(dark)}><Avatar who={me.person} size={32} /></MenuButton></aside>;
   const toggle = <IconButton icon={wide ? PanelLeftClose : PanelLeftOpen} label={wide ? 'Narrow menu' : 'Wide menu'} onClick={() => set({ wide: !wide })} />;
   return <aside className="sidebar" data-narrow={!wide || undefined} aria-label="Menu">
     <div className="brand">{wide ? <img src={dark ? LOGO.dark : LOGO.light} alt="Deft" height={28} width={92} /> : <img src={LOGO.icon} alt="Deft" height={22} width={27} />}{room && toggle}</div>

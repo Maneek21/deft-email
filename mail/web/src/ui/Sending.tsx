@@ -40,7 +40,7 @@ export function Sending({ out }: { out: Outgoing }) {
   const later = useRef<HTMLButtonElement>(null), mine = out.kind === 'mail', missed = out.people.filter((one) => one.is === 'refused').length;
   // The person has said the last word on it. Who did not get it can still be seen, and nothing is asked.
   if (out.closed) return out.state === 'partly' && missed > 0 ? <p className="delivery"><AlertCircle size={13} aria-hidden="true" />{many(missed, 'person', 'people')} did not get it: {out.people.filter((one) => one.is === 'refused').map((one) => one.email).join(', ')}.</p> : null;
-  if (out.state === 'accepted') return out.copy === 'failed' ? <p className="delivery"><AlertCircle size={13} aria-hidden="true" />Sent. The copy for your Sent folder could not be saved.</p> : null;
+  if (out.state === 'accepted') return out.copy === 'failed' ? <p className="delivery"><AlertCircle size={13} aria-hidden="true" />Sent. It could not be copied to your Sent folder.</p> : null;
   const button = (name: string, run: () => Promise<unknown>, look = 'secondary') => <button key={name} type="button" className={`btn ${look} small`} disabled={pressed !== null} aria-busy={pressed === name || undefined} onClick={press(name, run)}>{name}</button>;
   if (['held', 'scheduled', 'queued', 'sending'].includes(out.state)) return <p className="delivery" role="status">{out.state === 'sending' ? <span className="ring" aria-hidden="true" /> : <Clock size={13} aria-hidden="true" />}{out.state === 'scheduled' ? `Goes out ${whenIn(out.goesAt)}` : STATE[out.state].row}
     {out.state !== 'sending' && button(mine ? 'Stop and edit' : 'Stop', () => takeBack(out), 'ghost')}

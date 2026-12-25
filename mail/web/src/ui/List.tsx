@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AlertCircle, Archive, ArrowUp, ChevronDown, ChevronRight, Clock, Inbox, Mail, Paperclip, PenLine, RefreshCw, Search, SquareCheck, Star, WifiOff, X } from 'lucide-react';
+import { AlertCircle, Archive, ArrowUp, ChevronDown, ChevronRight, Clock, Folder, Paperclip, PenLine, RefreshCw, Search, SquareCheck, Star, Tag, WifiOff, X, type LucideIcon } from 'lucide-react';
 import type { Group, Mailbox, ThreadRow } from '../../../shared/types.ts';
 import { archive, archiveWord, checkMail, choose, keepPlace, prune, show, toggleSelect, toInbox, visible } from '../lib/actions.ts';
 import { intoThread } from '../lib/commands.ts';
@@ -11,7 +11,7 @@ import { enter, leave } from '../search/enter.ts';
 import { compose } from '../write/index.tsx';
 import { IconButton, usePhone } from './bits.tsx';
 import { part } from './Part.tsx';
-import { LabelMark, useWideMenu } from './Shell.tsx';
+import { ICON, LabelMark, useWideMenu } from './Shell.tsx';
 import { STATE } from '../lib/sending.ts';
 
 /** It comes right after the list, see App.tsx. */
@@ -48,11 +48,11 @@ const Row = memo(function Row({ row, found, marks, top, height, current, chosen,
       {phone && <div className="row-under" aria-hidden="true"><span><Archive size={18} strokeWidth={1.5} /> {toInbox([id]) ? 'To the inbox' : 'Archive'}</span><span>Snooze <Clock size={18} strokeWidth={1.5} /></span></div>}
       <div className="row-slide" ref={swipe.ref} {...swipe.on}>
         <button type="button" data-main className="row-main" tabIndex={tab ? 0 : -1} aria-current={current || undefined} onClick={press}>
-          <span className="row-1"><span className="row-names"><span className="sr-only">{row.unread ? 'Unread. ' : ''}</span><Marked text={names_} marks={marks} />{row.count > 1 && <span className="row-count"><span className="sr-only">, </span>{row.count}<span className="sr-only"> messages. </span></span>}</span>
+          <span className="row-1"><span className="row-names"><span className="sr-only">{row.unread ? 'Unread. ' : ''}</span><bdi><Marked text={names_} marks={marks} /></bdi>{row.count > 1 && <span className="row-count"><span className="sr-only">, </span>{row.count}<span className="sr-only"> messages. </span></span>}</span>
             {row.starred && <Star size={12} strokeWidth={1.7} className="row-star" role="img" aria-label="Starred" />}{row.files > 0 && <Paperclip size={12} strokeWidth={1.7} className="row-clip" role="img" aria-label="Has a file" />}<time dateTime={new Date(row.at).toISOString()}>{when(row.at)}</time></span>
-          <span className="row-2"><span className="row-subject"><Marked text={row.subject || '(no subject)'} marks={marks} />{!tall && <span className="row-snippet"> {found !== undefined ? pieces(found).map(([words, is], i) => (is ? <mark key={i}>{words}</mark> : words)) : line ?? snippet}</span>}</span>
+          <span className="row-2"><span className="row-subject" dir="auto"><Marked text={row.subject || '(no subject)'} marks={marks} />{!tall && <span className="row-snippet"> {found !== undefined ? pieces(found).map(([words, is], i) => (is ? <mark key={i}>{words}</mark> : words)) : line ?? snippet}</span>}</span>
             {(draft || (row.draft && !mail.drafts.leaving.has(row.draft))) && <span className="row-draft">Draft</span>}<Labels ids={row.labels} not={label} />{mailbox?.shared && <span className="row-box">{mailbox.name}</span>}</span>
-          {tall && <span className="row-3"><span className="row-why">{line ?? snippet}</span>{row.due && !wrong ? <span className="due" data-soon={dayDiff(row.due) <= 1 || undefined}><Clock size={11} strokeWidth={2} aria-hidden="true" /><span className="sr-only">Due </span>{dueWord(row.due)}</span> : null}</span>}
+          {tall && <span className="row-3"><span className="row-why" dir="auto">{line ?? snippet}</span>{row.due && !wrong ? <span className="due" data-soon={dayDiff(row.due) <= 1 || undefined}><Clock size={11} strokeWidth={2} aria-hidden="true" /><span className="sr-only">Due </span>{dueWord(row.due)}</span> : null}</span>}
         </button>
         <label className="row-check"><input type="checkbox" checked={chosen} tabIndex={tab ? 0 : -1} aria-label={`Choose ${row.subject}`} onChange={() => {}} onClick={(event) => toggleSelect(id, event.shiftKey)} /></label>
         {!phone && !choosing && <div className="row-actions">{may && <>
@@ -197,7 +197,7 @@ export function Rows({ items, flat, marks }: { items: Item[]; flat: boolean; mar
 /** Room for what is still on its way. Only the lines in view are drawn. */
 function More({ top, rows, row, scroll }: { top: number; rows: number; row: number; scroll: React.RefObject<HTMLDivElement | null> }) {
   const el = scroll.current, from = el ? Math.max(0, Math.floor((el.scrollTop - top) / row)) : 0;
-  return <div role="listitem" className="row more" style={{ transform: `translateY(${top}px)`, height: rows * row }}><span className="sr-only">More mail is on its way.</span>{Array.from({ length: Math.min(12, rows - from) }, (_, i) => <span key={i} className="skeleton-row" aria-hidden="true" style={{ top: (from + i) * row, height: row }}><span className="skeleton" style={{ width: `${40 + ((from + i) * 13) % 30}%` }} /><span className="skeleton" style={{ width: `${65 + ((from + i) * 17) % 30}%` }} /></span>)}</div>;
+  return <div role="listitem" className="row more" style={{ transform: `translateY(${top}px)`, height: rows * row }}><span className="sr-only">More mail is on its way.</span>{Array.from({ length: Math.min(12, rows - from) }, (_, i) => <span key={i} className="skeleton-row" aria-hidden="true" style={{ top: (from + i) * row, height: row }}><Bones i={from + i} /></span>)}</div>;
 }
 
 /** Whether mail still comes in for the first time where one looks. */
@@ -206,9 +206,9 @@ const inView = (boxes: Mailbox[] | undefined, box: string | null) => (boxes ?? [
 function SyncLine() {
   const line = useMail((m) => m.line), box = useApp((s) => s.box), checking = useApp((s) => s.checking), boxes = useMail((m) => m.me?.mailboxes), mine = inView(boxes, box);
   if (!boxes) return <p className="list-note"><span role="status">{line.up ? 'Opening your mail' : 'Email cannot be reached'}</span></p>;
-  const name = !box && boxes.length > 1 ? 'All mailboxes' : mine[0]?.email.split('@')[0], filling = mine.some((one) => one.health.state === 'filling'), times = mine.flatMap((one) => (one.health.state === 'live' ? [one.health.checkedAt] : []));
+  const name = boxes.length < 2 ? null : box ? mine[0]?.name : 'All mailboxes', filling = mine.some((one) => one.health.state === 'filling'), times = mine.flatMap((one) => (one.health.state === 'live' ? [one.health.checkedAt] : []));
   const text = !line.up ? `${line.why === 'server' ? 'No answer' : 'Offline'} since ${clock(line.since)}` : checking ? 'Checking for new mail' : filling ? 'Your mail is coming in' : times.length ? `Checked ${when(Math.min(...times))}` : 'Not checked';
-  return <p className="list-note"><span className="ellipsis">{name}</span><span aria-hidden="true">·</span><span role="status" className="keep">{text}</span>
+  return <p className="list-note">{name && <><span className="keep">{name}</span><span aria-hidden="true">·</span></>}<span role="status" className="ellipsis">{text}</span>
     {line.up && !filling && times.length > 0 && <IconButton icon={RefreshCw} size={13} label="Check for new mail" className={`tiny${checking ? ' spin' : ''}`} onClick={() => void checkMail()} />}</p>;
 }
 /** What is wrong, in one sentence, and the one thing to do about it. */
@@ -217,9 +217,9 @@ function Notices() {
   const mine = inView(boxes, box);
   return <>
     {news && <div className="notice" data-tone="review" role="alert"><AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" /><p><strong>{news.title}</strong> {news.text}</p><button type="button" className="btn ghost small" onClick={() => set({ news: null })}>Got it</button></div>}
-    {!line.up && <div className="notice" data-tone="neutral"><WifiOff size={16} strokeWidth={1.5} aria-hidden="true" />{old ? <p><strong>You were not here for 30 days.</strong> Your mail shows again when Email can be reached.</p> : <p><strong>{line.why === 'server' ? 'Email does not answer.' : 'You are offline.'}</strong> You can read, write and sort. {waiting ? `${waiting} ${waiting === 1 ? 'change goes' : 'changes go'} out` : 'It all goes out'} when {line.why === 'server' ? 'it is' : 'you are'} back.</p>}</div>}
-    {line.up && mine.map(({ id, name, cannotSend, may, health }) => cannotSend && health.state !== 'signed-out' ? <div key={`${id} sending`} className="notice" data-tone="review" role="alert"><AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" /><p><strong>Sending from {name} does not work.</strong> {cannotSend.text} New mail still comes in.</p>{may === 'manage' ? <button type="button" className="btn primary small" onClick={() => set({ setup: { reconnect: id } })}>Sign in again</button> : null}</div> : null)}
-    {line.up && mine.map(({ id, name, may, health }) => health.state === 'signed-out' ? <div key={id} className="notice" data-tone="review" role="alert"><AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" /><p><strong>{name} is signed out.</strong> No new mail there since {when(health.since)}. {health.text}{may === 'manage' ? '' : ' The person who looks after it must sign in again.'}</p>{may === 'manage' && <button type="button" className="btn primary small" onClick={() => set({ setup: { reconnect: id } })}>Sign in again</button>}</div>
+    {!line.up && <div className="notice" data-tone="neutral"><WifiOff size={16} strokeWidth={1.5} aria-hidden="true" />{old ? <p><strong>You were not here for 30 days.</strong> Your mail shows again when Email can be reached.</p> : <p><strong>{line.why === 'server' ? 'Email does not answer.' : 'You are offline.'}</strong> You can read, write and sort. {waiting ? `${waiting} ${waiting === 1 ? 'change goes' : 'changes go'} out` : 'Everything goes out'} when {line.why === 'server' ? 'it answers again' : 'you are back online'}.</p>}</div>}
+    {line.up && mine.map(({ id, name, cannotSend, may, health }) => cannotSend && health.state !== 'signed-out' ? <div key={`${id} sending`} className="notice" data-tone="review" role="alert"><AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" /><p><strong>Sending from {name} does not work.</strong> {cannotSend.text} New mail still comes in.</p>{may === 'manage' ? <button type="button" className="btn secondary small" onClick={() => set({ setup: { reconnect: id } })}>Sign in again</button> : null}</div> : null)}
+    {line.up && mine.map(({ id, name, may, health }) => health.state === 'signed-out' ? <div key={id} className="notice" data-tone="review" role="alert"><AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" /><p><strong>{name} is signed out.</strong> No new mail there since {when(health.since)}. {health.text}{may === 'manage' ? '' : ' The person who looks after it must sign in again.'}</p>{may === 'manage' && <button type="button" className="btn secondary small" onClick={() => set({ setup: { reconnect: id } })}>Sign in again</button>}</div>
       : health.state === 'trouble' ? <div key={id} className="notice" data-tone="review"><AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" /><p><strong>{name}: {health.text}</strong> {health.fix}</p></div>
         : health.state === 'filling' ? <div key={id} className="notice column" data-tone="neutral"><p><strong>{health.done.toLocaleString('en-US')}{health.total ? ` of about ${health.total.toLocaleString('en-US')}` : ''}</strong> messages. Newest first, so you can start now.</p>{health.total !== null && <div className="progress" role="progressbar" aria-label={`Mail brought in for ${name}`} aria-valuemin={0} aria-valuemax={health.total} aria-valuenow={health.done}><span style={{ transform: `scaleX(${health.done / health.total})` }} /></div>}</div> : null)}
   </>;
@@ -237,7 +237,7 @@ export function List() {
   const items = useSteady(useMemo(() => itemsOf(mail, { where, box, label }, collapsed), [rev, where, box, label, collapsed])); // eslint-disable-line react-hooks/exhaustive-deps
   // What has left the list is not chosen any more, before anybody can press something.
   useLayoutEffect(prune, [items, found, search, chosen]);
-  const place = placeOf(where), name = label ? labels.get(label)?.name ?? 'Label' : place.name, flat = where !== 'inbox', drawer = phone || framed || !wide;
+  const place = placeOf(where), mark = label ? labels.get(label) : undefined, name = label ? mark?.name ?? 'Label' : place.name, flat = where !== 'inbox', drawer = phone || framed || !wide;
   const title = <h1 className="place-title ellipsis">{search?.trim() || (phone && search !== null) ? 'Search' : name}</h1>;
   const field = (!phone || search !== null) && (
     <div className="search" data-on={search !== null || undefined}><Search size={16} strokeWidth={1.5} aria-hidden="true" />
@@ -265,8 +265,9 @@ export function List() {
       {field && <div className="search-wrap">{field}</div>}
       {search !== null ? <Results text={search} /> : <>
         <Notices />
-        {items.length ? <Rows key={`${where} ${box} ${label}`} items={items} flat={flat} /> : !ready || filling ? <Skeleton />
-          : <Empty title={where === 'inbox' ? (box ? `Nothing in ${boxName}` : 'Your inbox is empty') : label ? `Nothing in ${name}` : `Nothing in ${place.name}`} text={label ? 'Mail you put here is listed here.' : place.empty} />}
+        {items.length ? <Rows key={`${where} ${box} ${label}`} items={items} flat={flat} /> : !ready || filling ? <Skeleton flat={flat} />
+          : label ? <Empty icon={mark?.kind === 'folder' ? Folder : Tag} title={`Nothing in ${name}`} text={mark?.kind === 'folder' ? 'Mail you move here shows up here.' : 'Mail with this label shows up here.'} />
+            : <Empty icon={ICON[where]} title={where === 'inbox' && box ? `Nothing in ${boxName}` : place.none} text={place.empty} />}
       </>}
     </section>
   );
@@ -277,7 +278,9 @@ function useSteady(items: Item[]): Item[] {
   if (!same) old.current = items;
   return old.current;
 }
-const Skeleton = () => <div className="skeletons" aria-hidden="true">{Array.from({ length: 7 }, (_, i) => <div key={i}><span className="skeleton" style={{ width: `${40 + (i * 13) % 30}%` }} /><span className="skeleton" style={{ width: `${65 + (i * 17) % 30}%` }} /></div>)}</div>;
-export function Empty({ title, text }: { title: string; text: string }) {
-  return <div className="empty"><span className="empty-icon"><Inbox size={20} strokeWidth={1.5} aria-hidden="true" /></span><div><h2>{title}</h2><p>{text}</p></div></div>;
+/** Lines where the rows will stand, so that nothing moves when they come. `flat`: without groups. */
+export const Skeleton = ({ flat, rows = 8 }: { flat: boolean; rows?: number }) => <div className="skeletons" data-flat={flat || undefined} aria-hidden="true">{Array.from({ length: rows }, (_, i) => <div key={i}><Bones i={i} />{!flat && <span className="skeleton" style={{ width: `${45 + (i * 11) % 30}%` }} />}</div>)}</div>;
+const Bones = ({ i }: { i: number }) => <><span className="skeleton" style={{ width: `${32 + (i * 13) % 26}%` }} /><span className="skeleton" style={{ width: `${60 + (i * 17) % 34}%` }} /></>;
+export function Empty({ title, text, icon: Icon }: { title: string; text: string; icon: LucideIcon }) {
+  return <div className="empty"><span className="empty-icon"><Icon size={20} strokeWidth={1.5} aria-hidden="true" /></span><div><h2>{title}</h2>{text && <p>{text}</p>}</div></div>;
 }

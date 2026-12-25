@@ -53,7 +53,7 @@ export const COMMANDS: Command[] = [
   { id: 'archive-next', name: 'Archive, then the next one', keys: [']'], group: 'Sort', run: () => archive(targets(), 'next'), ready: sorts, hidden: true },
   { id: 'archive-previous', name: 'Archive, then the one before', keys: ['['], group: 'Sort', run: () => archive(targets(), 'previous'), ready: sorts, hidden: true },
   { id: 'snooze', name: 'Snooze', keys: ['b'], group: 'Sort', run: over('snooze'), ready: sorts },
-  { id: 'star', name: 'Star, or take the star off', keys: ['s'], group: 'Sort', run: () => toggleStar(), ready: sorts },
+  { id: 'star', name: 'Star, or remove the star', keys: ['s'], group: 'Sort', run: () => toggleStar(), ready: sorts },
   { id: 'label', name: 'Label', keys: ['l'], group: 'Sort', run: over('label'), ready: sorts },
   { id: 'move', name: 'Move to', keys: ['v'], group: 'Sort', run: over('move'), ready: sorts },
   { id: 'read', name: 'Mark read', keys: ['shift+i'], group: 'Sort', run: () => markRead(targets(), true), ready: sorts },

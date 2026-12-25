@@ -70,7 +70,7 @@ test('while Deft is away nobody says that there is no such person, and when it i
   await people(page, 'Hello');
   await page.evaluate(() => { window.standIn.deftAway = true; });
   await finder(page).fill('zebra');
-  await expect(list(page)).toContainText('Deft can not be reached right now, so nobody knows whether there is somebody with this name.');
+  await expect(list(page)).toContainText('Deft cannot be reached right now, so nobody knows whether there is somebody with this name.');
   await expect(list(page)).not.toContainText('Nobody with this name');
   await page.evaluate(() => { window.standIn.deftAway = false; });
   await expect(list(page)).toContainText('Nobody with this name can be added. Only people of your workspace in Deft can.');

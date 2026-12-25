@@ -44,12 +44,12 @@ test('before a delete the page says what happens to the mail', async ({ page }) 
   await places(page);
   await page.getByRole('button', { name: 'Change labels and folders' }).click();
   await of(page, 'Ines').getByRole('button', { name: 'Delete Print' }).click();
-  await expect(window_(page).getByRole('alert')).toContainText('Delete the label Print? The mail in it stays where it is, and only loses this label.');
+  await expect(window_(page).getByRole('alert')).toContainText('Delete the label Print? The mail in it stays, without this label.');
   await expect(page.getByRole('button', { name: 'Keep it' })).toBeFocused();
   await page.getByRole('button', { name: 'Keep it' }).click();
   expect(await asked(page, /DELETE/)).toEqual([]);
   await of(page, 'Accounts').getByRole('button', { name: 'Delete Tax' }).click();
-  await expect(window_(page).getByRole('alert')).toContainText('Only an empty folder is deleted.');
+  await expect(window_(page).getByRole('alert')).toContainText('Only an empty folder can be deleted.');
   // In a folder with mail in it: it stays, and the page says how much there is. In the made-up mail of the real server nothing lies in one.
   if (!isReal(page)) {
     await page.getByRole('button', { name: 'Delete', exact: true }).click();

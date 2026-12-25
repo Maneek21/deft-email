@@ -17,7 +17,7 @@ test('from the first page to a filled list in three steps', async ({ page }) => 
   await page.keyboard.press('Enter');
   // Two: how to sign in there.
   await expect(page.getByRole('heading', { name: 'Connect saltmarsh.example' })).toBeFocused();
-  await expect(page.getByText('Mail comes from imap.saltmarsh.example and goes out over smtp.saltmarsh.example.')).toBeVisible();
+  await expect(page.getByText('Servers: imap.saltmarsh.example and smtp.saltmarsh.example.')).toBeVisible();
   await page.getByLabel('Password', { exact: true }).fill('wrong');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('alert')).toContainText('The mail server did not take this password. Many providers ask you to make one just for apps.');
@@ -119,7 +119,7 @@ test('a mailbox that was signed out is signed in again, and nothing is lost', as
   await expect(page.locator('.first-box').getByText('The password was changed.')).toBeVisible();
   await page.getByLabel('Password', { exact: true }).fill('the new one');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(toasts(page)).toContainText('Accounts is connected again. Nothing was lost.');
+  await expect(toasts(page)).toContainText('Accounts is connected again.');
   await expect(page.getByText('Accounts is signed out.')).toHaveCount(0);
   expect((await asked(page, /reconnect$/))[0]!.line).toBe('POST /api/mailboxes/accounts/reconnect');
 });

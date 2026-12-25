@@ -17,5 +17,5 @@ export function useLook(query: string, given: (query: string) => In<'places'>, t
     timer = setTimeout(look, 250);
     return () => { mine = false; clearTimeout(timer); };
   }, [query]);
-  return { busy: query !== '' && is.query !== query, away: query !== '' && is.query === query && is.away ? (up ? 'Deft can not be reached right now' : 'You are offline') : null };
+  return { busy: query !== '' && is.query !== query, away: query !== '' && is.query === query && is.away ? (up ? 'Deft cannot be reached right now' : 'You are offline') : null };
 }

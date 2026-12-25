@@ -6,7 +6,7 @@ import { drafts, isPhone, open, openRow, put, row, settled, test, turn } from '.
 test('answer, take it back with every word, send it', async ({ page }) => {
   await open(page);
   await reply(page);
-  await expect(page.locator('.saved').first()).toHaveText('Nothing to save yet');
+  await expect(page.locator('.saved').first()).toHaveText('');
   await page.keyboard.type('Dear Mr. Stone,\n\nWould Thursday suit you?');
   await expect(page.locator('.saved').first()).toHaveText('Saving');
   await saved(page);

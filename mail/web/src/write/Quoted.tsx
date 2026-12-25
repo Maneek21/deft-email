@@ -13,7 +13,7 @@ export function Quoted({ mode, answers, thread, files, on, gone, onTurn }: { /**
   const [open, setOpen] = useState(mode === 'forward'), one = thread?.messages.find((message) => message.id === answers), passedOn = mode === 'forward';
   if (gone) return <p className="quote-note">{passedOn ? 'The mail you pass on is not here any more. Only what you write goes out.' : 'The mail you answer is not here any more. This goes out as a new message.'}</p>;
   // Our own words about a mail are not its words: they never go along.
-  if (one?.missing) return <p className="quote-note">{passedOn ? 'The text of this mail is not here, so it can not be passed on.' : 'The text of the mail you answer is not here, so your answer goes without it.'}</p>;
+  if (one?.missing) return <p className="quote-note">{passedOn ? 'The text of this mail is not here, so it cannot be passed on.' : 'The text of the mail you answer is not here, so your answer goes without it.'}</p>;
   if (!on && !passedOn) return <button type="button" className="add-signature" onClick={() => onTurn(true)}>Quote the mail you answer</button>;
   const leave = !passedOn && <IconButton icon={X} size={12} className="tiny" label="Leave the quoted mail out" onClick={() => onTurn(false)} />;
   if (!one) return <p className="quote-note">The mail you {passedOn ? 'pass on' : 'answer'} goes along below. {leave}</p>;

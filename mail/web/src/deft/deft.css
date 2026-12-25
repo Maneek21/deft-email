@@ -1,6 +1,7 @@
 /* What goes to Deft: the text itself, as it goes. */
 .goes { display: grid; gap: 8px; }
-.goes-text { padding: 9px 11px; border: 1px solid var(--outline-variant); border-radius: var(--radius-md); font-size: 13px; line-height: 19px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--on-surface); }
+.goes-text { font-size: 12px; line-height: 17px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.card-form .goes-text { color: var(--on-surface-variant); }
 .goes-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; font-weight: 500; line-height: 16px; }
 .card-form .goes-head > span { color: var(--on-surface-variant); }
 .card-form label.check:not(.sr-only) { display: inline-flex; align-items: center; gap: 7px; min-height: 24px; color: var(--on-surface); cursor: pointer; }
@@ -11,7 +12,7 @@
 .files-ask { margin: 0; border-radius: 0; }
 .gone-chip { border-style: dashed; } .gone-word { flex: none; color: var(--on-surface-variant); font-weight: 400; } .gone-word::before { content: "· "; }
 .rail-row[data-gone] { cursor: default; } .rail-row[data-gone]:hover { background: none; } .rail-row[data-gone] > .grow { text-decoration: line-through; text-decoration-thickness: 1px; color: var(--on-surface-variant); }
-.invite-keep { flex-basis: 100%; }
+.invite .invite-keep { flex-basis: 100%; margin: -6px 0 -4px -11px; }
 /* Nobody knows whether it is there: above the mail, with what can be done. */
 .unsure { flex: 1 1 100%; align-items: flex-start; margin: 4px 0 0; } .unsure > svg { margin-top: 1px; } .unsure-do { display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; padding-left: 26px; }
 .find-project .small-text { font-weight: 400; }

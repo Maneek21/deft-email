@@ -124,7 +124,7 @@ export function toggleStar(ids = targets()) {
   if (!ids.length) return;
   const star = ids.some((id) => !mail.book.row(id)?.starred), done = mail.act(ids, { do: 'star', star });
   set({ selected: new Set() });
-  if (done) toast(`${threads(ids.length)} ${star ? 'starred' : 'not starred any more'}.`, { ...done, ms: 4000 });
+  if (done) toast(`${threads(ids.length)} ${star ? 'starred' : 'without a star now'}.`, { ...done, ms: 4000 });
 }
 /** Moves them into a folder. */
 export function putLabel(ids: string[], label: string) {
@@ -145,7 +145,7 @@ export async function ask<T>(what: Promise<T>): Promise<T | null> {
 export function block(row: ThreadRow, email: string, name: string) {
   const turn = (on: boolean) => mail.later({ name: 'block', at: { id: row.mailbox }, in: { email, on } });
   // A name can be anybody's: the address says who it is.
-  void turn(true).then((done) => { if (done) toast(`From now on mail from ${name === email ? email : `${name} (${email})`} goes to the bin.`, { undo: () => void turn(false) }); });
+  void turn(true).then((done) => { if (done) toast(name === email ? `${email} is blocked. New mail from there goes to the bin.` : `${name} is blocked. New mail from ${email} goes to the bin.`, { undo: () => void turn(false) }); });
 }
 /** Saves something behind a signed address. */
 export function download(url: string, name = '') { const link = document.createElement('a'); link.href = url; link.download = name; link.rel = 'noopener'; document.body.append(link); link.click(); link.remove(); }

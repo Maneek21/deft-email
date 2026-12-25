@@ -43,6 +43,11 @@ let faces: FontFace[] = [];
 export const facesReady = Promise.all([[regular, '400'], [bold, '600']].map(async ([url, weight]) => new FontFace('Instrument Sans', await (await fetch(url!)).arrayBuffer(), { weight: weight! }))).then((all) => { faces = all; }).catch(() => {});
 export const lend = (doc: Document) => { for (const face of faces) try { doc.fonts.add(face); } catch { /* another face will do */ } };
 
+/** Each line runs the way of its own letters. */
+const LINES = 'p,div,li,blockquote,h1,h2,h3{unicode-bidi:plaintext}';
+/** A picture that is not here shows its words on a plain ground, without the browser's sign for something broken. Before anybody asked for the pictures (`data-off`) it takes little room. */
+const PLACES = 'img:not([src]){position:relative}img:not([src])[alt]:not([alt=""])::after{content:attr(alt);position:absolute;inset:0;padding:6px 10px;border-radius:inherit;background:#e5e3de;color:#1c1c1a}:root[data-off] img[data-picture]:not([src]){max-height:96px!important}';
+
 /** Empties the frame and gives it its head. `ours`: our colours and type. Without it: white paper, as the sender expects. The mail goes into `page`. */
 export function prepare(frame: HTMLIFrameElement, ours: boolean, dark: boolean, bleed = false): { doc: Document; page: HTMLElement } {
   const doc = frame.contentDocument!, style = getComputedStyle(document.documentElement), colour = (name: string) => style.getPropertyValue(name).trim();
@@ -52,6 +57,11 @@ export function prepare(frame: HTMLIFrameElement, ours: boolean, dark: boolean, 
     look: { text: colour('--on-surface'), quiet: colour('--on-surface-variant'), link: colour('--primary'), quote: colour('--quote-bg'), line: colour('--ghost-border'), font: "'Instrument Sans',-apple-system,BlinkMacSystemFont,sans-serif", size: matchMedia('(max-width: 720px)').matches ? '16px/1.5' : '14.5px/1.58' },
   }));
   doc.close();
+  const more = doc.createElement('style');
+  more.textContent = `${ours ? LINES : ''}${PLACES}`;
+  doc.head.append(more);
+  // A mail in letters that run from right to left stands on their side. What its sender drew has a side of its own.
+  if (ours) doc.getElementById('mail')!.dir = 'auto';
   lend(doc);
   return { doc, page: doc.getElementById('mail')! };
 }
