@@ -367,6 +367,7 @@ export class StandIn {
   /** The same key twice is the same thing once. */
   private once<T>(key: string, make: () => T): T { if (!this.done.has(key)) this.done.set(key, make()); return this.done.get(key) as T; }
 
+  private readonly cameBack = new Map<string, number>();
   private addDraft(body: Partial<DraftBody> & Pick<DraftBody, 'mode' | 'mailbox'>, savedAt = this.now()): Draft {
     const draft: Draft = { from: person(ME).email, thread: null, answers: null, to: [], cc: [], bcc: [], subject: '', html: '', files: [], signature: true, quote: true, ...body, id: this.id('draft'), revision: 1, savedAt, startedAt: savedAt, writtenBy: null, edited: false, mayHaveGone: null, askedToSend: null, versionOf: null, lacks: [] };
     this.drafts.set(draft.id, draft);
@@ -536,7 +537,8 @@ export class StandIn {
 
     drafts: () => ({ drafts: [...this.drafts.values()] }),
     newDraft: (_, { key, ...body }) => this.once(`draft ${key}`, () => { const draft = this.addDraft(body as Partial<DraftBody> & Pick<DraftBody, 'mode' | 'mailbox'>); this.noteDraft(draft, draft.id); this.tell({ is: 'draft', draft: { ...draft } }); return draft; }),
-    saveDraft: ({ id }, { revision, ...body }) => {
+    saveDraft: ({ id }, { revision: named, ...body }) => {
+      const revision = this.cameBack.get(id!) === named + 1 ? named + 1 : named;
       const draft = this.drafts.get(id!);
       if (!draft) throw notHere();
       if (body.thread) body.thread = this.joined.get(body.thread) ?? body.thread;
@@ -708,8 +710,8 @@ export class StandIn {
       return null;
     }
     const alone = held?.messages.length === 1, draft = this.addDraft({ mode: alone || !held ? 'new' : 'reply', mailbox: out.mailbox, thread: alone ? null : held?.id ?? null, to: message?.to ?? out.to, cc: message?.cc ?? [], subject: out.subject, html: message?.html ?? '', files: message?.files ?? [] });
-    // It is the same draft again, word for word.
-    if (before) { this.drafts.delete(draft.id); Object.assign(draft, before, { savedAt: this.now(), revision: before.revision }); this.drafts.set(draft.id, draft); }
+    // It is the same draft again, word for word, with a new number.
+    if (before) { this.drafts.delete(draft.id); Object.assign(draft, before, { savedAt: this.now(), revision: before.revision + 1 }); this.cameBack.set(draft.id, draft.revision); this.drafts.set(draft.id, draft); }
     draft.mayHaveGone = mayHaveGone;
     if (held && message) { held.messages = held.messages.filter((one) => one !== message); if (held.messages.length) { held.version++; held.draft = draft.id; this.changed([held]); } else { this.threads.delete(held.id); this.tell({ is: 'threads', rows: [], gone: [held.id], arrived: [] }); } }
     this.tell({ is: 'draft', draft: { ...draft } });

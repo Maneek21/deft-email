@@ -298,4 +298,7 @@ CREATE INDEX agent_log_in ON agent_log (thread) WHERE thread IS NOT NULL;
 `), `
 -- When a mail server called a mail too big, and \`largest\` was learned from that. It counts for a day. Null: the server says itself what it takes.
 ALTER TABLE mailboxes ADD COLUMN largest_at INTEGER;
+`, `
+-- The revision a draft got when it came back because its mail did not go. Its words are the ones of the revision before.
+ALTER TABLE drafts ADD COLUMN back INTEGER;
 `];

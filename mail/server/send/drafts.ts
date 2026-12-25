@@ -19,7 +19,7 @@ import { startOf } from './people.ts';
 export type Body = Omit<DraftBody, 'mailbox' | 'thread' | 'answers'> & Partial<Pick<Draft, 'lacks'>>;
 export type DraftRow = {
   id: string; person: string; mailbox: string; key: string; thread: string | null; answers: string | null; body: string; revision: number; saved_at: number; started_at: number;
-  agent: string | null; written_by: string | null; edited: number; may_have_gone: string | null; asked_to_send: string | null; sent_at: number | null; version_of: string | null;
+  agent: string | null; written_by: string | null; edited: number; may_have_gone: string | null; asked_to_send: string | null; sent_at: number | null; version_of: string | null; back: number | null;
 };
 type Needs = Pick<Deps, 'store' | 'events'>;
 type FileRow = { id: string; name: string; type: string; size: number; file: string; mark: string; revision: number };
@@ -105,7 +105,7 @@ function write({ store }: Pick<Deps, 'store'>, who: { person: { id: string } } &
  * A draft comes back, because its mail did not go. It has a new number: a press of Send for the one before, which is still on its way from another tab, is told that the draft changed and sends nothing. Its copy in Drafts holds the same words.
  */
 export function bringBack({ store: { db } }: Pick<Deps, 'store'>, id: string): void {
-  if (db.prepare('UPDATE drafts SET sent_at = NULL, revision = revision + 1 WHERE id = ? AND sent_at IS NOT NULL').run(id).changes) db.prepare('UPDATE draft_copies SET revision = revision + 1 WHERE draft = @id AND revision = (SELECT revision - 1 FROM drafts WHERE id = @id)').run({ id });
+  if (db.prepare('UPDATE drafts SET sent_at = NULL, revision = revision + 1, back = revision + 1 WHERE id = ? AND sent_at IS NOT NULL').run(id).changes) db.prepare('UPDATE draft_copies SET revision = revision + 1 WHERE draft = @id AND revision = (SELECT revision - 1 FROM drafts WHERE id = @id)').run({ id });
 }
 
 // ── Save ────────────────────────────────────────────────────────
@@ -122,12 +122,13 @@ export function copyDraft({ store }: Pick<Deps, 'store'>, id: string, more: { id
 /**
  * Saves over the revision that is named. When somebody else had saved meanwhile, both are kept: this one, and theirs beside it as a draft of its own.
  */
-export function saveDraft(deps: Deps, who: Who, id: string, { revision, mailbox, thread, answers, ...change }: Change): { draft: Draft; also: Draft | null } {
+export function saveDraft(deps: Deps, who: Who, id: string, { revision: named, mailbox, thread, answers, ...change }: Change): { draft: Draft; also: Draft | null } {
   const { store } = deps, { db } = store, before = draftRow(deps, id);
   const also = db.transaction((): string | null | 'same' => {
     const row = draftRow(deps, id);
     if (!row || row.sent_at !== null) throw notFound();
-    // A file that was added since is no other version of the words, and this save could not know of it. It stays.
+    // Whoever has not heard yet that it came back has the same words. A file that was added since is no other version of them either, and this save could not know of it. It stays.
+    const revision = row.back === named + 1 ? row.back : named;
     const old = bodyOf(row), added = new Set(filesOf(deps, id).filter((one) => one.revision > revision).map((one) => one.id)), two = row.revision - revision !== added.size;
     const files = change.files ? [...change.files, ...(two ? [] : old.files.filter((one) => added.has(one.id) && !change.files!.some((other) => other.id === one.id)))] : old.files;
     const next: Body = { ...old, ...change, files }, place = [mailbox ?? row.mailbox, thread === undefined ? row.thread : thread, answers === undefined ? row.answers : answers] as const;

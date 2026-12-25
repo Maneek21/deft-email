@@ -78,6 +78,15 @@ describe('two tabs in which Send was pressed at the same moment', () => {
     await it.state(second, 'accepted');
     expect(it.box.went.length).toBe(1);
   });
+  test('a tab that has not heard yet that the draft came back can go on writing: there is one draft', async () => {
+    it = await start();
+    const draft = await it.draft();
+    await it.takeBack((await it.send(draft)).body.id);
+    const { also, draft: now } = (await it.save(draft, { html: '<p>The blue one.</p>' })).body;
+    expect([also, now.revision, (await it.drafts()).length]).toEqual([null, draft.revision + 2, 1]);
+    // From here on it is an older version, like any other.
+    expect((await it.save(draft, { html: '<p>The red one.</p>' })).body.also).toMatchObject({ html: '<p>The blue one.</p>' });
+  });
   test('the copy in Drafts is still the same one when the draft comes back', async () => {
     it = await start();
     const copy = () => it.one.store.db.prepare('SELECT c.revision, c.mark, d.revision AS now FROM draft_copies c JOIN drafts d ON d.id = c.draft').get() as { revision: number; mark: string | null; now: number } | undefined;
