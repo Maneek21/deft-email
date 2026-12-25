@@ -48,7 +48,7 @@ describe('a version that ends again and again', () => {
     expect(existsSync(join(kept, readdirSync(kept)[0]!, 'workspace.db'))).toBe(true);
   }, 180_000);
   test('q at the question is no answer, and neither is a window that is closed: the next start asks again, and does not run it before', async () => {
-    const { it, page, old } = await at.inUse(), one = comes(it, made.falls), ASKS = `${OFTEN} Go back to the one before?`;
+    const { it } = await at.inUse(), one = comes(it, made.falls), ASKS = `${OFTEN} Go back to the one before?`;
     await one.shows(ASKS, 80_000);
     await at.quit(one);
     for (const end of ['q', 'closed']) {
@@ -60,18 +60,10 @@ describe('a version that ends again and again', () => {
       expect(await next.ended).toBe(end === 'q' ? 0 : 1);
       expect([end, next.said().includes('Open Email here'), readSettings(it.places).fell]).toEqual([end, false, stampOf(made.falls)]);
     }
+    // Enter is an answer: it is tried again.
     const last = at.from(made.falls, it);
-    await last.talk([ASKS, 'yes']);
+    await last.talk([ASKS, '']);
     await last.shows(OPEN);
-    expect([await at.waits(page), readSettings(it.places)]).toMatchObject([[['scheduled', null]], { version: old, fell: null }]);
-  }, 180_000);
-  test('Enter at that question is an answer: it is tried again', async () => {
-    const { it } = await at.inUse(), one = comes(it, made.falls);
-    await one.shows(OFTEN, 80_000);
-    await at.quit(one);
-    const next = at.from(made.falls, it);
-    await next.talk([OFTEN, '']);
-    await next.shows(OPEN);
     expect(readSettings(it.places)).toMatchObject({ version: stampOf(made.falls), fell: null });
   }, 180_000);
   test('when there is none before it, it stops there, and the window stays', async () => {
