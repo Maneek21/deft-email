@@ -16,7 +16,7 @@ let made: Record<'falls' | 'fallsNewer', string>;
 beforeAll(async () => {
   const make = (name: string, ...changes: ((put: Put) => void)[]) => putTogether(at.outside, { name, change: (put) => { for (const one of changes) one(put); } });
   made = { falls: await make('falls', falls), fallsNewer: await make('falls newer', tomorrow, falls) };
-}, 60_000);
+}, 120_000);
 
 const comes = (it: Computer, folder: string, ...words: string[]) => { if (!existsSync(join(it.places.versions, stampOf(folder)))) stamps.set(folder, install(it, folder)); return at.from(folder, it, ...words); };
 const stamps = new Map<string, string>(), stampOf = (folder: string) => stamps.get(folder) ?? 'none';

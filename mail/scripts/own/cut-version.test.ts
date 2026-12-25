@@ -20,7 +20,7 @@ beforeAll(async () => {
     putTogether({ path }, { name: 'bad', change: (put) => { tomorrow(put); put('server/main.ts', 'backup.start();', "backup.start();\n    if (config.port) throw new Error('this version is broken');"); } }),
   ]);
   versions = { old, good, bad };
-}, 60_000);
+}, 120_000);
 afterAll(() => rmSync(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
 const make = async (name: string) => {

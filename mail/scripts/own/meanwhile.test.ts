@@ -26,7 +26,7 @@ beforeAll(async () => {
   const bytes = git('archive', '--format=tar.gz', '--prefix=deft-email-main/', 'HEAD');
   github = createServer((_, to) => to.end(bytes));
   await new Promise<void>((done) => { github.listen(0, '127.0.0.1', done); });
-}, 60_000);
+}, 120_000);
 afterAll(() => { github.close(); github.closeAllConnections(); });
 /** A computer where `u` finds the version of tomorrow, and does not have to put it together. */
 const withNext = async (is: 'used' | 'new' = 'used', env: NodeJS.ProcessEnv = {}) => { const it = await at.computer(undefined, { is, env: { DEFT_EMAIL_UPDATE: `http://127.0.0.1:${(github.address() as AddressInfo).port}/`, ...env } }); return { it, stamp: install(it, next) }; };

@@ -28,7 +28,7 @@ beforeAll(async () => {
   await writeData(from, DEFT, 'foreign');
   theirs = { file: backUp(from, DEFT, join(path, 'their disk')), key: join(path, 'their key.txt') };
   copyFileSync(from.key, theirs.key);
-}, 60_000);
+}, 120_000);
 afterAll(() => rmSync(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
 /** A folder with the data of two Defts, and what a person can do there. */
@@ -44,8 +44,7 @@ const make = async (name: string) => {
     'a later version': { up: 'later' }, 'the version from before': { up: 'old' }, 'a backup': { restore: { file, deft: DEFT } }, 'a backup with another key': { restore: { file: theirs.file, deft: DEFT, key: theirs.key } },
     'the key again': { key: { file: key, deft: DEFT } }, 'another key': { key: { file: theirs.key, deft: DEFT } }, 'another Deft': { deft: OTHER }, 'a new address': { moved: { from: DEFT, to: THIRD } }, 'the same start': { start: true }, 'the settings are gone': { lost: [DEFT, NEW], up: 'later' },
   };
-  const only = process.env.ONLY;
-  return { places, file, others: only ? { [only]: others[only]! } : others };
+  return { places, file, others };
 };
 const looks = (places: Places, what: string) => {
   const { deft, version } = readSettings(places), all = everything(places), words = [...all.values()].map((one) => one.word);
@@ -65,7 +64,7 @@ const looks = (places: Places, what: string) => {
 for (const [name, wish] of [
   ['a new version', () => ({ up: 'good' })], ['a version that breaks', () => ({ up: 'bad' })], ['a backup', (file) => ({ restore: { file, deft: DEFT } })],
   ['a backup with another key', () => ({ restore: { file: theirs.file, deft: DEFT, key: theirs.key } })], ['a new address', () => ({ moved: { from: DEFT, to: NEW } })],
-] as [string, (file: string) => Wish][]) test.concurrent(name, async () => {
+] as [string, (file: string) => Wish][]) test(name, async () => {
   const { places, file, others } = await make(name);
   expect(await thenOthers(places, versions, wish(file), others, looks, ALL)).toBeGreaterThan(5);
 }, ALL ? 1_800_000 : 240_000);

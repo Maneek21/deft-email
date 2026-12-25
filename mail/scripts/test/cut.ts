@@ -64,11 +64,15 @@ export async function runWish(home: string, wish: Wish, at?: number, open = fals
   if (code !== 0 && (at === undefined || wrong)) throw new Error(`it ended with ${code}\n${wrong}`);
   return { steps: readFileSync(count, 'utf8').trim().split('\n'), says: code === 0 ? JSON.parse(said) as string[] : null };
 }
+/** These versions lie there, also the ones that were tidied away. */
+function putIn(places: Places, versions: Record<string, string>): void {
+  mkdirSync(places.versions, { recursive: true });
+  for (const [stamp, made] of Object.entries(versions)) if (!existsSync(join(places.versions, stamp))) symlinkSync(made, join(places.versions, stamp), 'junction');
+}
 /** A folder of Email with these versions in it, and a door that no other test takes meanwhile. */
 export async function set(home: string, versions: Record<string, string>, change: Partial<Settings>): Promise<Places> {
   const places = placesIn(home);
-  mkdirSync(places.versions, { recursive: true });
-  for (const [stamp, made] of Object.entries(versions)) symlinkSync(made, join(places.versions, stamp), 'junction');
+  putIn(places, versions);
   const port = await freePort();
   await saveSettings(places, { ...readSettings(places), id: 'aaaaaa', port, ports: [port], ...change });
   return places;
@@ -98,6 +102,8 @@ export async function thenOthers(first: Places, versions: Record<string, string>
     let says: string[] = [];
     try {
       await runWish(places.home, wish, at);
+      // What the person starts or fetches is there.
+      putIn(places, versions);
       if (at % 2) await runWish(places.home, other, 1 + at % 9, true);
       says = (await runWish(places.home, other, undefined, true)).says!;
       says.push(...(await runWish(places.home, { start: true })).says!);

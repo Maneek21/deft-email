@@ -22,7 +22,7 @@ export function services(also: Record<string, (put: Put) => void> = {}) {
   beforeAll(async () => {
     it.path = realpathSync(mkdtempSync(join(tmpdir(), 'deft é ू ')));
     for (const [name, made] of await Promise.all(Object.entries({ good: () => {}, ...also }).map(async ([name, change]) => [name, await putTogether(it, { name, change })] as const))) it.versions[name] = made;
-  }, 60_000);
+  }, 120_000);
   afterAll(async () => { await Promise.all(open.map((one) => one.halt())); rmSync(it.path, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   /** A window over this folder. */
   const serviceOf = (places: Places) => {

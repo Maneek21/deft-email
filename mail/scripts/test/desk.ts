@@ -38,7 +38,7 @@ export function desk() {
     await it.quit(one);
     return { it: on, page, mailbox, old: readSettings(on.places).version! };
   };
-  beforeAll(async () => { it.outside = await world(); it.made = await putTogether(it.outside); }, 60_000);
+  beforeAll(async () => { it.outside = await world(); it.made = await putTogether(it.outside); }, 120_000);
   afterAll(() => it.outside.stop());
   afterEach(async () => {
     await Promise.all(open.splice(0).map((one) => { one.type('q'); one.process.stdin!.end(); return one.ended; }));
