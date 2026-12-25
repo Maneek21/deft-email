@@ -1,5 +1,5 @@
 /** What a server did while the line was cut, or while somebody else was in the same folder. Whatever the order, no mail is lost, none is there twice because of us, and "it was not done" is said only when it was not done. */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ImapProvider } from './provider.ts';
 import { fakeImap, type FakeImap, type Heard, type Letter } from './test/fake-imap.ts';
 import { mime, Mirror } from './test/other.ts';
@@ -141,8 +141,54 @@ describe.each([['counts changes', []], ['counts nothing', ['CONDSTORE', 'ENABLE'
   });
 });
 
+describe('a folder that does not open on this line any more', () => {
+  /** What Dovecot says on a line that knew another folder by this name, for as long as it is asked. A new line opens it. */
+  const shutOn = (lines: (count: number) => boolean) => { server.script = ({ name, line, tag, say }) => { if (!/^(SELECT|EXAMINE)$/.test(name) || !line.includes('Work') || !lines(logins())) return false; say(`${tag} NO Mailbox was deleted under us (0.001 + 0.000 secs).`); return true; }; };
+  let a: Letter, state: string;
+  beforeEach(async () => { await plain(); a = server.add(mime('a'), { labels: ['Work'] }); state = (await provider.changes(null, never)).state; server.add(mime('b'), { labels: ['Work'] }); });
+  it.each<[string, () => Promise<unknown>]>([
+    ['what is new', async () => (await provider.changes(state, never)).changes.length], ['a page', async () => (await provider.page(null, 10, never)).messages.length - 1],
+    ['everything', async () => { let count = -1; for await (const some of provider.all(never)) count += some.length; return count; }], ['one mail', async () => (await provider.get([ref('Work', a)], never)).length], ['its text', async () => Number((await provider.raw(ref('Work', a), never)).length > 0)],
+  ])('is opened on a new one, for %s', async (_, ask) => {
+    // Both lines are open.
+    await provider.labels(never);
+    const before = logins();
+    shutOn((count) => count <= before);
+    expect(await ask()).toBe(1);
+    expect(logins()).toBe(before + 1);
+  });
+  it('and not on a new one either: it is left out, and nobody signs in anew for each look', async () => {
+    const inbox = server.add(mime('c')), before = logins();
+    shutOn(() => true);
+    for (let i = 0; i < 4; i++) { const next = await provider.changes(state, never); expect(next.changes.map((one) => one.is === 'new' && one.message.ref)).toEqual([ref('INBOX', inbox)]); }
+    expect(logins()).toBe(before + 1);
+    // It opens again, and nothing was forgotten.
+    server.script = null;
+    expect((await provider.changes(state, never)).changes).toHaveLength(2);
+  });
+});
+
+describe('a folder that the server names and does not have', () => {
+  it.each(["Mailbox doesn't exist: Work (0.001 + 0.000 secs).", 'Mailbox does not exist', 'No such mailbox', '[NONEXISTENT] Unknown Mailbox: Work (Failure)'])('stops nothing: “%s”', async (no) => {
+    await plain();
+    const a = server.add(mime('a')), b = server.add(mime('b'));
+    server.script = ({ name, line, tag, say }) => { if (!/^(SELECT|EXAMINE)$/.test(name) || !line.includes('Work')) return false; say(`${tag} NO ${no}`); return true; };
+    const { state } = await provider.changes(null, never), refs = [a, b].map((one) => ref('INBOX', one)).sort(), all: string[] = [];
+    expect((await provider.page(null, 10, never)).messages.map((one) => one.ref).sort()).toEqual(refs);
+    for await (const some of provider.all(never)) all.push(...some.map((one) => one.ref));
+    expect(all.sort()).toEqual(refs);
+    server.add(mime('c'));
+    expect((await provider.changes(state, never)).changes).toHaveLength(1);
+    expect(await provider.get(['1007:1:Work'], never)).toEqual([]);
+    // Whoever wants it away can delete it.
+    server.folders.get('Work')!.uids.clear();
+    expect(await provider.dropLabel('Work', never)).toEqual({ ok: true });
+    expect(server.folders.has('Work')).toBe(false);
+  });
+});
+
+const logins = () => heard(/ AUTHENTICATE /).length;
 describe('a no of the server', () => {
-  const logins = () => heard(/ AUTHENTICATE /).length;
   it.each([['the folder it goes to', 'STATUS'], ['the move', 'UID MOVE'], ['the mark', 'UID STORE'], ['the folder it lies in', 'SELECT']])('to %s counts only when it is said on a new line too', async (_, command) => {
     await plain();
     const a = server.add(mime('a')), b = server.add(mime('b')), refs = [a, b].map((one) => ref('INBOX', one)), change = { unread: false, addLabels: ['Work'] };

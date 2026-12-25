@@ -38,6 +38,8 @@ export class ImapProvider implements MailProvider {
   readonly #told = new Told();
   /** When each folder of a server that does not count changes was last compared in full. */
   readonly #compared = new Map<string, number>();
+  /** Folders that did not open on a new line either. No line is given up for them. */
+  readonly #shut = new Set<string>();
   #gmail: boolean;
   #largest: number | null = null;
 
@@ -74,12 +76,20 @@ export class ImapProvider implements MailProvider {
   page(cursor: string | null, limit: number, signal: AbortSignal) { return this.#fill.page(cursor, limit, signal); }
 
   changes(state: string | null, signal: AbortSignal): Promise<{ changes: RemoteChange[]; state: string; more: boolean; lost: boolean }> {
-    return this.#lines.use('back', signal, async (line) => {
+    return this.#lines.use('back', signal, async (line, fresh) => {
       const boxes = await readBoxes(line, true), was = state === null ? null : readState(state);
+      /** One folder that does not open stops only itself. */
+      const look = async <T>(path: string, work: () => Promise<T>): Promise<T | null> => {
+        try { const seen = await work(); this.#shut.delete(path); return seen; } catch (error) {
+          if (!(error instanceof Shut) || (!error.certain && !fresh && !this.#shut.has(path))) throw error;
+          if (!error.certain) this.#shut.add(path);
+          return null;
+        }
+      };
       if (!boxes.gmail) await dropSecond(line, boxes, this.#moves);
       const start = async (lost: boolean) => {
         const points = pointsOf();
-        for (const box of boxes.shown) { const point = await pointNow(line, boxes, box).catch(shut); if (point) points[box.path] = point; }
+        for (const box of boxes.shown) { const point = await look(box.path, () => pointNow(line, boxes, box)); if (point) points[box.path] = point; }
         return { changes: [], state: writeState(points), more: false, lost };
       };
       if (!was) return start(state !== null);
@@ -95,7 +105,7 @@ export class ImapProvider implements MailProvider {
         if (!said && untouched(box, old)) continue;
         if (!said && looksUntouched(box, old) && Date.now() - (this.#compared.get(box.path) ?? 0) < (this.#is.times?.recheck ?? 5 * MINUTE)) continue;
         if (budget.messages <= 0 || budget.budget <= 0) { more = true; break; }
-        const now = await scan(line, boxes, box, old, budget, this.#told).catch((error) => { if (error instanceof Lost) return 'lost' as const; return shut(error); });
+        const now = await look(box.path, () => scan(line, boxes, box, old, budget, this.#told).catch((error) => { if (error instanceof Lost) return 'lost' as const; throw error; }));
         if (now === 'lost') return start(true);
         if (!now) continue;
         this.#compared.set(box.path, Date.now());
@@ -281,7 +291,7 @@ export class ImapProvider implements MailProvider {
       // On Gmail a label holds nothing: the mail stays where it is.
       if (!boxes.gmail) {
         // Opened anew: a count of a folder that is open already can be old, and mail that has just come would be lost.
-        const { exists } = await openBox(line, ref, { fresh: true }), messages = exists ? (await find(line, { deleted: false })).length : 0;
+        const messages = await ifThere(0, async () => ((await openBox(line, ref, { fresh: true })).exists ? (await find(line, { deleted: false })).length : 0));
         if (messages) return { ok: false, text: `There ${messages === 1 ? 'is 1 message' : `are ${messages} messages`} in this folder. Move ${messages === 1 ? 'it' : 'them'} first.` };
         if (boxes.list.some((one) => one !== there && one.name.startsWith(`${there.name}/`))) return { ok: false, text: 'There are folders in this folder. Delete them first.' };
       }
@@ -315,8 +325,6 @@ function parts(line: ImapFlow, name: string): string[] {
 const taken = (name: string) => new Trouble('taken', `“${name}” is a folder of the mailbox itself.`, 'Choose another name.');
 /** Asked before anything is made. */
 function free(boxes: Boxes, wanted: string[]): void { if (boxes.belongs(wanted.join('/'))) throw taken(wanted.join('/')); }
-/** One folder that does not open stops only itself. */
-function shut(error: unknown): null { if (error instanceof Shut) return null; throw error; }
 const pause = (ms: number, signal: AbortSignal) => new Promise<void>((done) => {
   const end = () => { clearTimeout(timer); signal.removeEventListener('abort', end); done(); };
   const timer = setTimeout(end, ms);

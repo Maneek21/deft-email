@@ -1,4 +1,5 @@
 /** What only a real server can show: Dovecot keeps what it knows of a folder by its name, and another program can give that name to a new folder while the old one is open here. */
+import { readdirSync, rmSync } from 'node:fs';
 import { ImapFlow } from 'imapflow';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ImapProvider } from './provider.ts';
@@ -59,5 +60,17 @@ describe.skipIf(!realServers)('a folder that got another name, and a new one wit
     }
     expect(seen).toBe(true);
     expect(await provider.get([b], never)).toEqual([]);
+  });
+
+  it('that came back by half after it was deleted stops nothing', async () => {
+    // What is left when two programs use a folder in the moment in which it is deleted.
+    const count = (await truth(other)).size;
+    await other.mailboxCreate('Half');
+    const half = `${mail.dir}/home/ana/mail/Half`;
+    for (const one of readdirSync(half)) if (one !== 'cur' && one !== 'new') rmSync(`${half}/${one}`, { recursive: true });
+    expect((await other.list()).map((box) => box.path)).toContain('Half');
+    await expect(other.mailboxOpen('Half')).rejects.toMatchObject({ responseText: expect.stringContaining("doesn't exist") });
+    expect((await provider.page(null, 100, never)).messages).toHaveLength(count);
+    expect((await provider.changes((await provider.changes(null, never)).state, never)).lost).toBe(false);
   });
 });
