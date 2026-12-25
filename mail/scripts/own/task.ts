@@ -39,5 +39,6 @@ const work: Record<string, () => unknown> = {
     return onTheWay(one) === onTheWay(other);
   },
 };
-try { process.send!({ ok: true, answer: work[what]!() }); }
-catch (error) { console.error(error); process.send!({ ok: false, text: (error as Error).message }); }
+const say = (answer: unknown) => { process.send!(answer, undefined, undefined, () => process.disconnect()); };
+try { say({ ok: true, answer: work[what]!() }); }
+catch (error) { console.error(error); say({ ok: false, text: (error as Error).message }); }

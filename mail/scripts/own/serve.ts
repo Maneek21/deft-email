@@ -20,7 +20,7 @@ export type Says =
   | { is: 'backup'; status: Status };
 export type Hears = 'stop' | 'backup';
 
-const say = (what: Says) => { if (process.connected) process.send!(what); };
+const say = (what: Says, then = () => {}) => { if (process.connected) process.send!(what, undefined, undefined, then); else then(); };
 const built = <T>(...path: string[]) => import(pathToFileURL(join(import.meta.dirname, '..', '..', 'dist', 'server', ...path)).href) as Promise<T>;
 const HELD = /^(EPERM|EBUSY|EACCES|SQLITE_(BUSY|CANTOPEN|IOERR)\w*)$/;
 
@@ -46,6 +46,5 @@ try {
 } catch (error) {
   const { message: text, code = '' } = error as Error & { code?: string };
   console.error(error);
-  say({ is: 'cannot', text, kind: /written by a newer version/.test(text) ? 'newer' : /master key does not open/.test(text) ? 'key' : HELD.test(code) ? 'held' : 'other' });
-  process.exit(1);
+  say({ is: 'cannot', text, kind: /written by a newer version/.test(text) ? 'newer' : /master key does not open/.test(text) ? 'key' : HELD.test(code) ? 'held' : 'other' }, () => process.exit(1));
 }
