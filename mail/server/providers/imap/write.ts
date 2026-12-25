@@ -3,11 +3,12 @@
  * Doing it twice is harmless. Before a move we write down what we need to find the messages again: when the line breaks in the middle, the next try looks first.
  * A server goes on with a move when nobody hears it any more. It makes the new copy first and takes the old one away after that, and a slow one can do either long after we looked.
  */
+import { createHash } from 'node:crypto';
 import type { FetchMessageObject, ImapFlow } from 'imapflow';
 import type { Change, ChangeResult, Ref } from '../provider.ts';
 import { boxFor, readBoxes, readRef, refOf, stateOf, type Box, type Boxes } from './boxes.ts';
 import { openBox, Shut, sure, type Open } from './lines.ts';
-import { find, LOOK, refusal, rowsOf, time } from './load.ts';
+import { bring, find, LOOK, refusal, rowsOf, time } from './load.ts';
 import { pack, pieces } from './uids.ts';
 import { Gone, Trouble } from './words.ts';
 
@@ -145,17 +146,26 @@ async function look<K>(line: ImapFlow, boxes: Boxes, path: string, marks: Map<K,
   return found;
 }
 
-/** Whether one of ours, which we moved on ourselves since, still lies where we put it. */
-async function movedOn(line: ImapFlow, boxes: Boxes, { ours, mark }: Late, moves: Moves): Promise<boolean> {
-  for (const ref of ours) {
-    const now = moves.follow(ref), { path, validity, uid } = readRef(now), open = now !== ref && await openBox(line, path).catch((error) => { if (error instanceof Shut) return null; throw error; });
-    if (open && open.validity === validity) for (const row of (await rowsOf(line, boxes, [uid], { ...LOOK, ...PRINT })).values()) if (print(row) === mark.print && !row.flags!.has('\\Deleted')) return true;
+/** Everything that these messages of the open folder say, as a short mark. Those the server does not hand out are left out. */
+async function texts(line: ImapFlow, boxes: Boxes, uids: number[]): Promise<Map<number, string>> {
+  const all = new Map<number, string>();
+  for (const uid of uids) await bring(line, boxes, [uid], { uid: true, source: true }, (row) => { all.set(uid, createHash('sha256').update(row.source!).digest('base64')); });
+  return all;
+}
+/** What the first ones say: ours, wherever they lie now, also when we have moved them on to another folder since. What is nowhere, or can not be read, is not among them. */
+async function firstOnes(line: ImapFlow, boxes: Boxes, ours: Iterable<Ref>, mark: Mark): Promise<Set<string>> {
+  const all = new Set<string>();
+  for (const { path, validity, uid } of [...ours].map(readRef)) {
+    const open = await openBox(line, path).catch((error) => { if (error instanceof Shut) return null; throw error; });
+    if (open?.validity !== validity) continue;
+    const row = (await rowsOf(line, boxes, [uid], { ...LOOK, ...PRINT })).get(uid);
+    if (row && print(row) === mark.print && !row.flags!.has('\\Deleted')) for (const text of (await texts(line, boxes, [uid])).values()) all.add(text);
   }
-  return false;
+  return all;
 }
 /**
- * Takes away the second copies that a server made of what it was told twice. It can make one long after we have moved the first one on to another folder. One goes only while the first one lies beside it or where we put it after that:
- * somebody else can have taken that away and brought it back since, and then it is the only one.
+ * Takes away the second copies that a server made of what it was told twice. It can make one long after we have moved the first one on to another folder. One goes only while the first one lies beside it or where we put it after that,
+ * and says the very same: somebody else can have taken the first one away and brought it back since, and then it is the only one, or have put another mail there that is only alike.
  */
 export async function dropSecond(line: ImapFlow, boxes: Boxes, moves: Moves): Promise<void> {
   for (const [path, some] of Map.groupBy(moves.late(), (one) => one.mark.path)) try {
@@ -163,10 +173,12 @@ export async function dropSecond(line: ImapFlow, boxes: Boxes, moves: Moves): Pr
     for (const one of some) {
       const there = one.mark.validity === validity ? (of.get(one.mark.print) ?? []).filter((uid) => uid >= one.mark.from) : [];
       // One that we moved away and back is ours too, wherever its name leads to now.
-      const ours = new Set([...one.ours].flatMap((ref) => [ref, moves.follow(ref)])), isOurs = (uid: number) => ours.has(refOf(path, validity, uid)), second = there.filter((uid) => !isOurs(uid)).slice(0, one.more);
-      if (!second.length || !(there.some(isOurs) || await movedOn(line, boxes, one, moves))) continue;
+      const ours = new Set([...one.ours].flatMap((ref) => [ref, moves.follow(ref)])), others = there.filter((uid) => !ours.has(refOf(path, validity, uid)));
+      const first = others.length ? await firstOnes(line, boxes, ours, one.mark) : null;
+      if (!first?.size) continue;
       // Made anew by another program since we looked: then these numbers are other mail.
       if (!await stillOpen(line, path, validity)) break;
+      const said = await texts(line, boxes, others), second = others.filter((uid) => first.has(said.get(uid) ?? '')).slice(0, one.more);
       await remove(line, second);
       one.more -= second.length;
     }

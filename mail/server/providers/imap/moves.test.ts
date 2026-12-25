@@ -155,6 +155,16 @@ describe.each([['UID MOVE', []], ['UID COPY', ['MOVE']]] as const)('a line that 
     const [answer] = await work([old]);
     expect([breaks, answer, words('INBOX'), words('Work')]).toEqual([2, { ref: old, newRef: ref('Work', server.letters.at(-1)!), ok: true, text: null }, ['b'], ['a']]);
   });
+  it('leaves a mail that another program puts beside it and that is alike in everything but its words', async () => {
+    const { a } = await late();
+    letter('a', 'b', ['Work']);
+    await provider.changes(null, never);
+    expect(words('Work')).toEqual(['a', 'b']);
+    // The late copy goes all the same.
+    copyTo('Work', a);
+    await provider.changes(null, never);
+    expect(words('Work')).toEqual(['a', 'b']);
+  });
   it('leaves the second copy when nobody can find the first one any more: it is the only one then', async () => {
     const { a, old } = await late();
     copyTo('Work', a);
