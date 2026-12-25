@@ -1,5 +1,5 @@
 /** Bringing in a mailbox: the address, how to sign in there, and then the mail itself. One question at a time, and the way back is always there. */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, ExternalLink } from 'lucide-react';
 import type { Mailbox } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
@@ -45,7 +45,8 @@ export function Connect({ again }: { again?: Mailbox }) {
     else if (again) void ask(again.email);
     return () => stop.current?.abort();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (known) top.current?.focus(); }, [known]);
+  // With the page and not after it: whoever is quick is in the field already, and stays there.
+  useLayoutEffect(() => { if (known) top.current?.focus(); }, [known]);
 
   const signIn = (given: Extract<In<'connect'>, { kind: 'password' }>) => run('signing', async (signal) => {
     const answer = again ? await mail.call('reconnect', { at: { id: again.id }, in: given, signal }) : await mail.call('connect', { in: given, signal });

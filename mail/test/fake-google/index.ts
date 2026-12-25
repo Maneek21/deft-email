@@ -119,7 +119,7 @@ export class GoogleMailbox {
   #note(what: Record_['what'], one: Kept, labels: string[]): void { one.history = this.#history += 1 + (this.#history % 3); this.#log.push({ id: one.history, what, message: one.id, threadId: one.threadId, labels }); }
 }
 
-type Grant = { box: GoogleMailbox; scopes: string[]; refresh: string; over: 'invalid_grant' | null };
+type Grant = { box: GoogleMailbox; scopes: string[]; refresh: string; /** The one it took the place of, until it is used for the first time. */ before?: string | undefined; over: 'invalid_grant' | null };
 type Asked = { method: string; path: string; query: URLSearchParams; type: string; body: Buffer; box: GoogleMailbox };
 export type FakeGoogle = Awaited<ReturnType<typeof startFakeGoogle>>;
 
@@ -140,7 +140,7 @@ export async function startFakeGoogle(options: { now?: () => number; back?: stri
     say: [] as { status: number; reason?: string; message?: string; headers?: Record<string, string>; on?: RegExp }[],
     /** The next renewals get this answer, or none. */
     renew: [] as ({ status: number; error: string; subtype?: string } | 'cut')[],
-    /** A renewal gives a new refresh token, and the old one is worth nothing any more. */
+    /** A renewal gives a new refresh token. The old one is worth nothing any more once the new one was used: before that the answer may have been lost. */
     turnsTokens: false,
     /** No refresh token comes with the sign-in. */
     noRefresh: false,
@@ -191,10 +191,10 @@ export async function startFakeGoogle(options: { now?: () => number; back?: stri
     const said = behaviour.renew.shift();
     if (said === 'cut') throw 'cut';
     if (said) throw no(said.status, said.error, said.subtype ? { error_subtype: said.subtype } : {});
-    const grant = grants.find((one) => one.refresh === form.get('refresh_token'));
+    const given = form.get('refresh_token'), grant = grants.find((one) => one.refresh === given || (given && one.before === given));
     if (!grant || grant.over) throw no(400, 'invalid_grant');
     if (!behaviour.turnsTokens) return give(grant, {});
-    grant.refresh = secret('1//0');
+    if (grant.refresh === given) { grant.before = given; grant.refresh = secret('1//0'); }
     return give(grant, { refresh_token: grant.refresh });
   };
   /** The permission of this person ends, for every sign-in they made with this app. */

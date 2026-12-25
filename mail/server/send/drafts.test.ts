@@ -2,7 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test } from 'vitest';
 import { until } from '../../test/help/server.ts';
 import { filesIn, folder } from '../../test/help/store.ts';
 import { readMail } from '../content/read.ts';
@@ -155,6 +155,7 @@ describe('files', () => {
 
   test('one that is missing after a restore: the draft says so and does not go without it', async () => {
     const place = folder(), backups = join(place.path, 'backups');
+    onTestFinished(place.remove);
     mkdirSync(backups);
     it = await start('folders', { rig: { path: place.path, config: { backups } } });
     const draft = await it.draft();
@@ -167,7 +168,6 @@ describe('files', () => {
     const maya = await it.one.signIn('u_maya', it.one.page()), [back] = await it.drafts(maya);
     expect(back.mayHaveGone).toContain('The file plan.pdf is missing');
     expect((await it.send(back, { sureItDidNotGo: true }, maya)).body.error).toMatchObject({ code: 'file-gone', fix: 'Take it out of the mail and add it again.' });
-    place.remove();
   });
 });
 
@@ -238,6 +238,7 @@ const quietly = () => new Promise((done) => setTimeout(done, 80));
 
 test('a draft with 20 MB does not make the copy of every five minutes larger', async () => {
   const place = folder(), backups = join(place.path, 'backups'), size = () => statSync(newest(backups)).size;
+  onTestFinished(place.remove);
   mkdirSync(backups);
   it = await start('folders', { rig: { path: place.path, config: { backups } } });
   const draft = await it.draft();
@@ -255,5 +256,4 @@ test('a draft with 20 MB does not make the copy of every five minutes larger', a
   await it.one.deps.backup.run();
   expect([size() - before < 60_000, readdirSync(filesFolder(backups)).length]).toEqual([true, 3]);
   await it.one.running.stop();
-  place.remove();
 });
