@@ -176,8 +176,10 @@ test('at the top of the list new mail simply comes in', async ({ page }) => {
 
 test('a change the server refuses goes back with its reason', async ({ page }) => {
   await open(page);
+  // That it was read is told first, so that the no is about the archive.
+  if (!isPhone(page)) { await openRow(page, 'proof'); await page.waitForTimeout(400); await settled(page); }
   await put(page, { refuseNext: { text: 'Accounts is read only for you.', fix: 'Ask Tomás for more.' } });
-  if (isPhone(page)) await swipe(page, 'proof', 220); else { await openRow(page, 'proof'); await page.keyboard.press('e'); }
+  if (isPhone(page)) await swipe(page, 'proof', 220); else await page.keyboard.press('e');
   await expect(status(page)).toContainText('Accounts is read only for you. Ask Tomás for more.');
   await expect(status(page)).not.toContainText('archived');
   await expect(row(page, 'proof')).toBeVisible();

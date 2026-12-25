@@ -136,6 +136,8 @@ test('somebody is blocked and their mail goes to the bin; let in again it comes 
 test('pictures from outside come for one mail when asked, and always from a sender one trusts, until that is taken back', async ({ way }) => {
   const letter = (n: number, from = NEWS) => way.maya.box.deliver({ from, subject: `Picture letter ${n}`, text: 'Look.', html: `<p>Look.</p><img src="${way.outside.url}/letter-${n}.png" alt="Letter ${n}">`, messageId: `picture-${n}@made-up.example` });
   const picture = (n: number) => way.page.locator('.mail-frame').last().contentFrame().getByAltText(`Letter ${n}`), shown = (n: number) => expect(picture(n)).toHaveAttribute('src', /./), hidden = (n: number) => expect(picture(n)).not.toHaveAttribute('src', /./);
+  /** So many senders are written down on this device. Nobody loads the page anew sooner than that. */
+  const known = (n: number) => expect.poll(() => way.page.evaluate(async () => { const [one] = await indexedDB.databases(), db = await new Promise<IDBDatabase>((go) => { const ask = indexedDB.open(one!.name!); ask.onsuccess = () => go(ask.result); }), all = await new Promise<string[] | undefined>((go) => { const ask = db.transaction('about').objectStore('about').get('shows'); ask.onsuccess = () => go(ask.result as string[] | undefined); }); db.close(); return all?.length ?? 0; })).toBe(n);
   letter(1); letter(2); letter(3); letter(4, BEA);
   await way.open('Picture letter 1');
   await hidden(1);
@@ -147,6 +149,7 @@ test('pictures from outside come for one mail when asked, and always from a send
   await hidden(2);
   await way.press(way.button('Always from Plain'));
   await shown(2);
+  await known(1);
   await way.load();
   await way.open('Picture letter 3');
   await shown(3);
@@ -158,6 +161,7 @@ test('pictures from outside come for one mail when asked, and always from a send
   await way.press(way.page.locator('.message-to').getByRole('button'));
   await way.press(way.button('Ask me again'));
   await expect(way.button('Show pictures')).toBeVisible();
+  await known(0);
   await way.load();
   await way.open('Picture letter 2');
   await hidden(2);
