@@ -24,10 +24,11 @@ One promise: nobody ever gets the same mail twice because of us, and we never sa
 
 ## What a page must know
 
-- `many-people`: the mail goes to more than 50 people. Show the words. The next press, with a new key, is the yes. The same key again only gets the question again.
-- `taken-back`: this press was taken back. `sent-again`: these people were offered already. `mail-too-big`: refused before anybody waits.
+- `many-people`: the mail goes to more than 50 people, and the answer says how many. The yes is a press with that number in `people`. When it is another number by then, it is asked again.
+- `taken-back`: this press was taken back. `sent-again`: these people were offered already. `mail-too-big`: refused before anybody waits. `Mailbox.largest` says the limit before that, when it is known.
 - `X-File-Name` holds the name as `encodeURIComponent` writes it.
-- `takeBack` on an answer to an invitation or on a mail to a list gives a draft, because the contract says so, but nothing lies in Drafts. Look at `Outgoing.kind` and do not open an editor.
+- `takeBack` on an answer to an invitation or on a mail to a list gives `draft: null`: there is nothing to write on.
+- `Outgoing.closed`: the person has settled it, and nothing is asked any more. `Outgoing.words` is the text of a mail that has no thread yet.
 - What an answer needs can be left out of `newDraft`: with `mode`, `mailbox` and `answers`, the server fills in the people, the address, the subject, and the files of a forwarded mail.
 - A `queued` mail has no words in its events for the first two minutes. When words come, the person should see them.
 

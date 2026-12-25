@@ -4,19 +4,19 @@ The contract is `shared/types.ts`, `shared/api.ts`, `shared/events.ts` and `serv
 
 **The contract is fixed.** It changes only by a written request: put it into the report of your `slice ready` commit under `Asks for:`, with the line, the reason and what you do without it. Whoever joins the parts decides, and follows it through in all of them. Until then, work with what is there.
 
-## Who owns what
+## What is where
 
-| Part | Changes | Builds |
-| --- | --- | --- |
-| `core` | `server/{mailboxes,sync,threads,search}` | `guess`, `reconnect`, changing and removing a mailbox, send-as addresses, labels; the other things in `act` (snooze, label, group, own), `block`; the groups; waking what sleeps; search and people |
-| `send` | `server/send` | files of a draft, forwarding, new messages, `send-again`, looking in Sent after a lost answer, the provider's copy of a draft, `unsubscribe`, `answerInvite`, the crash test |
-| `write` | `web/src/{write,search,setup}` | the editor, new messages and forwarding, the search results, settings, connecting a mailbox, the first run |
-| `deft` | `server/{deft,team}`, `web/src/ui/{Rail,Defty}.tsx` | tasks, pages, files, events, the panel, notes |
+| Folder | Holds |
+| --- | --- |
+| `server/{mailboxes,sync,threads,search}` | connecting a mailbox, keeping it like the one at the provider, the threads and their three groups, what a person does with mail, search |
+| `server/{send,content}` | drafts and everything that goes out; what is inside of a mail |
+| `server/{store,auth,events}` | the files on the disk, who may do what, what the pages hear |
+| `server/providers` | what a provider can do, for each kind: `imap`, `gmail`, `graph`, and `fake` for tests |
+| `server/{deft,team}` | tasks, pages, files, events, the panel, notes, who shares a mailbox |
+| `web/` | the page, see [web/README.md](../web/README.md) |
 
-- **Nobody's alone:** `server/{auth,store,events,content,providers}`, `server/{main,http,config}.ts`, `shared/message-page.ts`, `test/`, `package.json`, and in the page `data/`, `lib/`, `styles/` and the rest of `ui/`. Correct a fault there when it stops you: small, with a test, in a commit of its own that says so. Do not tidy up there.
-- **Nobody's yet:** `server/agents`, `server/providers/{gmail,graph}`. Leave them.
-- What is there in your folder is thin, but it is the real thing. Grow it and keep its names: others call them.
-- A route without a handler answers 501. The page shows its words and goes on.
+- **Not built:** `server/agents` and `server/providers/graph`. A route without a handler answers 501. The page shows its words and goes on.
+- When several people or sessions build at the same time, each has its folders. A fault in another one that stops you is corrected small, with a test, in a commit of its own that says so.
 
 ## A part of the server
 
@@ -36,13 +36,13 @@ export const migrations = [`CREATE TABLE …`];                                 
 - **Access is already checked** when your handler runs: see `guards` in `auth/access.ts`. On `act` and `threadsById` the ids that are not there for this person are taken out of `in` and stand in `missing`. What you look up yourself, in lists, search and background work, goes through `deps.access` (`may`, `must`, `mailboxes`).
 - Say no with `throw new Refusal(status, code, text, fix)`, in words for a person. Anything else that is thrown becomes "something went wrong" without details.
 - Background work calls `await deps.auth.check(person, 'work')` before each round and at least every five minutes, and `'send'` right before a mail leaves. The person of a mailbox is `store.mailbox(id).person`.
-- `deps.inside` is how parts tell each other something: `check`, `wishes`, `outgoing`, `allowed`, `stopped`, `mailbox`, `mailbox-gone`. Emit after the transaction, never in it.
+- `deps.inside` is how parts tell each other something: `check`, `wishes`, `outgoing`, `allowed`, `stopped`, `mailbox`, `mailbox-gone`. Emit after the transaction, never in it. `check` with a second word `true` means that a person asked: only that, a new sign-in or `mailbox` ends the silence after a refused password.
 - `deps.events.say(event, { mailbox })` tells the pages. For `threads` use `tellPages`, below. A draft is for its writer only: `{ mailbox, person }`. `mailbox-gone` goes to `{ person }`, who has no access any more.
 - **A session can end while you wait.** http.ts looks at it again when a body has come in, also a raw one that you read yourself with `readBytes`. After any other long wait, before you do or send something: `who = deps.auth.still(who)`. It throws when the session or key has ended, and gives the person as they are now. `alive(who)` is the same as a question.
 - `deps.auth.settings(person)` are the settings of a person, with the defaults filled in.
 - `deps.auth.call(person, tool, args)` is the only way to Deft. Give writing tools an `idempotency_key`: after a lost answer (`DeftAway` with `sent`) call again with the same one. `needs-files` and `needs-events` tell the page to use `signInStart` with `alsoFor`, also when a grant for them has died.
 - `deps.auth.sign(who, { message, part })` makes a signed address and `deps.auth.signed(what)` reads it. `deps.auth.begin` and `end` are the one-time secrets for a sign-in at Google or Microsoft.
-- A provider exports `open: OpenProvider` from `server/providers/<kind>/index.ts`. Get the open one with `deps.providers.of(mailbox)`. After its sign-in changed: `keepSignIn`, then `inside.emit('mailbox', id)`, which closes it and begins again.
+- A provider exports `open: OpenProvider` from `server/providers/<kind>/index.ts`. Get the open one with `deps.providers.of(mailbox)`. After a refused password it throws `SignedOut` with the words that are known, and asks nobody. After its sign-in changed: `keepSignIn`, then `inside.emit('mailbox', id)`, which closes it and begins again.
 - `agents` exports `mcp(request, deps)` for `/mcp`. `deps.auth.agent(key, need)` says whose key it is.
 
 ## The seams
@@ -54,33 +54,38 @@ What a part gives to the others. Call these, do not write them again.
 | `sync/changes.ts` | `tellPages(deps, mailbox, changed)`: tells the pages about rows. `changed` is what `put`, `change`, `drop` and `refresh` of a mailbox file give back; `together` joins several |
 | `sync/index.ts` | `wish(deps, mailbox, […])`: something the provider must be told. In the transaction that writes down what the person did, then `inside.emit('wishes', mailbox)` |
 | `threads/actions.ts` | `plan`: one case for each thing a person can do, which says what changes about which mail. Writing it down, showing it, telling the provider and undo are there for all |
-| `threads/index.ts` | `wholeThread(deps, person, id)`: a thread as the page gets it |
+| `sync/file.ts` | `whole(deps, [mailboxes], work)`: one step for the workspace file and the files of mailboxes. Change mail and what people did only in it, and call `tellPages` in it |
+| `threads/index.ts` | `wholeThread(deps, person, id)`: a thread as the page gets it. What cannot be fetched now has `missing` and the thread an older version, so the page asks again |
 | `send/index.ts` | `onTheirWay(deps, thread)`: our own mail that no copy in Sent stands for yet |
-| `store/outgoing.ts` | `outgoingWhere`, `outgoingOf`: mail on its way, as the page knows it |
+| `store/outgoing.ts` | `outgoingWhere`, `outgoingOf`: mail on its way, as the page knows it. `bccOf`, `lastAnswerTo`: what only we know of a mail that went, and of an invitation |
 | `content/index.ts` | into and out of the store, building a mail, files, invitations, ways out of a list: the list is at its top |
 | `shared/message-page.ts` | the page of one message: what may be in it, its colours, its waiting places, its measure. The page uses it through `web/src/lib/html.ts` |
 
 ### `core`
 
-- One keeper for each mailbox (`sync/keep.ts`) does everything in rounds, one thing after the other: `check`, `tell`, `fill`, `look`. Put new work for a mailbox into the round, not beside it.
-- `tell` keeps the order and tries again with the next round. The columns `tries` and `next_at` of `wishes` are there for you; `next_at` is not read yet.
-- Every thread is in the group `rest`. `mail.guess(thread, …)` writes what the server thinks, a row in `groups` what a person chose.
-- Snooze is ours: with a row in `snoozes` the store shows a mail as `snoozed`, wherever the provider has it. Nothing writes that row and nothing wakes a mail yet.
-- `connect` knows passwords only. `signInFor` tries the servers, `providers.attempt` opens it once, and nothing is kept before `check` said yes.
+- One keeper for each mailbox (`sync/keep.ts`) does everything in rounds, one thing after the other: `meet` or `relabel`, `tell`, `fill`, `look`, `tryLeft`. Put new work for a mailbox into the round, not beside it.
+- `meet` signs in anew and so runs seldom. A label nobody knows is asked for once, with `provider.labels` over the line that is open.
+- After `SignedOut` the keeper is shut: no clock, no ring and no `watch` opens it. `SignedOut.only === 'sending'` does not shut it: `mailboxes.cannot_send` says why sending waits.
+- A mail that cannot be stored twice in a row, while no file and no disk is at fault, goes into `core_left` with a line in the log. It is tried again after a day and by every new `FORM` of the reader.
+- The tables `core_*` in a mailbox file are made again when they are missing. New rules for the groups: raise `FORM` in `threads/signs.ts`.
+- `joined_threads` leads from the name of a thread that became one with another to the one it is in. `access.ts` follows it before it checks, so no route has to.
 
 ### `send`
 
 - One press is one row in `outgoing`, and it never becomes another. `takeBack` and `dispatch` both ask that row, in one `UPDATE … WHERE state IN …`, and only one of them gets it. Do it like that for whatever you add.
 - `dispatch.ts` is the only file that calls `provider.send`. `sending` is on the disk before.
-- After a stop in the middle, or a lost answer, a mail is `unsure`. `provider.findSent` is there and nobody calls it yet: with what it says, the person can be spared the question.
+- After a stop in the middle, or a lost answer, a mail is `unsure`. `look.ts` asks `provider.findSent` for it, which mostly spares the person the question.
+- `send` with `people` is the yes to so many: it counts only while the mail goes to exactly that number.
+- `settle` closes a mail for the person, and `Outgoing.closed` tells the page to ask nothing more.
+- The largest mail stands in `mailboxes.largest`: from the provider when it says it, or learned from its no.
 - `unsubscribe` and `answerInvite` are operations too (`kind`), with the same key, hold and states.
 - `buildMail` gives `people`, each once. They go into `outgoing_people` as they are, because the provider answers with the same addresses.
 
 ### `write`
 
 - `web/README.md` says it in full. `compose`, `openDraft`, `sendDraft` and `takeBack` in `write/index.tsx` are called by the screens. `write/Writing.tsx` is the editor and is loaded with the thread, so that the first load stays small.
-- The first load must stay under 130 KB, packed (`web/e2e/build.test.ts`). An editor belongs behind an `import()`.
-- The editor base is Squire: small, made for mail, keeps the HTML it is given. It is in `package.json`. Its cleaner is DOMPurify, which the page has anyway.
+- The first load must stay under 130 KB, packed (`web/e2e/build.test.ts`). An editor, the search and whatever is not on the first screen belong behind an `import()`.
+- The editor base is Squire: small, made for mail, keeps the HTML it is given. Its cleaner is DOMPurify, which the page has anyway.
 
 ### `deft`
 
@@ -91,25 +96,37 @@ What a part gives to the others. Call these, do not write them again.
 
 ## The store
 
-- `store.mail(mailbox)` is one mailbox file: `put`, `change`, `moved`, `drop`, `list`, `messages`, `message`, `part`, `find`, `state`, `threadRef`. `put` takes the `RemoteMessage` and what the reader of mail made of it; everything in `parts` is kept packed under its name. `change` takes only what changed.
+- `store.mail(mailbox)` is one mailbox file: `put`, `renew`, `change`, `moved`, `drop`, `list`, `messages`, `message`, `part`, `find`, `state`, `threadRef`, `copies`, `nowThread`. `renew` is for a mail that is read once more by a newer reader. `put` takes the `RemoteMessage` and what the reader of mail made of it; everything in `parts` is kept packed under its name. `change` takes only what changed.
 - `store.db` is the workspace file; its tables are in `store/workspace.ts`. **After every change to a row there that names a thread, call `store.mail(mailbox).refresh([thread])`** and give what comes back to `tellPages`. It brings the row, the lists and the counts up to date and gives the thread a new version.
 - `listPage` and `rowFor` in `store/lists.ts` make a page of a list and the `ThreadRow` of one person.
 - When the provider gave a mail a new ref, call `moved` before `change`, so that it stays the same mail. It gives back what changed, like the others: a second copy can go with it. Give that to `tellPages`.
 - **A mail can get another name** when its text comes after its headers (`put` of a ref that is here). Keep the ref over a `put`, and look the mail up with `byRef`.
 - `refresh` also pins mail with a wish that waits. So write the wish first, then change the mail.
-- `people.refused_at` is the time of a refusal. Thirty days later `auth/tidy.ts` throws away what is kept for the person. A part with tables of its own that name a `person` gets no word of it: tell whoever looks after `auth`.
+- `people.refused_at` is the time of a refusal. Thirty days later `auth/tidy.ts` throws away what is kept for the person, also in `deft_drives`, `deft_projects`, and links only they could see. A new table that names a `person` needs a line there.
 - `wishes` is what a provider has not been told yet. It outlives a mailbox file.
+
+- Bytes of files and of finished mail are not in the workspace file. `store/files.ts` keeps each sealed in the folder `files`, and a row names it. Write the file first, then the row; `sweepFiles` takes away what no row names.
+
+## Mail that is not whole
+
+- **Mail is read and built in two threads of their own** (`content/apart.ts`), with 10 seconds and 512 MB for each job. Everything outside of `content` uses the functions that end in `Apart`. `readForStoreApart` never fails: when a mail cannot be read it gives the head, and `unread` says why.
+- `raw: null` from a provider: only the head is here. Empty `headers` beside it: only its marks are known, and its name comes from its ref.
+- `get` of several mails gives those over 32 MB with their head only. Whoever needs one whole asks for it alone.
+- `raw: null` also after that: the provider does not hand it over. `Message.missing` has the words for the person. Our words about a mail are never its words: an answer goes without them, and passing it on or saving it fails with `NoText`.
+- `Message.copies` counts true copies of a mail in its thread. The page shows one of them.
 
 ## Rules worth knowing
 
 - Every request with a body in our schema says `Content-Type: application/json`, or it is answered with 415. Raw bytes (`addFile`) say what they are.
 - Every request that is not GET and not `open` needs `X-Email-Server`, also `threadsById`, `addresses` and `guess`, which only read. One rule is easier to keep than a list.
 - The page Deft sends the browser back to is `/signed-in?code=…&state=…`.
-- Codes a page must know: `sign-in`, `sign-in-again` (Deft's grant ended), `refused` (wipe everything), `server-restored`, `deft-away`, `needs-files`, `needs-events`, `not-found`, `not-allowed`, `not-understood`, `not-built`, `newer-draft` and `may-have-gone` (from `send`), `too-late` (from `takeBack` and `undo`), `person-has-it` (an agent and a draft the person changed). At the end of a sign-in also `another-workspace` and `workspace-not-set`; and `wrong-setting`, when Deft goes by another address than this server has for it.
+- Codes a page must know: `sign-in`, `sign-in-again` (Deft's grant ended), `refused` (wipe everything), `server-restored`, `deft-away`, `needs-files`, `needs-events`, `not-found`, `not-allowed`, `not-understood`, `not-built`, `newer-draft` and `may-have-gone` (from `send`), `many-people` (with `people`, how many) and `mail-too-big` (from `send`), `too-late` (from `takeBack` and `undo`), `person-has-it` (an agent and a draft the person changed). At the end of a sign-in also `another-workspace` and `workspace-not-set`; and `wrong-setting`, when Deft goes by another address than this server has for it.
 - Ids of threads, messages and labels begin with the id of their mailbox and a dot.
 - A changed draft is looked at as it will be: mailbox, thread and answered mail belong together. Whether they are there is asked only for what changes, so writing can be saved when the answered mail is gone.
 - A press of Send that comes again gets its mail only for the same person, key and draft.
-- An agent with `file` or `draft` and without `read` reads nothing but its own drafts: `mailboxes(who)` is empty for it, `mailboxes(who, 'reply')` is not. What a route gives back must keep to that too.
+- An agent with `file` or `draft` and without `read` reads nothing but its own drafts: `mailboxes(who)` is empty for it, `mailboxes(who, 'reply')` is not. What a route gives back must keep to that too: `act` gives it no rows, and says nothing of a mail in what was refused.
+- `Mailbox.may` is what this person may do there. The page shows no button that the server would refuse. Who is blocked (`blocked`) is for those who may manage it.
+- The event `refused` goes to the person whose action the provider did not do, with its words. `searched` says that the provider has looked to the end.
 - `teamOf` gives a guest only themselves.
 - A draft belongs to the one who writes it, also in a shared mailbox. Outgoing mail is seen by all who may read the mailbox; its sender, or somebody who manages the mailbox, may change it.
 - `ThreadRow.draft` differs from person to person in a shared mailbox. The server takes care of it; a page must not share rows between people.
@@ -133,7 +150,9 @@ What a part gives to the others. Call these, do not write them again.
 | `sync/keep.ts` | set `PAUSE.ms` low, so that a test does not wait after a fault |
 | `test/e2e/journey.ts` | the whole way through page, server, Deft and mailbox. `journey.e2e.ts` walks it with the fake provider, `journey-imap.e2e.ts` with Dovecot and Postfix. **Add your steps here** |
 | `test/e2e/site.ts` | `test` with the built page (`site`) and `quiet(page)`, which fails a test for every error in the console |
-| `web/e2e` | the page alone, with a made-up server inside it (`src/data/stand-in`). It must answer like the real one: change both |
+| `test/e2e/connect.e2e.ts` | a mailbox comes in by hand on the page, with small mail servers behind the real one |
+| `web/e2e` | the page alone, with a made-up server inside it (`src/data/stand-in`). It must answer like the real one: change both. The projects `real-desk` and `real-phone` walk the same journeys on the real server (`web/e2e/real.ts`), so write a journey with the helpers of `page.ts` and not with `window.standIn` |
+| `test/speed.test.ts`, `server/sync/speed.test.ts` | how long things take. `MAILS=100000` for the full size |
 
 `PICTURES=1 npx playwright test test/e2e/journey.e2e.ts` keeps a picture of every step at 1440x900 and 390x844, light and dark, in `test-results/journey`.
 
@@ -154,13 +173,3 @@ What a part gives to the others. Call these, do not write them again.
 
 - **One server, one workspace.** In tests the first sign-in decides which. Somebody of another one can not sign in.
 - For an action on mail that lies in the inbox and in Sent there are two mails with one Message-ID. Never take the first of `byMessageId` for the one you mean.
-
-## What was changed when the first four parts were joined
-
-- `Invite.repeats`: how it repeats, in words, or null. The title is only the title.
-- `FrozenMail.utf8`: a name before an @ is not in plain letters. A provider whose server does not know SMTPUTF8 answers `nothing-went` before anything leaves.
-- `Message.text` leaves the quoted older mail out, as `html` does. `Outgoing.to` is the To line, `people` is everyone. `Message.outgoing` says that an answer stands in its thread before the mailbox has it.
-- The event `outgoing-gone`: a mail was taken back or put back to a draft.
-- `send` takes `zone`, the person's time zone, for the line over the quoted mail.
-- `Change.place` may be `sent`: an undo brings our own mail back there.
-- `apply` answers once for every mail. What the provider refuses is `ok: false`; it throws only when it could not ask.
