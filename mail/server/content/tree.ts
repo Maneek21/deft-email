@@ -1,11 +1,25 @@
 /** The HTML of a mail as a small tree, read with limits. What is built from it again is written by our own hand, so nothing of the original spelling survives. */
 import { Parser } from 'htmlparser2';
+import { markSeen } from './css.ts';
 import { LIMITS } from './limits.ts';
 
 export class El {
   tag: string; attrs: Record<string, string>; kids: (El | string)[] = []; parent: El | null = null;
+  // What a person sees of it, as `markSeen` in css.ts has found it.
+  /** Neither it nor anything in it is seen. */
+  gone = false;
+  /** The words that stand right in it are not seen: they have no size, or it is `blind`. */
+  quiet = false;
+  /** Pictures that stand right in it are not seen either. */
+  blind = false;
+  /** Its `display`, when a style or the sheet says one. */
+  display: string | undefined;
+  /** The looks out of the sheet without which it would not be seen. */
+  shows = '';
   constructor(tag: string, attrs: Record<string, string> = {}, kids: (El | string)[] = []) { this.tag = tag; this.attrs = attrs; for (const kid of kids) this.add(kid); }
   add(kid: El | string): void { if (typeof kid !== 'string') kid.parent = this; this.kids.push(kid); }
+  /** The same element once more, with other things in it. */
+  like(kids: (El | string)[]): El { const { gone, quiet, blind, display, shows } = this; return Object.assign(new El(this.tag, { ...this.attrs }, kids), { gone, quiet, blind, display, shows }); }
   attr(name: string): string { return this.attrs[name] ?? ''; }
   classes(): string[] { return this.attr('class').split(/\s+/); }
 }
@@ -14,7 +28,7 @@ export type Page = { root: El; styles: string[]; cut: boolean };
 /** Elements whose letters are never text for a person. */
 const SILENT = new Set(['script', 'template', 'title', 'noframes', 'noembed', 'xml', 'object', 'applet', 'audio', 'video', 'svg', 'math', 'textarea', 'select', 'datalist', 'canvas', 'iframe', 'frame', 'frameset', 'embed']);
 
-/** Reads HTML into one element, `body`. Comments, the head and everything that could run are not in it. */
+/** Reads HTML into one element, `body`, and marks what a person sees of it. Comments, the head and everything that could run are not in it. */
 export function readHtml(html: string, until = Infinity): Page {
   const root = new El('body');
   const styles: string[] = [];
@@ -51,6 +65,7 @@ export function readHtml(html: string, until = Infinity): Page {
   // In pieces, so that the time limit works on one giant text too.
   for (let at = 0; at < html.length && !cut; at += 65536) { parser.write(html.slice(at, at + 65536)); if (Date.now() > until) cut = true; }
   if (!cut) parser.end();
+  if (markSeen(root, styles.join(''), until)) cut = true;
   return { root, styles, cut };
 }
 

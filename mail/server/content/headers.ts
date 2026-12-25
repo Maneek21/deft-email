@@ -17,13 +17,22 @@ const NAME = /^([!-9;-~]{1,200})[ \t]*:/;
 /** Reads the head that starts at `from`. `body` is where the rest begins. Empty lines before a whole mail are stepped over; in a part they mean that it has no head. */
 export function readHeaders(bytes: Buffer, from = 0, to = bytes.length, whole = true): { headers: Headers; body: number } {
   const list: { name: string; value: string }[] = [];
-  const stop = Math.min(to, from + LIMITS.headerBytes);
+  const body = scan(bytes, from, to, Math.min(to, from + LIMITS.headerBytes), whole, (name, value) => { if (list.length < LIMITS.headers) list.push({ name, value }); });
+  return { headers: new Headers(list), body };
+}
+/** The same mail without the lines of its head that have such a name, each with the lines it goes on in. Nothing else changes, not one byte. */
+export function withoutLines(bytes: Buffer, names: RegExp): Buffer {
+  const kept: Buffer[] = [];
+  let at = 0;
+  scan(bytes, 0, bytes.length, bytes.length, true, (name, _value, start, end) => { if (names.test(name)) { kept.push(bytes.subarray(at, start)); at = end; } });
+  return at === 0 ? bytes : Buffer.concat([...kept, bytes.subarray(at)]);
+}
+
+/** Goes through a head and gives each line of it to `take`, joined with those it goes on in, and where it stands. Gives back where the rest begins. */
+function scan(bytes: Buffer, from: number, to: number, stop: number, whole: boolean, take: (name: string, value: string, start: number, end: number) => void): number {
   const head = bytes.subarray(0, stop);
-  let at = from, lf = -1, current: { name: string; parts: string[] } | null = null;
-  const close = () => {
-    if (current && list.length < LIMITS.headers) list.push({ name: current.name, value: current.parts.join('').trim() });
-    current = null;
-  };
+  let at = from, lf = -1, any = false, current: { name: string; parts: string[]; start: number } | null = null;
+  const close = () => { if (current) take(current.name, current.parts.join('').trim(), current.start, at); current = null; };
   while (at < stop) {
     // A line ends with CRLF, with LF, or in very old mail with CR alone.
     // The next LF is looked for once, and not behind the head: with CR alone it may be far away.
@@ -36,27 +45,27 @@ export function readHeaders(bytes: Buffer, from = 0, to = bytes.length, whole = 
       if (stopText !== end - 1) next = stopText + 1;
     }
     if (stopText === at) {
-      if (whole && list.length === 0 && current === null && next < stop) { at = next; if (at - from < 100) continue; }
+      if (whole && !any && next < stop) { at = next; if (at - from < 100) continue; }
       close();
-      return { headers: new Headers(list), body: next };
+      return next;
     }
     const first = bytes[at]!;
     const line = lineText(bytes.subarray(at, stopText));
     if ((first === 32 || first === 9) && current) current.parts.push(` ${line.trim()}`);
     else {
       const found = NAME.exec(line);
-      if (found) { close(); current = { name: found[1]!.toLowerCase(), parts: [line.slice(found[0].length).trim()] }; }
-      else if (list.length === 0 && current === null && /^>?From /.test(line)) { /* the first line of an mbox file */ }
-      else if (current || list.length) {
-        // No header and no empty line before it: the text has begun.
+      if (found) { close(); any = true; current = { name: found[1]!.toLowerCase(), parts: [line.slice(found[0].length).trim()], start: at }; }
+      else if (!any && /^>?From /.test(line)) { /* the first line of an mbox file */ }
+      else {
+        // No header and no empty line before it: the text has begun. Without any header there was no head at all.
         close();
-        return { headers: new Headers(list), body: at };
-      } else return { headers: new Headers([]), body: from };
+        return any ? at : from;
+      }
     }
     at = next;
   }
   close();
-  return { headers: new Headers(list), body: at };
+  return at;
 }
 
 function lineText(bytes: Buffer): string {

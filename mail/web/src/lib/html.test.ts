@@ -26,6 +26,10 @@ test('a name of a file among the words hides no file, and a picture in the text 
   expect(html('<p>See url(mail-file:f-1)</p>')).toContain('See url(mail-file:f-1)');
   expect(html('<img src="DATA:image/png;base64,iVBORw0KGgo=">')).toMatch(/src="data:image\/png/i);
 });
+test('a picture in an address is one of the kinds that the server lets through', () => {
+  for (const kind of ['png', 'jpeg', 'jpg', 'gif', 'webp', 'bmp']) expect([kind, html(`<img src="data:image/${kind};base64,AAAA">`)]).toEqual([kind, expect.stringContaining(`src="data:image/${kind};`)]);
+  for (const address of ['data:image/svg+xml;base64,AAAA', 'data:image/svg+xml,%3Csvg%3E', 'DATA:image/SVG+xml;base64,AAAA', 'data:text/html,x', 'data:,']) expect([address, html(`<img src="${address}" alt="A">`)]).toEqual([address, '<img alt="A">']);
+});
 test('a mail without looks of its own takes ours', () => {
   expect(clean('<p>Hello <b>there</b></p>').plain).toBe('always');
   expect(clean('<p style="color:#1f497d">Hello</p>').plain).toBe('light');

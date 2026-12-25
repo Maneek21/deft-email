@@ -46,6 +46,10 @@ A mail can hold anything, and nobody can stop a pattern from the thread it runs 
 
 A mail that cannot be read has its head, and says why the rest is not there. So does one whose text the provider does not hand over. An answer to it goes without a quote, and it is not passed on. When the reader gets better, its number (`FORM`) goes up, and each mail is read once more when it is opened.
 
+A reading can also be stopped because the computer slept or had too much to do. So a mail whose reading was stopped is read again when somebody opens it, with a pause that grows from a minute to an hour, and at once when somebody presses "Try again". Until then it stays as it was.
+
+A mail says what a person sees of it, and only that goes into the list, the search, a quote and a mail that is passed on. Words without size or sight are not seen, and neither is what a style or the sheet of the mail takes away. The sheet counts as a browser counts it, for rules made of names, tags, spaces and `>`.
+
 ## Sign-in
 
 One server belongs to one workspace. `DEFT_EMAIL_WORKSPACE` names it. Without it, a server that only its own machine can open takes the workspace of the first sign-in and writes that to its log; every other server lets nobody in, and tells whoever tries which id to set. Once known it stays: another setting stops the start. Somebody of another workspace is refused before anything of them is kept, and Deft gets their tokens back.

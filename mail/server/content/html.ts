@@ -3,9 +3,9 @@
  * The page puts the result in a frame that cannot run scripts and cannot load from outside (`shared/message-page.ts`), so there are more walls than this one.
  */
 import { mailtoOf } from '../../shared/message-page.ts';
-import { domainOf, hostName, sameEmail, siteOf } from './addresses.ts';
-import { cleanLooks, cleanSheet, hidden, hiddenNames, isHidden, looksText, type Look } from './css.ts';
-import { strip, TURNED } from './ends.ts';
+import { domainOf, hasRealEnding, hostName, sameEmail, siteOf } from './addresses.ts';
+import { cleanLooks, cleanSheet, hidesItself, looksText, type Look } from './css.ts';
+import { Front, NO_ROOM, strip, TURNED } from './ends.ts';
 import { LIMITS } from './limits.ts';
 import { BLOCKS, El, escapeHtml } from './tree.ts';
 
@@ -57,12 +57,12 @@ export class Cleaner {
   private out: string[] = [];
   private steps = 0;
   private sheet = '';
-  private readonly names: Set<string>;
   private readonly notes = new Set<string>();
+  /** What is seen of each link, for links in links. */
+  private readonly links = new Map<El, string>();
 
-  /** `names`: what the sheet hides, when somebody has looked already. */
-  constructor(options: CleanOptions, styles: string[] = [], names = hiddenNames(styles.join(''))) {
-    this.options = options; this.names = names;
+  constructor(options: CleanOptions, styles: string[] = []) {
+    this.options = options;
     if (styles.length) this.sheet = cleanSheet(styles.join(''), this.picture);
   }
 
@@ -148,7 +148,7 @@ export class Cleaner {
       const href = linkAddress(node.attrs.href ?? '');
       if (href) {
         open += ` href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer nofollow"`;
-        if (!this.options.sending) note = elsewhere(this.seen(node, 20_000), href);
+        if (!this.options.sending) note = elsewhere(this.seen(node), href);
         if (note && tight) this.notes.add(note);
       }
     }
@@ -161,16 +161,30 @@ export class Cleaner {
     if (note) this.out.push(`<small style="${NOTE_LOOK}"> (${escapeHtml(note)})</small>`);
   }
 
-  /** What a person sees in an element, in its lines, and no more of it than somebody reads. */
-  private seen(node: El, limit: number): string {
-    let out = '';
-    for (const kid of node.kids) {
-      if (out.length >= limit) break;
-      if (typeof kid === 'string') out += plainWay(kid.slice(0, limit)).replace(/\s+/g, ' ');
-      else if (kid.tag === 'br') out += '\n';
-      else if (!hidden(kid, this.names)) { const line = BLOCKS.has(kid.tag) || kid.tag === 'td' || kid.tag === 'th' ? '\n' : ''; out += line + this.seen(kid, limit - out.length) + line; }
-    }
-    return out;
+  /** What a person sees of a link, in its lines, and no more of it than somebody reads. Where nothing in it is seen, all of its words: it may be there for another screen. */
+  private seen(link: El): string {
+    const seen = this.wordsIn(link, false);
+    return seen.trim() || !link.quiet ? seen : this.wordsIn(link, true);
+  }
+  private wordsIn(link: El, all: boolean): string {
+    const known = all ? undefined : this.links.get(link), out = new Front(20_000);
+    if (known !== undefined) return known;
+    const visit = (el: El): void => {
+      for (const kid of el.kids) {
+        if (out.full) return;
+        if (typeof kid === 'string') { if (all || !el.quiet) out.add(kid); continue; }
+        if (kid.gone) continue;
+        const line = kid.tag === 'br' || standsAlone(kid);
+        if (line) out.line();
+        // The words of a link in a link are not read twice.
+        if (kid.tag === 'a') for (const [i, one] of this.wordsIn(kid, all).split('\n').entries()) { if (i) out.line(); out.add(one); } else visit(kid);
+        if (line) out.line();
+      }
+    };
+    visit(link);
+    const words = out.text.slice(0, out.limit);
+    if (!all) this.links.set(link, words);
+    return words;
   }
 
   private image(node: El): void {
@@ -181,7 +195,7 @@ export class Cleaner {
     const small = (value: string | undefined) => value !== undefined && /^[012]?(px)?$/.test(value.trim());
     const size = (name: string) => looks.find(([one]) => one === name)?.[1] ?? node.attrs[name];
     const from = /^(https?:)?\/\//i.test(src);
-    if (from && (isHidden(looks) || node.attrs.hidden !== undefined || (small(size('width')) && small(size('height'))))) return;
+    if (from && (hidesItself(node) || (small(size('width')) && small(size('height'))))) return;
     let marker: string | null = null;
     if (/^data:/i.test(src)) { const [, kind, bytes] = /^data:image\/(png|jpe?g|gif|webp|bmp);base64,([a-z0-9+/=\s]+)$/i.exec(src) ?? []; marker = kind && bytes ? `data:image/${kind.toLowerCase()};base64,${bytes.replace(/\s+/g, '')}` : null; }
     else if (src) marker = this.picture(src);
@@ -194,6 +208,9 @@ export class Cleaner {
     this.out.push(`${open}>`);
   }
 }
+
+/** Does it begin a line, and end one? Its style says it, and without one its kind. */
+const standsAlone = (el: El): boolean => el.display === undefined ? BLOCKS.has(el.tag) || el.tag === 'td' || el.tag === 'th' : /^(block|flex|grid|table|list-item|flow-root|table-(?!column).*)$/.test(el.display);
 
 function isPlainBlack([name, value]: Look): boolean {
   return name === 'color' && /^(black|#000|#000000|rgb\(0,\s*0,\s*0\)|rgba\(0,\s*0,\s*0,\s*1(\.0+)?\))(\s*!\s*important)?$/i.test(value.trim());
@@ -222,14 +239,14 @@ export function linkAddress(raw: string): string | null {
 
 const plainWay = (text: string): string => /[\0\u202d\u202e]/.test(text) ? text.replace(TURNED, '').replaceAll('\0', '') : text;
 
-/** Endings of files that are no endings of addresses, or far more often of files. The second ones count as files only with one dot: `bank.com.py` is an address. */
-const FILES = new Set(['js', 'ts', 'doc', 'docx', 'pdf', 'txt', 'xls', 'xlsx', 'csv', 'png', 'jpg', 'jpeg', 'gif', 'html', 'htm', 'php', 'json', 'xml', 'eml', 'ics', 'ppt', 'pptx', 'mp3', 'mp4', 'exe', 'cab', 'gz']), OFTEN_FILES = new Set(['md', 'py', 'sh', 'zip', 'mov']);
-/** The addresses a person sees in a text. A line that is one word can be an address without more; among other words only what is surely one counts. */
+/** Endings of addresses that are far more often those of files, when there is one dot: `bank.com.py` is an address. */
+const FILES = new Set(['cab', 'md', 'mov', 'py', 'sh', 'zip']);
+/** The addresses a person sees in a text. A line that is one word can be an address without more, when it ends like a real one; among other words only what is surely one counts. */
 function addressesIn(text: string): { host: string; email: string | null }[] {
   const out: { host: string; email: string | null }[] = [];
   // What no browser could open is no address.
   const add = (host: string, email: string | null = null) => { if (host) out.push({ host, email }); };
-  for (const line of text.replace(/[\u200b-\u200f\u00ad\u2060-\u2069\ufeff]/g, '').split('\n')) {
+  for (const line of text.replace(NO_ROOM, '').split('\n')) {
     const all = line.trim().split(/\s+/), alone = all.length === 1;
     for (const one of alone ? all : all.flatMap((word) => word.split(/[<>"'()]+/))) {
       const word = strip(one, '(<["\'', '.,;:!?)…>]"\''), at = word.lastIndexOf('@');
@@ -237,8 +254,8 @@ function addressesIn(text: string): { host: string; email: string | null }[] {
       const web = /(?:https?:\/\/|www\.).+/i.exec(word)?.[0];
       if (web) { const address = webAddress(/^http/i.test(web) ? web : `https://${web}`); if (address) add(new URL(address).hostname); continue; }
       if (at > 0 && /^[^@/]+$/.test(word.slice(0, at)) && /.\../.test(word.slice(at + 1))) { add(domainOf(word), word.replace(/^mailto:/i, '')); continue; }
-      const labels = alone ? /^([\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+)(?::\d+)?(?:[/?#].*)?$/u.exec(word)?.[1]?.split('.') : undefined, last = labels?.at(-1)?.toLowerCase() ?? '';
-      if (labels && last.length > 1 && !/^\d+$/.test(last) && !FILES.has(last) && !(labels.length === 2 && OFTEN_FILES.has(last))) add(hostName(labels.join('.')));
+      const name = alone ? /^([\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+)(?::\d+)?(?:[/?#].*)?$/u.exec(word)?.[1] : undefined, [, last = '', ...more] = name?.toLowerCase().split('.') ?? [];
+      if (name && (more.length || !FILES.has(last)) && hasRealEnding(name)) add(hostName(name));
     }
   }
   return out;

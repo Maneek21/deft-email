@@ -43,6 +43,9 @@ export function charsetName(label: string | null | undefined): string | null {
   return decoderFor(name) ? name : null;
 }
 
+/** Every name that is read as UTF-16: `unicode`, `ucs-2` and more. */
+export const isUtf16 = (label: string): boolean => decoderFor(charsetName(label) ?? '')?.encoding.startsWith('utf-16') ?? false;
+
 /** Never throws. A wrong or missing label is repaired where the bytes make it certain. */
 export function decodeBytes(bytes: Uint8Array, label?: string | null): string {
   if (bytes.length === 0) return '';

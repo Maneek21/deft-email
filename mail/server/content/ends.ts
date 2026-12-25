@@ -16,3 +16,20 @@ export function withoutNuls(text: string): string {
   while (to > 0 && text.charCodeAt(to - 1) === 0) to--;
   return text.slice(0, to);
 }
+
+/** Letters that take no room. Some of them belong into words of some languages, so they are only taken out where words are looked at, never where they are shown. */
+export const NO_ROOM = /[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufe00-\ufe0f\ufeff]/g;
+/** The front of a text that comes in pieces: each row of spaces is one space, letters without room are out, and only then it is cut. It reads no further than it must. */
+export class Front {
+  text = ''; readonly limit: number;
+  constructor(limit: number) { this.limit = limit; }
+  get full(): boolean { return this.text.length >= this.limit; }
+  add(text: string): void {
+    for (let at = 0; at < text.length && !this.full; at += 4096) {
+      const piece = text.slice(at, at + 4096).replace(NO_ROOM, '').replace(/\s+/g, ' ');
+      this.text += piece.startsWith(' ') && /\s$/.test(this.text.slice(-1)) ? piece.slice(1) : piece;
+    }
+  }
+  /** What comes next stands on a line of its own. */
+  line(): void { if (this.text && !this.text.endsWith('\n')) this.text += '\n'; }
+}

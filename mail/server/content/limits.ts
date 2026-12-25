@@ -21,6 +21,9 @@ export const LIMITS = {
   /** winmail.dat. */
   tnefFiles: 200,
 
+  /** So many letters of HTML an older mail may take in an answer, or in a mail that passes it on. Longer, and it stands there without the mail that is quoted in it. Longer than `quoteMost`, and only its first words do. */
+  quoteWhole: 600_000, quoteMost: 1_500_000,
+
   /** Writing. `mail` is the size of the finished bytes: files grow by a third on the way. */
   file: 25 * MB, mail: 36 * MB, fileName: 200, subject: 2000, referencesBytes: 3000,
 

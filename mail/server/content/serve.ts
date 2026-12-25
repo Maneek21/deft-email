@@ -1,4 +1,5 @@
 /** Mail on its way from the store to the page: the message as the contract has it, and the mail as it came. */
+import { setTimeout as pause } from 'node:timers/promises';
 import type { Message, Outgoing } from '../../shared/types.ts';
 import { DeftAway } from '../auth/deft.ts';
 import { notFound, Refusal, type Deps } from '../http.ts';
@@ -10,7 +11,7 @@ import { tellPages, together } from '../sync/changes.ts';
 import { whole } from '../sync/file.ts';
 import { lay } from '../sync/wishes.ts';
 import { noteAgain, sort } from '../threads/sort.ts';
-import { readForStoreApart } from './apart.ts';
+import { readAnewApart, readForStoreApart } from './apart.ts';
 import { FORM, type View } from './kept.ts';
 import type { ReadOptions } from './read.ts';
 
@@ -108,32 +109,48 @@ export function whyMissing(error: unknown): string | null {
   return error instanceof Refusal ? inFull(error) : null;
 }
 
+const MINUTE = 60_000, HOUR = 60 * MINUTE;
+/** A mail whose reading was stopped rests for a minute, and twice as long after each time that it is stopped again, up to an hour. A clock that was set back does not keep it longer. */
+const rests = ({ at, times }: NonNullable<View['stopped']>, now: number): boolean => now >= at && now - at < Math.min(HOUR, MINUTE * 2 ** (times - 1));
+/** So long whoever opens a thread waits for a mail in it whose last reading was stopped. When it takes longer, the others are shown first, and the page hears of this one when it is read. */
+export const PATIENCE = { ms: 1500 };
+/** The mails that are read once more right now. Whoever opens one meanwhile waits for the same reading. */
+const running = new WeakMap<object, Map<string, Promise<void>>>();
+
 /**
- * One message as the contract has it. When only its head is here, or it was read by an older reader, it is read (again) first.
- * `person`: who looks. What only the sender may know is shown to nobody else.
+ * One message as the contract has it. When only its head is here, or it was read by an older reader, or its last reading was stopped and it has rested, it is read (again) first.
+ * `person`: who looks. What only the sender may know is shown to nobody else. `now`: the person asks for this one mail, so it does not rest.
  */
-export async function wholeMessage(deps: Needs & Pick<Deps, 'events'>, id: string, person?: string): Promise<Message> {
+export async function wholeMessage(deps: Needs & Pick<Deps, 'events'>, id: string, person?: string, now = false): Promise<Message> {
   const mailbox = mailboxOf(id), file = deps.store.mail(mailbox), message = file.message(id);
   if (!message) throw notFound();
   const view = file.part<View>(id, 'view');
-  if (message.whole && view?.form === FORM) return messageFor(deps, message, { view, person });
+  if (message.whole && view && (view.stopped ? !now && rests(view.stopped, deps.store.now()) : view.form === FORM)) return messageFor(deps, message, { view, person });
   const options = readOptionsFor(deps, mailbox);
   /** One step for both files, as the sync does it. What is known now may move the thread to another group. */
   const keep = (work: (file: MailFile) => Changed) => whole(deps, [mailbox], () => { const changed = work(file), now = file.byRef(message.ref); if (now) noteAgain(deps, mailbox, [now.id]); tellPages(deps, mailbox, together([changed, lay(deps, mailbox), sort(deps, mailbox, changed.threads)])); });
   if (!message.whole) {
-    const remote = await fromProvider(deps, message), read = await readForStoreApart(remote, options), now = file.message(id);
-    if (!now) throw notFound();
+    const remote = await fromProvider(deps, message), read = await readForStoreApart(remote, options), there = file.message(id);
+    if (!there) throw notFound();
     // Moved in the meantime: what was fetched lies in its old place.
-    if (now.ref !== remote.ref) return wholeMessage(deps, id, person);
+    if (there.ref !== remote.ref) return wholeMessage(deps, id, person);
     // Without its text there may still be a head that was not here before.
     if (remote.raw || remote.headers?.length) keep(() => file.put([{ remote, read }], { filling: true, text: true }));
     if (!remote.raw) return { ...messageFor(deps, file.byRef(message.ref) ?? message, { person }), missing: inFull(new NoText(new Uint8Array())) };
   } else {
-    try {
-      const read = await readForStoreApart({ raw: await rawOf(deps, message), headers: null }, options);
-      if (file.hasMessage(id)) keep(() => file.renew(id, read));
-      // It cannot be had right now: then it is shown as it is here, and read again the next time.
-    } catch (error) { if (!view) throw error; }
+    const anew = async () => {
+      const raw = await rawOf(deps, message), read = await readAnewApart(raw, options, view?.stopped !== undefined);
+      if (deps.stopping.aborted || !file.hasMessage(id)) return;
+      if (read) keep(() => file.renew(id, read));
+      // What was stopped has found nothing, so it takes the place of nothing. Only that it was stopped is kept.
+      else if (view) file.setPart(id, 'view', { ...view, stopped: { at: deps.store.now(), times: (view.stopped?.times ?? 0) + 1 } } satisfies View);
+    };
+    const all = running.get(deps.store) ?? new Map<string, Promise<void>>();
+    running.set(deps.store, all);
+    // It cannot be had right now: then it is shown as it is here, and read again the next time.
+    const one = all.get(id) ?? anew().catch((error: unknown) => { if (!view) throw error; }).finally(() => all.delete(id));
+    all.set(id, one);
+    await (view?.stopped && !now ? Promise.race([one, pause(PATIENCE.ms, undefined, { ref: false })]) : one);
   }
   // With its text it may have got another name: the one that something of ours rests on.
   return messageFor(deps, file.byRef(message.ref) ?? message, { person });
@@ -152,7 +169,7 @@ export function messageFor(deps: Pick<Deps, 'store'>, message: StoredMessage, mo
     // What was answered here counts more than what stood in the mail, and it is still known when the mailbox file was filled again.
     invite: invite && { ...invite, answer: lastAnswerTo(deps.store, message.id) ?? invite.answer }, pictures: view?.pictures ?? 0,
     unsubscribe: message.mine ? null : view?.unsubscribe ?? null, warning: message.mine ? null : view?.warning ?? null, mine: message.mine, draftedBy, outgoing,
-    missing: message.whole ? view?.unread ?? null : 'The text of this mail is not here yet. Open it again in a minute.', copies: file.copies(message.id),
+    ...(view?.original ? { original: view.original } : {}), missing: message.whole ? view?.unread ?? null : 'The text of this mail is not here yet. Open it again in a minute.', copies: file.copies(message.id),
   };
 }
 

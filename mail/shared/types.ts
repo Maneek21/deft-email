@@ -125,6 +125,8 @@ export const Message = z.object({
   quoted: z.string().nullable(),
   /** The words of `html` without any looks. The older mail quoted under it is left out here too: it is only in `quoted`. */
   text: z.string(), files: z.array(Attachment), invite: Invite.nullable(),
+  /** The whole mail as a file, when it is too long to stand whole in a mail that passes it on. It is none of `files`: the page puts it behind them in a new draft that passes this mail on. */
+  original: Attachment.optional(),
   /** How many pictures from outside it has. They are shown only when the person asks. */
   pictures: z.number().int(),
   /** A list a person can leave: by one press, by mail, or by a page. `to` is the mail address or the site it goes to; the page shows it before the person agrees. */
