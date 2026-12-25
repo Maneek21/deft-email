@@ -135,7 +135,7 @@ jobs:
           HOME: /root
       - run: npx playwright test ${{ matrix.part.tests }}
         env:
-          REAL_SERVERS: 1
+          REAL_SERVERS: ${{ matrix.part.servers && '1' || '' }}
       - name: Keep pictures and videos of what failed
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
