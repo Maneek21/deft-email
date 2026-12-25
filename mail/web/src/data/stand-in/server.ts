@@ -701,7 +701,7 @@ export class StandIn {
 
     notes: ({ id }) => ({ notes: this.notes.filter((one) => one.thread === id) }),
     addNote: ({ id }, { key, text, mentions, shared }, mine) => this.once(`note ${key}`, () => { const note: Note = { id: this.id('note'), thread: id!, who: mine, at: this.now(), text, mentions, own: !shared || !this.box(this.get(id!).mailbox).shared, key }, held = this.get(id!); this.notes.push(note); held.version++; this.tell({ is: 'note', note }); this.changed([held]); return note; }),
-    access: ({ id }) => ({ people: [...this.access.get(id!) ?? new Map([[ME, 'manage' as const]])].map(([one, may]) => ({ id: one, name: person(one).name, email: person(one).email, picture: faces[`./faces/${one}.webp`] ?? null, may })), list: this.listOf(id!), notes: this.notes.filter((one) => !one.own && this.threads.get(one.thread)?.mailbox === id).length }),
+    access: ({ id }) => ({ people: [...this.access.get(id!) ?? new Map([[ME, 'manage' as const]])].map(([one, may]) => ({ id: one, name: person(one).name, email: person(one).email, picture: faces[`./faces/${one}.webp`] ?? null, may })).sort((a, b) => Number(b.id === ME) - Number(a.id === ME) || a.name.localeCompare(b.name)), list: this.listOf(id!), notes: this.notes.filter((one) => !one.own && this.threads.get(one.thread)?.mailbox === id).length }),
     setAccess: ({ id }, { people, from }) => {
       if (from !== this.listOf(id!)) throw new Refuse(409, 'list-changed', 'Somebody else has changed this list meanwhile, so nothing was saved.', 'Look at it as it is now, then make your change again.');
       this.access.set(id!, new Map<string, May>([[ME, 'manage'], ...people.filter((one) => one.id !== ME).map((one): [string, May] => [one.id, one.may])]));

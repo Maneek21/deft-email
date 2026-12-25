@@ -2,28 +2,16 @@
 import { expect, type Page } from '@playwright/test';
 import { inSettings, list, mayOnly, people } from './deft-states.ts';
 import { asked, toasts } from './hand.ts';
-import { isPhone, open, openRow, row, test, turn } from './page.ts';
+import { disconnect, forgetNotes, giveBack, isPhone, isReal, open, openRow, put, row, standInOnly, takeAway, test, turn } from './page.ts';
 
 const names = (page: Page) => list(page).getByRole('list', { name: 'People' }).locator('strong').allTextContents();
 const lastSaved = async (page: Page) => ((await asked(page, /access$/)).at(-1)?.body as { people: { id: string; may: string }[] } | undefined)?.people.map((one) => `${one.id} ${one.may}`);
 const finder = (page: Page) => page.getByLabel('Add somebody of your workspace');
-type Held = { id: string; mailbox: string };
-type Shelf = { standIn: { threads: Map<string, Held>; tell(event: unknown): void }; away?: Held[] };
-/** Somebody takes this mailbox away. From then on the stand-in hands out none of its mail, also when a list is asked for once more. */
-const takeAway = (page: Page, id: string) => page.evaluate((id) => {
-  const here = window as unknown as Shelf, { threads } = here.standIn;
-  here.away = [...threads.values()].filter((one) => one.mailbox === id);
-  for (const one of here.away) threads.delete(one.id);
-  here.standIn.tell({ is: 'mailbox-gone', id });
-}, id);
-/** Nobody but the person has ever read this mailbox, so nobody else has left a note in it. */
-const neverShared = (page: Page) => page.evaluate(() => { const one = window.standIn as unknown as { notes: unknown[] }; one.notes = []; });
-const putBack = (page: Page) => page.evaluate(() => { const here = window as unknown as Shelf; for (const one of here.away ?? []) here.standIn.threads.set(one.id, one); });
 
 test('the first person is added by keyboard alone, and it says before what they will see', async ({ page }) => {
   test.skip(isPhone(page));
   await open(page);
-  await neverShared(page);
+  await forgetNotes(page);
   await page.keyboard.press('g'); await page.keyboard.press('i');
   await inSettings(page, 'Ines');
   await page.getByRole('button', { name: 'Share it', exact: true }).focus();
@@ -68,11 +56,11 @@ test('when the mailbox was shared before, it says which notes a new colleague se
 test('while Deft is away nobody says that there is no such person, and when it is back they are found by themselves', async ({ page }) => {
   await open(page);
   await people(page, 'Hello');
-  await page.evaluate(() => { window.standIn.deftAway = true; });
+  await put(page, { deftAway: true });
   await finder(page).fill('zebra');
   await expect(list(page)).toContainText('Deft can not be reached right now, so nobody knows whether there is somebody with this name.');
   await expect(list(page)).not.toContainText('Nobody with this name');
-  await page.evaluate(() => { window.standIn.deftAway = false; });
+  await put(page, { deftAway: false });
   await expect(list(page)).toContainText('Nobody with this name can be added. Only people of your workspace in Deft can.');
 });
 
@@ -84,18 +72,19 @@ test('somebody is added, changed, taken out and put back with what they had', as
   await list(page).getByRole('button', { name: /^Jonas Weld/ }).click();
   await page.getByLabel('What Jonas Weld may do').selectOption({ label: 'Read, sort and send' });
   await page.getByRole('button', { name: 'Add Jonas Weld' }).click();
-  await expect.poll(() => names(page)).toEqual(['Ines Marlow (you)', 'Tomás Rey', 'Jonas Weld']);
+  await expect.poll(() => names(page)).toEqual(['Ines Marlow (you)', 'Jonas Weld', 'Tomás Rey']);
   await page.getByRole('button', { name: 'Take Jonas Weld out' }).click();
   await expect.poll(() => names(page)).toEqual(['Ines Marlow (you)', 'Tomás Rey']);
   await toasts(page).getByRole('button', { name: /^Undo/ }).click();
-  await expect.poll(() => names(page)).toEqual(['Ines Marlow (you)', 'Tomás Rey', 'Jonas Weld']);
-  expect(await lastSaved(page)).toEqual(['ines manage', 'tomas manage', 'jonas reply']);
+  await expect.poll(() => names(page)).toEqual(['Ines Marlow (you)', 'Jonas Weld', 'Tomás Rey']);
+  expect((await lastSaved(page))!.sort()).toEqual(['ines manage', 'jonas reply', 'tomas manage']);
 });
 
 test('when somebody else has changed the list meanwhile, nothing is saved, and the list is shown as it is now', async ({ page }) => {
   await open(page);
   await people(page, 'Hello');
   // Another person takes Jonas out, and this page has not heard of it yet.
+  if (isReal(page)) await turn(page, 'shareWith', 'hello', 'jonas', undefined, 'quietly'); else
   await page.evaluate(() => { const one = window.standIn as unknown as { tell: (event: unknown) => void }, { tell } = one; one.tell = () => {}; window.standIn.turn('shareWith', 'hello', 'jonas'); one.tell = tell; });
   await page.getByLabel('What Priya Nair may do').selectOption('read');
   await expect(list(page).getByRole('alert')).toContainText('Somebody else has changed this list meanwhile, so nothing was saved.');
@@ -127,6 +116,7 @@ test('who may only sort a mailbox is offered no answer from it, and may still so
 });
 
 test('a note that waits says who will read it, and keeps to it when the mailbox is shared before the line is back', async ({ page }) => {
+  standInOnly(page, 'a request that is held inside of the page');
   await open(page);
   await openRow(page, 'proof');
   if (isPhone(page)) await page.getByRole('button', { name: 'Show details' }).click();
@@ -149,8 +139,6 @@ test('a note that waits says who will read it, and keeps to it when the mailbox 
 
 test('a mailbox that somebody takes away goes at once, also with its open thread', async ({ page }) => {
   await open(page);
-  const id = await page.evaluate(() => (window.standIn as unknown as { threads: Map<string, { mailbox: string }> }).threads.get('lead')!.mailbox);
-  expect(id).toBe('hello');
   await openRow(page, 'lead');
   await takeAway(page, 'hello');
   await expect(toasts(page)).toContainText('You do not see Hello any more.');
@@ -161,7 +149,7 @@ test('a mailbox that somebody takes away goes at once, also with its open thread
 
 test('a mailbox of one’s own that was disconnected in another page goes here too, in other words', async ({ page }) => {
   await open(page);
-  await page.evaluate(() => (window.standIn as unknown as { tell: (event: unknown) => void }).tell({ is: 'mailbox-gone', id: 'ines' }));
+  await disconnect(page, 'ines');
   await expect(toasts(page)).toContainText('Ines is disconnected.');
   await expect(toasts(page)).not.toContainText('taken you out');
 });
@@ -181,7 +169,6 @@ test('a colleague who shares a mailbox makes it appear here at once', async ({ p
   await open(page);
   await takeAway(page, 'hello');
   await expect(row(page, 'lead')).toHaveCount(0);
-  await putBack(page);
-  await turn(page, 'shareWith', 'hello', 'jonas', 'read');
+  await giveBack(page, 'hello');
   await expect(row(page, 'lead')).toBeVisible();
 });

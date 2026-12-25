@@ -1,13 +1,13 @@
 /** The card of an invitation, in places far apart: a whole day is the same day everywhere. */
 import { expect, type Page } from '@playwright/test';
 import type { Invite } from '../../shared/types.ts';
-import { open, openRow, test } from './page.ts';
+import { invite as plant, open, openRow, test } from './page.ts';
 
 const day = (n: number) => Date.UTC(2026, 11, n), pat = { name: 'Pat Doe', email: 'pat@a.example' };
 /** A thread with this invitation, there before the page asks for it. */
 async function invited(page: Page, id: string, more: Partial<Invite>) {
   const invite: Invite = { uid: id, title: 'Winter break', start: day(24), end: day(25), allDay: true, place: '', organiser: pat, method: 'request', answer: null, repeats: null, ...more };
-  await page.evaluate(([name, one]) => { window.standIn.turn('plant', name, '<p>Planted.</p>'); (window.standIn as unknown as { threads: Map<string, { messages: { invite: unknown }[] }> }).threads.get(name as string)!.messages[0]!.invite = one; }, [id, invite] as const);
+  await plant(page, id, invite);
   await openRow(page, id);
   return page.getByRole('region', { name: 'Invitation' });
 }

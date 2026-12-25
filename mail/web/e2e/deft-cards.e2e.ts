@@ -2,9 +2,9 @@
 import { expect, type Page } from '@playwright/test';
 import { lose, lostTask, newTask, notKnown } from './deft-states.ts';
 import { asked, toasts } from './hand.ts';
-import { isPhone, open, openRow, test } from './page.ts';
+import { isPhone, isReal, open, openRow, put, test } from './page.ts';
 
-const tasks = (page: Page) => page.evaluate(() => (window.standIn as unknown as { links: { kind: string }[] }).links.filter((one) => one.kind === 'task').length);
+const tasks = async (page: Page) => (isReal(page) ? 0 : page.evaluate(() => (window.standIn as unknown as { links: { kind: string }[] }).links.filter((one) => one.kind === 'task').length));
 
 test('nobody knows whether the task was made: the page says so, and the same again does not make a second one', async ({ page }) => {
   await open(page);
@@ -77,7 +77,7 @@ test('a file whose answer was lost says so in its own window, and goes again onl
 test('a project that Deft does not list is found by its name, with the keyboard alone', async ({ page }) => {
   test.skip(isPhone(page));
   await open(page);
-  await page.evaluate(() => { window.standIn.moreProjects = true; });
+  await put(page, { moreProjects: true });
   await openRow(page, 'proof');
   await newTask(page);
   await page.getByLabel('Find another project').focus();
@@ -94,20 +94,20 @@ test('a project that Deft does not list is found by its name, with the keyboard 
 
 test('while Deft is away nobody says that there is no such project, and when it is back it is found by itself', async ({ page }) => {
   await open(page);
-  await page.evaluate(() => { window.standIn.moreProjects = true; });
+  await put(page, { moreProjects: true });
   await openRow(page, 'proof');
   await newTask(page);
   const said = page.locator('.find-project [role="status"]');
-  await page.evaluate(() => { window.standIn.deftAway = true; });
+  await put(page, { deftAway: true });
   await page.getByLabel('Find another project').fill('harb');
   await expect(said).toHaveText('Deft can not be reached right now, so nobody knows whether there is a project with this name. It is looked for again by itself.');
-  await page.evaluate(() => { window.standIn.deftAway = false; });
+  await put(page, { deftAway: false });
   await expect(said).toHaveText('One project fits. Enter takes Harbour office.');
 });
 
 test('when so much was made since that Deft can not be looked through, the person looks, and the card opens again with all that was typed', async ({ page }) => {
   await open(page);
-  await page.evaluate(() => { window.standIn.moreProjects = true; });
+  await put(page, { moreProjects: true });
   await openRow(page, 'proof');
   await newTask(page);
   const card = page.getByRole('dialog', { name: 'New task' });

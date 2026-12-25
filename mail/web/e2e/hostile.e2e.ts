@@ -2,7 +2,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect } from '@playwright/test';
-import { open, openRow, test, turn } from './page.ts';
+import { isReal, open, openRow, test, turn } from './page.ts';
 
 const TRICKS = `<a href="javascript:parent.hacked=8">js</a> <a href="/api/me">own</a>
 <img src="OUT/img"><img src=x onerror="fetch('OUT/onerror');parent.hacked=1"><img srcset="OUT/srcset 1x, OUT/srcset2 2x"><picture><source srcset="OUT/source"><img src="data:,"></picture><image src="OUT/image">
@@ -46,7 +46,8 @@ test('a mail address that is written badly opens the editor like any other, and 
 
 test('a mail cannot hide, move or stretch the frame it is in', async ({ page }) => {
   await open(page);
-  await turn(page, 'plant', 'stretch', '<style>html,body,div,#mail{display:none;position:fixed;height:99999px;margin-top:-500px;opacity:0;transform:scale(9)}p{color:#111}</style><p>Still here</p>');
+  // The real server makes a div of the body of a mail, so a mail that hides every div hides its own words, and nothing else.
+  await turn(page, 'plant', 'stretch', `<style>html,body,${isReal(page) ? '' : 'div,'}#mail{display:none;position:fixed;height:99999px;margin-top:-500px;opacity:0;transform:scale(9)}p{color:#111}</style><p>Still here</p>`);
   await openRow(page, 'stretch');
   const frame = page.locator('.mail-frame').first();
   await expect(frame.contentFrame().getByText('Still here')).toBeInViewport();
