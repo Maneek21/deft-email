@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, delimiter, dirname, join } from 'node:path';
+import { trustThisComputer } from './deft.ts';
 import { patiently, remove, Stop, type Places } from './places.ts';
 
 export type Version = { stamp: string; folder: string };
@@ -55,7 +56,10 @@ function step(places: Places, folder: string, args: string[], signal: AbortSigna
 }
 const NO_NET = /\b(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ERR_SOCKET_TIMEOUT|EHOSTUNREACH|ENETUNREACH|network)\b/, NOT_TRUSTED = /\b(SELF_SIGNED_CERT_IN_CHAIN|DEPTH_ZERO_SELF_SIGNED_CERT|UNABLE_TO_(GET_ISSUER_CERT|VERIFY_LEAF_SIGNATURE)\w*|CERT_\w+)\b/;
 /** npm does not always say what was wrong with the line. Then we knock ourselves. */
-const knock = () => fetch('https://registry.npmjs.org/', { signal: AbortSignal.timeout(10_000) }).then(() => '', (error: { cause?: { code?: string }; name: string }) => ` ${error.cause?.code ?? 'ETIMEDOUT'}`);
+const knock = async () => {
+  trustThisComputer();
+  try { await fetch('https://registry.npmjs.org/', { signal: AbortSignal.timeout(10_000) }); return ''; } catch (error) { return ` ${(error as { cause?: { code?: string } }).cause?.code ?? 'ETIMEDOUT'}`; }
+};
 /** The same trouble may be gone a moment later, when a virus scanner has looked at the file. */
 const HELD = /\b(EPERM|EBUSY|EACCES|ENOTEMPTY|EMFILE)\b/;
 function why(said: string, log: string): string {

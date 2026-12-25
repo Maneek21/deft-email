@@ -147,6 +147,14 @@ try {
   must(!window.said().includes('on hold') && (await everything(page)).waits === 'scheduled', 'and nothing went out meanwhile, so the mail for tomorrow still waits');
   await quit(window);
 
+  git(clone, 'checkout', '-q', '.');
+  change('package.json', '"version": "0.1.0"', '"version": "0.3.0"');
+  window = start();
+  await window.shows('The new version is in use', LONG);
+  await window.shows(OPEN, 60_000);
+  must(await versionNow() === '0.3.0' && (await page.ask('me')).status === 200, 'a good version that is unpacked over the old folder is taken with the same start');
+  await quit(window);
+
   // ── Taking it away ────────────────────────────────────────────
   const less = start('remove', '--keep-data');
   await less.shows('Type yes');
@@ -156,7 +164,6 @@ try {
   await no.shows('Type yes');
   no.type('');
   must(await no.ended === 0 && existsSync(maya.places.data), 'nothing is removed without a yes');
-  git(clone, 'checkout', '-q', '.');
   // The program is not here any more, so this start puts it together again and finds her data. Then it is all taken away from its window.
   const all = start();
   await all.shows(OPEN, LONG);
