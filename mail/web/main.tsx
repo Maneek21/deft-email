@@ -22,7 +22,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 setInterval(() => mail.checkAge(), 3_600_000);
 
 /** `/t/<id>` and `#/t/<id>` open one thread: a link from a task, or from Deft. */
-const openNamed = () => { const id = /^#?\/t\/(.+)$/.exec(location.hash || location.pathname)?.[1]; if (!id || mail.phase !== 'in') return; history.replaceState(history.state, '', (location.hash ? location.pathname : '/') + location.search); show(decodeURIComponent(id), true); };
+const openNamed = () => { const id = /^#?\/t\/(.+)$/.exec(location.hash || location.pathname)?.[1]; if (!id || mail.phase !== 'in') return; const url = new URL(location.href); url.hash = ''; if (!location.hash) url.pathname = '/'; url.searchParams.delete('press'); history.replaceState(history.state, '', url); show(decodeURIComponent(id.replace(/\?.*$/, '')), true); };
 addEventListener('hashchange', openNamed);
 // Back from Deft: to the place that was left, with what Deft had to say.
 const returned = new URLSearchParams(location.search).get('state');

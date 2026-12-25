@@ -109,9 +109,9 @@ export async function sendDraft(id: string, how: { sure?: boolean; goAt?: number
 }
 const stopped = new Set<string>();
 /** Stops a send that still waits on this device, and opens the words again. */
-export function stopSending(id: string): void {
+export async function stopSending(id: string): Promise<void> {
   stopped.add(id);
-  if (mail.unsend(id)) { openDraft(id); return; }
+  if (await mail.unsend(id)) { openDraft(id); return; }
   stopped.delete(id);
   toast('It may be on its way already.', { fix: 'You can take it back when Email answers again.' });
 }
@@ -150,9 +150,9 @@ function press<A extends Extract<LaterAsk, { name: 'answerInvite' | 'unsubscribe
   if (one && !mail.line.up) { const bar = toast('You are offline. This goes out when you are back.', { undo: () => stopPress(one) }); void answer.then(() => dismiss(bar)); }
   return answer;
 }
-export function stopPress(one: Waiting): void {
+export async function stopPress(one: Waiting): Promise<void> {
   const now = mail.waiting.find((x) => x.n === one.n);
-  if (now && !mail.stop(now)) toast('It may be on its way already.', { fix: 'You can take it back when Email answers again.' });
+  if (now && !await mail.stop(now)) toast('It may be on its way already.', { fix: 'You can take it back when Email answers again.' });
 }
 /** The answer that went last, for each invitation. */
 const said = new Map<string, string>();

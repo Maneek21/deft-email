@@ -7,14 +7,14 @@ import { digest, newId } from '../store/cipher.ts';
 import { mailboxOf } from '../store/names.ts';
 import { tellPages } from '../sync/changes.ts';
 
-type NoteRow = { id: string; thread: string; who: string; at: number; text: string; mentions: string; own: number };
-const NOTES = 'SELECT n.id, n.thread, p.person AS who, n.at, n.text, n.mentions, n.own FROM notes n JOIN people p ON p.id = n.person';
+type NoteRow = { id: string; thread: string; who: string; at: number; text: string; mentions: string; own: number; key: string; /** Our own id of its writer. */ writer: string };
+const NOTES = 'SELECT n.id, n.thread, p.person AS who, n.at, n.text, n.mentions, n.own, n.key, n.person AS writer FROM notes n JOIN people p ON p.id = n.person';
 /** Stands in place of a colleague whom Deft does not show to this person. */
 const SOMEBODY = 'somebody';
 /** A note as one person gets it: with the names of those they know of, and no others. */
 const noteFor = (deps: Pick<Deps, 'store'>, person: Parameters<typeof shownTo>[1]) => {
   const shown = shownTo(deps, person);
-  return (row: NoteRow): Note => ({ ...row, own: row.own === 1, who: !shown || shown.has(row.who) ? row.who : SOMEBODY, mentions: (JSON.parse(row.mentions) as string[]).filter((one) => !shown || shown.has(one)) });
+  return ({ writer, ...row }: NoteRow): Note => ({ ...row, own: row.own === 1, key: writer === person.id ? row.key : null, who: !shown || shown.has(row.who) ? row.who : SOMEBODY, mentions: (JSON.parse(row.mentions) as string[]).filter((one) => !shown || shown.has(one)) });
 };
 
 /** Somebody who says nothing for this long is not writing any more. The page says it again every few seconds. */

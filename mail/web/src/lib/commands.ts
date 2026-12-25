@@ -23,7 +23,7 @@ export const askDefty = () => { const id = get().current; if (id && mail.deft?.c
 const inThread = (detail: string) => () => dispatchEvent(new CustomEvent('thread-key', { detail }));
 const place = (id: string, name: string, keys: string[], icon: LucideIcon): Command => ({ id: `go-${id}`, name, keys, icon, group: 'Go to', run: () => goTo(id as 'inbox') });
 /** What the person has marked in one of the messages. Each has a page of its own. */
-export const selectedText = () => [...document.querySelectorAll<HTMLIFrameElement>('.mail-frame')].map((one) => one.contentDocument?.getSelection()?.toString().trim()).find(Boolean);
+export const selected = () => [...document.querySelectorAll<HTMLIFrameElement>('.mail-frame')].flatMap((one) => { const text = one.contentDocument?.getSelection()?.toString().trim(); return text ? [{ text, message: Number(one.closest<HTMLElement>('[data-message]')?.dataset.message) - 1 }] : []; })[0];
 
 export const COMMANDS: Command[] = [
   { id: 'next', name: 'Next thread', keys: ['j', 'ArrowDown'], icon: MoveRight, group: 'Move', run: () => step(1), hidden: true },
@@ -68,7 +68,7 @@ export const COMMANDS: Command[] = [
 
   { id: 'defty', name: 'Ask Defty', keys: ['d'], icon: Sparkles, group: 'With Deft', run: askDefty, ready: () => open() && Boolean(mail.deft?.canAskDefty) },
   { id: 'task', name: 'Make a task', keys: ['t'], icon: SquareCheck, group: 'With Deft', run: () => { const [id] = targets(); if (id) set({ overlay: { kind: 'task', id } }); }, ready: any },
-  { id: 'save', name: 'Save to Knowledge', keys: ['shift+s'], icon: BookPlus, group: 'With Deft', run: () => { const id = get().current, text = selectedText(); if (id) set({ overlay: { kind: 'save', id, ...(text ? { text } : {}) } }); }, ready: open },
+  { id: 'save', name: 'Save to Knowledge', keys: ['shift+s'], icon: BookPlus, group: 'With Deft', run: () => { const id = get().current, some = selected(); if (id) set({ overlay: { kind: 'save', id, ...(some ? { picked: { text: some.text, message: mail.threads.get(id)?.messages[some.message]?.id ?? null } } : {}) } }); }, ready: open },
   { id: 'event', name: 'Make an event', keys: [], icon: CalendarPlus, group: 'With Deft', run: () => { const id = get().current; if (id) set({ overlay: { kind: 'event', id } }); }, ready: open },
   { id: 'note', name: 'Write a private note', keys: ['shift+n'], icon: Lock, group: 'With Deft', run: writeNote, ready: open },
   { id: 'details', name: 'Show or hide details', keys: ['i'], icon: PanelRight, group: 'With Deft', run: showDetails, ready: open },

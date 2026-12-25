@@ -214,6 +214,8 @@ export type DeftLink = z.infer<typeof DeftLink>;
 export const Note = z.object({ id: Id, thread: Id, who: Id, at: Time, text: z.string().max(10_000), mentions: z.array(Id),
   /** Written while the mailbox was one person's alone: only its writer sees it, also after the mailbox was shared. */
   own: z.boolean(),
+  /** The key of the press that wrote it. Only its writer gets it. */
+  key: z.uuid().nullable(),
 });
 export type Note = z.infer<typeof Note>;
 /** What stands beside a thread: who this is, and what we have with them. */

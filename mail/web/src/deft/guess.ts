@@ -16,13 +16,14 @@ const midnight = (y: number, m: number, d: number) => new Date(y, m, d).getTime(
 
 function dayOf(g: Record<string, string | undefined>, from: Date): number | null {
   const [y, m, d] = [from.getFullYear(), from.getMonth(), from.getDate()];
+  /** A day that the calendar has. The 31st of February would become a day in March. */
+  const real = (year: number, month: number, day: number): number | null => { const at = new Date(year, month, day); return at.getFullYear() === year && at.getMonth() === month && at.getDate() === day ? at.getTime() : null; };
   /** Without a year it is the next one that comes. */
-  const near = (month: number, day: number, year?: string) => { const at = midnight(year ? Number(year) : y, month, day); return !year && at < midnight(y, m, d) ? midnight(y + 1, month, day) : at; };
-  const real = (month: number, day: number) => month >= 0 && month < 12 && day >= 1 && day <= 31;
-  if (g.iso) { const [yy, mm, dd] = g.iso.split('-').map(Number) as [number, number, number]; return real(mm - 1, dd) ? midnight(yy, mm - 1, dd) : null; }
-  if (g.dots) { const [dd, mm, yy] = g.dots.split('.') as [string, string, string]; return real(Number(mm) - 1, Number(dd)) ? near(Number(mm) - 1, Number(dd), yy || undefined) : null; }
+  const near = (month: number, day: number, year?: string) => { if (year) return real(Number(year), month, day); const at = real(y, month, day); return at === null || at >= midnight(y, m, d) ? at : real(y + 1, month, day); };
+  if (g.iso) { const [yy, mm, dd] = g.iso.split('-').map(Number) as [number, number, number]; return real(yy, mm - 1, dd); }
+  if (g.dots) { const [dd, mm, yy] = g.dots.split('.') as [string, string, string]; return near(Number(mm) - 1, Number(dd), yy || undefined); }
   const name = g.m1 ?? g.m2;
-  if (name) { const month = MONTHS.indexOf(name.slice(0, 3).toLowerCase()), day = Number(g.d1 ?? g.d2); return real(month, day) ? near(month, day, g.y1 ?? g.y2) : null; }
+  if (name) return near(MONTHS.indexOf(name.slice(0, 3).toLowerCase()), Number(g.d1 ?? g.d2), g.y1 ?? g.y2);
   if (g.rel) return midnight(y, m, d + (g.rel.toLowerCase() === 'tomorrow' ? 1 : 0));
   // The day that comes next, never the day of the mail itself. "Next Friday" is the one of the week after.
   const wanted = DAYS.findIndex((one) => one.startsWith(g.day!.slice(0, 3).toLowerCase())), ahead = (wanted - from.getDay() + 7) % 7 || 7;

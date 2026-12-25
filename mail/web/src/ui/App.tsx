@@ -59,7 +59,7 @@ function Home() {
   useEffect(() => { addEventListener('keydown', onKey); return () => removeEventListener('keydown', onKey); }, []);
   useEffect(() => { idle(() => { void later.thread(); void later.overlays(); void later.rail(); }); }, []);
   useEffect(() => {
-    mail.onSay = ({ text, fix, not, needs, draft }) => { if (not) unsay(not); if (draft && draft === get().writing) return; toast(text, { fix: fix ?? null, action: needs ? { label: 'Allow in Deft', run: () => void import('../deft/cards.tsx').then((one) => one.allowNow(needs)) } : undefined }); };
+    mail.onSay = ({ text, fix, not, needs, draft }) => { if (not) unsay(not); if (draft && draft === get().writing) return; toast(text, { fix: fix ?? null, action: needs ? { label: 'Allow in Deft', run: () => void import('../deft/allow.ts').then((one) => one.allowFor(needs.for, needs.ask, needs.thread)) } : undefined }); };
     mail.onRestored = ({ lost, kept, not }) => { unsay(not); set({ current: get().current, writing: null, news: { title: 'Email was brought back from a backup.', text: `${lost}${kept ? `${kept === 1 ? 'What you were writing is' : `${kept} things you were writing are`} kept in Drafts. It may have gone out already, so look in Sent before you send it.` : lost ? 'Look at your mail and do it again.' : 'What happened in the last hours before that may be missing.'}` } }); };
   }, []);
   // On a phone the system's own back gesture leaves a menu, the editor, then the thread, not the page.

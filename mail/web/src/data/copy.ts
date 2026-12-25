@@ -4,7 +4,7 @@
  */
 import type { Message, Thread, ThreadRow } from '../../../shared/types.ts';
 import type { Out } from './routes.ts';
-import type { Waiting } from './waiting.ts';
+import { sends, type Waiting } from './waiting.ts';
 import type { Writing } from './drafts.ts';
 import type { Upload } from './uploads.ts';
 
@@ -16,6 +16,8 @@ export const whoIs = (me: Me): Who => ({ deft: deftOf(me.workspace.url), workspa
 const deftOf = (url: string) => { try { return new URL(url).origin; } catch { return url; } };
 
 export const DAYS = 30 * 86_400_000, THREADS = 1000;
+/** For so long a page has a waiting thing to itself. An answer is not waited for longer than that. */
+export const TAKEN = 45_000;
 type RowKept = { id: string; row: ThreadRow; opened: number };
 type TextKept = { id: string; thread: Thread };
 type PictureKept = { key: string; thread: string; blob: Blob };
@@ -112,6 +114,13 @@ export class Copy {
     }
     store('about').put(new Map(this.texts), 'texts');
   }
+  /** A mailbox was taken away: nothing of it stays here. */
+  async forgetMailbox(id: string) {
+    await this.in(['about', 'rows', 'threads', 'pictures'], 'readwrite', async (store) => {
+      const [rows, threads] = await Promise.all([answer(store('rows').getAll()) as Promise<RowKept[]>, answer(store('threads').getAll()) as Promise<TextKept[]>]);
+      this.drop(store, [...new Set([...rows.filter((one) => one.row.mailbox === id), ...threads.filter((one) => one.thread.mailbox === id)].map((one) => one.id))]);
+    });
+  }
   /** Never more than 1,000 threads, and nothing older than 30 days. */
   async trim(now: number) {
     await this.in(['about', 'rows', 'threads', 'pictures'], 'readwrite', async (store) => {
@@ -151,9 +160,40 @@ export class Copy {
     await this.in(['pictures'], 'readwrite', (store) => { store('pictures').put({ key: `${message.id}/${file}`, thread: message.thread, blob } satisfies PictureKept); });
   }
 
-  async keepWaiting(one: Waiting) { await this.in(['waiting'], 'readwrite', (store) => { store('waiting').put(one); }); }
+  /** False when this browser could not write it down. */
+  async keepWaiting(one: Waiting): Promise<boolean> { return (await this.in(['waiting'], 'readwrite', (store) => { store('waiting').put(one); return true; })) ?? false; }
   async dropWaiting(...ns: number[]) { await this.in(['waiting'], 'readwrite', (store) => { for (const n of ns) store('waiting').delete(n); }); }
-  async stillWaiting(n: number): Promise<boolean> { return (await this.in(['waiting'], 'readonly', (store) => answer(store('waiting').count(n)))) !== 0; }
+  /** One look at a waiting thing and what follows from it, in one step: no other page of this person comes between the two. */
+  private async step<T>(n: number, work: (row: Waiting | undefined, put: (row: Waiting) => void, drop: () => void) => T): Promise<T | null> {
+    return this.in(['waiting'], 'readwrite', async (store) => { const all = store('waiting'); return work(await answer(all.get(n)) as Waiting | undefined, (row) => { all.put(row); }, () => { all.delete(n); }); });
+  }
+  /**
+   * Takes a waiting thing for one try. `gone`: it was stopped or done in another page. `busy`: another page is at it.
+   * `leaves`: the try goes over the line now, and from here on it can not be stopped any more. Null: this browser keeps nothing, so there is no other page either.
+   */
+  async claim(n: number, by: string, now: number, leaves = false): Promise<Waiting | 'gone' | 'busy' | null> {
+    return this.step<Waiting | 'gone' | 'busy'>(n, (row, put) => {
+      if (!row || row.open) return 'gone';
+      if (row.taken && row.taken.by !== by && Math.abs(now - row.taken.at) < TAKEN) return 'busy';
+      // A page that took it and never said what came of it was closed in the middle.
+      const mine: Waiting = { ...row, taken: { by, at: now }, ...(row.taken && row.taken.by !== by ? { tried: true } : {}), ...(leaves ? { left: true } : {}) };
+      put(mine);
+      return mine;
+    });
+  }
+  /** After a try that did not end it: other pages may take it. */
+  async release(n: number, by: string, tried: boolean): Promise<void> {
+    await this.step(n, (row, put) => { if (row?.taken?.by !== by) return; const { taken: _, ...rest } = row; put({ ...rest, ...(tried ? { tried } : {}) }); });
+  }
+  /** Stops a waiting thing. False: it may have left, here or from another page, or it is not there any more. Null: this browser keeps nothing. */
+  async withdraw(n: number, now: number): Promise<boolean | null> {
+    return this.step(n, (row, _, drop) => {
+      // What goes out as mail says so in the moment it leaves. Everything else is on its way as soon as a page has it.
+      if (!row || row.left || (!sends(row) && row.taken && Math.abs(now - row.taken.at) < TAKEN)) return false;
+      drop();
+      return true;
+    });
+  }
   /** False when this browser keeps nothing. */
   async keepWriting(one: Writing): Promise<boolean> { return (await this.in(['writing'], 'readwrite', (store) => { store('writing').put(one); return true; })) ?? false; }
   async dropWriting(id: string) { await this.in(['writing'], 'readwrite', (store) => { store('writing').delete(id); }); }
