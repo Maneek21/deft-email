@@ -12,7 +12,8 @@ import { Page, until } from '../../test/help/server.ts';
 import { homeFolder, placesIn, type Places } from '../own/places.ts';
 
 export const windows = process.platform === 'win32';
-const PLAIN = 'IMAP4rev1 UNSELECT IDLE NAMESPACE ID CHILDREN AUTH=PLAIN UIDPLUS ENABLE MOVE CONDSTORE ESEARCH SPECIAL-USE LIST-STATUS LIST-EXTENDED';
+/** What the made-up mail server can do: no labels, folders only. */
+export const PLAIN = 'IMAP4rev1 UNSELECT IDLE NAMESPACE ID CHILDREN AUTH=PLAIN UIDPLUS ENABLE MOVE CONDSTORE ESEARCH SPECIAL-USE LIST-STATUS LIST-EXTENDED';
 let count = 0;
 export const letter = (subject: string, text: string, from = 'Ines Duarte <ines@northwind.example>') => Buffer.from([
   `Message-ID: <own-${++count}@northwind.example>`, `Date: ${new Date().toUTCString()}`, `From: ${from}`, 'To: Maya Lindqvist <maya@home.example>', `Subject: ${subject}`, 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', '', text, ''].join('\r\n'));
@@ -65,11 +66,11 @@ export class Computer {
 }
 
 /** The way through the sign-in, as the page goes it. */
-export async function signIn(base: string, person = 'u_maya', page = new Page(base)): Promise<Page> {
+export async function signIn(base: string, person = 'u_maya', page = new Page(base), known = base): Promise<Page> {
   const begun = await page.ask('signInStart', { in: { way: 'page', browser: page.browser } });
   if (begun.status !== 200) throw new Error(`the sign-in did not begin: ${JSON.stringify(begun.body)}`);
   const back = await agree(begun.body.url, person);
-  if (back.origin !== base) throw new Error(`Deft sent the browser to ${back.origin}, not to ${base}`);
+  if (back.origin !== known) throw new Error(`Deft sent the browser to ${back.origin}, not to ${known}`);
   const done = await page.ask('signInFinish', { in: { code: back.searchParams.get('code'), state: back.searchParams.get('state'), browser: page.browser } });
   if (done.status !== 200) throw new Error(`the sign-in did not finish: ${JSON.stringify(done.body)}`);
   page.session = done.body.session;

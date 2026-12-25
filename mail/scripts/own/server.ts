@@ -47,6 +47,9 @@ function begin(places: Places, version: Version, script: string, args: string[],
   finally { closeSync(log); }
 }
 
+/** Comes when a process has ended and everything it said was heard. Its last words can come in after its end. */
+const overWith = (child: ChildProcess) => new Promise<number | null>((done) => { child.once('exit', (code) => { const heard = () => setImmediate(done, code); if (child.connected) child.once('disconnect', heard); else heard(); }); });
+
 export type Serving = {
   url: string; version: Version;
   /** Makes a backup now and says how it stands. */
@@ -61,7 +64,7 @@ export async function serve(places: Places, version: Version, settings: Settings
     DEFT_URL: settings.deft!, DEFT_API_URL: settings.api ?? '', DEFT_EMAIL_URL: url, DEFT_EMAIL_PORT: String(port), DEFT_EMAIL_HOST: '127.0.0.1',
     DEFT_EMAIL_DATA: dataOf(places, settings.deft!), DEFT_EMAIL_KEY_FILE: places.key, DEFT_EMAIL_KEY: '', DEFT_EMAIL_BACKUPS: backupsOf(places, settings),
   });
-  const ended = new Promise<void>((done) => { child.once('exit', () => done()); }), asked: ((status: Status) => void)[] = [];
+  const over = overWith(child), ended = over.then(() => {}), asked: ((status: Status) => void)[] = [];
   const tell = (what: Hears) => { if (child.connected) child.send(what, () => {}); };
   const stop = async () => {
     tell('stop');
@@ -71,13 +74,13 @@ export async function serve(places: Places, version: Version, settings: Settings
     clearTimeout(enough);
   };
   await new Promise<void>((done, fail) => {
+    let why: NotStarted | null = null;
     const late = setTimeout(() => { child.kill('SIGKILL'); fail(new NotStarted('other', 'It took too long.')); }, waitMs);
     child.on('message', (said: Says) => {
-      if (said.is === 'ready') { clearTimeout(late); done(); } else if (said.is === 'cannot') { clearTimeout(late); void ended.then(() => fail(new NotStarted(said.kind, said.text))); } else if (said.is === 'mailbox') onMailbox(); else if (said.is === 'backup') for (const one of asked.splice(0)) one(said.status);
+      if (said.is === 'ready') { clearTimeout(late); done(); } else if (said.is === 'cannot') why = new NotStarted(said.kind, said.text); else if (said.is === 'mailbox') onMailbox(); else if (said.is === 'backup') for (const one of asked.splice(0)) one(said.status);
     });
     child.once('error', (error) => { clearTimeout(late); fail(new NotStarted('other', error.message)); });
-    // `close` comes after everything it said was heard.
-    child.once('close', (code) => { clearTimeout(late); fail(new NotStarted('other', `It ended with ${code}.`)); });
+    void over.then((code) => { clearTimeout(late); fail(why ?? new NotStarted('other', `It ended with ${code}.`)); });
   });
   return {
     url, version, ended, stop,
@@ -97,6 +100,7 @@ export function task<T>(places: Places, version: Version, what: string, ...args:
   return new Promise((done, fail) => {
     const child = begin(places, version, 'task.ts', [what, ...args]);
     child.once('message', (said: { ok: true; answer: T } | { ok: false; text: string }) => { if (said.ok) done(said.answer); else fail(new Stop(said.text)); });
-    child.once('error', fail).once('close', () => fail(new Stop(`Something went wrong. What happened is written here:\n  ${places.log}`)));
+    child.once('error', fail);
+    void overWith(child).then(() => fail(new Stop(`Something went wrong. What happened is written here:\n  ${places.log}`)));
   });
 }
