@@ -195,20 +195,29 @@ function chainOf(selector: string): Pick<Step, 'child' | 'tag' | 'names'>[] | nu
  */
 export const markSeen = (root: El, css = '', until = Infinity): boolean => walk(root, css, until, (el, is, shows) => { el.gone = is.gone; el.quiet = is.tiny || is.blind; el.blind = is.blind; el.display = is.display; el.shows = shows; });
 
-const WIDTH = /\((min|max)-(?:device-)?width ?: ?([\d.]+)(px|r?em)\)/gi;
-const edgeOf = (number: string, unit: string): number => Number(number) * (unit.toLowerCase() === 'px' ? 1 : 16);
-/** Is this `@media …` meant for a window so wide? `other`: the answer to everything else it asks for. */
-const isFor = (head: string, width: number, other: boolean): boolean => head.slice(6).split(',').some((one) => {
-  let fits = true;
-  const rest = one.replace(WIDTH, (_all, end: string, number: string, unit: string) => { if (/min/i.test(end) ? width < edgeOf(number, unit) : width > edgeOf(number, unit)) fits = false; return ''; }).replace(/\b(only|screen|all|and)\b|\s/gi, '');
-  return fits && !/^print/i.test(rest) && (rest === '' || other);
+const WIDTH = /\((min|max)-(device-)?width ?: ?([\d.]+)(px|r?em)\)/gi;
+/** What one `@media …` is meant for: windows and screens from so wide to so wide. `more`: it asks for something else too. */
+type Meant = { window: [number, number]; screen: [number, number]; more: boolean };
+const meantFor = (head: string): Meant[] => head.slice(6).split(',').flatMap((one) => {
+  const out: Meant = { window: [0, Infinity], screen: [0, Infinity], more: false };
+  const rest = one.replace(WIDTH, (_all, end: string, device: string | undefined, number: string, unit: string) => {
+    const at = device ? out.screen : out.window, edge = Number(number) * (unit.toLowerCase() === 'px' ? 1 : 16);
+    if (/min/i.test(end)) at[0] = Math.max(at[0], Math.ceil(edge)); else at[1] = Math.min(at[1], Math.floor(edge));
+    return '';
+  }).replace(/\b(only|screen|all|and)\b|\s/gi, '');
+  return /^print/i.test(rest) ? [] : [{ ...out, more: rest !== '' }];
 });
-/** The windows in which a sheet says different things: of each one the `@media …` that are meant for it. Two that are never true together are in no window together. */
+/** The windows in which a sheet says different things: of each one the `@media …` that are meant for it. Two that are never true together are in no window together. More than these nobody has a use for. */
 export function windowsOf(css: string): Set<string>[] {
-  const heads = [...new Set([...rulesIn(css)].map(([head]) => head))].filter((head) => /^@media\b/i.test(head)), widths = new Set([390, 1200]), out = new Map<string, Set<string>>();
-  for (const head of heads) for (const [, end, number, unit] of head.matchAll(WIDTH)) { const edge = edgeOf(number!, unit!), min = /min/i.test(end!), at = min ? Math.ceil(edge) : Math.floor(edge); widths.add(at).add(min ? at - 1 : at + 1); }
-  // More than these nobody has a use for.
-  for (const width of widths) for (const other of [false, true]) if (out.size < 12) { const some = heads.filter((head) => isFor(head, width, other)); out.set(some.join('\n'), new Set(some)); }
+  const heads = [...new Set([...rulesIn(css)].map(([head]) => head))].filter((head) => /^@media\b/i.test(head)).slice(0, 50).map((head) => ({ head, meant: meantFor(head) })), out = new Map<string, Set<string>>();
+  // A phone, and a wide window on a wide screen. Then every width at which the sheet says something else, also that of a narrow window on a wide screen.
+  const widths = (most: number, first: number[], which: 'window' | 'screen') => [...new Set([...first, ...heads.flatMap(({ meant }) => meant.flatMap(({ [which]: [min, max] }) => [...min > 0 ? [min, min - 1] : [], ...max < Infinity ? [max, max + 1] : []]))])].slice(0, most);
+  const windows = widths(40, [390, 1200], 'window'), screens = widths(20, [2560, 390], 'screen');
+  for (const [width, screen] of [[390, 390], [1200, 2560], ...screens.flatMap((screen) => windows.filter((width) => width <= screen).map((width) => [width, screen]))] as [number, number][]) for (const more of [false, true]) {
+    if (out.size === 12) return [...out.values()];
+    const some = heads.filter(({ meant }) => meant.some((one) => width >= one.window[0] && width <= one.window[1] && screen >= one.screen[0] && screen <= one.screen[1] && (more || !one.more))).map(({ head }) => head);
+    out.set(some.join('\n'), new Set(some));
+  }
   return [...out.values()];
 }
 /** The page as we show it. Some elements are others there, and its body is an element in a body of ours (`shared/message-page.ts`), so not every rule of the sheet still fits. */

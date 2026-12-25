@@ -65,7 +65,7 @@ export class Cleaner {
   private root = new El('body');
   /** One for each window in which the sheet says something else. Made for the first link. */
   private pages: ShownPage[] | null = null;
-  private lifted: ShownPage | null = null;
+  private lifted: ShownPage[] | null = null;
 
   constructor(options: CleanOptions, styles: string[] = []) {
     this.options = options;
@@ -173,19 +173,19 @@ export class Cleaner {
     const pages = this.pages ??= windowsOf(this.sheet).map((window) => this.shownPage(this.sheet, window)), words = pages.map((page) => this.wordsIn(link, page));
     for (const one of words) { const note = elsewhere(one, href); if (note) return note; }
     // No window shows an address. A rule that is not read here can show what the sheet hides, so that counts then.
-    if (this.sheet && !words.some((one) => addressesIn(one).length)) { const note = elsewhere(this.wordsIn(link, this.lifted ??= this.withoutHiding(pages)), href); if (note) return note; }
+    if (this.sheet && !words.some((one) => addressesIn(one).length)) for (const page of this.lifted ??= this.withoutHiding(pages)) { const note = elsewhere(this.wordsIn(link, page), href); if (note) return note; }
     const [page] = pages as [ShownPage];
     return page.is.get(link)?.quiet && !pages.some((one) => this.wordsIn(link, one).trim()) ? elsewhere(this.wordsIn(link, page, true), href) : '';
   }
   private shownPage(sheet: string, window: Set<string>): ShownPage { return { is: seenHere(this.root, sheet, this.options.until ?? Infinity, { tag: tagHere, window }), seen: new Map(), all: new Map() }; }
-  /** The page with all that only the sheet hides, and hides in every window. What it takes out of the page stands in a line of its own. */
-  private withoutHiding(pages: ShownPage[]): ShownPage {
-    const page = this.shownPage('', new Set());
-    for (const [el, alone] of page.is) {
+  /** The same pages with all that only the sheet hides, and hides in each of them. What it takes out of the page stands in a line of its own. */
+  private withoutHiding(pages: ShownPage[]): ShownPage[] {
+    const never: [El, Here][] = [];
+    for (const [el, alone] of this.shownPage('', new Set()).is) {
       const here = pages.flatMap((one) => one.is.get(el) ?? []);
-      page.is.set(el, here.find((one) => !one.gone && !one.quiet) ?? { ...alone, display: here.every((one) => one.gone) ? 'block' : here[0]?.display });
+      if (!alone.gone && !alone.quiet && here.length && here.every((one) => one.gone || one.quiet)) never.push([el, { ...alone, display: here.every((one) => one.gone) ? 'block' : here[0]!.display }]);
     }
-    return page;
+    return never.length ? pages.map((page) => ({ is: new Map([...page.is, ...never]), seen: new Map(), all: new Map() })) : [];
   }
   /** What stands in a link, in its lines, and no more of it than somebody reads. `all`: also what has no size or sight. */
   private wordsIn(link: El, page: ShownPage, all = false): string {
