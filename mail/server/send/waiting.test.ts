@@ -1,0 +1,193 @@
+/** A mail that waits has no copy in Drafts that somebody could send too, and one that has left from there is never sent again. */
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { until } from '../../test/help/server.ts';
+import { readMail } from '../content/read.ts';
+import { mime } from '../providers/fake/index.ts';
+import { QUIET } from './copies.ts';
+import { copyInSent } from './ours.ts';
+import type { OutgoingRow } from './outgoing.ts';
+import { quiet, start, type It } from './test/start.ts';
+
+let it: It;
+beforeEach(() => { QUIET.ms = 40; });
+afterEach(async () => { QUIET.ms = 4000; await it.one.stop(); });
+const HOUR = 3_600_000, me = { name: 'Maya', email: 'maya@studio.example' }, words = (draft: { html: string }) => draft.html.replace(/<[^>]*>/g, '').trim();
+const copy = (draft: string) => it.one.store.db.prepare('SELECT ref, mark, revision FROM draft_copies WHERE draft = ?').get(draft) as { ref: string | null; mark: string | null; revision: number } | undefined;
+const copied = async (given = {}) => { const draft = await it.draft(given); await until(() => copy(draft.id)?.mark, 'no copy was made'); return draft; };
+const later = (more = {}) => ({ at: it.one.now() + 2 * HOUR, ...more });
+const text = () => [...it.box.drafts.values()].map((raw) => readMail(raw).text.trim());
+/** Somebody goes on with the copy in another program. `place`: that program puts it at a new one. */
+const goesOn = (draft: string, says: string, place = false) => {
+  const [ref] = it.box.drafts.keys(), raw = mime({ messageId: 'other@x.example', from: me, to: [it.ines], subject: 'Samples', text: says, at: Date.now(), headers: { 'X-Deft-Mail-Draft': draft } });
+  if (place) it.box.drafts.delete(ref!);
+  it.box.drafts.set(place ? 'draft/elsewhere' : ref!, raw);
+};
+/** Somebody sends the copy from there. */
+const sendThere = () => { const [[ref, raw]] = [...it.box.drafts] as [[string, Uint8Array]]; it.box.drafts.delete(ref); it.box.deliver({ raw, place: 'sent' }); };
+
+describe.each(['folders', 'labels'] as const)('in a mailbox with %s', (style) => {
+  test('the copy stays for the seconds in which a send can be taken back, and goes as soon as the mail waits for its hour', async () => {
+    it = await start(style);
+    const now = await copied();
+    const held = (await it.send(now)).body;
+    await quiet(120);
+    expect(it.box.drafts.size).toBe(1);
+    expect((await it.takeBack(held.id)).body.draft.id).toBe(now.id);
+    const again = (await it.drafts())[0], out = (await it.send(again, later())).body;
+    expect(out.state).toBe('scheduled');
+    await until(() => it.box.drafts.size === 0, 'the copy of a mail that waits still lies there');
+    // It comes back as a draft, and so does its copy.
+    await it.takeBack(out.id);
+    await until(() => it.box.drafts.size === 1 && copy(now.id)?.mark, 'the copy was not made anew');
+    expect([text(), it.box.went]).toEqual([['The grey one.'], []]);
+  });
+
+  test('what somebody changed in it is taken in first, as a draft of its own, and the mail goes as it was', async () => {
+    it = await start(style);
+    const draft = await copied();
+    goesOn(draft.id, 'Changed there.', style === 'folders');
+    const out = (await it.send(draft, later())).body, all = await until(async () => { const some = await it.drafts(); return some.length === 1 && some; }, 'what they wrote is not here');
+    expect([words(all[0]), all[0].id === draft.id, all[0].mayHaveGone]).toEqual(['Changed there.', false, null]);
+    // The copy is the one of that draft now: it is not taken away, and it goes on with it.
+    await until(() => copy(all[0].id)?.ref && !copy(draft.id), 'the copy belongs to nobody');
+    await it.save(all[0], { html: '<p>And here.</p>' });
+    await until(() => text().join() === 'And here.', 'it does not go on');
+    it.go(3 * HOUR);
+    await it.state(out.id, 'accepted');
+    expect(it.box.went).toHaveLength(1);
+    await quiet();
+    expect((await it.drafts()).map(words)).toEqual(['And here.']);
+  });
+
+  test('one that was sent from there holds the mail back, and it never goes by itself', async () => {
+    it = await start(style);
+    const draft = await copied();
+    sendThere();
+    const out = (await it.send(draft, later())).body, held = await it.state(out.id, 'on-hold');
+    expect(held).toMatchObject({ hold: 'restored', copy: 'filed', text: 'The copy of this in your Drafts was sent from another mail program.', fix: expect.stringContaining('Look in Sent') });
+    it.go(3 * HOUR);
+    await quiet(200);
+    expect(it.box.went).toEqual([]);
+    expect((await it.settle(out.id, 'release')).status).toBe(409);
+    // As a draft it warns, or the person says that this was enough.
+    const back = (await it.settle(out.id, 'back-to-draft')).body.draft;
+    expect(back.mayHaveGone).toContain('may have gone out already');
+    const other = await copied({ subject: 'Second' });
+    sendThere();
+    const second = (await it.send(other, later())).body;
+    await it.state(second.id, 'on-hold');
+    expect((await it.settle(second.id, 'it-went')).status).toBe(200);
+    await quiet();
+    expect([it.box.went, it.box.mails('sent')]).toMatchObject([[], { length: 2 }]);
+  });
+
+  test('when nobody can tell whether it was sent from there, the person is asked, and a draft says so too', async () => {
+    it = await start(style);
+    const draft = await copied(), other = await copied({ subject: 'Second', html: '<p>Second</p>' });
+    it.box.behaviour.cannotSearchSent = true;
+    it.box.drafts.clear();
+    const out = (await it.send(draft, later())).body;
+    expect(await it.state(out.id, 'on-hold')).toMatchObject({ text: expect.stringContaining('nobody can say whether it was sent from there'), copy: 'waiting' });
+    it.one.deps.inside.emit('check', it.mailbox);
+    const warned = await until(async () => (await it.drafts()).find((one: { id: string; mayHaveGone: string | null }) => one.id === other.id && one.mayHaveGone), 'the draft does not say so');
+    expect(warned.mayHaveGone).toBe('The copy of this in your Drafts is gone, and nobody can say whether it was sent from there. Look in Sent before you send it.');
+    // Deleted there, and it is known that it was not sent: then the mail goes.
+    it.box.behaviour.cannotSearchSent = false;
+    const third = await copied({ subject: 'Third' });
+    it.box.drafts.clear();
+    const goes = (await it.send(third, later())).body;
+    await until(() => !copy(third.id), 'it was not looked after');
+    it.go(3 * HOUR);
+    await it.state(goes.id, 'accepted');
+  });
+
+  /** Only whoever sends is told that time has passed, and not whoever looks after the copies. */
+  const due = (ms: number) => { it.one.clock.ahead += ms; it.one.deps.inside.emit('outgoing', it.mailbox); };
+  test('when it could not be taken away before the mail is due, the send looks first', async () => {
+    it = await start(style);
+    const draft = await copied(), provider = it.one.deps.providers.of(it.mailbox), { dropDraft, raw } = provider;
+    // Nobody answers for the two hours it waits, and somebody sends it from there meanwhile.
+    provider.dropDraft = provider.raw = async () => { throw new Error('the line was cut'); };
+    const out = (await it.send(draft, later())).body;
+    await quiet(100);
+    expect(it.box.drafts.size).toBe(1);
+    due(3 * HOUR);
+    // It can still not be asked: then the mail waits on.
+    expect(await it.state(out.id, 'queued')).toMatchObject({ people: [{ is: 'waiting' }] });
+    expect(it.box.went).toEqual([]);
+    sendThere();
+    Object.assign(provider, { dropDraft, raw });
+    due(HOUR);
+    await it.state(out.id, 'on-hold');
+    expect(it.box.went).toEqual([]);
+  });
+
+  test('one that was sent from there right after the press does not go a second time', async () => {
+    it = await start(style);
+    const draft = await copied(), out = (await it.send(draft)).body;
+    sendThere();
+    due(11_000);
+    await it.state(out.id, 'on-hold');
+    expect(it.box.went).toEqual([]);
+    // When nothing can be asked about the copy in these seconds, the mail goes all the same.
+    const second = await copied({ subject: 'Second' }), provider = it.one.deps.providers.of(it.mailbox);
+    provider.dropDraft = async () => { throw new Error('the line was cut'); };
+    const goes = (await it.send(second)).body;
+    due(11_000);
+    await it.state(goes.id, 'accepted');
+    expect(it.box.went).toHaveLength(1);
+  });
+});
+
+test('our own mail is known by its place, by its mark or by its Message-ID, whichever is there, and by the last two only in Sent', async () => {
+  it = await start('labels');
+  const draft = await it.draft(), { id } = (await it.send(draft)).body, row = () => it.one.store.db.prepare('SELECT * FROM outgoing WHERE id = ?').get(id) as OutgoingRow, bare = row().message_id.replace(/[<>]/g, '');
+  const put = async (place: 'sent' | 'inbox', messageId: string, mark: boolean) => { const ref = it.box.deliver({ from: me, to: [it.ines], subject: 'Samples', text: `${place} ${messageId} ${mark}`, place, messageId, headers: mark ? { 'X-Deft-Mail-Operation': id } : {} }); await until(() => it.one.store.mail(it.mailbox).byRef(ref)); return ref; };
+  const known = (more = {}) => copyInSent(it.one.deps, { ...row(), ...more })?.ref ?? null;
+  await put('inbox', bare, true);
+  const other = await put('sent', 'nothing-of-ours@x.example', false);
+  expect(known()).toBeNull();
+  expect(known({ copy_ref: other })).toBe(other);
+  const marked = await put('sent', 'of-the-provider@x.example', true);
+  expect(known()).toBe(marked);
+  const named = await put('sent', bare, false);
+  expect(known()).toBe(named);
+});
+
+test('one that somebody went on with after ours was thrown away here, or after its mail had gone, is a draft of its own', async () => {
+  it = await start('folders');
+  const draft = await copied();
+  goesOn(draft.id, 'Changed there.');
+  await it.maya.ask('dropDraft', { params: { id: draft.id } });
+  const [own] = await until(async () => { const some = await it.drafts(); return some.length === 1 && some; }, 'what they wrote was thrown away');
+  expect([words(own), own.id === draft.id, own.to[0].email, own.subject]).toEqual(['Changed there.', false, it.ines.email, 'Samples']);
+  await it.maya.ask('dropDraft', { params: { id: own.id } });
+  await until(() => it.box.drafts.size === 0, 'a copy that nobody changed stays');
+  // Right after the press of Send, in the seconds before it goes.
+  const second = await copied({ html: '<p>Second</p>' }), out = (await it.send(second)).body;
+  goesOn(second.id, 'Changed after the press.', true);
+  it.go();
+  await it.state(out.id, 'accepted');
+  const all = await until(async () => { const some = await it.drafts(); return some.length === 1 && some; }, 'what they wrote was thrown away');
+  expect([all.map(words), it.box.went.length]).toEqual([['Changed after the press.'], 1]);
+});
+
+test('a copy that was begun is found after a lost answer and a restart, and is not made twice', async () => {
+  it = await start('folders');
+  const provider = it.one.deps.providers.of(it.mailbox), real = provider.saveDraft!.bind(provider);
+  let lost = 0;
+  provider.saveDraft = async (...given) => { await real(...given); lost++; throw new Error('the answer was lost'); };
+  const draft = await it.draft();
+  await until(() => lost, 'no copy was tried');
+  await it.one.restart();
+  await until(() => copy(draft.id)?.mark, 'it was not found');
+  expect([it.box.drafts.size, text()]).toEqual([1, ['The grey one.']]);
+  // The same with a newer one: the old one goes then, and not what somebody else wrote.
+  const maya = await it.one.signIn('u_maya'), again = it.one.deps.providers.of(it.mailbox), save = again.saveDraft!.bind(again);
+  again.saveDraft = async (before, ...given) => { await save(null, ...given); void before; throw new Error('the answer was lost'); };
+  await it.save((await it.drafts(maya))[0], { html: '<p>The white one.</p>' }, maya);
+  await until(() => it.box.drafts.size === 2, 'the second was not tried');
+  again.saveDraft = save;
+  await it.one.restart();
+  await until(() => it.box.drafts.size === 1 && text()[0] === 'The white one.', 'two of them lie there');
+});

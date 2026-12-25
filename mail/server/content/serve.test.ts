@@ -28,8 +28,8 @@ beforeAll(async () => {
 afterAll(async () => { await one.stop(); world.closeAllConnections(); world.close(); });
 
 /** What the sync will do: take it from the provider, read it, put it in. */
-async function arrive(raw: Buffer, whole = true): Promise<string> {
-  const ref = box.box.deliver({ raw }), provider = one.deps.providers.of(box.id), [remote] = await provider.get([ref], AbortSignal.timeout(1000));
+async function arrive(raw: Buffer, whole = true, place: 'inbox' | 'sent' = 'inbox'): Promise<string> {
+  const ref = box.box.deliver({ raw, place }), provider = one.deps.providers.of(box.id), [remote] = await provider.get([ref], AbortSignal.timeout(1000));
   const given = whole ? remote! : { ...remote!, raw: null, headers: raw.subarray(0, raw.indexOf('\r\n\r\n') + 4) };
   const file = one.store.mail(box.id);
   file.put([{ remote: given, read: readForStore(given, readOptionsFor(one.deps, box.id)) }]);
@@ -215,12 +215,14 @@ test('an invitation that repeats says so', async () => {
 test('our own mail shows how it went, and who drafted it', async () => {
   const me = { name: 'Maya', email: 'maya@studio.example' }, person = one.person('u_maya'), { db } = one.store;
   const built = await buildMail({ draft: { mode: 'new', to: [{ name: 'Pat', email: 'pat@a.example' }], cc: [], bcc: [{ name: '', email: 'kim@c.example' }], subject: 'Ours', html: '<p>Hi</p>', files: [], signature: false }, from: me, messageId: messageIdFor('op-7', me.email), operation: 'op-7', draftId: 'd-7', date: Date.now() });
-  const id = await arrive(built.copy);
+  // The same mail came back over a list. It carries all our marks, and is not the one in Sent.
+  const id = await arrive(built.copy, true, 'sent'), came = await arrive(built.wire);
   db.prepare("INSERT INTO drafts (id, person, mailbox, key, body, revision, saved_at, started_at, written_by, sent_at) VALUES ('d-7', ?, ?, 'k', '{}', 1, 1, 1, 'Defty', 2)").run(person, box.id);
   db.prepare("INSERT INTO outgoing (id, person, mailbox, key, draft, revision, kind, state, subject, goes_at, made_at, message_id, sender) VALUES ('op-7', ?, ?, 'k', 'd-7', 1, 'mail', 'partly', 'Ours', 1, 1, ?, ?)").run(person, box.id, built.messageId, me.email);
   db.prepare("INSERT INTO outgoing_people VALUES ('op-7', 'pat@a.example', 'Pat', 'to', 'accepted', NULL), ('op-7', 'kim@c.example', '', 'bcc', 'refused', 'No such person')").run();
   const { body } = await maya.ask('message', { params: { id } });
   expect(body).toMatchObject({ mine: true, draftedBy: 'Defty', bcc: [{ email: 'kim@c.example' }], outgoing: { id: 'op-7', state: 'partly', to: [{ name: 'Pat', email: 'pat@a.example' }], people: [{ email: 'pat@a.example', is: 'accepted' }, { email: 'kim@c.example', is: 'refused', text: 'No such person' }] } });
+  expect((await maya.ask('message', { params: { id: came } })).body).toMatchObject({ mine: true, draftedBy: null, bcc: [], outgoing: null });
   expect(readMail(built.wire).bcc).toEqual([]);
 });
 

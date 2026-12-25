@@ -1,6 +1,8 @@
 /** Google in bad weather, through the whole server: mail it says nothing about for a while, or never, a server that stops in between, and what is told twice. */
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { hurry } from '../../server/providers/gmail/test/world.ts';
+import { QUIET } from '../../server/send/copies.ts';
+import { tidy } from '../../server/send/dispatch.ts';
 import { PAUSE } from '../../server/sync/keep.ts';
 import { rig, until, type Page, type Rig } from '../help/server.ts';
 import { startFakeGoogle, type FakeGoogle, type GoogleMailbox } from './index.ts';
@@ -8,7 +10,7 @@ import { startFakeGoogle, type FakeGoogle, type GoogleMailbox } from './index.ts
 const EMAIL = 'steady@studio.example', MINUTE = 60_000;
 let one: Rig, google: FakeGoogle, box: GoogleMailbox, maya: Page, id: string;
 beforeEach(async () => {
-  PAUSE.ms = 5;
+  PAUSE.ms = 5; QUIET.ms = 30;
   hurry(EMAIL);
   google = await startFakeGoogle();
   google.behaviour.counts = false;
@@ -136,4 +138,36 @@ test('what is told twice changes nothing and is said to nobody', async () => {
   expect(file().state('changes')).toBe(String(box.history));
   expect(picture()).toEqual(before);
   expect(one.store.db.prepare("SELECT event FROM events WHERE n > ? AND event ->> 'is' = 'threads'").pluck().all(event)).toEqual([]);
+});
+
+test.each([['with its answer', false], ['with a lost answer', true]])('our own mail stands once in its thread from the first second on, also under a Message-ID of Google’s own: %s', async (_, lost) => {
+  google.behaviour.ownMessageIds = true;
+  google.behaviour.loseSendAnswer = lost;
+  const asked = box.deliver({ subject: 'Which paper?', messageId: 'paper@northwind.example', at: Date.now() - MINUTE });
+  bring(); await full();
+  const { thread, id: answers } = here(asked)!, draft = (await maya.ask('newDraft', { in: { mode: 'reply', mailbox: id, thread, answers, key: crypto.randomUUID(), html: '<p>The grey one.</p>' } })).body;
+  // The copy of an answer lies in its conversation.
+  await until(() => box.drafts.size === 1, 'no copy of the draft');
+  expect(box.find([...box.drafts.values()][0]!)!.threadId).toBe(asked);
+  const out = (await maya.ask('send', { params: { id: draft.id }, in: { revision: draft.revision, key: crypto.randomUUID() } })).body, ours: number[] = [];
+  const look = async () => { const { messages } = (await maya.ask('thread', { params: { id: thread } })).body, own = messages.filter((one: { mine: boolean }) => one.mine); ours.push(own.length); return own; };
+  await look();
+  one.clock.ahead += MINUTE;
+  one.deps.inside.emit('outgoing', id);
+  await until(async () => { const [own] = await look(); return own.outgoing.state === 'accepted' && file().hasMessage(own.id); }, 'its copy in Sent did not take its place');
+  for (let i = 0; i < 5; i++) await look();
+  expect(new Set(ours)).toEqual(new Set([1]));
+  expect((await look())[0].outgoing).toMatchObject({ id: out.id, copy: 'filed' });
+  expect(box.went).toHaveLength(1);
+  // Nobody needs the finished bytes any more.
+  const kept = () => one.store.db.prepare('SELECT mail FROM outgoing').pluck().get();
+  expect(kept()).not.toBeNull();
+  tidy(one.deps);
+  expect(kept()).toBeNull();
+  // It comes back over a list, with all our marks: another mail, and not the one in Sent.
+  const [sent] = box.mails('sent');
+  box.deliver({ raw: Buffer.concat([Buffer.from('X-List: printers\r\n'), sent!.raw, Buffer.from('\r\n')]), threadId: asked });
+  check();
+  await until(async () => (await look()).length === 2, 'it did not come');
+  expect((await look()).map((one: { place: string; outgoing: object | null }) => [one.place, one.outgoing !== null]).sort()).toEqual([['inbox', false], ['sent', true]]);
 });

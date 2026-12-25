@@ -17,6 +17,7 @@ import { outgoingOf, outgoingWhere } from '../store/outgoing.ts';
 import { tellPages } from '../sync/changes.ts';
 import { isFilling } from '../sync/file.ts';
 import { showAnswer } from './answers.ts';
+import { copyInSent } from './ours.ts';
 import { bodyOf, bringBack, copyDraft, draftOf, draftRow, filesOf, tellDraft } from './drafts.ts';
 
 type Pressed = z.output<typeof api.send.in>;
@@ -304,11 +305,11 @@ type Read = Pick<Message, 'from' | 'to' | 'cc' | 'bcc' | 'replyTo' | 'html' | 'q
 const read = new WeakMap<Store, Map<string, Read>>();
 /** Our own mail to this thread that no copy in Sent stands for yet, read from the frozen bytes like any other mail. */
 export async function onTheirWay(deps: Pick<Deps, 'store' | 'config'>, thread: string): Promise<Message[]> {
-  const { store } = deps, mailbox = mailboxOf(thread), file = store.mail(mailbox), known = read.get(store) ?? new Map<string, Read>();
+  const { store } = deps, mailbox = mailboxOf(thread), known = read.get(store) ?? new Map<string, Read>();
   read.set(store, known);
   // One that went stays here until its copy lies in Sent, also when the person has said all there was to say about it. What we wrote to ourselves is in the inbox too, and that is no copy in Sent.
   const rows = () => (store.db.prepare("SELECT * FROM outgoing WHERE thread = ? AND kind = 'mail' AND (closed_at IS NULL OR state IN ('accepted', 'partly')) AND mail IS NOT NULL ORDER BY made_at").all(thread) as OutgoingRow[])
-    .filter((row) => !file.byMessageId(row.message_id.replace(/[<>]/g, '')).some((one) => row.copy === 'filed' || one.remotePlace === 'sent'));
+    .filter((row) => copyInSent(deps, row) === null);
   await Promise.all(rows().filter((row) => !known.has(row.id)).map(async (row) => {
     const bytes = await readKept(deps, row.mail!);
     if (!bytes) return;

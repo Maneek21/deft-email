@@ -92,17 +92,18 @@ export class GoogleMailbox {
   find(id: string): Kept | undefined { return this.#mails.get(id); }
   thread(id: string): boolean { return [...this.#mails.values()].some((one) => one.threadId === id); }
   relabel(one: Kept, add: string[], remove: string[]): void { this.#label(one, add, remove); }
-  put(raw: Uint8Array, labels: string[], at: number, threadId?: string): Kept { return this.#must(this.#add(raw, labels, at, threadId)); }
-  newDraft(raw: Uint8Array, at: number, threadId?: string): string { const id = `r-${BigInt(`0x${randomBytes(7).toString('hex')}`)}`; this.drafts.set(id, this.#add(raw, ['DRAFT'], at, threadId)); return id; }
+  /** What comes over the API begins a conversation of its own when it names none, whatever its head says. */
+  put(raw: Uint8Array, labels: string[], at: number, threadId: string | null): Kept { return this.#must(this.#add(raw, labels, at, threadId)); }
+  newDraft(raw: Uint8Array, at: number, threadId?: string | null): string { const id = `r-${BigInt(`0x${randomBytes(7).toString('hex')}`)}`; this.drafts.set(id, this.#add(raw, ['DRAFT'], at, threadId)); return id; }
   putDraft(draft: string, raw: Uint8Array, threadId?: string): void { this.#replace(draft, raw, threadId); }
   dropLabel(id: string): void { this.labels.splice(0, Infinity, ...this.labels.filter((one) => one.id !== id)); for (const one of this.#mails.values()) if (one.labels.has(id)) this.#label(one, [], [id]); }
 
   // ── Inside ────────────────────────────────────────────────────
   #must(id: string): Kept { const one = this.#mails.get(id); if (!one) throw missing(); return one; }
-  #add(raw: Uint8Array, labels: string[], at: number, threadId?: string, given?: string): string {
+  #add(raw: Uint8Array, labels: string[], at: number, threadId?: string | null, given?: string): string {
     const id = given ?? (0x19b0000000000000n + BigInt(++this.#next) * 0x1001n).toString(16);
     const named = [...`${header(raw, 'References') ?? ''} ${header(raw, 'In-Reply-To') ?? ''}`.matchAll(/<([^>]+)>/g)].map((one) => one[1]!), answered = named.length ? [...this.#mails.values()].find((one) => named.includes(bare(header(one.raw, 'Message-ID')) ?? '')) : undefined;
-    const kept: Kept = { id, threadId: threadId ?? answered?.threadId ?? id, labels: new Set(labels), raw, at: Math.floor(at), history: 0 };
+    const kept: Kept = { id, threadId: threadId === null ? id : threadId ?? answered?.threadId ?? id, labels: new Set(labels), raw, at: Math.floor(at), history: 0 };
     this.#mails.set(id, kept);
     this.#note('messagesAdded', kept, []);
     return id;
@@ -244,7 +245,7 @@ export async function startFakeGoogle(options: { now?: () => number; back?: stri
     let copy: Uint8Array = raw;
     if (behaviour.ownMessageIds) copy = Buffer.concat([Buffer.from(`Message-ID: <CA+${randomBytes(12).toString('hex')}@mail.gmail.example>\r\nX-Google-Original-Message-ID: ${header(raw, 'Message-ID')}\r\n`), without(raw, 'Message-ID')]);
     box.went.push({ operation: header(raw, 'X-Deft-Mail-Operation'), draft: header(raw, 'X-Deft-Mail-Draft'), messageId: bare(header(copy, 'Message-ID')), to, wire: without(copy, 'Bcc') });
-    return box.put(copy, ['SENT'], now(), threadId);
+    return box.put(copy, ['SENT'], now(), threadId ?? null);
   };
   const label = (box: GoogleMailbox, id: string) => { const one = box.labels.find((it) => it.id === id); if (!one) { if (SYSTEM.includes(id)) throw new No(400, 'invalidArgument', 'Invalid delete request'); throw missing(); } return one; };
   const named = (box: GoogleMailbox, name: string, not?: string) => {
@@ -293,7 +294,7 @@ export async function startFakeGoogle(options: { now?: () => number; back?: stri
       } };
       case 'GET drafts': return { name: 'drafts.list', run: () => { const all = [...box.drafts].filter(([, message]) => fits(box.find(message)!, box, query.get('q') ?? '')).reverse(), { some, more } = slice(all, query); return { ...(some.length ? { drafts: some.map(([one, message]) => ({ id: one, message: { id: message, threadId: box.find(message)!.threadId } })) } : {}), ...more, resultSizeEstimate: all.length }; } };
       case 'GET drafts/:id': return { name: 'drafts.get', ...three, run: () => { const one = draft(); return { id: one.id, message: shown(one.message, format) }; } };
-      case 'POST drafts': return { name: 'drafts.create', run: () => { const { raw, message } = bytesIn(asked); if (message.threadId && !box.thread(message.threadId)) throw missing(); const made = box.newDraft(raw!, now(), message.threadId), one = box.find(box.drafts.get(made)!)!; return { id: made, message: { id: one.id, threadId: one.threadId, labelIds: ['DRAFT'] } }; } };
+      case 'POST drafts': return { name: 'drafts.create', run: () => { const { raw, message } = bytesIn(asked); if (message.threadId && !box.thread(message.threadId)) throw missing(); const made = box.newDraft(raw!, now(), message.threadId ?? null), one = box.find(box.drafts.get(made)!)!; return { id: made, message: { id: one.id, threadId: one.threadId, labelIds: ['DRAFT'] } }; } };
       case 'PUT drafts/:id': return { name: 'drafts.update', run: () => { draft(); const { raw, message } = bytesIn(asked); if (message.threadId && !box.thread(message.threadId)) throw missing(); box.putDraft(id!, raw!, message.threadId); const one = box.find(box.drafts.get(id!)!)!; return { id: id!, message: { id: one.id, threadId: one.threadId, labelIds: ['DRAFT'] } }; } };
       case 'DELETE drafts/:id': return { name: 'drafts.delete', run: () => { const one = draft(); box.removeElsewhere(one.message.id); return null; } };
       case 'GET labels': return { name: 'labels.list', run: () => ({ labels: [...SYSTEM.map((one) => ({ id: one, name: one, type: 'system' })), ...box.labels.map(({ id: ref, name }) => ({ id: ref, name, messageListVisibility: 'show', labelListVisibility: 'labelShow', type: 'user' }))] }) };

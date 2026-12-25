@@ -12,6 +12,7 @@ import { showAnswer } from './answers.ts';
 import { clearToSend, holdBack } from './copies.ts';
 import { bringBack, tellDraft } from './drafts.ts';
 import { BY_WORD, startLooking } from './look.ts';
+import { copyInSent } from './ours.ts';
 import { outgoingRow, peopleOf, QUIETLY, tellOutgoing, UNDO, type OutgoingRow } from './outgoing.ts';
 
 const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
@@ -270,9 +271,9 @@ async function file(deps: Deps, row: OutgoingRow, rests: Rests): Promise<void> {
 
 /** A copy that nobody could put there, or that the provider did not name, lies in Sent after all. */
 export function noticed(deps: Pick<Deps, 'store' | 'events'>): void {
-  const { store } = deps, rows = store.db.prepare("SELECT id, mailbox, message_id FROM outgoing WHERE state IN ('accepted', 'partly') AND copy <> 'filed' AND mail IS NOT NULL").all() as OutgoingRow[];
-  for (const { id, mailbox, message_id } of rows) {
-    const there = store.mail(mailbox).byMessageId(message_id.replace(/[<>]/g, '')).find((one) => one.remotePlace === 'sent');
+  const { store } = deps, rows = store.db.prepare("SELECT * FROM outgoing WHERE state IN ('accepted', 'partly') AND copy <> 'filed' AND mail IS NOT NULL").all() as OutgoingRow[];
+  for (const row of rows) {
+    const { id } = row, there = copyInSent(deps, row);
     if (there && store.db.prepare("UPDATE outgoing SET copy = 'filed', copy_ref = ?, next_at = NULL WHERE id = ? AND copy <> 'filed'").run(there.ref, id).changes) tellOutgoing(deps, id);
   }
 }
@@ -282,8 +283,8 @@ export function noticed(deps: Pick<Deps, 'store' | 'events'>): void {
  */
 export function tidy(deps: Pick<Deps, 'store' | 'config'>): void {
   const { store } = deps, { db, now } = store, old = now() - DAY;
-  const done = (db.prepare(`SELECT id, mailbox, message_id, settled_at, closed_at FROM outgoing WHERE mail IS NOT NULL AND copy = 'filed' AND (state = 'accepted' OR closed_at IS NOT NULL)`).all() as OutgoingRow[])
-    .filter((row) => (row.closed_at ?? row.settled_at ?? 0) < old || store.mail(row.mailbox).byMessageId(row.message_id.replace(/[<>]/g, '')).length > 0);
+  const done = (db.prepare(`SELECT * FROM outgoing WHERE mail IS NOT NULL AND copy = 'filed' AND (state = 'accepted' OR closed_at IS NOT NULL)`).all() as OutgoingRow[])
+    .filter((row) => (row.closed_at ?? row.settled_at ?? 0) < old || copyInSent(deps, row) !== null);
   db.transaction(() => {
     const drop = db.prepare('UPDATE outgoing SET mail = NULL WHERE id = ?');
     for (const { id } of done) drop.run(id);
