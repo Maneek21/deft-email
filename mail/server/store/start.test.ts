@@ -9,9 +9,12 @@ import { withDisk } from '../../test/help/disk.ts';
 import { addMailbox, addPerson, filesIn, folder, newMail, storeIn } from '../../test/help/store.ts';
 import { CannotStart, readConfig } from '../config.ts';
 import { vault } from './cipher.ts';
-import { migrate, openFile, TooNew } from './file.ts';
+import { migrations as send } from '../send/index.ts';
+import { migrate, openFile, TooNew, type Db, type Migration } from './file.ts';
 import { openStore, openWorkspace, workspacePath, type Store } from './index.ts';
 import { lock } from './lock.ts';
+import { mailboxSteps } from './mailbox.ts';
+import { workspaceSteps } from './workspace.ts';
 
 let place: ReturnType<typeof folder>, open: Store[] = [];
 const start = (options: Parameters<typeof storeIn>[1] = {}) => { const store = storeIn(place.path, options); open.push(store); return store; };
@@ -171,6 +174,21 @@ describe('the form of the files', () => {
     expect(db.pragma('user_version', { simple: true })).toBe(2);
     expect(() => migrate(db, ['CREATE TABLE a (x)'])).toThrow(TooNew);
     db.close();
+  });
+  test('a file that had a later step under the number of an earlier one gets the one it missed', () => {
+    const form = (db: Db) => (db.prepare("SELECT name FROM sqlite_schema WHERE type IN ('table', 'index', 'trigger') ORDER BY name").pluck().all() as string[]).map((name) => [name, (db.prepare('SELECT name FROM pragma_table_info(?) ORDER BY name').pluck().all(name) as string[]).join()].join(' '));
+    const open = () => openFile(join(place.path, `${randomBytes(4).toString('hex')}.db`), randomBytes(32));
+    // Which step stood where, in the files of both kinds, and in the tables that the part for sending brings.
+    for (const [name, steps, taken, late] of [['workspace', workspaceSteps, 3, 5], ['mailbox', mailboxSteps, 1, 2], ['send', [...workspaceSteps, ...send], workspaceSteps.length + 1, workspaceSteps.length + 2]] as [string, Migration[], number, number][]) {
+      const straight = open(), other = open();
+      migrate(straight, steps);
+      migrate(other, steps.slice(0, taken));
+      (steps[late] as (db: Db) => void)(other);
+      other.pragma(`user_version = ${taken + 1}`);
+      migrate(other, steps);
+      expect(form(other), name).toEqual(form(straight));
+      straight.close(); other.close();
+    }
   });
   test('data of a newer server is left alone', () => {
     const store = start();

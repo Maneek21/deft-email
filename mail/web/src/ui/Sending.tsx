@@ -2,17 +2,17 @@
 import { useRef } from 'react';
 import { AlertCircle, Check, CircleHelp, Clock, X } from 'lucide-react';
 import type { Outgoing } from '../../../shared/types.ts';
-import { mail, set } from '../lib/store.ts';
+import { mail, set, toast } from '../lib/store.ts';
 import { whenIn } from '../lib/time.ts';
 import { STATE } from '../lib/sending.ts';
 import { many } from '../lib/text.ts';
-import { changeTime, openDraft, sayOut, takeBack } from '../write/index.tsx';
+import { backWith, changeTime, openDraft, sayOut, takeBack } from '../write/index.tsx';
 
 type Say = 'it-went' | 'send-again' | 'back-to-draft' | 'release';
 async function settle(out: Outgoing, say: Say) {
   const done = await mail.later({ name: 'settle', at: { id: out.id }, in: { key: crypto.randomUUID(), say } }, out.thread);
   if (!done) return;
-  if ('draft' in done) { const { draft } = done; mail.outgoing.delete(out.id); if (draft) mail.drafts.told(draft); mail.changed(); if (draft) openDraft(mail.drafts.list().find((one) => one.draft?.id === draft.id)!.id); return; }
+  if ('draft' in done) { const { draft, writer } = done; mail.outgoing.delete(out.id); if (draft) mail.drafts.told(draft); mail.changed(); if (writer) toast(backWith(writer), { ms: 6000 }); if (draft) openDraft(mail.drafts.list().find((one) => one.draft?.id === draft.id)!.id); return; }
   // What the person settled asks nothing any more. A new try has an id of its own.
   if (done.outgoing.id !== out.id) mail.outgoing.set(out.id, { ...out, closed: true });
   mail.outgoing.set(done.outgoing.id, done.outgoing);
@@ -43,7 +43,7 @@ export function Sending({ out }: { out: Outgoing }) {
   const [title, text] = out.state === 'refused' ? ['Not sent.', out.text ?? 'The mail server did not take it.'] : out.state === 'partly' ? [no.length === 1 ? `${no[0]!.email} did not get it.` : no.length ? `${many(no.length, 'person', 'people')} did not get it.` : 'Not everyone got it.', out.text ?? (unknown ? 'For the others nobody can say.' : 'Everyone else has it.')]
     : out.state === 'unsure' ? ['Nobody can say whether this was sent.', out.text ?? 'The line was cut while it went out. Look in Sent, or ask the person.'] : ['Not sent yet.', out.text ?? (out.hold === 'restored' ? 'Email was brought back from a backup, so this may have gone out already.' : 'It waits for your word.')];
   const back = mine ? 'Back to a draft' : 'It was not sent';
-  const doing = out.state === 'refused' ? [button(mine ? 'Edit' : 'Leave it', () => void takeBack(out), 'primary')] : out.state === 'partly' ? [...(no.length ? [button(no.length === 1 ? 'Send to them again' : `Send to these ${no.length} again`, () => void settle(out, 'send-again'), 'primary')] : []), button('Leave it', () => void settle(out, 'it-went'), 'ghost')]
+  const doing = out.state === 'refused' ? [button(mine ? 'Edit' : 'Leave it', () => void takeBack(out), 'primary')] : out.state === 'partly' ? [...(out.hold === 'restored' ? [button(back, () => void settle(out, 'back-to-draft'), 'primary')] : no.length ? [button(no.length === 1 ? 'Send to them again' : `Send to these ${no.length} again`, () => void settle(out, 'send-again'), 'primary')] : []), button('Leave it', () => void settle(out, 'it-went'), 'ghost')]
     : late ? [button('Send it now', () => void settle(out, 'release'), 'primary'), button(mine ? 'Edit' : 'Do not send it', () => void settle(out, 'back-to-draft'))] : [button('It was sent', () => void settle(out, 'it-went'), 'primary'), button(back, () => void settle(out, 'back-to-draft'))];
   return <div className="notice failed" data-tone="blocked" role="alert"><AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" /><p><strong>{title}</strong> {text} {out.fix}</p>{(out.state === 'partly' || (out.people.length > 1 && out.people.some((one) => one.text))) && <People out={out} />}<span className="notice-do">{doing}</span></div>;
 }

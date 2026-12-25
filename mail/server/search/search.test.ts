@@ -1,4 +1,5 @@
 /** Search and suggestions, through the whole server. */
+import { closeSync, openSync, readFileSync, writeSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { rig, until, type Page, type Rig } from '../../test/help/server.ts';
 import type { FakeMail } from '../providers/fake/index.ts';
@@ -130,6 +131,23 @@ describe('in a mailbox', () => {
     await until(async () => (await people('jon')).length === 0);
   });
 
+  test('one damaged mailbox file does not stop the others', async () => {
+    const sick = one.connect('u_maya', 'maya@sick.example', { style: 'folders' });
+    for (let i = 0; i < 300; i++) sick.box.deliver({ subject: `Mail ${i}`, text: 'word '.repeat(400) + i, from: { name: `Person ${i}`, email: `person${i}@far.example` } });
+    await one.live(sick.id);
+    const ask = async () => { const { status, body } = await maya.ask('people', { in: { q: 'ine' } }); return [status, body.people?.map((it: { email: string }) => it.email)]; }, right = await ask(), { db } = one.store.mail(sick.id);
+    expect(right).toEqual([200, ['ines@northwind.example']]);
+    db.pragma('wal_checkpoint(TRUNCATE)');
+    const bytes = readFileSync(db.name), disk = openSync(db.name, 'r+');
+    for (let at = 2 * 4096; at < bytes.length; at += 4096) writeSync(disk, Buffer.alloc(500, 0xa5), 0, 500, at + 50);
+    closeSync(disk);
+    db.pragma('shrink_memory');
+    expect(await ask()).toEqual(right);
+    await until(() => one.lines.some((line) => line.includes('was damaged')), 'nobody noticed');
+    await one.live(sick.id);
+    one.store.removeMailbox(sick.id);
+  });
+
   test('while a mailbox fills, the provider is asked too, and what it finds is here when the page asks again', async () => {
     const slow = one.connect('u_maya', 'maya@slow.example', { style: 'folders' });
     for (let i = 0; i < 700; i++) slow.box.deliver({ subject: `Old ${i}`, text: i === 0 ? 'the needle' : 'hay', at: NOW - (900 - i) * DAY });
@@ -147,5 +165,23 @@ describe('in a mailbox', () => {
     await until(() => one.store.mailbox(slow.id)!.health.state === 'live');
     expect(one.store.mail(slow.id).refs().length).toBe(700);
     expect((await search('needle', { mailbox: slow.id })).more).toBe('no');
+  });
+
+  test('when the provider could not be asked, that is said, and whoever looks again asks again', async () => {
+    const away = one.connect('u_maya', 'maya@away.example', { style: 'folders' });
+    for (let i = 0; i < 700; i++) away.box.deliver({ subject: `Old ${i}`, text: i === 0 ? 'the thimble' : 'hay', at: NOW - (900 - i) * DAY });
+    away.box.behaviour.slowMs = 40;
+    one.deps.inside.emit('mailbox', away.id);
+    await until(() => one.store.mail(away.id).refs().length >= 50);
+    const provider = one.deps.providers.of(away.id), ask = provider.search!.bind(provider);
+    provider.search = async () => { throw new Error('No answer'); };
+    const more = async () => (await search('thimble', { mailbox: away.id })).more;
+    expect(await more()).toBe('asking-provider');
+    await until(async () => (await more()) === 'provider-away');
+    provider.search = ask;
+    const found = await until(async () => { const answer = await search('thimble', { mailbox: away.id }); return answer.more === 'no' && answer; });
+    expect(found.hits.map((hit) => hit.thread.subject)).toEqual(['Old 0']);
+    away.box.behaviour.slowMs = 0;
+    await until(() => one.store.mailbox(away.id)!.health.state === 'live');
   });
 });

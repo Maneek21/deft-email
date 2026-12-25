@@ -140,6 +140,8 @@ export const guards: { [K in keyof Api]: 'open' | Check<K> } = {
  * Each must be there and theirs only when it is new in it: what somebody wrote can still be saved when the mail they answer is gone.
  */
 function named(will: Names, was: Names | null, access: Access, who: Who): void {
+  // What a draft answers is filled in from the mail and can be read in it, so an agent needs the right to read for that. With `draft` alone it writes new mail.
+  if (who.is === 'agent' && !who.may.includes('read') && ((will.thread && will.thread !== was?.thread) || (will.answers && will.answers !== was?.answers))) throw notAllowed('This agent may not read mail, so it can not answer any.', 'Write a new mail, or give the agent the right to read.');
   if (will.mailbox !== was?.mailbox) access.must(who, 'reply', { mailbox: will.mailbox });
   if (will.thread && will.thread !== was?.thread) access.must(who, 'reply', { thread: will.thread });
   if (will.answers && will.answers !== was?.answers) access.must(who, 'reply', { message: will.answers });

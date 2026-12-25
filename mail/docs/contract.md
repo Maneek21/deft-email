@@ -104,6 +104,7 @@ What a part gives to the others. Call these, do not write them again.
 - `store.mail(mailbox)` is one mailbox file: `put`, `renew`, `change`, `moved`, `drop`, `list`, `messages`, `message`, `part`, `find`, `state`, `threadRef`, `copies`, `nowThread`. `renew` is for a mail that is read once more by a newer reader. `put` takes the `RemoteMessage` and what the reader of mail made of it; everything in `parts` is kept packed under its name. `change` takes only what changed.
 - `store.db` is the workspace file; its tables are in `store/workspace.ts`. **After every change to a row there that names a thread, call `store.mail(mailbox).refresh([thread])`** and give what comes back to `tellPages`. It brings the row, the lists and the counts up to date and gives the thread a new version.
 - `listPage` and `rowFor` in `store/lists.ts` make a page of a list and the `ThreadRow` of one person.
+- **A mail that comes costs the same in a thread of two and in one of thousands.** The row is made out of what the mails add up to (table `sums`, kept by triggers), the rules of the groups read the newest 50 mails that count, and a thread that hangs together moves as one. `messages(thread)` reads all of it: call it for a person who opens or moves a thread, never for each mail that comes in. `sync/large.test.ts` watches over it.
 - When the provider gave a mail a new ref, call `moved` before `change`, so that it stays the same mail. It gives back what changed, like the others: a second copy can go with it. Give that to `tellPages`.
 - **A mail can get another name** when its text comes after its headers (`put` of a ref that is here). Keep the ref over a `put`, and look the mail up with `byRef`.
 - `refresh` also pins mail with a wish that waits. So write the wish first, then change the mail.
@@ -136,6 +137,7 @@ What a part gives to the others. Call these, do not write them again.
 - A draft belongs to the one who writes it, also in a shared mailbox. Outgoing mail is seen by all who may read the mailbox; its sender, or somebody who manages the mailbox, may change it.
 - `ThreadRow.draft` differs from person to person in a shared mailbox. The server takes care of it; a page must not share rows between people.
 - An agent's key: a person needs `manage` to open a mailbox to an agent.
+- A draft that comes back, because its mail was taken back or refused, has a higher `revision`. Send it with that one: an older press gets `newer-draft`.
 - `outgoing.closed_at` is set when the person took a mail back or settled it. The row stays, so its key never sends again. For `send-again` set `again_of`: the database takes a new mail for a draft that has reached somebody only with it, only for the same draft, and never after `accepted`. After `unsure` the person settles it first, and then a new one needs no `again_of`.
 - No state of a mailbox says "waits because its person must sign in to Deft again". The page learns it from the code `sign-in-again`.
 

@@ -3,7 +3,7 @@ import { closeSync, existsSync, fsyncSync, openSync, readdirSync, renameSync, rm
 import { dirname, join } from 'node:path';
 import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { openFile } from './file.ts';
-import { bringFiles, filesFolder, namedFiles, ourFiles } from './files.ts';
+import { bringFiles, filesFolder, namedFiles, ourFiles, sizesOf } from './files.ts';
 
 /** The name in `meta` under which a copy says that it is a copy. */
 export const COPY = 'copy';
@@ -20,10 +20,10 @@ export function copyFile({ from, to, key }: Copy): number {
   const made = openFile(part, secret, { full: true, wal: false });
   try { made.prepare('INSERT INTO meta VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value').run(COPY, '1'); } finally { made.close(); }
   const copy = openFile(part, secret, { readonly: true });
-  let files: string[];
-  try { if (copy.pragma('quick_check', { simple: true }) !== 'ok') throw new Error('the copy is not whole'); files = namedFiles(copy); } finally { copy.close(); }
+  let files: string[], sizes: Map<string, number>;
+  try { if (copy.pragma('quick_check', { simple: true }) !== 'ok') throw new Error('the copy is not whole'); files = namedFiles(copy); sizes = sizesOf(copy); } finally { copy.close(); }
   // A file never changes, so it goes along once, when it is new.
-  const missing = bringFiles(files, filesFolder(dirname(to)), filesFolder(dirname(from)));
+  const missing = bringFiles(files, sizes, filesFolder(dirname(to)), filesFolder(dirname(from)));
   const file = openSync(part, 'r+');
   try { fsyncSync(file); } finally { closeSync(file); }
   renameSync(part, to);

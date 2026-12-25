@@ -13,7 +13,7 @@ import { workspaceSteps } from './workspace.ts';
 
 export type MailboxRow = {
   id: string; workspace: string; person: string; kind: ProviderKind; name: string; email: string; sendAs: Mailbox['sendAs']; signature: string; shared: boolean;
-  can: Mailbox['can']; health: MailboxHealth; madeAt: number; cannotSend: Mailbox['cannotSend']; largest: number | null;
+  can: Mailbox['can']; health: MailboxHealth; madeAt: number; cannotSend: Mailbox['cannotSend']; largest: number | null; /** When `largest` was learned from a no to a mail. Null: the server names it itself. */ largestAt: number | null;
 };
 export type Store = {
   /** The workspace file. A part reads and writes its own tables here, see workspace.ts. */
@@ -28,7 +28,7 @@ export type Store = {
   /** The mailboxes one person connected. */
   mailboxesOf(person: string): MailboxRow[];
   addMailbox(one: { person: string; kind: ProviderKind; name: string; email: string; signIn: unknown; sendAs?: Mailbox['sendAs']; can?: Mailbox['can'] }): string;
-  changeMailbox(id: string, change: Partial<Pick<MailboxRow, 'name' | 'email' | 'sendAs' | 'signature' | 'shared' | 'can' | 'health' | 'person' | 'cannotSend' | 'largest'>>): void;
+  changeMailbox(id: string, change: Partial<Pick<MailboxRow, 'name' | 'email' | 'sendAs' | 'signature' | 'shared' | 'can' | 'health' | 'person' | 'cannotSend' | 'largest' | 'largestAt'>>): void;
   /** What the provider's folder needs to get in. It is sealed in the file and is never shown to anyone. */
   signIn(mailbox: string): unknown; keepSignIn(mailbox: string, signIn: unknown): void;
   /** As the page knows it. `mine` and `may` depend on who asks. */
@@ -44,6 +44,7 @@ export type Store = {
 };
 export type StoreOptions = { now?: () => number; say?: (line: string) => void; parts?: Record<string, Migration[]> };
 
+const DAY = 24 * 60 * 60_000;
 const files = (path: string) => [path, `${path}-wal`, `${path}-shm`];
 export const workspacePath = (data: string) => join(data, 'workspace.db');
 export const mailboxFolder = (data: string) => join(data, 'mailboxes');
@@ -110,7 +111,7 @@ function storeOver(db: Db, keys: Vault, data: string, now: () => number, say: (l
   const pathOf = (mailbox: string) => join(mailboxFolder(data), `${mailbox}.db`);
   const metaGet = db.prepare<[string], { value: string }>('SELECT value FROM meta WHERE key = ?');
   const metaSet = db.prepare('INSERT INTO meta VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value');
-  const mailboxGet = db.prepare('SELECT id, workspace, person, kind, name, email, send_as, signature, shared, can, health, made_at, cannot_send, largest FROM mailboxes WHERE id = ?');
+  const mailboxGet = db.prepare('SELECT id, workspace, person, kind, name, email, send_as, signature, shared, can, health, made_at, cannot_send, largest, largest_at FROM mailboxes WHERE id = ?');
   const mayGet = db.prepare<[string, string], { may: May }>('SELECT may FROM access WHERE mailbox = ? AND person = ?');
   const secretsGet = db.prepare<[string], { sign_in: Buffer; file_key: Buffer }>('SELECT sign_in, file_key FROM mailboxes WHERE id = ?');
 
@@ -154,7 +155,8 @@ function storeOver(db: Db, keys: Vault, data: string, now: () => number, say: (l
   const read = (row: Record<string, unknown> | undefined): MailboxRow | null => row ? {
     id: row.id as string, workspace: row.workspace as string, person: row.person as string, kind: row.kind as ProviderKind, name: row.name as string, email: row.email as string,
     sendAs: JSON.parse(row.send_as as string), signature: row.signature as string, shared: row.shared === 1, can: JSON.parse(row.can as string), health: JSON.parse(row.health as string), madeAt: row.made_at as number,
-    cannotSend: row.cannot_send === null ? null : JSON.parse(row.cannot_send as string), largest: row.largest as number | null,
+    cannotSend: row.cannot_send === null ? null : JSON.parse(row.cannot_send as string), // A no to one mail counts for a day.
+    ...(row.largest_at === null || now() - (row.largest_at as number) < DAY ? { largest: row.largest as number | null, largestAt: row.largest_at as number | null } : { largest: null, largestAt: null }),
   } : null;
 
   const store: Store = {
@@ -177,7 +179,7 @@ function storeOver(db: Db, keys: Vault, data: string, now: () => number, say: (l
       const columns: Record<string, unknown> = {
         name: change.name, email: change.email, person: change.person, signature: change.signature, shared: change.shared === undefined ? undefined : Number(change.shared),
         send_as: change.sendAs && JSON.stringify(change.sendAs), can: change.can && JSON.stringify(change.can), health: change.health && JSON.stringify(change.health),
-        cannot_send: change.cannotSend && JSON.stringify(change.cannotSend), largest: change.largest,
+        cannot_send: change.cannotSend && JSON.stringify(change.cannotSend), largest: change.largest, largest_at: change.largest === undefined ? undefined : change.largestAt ?? null,
       };
       const set = Object.entries(columns).filter(([, value]) => value !== undefined);
       if (set.length) db.prepare(`UPDATE mailboxes SET ${set.map(([name]) => `${name} = ?`).join(', ')} WHERE id = ?`).run(...set.map(([, value]) => value), id);
@@ -187,7 +189,7 @@ function storeOver(db: Db, keys: Vault, data: string, now: () => number, say: (l
     mailboxFor(person, id) {
       const row = store.mailbox(id);
       if (!row) return null;
-      const { workspace: _, person: __, madeAt: ___, ...shown } = row;
+      const { workspace: _, person: __, madeAt: ___, largestAt: ____, ...shown } = row;
       return { ...shown, ...store.standsTo(person, id), unread: total(mail(id).counts('inbox')).unread };
     },
     standsTo(person, id) { const mine = store.mailbox(id)?.person === person; return { mine, may: mine ? 'manage' : mayGet.get(id, person)?.may ?? 'read' }; },

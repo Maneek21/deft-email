@@ -1,5 +1,5 @@
 /** Connecting mailboxes, their settings, their addresses and their labels. What is missing here answers 501. */
-import { notFound, Refusal, type Asked, type Deps, type Routes } from '../http.ts';
+import { notFound, Refusal, stillMay, type Asked, type Deps, type Routes } from '../http.ts';
 import { bothNames } from '../providers/gmail/both.ts';
 import { google } from '../providers/gmail/index.ts';
 import { open as graph } from '../providers/graph/index.ts';
@@ -9,7 +9,7 @@ import type { MailProvider } from '../providers/provider.ts';
 import type { MailboxRow } from '../store/index.ts';
 import { sql, whole } from '../sync/file.ts';
 import { tellPages } from '../sync/changes.ts';
-import { sort } from '../threads/sort.ts';
+import { noteAgain, sort } from '../threads/sort.ts';
 import { comeBack, giveBack, goThere, look, moveOver, sameBox, type House, type Way } from './away.ts';
 import { changeLabel, dropLabel, makeLabel } from './labels.ts';
 import { inWords } from './words.ts';
@@ -51,6 +51,7 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
   };
   /** A new way in to a mailbox that is here. Everything that is here stays, and the sync goes on where it was. */
   const letBack = (who: Asked<'reconnect'>['who'], id: string, signIn: unknown, { it, can, largest, way }: Tried) => {
+    stillMay(deps, who, 'manage', { mailbox: id });
     const { kind, email } = row(id), before = store.signIn(id);
     whole(deps, [id], () => {
       store.keepSignIn(id, signIn);
@@ -93,6 +94,7 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
       const signIn = await signInFor({ ...given, email, name: person.name }, outside(deps.config.net), signal).catch((error: unknown) => { throw inWords(error); }), tried = await attempt('imap', email, signIn, signal);
       // The same press twice takes some seconds each time.
       have(person.id, email);
+      deps.auth.still(who);
       return bringIn(who, 'imap', given.name?.trim() || email, signIn, tried);
     },
 
@@ -143,9 +145,12 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
       return shown(who, id);
     },
 
-    removeMailbox({ params: { id } }) {
+    removeMailbox({ params: { id }, in: { sure } }) {
       const mailbox = row(id), { db } = store, out = db.prepare("SELECT count(*) FROM outgoing WHERE mailbox = ? AND closed_at IS NULL AND state IN ('held', 'scheduled', 'queued', 'sending')").pluck().get(id) as number;
       if (out) throw new Refusal(409, 'on-its-way', `${out === 1 ? 'A mail is' : `${out} mails are`} still on ${out === 1 ? 'its' : 'their'} way out of this mailbox.`, `Wait until ${out === 1 ? 'it has' : 'they have'} gone, or take ${out === 1 ? 'it' : 'them'} back.`);
+      const count = (query: string) => db.prepare(`SELECT count(*) FROM ${query}`).pluck().get(id) as number, some = (n: number, one: string, many: string) => (n ? [n === 1 ? one : `${n} ${many}`] : []);
+      const lost = [...some(count('drafts WHERE mailbox = ? AND sent_at IS NULL'), 'a draft', 'drafts'), ...some(count("outgoing WHERE mailbox = ? AND closed_at IS NULL AND state IN ('unsure', 'on-hold')"), 'a mail nobody is sure about', 'mails nobody is sure about')];
+      if (lost.length && sure !== 'yes') throw new Refusal(409, 'has-writing', `${lost.join(' and ').replace(/^a/, 'A')} would go with this mailbox.`, 'Look at them first, or disconnect it all the same.');
       const people = new Set([mailbox.person, ...db.prepare('SELECT person FROM access WHERE mailbox = ?').pluck().all(id) as string[]]);
       const house = houses.google?.kind === mailbox.kind ? houses.google : null, signIn = house && store.signIn(id);
       db.transaction(() => { store.removeMailbox(id); for (const person of people) events.say({ is: 'mailbox-gone', id }, { person }); }).immediate();
@@ -154,29 +159,31 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
       return { ok: true };
     },
 
-    addSendAs({ who, params: { id }, in: { address } }) {
+    async addSendAs({ who, params: { id }, in: { address } }) {
       const { kind, sendAs } = row(id), email = address.email.trim();
       if (!ADDRESS.test(email)) throw new Refusal(400, 'bad-address', 'This is not a mail address.', 'Write it like ana@studio.example.');
       if (kind === 'gmail' || kind === 'graph' || sendAs.filter((one) => one.from === 'provider').length > 1) throw new Refusal(409, 'provider-decides', 'Your mail provider has a list of the addresses you can send from.', 'Add it there. It shows up here by itself.');
       if (sendAs.some((one) => same(one.email, email))) throw new Refusal(409, 'have-it', 'This address is here already.');
       if (sendAs.length >= 50) throw new Refusal(409, 'too-many', 'There are 50 addresses here already.', 'Take one away first.');
       change(id, { sendAs: [...sendAs, { name: address.name.trim(), email, from: 'person' }] });
-      ours(id, email, true);
+      await ours(id, email, true);
+      row(id);
       return shown(who, id);
     },
-    dropSendAs({ who, params: { id, email } }) {
+    async dropSendAs({ who, params: { id, email } }) {
       const { sendAs } = row(id), one = sendAs.find((address) => same(address.email, email));
       // Taken away already: that is what was wanted.
       if (!one) return shown(who, id);
       if (one.from === 'provider') throw new Refusal(409, 'provider-decides', 'This address comes from your mail provider.', 'Take it away there.');
       change(id, { sendAs: sendAs.filter((address) => address !== one) });
-      ours(id, one.email, false);
+      await ours(id, one.email, false);
+      row(id);
       return shown(who, id);
     },
 
-    makeLabel: ({ params, in: given, request }) => makeLabel(deps, row(params.id), given, patience(request)),
-    changeLabel: ({ params, in: given, request }) => changeLabel(deps, params.id, given, patience(request)),
-    dropLabel: async ({ params, request }) => { await dropLabel(deps, params.id, patience(request)); return { ok: true }; },
+    makeLabel: ({ who, params, in: given, request }) => makeLabel(deps, who, row(params.id), given, patience(request)),
+    changeLabel: ({ who, params, in: given, request }) => changeLabel(deps, who, params.id, given, patience(request)),
+    dropLabel: async ({ who, params, request }) => { await dropLabel(deps, who, params.id, patience(request)); return { ok: true }; },
 
     checkNow({ params }) {
       row(params.id);
@@ -185,14 +192,18 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
     },
   };
 
-  /** Mail from an address that is ours now, or not any more: who wrote last decides about the groups. */
-  function ours(id: string, email: string, mine: boolean): void {
-    const address = email.trim().toLowerCase();
-    whole(deps, [id], () => {
-      const file = store.mail(id), some = sql(file, `SELECT m.id, m.thread FROM message_people p JOIN messages m ON m.id = p.message JOIN core_signs s ON s.message = m.id WHERE p.email = ? AND s.sender = ? AND m.mine <> ? AND m.place <> 'sent'`).all(address, address, Number(mine)) as { id: number; thread: string }[];
+  /** Mail from an address that is ours now, or not any more: who wrote last decides about the groups. That can be half of a mailbox, so it is done in pieces, and others have their turn between them. */
+  async function ours(id: string, email: string, mine: boolean): Promise<void> {
+    const address = email.trim().toLowerCase(), still = () => (store.mailbox(id)?.sendAs.some((one) => same(one.email, address)) ?? !mine) === mine;
+    for (let more = true; more && still(); await new Promise<void>((done) => { setImmediate(done); })) more = whole(deps, [id], () => {
+      const file = store.mail(id), some = sql(file, `SELECT m.id, m.name, m.thread FROM message_people p JOIN messages m ON m.id = p.message JOIN core_signs s ON s.message = m.id WHERE p.email = ? AND s.sender = ? AND m.mine <> ? AND m.place <> 'sent' LIMIT 50`).all(address, address, Number(mine)) as { id: number; name: string; thread: string }[];
+      if (!some.length) return false;
       for (const one of some) { sql(file, 'DELETE FROM core_signs WHERE message = ?').run(one.id); sql(file, 'UPDATE messages SET mine = ? WHERE id = ?').run(Number(mine), one.id); }
-      const threads = [...new Set(some.map((one) => one.thread))];
-      if (threads.length) { const changed = file.refresh(threads); sort(deps, id, threads); tellPages(deps, id, changed); }
+      noteAgain(deps, id, some.map((one) => one.name));
+      const threads = [...new Set(some.map((one) => one.thread))], changed = file.refresh(threads);
+      sort(deps, id, threads);
+      tellPages(deps, id, changed);
+      return true;
     });
   }
 };

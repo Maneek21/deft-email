@@ -23,6 +23,11 @@ function outside(google: FakeGoogle, box: GoogleMailbox): World {
       const change: Change = what < 45 ? { place: one(['inbox', 'archive', 'bin', 'spam'] as const) } : what < 65 ? { unread: chance(0.5) } : what < 80 ? { starred: chance(0.5) } : what < 92 ? { addLabels: [one(ids)] } : mail.labels.length ? { removeLabels: [mail.labels[0]!] } : { unread: false };
       box.elsewhere(mail.ref, change);
     },
+    async back({ one }) {
+      const { ref, place } = one(box.mails().filter((mail) => mail.messageId!.startsWith('free')));
+      box.elsewhere(ref, { place: place === 'bin' ? 'archive' : 'bin' });
+      box.elsewhere(ref, { place: place as 'inbox' });
+    },
     all: async () => box.mails().map((mail) => ({ id: mail.messageId!, place: mail.place, labels: mail.labels, unread: mail.unread, starred: mail.starred })),
     cut: () => { for (let i = 0; i < 4; i++) google.behaviour.cut.push({ how: (['before', 'middle', 'after'] as const)[Math.floor(Math.random() * 3)]! }); if (Math.random() < 0.2) google.old(); },
     lose: async () => box.loseState(), reset: async () => box.loseState(),

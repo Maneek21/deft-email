@@ -68,7 +68,7 @@ export const api = {
   settings: route({ method: 'PATCH', path: '/api/me/settings', by: 'auth', in: Me.shape.settings.partial(), out: Me.shape.settings }),
 
   /** For the workspace's owner and admins: is the backup running, where to, and is anything wrong. No mail and no names of mailboxes. */
-  server: route({ method: 'GET', path: '/api/server', by: 'auth', out: z.object({ version: z.string(), backup: z.object({ to: z.string().nullable(), lastAt: Time.nullable(), sameDisk: z.boolean(), problem: z.string().nullable() }), restoredAt: Time.nullable() }) }),
+  server: route({ method: 'GET', path: '/api/server', by: 'auth', out: z.object({ version: z.string(), backup: z.object({ to: z.string().nullable(), lastAt: Time.nullable(), sameDisk: z.boolean(), problem: z.string().nullable(), /** Files that a copy names and that are neither in it nor in the data folder. */ missing: z.number().int() }), restoredAt: Time.nullable() }) }),
 
   guess: route({ method: 'POST', path: '/api/mailboxes/guess', by: 'mailboxes', in: z.object({ email: z.string().max(320) }), out: Guess }),
   connect: route({ method: 'POST', path: '/api/mailboxes', by: 'mailboxes', in: Connect, out: z.union([z.object({ mailbox: Mailbox }), z.object({ goTo: z.string() })]) }),
@@ -77,8 +77,8 @@ export const api = {
   /** The same choices again, for a mailbox that was signed out. Nothing kept is lost. */
   reconnect: route({ method: 'POST', path: '/api/mailboxes/:id/reconnect', by: 'mailboxes', in: Connect, out: z.union([z.object({ mailbox: Mailbox }), z.object({ goTo: z.string() })]) }),
   changeMailbox: route({ method: 'PATCH', path: '/api/mailboxes/:id', by: 'mailboxes', in: z.object({ name: z.string().max(200), signature: z.string().max(50_000) }).partial(), out: Mailbox }),
-  /** Forgets the mailbox here. Nothing at the provider changes. Refused while something is on its way out. */
-  removeMailbox: route({ method: 'DELETE', path: '/api/mailboxes/:id', by: 'mailboxes', out: Ok }),
+  /** Forgets the mailbox here. Nothing at the provider changes. Refused while something is on its way out. With drafts in it, or mail that nobody is sure about, the first answer is `has-writing` and says how many; `sure` is the yes. */
+  removeMailbox: route({ method: 'DELETE', path: '/api/mailboxes/:id', by: 'mailboxes', in: z.object({ sure: z.enum(['yes']).optional() }), out: Ok }),
   /** Adds an address by hand for a mailbox whose provider has no list of them. Refused when the provider has one. Only who may manage the mailbox. */
   addSendAs: route({ method: 'POST', path: '/api/mailboxes/:id/send-as', by: 'mailboxes', in: z.object({ address: Address }), out: Mailbox }),
   dropSendAs: route({ method: 'DELETE', path: '/api/mailboxes/:id/send-as/:email', by: 'mailboxes', out: Mailbox }),
@@ -100,11 +100,11 @@ export const api = {
   /** Who is blocked in this mailbox, the newest first. */
   blocked: route({ method: 'GET', path: '/api/mailboxes/:id/blocked', by: 'threads', out: z.object({ blocked: z.array(z.string()) }) }),
 
-  search: route({ method: 'GET', path: '/api/search', by: 'search', agent: 'read', in: z.object({ q: z.string().max(1000), mailbox: Id.optional(), cursor: Cursor.optional() }), out: z.object({ hits: z.array(Hit), cursor: Cursor.nullable(), more: z.enum(['no', 'asking-provider']) }) }),
+  search: route({ method: 'GET', path: '/api/search', by: 'search', agent: 'read', in: z.object({ q: z.string().max(1000), mailbox: Id.optional(), cursor: Cursor.optional() }), out: z.object({ hits: z.array(Hit), cursor: Cursor.nullable(), /** `provider-away`: the mailbox still fills, and its provider could not be asked, so there may be more. */ more: z.enum(['no', 'asking-provider', 'provider-away']) }) }),
   people: route({ method: 'GET', path: '/api/people', by: 'search', in: z.object({ q: z.string().max(200) }), out: z.object({ people: z.array(Address.extend({ team: z.boolean(), count: z.number().int() })) }) }),
 
   drafts: route({ method: 'GET', path: '/api/drafts', by: 'send', out: z.object({ drafts: z.array(Draft) }) }),
-  /** An agent's draft says who wrote it. An agent can change only its own drafts, and only until the person has touched them. */
+  /** An agent's draft says who wrote it. An agent can change only its own drafts, and only until the person has touched them. It names a thread or a mail only with the right `read`: with `draft` alone it writes new mail. */
   newDraft: route({ method: 'POST', path: '/api/drafts', by: 'send', agent: 'draft', in: DraftBody.partial().extend({ mode: DraftBody.shape.mode, mailbox: Id, key: z.uuid() }), out: Draft }),
   saveDraft: route({ method: 'PUT', path: '/api/drafts/:id', by: 'send', agent: 'draft', in: DraftBody.partial().extend({ revision: z.number().int() }), out: z.object({ draft: Draft, /** Set when someone else had saved: both are kept, this is the other one. */ also: Draft.nullable() }) }),
   dropDraft: route({ method: 'DELETE', path: '/api/drafts/:id', by: 'send', out: Ok }),
@@ -115,16 +115,16 @@ export const api = {
    */
   send: route({ method: 'POST', path: '/api/drafts/:id/send', by: 'send', in: z.object({ revision: z.number().int(), key: z.uuid(), at: Time.optional(), /** When the person pressed Send, if that was offline. */ pressedAt: Time.optional(), /** The version of the thread the person was looking at. */ seen: z.number().int().optional(), /** The person read `mayHaveGone` and sends it all the same. */ sureItDidNotGo: z.boolean().optional(), /** The person's time zone, `Europe/Berlin`: for the line over the quoted mail, "On 3 March 2026 at 10:15". */ zone: z.string().max(100).optional(), /** To more than `MANY_PEOPLE`: the number of people the person has seen and said yes to. Without it, or with another number, the answer is `many-people` and names the right one. */ people: z.number().int().optional() }), out: Outgoing }),
   outgoing: route({ method: 'GET', path: '/api/outgoing', by: 'send', out: z.object({ outgoing: z.array(Outgoing) }) }),
-  /** `draft` is null for an answer to an invitation and for a mail to a list: nobody wrote those. The same with `settle`. */
-  takeBack: route({ method: 'POST', path: '/api/outgoing/:id/take-back', by: 'send', out: z.object({ draft: Draft.nullable() }) }),
+  /** `draft` is null for an answer to an invitation and for a mail to a list: nobody wrote those. It is null too when somebody else wrote it: then the draft is back with them, and `writer` is their name. The same with `settle`. */
+  takeBack: route({ method: 'POST', path: '/api/outgoing/:id/take-back', by: 'send', out: z.object({ draft: Draft.nullable(), writer: z.string().optional() }) }),
   /**
    * For `unsure`, `partly` and `on-hold`: the person looked and says what is true, or wants more done.
-   * `send-again` makes a new operation for the people whose answer was a clear `refused`, and for nobody else.
-   * `back-to-draft` for `unsure` and for `restored` gives a draft with `mayHaveGone`.
-   * `release` is only for `late` and `newer-mail`, which certainly never started. It is refused for `restored`, whatever the backup says
+   * `send-again` makes a new operation for the people whose answer was a clear `refused`, and for nobody else. A mail from before a restore (`hold` is `restored`) is not sent again.
+   * `back-to-draft` for `unsure` and for `restored` gives a draft with `mayHaveGone`. Whoever has the mail, or is in a second try of it, is not in that draft.
+   * `release` is only for `late` and `newer-mail`, which certainly never started. When its hour is still to come it keeps it (`scheduled`). It is refused for `restored`, whatever the backup says
    * and even when Sent is empty: there the person says it went, or takes it back as a draft that warns.
    */
-  settle: route({ method: 'POST', path: '/api/outgoing/:id/settle', by: 'send', in: z.object({ key: z.uuid(), say: z.enum(['it-went', 'send-again', 'back-to-draft', 'release']) }), out: z.union([z.object({ outgoing: Outgoing }), z.object({ draft: Draft.nullable() })]) }),
+  settle: route({ method: 'POST', path: '/api/outgoing/:id/settle', by: 'send', in: z.object({ key: z.uuid(), say: z.enum(['it-went', 'send-again', 'back-to-draft', 'release']) }), out: z.union([z.object({ outgoing: Outgoing }), z.object({ draft: Draft.nullable(), writer: z.string().optional() })]) }),
 
   /** A file for one draft: raw bytes, its name in `X-File-Name`. */
   addFile: route({ method: 'POST', path: '/api/drafts/:id/files', by: 'send', out: Attachment }),

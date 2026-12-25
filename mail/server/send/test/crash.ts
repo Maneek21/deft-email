@@ -196,20 +196,23 @@ export async function run({ operations, seed, people = 24, pause = 1200, restore
       if (question) {
         const { id, state, hold: why } = question, settle = (say: string, done?: (answer: Answered) => void) => press('settle', { params: { id }, in: { key: uuid(), say } }, (answer) => { did(say); done?.(answer); });
         const no = question.people.filter((one) => one.is === 'refused').map((one) => one.email), open_ = question.people.filter((one) => one.is !== 'refused').map((one) => one.email);
-        if (state === 'partly') {
-          // "Look first whether you sent it to the others again since."
-          if (view.epoch > 0 && no.some(has)) { settled.add(id); await settle('it-went'); no.forEach((one) => given.add(one)); continue; }
-          if (chance.chance(0.3)) { settled.add(id); no.forEach((one) => given.add(one)); await settle('it-went'); continue; }
+        /** From before a restore: the others may have been sent it again since. Nothing sends it to them from here. */
+        const old = why === 'restored', draftBack = () => settle('back-to-draft', ({ body }) => { if (!body.draft.mayHaveGone) wrong(`${subject}: back from ${why ?? state} without a warning`); });
+        if (old && no.length && chance.chance(0.1)) { if ((await settle('send-again'))?.status === 200) wrong(`${subject}: sent again to people of whom nobody knows after a restore`); continue; }
+        const again = state === 'partly' ? !old : state === 'unsure' && !old && no.length > 0 && chance.chance(0.3);
+        if (state === 'partly' && (no.some(has) || chance.chance(0.3))) { settled.add(id); no.forEach((one) => given.add(one)); await settle('it-went'); continue; }
+        if (state === 'partly' && old) { await draftBack(); continue; }
+        if (again) {
           if (chance.chance(0.8)) no.forEach((one) => outside.unknown.delete(one));
-          const key = uuid(), again = (more = key) => press('settle', { params: { id }, in: { key: more, say: 'send-again' } }, ({ body }) => { did('send-again'); result.presses++; if (body.outgoing.people.some((one: { email: string }) => !no.includes(one.email))) wrong(`${subject}: sent again to somebody who had no clear no`); words.set(body.outgoing.id, words.get(id) ?? ''); });
-          const ids = new Set((await Promise.all(chance.chance(0.3) ? [again(), again(chance.chance(0.5) ? key : uuid())] : [again()])).flatMap((answer) => (answer?.status === 200 ? [answer.body.outgoing.id as string] : [])));
+          const key = uuid(), once = (more = key) => press('settle', { params: { id }, in: { key: more, say: 'send-again' } }, ({ body }) => { did(`send-again, ${state}`); result.presses++; if (body.outgoing.people.some((one: { email: string }) => !no.includes(one.email))) wrong(`${subject}: sent again to somebody who had no clear no`); words.set(body.outgoing.id, words.get(id) ?? ''); });
+          const ids = new Set((await Promise.all(chance.chance(0.3) ? [once(), once(chance.chance(0.5) ? key : uuid())] : [once()])).flatMap((answer) => (answer?.status === 200 ? [answer.body.outgoing.id as string] : [])));
           if (ids.size > 1) wrong(`${subject}: sent again twice`);
           continue;
         }
         if (state === 'unsure' || why === 'restored') {
           // Sometimes the person waits: the server looks in Sent by itself. Then they ask around, and say what is true.
           if (state === 'unsure' && stuck % 4 && chance.chance(0.7)) continue;
-          if (open_.some(has)) { settled.add(id); no.forEach((one) => given.add(one)); question.people.filter((one) => !has(one.email)).forEach((one) => given.add(one.email)); await settle('it-went'); } else await settle('back-to-draft', ({ body }) => { if (!body.draft.mayHaveGone) wrong(`${subject}: back from ${why ?? state} without a warning`); });
+          if (open_.some(has)) { settled.add(id); no.forEach((one) => given.add(one)); question.people.filter((one) => !has(one.email)).forEach((one) => given.add(one.email)); await settle('it-went'); } else await draftBack();
           continue;
         }
         if (chance.chance(0.6)) await settle('release'); else await settle('back-to-draft');
@@ -286,8 +289,9 @@ export async function run({ operations, seed, people = 24, pause = 1200, restore
   // The last restore can bring back questions about mail that was over. The person answers those too.
   for (;;) {
     const view = await look(), open = new Set([...view.outgoing.filter((one) => !['accepted', 'refused'].includes(one.state)), ...view.drafts].map((one) => Number(one.subject.split('-')[1])));
-    if (!open.size) break;
-    await Promise.all([...open].map(life));
+    if (open.size) { await Promise.all([...open].map(life)); continue; }
+    // Mail goes before copies, so the last copies for Sent come after it.
+    if (view.outgoing.every((one) => one.state !== 'accepted' || one.copy === 'filed')) break;
   }
   for (const [n, { wanted }] of minds) { const got = outside.got.get(`M${seed}-${n}`); result.mails++; result.people += [...wanted].filter((one) => got?.has(one)).length; }
   over = true;

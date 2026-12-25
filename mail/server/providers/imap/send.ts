@@ -139,7 +139,7 @@ export async function send(mail: FrozenMail, smtp: Smtp, signal: AbortSignal): P
   });
   if (!failed && ended) return everyone('accepted', null);
   // The no to the sender comes first. With PIPELINING the people went along with it, and each of them has a no only because of it.
-  const tooBig = () => nothing('too-big', 'This mail is too big for your mail server.', 'Take out a file, or send it as a link.', false);
+  const tooBig = () => ({ ...nothing('too-big', 'This mail is too big for your mail server.', 'Take out a file, or send it as a link.', false), certain: !failed!.response || /5\.3\.4/.test(failed!.response) });
   if (failed?.command === 'MAIL FROM' && (failed.code === 'EMESSAGE' || (clear(failed, 'MAIL FROM') && /^552|5\.3\.4|size/i.test(failed.response ?? '')))) return tooBig();
   if (clear(failed, 'MAIL FROM')) {
     const later = isTemporary(failed!);

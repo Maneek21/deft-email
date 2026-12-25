@@ -1,7 +1,7 @@
 /** Keeps the mailbox files like the mailboxes at the providers: one keeper for each mailbox, for as long as its person is let in. */
 import type { Deps } from '../http.ts';
 import { isDamaged, isSick } from './file.ts';
-import { keep, type Keeper } from './keep.ts';
+import { keep, type Keeper, type Search } from './keep.ts';
 
 export { wish, type Wish } from './wishes.ts';
 
@@ -42,8 +42,8 @@ export function start(deps: Deps): () => Promise<void> {
   };
 }
 
-/** Asks the provider for mail that is not here yet, while a mailbox still fills. `no`: there is nobody to ask, or nothing is missing. */
-export function askProvider({ store }: Pick<Deps, 'store'>, mailbox: string, query: string): 'asking' | 'known' | 'no' {
+/** Asks the provider for mail that is not here yet, while a mailbox still fills. `no`: there is nobody to ask, or nothing is missing. `broke`: it could not be asked. */
+export function askProvider({ store }: Pick<Deps, 'store'>, mailbox: string, query: string): Search | 'no' {
   const row = store.mailbox(mailbox), keeper = everyKeeper.get(store)?.get(mailbox);
   return row && keeper && row.can.searchAll && row.health.state === 'filling' ? keeper.find(query) : 'no';
 }

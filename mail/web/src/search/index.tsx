@@ -34,7 +34,7 @@ export function Results({ text }: { text: string }) {
   if (!text.trim()) return <Help />;
   const n = found?.hits.length ?? 0, count = !found ? 'Searching' : found.problem ? 'The search did not work' : n ? `${found.cursor ? `More than ${many(n, 'thread')}` : many(n, 'thread')} found${found.here ? ' on this device' : ''}` : found.more === 'asking' ? 'Nothing here yet' : 'Nothing found';
   return <>
-    <div className="search-line" aria-busy={busy}><p><span role="status">{count}{name ? ` in ${name}` : ''}</span>{found?.more === 'asking' && <span className="search-more" role="status"><span className="ring" aria-hidden="true" />Still looking at your provider</span>}{found?.more === 'slow' && <button type="button" className="text-link search-more" onClick={again}>Your provider is slow. Look again</button>}</p>
+    <div className="search-line" aria-busy={busy}><p><span role="status">{count}{name ? ` in ${name}` : ''}</span>{found?.more === 'asking' && <span className="search-more" role="status"><span className="ring" aria-hidden="true" />Still looking at your provider</span>}{found?.more === 'slow' && <button type="button" className="text-link search-more" onClick={again}>Your provider is slow. Look again</button>}{found?.more === 'away' && <button type="button" className="text-link search-more" onClick={again}>Your provider could not be asked, so there may be more. Look again</button>}</p>
       {box && found && !found.here && <button type="button" className="text-link" onClick={() => set({ box: null })}>Look in all mailboxes</button>}</div>
     <People text={text} />
     {items.length ? <Rows key="search" items={items} flat marks={marks} />

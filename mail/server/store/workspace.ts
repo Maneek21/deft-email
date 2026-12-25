@@ -276,4 +276,29 @@ INSERT INTO access_now SELECT mailbox, person, may FROM access;
 DROP TABLE access;
 ALTER TABLE access_now RENAME TO access;
 CREATE INDEX access_of ON access (person);
+`,
+// This step and the one with `cannot_send` once had the same number. A file that had this one first gets the other one here.
+(db) => db.exec(db.prepare("SELECT 1 FROM pragma_table_info('outgoing') WHERE name = 'restored'").get() ? workspaceSteps[3] as string : `
+-- 1: it was written down before the server was set back to a backup. Nobody knows what was done with it since.
+ALTER TABLE outgoing ADD COLUMN restored INTEGER NOT NULL DEFAULT 0 CHECK (restored IN (0, 1));
+ALTER TABLE snoozes ADD COLUMN restored INTEGER NOT NULL DEFAULT 0 CHECK (restored IN (0, 1));
+-- What a person chose is over since then, by this mail of the other side. The row stays, so that the rules read only what came after the choice.
+ALTER TABLE groups ADD COLUMN ended_at INTEGER;
+ALTER TABLE groups ADD COLUMN ended_by TEXT;
+-- When next_at was written down: when the clock is set back, it is counted from another one.
+ALTER TABLE outgoing ADD COLUMN waits_since INTEGER;
+-- A press that got a mail of another press as its answer. It keeps that answer and never makes a mail of its own.
+CREATE TABLE presses (
+  person TEXT NOT NULL REFERENCES people ON DELETE CASCADE, key TEXT NOT NULL, outgoing TEXT NOT NULL REFERENCES outgoing ON DELETE CASCADE, PRIMARY KEY (person, key)
+) WITHOUT ROWID, STRICT;
+CREATE INDEX presses_of ON presses (outgoing);
+-- Threads can turn out to be one, or two, and then everything that names them moves.
+CREATE INDEX action_messages_in ON action_messages (thread);
+CREATE INDEX agent_log_in ON agent_log (thread) WHERE thread IS NOT NULL;
+`), `
+-- When a mail server called a mail too big, and \`largest\` was learned from that. It counts for a day. Null: the server says itself what it takes.
+ALTER TABLE mailboxes ADD COLUMN largest_at INTEGER;
+`, `
+-- The revision a draft got when it came back because its mail did not go. Its words are the ones of the revision before.
+ALTER TABLE drafts ADD COLUMN back INTEGER;
 `];

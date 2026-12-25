@@ -46,6 +46,17 @@ describe.each(['folders', 'labels'] as const)('a mailbox with %s', (style) => {
     expect(wire).toContain(`X-Deft-Mail-Operation: ${held.id}`);
   });
 
+  test('what waits for a word of the person is in the list, however much has gone out since', async () => {
+    const it = await begin(style), { db } = one.store, waits = (await it.send(await it.draft(), { at: Date.now() + 86_400_000 * 7 })).body;
+    expect(waits.state).toBe('scheduled');
+    db.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 600)
+      INSERT INTO outgoing (id, person, mailbox, key, draft, revision, kind, state, subject, goes_at, made_at, settled_at, message_id, sender)
+      SELECT 'o_later' || i, person, mailbox, 'k' || i, 'd_later' || i, 1, 'mail', 'accepted', 'Letter ' || i, made_at + i, made_at + i, made_at + i, 'later' || i || '@x.example', sender FROM outgoing, n WHERE id = '${waits.id}'`);
+    const { outgoing } = (await it.maya.ask('outgoing')).body as { outgoing: { id: string }[] };
+    // Of what has gone the newest are enough. The newest is on top, and what waits is where its time puts it.
+    expect([outgoing.length, outgoing[0]!.id, outgoing.at(-1)!.id]).toEqual([501, 'o_later600', waits.id]);
+  });
+
   test('taken back in time: nothing goes, the draft is back as it was, and can go later', async () => {
     const it = await begin(style), draft = await it.draft(), first = (await it.send(draft)).body;
     const back = await it.maya.ask('takeBack', { params: { id: first.id } });

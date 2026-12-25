@@ -258,12 +258,36 @@ describe('asked before anybody waits', () => {
     const draft = await it.draft();
     await it.addFile(draft, 'film.bin', new Uint8Array(3_000_000).fill(7));
     const [heavy] = await it.drafts(), provider = it.one.deps.providers.of(it.mailbox), real = provider.send.bind(provider), { id } = (await it.send(heavy)).body;
-    provider.send = async (mail, signal) => (mail.wire.length > 2_000_000 ? { is: 'nothing-went', code: 'too-big', text: 'This mail is too big for your mail server.', fix: 'Take out a file, or send it as a link.', later: false } : real(mail, signal));
+    provider.send = async (mail, signal) => (mail.wire.length > 2_000_000 ? { is: 'nothing-went', code: 'too-big', text: 'This mail is too big for your mail server.', fix: 'Take out a file, or send it as a link.', later: false, certain: true } : real(mail, signal));
     it.go();
     expect((await it.state(id, 'refused')).text).toContain('too big');
     expect((await it.send((await it.drafts())[0])).body.error).toMatchObject({ code: 'mail-too-big', text: expect.stringMatching(/^This mail is 3\.9 MB\. Your mail server takes 3\.9 MB at the most\.$/) });
     expect((await it.maya.ask('me')).body.mailboxes[0].largest).toBeGreaterThan(3_900_000);
     expect((await it.send(await it.draft())).status).toBe(200);
+  });
+  test('a plain 552 to a small mail teaches nothing, and what was learned is forgotten after a day, with a new sign-in and when a larger one goes', async () => {
+    it = await start();
+    const provider = it.one.deps.providers.of(it.mailbox), real = provider.send.bind(provider), learned = () => it.one.store.mailbox(it.mailbox)!.largest;
+    let say: { certain?: boolean } | null = {};
+    provider.send = async (mail, signal) => (say ? { is: 'nothing-went', code: 'too-big', text: 'This mail is too big for your mail server.', fix: 'Take out a file, or send it as a link.', later: false, ...say } : real(mail, signal));
+    const goes = async (state: 'accepted' | 'refused') => { const { id } = (await it.send(await it.draft())).body; it.go(); await it.state(id, state); };
+    const refusedAtOnce = async () => (await it.send(await it.draft())).body.error?.code;
+    await goes('refused');
+    expect(learned()).toBe(null);
+    say = { certain: true };
+    await goes('refused');
+    expect(await refusedAtOnce()).toBe('mail-too-big');
+    // A day later it is tried again, and it goes: from then on nothing is left of it.
+    say = null;
+    it.go(25 * 60 * 60_000);
+    await goes('accepted');
+    expect(learned()).toBe(null);
+    say = { certain: true };
+    await goes('refused');
+    expect(await refusedAtOnce()).toBe('mail-too-big');
+    const { email } = it.one.store.mailbox(it.mailbox)!;
+    expect((await it.maya.ask('reconnect', { params: { id: it.mailbox }, in: { kind: 'password', email, password: 'x' } })).status).toBe(200);
+    expect(learned()).toBe(null);
   });
 });
 

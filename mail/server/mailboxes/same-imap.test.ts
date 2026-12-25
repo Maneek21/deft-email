@@ -40,6 +40,17 @@ function outside(other: ImapFlow, cable: { cutAll(): number }, lose: () => void)
         else { const flag = one(['\\Seen', '\\Flagged']); if (chance(0.5)) await other.messageFlagsAdd(String(mail.uid), [flag], set); else await other.messageFlagsRemove(String(mail.uid), [flag], set); }
       });
     },
+    async back({ one, below }) {
+      const path = one(boxes), other_ = one(boxes.filter((box) => box !== path)), set = { uid: true };
+      let to: number | undefined;
+      await inside(path, async () => {
+        await list(path);
+        const all = known.get(path)!, mail = all[below(all.length)], moved = mail && await other.messageMove(String(mail.uid), other_, set);
+        to = moved && moved.uidMap ? [...moved.uidMap.values()][0] : undefined;
+        known.delete(path);
+      });
+      if (to !== undefined) await inside(other_, async () => { await other.messageMove(String(to), path, set); known.delete(other_); });
+    },
     async all() {
       const all: There[] = [];
       for (const box of await other.list()) {

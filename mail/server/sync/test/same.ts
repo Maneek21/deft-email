@@ -16,6 +16,8 @@ export type World = {
   deliver(id: string, answers: string[], state: Partial<State>): Promise<void>;
   /** One random change in another program, to a mail whose Message-ID does not begin with `keep`. */
   change(chance: ReturnType<typeof dice>): Promise<void>;
+  /** One such mail goes somewhere else and comes back at once. */
+  back(chance: ReturnType<typeof dice>): Promise<void>;
   /** Everything that is there, true copies one by one. */
   all(): Promise<There[]>;
   cut(): void; lose(): Promise<void>; reset(): Promise<void>;
@@ -103,7 +105,7 @@ export async function story(one: Rig, page: Page, mailbox: string, world: World,
   const filled = () => file().state<{ over: boolean }>('fill')?.over === true;
 
   for (let done = 0; done < changes;) {
-    if (below(100) < 65) { if (below(20) === 0) await deliver(); else await world.change(chance); told.elsewhere++; done++; }
+    if (below(100) < 65) { if (below(20) === 0) await deliver(); else if (below(15) === 0) await world.back(chance); else await world.change(chance); told.elsewhere++; done++; }
     else if (await press().catch((error: unknown) => { if (/database connection is not open/.test(String(error))) return false; throw error; })) done++;
     else await new Promise((next) => setTimeout(next, 5));
     if (below(120) === 0) { world.cut(); told.cuts++; }

@@ -175,7 +175,7 @@ test('the backup: well, and what is wrong with it', async ({ page }) => {
   await openSettings(page);
   await expect(page.getByText('Everything is backed up.')).toBeVisible();
   await expect(page.locator('.settings')).toContainText('Today, 10:20 AM');
-  for (const [wrong, words] of [[{ to: null, lastAt: null }, 'There is no backup.'], [{ problem: 'The folder is full.' }, 'The backup does not work. The folder is full.'], [{ sameDisk: true }, 'The backup lies on the same disk as the data.']] as const) {
+  for (const [wrong, words] of [[{ to: null, lastAt: null }, 'There is no backup.'], [{ problem: 'The folder is full.' }, 'The backup does not work. The folder is full.'], [{ problem: 'One file is missing in the backup.', missing: 1 }, 'Look at the backup. One file is missing in the backup.'], [{ sameDisk: true }, 'The backup lies on the same disk as the data.']] as const) {
     await page.evaluate((one) => { window.standIn.backup = one; }, wrong);
     if (isPhone(page)) await page.getByRole('button', { name: 'Back to your mail' }).click(); else await page.getByRole('button', { name: 'Close the settings' }).click();
     await openSettings(page);
@@ -195,6 +195,19 @@ test('disconnecting asks first, and only then the mail goes from here', async ({
   await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
   await expect(toasts(page)).toContainText('Accounts is disconnected.');
   await expect(box(page, 'Accounts')).toHaveCount(0);
+});
+
+test('when something written goes with a mailbox, it is said how much, and asked once more', async ({ page }) => {
+  await open(page);
+  const name = 'Ines', count = await page.evaluate(() => window.standIn.draftList().filter((one) => one.mailbox === 'ines').length);
+  expect(count).toBeGreaterThan(0);
+  await openSettings(page);
+  await box(page, name).getByRole('button', { name: new RegExp(`^${name}`) }).click();
+  await page.getByRole('button', { name: 'Disconnect this mailbox' }).click();
+  await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
+  await expect(box(page, name)).toContainText(`Disconnect it all the same? ${count === 1 ? 'A draft' : `${count} drafts`} would go with this mailbox.`);
+  await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
+  await expect(toasts(page)).toContainText(`${name} is disconnected.`);
 });
 
 test('signing out from the settings', async ({ page }) => {

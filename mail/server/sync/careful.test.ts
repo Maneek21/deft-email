@@ -238,12 +238,12 @@ describe('two threads that are one now', () => {
   test('a page that still names the old one goes on: it opens, a draft is saved, an action and an undo work', async () => {
     const it = mailbox(), at = Date.now() - HOUR;
     it.box.deliver({ subject: 'First', messageId: 'm1@x.example', at });
-    it.box.deliver({ subject: 'Third', messageId: 'm3@x.example', at: at + 2000 });
+    it.box.deliver({ subject: 'Third', messageId: 'm3@x.example', answers: ['m2@x.example'], at: at + 2000 });
     await one.live(it.id);
     const ids = [it.row('First')!.id, it.row('Third')!.id], draft = (await maya.ask('newDraft', { in: { mode: 'reply', mailbox: it.id, thread: ids[1], answers: it.file().messages(ids[1]!)[0]!.id, html: '<p>One</p>', key: crypto.randomUUID() } })).body;
     const other = (await maya.ask('newDraft', { in: { mode: 'reply', mailbox: it.id, thread: ids[0], answers: it.file().messages(ids[0]!)[0]!.id, html: '<p>One</p>', key: crypto.randomUUID() } })).body;
     // The one between them shows that they belong together.
-    it.box.deliver({ subject: 'Second', messageId: 'm2@x.example', answers: ['m1@x.example', 'm3@x.example'] });
+    it.box.deliver({ subject: 'Second', messageId: 'm2@x.example', answers: ['m1@x.example'], at: at + 1000 });
     await until(() => it.file().refs().length === 3 && ids.filter((id) => it.file().hasThread(id)).length === 1);
     const [now, old] = it.file().hasThread(ids[0]!) ? ids : ids.toReversed(), mine = [draft, other].find((one_) => one_.thread === old)!;
     expect(await it.thread(old!)).toMatchObject({ id: now, count: 3 });

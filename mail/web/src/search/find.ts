@@ -11,7 +11,7 @@ export type Found = {
   /** What these hits answer. While the next question is on its way they stay on the screen. */
   text: string; box: string | null; hits: Hit[]; cursor: string | null;
   /** The provider may still find more. `slow`: it was asked for a while and we stopped waiting. */
-  more: 'no' | 'asking' | 'slow'; /** Only what is on this device. */ here: boolean; problem: Trouble | null;
+  more: 'no' | 'asking' | 'slow' | 'away'; /** `away`: it could not be asked. Only what is on this device. */ here: boolean; problem: Trouble | null;
 };
 const PAUSE = 140, AGAIN = [1200, 1800, 2500, 4000, 5000, 5000, 8000, 8000, 10_000, 10_000, 15_000, 15_000];
 let last: { who: string; found: Found } | null = null;
@@ -39,7 +39,7 @@ export function useSearch(typed: string, box: string | null): { found: Found | n
         const asking = answer.more === 'asking-provider', wait = AGAIN[n];
         // Pages that were read on stay. What the provider found comes in at the top of its day.
         setBusy(false);
-        tell({ text, box, hits: once(answer.hits), cursor: answer.cursor, more: !asking ? 'no' : wait ? 'asking' : 'slow', here: false, problem: null });
+        tell({ text, box, hits: once(answer.hits), cursor: answer.cursor, more: answer.more === 'provider-away' ? 'away' : !asking ? 'no' : wait ? 'asking' : 'slow', here: false, problem: null });
         // The server says when the search at the provider is over. The clock is for a page that did not hear it.
         if (asking && wait) { timer = setTimeout(() => void ask(n + 1), wait); hurry.current = () => { hurry.current = null; clearTimeout(timer); void ask(n + 1); }; }
       } catch (error) {

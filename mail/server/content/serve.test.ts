@@ -122,6 +122,14 @@ test('a mail of which only the head is here is fetched when somebody opens it', 
   expect(file.message(id)!.whole).toBe(true);
 });
 
+test('opening a mail takes its text and nothing else: what is known here about its place and marks is newer than an answer on its way', async () => {
+  const id = await arrive(mailFile('quote-gmail'), false), file = one.store.mail(box.id), { ref } = file.message(id)!;
+  // Somebody has read and archived it, and the provider answers with how it stood before.
+  file.change([{ ref, place: 'archive', unread: false, starred: true }]);
+  const { body } = await maya.ask('message', { params: { id } }), now = file.message(id)!;
+  expect([body.text.startsWith('Friday works.'), now.whole, now.place, now.unread, now.starred]).toEqual([true, true, 'archive', false, true]);
+});
+
 test('a mail that an older reader read is read again', async () => {
   const id = await arrive(mailFile('head-plain')), file = one.store.mail(box.id);
   file.setPart(id, 'view', { ...file.part<View>(id, 'view'), form: FORM - 1, html: 'old' });

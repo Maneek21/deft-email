@@ -10,7 +10,9 @@ import { CannotStart, readConfig, type Config } from '../config.ts';
 import { masterKey, vault, type Vault } from './cipher.ts';
 import { COPY } from './copy.ts';
 import { openFile, Unreadable, type Db } from './file.ts';
-import { bringFiles, damagedFiles, filesFolder, namedFiles } from './files.ts';
+import { migrations as deft } from '../deft/index.ts';
+import { migrations as send } from '../send/index.ts';
+import { bringFiles, damagedFiles, filesFolder, namedFiles, sizesOf } from './files.ts';
 import { mailboxFolder, newServer, openWorkspace, removeFile, workspaceKey, workspacePath } from './index.ts';
 import { lock } from './lock.ts';
 
@@ -19,13 +21,20 @@ export const MAY_HAVE_GONE = 'The server was set back to an earlier copy. This m
 /** Any file of SQLite can be opened, also an empty one. Ours has these tables and the number of a server. */
 const isOurs = (db: Db) => ['meta', 'people', 'mailboxes', 'drafts', 'outgoing'].every((table) => db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?").get(table)) && db.prepare("SELECT 1 FROM meta WHERE key = 'server'").get() !== undefined;
 
+/** The parts of the server with tables of their own. The start refuses a file in which one of them is ahead of this server, and by then the file that was here would be away. */
+const FORMS: Record<string, unknown[]> = { send, deft };
+const isNewer = (db: Db) => (db.prepare("SELECT key, value FROM meta WHERE key LIKE 'form of %'").all() as { key: string; value: string }[]).some(({ key, value }) => Number(value) > (FORMS[key.slice('form of '.length)]?.length ?? 0));
+
 /** What a restore changes in the copy, all of it or nothing. */
 export function settleAfterRestore(db: Db, now: number): { waiting: number; drafts: number } {
   return db.transaction(() => {
     // `on-hold` too: a mail that waited for a word of the person in the backup may have got that word afterwards.
     const waiting = db.prepare(`UPDATE outgoing SET state = 'on-hold', hold = 'restored', next_at = NULL, text = ?, fix = ?
       WHERE closed_at IS NULL AND state IN ('held', 'scheduled', 'queued', 'sending', 'on-hold')`).run('The server was set back to an earlier copy while this was waiting. It may have gone out already.', 'Look in Sent and ask the other person. Then say that it went, or take it back as a draft.').changes;
-    db.prepare(`UPDATE outgoing SET fix = ? WHERE closed_at IS NULL AND state = 'partly'`).run('The server was set back to an earlier copy. Look first whether you sent it to the others again since.');
+    db.exec('UPDATE outgoing SET restored = 1');
+    db.prepare(`UPDATE outgoing SET fix = ? WHERE closed_at IS NULL AND state = 'partly'`).run('The server was set back to an earlier copy. Look first whether you sent it to the others again since. Then leave it, or take it back as a draft.');
+    // What was done with a sleeping mail since then is seen at the provider.
+    db.exec('UPDATE snoozes SET restored = 1');
     const drafts = db.prepare('UPDATE drafts SET may_have_gone = ? WHERE sent_at IS NULL').run(MAY_HAVE_GONE).changes;
     // What the provider was still to be told is old by now. The mailbox is read again as it is.
     db.exec('DELETE FROM wishes');
@@ -47,9 +56,9 @@ export function settleAfterRestore(db: Db, now: number): { waiting: number; draf
 /** Brings the files of the copy: from beside it, or from the folder of the server as it was. What can not be found is said on the drafts that had it. */
 function bringBack(db: Db, keys: Vault, to: string, from: string[]): string[] {
   rmSync(to, { recursive: true, force: true });
-  const files = namedFiles(db), damaged = (some: string[]) => { const bad = damagedFiles(db, keys, some, to); for (const file of bad) rmSync(join(to, file)); return bad; };
+  const files = namedFiles(db), sizes = sizesOf(db), damaged = (some: string[]) => { const bad = damagedFiles(db, keys, some, to); for (const file of bad) rmSync(join(to, file)); return bad; };
   // One that is damaged in the first place may be whole in the other.
-  const missing = from.reduce((left, place) => { const none = bringFiles(left, to, place); return [...none, ...damaged(left.filter((file) => !none.includes(file)))]; }, files);
+  const missing = from.reduce((left, place) => { const none = bringFiles(left, sizes, to, place); return [...none, ...damaged(left.filter((file) => !none.includes(file)))]; }, files);
   db.transaction(() => {
     for (const file of missing) {
       const names = db.prepare('SELECT f.draft, f.name FROM draft_files f JOIN drafts d ON d.id = f.draft WHERE f.file = ? AND d.sent_at IS NULL').all(file) as { draft: string; name: string }[];
@@ -72,7 +81,7 @@ export function restore(config: Pick<Config, 'data' | 'key' | 'keyFile'>, file: 
     removeFile(next);
     try {
       const look = openFile(from, workspaceKey(keys), { readonly: true });
-      try { if (look.pragma('quick_check', { simple: true }) !== 'ok') throw new Unreadable(from); if (!isOurs(look)) throw new CannotStart(`${from} is not a backup of this server. Nothing was changed.`); } finally { look.close(); }
+      try { if (look.pragma('quick_check', { simple: true }) !== 'ok') throw new Unreadable(from); if (!isOurs(look)) throw new CannotStart(`${from} is not a backup of this server. Nothing was changed.`); if (isNewer(look)) throw new CannotStart(`${from} was written by a newer version of this server. Start that version, or take a backup from before. Nothing was changed.`); } finally { look.close(); }
     } catch (error) {
       if (error instanceof Unreadable) throw new CannotStart(`The master key does not open ${from}, or the file is damaged. Try another backup. Nothing was changed.`);
       throw error;

@@ -58,20 +58,20 @@ describe('threads', () => {
       expect(store.mail(box).messages(page.rows[0]!.id).map((one) => one.ref)).toEqual(['a', 'b', 'c', 'd']);
     }
   });
-  test('a mail that joins two threads makes them one, and what was noted on either stays', () => {
+  test('a mail that was missing between two threads makes them one, and what was noted on either stays', () => {
     const file = store.mail(mailbox);
-    file.put([newMail({ messageId: 'left@x.example', ref: 'left' }), newMail({ messageId: 'right@x.example', ref: 'right' })]);
+    file.put([newMail({ messageId: 'left@x.example', ref: 'left' }), newMail({ messageId: 'right@x.example', answers: ['both@x.example'], ref: 'right' })]);
     const right = file.byRef('right')!.thread, left = file.byRef('left')!.thread;
     note(right, 'about the right one');
-    const changed = file.put([newMail({ messageId: 'both@x.example', answers: ['left@x.example', 'right@x.example'], ref: 'both' })]);
+    const changed = file.put([newMail({ messageId: 'both@x.example', answers: ['left@x.example'], ref: 'both' })]);
     expect(changed).toEqual({ threads: [right], gone: [left], arrived: [right] });
     expect(file.row(right)).toMatchObject({ count: 3, notes: { '': 1 } });
     expect(list('inbox').total).toBe(1);
     // The other way round as well: the note moves with the thread that ends.
-    file.put([newMail({ messageId: 'other@x.example', ref: 'other' })]);
+    file.put([newMail({ messageId: 'other@x.example', answers: ['all@x.example'], ref: 'other' })]);
     const other = file.byRef('other')!.thread;
     note(other, 'about the other one');
-    file.put([newMail({ messageId: 'all@x.example', answers: ['other@x.example', 'both@x.example'], ref: 'all' })]);
+    file.put([newMail({ messageId: 'all@x.example', answers: ['left@x.example', 'both@x.example'], ref: 'all' })]);
     expect(list('inbox').rows).toMatchObject([{ count: 5, notes: { '': 2 } }]);
   });
   test('the thread id of the provider decides when there is one', () => {
@@ -168,9 +168,9 @@ describe('a mail that is read once more', () => {
   });
   test('a row says who a mail went to while only we wrote, and who answered after that', () => {
     const file = store.mail(mailbox), me = { name: 'Maya Lindqvist', email: 'maya@studio.example' }, ines = { name: 'Ines Duarte', email: 'ines@northwind.example' }, people = () => file.row(file.byRef('s')!.thread)!.people.map((one) => one.email);
-    file.put([newMail({ ref: 's', place: 'sent', from: me, to: [ines, me], messageId: 's@x.example', at: 1000 })]);
+    file.put([newMail({ ref: 's', subject: 'Plan', place: 'sent', from: me, to: [ines, me], messageId: 's@x.example', at: 1000 })]);
     expect(people()).toEqual([me.email, ines.email]);
-    file.put([newMail({ ref: 'a', from: { name: 'Bea', email: 'bea@northwind.example' }, to: [me], messageId: 'a@x.example', answers: ['s@x.example'], at: 2000 })]);
+    file.put([newMail({ ref: 'a', subject: 'Re: Plan', from: { name: 'Bea', email: 'bea@northwind.example' }, to: [me], messageId: 'a@x.example', answers: ['s@x.example'], at: 2000 })]);
     expect(people()).toEqual([me.email, 'bea@northwind.example']);
   });
 });
@@ -330,18 +330,19 @@ describe('two copies of one mail', () => {
     again([copy('out', 'sent'), copy('in')]);
     expect([name('in'), name('out')]).toEqual(names);
     db.exec('DELETE FROM pins; DELETE FROM wishes');
+    file().db.exec('UPDATE messages SET pinned = 0');
     file().refresh([thread]);
     expect(pins()).toHaveLength(2);
   });
 });
 
 describe('what is written to two files', () => {
-  /** Two threads, each with a note, and the mail that shows that they are one. */
+  /** Two threads, each with a note, and the mail that is missing between them. */
   const begin = () => {
     const file = store.mail(mailbox);
-    file.put([newMail({ messageId: 'left@x.example', ref: 'left' }), newMail({ messageId: 'right@x.example', ref: 'right' })]);
+    file.put([newMail({ messageId: 'left@x.example', ref: 'left' }), newMail({ messageId: 'right@x.example', answers: ['both@x.example'], ref: 'right' })]);
     for (const ref of ['left', 'right']) note(file.byRef(ref)!.thread, `about ${ref}`);
-    return { file, both: newMail({ messageId: 'both@x.example', answers: ['left@x.example', 'right@x.example'], ref: 'both' }) };
+    return { file, both: newMail({ messageId: 'both@x.example', answers: ['left@x.example'], ref: 'both' }) };
   };
   const ours = () => ({ notes: store.db.prepare('SELECT id, thread FROM notes ORDER BY id').all(), pins: store.db.prepare('SELECT * FROM pins ORDER BY message').all() });
 
@@ -369,7 +370,7 @@ describe('what is written to two files', () => {
     const file = store.mail(mailbox);
     file.put([newMail({ messageId: 'old@x.example', ref: 'old', unread: false })]);
     note(file.byRef('old')!.thread, 'about the old one');
-    const changed = file.put([newMail({ messageId: 'new@x.example', ref: 'new' }), newMail({ messageId: 'both@x.example', answers: ['old@x.example', 'new@x.example'], ref: 'both', unread: false })]);
+    const changed = file.put([newMail({ messageId: 'new@x.example', answers: ['both@x.example'], ref: 'new' }), newMail({ messageId: 'both@x.example', answers: ['old@x.example'], ref: 'both', unread: false })]);
     expect(changed).toMatchObject({ threads: [file.byRef('old')!.thread], arrived: [file.byRef('old')!.thread] });
   });
 });

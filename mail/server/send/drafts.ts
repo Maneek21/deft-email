@@ -6,19 +6,20 @@ import { randomUUID } from 'node:crypto';
 import type { Attachment, Draft, DraftBody } from '../../shared/types.ts';
 import type { Who } from '../auth/access.ts';
 import { CannotBuild, checkFile, filePart, LIMITS, originalFilesApart, rawOf, SHOWN, type View } from '../content/index.ts';
-import { notFound, readBytes, Refusal, type Answer, type Deps } from '../http.ts';
+import { notFound, readBytes, Refusal, stillMay, type Answer, type Deps } from '../http.ts';
 import { newId } from '../store/cipher.ts';
 import { keepFile, markOf } from '../store/files.ts';
 import { mailboxOf } from '../store/names.ts';
 import { tellPages } from '../sync/changes.ts';
 import { wakeCopies } from './copies.ts';
+import { tellOutgoing } from './outgoing.ts';
 import { startOf } from './people.ts';
 
 /** Without the mailbox, the thread and the message it answers: those have columns of their own. */
-export type Body = Omit<DraftBody, 'mailbox' | 'thread' | 'answers'>;
+export type Body = Omit<DraftBody, 'mailbox' | 'thread' | 'answers'> & Partial<Pick<Draft, 'lacks'>>;
 export type DraftRow = {
   id: string; person: string; mailbox: string; key: string; thread: string | null; answers: string | null; body: string; revision: number; saved_at: number; started_at: number;
-  agent: string | null; written_by: string | null; edited: number; may_have_gone: string | null; asked_to_send: string | null; sent_at: number | null; version_of: string | null;
+  agent: string | null; written_by: string | null; edited: number; may_have_gone: string | null; asked_to_send: string | null; sent_at: number | null; version_of: string | null; back: number | null;
 };
 type Needs = Pick<Deps, 'store' | 'events'>;
 type FileRow = { id: string; name: string; type: string; size: number; file: string; mark: string; revision: number };
@@ -28,7 +29,7 @@ export const bodyOf = (row: Pick<DraftRow, 'body'>): Body => ({ mode: 'new', fro
 export const filesOf = ({ store }: Pick<Deps, 'store'>, draft: string) => store.db.prepare('SELECT * FROM draft_files WHERE draft = ?').all(draft) as FileRow[];
 export function draftOf(row: DraftRow): Draft {
   return {
-    ...bodyOf(row), id: row.id, mailbox: row.mailbox, thread: row.thread, answers: row.answers, revision: row.revision, savedAt: row.saved_at, startedAt: row.started_at,
+    lacks: [], ...bodyOf(row), id: row.id, mailbox: row.mailbox, thread: row.thread, answers: row.answers, revision: row.revision, savedAt: row.saved_at, startedAt: row.started_at,
     writtenBy: row.written_by, edited: row.edited === 1, mayHaveGone: row.may_have_gone, askedToSend: row.asked_to_send === null ? null : JSON.parse(row.asked_to_send), versionOf: row.version_of,
   };
 }
@@ -37,8 +38,11 @@ export function draftOf(row: DraftRow): Draft {
 export function tellDraft(deps: Needs, id: string, ...threads: (string | null)[]): void {
   const row = draftRow(deps, id);
   if (!row) return;
-  const file = deps.store.mail(row.mailbox), named = [...new Set([row.thread, ...threads])].filter((one) => one !== null && file.hasThread(one)) as string[];
-  if (named.length) tellPages(deps, row.mailbox, file.refresh(named));
+  // A draft that moved to another mailbox leaves its line in the old one.
+  for (const [mailbox, some] of Map.groupBy(new Set([row.thread, ...threads].filter((one) => one !== null)), mailboxOf)) {
+    const file = deps.store.mailbox(mailbox) && deps.store.mail(mailbox), named = file ? some.filter((one) => file.hasThread(one)) : [];
+    if (file && named.length) tellPages(deps, mailbox, file.refresh(named));
+  }
   deps.events.say(row.sent_at === null ? { is: 'draft', draft: draftOf(row) } : { is: 'draft-gone', id }, { mailbox: row.mailbox, person: row.person });
   wakeCopies(deps.store);
 }
@@ -65,6 +69,7 @@ export async function newDraft(deps: Deps, who: Who, { key, mailbox, thread = nu
   const begun = answers ? await fromAnswered(deps, answers, given, own) : { from: own[0]!.email, thread: null };
   const again = known();
   if (again) return again;
+  stillMay(deps, who, 'reply', { mailbox });
   const at = store.now(), id = newId('d'), { thread: found, ...start } = begun;
   const body: Body = { to: [], cc: [], bcc: [], subject: '', html: '', files: [], signature: true, quote: true, ...start, ...given };
   db.transaction(() => {
@@ -96,6 +101,13 @@ function write({ store }: Pick<Deps, 'store'>, who: { person: { id: string } } &
   db.prepare('UPDATE drafts SET body = ? WHERE id = ?').run(JSON.stringify({ ...body, files }), id);
 }
 
+/**
+ * A draft comes back, because its mail did not go. It has a new number: a press of Send for the one before, which is still on its way from another tab, is told that the draft changed and sends nothing. Its copy in Drafts holds the same words.
+ */
+export function bringBack({ store: { db } }: Pick<Deps, 'store'>, id: string): void {
+  if (db.prepare('UPDATE drafts SET sent_at = NULL, revision = revision + 1, back = revision + 1 WHERE id = ? AND sent_at IS NOT NULL').run(id).changes) db.prepare('UPDATE draft_copies SET revision = revision + 1 WHERE draft = @id AND revision = (SELECT revision - 1 FROM drafts WHERE id = @id)').run({ id });
+}
+
 // ── Save ────────────────────────────────────────────────────────
 type Change = Partial<DraftBody> & { revision: number };
 /** Copies a draft as it is now into one of its own. */
@@ -109,21 +121,20 @@ export function copyDraft({ store }: Pick<Deps, 'store'>, id: string, more: { id
 
 /**
  * Saves over the revision that is named. When somebody else had saved meanwhile, both are kept: this one, and theirs beside it as a draft of its own.
- * `theirs`: it comes from another mail program, and then it is the one that moves aside.
  */
-export function saveDraft(deps: Deps, who: Who, id: string, { revision, mailbox, thread, answers, ...change }: Change, theirs = false): { draft: Draft; also: Draft | null } {
+export function saveDraft(deps: Deps, who: Who, id: string, { revision: named, mailbox, thread, answers, ...change }: Change): { draft: Draft; also: Draft | null } {
   const { store } = deps, { db } = store, before = draftRow(deps, id);
   const also = db.transaction((): string | null | 'same' => {
     const row = draftRow(deps, id);
     if (!row || row.sent_at !== null) throw notFound();
-    // A file that was added since is no other version of the words, and this save could not know of it. It stays.
+    // Whoever has not heard yet that it came back has the same words. A file that was added since is no other version of them either, and this save could not know of it. It stays.
+    const revision = row.back === named + 1 ? row.back : named;
     const old = bodyOf(row), added = new Set(filesOf(deps, id).filter((one) => one.revision > revision).map((one) => one.id)), two = row.revision - revision !== added.size;
     const files = change.files ? [...change.files, ...(two ? [] : old.files.filter((one) => added.has(one.id) && !change.files!.some((other) => other.id === one.id)))] : old.files;
     const next: Body = { ...old, ...change, files }, place = [mailbox ?? row.mailbox, thread === undefined ? row.thread : thread, answers === undefined ? row.answers : answers] as const;
     // The same words once more, because the answer to the first save was lost.
     if (two && JSON.stringify([next, ...place]) === JSON.stringify([old, row.mailbox, row.thread, row.answers])) return 'same';
     const other = two ? copyDraft(deps, id, { version: true }) : null;
-    if (other && theirs) { write(deps, who, other, next); return other; }
     write(deps, who, id, next);
     db.prepare('UPDATE drafts SET mailbox = ?, thread = ?, answers = ?, revision = revision + 1, saved_at = ?, edited = ? WHERE id = ?').run(...place, store.now(), touched(row, who), id);
     return other;
@@ -138,7 +149,10 @@ const touched = (row: DraftRow, who: Who): number => Number(row.edited === 1 || 
 
 export function dropDraft(deps: Deps, id: string): void {
   const { store, events } = deps, row = draftRow(deps, id);
-  if (!row || store.db.prepare('DELETE FROM drafts WHERE id = ? AND sent_at IS NULL').run(id).changes === 0) return;
+  // The mail that was refused is over with it: nobody wants to send it any more.
+  const refused = store.db.transaction(() => (store.db.prepare('DELETE FROM drafts WHERE id = ? AND sent_at IS NULL').run(id).changes ? store.db.prepare("UPDATE outgoing SET closed_at = ? WHERE draft = ? AND state = 'refused' AND closed_at IS NULL RETURNING id").pluck().all(store.now(), id) as string[] : null)).immediate();
+  if (!row || !refused) return;
+  for (const one of refused) tellOutgoing(deps, one);
   const file = store.mail(row.mailbox);
   if (row.thread && file.hasThread(row.thread)) tellPages(deps, row.mailbox, file.refresh([row.thread]));
   events.say({ is: 'draft-gone', id }, { mailbox: row.mailbox, person: row.person });
@@ -178,15 +192,39 @@ export async function putFile(deps: Deps, who: Who, id: string, given: { name: s
   if ('id' in first) return first;
   const made = await keepFile(deps, given.bytes, (file) => {
     // Writing it took a moment. Another file may have come meanwhile, or the draft has gone.
+    stillMay(deps, who, 'reply', { draft: id });
     const one = check();
     if ('id' in one) return one;
     const draft = row(), body = bodyOf(draft), added: Attachment = { id: newId('f'), name: one.name, type: one.type, size: one.size, inline: given.inline ?? false };
     db.prepare('INSERT INTO draft_files VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, added.id, added.name, added.type, added.size, file, mark, draft.revision + 1);
-    db.prepare('UPDATE drafts SET body = ?, revision = revision + 1, saved_at = ?, edited = ? WHERE id = ?').run(JSON.stringify({ ...body, files: [...body.files, added] }), now(), touched(draft, who), id);
+    db.prepare('UPDATE drafts SET body = ?, revision = revision + 1, saved_at = ?, edited = ? WHERE id = ?').run(JSON.stringify({ ...body, files: [...body.files, added], ...(body.lacks ? { lacks: body.lacks.filter((name) => name !== added.name) } : {}) }), now(), touched(draft, who), id);
     return added;
   });
   tellDraft(deps, id);
   return made;
+}
+
+/** A file whose bytes lie on the disk already and that no row names yet. */
+export type Brought = Attachment & { file: string; mark: string };
+/**
+ * Takes in what somebody wrote in another mail program, words and files in one step. `base`: the revision they began from. When ours has gone on since, or when nobody knows what they began from (null), theirs stands beside ours
+ * as a draft of its own, and nothing is written over. `also` runs in the same step. Null: there is no such draft any more, or it may have gone out meanwhile.
+ */
+export function takeTheirs(deps: Deps, who: Who, id: string, base: number | null, { files, ...words }: Omit<Partial<Body>, 'files'> & { files: (Attachment | Brought)[] }, also: (it: { row: DraftRow; beside: boolean }) => void): string | null {
+  const { store } = deps, { db } = store, taken = db.transaction(() => {
+    const row = draftRow(deps, id);
+    if (!row || row.sent_at !== null || row.may_have_gone !== null) return null;
+    // A file that was added here since is no other version of the words.
+    const old = bodyOf(row), added = base === null ? [] : filesOf(deps, id).filter((one) => one.revision > base).map((one) => one.id), beside = base === null || row.revision - base !== added.length, to = beside ? copyDraft(deps, id, { version: true }) : id;
+    const put = db.prepare('INSERT INTO draft_files (draft, id, name, type, size, file, mark, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+    for (const one of files) if ('mark' in one) put.run(to, one.id, one.name, one.type, one.size, one.file, one.mark, 0);
+    write(deps, who, to, { ...old, ...words, files: [...files.map(({ id, name, type, size, inline }) => ({ id, name, type, size, inline })), ...(beside ? [] : old.files.filter((one) => added.includes(one.id) && !files.some((other) => other.id === one.id)))] });
+    db.prepare('UPDATE drafts SET revision = revision + ?, saved_at = ?, edited = ? WHERE id = ?').run(Number(!beside), store.now(), touched(row, who), to);
+    also({ row: draftRow(deps, id)!, beside });
+    return to;
+  }).immediate();
+  if (taken) tellDraft(deps, taken);
+  return taken;
 }
 
 /** Signed addresses for one file of a draft. A file that comes from the answered mail is opened there. */

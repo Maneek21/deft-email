@@ -6,6 +6,7 @@ import { onTheirWay } from '../send/index.ts';
 import { labelList, listName, listPage, rowFor, teamOf } from '../store/lists.ts';
 import type { MailFile, StoredMessage } from '../store/mailbox.ts';
 import { mailboxOf, plainName } from '../store/names.ts';
+import { turns } from '../store/turns.ts';
 import type { Person } from '../auth/access.ts';
 import { sql } from '../sync/file.ts';
 import { mended } from '../sync/index.ts';
@@ -65,19 +66,35 @@ function once(file: MailFile, thread: string, all: StoredMessage[]): StoredMessa
   });
 }
 
+/** So many mails of one thread are fetched at the same time. What is here already needs no wait, so now and then the others have a turn. */
+const AT_ONCE = 8;
+async function some<T, R>(all: T[], work: (one: T) => Promise<R>): Promise<R[]> {
+  const done: R[] = [], left = all.entries(), turn = turns();
+  await Promise.all(Array.from({ length: Math.min(AT_ONCE, all.length) }, async () => { for (const [i, one] of left) {
+    if (turn.over()) await turn.others();
+    done[i] = await work(one);
+  } }));
+  return done;
+}
+/** So often a thread is read once more because mail came or went while it was read. */
+const TRIES = 3;
+
 /**
  * A thread with its messages, the oldest first, and with our own that is still on its way. A mail of which only the head is here is fetched now.
  * When one can not be had right now, because Deft or the mail server is away, the others are shown and it says why in `missing`. The number of such a thread is one lower than that of its row:
  * so the page knows that there is more to fetch, and asks again. `complete`: then it throws instead. A mail whose text the provider does not hand over at all is as whole as it will ever be.
+ * Mail can come and go while it is read. Then it is read once more, and when it never stands still its number is one lower too.
  */
-export async function wholeThread(deps: Deps, person: Person, id: string, complete = false): Promise<Thread | null> {
-  const { store } = deps, mailbox = mailboxOf(id), file = store.mail(mailbox), shown = once(file, id, file.messages(id));
+export async function wholeThread(deps: Deps, person: Person, id: string, complete = false, tries = 1): Promise<Thread | null> {
+  const { store } = deps, mailbox = mailboxOf(id), file = store.mail(mailbox), all = file.messages(id), shown = once(file, id, all);
   let missing = 0;
-  const messages: Message[] = await Promise.all(shown.map(async (one) => {
+  const messages: Message[] = await some(shown, async (one) => {
     try { return { ...await wholeMessage(deps, one.id, person.id), unread: one.unread }; }
     catch (error) { const why = complete ? null : whyMissing(error); if (why === null) throw error; missing++; return { ...messageFor(deps, one, { person: person.id }), missing: why }; }
-  }));
+  });
+  const still = file.messages(id).map((one) => one.ref).join() === all.map((one) => one.ref).join();
+  if (!still && tries < TRIES) return wholeThread(deps, person, id, complete, tries + 1);
   // Read after the messages: fetching one whole changes the row. What changes while our own are read has a higher number, and the page asks again.
   const version = file.row(id)?.version, own = await onTheirWay(deps, id), row = file.row(id);
-  return row && { ...rowFor(row, person.id, teamOf(store, person)), version: Math.min(row.version, version ?? row.version) - Number(missing > 0), messages: [...messages, ...own].sort((a, b) => a.at - b.at) };
+  return row && { ...rowFor(row, person.id, teamOf(store, person)), version: Math.min(row.version, version ?? row.version) - Number(missing > 0 || !still), messages: [...messages, ...own].sort((a, b) => a.at - b.at) };
 }

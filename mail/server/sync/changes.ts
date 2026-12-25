@@ -5,7 +5,7 @@ import type { MailProvider, Ref, RemoteChange, RemoteMessage } from '../provider
 import { total, type Changed, type MailFile, type NewMail, type RemoteState } from '../store/mailbox.ts';
 import { isHeadless, marksOf, messageName, type Marks } from '../store/names.ts';
 import { wake } from '../threads/snooze.ts';
-import { calledOf, isAnswer, kinOf, looseKey, note, ownOf, saidBy, sort } from '../threads/sort.ts';
+import { calledOf, note, ownOf, saidBy, sort } from '../threads/sort.ts';
 import { door, type Which } from './gate.ts';
 import { fileOf, isNoFaultOfMail, keepNames, sql, whole } from './file.ts';
 import { lay, wish } from './wishes.ts';
@@ -24,12 +24,17 @@ export type Here = {
   failed?: Set<Ref>;
   /** How many looks have come to their end, to know whether one has happened since something else. */
   looks: number;
+  /** While everything is compared: places that were empty when the provider listed them. They are cleared at the end, so that a mail that moves meanwhile finds its old self. */
+  gone?: Set<Ref>;
 };
 
 const DAY = 86_400_000;
 /** The server does nothing else while mail is read and stored, so it is done in small pieces: about this long, then others have their turn. How many mails that are is learned on the way. */
-const PIECE_MS = 12, PIECE = 40;
-let each = 1;
+const PIECE_MS = 20, PIECE = 40, FEW = 5;
+let size = 20;
+/** How many mails go together after so many took so long. A part of the time is the same for one mail and for ten: the disk, and what people did that still waits. So a few go together, also when that takes somewhat longer, unless they are slow themselves. */
+export const nextSize = (size: number, ms: number): number => (ms <= PIECE_MS ? Math.min(PIECE, size + 1 + (size >> 2))
+  : ms <= 3 * PIECE_MS ? (size < FEW ? size + 1 : Math.max(FEW, Math.floor((size * PIECE_MS) / ms))) : Math.max(1, size >> 1, Math.floor((size * PIECE_MS) / ms)));
 const breathe = () => new Promise<void>((done) => { setImmediate(done); });
 const NOTHING: Changed = { threads: [], gone: [], arrived: [] };
 const samePlace = (here: Here): void => { if (here.deps.store.mail(here.mailbox) !== here.file) throw new Error('the file of this mailbox was thrown away meanwhile'); };
@@ -56,7 +61,7 @@ export async function put(here: Here, messages: RemoteMessage[], coming: Coming 
   };
   for (let at = 0; at < messages.length;) {
     samePlace(here);
-    const most = Math.max(1, Math.min(PIECE, Math.floor(PIECE_MS / each))), some = messages.slice(at, at + most).flatMap((remote): Come[] => {
+    const most = size, some = messages.slice(at, at + most).flatMap((remote): Come[] => {
       try { const marks = marksOf(remote); return [{ remote, marks, plain: messageName(mailbox, marks) }]; } catch (error) { leaveOut(here, remote.ref, error); return []; }
     });
     at += most;
@@ -70,7 +75,9 @@ export async function put(here: Here, messages: RemoteMessage[], coming: Coming 
     }
     const began = performance.now(), ready = now.map(({ kept, ...one }): Ready => { if (one.was) coming.gone!.delete(one.was); return { ...one, read: kept ? null : reads.get(one.remote)! }; });
     all.push(...storeAll(here, ready, coming.old ?? false));
-    each = each * 0.8 + ((performance.now() - began) / some.length) * 0.2;
+    const took = performance.now() - began;
+    // Fewer than were asked for say something only when they were slow.
+    if (some.length === most || took > 3 * PIECE_MS) size = nextSize(some.length, took);
     await breathe();
   }
   return together(all);
@@ -124,8 +131,7 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
   const { deps, mailbox, file } = here, { db, now } = deps.store, own = ownOf(deps, mailbox), called = calledOf(deps, mailbox), all: Changed[] = [];
   // Only for mail that is new. When a file is filled again, somebody may have taken a mail of theirs out of the bin before.
   const blocked = new Set(db.prepare('SELECT email FROM blocked WHERE mailbox = ?').pluck().all(mailbox) as string[]);
-  const same = sql(file, 'SELECT 1 FROM messages WHERE plain = ? UNION ALL SELECT 1 FROM messages WHERE message_id = ? LIMIT 1'), pin = db.prepare('INSERT OR IGNORE INTO pins (mailbox, message, thread, body) VALUES (?, ?, ?, ?)');
-  const row = sql(file, 'SELECT id, name, thread, mine FROM messages WHERE ref = ?');
+  const same = sql(file, 'SELECT 1 FROM messages WHERE plain = ?'), sameId = sql(file, 'SELECT 1 FROM messages WHERE message_id = ?'), row = sql(file, 'SELECT id, name, thread, mine FROM messages WHERE ref = ?');
 
   const moved = some.flatMap(({ was, remote }) => (was ? [{ ref: was, newRef: remote.ref }] : []));
   leftElsewhere(here, some.flatMap(({ was, remote }) => (was ? [{ ...remote, ref: was }] : [])));
@@ -133,24 +139,29 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
   const states = some.filter((one) => !one.read).map(({ remote: { ref, place, labels, unread, starred } }) => ({ ref, place, labels, unread, starred }));
   if (states.length) all.push(file.change(states));
 
-  const answers = new Set<string>();
-  for (const { remote, marks, plain, read, was } of some) {
-    if (!read) continue;
-    const mail: NewMail = { remote, read }, alone = remote.threadRef === null && marks.answers.length === 0, sender = read.from.email.trim().toLowerCase(), mine = remote.place === 'sent' || own.has(sender);
-    const known = was !== null || same.get(plain, marks.messageId) !== undefined;
-    // A pin is how the store learns which thread a mail belongs to when the mail itself does not say it.
-    if (alone && !known) { const kin = kinOf(file, { read, at: remote.at }, own); if (kin) pin.run(mailbox, plain, kin, marks.body); }
-    // The same mail once more, or one that lay somewhere for long, did not arrive just now.
-    const news = !old && !known, just = news && remote.at > now() - DAY, shut = news && !mine && remote.place === 'inbox' && blocked.has(sender);
-    const changed = file.put([mail], { filling: !news }), at = row.get(remote.ref) as { id: number; name: string; thread: string; mine: number };
-    all.push({ ...changed, arrived: just && !shut ? changed.arrived : [] });
-    note(file, at.id, saidBy({ from: read.from, at: remote.at, mine: at.mine === 1, whole: remote.raw !== null }, read.parts.view as Parameters<typeof saidBy>[1], called));
-    if (alone && isAnswer(read.subject)) sql(file, 'INSERT OR IGNORE INTO core_loose VALUES (?, ?)').run(looseKey(read.subject), at.id);
+  const seen = new Set<string>(), fresh = some.flatMap(({ remote, marks, plain, read, was }) => {
+    if (!read) return [];
+    const sender = read.from.email.trim().toLowerCase(), mine = remote.place === 'sent' || own.has(sender), id = marks.messageId === null ? plain : `<${marks.messageId}>`;
+    const here = was !== null || seen.has(plain) || same.get(plain) !== undefined, known = here || seen.has(id) || sameId.get(marks.messageId) !== undefined;
+    seen.add(plain).add(id);
+    // The same mail once more, or one that lay somewhere for long, did not arrive just now. A blocked sender is known by the mail itself: a Message-ID is easily written once more.
+    const news = !old && !known, just = news && remote.at > now() - DAY, shut = !old && !here && !mine && remote.place === 'inbox' && blocked.has(sender);
+    return [{ remote, read, mine, news, just, shut, ends: news && remote.place !== 'spam' && remote.place !== 'bin' && (mine || !blocked.has(sender)) }];
+  });
+  if (fresh.length) all.push(file.put(fresh.map(({ remote, read, news, just, shut }): NewMail => ({ remote, read, filling: !news, quiet: !just || shut }))));
+  const answers = new Set<string>(), ended = new Set<string>(), over = db.prepare("UPDATE groups SET ended_at = ?, ended_by = ? WHERE thread = ? AND ended_at IS NULL AND (grp = 'needs') = ?");
+  for (const { remote, read, mine, news, shut, ends } of fresh) {
+    const at = row.get(remote.ref) as { id: number; name: string; thread: string; mine: number }, said = saidBy({ from: read.from, at: remote.at, mine: at.mine === 1, whole: remote.raw !== null }, read.parts.view as Parameters<typeof saidBy>[1], called);
+    note(file, at.id, said);
     if (shut) wish(deps, mailbox, [{ message: at.name, change: { place: 'bin' }, action: null }]);
     else if (news && !mine && remote.place === 'inbox') answers.add(at.thread);
+    // What a person chose holds until the other side has moved: "needs you" until we write, the others until a person writes to us. It ends once, and the rules go on from this mail.
+    if (ends && (mine || !said.robot) && over.run(now(), at.name, at.thread, Number(mine)).changes) ended.add(at.thread);
   }
-  // Somebody answered: what sleeps in that thread wakes up.
+  // Somebody answered: what sleeps in that thread wakes up. And a mail that should have woken while the mailbox was filled wakes now that it is here.
+  if (ended.size) all.push(file.refresh([...ended]));
   if (answers.size) all.push(wake(deps, mailbox, [...answers]));
+  if (old) all.push(wake(deps, mailbox));
   all.push(lay(deps, mailbox));
   return told(here, all);
 }
@@ -163,14 +174,14 @@ function told({ deps, mailbox }: Here, all: Changed[]): Changed {
 }
 
 /**
- * A mail that sleeps here was put somewhere else in another program: whoever did that is done with it, so it does not come back.
+ * A mail that sleeps here was put somewhere else in another program: whoever did that is done with it, so it does not come back. One that was put into the inbox there is awake.
  * While the provider has not heard what a person did here, its answer is older than that and says nothing about the sleep.
  */
 function leftElsewhere({ deps, file }: Here, states: ({ ref: Ref } & Pick<RemoteState, 'place'>)[]): string[] {
-  const threads: string[] = [], drop = deps.store.db.prepare('DELETE FROM snoozes WHERE message = @id AND back_at IS NULL AND NOT EXISTS (SELECT 1 FROM wishes WHERE message = @id)');
+  const { db, now } = deps.store, still = 'WHERE message = @id AND back_at IS NULL AND NOT EXISTS (SELECT 1 FROM wishes WHERE message = @id)', drop = db.prepare(`DELETE FROM snoozes ${still}`), awake = db.prepare(`UPDATE snoozes SET back_at = @now ${still}`), threads: string[] = [];
   for (const { ref, place } of states) {
-    const mail = place === 'inbox' ? null : file.byRef(ref);
-    if (mail && mail.place === 'snoozed' && mail.remotePlace !== place && drop.run({ id: mail.id }).changes) threads.push(mail.thread);
+    const mail = file.byRef(ref);
+    if (mail && mail.place === 'snoozed' && mail.remotePlace !== place && (place === 'inbox' ? awake.run({ id: mail.id, now: now() }) : drop.run({ id: mail.id })).changes) threads.push(mail.thread);
   }
   return threads;
 }
@@ -230,9 +241,12 @@ async function take(here: Here, changes: RemoteChange[]): Promise<Changed[]> {
   // A mail can go away and be back at the same place in one answer. What was said about a place before that is over.
   const refOf = (one: RemoteChange) => (one.is === 'new' ? one.message.ref : one.ref), begins = new Map(changes.flatMap((one, at) => (one.is === 'changed' ? [] : [[refOf(one), at] as const])));
   const counts = changes.filter((one, at) => at >= (begins.get(refOf(one)) ?? 0)), news = counts.flatMap((one) => (one.is === 'new' ? [one.message] : [])), states = counts.flatMap((one) => (one.is === 'changed' ? [one] : []));
-  const gone = new Set(counts.flatMap((one) => (one.is === 'gone' ? [one.ref] : [])));
+  const left = counts.flatMap((one) => (one.is === 'gone' ? [one.ref] : [])), gone = here.gone ?? new Set<Ref>();
+  // What is said to be there now came back while everything was compared.
+  for (const one of [...news, ...states]) here.gone?.delete(one.ref);
+  for (const ref of left) gone.add(ref);
   watchLabels(here, [...news, ...states]);
-  return [...(news.length ? [await put(here, news, { gone })] : []), ...(states.length ? [await change(here, states)] : []), ...(gone.size ? [await drop(here, [...gone])] : [])];
+  return [...(news.length ? [await put(here, news, { gone })] : []), ...(states.length ? [await change(here, states)] : []), ...(gone.size && !here.gone ? [await drop(here, [...gone])] : [])];
 }
 
 /** How much mail is fetched by name in one go. The sizes are not known before, so it feels its way. */
@@ -266,9 +280,9 @@ export async function compare(here: Here, filled: boolean, between: () => Promis
     all.push(await change(here, some.filter((one) => known.has(one.ref))));
     await here.may();
   }
-  const gone = new Set([...known].filter((ref) => !there.has(ref)));
+  const gone = here.gone = new Set([...known].filter((ref) => !there.has(ref)));
   // The newest come last in most mailboxes, and people want them first.
-  all.push(await fetchAll(here, missing.reverse(), { old: !filled, gone }, 'rest', between));
+  try { all.push(await fetchAll(here, missing.reverse(), { old: !filled, gone }, 'rest', between)); } finally { delete here.gone; }
   all.push(await drop(here, [...gone]));
   samePlace(here);
   // Now everything is here, also what the filling had not reached yet.

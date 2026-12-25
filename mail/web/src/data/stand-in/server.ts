@@ -358,7 +358,7 @@ export class StandIn {
   }
   private answer(method: string, url: string, body: string | null, session: string | null): unknown {
     const { name, at, query } = this.find(method, url), route = api[name];
-    let input: unknown = method === 'GET' ? query : body === null ? undefined : JSON.parse(body);
+    let input: unknown = method === 'GET' || method === 'DELETE' ? query : body === null ? undefined : JSON.parse(body);
     if ('in' in route) { const checked = route.in.safeParse(input); if (!checked.success) throw new Refuse(400, 'wrong', 'The page asked in a way the contract does not know.', checked.error.message); input = checked.data; }
     const mine = (session && this.sessions.get(session)?.person) || ME;
     const answer = (this.routes[name] as (at: Record<string, string>, input: unknown, mine: string, session: string | null) => unknown)(at, input, mine, session);
@@ -367,8 +367,9 @@ export class StandIn {
   /** The same key twice is the same thing once. */
   private once<T>(key: string, make: () => T): T { if (!this.done.has(key)) this.done.set(key, make()); return this.done.get(key) as T; }
 
+  private readonly cameBack = new Map<string, number>();
   private addDraft(body: Partial<DraftBody> & Pick<DraftBody, 'mode' | 'mailbox'>, savedAt = this.now()): Draft {
-    const draft: Draft = { from: person(ME).email, thread: null, answers: null, to: [], cc: [], bcc: [], subject: '', html: '', files: [], signature: true, quote: true, ...body, id: this.id('draft'), revision: 1, savedAt, startedAt: savedAt, writtenBy: null, edited: false, mayHaveGone: null, askedToSend: null, versionOf: null };
+    const draft: Draft = { from: person(ME).email, thread: null, answers: null, to: [], cc: [], bcc: [], subject: '', html: '', files: [], signature: true, quote: true, ...body, id: this.id('draft'), revision: 1, savedAt, startedAt: savedAt, writtenBy: null, edited: false, mayHaveGone: null, askedToSend: null, versionOf: null, lacks: [] };
     this.drafts.set(draft.id, draft);
     return draft;
   }
@@ -426,7 +427,7 @@ export class StandIn {
       mailboxes: this.boxes.map((one) => this.box(one.id)), labels: this.labels.filter((one) => this.boxes.some((box) => box.id === one.mailbox)).map((one) => this.label(one)), settings: this.settings, server: String(this.number), event: this.n,
     }),
     settings: (_, change) => { this.settings = { ...this.settings, ...change }; return this.settings; },
-    server: () => ({ version: '0.1.0', backup: { to: '/backups/email', lastAt: this.at(0, '10:20'), sameDisk: false, problem: null, ...this.backup }, restoredAt: null }),
+    server: () => ({ version: '0.1.0', backup: { to: '/backups/email', lastAt: this.at(0, '10:20'), sameDisk: false, problem: null, missing: 0, ...this.backup }, restoredAt: null }),
 
     guess: (_, { email }) => {
       const host = email.split('@')[1]?.toLowerCase() ?? '';
@@ -458,7 +459,7 @@ export class StandIn {
       return { mailbox: this.box(id!) };
     },
     changeMailbox: ({ id }, change) => { this.patch(this.boxes.find((one) => one.id === id)!, change); this.tell({ is: 'mailbox', mailbox: this.box(id!) }); return this.box(id!); },
-    removeMailbox: ({ id }) => { this.boxes = this.boxes.filter((one) => one.id !== id); for (const held of this.threads.values()) if (held.mailbox === id) this.threads.delete(held.id); this.tell({ is: 'mailbox-gone', id: id! }); return { ok: true }; },
+    removeMailbox: ({ id }, given) => { const written = [...this.drafts.values()].filter((one) => one.mailbox === id).length; if (written && given?.sure !== 'yes') throw new Refuse(409, 'has-writing', `${written === 1 ? 'A draft' : `${written} drafts`} would go with this mailbox.`, 'Look at them first, or disconnect it all the same.'); this.boxes = this.boxes.filter((one) => one.id !== id); for (const held of this.threads.values()) if (held.mailbox === id) this.threads.delete(held.id); this.tell({ is: 'mailbox-gone', id: id! }); return { ok: true }; },
     addSendAs: ({ id }, { address: one }) => { if (this.boxes.find((x) => x.id === id)!.sendAs.some((x) => x.email === one.email)) throw new Refuse(409, 'have-it', 'This address is here already.'); this.boxes.find((x) => x.id === id)!.sendAs.push({ ...one, from: 'person' }); return this.box(id!); },
     dropSendAs: ({ id, email }) => { const box = this.boxes.find((x) => x.id === id)!; box.sendAs = box.sendAs.filter((one) => one.email !== email); return this.box(id!); },
     makeLabel: ({ id }, { name, color }) => { const label = { id: this.id('label'), mailbox: id!, kind: this.boxes.find((one) => one.id === id)!.folders ? 'folder' as const : 'label' as const, name, color }; this.labels.push(label); this.tellLabels(id!); return this.label(label); },
@@ -536,7 +537,8 @@ export class StandIn {
 
     drafts: () => ({ drafts: [...this.drafts.values()] }),
     newDraft: (_, { key, ...body }) => this.once(`draft ${key}`, () => { const draft = this.addDraft(body as Partial<DraftBody> & Pick<DraftBody, 'mode' | 'mailbox'>); this.noteDraft(draft, draft.id); this.tell({ is: 'draft', draft: { ...draft } }); return draft; }),
-    saveDraft: ({ id }, { revision, ...body }) => {
+    saveDraft: ({ id }, { revision: named, ...body }) => {
+      const revision = this.cameBack.get(id!) === named + 1 ? named + 1 : named;
       const draft = this.drafts.get(id!);
       if (!draft) throw notHere();
       if (body.thread) body.thread = this.joined.get(body.thread) ?? body.thread;
@@ -708,8 +710,8 @@ export class StandIn {
       return null;
     }
     const alone = held?.messages.length === 1, draft = this.addDraft({ mode: alone || !held ? 'new' : 'reply', mailbox: out.mailbox, thread: alone ? null : held?.id ?? null, to: message?.to ?? out.to, cc: message?.cc ?? [], subject: out.subject, html: message?.html ?? '', files: message?.files ?? [] });
-    // It is the same draft again, word for word.
-    if (before) { this.drafts.delete(draft.id); Object.assign(draft, before, { savedAt: this.now(), revision: before.revision }); this.drafts.set(draft.id, draft); }
+    // It is the same draft again, word for word, with a new number.
+    if (before) { this.drafts.delete(draft.id); Object.assign(draft, before, { savedAt: this.now(), revision: before.revision + 1 }); this.cameBack.set(draft.id, draft.revision); this.drafts.set(draft.id, draft); }
     draft.mayHaveGone = mayHaveGone;
     if (held && message) { held.messages = held.messages.filter((one) => one !== message); if (held.messages.length) { held.version++; held.draft = draft.id; this.changed([held]); } else { this.threads.delete(held.id); this.tell({ is: 'threads', rows: [], gone: [held.id], arrived: [] }); } }
     this.tell({ is: 'draft', draft: { ...draft } });

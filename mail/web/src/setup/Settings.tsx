@@ -52,8 +52,14 @@ function Notifications({ value, onChange }: { value: Choices['notify']; onChange
 
 const HEALTH = (box: Mailbox): { text: string; tone?: 'review' } => (box.health.state === 'signed-out' ? { text: 'Signed out', tone: 'review' } : box.health.state === 'trouble' ? { text: box.health.text, tone: 'review' } : box.health.state === 'filling' ? { text: 'Your mail is coming in' } : { text: `Checked ${whenIn(box.health.checkedAt)}` });
 function Box({ box, open: first }: { box: Mailbox; open: boolean }) {
-  const [open, setOpen] = useState(first), [asking, setAsking] = useState(false), { text, tone } = HEALTH(box), id = useId();
-  const remove = async () => { if (await ask(mail.call('removeMailbox', { at: { id: box.id } }))) { mail.disconnected(box.id); toast(`${box.name} is disconnected. Your mail is still with your provider.`); } setAsking(false); };
+  const [open, setOpen] = useState(first), [asking, setAsking] = useState(false), [lost, setLost] = useState<string | null>(null), { text, tone } = HEALTH(box), id = useId();
+  const remove = async () => {
+    // What was written here goes with it, so the server says first how much that is.
+    const gone = await ask(mail.call('removeMailbox', { at: { id: box.id }, in: lost ? { sure: 'yes' } : {} }).catch((error: unknown) => { if (error instanceof Trouble && error.code === 'has-writing') return error.text; throw error; }));
+    if (typeof gone === 'string') return setLost(gone);
+    if (gone) { mail.disconnected(box.id); toast(`${box.name} is disconnected. Your mail is still with your provider.`); }
+    setAsking(false);
+  };
   return <li className="set-box"><h3><button type="button" className="set-box-head" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}><BoxMark id={box.id} name={box.name} /><span className="grow"><strong className="ellipsis">{box.name}</strong><span className="quiet ellipsis">{box.email}{box.shared ? ', shared' : ''}</span></span><span className={`small-text ${tone ? 'tone-review' : 'quiet'}`}>{text}</span>{open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}</button></h3>
     <div id={id} hidden={!open}>{open && <div className="set-box-body">
       {box.may === 'manage' && box.health.state !== 'signed-out' && box.cannotSend && <div className="notice" data-tone="review"><p><strong>Sending does not work.</strong> {box.cannotSend.text}</p><button type="button" className="btn primary small" onClick={() => set({ setup: { reconnect: box.id } })}>Sign in again</button></div>}
@@ -61,7 +67,7 @@ function Box({ box, open: first }: { box: Mailbox; open: boolean }) {
       <Shared box={box} />
       {/* The rest is for whoever manages it. */}
       {box.may === 'manage' && <><Name box={box} /><Signature box={box} /><Addresses box={box} /><Blocked box={box} />
-      {asking ? <div className="notice" data-tone="blocked" role="alert"><p><strong>Disconnect {box.name}?</strong> Its mail, its drafts and its snoozes go from Email. Nothing changes at your provider.</p><span className="set-row"><button type="button" className="btn ghost small" autoFocus onClick={() => setAsking(false)}>Keep it</button><button type="button" className="btn danger small" onClick={() => void remove()}>Disconnect</button></span></div>
+      {asking ? <div className="notice" data-tone="blocked" role="alert"><p><strong>{lost ? 'Disconnect it all the same?' : `Disconnect ${box.name}?`}</strong> {lost ?? 'Its mail, its drafts and its snoozes go from Email. Nothing changes at your provider.'}</p><span className="set-row"><button type="button" className="btn ghost small" autoFocus onClick={() => { setAsking(false); setLost(null); }}>Keep it</button><button type="button" className="btn danger small" onClick={() => void remove()}>Disconnect</button></span></div>
         : <button type="button" className="btn ghost small set-remove" onClick={() => setAsking(true)}>Disconnect this mailbox</button>}</>}</div>}</div></li>;
 }
 function Name({ box }: { box: Mailbox }) {
@@ -110,6 +116,6 @@ function Server() {
   const backup = one?.backup, late = backup?.lastAt != null && Date.now() - backup.lastAt > 86_400_000, bad = backup && (backup.problem ?? (!backup.to ? 'There is no backup. If the disk of the server breaks, drafts, notes and waiting mail are lost.' : backup.lastAt === null ? 'No backup has been made yet.' : late ? 'The last backup is more than a day old.' : backup.sameDisk ? 'The backup lies on the same disk as the data. If that disk breaks, both are lost.' : null));
   return <section aria-labelledby="set-server"><h2 id="set-server">Backup and server</h2><p className="quiet small-text">Only the owner and admins see this.</p>
     {wrong ? <p role="alert">{wrong}</p> : !one ? <p className="quiet" role="status">Asking the server</p> : <>
-      {bad ? <div className="notice" data-tone="blocked" role="alert"><p><strong>{backup!.problem ? 'The backup does not work.' : 'Look at the backup.'}</strong> {bad}{!backup!.to && ' Whoever runs the server can choose a folder for it.'}</p></div> : <p className="set-good" role="status">Everything is backed up.</p>}
+      {bad ? <div className="notice" data-tone="blocked" role="alert"><p><strong>{backup!.problem && !backup!.missing ? 'The backup does not work.' : 'Look at the backup.'}</strong> {bad}{!backup!.to && ' Whoever runs the server can choose a folder for it.'}</p></div> : <p className="set-good" role="status">Everything is backed up.</p>}
       <dl className="who"><dt>Last backup</dt><dd>{backup!.lastAt ? whenIn(backup!.lastAt).replace(/^./, (letter) => letter.toUpperCase()) : 'None'}</dd><dt>Where</dt><dd className="address">{backup!.to ?? 'Nowhere'}</dd>{one.restoredAt && <><dt>Brought back</dt><dd>From a backup, {whenIn(one.restoredAt)}</dd></>}<dt>Version</dt><dd>{one.version}</dd></dl></>}</section>;
 }

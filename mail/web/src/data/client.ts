@@ -43,7 +43,7 @@ export async function request<K extends Name>(wire: Wire, name: K, ask: Ask<K> =
   if (ask.server !== undefined && method !== 'GET') headers['x-email-server'] = ask.server;
   let body: BodyInit | undefined;
   if (ask.file) { headers['x-file-name'] = encodeURIComponent(ask.file.name); headers['content-type'] = 'application/octet-stream'; body = ask.file.bytes; }
-  else if (ask.in !== undefined && method === 'GET') {
+  else if (ask.in !== undefined && (method === 'GET' || method === 'DELETE')) {
     const query = new URLSearchParams();
     for (const [key, value] of Object.entries(ask.in as Record<string, unknown>)) if (value !== undefined) query.set(key, String(value));
     if (query.size) url += `?${query}`;
