@@ -1,0 +1,80 @@
+/** A mailbox at Google over the Gmail API. What Google's language is made of stands in the files beside this one; here is only who does what. */
+import type { Net } from '../imap/net.ts';
+import { Gone } from '../imap/words.ts';
+import type { Change, ChangeResult, FrozenMail, MailProvider, Ref, RemoteMessage, SendResult } from '../provider.ts';
+import { Api, isGone } from './api.ts';
+import { apply } from './apply.ts';
+import { changes } from './changes.ts';
+import { Drafts, findSent, isDraft, type Wanted } from './drafts.ts';
+import { Fill } from './fill.ts';
+import { Heads } from './heads.ts';
+import { drop, labels, make, rename, sendAs } from './labels.ts';
+import { Line } from './line.ts';
+import { BY_REF, everything, isId, several, stateOf, states, whole } from './mails.ts';
+import { meterOf, type Meter } from './meter.ts';
+import { search } from './search.ts';
+import { send } from './send.ts';
+import { Key, type Client, type SignIn } from './sign-in.ts';
+
+export type Settings = { email: string; signIn: SignIn; client: Client; net: Net; /** Writes a newer sign-in down. */ keep(signIn: SignIn): void; /** For tests: another count, and with it another clock. */ meter?: Meter };
+
+export class GmailProvider implements MailProvider {
+  readonly kind = 'gmail' as const;
+  readonly can = { labels: true, searchAll: true };
+  readonly filesSent = true;
+  readonly #line: Line; readonly #key: Key; readonly #api: Api; readonly #fill: Fill; readonly #heads: Heads; readonly #drafts: Drafts;
+
+  constructor({ email, signIn, client, net, keep, meter = meterOf(email) }: Settings) {
+    this.#line = new Line(net, client.at);
+    this.#key = new Key(this.#line, client, signIn, keep, meter.time.now);
+    this.#api = new Api(this.#line, this.#key, meter);
+    this.#fill = new Fill(this.#api);
+    this.#heads = new Heads(this.#api);
+    this.#drafts = new Drafts(this.#api, this.#heads);
+  }
+
+  async check(signal: AbortSignal) {
+    // First alone: when the sign-in is over, one question is enough to know it.
+    const { emailAddress } = await this.#api.ask<{ emailAddress: string }>({ is: 'profile', path: 'profile' }, 'person', signal);
+    const [addresses, all] = await Promise.all([sendAs(this.#api, signal), labels(this.#api, signal)]);
+    return { email: emailAddress, sendAs: addresses, labels: all };
+  }
+
+  page(cursor: string | null, limit: number, signal: AbortSignal) { return this.#fill.page(cursor, limit, signal); }
+  /**
+   * The server asks for this on its clock, once a minute, and that costs two of the six thousand units a minute has. `watch` is left out: Google calls only a public address, over a service of its own that whoever
+   * runs this server would have to set up (https://developers.google.com/workspace/gmail/api/guides/push).
+   */
+  changes(state: string | null, signal: AbortSignal) { return changes(this.#api, state, signal); }
+  async *all(signal: AbortSignal) {
+    const ids = await everything(this.#api, 'fill', signal), standing = await states(this.#api, 'fill', signal);
+    for (let at = 0; at < ids.length; at += 1000) yield ids.slice(at, at + 1000).map((ref) => ({ ref, ...stateOf(standing.get(ref) ?? []) }));
+  }
+
+  async get(refs: Ref[], signal: AbortSignal): Promise<RemoteMessage[]> {
+    const ids = refs.filter(isId);
+    // One alone is what somebody opens: it comes whole, and before everything else.
+    if (refs.length === 1) { const mail = ids[0] && await whole(this.#api, ids[0], 'person', signal); return mail ? [mail] : []; }
+    return (await several(this.#api, [...new Set(ids)], 'fill', signal, undefined, BY_REF)).messages;
+  }
+  async raw(ref: Ref, signal: AbortSignal): Promise<Uint8Array> {
+    if (isDraft(ref)) return this.#drafts.raw(ref, signal);
+    if (!isId(ref)) throw new Gone();
+    try { const mail = await whole(this.#api, ref, 'person', signal); if (mail?.raw) return mail.raw; } catch (error) { if (!isGone(error)) throw error; }
+    throw new Gone();
+  }
+
+  apply(refs: Ref[], change: Change, signal: AbortSignal): Promise<ChangeResult[]> { return apply(this.#api, refs, change, signal); }
+  send(mail: FrozenMail, signal: AbortSignal): Promise<SendResult> { return send(this.#api, (stop) => sendAs(this.#api, stop), mail, signal); }
+  findSent(what: Wanted, since: number, signal: AbortSignal) { return findSent(this.#api, this.#heads, what, since, signal); }
+  saveDraft(before: Ref | null, mime: Uint8Array, signal: AbortSignal): Promise<Ref> { return this.#drafts.save(before, mime, signal); }
+  dropDraft(ref: Ref, signal: AbortSignal): Promise<void> { return this.#drafts.drop(ref, signal); }
+  findDraft(draft: string, signal: AbortSignal): Promise<Ref | null> { return this.#drafts.find(draft, signal); }
+
+  makeLabel(name: string, signal: AbortSignal) { return make(this.#api, name, signal); }
+  renameLabel(ref: string, name: string, signal: AbortSignal) { return rename(this.#api, ref, name, signal); }
+  dropLabel(ref: string, signal: AbortSignal) { return drop(this.#api, ref, signal); }
+  search(query: string, limit: number, signal: AbortSignal): Promise<Ref[]> { return search(this.#api, query, limit, signal); }
+
+  async close(): Promise<void> { this.#fill.drop(); this.#key.close(); this.#line.close(); }
+}

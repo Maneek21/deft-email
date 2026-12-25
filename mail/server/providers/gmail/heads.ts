@@ -1,0 +1,29 @@
+/** The few lines of a head by which our own mail is known. */
+import { isGone, No, type Api } from './api.ts';
+import { getting, type Mail } from './mails.ts';
+
+/** The first two are written into every mail of ours by `server/content/build.ts`. The last is where Google is said to keep our Message-ID when it writes its own; no page of Google says so. */
+export const OPERATION = 'x-deft-mail-operation', DRAFT = 'x-deft-mail-draft', MESSAGE_ID = 'message-id', ORIGINAL = 'x-google-original-message-id';
+export const HEADERS = [OPERATION, DRAFT, MESSAGE_ID, ORIGINAL];
+
+export function headers(raw: Uint8Array): Map<string, string> {
+  const text = Buffer.from(raw.buffer, raw.byteOffset, Math.min(raw.byteLength, 256 * 1024)).toString('latin1'), end = text.search(/\r?\n\r?\n/);
+  return new Map((end < 0 ? text : text.slice(0, end)).replace(/\r?\n[ \t]+/g, ' ').split(/\r?\n/).map((line) => { const at = line.indexOf(':'); return [line.slice(0, at).trim().toLowerCase(), line.slice(at + 1).trim()] as const; }).reverse());
+}
+
+/** A mail at Google never changes, so its head is asked for once. */
+export class Heads {
+  readonly #api: Api; readonly #known = new Map<string, Map<string, string>>();
+  constructor(api: Api) { this.#api = api; }
+  know(id: string, head: Map<string, string>): void { this.#known.set(id, new Map(HEADERS.flatMap((name) => (head.has(name) ? [[name, head.get(name)!]] : [])))); if (this.#known.size > 5000) this.#known.delete(this.#known.keys().next().value!); }
+  async of(ids: string[], signal: AbortSignal): Promise<Map<string, Map<string, string>>> {
+    const found = new Map<string, Map<string, string>>(), missing = ids.filter((id) => { const one = this.#known.get(id); if (one) found.set(id, one); return !one; });
+    const answers = await this.#api.many<Mail>(missing.map((id) => getting(id, 'metadata', { headers: HEADERS })), 'person', signal);
+    answers.forEach((one, i) => {
+      if (one instanceof No) { if (isGone(one)) return; throw one; }
+      this.know(missing[i]!, new Map((one.payload?.headers ?? []).map(({ name, value }) => [name.toLowerCase(), value.trim()] as const)));
+      found.set(missing[i]!, this.#known.get(missing[i]!)!);
+    });
+    return found;
+  }
+}
