@@ -73,8 +73,8 @@ export const api = {
   /** The same choices again, for a mailbox that was signed out. Nothing kept is lost. */
   reconnect: route({ method: 'POST', path: '/api/mailboxes/:id/reconnect', by: 'mailboxes', in: Connect, out: z.union([z.object({ mailbox: Mailbox }), z.object({ goTo: z.string() })]) }),
   changeMailbox: route({ method: 'PATCH', path: '/api/mailboxes/:id', by: 'mailboxes', in: z.object({ name: z.string().max(200), signature: z.string().max(50_000) }).partial(), out: Mailbox }),
-  /** Forgets the mailbox here. Nothing at the provider changes. Refused while something is on its way out. */
-  removeMailbox: route({ method: 'DELETE', path: '/api/mailboxes/:id', by: 'mailboxes', out: Ok }),
+  /** Forgets the mailbox here. Nothing at the provider changes. Refused while something is on its way out. With drafts in it, or mail that nobody is sure about, the first answer is `has-writing` and says how many; `sure` is the yes. */
+  removeMailbox: route({ method: 'DELETE', path: '/api/mailboxes/:id', by: 'mailboxes', in: z.object({ sure: z.enum(['yes']).optional() }), out: Ok }),
   /** Adds an address by hand for a mailbox whose provider has no list of them. Refused when the provider has one. Only who may manage the mailbox. */
   addSendAs: route({ method: 'POST', path: '/api/mailboxes/:id/send-as', by: 'mailboxes', in: z.object({ address: Address }), out: Mailbox }),
   dropSendAs: route({ method: 'DELETE', path: '/api/mailboxes/:id/send-as/:email', by: 'mailboxes', out: Mailbox }),
@@ -94,7 +94,7 @@ export const api = {
   /** From now on mail from this address goes to the bin in this mailbox. */
   block: route({ method: 'POST', path: '/api/mailboxes/:id/blocked', by: 'threads', in: z.object({ email: z.string().max(320), on: z.boolean() }), out: z.object({ blocked: z.array(z.string()) }) }),
 
-  search: route({ method: 'GET', path: '/api/search', by: 'search', agent: 'read', in: z.object({ q: z.string().max(1000), mailbox: Id.optional(), cursor: Cursor.optional() }), out: z.object({ hits: z.array(Hit), cursor: Cursor.nullable(), more: z.enum(['no', 'asking-provider']) }) }),
+  search: route({ method: 'GET', path: '/api/search', by: 'search', agent: 'read', in: z.object({ q: z.string().max(1000), mailbox: Id.optional(), cursor: Cursor.optional() }), out: z.object({ hits: z.array(Hit), cursor: Cursor.nullable(), /** `provider-away`: the mailbox still fills, and its provider could not be asked, so there may be more. */ more: z.enum(['no', 'asking-provider', 'provider-away']) }) }),
   people: route({ method: 'GET', path: '/api/people', by: 'search', in: z.object({ q: z.string().max(200) }), out: z.object({ people: z.array(Address.extend({ team: z.boolean(), count: z.number().int() })) }) }),
 
   drafts: route({ method: 'GET', path: '/api/drafts', by: 'send', out: z.object({ drafts: z.array(Draft) }) }),

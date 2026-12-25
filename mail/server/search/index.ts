@@ -11,7 +11,7 @@ export const routes = (deps: Deps): Routes<'search'> => ({
   async search({ who, in: { q, mailbox, cursor } }) {
     const { store, access } = deps, terms = readQuery(q, store.now()), mailboxes = mailbox ? [mailbox] : access.mailboxes(who), after = cursor ? readPoint(cursor) : null;
     if (!terms.length) return { hits: [], cursor: null, more: 'no' };
-    const question = forProvider(terms), asking = question !== '' && mailboxes.map((one) => askProvider(deps, one, question)).includes('asking');
+    const question = forProvider(terms), asked = question === '' ? [] : mailboxes.map((one) => askProvider(deps, one, question));
     // One more than asked shows whether there is a next page.
     const found = await Promise.all(mailboxes.map(async (one): Promise<Found> => { try { return await find(deps, one, terms, PAGE + 1, after); } catch (error) { return mended(deps, one, error, () => ({ hits: [], until: null })); } }));
     const newer = (a: Point, b: Point) => b.at - a.at || (a.mailbox < b.mailbox ? -1 : a.mailbox > b.mailbox ? 1 : a.id - b.id);
@@ -20,7 +20,7 @@ export const routes = (deps: Deps): Routes<'search'> => ({
     const page = all.slice(0, PAGE), last = all.length > PAGE ? page.at(-1)! : until, team = teamOf(store, who.person);
     return {
       hits: page.flatMap((hit) => { const row = store.mail(hit.mailbox).row(hit.message.thread); return row ? [{ thread: rowFor(row, who.person.id, team), message: hit.message.id, text: hit.text }] : []; }),
-      cursor: last ? Buffer.from(JSON.stringify([last.at, last.mailbox, last.id])).toString('base64url') : null, more: asking ? 'asking-provider' : 'no',
+      cursor: last ? Buffer.from(JSON.stringify([last.at, last.mailbox, last.id])).toString('base64url') : null, more: asked.includes('asking') ? 'asking-provider' : asked.includes('broke') ? 'provider-away' : 'no',
     };
   },
   people({ who, in: { q } }) {

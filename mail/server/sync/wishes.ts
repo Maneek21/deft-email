@@ -6,10 +6,11 @@ import type { Deps } from '../http.ts';
 import { SignedOut, SlowDown, type Change, type ChangeResult, type Ref } from '../providers/provider.ts';
 import type { Changed, MailFile, RemoteState, StoredMessage } from '../store/mailbox.ts';
 import { tellPages, together, type Here } from './changes.ts';
+import { sort } from '../threads/sort.ts';
 import { keepNames, whole } from './file.ts';
 
 export type Wish = { message: string; change: Change; action: string | null };
-type Row = { id: number; message: string; change: string; action: string | null; tries: number };
+export type Row = { id: number; message: string; change: string; action: string | null; tries: number };
 
 /** Writes wishes down. Call it in the transaction that writes down what the person did, and `inside.emit('wishes', mailbox)` after it. */
 export function wish({ store }: Pick<Deps, 'store'>, mailbox: string, wishes: Wish[]): void {
@@ -62,24 +63,30 @@ export type Told = {
 /**
  * Tells the provider, the oldest first. Several mails that get the same change go in one call; what was done to one mail always stays in its order.
  * `complete`: all of the mailbox is here, and the last look was not broken off. Before that, a mail that is not here may still come (a move takes it away first and brings it a moment later),
- * and its wishes wait for it. `asked`: wishes for mail that was not at its place, with the number of looks there had been then. What people do meanwhile is told in the next round, so that somebody who does a lot does not hold up new mail.
+ * and its wishes wait for it. Another mail can have its name for a while then, so the provider is told only about mail that is surely the one that was meant.
+ * `asked`: wishes for mail that was not at its place, with that place and the number of looks there had been then. It is given up only when a whole look has begun after that, with everything here, and the mail has not moved again.
+ * What people do meanwhile is told in the next round, so that somebody who does a lot does not hold up new mail.
  */
-export async function tell(here: Here, complete: boolean, asked: Map<number, number>): Promise<Told> {
+export type Asked = Map<number, { ref: Ref | null; looks: number }>;
+export async function tell(here: Here, complete: boolean, asked: Asked): Promise<Told> {
   const { deps, mailbox, provider, signal, file } = here, { db, now } = deps.store, told: Told = { refused: [], again: false, broke: null }, passed = new Set<number>(), last = (db.prepare('SELECT max(id) FROM wishes').pluck().get() as number | null) ?? 0;
   const due = db.prepare(`SELECT id, message, change, action, tries FROM wishes AS w WHERE mailbox = ? AND id <= ? AND next_at <= ? AND NOT EXISTS (SELECT 1 FROM wishes WHERE mailbox = w.mailbox AND message = w.message AND id < w.id) ORDER BY id LIMIT ${LOOK_AT}`);
   const drop = db.prepare('DELETE FROM wishes WHERE id = ?');
+  /** Looked for long enough: a look that began after it was missed at this place has ended. Otherwise it is noted, and looked for once more. */
+  const enough = (id: number, ref: Ref | null): boolean => { const before = asked.get(id); if (complete && before?.ref === ref && before.looks < here.looks) return true; if (!complete || before?.ref !== ref) asked.set(id, { ref, looks: here.looks }); return false; };
   for (;;) {
     const some: (Row & { mail: StoredMessage })[] = [], gone: number[] = [];
     for (const row of due.all(mailbox, last, now()) as Row[]) {
       if (passed.has(row.id) || (some[0] && some[0].change !== row.change)) continue;
       const mail = file.message(row.message);
-      if (!mail) { if (complete) gone.push(row.id); else passed.add(row.id); continue; }
+      if (!mail) { if (enough(row.id, null)) gone.push(row.id); else { passed.add(row.id); told.again ||= complete; } continue; }
+      if (!complete && !file.surely(row.message)) { passed.add(row.id); continue; }
       some.push({ ...row, mail });
       // What went wrong before goes alone, so that one bad mail does not hold up the others.
       if (some.length === (some[0]!.tries > 1 ? 1 : AT_ONCE)) break;
     }
     // Whoever is not here any more cannot be told about.
-    if (gone.length) db.transaction(() => { for (const id of gone) drop.run(id); })();
+    if (gone.length) db.transaction(() => { for (const id of gone) { drop.run(id); asked.delete(id); } })();
     if (!some.length) { if (gone.length) continue; return told; }
 
     await here.may();
@@ -99,20 +106,20 @@ export async function tell(here: Here, complete: boolean, asked: Map<number, num
     });
     if (!not.length) continue;
     const there = new Map((await provider.get(not.map((one) => one.mail.ref), signal)).map((one) => [one.ref, one]));
-    const no = not.filter((one) => there.has(one.mail.ref) || (complete && (asked.get(one.id) ?? Infinity) < here.looks)), elsewhere = not.filter((one) => !no.includes(one));
+    const no = not.filter((one) => there.has(one.mail.ref) || enough(one.id, one.mail.ref)), elsewhere = not.filter((one) => !no.includes(one));
     // Somebody moved it a moment ago. The next look finds it at its new place, and what the person did here comes last. Only when a whole look has found nothing it is gone.
-    for (const { id } of elsewhere) { passed.add(id); told.again = true; if (!asked.has(id)) asked.set(id, here.looks); }
+    for (const { id } of elsewhere) { passed.add(id); told.again = true; }
     for (const { id } of no) asked.delete(id);
     refuse(here, no.map((one) => ({ ...one, text: byRef.get(one.mail.ref)?.text ?? 'The mail server did not do it.' })), told, there);
   }
 }
 
-/** Puts back what the provider does not do, and says so: to the pages, and in the answer that is kept for this press. */
-function refuse({ deps, mailbox, file }: Here, no: (Row & { mail: StoredMessage; text: string })[], told: Told, there: Map<Ref, RemoteState>): void {
+/** Puts back what the provider does not do, and says so: to the pages, and in the answer that is kept for this press. The groups are worked out anew: what is back asks for something again. */
+export function refuse({ deps, mailbox, file }: Pick<Here, 'deps' | 'mailbox' | 'file'>, no: (Row & { mail: StoredMessage; text: string })[], told: Told, there: Map<Ref, RemoteState>): void {
   const { db } = deps.store;
   if (!no.length) return;
   whole(deps, [mailbox], () => {
-    const drop = db.prepare('DELETE FROM wishes WHERE id = ?'), read = db.prepare('SELECT answer FROM actions WHERE id = ?').pluck(), write = db.prepare('UPDATE actions SET answer = ? WHERE id = ?');
+    const drop = db.prepare('DELETE FROM wishes WHERE id = ?'), read = db.prepare('SELECT answer FROM actions WHERE id = ?').pluck(), write = db.prepare('UPDATE actions SET answer = ? WHERE id = ?'), noted = db.prepare('SELECT thread FROM action_messages WHERE action = ? AND message = ?').pluck();
     const first = file.change(no.flatMap(({ mail, id }) => {
       drop.run(id);
       const now = there.get(mail.ref);
@@ -123,11 +130,12 @@ function refuse({ deps, mailbox, file }: Here, no: (Row & { mail: StoredMessage;
       told.refused.push(...some.filter((one) => there.has(one.mail.ref)).map(({ mail, text }) => ({ subject: mail.subject, text })));
       const kept = action && read.get(action) as string | undefined;
       if (!kept) continue;
-      const answer = JSON.parse(kept) as { threads: { id: string; ok: boolean; text: string | null }[] }, texts = new Map(some.map((one) => [one.mail.thread, one.text]));
+      const answer = JSON.parse(kept) as { threads: { id: string; ok: boolean; text: string | null }[] }, texts = new Map(some.map((one) => [(noted.get(action, one.message) as string | undefined) ?? one.mail.thread, one.text]));
       write.run(JSON.stringify({ ...answer, threads: answer.threads.map((one) => (texts.has(one.id) ? { ...one, ok: false, text: texts.get(one.id)! } : one)) }), action);
     }
     const threads = no.map((one) => one.mail.thread).filter((thread) => file.hasThread(thread));
-    tellPages(deps, mailbox, together([first, lay(deps, mailbox), { threads, gone: [], arrived: [] }]));
+    const now = together([first, lay(deps, mailbox)]);
+    tellPages(deps, mailbox, together([now, sort(deps, mailbox, [...now.threads, ...threads].filter((thread) => file.hasThread(thread))), { threads, gone: [], arrived: [] }]));
   });
 }
 

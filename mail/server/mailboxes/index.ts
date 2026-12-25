@@ -97,9 +97,12 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
       return shown(who, id);
     },
 
-    removeMailbox({ params: { id } }) {
+    removeMailbox({ params: { id }, in: { sure } }) {
       const mailbox = row(id), { db } = store, out = db.prepare("SELECT count(*) FROM outgoing WHERE mailbox = ? AND closed_at IS NULL AND state IN ('held', 'scheduled', 'queued', 'sending')").pluck().get(id) as number;
       if (out) throw new Refusal(409, 'on-its-way', `${out === 1 ? 'A mail is' : `${out} mails are`} still on ${out === 1 ? 'its' : 'their'} way out of this mailbox.`, `Wait until ${out === 1 ? 'it has' : 'they have'} gone, or take ${out === 1 ? 'it' : 'them'} back.`);
+      const count = (query: string) => db.prepare(`SELECT count(*) FROM ${query}`).pluck().get(id) as number, some = (n: number, one: string, many: string) => (n ? [n === 1 ? one : `${n} ${many}`] : []);
+      const lost = [...some(count('drafts WHERE mailbox = ? AND sent_at IS NULL'), 'a draft', 'drafts'), ...some(count("outgoing WHERE mailbox = ? AND closed_at IS NULL AND state IN ('unsure', 'on-hold')"), 'a mail nobody is sure about', 'mails nobody is sure about')];
+      if (lost.length && sure !== 'yes') throw new Refusal(409, 'has-writing', `${lost.join(' and ').replace(/^a/, 'A')} would go with this mailbox.`, 'Look at them first, or disconnect it all the same.');
       const people = new Set([mailbox.person, ...db.prepare('SELECT person FROM access WHERE mailbox = ?').pluck().all(id) as string[]]);
       db.transaction(() => { store.removeMailbox(id); for (const person of people) events.say({ is: 'mailbox-gone', id }, { person }); }).immediate();
       inside.emit('mailbox-gone', id);

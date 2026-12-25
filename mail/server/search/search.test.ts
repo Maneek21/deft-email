@@ -148,4 +148,22 @@ describe('in a mailbox', () => {
     expect(one.store.mail(slow.id).refs().length).toBe(700);
     expect((await search('needle', { mailbox: slow.id })).more).toBe('no');
   });
+
+  test('when the provider could not be asked, that is said, and whoever looks again asks again', async () => {
+    const away = one.connect('u_maya', 'maya@away.example', { style: 'folders' });
+    for (let i = 0; i < 700; i++) away.box.deliver({ subject: `Old ${i}`, text: i === 0 ? 'the thimble' : 'hay', at: NOW - (900 - i) * DAY });
+    away.box.behaviour.slowMs = 40;
+    one.deps.inside.emit('mailbox', away.id);
+    await until(() => one.store.mail(away.id).refs().length >= 50);
+    const provider = one.deps.providers.of(away.id), ask = provider.search!.bind(provider);
+    provider.search = async () => { throw new Error('No answer'); };
+    const more = async () => (await search('thimble', { mailbox: away.id })).more;
+    expect(await more()).toBe('asking-provider');
+    await until(async () => (await more()) === 'provider-away');
+    provider.search = ask;
+    const found = await until(async () => { const answer = await search('thimble', { mailbox: away.id }); return answer.more === 'no' && answer; });
+    expect(found.hits.map((hit) => hit.thread.subject)).toEqual(['Old 0']);
+    away.box.behaviour.slowMs = 0;
+    await until(() => one.store.mailbox(away.id)!.health.state === 'live');
+  });
 });

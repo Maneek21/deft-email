@@ -76,6 +76,10 @@ describe('sending', () => {
     expect(states(await send(letter([ben], 5000), smtp({ size: 1000 }), never))).toBe('nothing-went too-big');
     for (const pipelining of [false, true]) for (const plan of [{ mail: '552 5.3.4 too big' }, { data: '552 5.3.4 too big' }]) expect(states(await send(letter([ben, cleo], 5000), smtp({ pipelining, ...plan }), never))).toBe('nothing-went too-big');
   });
+  it('says whether it is certain that the size was the reason', async () => {
+    const certain = async (server: Parameters<typeof smtp>[0]) => (await send(letter([ben], 5000), smtp(server), never) as { certain?: boolean }).certain;
+    expect([await certain({ size: 1000 }), await certain({ mail: '552 5.3.4 too big' }), await certain({ end: '552 5.3.4 too big' }), await certain({ mail: '552 no' }), await certain({ end: '552 no' })]).toEqual([true, true, true, false, false]);
+  });
   it('says too big also when the server finds out at the end', async () => {
     for (const pipelining of [false, true]) {
       for (const end of ['552 message too large', '552 5.3.4 too big', '554 5.3.4 too big']) expect(states(await send(letter([ben, cleo], 5000), smtp({ pipelining, end }), never)), end).toBe('nothing-went too-big');

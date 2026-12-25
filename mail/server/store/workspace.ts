@@ -247,6 +247,9 @@ CREATE INDEX outgoing_mail ON outgoing (mail) WHERE mail IS NOT NULL;
 -- 1: it was written down before the server was set back to a backup. Nobody knows what was done with it since.
 ALTER TABLE outgoing ADD COLUMN restored INTEGER NOT NULL DEFAULT 0 CHECK (restored IN (0, 1));
 ALTER TABLE snoozes ADD COLUMN restored INTEGER NOT NULL DEFAULT 0 CHECK (restored IN (0, 1));
+-- What a person chose is over since then, by this mail of the other side. The row stays, so that the rules read only what came after the choice.
+ALTER TABLE groups ADD COLUMN ended_at INTEGER;
+ALTER TABLE groups ADD COLUMN ended_by TEXT;
 -- When next_at was written down: when the clock is set back, it is counted from another one.
 ALTER TABLE outgoing ADD COLUMN waits_since INTEGER;
 -- A press that got a mail of another press as its answer. It keeps that answer and never makes a mail of its own.

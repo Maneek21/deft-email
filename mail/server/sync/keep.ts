@@ -13,15 +13,19 @@ import { sort } from '../threads/sort.ts';
 import { compare, fetchAll, look, mustCompare, put, tellNumbers, tellPages, together, type Here } from './changes.ts';
 import { behind, fileOf, isDamaged, isSick, whole } from './file.ts';
 import { door } from './gate.ts';
-import { lay, PAUSE, struck, tell, type Told } from './wishes.ts';
+import { lay, PAUSE, struck, tell, type Asked, type Told } from './wishes.ts';
 
 export { PAUSE };
 
+/** A question to the provider: it is on its way, all that was found is here, or it could not be asked. */
+export type Search = 'asking' | 'known' | 'broke';
 export type Keeper = {
   /** `asked`: a person wants to know, so the pages are told also when nothing is new. */
   wake(asked?: boolean): void;
   /** Asks the provider for mail that is not here yet. `asking` until it has answered, `known` when all it found is here. */
-  find(query: string): 'asking' | 'known';
+  find(query: string): Search;
+  /** Something a person did was given up elsewhere, for example with the folder it was meant for. The page says so with the next look. */
+  say(told: Pick<Told, 'refused'>): void;
   stop(): Promise<void>;
 };
 
@@ -43,8 +47,8 @@ export function keep(deps: Deps, mailbox: string): Keeper {
   let refused: { text: string; since: number } | null = null, thrownAway: number[] = [];
   /** Whether the last look came to its end. While it did not, nobody can say that a mail is gone. */
   let looked = false, lookedAt = 0;
-  const queries = new Map<string, 'asking' | 'known'>(), tooLong = new Set<string>(), strangers = new Set<string>(), askedFor = new Map<number, number>();
-  let looks = 0;
+  const queries = new Map<string, Search>(), tooLong = new Set<string>(), strangers = new Set<string>(), askedFor: Asked = new Map();
+  let looks = 0, /** How often in a row the provider has lost the thread of the changes, and until when nothing is compared again. */ lost = 0, rests = 0;
   const wait = (ms: number, bell = true) => new Promise<void>((done) => {
     if (signal.aborted || (bell && rung)) return done();
     const end = () => { clearTimeout(timer); signal.removeEventListener('abort', end); wake = () => {}; done(); }, timer = setTimeout(end, ms);
@@ -115,7 +119,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     if (told.again) rung = true;
     return told;
   };
-  const say = ({ refused: no }: Told) => {
+  const say = ({ refused: no }: Pick<Told, 'refused'>) => {
     const [first] = no, text = `Your mail provider did not do ${no.length === 1 ? `what you did with “${first!.subject || '(no subject)'}”` : `${no.length} of your changes`}. ${first!.text}`;
     refused = { text, since: store.now() };
   };
@@ -123,24 +127,30 @@ export function keep(deps: Deps, mailbox: string): Keeper {
   const search = async (here: Here) => {
     for (const [query, state] of queries) {
       if (state !== 'asking') continue;
+      let broke = false;
       try {
         await here.may();
         const refs = await here.provider.search?.(query, 100, signal) ?? [];
         await fetchAll(here, refs.filter((ref) => here.file.byRef(ref) === null), { old: true }, 'first');
-      } catch (error) { if (error instanceof SignedOut || error instanceof SlowDown || signal.aborted || isDamaged(error)) throw error; }
-      queries.set(query, 'known');
+      } catch (error) { if (error instanceof SignedOut || error instanceof SlowDown || signal.aborted || isDamaged(error)) throw error; broke = true; }
+      queries.set(query, broke ? 'broke' : 'known');
       health(store.mailbox(mailbox)!.health, true);
     }
   };
-  const lookNow = async (here: Here): Promise<boolean> => { looked = false; const news = await look(here); looked = true; lookedAt = Date.now(); looks = here.looks; if (news) tellNumbers(deps, mailbox, false); return news; };
+  const lookNow = async (here: Here): Promise<boolean> => { looked = false; const times = here.file.state('compare'), news = await look(here); looked = true; if (here.file.state('compare') === times) { lost = 0; rests = 0; } lookedAt = Date.now(); looks = here.looks; if (news) tellNumbers(deps, mailbox, false); return news; };
   /** Between two long steps: what people did, what is new, what somebody looks for. */
   const between = async (here: Here) => {
     await hear(here);
     await search(here);
     if (rung || Date.now() - lookedAt > CLOCK) { rung = false; const news = await lookNow(here); if (filled()) health({ state: 'live', checkedAt: store.now() }, news); }
   };
-  /** After the provider has lost the thread. A folder may have come, gone or changed its name, so the folders are asked for first. When that happens again meanwhile, it is all done once more. */
-  const catchUp = async (here: Here): Promise<boolean> => { let news = false; while (mustCompare(here.file) && !signal.aborted) { await meet(here); news = await compare(here, filled(), () => between(here)) || news; } return news; };
+  /** After the provider has lost the thread. A folder may have come, gone or changed its name, so the folders are asked for first. When that happens again meanwhile, it is all done once more, after a pause that is longer each time: a provider that loses it at every question would be read without an end. */
+  const catchUp = async (here: Here): Promise<boolean> => {
+    if (!mustCompare(here.file) || Date.now() < rests) return false;
+    rests = Date.now() + Math.min(30 * MINUTE, PAUSE.ms * 2 ** Math.min(lost++, 12));
+    await meet(here);
+    return compare(here, filled(), () => between(here));
+  };
   /** The point from which changes count. It is taken before the first page, so that nothing falls between the two. */
   const begin = async ({ file, provider, may }: Here) => { if (file.state('changes') === null) { if (!file.refs().length) file.setState('signs', FORM); await may(); file.setState('changes', (await provider.changes(null, signal)).state); lookedAt = Date.now(); } };
   /** The mailbox from the newest backwards. It goes on where it was. */
@@ -169,11 +179,11 @@ export function keep(deps: Deps, mailbox: string): Keeper {
   };
   /** Mail that came with its head only gets its text, the newest first, so that search finds it and opening it does not wait. */
   const deepen = async (here: Here) => {
-    const { file } = here, next = file.db.prepare(`SELECT ref, size FROM messages WHERE whole = 0 AND size <= ${LARGE} ORDER BY at DESC LIMIT 500`);
+    const { file } = here, next = file.db.prepare(`SELECT ref, size FROM messages WHERE whole = 0 AND size <= ${LARGE} AND ref NOT IN (SELECT value FROM json_each(?)) ORDER BY at DESC LIMIT 50`);
     for (;;) {
       const refs: string[] = [];
       let size = 0;
-      for (const one of next.all() as { ref: string; size: number }[]) { if (tooLong.has(one.ref)) continue; if (refs.length && size + one.size > ROOM) break; refs.push(one.ref); size += one.size; if (refs.length === 50) break; }
+      for (const one of next.all(JSON.stringify([...tooLong])) as { ref: string; size: number }[]) { if (refs.length && size + one.size > ROOM) break; refs.push(one.ref); size += one.size; }
       if (!refs.length || signal.aborted) return;
       await fetchAll(here, refs, { old: true });
       // What did not come whole now is fetched when somebody opens it.
@@ -214,7 +224,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     const may = async () => { signal.throwIfAborted(); if (Date.now() - checked < SECOND) return; await deps.auth.check(row.person, 'work'); checked = Date.now(); signal.throwIfAborted(); };
     await may();
     const file = fileOf(deps, mailbox), provider = deps.providers.of(mailbox), here: Here = { deps, mailbox, provider, signal, file, may, relabel: false, strangers, looks };
-    if (loud) for (const [query, state] of queries) if (state === 'known') queries.delete(query);
+    if (loud) for (const [query, state] of queries) if (state !== 'asking') queries.delete(query);
     if (!met || store.now() - met > MEET || (loud && store.now() - met > MINUTE)) await meet(here);
     const told = await hear(here);
     await search(here);
@@ -236,7 +246,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
   /** Until the next look, or sooner when something is to be told once more. */
   const pauseNow = (): number => {
     const next = store.db.prepare('SELECT min(next_at) FROM wishes WHERE mailbox = ?').pluck().get(mailbox) as number | null;
-    return next === null ? CLOCK : Math.min(CLOCK, Math.max(PAUSE.ms, next - store.now()));
+    return Math.min(CLOCK, next === null ? CLOCK : Math.max(PAUSE.ms, next - store.now()), rests && mustCompare(fileOf(deps, mailbox)) ? Math.max(PAUSE.ms, rests - Date.now()) : CLOCK);
   };
   /** What went wrong, said once in words, and how long to wait. */
   const wrong = async (error: unknown) => {
@@ -299,12 +309,15 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     wake(ask = false) { asked ||= ask; sleepers(); ring(); },
     find(query) {
       const state = queries.get(query);
+      // Said once. Whoever looks again asks again.
+      if (state === 'broke') queries.delete(query);
       if (state) return state;
       if (queries.size > 100) queries.delete(queries.keys().next().value!);
       queries.set(query, 'asking');
       ring();
       return 'asking';
     },
+    say,
     stop: () => { stop.abort(new Error('stopped')); clearTimeout(alarm); return running; },
   };
 }

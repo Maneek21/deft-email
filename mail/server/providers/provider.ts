@@ -48,7 +48,7 @@ export type FrozenMail = {
  */
 export type SendResult =
   | { is: 'answered'; ref: Ref | null; people: { email: string; is: 'accepted' | 'refused' | 'unsure'; text: string | null }[] }
-  | { is: 'nothing-went'; code: string; text: string; fix: string; later: boolean };
+  | { is: 'nothing-went'; code: string; text: string; fix: string; later: boolean; /** With `too-big`: it is certain that the size was the reason (5.3.4, or the limit the server names). A plain 552 can mean other things too. */ certain?: boolean };
 
 /** `place: 'sent'` only brings our own mail back to where it lay, for an undo. */
 export type Change = { place?: Exclude<Place, 'snoozed'>; unread?: boolean; starred?: boolean; addLabels?: string[]; removeLabels?: string[] };

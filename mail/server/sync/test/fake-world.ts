@@ -24,6 +24,10 @@ const world = (box: FakeMailbox): World => {
       const change: Change = what < 45 ? { place: one(['inbox', 'archive', 'bin', 'spam'] as const) } : what < 65 ? { unread: chance(0.5) } : what < 80 ? { starred: chance(0.5) } : what < 92 ? { addLabels: [one(labels)] } : mail.labels.length ? { removeLabels: [mail.labels[0]!] } : { unread: false };
       box.elsewhere(mail.ref, change);
     },
+    async back({ one }) {
+      const { ref, place, labels } = one(box.mails().filter((mail) => mail.messageId!.startsWith('free'))), away = box.elsewhere(ref, { place: place === 'bin' ? 'archive' : 'bin' });
+      box.elsewhere(away, labels.length && box.options.style === 'folders' ? { addLabels: labels } : { place: place as 'inbox' });
+    },
     all: async () => box.mails().map((mail) => ({ id: mail.messageId!, place: mail.place, labels: mail.labels, unread: mail.unread, starred: mail.starred })),
     cut: () => { box.behaviour.cut.push(Math.random() < 0.5 ? 'before' : 'after'); if (Math.random() < 0.1) box.behaviour.slowDown.push(20); },
     lose: async () => box.loseState(), reset: async () => box.resetFolder('inbox'),

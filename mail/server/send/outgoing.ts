@@ -155,9 +155,9 @@ function fits({ store }: Deps, thread: string | null, { pressedAt, seen }: Press
   return file && seen !== undefined && file.messages(thread).some((one) => one.since > seen && !one.mine) ? { hold: 'newer-mail', text: 'New mail came to this thread after you pressed Send.', fix: 'Read it first, then send yours.' } : null;
 }
 
-/** What each server takes is not known before it says no once. From then on a mail of that size is refused before anybody waits for it. */
+/** What each server takes is not known before it says no once. For a day from then on a mail of that size is refused before anybody waits for it. */
 function tooBig({ store }: Pick<Deps, 'store'>, mailbox: string, size: number): void {
-  const bytes = store.db.prepare('SELECT bytes FROM too_big WHERE mailbox = ?').pluck().get(mailbox) as number | undefined, mb = (some: number) => Math.max(1, Math.round(some / 1024 / 1024));
+  const bytes = store.db.prepare('SELECT bytes FROM too_big WHERE mailbox = ? AND at > ?').pluck().get(mailbox, store.now() - DAY) as number | undefined, mb = (some: number) => Math.max(1, Math.round(some / 1024 / 1024));
   if (bytes !== undefined && size >= bytes) throw new Refusal(409, 'mail-too-big', `This mail is ${mb(size)} MB. Your mail server did not take one of ${mb(bytes)} MB.`, 'Take a file out, or put it online and send a link.');
 }
 

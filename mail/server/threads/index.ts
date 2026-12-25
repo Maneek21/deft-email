@@ -65,23 +65,35 @@ function once(file: MailFile, thread: string, all: StoredMessage[]): StoredMessa
   });
 }
 
+/** So many mails of one thread are fetched at the same time. */
+const AT_ONCE = 8;
+async function some<T, R>(all: T[], work: (one: T) => Promise<R>): Promise<R[]> {
+  const done: R[] = [], left = all.entries();
+  await Promise.all(Array.from({ length: Math.min(AT_ONCE, all.length) }, async () => { for (const [i, one] of left) done[i] = await work(one); }));
+  return done;
+}
+/** So often a thread is read once more because mail came or went while it was read. */
+const TRIES = 3;
+
 /**
  * A thread with its messages, the oldest first, and with our own that is still on its way. A mail of which only the head is here is fetched now.
  * When one cannot be had, the others are shown and it says why. The number of such a thread is one lower than that of its row: so the page knows that there is more to fetch, and asks again.
- * `complete`: then it throws instead.
+ * `complete`: then it throws instead. Mail can come and go while it is read. Then it is read once more, and when it never stands still its number is one lower too.
  */
-export async function wholeThread(deps: Deps, person: Person, id: string, complete = false): Promise<Thread | null> {
-  const { store } = deps, mailbox = mailboxOf(id), file = store.mail(mailbox), shown = once(file, id, file.messages(id)), fetched = shown.filter((one) => !one.whole);
+export async function wholeThread(deps: Deps, person: Person, id: string, complete = false, tries = 1): Promise<Thread | null> {
+  const { store } = deps, mailbox = mailboxOf(id), file = store.mail(mailbox), all = file.messages(id), shown = once(file, id, all), fetched = shown.filter((one) => !one.whole);
   let missing = 0;
-  const messages: Message[] = await Promise.all(shown.map(async (one) => {
+  const messages: Message[] = await some(shown, async (one) => {
     try { return { ...await wholeMessage(deps, one.id), unread: one.unread }; }
     catch (error) { if (complete || !(error instanceof Refusal)) throw error; missing++; return without(messageFor(deps, one), error); }
-  }));
+  });
   // Now that their words are here, the group may be another one. The provider may not have heard yet what was done with them.
   if (fetched.length > missing && file.hasThread(id)) whole(deps, [mailbox], () => { lay(deps, mailbox); sort(deps, mailbox, [id]); tellPages(deps, mailbox, { threads: [id], gone: [], arrived: [] }); });
+  const still = file.messages(id).map((one) => one.ref).join() === all.map((one) => one.ref).join();
+  if (!still && tries < TRIES) return wholeThread(deps, person, id, complete, tries + 1);
   // Read after the messages: fetching one whole changes the row. What changes while our own are read has a higher number, and the page asks again.
   const version = file.row(id)?.version, own = await onTheirWay(deps, id), row = file.row(id);
-  return row && { ...rowFor(row, person.id, teamOf(store, person)), version: Math.min(row.version, version ?? row.version) - Number(missing > 0), messages: [...messages, ...own].sort((a, b) => a.at - b.at) };
+  return row && { ...rowFor(row, person.id, teamOf(store, person)), version: Math.min(row.version, version ?? row.version) - Number(missing > 0 || !still), messages: [...messages, ...own].sort((a, b) => a.at - b.at) };
 }
 function without(message: Message, { text, fix }: Refusal): Message {
   const words = `${text} ${fix ?? 'Open it again in a minute.'}`;

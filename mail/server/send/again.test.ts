@@ -262,11 +262,34 @@ describe('asked before anybody waits', () => {
     const draft = await it.draft();
     await it.addFile(draft, 'film.bin', new Uint8Array(3_000_000).fill(7));
     const [heavy] = await it.drafts(), provider = it.one.deps.providers.of(it.mailbox), real = provider.send.bind(provider), { id } = (await it.send(heavy)).body;
-    provider.send = async (mail, signal) => (mail.wire.length > 2_000_000 ? { is: 'nothing-went', code: 'too-big', text: 'This mail is too big for your mail server.', fix: 'Take out a file, or send it as a link.', later: false } : real(mail, signal));
+    provider.send = async (mail, signal) => (mail.wire.length > 2_000_000 ? { is: 'nothing-went', code: 'too-big', text: 'This mail is too big for your mail server.', fix: 'Take out a file, or send it as a link.', later: false, certain: true } : real(mail, signal));
     it.go();
     expect((await it.state(id, 'refused')).text).toContain('too big');
     expect((await it.send((await it.drafts())[0])).body.error).toMatchObject({ code: 'mail-too-big', text: 'This mail is 4 MB. Your mail server did not take one of 4 MB.' });
     expect((await it.send(await it.draft())).status).toBe(200);
+  });
+  test('a plain 552 to a small mail teaches nothing, and what was learned is forgotten after a day, with a new sign-in and when a larger one goes', async () => {
+    it = await start();
+    const provider = it.one.deps.providers.of(it.mailbox), real = provider.send.bind(provider), { db } = it.one.store, learned = () => db.prepare('SELECT count(*) FROM too_big').pluck().get();
+    let say: { certain?: boolean } | null = {};
+    provider.send = async (mail, signal) => (say ? { is: 'nothing-went', code: 'too-big', text: 'This mail is too big for your mail server.', fix: 'Take out a file, or send it as a link.', later: false, ...say } : real(mail, signal));
+    const goes = async (state: 'accepted' | 'refused') => { const { id } = (await it.send(await it.draft())).body; it.go(); await it.state(id, state); };
+    const refusedAtOnce = async () => (await it.send(await it.draft())).body.error?.code;
+    await goes('refused');
+    expect(learned()).toBe(0);
+    say = { certain: true };
+    await goes('refused');
+    expect(await refusedAtOnce()).toBe('mail-too-big');
+    // A day later it is tried again, and it goes: from then on nothing is left of it.
+    say = null;
+    it.go(25 * 60 * 60_000);
+    await goes('accepted');
+    expect(learned()).toBe(0);
+    say = { certain: true };
+    await goes('refused');
+    expect(await refusedAtOnce()).toBe('mail-too-big');
+    it.one.deps.inside.emit('mailbox', it.mailbox);
+    expect(learned()).toBe(0);
   });
 });
 

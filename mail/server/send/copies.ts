@@ -26,7 +26,9 @@ CREATE TABLE draft_copies (
 export const copyWrites = `
 -- A mark of what was written there last, and the revision that was: noted before it goes. After a stop in the middle it tells our own words from what somebody wrote there.
 ALTER TABLE draft_copies ADD COLUMN wrote TEXT;
-ALTER TABLE draft_copies ADD COLUMN wrote_revision INTEGER;`;
+ALTER TABLE draft_copies ADD COLUMN wrote_revision INTEGER;
+-- When a mail server called a mail too big. It is believed for a day.
+ALTER TABLE too_big ADD COLUMN at INTEGER NOT NULL DEFAULT 0;`;
 type Copy = { draft: string; mailbox: string; revision: number; ref: string | null; mark: string | null; wrote: string | null; wrote_revision: number | null };
 
 const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE;

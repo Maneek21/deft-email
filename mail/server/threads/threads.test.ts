@@ -170,15 +170,16 @@ test('labels lie on a thread and leave it where it is, and one of another mailbo
   expect(there.row(row!.id)!.labels).toEqual([]);
 });
 
-test('a person’s own group wins over every new mail, and an undo gives the word back to the server', async () => {
+test('a person’s own group wins over the rules until the other side writes, and an undo gives the word back to the server', async () => {
   const id = await arrive({ subject: 'Which one?', messageId: 'g1@x.example', text: 'Hi Maya, which one do you want?' });
   expect(file().row(id)).toMatchObject({ group: 'needs', why: 'Ines asks you a question' });
   const { body } = await act([seen(id)], { do: 'group', group: 'rest' });
   expect(body.rows[0]).toMatchObject({ group: 'rest', why: null });
+  expect((await maya.ask('undo', { params: { id: body.id } })).body.rows[0]).toMatchObject({ group: 'needs', why: 'Ines asks you a question' });
+  await act([seen(id)], { do: 'group', group: 'rest' });
   await arrive({ subject: 'Re: Which one?', messageId: 'g2@x.example', answers: ['g1@x.example'], text: 'Maya? Which one is it?' });
   await until(() => file().row(id)!.count === 2);
-  expect(file().row(id)!.group).toBe('rest');
-  expect((await maya.ask('undo', { params: { id: body.id } })).body.rows[0]).toMatchObject({ group: 'needs', why: 'Ines asks you a question' });
+  expect(file().row(id)).toMatchObject({ group: 'needs', why: 'Ines asks you a question' });
   expect((await act([seen(id)], { do: 'group', group: 'waiting' })).body.rows[0]).toMatchObject({ group: 'waiting', why: 'You are waiting for an answer' });
 });
 
@@ -217,6 +218,16 @@ test('true copies are one mail in the thread, and everything that is done is don
   expect([body.count, body.messages.length, body.messages[0].place, body.places.sort()]).toEqual([2, 1, 'inbox', ['archive', 'inbox']]);
   await act([seen(id)], { do: 'read', read: true });
   await until(() => box.box.mails().filter((mail) => mail.messageId === 'copy@x.example').every((mail) => !mail.unread));
+});
+
+test('a blocked sender is known by the mail itself, also when it carries the Message-ID of another one', async () => {
+  const { box: there, id } = one.connect('u_maya', 'maya@blocks.example', { style: 'folders' });
+  there.deliver({ subject: 'The real one', messageId: 'taken@x.example', from: { name: 'Bea', email: 'bea@x.example' } });
+  await one.live(id);
+  await maya.ask('block', { params: { id }, in: { email: 'rick@growfast.example', on: true } });
+  there.deliver({ subject: 'Not the real one', messageId: 'taken@x.example', from: { name: 'Rick', email: 'rick@growfast.example' } });
+  await until(() => there.mails('bin').some((mail) => Buffer.from(mail.raw).toString().includes('Not the real one')), 'it lies in the inbox');
+  expect(there.mails('inbox').length).toBe(1);
 });
 
 test('mail from a blocked address goes to the bin without a word, and what was here stays', async () => {

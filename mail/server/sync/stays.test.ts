@@ -1,0 +1,230 @@
+/** Nothing gets lost: mail that moves while everything is compared, what a person did to a mail that is not here, threads that change while they are read. */
+import { afterEach, describe, expect, test } from 'vitest';
+import { rig, until, type Rig } from '../../test/help/server.ts';
+import { newMail } from '../../test/help/store.ts';
+import { readForStore } from '../content/index.ts';
+import type { FakeMail, FakeOptions } from '../providers/fake/index.ts';
+import type { MailProvider, RemoteMessage } from '../providers/provider.ts';
+import { wholeThread } from '../threads/index.ts';
+import { keepNames } from './file.ts';
+import { PAUSE } from './keep.ts';
+
+PAUSE.ms = 20;
+const HOUR = 3_600_000;
+let one: Rig;
+afterEach(async () => { await one.stop(); });
+const begin = async (style: FakeOptions['style'], more: Partial<FakeOptions> = {}) => {
+  one = await rig();
+  const maya = await one.signIn('u_maya'), { box, id } = one.connect('u_maya', 'maya@studio.example', { style, ...more }), file = () => one.store.mail(id);
+  const row = (subject: string) => file().list({ list: 'all', limit: 200 }).find((it) => it.subject === subject)!;
+  return {
+    maya, box, id, file, row, at: (messageId: string) => box.mails().find((mail) => mail.messageId === messageId)!, mail: (messageId: string) => file().byMessageId(messageId)[0],
+    act: async (subject: string, what: object) => { const it = row(subject), { status, body } = await maya.ask('act', { in: { id: crypto.randomUUID(), threads: [{ id: it.id, seen: it.version }], ...what } }); expect(status, JSON.stringify(body)).toBe(200); return body; },
+  };
+};
+type It = Awaited<ReturnType<typeof begin>>;
+const bend = (it: It, how: (real: MailProvider) => Partial<MailProvider>) => { const open = it.box.open.bind(it.box); it.box.open = () => { const real = open(); return { ...real, ...how(real) }; }; };
+const wishes = () => one.store.db.prepare('SELECT count(*) FROM wishes').pluck().get() as number;
+const same = ({ box, file }: It) => JSON.stringify(box.mails().map((mail) => [mail.ref, mail.place]).sort()) === JSON.stringify(file().refs().map((ref) => [ref, file().byRef(ref)!.remotePlace]).sort());
+const filling = (it: It) => { one.store.emptyMailbox(it.id); one.deps.inside.emit('mailbox', it.id); };
+
+describe('while everything is compared', () => {
+  /** `during` runs once, when the first missing mail is fetched. */
+  const comparing = async (it: It, during: () => void) => { let done = false; const { get } = one.deps.providers.of(it.id), provider = one.deps.providers.of(it.id); provider.get = async (refs, signal) => { if (!done) { done = true; during(); } return get(refs, signal); }; it.box.loseState(); one.deps.inside.emit('check', it.id); await until(() => done && it.file().state('compare') === it.file().state('compared') && same(it), 'the two did not become alike').catch((error) => { throw new Error(`${String(error)} ${JSON.stringify([done, it.file().state('compare'), it.file().state('compared'), it.box.mails().map((mail) => [mail.ref, mail.place]), it.file().refs(), one.lines.slice(3)])}`); }); };
+
+  test('a mail that went away and comes back to the same place stays', async () => {
+    const it = await begin('folders');
+    for (const subject of ['Stays', 'Other']) it.box.deliver({ subject, messageId: `${subject}@x.example` });
+    await one.live(it.id);
+    const { id } = it.mail('Stays@x.example')!, dropped: string[] = [], file = it.file(), drop = file.drop.bind(file);
+    await it.act('Stays', { do: 'group', group: 'needs' });
+    file.drop = (refs) => { dropped.push(...refs.filter((ref) => file.byRef(ref)?.id === id)); return drop(refs); };
+    it.box.elsewhere(it.at('Stays@x.example').ref, { place: 'archive' });
+    it.box.deliver({ subject: 'Came meanwhile' });
+    await comparing(it, () => { it.box.elsewhere(it.at('Stays@x.example').ref, { place: 'inbox' }); });
+    expect([dropped, it.mail('Stays@x.example')?.id, it.row('Stays').group]).toEqual([[], id, 'needs']);
+  });
+  test('the text of older mail comes also when hundreds of newer ones are too long to be read', async () => {
+    const it = await begin('folders');
+    for (let i = 0; i < 520; i++) it.box.deliver({ subject: `Long ${i}`, messageId: `long${i}@x.example`, at: Date.now() - i * 1000 });
+    it.box.deliver({ subject: 'Old and short', messageId: 'short@x.example', text: 'the thimble', at: Date.now() - 48 * HOUR });
+    const head = (mail: RemoteMessage) => { const raw = Buffer.from(mail.raw!); return raw.includes('Subject: Long') || filled < 521 ? { ...mail, raw: null, headers: raw.subarray(0, raw.indexOf('\r\n\r\n') + 4) } : mail; };
+    let filled = 0;
+    bend(it, (real) => ({
+      page: async (cursor, limit, signal) => { const page = await real.page(cursor, limit, signal), messages = page.messages.map(head); filled += messages.length; return { ...page, messages }; },
+      get: async (refs, signal) => (await real.get(refs, signal)).map(head),
+    }));
+    await one.live(it.id);
+    await until(() => it.mail('short@x.example')?.whole, 'its text did not come');
+  });
+  test('a mail that moves is not new', async () => {
+    const it = await begin('folders');
+    it.box.deliver({ subject: 'Moves', messageId: 'Moves@x.example', place: 'archive' });
+    await one.live(it.id);
+    // The provider names what is gone in one answer and what is new in the next one.
+    const provider = one.deps.providers.of(it.id), { changes } = provider;
+    let later: Awaited<ReturnType<typeof changes>> | null = null;
+    provider.changes = async (state, signal) => { if (later) { const next = later; later = null; return next; } const next = await changes(state, signal), gone = next.changes.filter((one_) => one_.is === 'gone'); if (!gone.length || gone.length === next.changes.length) return next; later = { ...next, changes: next.changes.filter((one_) => one_.is !== 'gone') }; return { ...next, state: state!, changes: gone, more: true }; };
+    const events = await it.maya.listen(one.deps.events.newest()), { id } = it.mail('Moves@x.example')!;
+    it.box.deliver({ subject: 'Came meanwhile', at: Date.now() - 48 * HOUR });
+    await comparing(it, () => { it.box.elsewhere(it.at('Moves@x.example').ref, { place: 'inbox' }); });
+    await new Promise((done) => setTimeout(done, 50));
+    expect(it.mail('Moves@x.example')!.id).toBe(id);
+    expect(events.heard.flatMap(({ event }) => (event.is === 'threads' ? event.arrived : []))).toEqual([]);
+    await events.stop();
+  });
+  test('a provider that loses the thread at every question is read less and less often', async () => {
+    const it = await begin('labels');
+    it.box.deliver({ subject: 'Here' });
+    let all = 0;
+    bend(it, (real) => ({ changes: async (state, signal) => { if (state !== null) it.box.loseState(); return real.changes(state, signal); }, all: (signal) => { all++; return real.all(signal); } }));
+    one.deps.inside.emit('mailbox', it.id);
+    const asking = setInterval(() => one.deps.inside.emit('check', it.id), 5);
+    await until(() => all > 1);
+    await new Promise((done) => setTimeout(done, 700));
+    expect(all).toBeLessThan(9);
+    // What a person does is told all the same.
+    await it.act('Here', { do: 'star', star: true });
+    await until(() => it.box.mails()[0]!.starred, 'the star waited');
+    clearInterval(asking);
+  });
+});
+
+describe('a thread is given out with all the mail its number counts', () => {
+  const read = async (meanwhile: (it: It, n: number) => void) => {
+    const it = await begin('folders');
+    it.box.deliver({ subject: 'Plan', messageId: 'a@x.example' });
+    await one.live(it.id);
+    const { id } = it.row('Plan'), file = it.file();
+    let n = 0;
+    const { message } = file, person = one.deps.auth.person(one.person('u_maya'))!;
+    // Each time its first mail is read, something happens to the thread.
+    file.message = (name) => { const found = message.call(file, name); if (found?.messageId === 'a@x.example') meanwhile(it, ++n); return found; };
+    const thread = (await wholeThread(one.deps, person, id))!;
+    file.message = message;
+    return { thread, now: file.row(id)!, n };
+  };
+  const put = (it: It, n: number) => { const mail = newMail({ ref: `more/${n}`, messageId: `more${n}@x.example`, answers: ['a@x.example'], text: `${n}` }); it.file().put([{ ...mail, read: readForStore(mail.remote) }]); };
+  test('mail that comes while it is read is in it', async () => {
+    const { thread, now, n } = await read((it, n_) => { if (n_ === 1) put(it, n_); });
+    expect([thread.messages.length, thread.count, thread.version === now.version, n]).toEqual([2, 2, true, 2]);
+  });
+  test('when it never stands still the number says that there is more', async () => {
+    const { thread, now, n } = await read(put);
+    expect([n, thread.count > thread.messages.length || thread.version < now.version, thread.version < now.version]).toEqual([3, true, true]);
+  });
+  test('a long one is not asked for all at once', async () => {
+    const it = await begin('folders');
+    for (let i = 0; i < 30; i++) it.box.deliver({ subject: 'Plan', messageId: `m${i}@x.example`, answers: i ? ['m0@x.example'] : [], at: Date.now() - (40 - i) * 1000 });
+    await one.live(it.id);
+    it.file().db.prepare('UPDATE messages SET whole = 0').run();
+    const provider = one.deps.providers.of(it.id), { get } = provider;
+    let now = 0, most = 0;
+    provider.get = async (refs, signal) => { most = Math.max(most, ++now); await new Promise((done) => setTimeout(done, 5)); try { return await get(refs, signal); } finally { now--; } };
+    expect((await it.maya.ask('thread', { params: { id: it.row('Plan').id } })).body.messages.length).toBe(30);
+    expect(most).toBe(8);
+  });
+});
+
+describe('what a person did', () => {
+  test('goes to another copy only when that is the same mail. Otherwise it waits under its name', async () => {
+    const it = await begin('folders'), base = { messageId: 'twin@x.example', subject: 'Twins', at: 7000 };
+    await one.live(it.id);
+    const file = it.file(), mail = (ref: string, text: string) => newMail({ ...base, ref, text });
+    file.put([mail('1', 'the first'), mail('2', 'the second'), mail('3', 'the second')]);
+    const [first, second, third] = ['1', '2', '3'].map((ref) => file.byRef(ref)!.id), wish = (name: string) => one.store.db.prepare("INSERT INTO wishes (mailbox, message, change, at, next_at) VALUES (?, ?, '{\"starred\":true}', 1, 9e15)").run(it.id, name);
+    wish(second!); wish(third!); file.refresh([file.byRef('2')!.thread]);
+    keepNames(one.deps, file, ['2', '3'], () => file.drop(['2', '3']));
+    // The first one has the same headers and other words.
+    expect(one.store.db.prepare('SELECT message FROM wishes ORDER BY id').pluck().all()).toEqual([second, third]);
+    expect(file.byRef('1')!.id).toBe(first);
+    file.put([mail('4', 'the second')], { filling: true });
+    expect([second, third]).toContain(file.byRef('4')!.id);
+  });
+  test('is told while the mailbox is filled only about the mail it was meant for', async () => {
+    const it = await begin('folders'), base: FakeMail = { messageId: 'twin@x.example', subject: 'Twins', at: Date.now() - HOUR };
+    it.box.deliver({ ...base, text: 'the first' });
+    it.box.deliver({ ...base, text: 'the second' });
+    for (let i = 0; i < 200; i++) it.box.deliver({ subject: `Old ${i}`, at: Date.now() - (300 + i) * HOUR });
+    await one.live(it.id);
+    // Of both only the head is here, as with large mail.
+    const file = it.file(), [, second] = file.byMessageId('twin@x.example'), refOf = new Map(it.box.mails().map((mail) => [mail.ref, Buffer.from(mail.raw).includes(Buffer.from('the second').toString('base64').slice(0, 10))]));
+    await it.act('Twins', { do: 'read', read: true });
+    await until(() => wishes() === 0);
+    const told: string[] = [];
+    bend(it, (real) => ({
+      page: async (cursor, limit, signal) => { const page = await real.page(cursor, limit, signal); return { ...page, messages: page.messages.map((mail) => (refOf.has(mail.ref) && mail.ref === second!.ref ? { ...mail, raw: null, headers: Buffer.from(Buffer.from(mail.raw!).toString('latin1').split('\r\n\r\n')[0]! + '\r\n\r\n') } : mail)) }; },
+      apply: async (refs, change, signal) => { told.push(...refs.map((ref) => `${ref} ${it.file().state<{ over: boolean }>('fill')?.over === true ? 'filled' : 'filling'}`)); return real.apply(refs, change, signal); },
+    }));
+    it.box.behaviour.slowMs = 25;
+    one.store.db.prepare("INSERT INTO wishes (mailbox, message, change, at, next_at) VALUES (?, ?, '{\"starred\":true}', 1, 1)").run(it.id, second!.id);
+    it.file().refresh([second!.thread]);
+    filling(it);
+    await until(() => wishes() === 0, 'it was never told', 15_000);
+    expect(told).toEqual([`${second!.ref} filled`]);
+    it.box.behaviour.slowMs = 0;
+  });
+  test('waits for a mail that moves while it is looked for, and is given up only when a whole look has not found it', async () => {
+    const it = await begin('folders');
+    it.box.deliver({ subject: 'Runs', messageId: 'runs@x.example' });
+    await one.live(it.id);
+    const provider = one.deps.providers.of(it.id), apply = provider.apply.bind(provider);
+    let runs = 0;
+    // Each time it is to be told, somebody has just moved the mail again.
+    provider.apply = async (refs, change, signal) => { if (runs < 4) it.box.elsewhere(it.at('runs@x.example').ref, { place: runs++ % 2 ? 'inbox' : 'archive' }); return apply(refs, change, signal); };
+    await it.act('Runs', { do: 'star', star: true });
+    await until(() => wishes() === 0);
+    expect([runs, it.at('runs@x.example').starred]).toEqual([4, true]);
+    // One that is truly gone.
+    const gone = it.at('runs@x.example').ref;
+    await it.act('Runs', { do: 'read', read: true });
+    it.box.removeElsewhere(gone);
+    await until(() => wishes() === 0 && !it.file().refs().length, 'it was never given up');
+  });
+  test('and was refused is found in the answer of its press, also when the thread is another one by now', async () => {
+    const it = await begin('folders');
+    it.box.deliver({ subject: 'What Bob says', from: { name: 'Bob', email: 'bob@northwind.example' }, messageId: 'c@x.example', answers: ['b@x.example'], at: Date.now() - HOUR });
+    it.box.deliver({ subject: 'Plan', messageId: 'a@x.example', at: Date.now() - 3 * HOUR });
+    await one.live(it.id);
+    await it.act('Plan', { do: 'group', group: 'needs' });
+    const provider = one.deps.providers.of(it.id), row = it.row('What Bob says'), press = { id: crypto.randomUUID(), threads: [{ id: row.id, seen: row.version }], do: 'move', to: 'archive' };
+    let say = () => {};
+    const asked = new Promise<void>((done) => { say = done; });
+    provider.apply = async (refs) => { await asked; return refs.map((ref) => ({ ref, newRef: null, ok: false, text: 'This mail is locked.' })); };
+    await it.maya.ask('act', { in: press });
+    // The mail between the two comes, and they are one thread.
+    it.file().put([newMail({ ref: 'b', messageId: 'b@x.example', answers: ['a@x.example'], to: [{ name: 'Bob', email: 'bob@northwind.example' }], subject: 'For Bob' })]);
+    expect(it.mail('c@x.example')!.thread).toBe(it.mail('a@x.example')!.thread);
+    say();
+    await until(() => wishes() === 0);
+    expect(JSON.parse(one.store.db.prepare('SELECT answer FROM actions WHERE id = ?').pluck().get(press.id) as string).threads).toEqual([{ id: it.mail('a@x.example')!.thread, ok: false, text: 'This mail is locked.' }]);
+  });
+});
+
+describe('a mail that sleeps', () => {
+  test('and is not here, because the mailbox is filled, wakes when it comes', async () => {
+    const it = await begin('folders');
+    it.box.deliver({ subject: 'Sleeps', messageId: 'sleeps@x.example', place: 'archive', at: Date.now() - 400 * HOUR });
+    for (let i = 0; i < 120; i++) it.box.deliver({ subject: `Newer ${i}`, at: Date.now() - (i + 1) * HOUR });
+    await one.live(it.id);
+    await it.act('Sleeps', { do: 'snooze', until: one.now() + HOUR });
+    it.box.behaviour.slowMs = 40;
+    filling(it);
+    await until(() => it.file().refs().length > 0);
+    one.clock.ahead += 2 * HOUR;
+    one.deps.inside.emit('check', it.id);
+    await new Promise((done) => setTimeout(done, 60));
+    expect([it.mail('sleeps@x.example'), one.store.db.prepare('SELECT back_at FROM snoozes').pluck().get(), wishes()]).toEqual([undefined, null, 0]);
+    it.box.behaviour.slowMs = 0;
+    await until(() => it.mail('sleeps@x.example')?.place === 'inbox' && it.at('sleeps@x.example').place === 'inbox', 'it did not wake');
+  });
+  test('and is put into the inbox in another program is awake', async () => {
+    const it = await begin('folders');
+    it.box.deliver({ subject: 'Sleeps', messageId: 'sleeps@x.example', place: 'archive' });
+    await one.live(it.id);
+    await it.act('Sleeps', { do: 'snooze', until: one.now() + 50 * HOUR });
+    it.box.elsewhere(it.at('sleeps@x.example').ref, { place: 'inbox' });
+    await until(() => it.row('Sleeps').places.join() === 'inbox', 'it sleeps on');
+    expect(it.row('Sleeps').snoozedUntil).toBeNull();
+  });
+});

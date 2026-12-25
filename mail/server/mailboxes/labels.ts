@@ -7,7 +7,9 @@ import type { MailboxRow } from '../store/index.ts';
 import { labelName, mailboxOf } from '../store/names.ts';
 import { tellPages } from '../sync/changes.ts';
 import { fileOf, whole } from '../sync/file.ts';
-import { labelRefs } from '../sync/wishes.ts';
+import type { Change, RemoteMessage } from '../providers/provider.ts';
+import { sayRefused } from '../sync/index.ts';
+import { labelRefs, refuse, type Row, type Told } from '../sync/wishes.ts';
 import { inWords } from './words.ts';
 
 type Known = { ref: string; name: string; color: string | null };
@@ -46,6 +48,20 @@ function carry({ store, events }: Deps, mailbox: string, label: string, to: stri
   if (mails.length) tellPages({ store, events }, mailbox, file.change(mails.map((one) => ({ ref: one.ref, labels: [...labelRefs(file, { labels: one.labels.filter((id) => id !== label) }), ...(to === null ? [] : [to])] }))));
 }
 
+/** What the provider has not heard yet, or what an undo would tell it, names the label as the provider knew it. It goes along with the new name. */
+function carryWaiting({ store: { db } }: Pick<Deps, 'store'>, mailbox: string, from: string, to: string): void {
+  const swap = (one: unknown): unknown => (Array.isArray(one) ? one.map((it: unknown) => (it === from ? to : it)) : one && typeof one === 'object' ? Object.fromEntries(Object.entries(one).map(([name, it]) => [name, name === 'left' || /labels$/i.test(name) ? swap(it) : it])) : one);
+  for (const { id, change } of db.prepare('SELECT id, change FROM wishes WHERE mailbox = ?').all(mailbox) as { id: number; change: string }[]) if (change.includes(JSON.stringify(from))) db.prepare('UPDATE wishes SET change = ? WHERE id = ?').run(JSON.stringify(swap(JSON.parse(change))), id);
+  const noted = db.prepare('SELECT n.action, n.message, n.before FROM action_messages n JOIN actions a ON a.id = n.action WHERE n.mailbox = ? AND a.undone_at IS NULL AND a.undo_until IS NOT NULL').all(mailbox) as { action: string; message: string; before: string }[];
+  for (const { action, message, before } of noted) if (before.includes(JSON.stringify(from))) db.prepare('UPDATE action_messages SET before = ? WHERE action = ? AND message = ?').run(JSON.stringify(swap(JSON.parse(before))), action, message);
+}
+/** What still waited for a label that is gone now. Mail that was to be put on it goes back to how the provider has it, with the reason. */
+type Left = { row: Row; mail: NonNullable<ReturnType<ReturnType<typeof fileOf>['message']>> };
+const waitingFor = (deps: Deps, mailbox: string, ref: string): Left[] => (deps.store.db.prepare('SELECT id, message, change, action, tries FROM wishes WHERE mailbox = ? ORDER BY id').all(mailbox) as Row[]).flatMap((row) => {
+  const mail = (JSON.parse(row.change) as Change).addLabels?.includes(ref) ? fileOf(deps, mailbox).message(row.message) : null;
+  return mail ? [{ row, mail }] : [];
+});
+
 export async function makeLabel(deps: Deps, who: Who, mailbox: MailboxRow, given: { name: string; color: string | null }, signal: AbortSignal): Promise<Label> {
   const name = tidy(given.name), before = known(deps, mailbox.id), there = before.find((one) => one.name.toLowerCase() === name.toLowerCase());
   if (!name) throw new Refusal(400, 'no-name', `A ${mailbox.can.labels ? 'label' : 'folder'} needs a name.`, 'Give it one.');
@@ -67,13 +83,13 @@ export async function changeLabel(deps: Deps, who: Who, id: string, { name, colo
     return { now: renamed, list: await listNow(provider, signal, known(deps, mailbox.id).map((one) => (one.ref === ref ? { ...one, ...renamed } : one))) };
   }), next = labelName(mailbox.id, now.ref);
   // Where the name is the address of a folder, it is another one for us, and so are the folders in it. Their colours and their mail go along.
-  const inside = deps.store.labels(mailbox.id).filter((one) => one.name.startsWith(`${old.name}/`)).flatMap((one) => { const there = list.find((it) => it.name === `${now.name}${one.name.slice(old.name.length)}`); return there ? [{ from: one, to: there.ref }] : []; });
+  const inside = deps.store.labels(mailbox.id).filter((one) => one.name.startsWith(`${old.name}/`)).flatMap((one) => { const there = list.find((it) => it.name === `${now.name}${one.name.slice(old.name.length)}`); return there ? [{ from: one, to: there.ref }] : []; }), refs = new Map([old, ...inside.map((one) => one.from)].map((one) => [one.id, fileOf(deps, mailbox.id).labelRef(one.id)!]));
   keep(deps, mailbox, list, () => {
     for (const { from, to } of [{ from: { ...old, color: color === undefined ? old.color : color }, to: now.ref }, ...inside]) {
       const there = labelName(mailbox.id, to);
       colour(deps, mailbox.id, from.id, null);
       if (from.color !== null && from.color !== list.find((one) => one.ref === to)?.color) colour(deps, mailbox.id, there, from.color);
-      if (there !== from.id) carry(deps, mailbox.id, from.id, to);
+      if (there !== from.id) { carryWaiting(deps, mailbox.id, refs.get(from.id)!, to); carry(deps, mailbox.id, from.id, to); }
     }
   });
   deps.inside.emit('check', mailbox.id);
@@ -83,12 +99,21 @@ export async function changeLabel(deps: Deps, who: Who, id: string, { name, colo
 export async function dropLabel(deps: Deps, who: Who, id: string, signal: AbortSignal): Promise<void> {
   const mailbox = deps.store.mailbox(mailboxOf(id)), ref = mailbox && fileOf(deps, mailbox.id).labelRef(id);
   if (!mailbox || !ref) throw notFound();
+  let there = new Map<string, RemoteMessage>();
   const list = await ask(deps, who, 'manage', mailbox, async (provider) => {
     if (!provider.dropLabel) throw none(mailbox);
     const done = await provider.dropLabel(ref, signal);
     if (!done.ok) throw new Refusal(409, 'not-empty', done.text, /\b(move|delete)\b/i.test(done.text) ? null : 'Move the mail somewhere else first.');
+    // When it can not be asked now, the provider refuses it later, and then it goes back too.
+    there = new Map((await provider.get(waitingFor(deps, mailbox.id, ref).map((one) => one.mail.ref), signal).catch(() => [])).map((one) => [one.ref, one]));
     return known(deps, mailbox.id).filter((one) => one.ref !== ref);
   });
-  keep(deps, mailbox, list, () => { colour(deps, mailbox.id, id, null); carry(deps, mailbox.id, id, null); });
+  const { name, kind } = labelOf(deps, id), told: Told = { refused: [], again: false, broke: null };
+  keep(deps, mailbox, list, () => {
+    colour(deps, mailbox.id, id, null);
+    refuse({ deps, mailbox: mailbox.id, file: fileOf(deps, mailbox.id) }, waitingFor(deps, mailbox.id, ref).filter((one) => there.has(one.mail.ref)).map(({ row, mail }) => ({ ...row, mail, text: `The ${kind} ${name} was deleted before your mail provider heard of this.` })), told, there);
+    carry(deps, mailbox.id, id, null);
+  });
+  sayRefused(deps, mailbox.id, told);
   deps.inside.emit('check', mailbox.id);
 }

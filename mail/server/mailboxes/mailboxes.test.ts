@@ -1,7 +1,7 @@
 /** Connecting a mailbox with its password, through the whole server, against small mail servers. */
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { rig, until, type Page, type Rig } from '../../test/help/server.ts';
 import { fakeImap } from '../providers/imap/test/fake-imap.ts';
 import { fakeSmtp, type FakeSmtp } from '../providers/imap/test/fake-smtp.ts';
@@ -142,7 +142,7 @@ test('a mailbox is not removed while mail is on its way, and then everybody who 
   await maya.ask('takeBack', { params: { id: sent.body.id } });
   const heard = await Promise.all([maya, jonas].map((page) => page.listen(one.deps.events.newest())));
   expect((await jonas.ask('removeMailbox', { params: { id } })).status).toBe(404);
-  expect((await maya.ask('removeMailbox', { params: { id } })).body).toEqual({ ok: true });
+  expect((await maya.ask('removeMailbox', { params: { id }, in: { sure: 'yes' } })).body).toEqual({ ok: true });
   for (const events of heard) { expect((await events.next())!.event).toEqual({ is: 'mailbox-gone', id }); await events.stop(); }
   expect([(await maya.ask('me')).body.mailboxes.some((one_: { id: string }) => one_.id === id), there.mails().length]).toEqual([false, 1]);
   expect(existsSync(join(one.config.data, 'mailboxes', `${id}.db`))).toBe(false);
@@ -158,4 +158,81 @@ test('a folder that is renamed takes the folders in it along, with their colours
   for (const [name, color] of [['Work', '#111111'], ['Work/Plans', '#222222'], ['Workshop', '#333333']]) await maya.ask('changeLabel', { params: { id: named(name!).id }, in: { color } });
   expect((await maya.ask('changeLabel', { params: { id: named('Work').id }, in: { name: 'Jobs' } })).body).toMatchObject({ name: 'Jobs', color: '#111111' });
   expect(one.store.labels(id).map((label) => [label.name, label.color])).toEqual([['Jobs', '#111111'], ['Jobs/Plans', '#222222'], ['Workshop', '#333333']]);
+});
+
+describe('what still waits for a folder', () => {
+  /** Two mails that somebody puts into the folder while the provider does not answer, and one that lies in it. */
+  const waiting = async (name: string) => {
+    const { id, box: there } = one.connect('u_maya', `maya@${name}.example`, { style: 'folders', labels: ['Work', 'Other'].map((label) => ({ ref: label, name: label, color: null })) });
+    const open = there.open.bind(there), gate = { shut: false };
+    there.open = () => {
+      const real = open();
+      return {
+        ...real,
+        apply: async (refs, change, signal) => { if (gate.shut) throw new Error('No answer'); return real.apply(refs, change, signal); },
+        renameLabel: async (ref, to) => { for (const label of there.options.labels) if (label.ref === ref) Object.assign(label, { ref: to, name: to }); for (const mail of there.mails()) if (mail.labels.includes(ref)) mail.labels = [to]; return { ref: to, name: to }; },
+      };
+    };
+    there.deliver({ subject: 'Goes in', messageId: `goes-in@${name}.example` });
+    there.deliver({ subject: 'Was put back', messageId: `put-back@${name}.example` });
+    await one.live(id);
+    const label = one.store.labels(id).find((it) => it.name === 'Work')!, file = () => one.store.mail(id), row = (subject: string) => file().list({ list: 'all', limit: 9 }).find((it) => it.subject === subject)!;
+    const act = async (subject: string, what: object) => { const it = row(subject), { status, body } = await maya.ask('act', { in: { id: crypto.randomUUID(), threads: [{ id: it.id, seen: it.version }], ...what } }); expect(status, JSON.stringify(body)).toBe(200); return body; };
+    return { id, there, gate, label, row, act, at: (subject: string) => there.mails().find((mail) => Buffer.from(mail.raw).toString().includes(`Subject: ${subject}`))!, wishes: () => one.store.db.prepare('SELECT change FROM wishes WHERE mailbox = ?').pluck().all(id) as string[] };
+  };
+
+  test('goes along when it gets another name', async () => {
+    const it = await waiting('renamed');
+    it.gate.shut = true;
+    await it.act('Goes in', { do: 'label', label: it.label.id, on: true });
+    expect(it.wishes()).toEqual([expect.stringContaining('"Work"')]);
+    const now = (await maya.ask('changeLabel', { params: { id: it.label.id }, in: { name: 'Jobs' } })).body;
+    expect([now.name, it.wishes()]).toEqual(['Jobs', [expect.stringContaining('"Jobs"')]]);
+    expect(it.row('Goes in').labels).toEqual([now.id]);
+    it.gate.shut = false;
+    one.deps.inside.emit('check', it.id);
+    await until(() => !it.wishes().length);
+    await until(() => it.at('Goes in').labels[0] === 'Jobs');
+    expect(it.row('Goes in').labels).toEqual([now.id]);
+  });
+  test('and so does what an undo would bring back', async () => {
+    const it = await waiting('undone');
+    await it.act('Was put back', { do: 'label', label: it.label.id, on: true });
+    await until(() => it.at('Was put back').labels[0] === 'Work');
+    const { id } = await it.act('Was put back', { do: 'move', to: 'inbox' });
+    await until(() => it.at('Was put back').place === 'inbox');
+    const now = (await maya.ask('changeLabel', { params: { id: it.label.id }, in: { name: 'Jobs' } })).body;
+    const { body } = await maya.ask('undo', { params: { id } });
+    expect(body.threads.map((one_: { ok: boolean }) => one_.ok), JSON.stringify(body)).toEqual([true]);
+    await until(() => !it.wishes().length);
+    expect([it.at('Was put back').labels, it.row('Was put back').labels]).toEqual([['Jobs'], [now.id]]);
+  });
+  test('comes back with the reason when it is deleted', async () => {
+    const it = await waiting('deleted');
+    it.gate.shut = true;
+    await it.act('Goes in', { do: 'label', label: it.label.id, on: true });
+    const events = await maya.listen(one.deps.events.newest());
+    expect((await maya.ask('dropLabel', { params: { id: it.label.id } })).body).toEqual({ ok: true });
+    expect([it.wishes(), it.row('Goes in').labels]).toEqual([[], []]);
+    for (;;) { const { event } = (await events.next())!; if (event.is === 'mailbox' && event.mailbox.health.state === 'trouble' && event.mailbox.health.text.includes('deleted')) { expect(event.mailbox.health.text).toBe('Your mail provider did not do what you did with “Goes in”. The folder Work was deleted before your mail provider heard of this.'); break; } }
+    await events.stop();
+    it.gate.shut = false;
+    one.deps.inside.emit('check', it.id);
+    await until(() => it.row('Goes in').places.includes('inbox'));
+    expect([it.at('Goes in').place, it.wishes()]).toEqual(['inbox', []]);
+  });
+});
+
+test('before a mailbox goes, it is said what was written here goes with it', async () => {
+  const { id } = one.connect('u_maya', 'maya@leaving.example');
+  await one.live(id);
+  const write = async (subject: string) => (await maya.ask('newDraft', { in: { key: crypto.randomUUID(), mode: 'new', mailbox: id, to: [{ name: '', email: 'bea@lanternbooks.example' }], subject, html: '<p>Hi</p>', from: 'maya@leaving.example' } })).body;
+  await write('One');
+  const remove = async (sure = {}) => { const { status, body } = await maya.ask('removeMailbox', { params: { id }, in: sure }); return [status, body.error?.code ?? body, body.error?.text]; };
+  expect(await remove()).toEqual([409, 'has-writing', 'A draft would go with this mailbox.']);
+  const two = await write('Two'), sent = await maya.ask('send', { params: { id: two.id }, in: { revision: two.revision, key: crypto.randomUUID(), at: Date.now() + 86_400_000 } });
+  one.store.db.prepare("UPDATE outgoing SET state = 'unsure' WHERE id = ?").run(sent.body.id);
+  await write('Three');
+  expect(await remove()).toEqual([409, 'has-writing', '2 drafts and a mail nobody is sure about would go with this mailbox.']);
+  expect(await remove({ sure: 'yes' })).toEqual([200, { ok: true }, undefined]);
 });

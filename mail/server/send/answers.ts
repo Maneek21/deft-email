@@ -7,7 +7,9 @@ import { newId } from '../store/cipher.ts';
 import type { StoredMessage } from '../store/mailbox.ts';
 import { mailboxOf } from '../store/names.ts';
 import { outgoingOf } from '../store/outgoing.ts';
-import { tellPages } from '../sync/changes.ts';
+import { tellPages, together } from '../sync/changes.ts';
+import { whole } from '../sync/file.ts';
+import { sort } from '../threads/sort.ts';
 import { begin, inWords, pressedBefore, sameMail, tellOutgoing, undoMs, type OutgoingRow } from './outgoing.ts';
 import { answersAs } from './people.ts';
 
@@ -111,6 +113,9 @@ export function showAnswer(deps: Pick<Deps, 'store' | 'events'>, id: string): vo
   if (!file || !message || !view?.invite) return;
   const last = before(deps, id, 'invite-answer'), row = store.db.prepare('SELECT a.answer, a.before FROM invite_answers a JOIN outgoing o ON o.id = a.outgoing WHERE o.answers = ? ORDER BY o.id = ? DESC, o.made_at, o.rowid LIMIT 1').get(id, last?.id ?? '') as { answer: Said; before: Invite['answer'] } | undefined;
   if (!row) return;
-  file.setPart(id, 'view', { ...view, invite: { ...view.invite, answer: last ? row.answer : row.before } });
-  tellPages(deps, mailbox, file.refresh([message.thread]));
+  // Once it is answered nobody waits for the person any more, so its group may be another one too.
+  whole(deps, [mailbox], () => {
+    file.setPart(id, 'view', { ...view, invite: { ...view.invite, answer: last ? row.answer : row.before } });
+    tellPages(deps, mailbox, together([file.refresh([message.thread]), sort(deps, mailbox, [message.thread])]));
+  });
 }

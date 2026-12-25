@@ -81,23 +81,26 @@ export function behind({ store }: Pick<Deps, 'store'>, mailbox: string): string[
 
 /**
  * A mail that was moved elsewhere can stand here twice for a moment: its old self, and the new one as `~2`. When the old one goes, the new one takes over its name (see store/names.ts).
- * What somebody did to `~2` in that moment is written down under a name that is no more, so it is carried over to the mail it was meant for.
+ * What somebody did to `~2` in that moment is written down under a name that is no more, so it is carried over to the mail it was meant for. Another mail that only has the same headers gets nothing of it: then it waits under its name.
  */
 export function keepNames<T>({ store }: Pick<Deps, 'store'>, file: MailFile, refs: string[], work: () => T): T {
-  const all = sql(file, 'SELECT id, name FROM messages WHERE plain = ? ORDER BY length(name), name'), { db } = store, before = new Map<string, { id: number; name: string }[]>();
+  type One = { id: number; name: string; body: string | null };
+  const all = sql(file, 'SELECT id, name, body_mark AS body FROM messages WHERE plain = ? ORDER BY length(name), name'), { db } = store, before = new Map<string, One[]>();
   for (const { plain } of sql(file, 'SELECT DISTINCT plain FROM messages WHERE ref IN (SELECT value FROM json_each(?))').all(JSON.stringify(refs)) as { plain: string }[]) {
-    const some = all.all(plain) as { id: number; name: string }[];
+    const some = all.all(plain) as One[];
     if (some.length > 1) before.set(plain, some);
   }
   const done = work();
   for (const [plain, was] of before) {
-    const now = all.all(plain) as { id: number; name: string }[];
+    const now = all.all(plain) as One[];
     // None is left: the mail may come back, and then it finds what was done under the name it had.
     if (!now.length) continue;
-    for (const { id, name } of was) {
+    for (const { id, name, body } of was) {
       if (now.some((one) => one.name === name)) continue;
-      const to = (now.find((one) => one.id === id) ?? now[0]!).name;
+      const to = (now.find((one) => one.id === id) ?? now.find((one) => body !== null && one.body === body))?.name;
+      if (to === undefined) continue;
       db.prepare('UPDATE wishes SET message = ? WHERE message = ?').run(to, name);
+      db.prepare('UPDATE groups SET ended_by = ? WHERE ended_by = ?').run(to, name);
       for (const table of ['snoozes', 'action_messages']) { db.prepare(`UPDATE OR IGNORE ${table} SET message = ? WHERE message = ?`).run(to, name); db.prepare(`DELETE FROM ${table} WHERE message = ?`).run(name); }
     }
   }

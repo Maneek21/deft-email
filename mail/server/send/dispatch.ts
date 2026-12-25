@@ -17,6 +17,8 @@ const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 const PATIENCE = DAY;
 /** After so many tries the page says that the copy for Sent is missing. It is tried on, less and less often. */
 const COPIES = 10;
+/** From this size on a no to a mail is most likely one to its size. */
+const LARGE = 5 * 1024 * 1024;
 /** When the server stops, a mail that is leaving gets this long to hear its answer. Cut off at once, nobody would know what became of it. */
 export const GRACE = { ms: 8 * SECOND };
 /** What is due: a mail whose time has come, or a copy for Sent that is still missing. */
@@ -62,11 +64,13 @@ export function start(deps: Deps): () => Promise<void> {
     }
   };
   const allowed = (person: string) => { db.prepare("UPDATE outgoing SET next_at = NULL WHERE person = ? AND state = 'queued' AND closed_at IS NULL").run(person); look(); };
-  inside.on('outgoing', look).on('allowed', allowed);
+  /** Connected again, perhaps to another server: what the old one did not take says nothing any more. */
+  const fresh = (mailbox: string) => { db.prepare('DELETE FROM too_big WHERE mailbox = ?').run(mailbox); };
+  inside.on('outgoing', look).on('allowed', allowed).on('mailbox', fresh);
   const tidying = setInterval(() => { noticed(deps); tidy(deps); }, 5 * MINUTE), stopLooking = startLooking(deps);
   look();
   return async () => {
-    over = true; clearTimeout(timer); clearInterval(tidying); inside.off('outgoing', look).off('allowed', allowed);
+    over = true; clearTimeout(timer); clearInterval(tidying); inside.off('outgoing', look).off('allowed', allowed).off('mailbox', fresh);
     let grace: NodeJS.Timeout | undefined;
     // A line that does not even end when it is cut keeps nobody waiting. That mail is unsure at the next start.
     const enough = new Promise<void>((done) => { grace = setTimeout(() => { leaving.abort(new Error('stopped')); grace = setTimeout(done, 2 * SECOND); }, GRACE.ms); });
@@ -145,7 +149,8 @@ async function dispatch(deps: Deps, row: OutgoingRow, signal: AbortSignal, pause
 function write(deps: Deps, id: string, provider: MailProvider, result: SendResult, { size, waitMs, heard }: { size: number; waitMs: number; heard: boolean }): void {
   const { db, now } = deps.store, { tries, mailbox } = outgoingRow(deps, id)!;
   if (result.is === 'nothing-went') {
-    if (result.code === 'too-big') db.prepare('INSERT INTO too_big VALUES (?, ?) ON CONFLICT DO UPDATE SET bytes = min(bytes, excluded.bytes)').run(mailbox, size);
+    // A plain no to a small mail can have another reason, and then it would stand in the way of all that is larger.
+    if (result.code === 'too-big' && (result.certain || size > LARGE)) db.prepare('INSERT INTO too_big (mailbox, bytes, at) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET bytes = CASE WHEN at > excluded.at - 86400000 THEN min(bytes, excluded.bytes) ELSE excluded.bytes END, at = excluded.at').run(mailbox, size, now());
     if (!result.later) return refuse(deps, id, result.text, result.fix, ['sending']);
     const next = now() + Math.max(waitMs, Math.min(10 * MINUTE, 5 * SECOND * 2 ** Math.min(tries, 10)));
     db.prepare("UPDATE outgoing SET state = 'queued', next_at = ?, waits_since = ?, text = ?, fix = ? WHERE id = ? AND state = 'sending'").run(next, now(), result.text, result.fix, id);
@@ -160,6 +165,8 @@ function write(deps: Deps, id: string, provider: MailProvider, result: SendResul
   if (state === 'refused') return refuse(deps, id, people.find((one) => one.text)?.text ?? 'The mail server did not take it.', 'Correct it, then send it again.', ['sending'], note);
   db.transaction(() => {
     note();
+    // A larger one was taken, so the no of before had another reason, or is over.
+    if (said.has('accepted')) db.prepare('DELETE FROM too_big WHERE mailbox = ? AND bytes <= ?').run(mailbox, size);
     // Of somebody who was left out of the answer nobody can say anything, also when the mail lies in Sent.
     if (!heard || people.some((one) => !answers.has(one.email))) db.prepare('INSERT OR IGNORE INTO unheard VALUES (?)').run(id);
     // A provider that files by itself says where. When it does not, it is looked for (`file`).

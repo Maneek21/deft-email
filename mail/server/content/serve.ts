@@ -75,7 +75,7 @@ export async function wholeMessage(deps: Needs, id: string): Promise<Message> {
     if (!now) throw notFound();
     // Moved in the meantime: what was fetched lies in its old place.
     if (now.ref !== remote.ref) return wholeMessage(deps, id);
-    file.put([{ remote, read }], { filling: true });
+    file.put([{ remote, read }], { filling: true, text: true });
   } else {
     try {
       const { parts, files } = await readForStoreApart({ raw: await rawOf(deps, message), headers: null }, options);
