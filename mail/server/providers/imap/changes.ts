@@ -87,7 +87,7 @@ export async function pointNow(line: ImapFlow, boxes: Boxes, box: Box): Promise<
 export type Budget = Room & { messages: number };
 export class Lost extends Error {}
 const HOUR = 3_600_000;
-/** So many new numbers are looked through for empty ones. A server that leaves out more than that counts in some other way. */
+/** So many new numbers are looked through for those that brought nothing. A server that leaves out more than that counts in some other way. */
 const EMPTY = 10_000;
 
 /** What changed in one folder. Stops when the budget is used up: `more` is then true, and the new point says how far it came. */
@@ -169,8 +169,8 @@ export async function scan(line: ImapFlow, boxes: Boxes, box: Box, was: Point | 
   }
   for (const uid of take) known?.add(uid);
   const upTo = more ? (take.at(-1) !== undefined && take.length > back.size ? take.at(-1)! + 1 : from) : next, rest = wanted.length - take.length;
-  // It came after the last point and left again before this look, and somebody can know it all the same: a page showed it, or we put it there. After a restart nobody remembers which, so every number that is empty is named.
-  const here = new Set(fresh), few = upTo - from <= EMPTY;
+  // It came after the last point and left again before this look, or is marked as deleted, and somebody can know it all the same: a page showed it, or we put it there. After a restart nobody remembers which, so every number that brought nothing is named.
+  const here = new Set(arrived.map((message) => readRef(message.ref).uid)), few = upTo - from <= EMPTY;
   for (const uid of few ? Array.from({ length: upTo - from }, (_, i) => from + i) : said.keys()) if (uid >= from && uid < upTo && (few || shown(uid)) && !here.has(uid)) changes.push({ is: 'gone', ref: ref(uid) });
   const point: Point = { v: validity, n: upTo, c: open.exists - rest };
   if (counted) point.m = String(open.highestModseq); else Object.assign(point, { u: pack(unread), s: pack(starred) });

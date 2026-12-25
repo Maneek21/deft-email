@@ -118,6 +118,18 @@ describe.each([['counts changes', []], ['counts nothing', ['CONDSTORE', 'ENABLE'
     if (anew) await restart();
     expect(await gone(state)).toContain(moved!.newRef);
   });
+  it.each([['in the same process', false], ['after a restart', true]])('is told when we moved it there ourselves and it is only marked as deleted so far, %s', async (__, anew) => {
+    await plain([...less]);
+    const a = server.add(mime('a')), first = (await provider.changes(null, never)).state, [moved] = await provider.apply([ref('INBOX', a)], { addLabels: ['Work'] }, never), there = [...server.folders.get('Work')!.uids.values()][0]!;
+    server.relabel(there, () => there.flags.add('\\Deleted'));
+    if (anew) await restart();
+    const { state, changes } = await provider.changes(first, never);
+    expect(changes).toContainEqual({ is: 'gone', ref: moved!.newRef });
+    expect(changes.filter((one) => one.is === 'new')).toEqual([]);
+    // Without the mark it is there again.
+    server.relabel(there, () => there.flags.delete('\\Deleted'));
+    expect((await provider.changes(state, never)).changes).toMatchObject([{ is: 'new', message: { ref: moved!.newRef } }]);
+  });
   it.each([['in the same process', false], ['after a restart', true]])('is found out when its folder went with it, and nothing was in it before, %s', async (__, anew) => {
     await plain([...less]);
     const a = server.add(mime('a')), { state } = await provider.changes(null, never);
