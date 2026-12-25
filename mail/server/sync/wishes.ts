@@ -31,18 +31,19 @@ export function after(now: RemoteState, { place, unread, starred, addLabels = []
   return next;
 }
 
-/** Lays the wishes that still wait over what the provider said, so that nothing jumps back while it has not heard them. */
+/** Lays the wishes that still wait over what the provider said, so that nothing jumps back while it has not heard them. Labels change only when a wish names a place or a label: a folder that just got another name can miss in our list for a moment. */
 export function lay({ store }: Pick<Deps, 'store'>, mailbox: string): Changed {
   const waiting = store.db.prepare('SELECT message, change FROM wishes WHERE mailbox = ? ORDER BY id').all(mailbox) as Pick<Row, 'message' | 'change'>[];
   if (!waiting.length) return { threads: [], gone: [], arrived: [] };
-  const file = store.mail(mailbox), states = new Map<string, { ref: Ref; state: RemoteState } | null>(), { labels } = store.mailbox(mailbox)!.can;
-  for (const { message, change } of waiting) {
+  const file = store.mail(mailbox), states = new Map<string, { ref: Ref; state: RemoteState; labels?: boolean } | null>(), { labels } = store.mailbox(mailbox)!.can;
+  for (const { message, change: text } of waiting) {
+    const change = JSON.parse(text) as Change;
     let one = states.get(message);
     if (one === undefined) { const mail = file.message(message); one = mail && { ref: mail.ref, state: { place: mail.remotePlace, labels: labelRefs(file, mail), unread: mail.unread, starred: mail.starred } }; }
-    if (one) one.state = after(one.state, JSON.parse(change) as Change, labels);
+    if (one) { one.state = after(one.state, change, labels); if (change.place || change.addLabels || change.removeLabels) one.labels = true; }
     states.set(message, one);
   }
-  return file.change([...states.values()].flatMap((one) => (one ? [{ ref: one.ref, ...one.state }] : [])));
+  return file.change([...states.values()].flatMap((one) => (one ? [{ ref: one.ref, ...one.state, labels: one.labels ? one.state.labels : undefined }] : [])));
 }
 
 // ── Telling the provider ────────────────────────────────────────

@@ -537,6 +537,28 @@ describe('what a careful reader found', () => {
     expect(it.box.mails()).toMatchObject([{ unread: false, place: 'inbox' }]);
   });
 
+  test('a mail keeps its folder while only a mark of it is changed, also when the folder is missing in the list for a moment', async () => {
+    const it = await begin('folders');
+    bend(it, () => ({ apply: async () => { throw new Error('the line is away'); } }));
+    it.box.options.labels.push({ ref: 'f/plans', name: 'Plans', color: null });
+    it.box.elsewhere(it.box.deliver({ subject: 'Lies there' }), { addLabels: ['f/plans'] });
+    await one.live(it.id);
+    const mail = () => it.file().byRef(it.refOf('Lies there'))!, { labels } = mail();
+    expect(labels.length).toBe(1);
+    it.box.options.labels.length = 0;
+    it.file().setLabels([], 'folder');
+    await press(it, 'Lies there', { do: 'star', star: true });
+    // Something else comes, and what still waits is laid over all of it.
+    it.box.deliver({ subject: 'New' });
+    await until(() => it.subjects('inbox').includes('New'));
+    expect(mail()).toMatchObject({ starred: true, labels });
+    // Whoever puts it somewhere else takes it out of the folder.
+    await press(it, 'Lies there', { do: 'move', to: 'bin' });
+    it.box.deliver({ subject: 'Newer' });
+    await until(() => it.subjects('inbox').includes('Newer'));
+    expect(mail()).toMatchObject({ remotePlace: 'bin', labels: [] });
+  });
+
   test('while a mailbox fills, a mail that somebody else moved is looked for before a change is given up', async () => {
     const it = await begin('folders');
     for (let i = 0; i < 400; i++) it.box.deliver({ subject: `Mail ${i}`, at: Date.now() - (500 - i) * 60_000 });
