@@ -127,6 +127,24 @@ describe.each(['labels', 'folders'] as const)('a mailbox with %s', (style) => {
     expect(it.subjects('inbox').sort()).toEqual(['Came in the gap', 'Changes', 'Stays']);
     expect(it.file().messages(name).map((one_) => one_.id)).toEqual([message]);
   });
+
+  test('a mail that was marked as deleted only while everything was listed stays, when its mark goes before all is compared', async () => {
+    const it = await begin(style);
+    let marked: string | null = null, listed = 0;
+    bend(it, (real) => ({
+      async *all(signal) { for await (const some of real.all(signal)) yield some.filter((one_) => one_.ref !== marked); listed++; },
+      // The mark goes while what is missing here is fetched.
+      get: async (refs, signal) => { if (marked) { it.box.elsewhere(marked, { starred: true }); marked = null; } return real.get(refs, signal); },
+    }));
+    for (const subject of ['Stays', 'Marked']) it.box.deliver({ subject });
+    await one.live(it.id);
+    marked = it.refOf('Marked');
+    it.box.loseState();
+    it.box.deliver({ subject: 'Came in the gap' });
+    await until(() => listed === 1 && it.file().state('compare') === it.file().state('compared') && it.subjects('inbox').includes('Came in the gap'), 'nothing was compared');
+    expect(it.subjects('inbox').sort()).toEqual(['Came in the gap', 'Marked', 'Stays']);
+    expect(same(it)).toBe(true);
+  });
 });
 
 describe.each(['labels', 'folders'] as const)('trouble in a mailbox with %s', (style) => {

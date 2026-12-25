@@ -24,6 +24,8 @@ export type Here = {
   failed?: Set<Ref>;
   /** How many looks have come to their end, to know whether one has happened since something else. */
   looks: number;
+  /** While everything is compared: what was not in the list. A look in between can say that it is there after all. */
+  missed?: Set<Ref>;
 };
 
 const DAY = 86_400_000;
@@ -232,6 +234,7 @@ async function take(here: Here, changes: RemoteChange[]): Promise<Changed[]> {
   const counts = changes.filter((one, at) => at >= (begins.get(refOf(one)) ?? 0)), news = counts.flatMap((one) => (one.is === 'new' ? [one.message] : [])), states = counts.flatMap((one) => (one.is === 'changed' ? [one] : []));
   const gone = new Set(counts.flatMap((one) => (one.is === 'gone' ? [one.ref] : [])));
   watchLabels(here, [...news, ...states]);
+  for (const { ref } of [...news, ...states]) here.missed?.delete(ref);
   return [...(news.length ? [await put(here, news, { gone })] : []), ...(states.length ? [await change(here, states)] : []), ...(gone.size ? [await drop(here, [...gone])] : [])];
 }
 
@@ -266,10 +269,11 @@ export async function compare(here: Here, filled: boolean, between: () => Promis
     all.push(await change(here, some.filter((one) => known.has(one.ref))));
     await here.may();
   }
-  const gone = new Set([...known].filter((ref) => !there.has(ref)));
+  const gone = here.missed = new Set([...known].filter((ref) => !there.has(ref)));
   // The newest come last in most mailboxes, and people want them first.
   all.push(await fetchAll(here, missing.reverse(), { old: !filled, gone }, 'rest', between));
   all.push(await drop(here, [...gone]));
+  delete here.missed;
   samePlace(here);
   // Now everything is here, also what the filling had not reached yet.
   whole(here.deps, [here.mailbox], () => { if (!filled) file.setState('fill', { cursor: null, done: there.size, over: true }); file.setState('compared', number); });
