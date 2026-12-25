@@ -2,6 +2,7 @@
 import MailComposer, { type MailComposerAttachment } from 'nodemailer/lib/mail-composer';
 import type { Address, DraftBody } from '../../shared/types.ts';
 import { domainOf, emailKey, hostName, looksLikeEmail } from './addresses.ts';
+import { markSeen } from './css.ts';
 import { safeName, typeOf } from './files.ts';
 import { cleanLine } from './headers.ts';
 import { Cleaner, isHtml, QUOTE_CLASS, SIGNATURE_CLASS } from './html.ts';
@@ -145,9 +146,10 @@ export const needsUtf8 = (emails: string[]): boolean => emails.some((email) => /
 export const plainDraft = (to: Address, subject: string, text: string): MailToBuild['draft'] => ({ mode: 'new', to: [to], cc: [], bcc: [], subject, html: textToHtml(text), text, files: [], signature: false });
 
 const gone = (what: string) => new CannotBuild('file-gone', `${what} is no longer here.`, 'Take it out of the mail and add it again.');
-/** What a person wrote is read whole or not at all. */
+/** What a person wrote is read whole or not at all. No sheet goes out, so none hides or shows anything in it. */
 function readWhole(html: string): El {
   const { root, cut } = readHtml(html);
+  markSeen(root);
   if (cut) throw new CannotBuild('too-long', 'This mail is too long to be sent as it is.', 'Put a part of it into a file and add that, or send two mails.');
   return root;
 }

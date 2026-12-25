@@ -252,12 +252,12 @@ describe('a mail that is passed on and too long for the text', () => {
     expect([names(answer), names((await it.save(answer, { mode: 'forward', files })).body.draft)]).toEqual([[], ['one.txt', 'two.txt', 'Long.eml']]);
   });
   test('of our own it goes without the Bcc line and our marks, and its size says so', async () => {
-    const ours = 'Bcc: Bea <bea@lanternbooks.example>,\r\n kim@secret.example\r\nX-Deft-Mail-Operation: o_1\r\nX-Deft-Mail-Draft: d_1\r\n', draft = await begin(long(ours));
+    const ours = 'Bcc: Bea <bea@lanternbooks.example>,\r\n kim@secret.example\r\nX-Deft-Mail-Operation: o_of.the.first\r\nX-Deft-Mail-Draft: d_of.the.first\r\n', draft = await begin(long(ours));
     expect((await it.show()).messages[0].bcc).toHaveLength(2);
     expect(draft.files.at(-1).size).toBe(long().length);
     const read = await goes(draft), wire = Buffer.from(it.box.went[0]!.wire).toString('latin1');
     expect(names(read)).toContain('Long.eml');
-    expect(wire).not.toMatch(/secret\.example|lanternbooks|o_1|d_1/);
+    expect(wire).not.toMatch(/secret\.example|lanternbooks|of\.the\.first/);
   });
   test('keeps its place when the draft is changed in another mail program', async () => {
     QUIET.ms = 40;

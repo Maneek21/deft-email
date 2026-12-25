@@ -304,6 +304,13 @@ test('what we send is cleaned too', async () => {
   expect(text).toContain('https://pic.example/a.png');
 });
 
+test('both forms of a mail say the same: a sheet in a draft goes with neither, and hides nothing in the text', async () => {
+  const built = await buildMail(mail({ html: '<style>.x{display:none}</style><p class="x">One</p><p style="font-size:0">no<b style="font-size:12px">Two</b></p>' })), { text, html } = await PostalMime.parse(built.wire);
+  expect(text!.trim()).toBe('One\n\nTwo');
+  expect(html).toMatch(/<p>One<\/p>/);
+  expect(html).not.toContain('<style');
+});
+
 test('a long line of letters is cut on the way and whole at the end', async () => {
   const word = 'x'.repeat(5000), built = await buildMail(mail({ html: `<p>${word}</p>`, subject: word.slice(0, 1500) }));
   safeForSmtp(built.wire);
