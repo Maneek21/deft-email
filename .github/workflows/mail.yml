@@ -138,22 +138,18 @@ jobs:
           node-version: 22.23.2
       - name: Install exactly what is in the lock file, for the made-up Deft and mail server of the tests
         run: npm ci --no-audit --no-fund
-      - name: How long the packages take
-        if: matrix.on == 'windows-latest'
-        shell: bash
-        timeout-minutes: 8
-        run: |
-          npm=$(cygpath -w "$(dirname "$(which npm)")/node_modules/npm/bin/npm-cli.js")
-          try() { where=$1; shift; mkdir -p "$where"; cp package.json package-lock.json .npmrc "$where/"; begin=$SECONDS; (cd "$where" && node "$@" "$npm" ci --ignore-scripts --no-audit --no-fund --loglevel=error --cache "$(cygpath -w "$where/cache")") ; echo "TOOK $((SECONDS-begin)) s in $where with $*"; }
-          try "$RUNNER_TEMP/one"
-          try "$RUNNER_TEMP/two" --use-system-ca
-          try "$(cygpath -u "$TEMP")/three"
-          try "$(cygpath -u "$TEMP")/four" --use-system-ca
+      # On Windows the usual place for passing files is on the slow disk of the machine.
       - name: Test the parts of the start
         run: npx vitest run --config scripts/vitest.config.ts
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
       - name: A clean clone, in a folder with a long name of spaces and other letters
         shell: bash
         run: git clone -q .. "$RUNNER_TEMP/$FOLDER"
       - name: Start it with the one command, read mail, stop, back up, move to a new computer, update, go back, remove
         shell: bash
         run: node scripts/try-own.ts "$RUNNER_TEMP/$FOLDER/mail"
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
