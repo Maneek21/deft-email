@@ -17,6 +17,6 @@ export default defineConfig<{ real: boolean; hand: 'mouse' | 'keys' | 'touch' }>
     { name: 'desk', use: desk, testIgnore: ways }, { name: 'phone', use: phone, testIgnore: ways },
     { name: 'mouse', use: { ...large, ...quick, hand: 'mouse' }, testMatch: ways }, { name: 'keys', use: { ...large, ...quick, hand: 'keys' }, testMatch: ways }, { name: 'touch', use: { ...phone, ...quick, hand: 'touch' }, testMatch: ways },
     // The journeys of the page once more, on the real server.
-    ...web.projects!.filter(({ name }) => name!.startsWith('real')),
+    ...web.projects!.filter(({ name }) => name!.startsWith('real')).map((one) => ({ ...one, testIgnore: ways })),
   ],
 });

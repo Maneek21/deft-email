@@ -5,7 +5,11 @@
  * Beside each journey somebody watches. At its end these must be true, or it fails: nothing went wrong in the page without a word, no request was refused or lost without its words on the screen,
  * no mail left twice or after it was taken back, no press was done twice, and the page, the server and the mailbox say the same.
  */
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import type { BrowserContext, Locator, Page } from '@playwright/test';
+import { routes as content } from '../../../server/content/index.ts';
+import { Pictures } from '../../../server/content/outside.ts';
 import type { FakeMail, FakeMailbox } from '../../../server/providers/fake/index.ts';
 import { sql } from '../../../server/sync/file.ts';
 import { here, lines } from '../../../server/sync/test/same.ts';
@@ -76,12 +80,16 @@ export class Watch {
   }
 }
 
+/** Where the pictures of newsletters lie. It writes down who asks. */
+export type Outside = { url: string; asked: string[] };
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC', 'base64');
 export class Way {
+  outside: Outside = { url: '', asked: [] };
   readonly page: Page; readonly hand: Hand; readonly one: Rig; readonly url: string; readonly watch: Watch;
   readonly maya: { box: FakeMailbox; id: string }; readonly hello: { box: FakeMailbox; id: string }; readonly caller: Caller;
   constructor(page: Page, hand: Hand, one: Rig, watch: Watch, maya: Way['maya'], hello: Way['hello'], caller: Caller) { this.page = page; this.hand = hand; this.one = one; this.url = one.config.url; this.watch = watch; this.maya = maya; this.hello = hello; this.caller = caller; }
   /** The same hand in another tab, or in another browser. */
-  in(page: Page): Way { return new Way(page, this.hand, this.one, this.watch, this.maya, this.hello, this.caller); }
+  in(page: Page): Way { const other = new Way(page, this.hand, this.one, this.watch, this.maya, this.hello, this.caller); other.outside = this.outside; return other; }
   get touch() { return this.hand === 'touch'; }
 
   /** The page at its address, or loaded anew, until its list is there. */
@@ -258,7 +266,9 @@ export class Way {
     await page.goto(this.url);
     const rows = async () => page.$$eval('.row[data-row]', (all) => all.map((one) => (one as HTMLElement).dataset.row!).sort()), { threads } = (await this.caller.ask('threads', { in: { where: 'inbox', limit: 200 } })).body as { threads: { id: string }[] };
     if (threads.length) await expect(page.locator('.row[data-row]').first()).toBeVisible();
-    await expect.poll(rows, 'the inbox on the page is not the one of the server').toEqual(threads.map((row) => row.id).sort());
+    const mine = threads.map((row) => row.id).sort();
+    // Of a long list only what is in view is drawn.
+    await expect.poll(async () => { const all = await rows(); return mine.length > 12 ? all.length > 5 && all.every((id) => mine.includes(id)) : String(all) === String(mine) || all; }, 'the inbox on the page is not the one of the server').toEqual(true);
   }
 }
 /** What a mail of ours says on its way, by its subject. */
@@ -272,7 +282,10 @@ export const test = base.extend<Options & { way: Way; watch: Watch }>({
   hand: ['mouse', { option: true }], begin: [{}, { option: true }], timezoneId: 'Europe/Berlin', locale: 'en-US', contextOptions: { reducedMotion: 'reduce' },
   watch: async ({ context }, use) => { const watch = new Watch(); await watch.on(context); await use(watch); },
   way: async ({ page, site, hand, watch, begin }, use, info) => {
-    const port = 5800 + info.parallelIndex, one = await rig({ page: site, config: { port, url: `http://localhost:${port}` } });
+    const asked: string[] = [], shop: Server = createServer((ask, say) => { asked.push(ask.url!); say.setHeader('Content-Type', 'image/png'); say.end(PNG); });
+    await new Promise<void>((go) => shop.listen(0, '127.0.0.1', go));
+    const out = (shop.address() as AddressInfo).port, pictures = new Pictures({ allowed: () => true, ports: new Set(['', String(out)]), lookup: (_host, done) => done(null, [{ address: '127.0.0.1', family: 4 }]) });
+    const port = 5800 + info.parallelIndex, one = await rig({ page: site, config: { port, url: `http://localhost:${port}` }, parts: { content: { routes: (deps) => content(deps, pictures) } } });
     try {
       const maya = await one.signIn('u_maya');
       await one.signIn('u_hanne');
@@ -283,6 +296,7 @@ export const test = base.extend<Options & { way: Way; watch: Watch }>({
       for (const { id } of Object.values(boxes)) await one.live(id);
       await maya.ask('settings', { in: { undoSeconds: begin.undoSeconds ?? 5 } });
       const way = new Way(page, hand, one, watch, boxes.maya, boxes.hello, maya);
+      way.outside = { url: `http://pictures.example:${out}`, asked };
       if (begin.signedIn !== false) {
         await page.addInitScript((kept) => { if (window !== top || sessionStorage.getItem('begun')) return; sessionStorage.setItem('begun', 'yes'); localStorage.setItem('deft-email:session', JSON.stringify(kept)); }, { session: maya.session, until: Date.now() + 90 * 86_400_000, who: null, name: '' });
         await page.goto(one.config.url);
@@ -298,6 +312,7 @@ export const test = base.extend<Options & { way: Way; watch: Watch }>({
       // The server is stopped next. A page that is still open would rightly complain about that.
       for (const tab of page.context().pages()) await tab.goto('about:blank').catch(() => {});
       await one.stop();
+      shop.closeAllConnections(); shop.close();
     }
   },
 });
