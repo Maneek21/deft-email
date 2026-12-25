@@ -19,7 +19,7 @@ export const time = (row: FetchMessageObject) => { const at = row.internalDate i
 export function refusal(error: unknown): Trouble { const words = inWords(error, 'imap', ''); if (words instanceof Trouble && words.code === 'refused') return words; throw error; }
 
 /** One question about one message, as `Suspects` knows it. */
-const keyOf = (line: ImapFlow, query: FetchQueryObject, uid: number) => { const box = line.mailbox || undefined; return `${Object.keys(query).join()} ${refOf(box?.path ?? '', String(box?.uidValidity ?? 0), uid)}`; };
+const keyOf = (line: ImapFlow, query: FetchQueryObject, uid: number) => { const box = line.mailbox || undefined; return `${Object.entries(query).map(([what, how]) => (Array.isArray(how) ? `${what}(${how.join()})` : what)).join()} ${refOf(box?.path ?? '', String(box?.uidValidity ?? 0), uid)}`; };
 /** One FETCH in the open folder. A clear no is given back. When the line breaks in it, it stays known what was asked for. */
 async function ask(line: ImapFlow, uids: readonly number[], query: FetchQueryObject, take: (row: FetchMessageObject) => void): Promise<Trouble | undefined> {
   const suspects = suspectsOf(line);
@@ -71,8 +71,13 @@ export async function rowsOf(line: ImapFlow, boxes: Boxes, uids: readonly number
   const rows = new Map<number, FetchMessageObject>();
   for (const uid of await bring(line, boxes, uids, query, (row) => { rows.set(row.uid, row); })) {
     const row = { uid } as FetchMessageObject, is = async (one: SearchObject) => (await find(line, { uid: String(uid), ...one })).length > 0;
-    for (const part of [LOOK, { uid: true, internalDate: true }, { uid: true, size: true }, { uid: true, threadId: true }]) {
-      if (!suspectsOf(line).hopeless(keyOf(line, part, uid))) await ask(line, [uid], part, (one) => { if (one.uid === uid) { suspectsOf(line).came(line, keyOf(line, part, uid)); Object.assign(row, one); } });
+    for (const part of [LOOK, { uid: true, internalDate: true }, { uid: true, size: true }, { uid: true, threadId: true }, ...(Array.isArray(query.headers) ? [{ uid: true, headers: query.headers }] : [])]) {
+      if (suspectsOf(line).hopeless(keyOf(line, part, uid))) continue;
+      const came: FetchMessageObject[] = [];
+      // It counts only when the line has lived through it: a server can begin its answer and then cut the line.
+      await ask(line, [uid], part, (one) => { if (one.uid === uid) came.push(one); });
+      if (came.length) suspectsOf(line).came(line, keyOf(line, part, uid));
+      Object.assign(row, ...came);
     }
     if (!row.flags) row.flags = new Set([...(await is({ seen: true }) ? ['\\Seen'] : []), ...(await is({ flagged: true }) ? ['\\Flagged'] : []), ...(await is({ deleted: true }) ? ['\\Deleted'] : [])]);
     if (boxes.gmail && !row.labels) row.labels = new Set([...(await is({ gmraw: 'in:inbox' }) ? ['\\Inbox'] : []), ...(await is({ gmraw: 'in:sent' }) ? ['\\Sent'] : []), ...(await is({ gmraw: 'in:draft' }) ? ['\\Draft'] : [])]);

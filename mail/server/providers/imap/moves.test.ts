@@ -135,6 +135,26 @@ describe.each([['UID MOVE', []], ['UID COPY', ['MOVE']]] as const)('a line that 
     await provider.changes(state, never);
     expect([words('INBOX'), words('Work'), words('[Gmail]/Trash')]).toEqual([[], [], ['a']]);
   });
+  it.each([['the server names no number for it', true], ['it is known by its number', false]])('keeps the only copy of a mail that went on and came back to the same folder, when %s', async (_, unnamed) => {
+    const { old } = await late();
+    expect(await provider.apply([old], { place: 'bin' }, never)).toMatchObject([{ ok: true }]);
+    // What makes it that mail can not be read any more: each line breaks at it, as on a bad line.
+    if (unnamed) server.sick = (_one, what) => (/BODY/.test(what) ? 'silent' : null);
+    expect(await work([old])).toMatchObject([{ ok: true }]);
+    server.sick = null;
+    for (let i = 0; i < 3; i++) await provider.changes(null, never);
+    expect([words('INBOX'), words('Work'), words('[Gmail]/Trash')]).toEqual([[], ['a'], []]);
+  });
+  it('knows a mail again after a cut line also when lines broke before while its head was asked for', async () => {
+    await plain([...less]);
+    const a = letter('a', 'a'), old = ref('INBOX', a);
+    letter('b', 'b');
+    let breaks = 0;
+    // The line breaks twice while the mail is looked at, and once more after the server has moved it.
+    cutOnce(() => { copyTo('Work', a); takeAway(a); }, ({ name, line, cut }) => { if (name !== 'UID FETCH' || !/BODY\.PEEK\[HEADER/.test(line) || breaks === 2) return false; breaks++; cut(); return true; });
+    const [answer] = await work([old]);
+    expect([breaks, answer, words('INBOX'), words('Work')]).toEqual([2, { ref: old, newRef: ref('Work', server.letters.at(-1)!), ok: true, text: null }, ['b'], ['a']]);
+  });
   it('leaves the second copy when nobody can find the first one any more: it is the only one then', async () => {
     const { a, old } = await late();
     copyTo('Work', a);
