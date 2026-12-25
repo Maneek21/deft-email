@@ -1,0 +1,32 @@
+# For a short time only: the way back on a phone, many times, with the code before and after.
+name: Way back again and again
+on:
+  push:
+    branches: ['claude/email-cloud-check-2']
+permissions:
+  contents: read
+concurrency:
+  group: again2-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  again:
+    name: ${{ matrix.code }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [before, after]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: da84d832b98893e358142c4e963faf1b4d34f002
+          fetch-depth: 2
+      - run: npm ci --no-audit --no-fund
+        working-directory: mail
+      - if: matrix.code == 'before'
+        run: git config --global --add safe.directory '*' && git checkout 6eb1548aee1bfdd81ecf709a6b28c43ecaf8db6a -- mail/web/src/lib/back.ts
+      - working-directory: mail
+        run: HOME=/root npx playwright test web/e2e/back.e2e.ts web/e2e/journeys.e2e.ts --project=phone --grep "back|label, and" --repeat-each=20 --reporter=line 2>&1 | tail -60 | cut -c1-300
