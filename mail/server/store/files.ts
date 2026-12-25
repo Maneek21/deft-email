@@ -20,6 +20,8 @@ export const filesFolder = (beside: string) => join(beside, 'files');
 /** Every file that a row names. */
 const NAMED = 'SELECT file AS name FROM draft_files UNION SELECT mail FROM outgoing WHERE mail IS NOT NULL';
 export const namedFiles = (db: Db): string[] => db.prepare(NAMED).pluck().all() as string[];
+/** What lies in such a folder and was written by us, half or whole. The person may have put other things beside it, and those are theirs. */
+export const ourFiles = (folder: string): string[] => (existsSync(folder) ? readdirSync(folder, { withFileTypes: true }).filter((one) => one.isFile() && /^[0-9a-f]{40}(?:\.part)?$/.test(one.name)).map((one) => one.name) : []);
 /** The same bytes have the same mark. */
 export const markOf = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('base64url');
 
@@ -90,10 +92,10 @@ export function holdFiles(store: Store): () => void {
 /** Takes away what no row names. The rows go first: a row without its file would be worse than a file without a row. */
 export function sweepFiles({ store, config }: Needs): void {
   const folder = filesFolder(config.data);
-  if (held.get(store) || !existsSync(folder)) return;
+  if (held.get(store)) return;
   store.db.prepare(`DELETE FROM files WHERE name NOT IN (${NAMED})`).run();
   const named = new Set(namedFiles(store.db));
-  for (const one of readdirSync(folder)) {
+  for (const one of ourFiles(folder)) {
     const file = one.replace(/\.part$/, ''), begun = fresh.get(file);
     if (one === file ? named.has(file) : begun !== undefined) continue;
     if (begun === undefined || Date.now() - begun > HOUR) rmSync(join(folder, one), { force: true });

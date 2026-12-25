@@ -3,7 +3,7 @@ import { closeSync, existsSync, fsyncSync, openSync, readdirSync, renameSync, rm
 import { dirname, join } from 'node:path';
 import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { openFile } from './file.ts';
-import { bringFiles, filesFolder, namedFiles } from './files.ts';
+import { bringFiles, filesFolder, namedFiles, ourFiles } from './files.ts';
 
 /** The name in `meta` under which a copy says that it is a copy. */
 export const COPY = 'copy';
@@ -32,7 +32,7 @@ export function copyFile({ from, to, key }: Copy): number {
 
 /** Takes away the files that no copy in this folder needs any more. When one of the copies can not be read, nobody knows what it needs, and everything stays. */
 export function dropSpare(folder: string, key: Uint8Array): void {
-  const spare = new Set(existsSync(filesFolder(folder)) ? readdirSync(filesFolder(folder)) : []);
+  const spare = new Set(ourFiles(filesFolder(folder)));
   for (const one of readdirSync(folder, { withFileTypes: true })) {
     if (!spare.size) return;
     if (!one.isFile() || one.name.endsWith('.part')) continue;

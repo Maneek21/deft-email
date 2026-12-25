@@ -145,6 +145,20 @@ describe('the backup', () => {
     expect(there()).toEqual([second]);
   });
 
+  test('what the person keeps in the same folders is never touched', async () => {
+    draft('d');
+    const one = backup();
+    await add('d', 'a', Buffer.from('a'));
+    await one.run();
+    for (const beside of [backups, config.data]) { writeFileSync(join(filesFolder(beside), 'holiday.jpg'), 'sea'); mkdirSync(join(filesFolder(beside), 'letters')); writeFileSync(join(filesFolder(beside), 'letters', 'one.txt'), 'Dear Sam'); writeFileSync(join(filesFolder(beside), `${'a'.repeat(40)}.part`), 'half'); }
+    store.db.prepare("DELETE FROM draft_files WHERE draft = 'd'").run();
+    sweepFiles(it());
+    ahead += 40 * DAY;
+    await one.run();
+    expect([here(), there()]).toEqual([['holiday.jpg', 'letters'], ['holiday.jpg', 'letters']]);
+    expect(readdirSync(join(filesFolder(backups), 'letters'))).toEqual(['one.txt']);
+  });
+
   test('a file that is dropped while the backup is made still goes along', async () => {
     const one = backup();
     let needed = 0;
