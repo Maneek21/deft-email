@@ -23,7 +23,8 @@ export async function removeAll(places: Places, from: string, window: Window, ke
   // Only when somebody has the lock is there anybody to ask.
   let free = takeLock(places.lock);
   if (!free) { await askRunning(places, 'stop'); free = await waitForLock(places.lock, { late: () => window.say('Email still runs, and finishes what it does. After that it is taken away.') }); }
-  (await waitForLock(places.busy, { late: () => window.say('Email is still finishing its work. After that it is taken away.') }))();
+  // A window that was killed may have left somebody at work: with the data, or on a version that is put together.
+  for (const lock of [places.busy, places.building]) (await waitForLock(lock, { late: () => window.say('Email is still finishing its work. After that it is taken away.') }))();
   if (keepData) {
     if (existsSync(places.change)) { free(); throw new Stop('Email was cut off in the middle of a change. Start it once, so that it can finish that. Then take it away. Nothing was removed.'); }
     // Whoever ran until now may have changed something. The next start puts the program together anew.

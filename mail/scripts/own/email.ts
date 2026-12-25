@@ -299,8 +299,8 @@ export class Email {
     await this.#taking;
     await this.#service?.halt();
     await this.#memory?.quiet();
-    this.#pages?.close();
-    rmSync(this.#places.running, { force: true });
+    // Whoever has no pages has not had its turn yet: what is written there is of another window.
+    if (this.#pages) { this.#pages.close(); rmSync(this.#places.running, { force: true }); }
     this.#free();
     this.#over(code);
   }
