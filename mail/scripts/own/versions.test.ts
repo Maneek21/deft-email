@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
@@ -17,7 +17,7 @@ test('a version is what it needs to run, without tests and documents', () => {
 });
 test('the same files have the same name, wherever they lie. Another word in them makes another version', () => {
   const places = placesIn(join(path, 'home')), copy = join(path, 'a copy');
-  for (const file of filesOf(root)) cpSync(join(root, file), join(copy, file));
+  for (const file of filesOf(root)) { mkdirSync(join(copy, file, '..'), { recursive: true }); copyFileSync(join(root, file), join(copy, file)); }
   const mine = versionOf(root, places).stamp;
   writeFileSync(join(copy, 'README.md'), 'Words for people.');
   mkdirSync(join(copy, 'node_modules'));

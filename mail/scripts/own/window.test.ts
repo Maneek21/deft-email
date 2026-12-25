@@ -23,6 +23,13 @@ test('the next line answers a question. All others are commands', async () => {
   await new Promise(setImmediate);
   expect(heard).toEqual(['k', 'b']);
 });
+test('q ends Email also in the middle of a question', async () => {
+  const { window, type } = make(), heard: string[] = [];
+  window.onLine = (line) => heard.push(line);
+  const answer = window.yes('Really?');
+  type('q');
+  expect([await answer, heard]).toEqual([false, ['q']]);
+});
 test('a window where nobody can type answers nothing, and nothing is taken for a yes', async () => {
   const { window, end } = make(), open = window.ask('Who?');
   end();

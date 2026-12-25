@@ -1,5 +1,5 @@
 /** What is kept, as files: the copies from before a new version, going back to one, and finding a backup on a disk. */
-import { copyFileSync, cpSync, existsSync, linkSync, mkdirSync, readdirSync, renameSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, renameSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { isHeld, patiently, remove, type Places } from './places.ts';
 
@@ -15,7 +15,7 @@ export async function copyDeft(from: string, into: string): Promise<void> {
   for (const end of ENDS) if (existsSync(join(from, WORKSPACE + end))) await patiently(() => copyFileSync(join(from, WORKSPACE + end), join(into, WORKSPACE + end)));
   if (!existsSync(join(from, FILES))) return;
   mkdirSync(join(into, FILES), { recursive: true, mode: 0o700 });
-  // A file never changes, so a second name for it is enough. Not every disk knows such names.
+  // A file never changes, so a second name for it is enough. Not every disk knows such names. (cpSync ends Node on Windows when a path has letters like é.)
   for (const file of readdirSync(join(from, FILES))) try { linkSync(join(from, FILES, file), join(into, FILES, file)); } catch { await patiently(() => copyFileSync(join(from, FILES, file), join(into, FILES, file))); }
 }
 const NOW = 'now', KEEP = 3;
@@ -41,7 +41,7 @@ export async function putBack(places: Places, name: string, copy: string, now = 
   const to = join(places.data, name), aside = join(places.before, `not-used-${stampOf(now)}`, name);
   mkdirSync(aside, { recursive: true, mode: 0o700 });
   for (const one of [...ENDS.map((end) => WORKSPACE + end), FILES]) if (existsSync(join(to, one))) await patiently(() => renameSync(join(to, one), join(aside, one)));
-  for (const one of [...ENDS.map((end) => WORKSPACE + end), FILES]) if (existsSync(join(copy, name, one))) await patiently(() => cpSync(join(copy, name, one), join(to, one), { recursive: true }));
+  await copyDeft(join(copy, name), to);
 }
 /** Puts everything that is here aside, with its key, before something locked with another key comes in. */
 export async function putAside(places: Places, now = Date.now()): Promise<string> {

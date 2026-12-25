@@ -10,7 +10,7 @@ import { choosePort, dataOf, NotStarted, serveSurely, task, type Serving } from 
 import type { Status } from './serve.ts';
 import { fetchNewest } from './update.ts';
 import { isReady, prepare, tidy, versionOf, type Version } from './versions.ts';
-import { inWords, mailFolder, typedPath, type Window } from './window.ts';
+import { inWords, mailFolder, QUIT, typedPath, type Window } from './window.ts';
 
 export type How = { /** The computer starts it: no page opens. */ login?: boolean; /** What to do first. */ first?: string };
 const ISSUES = 'https://github.com/Maneek21/deft-email/issues';
@@ -72,7 +72,7 @@ export class Email {
     try {
       const target = this.#target();
       target.catch(() => {});
-      this.#window.onLine = (line) => { if (/^(q|quit|stop|exit)$/i.test(line)) void this.quit(); else if (line) void this.#queue(() => this.#command(line)); };
+      this.#window.onLine = (line) => { if (QUIT.test(line)) void this.quit(); else if (line) void this.#queue(() => this.#command(line)); };
       if (!this.#settings.deft && first !== 'restore') this.#askForDeft();
       // `restore` brings the address of the Deft along.
       if (first === 'restore') { await target; await this.#restore(); if (!this.#settings.deft) this.#askForDeft(); }

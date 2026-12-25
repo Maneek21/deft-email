@@ -17,6 +17,8 @@ export function wrap(text: string, indent = '  '): string {
   }).join('\n');
 }
 
+/** Ends Email wherever it is typed, also in the middle of a question. */
+export const QUIT = /^(q|quit|stop|exit)$/i;
 export class Window {
   readonly #out: Writable; readonly #lines: Interface;
   /** Whoever waits for an answer gets the next line. The others are commands. */
@@ -28,7 +30,7 @@ export class Window {
     // The window may be gone while something is still said.
     out.on('error', () => {});
     this.#lines = createInterface({ input, terminal: false });
-    this.#lines.on('line', (line) => { const one = this.#asked; this.#asked = null; if (one) one(line.trim()); else this.onLine(line.trim()); });
+    this.#lines.on('line', (line) => { const one = this.#asked; this.#asked = null; const quit = QUIT.test(line.trim()); if (one) one(quit ? null : line.trim()); if (!one || quit) this.onLine(line.trim()); });
     this.#lines.on('close', () => { this.#over = true; this.#asked?.(null); });
   }
   say(text = ''): void { this.#out.write(`${wrap(text)}\n`); }
