@@ -115,6 +115,27 @@ test('a search that finds a mail which can not be had now does not count as comp
   await full();
 });
 
+test('somebody goes on with a draft in Gmail, and once more while we look for it after a lost answer: what we read comes in, and nothing of theirs is deleted', async () => {
+  bring(); await full();
+  const provider = one.deps.providers.of(id), real = provider.saveDraft!.bind(provider), words = () => [...box.drafts.values()].map((mail) => Buffer.from(box.find(mail)!.raw).toString()), row = () => one.store.db.prepare('SELECT mark, wrote_revision AS wrote, revision FROM draft_copies').get() as { mark: string | null; wrote: number; revision: number } | undefined;
+  const draft = (await maya.ask('newDraft', { in: { mode: 'new', mailbox: id, to: [{ name: '', email: 'ines@northwind.example' }], subject: 'Paper', html: '<p>First.</p>', key: crypto.randomUUID() } })).body;
+  await until(() => row()?.mark, 'no copy');
+  // The second one is written, and nobody hears of it.
+  provider.saveDraft = async (...given) => { await real(...given); throw new Error('the line was cut'); };
+  await maya.ask('saveDraft', { params: { id: draft.id }, in: { revision: draft.revision, subject: 'Paper two' } });
+  await until(() => words().join().includes('Subject: Paper two') && row()!.wrote > row()!.revision, 'the second was not written');
+  provider.saveDraft = real;
+  // It is looked for: once somebody changes it before we read it, and once more right after.
+  const [place] = [...box.drafts.keys()] as [string], edits = ['Changed there', 'And once more'];
+  box.editDraft(place, (text) => text.replace('Paper two', edits.shift()!));
+  google.behaviour.meanwhile = (name, query) => { if (name === 'drafts.get' && query.get('format') === 'minimal' && edits.length) box.editDraft(place, (text) => text.replace('Changed there', edits.shift()!)); };
+  for (let looks = 0; edits.length && looks < 20; looks++) { one.clock.ahead += 10 * MINUTE; check(); await new Promise((done) => setTimeout(done, 50)); }
+  expect(edits).toEqual([]);
+  const there = () => words().map((text) => /Subject: (.*)/.exec(text)![1]!.trim()).sort();
+  await until(() => there().join() === 'And once more,Changed there,Paper two', 'something is missing at Google');
+  expect((await maya.ask('drafts')).body.drafts.map((it: { subject: string }) => it.subject).sort()).toEqual(['Changed there', 'Paper two']);
+});
+
 test('the filling goes on past a mail that can not be had, and brings it later', async () => {
   const ids = Array.from({ length: 130 }, (_, i) => box.deliver({ subject: `Letter ${i}`, at: Date.now() - i * MINUTE })), sick = [ids[3]!, ids[80]!, ids[81]!];
   for (const ref of sick) google.behaviour.sick.set(ref, 'always');
