@@ -4,7 +4,7 @@
  */
 import { api, type Api } from '../../shared/api.ts';
 import type { May } from '../../shared/types.ts';
-import { notAllowed, notFound, Refusal, type Asked } from '../http.ts';
+import { goneOut, notAllowed, notFound, Refusal, type Asked } from '../http.ts';
 import { mailboxOf } from '../store/names.ts';
 import type { Store } from '../store/index.ts';
 
@@ -34,6 +34,8 @@ export type Access = {
   right(person: string, mailbox: string): Right | null;
   /** What a draft names now, for the guard of a change to it. */
   names(draft: string): Names;
+  /** Whether this draft of theirs has gone out as a mail. */
+  went(who: Who, draft: string): boolean;
   /** Called by http.ts for every request, before the part sees it. */
   guard(name: keyof Api, asked: { who: Who | null; in: unknown; params: Record<string, string>; missing: string[] }): void;
 };
@@ -87,6 +89,7 @@ export const guards: { [K in keyof Api]: 'open' | Check<K> } = {
   drafts: nothing,
   newDraft: ({ in: given }, access, who) => named({ mailbox: given.mailbox, thread: given.thread ?? null, answers: given.answers ?? null }, null, access, who),
   saveDraft: ({ params, in: { mailbox, thread, answers } }, access, who) => {
+    if (access.went(who, params.id)) throw goneOut();
     access.must(who, 'reply', { draft: params.id });
     const was = access.names(params.id);
     named({ mailbox: mailbox ?? was.mailbox, thread: thread === undefined ? was.thread : thread, answers: answers === undefined ? was.answers : answers }, was, access, who);
@@ -97,7 +100,7 @@ export const guards: { [K in keyof Api]: 'open' | Check<K> } = {
   outgoing: nothing,
   takeBack: ({ params }, access, who) => access.must(who, 'reply', { outgoing: params.id }),
   settle: ({ params }, access, who) => access.must(who, 'reply', { outgoing: params.id }),
-  addFile: ({ params }, access, who) => access.must(who, 'reply', { draft: params.id }),
+  addFile: ({ params }, access, who) => { if (access.went(who, params.id)) throw goneOut(); access.must(who, 'reply', { draft: params.id }); },
   draftFile: ({ params }, access, who) => access.must(who, 'read', { draft: params.id }),
 
   file: ({ params }, access, who) => access.must(who, 'read', { message: params.id }),
@@ -159,6 +162,7 @@ export function createAccess(store: Store): Access {
   // A person's own mailboxes first, then the shared ones, each in the order they came.
   const near = db.prepare<{ person: string }, { id: string }>(`SELECT id FROM mailboxes WHERE person = @person OR (shared = 1 AND id IN (SELECT mailbox FROM access WHERE person = @person)) ORDER BY person <> @person, made_at, id`);
   const draftRow = db.prepare<[string], { person: string; mailbox: string; agent: string | null; edited: number }>('SELECT person, mailbox, agent, edited FROM drafts WHERE id = ? AND sent_at IS NULL');
+  const sentRow = db.prepare<[string, string], { mailbox: string }>('SELECT mailbox FROM drafts WHERE id = ? AND person = ? AND sent_at IS NOT NULL');
   const outgoingRow = db.prepare<[string], { person: string; mailbox: string }>('SELECT person, mailbox FROM outgoing WHERE id = ?');
   const pressedRow = db.prepare<[string, string], { mailbox: string; draft: string }>('SELECT mailbox, draft FROM outgoing WHERE person = ? AND key = ?');
   const namesRow = db.prepare<[string], Names>('SELECT mailbox, thread, answers FROM drafts WHERE id = ?');
@@ -225,6 +229,7 @@ export function createAccess(store: Store): Access {
     must(who, right, thing) { if (!access.may(who, right, thing)) throw notFound(); },
     right: (person, id) => rightIn(person, id, mailboxRow.get(id)) ?? null,
     names: (draft) => namesRow.get(draft)!,
+    went(who, draft) { const sent = who.is === 'person' ? sentRow.get(draft, who.person.id) : undefined; return sent !== undefined && mailbox(who, 'reply', sent.mailbox); },
     mailboxes: (who, right = 'read') => near.all({ person: who.person.id }).map((row) => row.id).filter((id) => mailbox(who, right, id)),
     guard(name, asked) {
       const check = guards[name];

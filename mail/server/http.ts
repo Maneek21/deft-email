@@ -92,6 +92,8 @@ export class Refusal extends Error {
 /** The same words for a thing that is not there and for a thing that is somebody else's. */
 export const notFound = () => new Refusal(404, 'not-found', 'This is not here.', 'It may have been moved or deleted. Go back to the list.');
 export const signIn = () => new Refusal(401, 'sign-in', 'You are not signed in.', 'Sign in with Deft.');
+/** A draft that is a mail by now, whichever press it went with. */
+export const goneOut = () => new Refusal(409, 'gone-out', 'This has gone out already.', 'Look in Sent.');
 export const notAllowed = (text: string, fix: string | null = null) => new Refusal(403, 'not-allowed', text, fix);
 
 /** After a wait, right before something is written down or sent out: the session is still good, and the person still may. */
