@@ -241,7 +241,10 @@ async function clear(at: At, draft: string): Promise<void> {
   return forget();
 }
 /** The copy lies in another mailbox than the one the mail goes from, and nobody could ask there. */
-export class NotAskedThere extends Error { constructor(readonly email: string, readonly why: unknown) { super('the other mailbox of the copy can not be asked'); } }
+export class NotAskedThere extends Error {
+  readonly email: string; readonly why: unknown;
+  constructor(email: string, why: unknown) { super('the other mailbox of the copy can not be asked'); this.email = email; this.why = why; }
+}
 /**
  * For whoever sends: may this mail go, as far as the copy of its draft is concerned? That one is taken away first, also when it lies in another mailbox because the draft was begun there.
  * What somebody made of it can be the copy of another draft by now, and stays. It is looked at too: it may have been sent. False: the mail is held back.
