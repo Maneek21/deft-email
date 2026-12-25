@@ -80,7 +80,8 @@ jobs:
       matrix:
         part:
           - { name: whole way, tests: test/e2e }
-          - { name: page, tests: web/e2e }
+          - { name: 'page, first half', tests: web/e2e, half: 1/2 }
+          - { name: 'page, second half', tests: web/e2e, half: 2/2 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
@@ -98,13 +99,13 @@ jobs:
         env:
           REAL_SERVERS: 1
       - name: Show hostile mail in the frame, in every browser
-        if: matrix.part.tests == 'web/e2e'
+        if: matrix.part.half == '1/2'
         run: npx vitest run server/content/frame.test.ts
         env:
           ALL_BROWSERS: 1
           # Firefox does not start as root when this folder belongs to somebody else.
           HOME: /root
-      - run: npx playwright test ${{ matrix.part.tests }}
+      - run: npx playwright test ${{ matrix.part.tests }} --shard=${{ matrix.part.half || '1/1' }}
         env:
           REAL_SERVERS: 1
       - name: Keep pictures and videos of what failed
