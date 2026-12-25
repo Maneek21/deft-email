@@ -57,7 +57,7 @@ export function RichText({ start, label, placeholder, api, ...host }: { start: s
     setTimeout(() => {
       if (data.length) asked.current.onPictures?.(data);
       if (lost) toast(`${many(lost, 'picture')} of that page could not come along.`, { fix: 'Copy a picture by itself, then paste it here.' });
-      if (squire.current) fill();
+      if (box.current) fill();
     }, 0);
     return words.innerHTML;
   };

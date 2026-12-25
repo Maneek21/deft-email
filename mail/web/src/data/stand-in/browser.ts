@@ -3,11 +3,13 @@ import { IDBFactory } from 'fake-indexeddb';
 import { vi } from 'vitest';
 import type { Copy } from '../copy.ts';
 import { Mail, type Say } from '../mail.ts';
+import type { Query } from '../rows.ts';
 import { SESSION } from '../session.ts';
 import type { Tabs } from '../tabs.ts';
 import { StandIn, type Options } from './server.ts';
 
 const DAY = 86_400_000;
+const LISTS: Query[] = [{ where: 'inbox', group: 'needs' }, { where: 'inbox', group: 'rest' }];
 export const until = (what: () => unknown) => vi.waitFor(() => { if (!what()) throw new Error(`not yet: ${what}`); }, { timeout: 3000, interval: 2 });
 export const settle = (ms = 40) => new Promise((go) => setTimeout(go, ms));
 type Inside = { life: number; visit: number; name: string; stream: { stop: () => void } | null; copy: Copy | null };
@@ -45,6 +47,8 @@ export class Browser {
     const tab = this.page(more);
     void tab.mail.enter();
     await until(() => tab.mail.phase === 'in' && tab.mail.me);
+    tab.mail.look(LISTS);
+    await until(() => LISTS.every((q) => tab.mail.book.list(q).read));
     return tab;
   }
   /** Closed, or killed in the middle of something: it does nothing any more. */

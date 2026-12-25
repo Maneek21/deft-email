@@ -803,7 +803,7 @@ export class Mail {
    */
   send(draft: string, how: { goAt?: number; sure?: boolean; people?: number } = {}): Promise<Outgoing | null | undefined> {
     const now = this.drafts.all.get(draft), thread = now?.body.thread, row = thread ? this.book.base.get(thread) : undefined;
-    const one = this.wait_({ is: 'send', draft, key: uuid(), goAt: how.goAt ?? null, sure: how.sure ?? false, seen: row?.version ?? null, ...(how.people ? { people: how.people } : {}), ...(now ? { saw: this.sees(now) } : {}) });
+    const one = this.wait_({ is: 'send', draft: this.drafts.all.now(draft), key: uuid(), goAt: how.goAt ?? null, sure: how.sure ?? false, seen: row?.version ?? null, ...(how.people ? { people: how.people } : {}), ...(now ? { saw: this.sees(now) } : {}) });
     return new Promise((done) => { this.answers.set(one.n, (what) => done(typeof what === 'symbol' ? undefined : what as Outgoing | null)); });
   }
   /** A send that has no answer yet: the line is away, or a file still goes up. */

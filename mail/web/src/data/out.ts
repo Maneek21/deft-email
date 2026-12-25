@@ -13,6 +13,13 @@ import { ELSEWHERE, laneOf, makes, many, OPEN, pressOf, sends, type Lane, type P
 const OLD_PRESS = 60_000;
 /** For so long an answer proves the line. */
 const PROVED = 5000;
+/** What it is about. Two things about the same go in their order; everything else does not wait for one that has to. */
+const about = ({ what }: Waiting): string[] => (what.is === 'act' ? [what.id, ...what.threads.map((one) => one.id)] : what.is === 'undo' ? [what.id, ...Object.keys(what.back)] : what.is === 'send' ? [what.draft] : 'id' in what.ask.at ? [what.ask.at.id] : []);
+/** The first one that may go now. */
+function nextOf(m: Mail, all: Waiting[]): Waiting | undefined {
+  const now = Date.now(), held = new Set<string>();
+  return all.find((one) => { const names = about(one), free = (m.aside.get(one.n) ?? 0) <= now && !names.some((name) => held.has(name)); if (!free) names.forEach((name) => held.add(name)); return free; });
+}
 export async function runLane(m: Mail, lane: Lane): Promise<void> {
   const mine = () => m.waiting.filter((one) => laneOf(one) === lane), again = (ms: number) => { clearTimeout(m.retry[lane]); m.retry[lane] = setTimeout(() => void runLane(m, lane), ms); };
   if (m.running.has(lane) || !mine().length) return;
@@ -22,8 +29,8 @@ export async function runLane(m: Mail, lane: Lane): Promise<void> {
   try {
     // Without a line nothing is taken, so that it can be stopped in every page. When it is back, this runs again.
     while (life === m.life && m.phase === 'in' && m.session && !m.restoring && m.line.up) {
-      const now = Date.now(), all = mine(), next = all.find((one) => (m.aside.get(one.n) ?? 0) <= now);
-      if (!next) { if (all.length) again(Math.max(5, Math.min(...all.map((one) => m.aside.get(one.n)!)) - now)); return; }
+      const all = mine(), next = nextOf(m, all);
+      if (!next) { if (all.length) again(Math.max(5, Math.min(...all.flatMap((one) => m.aside.get(one.n) ?? [])) - Date.now())); return; }
       // The store may have given it another number.
       await m.keeping.get(next.n);
       if (life !== m.life) return;
@@ -33,7 +40,7 @@ export async function runLane(m: Mail, lane: Lane): Promise<void> {
       const is = await claim(m, one.n);
       // Signed out meanwhile: what waited belongs to that session and not to the next one.
       if (life !== m.life) return;
-      if (is === 'busy') { if (one.what.is === 'send') { m.aside.set(one.n, Date.now() + soon); continue; } again(soon); return; }
+      if (is === 'busy') { m.aside.set(one.n, Date.now() + soon); continue; }
       try {
         if (is === 'gone') {
           // Another page has seen to it. What became of a mail is asked, and until then it is not known here.
@@ -140,7 +147,7 @@ async function prove(m: Mail) {
 }
 /** What became of the mail of a draft, whichever press it went with. */
 async function became(m: Mail, { draft, request }: Extract<Pressed, { is: 'send' }>): Promise<Outgoing | null> {
-  const ids = new Set([request?.draft, draft, m.drafts.all.now(draft), m.drafts.all.get(draft)?.draft?.id]);
+  const ids = new Set([request?.draft, m.drafts.all.get(draft)?.draft?.id, ...m.drafts.all.every(draft)]);
   return (await m.call('outgoing')).outgoing.find((one) => ids.has(one.draft) && !one.closed && one.state !== 'refused') ?? null;
 }
 /** Written down before it leaves: also after a reload nobody may believe that it can still be stopped here. */

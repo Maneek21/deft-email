@@ -47,7 +47,10 @@ const LONGEST = 10_000;
 /** Whoever still knows a draft by an older name is led to it. */
 class Led extends Map<string, Writing> {
   readonly names = new Map<string, string>();
-  now(id: string): string { let at = id; for (let n = 0; n < 20 && !super.has(at); n++) { const next = this.names.get(at); if (next === undefined) return id; at = next; } return at; }
+  /** Every name it had from this one on, also when it is not here any more. */
+  every(id: string): string[] { const all = [id]; for (let next = this.names.get(id); next !== undefined && !all.includes(next); next = this.names.get(next)) all.push(next); return all; }
+  /** The one it is here under, or the last one when it is not here. */
+  now(id: string): string { const all = this.every(id); return all.find((one) => super.has(one)) ?? all.at(-1)!; }
   override get(id: string) { return super.get(this.now(id)); }
   override has(id: string) { return super.has(this.now(id)); }
 }
