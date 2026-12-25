@@ -156,6 +156,7 @@ try {
   await no.shows('Type yes');
   no.type('');
   must(await no.ended === 0 && existsSync(maya.places.data), 'nothing is removed without a yes');
+  git(clone, 'checkout', '-q', '.');
   // The program is not here any more, so this start puts it together again and finds her data. Then it is all taken away from its window.
   const all = start();
   await all.shows(OPEN, LONG);
