@@ -67,7 +67,8 @@ describe.each(['folders', 'labels'] as const)('one thread, with a provider that 
       for (const { thread } of [few, many]) {
         const { id, version, count } = thread(), it = await measure(async () => { expect((await page.ask('act', { in: { id: crypto.randomUUID(), threads: [{ id, seen: version }], do: 'move', to: 'archive' } })).status).toBe(200); });
         say(`${style}: that thread of ${count} mails is archived`, it);
-        archived.push(it.took);
+        // It is one piece of work, so how long the disk takes at its end says nothing about it.
+        archived.push(it.worked);
       }
       // Four times as many take about four times as long. With the square of them it would be sixteen times.
       expect(many.took / few.took).toBeLessThan(9);
