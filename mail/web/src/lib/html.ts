@@ -9,10 +9,10 @@ import { CLEAN_AGAIN, coloursOf, fillIn as fillPlace, messagePage, ready, type C
 export type Clean = { body: DocumentFragment; plain: Colours; /** The mail's own pictures that are shown in it. */ files: string[] };
 
 const kept = new Map<string, Clean>();
-/** Cleans a message. The last ones are kept, as the same thread is opened again and again. */
+/** Cleans a message. Those that were read last are kept, as the same thread is opened again and again. */
 export function clean(html: string): Clean {
   const known = kept.get(html);
-  if (known) return known;
+  if (known) { kept.delete(html); kept.set(html, known); return known; }
   const { html: marked, files } = ready(html), body = DOMPurify.sanitize(marked, { ...CLEAN_AGAIN, RETURN_DOM_FRAGMENT: true }) ?? document.createDocumentFragment();
   for (const el of body.querySelectorAll<HTMLElement>('img, a[href]')) {
     if (el.tagName === 'A') {
@@ -35,6 +35,8 @@ export function clean(html: string): Clean {
   kept.set(html, one);
   return one;
 }
+/** Nothing of a mail stays here when its reader leaves. */
+export const forgetCleaned = () => kept.clear();
 
 let faces: FontFace[] = [];
 /** The two faces of our own text, for frames: they are lent, so that each message has them from its first moment. */

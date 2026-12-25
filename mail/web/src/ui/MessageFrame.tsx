@@ -4,9 +4,11 @@ import { fit as fitted, FRAME_SANDBOX, mailtoOf, takesOurs } from '../../../shar
 import type { Message } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
 import { ask } from '../lib/actions.ts';
-import { clean, facesReady, fillIn, lend, prepare } from '../lib/html.ts';
+import { clean, facesReady, fillIn, forgetCleaned, lend, prepare } from '../lib/html.ts';
 import { mail, useApp, useMail } from '../lib/store.ts';
 import { compose } from '../write/index.tsx';
+
+mail.onForget(forgetCleaned);
 
 /**
  * One message in a frame of its own: no scripts, its looks stay inside, nothing loads from outside. The text is written into the
