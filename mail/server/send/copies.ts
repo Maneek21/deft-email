@@ -34,7 +34,9 @@ export const copySeeks = `
 ALTER TABLE draft_copies ADD COLUMN seek INTEGER NOT NULL DEFAULT 0 CHECK (seek IN (0, 1));`;
 export const copyNames = `
 -- The draft that its head names, when that is another one. What somebody went on with after ours was over is a draft of its own, and its copy goes by the old name until ours is written there.
-ALTER TABLE draft_copies ADD COLUMN name TEXT;`;
+ALTER TABLE draft_copies ADD COLUMN name TEXT;
+-- A place that was written down before this can be one that was only read. So each copy is looked for once, and known by its mark.
+UPDATE draft_copies SET ref = NULL, seek = 1 WHERE ref IS NOT NULL;`;
 /** `ref` names a version whose words are here: one we wrote, or one that was taken in. One that was only read stands nowhere, so nobody takes it for ours. */
 type Copy = { draft: string; mailbox: string; revision: number; ref: string | null; mark: string | null; wrote: string | null; wrote_revision: number | null; seek: number; name: string | null };
 

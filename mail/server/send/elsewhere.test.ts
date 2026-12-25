@@ -5,6 +5,8 @@ import { until } from '../../test/help/server.ts';
 import { buildMail, messageIdFor, plainDraft } from '../content/build.ts';
 import { readMail } from '../content/read.ts';
 import { mime } from '../providers/fake/index.ts';
+import { masterKey, vault } from '../store/cipher.ts';
+import { openWorkspace, workspacePath } from '../store/index.ts';
 import type { MailProvider } from '../providers/provider.ts';
 import { NOBODY_KNOWS, QUIET, SENT_ELSEWHERE } from './copies.ts';
 import { BY_WORD } from './look.ts';
@@ -145,6 +147,20 @@ describe.each(['folders', 'labels'] as const)('in a mailbox with %s', (style) =>
     for (let round = 0; round < 3; round++) { it.go(HOUR); await quiet(150); }
     expect(there()).toBe(true);
   }, 30_000);
+
+  test('a place that an earlier version wrote down says nothing about whose words lie there: they are taken in after the update, and not deleted', async () => {
+    it = await start(style);
+    const draft = await copied();
+    goesOn('Changed there.');
+    const { ref } = (await provider().readDraft!(copy(draft.id)!.ref!, new AbortController().signal))!, dispatched = (await it.send(draft)).body;
+    // As it stood there before: the place of the last look, and no name.
+    await it.one.restart(() => { const db = openWorkspace(workspacePath(it.one.config.data), vault(masterKey(it.one.config, () => {}))); try { db.prepare('UPDATE draft_copies SET ref = ?').run(ref); db.exec('ALTER TABLE draft_copies DROP COLUMN name'); db.prepare("UPDATE meta SET value = value - 1 WHERE key = 'form of send'").run(); } finally { db.close(); } });
+    const maya = await it.one.signIn('u_maya');
+    it.go();
+    const own: Draft = await until(async () => { const [one] = (await maya.ask('drafts')).body.drafts; return one; }, 'what they wrote was deleted');
+    expect([words(own), own.id === draft.id, text()]).toEqual(['Changed there.', false, ['Changed there.']]);
+    await until(async () => (await maya.ask('outgoing')).body.outgoing.find((mail: { id: string }) => mail.id === dispatched.id)?.state === 'accepted', 'it did not go');
+  });
 
   test('a copy that was never made is not called gone: the draft does not warn, and its mail goes in its hour', async () => {
     it = await start(style);

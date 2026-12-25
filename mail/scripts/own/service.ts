@@ -118,7 +118,7 @@ export class Service {
         throw new NotStarted('other', inWords(error) ?? message);
       }
     }
-    await this.#memory.save({ signOutOf: still });
+    if (still.length < this.#memory.now.signOutOf.length) await this.#memory.save({ signOutOf: still });
   }
   /** Whoever works with the data needs the key that opens it. Otherwise nothing is begun, and the person is asked for their copy. */
   async #withKey(version: Version, data = dataToTry(this.#places.data, this.#memory.now.deft && nameOf(this.#memory.now.deft))): Promise<void> {

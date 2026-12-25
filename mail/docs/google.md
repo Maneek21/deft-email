@@ -65,7 +65,7 @@ If your company limits which apps may read mail, the admin has to trust this one
 - **A yes is not the last word.** Google takes a mail first and can still find afterwards that it does not deliver it, for instance because the limit of the day is reached, or because nobody has this address. Then a mail comes back that says so. Email shows such a mail as sent, because Google took it. Look at what comes in.
 - **Speed**: when Google asks for a pause, Email waits as long as it says, and the page tells you until when.
 
-When Google has trouble with single mails, the others go on. A mail that can not be had now is asked for again, with pauses that grow to a day, for as long as Google has it. Opening it says that Google has trouble, and not that the mail is gone. A search that finds such a mail says that not all of it could be looked at. Search again later.
+When Google has trouble with single mails, the others go on. A mail that can not be had now is asked for again, with pauses that grow to a day, for as long as Google has it. Opening it says that Google has trouble, and not that the mail is gone. A search that finds such a mail says that there may be more. Look again later.
 
 ## What it costs
 
