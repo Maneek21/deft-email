@@ -67,7 +67,7 @@ test.concurrent('a Deft with a new address: it goes only forward, and at no mome
   const steps = await everyStep(places, versions, { moved: { from: DEFT, to: NEW } }, { settle: true }, (at, step) => {
     over(at);
     // Before it was written down nothing had begun.
-    const begun = !/change\.json\.part/.test(step), name = begun ? NEW : DEFT;
+    const begun = !/^task opens$|change\.json\.part/.test(step), name = begun ? NEW : DEFT;
     expect([step, readSettings(at).deft]).toEqual([step, name]);
     expect(seen(dataOf(at, name), at.key)).toMatchObject({ word: 'mine', file: true, waits: 'scheduled', deft: name, sessions: begun ? 0 : 1 });
     expect(readFileSync(join(dataOf(at, name), 'workspace.before-restore-2026-01-01T00-00-00-000Z'), 'utf8')).toBe('from before');

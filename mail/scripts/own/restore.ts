@@ -1,7 +1,7 @@
 /** The letter r: a backup is brought back. It asks its questions at once, also while Email is still being put together, and does the work when it can. */
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { readChange, type Swap } from './change.ts';
+import { isOpen, type Swap } from './change.ts';
 import { byFolder, deftsIn, findBackups, type Found } from './data.ts';
 import { clean } from './deft.ts';
 import { keyIn, tried } from './key.ts';
@@ -63,35 +63,35 @@ export async function restore(desk: Desk): Promise<void> {
   const back = about.deft && clean(about.deft);
   if (!back) throw new Stop('Nobody ever signed in to the Email of this backup, so there is nothing in it. Nothing was changed.');
   version ??= await desk.version();
-  const missing = await bring(desk, version, newest, back, words);
+  const { missing, wrong } = await bring(desk, version, newest, back, words);
   window.say(`Your mail is back as it was on ${dayOf(newest.at)}, for ${back}. Sign in again. Mail that was waiting to go out has not been sent: Email shows it to you, and you decide.${missing ? `\n${missing === 1 ? 'One file' : `${missing} files`} of your drafts could not be found beside the backup. The drafts they belong to say so.` : ''}`);
+  // It is back all the same.
+  if (wrong !== null) throw wrong;
   goOn(desk, true);
 }
 
-/** `words`: another key than the one that is here. Then all that is here goes aside with its key. Says how many files are missing. */
-async function bring({ places, window, memory, service }: Desk, version: Version, { file, at }: Found, deft: string, words: Buffer | null): Promise<number> {
+/** `words`: another key than the one that is here. Then all that is here goes aside with its key. Says how many files are missing, and what went wrong after the backup had come in. */
+async function bring({ places, window, memory, service }: Desk, version: Version, { file, at }: Found, deft: string, words: Buffer | null): Promise<{ missing: number; wrong: unknown }> {
   const name = nameOf(deft), live = dataOf(places, deft), { deft: old, api } = memory.now;
   const paths = words ? ['data', 'master.key', 'backups'] : [`data/${name}`];
   const parts = paths.map((path) => ({ path, had: existsSync(join(places.home, path)) })), swap: Swap = { aside: `restore-${stampOf(Date.now())}`, built: false, parts };
   // Another key is as good as another installation: its backups get a folder of their own, and the old copy from before a version does not open any more. Whoever brought it has a copy of it.
   const then = { deft, api: deft === old ? api : null, ...(words ? { id: newId(), before: null, keyShown: true } : {}) };
-  let missing = 0, done = false;
+  let missing = 0, wrong: unknown = null;
   try {
-    await service.alone(async () => {
-      await service.replace({ is: 'restore', swap, then, at }, async () => {
-        const key = words ? join(places.next, 'master.key') : places.key;
-        if (words) await write(key, words);
-        mkdirSync(join(places.next, 'data'), { recursive: true, mode: 0o700 });
-        missing = await task(places, version, 'restore', key, join(places.next, 'data', name), file, join(live, 'files'));
-      });
-      done = true;
-    });
+    await service.alone(() => service.replace({ is: 'restore', swap, then, at }, async () => {
+      const key = words ? join(places.next, 'master.key') : places.key;
+      if (words) await write(key, words);
+      mkdirSync(join(places.next, 'data'), { recursive: true, mode: 0o700 });
+      missing = await task(places, version, 'restore', key, join(places.next, 'data', name), file, join(live, 'files'));
+    }), swap.aside);
   } catch (error) {
     const why = reason(error);
-    // It did not come in, and there is no note of a change any more: then everything is where it was.
-    if (!done && why && await readChange(places).then((change) => !change, () => false)) throw new Stop(`The backup could not be brought back. ${why} What you have here is as it was.`);
-    throw error;
+    // It did not come in, and its note is gone: then everything is where it was.
+    if (!service.did(swap.aside) && why && !await isOpen(places, swap.aside).catch(() => true)) throw new Stop(`The backup could not be brought back. ${why} What you have here is as it was.`);
+    if (!service.did(swap.aside)) throw error;
+    wrong = error;
   }
   if (parts.some((one) => one.had)) window.say(`What was here is kept in this folder:\n  ${join(places.before, swap.aside)}`);
-  return missing;
+  return { missing, wrong };
 }

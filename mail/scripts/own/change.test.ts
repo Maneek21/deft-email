@@ -1,9 +1,9 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { failing, withDisk } from '../../test/help/disk.ts';
-import { bringIn, build, changeIsOver, noteChange, readChange, swapOver, takeBack, Unknown, type Change } from './change.ts';
+import { bringIn, build, changeIsOver, Gone, noteChange, readChange, swapOver, takeBack, Unknown, type Change } from './change.ts';
 import { PATIENCE, placesIn, type Places } from './places.ts';
 
 let path: string, places: Places, change: Change & { is: 'restore' };
@@ -51,6 +51,43 @@ test('the data cannot come back either: the note stays, and the next start bring
   expect([left.swap.undo, read(places.key)]).toEqual([true, 'my key']);
   await swapOver(places, left);
   expect([now(), await readChange(places)]).toEqual([['mine', 'my key'], null]);
+});
+test('what was built is gone: nothing that is live makes room for it, and what had made room comes back', async () => {
+  await build(places, change, change.swap, make);
+  rmSync(places.next, { recursive: true });
+  await expect(bringIn(places, change.swap)).rejects.toThrow(Gone);
+  expect([now(), aside()]).toEqual([['mine', 'my key'], [null, null]]);
+  // Cut off when the data was aside, and only then it went.
+  mkdirSync(join(places.before, 'x'), { recursive: true });
+  renameSync(places.data, join(places.before, 'x', 'data'));
+  await expect(swapOver(places, change)).rejects.toThrow(Gone);
+  expect([now(), aside(), existsSync(places.change)]).toEqual([['mine', 'my key'], [null, null], false]);
+});
+test('one part is in its place and the next one is gone: all of them are where they were', async () => {
+  await build(places, change, change.swap, make);
+  await bringIn(places, { ...change.swap, parts: change.swap.parts.slice(0, 1) });
+  rmSync(join(places.next, 'master.key'));
+  expect(now()).toEqual(['theirs', 'my key']);
+  await expect(swapOver(places, change)).rejects.toThrow(Gone);
+  expect([now(), aside()]).toEqual([['mine', 'my key'], [null, null]]);
+});
+test('a note of an earlier version does not say which parts were built. All but the backups were', async () => {
+  await build(places, change, change.swap, make);
+  for (const part of change.swap.parts) delete part.comes;
+  await bringIn(places, change.swap);
+  expect([now(), aside()]).toEqual([['theirs', 'their key'], ['mine', 'my key']]);
+  await takeBack(places, change.swap);
+  rmSync(places.next, { recursive: true });
+  await expect(bringIn(places, change.swap)).rejects.toThrow(Gone);
+  expect(now()).toEqual(['mine', 'my key']);
+});
+test('what was open before a backup that does not come in counts again', async () => {
+  const left = '{"is":"version","from":"a","to":"b","copy":"version-1"}\n';
+  await build(places, change, change.swap, make);
+  change.left = left;
+  rmSync(places.next, { recursive: true });
+  await expect(swapOver(places, change)).rejects.toThrow(Gone);
+  expect([readFileSync(places.change, 'utf8'), existsSync(places.next), now()]).toEqual([left, false, ['mine', 'my key']]);
 });
 test('on a new computer there is nothing to put aside, and going back leaves nothing of the new behind', async () => {
   rmSync(places.data, { recursive: true }); rmSync(places.key);

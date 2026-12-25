@@ -14,15 +14,15 @@ import type { Settings } from './settings.ts';
  */
 export type Swap = {
   aside: string;
-  parts: { path: string; /** Something was live there before. */ had: boolean }[];
+  parts: { path: string; /** Something was live there before. */ had: boolean; /** Something was built for it. Known when all is built. */ comes?: boolean }[];
   /** All that comes in is whole. Until then nothing that is live was touched. */ built: boolean;
   /** It did not work: everything goes back to where it was. */ undo?: boolean;
 };
 export type Change =
   /** `copy`: the folder in `before` with the data as it was. `back`: the new version does not run, and what the old one cannot read comes from the copy. */
   | { is: 'version'; from: string; to: string; copy: string; back?: Swap }
-  /** `then`: what is remembered when it is over. `at`: the moment the backup is of. */
-  | { is: 'restore'; swap: Swap; then: Partial<Settings>; at: number }
+  /** `then`: what is remembered when it is over. `at`: the moment the backup is of. `left`: the note of a change that was still open. It counts again when the backup does not come in. */
+  | { is: 'restore'; swap: Swap; then: Partial<Settings>; at: number; left?: string }
   /** The same Deft has another address. `with`: the version that works on the data. `aside`: where a folder goes that has its new name already. */
   | { is: 'moved'; from: string; to: string; api: string | null; with: string; aside: string };
 
@@ -40,7 +40,15 @@ export async function readChange(places: Pick<Places, 'change'>): Promise<Change
   throw new Unknown(`Email was cut off in the middle of a change, and its note about that cannot be read:\n  ${places.change}\nSo nothing is started. Nothing was removed.`);
 }
 export const noteChange = (places: Pick<Places, 'change'>, change: Change) => write(places.change, `${JSON.stringify(change, null, 2)}\n`);
-export async function changeIsOver(places: Places): Promise<void> {
+/** Whether the note that lies there is of the change that puts things aside under this name. */
+export async function isOpen(places: Pick<Places, 'change'>, aside: string): Promise<boolean> {
+  try { const one = await readChange(places); return one?.is === 'restore' ? one.swap.aside === aside : one?.is === 'moved' && one.aside === aside; }
+  catch (error) { if (error instanceof Unknown) return false; throw error; }
+}
+/** `left`: the note that counts again from now on. */
+export async function changeIsOver(places: Places, left?: string): Promise<void> {
+  // What was built for this change is nothing for another one, so it goes first there.
+  if (left !== undefined) { await remove(places, places.next); return write(places.change, left); }
   await patiently(() => rmSync(places.change, { force: true }));
   onDisk(places.home);
   await remove(places, places.next);
@@ -53,12 +61,17 @@ export async function build(places: Places, change: Change, swap: Swap, make: ()
   await remove(places, places.next);
   mkdirSync(places.next, { recursive: true, mode: 0o700 });
   await make();
+  for (const part of swap.parts) part.comes = existsSync(join(places.next, part.path));
   swap.built = true;
   await noteChange(places, change);
 }
-/** First everything that was live goes aside, then the new comes in. */
+/** What was built for a change is not there any more. */
+export class Gone extends Error {}
+/** First everything that was live goes aside, then the new comes in. Nothing makes room for something that is gone. */
 export async function bringIn(places: Places, { aside, parts }: Swap): Promise<void> {
   const at = (path: string) => ({ live: join(places.home, path), next: join(places.next, path), old: join(places.before, aside, path) });
+  // An earlier version did not write down for which parts something was built. It was for all but the backups.
+  for (const { path, had, comes = path !== 'backups' } of parts) { const { live, next, old } = at(path); if (comes && !existsSync(next) && !(existsSync(live) && (!had || existsSync(old)))) throw new Gone(`${path} was built, and is gone`); }
   for (const { path, had } of parts) { const { live, old } = at(path); if (had && !existsSync(old) && existsSync(live)) await move(places, live, old); }
   for (const { path } of parts) { const { live, next } = at(path); if (existsSync(next)) await move(places, next, live); }
 }
@@ -81,9 +94,9 @@ export async function swapOver(places: Places, change: Change & { is: 'restore' 
     change.swap.undo = true;
     await noteChange(places, change);
     await takeBack(places, change.swap);
-    await changeIsOver(places);
+    await changeIsOver(places, change.left);
     throw error;
   }
   await takeBack(places, change.swap);
-  await changeIsOver(places);
+  await changeIsOver(places, change.left);
 }

@@ -12,7 +12,7 @@ let path: string, places: Places, said: string;
 beforeEach(async () => {
   path = mkdtempSync(join(tmpdir(), 'deft é ू ')); places = placesIn(join(path, 'home')); said = '';
   vi.stubEnv('APPDATA', join(path, 'roaming')); vi.stubEnv('XDG_CONFIG_HOME', join(path, 'config'));
-  for (const one of ['versions/x', 'cache', 'new', 'next/data', 'data/team.example', 'backups', 'before/version-1']) mkdirSync(join(places.home, one), { recursive: true });
+  for (const one of ['versions/x', 'cache', 'new', 'next/data', 'trying', 'data/team.example', 'backups', 'before/version-1']) mkdirSync(join(places.home, one), { recursive: true });
   // What a power cut can leave: halves of files, what lies beside a lock, settings that could not be read.
   for (const one of ['data/team.example/workspace.db', 'master.key', 'log.txt', 'log.txt.old', 'running.json', 'settings.json.part', 'master.key.part', 'change.json', 'change.json.part', 'running.json.part', '.busy-journal', '.building', '.building-journal', '.lock-journal', 'settings-broken-2026-01-01.json']) writeFileSync(join(places.home, one), '');
   await saveSettings(places, { ...readSettings(places), deft: 'https://team.example', version: 'x', replaced: ['y'] });
@@ -38,7 +38,7 @@ test('the program alone goes: what was changed until it had ended counts, and th
   const free = takeLock(places.lock)!;
   await take(true, 'yes', () => { void saveSettings(places, { ...readSettings(places), backups: '/a disk' }).then(free); });
   expect(readSettings(places)).toMatchObject({ deft: 'https://team.example', backups: '/a disk', version: null, replaced: [] });
-  expect(['data', 'backups', 'before', 'master.key', 'versions', 'cache', 'new', 'log.txt', 'running.json'].map((name) => existsSync(join(places.home, name)))).toEqual([true, true, true, true, false, false, false, false, false]);
+  expect(['data', 'backups', 'before', 'master.key', 'versions', 'cache', 'new', 'trying', 'log.txt', 'running.json'].map((name) => existsSync(join(places.home, name)))).toEqual([true, true, true, true, false, false, false, false, false, false]);
 }, 20_000);
 test('whoever of ours is still at work is waited for: one that works with the data, and one that puts a version together', async () => {
   for (const lock of [places.busy, places.building]) {

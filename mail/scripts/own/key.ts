@@ -66,14 +66,21 @@ export async function copyKey(places: Pick<Places, 'key'>, folders?: string[]): 
 export function keyIn(path: string): Buffer | null {
   try { return statSync(path).isFile() && statSync(path).size < 1000 ? readFileSync(path) : null; } catch { return null; }
 }
-/** Tries a key that does not lie in its place. It lies in our own folder meanwhile, and nowhere afterwards. */
-export async function tried<T>(places: Places, words: Uint8Array, work: (file: string) => Promise<T>): Promise<T> {
-  const file = join(places.next, 'key');
-  mkdirSync(places.next, { recursive: true, mode: 0o700 });
-  try { await write(file, words); return await work(file); } finally { await remove(places, places.next); }
+/** Whether a file holds a key as the server writes it (server/store/cipher.ts). One that was cut off while it was written holds nothing. */
+export function isKey(path: string): boolean {
+  const text = readFileSync(path, 'utf8').trim();
+  return /^[0-9a-f]{64}$/i.test(text) || Buffer.from(text, 'base64').length === 32;
 }
+/** Tries a key that does not lie in its place. It has a folder of its own meanwhile, and lies nowhere afterwards. */
+export async function tried<T>(places: Places, words: Uint8Array, work: (file: string) => Promise<T>): Promise<T> {
+  const file = join(places.trying, 'key');
+  mkdirSync(places.trying, { recursive: true, mode: 0o700 });
+  try { await write(file, words); return await work(file); } finally { await remove(places, places.trying); }
+}
+/** The file in the place of the key makes room, and is kept. */
+export const keyAside = (places: Places) => move(places, places.key, join(places.before, `key-${stampOf(Date.now())}`, 'master.key'));
 /** Puts a key in its place. One that lay there is kept. */
 export async function putKey(places: Places, words: Uint8Array): Promise<void> {
-  if (existsSync(places.key)) await move(places, places.key, join(places.before, `key-${stampOf(Date.now())}`, 'master.key'));
+  if (existsSync(places.key)) await keyAside(places);
   await write(places.key, words);
 }

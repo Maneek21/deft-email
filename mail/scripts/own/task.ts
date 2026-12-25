@@ -1,4 +1,5 @@
 /** What needs the packages and the store of a version, done in a short process of its own. What changes something is done while no server runs (alone.ts). */
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type * as Cipher from '../../server/store/cipher.ts';
@@ -29,7 +30,8 @@ await mayBegin();
 const built = <T>(name: string) => import(pathToFileURL(join(import.meta.dirname, '..', '..', 'dist', 'server', 'store', name)).href) as Promise<T>;
 const [{ masterKey, vault }, { openFile, Unreadable }, { openWorkspace, workspaceKey, workspacePath }, { isNewer, isOurs, restore, settleAfterRestore }] = await Promise.all([built<typeof Cipher>('cipher.js'), built<typeof File>('file.js'), built<typeof Store>('index.js'), built<typeof Restore>('restore.js')]);
 type Db = ReturnType<typeof openFile>;
-const keysIn = (keyFile: string) => vault(masterKey({ data: join(dirname(keyFile), 'none'), key: null, keyFile }, () => {}));
+/** No key is ever made here: a new one opens nothing. So what stands in the file is handed over, also when that is nothing, and a file that is not there is an error. */
+const keysIn = (keyFile: string) => vault(masterKey({ data: join(dirname(keyFile), 'none'), key: readFileSync(keyFile, 'utf8').trim() || '-', keyFile }, () => {}));
 const using = <T>(db: Db, work: (db: Db) => T): T => { try { return work(db); } finally { db.close(); } };
 /** Looks at a file without changing it. */
 const inFile = <T>(path: string, keyFile: string, look: (db: Db) => T): T => using(openFile(path, workspaceKey(keysIn(keyFile)), { readonly: true }), look);
@@ -53,6 +55,7 @@ const all: Asked = {
     }
   },
   opens(keyFile, data) {
+    if (!existsSync(keyFile)) return false;
     try { keysIn(keyFile); inFile(workspacePath(data), keyFile, () => {}); return true; }
     catch (error) { if (error instanceof Unreadable || /is not a key/.test((error as Error).message)) return false; throw error; }
   },

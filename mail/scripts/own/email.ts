@@ -7,7 +7,7 @@ import { copyKey } from './key.ts';
 import { away, backup, deft, giveKey, key, login, newest, update, type Desk } from './letters.ts';
 import { startsAtLogin } from './login.ts';
 import { openInBrowser, servePages, type Pages } from './pages.ts';
-import { Ending, inWords, makeHome, Stop, takeLock, waitForLock, write, type Places } from './places.ts';
+import { Ending, inWords, makeHome, remove, Stop, takeLock, waitForLock, write, type Places } from './places.ts';
 import { restore } from './restore.ts';
 import { Locked, Service, Trouble } from './service.ts';
 import { Memory, newId, openSettings } from './settings.ts';
@@ -38,9 +38,7 @@ export class Email {
   /** What is asked for is done one after the other. */
   #work: Promise<unknown> = Promise.resolve(); #starting = false;
   #doing = 'Email is being put together.'; #wrong: string | null = null; #helps = ''; #locked = false;
-  #target: Promise<Version> | null = null;
-  /** Waits until a Deft is known. */
-  #known: () => void = () => {}; #hasDeft: Promise<void> = Promise.resolve(); #taking: Promise<unknown> = Promise.resolve();
+  #target: Promise<Version> | null = null; #taking: Promise<unknown> = Promise.resolve();
   /** Until when the page about the key is there. Null: it was not there yet. */
   #keyUntil: number | null = null;
   /** What the person wants when Email has ended: it is taken away. */
@@ -96,9 +94,9 @@ export class Email {
       await this.#queue(() => this.#service.settle());
       if (first === 'restore') void this.#queue(() => this.#command(first)).then(() => { if (!this.#memory.now.deft) this.#askForDeft(); }, () => {});
       else if (!this.#memory.now.deft) this.#askForDeft();
-      const [version] = await Promise.all([this.#version(), this.#hasDeft]);
-      // Once more: a change can only be settled when the Deft is known.
-      await this.#queue(async () => { await this.#service.settle(); if (!await this.#askBack(true)) await this.#service.up(version); });
+      await Promise.all([this.#version(), this.#memory.hasDeft]);
+      // Both once more: a change can only be settled when the Deft is known, and meanwhile the person may have fetched another version.
+      await this.#queue(async () => { await this.#service.settle(); if (!await this.#askBack(true)) await this.#service.up(await this.#version()); });
       this.#ready(!this.#how.login && !this.#pages!.seen('deft'));
       if (first && first !== 'restore') void this.#queue(() => this.#command(first)).catch(() => {});
     } catch (error) { await this.#failed(error); } finally { this.#starting = false; }
@@ -114,12 +112,13 @@ export class Email {
     const { settings, broken } = await openSettings(places), memory = this.#memory = new Memory(places, settings);
     if (broken) this.#say(`The settings of Email could not be read, so it asks again for your Deft. Your mail is still here. If your backups lay on another disk, type b afterwards and name it once more. The old file is kept here:\n  ${broken}`);
     if (!settings.id) await memory.save({ id: newId() });
+    // A key that was being tried when everything ended.
+    await remove(places, places.trying);
     this.#service = new Service(places, this.#root, memory, { say: (text) => this.#say(text), note: (text) => this.#note(text), mailbox: () => this.#firstMailbox(), fell: (version, falls) => this.#fell(version, falls) }, signal);
     this.#desk = {
-      places, window: this.#window, memory, service: this.#service, signal, version: () => this.#version(), use: (version) => { this.#target = Promise.resolve(version); },
-      start: () => { this.#known(); void this.#start(); }, ready: (open) => { this.#known(); this.#ready(open); }, leave: (what) => { this.after = what; void this.quit(); },
+      places, window: this.#window, memory, service: this.#service, signal, version: () => this.#inUse(), use: (version) => { this.#target = Promise.resolve(version); },
+      start: () => void this.#start(), ready: (open) => this.#ready(open), leave: (what) => { this.after = what; void this.quit(); },
     };
-    if (!settings.deft) this.#hasDeft = new Promise((done) => { this.#known = done; });
     this.#pages = await servePages({
       state: () => ({ given: memory.now.deft !== null, doing: this.#doing, url: this.#service.url, wrong: this.#wrong }), deft: (address) => this.#take(address),
       key: { path: places.key, open: () => this.#keyOpen(), copy: async () => { const path = await copyKey(places); await this.#keyDone(); return path; }, done: () => void this.#keyDone() },
@@ -129,7 +128,12 @@ export class Email {
     });
     await write(places.running, JSON.stringify({ port: this.#pages.port, control: this.#pages.control }));
   }
-  /** One that another version took the place of meanwhile does not count any more. */
+  /** What works with the data is of the version in use. Another one may be fetched already, and may never come into use. */
+  async #inUse(): Promise<Version> {
+    const { version } = this.#memory.now, now = version ? this.#service.version(version) : null;
+    return now && isWhole(now) ? now : this.#version();
+  }
+  /** The one that is to run. One that another version took the place of meanwhile does not count any more. */
   async #version(): Promise<Version> {
     for (;;) {
       if (!this.#target) { const one = this.#target = this.#putTogether(); one.catch(() => { if (this.#target === one) this.#target = null; }); }
@@ -177,22 +181,24 @@ export class Email {
   }
   /**
    * A version that ended again and again. The person is asked before it goes back to the one before, and before it runs once more. True: another version runs now.
-   * `anew`: this is a new start. Then a no means that it is tried again.
+   * `anew`: this is a new start. Then a no means that it is tried again. Whoever ends Email or closes the window has not answered, and is asked again at the next start.
    */
   async #askBack(anew = false): Promise<boolean> {
     const { fell, version } = this.#memory.now, window = this.#window, service = this.#service;
     if (!fell || fell !== version) return false;
     const why = 'This version of Email ended again and again.';
     // The next start with the computer finds the same, and does not run it either.
-    if (this.#windowless) throw new Trouble(why, 'Start Email yourself: it asks you then what to do.');
+    const nobody = () => { if (this.#ending) throw new Ending(); throw new Trouble(why, 'Start Email yourself: it asks you then what to do.'); };
+    if (this.#windowless) nobody();
     const way = await service.wayBack(), copied = way?.back?.parts.length ? Date.parse(way.copy.replace('version-', '').replace(/T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z$/, 'T$1:$2:$3.$4Z')) : null;
     const answer = !way ? null : copied === null
       ? await window.yes(`${why} Go back to the one before? Everything you have stays as it is.`) && '2'
       : await window.ask(`${why} Best is a newer one. Type 1, and Email fetches the newest: everything you have stays as it is.\nType 2 to go back to the version before. That one cannot read your data as it is now, so it goes on with the copy of ${dayOf(copied)}. Mail that waited to go out is on hold then. What you wrote since that day is not in Email any more, and is kept aside in this folder:\n  ${join(this.#places.before, way.back!.aside)}\nPress Enter to do neither.`);
+    if (way && window.over) nobody();
     if (way && answer === '2') { await service.goBack(way, 'Email went back to the version before.'); return true; }
     const newer = answer === '1' ? await newest(this.#desk) : null;
     if (newer) { await service.up(newer); return true; }
-    if (anew) { await this.#memory.save({ fell: null }); return false; }
+    if (anew && answer !== '1') { await this.#memory.save({ fell: null }); return false; }
     throw new Trouble(why, way ? 'Type o to try it again, or u to fetch the newest version.' : 'There is no version before it to go back to. Type u to fetch the newest one, or o to try again.');
   }
   /** The server ended, and nobody asked for it. */
@@ -223,7 +229,6 @@ export class Email {
       try { await this.#memory.save({ deft: found.deft, api: found.api === found.deft ? null : found.api }); }
       catch (error) { this.#note((error as Error).message); return `The address could not be kept. ${inWords(error) ?? 'Try again.'}`; }
       this.#say(`Your Deft is ${found.deft}. If that is not your Deft, type d and change it before you sign in.`);
-      this.#known();
       // Whoever gave it on the page does not go on with a question in the window.
       this.#window.drop();
       return null;
@@ -268,7 +273,11 @@ export class Email {
     const word = line.toLowerCase(), letter = LETTERS[word];
     try {
       if (!this.#pages) { if (word === 'o') void this.#start(); else this.#say('First type o to try again.'); }
-      else if (word === 'o') this.#openPage();
+      else if (word === 'o') {
+        // While the Deft is asked for, a backup that could not be finished is tried again.
+        if (!this.#memory.now.deft && this.#starting) await this.#service.inPlace();
+        this.#openPage();
+      }
       else if (this.#locked && LETTERS[word] === key) this.#say(`${this.#wrong}\n${this.#helps}`);
       else if (letter) await letter(this.#desk);
       else if (this.#locked) await giveKey(this.#desk, line);
@@ -276,7 +285,11 @@ export class Email {
       else this.#menu();
     } catch (error) {
       if (error instanceof Ending || this.#ending) return;
-      if (error instanceof Trouble && !this.#service.serving) return this.#failed(error);
+      if (error instanceof Trouble && !this.#service.serving) {
+        // The start is still under way, and goes on when it can. Only the key is needed at once.
+        if (this.#starting && !(error instanceof Locked)) return this.#say(`${error.message}\n${error.helps}`);
+        return await this.#failed(error);
+      }
       if (!(error instanceof Stop)) this.#note(String((error as Error).stack ?? error));
       const words = error instanceof Stop ? error.message : inWords(error) ?? `That did not work. What happened is written here:\n  ${this.#places.log}`;
       // Nothing runs, and nobody has said so yet.
@@ -292,7 +305,6 @@ export class Email {
     this.#say('\nEmail stops. What is on its way out is finished first.');
     this.#stopping.abort();
     this.#window.end();
-    this.#known();
     await this.#service?.halt();
     for (let last; last !== this.#work;) { last = this.#work; await last; }
     await this.#target?.catch(() => {});
