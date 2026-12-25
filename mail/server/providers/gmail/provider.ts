@@ -73,7 +73,7 @@ export class GmailProvider implements MailProvider {
   saveDraft(before: Ref | null, mime: Uint8Array, signal: AbortSignal, threadRef: string | null = null): Promise<Ref> { return this.#drafts.save(before, mime, threadRef, signal); }
   readDraft(ref: Ref, signal: AbortSignal) { return this.#drafts.read(ref, signal); }
   dropDraft(ref: Ref, signal: AbortSignal) { return this.#drafts.drop(ref, signal); }
-  findDraft(draft: string, signal: AbortSignal, messageIds: string[] = []): Promise<Ref | null> { return this.#drafts.find(draft, messageIds, signal); }
+  findDraft(draft: string, signal: AbortSignal, messageIds: string[] = [], except: Ref[] = []): Promise<Ref | null> { return this.#drafts.find(draft, messageIds, signal, except); }
 
   makeLabel(name: string, signal: AbortSignal) { return make(this.#api, name, signal); }
   renameLabel(ref: string, name: string, signal: AbortSignal) { return rename(this.#api, ref, name, signal); }

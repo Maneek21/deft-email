@@ -507,13 +507,17 @@ describe('drafts', () => {
     await one.provider.dropDraft(both, never);
     expect(there()).toEqual(['both']);
   });
-  it('are not made twice when the answer was lost', async () => {
-    for (const how of ['after', 'middle'] as const) {
-      one.google.behaviour.cut.push({ how, on: /^POST .*\/drafts$/ });
-      await expect(one.provider.saveDraft(null, write('one'), never)).rejects.toMatchObject({ code: 'line' });
-      await one.provider.dropDraft(await one.provider.saveDraft(null, write('two'), never), never);
-      expect(there()).toEqual([]);
-    }
+  it('one of which nobody heard that it was made is found, beside another one of the same name that is known, and nothing is written over that nobody has named', async () => {
+    const known = await one.provider.saveDraft(null, write('split off'), never);
+    one.google.behaviour.cut.push({ how: 'after', on: /^POST .*\/drafts$/ });
+    await expect(one.provider.saveDraft(null, write('one'), never)).rejects.toMatchObject({ code: 'line' });
+    expect(there()).toEqual(['one', 'split off']);
+    const lost = await one.provider.findDraft('d-1', never, ['<d-1@studio.example>'], [known]);
+    expect(await read(lost!)).toEqual([lost, 'one']);
+    await one.provider.dropDraft(lost!, never);
+    expect(await one.provider.findDraft('d-1', never, ['<d-1@studio.example>'], [known])).toBeNull();
+    await one.provider.saveDraft(null, write('two'), never);
+    expect(there()).toEqual(['split off', 'two']);
   });
   it('is found among thousands, by the names it can have, and else in the newest of them, for a small price', async () => {
     const raw = (id: string, of: string) => new TextEncoder().encode(`Message-ID: <${id}>\r\nSubject: ${of}\r\nX-Deft-Mail-Draft: ${of}\r\n\r\nHello`);

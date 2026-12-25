@@ -20,8 +20,6 @@ const isSearched = (id: string) => /^[^\s"(){}]+$/.test(id);
 
 export class Drafts {
   readonly #api: Api; readonly #heads: Heads;
-  /** Drafts of which nobody knows whether Google has made them: the answer did not come. */
-  readonly #begun = new Set<string>();
   constructor(api: Api, heads: Heads) { this.#api = api; this.#heads = heads; }
 
   /** As it lies there now, also when it was changed in Gmail. The ref says which version that is. */
@@ -31,9 +29,9 @@ export class Drafts {
     try { const draft = await this.#api.ask<Draft>({ is: 'raw', path: `drafts/${it.id}`, query: { format: 'raw' }, most: MOST }, 'person', signal); return { ref: refOf({ id: it.id, message: draft.message }), raw: bytesOf(draft.message.raw ?? '') }; }
     catch (error) { if (isGone(error)) return null; throw error; }
   }
-  /** Writes over the version that is named. One that was changed in Gmail since, sent or deleted is `Gone`, and nothing is written. An answer lies in its conversation, as the mail does later. */
+  /** Writes over the version that is named. One that was changed in Gmail since, sent or deleted is `Gone`, and nothing is written. When the answer does not come, whoever keeps the copies looks for it (`find`): only they know which of that name is another one. An answer lies in its conversation, as the mail does later. */
   async save(before: Ref | null, mime: Uint8Array, threadRef: string | null, signal: AbortSignal): Promise<Ref> {
-    const name = headers(mime).get(DRAFT) ?? '', thread = threadRef === null ? '' : hex(threadRef);
+    const thread = threadRef === null ? '' : hex(threadRef);
     /** The conversation can be gone there. The draft is an answer all the same. */
     const inThread = async (work: (threadId: string | null) => Promise<Draft>): Promise<Ref> => {
       const draft = !thread || !isId(thread) ? await work(null) : await work(thread).catch((error: unknown) => { if (isGone(error)) return work(null); throw error; });
@@ -42,13 +40,7 @@ export class Drafts {
     };
     const over = (id: string) => inThread((threadId) => this.#api.ask<Draft>({ is: 'changeDraft', method: 'PUT', path: `drafts/${id}`, mail: { raw: mime, draft: true, threadId } }, 'person', signal));
     if (before !== null) { const it = parse(before); if (it && await this.#isStill(it, signal)) return over(it.id); throw new Gone(); }
-    // An earlier try may have made it, and only its answer was lost.
-    const made = this.#begun.has(name) ? parse(await this.find(name, [headers(mime).get(MESSAGE_ID) ?? ''], signal) ?? '') : null;
-    if (made) return over(made.id);
-    this.#begun.add(name);
-    const ref = await inThread((threadId) => this.#api.ask<Draft>({ is: 'newDraft', method: 'POST', path: 'drafts', mail: { raw: mime, draft: true, threadId }, single: true }, 'person', signal));
-    this.#begun.delete(name);
-    return ref;
+    return inThread((threadId) => this.#api.ask<Draft>({ is: 'newDraft', method: 'POST', path: 'drafts', mail: { raw: mime, draft: true, threadId }, single: true }, 'person', signal));
   }
   /** Whether exactly this version lies there. Every change makes a new mail in it. Null: there is no such draft any more. */
   async #isStill({ id, mail }: { id: string; mail: string }, signal: AbortSignal): Promise<boolean | null> {
@@ -65,11 +57,11 @@ export class Drafts {
     return 'dropped';
   }
   /** Gmail does not search for headers of ours. So it is looked for by the Message-IDs it can have, and then in the heads of the newest drafts, each read once. */
-  async find(draft: string, messageIds: string[], signal: AbortSignal): Promise<Ref | null> {
+  async find(draft: string, messageIds: string[], signal: AbortSignal, except: Ref[] = []): Promise<Ref | null> {
     if (!draft) return null;
     const list = async (query: Query, most: number) => (await this.#api.ask<{ drafts?: Draft[] }>({ is: 'drafts', path: 'drafts', query: { maxResults: most, ...query } }, 'person', signal)).drafts ?? [];
     const ids = [...new Set(messageIds.map(bare))].filter(isSearched), lists = [...ids.map((id) => () => list({ q: `rfc822msgid:${id}` }, 10)), () => list({}, NEWEST)];
-    const looked = new Set<string>(), fits: Draft[] = [];
+    const looked = new Set(except.map((ref) => parse(ref)?.id)), fits: Draft[] = [];
     let unsaid = false;
     for (const [at, next] of lists.entries()) {
       // One that was found by its name is the copy. All the others are not looked at then.

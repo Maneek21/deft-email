@@ -108,6 +108,7 @@ describe('the fake mailbox misbehaves as it is told', () => {
     one.drafts.delete(ref);
     one.drafts.set('draft/elsewhere', draft('d', 'edited'));
     expect(await provider.findDraft!('d', signal)).toBe('draft/elsewhere');
+    expect(await provider.findDraft!('d', signal, [], ['draft/elsewhere'])).toBeNull();
   });
   test('it wakes whoever watches', async () => {
     const one = box(), provider = one.open(), stop = new AbortController();

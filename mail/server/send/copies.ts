@@ -168,7 +168,10 @@ async function there({ deps, provider, signal }: At, copy: Copy): Promise<Here |
   const known = copy.ref !== null && !isOpen(copy) ? await read(copy.ref, copy.name) : null;
   if (known) return known;
   for (const name of namesOf(copy)) {
-    const ref = await provider.findDraft?.(name, signal, idsOf(deps, name, copy)) ?? null, here = ref === null ? null : await read(ref, name === copy.draft ? null : name);
+    // A draft that was taken back has its own copy again, and what was split off from it still goes by the same name. Each keeps its own.
+    const others = deps.store.db.prepare('SELECT * FROM draft_copies WHERE mailbox = ? AND draft <> ? AND ? IN (draft, name)').all(copy.mailbox, copy.draft, name) as Copy[];
+    if (name !== copy.draft && others.some((one) => one.draft === name && isOpen(one))) throw new Error('it is not known yet where the copy of the draft of this name lies');
+    const ref = await provider.findDraft?.(name, signal, idsOf(deps, name, copy), others.flatMap((one) => one.ref ?? [])) ?? null, here = ref === null ? null : await read(ref, name === copy.draft ? null : name);
     if (!here) continue;
     // The line broke after the new one was there and before the old one went: then two lie there, and we have all that is in the old one. When it is the same draft that somebody goes on with right now, it is another version, and stays.
     if (copy.ref !== null && here.ref !== copy.ref) await provider.dropDraft?.(copy.ref, signal);

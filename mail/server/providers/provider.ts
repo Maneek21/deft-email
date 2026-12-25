@@ -128,8 +128,9 @@ export interface MailProvider {
   /**
    * Looks in the provider's Drafts for the newest mail with our header for this draft. A draft that was edited in another program lies at another place than the one we know.
    * `messageIds`: the Message-IDs that the copy can have. It is looked for by them first. Null does not prove that there is none: where there are very many drafts, only the newest are looked through.
+   * `except`: places that are left out, because another draft of this name is known to lie there.
    */
-  findDraft?(draft: string, signal: AbortSignal, messageIds?: string[]): Promise<Ref | null>;
+  findDraft?(draft: string, signal: AbortSignal, messageIds?: string[], except?: Ref[]): Promise<Ref | null>;
   makeLabel?(name: string, signal: AbortSignal): Promise<{ ref: string; name: string }>;
   renameLabel?(ref: string, name: string, signal: AbortSignal): Promise<{ ref: string; name: string }>;
   dropLabel?(ref: string, signal: AbortSignal): Promise<{ ok: true } | { ok: false; text: string }>;

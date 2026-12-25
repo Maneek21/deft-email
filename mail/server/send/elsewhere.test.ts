@@ -112,6 +112,23 @@ describe.each(['folders', 'labels'] as const)('in a mailbox with %s', (style) =>
     expect(it.box.went).toHaveLength(1);
   });
 
+  test('ours is taken back after somebody went on: each of the two keeps its own copy, though they go by the same name', async () => {
+    it = await start(style);
+    const first = await copied();
+    goesOn('Changed there.');
+    const out = (await it.send(first, later())).body, own = await alone(), { ref } = copy(own.id)!;
+    await it.takeBack(out.id);
+    await until(() => copy(first.id)?.mark && it.box.drafts.size === 2, 'ours has no copy again');
+    goesOn('And once more.', style === 'folders' ? 'draft/of-the-other-program' : undefined);
+    // Ours is the newest of that name.
+    const ours = copy(first.id)!.ref!, raw = it.box.drafts.get(ours)!;
+    it.box.drafts.delete(ours); it.box.drafts.set(ours, raw);
+    check();
+    const all: Draft[] = await until(async () => { const found = await it.drafts(); return found.some((one: Draft) => words(one) === 'And once more.') && found; }, 'the second change was not found');
+    expect(all.map((one) => [one.id === own.id, words(one)]).sort()).toEqual([[false, 'The grey one.'], [true, 'And once more.']]);
+    expect(copy(own.id)!.ref).not.toBe(ref);
+  });
+
   test('its copy has its own name as soon as ours is written there, and no old one is left behind', async () => {
     it = await start(style);
     const first = await copied();

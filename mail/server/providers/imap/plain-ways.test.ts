@@ -192,6 +192,7 @@ describe('our own copies', () => {
     const edited = put(draft('d', 'edited elsewhere', 'other-program')), gone = put(draft('d', 'thrown away'));
     gone.flags.add('\\Deleted');
     expect(await provider.findDraft!('d', never)).toBe(ref(DRAFTS, edited));
+    expect(await provider.findDraft!('d', never, [], [ref(DRAFTS, edited)])).toBe(first);
     expect(await provider.findDraft!('', never)).toBeNull();
     server.folders.delete(DRAFTS);
     expect(await provider.findDraft!('d', never)).toBeNull();

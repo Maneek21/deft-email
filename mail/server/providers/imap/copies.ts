@@ -35,12 +35,13 @@ const CLOCKS = 10 * 60_000;
  * Some mail may be there that the server does not hand out. When its own search names one of those by its Message-ID, it is the one (`blind`). Of the others nobody can tell, except that a mail that lay there before ours was
  * written (`from`) is another one. Then the answer is that nobody knows, and not that there is none.
  */
-async function lookIn(line: ImapFlow, boxes: Boxes, box: Box, is: (headers: Map<string, string>) => boolean, since: number, ids: string[] = [], from = since, blind = true): Promise<Found | 'nobody-knows' | null> {
+async function lookIn(line: ImapFlow, boxes: Boxes, box: Box, is: (headers: Map<string, string>) => boolean, since: number, ids: string[] = [], from = since, blind = true, except: Ref[] = []): Promise<Found | 'nobody-knows' | null> {
   const open = await openBox(line, box.path, { fresh: true });
   if (!open.exists) return null;
   const uids = new Set(await find(line, { since: new Date(Math.max(since - 2 * DAY, 0)) })), named = new Set<number>(), hidden: number[] = [];
   for (const id of ids.filter(Boolean)) for (const uid of (await line.search({ header: { 'message-id': id } }, { uid: true })) || []) named.add(uid);
   for (const uid of named) uids.add(uid);
+  for (const uid of uids) if (except.includes(refOf(box.path, open.validity, uid))) uids.delete(uid);
   let best: Found | null = null;
   for (const some of pieces([...uids].sort((a, b) => b - a), 500)) {
     hidden.push(...await bring(line, boxes, some, { ...LOOK, headers: HEADERS }, (row) => {
@@ -134,8 +135,8 @@ export async function isDraft(line: ImapFlow, boxes: Boxes, ref: Ref): Promise<b
 }
 
 /** Null when nobody can tell, too: another program can not open and send what the server does not hand out. */
-export async function findDraft(line: ImapFlow, boxes: Boxes, draft: string, ids: string[]): Promise<Ref | null> {
-  const drafts = draftsOf(boxes), found = drafts && draft ? await lookIn(line, boxes, drafts, (headers) => headers.get(DRAFT) === draft, 0, ids.map(bare)) : null;
+export async function findDraft(line: ImapFlow, boxes: Boxes, draft: string, ids: string[], except: Ref[] = []): Promise<Ref | null> {
+  const drafts = draftsOf(boxes), found = drafts && draft ? await lookIn(line, boxes, drafts, (headers) => headers.get(DRAFT) === draft, 0, ids.map(bare), 0, true, except) : null;
   return found && found !== 'nobody-knows' ? refOf(drafts!.path, found.validity, found.uid) : null;
 }
 
