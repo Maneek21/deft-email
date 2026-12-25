@@ -86,6 +86,10 @@ describe('the older mail under an answer', () => {
     // Read by itself, with its own sheet, nothing is there that was not there before.
     expect(readMail(page(read.quoted!)).text.replace(/\s+/g, ' ')).toBe('Old words');
   });
+  test('and what shows them', () => {
+    const read = readMail(page(`<style>.box .show{display:block!important}</style><p>Yes.</p><div class="box">${old.replace('Old words', '<p class="show" style="display:none">Old words</p>')}</div>`));
+    expect([read.text, readMail(page(read.quoted!)).text]).toEqual(['Yes.', expect.stringContaining('Old words')]);
+  });
   test('is cut off by what a person sees, and hidden words change nothing', () => {
     expect(readMail(page(`<p style="display:none">nope</p>${old}`)).quoted).toBeNull();
     expect(readMail(page(`<p>Yes.</p>${old}<p style="font-size:0">nope</p>`)).quoted).toContain('Old words');
