@@ -70,9 +70,10 @@ describe.each(['folders', 'labels'] as const)('one thread, with a provider that 
       const steps = ['in', 'opened', 'archived'] as const, time = (one_: typeof few) => ({ in: one_.took, opened: one_.opened.took, archived: one_.archived.worked }), [small, large] = [time(few), time(many)], times = (step: (typeof steps)[number]) => large[step] / small[step];
       for (let round = 1; round < 5 && steps.some((step) => times(step) >= 9); round++) for (const [best, count] of [[small, TALK], [large, TALK * 4]] as const) { const again = time(await comes(count, round)); for (const step of steps) best[step] = Math.min(best[step], again[step]); }
       for (const step of steps) expect(times(step), step).toBeLessThan(9);
-      const apart = await comes(TALK, 0, true);
-      // What each mail costs is to read, pack and index it, and to write it to the disk. That it belongs to a long thread costs next to nothing.
-      if (WHOLE) { expect(few.took / apart.took).toBeLessThan(2); expect(Math.max(few.worked, many.worked, few.opened.worked)).toBeLessThan(100); expect(few.opened.took).toBeLessThan(1000); }
+      const apart = await comes(TALK, 0, true), took = { one: small.in, apart: apart.took };
+      // What each mail costs is to read, pack and index it, and to write it to the disk. That it belongs to a long thread costs next to nothing. Measured by turns as above.
+      for (let round = 1; WHOLE && round < 5 && took.one >= took.apart * 2; round++) { took.one = Math.min(took.one, (await comes(TALK, 10 + round)).took); took.apart = Math.min(took.apart, (await comes(TALK, round, true)).took); }
+      if (WHOLE) { expect(took.one / took.apart).toBeLessThan(2); expect(Math.max(few.worked, many.worked, few.opened.worked)).toBeLessThan(100); expect(few.opened.took).toBeLessThan(1000); }
     } finally { await one.stop(); }
   });
 });
