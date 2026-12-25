@@ -6,7 +6,7 @@ import { mail, set, toast, useMail } from '../lib/store.ts';
 import { whenIn } from '../lib/time.ts';
 import { STATE } from '../lib/sending.ts';
 import { many } from '../lib/text.ts';
-import { backWith, changeTime, sayOut, takeBack } from '../write/going.ts';
+import { backWith, changeTime, sayOut, sendNow, takeBack } from '../write/going.ts';
 import { openDraft } from '../write/index.tsx';
 
 type Say = 'it-went' | 'send-again' | 'back-to-draft' | 'release';
@@ -44,7 +44,7 @@ export function Sending({ out }: { out: Outgoing }) {
   const button = (name: string, run: () => Promise<unknown>, look = 'secondary') => <button key={name} type="button" className={`btn ${look} small`} disabled={pressed !== null} aria-busy={pressed === name || undefined} onClick={press(name, run)}>{name}</button>;
   if (['held', 'scheduled', 'queued', 'sending'].includes(out.state)) return <p className="delivery" role="status">{out.state === 'sending' ? <span className="ring" aria-hidden="true" /> : <Clock size={13} aria-hidden="true" />}{out.state === 'scheduled' ? `Goes out ${whenIn(out.goesAt)}` : STATE[out.state].row}
     {out.state !== 'sending' && button(mine ? 'Stop and edit' : 'Stop', () => takeBack(out), 'ghost')}
-    {out.state === 'scheduled' && mine && <button ref={later} type="button" className="btn ghost small" disabled={pressed !== null} aria-haspopup="dialog" onClick={() => set({ overlay: { kind: 'later', title: 'Change the time', verb: 'Change', anchor: later.current!.getBoundingClientRect(), run: (at) => press('time', () => changeTime(out, at))() } })}>Change the time</button>}</p>;
+    {out.state === 'scheduled' && mine && <button ref={later} type="button" className="btn ghost small" disabled={pressed !== null} aria-haspopup="dialog" onClick={() => set({ overlay: { kind: 'later', title: 'Change the time', verb: 'Change', anchor: later.current!.getBoundingClientRect(), run: (at) => press('time', () => changeTime(out, at))() } })}>Change the time</button>}{out.state === 'scheduled' && mine && button('Send now', () => sendNow(out), 'ghost')}</p>;
   const no = out.people.filter((one) => one.is === 'refused'), late = out.hold === 'late' || out.hold === 'newer-mail', unknown = out.people.some((one) => one.is === 'unsure');
   const [title, text] = out.state === 'refused' ? ['Not sent.', out.text ?? 'The mail server did not take it.'] : out.state === 'partly' ? [no.length === 1 ? `${no[0]!.email} did not get it.` : no.length ? `${many(no.length, 'person', 'people')} did not get it.` : 'Not everyone got it.', out.text ?? (unknown ? 'For the others nobody can say.' : 'Everyone else has it.')]
     : out.state === 'unsure' ? ['Nobody can say whether this was sent.', out.text ?? 'The line was cut while it went out. Look in Sent, or ask the person.'] : ['Not sent yet.', out.text ?? (out.hold === 'restored' ? 'Email was brought back from a backup, so this may have gone out already.' : 'It waits for your word.')];

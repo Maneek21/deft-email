@@ -34,8 +34,14 @@ let stood: string[] = [];
 export function keepPlace(ids: string[] = visible()) { const { current } = get(); if (current !== null && ids.includes(current)) stood = ids; }
 /** The place of a thread in the list, or where it was. */
 const placeIn = (ids: string[], id: string) => (ids.includes(id) ? ids : stood.includes(id) ? stood : ids);
+/** Drafts and what is on its way have no open thread to go on from: there the keyboard itself goes from row to row. */
+function stepRows(by: number) {
+  const rows = [...document.querySelectorAll<HTMLElement>('.rows .row [data-main]')], here = rows.indexOf(document.activeElement as HTMLElement), next = rows[here === -1 ? (by > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, here + by))];
+  next?.focus();
+}
 export function step(by: number, extend = false) {
   const ids = visible(), s = get();
+  if (s.search === null && (s.where === 'drafts' || s.where === 'scheduled')) return stepRows(by);
   if (!ids.length) return;
   const all = s.current ? placeIn(ids, s.current) : ids, here = s.current ? all.indexOf(s.current) : -1, there = new Set(ids), end = by > 0 ? ids.at(-1)! : ids[0]!;
   const next = here === -1 ? (by > 0 ? ids[0]! : ids.at(-1)!) : (by > 0 ? all.slice(here + 1).find((id) => there.has(id)) : all.slice(0, here).findLast((id) => there.has(id))) ?? end;
