@@ -9,7 +9,6 @@ import type { MailProvider, Ref } from '../providers/provider.ts';
 import { secret } from '../store/cipher.ts';
 import { labelName } from '../store/names.ts';
 import { fileOf, keepNames } from '../sync/file.ts';
-import { labelRefs } from '../sync/wishes.ts';
 
 export type Tokens = {
   /** Who signed in, as the house says it, and the permissions they gave. */
@@ -81,22 +80,18 @@ export async function look({ store }: Pick<Deps, 'store'>, mailbox: string, prov
 }
 
 /**
- * Everything that is here stays the same mail under its new ref, and so everything that hangs on it stays too. Labels are found by their names. Then the sync compares all of it once, which brings what is missing.
- * Call it in the step that writes the new sign-in down.
+ * Everything that is here stays the same mail under its new ref, and so everything that hangs on it stays too. Labels are found by their names. Then the sync compares all of it once, in small pieces: that brings what is
+ * missing and puts the labels on the mails under their new refs. Call it in the step that writes the new sign-in down. Nobody else is served meanwhile; for twenty thousand mails that is half a second.
  */
 export function moveOver(deps: Pick<Deps, 'store'>, mailbox: string, { kind, point, refs, drafts, labels }: Way): void {
   const { store } = deps, { db } = store, file = fileOf(deps, mailbox), old = file.db.prepare('SELECT ref, name FROM labels').all() as { ref: string; name: string }[];
   db.prepare('UPDATE mailboxes SET kind = ? WHERE id = ?').run(kind, mailbox);
   const now = new Map(old.flatMap(({ ref, name }) => { const there = labels.find((one) => one.name.toLowerCase() === name.toLowerCase()); return there ? [[ref, there.ref] as const] : []; })), renamed = (some: string[]) => some.flatMap((ref) => now.get(ref) ?? []);
-  const carrying = (file.db.prepare("SELECT ref, labels FROM messages WHERE labels <> '[]'").all() as { ref: Ref; labels: string }[]).map((one) => ({ ref: refs.get(one.ref) ?? one.ref, labels: renamed(labelRefs(file, { labels: JSON.parse(one.labels) as string[] })) }));
-
   const moves = file.refs().flatMap((ref) => { const newRef = refs.get(ref); return newRef ? [{ ref, newRef }] : []; });
   keepNames(deps, file, moves.flatMap((one) => [one.ref, one.newRef]), () => file.moved(moves));
   // The colours a person chose go along.
   const colours = db.prepare('UPDATE OR REPLACE label_colors SET label = ? WHERE label = ?');
   for (const [from, to] of now) colours.run(labelName(mailbox, to), labelName(mailbox, from));
-  file.setLabels(labels, 'label');
-  file.change(carrying);
   // What the provider was not told yet, and what an undo would put back, name labels in the old way.
   for (const [table, column, key] of [['wishes', 'change', 'id'], ['action_messages', 'before', 'action']] as const) {
     for (const row of db.prepare(`SELECT ${key} AS key, message, ${column} AS text FROM ${table} WHERE mailbox = ? AND ${column} LIKE '%abels"%'`).all(mailbox) as { key: string | number; message: string; text: string }[]) {
