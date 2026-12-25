@@ -43,6 +43,15 @@ describe('in HTML', () => {
   });
 });
 
+test('many quotes in each other around a very long text take no longer than one', () => {
+  const { root } = readHtml(`Yes.${'<blockquote>'.repeat(150)}${'x '.repeat(2 * 1024 * 1024)}`), from = performance.now();
+  expect(partHtml(root).quoted).toBeNull();
+  expect(performance.now() - from).toBeLessThan(700);
+  // Spaces are one space before anything is cut, so the line behind them is found.
+  const far = `${' '.repeat(50_000)}On 2 Dec 2026, Sam wrote:<br><br>Old`;
+  expect(partHtml(readHtml(`<p>Yes.</p><blockquote>${far}</blockquote>`).root).quoted).not.toBeNull();
+});
+
 describe('what is taken along of a mail', () => {
   test('is its plain text when its HTML says nothing', () => {
     for (const name of ['body-empty-html', 'body-only-tracker']) {

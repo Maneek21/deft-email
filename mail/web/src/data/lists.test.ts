@@ -63,6 +63,21 @@ test('an event about a thread of a mailbox that was taken away does not bring it
   await settle();
   expect([mail.book.base.has('lead'), await rowOf(one, 'lead'), mail.arrived.has('lead')]).toEqual([false, undefined, false]);
 });
+test('a mail that could not be read is asked for anew when its thread is opened, and by itself when the person tries again', async () => {
+  const one = await it.open(), { mail } = one, missing = () => mail.threads.get('po')!.messages.at(-1)!.missing;
+  it.server.turn('stopReading', 'po');
+  await until(() => mail.book.base.get('po')!.version > 10);
+  await mail.open('po');
+  expect(missing()).toMatch(/^This mail could not be read/);
+  const threads = asks(/^GET \/api\/threads\/po$/);
+  // It is here and has not changed. The server knows whether it is time to read it again.
+  await mail.open(null); await mail.open('po');
+  expect([asks(/^GET \/api\/threads\/po$/), asks(/^GET \/api\/messages\//), missing() === null]).toEqual([threads + 1, 0, false]);
+  await mail.tryAgain('po');
+  expect([asks(/^GET \/api\/messages\//), missing(), mail.threads.get('po')!.messages.at(-1)!.text !== '']).toEqual([1, null, true]);
+  await mail.tryAgain('po');
+  expect(asks(/^GET \/api\/messages\//)).toBe(1);
+});
 test('a thread that changed while it was read is read again', async () => {
   const one = await it.open(), { mail } = one;
   const late = it.hold(/^GET \/api\/threads\/po$/);

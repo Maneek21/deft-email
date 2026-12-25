@@ -4,7 +4,7 @@ import createPurify from 'dompurify';
 // @ts-expect-error jsdom brings no types, and the package file is not ours.
 import { JSDOM } from 'jsdom';
 import { describe, expect, test } from 'vitest';
-import { CLEAN_AGAIN, coloursOf, messagePage, ready } from '../../shared/message-page.ts';
+import { CLEAN_AGAIN, coloursOf, DATA_PICTURE, messagePage, ready } from '../../shared/message-page.ts';
 import { cleanLooks, cleanSheet, looksText } from './css.ts';
 import { Cleaner, elsewhere, linkAddress } from './html.ts';
 import { readMail } from './read.ts';
@@ -106,6 +106,10 @@ test('a picture in the text counts however its address is spelled', () => {
   expect(body('<img src="Data:image/svg+xml;base64,AA">')).toBe('<img alt="">');
 });
 
+test('the second cleaner lets the same kinds of pictures through as the first', () => {
+  for (const kind of ['png', 'jpeg', 'jpg', 'gif', 'webp', 'bmp', 'svg+xml', 'x']) expect([kind, CLEAN_AGAIN.ALLOWED_URI_REGEXP.test(`data:image/${kind};base64,AA`), DATA_PICTURE.test(`data:image/${kind};base64,AA`)]).toEqual([kind, ...body(`<img src="data:image/${kind};base64,AA">`).includes('src=') ? [true, true] : [false, false]]);
+});
+
 test('only markers in tags and styles wait for an address, words are left alone', () => {
   const words = '<p title="url(mail-file:a) src=&quot;mail-file:a&quot;">See url(mail-file:b) and src=&quot;mail-file:c&quot;, or data-file</p>';
   expect(ready(words)).toEqual({ html: words, files: [] });
@@ -121,8 +125,8 @@ test('links', () => {
   expect(goes('https://bank.example', 'https://evil.example/')).toBe('goes to evil.example');
   expect(goes('www.bank.example/login', 'https://login.bank.example/x')).toBe('');
   expect(goes('bank.co.in', 'https://evil.co.in/')).toBe('goes to evil.co.in');
-  expect(goes('bänk.example', 'https://xn--bnk-qla.example/')).toBe('');
-  expect(goes('b\u200bank.example', 'https://evil.example/')).toBe('goes to evil.example');
+  expect(goes('bänk.example.com', 'https://xn--bnk-qla.example.com/')).toBe('');
+  expect(goes('b\u200bank.example.com', 'https://evil.example/')).toBe('goes to evil.example');
   expect(goes('Go to https://www.bank.example/login now.', 'https://evil.example/')).toBe('goes to evil.example');
   expect(goes('Write to pat@bank.example', 'mailto:thief@evil.example')).toBe('writes to thief@evil.example');
   expect(goes('Go to https://www.bank.example', 'https://bank.example/')).toBe('');
@@ -131,7 +135,7 @@ test('links', () => {
 });
 
 test('the note behind a link that lies cannot be hidden by the mail', () => {
-  const html = clean('<style>small{display:none!important;font-size:0!important}</style><a href="https://evil.example/">bank.example</a>');
+  const html = clean('<style>small{display:none!important;font-size:0!important}</style><a href="https://evil.example/">bank.example.com</a>');
   expect(html).toContain('<small style="all:initial!important;');
   expect(html).toContain('(goes to evil.example)');
 });

@@ -1,6 +1,6 @@
 /** Who a mail is from and to: reading lists of addresses in every form they come in, and comparing them. */
 import { domainToASCII } from 'node:url';
-import { getDomain } from 'tldts';
+import { getDomain, parse } from 'tldts';
 import type { Address } from '../../shared/types.ts';
 import { strip } from './ends.ts';
 import { cleanLine, decodeWords } from './headers.ts';
@@ -138,6 +138,12 @@ export const hostName = (host: string): string => domainToASCII(host.replace(/\.
 export function siteOf(host: string): string {
   const name = hostName(host);
   return getDomain(name, { allowPrivateDomains: true, extractHostname: false, validateHostname: false }) ?? name;
+}
+
+/** Does this name end like one that can be on the internet: `bank.com`, and not `7.30pm`? */
+export function hasRealEnding(host: string): boolean {
+  const { domain, isIcann } = parse(hostName(host), { extractHostname: false, validateHostname: false });
+  return domain !== null && isIcann === true;
 }
 
 /** Two spellings of one mailbox. Only the sure rule: capitals do not count. */

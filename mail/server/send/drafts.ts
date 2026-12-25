@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Attachment, Draft, DraftBody } from '../../shared/types.ts';
 import type { Who } from '../auth/access.ts';
-import { CannotBuild, checkFile, filePart, LIMITS, originalFilesApart, rawOf, SHOWN, type View } from '../content/index.ts';
+import { CannotBuild, checkFile, filePart, filesToPassOn, FORM, LIMITS, ORIGINAL, originalFilesApart, rawOf, SHOWN, type View } from '../content/index.ts';
 import { notFound, readBytes, Refusal, stillMay, type Answer, type Deps } from '../http.ts';
 import { newId } from '../store/cipher.ts';
 import { keepFile, markOf } from '../store/files.ts';
@@ -73,6 +73,7 @@ export async function newDraft(deps: Deps, who: Who, { key, mailbox, thread = nu
   stillMay(deps, who, 'reply', { mailbox });
   const at = store.now(), id = newId('d'), { thread: found, ...start } = begun;
   const body: Body = { to: [], cc: [], bcc: [], subject: '', html: '', files: [], signature: true, quote: true, ...start, ...given };
+  body.files = withoutTaken(deps, answers, body.files, null);
   db.transaction(() => {
     // The other version belongs to the first one, also when it was made beside a version. An agent has no two tabs.
     const other = versionOf && who.is === 'person' ? db.prepare('SELECT coalesce(version_of, id) FROM drafts WHERE id = ? AND person = ?').pluck().get(versionOf, who.person.id) as string | undefined : undefined;
@@ -84,10 +85,10 @@ export async function newDraft(deps: Deps, who: Who, { key, mailbox, thread = nu
   return draftOf(draftRow(deps, id)!);
 }
 async function fromAnswered(deps: Deps, answers: string, { mode, files }: Pick<New, 'mode' | 'files'>, own: { email: string }[]) {
-  const file = deps.store.mail(mailboxOf(answers)), message = file.message(answers)!;
-  const start = startOf(mode, { ...message, list: file.part<View>(answers, 'view')?.list ?? false }, own);
-  // A forwarded mail takes its files along. The person sees them and can take one out.
-  const theirs = mode !== 'forward' || files ? [] : message.whole ? message.files.filter((one) => !one.inline) : await originalFilesApart(await rawOf(deps, message)).catch((error: unknown) => { throw error instanceof CannotBuild ? new Refusal(409, error.code, error.text, error.fix) : error; });
+  const file = deps.store.mail(mailboxOf(answers)), message = file.message(answers)!, view = file.part<View>(answers, 'view');
+  const start = startOf(mode, { ...message, list: view?.list ?? false }, own);
+  // A forwarded mail takes its files along, and goes whole when it is too long for the text. The person sees them and can take one out. An older reader did not say how long it is.
+  const theirs = mode !== 'forward' || files ? [] : message.whole && view?.form === FORM ? filesToPassOn({ files: message.files, original: view.original }) : await originalFilesApart(await rawOf(deps, message)).catch((error: unknown) => { throw error instanceof CannotBuild ? new Refusal(409, error.code, error.text, error.fix) : error; });
   return { ...start, files: theirs, thread: mode === 'new' ? null : message.thread };
 }
 
@@ -102,6 +103,17 @@ function write({ store }: Pick<Deps, 'store'>, who: { person: { id: string } } &
   const known = new Map(filesOf({ store }, id).map((one) => [one.id, one])), seen = new Set<string>();
   const files = body.files.filter((one) => !seen.has(one.id) && seen.add(one.id)).map((one): Attachment => { const own = known.get(one.id); return own ? { id: own.id, name: own.name, type: own.type, size: own.size, inline: one.inline } : one; });
   db.prepare('UPDATE drafts SET body = ? WHERE id = ?').run(JSON.stringify({ ...body, files }), id);
+}
+
+/**
+ * The mail that is passed on holds all of its files. So it stands in the list only as long as each of them does: what a person took out does not go along in it either.
+ * `before`: what stood in the draft. Of a mail that is not whole here it says which files are its own.
+ */
+function withoutTaken(deps: Pick<Deps, 'store'>, answers: string | null, files: Attachment[], before: { id: string; files: Attachment[] } | null): Attachment[] {
+  if (!files.some((one) => one.id === ORIGINAL)) return files;
+  const box = answers && deps.store.mailbox(mailboxOf(answers)) ? deps.store.mail(mailboxOf(answers)) : null, message = box?.message(answers!), ours = new Set(before && filesOf(deps, before.id).map((one) => one.id)), here = new Set(files.map((one) => one.id));
+  const theirs = message?.whole ? filesToPassOn(message) : before?.files.filter((one) => !ours.has(one.id)) ?? [];
+  return theirs.every((one) => here.has(one.id)) ? files : files.filter((one) => one.id !== ORIGINAL);
 }
 
 /**
@@ -133,8 +145,8 @@ export function saveDraft(deps: Deps, who: Who, id: string, { revision: named, m
     // Whoever has not heard yet that it came back has the same words. A file that was added since is no other version of them either, and this save could not know of it. It stays.
     const revision = row.back === named + 1 ? row.back : named;
     const old = bodyOf(row), added = new Set(filesOf(deps, id).filter((one) => one.revision > revision).map((one) => one.id)), two = row.revision - revision !== added.size;
-    const files = change.files ? [...change.files, ...(two ? [] : old.files.filter((one) => added.has(one.id) && !change.files!.some((other) => other.id === one.id)))] : old.files;
-    const next: Body = { ...old, ...change, files }, place = [mailbox ?? row.mailbox, thread === undefined ? row.thread : thread, answers === undefined ? row.answers : answers] as const;
+    const all = change.files ? [...change.files, ...(two ? [] : old.files.filter((one) => added.has(one.id) && !change.files!.some((other) => other.id === one.id)))] : old.files;
+    const place = [mailbox ?? row.mailbox, thread === undefined ? row.thread : thread, answers === undefined ? row.answers : answers] as const, files = withoutTaken(deps, place[2], all, { id, files: old.files }), next: Body = { ...old, ...change, files };
     // The same words once more, because the answer to the first save was lost.
     if (two && JSON.stringify([next, ...place]) === JSON.stringify([old, row.mailbox, row.thread, row.answers])) return 'same';
     const other = two ? copyDraft(deps, id, { version: true }) : null;
@@ -221,7 +233,7 @@ export function takeTheirs(deps: Deps, who: Who, id: string, base: number | null
     const old = bodyOf(row), added = base === null ? [] : filesOf(deps, id).filter((one) => one.revision > base).map((one) => one.id), beside = base === null || row.revision - base !== added.length, to = beside ? copyDraft(deps, id, { version: true }) : id;
     const put = db.prepare('INSERT INTO draft_files (draft, id, name, type, size, file, mark, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
     for (const one of files) if ('mark' in one) put.run(to, one.id, one.name, one.type, one.size, one.file, one.mark, 0);
-    write(deps, who, to, { ...old, ...words, files: [...files.map(({ id, name, type, size, inline }) => ({ id, name, type, size, inline })), ...(beside ? [] : old.files.filter((one) => added.includes(one.id) && !files.some((other) => other.id === one.id)))] });
+    write(deps, who, to, { ...old, ...words, files: withoutTaken(deps, row.answers, [...files.map(({ id, name, type, size, inline }) => ({ id, name, type, size, inline })), ...(beside ? [] : old.files.filter((one) => added.includes(one.id) && !files.some((other) => other.id === one.id)))], { id, files: old.files }) });
     db.prepare('UPDATE drafts SET revision = revision + ?, saved_at = ?, edited = ? WHERE id = ?').run(Number(!beside), store.now(), touched(row, who), to);
     also({ row: draftRow(deps, id)!, beside });
     return to;
@@ -235,11 +247,11 @@ export function takeTheirs(deps: Deps, who: Who, id: string, base: number | null
  */
 export function takeAlone(deps: Deps, person: string, mailbox: string, id: string, { files, ...words }: Omit<Partial<Body>, 'files'> & { files: (Attachment | Brought)[] }, also: (made: string) => void): string {
   const { store } = deps, { db } = store, made = db.transaction(() => {
-    const row = draftRow(deps, id), at = store.now(), to = row ? copyDraft(deps, id) : newId('d');
+    const row = draftRow(deps, id), at = store.now(), to = row ? copyDraft(deps, id) : newId('d'), old = bodyOf(row ?? { body: '{}' });
     if (!row) db.prepare("INSERT INTO drafts (id, person, mailbox, key, body, revision, saved_at, started_at) VALUES (?, ?, ?, ?, '{}', 1, ?, ?)").run(to, person, mailbox, randomUUID(), at, at);
     const put = db.prepare('INSERT INTO draft_files (draft, id, name, type, size, file, mark, revision) VALUES (?, ?, ?, ?, ?, ?, ?, 0)');
     for (const one of files) if ('mark' in one) put.run(to, one.id, one.name, one.type, one.size, one.file, one.mark);
-    write(deps, { is: 'person', person: { id: person } }, to, { ...bodyOf(row ?? { body: '{}' }), ...words, files: files.map(({ id, name, type, size, inline }) => ({ id, name, type, size, inline })) });
+    write(deps, { is: 'person', person: { id: person } }, to, { ...old, ...words, files: withoutTaken(deps, row?.answers ?? null, files.map(({ id, name, type, size, inline }) => ({ id, name, type, size, inline })), row ? { id, files: old.files } : null) });
     db.prepare('UPDATE drafts SET saved_at = ?, mailbox = ? WHERE id = ?').run(at, mailbox, to);
     also(to);
     return to;

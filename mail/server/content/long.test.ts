@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 import { ready } from '../../shared/message-page.ts';
 import { readAddresses } from './addresses.ts';
 import { charsetName, decodeBytes } from './charset.ts';
-import { cleanLooks, cleanSheet, hiddenNames } from './css.ts';
+import { cleanLooks, cleanSheet, markSeen } from './css.ts';
 import { downloadHeaders, safeName, typeOf } from './files.ts';
 import { cleanLine, decodeWords, Headers, readHeaders, readValue } from './headers.ts';
 import { Cleaner, elsewhere, linkAddress } from './html.ts';
@@ -30,7 +30,7 @@ const readers: [string, (run: string) => unknown][] = [
   ['readHeaders', (run) => readHeaders(Buffer.from(`${run}x: y\n\n`))], ['a transfer coding', (run) => readTree(Buffer.from(`Content-Transfer-Encoding: ${run}x\nContent-ID: ${run}x\nContent-Type: ${run}x\n\nx`)).root.cid],
   ...['base64', 'quoted-printable', 'x-uuencode'].map((how): [string, (run: string) => unknown] => [how, (run) => decodeTransfer(Buffer.from(`M${run}x`), how)]),
   ['safeName', (run) => safeName(`a${run}b.pdf`)], ['safeName and its end', (run) => safeName(`${run}.pdf`)], ['typeOf', (run) => typeOf(`a${run}b`, `text/${run}x`, Buffer.from(run))], ['downloadHeaders', (run) => downloadHeaders({ name: `a${run}b`, type: 'text/plain', size: 1 }, true)],
-  ['cleanSheet', (run) => cleanSheet(run, () => null)], ['a selector', (run) => cleanSheet(`a${run}b{color:red}`, () => null)], ['a rule', (run) => cleanSheet(`a{color:${run}x}`, () => 'mail-picture:1')], ['@media', (run) => cleanSheet(`@media ${run}x{a{color:red}}`, () => null)], ['hiddenNames', (run) => hiddenNames(`a${run}{display:none} b{color:none}`)],
+  ['cleanSheet', (run) => cleanSheet(run, () => null)], ['a selector', (run) => cleanSheet(`a${run}b{color:red}`, () => null)], ['a rule', (run) => cleanSheet(`a{color:${run}x}`, () => 'mail-picture:1')], ['@media', (run) => cleanSheet(`@media ${run}x{a{color:red}}`, () => null)], ['markSeen', (run) => markSeen(new El('p', { class: `a${run}` }), `a${run}{display:none} .a${run.slice(0, 400)} > p{display:none} b{color:none}`)], ['the size of a letter', (run) => markSeen(new El('p', { style: `font-size:${run.slice(0, 3900)};font:bold ${run.slice(0, 3900)}x Arial` }))],
   ['cleanLooks', (run) => cleanLooks(`width:1${run}x;background:url(${run.slice(0, 3900)}x)`, () => 'mail-picture:1')], ['many looks', (run) => cleanLooks(`background:${run.slice(0, 3900)}x;`.repeat(50), () => 'mail-picture:1')],
   ['readHtml', (run) => readHtml(`<p>${run}</p>`)], ['an attribute', (run) => readHtml(`<p title="x" ${run} class='y'>x</p>`)],
   ...['width', 'color', 'title', 'class', 'style', 'align'].map((name): [string, (run: string) => unknown] => [`the attribute ${name}`, (run) => new Cleaner({ file: () => null }).clean(new El('p', { [name]: `a${run}b` }))]),
