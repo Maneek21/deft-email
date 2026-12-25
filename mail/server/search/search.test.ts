@@ -1,4 +1,5 @@
 /** Search and suggestions, through the whole server. */
+import { closeSync, openSync, readFileSync, writeSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { rig, until, type Page, type Rig } from '../../test/help/server.ts';
 import type { FakeMail } from '../providers/fake/index.ts';
@@ -128,6 +129,23 @@ describe('in a mailbox', () => {
     // What goes away takes its count with it.
     box.removeElsewhere(box.mails().find((it) => Buffer.from(it.raw).toString().includes('jonas@studio.example'))!.ref);
     await until(async () => (await people('jon')).length === 0);
+  });
+
+  test('one damaged mailbox file does not stop the others', async () => {
+    const sick = one.connect('u_maya', 'maya@sick.example', { style: 'folders' });
+    for (let i = 0; i < 300; i++) sick.box.deliver({ subject: `Mail ${i}`, text: 'word '.repeat(400) + i, from: { name: `Person ${i}`, email: `person${i}@far.example` } });
+    await one.live(sick.id);
+    const ask = async () => { const { status, body } = await maya.ask('people', { in: { q: 'ine' } }); return [status, body.people?.map((it: { email: string }) => it.email)]; }, right = await ask(), { db } = one.store.mail(sick.id);
+    expect(right).toEqual([200, ['ines@northwind.example']]);
+    db.pragma('wal_checkpoint(TRUNCATE)');
+    const bytes = readFileSync(db.name), disk = openSync(db.name, 'r+');
+    for (let at = 2 * 4096; at < bytes.length; at += 4096) writeSync(disk, Buffer.alloc(500, 0xa5), 0, 500, at + 50);
+    closeSync(disk);
+    db.pragma('shrink_memory');
+    expect(await ask()).toEqual(right);
+    await until(() => one.lines.some((line) => line.includes('was damaged')), 'nobody noticed');
+    await one.live(sick.id);
+    one.store.removeMailbox(sick.id);
   });
 
   test('while a mailbox fills, the provider is asked too, and what it finds is here when the page asks again', async () => {

@@ -323,7 +323,7 @@ export class StandIn {
   }
   private answer(method: string, url: string, body: string | null, session: string | null): unknown {
     const { name, at, query } = this.find(method, url), route = api[name];
-    let input: unknown = method === 'GET' ? query : body === null ? undefined : JSON.parse(body);
+    let input: unknown = method === 'GET' || method === 'DELETE' ? query : body === null ? undefined : JSON.parse(body);
     if ('in' in route) { const checked = route.in.safeParse(input); if (!checked.success) throw new Refuse(400, 'wrong', 'The page asked in a way the contract does not know.', checked.error.message); input = checked.data; }
     const mine = (session && this.sessions.get(session)?.person) || ME;
     const answer = (this.routes[name] as (at: Record<string, string>, input: unknown, mine: string, session: string | null) => unknown)(at, input, mine, session);
@@ -421,7 +421,7 @@ export class StandIn {
       return { mailbox: this.box(id!) };
     },
     changeMailbox: ({ id }, change) => { this.patch(this.boxes.find((one) => one.id === id)!, change); this.tell({ is: 'mailbox', mailbox: this.box(id!) }); return this.box(id!); },
-    removeMailbox: ({ id }) => { this.boxes = this.boxes.filter((one) => one.id !== id); for (const held of this.threads.values()) if (held.mailbox === id) this.threads.delete(held.id); this.tell({ is: 'mailbox-gone', id: id! }); return { ok: true }; },
+    removeMailbox: ({ id }, given) => { const written = [...this.drafts.values()].filter((one) => one.mailbox === id).length; if (written && given?.sure !== 'yes') throw new Refuse(409, 'has-writing', `${written === 1 ? 'A draft' : `${written} drafts`} would go with this mailbox.`, 'Look at them first, or disconnect it all the same.'); this.boxes = this.boxes.filter((one) => one.id !== id); for (const held of this.threads.values()) if (held.mailbox === id) this.threads.delete(held.id); this.tell({ is: 'mailbox-gone', id: id! }); return { ok: true }; },
     addSendAs: ({ id }, { address: one }) => { if (this.boxes.find((x) => x.id === id)!.sendAs.some((x) => x.email === one.email)) throw new Refuse(409, 'have-it', 'This address is here already.'); this.boxes.find((x) => x.id === id)!.sendAs.push({ ...one, from: 'person' }); return this.box(id!); },
     dropSendAs: ({ id, email }) => { const box = this.boxes.find((x) => x.id === id)!; box.sendAs = box.sendAs.filter((one) => one.email !== email); return this.box(id!); },
     makeLabel: ({ id }, { name, color }) => { const label = { id: this.id('label'), mailbox: id!, kind: this.boxes.find((one) => one.id === id)!.folders ? 'folder' as const : 'label' as const, name, color }; this.labels.push(label); this.tellLabels(id!); return this.label(label); },

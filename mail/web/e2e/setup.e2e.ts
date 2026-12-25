@@ -180,6 +180,19 @@ test('disconnecting asks first, and only then the mail goes from here', async ({
   await expect(box(page, 'Accounts')).toHaveCount(0);
 });
 
+test('when something written goes with a mailbox, it is said how much, and asked once more', async ({ page }) => {
+  await open(page);
+  const name = 'Ines', count = await page.evaluate(() => window.standIn.draftList().filter((one) => one.mailbox === 'ines').length);
+  expect(count).toBeGreaterThan(0);
+  await openSettings(page);
+  await box(page, name).getByRole('button', { name: new RegExp(`^${name}`) }).click();
+  await page.getByRole('button', { name: 'Disconnect this mailbox' }).click();
+  await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
+  await expect(box(page, name)).toContainText(`Disconnect it all the same? ${count === 1 ? 'A draft' : `${count} drafts`} would go with this mailbox.`);
+  await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
+  await expect(toasts(page)).toContainText(`${name} is disconnected.`);
+});
+
 test('signing out from the settings', async ({ page }) => {
   await open(page);
   await settled(page);
