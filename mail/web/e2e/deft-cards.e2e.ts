@@ -2,7 +2,7 @@
 import { expect, type Page } from '@playwright/test';
 import { lose, lostTask, newTask, notKnown } from './deft-states.ts';
 import { asked, toasts } from './hand.ts';
-import { isPhone, open, openRow, test } from './page.ts';
+import { isPhone, open, openRow, put, test } from './page.ts';
 
 const tasks = (page: Page) => page.evaluate(() => (window.standIn as unknown as { links: { kind: string }[] }).links.filter((one) => one.kind === 'task').length);
 
@@ -145,6 +145,47 @@ test('when so much was made since that Deft can not be looked through, the perso
   const sent = (await asked(page, /task$/)).map((one) => one.body as { key: string; text: string; title: string; project: string; due: number }), last = sent.at(-1)!;
   expect(last).toMatchObject({ title: 'Ask for a cooler grey', project: 'harbour', due: Date.UTC(2026, 11, 21, 12) });
   expect([last.text.startsWith('Only this line.'), last.text.includes(`press=${last.key.replace(/-/g, '').slice(0, 12)}`)]).toEqual([true, true]);
+});
+
+test('a page that was meant for the team says so also before Deft has said who can read there', async ({ page }) => {
+  // After the reload the places take their time.
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('late')) return;
+    Object.defineProperty(window, 'standIn', { configurable: true, set(one: { fetch(...all: unknown[]): Promise<unknown> }) { const real = one.fetch.bind(one); one.fetch = async (...all) => (/places/.test(String(all[0])) ? new Promise(() => {}) : real(...all)); Object.defineProperty(window, 'standIn', { value: one, writable: true }); } });
+  });
+  await open(page);
+  await openRow(page, 'proof');
+  if (isPhone(page)) { await page.getByRole('button', { name: 'More', exact: true }).last().click(); await page.getByRole('menuitem', { name: 'Save to Knowledge' }).click(); } else await page.keyboard.press('Shift+S');
+  const card = page.getByRole('dialog', { name: 'Save to Knowledge' }), reads = card.getByLabel('Who reads it'), team = 'Everyone in Saltmarsh Studio, but no guests';
+  await card.locator('#save-title').fill('Paper for reports');
+  await reads.selectOption('team');
+  await lose(page, 'too much since');
+  await card.getByRole('button', { name: /^Save/ }).click();
+  await expect(notKnown(page)).toBeVisible();
+  await page.waitForTimeout(300);
+  await page.evaluate(() => { sessionStorage.setItem('late', 'yes'); });
+  await page.reload();
+  await openRow(page, 'proof');
+  await notKnown(page).getByRole('button', { name: 'It is missing, make it anew' }).click();
+  await expect(reads).toHaveValue('team');
+  await expect(card.locator('.source')).toContainText(`Who sees it: ${team}.`);
+  await card.getByRole('button', { name: /^Save/ }).click();
+  await expect(page.locator('a.chip', { hasText: 'Paper for reports' })).toBeVisible();
+  expect((await asked(page, /page$/)).map((one) => (one.body as { audience: string }).audience)).toEqual(['team']);
+});
+
+test('when Deft refuses what is made anew, the question about the first one comes back with what was typed', async ({ page }) => {
+  await open(page);
+  await lostTask(page, 'too much since');
+  const anew = notKnown(page).getByRole('button', { name: 'It is missing, make it anew' }), title = page.getByRole('dialog', { name: 'New task' }).locator('#task-title');
+  await anew.click();
+  await title.fill('Ask for a cooler grey');
+  await put(page, { refuseNext: { text: 'This project is closed.', fix: null } });
+  await title.press('Enter');
+  await expect(toasts(page)).toContainText('This project is closed.');
+  await expect(notKnown(page)).toHaveCount(1);
+  await anew.click();
+  await expect(title).toHaveValue('Ask for a cooler grey');
 });
 
 for (const what of ['event', 'file'] as const) test(`after Deft did not give a permission, the card for ${what === 'event' ? 'an event' : 'a file'} says so from the first moment, before the places are here`, async ({ page }) => {

@@ -52,8 +52,10 @@ export function panel(deps: Deps, who: Who, thread: string): PersonPanel {
   const links = (where: string, most: number, ...values: unknown[]) => linksFor(deps, me, `l.thread IN (SELECT value FROM json_each(?)) AND l.state = 'made' AND ${where} ORDER BY l.at DESC LIMIT ${most}`, made, ...values);
   const of = (kind: LinkRow['kind']) => links(`l.kind = ? AND iif(l.person = ?, x.gone = 0 AND ${open('l.status')}, x.private = 0 AND s.may = 1 AND ${open('s.status')})`, LINKS, kind, me), out = (rows: LinkRow[]) => rows.map((row) => linkOf(row, me));
   const tasks = of('task'), pages = of('page'), files = of('file'), at = store.now();
-  // What others made and Deft has not shown to this person comes after what they see already. Of a task that is done for its maker nobody is asked here.
-  refresh(deps, who, [...tasks, ...pages, ...links(`l.person <> ? AND x.private = 0 AND coalesce(s.may, 0) = 0 AND ${open('l.status')} AND (s.at IS NULL OR s.at NOT BETWEEN ? AND ?)`, MOST, me, at - MINUTE + 1, at)]);
+  // What others made and Deft has not shown to this person yet. Of a task that is done for its maker nobody is asked here.
+  const unseen = links(`l.person <> ? AND x.private = 0 AND coalesce(s.may, 0) = 0 AND ${open('l.status')} AND (s.at IS NULL OR s.at NOT BETWEEN ? AND ?)`, MOST, me, at - MINUTE + 1, at);
+  // So many are asked for at once. Half of them are kept for these, also where there is much that is seen already.
+  refresh(deps, who, [...unseen.slice(0, MOST / 2), ...tasks, ...pages, ...unseen.slice(MOST / 2)]);
   // More people than Deft lists at once: this one is looked for by their address, and known the next time.
   if (!colleague && long && email && !doubtful) later(deps, me, (ask) => ask('member_list', { query: email, include_agents: false, limit: 10 }));
   return {

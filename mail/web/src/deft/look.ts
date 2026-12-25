@@ -12,8 +12,9 @@ export function useLook(query: string, given: (query: string) => In<'places'>, t
   useEffect(() => {
     if (!query) return;
     let mine = true, timer: ReturnType<typeof setTimeout>;
-    const look = () => void mail.call('places', { in: given(query) }).then((one) => { if (mine) take(one); return one.away; }, (error: unknown) => { if (!(error instanceof Trouble)) throw error; return true; })
-      .then((away) => { if (!mine) return; setIs({ query, away }); if (away) timer = setTimeout(look, AGAIN); });
+    const look = () => void mail.call('places', { in: given(query) }).then((one) => { if (mine) take(one); return one.away; }, (error: unknown) => { if (!(error instanceof Trouble)) throw error; return error.passing || 'for good'; })
+      // A clear no stays one, however often it is asked.
+      .then((away) => { if (!mine) return; setIs({ query, away: away !== false }); if (away === true) timer = setTimeout(look, AGAIN); });
     timer = setTimeout(look, 250);
     return () => { mine = false; clearTimeout(timer); };
   }, [query]);

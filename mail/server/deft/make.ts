@@ -28,6 +28,8 @@ type Plan = {
   kind: Kind; title: string; private: boolean; seenBy: string; who: string | null; due: number | null; from: { message: string; file: string } | null;
   /** Everything the person wants, to know whether a second wish is the same as the first. */
   wish: string; more: Pick<Asked, 'project'>;
+  /** Another press for the same thing, which has joined the one that is open. */
+  joined?: string;
   /** Asks Deft to make it. `done`: Deft says it was made before and does not say what it is. */
   ask(asked: Asked, it: Making): Promise<Stands | 'done'>;
 };
@@ -95,6 +97,8 @@ async function go(deps: Deps, who: Who, thread: string, key: string, plan: Plan)
       ON CONFLICT (id) DO UPDATE SET title = excluded.title, seen_by = excluded.seen_by, who = excluded.who, due = excluded.due`).run({ id, mailbox: mailboxOf(thread), thread, me, key, kind: plan.kind, title: plan.title, seenBy: plan.seenBy, name: plan.who, due: plan.due, since });
     db.prepare(`INSERT INTO link_state (link, private, asked, from_message, from_file) VALUES (@id, @private, @asked, @message, @file) ON CONFLICT (link) DO UPDATE SET private = excluded.private, asked = excluded.asked`)
       .run({ id, private: Number(plan.private), asked: JSON.stringify(asked), message: plan.from?.message ?? null, file: plan.from?.file ?? null });
+    // The row it had joined can have gone with a clear no to the first press.
+    if (plan.joined) db.prepare('INSERT OR IGNORE INTO link_presses VALUES (?, ?)').run(plan.joined, id);
   })();
 
   // Asked in the last moment, because everything before it takes time.
@@ -138,7 +142,8 @@ async function go(deps: Deps, who: Who, thread: string, key: string, plan: Plan)
     if (asked.sent === null) { db.prepare("DELETE FROM links WHERE id = ? AND state = 'asked'").run(id); throw inWords(error); }
     if (comesFirst(error) || isNotKnown(error)) throw error;
     if (error instanceof CannotSay) throw plan.kind === 'file' ? notKnown(409, 'Nobody can say whether this is in Deft already.', 'Look in your drive. If it is missing, save it once more.')
-      : cannotFind(error.newer ? 'So much was made in Deft since that nobody can say whether this is there.' : 'Nobody can say whether this is in Deft already.');
+      // Deft's search can fail for a moment. The same press is as good as before then.
+      : error.newer ? cannotFind('So much was made in Deft since that nobody can say whether this is there.') : notKnown(409, 'Nobody can say whether this is in Deft already.', 'Look in Deft, or try the same once more. It is not made twice.');
     // The person may not read this mail any more, or something here broke. What Deft did is as open as before.
     throw error instanceof DeftAway || isAtWork(error) || !(error instanceof Refusal) ? lost() : notKnown(409, 'Deft gave no clear answer, so nobody knows whether this was saved.', 'Look in Deft, or try the same once more. It is not made twice.');
   }
@@ -223,7 +228,7 @@ export async function keepFile(deps: Deps, who: Who, thread: string, { key, mess
   if (open) {
     // Written down before anything is answered: when that answer is lost, the same press finds the file that is there.
     db.prepare('INSERT INTO link_presses VALUES (?, ?)').run(key, open.id);
-    try { return await make(deps, who, thread, open.key, plan); }
+    try { return await make(deps, who, thread, open.key, { ...plan, joined: key }); }
     // The person was told that nobody knows, has looked, and presses anew.
     catch (error) { if (!sure || !isNotKnown(error) || (error as Refusal).status !== 409) throw error; db.prepare("DELETE FROM links WHERE id = ? AND state = 'asked'").run(open.id); }
   }

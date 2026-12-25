@@ -84,6 +84,18 @@ describe('a colleague who reads the mailbox', () => {
     expect((await it.links('u_maya'))[0]!.gone).toBe(false);
   });
 
+  test('comes to see what others made also where there is much of their own with the same contact', async () => {
+    const it = await begin('u_jonas'), his = it.pages.u_jonas!, tasks = async () => (await his.ask('panel', { params: { id: it.other } })).body.tasks.map((task: Link) => task.title);
+    for (let i = 0; i < 12; i++) expect((await his.ask('makeTask', { params: { id: it.other }, in: { key: crypto.randomUUID(), title: `His ${i}`, text: '', project: 'pr_site', who: null, due: null } })).body.kind).toBe('task');
+    await it.task('Hers');
+    // Each of his is due to be asked about again.
+    one.clock.ahead += 60_000;
+    expect(await tasks()).not.toContain('Hers');
+    // With this one look. The next one shows it.
+    await until(() => one.store.db.prepare("SELECT s.may FROM link_seen s JOIN links l ON l.id = s.link WHERE l.title = 'Hers' AND s.person <> l.person").pluck().get() === 1, 'Deft was not asked about hers', 3000);
+    expect(await tasks()).toContain('Hers');
+  });
+
   test('sees how a thing stands only as Deft said it to them, in the thread and in the panel of another one, and no word of it is on the stream', async () => {
     const it = await begin('u_jonas'), beside = async () => (await it.pages.u_jonas!.ask('panel', { params: { id: it.other } })).body.tasks.map((task: Link) => `${task.title} ${task.status}`);
     await it.task('Ask the mill');
