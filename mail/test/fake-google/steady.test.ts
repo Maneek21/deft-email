@@ -121,6 +121,19 @@ test('a comparison never drops the copy of a mail that Google says nothing about
   await until(() => box.mails().find((mail) => mail.ref === ids[1])!.labels.includes(money), 'the wish was lost');
 }, 30_000);
 
+test('after a gap the newest mail comes first', async () => {
+  box.deliver({ subject: 'Old', at: Date.now() - 1000 * MINUTE });
+  bring(); await full();
+  const ids = Array.from({ length: 60 }, (_, i) => box.deliver({ subject: `Letter ${i}`, at: Date.now() - (60 - i) * MINUTE })), asked: string[] = [];
+  box.loseState();
+  google.behaviour.mailsAway = (ref) => { if (!asked.includes(ref)) asked.push(ref); return false; };
+  check();
+  await until(() => file().refs().length === 61, 'they did not come');
+  const at = asked.map((ref) => ids.indexOf(ref));
+  // A few are asked for together, so the order holds from one group to the next.
+  expect(Math.min(...at.slice(0, 20))).toBeGreaterThan(Math.max(...at.slice(-20)));
+});
+
 test('what is told twice changes nothing and is said to nobody', async () => {
   const work = box.labels[0]!.id, ids = Array.from({ length: 6 }, (_, i) => box.deliver({ subject: `Letter ${i}` }));
   bring(); await full();

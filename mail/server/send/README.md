@@ -11,6 +11,7 @@ One promise: nobody ever gets the same mail twice because of us, and we never sa
 | `look.ts` | Looks in Sent for mail nobody is sure about |
 | `answers.ts` | Answers to invitations, and leaving a list |
 | `copies.ts` | The copy of a draft in the provider's own Drafts |
+| `ours.ts` | Which mail in Sent is the one that this press sent |
 | `../store/files.ts` | The bytes of files and of finished mail |
 
 ## Rules
@@ -21,6 +22,9 @@ One promise: nobody ever gets the same mail twice because of us, and we never sa
 - **`send-again` has a draft of its own** that names only the people with a clear no. So it can be taken back and corrected, and still never goes to the others. The database allows it once for each mail.
 - **A draft that comes back has a new number** (`bringBack`). Send may have been pressed in two tabs: the second press was for the draft before, so it is told that the draft changed, and sends nothing by itself after a refusal or after the person took it back.
 - **Files are part of a draft.** A save names the files that stay. A file that was added since the revision it names is no other version, and it stays too. The bytes are written whole before a row names them, and go when no row does.
+- **A mail that waits has no copy at the provider.** Somebody could send it there too. It goes away as soon as the mail is `scheduled`, `queued` or `on-hold`, and is made anew when the draft comes back. `dispatch.ts` looks once more before a mail leaves (`clearToSend`). A copy that has gone by itself is looked for in Sent: when it lies there or nobody can tell, the mail is `on-hold` as `restored`, so nothing can let it go.
+- **Only our own copy is taken away**: the one we wrote or read last. What somebody wrote in it comes in as a revision, or as a draft of its own when ours is over, and that one keeps the copy.
+- **A copy is written down before it is made** (`wrote`). After a lost answer it is looked for by its Message-IDs and its mark, and one that is nowhere is looked for in Sent before a new one is made.
 - **A draft that may have gone out has no copy at the provider.** It would lie there without its warning. Neither has a draft in a mailbox that a colleague connected: they would read it.
 
 ## What a page must know

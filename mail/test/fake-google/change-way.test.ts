@@ -114,6 +114,26 @@ test('when the change fails the old way goes on, and when it takes too long to n
   expect(ids).toHaveLength(8);
 });
 
+test('without the names, a mail that can not be had yet keeps its old copy until it is here, and one that was deleted goes then', async () => {
+  const ids = letters(8);
+  await it.byPassword(); await it.live();
+  const row = (await it.ask('threads', { in: { where: 'inbox' } })).threads.find((one: { subject: string }) => one.subject === 'Letter 3');
+  await it.ask('addNote', { params: { id: row.id }, in: { key: crypto.randomUUID(), text: 'Ask Jonas', mentions: [] } });
+  const before = it.picture();
+  it.box.removeElsewhere(ids[6]!);
+  it.google.behaviour.sick.set(ids[3]!, 'always');
+  it.way!.imap.login = 'NO [AUTHENTICATIONFAILED] Invalid credentials'; it.way!.imap.cutAll();
+  await it.byGoogle(); await it.live();
+  expect(it.picture()).toEqual(before);
+  expect(refs().filter((ref) => !ids.includes(ref))).toHaveLength(2);
+  it.google.behaviour.sick.clear();
+  it.one.clock.ahead += 3 * MINUTE;
+  await it.ask('checkNow', { params: { id: it.id } });
+  await until(() => refs().join() === atGoogle().join(), 'the two are not settled');
+  expect(it.picture()).toEqual(before.filter((mail) => mail[0] !== 'm6'));
+  expect(it.file().hasThread(row.id)).toBe(true);
+});
+
 test('labels move together with the mails: no list of one is empty in between, and an undo from before finds its label', async () => {
   const [suppliers, money] = it.box.labels.map((label) => label.id) as [string, string];
   letters(9, (i) => ({ labels: i % 3 === 0 ? [money] : i % 3 === 1 ? [suppliers, money] : [] }));

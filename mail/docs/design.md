@@ -112,6 +112,10 @@ Two threads can turn out to be one. The name that goes leads to the one that sta
 
 When a provider no longer knows what has changed, everything it has is compared with everything here, and nothing is dropped before that is done.
 
+A mail that the provider says nothing about is not gone. It is asked for some more times, then written down in the step in which the rest goes on, and asked for again after a minute, two, four, and once a day at the most. When the provider says nothing about any mail, nothing moves.
+
+A mailbox at Gmail can change its way in, between an app password and Google. Every mail has a name in both, so nothing is fetched again. The work by the old way ends first, and what it still brings is not written: each change has a number, and every step compares it. Labels, places and the point from which changes count move in one step with the sign-in. The mailbox file says which way it belongs to, so a stop between the two files is noticed, and then everything is compared once.
+
 ## Sending
 
 Before that the person hears what is worth a question: a mail that is larger than the server takes, with both sizes, and a mail to more than 50 people, with their number.
@@ -122,6 +126,8 @@ One press of Send makes one row, frozen: the bytes, the people, the time. A seco
 2. When its time has come, Deft is asked once more. Then `sending` is written to the disk, and only then the first byte leaves. Taking back and sending ask the same row, so only one of them can win.
 3. There is one try. What the mail server says about each person is written down. If certainly nothing left, it is tried again for a day or goes back to a draft, with the reason. When the server asks to wait, the whole mailbox waits that long.
 4. If the answer is lost, or the server stops in between, nobody knows. The mail is `unsure`, is never sent again by itself, and the person says what is true.
+
+A mail that waits has no copy in the Drafts of the provider, because somebody could send it there too. The copy stays only for the seconds in which a send can be taken back. When it has gone by itself, it is looked for in Sent before the mail goes. When it lies there, or nobody can tell, the mail is held and the person says what is true.
 
 The copy in Sent comes after that. A copy that is missing never means that the mail did not go. When a copy of the provider names no Bcc people, the one who sent the mail still sees them, from the row.
 

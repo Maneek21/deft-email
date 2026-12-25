@@ -27,6 +27,7 @@ Google wants to know which program asks for mail. So your server needs an "app" 
 5. **The way back.** Under "Clients" press "Create client" and choose "Web application". Under "Authorized redirect URIs" add the address where people open Email, with `/signed-in` at the end:
    `https://mail.studio.example/signed-in`
    It must be the same to the letter as `DEFT_EMAIL_URL`, and begin with `https://`. Only `http://localhost:8790/signed-in`, for trying it on one computer, may do without ([Google](https://developers.google.com/identity/protocols/oauth2/web-server)).
+   It needs a real name: Google does not send people back to a bare IP address, other than this computer itself, or to a name whose ending is not a public one, such as `mail.local` or `mail.lan` ([Google](https://support.google.com/cloud/answer/15549257)). A server inside your own network can have a public name too.
 6. **Id and secret.** Google shows the secret only this once ([Google](https://support.google.com/cloud/answer/15549257)). Put both into the settings of your server and start it again:
    ```
    DEFT_EMAIL_GOOGLE_ID=…
@@ -34,6 +35,8 @@ Google wants to know which program asks for mail. So your server needs an "app" 
    ```
 
 From now on Email offers "Continue with Google" for Gmail addresses. The app password stays there as the other way.
+
+When you change a mailbox from an app password to Google or back, everything that is here stays: threads, labels, snoozes, notes and drafts. You sign in to the same mailbox. Google's own number of the account says whether it is the same one, also when its address has changed.
 
 ## "Google hasn't verified this app"
 
@@ -55,6 +58,15 @@ When you remove a mailbox from Email, the permission is given back to Google.
 
 If your company limits which apps may read mail, the admin has to trust this one. In the Google Admin console: "Security", "Access and data control", "API controls", "Manage app access", "Configure new app". Look for the client id from step 6 and choose "Trusted" ([Google](https://support.google.com/a/answer/7281227)). An Internal app can need this too.
 
+## What Google limits
+
+- **People in one mail**: at most 500 with "Sign in with Google", and 100 with an app password ([Gmail Community](https://support.google.com/mail/community-guide/479162850/gmail-sending-limits-bounce-codes-emails-going-to-spam-the-full-guide-personal-workspace)).
+- **Mail in a day**: up to 500 from a personal account and up to 2,000 from a paid company account, counted over 24 hours and over all programs together ([Google](https://developers.google.com/workspace/gmail/imap/imap-smtp)).
+- **A yes is not the last word.** Google takes a mail first and can still find afterwards that it does not deliver it, for instance because the limit of the day is reached, or because nobody has this address. Then a mail comes back that says so. Email shows such a mail as sent, because Google took it. Look at what comes in.
+- **Speed**: when Google asks for a pause, Email waits as long as it says, and the page tells you until when.
+
+When Google has trouble with single mails, the others go on. A mail that can not be had now is asked for again, later and later, until it is here. Opening it says that Google has trouble, and not that the mail is gone.
+
 ## What it costs
 
 Nothing for your own server. Google lets every project use the Gmail API without charge and without a payment card. Above its limits it slows an app down ([Google](https://developers.google.com/workspace/guides/quota-pricing)). Email knows these limits and keeps below them.
@@ -68,6 +80,9 @@ Only somebody who offers one app to the public has to be checked by Google. For 
 | `redirect_uri_mismatch` on Google's page | The address in step 5 is not the same as `DEFT_EMAIL_URL` with `/signed-in` |
 | "Google does not accept the app of this server" | The id or the secret is wrong. Make a new secret in step 6 |
 | "The Gmail API is not switched on" | Do step 2 again, in the same project |
+| Google does not take the address in step 5 | It is a bare IP address, or its ending is not a public one. Use a real name |
+| "This mailbox has got another way to sign in meanwhile" | It was changed in another tab, or by somebody else. Look whether it works. If not, sign in once more |
+| "The copy of this in your Drafts was sent from another mail program" | A mail that waited for its hour was sent from Gmail. Say that it was sent, or take it back as a draft |
 | Everybody is signed out after a week | The app is still in testing. Press "Publish app" |
 | "Your company does not let this app into your mail" | Ask the admin, see above |
 
