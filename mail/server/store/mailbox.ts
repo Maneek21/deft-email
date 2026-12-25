@@ -319,6 +319,18 @@ export class MailFile {
     return !pins.some((one) => one !== pin && one.sent === pin.sent && (one.body === null || one.body === pin.body)) && this.#here("SELECT 1 FROM messages WHERE plain = ? AND id <> ? AND (body_mark IS NULL OR body_mark = ?) AND (remote_place = 'sent') = ?").get(row.plain, row.id, row.body_mark, pin.sent) === undefined;
   }
 
+  /**
+   * The mails whose text must be read before anybody can say whether what was done to this name at this time was meant for the mail that has it now. None: it is that one, or no text can tell more.
+   * What was done since the mail is here was done to it. Before that, another mail with the same headers can have had the name, and only the text that its pin remembers tells the two apart.
+   */
+  unproved(id: string, at: number): string[] {
+    const row = this.#here('SELECT * FROM messages WHERE name = ?').get(id) as Row | undefined, pins = row && row.came > at && row.body_mark === null ? this.#pins(row.plain) : [], pin = pins.find((one) => one.message === id);
+    if (!row || !pin || pin.body === null) return [];
+    const others = this.#here('SELECT * FROM messages WHERE plain = ? AND id <> ?').all(row.plain, row.id) as Row[];
+    const able = others.some((one) => one.body_mark === null) || pins.some((one) => one !== pin && fits(one, looks(row)) > 0 && !others.some((other) => other.body_mark === one.body));
+    return able ? [row, ...others].filter((one) => one.body_mark === null).map((one) => one.ref) : [];
+  }
+
   // ── Reading ───────────────────────────────────────────────────
   hasThread(id: string): boolean { return this.#here('SELECT 1 FROM threads WHERE id = ?').get(id) !== undefined; }
   hasMessage(id: string): boolean { return this.#here('SELECT 1 FROM messages WHERE name = ?').get(id) !== undefined; }
@@ -497,11 +509,11 @@ export class MailFile {
     return [row.thread, thread];
   }
   /**
-   * What a person did to this mail goes with it to its new name. While the mailbox is filled, that is only what they did since it is here: the rest was done to the mail that the name was kept for, and waits for that one.
+   * What a person did to this mail goes with it to its new name. That is only what they did since it is here: the rest was done to the mail that the name was kept for, and waits for that one.
    * It was shown on this one for as long, so how this one stands is asked for once more, with everything.
    */
   #takeAlong(row: Row, name: string): void {
-    const filled = this.state<{ over: boolean }>('fill')?.over === true, given = { from: row.name, to: name, since: filled ? 0 : row.came };
+    const given = { from: row.name, to: name, since: row.came };
     this.#there(`UPDATE OR IGNORE snoozes SET message = @to WHERE message = @from AND EXISTS (SELECT 1 FROM action_messages m JOIN actions a ON a.id = m.action WHERE m.message = @from AND a.at >= @since AND a.what ->> 'do' = 'snooze')`).run(given);
     this.#there('UPDATE OR IGNORE action_messages SET message = @to WHERE message = @from AND action IN (SELECT id FROM actions WHERE at >= @since)').run(given);
     this.#there('UPDATE wishes SET message = @to WHERE message = @from AND at >= @since').run(given);
@@ -626,9 +638,11 @@ export class MailFile {
     for (const thread of threads) if (!taken.has(thread) && !moves.has(thread)) { const [first] = [...target].flatMap(([it, to]) => ((isWhole(it) ? it.whole : it.thread) === thread ? [{ to, row: isWhole(it) ? it.oldest : it }] : [])).sort((a, b) => older(a.row, b.row)); if (first) away(thread, first.to); }
     // Two threads can change their names with each other, so all of them step aside first.
     const aside = [...moves].some(([, to]) => moves.has(to));
+    /** Where this one ends: the thread it goes to can have gone to another one in the same step. */
+    const end = (to: string): string => { let id = to; while (!taken.has(id) && moves.has(id)) id = moves.get(id)!; return id; };
     if (aside) for (const from of moves.keys()) moveThread(this.workspace, from, `${from}!`);
-    for (const [from, to] of moves) moveThread(this.workspace, aside ? `${from}!` : from, to);
-    for (const [from, to] of moves) if (!taken.has(from)) { let id = to; while (!taken.has(id) && moves.has(id)) id = moves.get(id)!; this.#joins(from, id); }
+    for (const [from, to] of moves) moveThread(this.workspace, aside ? `${from}!` : from, end(to));
+    for (const [from, to] of moves) if (!taken.has(from)) this.#joins(from, end(to));
     for (const id of taken) this.#here(`INSERT OR IGNORE INTO threads (id, version, row) VALUES (?, 0, '')`).run(id);
     // Threads that go as one come first: what lies under their name now is theirs.
     const go = [...target].flatMap(([it, to]) => (isWhole(it) && it.whole !== to ? [{ from: it.whole, to }] : [])), step = go.some(({ to }) => go.some(({ from }) => from === to)), put = (from: string, to: string) => { this.#here('UPDATE messages SET thread = ? WHERE thread = ?').run(to, from); };
@@ -691,7 +705,9 @@ export class MailFile {
     if (copies.length === 0) return left();
     // One of several true copies is gone. Mostly it was moved in another program, and the one that has just come is the same mail. So it takes the name, with all that rests on it.
     const rests = this.#rests(row.name), inSent = (one: Row) => (one.remote_place === 'sent') === (row.remote_place === 'sent');
-    const heir = copies.filter((one) => one.body_mark === row.body_mark && !this.#rests(one.name)
+    // While nobody has read the text of either, their heads and their size must say that they are the same.
+    const same = (one: Row) => one.body_mark === row.body_mark && (one.body_mark !== null || (one.size === row.size && one.head === row.head));
+    const heir = copies.filter((one) => same(one) && !this.#rests(one.name)
       // The copy in Sent of a mail that was elsewhere is a mail of its own, as when we write to ourselves.
       && (one.remote_place !== 'sent' || row.remote_place === 'sent')
       // Without anything that rests on the name this only keeps the numbers low.
@@ -699,7 +715,8 @@ export class MailFile {
       && (one.thread === row.thread || (!row.keyed && !one.keyed && !this.#here('SELECT 1 FROM messages WHERE thread = ? AND id <> ?').get(one.thread, one.id) && !this.#anything(one.thread))))
       .sort((a, b) => Number(inSent(b)) - Number(inSent(a)))[0];
     if (!heir) return left();
-    this.#here('UPDATE messages SET name = ? WHERE id = ?').run(row.name, heir.id);
+    // It is that mail from now on, also for what was done to it before.
+    this.#here('UPDATE messages SET name = ?, came = min(came, ?) WHERE id = ?').run(row.name, row.came, heir.id);
     this.#there('DELETE FROM pins WHERE message = ?').run(heir.name);
     this.#lies(row.name, heir.remote_place);
     // It stands where the other one stood, also in its thread.

@@ -26,6 +26,7 @@ type It = Awaited<ReturnType<typeof begin>>;
 const bend = (it: It, how: (real: MailProvider) => Partial<MailProvider>) => { const open = it.box.open.bind(it.box); it.box.open = () => { const real = open(); return { ...real, ...how(real) }; }; };
 const wishes = () => one.store.db.prepare('SELECT count(*) FROM wishes').pluck().get() as number;
 const same = ({ box, file }: It) => JSON.stringify(box.mails().map((mail) => [mail.ref, mail.place]).sort()) === JSON.stringify(file().refs().map((ref) => [ref, file().byRef(ref)!.remotePlace]).sort());
+const headOnly = (mail: RemoteMessage): RemoteMessage => { const raw = Buffer.from(mail.raw!); return { ...mail, raw: null, headers: raw.subarray(0, raw.indexOf('\r\n\r\n') + 4) }; };
 const filling = (it: It) => { one.store.emptyMailbox(it.id); one.deps.inside.emit('mailbox', it.id); };
 
 describe('while everything is compared', () => {
@@ -183,6 +184,41 @@ describe('what a person did', () => {
     expect(told).toEqual([`${second!.ref} filled`]);
     it.box.behaviour.slowMs = 0;
   });
+  test.each([['comes when it is asked for', 1], ['is not to be had for a while', 4], ['never comes', Infinity]] as const)('waits until it is known which of two mails with the same head it was meant for, also when all is here but their texts, whose text %s', async (_, times) => {
+    const it = await begin('folders'), base: FakeMail = { messageId: 'twin@x.example', subject: 'Twins', at: Date.now() - HOUR };
+    it.box.deliver({ ...base, text: 'the first' });
+    it.box.deliver({ ...base, text: 'the second one' });
+    await one.live(it.id);
+    const [first, second] = it.file().byMessageId('twin@x.example').map(({ id, ref }) => ({ id, ref })), wants = Buffer.from(it.box.mails().find((mail) => mail.ref === first!.ref)!.raw), told: { ref: string; place: unknown }[] = [];
+    let asked = 0;
+    bend(it, (real) => ({
+      // The heads only, and the other one first.
+      page: async (cursor, limit, signal) => { const page = await real.page(cursor, limit, signal); return { ...page, messages: page.messages.map(headOnly).sort((a, b) => Number(b.ref === second!.ref) - Number(a.ref === second!.ref)) }; },
+      get: async (refs, signal, later) => {
+        const mails = await real.get(refs, signal);
+        if (++asked >= times) return mails;
+        if (times === Infinity) return mails.map(headOnly);
+        for (const ref of refs) later?.add(ref);
+        return [];
+      },
+      apply: async (refs, change, signal) => { told.push(...refs.map((ref) => ({ ref, place: change.place }))); return real.apply(refs, change, signal); },
+    }));
+    const events = await it.maya.listen(one.deps.events.newest());
+    one.store.db.prepare("INSERT INTO wishes (mailbox, message, change, at, next_at) VALUES (?, ?, '{\"place\":\"bin\"}', 1, 1)").run(it.id, first!.id);
+    it.file().refresh([it.file().message(first!.id)!.thread]);
+    filling(it);
+    await until(() => wishes() === 0, 'it waits for good');
+    const binned = it.box.mails('bin').map((mail) => Buffer.from(mail.raw).equals(wants)), refusals = () => events.heard.flatMap(({ event }) => (event.is === 'refused' ? [event.text] : []));
+    if (times === Infinity) {
+      await until(() => refusals().length === 1, 'nobody was told');
+      expect([told, binned, refusals()[0]]).toEqual([[], [], 'Your mail provider did not do what you did with “Twins”. There is another mail with the same head, and nobody can say which of the two you meant.']);
+      expect(it.file().byMessageId('twin@x.example').map((mail) => mail.place)).toEqual(['inbox', 'inbox']);
+    } else {
+      expect([told, binned]).toEqual([[{ ref: first!.ref, place: 'bin' }], [true]]);
+      await until(() => it.file().message(first!.id)?.place === 'bin' && it.file().byRef(second!.ref)?.place === 'inbox' && it.file().state('compare') === it.file().state('compared'), 'it is not shown as it is');
+    }
+    await events.stop();
+  });
   test.each(['folders', 'labels'] as const)('to a copy, while it had the name of another mail that was not here yet, is done to that copy, and what is older to the other (%s)', async (style) => {
     const it = await begin(style), name = 'twin@x.example';
     it.box.deliver({ subject: 'Twins', messageId: name, place: 'sent', at: Date.now() - 900 * HOUR });
@@ -270,6 +306,21 @@ describe('a mail that sleeps', () => {
     it.box.behaviour.slowMs = 0;
     await until(() => it.mail('sleeps@x.example')?.place === 'inbox' && it.at('sleeps@x.example').place === 'inbox', 'it did not wake');
   });
+  test.each(['bin', 'spam'] as const)('and lies in the %s when it comes in with a filling stays there when its hour comes', async (place) => {
+    const it = await begin('folders'), at = () => it.mail('sleeps@x.example');
+    it.box.deliver({ subject: 'Sleeps', messageId: 'sleeps@x.example' });
+    await one.live(it.id);
+    await it.act('Sleeps', { do: 'snooze', until: one.now() + HOUR });
+    // Nobody looks while somebody throws it away in another program.
+    await one.restart(() => { it.box.elsewhere(it.at('sleeps@x.example').ref, { place }); });
+    one.store.emptyMailbox(it.id);
+    await one.live(it.id);
+    one.clock.ahead += 2 * HOUR;
+    one.deps.inside.emit('check', it.id);
+    await until(() => at()?.place === place, 'it still sleeps, or it is somewhere else');
+    await new Promise((done) => setTimeout(done, 100));
+    expect([it.at('sleeps@x.example').place, at()!.place, wishes(), one.store.db.prepare('SELECT count(*) FROM snoozes').pluck().get()]).toEqual([place, place, 0, 0]);
+  });
   test('and is put into the inbox in another program is awake', async () => {
     const it = await begin('folders');
     it.box.deliver({ subject: 'Sleeps', messageId: 'sleeps@x.example', place: 'archive' });
@@ -282,8 +333,6 @@ describe('a mail that sleeps', () => {
 });
 
 describe('a round', () => {
-  const headOnly = (mail: RemoteMessage): RemoteMessage => { const raw = Buffer.from(mail.raw!); return { ...mail, raw: null, headers: raw.subarray(0, raw.indexOf('\r\n\r\n') + 4) }; };
-
   test('that breaks after the look is no good one: it comes round less and less often, the person is told, and new mail comes in', async () => {
     const it = await begin('folders');
     let broken = true, asked = 0;

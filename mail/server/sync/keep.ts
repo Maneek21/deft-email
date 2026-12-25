@@ -303,7 +303,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
   /** Until the next look, or sooner when something is to be told once more. */
   const pauseNow = (): number => {
     const next = store.db.prepare('SELECT min(next_at) FROM wishes WHERE mailbox = ?').pluck().get(mailbox) as number | null;
-    return Math.min(CLOCK, next === null ? CLOCK : Math.max(PAUSE.ms, next - store.now()), rests && mustCompare(fileOf(deps, mailbox)) ? Math.max(PAUSE.ms, rests - Date.now()) : CLOCK);
+    return Math.min(CLOCK, next === null ? CLOCK : Math.max(PAUSE.ms, next - store.now()), mustCompare(fileOf(deps, mailbox)) ? Math.max(PAUSE.ms, rests - Date.now()) : CLOCK);
   };
   /** What went wrong, said once in words, and how long to wait. */
   const wrong = async (error: unknown) => {
