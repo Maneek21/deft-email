@@ -33,6 +33,8 @@ export type Wire = {
 };
 
 const PATIENCE = 30_000;
+/** A part of the page that comes after the first picture. When it can not be had now, that passes like a line that is away. */
+export const load = <T>(part: Promise<T>): Promise<T> => part.catch(() => { throw new Trouble('not-loaded', 'A part of Email could not be loaded.', 'It tries again by itself.', 503); });
 
 export async function request<K extends Name>(wire: Wire, name: K, ask: Ask<K> = {}, patience: number | null = PATIENCE): Promise<Response> {
   const [method, path] = routes[name].split(' ') as [string, string];

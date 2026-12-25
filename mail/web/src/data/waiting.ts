@@ -47,3 +47,6 @@ export const makes = (one: Pick<Waiting, 'what'>): Making | null => (one.what.is
 export type Lane = 'mail' | 'deft';
 export const laneOf = (one: Waiting): Lane => (one.what.is === 'ask' && ['makeTask', 'makePage', 'keepFile', 'makeEvent', 'askDefty'].includes(one.what.ask.name) ? 'deft' : 'mail');
 export type Answer<K extends Name> = Out<K>;
+export const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+/** In place of an answer. `OPEN`: nobody can say whether it was made. `ELSEWHERE`: another page of this person has seen to it. */
+export const OPEN = Symbol('open'), ELSEWHERE = Symbol('elsewhere');

@@ -10,7 +10,8 @@ import { whenFull, whenIn } from '../lib/time.ts';
 import { IconButton, usePhone } from '../ui/bits.tsx';
 import { Sending } from '../ui/Sending.tsx';
 import { forEditor } from './clean.ts';
-import { closeWriting, openDraft, stopSending } from './index.tsx';
+import { stopSending } from './going.ts';
+import { closeWriting, openDraft } from './index.tsx';
 
 const names = (people: Address[] = []) => people.map(nameOf).join(', ');
 const toWhom = ({ to = [], cc = [], bcc = [] }: Draft['body']) => names([...to, ...cc, ...bcc]) || 'No one yet';

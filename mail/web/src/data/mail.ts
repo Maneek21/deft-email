@@ -5,17 +5,17 @@
 import type { Numbered } from '../../../shared/events.ts';
 import type { Address, DeftLink, DeftPerson, Mailbox, Message, Note, Outgoing, PersonPanel, Thread, ThreadRow } from '../../../shared/types.ts';
 import { Book, type Press } from './book.ts';
-import { call, request, Trouble, type Ask, type Wire } from './client.ts';
+import { call, load, request, Trouble, type Ask, type Wire } from './client.ts';
 import { Copy, nameOf, whoIs, wipeCopy, type Me, type Who } from './copy.ts';
 import { Drafts, type DraftHost } from './drafts.ts';
 import type { Name, Out } from './routes.ts';
 import { before, keyOf, type Before, type Do, type Query, type Seen } from './rows.ts';
-import { Keeper, secret, type Locked, type Session } from './session.ts';
+import { Keeper, type Locked, type Session } from './session.ts';
 import { listen, type Listening } from './stream.ts';
 import type { Tabs } from './tabs.ts';
 import { Uploads, type UploadHost } from './uploads.ts';
-import { differs, type Writing } from './versions.ts';
-import { laneOf, makes, pressOf, sends, type Lane, type LaterAsk, type Making, type Pressed, type Saw, type SendRequest, type Waiting } from './waiting.ts';
+import type { Writing } from './versions.ts';
+import { ELSEWHERE, laneOf, makes, OPEN, pressOf, sends, type Lane, type LaterAsk, type Making, type Pressed, type Saw, type Waiting } from './waiting.ts';
 
 /** `asking`: in a frame, before Deft has said who is there. Nothing of the mail is shown in any phase but `in`. */
 export type Phase = 'starting' | 'asking' | 'signed-out' | 'in';
@@ -24,18 +24,17 @@ export type Line = { up: boolean; since: number; /** The device has no network, 
 export type Say = { text: string; fix?: string | null; /** Deft must give one more permission first, for this. */ needs?: { for: 'files' | 'events'; ask: Making; thread: string }; /** Set for what the person can take back. */ undo?: () => void; action?: { label: string; run: () => void }; /** Actions that did not happen: what was said about them is not true any more. */ not?: string[]; /** About this draft: its editor says the same when it is open. */ draft?: string };
 export type World = { fetch: typeof fetch; /** Sends a file and says how far it is. Without it `fetch` does. */ upload?: Wire['upload']; /** Null: this browser keeps nothing. `second`: for this tab alone. */ storage: Storage | null; second?: Storage | null; indexedDB: IDBFactory | null; /** The other tabs of this browser, where it can say which are open. */ tabs?: Tabs | null; now: () => number; /** What the browser itself knows about its network. */ online: () => boolean; /** Shorter waits, for tests. */ hurry?: boolean };
 
-const PAGE = 50, MORE = 200, TEXTS = 25, KEEP_IN_MEMORY = 120;
-/** Pressed this long ago, the world may have moved on, whether the line was gone or only seemed to be there. */
-const OLD_PRESS = 60_000;
-/** For so long an answer proves the line. After a page was out of sight for longer than `AWAY`, or the computer slept, the stream may have died without a word. */
-const PROVED = 5000, AWAY = 60_000;
+const PAGE = 50, MORE = 200;
+/** So many threads are kept in memory. */
+export const KEEP_IN_MEMORY = 120;
+/** After a page was out of sight for longer than this, or the computer slept, the stream may have died without a word. */
+const AWAY = 60_000;
 const OTHER = { text: 'Somebody else has signed in to Email in this browser.', fix: 'Load this page again to see their mail, or sign in yourself.' };
 const uuid = () => crypto.randomUUID();
 /** What becomes of something for Deft. `open`: nobody can say whether it was made. `elsewhere`: another page of this person has seen to it. */
 export type Became = { is: 'made'; link: DeftLink } | { is: 'not' } | { is: 'open' } | { is: 'elsewhere' };
-/** In place of an answer. */
-const OPEN = Symbol('open'), ELSEWHERE = Symbol('elsewhere');
-const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+
+type Reading = typeof import('./reading.ts');
 
 export class Mail {
   readonly world: World;
@@ -85,56 +84,56 @@ export class Mail {
   readonly keeper: Keeper;
   private readonly wire: Wire;
   private readonly listeners = new Set<() => void>();
-  private session: Session | null = null;
-  private copy: Copy | null = null;
-  private stream: Listening | null = null;
-  private event: number | null = null;
+  session: Session | null = null;
+  copy: Copy | null = null;
+  stream: Listening | null = null;
+  event: number | null = null;
   /** The newest event when this session began. A sign-out before it was another session's. */
   private began = 0;
   /** Goes up when the person changes or goes, and with a restore. What was asked before it is not taken any more. */
-  private life = 0;
+  life = 0;
   /** The same without a restore. Whoever asked before it hears nothing any more. */
-  private visit = 0;
+  visit = 0;
   private may: ((who: Who) => boolean) | undefined;
   /** Who was here when another tab began a session of which nobody can say yet whose it is. */
   private was: Who | null = null;
   /** For each of the two lines: is it moving, how often was its first one tried, and when is it tried again. */
-  private running = new Set<Lane>();
-  private tries: Record<Lane, number> = { mail: 0, deft: 0 };
-  private retry: Partial<Record<Lane, ReturnType<typeof setTimeout>>> = {};
+  running = new Set<Lane>();
+  tries: Record<Lane, number> = { mail: 0, deft: 0 };
+  retry: Partial<Record<Lane, ReturnType<typeof setTimeout>>> = {};
   private recount: ReturnType<typeof setTimeout> | undefined;
-  private restoring = false;
+  restoring = false;
   /** Asks by itself while the line is said to be down, with growing pauses. */
   private pulse: ReturnType<typeof setTimeout> | undefined; private pulses = 0;
   /** When the server last answered. `stale`: the line was away since `me` was read. */
-  private heardAt = 0; private stale = false;
+  heardAt = 0; stale = false;
   private hiddenAt: number | null = null; private clock: ReturnType<typeof setInterval> | undefined;
   /** What was asked too often without an answer waits for its time and holds nobody up. */
-  private aside = new Map<number, number>(); private fails = new Map<number, number>();
+  aside = new Map<number, number>(); fails = new Map<number, number>();
   /** The last word of the stream about each mail on its way: when, and whether it is still there. */
   private outs = new Map<string, { at: number; here: boolean }>();
   /** When a send was asked for, on both clocks. */
-  private asked_ = new Map<number, { beat: number; drafts: number }>();
+  asked_ = new Map<number, { beat: number; drafts: number }>();
   /** Until which event the labels of each mailbox are known, and how often a setting was chosen. */
-  private labelled = new Map<string, number>(); private choices = 0; private choosing = 0;
+  labelled = new Map<string, number>(); private choices = 0; private choosing = 0;
   /** Said to the other tabs: how much there is that only this one has. */
   private atRisk_ = { n: 0, free: () => {} };
   /** What else holds something of the mail, and lets go of it with the rest. */
   private readonly forgets = new Set<() => void>();
-  private befores = new Map<string, Record<string, Before>>();
+  befores = new Map<string, Record<string, Before>>();
   private answers = new Map<number, (one: unknown) => void>();
   /** This page, for the other pages of the same person. */
-  private readonly name = uuid();
+  readonly name = uuid();
   /** Whether this device could write down what waits. */
-  private keeping = new Map<number, Promise<boolean>>();
+  keeping = new Map<number, Promise<boolean>>();
   /** What came in beside threads, in its order. An answer that was asked for before it does not take it away again. */
-  private came: { at: number; link?: DeftLink; note?: Note }[] = [];
-  private beat = 0;
+  came: { at: number; link?: DeftLink; note?: Note }[] = [];
+  beat = 0;
   /** For each thread the newest question for what stands beside it, and those that had no answer because there was no line. */
-  private asks = new Map<string, number>();
-  private unasked = new Set<string>();
-  private loading = new Set<string>();
-  private filling = false;
+  asks = new Map<string, number>();
+  unasked = new Set<string>();
+  loading = new Set<string>();
+  filling = false;
 
   constructor(world: World) {
     this.world = world;
@@ -180,7 +179,7 @@ export class Mail {
 
   // ── The other tabs, and what only this one has ──────────────────
   /** The tabs that are open now, by their names. Null: this browser cannot say it. */
-  private async open_(): Promise<ReadonlySet<string> | null> { try { const held = await this.world.tabs?.held(); return held ? new Set(held.flatMap((one) => (one.startsWith('tab ') ? [one.slice(4)] : []))) : null; } catch { return null; } }
+  async open_(): Promise<ReadonlySet<string> | null> { try { const held = await this.world.tabs?.held(); return held ? new Set(held.flatMap((one) => (one.startsWith('tab ') ? [one.slice(4)] : []))) : null; } catch { return null; } }
   /** What is kept nowhere but in this page: the browser is full, or keeps nothing. It is lost when the page is left. */
   atRisk(): number { return new Set([...this.drafts.atRisk(), ...this.uploads.atRisk(), ...this.unkept]).size; }
   private sayRisk() {
@@ -190,12 +189,7 @@ export class Mail {
     this.atRisk_ = { n, free: (n && this.session?.who && this.world.tabs?.hold(`risk ${this.name} ${n} ${nameOf(this.session.who)}`)) || (() => {}) };
   }
   /** What a sign-out would lose: here, in the store that all tabs write into, and in tabs whose words the store did not take. */
-  async unsentAll(): Promise<{ drafts: number; presses: number }> {
-    const { visit } = this, who = this.session?.who, kept = await this.copy?.unsent(), held = who ? await this.world.tabs?.held().catch(() => []) ?? [] : [];
-    if (visit !== this.visit) return { drafts: 0, presses: 0 };
-    const others = held.reduce((sum, one) => { const [, tab, n, whose] = /^risk (\S+) (\d+) (.*)$/s.exec(one) ?? []; return tab && tab !== this.name && whose === nameOf(who!) ? sum + Number(n) : sum; }, 0);
-    return { drafts: new Set([...this.drafts.unsaved(), ...(kept?.drafts ?? []).map((id) => this.drafts.all.now(id))]).size + others, presses: new Set([...this.waiting.map((one) => one.n), ...kept?.presses ?? []]).size };
-  }
+  async unsentAll(): Promise<{ drafts: number; presses: number }> { return (await load(import('./signing.ts'))).unsentAll(this); }
   /** Takes what other tabs have written and added since. */
   async catchUp(): Promise<void> {
     const { life } = this, all = await this.copy?.written();
@@ -261,8 +255,8 @@ export class Mail {
     }
   }
   /** Who this is. A setting that was chosen meanwhile is newer than the answer. */
-  private async askMe(): Promise<Me> { const { choices } = this, busy = this.choosing > 0, me = await this.call('me'); return (busy || choices !== this.choices) && this.me ? { ...me, settings: this.me.settings } : me; }
-  private wait(n: number) { return this.world.hurry ? 5 : Math.min(15_000, 1000 * 2 ** n); }
+  async askMe(): Promise<Me> { const { choices } = this, busy = this.choosing > 0, me = await this.call('me'); return (busy || choices !== this.choices) && this.me ? { ...me, settings: this.me.settings } : me; }
+  wait(n: number) { return this.world.hurry ? 5 : Math.min(15_000, 1000 * 2 ** n); }
   /** Ends a wait: the network is back. */
   private nudge: (() => void) | null = null;
 
@@ -284,7 +278,7 @@ export class Mail {
     }
     this.changed();
   }
-  private take(me: Me) {
+  take(me: Me) {
     // What the stream has said of a mailbox since this was written is newer.
     const newer = (id: string) => (this.boxes.get(id)?.n ?? 0) > me.event, old = this.me?.mailboxes ?? [];
     for (const one of old) if (!newer(one.id) && !me.mailboxes.some((x) => x.id === one.id)) this.disconnected(one.id, true);
@@ -301,7 +295,7 @@ export class Mail {
   }
 
   /** After `me`: the stream, what waits, and the lists that are on the screen. */
-  private async follow() {
+  async follow() {
     this.stream?.stop();
     clearInterval(this.clock);
     // The clock of a computer that sleeps stands still, and then it jumps.
@@ -322,7 +316,9 @@ export class Mail {
     this.countAgain();
     await Promise.all([...[...this.wanted.values()].map((q) => this.load(q)), this.others()]);
     void this.fill();
-    if (this.copy && this.world.indexedDB) void Copy.sweep(this.world.indexedDB, this.copy.who, this.world.now());
+    // Here before it is needed, so that a press goes out at once.
+    for (const part of [import('./out.ts'), import('./saving.ts'), import('./upload.ts'), import('./reading.ts'), import('./signing.ts')]) void part.catch(() => {});
+    if (this.copy && this.world.indexedDB) { const { indexedDB, now } = this.world, { who } = this.copy; void import('./tidy.ts').then(({ sweep }) => sweep(indexedDB, who, now())).catch(() => {}); }
   }
   private async others() {
     // What is told, saved or sent while these lists are on their way is newer than they are.
@@ -354,7 +350,7 @@ export class Mail {
 
   // ── Going out ───────────────────────────────────────────────────
   /** Everything of the mail that is in memory. What the person wrote and pressed stays. */
-  private forgetMail() {
+  forgetMail() {
     this.book.clear(); this.came = []; this.deft = null;
     for (const one of [this.threads, this.missing, this.outgoing, this.notes, this.links, this.panels, this.unknown, this.writers, this.defty, this.arrived, this.counted, this.asks, this.unasked, this.outs]) one.clear();
     this.forgets.forEach((run) => run());
@@ -377,7 +373,8 @@ export class Mail {
     // What other tabs wrote is locked with it, and lies in the store.
     const mine = locked && who ? new Set([...this.drafts.unsaved(), ...this.waiting.map((one) => String(one.n))]) : null, kept = mine ? copy?.unsent() : undefined;
     this.life++; this.visit++;
-    copy?.close(); this.copy = null;
+    this.copy = null;
+    if (kept) void kept.finally(() => copy!.close()); else copy?.close();
     this.clear();
     this.session = null;
     // A session that another tab has begun since is not this one's to end.
@@ -406,12 +403,12 @@ export class Mail {
     this.changed();
   }
   /** Whether the session that is kept in this browser now is another person's. */
-  private foreign(): boolean { const kept = this.kept(), mine = this.session; return Boolean(kept && mine && kept.session !== mine.session && !(kept.who && mine.who && nameOf(kept.who) === nameOf(mine.who))); }
+  foreign(): boolean { const kept = this.kept(), mine = this.session; return Boolean(kept && mine && kept.session !== mine.session && !(kept.who && mine.who && nameOf(kept.who) === nameOf(mine.who))); }
   is(phase: Phase) { return this.phase === phase; }
   /** Set in a frame, where Deft hands over the code. */
   signInAgain: (() => void) | null = null;
   /** Everything of this person goes from this device, at once. */
-  private async wipe(why: 'refused' | 'by-hand', problem: Out_['problem'] = null, who = this.session?.who ?? null) {
+  async wipe(why: 'refused' | 'by-hand', problem: Out_['problem'] = null, who = this.session?.who ?? null) {
     const { copy } = this;
     this.copy = null;
     if (!this.foreign()) { this.keeper.lock(null); this.keeper.forgetPlaces(); }
@@ -419,20 +416,8 @@ export class Mail {
     if (copy) await copy.wipe(); else if (who && this.world.indexedDB) await wipeCopy(who, this.world.indexedDB);
   }
   /** The person signs out. The screen has asked about unsent writing before. */
-  async signOut() {
-    this.outElsewhere();
-    const { session, life } = this, who = session?.who ?? null, atMost = (what: Promise<unknown>, ms: number) => Promise.race([what.catch(() => {}), new Promise((go) => setTimeout(go, ms))]);
-    // What was thrown away goes first: without a session nothing can be deleted.
-    await atMost(this.drafts.dropNow(), 2000);
-    if (life !== this.life) return;
-    // The server ends the stream too, and says so. That is not a session that ran out, here or in another page.
-    this.leaving = true; if (!this.foreign()) this.keeper.leaving();
-    this.stream?.stop();
-    try { await atMost(this.call('signOut'), 3000); } finally { this.leaving = false; }
-    if (life !== this.life) return;
-    await this.wipe('by-hand', null, who);
-  }
-  private leaving = false;
+  async signOut(): Promise<void> { const how = await import('./signing.ts').catch(() => null); if (how) await how.signOut(this); else await this.wipe('by-hand'); }
+  leaving = false;
   /** Something about the session was changed in another tab. This one shows nothing any more when the session that is kept is not its own. */
   outElsewhere() {
     const mine = this.session ?? (this.was && { session: '', who: this.was }), kept = this.kept();
@@ -480,34 +465,11 @@ export class Mail {
 
   // ── Signing in ──────────────────────────────────────────────────
   /** Gives the address of Deft's own page. The person says yes there and comes back with a code. */
-  async signIn(way: 'page' | 'frame', alsoFor?: 'files' | 'events'): Promise<string> {
-    const browser = secret(), { url } = await this.call('signInStart', { in: { way, browser, ...(alsoFor ? { alsoFor } : {}) } });
-    let state: string | null = null;
-    try { state = new URL(url).searchParams.get('state'); } catch { /* the server knows it */ }
-    this.keeper.ask(state, browser, this.world.now(), alsoFor, alsoFor ? this.session?.who ?? null : null);
-    return url;
-  }
+  async signIn(way: 'page' | 'frame', alsoFor?: 'files' | 'events'): Promise<string> { return (await load(import('./signing.ts'))).signIn(this, way, alsoFor); }
   /** True when this browser asked for the code that came back. */
   asked(state: string) { return this.keeper.asked(this.world.now(), state) !== null; }
-  async finish(code: string, state: string): Promise<boolean> {
-    const asked = this.keeper.asked(this.world.now(), state);
-    if (!asked) return false;
-    this.keeper.answered(state);
-    const known = this.keeper.locked();
-    try {
-      const { session, until } = await this.call('signInFinish', { in: { code, state, browser: asked.browser } });
-      // One more permission is for the same person, so the copy on this device is still theirs, also when the server can not be asked right now.
-      const kept = asked.alsoFor ? this.kept() : null, same = kept?.who && (!asked.who || nameOf(kept.who) === nameOf(asked.who)) ? kept : null;
-      this.keeper.begin(session, until, this.world.now(), same?.who ?? null, same?.name ?? '', state);
-      return true;
-    } catch (error) {
-      this.out = { why: known ? 'ended' : 'new', locked: known, problem: error instanceof Trouble ? error : null };
-      // One more permission was not given: the session is as good as before.
-      if (!asked.alsoFor || !this.kept()) this.phase = 'signed-out';
-      this.changed();
-      return false;
-    }
-  }
+  /** Trades the code of Deft for a session. */
+  async finish(code: string, state: string): Promise<boolean> { return (await load(import('./signing.ts'))).finish(this, code, state); }
 
   // ── The line ────────────────────────────────────────────────────
   private heard(trouble: Trouble | null) {
@@ -591,9 +553,9 @@ export class Mail {
     this.changed();
   }
   /** What was said last of a mailbox, and at which event. An answer that was on its way by then does not bring back what went. */
-  private boxes = new Map<string, { n: number; gone: boolean }>();
-  private isGone(mailbox: string) { return this.boxes.get(mailbox)?.gone ?? false; }
-  private stay<T extends { mailbox: string }>(all: T[]): T[] { return all.filter((one) => !this.isGone(one.mailbox)); }
+  boxes = new Map<string, { n: number; gone: boolean }>();
+  isGone(mailbox: string) { return this.boxes.get(mailbox)?.gone ?? false; }
+  stay<T extends { mailbox: string }>(all: T[]): T[] { return all.filter((one) => !this.isGone(one.mailbox)); }
   /** A mailbox as it is now: a new one, or one with other settings. */
   connected(box: Mailbox) { this.boxes.delete(box.id); this.patchMe((me) => ({ mailboxes: me.mailboxes.some((one) => one.id === box.id) ? me.mailboxes.map((one) => (one.id === box.id ? box : one)) : [...me.mailboxes, box] })); this.changed(); }
   /** A mailbox was taken away: its threads and all that stood beside them leave the page and this device, also the ones that are open. */
@@ -620,16 +582,16 @@ export class Mail {
   private patchMe(change: (me: Me) => Partial<Me>) { if (this.me) { this.me = { ...this.me, ...change(this.me) }; this.book.setLabels(this.me.labels); } }
   // ── Links and notes ─────────────────────────────────────────────
   /** Everything of Deft that is shown beside a thread. */
-  private beside_(id: string): DeftLink[] { const panel = this.panels.get(id); return [...this.links.get(id) ?? [], ...(panel ? [...panel.tasks, ...panel.pages, ...panel.files] : [])]; }
+  beside_(id: string): DeftLink[] { const panel = this.panels.get(id); return [...this.links.get(id) ?? [], ...(panel ? [...panel.tasks, ...panel.pages, ...panel.files] : [])]; }
   /** Something came in, over the stream or as the answer to a press. */
-  private cameIn(one: { link?: DeftLink; note?: Note }) {
+  cameIn(one: { link?: DeftLink; note?: Note }) {
     this.came = [...this.came.slice(-200), { at: ++this.beat, ...one }];
     this.put_(one);
     const key = one.link?.key ?? null, found = key === null ? [] : this.unsure.filter((x) => makes(x)?.in.key === key);
     // It was made after all.
     for (const x of found) this.settled(x);
   }
-  private put_({ link, note }: { link?: DeftLink; note?: Note }) {
+  put_({ link, note }: { link?: DeftLink; note?: Note }) {
     if (note) { const old = this.notes.get(note.thread); if (old) this.notes.set(note.thread, old.some((one) => one.id === note.id) ? old.map((one) => (one.id === note.id ? note : one)) : [...old, note].sort((a, b) => a.at - b.at)); }
     if (!link) return;
     const old = this.links.get(link.thread), fresh = (all: DeftLink[]) => (all.some((one) => one.id === link.id) ? all.map((one) => (one.id === link.id ? link : one)) : all);
@@ -638,51 +600,13 @@ export class Mail {
     for (const [id, panel] of this.panels) this.panels.set(id, { ...panel, tasks: fresh(panel.tasks), pages: fresh(panel.pages), files: fresh(panel.files) });
   }
 
-  /**
-   * The server came back from a backup. What waits here was meant for the server as it was, so it is dropped, and said so.
-   * Writing the server does not have is kept as a new draft. Then everything is read again.
-   */
-  private async restored() {
+  /** The server has another number: it came back from a backup. */
+  async restored() {
     if (this.restoring) return;
     this.restoring = true;
-    let { life } = this;
-    try {
-      const [me, { drafts }, open] = await Promise.all([this.askMe(), this.call('drafts'), this.open_()]);
-      // Only what was pressed for the server as it was. A second answer that says the same comes too late to matter.
-      const old = (one: { server: string }) => one.server !== me.server, dropped = this.waiting.filter(old), left = this.waiting.filter((one) => !old(one));
-      if (life !== this.life) return;
-      if (this.me?.server === me.server && !dropped.length && ![...this.drafts.all.values()].some((one) => one.unsaved && old(one))) { setTimeout(() => void this.run(), this.wait(0)); return; }
-      // What was for Deft may be there all the same: this server does not know of it any more, and nobody else says so.
-      const things = dropped.filter(makes), mails = dropped.filter(sends).length, others = dropped.length - mails - things.length;
-      this.stream?.stop();
-      // Answers that are still under way were given by the server as it was. Nobody waits for them any more.
-      life = ++this.life; this.loading.clear(); this.running = new Set(); this.tries = { mail: 0, deft: 0 }; this.filling = false;
-      clearTimeout(this.retry.mail); clearTimeout(this.retry.deft);
-      this.waiting = left;
-      this.forgetMail(); this.labelled.clear(); this.boxes.clear(); this.uploads.restart();
-      this.me = null; this.event = null;
-      const copy = this.copy;
-      void copy?.dropWaiting(...dropped.filter((one) => !makes(one)).map((one) => one.n));
-      for (const one of dropped) if (makes(one)) this.lose(one, { text: 'The server was set back to an earlier copy, so nobody knows whether this was saved in Deft.', fix: null }); else this.tell_(one.n, null);
-      const forgotten = copy?.forgetMail();
-      this.me = me;
-      const kept = this.drafts.restored(new Set(dropped.flatMap((one) => (one.what.is === 'send' ? [one.what.draft] : []))), drafts, open);
-      await forgotten;
-      if (life !== this.life) return;
-      this.take(me);
-      const lost = [mails && `${many(mails, 'message')} that waited to be sent did not go`, others && `${many(others, 'change')} you made ${others === 1 ? 'was' : 'were'} not done`].filter(Boolean).join(', and '), unsure = things.length ? `Nobody knows whether ${many(things.length, 'thing')} for Deft ${things.length === 1 ? 'was' : 'were'} saved: look beside ${things.length === 1 ? 'its thread' : 'their threads'}. ` : '';
-      this.onRestored({ not: dropped.flatMap((one) => (one.what.is === 'act' ? [one.what.id] : [])), lost: `${lost ? `${lost[0]!.toUpperCase()}${lost.slice(1)}. ` : ''}${unsure}`, kept });
-      this.drafts.saveAll();
-      if (this.current) { void this.fetchThread(this.current); void this.beside(this.current); }
-      await this.follow();
-    } catch {
-      // The line was cut in the middle. Nothing was changed here yet.
-      if (life === this.life) setTimeout(() => { if (life === this.life) void this.restored(); }, this.wait(2));
-    } finally {
-      this.restoring = false;
-      // What was pressed on the server as it is now waited for this.
-      if (life === this.life) void this.run();
-    }
+    const { life } = this, how = await import('./restored.ts').catch(() => null);
+    if (life !== this.life) return;
+    if (how) await how.restored(this); else { this.restoring = false; setTimeout(() => { if (life === this.life) void this.restored(); }, this.wait(3)); }
   }
   onRestored: (what: { lost: string; kept: number; not: string[] }) => void = () => {};
 
@@ -716,7 +640,7 @@ export class Mail {
   }
   busy(q: Query) { return this.loading.has(keyOf(q)); }
   /** Something changed that is not on this page: the numbers are asked again, once, a moment later. */
-  private countAgain(wait = 1500) {
+  countAgain(wait = 1500) {
     clearTimeout(this.recount);
     this.recount = setTimeout(() => {
       const life = this.life, done = new Set<string>();
@@ -734,7 +658,7 @@ export class Mail {
   // ── Threads ─────────────────────────────────────────────────────
   /** The thread on the screen. */
   current: string | null = null;
-  private put(thread: Thread) {
+  put(thread: Thread) {
     const old = this.threads.get(thread.id);
     if ((old && old.version > thread.version) || this.isGone(thread.mailbox)) return;
     this.threads.delete(thread.id);
@@ -759,103 +683,29 @@ export class Mail {
     if (thread && !this.threads.has(id)) { this.put(thread); this.changed(); }
     return thread;
   }
-  /** `n`: how often it came older than what is known of it. The server gives an older one on purpose while it cannot fetch a mail, so the pauses grow. */
-  private async fetchThread(id: string, n = 0) {
-    const key = `thread ${id}`, life = this.life;
-    if (this.loading.has(key) || !this.session) return;
-    this.loading.add(key);
-    try {
-      const thread = await this.call('thread', { at: { id } });
-      if (life !== this.life || this.isGone(thread.mailbox)) return;
-      this.put(thread);
-      const { messages: _, ...row } = thread;
-      this.book.show([row]);
-      if (thread.id !== id) { this.drafts.moved(id, thread.id); if (this.current === id) this.current = thread.id; this.onJoined(id, thread.id); this.threads.delete(id); }
-      void this.copy?.keepThreads([thread], this.world.now(), true);
-      this.changed();
-      // It has changed while it was read.
-      if (n < 5 && thread.version < (this.book.base.get(thread.id)?.version ?? 0)) setTimeout(() => { if (life === this.life && this.current === thread.id && (this.threads.get(thread.id)?.version ?? 0) < (this.book.base.get(thread.id)?.version ?? 0)) void this.fetchThread(thread.id, n + 1); }, n ? this.wait(n) : 0);
-    } catch (error) {
-      if (life !== this.life || !(error instanceof Trouble)) return;
-      if (error.status === 404) this.threads.delete(id);
-      if (!this.threads.has(id)) { this.missing.set(id, error); this.changed(); }
-    } finally { this.loading.delete(key); }
+  /** What reads from the server for the thread that is open is in reading.ts, which is loaded right after the first picture. Nothing comes back when it can not be had, or when the session has ended meanwhile. */
+  private async reading<K extends keyof Reading>(what: K, ...all: Reading[K] extends (m: Mail, ...all: infer A) => unknown ? A : never): Promise<Awaited<ReturnType<Reading[K]>> | undefined> {
+    const { life } = this, how = await load(import('./reading.ts')).catch(() => null);
+    return how && life === this.life ? await (how[what] as (m: Mail, ...all: unknown[]) => ReturnType<Reading[K]>)(this, ...all) : undefined;
   }
+  async fetchThread(id: string): Promise<void> { await this.reading('fetchThread', id); }
+  private async fill(): Promise<void> { await this.reading('fill'); }
   tryAgain(id: string) { this.missing.delete(id); this.changed(); void this.fetchThread(id); }
 
-  /** Texts for the inbox, a few at a time while nothing else is going on, so that opening does not wait and works offline. */
-  private async fill() {
-    if (this.filling || !this.copy) return;
-    this.filling = true;
-    const life = this.life;
-    try {
-      await new Promise((go) => setTimeout(go, this.world.hurry ? 0 : 400));
-      for (;;) {
-        if (life !== this.life || !this.line.up || this.phase !== 'in' || !this.copy) return;
-        const { copy } = this, now = this.world.now(), missing = copy.missing(this.book.base.values(), now, TEXTS);
-        if (!missing.length) break;
-        const threads = this.stay((await this.call('threadsById', { in: { ids: missing } })).threads);
-        if (life !== this.life) return;
-        await copy.keepThreads(threads, now);
-        for (const thread of threads) if (this.threads.size < KEEP_IN_MEMORY || this.threads.has(thread.id)) this.put(thread);
-        // What the server does not give, or what the copy does not keep, is not asked for again and again.
-        if (missing.some((id) => (copy.texts.get(id) ?? -1) < (this.book.base.get(id)?.version ?? 0))) break;
-        this.changed();
-      }
-      await this.copy?.trim(this.world.now());
-    } catch { /* the next event starts it again */ } finally { this.filling = false; }
-  }
-
   // ── Beside the thread ───────────────────────────────────────────
-  async beside(id: string) {
-    const { life, beat } = this, turn = (this.asks.get(id) ?? 0) + 1;
-    this.asks.set(id, turn); this.unasked.delete(id);
-    // An answer to an older question comes too late. And what came in since this one was asked is newer than the answer.
-    const quiet = async <T>(ask: Promise<T>, take: (one: T) => void) => {
-      try { const one = await ask; if (life !== this.life || this.asks.get(id) !== turn) return; take(one); for (const it of this.came) if (it.at > beat) this.put_(it); this.changed(); }
-      catch (error) { if (life === this.life && error instanceof Trouble && error.passing) this.unasked.add(id); /* shown as not known */ }
-    };
-    await Promise.all([
-      quiet(this.call('panel', { at: { id } }).then((one) => { this.unknown.delete(id); return one; }, (error: unknown) => { if (life === this.life && error instanceof Trouble && !error.silent && !this.unknown.has(id)) { this.unknown.add(id); this.changed(); } throw error; }), (one) => this.panels.set(id, one)),
-      quiet(this.call('notes', { at: { id } }), ({ notes }) => this.notes.set(id, notes)),
-      quiet(this.call('links', { at: { id } }), ({ links }) => { this.links.set(id, links); for (const one of this.unsure) if (links.some((link) => link.key === makes(one)!.in.key)) this.settled(one); }),
-    ]);
-  }
+  async beside(id: string): Promise<void> { await this.reading('beside', id); }
   person(id: string): DeftPerson | undefined { return this.me?.person.id === id ? this.me.person : this.deft?.people.find((one) => one.id === id); }
   mailbox(id: string): Mailbox | undefined { return this.me?.mailboxes.find((one) => one.id === id); }
 
   // ── Pictures of a mail ──────────────────────────────────────────
   /** The mail's own pictures: from the copy, or from the server and then into the copy. */
-  async pictures(message: Message, files: string[], show: (file: string, blob: Blob) => void): Promise<void> {
-    const missing: string[] = [], { life } = this;
-    for (const file of files) { const blob = await this.copy?.picture(message, file); if (life !== this.life) return; if (blob) show(file, blob); else missing.push(file); }
-    if (!missing.length) return;
-    const { files: addresses } = await this.call('addresses', { at: { id: message.id }, in: { outside: false } });
-    await Promise.all(missing.map(async (file) => {
-      if (!addresses[file]) return;
-      const answer = await this.world.fetch(addresses[file]);
-      if (!answer.ok) return;
-      const blob = await answer.blob();
-      if (life !== this.life) return;
-      show(file, blob);
-      await this.copy?.keepPicture(message, file, blob);
-    }));
-  }
+  async pictures(message: Message, files: string[], show: (file: string, blob: Blob) => void): Promise<void> { await this.reading('pictures', message, files, show); }
 
   /** A picture that stands in the text of a draft. */
-  async draftPicture(draft: string, file: string): Promise<string | null> {
-    const { urls } = this.uploads, id = this.drafts.all.get(draft)?.draft?.id, name = this.uploads.names.get(file) ?? this.drafts.all.get(draft)?.names?.[file] ?? file, known = urls.get(file) ?? urls.get(name), life = this.life;
-    if (known || !id) return known ?? null;
-    try {
-      const { show } = await this.call('draftFile', { at: { id, file: name } }), answer = show ? await this.world.fetch(show) : null;
-      if (!answer?.ok) return null;
-      const bytes = await answer.blob();
-      return life === this.life && this.drafts.all.has(draft) ? urls.get(name) ?? this.uploads.show(draft, name, bytes) : null;
-    } catch { return null; }
-  }
+  async draftPicture(draft: string, file: string): Promise<string | null> { return await this.reading('draftPicture', draft, file) ?? null; }
 
   // ── What the person presses ─────────────────────────────────────
-  private lay() {
+  lay() {
     const presses: Press[] = [];
     for (const { what } of this.waiting) if (what.is === 'act') presses.push({ id: what.id, do: what.do, threads: what.threads }); else if (what.is === 'undo') presses.push({ id: what.id, undo: what.back });
     this.book.setPresses(presses);
@@ -869,7 +719,7 @@ export class Mail {
     void this.run();
     return one;
   }
-  private keepWaiting(one: Waiting) {
+  keepWaiting(one: Waiting) {
     if (!this.copy) { this.unkept.add(one.n); return; }
     const { life } = this, here = () => [...this.waiting, ...this.unsure].find((x) => pressOf(x.what) === pressOf(one.what));
     this.keeping.set(one.n, this.copy.keepWaiting(one).then((n) => {
@@ -891,7 +741,7 @@ export class Mail {
     this.changed();
   }
   /** Says what became of a press to whoever waits for it. */
-  private tell_(n: number, what: unknown) { this.answers.get(n)?.(what); this.answers.delete(n); }
+  tell_(n: number, what: unknown) { this.answers.get(n)?.(what); this.answers.delete(n); }
   /** One thing done to threads. It shows at once. Gives back the way to undo it, and the ids of the actions. */
   act(ids: string[], what: Do): { undo: () => void; acts: string[] } | null {
     // In a mailbox of others somebody may only read. That a mail was read is not worth a word.
@@ -943,20 +793,8 @@ export class Mail {
   }
   /** Found, or the person has seen to it. */
   settled(one: Waiting) { this.unsure = this.unsure.filter((x) => x.n !== one.n); void this.copy?.dropWaiting(one.n); this.changed(); }
-  /** Nobody can say whether it was made. It is kept with these words, and goes out no more by itself. */
-  private lose(one: Waiting, { text, fix }: { text: string; fix: string | null }) {
-    const { taken: _, ...rest } = one, open: Waiting = { ...rest, open: { text, fix } }, { key } = makes(one)!.in;
-    this.waiting = this.waiting.filter((x) => x.n !== one.n);
-    // The stream has told of it before: then it is there.
-    const there = [...this.came.map((x) => x.link), ...this.beside_(one.what.is === 'ask' ? one.what.thread ?? '' : '')].find((link) => link?.key === key);
-    if (there) { void this.copy?.dropWaiting(one.n); this.tell_(one.n, there); return; }
-    // Two pages can come to this for the same press.
-    this.unsure = [...this.unsure.filter((x) => makes(x)!.in.key !== key), open];
-    this.keepWaiting(open);
-    this.tell_(one.n, OPEN);
-  }
   /** What stands in the editor of this draft: with its files, also those that still go up, and the signature that goes along. */
-  private sees({ body, draft, id }: Writing): Saw {
+  sees({ body, draft, id }: Writing): Saw {
     return { body, files: [...body.files ?? [], ...this.uploads.of(id)].map(({ id, name, inline }) => ({ id, name, inline })), signature: body.signature === false ? null : this.mailbox(body.mailbox)?.signature ?? null, revision: draft?.revision ?? null };
   }
   /**
@@ -984,191 +822,22 @@ export class Mail {
   }
   waitingFor(thread: string, name: LaterAsk['name']) { return this.waiting.filter((one) => one.what.is === 'ask' && one.what.thread === thread && one.what.ask.name === name); }
 
-  private async run(): Promise<void> { await Promise.all([this.runLane('mail'), this.runLane('deft')]); }
-  private async runLane(lane: Lane): Promise<void> {
-    const mine = () => this.waiting.filter((one) => laneOf(one) === lane), again = (ms: number) => { clearTimeout(this.retry[lane]); this.retry[lane] = setTimeout(() => void this.runLane(lane), ms); };
-    if (this.running.has(lane) || !mine().length) return;
-    this.running.add(lane);
-    clearTimeout(this.retry[lane]);
-    const { life } = this, soon = this.world.hurry ? 5 : 1500;
-    try {
-      // Without a line nothing is taken, so that it can be stopped in every page. When it is back, this runs again.
-      while (life === this.life && this.phase === 'in' && this.session && !this.restoring && this.line.up) {
-        const now = Date.now(), all = mine(), next = all.find((one) => (this.aside.get(one.n) ?? 0) <= now);
-        if (!next) { if (all.length) again(Math.max(5, Math.min(...all.map((one) => this.aside.get(one.n)!)) - now)); return; }
-        // The store may have given it another number.
-        await this.keeping.get(next.n);
-        if (life !== this.life) return;
-        const one = this.waiting.find((x) => pressOf(x.what) === pressOf(next.what));
-        if (!one) continue;
-        // In one step with a look at it: it may have been stopped or done in another page.
-        const is = await this.claim(one.n);
-        // Signed out meanwhile: what waited belongs to that session and not to the next one.
-        if (life !== this.life) return;
-        if (is === 'busy') { if (one.what.is === 'send') { this.aside.set(one.n, Date.now() + soon); continue; } again(soon); return; }
-        try {
-          if (is === 'gone') {
-            // Another page has seen to it. What became of a mail is asked, and until then it is not known here.
-            const out = one.what.is === 'send' ? await this.became(one.what) : null;
-            if (life !== this.life) return;
-            this.waiting = this.waiting.filter((x) => x.n !== one.n); this.lay(); this.changed();
-            if (out) this.answered(one, out); else this.tell_(one.n, ELSEWHERE);
-            continue;
-          }
-          const answer = await this.doIt(one);
-          if (life !== this.life) return;
-          this.tries[lane] = 0;
-          this.finish_(one);
-          this.answered(one, answer);
-        } catch (error) {
-          if (life !== this.life) return;
-          // Stopped by the person while it got ready, here or in another page.
-          const now = this.waiting.find((x) => x.n === one.n);
-          if (!now) { this.tries[lane] = 0; continue; }
-          if (!(error instanceof Trouble)) throw error;
-          if (error.code === 'server-restored') return;
-          if (error.code === 'busy') { this.aside.set(one.n, Date.now() + soon); continue; }
-          // Deft was certainly not asked when the server says that it is away. Any other silence leaves it open what was done.
-          const tried = now.tried || (error.passing && error.code !== 'deft-away'), left = sends(one) && now.left;
-          if (tried || is === 'gone') { this.waiting = this.waiting.map((x) => (x.n === one.n ? { ...x, tried: true, ...(is === 'gone' ? { left: true } : {}) } : x)); this.changed(); }
-          if (error.passing && error.silent) { void this.copy?.release(one.n, this.name, tried); if (this.line.up) again(this.wait(this.tries[lane]++)); return; }
-          // A server that answers but cannot do it is asked a few times, so that it does not hold up the rest for ever.
-          // A mail that has left is asked about for as long as it takes, with growing pauses, and the rest goes on meanwhile.
-          if (error.passing && (left || is === 'gone' || this.tries[lane] < 5)) {
-            void this.copy?.release(one.n, this.name, tried);
-            const n = this.fails.get(one.n) ?? 0;
-            this.fails.set(one.n, n + 1);
-            if ((left || is === 'gone') && n >= 2) { this.tries[lane] = 0; this.aside.set(one.n, Date.now() + this.wait(n)); continue; }
-            again(this.wait(this.tries[lane]++));
-            return;
-          }
-          this.tries[lane] = 0;
-          // Only Deft itself can say no to something that may have been made before.
-          if (makes(one) && (error.code === 'not-known' || (tried && error.code !== 'deft-said-no' && !error.code.startsWith('needs-')))) { this.lose(one, error.code === 'not-known' ? error : { text: 'Email gave no clear answer, so nobody knows whether this was saved in Deft.', fix: 'Look in Deft, or try the same once more.' }); this.changed(); continue; }
-          this.finish_(one);
-          this.refused(one, error, tried);
-        }
-      }
-    } finally { if (life === this.life) this.running.delete(lane); }
+  /** What waits goes out, each kind in its own line. How is in out.ts, which is loaded right after the first picture. */
+  async run(): Promise<void> {
+    if (!this.waiting.length || !this.line.up) return;
+    const { life } = this, out = await import('./out.ts').catch(() => null);
+    if (life !== this.life) return;
+    if (out) await Promise.all([out.runLane(this, 'mail'), out.runLane(this, 'deft')]);
+    else setTimeout(() => { if (life === this.life) void this.run(); }, this.wait(3));
   }
-  /** Takes a waiting thing for this page. A browser that keeps nothing has no other page. */
-  private async claim(n: number, leaves = false, request?: SendRequest): Promise<'mine' | 'gone' | 'busy'> {
-    const kept = await (this.keeping.get(n) ?? true), is = kept ? await this.copy?.claim(n, this.name, this.world.now(), leaves, request, await this.open_()) ?? null : null;
-    if (is === 'gone' || is === 'busy') return is;
-    // What another page has asked for before counts, and not what this one would ask for.
-    const asked = is?.what.is === 'send' ? is.what.request : request;
-    if (is?.tried || leaves || asked) { this.waiting = this.waiting.map((one) => (one.n === n ? { ...one, ...(is?.tried ? { tried: true } : {}), ...(leaves || is?.left ? { left: true } : {}), ...(asked && one.what.is === 'send' ? { what: { ...one.what, request: asked } } : {}) } : one)); this.changed(); }
-    return 'mine';
-  }
-  private finish_(one: Waiting) { for (const all of [this.keeping, this.aside, this.fails, this.unkept]) all.delete(one.n); this.waiting = this.waiting.filter((x) => x.n !== one.n); void this.copy?.dropWaiting(one.n); this.lay(); }
+  finish_(one: Waiting) { for (const all of [this.keeping, this.aside, this.fails, this.unkept]) all.delete(one.n); this.waiting = this.waiting.filter((x) => x.n !== one.n); void this.copy?.dropWaiting(one.n); this.lay(); }
 
-  private async doIt({ n, what, server, offline, at }: Waiting): Promise<unknown> {
-    this.asked_.set(n, { beat: this.beat, drafts: this.drafts.asking() });
-    switch (what.is) {
-      case 'act': return this.call('act', { in: { id: what.id, threads: what.threads.map(({ id, seen }) => ({ id, seen })), ...what.do }, server });
-      case 'undo': return this.call('undo', { at: { id: what.id }, server });
-      case 'ask': {
-        // What goes out as mail must prove the line first, so that it can be stopped for as long as nothing left.
-        if (sends({ what })) { if (!this.waiting.find((one) => one.n === n)?.left) await this.prove(); await this.leaves(n); }
-        return this.call(what.ask.name, { at: what.ask.at, in: what.ask.in, server } as Ask<typeof what.ask.name>);
-      }
-      case 'send': {
-        const old = this.waiting.find((one) => one.n === n)?.what, asked = (old?.is === 'send' ? old.request : undefined) ?? await this.ready(n, what, offline, at);
-        if (!('in' in asked)) return asked;
-        // The same request, word for word. Only when it was pressed is added once that is long ago, so that nobody is surprised by a mail of the day before.
-        const ask = asked.in.pressedAt === undefined && this.world.now() - at > OLD_PRESS ? { ...asked.in, pressedAt: at } : asked.in;
-        try { return await this.call('send', { at: { id: asked.draft }, server, in: ask }); }
-        catch (error) {
-          // This press made no mail, and the draft is not there. It can have gone out by another one.
-          const out = error instanceof Trouble && error.status === 404 ? await this.became(what) : null;
-          if (out) return out;
-          throw error instanceof Trouble && error.status === 404 ? new Trouble('gone', 'Not sent. The draft was deleted.', null, 404) : error;
-        }
-      }
-    }
-  }
-  /** Gets a draft ready to leave, and writes down exactly what is asked of the server. Nothing goes when it is another mail by now than the one that was seen. */
-  private async ready(n: number, what: Extract<Pressed, { is: 'send' }>, offline: boolean, at: number): Promise<SendRequest | Outgoing> {
-    await this.uploads.ready(what.draft);
-    this.drafts.tidy(what.draft);
-    await this.catchUp();
-    const saved = await this.drafts.save(what.draft);
-    await this.prove();
-    const one = this.drafts.all.get(what.draft);
-    if (saved === 'gone' || !one?.draft) { const out = await this.became(what); if (out) return out; throw new Trouble('gone', 'Not sent. The draft was deleted.', null, 404); }
-    // Whoever saved it, and whenever: as long as there is another version, the person chooses.
-    if (saved === 'two' || this.drafts.twins(one.id).length) throw new Trouble('two-drafts', 'Not sent. This draft was also changed somewhere else.', 'Both are kept in Drafts. Choose one, then send it.', 409);
-    const other = what.saw ? differs(what.saw, this.sees(one), { ...one.names, ...Object.fromEntries(this.uploads.names) }) : null;
-    if (other) throw new Trouble('changed', other === 'signature' ? 'Not sent. The signature of this mailbox was changed after you pressed Send.' : other === 'words' ? 'Not sent. This draft was changed after you pressed Send.' : `Not sent. ${other.file} is not in it any more.`, typeof other === 'object' ? 'Add it again, then send it.' : 'Look at it, then send it.', 409);
-    if (one.unsaved) throw new Trouble('busy', '', null, 409);
-    const request: SendRequest = { draft: one.draft.id, in: { revision: one.draft.revision, key: what.key, ...(what.goAt ? { at: what.goAt } : {}), ...(offline || this.world.now() - at > OLD_PRESS ? { pressedAt: at } : {}), ...(what.seen !== null ? { seen: what.seen } : {}), ...(what.sure ? { sureItDidNotGo: true } : {}), ...(what.people ? { people: what.people } : {}), zone: Intl.DateTimeFormat().resolvedOptions().timeZone } };
-    await this.leaves(n, request);
-    const now = this.waiting.find((x) => x.n === n)?.what;
-    return (now?.is === 'send' ? now.request : undefined) ?? request;
-  }
-  /** Until here everything can be stopped. So the line is asked first whether it is there, unless it has just said so. */
-  private async prove() {
-    if (this.line.up && !this.stale && this.world.now() - this.heardAt < PROVED) return;
-    const { life } = this, me = await this.askMe();
-    if (life === this.life && this.me?.server === me.server) this.take(me);
-  }
-  /** What became of the mail of a draft, whichever press it went with. */
-  private async became({ draft, request }: Extract<Pressed, { is: 'send' }>): Promise<Outgoing | null> {
-    const ids = new Set([request?.draft, draft, this.drafts.all.now(draft), this.drafts.all.get(draft)?.draft?.id]);
-    return (await this.call('outgoing')).outgoing.find((one) => ids.has(one.draft) && !one.closed && one.state !== 'refused') ?? null;
-  }
-  /** Written down before it leaves: also after a reload nobody may believe that it can still be stopped here. */
-  private async leaves(n: number, request?: SendRequest) {
-    const { life } = this, is = this.waiting.some((one) => one.n === n) ? await this.claim(n, true, request) : 'gone';
-    if (is === 'mine') return;
-    // Its files took their time, and another page has stopped it or is at it meanwhile.
-    if (is === 'gone' && life === this.life) this.waiting = this.waiting.filter((one) => one.n !== n);
-    throw new Trouble(is === 'busy' ? 'busy' : 'stopped', '', null, 409);
-  }
   /** An answer to something that was asked at `asked`. What the stream has said of the same mail since is newer. Null: it is not on its way any more. */
   took(out: Outgoing, asked = this.beat): Outgoing | null {
     const last = this.outs.get(out.id);
     if (!last || last.at <= asked) { this.outgoing.set(out.id, out); return out; }
     return last.here ? this.outgoing.get(out.id) ?? out : null;
   }
-  private answered({ n, what }: Waiting, answer: unknown) {
-    const asked = this.asked_.get(n) ?? { beat: this.beat, drafts: this.drafts.asking() };
-    this.asked_.delete(n);
-    if (what.is === 'act' || what.is === 'undo') {
-      const done = answer as Out<'act'>, rows = this.stay(done.rows), not = done.threads.filter((one) => !one.ok);
-      if (this.book.tell(rows)) this.countAgain();
-      void this.copy?.save({ rows }, this.world.now());
-      if (not.length) this.onSay({ text: `${not.length === done.threads.length && not.length === 1 ? 'That did not work.' : `${many(not.length, 'thread')} did not change.`} ${not[0]!.text ?? ''}`.trim() });
-      if (what.is === 'undo') this.befores.delete(what.id);
-    } else if (what.is === 'send') {
-      const out = answer as Outgoing, now = this.took(out, asked.beat);
-      // Taken back or refused by the time the answer is here: the draft is there again, and stays.
-      if (!((!now || now.state === 'refused') && this.drafts.isBack(out.draft, asked.drafts))) this.drafts.forget(what.draft);
-      answer = now ?? ELSEWHERE;
-    } else {
-      const { name } = what.ask;
-      if (name === 'addNote') this.cameIn({ note: answer as Note });
-      if (name === 'answerInvite') answer = this.took(answer as Outgoing, asked.beat) ?? ELSEWHERE;
-      if (name === 'settle' && 'outgoing' in (answer as object)) { const { outgoing } = answer as { outgoing: Outgoing }; answer = { outgoing: this.took(outgoing, asked.beat) ?? { ...outgoing, closed: true } }; }
-      if (makes({ what }) && what.thread) { const { earlier: _, ...link } = answer as DeftLink; if (!this.links.has(what.thread)) this.links.set(what.thread, []); this.cameIn({ link }); }
-    }
-    this.changed();
-    this.tell_(n, answer);
-  }
-  /** The server said no: what was shown goes back, and the person hears why. */
-  private refused({ n, what }: Waiting, trouble: Trouble, tried = false) {
-    this.asked_.delete(n);
-    // It may have been done all the same. Then its undo still goes to the server.
-    if (what.is === 'act' && !(tried && trouble.passing)) { this.waiting.filter((one) => one.what.is === 'undo' && one.what.id === what.id).forEach((one) => this.finish_(one)); this.befores.delete(what.id); }
-    if (what.is === 'send' && trouble.people !== null) this.counted.set(what.draft, trouble.people);
-    this.lay(); this.changed();
-    // The action was never done there, so there is nothing to take back.
-    if (what.is === 'undo' && trouble.status === 404) { this.tell_(n, null); return; }
-    const ask = makes({ what }), need = trouble.code === 'needs-files' ? 'files' : trouble.code === 'needs-events' ? 'events' : null;
-    this.onSay({ text: trouble.text, fix: trouble.fix, ...(need && ask && what.is === 'ask' && what.thread ? { needs: { for: need, ask, thread: what.thread } } : {}), ...(what.is === 'act' ? { not: [what.id] } : {}) });
-    this.tell_(n, null);
-  }
-
   /** Asks the mail servers now. */
   async check(mailboxes: Mailbox[]) { await Promise.all(mailboxes.map((one) => this.call('checkNow', { at: { id: one.id } }))); }
   /** It counts at once. When it could not be saved it is as before, and that is said. */

@@ -6,7 +6,8 @@ import { mail, set } from '../lib/store.ts';
 import { whenIn } from '../lib/time.ts';
 import { STATE } from '../lib/sending.ts';
 import { many } from '../lib/text.ts';
-import { changeTime, openDraft, sayOut, takeBack } from '../write/index.tsx';
+import { changeTime, sayOut, takeBack } from '../write/going.ts';
+import { openDraft } from '../write/index.tsx';
 
 type Say = 'it-went' | 'send-again' | 'back-to-draft' | 'release';
 async function settle(out: Outgoing, say: Say) {

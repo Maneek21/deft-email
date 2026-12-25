@@ -11,7 +11,7 @@ import type { Upload } from './uploads.ts';
 
 export type Me = Out<'me'>;
 export type Who = { deft: string; workspace: string; person: string };
-const NAME = 'deft-email ';
+export const NAME = 'deft-email ';
 export const nameOf = (who: Who) => `${NAME}${JSON.stringify([who.deft, who.workspace, who.person])}`;
 export const whoIs = (me: Me): Who => ({ deft: deftOf(me.workspace.url), workspace: me.workspace.id, person: me.person.id });
 const deftOf = (url: string) => { try { return new URL(url).origin; } catch { return url; } };
@@ -19,8 +19,8 @@ const deftOf = (url: string) => { try { return new URL(url).origin; } catch { re
 export const DAYS = 30 * 86_400_000, THREADS = 1000;
 /** For so long a page has a waiting thing to itself. An answer is not waited for longer than that. */
 export const TAKEN = 45_000;
-type RowKept = { id: string; row: ThreadRow; opened: number };
-type TextKept = { id: string; thread: Thread };
+export type RowKept = { id: string; row: ThreadRow; opened: number };
+export type TextKept = { id: string; thread: Thread };
 type PictureKept = { key: string; thread: string; blob: Blob };
 export type Kept = { me: Me | null; event: number | null; rows: ThreadRow[]; waiting: Waiting[]; writing: Writing[]; files: Upload[]; /** Too long without the server: the mail in it was thrown away. */ tooOld: boolean };
 /** What became of words that were to be written down. `two`: other words lay there, so these ones stand beside them as `other`. `gone`: another tab has sent it or thrown it away. */
@@ -28,7 +28,10 @@ export type Put = { is: 'kept' | 'taken'; one: Writing } | { is: 'two'; one: Wri
 const STORES = ['about', 'rows', 'threads', 'pictures', 'waiting', 'writing', 'files'] as const;
 type Store = (typeof STORES)[number];
 
-const answer = <T>(ask: IDBRequest<T>) => new Promise<T>((done, fail) => { ask.onsuccess = () => done(ask.result); ask.onerror = () => fail(ask.error!); });
+export const answer = <T>(ask: IDBRequest<T>) => new Promise<T>((done, fail) => { ask.onsuccess = () => done(ask.result); ask.onerror = () => fail(ask.error!); });
+
+/** Null when it can not be had now: then it is done the next time. */
+const tidy = () => import('./tidy.ts').catch(() => null);
 
 export class Copy {
   private db: IDBDatabase | null = null;
@@ -37,7 +40,7 @@ export class Copy {
   /** Another page of ours has thrown it away, or it was closed by hand: it is not opened again. */
   private over = false;
   /** When a thread was last opened, to know what to keep. */
-  private opened = new Map<string, number>();
+  opened = new Map<string, number>();
   /** The version of each text that lies here, whichever tab has brought it. */
   readonly texts = new Map<string, number>();
   private seenAt = 0;
@@ -70,7 +73,7 @@ export class Copy {
   }
 
   /** One transaction. It resolves when everything in it is on the disk, and with null when it is not. A failing copy never stops the mail: it is only a copy. */
-  private async in<T>(stores: readonly Store[], mode: IDBTransactionMode, work: (store: (name: Store) => IDBObjectStore) => T | Promise<T>): Promise<T | null> {
+  async in<T>(stores: readonly Store[], mode: IDBTransactionMode, work: (store: (name: Store) => IDBObjectStore) => T | Promise<T>): Promise<T | null> {
     for (let n = 0; n < 2; n++) {
       const db = this.db ?? await this.connect();
       if (!db) return null;
@@ -91,7 +94,7 @@ export class Copy {
     }
     return null;
   }
-  private full = false;
+  full = false;
   /** For what a person wrote or pressed. When there is no room, the copy of the mail makes some: that can be fetched again. */
   private async words<T>(stores: readonly Store[], work: (store: (name: Store) => IDBObjectStore) => T | Promise<T>): Promise<T | null> {
     this.full = false;
@@ -127,7 +130,7 @@ export class Copy {
   private keeps(row: ThreadRow, now: number) { return (row.places.includes('inbox') && row.at > now - DAYS) || (this.opened.get(row.id) ?? 0) > now - DAYS; }
 
   /** The list of the texts that lie here, for a change to it in the same transaction. Every tab writes into it. */
-  private async index<T>(stores: readonly Store[], work: (store: (name: Store) => IDBObjectStore, texts: Map<string, number>) => T | Promise<T>): Promise<T | null> {
+  async index<T>(stores: readonly Store[], work: (store: (name: Store) => IDBObjectStore, texts: Map<string, number>) => T | Promise<T>): Promise<T | null> {
     let texts = new Map<string, number>();
     const done = await this.in([...new Set<Store>(['about', 'threads', 'pictures', ...stores])], 'readwrite', async (store) => {
       texts = await answer(store('about').get('texts')) as Map<string, number> | undefined ?? texts;
@@ -166,7 +169,7 @@ export class Copy {
       this.drop(store, texts, drop);
     });
   }
-  private drop(store: (name: Store) => IDBObjectStore, texts: Map<string, number>, ids: string[]) {
+  drop(store: (name: Store) => IDBObjectStore, texts: Map<string, number>, ids: string[]) {
     const pictures = store('pictures').index('thread');
     for (const id of ids) {
       store('rows').delete(id); store('threads').delete(id);
@@ -174,27 +177,12 @@ export class Copy {
       pictures.getAllKeys(id).onsuccess = (event) => { for (const key of (event.target as IDBRequest<IDBValidKey[]>).result) store('pictures').delete(key); };
     }
   }
-  /** A mailbox was taken away: nothing of it stays here. */
-  async forgetMailbox(id: string) {
-    await this.index(['rows'], async (store, texts) => {
-      const [rows, threads] = await Promise.all([answer(store('rows').getAll()) as Promise<RowKept[]>, answer(store('threads').getAll()) as Promise<TextKept[]>]);
-      this.drop(store, texts, [...new Set([...rows.filter((one) => one.row.mailbox === id), ...threads.filter((one) => one.thread.mailbox === id)].map((one) => one.id))]);
-    });
-  }
   /** The threads that stay: never more than 1,000, and nothing older than 30 days. The newest first, or what was last opened. */
-  private staying(all: { row: ThreadRow; opened: number }[], now: number) { return all.filter((one) => (one.row.places.includes('inbox') && one.row.at > now - DAYS) || one.opened > now - DAYS).sort((a, b) => Math.max(b.row.at, b.opened) - Math.max(a.row.at, a.opened)).slice(0, THREADS); }
-  async trim(now: number) {
-    await this.index(['rows'], async (store, texts) => {
-      const [all, keys] = await Promise.all([answer(store('rows').getAll()) as Promise<RowKept[]>, answer(store('threads').getAllKeys()) as Promise<string[]>]);
-      const stay = new Set(this.staying(all, now).map(({ row }) => row.id));
-      this.drop(store, texts, [...new Set([...all.map((one) => one.id), ...keys, ...texts.keys()])].filter((id) => !stay.has(id)));
-    });
-  }
-  /** The next texts to fetch for the inbox. What would be thrown away again is not among them. */
-  missing(rows: Iterable<ThreadRow>, now: number, most: number): string[] {
-    const all = [...rows].map((row) => ({ row, opened: this.opened.get(row.id) ?? 0 }));
-    return this.staying(all, now).filter(({ row }) => row.places.includes('inbox') && row.at > now - DAYS && (this.texts.get(row.id) ?? -1) < row.version).slice(0, most).map(({ row }) => row.id);
-  }
+  staying(all: { row: ThreadRow; opened: number }[], now: number) { return all.filter((one) => (one.row.places.includes('inbox') && one.row.at > now - DAYS) || one.opened > now - DAYS).sort((a, b) => Math.max(b.row.at, b.opened) - Math.max(a.row.at, a.opened)).slice(0, THREADS); }
+  // How the copy is kept in order is in tidy.ts, which is loaded right after the first picture.
+  async trim(now: number): Promise<void> { await (await tidy())?.trim(this, now); }
+  async forgetMailbox(id: string): Promise<void> { await (await tidy())?.forgetMailbox(this, id); }
+  async unsent(): Promise<{ drafts: string[]; presses: number[] } | null> { return await (await tidy())?.unsent(this) ?? null; }
 
   async thread(id: string): Promise<Thread | null> { return (await this.in(['threads'], 'readonly', (store) => answer(store('threads').get(id)) as Promise<TextKept | undefined>))?.thread ?? null; }
   /** Texts for threads whose rows are kept. */
@@ -352,14 +340,6 @@ export class Copy {
   /** Whether it still waits here. Another tab can have brought it up, or the person took it out there. Null: nobody can say. */
   async hasFile(id: string): Promise<boolean | null> { return this.in(['files'], 'readonly', async (store) => await answer(store('files').getKey(id)) !== undefined); }
   async dropFiles(ids: string[]) { await this.in(['files'], 'readwrite', (store) => { for (const id of ids) store('files').delete(id); }); }
-  /** What no tab has brought to the server yet: drafts, presses, and drafts whose files still go up. */
-  async unsent(): Promise<{ drafts: string[]; presses: number[] } | null> {
-    return this.in(['writing', 'waiting', 'files'], 'readonly', async (store) => {
-      const [writing, waiting, files] = await Promise.all([answer(store('writing').getAll()) as Promise<Writing[]>, answer(store('waiting').getAll()) as Promise<Waiting[]>, answer(store('files').getAll()) as Promise<Upload[]>]), here = new Set(writing.filter((one) => one.thrown === undefined).map((one) => one.id));
-      return { drafts: [...new Set([...writing.filter((one) => one.unsaved && one.thrown === undefined).map((one) => one.id), ...files.filter((one) => here.has(one.draft)).map((one) => one.draft)])], presses: waiting.filter((one) => !one.open).map((one) => one.n) };
-    });
-  }
-
   /** The mail goes, what the person wrote and pressed stays. */
   async forgetMail() {
     this.opened.clear(); this.texts.clear(); this.seenAt = 0;
@@ -368,15 +348,6 @@ export class Copy {
       store('about').put(true, 'old');
       for (const one of await answer(store('writing').getAll()) as Writing[]) if (!one.unsaved) store('writing').delete(one.id);
     });
-  }
-  /** Copies of other people on this device that nobody opened for 30 days lose their mail too. */
-  static async sweep(factory: IDBFactory, mine: Who, now: number) {
-    for (const { name } of await (async () => factory.databases?.())().catch(() => []) ?? []) {
-      if (!name?.startsWith(NAME) || name === nameOf(mine)) continue;
-      const [deft = '', workspace = '', person = ''] = JSON.parse(name.slice(NAME.length)) as string[], copy = await Copy.open({ deft, workspace, person }, factory);
-      await copy.read(now);
-      copy.close();
-    }
   }
   close() { this.over = true; this.db?.close(); this.db = null; }
   /** Everything goes, at once. */

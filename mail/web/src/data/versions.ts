@@ -3,7 +3,6 @@
  * the page asks for what it holds, and the browser's store asks for what lies there, inside one transaction.
  */
 import type { Attachment, Draft, DraftBody } from '../../../shared/types.ts';
-import type { Saw } from './waiting.ts';
 
 export type Body = Partial<DraftBody> & Pick<DraftBody, 'mode' | 'mailbox'>;
 export type Writing = {
@@ -93,20 +92,5 @@ export function meet(there: Writing, mine: Writing, tab: string, saw: string | u
   if (same(there.body, mine.body)) return own ? { put: { ...mine, draft: newer(mine.draft, there.draft) } } : { take: true };
   return own ? { two: true } : { take: true };
 }
-
-// ── What was seen when Send was pressed ─────────────────────────
-type Seen = Pick<Saw, 'body' | 'files' | 'signature'>;
 /** The names files have now in place of those they had while they went up. */
 export const named = (html: string, names: Record<string, string>): string => (html.includes('mail-file:up-') ? html.replace(/mail-file:(up-[\w-]+)/g, (all, id: string) => (names[id] ? `mail-file:${names[id]}` : all)) : html);
-/**
- * Why the draft is not the one that was seen any more, or null when it is. What the page does by itself after the press is no difference: the ids that files get when they are up,
- * a picture that is not in the text any more and is taken out, the revision each file makes.
- */
-export function differs(saw: Seen, now: Seen, names: Record<string, string>): 'words' | 'signature' | { file: string } | null {
-  const plain = ({ body, files }: Seen) => { const html = named(body.html ?? '', names), all = files.map((one) => ({ ...one, id: names[one.id] ?? one.id })).filter((one) => !one.inline || html.includes(`mail-file:${one.id}`)); return { body: { ...body, html }, files: new Map(all.map((one) => [one.id, one.name])) }; };
-  const then = plain(saw), is = plain(now), lost = [...then.files].find(([id]) => !is.files.has(id));
-  if (lost) return { file: lost[1] };
-  // What the page left open was filled in by the server.
-  if (!same({ ...is.body, ...then.body }, is.body, false) || then.files.size !== is.files.size) return 'words';
-  return (then.body.signature ?? true) && (saw.signature ?? '') !== (now.signature ?? '') ? 'signature' : null;
-}

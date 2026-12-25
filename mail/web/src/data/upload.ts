@@ -1,3 +1,51 @@
+/** What brings a file to the server. It is loaded when the first picture is there. */
+import { Trouble } from './client.ts';
+import type { Uploads } from './uploads.ts';
+
+const TRIES = 3;
+/** One file goes up and becomes a part of its draft. It belongs to `Uploads` and works on its fields. `stop`: whoever takes the file out, or its draft, says so with it. */
+export async function bringUp(u: Uploads, id: string, stop: AbortController): Promise<void> {
+  const here = () => (u.going.get(id) === stop ? u.all.get(id) : undefined);
+  if (!here()) return;
+  const { name, bytes } = here()!;
+  try {
+    // Another tab can have brought it up by now, or the person took it out there.
+    if (u.all.get(id)?.by !== u.host.tab && !u.loose.has(id) && await u.host.still(id) === false) { if (here()) { u.take(id); u.changed(); } return; }
+    const one = here(), at = one && await u.host.draft(one.draft);
+    if (!here()) return;
+    if (at === null || at === undefined) { u.forget(here()!.draft); return; }
+    // A file that was moved or changed since it was chosen would look like a line that was cut.
+    try { await bytes.slice(0, 1).arrayBuffer(); } catch { throw new Trouble('unreadable', `${name} can not be read any more.`, 'Take it out and choose it again.', 409); }
+    let shown = 0;
+    const file = await u.host.send(at, { name, bytes }, stop.signal, (sent) => {
+      const now = here();
+      // Not for every packet: a few steps are enough to see that it moves.
+      if (now && (sent - shown > now.size / 40 || sent >= now.size)) { shown = sent; u.put({ ...now, sent: Math.min(sent, now.size) }, false); }
+    });
+    const up = here();
+    if (!up || !u.host.has(up.draft)) return;
+    u.names.set(id, file.id);
+    const url = u.urls.get(id);
+    if (url) u.urls.set(file.id, url);
+    u.take(id);
+    u.host.arrived(up.draft, id, { ...file, inline: up.inline || file.inline });
+    u.host.forget([id]);
+    u.changed();
+  } catch (error) {
+    const one = here();
+    if (!one) return;
+    if (!(error instanceof Trouble)) throw error;
+    u.going.delete(id);
+    const count = error.silent ? u.cuts : u.tries, n = (count.get(id) ?? 0) + 1;
+    if (error.passing && (error.silent || n < TRIES)) {
+      // Without a line it waits. A server that answers but cannot take it now is asked again a few times.
+      count.set(id, n);
+      u.pauses.set(id, setTimeout(() => { u.pauses.delete(id); u.run(); }, u.host.wait(n)));
+      u.put({ ...one, state: 'waiting', sent: 0 });
+    } else { u.tries.delete(id); u.put({ ...one, state: 'failed', sent: 0, problem: [error.text, error.fix].filter(Boolean).join(' ') }); }
+  } finally { if (u.going.get(id) === stop) u.going.delete(id); u.run(); }
+}
+
 /** Sends a file and says how much of it has left. When nothing moves for a minute, the line counts as cut. */
 const QUIET = 60_000;
 export const upload = (url: string, init: RequestInit, sent: (bytes: number) => void): Promise<Response> => new Promise((done, fail) => {
