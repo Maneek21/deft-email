@@ -68,7 +68,15 @@ export function routes(deps: Deps, pictures = new Pictures()): Routes<'content'>
 
     /** auth.who() has checked the address, its time and the right of the person behind it. Here it is only opened. */
     async signed({ params, request }) {
-      const thing = auth.signed(params.what), [kind = '', ...rest] = thing.part.split(':'), id = rest.join(':');
+      const thing = auth.signed(params.what);
+      if ('face' in thing) {
+        const one = store.db.prepare('SELECT type, bytes FROM faces WHERE name = ?').get(thing.face) as { type: string; bytes: Uint8Array } | undefined;
+        if (!one) throw new Refusal(404, 'no-picture', 'This picture is not here any more.');
+        const answer = bytes({ name: 'Face', ...one }, true);
+        answer.headers.set('cache-control', 'private, max-age=86400');
+        return answer;
+      }
+      const [kind = '', ...rest] = thing.part.split(':'), id = rest.join(':');
       if (!['show', 'save', 'picture', SOURCE].includes(kind)) throw new Refusal(501, 'not-built', 'This server does not know this kind of address.');
       if ('draft' in thing) {
         const row = store.db.prepare('SELECT name, type, file FROM draft_files WHERE id = ? AND draft = ?').get(id, thing.draft) as { name: string; type: string; file: string } | undefined;

@@ -10,6 +10,7 @@ import { CannotStart, readConfig, type Config } from '../config.ts';
 import { masterKey, vault, type Vault } from './cipher.ts';
 import { COPY } from './copy.ts';
 import { openFile, Unreadable, type Db } from './file.ts';
+import { migrations as auth } from '../auth/faces.ts';
 import { migrations as deft } from '../deft/index.ts';
 import { migrations as send } from '../send/index.ts';
 import { bringFiles, damagedFiles, filesFolder, namedFiles, sizesOf } from './files.ts';
@@ -22,7 +23,7 @@ export const MAY_HAVE_GONE = 'The server was set back to an earlier copy. This m
 const isOurs = (db: Db) => ['meta', 'people', 'mailboxes', 'drafts', 'outgoing'].every((table) => db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?").get(table)) && db.prepare("SELECT 1 FROM meta WHERE key = 'server'").get() !== undefined;
 
 /** The parts of the server with tables of their own. The start refuses a file in which one of them is ahead of this server, and by then the file that was here would be away. */
-const FORMS: Record<string, unknown[]> = { send, deft };
+const FORMS: Record<string, unknown[]> = { send, deft, auth };
 const isNewer = (db: Db) => (db.prepare("SELECT key, value FROM meta WHERE key LIKE 'form of %'").all() as { key: string; value: string }[]).some(({ key, value }) => Number(value) > (FORMS[key.slice('form of '.length)]?.length ?? 0));
 
 /** What a restore changes in the copy, all of it or nothing. */

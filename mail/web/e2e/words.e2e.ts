@@ -104,3 +104,18 @@ test('the settings and the question before signing out say what a device without
   await page.getByRole('region', { name: 'You', exact: true }).getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('dialog', { name: 'Sign out of Email?' })).toContainText(words);
 });
+
+test('a colleague is shown with their picture, and with a letter when it can not be had', async ({ page }) => {
+  await open(page);
+  // The page itself asks nobody but its own server for one.
+  const asked: string[] = [];
+  page.on('request', (one) => { if (one.resourceType() === 'image' && !one.url().startsWith('data:')) asked.push(new URL(one.url()).origin); });
+  await openRow(page, 'proof');
+  const drawn = () => page.evaluate(() => [...document.querySelectorAll<HTMLImageElement>('.thread img.avatar')].map((one) => one.naturalWidth > 0));
+  await expect.poll(drawn).toContain(true);
+  expect(asked.filter((one) => one !== new URL(page.url()).origin)).toEqual([]);
+  // It is gone, or there is no line.
+  await page.evaluate(() => { document.querySelectorAll('.thread img.avatar').forEach((one) => one.dispatchEvent(new Event('error'))); });
+  await expect(page.locator('.thread img.avatar')).toHaveCount(0);
+  await expect(page.locator('.thread .message .avatar').first()).toHaveText(/^[A-Z]$/);
+});

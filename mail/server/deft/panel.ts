@@ -55,7 +55,7 @@ export function panel(deps: Deps, who: Who, thread: string): PersonPanel {
   // More people than Deft lists at once: this one is looked for by their address, and known the next time.
   if (!colleague && long && email && !doubtful) later(deps, me, (ask) => ask('member_list', { query: email, include_agents: false, limit: 10 }));
   return {
-    address, team: colleague && teamKnown ? { id: colleague.deftPerson, name: colleague.name, email: colleague.email, picture: colleague.picture } : null, firstAt, lastAt, count,
+    address, team: colleague && teamKnown ? { id: colleague.deftPerson, name: colleague.name, email: colleague.email, picture: auth.face(who, colleague.picture) } : null, firstAt, lastAt, count,
     threads: rows.sort((a, b) => b.at - a.at).slice(0, THREADS).map((row) => rowFor(row, me, team)), tasks: out(tasks), pages: out(pages), files: out(files), teamKnown,
   };
 }
