@@ -9,9 +9,9 @@ import { openInBrowser, servePages, type Pages, type State } from './pages.ts';
 let path: string, pages: Pages, state: State, took: string[], did: string[];
 beforeEach(async () => {
   path = mkdtempSync(join(tmpdir(), 'deft é ू '));
-  writeFileSync(join(path, 'master <&>.key'), 'c2VjcmV0\n');
+  writeFileSync(join(path, 'master & more.key'), 'c2VjcmV0\n');
   state = { given: false, doing: 'Putting it together.', url: null, wrong: null, seen: false }; took = []; did = [];
-  pages = await servePages({ state, keyFile: join(path, 'master <&>.key'), keySeen: () => did.push('seen'), stop: () => did.push('stop'), open: () => ({ url: 'http://localhost:1', wrong: null }), deft: async (address) => { took.push(address); return address === 'bad' ? 'That is no Deft.' : null; } });
+  pages = await servePages({ state, keyFile: join(path, 'master & more.key'), keySeen: () => did.push('seen'), stop: () => did.push('stop'), open: () => ({ url: 'http://localhost:1', wrong: null }), deft: async (address) => { took.push(address); return address === 'bad' ? 'That is no Deft.' : null; } });
 });
 afterEach(() => { pages.close(); rmSync(path, { recursive: true, force: true }); });
 const post = (address: string, body?: unknown, headers: Record<string, string> = {}) => fetch(address, { method: 'POST', headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
@@ -28,7 +28,7 @@ test('the page about the Deft hands the address on and says what is wrong with i
 });
 test('the page about the key says where it lies, does not show it, and gives a copy when it is asked to', async () => {
   const text = await (await fetch(pages.key)).text();
-  expect(text).toContain('master &lt;&amp;>.key');
+  expect(text).toContain('master &amp; more.key');
   expect(text).not.toContain('c2VjcmV0');
   expect(did).toEqual(['seen']);
   const copy = await post(pages.key);

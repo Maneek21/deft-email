@@ -10,7 +10,7 @@ import { placesIn } from './places.ts';
 import { fetchNewest, unpack } from './update.ts';
 
 let path: string, packed: Buffer | null, server: Server;
-const git = (...args: string[]) => execFileSync('git', ['-C', join(path, 'repo'), '-c', 'user.name=Test', '-c', 'user.email=test@home.example', ...args], { maxBuffer: 50_000_000 });
+const git = (...args: string[]) => execFileSync('git', ['-C', join(path, 'repo'), '-c', 'core.longpaths=true', '-c', 'user.name=Test', '-c', 'user.email=test@home.example', ...args], { maxBuffer: 50_000_000 });
 const put = (name: string, words: string) => { const file = join(path, 'repo', name); mkdirSync(join(file, '..'), { recursive: true }); writeFileSync(file, words); };
 beforeEach(async () => {
   path = mkdtempSync(join(tmpdir(), 'deft é ू '));

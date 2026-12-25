@@ -134,9 +134,17 @@ export class Email {
 
   // ── Starting ──────────────────────────────────────────────────
   async #serve(version: Version): Promise<Serving> {
-    const serving = await serveSurely(this.#places, version, this.#settings, this.#port, () => this.#firstMailbox());
-    void serving.ended.then(() => this.#fell(serving));
-    return serving;
+    for (let round = 0; ; round++) {
+      try {
+        const serving = await serveSurely(this.#places, version, this.#settings, this.#port, () => this.#firstMailbox());
+        void serving.ended.then(() => this.#fell(serving));
+        return serving;
+      } catch (error) {
+        // Between the look and the start somebody else took it: another person on this computer, say.
+        if (!(error instanceof NotStarted) || error.kind !== 'port' || round === 4) throw error;
+        await this.#save({ port: this.#port = await choosePort(null) });
+      }
+    }
   }
   /** Starts a version, and goes back to the one before when it does not start. */
   async #bringUp(version: Version): Promise<void> {

@@ -1,15 +1,16 @@
 /** Computers for tests: each has a person with folders of their own, and Email is started there as the person does it. The world outside is a made-up Deft and a made-up mail server. */
-import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { certificates } from '../../server/providers/imap/test/rig.ts';
 import { fakeImap } from '../../server/providers/imap/test/fake-imap.ts';
 import { fakeSmtp } from '../../server/providers/imap/test/fake-smtp.ts';
 import { agree, startFakeDeft } from '../../test/fake-deft/index.ts';
 import { Page, until } from '../../test/help/server.ts';
-import { homeFolder, placesIn, type Places } from '../own/places.ts';
+import { homeFolder, placesIn, readSettings, saveSettings, type Places } from '../own/places.ts';
+import { filesOf, versionOf } from '../own/versions.ts';
 
 export const windows = process.platform === 'win32';
 /** What the made-up mail server can do: no labels, folders only. */
@@ -63,6 +64,25 @@ export class Computer {
       }, `the window did not say: ${words}`, ms).catch((error: Error) => { throw new Error(`${error.message}\n--- it said:\n${said}`); }),
     };
   }
+}
+
+const root = join(import.meta.dirname, '..', '..');
+/** A version of this code as `prepare` makes it, with the packages that lie here already. So a test needs neither the internet nor a minute. */
+export function putTogether(world: Pick<World, 'path'>): string {
+  const made = join(world.path, 'made');
+  for (const file of filesOf(root)) { mkdirSync(dirname(join(made, file)), { recursive: true }); copyFileSync(join(root, file), join(made, file)); }
+  symlinkSync(join(root, 'node_modules'), join(made, 'node_modules'), 'junction');
+  execFileSync(process.execPath, [join(made, 'scripts', 'build.ts')], { stdio: 'pipe' });
+  writeFileSync(join(made, 'ready'), '');
+  return made;
+}
+/** A computer where that version is in use. */
+export async function computerWith(world: World, made: string, name: string, deft: string | null = world.deft.url): Promise<Computer> {
+  const it = new Computer(world, name), { stamp, folder } = versionOf(root, it.places);
+  mkdirSync(dirname(folder), { recursive: true });
+  symlinkSync(made, folder, 'junction');
+  await saveSettings(it.places, { ...readSettings(it.places), deft, version: stamp });
+  return it;
 }
 
 /** The way through the sign-in, as the page goes it. */

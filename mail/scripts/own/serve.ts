@@ -13,8 +13,8 @@ import { watch } from './awake.ts';
 export type Status = z.input<typeof api.server.out>;
 export type Says =
   | { is: 'ready' }
-  /** `newer`: the data was written by a newer version. `key`: the key does not fit. `held`: something holds a file, and it may work in a moment. */
-  | { is: 'cannot'; kind: 'newer' | 'key' | 'held' | 'other'; text: string }
+  /** `newer`: the data was written by a newer version. `key`: the key does not fit. `held`: something holds a file, and it may work in a moment. `port`: another program was faster. */
+  | { is: 'cannot'; kind: 'newer' | 'key' | 'held' | 'port' | 'other'; text: string }
   /** There is at least one mailbox now. */
   | { is: 'mailbox' }
   | { is: 'backup'; status: Status };
@@ -46,5 +46,5 @@ try {
 } catch (error) {
   const { message: text, code = '' } = error as Error & { code?: string };
   console.error(error);
-  say({ is: 'cannot', text, kind: /written by a newer version/.test(text) ? 'newer' : /master key does not open/.test(text) ? 'key' : HELD.test(code) ? 'held' : 'other' }, () => process.exit(1));
+  say({ is: 'cannot', text, kind: /written by a newer version/.test(text) ? 'newer' : /master key does not open/.test(text) ? 'key' : /^Port \d+ is taken/.test(text) ? 'port' : HELD.test(code) ? 'held' : 'other' }, () => process.exit(1));
 }

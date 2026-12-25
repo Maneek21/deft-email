@@ -1,27 +1,21 @@
 /** Whole starts with the real start command, on a version that was put together before. So nothing here needs the internet. */
 import { execFileSync, spawn } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { startFakeDeft } from '../../test/fake-deft/index.ts';
 import { Page } from '../../test/help/server.ts';
-import { Computer, letter, signIn, threads, until, windows, world, type Started, type World } from '../test/computer.ts';
+import { Computer, computerWith, letter, putTogether, signIn, threads, until, windows, world, type Started, type World } from '../test/computer.ts';
 import { entryOf } from './login.ts';
 import { readSettings, saveSettings } from './places.ts';
-import { filesOf, versionOf } from './versions.ts';
 
 const root = join(import.meta.dirname, '..', '..'), OPEN = /Open Email here: (http:\/\/localhost:\d+)/;
 let outside: World, made: string;
 const open: Started[] = [];
 beforeAll(async () => {
   outside = await world();
-  // As `prepare` makes it, but with the packages that lie here already.
-  made = join(outside.path, 'made');
-  for (const file of filesOf(root)) { mkdirSync(dirname(join(made, file)), { recursive: true }); copyFileSync(join(root, file), join(made, file)); }
-  symlinkSync(join(root, 'node_modules'), join(made, 'node_modules'), 'junction');
-  execFileSync(process.execPath, [join(made, 'scripts', 'build.ts')], { stdio: 'pipe' });
-  writeFileSync(join(made, 'ready'), '');
+  made = putTogether(outside);
 }, 60_000);
 afterAll(() => outside.stop());
 afterEach(async () => { 
@@ -32,13 +26,7 @@ const imapClean = () => { for (const one of [...outside.imap.letters]) outside.i
 
 let count = 0;
 /** A computer where Email is put together and its Deft is known. */
-async function computer(name = `né ू ${++count}`): Promise<Computer> {
-  const it = new Computer(outside, name), { stamp, folder } = versionOf(root, it.places);
-  mkdirSync(dirname(folder), { recursive: true });
-  symlinkSync(made, folder, 'junction');
-  await saveSettings(it.places, { ...readSettings(it.places), deft: outside.deft.url, version: stamp });
-  return it;
-}
+const computer = (name = `né ू ${++count}`) => computerWith(outside, made, name);
 const start = (it: Computer, ...words: string[]) => { const one = it.start(root, ...words); open.push(one); return one; };
 const quit = async (one: Started) => { one.type('q'); expect(await one.ended).toBe(0); };
 const connect = async (base: string, address = 'maya@home.example') => { const page = await signIn(base), answer = await page.ask('connect', { in: { kind: 'password', email: address, password: 'made up', servers: outside.servers } }); expect(answer.status).toBe(200); return { page, mailbox: answer.body.mailbox.id as string }; };
@@ -46,13 +34,13 @@ const connect = async (base: string, address = 'maya@home.example') => { const p
 describe('what is missing is said in words', () => {
   const without = (more: NodeJS.ProcessEnv) => new Computer(outside, `bare ${++count}`, more);
   test('no Node', async () => {
-    const it = without(windows ? { PATH: 'C:\\Windows\\System32', Path: 'C:\\Windows\\System32', ProgramFiles: 'C:\\none' } : { PATH: '/nowhere:/usr/bin:/bin' });
+    const it = without(windows ? { PATH: 'C:\\Windows\\System32', Path: 'C:\\Windows\\System32', ProgramFiles: 'C:\\none', ProgramW6432: 'C:\\none' } : { PATH: '/nowhere:/usr/bin:/bin' });
     // On some systems Node lies in the one folder that the shell cannot do without.
     if (!windows && ['/usr/bin/node', '/bin/node', '/usr/local/bin/node', '/opt/homebrew/bin/node'].some(existsSync)) return;
     const one = start(it);
+    await one.shows('Email needs Node.js, and this computer does not have it. Get the newest one marked LTS from https://nodejs.org');
     one.process.stdin!.end('\n');
     expect(await one.ended).toBe(1);
-    expect(one.said()).toMatch(/Email needs Node\.js, and this computer does not have it\.\s+Get the newest one marked LTS from https:\/\/nodejs\.org/);
   });
   test('a Node that is too old', async () => {
     const it = without({}), odd = join(outside.path, 'tomorrow');
@@ -248,3 +236,9 @@ test('it starts with the computer when it is asked to, without opening a page, a
   await other.shows('Email starts only when you start it.');
   expect(existsSync(entry.path)).toBe(false);
 }, 90_000);
+
+test('several people on one computer start it at the same moment, and each gets an address of their own', async () => {
+  const all = (await Promise.all(['ana', 'bo', 'cy'].map((name) => computer(name)))).map((it) => start(it));
+  const addresses = await Promise.all(all.map(async (one) => (await one.shows(OPEN, 40_000))[1]!));
+  expect(new Set(addresses).size).toBe(3);
+}, 60_000);
