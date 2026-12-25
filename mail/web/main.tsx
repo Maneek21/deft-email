@@ -3,7 +3,7 @@ import './src/styles/fonts.css';
 import './src/styles/tokens.css';
 import './src/styles/controls.css';
 import './src/styles/mail.css';
-import { Trouble } from './src/data/client.ts';
+import { fetched, Trouble } from './src/data/client.ts';
 import { SESSION } from './src/data/session.ts';
 import { addressOf, start, startInFrame } from './src/data/start.ts';
 import { goTo, show } from './src/lib/actions.ts';
@@ -36,7 +36,7 @@ addEventListener('hashchange', openNamed);
 // Back from Deft: to the place that was left, with what Deft had to say.
 const returned = new URLSearchParams(location.search).get('state');
 let problem: { text: string; fix: string | null } | null = null;
-const stop = mail.subscribe(() => { if (mail.phase === 'in' && mail.me) { stop(); setTimeout(() => { if (returned || problem) void import('./src/deft/allow.ts').then(({ comeBack }) => comeBack(returned, problem)); if (arriving()) set({ setup: 'connect' }); else openNamed(); }, 0); } });
+const stop = mail.subscribe(() => { if (mail.phase === 'in' && mail.me) { stop(); setTimeout(() => { if (returned || problem) void fetched(() => import('./src/deft/allow.ts')).then(({ comeBack }) => comeBack(returned, problem)); if (arriving()) set({ setup: 'connect' }); else openNamed(); }, 0); } });
 
 if (framed) {
   const written = document.querySelector<HTMLMetaElement>('meta[name="deft-address"]')?.content || null;

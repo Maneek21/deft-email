@@ -1,6 +1,7 @@
 /** What the screen shows right now. The mail itself is in `data/`. */
 import { useSyncExternalStore } from 'react';
 import type { Attachment, Group, Invite, Mailbox, Where } from '../../../shared/types.ts';
+import { fetched } from '../data/client.ts';
 import { Mail } from '../data/mail.ts';
 import { placeOf } from '../data/session.ts';
 import { tabsOf } from '../data/tabs.ts';
@@ -68,7 +69,7 @@ system.addEventListener('change', () => theme(look.theme));
 
 export const mail = new Mail({
   // Looked up at each call: the stand-in puts itself in the way.
-  fetch: (...args) => window.fetch(...args), upload: async (...args) => (await import('../data/upload.ts')).upload(...args),
+  fetch: (...args) => window.fetch(...args), upload: async (...args) => (await fetched(() => import('../data/upload.ts'))).upload(...args),
   // A browser can refuse each of these, in a frame or by a setting.
   storage: placeOf(() => window.localStorage), second: placeOf(() => window.sessionStorage), indexedDB: placeOf(() => window.indexedDB), tabs: tabsOf(placeOf(() => navigator.locks) ?? undefined), now: () => Date.now(), online: () => navigator.onLine,
 });

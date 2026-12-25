@@ -193,7 +193,7 @@ export class Mail {
     this.atRisk_ = { n, free: (n && this.session?.who && this.world.tabs?.hold(`risk ${this.name} ${n} ${nameOf(this.session.who)}`)) || (() => {}) };
   }
   /** What a sign-out would lose: here, in the store that all tabs write into, and in tabs whose words the store did not take. */
-  async unsentAll(): Promise<{ drafts: number; presses: number }> { return (await load(import('./signing.ts'))).unsentAll(this); }
+  async unsentAll(): Promise<{ drafts: number; presses: number }> { return (await load(() => import('./signing.ts'))).unsentAll(this); }
   /** Takes what other tabs have written and added since. */
   async catchUp(): Promise<void> {
     const { life } = this, safe = this.uploads.kept(), all = await this.copy?.written();
@@ -423,7 +423,7 @@ export class Mail {
     if (copy) await copy.wipe(); else if (who && this.world.indexedDB) await wipeCopy(who, this.world.indexedDB);
   }
   /** The person signs out. The screen has asked about unsent writing before. */
-  async signOut(): Promise<void> { const how = await import('./signing.ts').catch(() => null); if (how) await how.signOut(this); else await this.wipe('by-hand'); }
+  async signOut(): Promise<void> { const how = await load(() => import('./signing.ts')).catch(() => null); if (how) await how.signOut(this); else await this.wipe('by-hand'); }
   leaving = false;
   /** Something about the session was changed in another tab. This one shows nothing any more when the session that is kept is not its own. */
   outElsewhere() {
@@ -472,11 +472,11 @@ export class Mail {
 
   // ── Signing in ──────────────────────────────────────────────────
   /** Gives the address of Deft's own page. The person says yes there and comes back with a code. */
-  async signIn(way: 'page' | 'frame', alsoFor?: 'files' | 'events'): Promise<string> { return (await load(import('./signing.ts'))).signIn(this, way, alsoFor); }
+  async signIn(way: 'page' | 'frame', alsoFor?: 'files' | 'events'): Promise<string> { return (await load(() => import('./signing.ts'))).signIn(this, way, alsoFor); }
   /** True when this browser asked for the code that came back. */
   asked(state: string) { return this.keeper.asked(this.world.now(), state) !== null; }
   /** Trades the code of Deft for a session. */
-  async finish(code: string, state: string): Promise<boolean> { return (await load(import('./signing.ts'))).finish(this, code, state); }
+  async finish(code: string, state: string): Promise<boolean> { return (await load(() => import('./signing.ts'))).finish(this, code, state); }
 
   // ── The line ────────────────────────────────────────────────────
   private heard(trouble: Trouble | null) {
@@ -614,7 +614,7 @@ export class Mail {
   async restored() {
     if (this.restoring) return;
     this.restoring = true;
-    const { life } = this, how = await import('./restored.ts').catch(() => null);
+    const { life } = this, how = await load(() => import('./restored.ts')).catch(() => null);
     if (life !== this.life) return;
     if (how) await how.restored(this); else { this.restoring = false; setTimeout(() => { if (life === this.life) void this.restored(); }, this.wait(3)); }
   }
@@ -696,7 +696,7 @@ export class Mail {
   }
   /** What reads from the server for the thread that is open is in reading.ts, which is loaded right after the first picture. Nothing comes back when it can not be had, or when the session has ended meanwhile. */
   private async reading<K extends keyof Reading>(what: K, ...all: Reading[K] extends (m: Mail, ...all: infer A) => unknown ? A : never): Promise<Awaited<ReturnType<Reading[K]>> | undefined> {
-    const { life } = this, how = await load(import('./reading.ts')).catch(() => null);
+    const { life } = this, how = await load(() => import('./reading.ts')).catch(() => null);
     return how && life === this.life ? await (how[what] as (m: Mail, ...all: unknown[]) => ReturnType<Reading[K]>)(this, ...all) : undefined;
   }
   async fetchThread(id: string): Promise<void> { await this.reading('fetchThread', id); }
@@ -836,7 +836,7 @@ export class Mail {
   /** What waits goes out, each kind in its own line. How is in out.ts, which is loaded right after the first picture. */
   async run(): Promise<void> {
     if (!this.waiting.length || !this.line.up) return;
-    const { life } = this, out = await import('./out.ts').catch(() => null);
+    const { life } = this, out = await load(() => import('./out.ts')).catch(() => null);
     if (life !== this.life) return;
     if (out) await Promise.all([out.runLane(this, 'mail'), out.runLane(this, 'deft')]);
     else setTimeout(() => { if (life === this.life) void this.run(); }, this.wait(3));

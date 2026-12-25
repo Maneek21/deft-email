@@ -3,14 +3,15 @@
  * Without a line a part that was never needed is not here. After an update of the server the names of its files are others, and only a page that is loaded anew knows them.
  */
 import { Component, lazy, Suspense, useMemo, useState, type ComponentType, type ReactNode } from 'react';
+import { fetched } from '../data/client.ts';
 import { mail, useMail } from '../lib/store.ts';
 
 class NotHere extends Error {}
 /** The looks of everything that comes after the first list. Asked for first, so that each part can say the last word on its own. */
 const looks = () => import('../styles/later.css');
 /** A sheet of looks that did not come is taken away again, or the browser would take it for loaded the next time. */
-const fetched = async <T,>(load: () => Promise<T>): Promise<T> => {
-  try { return (await Promise.all([looks(), load()]))[1]; } catch (error) {
+const dressed = async <M,>(load: () => Promise<M>): Promise<M> => {
+  try { return (await Promise.all([looks(), fetched(load)]))[1]; } catch (error) {
     const [, sheet] = /CSS for (\S+)/.exec(String(error)) ?? [];
     if (sheet) document.querySelectorAll(`link[href$="${sheet}"]`).forEach((one) => one.remove());
     throw new NotHere();
@@ -38,9 +39,9 @@ export class Fence extends Component<{ on?: unknown; again?: () => void; say?: (
 }
 
 /** A part that is loaded when it is needed. `ahead` brings it before that. */
-export function part<P extends object>(load: () => Promise<ComponentType<P>>, { wait = null, say }: { wait?: ReactNode; say?: (it: Say, props: P) => ReactNode } = {}) {
+export function part<M, P extends object>(load: () => Promise<M>, pick: (it: M) => ComponentType<P>, { wait = null, say }: { wait?: ReactNode; say?: (it: Say, props: P) => ReactNode } = {}) {
   let failed = false, pressed = false, ready: ComponentType<P> | null = null;
-  const bring = async () => { ready = await fetched(load); return { default: ready }; };
+  const bring = async () => { ready = pick(await dressed(load)); return { default: ready }; };
   const make = () => lazy(async () => { try { return await bring(); } catch (error) { failed = true; if (pressed && await isOld()) location.reload(); throw error; } finally { pressed = false; } });
   let now = make();
   function Part({ on, ...props }: P & { on?: unknown }) {

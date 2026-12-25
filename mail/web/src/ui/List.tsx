@@ -15,10 +15,10 @@ import { LabelMark, useWideMenu } from './Shell.tsx';
 import { STATE } from '../lib/sending.ts';
 
 /** It comes right after the list, see App.tsx. */
-export const Results = part(async () => (await import('../search/index.tsx')).Results);
+export const Results = part(() => import('../search/index.tsx'), (it) => it.Results);
 // Drafts, what is on its way, and the bar over chosen rows come after the first list.
-const DraftRow = part(async () => (await import('./Seldom.tsx')).DraftRow), OutRow = part(async () => (await import('./Seldom.tsx')).OutRow);
-export const ChosenBar = part(async () => (await import('./Seldom.tsx')).ChosenBar, { wait: <div className="list-top chosen-bar" /> });
+const DraftRow = part(() => import('./Seldom.tsx'), (it) => it.DraftRow), OutRow = part(() => import('./Seldom.tsx'), (it) => it.OutRow);
+export const ChosenBar = part(() => import('./Seldom.tsx'), (it) => it.ChosenBar, { wait: <div className="list-top chosen-bar" /> });
 
 const SIZE = { desk: { big: 80, small: 60, head: 38, none: 40 }, phone: { big: 92, small: 70, head: 46, none: 48 } };
 const isBig = (row: ThreadRow, flat: boolean) => !flat && row.group !== 'rest';

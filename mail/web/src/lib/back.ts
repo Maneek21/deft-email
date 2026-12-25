@@ -34,6 +34,8 @@ const close = (one: () => void) => { drop(one); one(); };
 const drop = (one: () => void) => { const i = windows.indexOf(one); if (i >= 0) windows.splice(i, 1); };
 /** Closes what is on top. False when there is only the list. */
 export function closeTop(): boolean { const top = open().at(-1); if (top) close(top); return top !== undefined; }
+/** What the open ones look like on the page, the last one on top. The keyboard stays inside of that. */
+export const boxes: HTMLElement[] = [];
 export const windowOpen = () => windows.length > 0;
 /** A menu or a dialog: it is on top from the moment it is there until it is gone. */
 export function useWindow(close: () => void): void {

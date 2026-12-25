@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { Archive, Clock, CornerUpLeft, EllipsisVertical, Inbox, Menu as MenuIcon, PenLine, Search, SquareCheck } from 'lucide-react';
+import { fetched } from '../data/client.ts';
 import { archive, archiveWord, goTo } from '../lib/actions.ts';
 import { focusSearch, onKey, runCommand } from '../lib/commands.ts';
 import { calledBefore, closeOverlay, framed, get, idle, mail, maySend, maySort, set, theme, toast, unsay, useApp, useMail } from '../lib/store.ts';
@@ -13,8 +14,8 @@ import { BrokenWindow, Fence, part } from './Part.tsx';
 import { Sidebar, Toasts } from './Shell.tsx';
 
 // The list is on the screen first. What a thread needs comes right after it, and then what the settings need.
-const Thread = part(async () => (await import('./Thread.tsx')).Thread), Rail = part(async () => (await import('./Rail.tsx')).Rail), SignIn = part(async () => (await import('./SignIn.tsx')).SignIn), Asking = part(async () => (await import('./SignIn.tsx')).Asking);
-const Overlays = part(async () => (await import('./Overlays.tsx')).Overlays, { say: (it) => <BrokenWindow {...it} onClose={closeOverlay} /> }), Tooltips = part(async () => (await import('./Floating.tsx')).Tooltips, { say: () => null });
+const Thread = part(() => import('./Thread.tsx'), (it) => it.Thread), Rail = part(() => import('./Rail.tsx'), (it) => it.Rail), SignIn = part(() => import('./SignIn.tsx'), (it) => it.SignIn), Asking = part(() => import('./SignIn.tsx'), (it) => it.Asking);
+const Overlays = part(() => import('./Overlays.tsx'), (it) => it.Overlays, { say: (it) => <BrokenWindow {...it} onClose={closeOverlay} /> }), Tooltips = part(() => import('./Floating.tsx'), (it) => it.Tooltips, { say: () => null });
 
 function BottomBar({ inThread }: { inThread: boolean }) {
   const current = useApp((s) => s.current), may = useMail((m) => maySort(current, m)), sends = useMail((m) => maySend(current, m)), draft = useMail((m) => (current ? m.drafts.ofThread(current)?.id : undefined)), where = useApp((s) => s.where), search = useApp((s) => s.search !== null), word = useMail(() => (current && archiveWord([current]) !== 'Archive' ? 'To inbox' : 'Archive'));
@@ -73,7 +74,7 @@ function Home() {
   const stands = useMail((m) => m.me !== null && (m.book.base.size > 0 || empty || isRead(m, get())));
   useEffect(() => { if (stands) idle(bringSetup); }, [stands]);
   useEffect(() => {
-    mail.onSay = ({ text, fix, not, needs, draft }) => { if (not) unsay(not); if (draft && draft === get().writing) return; toast(text, { fix: fix ?? null, action: needs ? { label: 'Allow in Deft', run: () => void import('../deft/allow.ts').then(({ allowFor }) => allowFor(needs.for, needs.ask, needs.thread)) } : undefined }); };
+    mail.onSay = ({ text, fix, not, needs, draft }) => { if (not) unsay(not); if (draft && draft === get().writing) return; toast(text, { fix: fix ?? null, action: needs ? { label: 'Allow in Deft', run: () => void fetched(() => import('../deft/allow.ts')).then(({ allowFor }) => allowFor(needs.for, needs.ask, needs.thread)) } : undefined }); };
     // The thread on the screen is one with another now. It stays open under its new name.
     mail.onJoined = (from, to) => { if (get().current === from) { calledBefore.set(to, calledBefore.get(from) ?? from); set({ current: to }); } };
     mail.onRestored = ({ lost, kept, not }) => { unsay(not); set({ current: get().current, writing: null, news: { title: 'Email was brought back from a backup.', text: `${lost}${kept ? `${kept === 1 ? 'What you were writing is' : `${kept} things you were writing are`} kept in Drafts. It may have gone out already, so look in Sent before you send it.` : lost ? 'Look at your mail and do it again.' : 'What happened in the last hours before that may be missing.'}` } }); };

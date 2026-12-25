@@ -1,11 +1,9 @@
 /** What floats over the page: menus, and the names of buttons. And how the keyboard stays inside of what is open. */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { closeTop, useWindow } from '../lib/back.ts';
+import { boxes, closeTop, useWindow } from '../lib/back.ts';
 import { Kbd, usePhone, type MenuItem } from './bits.tsx';
 
-/** The open windows, the last one on top. */
-const boxes: HTMLElement[] = [];
 /** Focus goes in when it opens, stays in, and goes back where it was. */
 export function useFocusInside(ref: RefObject<HTMLElement | null>, onClose: () => void, first?: string) {
   useWindow(onClose);

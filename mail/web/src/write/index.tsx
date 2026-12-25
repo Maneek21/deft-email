@@ -4,6 +4,7 @@
  * What is written is kept and sent through `mail.drafts`, `mail.uploads` and `mail.send`.
  */
 import type { Address, Outgoing } from '../../../shared/types.ts';
+import { fetched } from '../data/client.ts';
 import { same as sameMail, type Writing } from '../data/versions.ts';
 import type { Waiting } from '../data/waiting.ts';
 import { show } from '../lib/actions.ts';
@@ -45,7 +46,7 @@ export function compose(mode: Mode, more: { to?: Address[]; subject?: string; te
   // It is here as soon as a thread is, and begins at once: the next key is not one for the thread any more.
   if (begins.answer) return begins.answer(id, mode);
   begins.soon = true;
-  void import('./answer.ts').then(({ answer }) => { if (get().current === id) answer(id, mode); }, away).finally(() => { begins.soon = false; });
+  void fetched(() => import('./answer.ts')).then(({ answer }) => { if (get().current === id) answer(id, mode); }, away).finally(() => { begins.soon = false; });
 }
 /** Filled by answer.ts when it is loaded. `soon`: an answer was asked for and has not begun yet, so what is typed belongs to it. */
 export const begins: { answer?: (thread: string, mode: Exclude<Mode, 'new'>) => void; soon: boolean } = { soon: false };
@@ -87,5 +88,5 @@ export function discard(id: string): void {
 
 // ── Sending, for screens that are there before the editor ────────
 type Going = typeof import('./going.ts');
-const going = <K extends keyof Going>(name: K) => async (...all: Parameters<Going[K]>): Promise<Awaited<ReturnType<Going[K]>> | undefined> => { const how = await import('./going.ts').catch(away); return how ? await (how[name] as (...all: unknown[]) => ReturnType<Going[K]>)(...all) as Awaited<ReturnType<Going[K]>> : undefined; };
+const going = <K extends keyof Going>(name: K) => async (...all: Parameters<Going[K]>): Promise<Awaited<ReturnType<Going[K]>> | undefined> => { const how = await fetched(() => import('./going.ts')).catch(away); return how ? await (how[name] as (...all: unknown[]) => ReturnType<Going[K]>)(...all) as Awaited<ReturnType<Going[K]>> : undefined; };
 export const sendDraft = going('sendDraft'), stopSending = going('stopSending'), stopPress: (one: Waiting) => Promise<void> = going('stopPress'), answerInvite = going('answerInvite'), leaveList = going('leaveList');

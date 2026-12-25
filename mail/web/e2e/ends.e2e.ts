@@ -9,7 +9,7 @@ const takeAway = (page: Page, id: string) => page.evaluate((one) => { const worl
 const again = (page: Page) => page.getByRole('button', { name: 'Try again' });
 
 test('a window that can not be loaded says so, the mail goes on, and trying again brings it', async ({ page, quiet }) => {
-  await page.route('**/assets/Overlays-*.js', (route) => route.abort());
+  await page.route('**/assets/Overlays-*.js*', (route) => route.abort());
   await open(page);
   await openRow(page, 'ravi');
   if (isPhone(page)) await page.getByRole('button', { name: 'Task' }).click(); else await page.keyboard.press('t');
@@ -20,16 +20,35 @@ test('a window that can not be loaded says so, the mail goes on, and trying agai
   await expect(page.locator('.thread')).toBeVisible();
   if (isPhone(page)) await page.getByRole('button', { name: 'Task' }).click(); else await page.keyboard.press('t');
   await expect(window_).toBeVisible();
-  await page.unroute('**/assets/Overlays-*.js');
+  await page.unroute('**/assets/Overlays-*.js*');
   await again(page).click();
   await expect(page.getByRole('dialog', { name: 'New task' })).toBeVisible();
   // The browser itself says that a file did not come.
   quiet.length = 0;
 });
 
+test('the line goes right after the list came: when it is back, a thread opens and what was pressed goes out, in the same page', async ({ page, quiet }) => {
+  let away = true, loads = 0;
+  // All files that are asked for after the list.
+  await page.route(/\/assets\/(Thread|Rail|SignIn|Overlays|Floating|Seldom|Settings|Connect|search|answer|going|out|saving|upload|signing|reading|tidy|allow|notify)-/, (route) => (away ? route.abort() : route.continue()));
+  page.on('load', () => { loads++; });
+  await open(page);
+  await row(page, 'proof').locator('[data-main]').click();
+  await expect(page.getByRole('alert').first()).toContainText('This part could not be loaded.');
+  if (!isPhone(page)) await page.keyboard.press('e');
+  await settled(page);
+  expect(await asked(page, /\/actions$/)).toEqual([]);
+  away = false;
+  if (!isPhone(page)) await expect.poll(async () => { await page.clock.runFor(5000); return (await asked(page, /\/actions$/)).filter((one) => one.body?.do === 'move').length; }, { timeout: 10_000 }).toBe(1);
+  await again(page).first().click();
+  await expect.poll(async () => { await page.clock.runFor(2000); return page.locator('.thread .message').count(); }, { timeout: 10_000 }).toBeGreaterThan(0);
+  expect(loads).toBe(1);
+  quiet.length = 0;
+});
+
 test('after an update of the server the page is loaded anew, when somebody tries again', async ({ page, quiet }) => {
   let gone = true;
-  await page.route('**/assets/Settings-*.js', (route) => (gone ? route.fulfill({ status: 404, body: 'Not here.' }) : route.continue()));
+  await page.route('**/assets/Settings-*.js*', (route) => (gone ? route.fulfill({ status: 404, body: 'Not here.' }) : route.continue()));
   await open(page);
   if (isPhone(page)) { await page.getByRole('button', { name: 'Places' }).click(); await page.getByRole('button', { name: 'More options' }).click(); } else await page.getByRole('button', { name: /more options/ }).click();
   await page.getByRole('menuitem', { name: 'Settings' }).click();
