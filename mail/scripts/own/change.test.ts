@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { failing, withDisk } from '../../test/help/disk.ts';
 import { bringIn, build, changeIsOver, Gone, noteChange, readChange, swapOver, takeBack, Unknown, type Change } from './change.ts';
 import { PATIENCE, placesIn, type Places } from './places.ts';
@@ -103,6 +103,62 @@ test('what was open before a backup that does not come in counts again', async (
   rmSync(places.next, { recursive: true });
   await expect(swapOver(places, change)).rejects.toThrow(Gone);
   expect([readFileSync(places.change, 'utf8'), existsSync(places.next), now()]).toEqual([left, false, ['mine', 'my key']]);
+});
+/** Another program holds something in the folder where a change was built. */
+const held = <T>(work: () => Promise<T>) => { PATIENCE.ms = 100; return withDisk({ rmSync: (real) => (at: string, how: object) => { if (at === places.next) throw failing('EBUSY'); real(at, how); } }, work); };
+test('the folder where it was built can not be cleared: the change is over all the same, and the next one is built beside what lies there', async () => {
+  await build(places, change, change.swap, make);
+  await swapOver(places, change);
+  await held(async () => {
+    await changeIsOver(places);
+    expect([await readChange(places), existsSync(places.next), now()]).toEqual([null, true, ['theirs', 'their key']]);
+    put('left behind', places.next, 'data', 'a');
+    const second: typeof change = { ...change, swap: { aside: 'y', built: false, parts: [{ path: 'data', had: true }] } };
+    await build(places, second, second.swap, async (next) => { expect(next.startsWith(join(places.next, '2'))).toBe(true); put('later', next, 'data', 'a'); });
+    await swapOver(places, await readChange(places) as typeof change);
+    await changeIsOver(places);
+    expect([now(), read(places.before, 'y', 'data', 'a'), read(places.next, 'data', 'a')]).toEqual([['later', 'their key'], 'theirs', 'left behind']);
+    // The same with a note from before that counts again.
+    const third: typeof change = { ...change, left: '{"is":"version"}', swap: { aside: 'z', built: false, parts: [{ path: 'data', had: true }] } };
+    await expect(build(places, third, third.swap, async () => { throw failing('ENOSPC'); })).rejects.toThrow('ENOSPC');
+    await changeIsOver(places, third.left);
+    expect([readFileSync(places.change, 'utf8'), now()]).toEqual([third.left, ['later', 'their key']]);
+  });
+  await changeIsOver(places);
+  expect(existsSync(places.next)).toBe(false);
+});
+describe('somebody throws away what had gone aside, in the middle of it', () => {
+  const gone = () => rmSync(places.before, { recursive: true });
+  test('a part that is in its place has come in, and the others come in too', async () => {
+    await build(places, change, change.swap, make);
+    await bringIn(places, { ...change.swap, parts: change.swap.parts.slice(0, 1) });
+    gone();
+    await swapOver(places, await readChange(places) as typeof change);
+    expect([now(), aside(), change.swap.undo]).toEqual([['theirs', 'their key'], [null, 'my key'], undefined]);
+    // And once more when all of them are there.
+    gone();
+    await swapOver(places, change);
+    expect([now(), existsSync(places.before)]).toEqual([['theirs', 'their key'], false]);
+  });
+  test('it was on its way back: what is gone can not come back, so it goes forward and nothing is left empty', async () => {
+    PATIENCE.ms = 300;
+    await build(places, change, change.swap, make);
+    // The key can not be moved, and right after that the folder is thrown away.
+    await expect(withDisk({ renameSync: (real) => (from: string, to: string) => { if (from === places.key) { if (existsSync(places.before)) gone(); throw failing('EBUSY'); } real(from, to); } }, () => swapOver(places, change))).rejects.toThrow('EBUSY');
+    const left = await readChange(places) as typeof change;
+    expect(left.is).toBe('restore');
+    left.swap.undo = true;
+    await noteChange(places, left);
+    await swapOver(places, left);
+    expect([now(), left.swap.undo]).toEqual([['theirs', 'their key'], undefined]);
+  });
+  test('and what was built is gone too: nobody says that all is as it was', async () => {
+    await build(places, change, change.swap, make);
+    await bringIn(places, { ...change.swap, parts: change.swap.parts.slice(0, 1) });
+    gone(); rmSync(places.next, { recursive: true });
+    await expect(swapOver(places, change)).rejects.toThrow(/somebody or another program took away .*So not everything that was here is here now\./s);
+    expect([now(), await readChange(places)]).toEqual([['theirs', 'my key'], null]);
+  });
 });
 test('on a new computer there is nothing to put aside, and going back leaves nothing of the new behind', async () => {
   rmSync(places.data, { recursive: true }); rmSync(places.key);

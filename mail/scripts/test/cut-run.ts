@@ -35,11 +35,11 @@ const act = async () => {
   else if ('restore' in wish) {
     const { file, deft, key: given } = wish.restore, name = nameOf(deft), version = service.version(memory.now.version!);
     const parts = (given ? ['data', 'master.key', 'backups'] : [`data/${name}`]).map((path) => ({ path, had: true }));
-    await service.replace({ is: 'restore', at: 0, then: { deft, ...(given ? { id: 'newone', before: null } : {}) }, swap: { aside: open ? 'restore-then' : 'restore-test', built: false, parts } }, async () => {
-      const key = given ? join(places.next, 'master.key') : places.key;
+    await service.replace({ is: 'restore', at: 0, then: { deft, ...(given ? { id: 'newone', before: null } : {}) }, swap: { aside: open ? 'restore-then' : 'restore-test', built: false, parts } }, async (next) => {
+      const key = given ? join(next, 'master.key') : places.key;
       if (given) await write(key, readFileSync(given));
-      mkdirSync(join(places.next, 'data'), { recursive: true });
-      await task(places, version, 'restore', key, join(places.next, 'data', name), file, join(dataOf(places, deft), 'files'));
+      mkdirSync(join(next, 'data'), { recursive: true });
+      await task(places, version, 'restore', key, join(next, 'data', name), file, join(dataOf(places, deft), 'files'));
     });
   }
 };

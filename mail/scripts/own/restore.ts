@@ -1,7 +1,7 @@
 /** The letter r: a backup is brought back. It asks its questions at once, also while Email is still being put together, and does the work when it can. */
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { isOpen, type Swap } from './change.ts';
+import { isOpen, Lost, type Swap } from './change.ts';
 import { byFolder, deftsIn, findBackups, type Found } from './data.ts';
 import { clean } from './deft.ts';
 import { keyIn, tried } from './key.ts';
@@ -81,13 +81,14 @@ async function bring({ places, window, memory, service }: Desk, version: Version
   const then = { deft, api: deft === old ? api : null, ...(words ? { id: newId(), before: null, keyShown: true } : {}) };
   let missing = 0, wrong: unknown = null;
   try {
-    await service.alone(() => service.replace({ is: 'restore', swap, then, at }, async () => {
-      const key = words ? join(places.next, 'master.key') : places.key;
+    await service.alone(() => service.replace({ is: 'restore', swap, then, at }, async (next) => {
+      const key = words ? join(next, 'master.key') : places.key;
       if (words) await write(key, words);
-      mkdirSync(join(places.next, 'data'), { recursive: true, mode: 0o700 });
-      missing = await task(places, version, 'restore', key, join(places.next, 'data', name), file, join(live, 'files'));
+      mkdirSync(join(next, 'data'), { recursive: true, mode: 0o700 });
+      missing = await task(places, version, 'restore', key, join(next, 'data', name), file, join(live, 'files'));
     }), swap.aside);
   } catch (error) {
+    if (error instanceof Lost) throw error;
     const why = reason(error);
     // It did not come in, and its note is gone: then everything is where it was.
     if (!service.did(swap.aside) && why && !await isOpen(places, swap.aside).catch(() => true)) throw new Stop(`The backup could not be brought back. ${why} What you have here is as it was.`);

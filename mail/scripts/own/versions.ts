@@ -93,7 +93,8 @@ function why(said: string, log: string): string {
   return `Email could not be put together. What happened is written here:\n  ${log}`;
 }
 
-const stampIn = (root: string) => { try { return versionOf(root, { versions: '' }).stamp; } catch { return null; } };
+/** The version in a folder. Null: there is none. */
+export const stampIn = (root: string): string | null => { try { return versionOf(root, { versions: '' }).stamp; } catch { return null; } };
 /** Makes a version ready to run. Each step that was finished before is left out, so it goes on where it was stopped. */
 export async function prepare(version: Version, root: string, places: Places, say: (line: string) => void, signal: AbortSignal, npm = findNpm): Promise<void> {
   if (isReady(version)) return;
