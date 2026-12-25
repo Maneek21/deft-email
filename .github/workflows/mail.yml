@@ -81,9 +81,12 @@ jobs:
       fail-fast: false
       matrix:
         part:
-          - { name: whole way, tests: test/e2e }
-          - { name: 'page, first half', tests: web/e2e, half: 1/2 }
-          - { name: 'page, second half', tests: web/e2e, half: 2/2 }
+          - { name: whole way, servers: true, tests: test/e2e --project=desk --project=phone }
+          # Every journey with the mouse, with the keyboard alone and with a finger, and what everybody does every day once more with Dovecot and Postfix.
+          - { name: every way, servers: true, tests: test/e2e/ways }
+          - { name: 'page, first half', half: 1/2, tests: web/e2e --project=desk --project=phone --shard=1/2 }
+          - { name: 'page, second half', half: 2/2, tests: web/e2e --project=desk --project=phone --shard=2/2 }
+          - { name: page on the server, tests: web/e2e --project=real-desk --project=real-phone }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
@@ -93,10 +96,10 @@ jobs:
         run: npm ci --no-audit --no-fund
       - run: npm run build
       - name: Install the mail servers of the tests
-        if: matrix.part.tests == 'test/e2e'
+        if: matrix.part.servers
         run: apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends dovecot-core dovecot-imapd dovecot-lmtpd postfix openssl
       - name: Test IMAP, SMTP and sending with real servers
-        if: matrix.part.tests == 'test/e2e'
+        if: matrix.part.name == 'whole way'
         run: npx vitest run server/providers server/mailboxes server/send
         env:
           REAL_SERVERS: 1
@@ -107,7 +110,7 @@ jobs:
           ALL_BROWSERS: 1
           # Firefox does not start as root when this folder belongs to somebody else.
           HOME: /root
-      - run: npx playwright test ${{ matrix.part.tests }} --shard=${{ matrix.part.half || '1/1' }}
+      - run: npx playwright test ${{ matrix.part.tests }}
         env:
           REAL_SERVERS: 1
       - name: Keep pictures and videos of what failed

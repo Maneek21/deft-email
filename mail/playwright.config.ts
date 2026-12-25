@@ -7,7 +7,7 @@ export const kept = process.env.CI ? { screenshot: 'only-on-failure', video: 're
 /** Tests in a browser, against `npm run dev`: a small Deft, the server and the page. They stand in test/e2e or beside what they test in web/, and end in `.e2e.ts`. */
 const chromium = { browserName: 'chromium' } as const, desk = { ...chromium, viewport: { width: 1280, height: 800 } }, phone = { ...chromium, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, large = { ...chromium, viewport: { width: 1440, height: 900 } }, quick = { actionTimeout: 5000 };
 /** Whole journeys, each walked with the mouse, with the keyboard alone and with a finger: test/e2e/ways/hands.ts. */
-const ways = /test\/e2e\/ways\//;
+const ways = /test\/e2e\/ways\/.*\.e2e\.ts$/;
 export default defineConfig<{ real: boolean; hand: 'mouse' | 'keys' | 'touch' }>({
   testMatch: ['test/e2e/**/*.e2e.ts', 'web/**/*.e2e.ts'],
   forbidOnly: !!process.env.CI, fullyParallel: true, workers: 4,
