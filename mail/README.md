@@ -90,7 +90,7 @@ Type `x` in the window. You choose: everything goes, or only the program, and yo
 ## What it does not do yet
 
 - Mailboxes at Outlook.com, Hotmail and Microsoft 365 cannot be connected.
-- Google works with an app password only, not with "Sign in with Google".
+- On your own computer Gmail works with an app password only, not with "Sign in with Google".
 - It does not run on a phone, and no other device can open it.
 
 ---
@@ -113,6 +113,7 @@ node --env-file=/etc/deft-email.env dist/server/main.js
 | `DEFT_EMAIL_KEY_FILE` | The file with the main key, outside that folder. It is made at the first start. Keep a copy elsewhere. |
 | `DEFT_EMAIL_BACKUPS` | A folder on another disk. A copy goes there every five minutes. |
 | `DEFT_EMAIL_PORT`, `DEFT_EMAIL_HOST` | Where it listens: `8790` and `127.0.0.1`. |
+| `DEFT_EMAIL_GOOGLE_ID`, `DEFT_EMAIL_GOOGLE_SECRET` | Your app at Google, for "Sign in with Google". [How to make it](docs/google.md). |
 | `DEFT_EMAIL_PRIVATE_HOSTS` | Names of mail servers in your own network that may be used. |
 
 **A proxy with TLS in front.** With Caddy this is all of it. Any other proxy must not hold back what the server sends (`/api/events` stays open), and must let files of 25 MB and more through.
