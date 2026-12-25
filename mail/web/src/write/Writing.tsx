@@ -15,7 +15,8 @@ import { Attached } from './Attached.tsx';
 import { countPeople, MANY_PEOPLE, stops, tooBig, type Stop } from './check.ts';
 import { sendDraft } from './going.ts';
 import { forEditor } from './clean.ts';
-import { closeWriting, discard, isBlank, turnInto } from './index.tsx';
+import { closeWriting, discard, isBlank } from './index.tsx';
+import { turnInto } from './answer.ts';
 import { People } from './People.tsx';
 import { Quoted } from './Quoted.tsx';
 import { LinkForm, RichText, Tools, type Rich, type Tool } from './RichText.tsx';
@@ -28,7 +29,9 @@ const PAUSE = 400, LONGEST = 1000;
 
 /** It is shown while `writing` in the store is set. */
 export function Writing({ draft: id, thread }: { draft: string; thread: Thread | null }) {
-  const one = useMail((m) => m.drafts.all.get(id)), waits = useMail((m) => m.sending(id)), out = useMail((m) => m.outgoing.get(id)), [both, setBoth] = useState(() => mail.drafts.twins(id).length > 0);
+  const one = useMail((m) => m.drafts.all.get(id)), waits = useMail((m) => m.sending(id)), out = useMail((m) => m.outgoing.get(id) ?? (m.drafts.all.has(id) ? undefined : [...m.outgoing.values()].find((x) => !x.closed && m.drafts.all.every(id).includes(x.draft)))), gone = !one, [both, setBoth] = useState(() => mail.drafts.twins(id).length > 0);
+  // It has left while somebody looked at it: a mail without a thread is shown where it is now, and one in a thread stands there. When nothing is left of it, nothing stays open.
+  useEffect(() => { if (gone && out?.id !== id) { if (out) set({ writing: out.thread ? null : out.id }); else closeWriting(); } }, [gone, out, id]);
   if (!one) return out ? <OnItsWay out={out} /> : null;
   if (waits) return <Waits key={id} one={one} waits={waits} />;
   if (both && mail.drafts.twins(id).length) return <Choose id={id} />;

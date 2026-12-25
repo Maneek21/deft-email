@@ -1,7 +1,7 @@
 /** What a person writes in one page is safe: the letters of an address, an answer that only differs in its people, a browser that keeps nothing, and markup from elsewhere that only brings its words. */
 import { expect, type Page } from '@playwright/test';
 import { asked, composer, editor, fresh, goTo, html, openSettings, paste, reply, saved, send, stop, toasts } from './hand.ts';
-import { drafts, isPhone, open, openRow, standInOnly, test, turn } from './page.ts';
+import { drafts, isPhone, open, openRow, settled, standInOnly, test, turn } from './page.ts';
 
 const WREN = 'wren@maplerownursery.example', FELIX = 'felix@northgatecycles.example', NEW = 'new.person@elsewhere.example';
 const bodies = async (page: Page) => (await asked(page, /^PUT .*drafts|^POST \/api\/drafts$/)).map((one) => one.body as { to: { email: string }[]; bcc: { email: string }[]; subject: string });
@@ -66,6 +66,27 @@ test('an answer that differs only in its people stays, and keeps them when it be
   const all = (await bodies(page)).at(-1)!;
   expect(all.to.length).toBeGreaterThan(2);
   expect([all.to.some((one) => one.email === FELIX), all.bcc.map((one) => one.email)]).toEqual([true, [NEW]]);
+});
+
+test('a mail that somebody looks at while it waits stays in sight when it leaves', async ({ page }) => {
+  await open(page);
+  await fresh(page);
+  await page.keyboard.type(FELIX); await page.keyboard.press('Enter');
+  await page.getByLabel('Subject').fill('Monday');
+  await editor(page).click(); await page.keyboard.type('See you.');
+  await saved(page);
+  await turn(page, 'offline', true);
+  // The page has heard of it.
+  await settled(page);
+  await page.getByRole('button', { name: 'Send later' }).click();
+  await page.getByRole('button', { name: /Monday morning/ }).click();
+  await goTo(page, 'Scheduled');
+  await page.locator('.row', { hasText: 'Monday' }).locator('[data-main]').click();
+  await expect(composer(page)).toContainText('It goes out when you are back online.');
+  await turn(page, 'offline', false);
+  await page.clock.runFor(20_000);
+  await expect(composer(page)).toContainText('Goes out later');
+  await expect(composer(page)).toContainText('See you.');
 });
 
 test('what is pasted or dropped brings its words, whatever it says of itself', async ({ page }) => {

@@ -50,6 +50,7 @@ test('an answer without a line waits, says so, and can be stopped', async ({ pag
   await turn(page, 'offline', false);
   await page.clock.runFor(35_000);
   await expect(invite(page)).toContainText('Another answer goes by mail');
+  await expect.poll(async () => (await asked(page, /\/invite$/)).length).toBeGreaterThan(0);
   const all = (await asked(page, /\/invite$/)).filter((one) => one.body);
   // One answer, and every try of it carried the same key.
   expect(new Set(all.map((one) => `${String(one.body!.key)} ${String(one.body!.answer)}`)).size).toBe(1);

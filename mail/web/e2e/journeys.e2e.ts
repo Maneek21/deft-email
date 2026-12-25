@@ -299,6 +299,8 @@ test('everything can be reached and used with the keyboard alone', async ({ page
 test('narrow and enlarged: nothing is lost sideways', async ({ page }) => {
   for (const width of [320, 390, 640, 760, 1000]) {
     await page.setViewportSize({ width, height: 700 });
+    // A wider page has fewer steps back, and takes them off the history of the browser first.
+    await settled(page);
     await open(page, '', width === 320);
     await openRow(page, 'home');
     expect(await sideways(page), `${width} px`).toEqual([]);
