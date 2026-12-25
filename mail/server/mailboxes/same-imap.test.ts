@@ -10,7 +10,7 @@ import { fakeSmtp } from '../providers/imap/test/fake-smtp.ts';
 import { mime, otherClient } from '../providers/imap/test/other.ts';
 import { HOST, mailServers, realServers, sleep, testNet, wire, type Mail } from '../providers/imap/test/rig.ts';
 import { PAUSE } from '../sync/keep.ts';
-import { story, type Step, type There, type World } from '../sync/test/same.ts';
+import { story, type Move, type There, type World } from '../sync/test/same.ts';
 
 const CHANGES = Number(process.env.CHANGES ?? 10_000), MAILS = 1500;
 const PLACE: Record<string, string> = { INBOX: 'inbox', Sent: 'sent', Archive: 'archive', Junk: 'spam', Trash: 'bin' }, BOX = Object.fromEntries(Object.entries(PLACE).map(([box, place]) => [place, box]));
@@ -29,8 +29,8 @@ async function outside(mail: Mail, cable: { cutAll(): number }, lose: () => void
    * two minutes. Whoever runs the server would delete the file, so that is done here. No lock is held for so long otherwise.
    */
   const tidying = setInterval(() => { for (let i = 1; i <= resets; i++) { const lock = `${mail.dir}/home/ana/mail/Old ${i}/dovecot-uidlist.lock`, since = statSync(lock, { throwIfNoEntry: false })?.mtimeMs; if (since && Date.now() - since > 10_000) { rmSync(lock, { force: true }); locks++; } } }, 1000);
-  /** What the server said of its own moves, and where each mail is, for `twice`. A place is the number of the folder and of the mail in it: a folder keeps its number when it gets another name. */
-  const moved: (Step & { all: boolean })[] = [], placeOf = (ref: string) => ref.split(':', 2).join(':');
+  /** The moves of the other program that the server said yes to, and where each mail is, for `twice`. A place is the number of the folder and of the mail in it: a folder keeps its number when it gets another name. */
+  const moved: (Move & { all: boolean })[] = [], placeOf = (ref: string) => ref.split(':', 2).join(':');
   let places = new Map<string, string[]>();
   /** Does it until it is done, each time on a new line. It has to look itself whether something of it is done already. */
   const insist = async <T>(what: string, work: () => Promise<T | false | undefined | void>): Promise<T> => {
@@ -54,9 +54,10 @@ async function outside(mail: Mail, cable: { cutAll(): number }, lose: () => void
     return true;
   };
   const inside = async <T>(path: string, work: (messages: number) => Promise<T>) => { const lock = await other.getMailboxLock(path); try { await other.noop(); return await work(other.mailbox ? other.mailbox.exists : 0); } finally { lock.release(); } };
-  const move = async (range: string, to: string) => {
+  /** `id`: the mail, when it is one. `began`: when it is a part of something longer. */
+  const move = async (range: string, to: string, id = '', began = Date.now()) => {
     const from = other.mailbox && other.mailbox.uidValidity, answer = await other.messageMove(range, to, set);
-    if (answer && answer.uidMap) for (const [old, uid] of answer.uidMap) moved.push({ from: `${from}:${old}`, to: `${answer.uidValidity}:${uid}`, at: Date.now(), all: range === '1:*' });
+    if (answer && answer.uidMap) for (const old of answer.uidMap.keys()) moved.push({ id, from: `${from}:${old}`, began, ended: Date.now(), all: !id });
     return answer;
   };
   const list = async (path: string, messages: number) => { const all: { uid: number; id: string }[] = []; if (messages) for await (const row of other.fetch('1:*', { uid: true, envelope: true })) if (row.envelope?.messageId) all.push({ uid: row.uid, id: bare(row.envelope.messageId) }); known.set(path, all.filter((one) => one.id.startsWith('free'))); };
@@ -76,7 +77,7 @@ async function outside(mail: Mail, cable: { cutAll(): number }, lose: () => void
         if (!it) return true;
         // What was not there any more is no matter.
         if (what < 8) { await other.messageDelete(String(it.uid), set); all.splice(at, 1); }
-        else if (what < 55) { all.splice(at, 1); await move(String(it.uid), one(boxes.filter((box) => box !== path && box !== 'Sent'))); }
+        else if (what < 55) { all.splice(at, 1); await move(String(it.uid), one(boxes.filter((box) => box !== path && box !== 'Sent')), it.id); }
         else { const flag = one(['\\Seen', '\\Flagged']); if (chance(0.5)) await other.messageFlagsAdd(String(it.uid), [flag], set); else await other.messageFlagsRemove(String(it.uid), [flag], set); }
         return true;
       }));
@@ -100,38 +101,22 @@ async function outside(mail: Mail, cable: { cutAll(): number }, lose: () => void
     /**
      * Dovecot makes the new copy before it takes the old one away. When two programs move a mail in the same moment, each makes its copy, and both are told that it was moved.
      * When we move a mail out of a folder while that gets another name, the old one stays in it, and the other program can take it along into the new folder before we look.
-     * And the server can say that it moved a mail and let the old one lie. We look after that, and the other program does not.
+     * And the server can say that it moved a mail and let the old one lie. We look after that, and the other program does not. Each of these makes one more.
      */
     twice(id, ours) {
-      type At = { at: string; by: string; time: number; all: boolean };
-      const steps = [...ours.map((step) => ({ ...step, by: 'us', all: false })), ...moved.map((step) => ({ ...step, by: 'other' }))].map(({ from, to, at, by, all }) => ({ from: placeOf(from), to: placeOf(to), time: at, by, all })), came = new Map(steps.map((step) => [step.to, step]));
-      /** All the places of a copy, back to the first one, each with who moved it there and when. */
-      const back = (last: string): At[] => { const way: At[] = []; for (let at: string | undefined = last; at && way.length < 10_000; at = came.get(at)?.from) { const { by = '', time = 0, all = false } = came.get(at) ?? {}; way.push({ at, by, time, all }); } return way.reverse(); };
-      const known = (places.get(id) ?? []).map(back), numbers = (at: string) => at.split(':').map(Number) as [number, number];
-      // After a cut line we find our copy by what it is, and that can be the one the other program has just made of the same mail. Then nobody names our own: it is the one that came into this folder after that.
-      const [first, ...rest] = known.map((way) => {
-        const start = way[0]!, [folder, uid] = numbers(start.at), theirs = known.flat().find(({ at }) => numbers(at)[0] === folder && numbers(at)[1] < uid && new Set(steps.filter((step) => step.to === at).map((step) => step.by)).size === 2);
-        return theirs ? [...back(came.get(theirs.at)!.from), { ...start, by: 'us', time: theirs.time }, ...way.slice(1)] : way;
-      });
-      const how = rest.map((way) => {
-        let fork = 0;
-        while (way[fork] && way[fork]!.at === first![fork]?.at) fork++;
-        const [a, b] = [way[fork], first![fork]];
-        if (!fork) return null;
-        if (a && b) return a.by === b.by || Math.abs(a.time - b.time) >= 10_000 ? null : a.all || b.all ? 'we moved it out while its folder was made new' : 'both moved it in the same moment';
-        return (a ?? b)?.by === 'other' ? 'the other program moved it and the old one stayed' : null;
-      });
-      return how.includes(null) ? null : how[0] ?? null;
+      const now = places.get(id) ?? [], both = ours.filter((one) => one.id === id).flatMap((one) => moved.filter((move) => move.from === placeOf(one.from) && move.began <= one.ended && one.began <= move.ended)), stayed = moved.filter((move) => move.id === id && now.includes(move.from));
+      if (new Set([...both, ...stayed].map((move) => move.from)).size < now.length - 1) return null;
+      return both.some((move) => move.all) ? 'we moved it out while its folder was made new' : both.length ? 'both moved it in the same moment' : 'the other program moved it and the old one stayed';
     },
     cut: () => { cable.cutAll(); },
     lose: async () => lose(),
     /** The folder is made new with the same mail in it: every number in it is another one, and so is the number of the folder itself. The old one goes when it is empty, and never with mail in it. */
     async reset() {
-      const old = `Old ${++resets}`, there = async (path: string) => (await other.list()).some((box) => box.path === path);
+      const began = Date.now(), old = `Old ${++resets}`, there = async (path: string) => (await other.list()).some((box) => box.path === path);
       await insist('renaming the folder', async () => { await other.mailboxOpen('INBOX'); if (!await there(old)) await other.mailboxRename('Work', old); return true; });
       await insist('making the new folder', async () => { if (!await there('Work')) await other.mailboxCreate('Work'); return true; });
       await insist('emptying the old folder', async () => {
-        await inside(old, async (messages) => { if (messages) await move('1:*', 'Work'); });
+        await inside(old, async (messages) => { if (messages) await move('1:*', 'Work', '', began); });
         await other.mailboxOpen('INBOX');
         return (await other.status(old, { messages: true }) as { messages: number }).messages === 0;
       });

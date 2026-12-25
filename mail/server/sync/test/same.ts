@@ -10,8 +10,8 @@ import { labelRefs } from '../wishes.ts';
 
 export type State = { place: string; labels: string[]; unread: boolean; starred: boolean };
 export type There = State & { id: string };
-/** One mail went from this place to that one, as the server said it to whoever moved it. The places are named as our provider names them. */
-export type Step = { from: string; to: string; at: number };
+/** Somebody told the server to move this mail away from this place, named as our provider names it, and that took from `began` to `ended`. */
+export type Move = { id: string; from: string; began: number; ended: number };
 export type World = {
   /** Folders or labels a mail can be put into, by the names the provider has for them. */
   labels: string[];
@@ -23,9 +23,9 @@ export type World = {
   cut(): void; lose(): Promise<void>; reset(): Promise<void>;
   /**
    * For a world in which nobody makes copies: how it came that this mail is there twice, in a few words, when the server did it by itself. Null when it was not the server: then it was us.
-   * `ours` is everything we were told of our own moves. A world that makes copies leaves it out.
+   * `ours` is every move we told the server. A world that makes copies leaves it out.
    */
-  twice?(id: string, ours: Step[]): string | null;
+  twice?(id: string, ours: Move[]): string | null;
   /** What the other program waits for right now. */
   waits?(): string;
   /** What the server left behind and somebody had to tidy up, and how often. */
@@ -47,9 +47,9 @@ export function sound(file: MailFile): void {
 }
 
 /** Every change the provider was told, with its answers. When something is wrong at the end, `how` says how it came. `noes`: what people heard about changes that were not done, and how often. */
-function trace(one: Rig): { how(id: string, file: MailFile): string; steps(): Step[]; noes: Record<string, number> } {
+function trace(one: Rig): { how(id: string, file: MailFile): string; moves(): Move[]; noes: Record<string, number> } {
   const noes: Record<string, number> = {};
-  const all: { at: number; refs: string[]; change: string; answers: string[]; moved: Step[] }[] = [], seen = new WeakSet<object>(), watch = () => {
+  const all: { at: number; refs: string[]; change: string; answers: string[]; moved: Move[] }[] = [], seen = new WeakSet<object>(), watch = () => {
     const { providers, events } = one.deps, of = providers.of, say = events.say;
     events.say = (event, to) => { if (event.is === 'refused') { const text = event.text.replace(/“.*?”/g, '“…”').replace(/\d+/g, 'n'); noes[text] = (noes[text] ?? 0) + 1; } say(event, to); };
     providers.of = (mailbox) => {
@@ -58,10 +58,10 @@ function trace(one: Rig): { how(id: string, file: MailFile): string; steps(): St
       seen.add(provider);
       const apply = provider.apply.bind(provider);
       provider.apply = async (refs, change, signal) => {
-        const note = { at: one.now(), refs, change: JSON.stringify(change), answers: [] as string[], moved: [] as Step[] };
+        const note = { at: one.now(), refs, change: JSON.stringify(change), answers: [] as string[], moved: change.place || change.addLabels || change.removeLabels ? refs.map((ref) => ({ id: one.store.mail(mailbox).byRef(ref)?.messageId ?? '', from: ref, began: one.now(), ended: Infinity })) : [] };
         all.push(note);
-        try { const answers = await apply(refs, change, signal); note.moved = answers.flatMap((it) => (it.newRef ? [{ from: it.ref, to: it.newRef, at: one.now() }] : [])); note.answers = refs.map((ref) => { const answer = answers.find((it) => it.ref === ref); return answer?.ok ? answer.newRef ?? 'done' : `no: ${answer?.text}`; }); return answers; }
-        catch (error) { note.answers = [`broke: ${String(error)}`]; throw error; }
+        try { const answers = await apply(refs, change, signal); note.answers = refs.map((ref) => { const answer = answers.find((it) => it.ref === ref); return answer?.ok ? answer.newRef ?? 'done' : `no: ${answer?.text}`; }); return answers; }
+        catch (error) { note.answers = [`broke: ${String(error)}`]; throw error; } finally { for (const move of note.moved) move.ended = one.now(); }
       };
       return provider;
     };
@@ -69,7 +69,7 @@ function trace(one: Rig): { how(id: string, file: MailFile): string; steps(): St
   watch();
   const restart = one.restart.bind(one);
   one.restart = async (between) => { await restart(between); watch(); };
-  return { noes, steps: () => all.flatMap((note) => note.moved), how: (id, file) => {
+  return { noes, moves: () => all.flatMap((note) => note.moved), how: (id, file) => {
     const mail = file.byMessageId(id)[0];
     if (!mail) return `${id} is not here`;
     const refs = new Set([mail.ref]);
@@ -82,7 +82,7 @@ function trace(one: Rig): { how(id: string, file: MailFile): string; steps(): St
 }
 
 export async function story(one: Rig, page: Page, mailbox: string, world: World, { mails, changes, seed }: { mails: number; changes: number; seed?: number }) {
-  const chance = dice(seed), { below, one: some } = chance, file = () => one.store.mail(mailbox), began = performance.now(), { how, steps, noes } = trace(one);
+  const chance = dice(seed), { below, one: some } = chance, file = () => one.store.mail(mailbox), began = performance.now(), { how, moves, noes } = trace(one);
   const told = { elsewhere: 0, ours: 0, undone: 0, cuts: 0, resets: 0, lost: 0, restarts: 0, thrownAway: 0 };
   let made = 0, done = 0, waits = 'the first mails';
   /** What the test is doing. When it stands still for a minute it says so and ends: no single step takes that long. And so it does shortly before its time is over. */
@@ -179,7 +179,7 @@ export async function story(one: Rig, page: Page, mailbox: string, world: World,
     // Nobody has made a copy, so no mail is there twice. Where the server did it by itself it is said how, and counted.
     const twice: Record<string, number> = {};
     if (world.twice) for (const [id, copies] of Map.groupBy(both.there.map((text) => text.split(' ')[0]!), (id) => id)) if (copies.length > 1) {
-      const way = world.twice(id, steps());
+      const way = world.twice(id, moves());
       if (!way) throw new Error(`${id} is there ${copies.length} times, and it was not the server that did it:\n${both.there.filter((text) => text.startsWith(`${id} `)).join('\n')}\n${how(id, file())}`);
       twice[way] = (twice[way] ?? 0) + 1;
     }
