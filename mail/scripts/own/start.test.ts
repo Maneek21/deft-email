@@ -165,10 +165,11 @@ describe('the key', () => {
     await one.shows(/The key that opens your mail is missing\. It should lie here: .*master\.key Pull your copy of the key \(deft-email-key\.txt\) into this window and press Enter\. If you have a backup, you can also type r to bring it back\./);
     expect(existsSync(it.places.key)).toBe(false);
     const second = at.start(it);
-    if (windows) second.type('');
-    expect(await second.ended).toBe(0);
+    expect(await second.read()).toBe(0);
     expect(second.said()).toMatch(/Email runs in another window, but it cannot go on/);
     one.mark();
+    one.type('k');
+    await one.shows('The key that opens your mail is missing.');
     one.type(`"${other}"`);
     await one.shows('This key does not open your mail. Look for another copy');
     expect(existsSync(it.places.key)).toBe(false);

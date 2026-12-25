@@ -15,7 +15,7 @@ const service = new Service(places, 'nowhere', memory, { say: (text) => { says.p
 (await waitForLock(places.busy))();
 await service.settle();
 if ('up' in wish) { await service.up(service.version(wish.up)); }
-else if ('moved' in wish) { const { from, to } = wish.moved; await service.moved({ is: 'moved', from, to, api: null, aside: 'moved-test' }, service.version(memory.now.version!)); }
+else if ('moved' in wish) { const { from, to } = wish.moved; await service.moved({ is: 'moved', from, to, api: null, with: memory.now.version!, aside: 'moved-test' }); }
 else if ('restore' in wish) {
   const { file, deft, key: given } = wish.restore, name = nameOf(deft), version = service.version(memory.now.version!);
   const parts = (given ? ['data', 'master.key', 'backups'] : [`data/${name}`]).map((path) => ({ path, had: true }));

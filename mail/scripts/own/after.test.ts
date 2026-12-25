@@ -66,7 +66,7 @@ describe('the end, and what goes on after it', () => {
   }, 90_000);
   test('a window that was killed, and a server that hangs: the next start says what it waits for, and goes on at the same address', async () => {
     const hangs = await putTogether(at.outside, { name: 'hangs', change: (put) => put('server/main.ts', 'stop: () => stopped ??= (async () => {', 'stop: () => stopped ??= (async () => { await new Promise(() => {});') });
-    const it = await at.computer(undefined, { made: hangs }), one = at.from(hangs, it), base = (await one.shows(OPEN))[1]!;
+    const it = await at.computer('hangs-at-the-end', { made: hangs }), one = at.from(hangs, it), base = (await one.shows(OPEN))[1]!;
     if (windows) execFileSync('taskkill', ['/pid', String(one.process.pid), '/t', '/f']); else one.process.kill('SIGKILL');
     await one.ended;
     const killed = Date.now(), again = at.from(hangs, it);
@@ -80,6 +80,24 @@ describe('the end, and what goes on after it', () => {
     if (windows) execFileSync('taskkill', ['/pid', String(again.process.pid), '/t', '/f']); else { again.process.kill('SIGKILL'); process.kill(server, 'SIGKILL'); }
     await again.ended;
   }, 90_000);
+  test('started again while the one before is still ending: it waits for that, and goes on at the same address', async () => {
+    const slow = await putTogether(at.outside, { name: 'ends slowly', change: (put) => put('server/main.ts', 'stop: () => stopped ??= (async () => {', 'stop: () => stopped ??= (async () => { await new Promise((done) => setTimeout(done, 4000));') });
+    const it = await at.computer(undefined, { made: slow }), one = at.from(slow, it), base = (await one.shows(OPEN))[1]!;
+    one.type('q');
+    await one.shows('Email stops.');
+    const two = at.from(slow, it);
+    expect((await two.shows(OPEN))[1]).toBe(base);
+    expect(await one.ended).toBe(0);
+  }, 60_000);
+  test('a server that falls while a question stands does not wait for the answer', async () => {
+    const it = await at.computer('falls-at-a-question'), one = at.start(it), base = (await one.shows(OPEN))[1]!;
+    await one.talk([/^/, 's']);
+    await one.shows('Should Email start with your computer?');
+    process.kill(serverOf(it), 'SIGKILL');
+    await one.shows('Email stopped by itself. It is started again.');
+    await one.shows('Nothing was changed.');
+    await until(async () => (await fetch(base).catch(() => null))?.ok, 'it did not come back', 30_000);
+  }, 60_000);
   test('a server that ends by itself is started again', async () => {
     const it = await at.computer('ends-by-itself'), one = at.start(it), base = (await one.shows(OPEN))[1]!;
     const pid = serverOf(it);

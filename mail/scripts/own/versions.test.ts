@@ -1,7 +1,10 @@
+import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { until } from '../../test/help/server.ts';
 import { placesIn, type Places } from './places.ts';
 import { filesOf, isReady, isWhole, mend, onlyHashed, prepare, setReady, tidy, versionOf, type Version } from './versions.ts';
 
@@ -111,6 +114,17 @@ describe('putting it together', () => {
     expect(await mend(version, program, places, say, never, npm)).toBe(false);
     rmSync(version.folder, { recursive: true });
     expect(await mend(version, program, places, say, never, npm)).toBe(false);
+  });
+  test('a window that is killed takes its step along, and the next one waits until that is over', async () => {
+    const file = npm(), log = join(places.home, '..', 'did'), code = readFileSync(file, 'utf8');
+    writeFileSync(file, `const fs = require('node:fs'); fs.appendFileSync(${JSON.stringify(log)}, 'began\\n'); setTimeout(() => { fs.appendFileSync(${JSON.stringify(log)}, 'left behind\\n'); }, 2000);`);
+    const window = spawn(process.execPath, ['--input-type=module', '-e', `const { prepare } = await import(${JSON.stringify(pathToFileURL(join(import.meta.dirname, 'versions.ts')).href)}); await prepare(${JSON.stringify(version)}, ${JSON.stringify(program)}, ${JSON.stringify(places)}, () => {}, new AbortController().signal, () => ${JSON.stringify(file)});`], { stdio: 'inherit' });
+    await until(() => did().includes('began'));
+    window.kill('SIGKILL');
+    writeFileSync(file, code);
+    await prepare(version, program, places, say, never, npm);
+    await new Promise((done) => setTimeout(done, 2500));
+    expect([did(), isWhole(version, true)]).toEqual([['began', 'ci', 'build', 'prune'], true]);
   });
   test('it stops when Email ends', async () => {
     const end = new AbortController();

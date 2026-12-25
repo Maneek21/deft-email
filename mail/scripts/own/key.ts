@@ -4,14 +4,19 @@ import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, rm
 import { homedir, userInfo } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
+import { hasData } from './data.ts';
 import { move, patiently, remove, stampOf, Stop, write, type Places } from './places.ts';
 
 export const COPY = 'deft-email-key.txt';
-export const keyWords = (places: Places) => (existsSync(places.key)
-  ? `Your key lies here:\n  ${places.key}\nIt opens everything Email keeps on this computer, and every backup. Keep a copy of this file in another place, for example on a USB stick or in your password manager, and never beside the backup. Show it to nobody.`
-  : `There is no key yet. Email makes it when it is started for the first time, and puts it here:\n  ${places.key}`);
+export function keyWords(places: Places): string {
+  if (existsSync(places.key)) return `Your key lies here:\n  ${places.key}\nIt opens everything Email keeps on this computer, and every backup. Keep a copy of this file in another place, for example on a USB stick or in your password manager, and never beside the backup. Show it to nobody.`;
+  if (hasData(places)) return `Your key is missing. It should lie here:\n  ${places.key}\nStart Email, and pull your copy of it into its window. No other key opens your mail.`;
+  return `There is no key yet. Email makes it when it is started for the first time, and puts it here:\n  ${places.key}`;
+}
 
 const run = promisify(execFile);
+/** A tool of Windows by its whole path: another program may have brought one with the same name. */
+const tool = (...name: string[]) => join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', ...name);
 const isFolder = (path: string) => { try { return isAbsolute(path) && statSync(path).isDirectory(); } catch { return false; } };
 /** The folder for downloads as the system knows it: it may have another name, or lie on another disk. Then the desktop, then the folder of the person. */
 export async function foldersOf(user = homedir()): Promise<string[]> {
@@ -19,7 +24,7 @@ export async function foldersOf(user = homedir()): Promise<string[]> {
   if (process.platform === 'win32') {
     // The names of these two in the registry. What stands there may begin with %USERPROFILE%, and is given back whole.
     const ask = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; $all = Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders'; $all.'{374DE290-123F-4565-9164-39C4925E467B}'; $all.Desktop";
-    known = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ask], { timeout: 20_000, windowsHide: true, encoding: 'utf8' }).then(({ stdout }) => stdout.split(/\r?\n/).map((line) => line.trim()), () => []);
+    known = await run(tool('WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', ask], { timeout: 20_000, windowsHide: true, encoding: 'utf8' }).then(({ stdout }) => stdout.split(/\r?\n/).map((line) => line.trim()), () => []);
   } else if (process.platform === 'linux') {
     const config = process.env.XDG_CONFIG_HOME && isAbsolute(process.env.XDG_CONFIG_HOME) ? process.env.XDG_CONFIG_HOME : join(user, '.config');
     let text = '';
@@ -32,9 +37,9 @@ export async function foldersOf(user = homedir()): Promise<string[]> {
 /** A folder on another disk may be open to everybody on this computer. So the file is this person's alone before anything stands in it. */
 async function onlyMine(path: string): Promise<void> {
   if (process.platform !== 'win32') { if (statSync(path).mode & 0o077) throw new Error('this disk keeps no rights'); return; }
-  const { stdout } = await run('whoami.exe', ['/user', '/fo', 'csv', '/nh'], { windowsHide: true, encoding: 'utf8' }), who = /(S-1-[\d-]+)/.exec(stdout)?.[1];
+  const { stdout } = await run(tool('whoami.exe'), ['/user', '/fo', 'csv', '/nh'], { windowsHide: true, encoding: 'utf8' }), who = /(S-1-[\d-]+)/.exec(stdout)?.[1];
   if (!who) throw new Error(`nobody knows who ${userInfo().username} is`);
-  await run('icacls.exe', [path, '/inheritance:r', '/grant:r', `*${who}:F`], { windowsHide: true });
+  await run(tool('icacls.exe'), [path, '/inheritance:r', '/grant:r', `*${who}:F`], { windowsHide: true });
 }
 /** Puts a copy of the key where the person finds it, and says where. A file that is there already is never touched. */
 export async function copyKey(places: Pick<Places, 'key'>, folders?: string[]): Promise<string> {

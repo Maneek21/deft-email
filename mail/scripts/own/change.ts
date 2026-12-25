@@ -23,8 +23,8 @@ export type Change =
   | { is: 'version'; from: string; to: string; copy: string; back?: Swap }
   /** `then`: what is remembered when it is over. `at`: the moment the backup is of. */
   | { is: 'restore'; swap: Swap; then: Partial<Settings>; at: number }
-  /** The same Deft has another address. `aside`: where a folder goes that has its new name already. */
-  | { is: 'moved'; from: string; to: string; api: string | null; aside: string };
+  /** The same Deft has another address. `with`: the version that works on the data. `aside`: where a folder goes that has its new name already. */
+  | { is: 'moved'; from: string; to: string; api: string | null; with: string; aside: string };
 
 /** There was a change, and nobody can say which. */
 export class Unknown extends Stop {}

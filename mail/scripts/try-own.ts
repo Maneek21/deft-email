@@ -21,8 +21,6 @@ const mail = process.argv[2] ? resolve(process.argv[2]) : (() => { const to = jo
 const clone = join(mail, '..'), change = (file: string, from: string | RegExp, to: string) => { const path = join(mail, file), before = readFileSync(path, 'utf8'), after = before.replace(from, to); if (after === before) throw new Error(`nothing to change in ${file}`); writeFileSync(path, after); };
 const listen = (port: number, answer: Parameters<typeof createServer>[1] = (_, to) => to.end('another program')) => new Promise<Server>((done, fail) => { const one = createServer(answer).once('error', fail).listen(port, '127.0.0.1', () => done(one)); });
 const LONG = 8 * 60_000, OPEN = /Open Email here: (http:\/\/127\.0\.0\.1:\d+)/, open: Started[] = [];
-/** A window that has said something to read waits for a key on Windows. */
-const closes = (one: Started) => { one.process.stdin!.end('\n'); return one.ended; };
 const quit = async (one: Started) => { one.type('q'); must(await one.ended === 0, 'typing q ends it, and all is well'); };
 
 try {
@@ -61,7 +59,7 @@ try {
   must(copy.startsWith(downloads) && readFileSync(copy, 'utf8').trim() === key, 'and our own program puts a copy of it into her folder for downloads');
   must((await about.ask('go')).url === base && await about.ask('about').then(() => false, () => true), 'from there she goes to her mail, and the page is over');
   const asked = start('key');
-  must(await closes(asked) === 0 && asked.said().includes(maya.places.key) && !asked.said().includes(key), 'asked for the key, the window says where it lies and does not print it');
+  must(await asked.read() === 0 && asked.said().includes(maya.places.key) && !asked.said().includes(key), 'asked for the key, the window says where it lies and does not print it');
   if (!windows) must([maya.places.home, maya.places.key, copy].every((path) => (statSync(path).mode & 0o077) === 0), 'nobody else on this computer can read it');
   must(!maya.places.home.startsWith(clone), 'nothing of hers lies in the folder of the program');
   must(git(clone, 'status', '--porcelain').toString() === '', 'and that folder is as it was');
@@ -179,12 +177,12 @@ try {
   await less.shows('Type yes');
   less.type('yes');
   await less.shows('Done.', 60_000);
-  must(await closes(less) === 0 && !existsSync(maya.places.versions) && !existsSync(maya.places.cache) && existsSync(maya.places.key) && existsSync(maya.places.data), 'the program is taken away, and her data stays');
+  must(await less.read() === 0 && !existsSync(maya.places.versions) && !existsSync(maya.places.cache) && existsSync(maya.places.key) && existsSync(maya.places.data), 'the program is taken away, and her data stays');
   const no = start('remove');
   await no.shows('Type yes');
   no.type('');
   await no.shows('Nothing was removed.');
-  must(await closes(no) === 0 && existsSync(maya.places.data), 'nothing is removed without a yes');
+  must(await no.read() === 0 && existsSync(maya.places.data), 'nothing is removed without a yes');
   // The program is not here any more, so this start puts it together again and finds her data. Then it is all taken away from its window.
   const all = start();
   await all.shows(OPEN, LONG);
@@ -195,7 +193,7 @@ try {
   await all.shows('Type yes');
   all.type('yes');
   await all.shows(`Put it into the bin: ${mail}`.replace(/\s+/g, ' '));
-  must(await closes(all) === 0 && !existsSync(maya.places.home), 'everything is taken away');
+  must(await all.read() === 0 && !existsSync(maya.places.home), 'everything is taken away');
   must(readdirSync(lies).length > 0, 'the backup on the disk stays');
   github.close(); other?.close();
 } catch (error) {

@@ -39,6 +39,8 @@ export type Started = {
   said(): string; type(line: string): void; shows(words: string | RegExp, ms?: number): Promise<RegExpExecArray>; ended: Promise<number | null>; process: ChildProcess;
   /** Waits for each of these words after the ones before, and types the answer. */
   talk(...pairs: [string | RegExp, string][]): Promise<void>;
+  /** Its end, when it has said something to read: on Windows the window waits for a key then. */
+  read(): Promise<number | null>;
   /** Only what is said from now on counts for `shows`. */
   mark(): void;
 };
@@ -64,6 +66,7 @@ export class Computer {
       said: () => said.slice(from), ended, process: program, mark: () => { from = said.length; },
       async talk(...pairs) { for (const [words, answer] of pairs) { await it.shows(words, 40_000); it.mark(); it.type(answer); } },
       type: (line) => { program.stdin.write(`${line}\n`); },
+      read: () => { program.stdin.end('\n'); return ended; },
       // Lines are broken for people. Here they are read as they were meant.
       shows: (words, ms = 20_000) => until(() => {
         const plain = said.slice(from).replace(/\s+/g, ' '), found = typeof words === 'string' ? (plain.includes(words) ? /^/.exec('') : null) : words.exec(plain);

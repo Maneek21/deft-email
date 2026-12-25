@@ -80,8 +80,10 @@ export async function newest(desk: Desk): Promise<Version | null> {
 export async function update(desk: Desk): Promise<void> {
   const version = await newest(desk);
   if (!version) return;
-  if (desk.service.serving) await desk.service.up(version);
-  goOn(desk, false);
+  // Also when a change that was cut off cannot be settled: then the newest version is the way out.
+  if (!desk.memory.now.deft) return desk.start();
+  await desk.service.up(version);
+  desk.ready(false);
 }
 
 // ── Backup ──────────────────────────────────────────────────────
@@ -118,7 +120,7 @@ export async function deft(desk: Desk): Promise<void> {
   if (!moved && !await window.yes(`Go to ${found.deft}${there ? ', with what you had there before' : ' and begin anew there'}? What you have now is kept on this computer.`)) return window.say('Nothing was changed.');
   const api = found.api === found.deft ? null : found.api, version = moved ? await desk.version() : null;
   await service.alone(async () => {
-    if (version) await service.moved({ is: 'moved', from: old, to: found.deft, api, aside: `moved-${stampOf(Date.now())}` }, version);
+    if (version) await service.moved({ is: 'moved', from: old, to: found.deft, api, with: version.stamp, aside: `moved-${stampOf(Date.now())}` });
     else await memory.save({ deft: found.deft, api });
   });
   window.say(`Your Deft is ${found.deft} now.${service.url ? ` Open Email and sign in: ${service.url}` : ''}`);

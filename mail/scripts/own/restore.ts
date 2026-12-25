@@ -73,8 +73,8 @@ async function bring({ places, window, memory, service }: Desk, version: Version
   const name = nameOf(deft), live = dataOf(places, deft), { deft: old, api } = memory.now;
   const paths = words ? ['data', 'master.key', 'backups'] : [`data/${name}`];
   const parts = paths.map((path) => ({ path, had: existsSync(join(places.home, path)) })), swap: Swap = { aside: `restore-${stampOf(Date.now())}`, built: false, parts };
-  // Another key is as good as another installation: its backups get a folder of their own, and the old copy from before a version does not open any more.
-  const then = { deft, api: deft === old ? api : null, ...(words ? { id: newId(), before: null } : {}) };
+  // Another key is as good as another installation: its backups get a folder of their own, and the old copy from before a version does not open any more. Whoever brought it has a copy of it.
+  const then = { deft, api: deft === old ? api : null, ...(words ? { id: newId(), before: null, keyShown: true } : {}) };
   let missing = 0, done = false;
   try {
     await service.alone(async () => {

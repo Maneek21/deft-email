@@ -26,8 +26,8 @@ export const placesIn = (home: string) => ({
   before: join(home, 'before'),
   /** The change that is under way (change.ts), and what comes in with it, until it takes its place. */
   change: join(home, 'change.json'), next: join(home, 'next'),
-  /** `lock` is held by the window, `busy` by the one process of ours that works with the data: a server, or a short piece of work. */
-  log: join(home, 'log.txt'), running: join(home, 'running.json'), lock: join(home, '.lock'), busy: join(home, '.busy'), starter: join(home, 'start.mjs'),
+  /** `lock` is held by the window, `busy` by the one process of ours that works with the data (a server, or a short piece of work), `building` by the one that puts a version together. */
+  log: join(home, 'log.txt'), running: join(home, 'running.json'), lock: join(home, '.lock'), busy: join(home, '.busy'), building: join(home, '.building'), starter: join(home, 'start.mjs'),
   /** A new version while it is unpacked. */
   fresh: join(home, 'new'),
 });

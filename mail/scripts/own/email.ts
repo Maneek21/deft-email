@@ -15,10 +15,10 @@ import { isReady, isWhole, mend, prepare, versionOf, type Version } from './vers
 import { dayOf, QUIT, type Window } from './window.ts';
 
 export type How = { /** The computer starts it: no page opens. */ login?: boolean; /** What to do first. */ first?: string };
-type Told = { url?: string | null; wrong?: string | null; /** It was started with the computer and nobody can type there. */ windowless?: boolean };
-/** Asks the Email that runs already. Null: it does not answer. */
-export async function askRunning(places: Places, what: 'open' | 'stop'): Promise<Told | null> {
-  for (let round = 0; round < 25; round++) {
+type Told = { url?: string | null; wrong?: string | null; /** It was started with the computer and nobody can type there. */ windowless?: boolean; /** It finishes what is under way, and then it is gone. */ ending?: boolean };
+/** Asks the Email that runs already, until `enough`. Null: it does not answer. */
+export async function askRunning(places: Places, what: 'open' | 'stop', enough: () => boolean = () => false): Promise<Told | null> {
+  for (let round = 0; round < 25 && !enough(); round++) {
     try {
       const { port, control } = JSON.parse(readFileSync(places.running, 'utf8')) as { port: number; control: string };
       const answer = await fetch(`http://127.0.0.1:${port}/${control}/${what}`, { method: 'POST', signal: AbortSignal.timeout(5000) });
@@ -37,7 +37,7 @@ export class Email {
   readonly #stopping = new AbortController();
   /** What is asked for is done one after the other. */
   #work: Promise<unknown> = Promise.resolve(); #starting = false;
-  #doing = 'Email is being put together.'; #wrong: string | null = null; #locked = false;
+  #doing = 'Email is being put together.'; #wrong: string | null = null; #helps = ''; #locked = false;
   #target: Promise<Version> | null = null;
   /** Waits until a Deft is known. */
   #known: () => void = () => {}; #hasDeft: Promise<void> = Promise.resolve(); #taking: Promise<unknown> = Promise.resolve();
@@ -60,11 +60,14 @@ export class Email {
     makeHome(places, this.#root);
     for (const one of ['SIGINT', 'SIGTERM', 'SIGHUP', ...(process.platform === 'win32' ? ['SIGBREAK' as const] : [])] as const) process.on(one, () => void this.quit());
     this.#window.onLine = (line) => { if (QUIT.test(line)) void this.quit(); };
-    const free = takeLock(places.lock), told = free || first ? null : await askRunning(places, 'open');
-    if (!free && !first && !told?.windowless) return this.#second(told);
+    // Whoever has the lock and does not answer is only just starting, or it has just ended.
+    let free = takeLock(places.lock);
+    const told = free || first ? null : await askRunning(places, 'open', () => (free ??= takeLock(places.lock)) !== null || this.#ending);
+    if (this.#ending) { free?.(); return this.#end; }
+    if (!free && !first && !told?.windowless && !told?.ending) return this.#second(told);
     this.#say('\nEmail\n');
-    if (told) this.#say('Email was started with your computer, without a window. From now on it runs in this one. Closing this window stops Email until the next start of the computer.');
-    if (!free) await askRunning(places, 'stop');
+    if (told?.windowless) this.#say('Email was started with your computer, without a window. From now on it runs in this one. Closing this window stops Email until the next start of the computer.');
+    if (!free && !told?.ending) await askRunning(places, 'stop');
     try { this.#free = free ?? await waitForLock(places.lock, { signal, late: () => this.#say('Email still runs in another window and finishes what it does. This one goes on after that.') }); }
     catch (error) { if (error instanceof Ending) return this.#end; throw error; }
     // Where the one from before could be reached. Whoever answers there now is somebody else.
@@ -94,7 +97,8 @@ export class Email {
       if (first === 'restore') void this.#queue(() => this.#command(first)).then(() => { if (!this.#memory.now.deft) this.#askForDeft(); }, () => {});
       else if (!this.#memory.now.deft) this.#askForDeft();
       const [version] = await Promise.all([this.#version(), this.#hasDeft]);
-      await this.#queue(async () => { if (!await this.#askBack(true)) await this.#service.up(version); });
+      // Once more: a change can only be settled when the Deft is known.
+      await this.#queue(async () => { await this.#service.settle(); if (!await this.#askBack(true)) await this.#service.up(version); });
       this.#ready(!this.#how.login && !this.#pages!.seen('deft'));
       if (first && first !== 'restore') void this.#queue(() => this.#command(first)).catch(() => {});
     } catch (error) { await this.#failed(error); } finally { this.#starting = false; }
@@ -120,7 +124,7 @@ export class Email {
       state: () => ({ given: memory.now.deft !== null, doing: this.#doing, url: this.#service.url, wrong: this.#wrong }), deft: (address) => this.#take(address),
       key: { path: places.key, open: () => this.#keyOpen(), copy: async () => { const path = await copyKey(places); await this.#keyDone(); return path; }, done: () => void this.#keyDone() },
       again: (which) => this.#say(`The page about your ${which === 'key' ? 'key' : 'Deft'} was opened a second time with the same address, and that is refused. Type o to open it anew. If you did not open it twice, somebody else on this computer was faster.${which === 'deft' && memory.now.deft ? ` Your Deft is now ${memory.now.deft}. If that is not yours, type d before you sign in.` : ''}`),
-      open: () => ({ url: this.#service.url ?? (this.#wrong || memory.now.deft ? null : this.#pages!.link('deft')), wrong: this.#wrong, windowless: this.#windowless } satisfies Told),
+      open: () => ({ url: this.#service.url ?? (this.#wrong || memory.now.deft ? null : this.#pages!.link('deft')), wrong: this.#wrong, windowless: this.#windowless, ending: this.#ending } satisfies Told),
       stop: () => { this.#say('\nEmail goes on in another window. You can close this one.'); void this.quit(); },
     });
     await write(places.running, JSON.stringify({ port: this.#pages.port, control: this.#pages.control }));
@@ -160,9 +164,12 @@ export class Email {
     if (error instanceof Ending || this.#ending) return;
     if (!(error instanceof Stop)) this.#note(String((error as Error).stack ?? error));
     const text = error instanceof Stop ? error.message : inWords(error) ?? `Something went wrong, and it is not your fault. What happened is written here:\n  ${this.#places.log}`;
+    // It runs all the same: something beside it did not work, a setting on a full disk perhaps.
+    if (this.#service?.serving) { this.#say(`\n${text}`); return this.#ready(false); }
     this.#locked = error instanceof Locked;
     this.#wrong = text;
-    this.#say(`\n${text}\n${error instanceof Trouble ? error.helps : 'Type o to try again. Also u (get the new version) and r (bring a backup back) work now.'}\nType q to stop Email.`);
+    this.#helps = error instanceof Trouble ? error.helps : 'Type o to try again. Also u (get the new version) and r (bring a backup back) work now.';
+    this.#say(`\n${text}\n${this.#helps}\nType q to stop Email.`);
     if (!this.#window.over && !this.#windowless) return;
     // Nobody can type here. The page asks once a second, and should still hear why.
     if (this.#pages?.seen('deft')) await new Promise((done) => setTimeout(done, 1500));
@@ -191,6 +198,8 @@ export class Email {
   /** The server ended, and nobody asked for it. */
   #fell(version: Version, falls: number): void {
     const often = falls > 4;
+    // Nobody's mail waits for the answer to a question.
+    this.#window.drop();
     if (!often) this.#say('Email stopped by itself. It is started again.');
     this.#queue(async () => {
       if (often) { await this.#memory.save({ fell: version.stamp }); if (await this.#askBack()) this.#ready(false); return; }
@@ -215,6 +224,8 @@ export class Email {
       catch (error) { this.#note((error as Error).message); return `The address could not be kept. ${inWords(error) ?? 'Try again.'}`; }
       this.#say(`Your Deft is ${found.deft}. If that is not your Deft, type d and change it before you sign in.`);
       this.#known();
+      // Whoever gave it on the page does not go on with a question in the window.
+      this.#window.drop();
       return null;
     });
     this.#taking = one.catch(() => {});
@@ -258,6 +269,7 @@ export class Email {
     try {
       if (!this.#pages) { if (word === 'o') void this.#start(); else this.#say('First type o to try again.'); }
       else if (word === 'o') this.#openPage();
+      else if (this.#locked && LETTERS[word] === key) this.#say(`${this.#wrong}\n${this.#helps}`);
       else if (letter) await letter(this.#desk);
       else if (this.#locked) await giveKey(this.#desk, line);
       else if (!this.#memory.now.deft && line.length > 1) { const wrong = await this.#take(line); if (wrong) this.#say(wrong); }

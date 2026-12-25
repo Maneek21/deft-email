@@ -68,9 +68,9 @@ const without = (env: NodeJS.ProcessEnv) => Object.fromEntries(Object.entries(en
 /** Runs one step quietly. What it said goes to the log, and comes back when it failed. */
 function step(places: Places, folder: string, args: string[], signal: AbortSignal): Promise<{ ok: boolean; said: string }> {
   return new Promise((done, fail) => {
-    const work = spawn(process.execPath, ['--use-system-ca', ...args], { cwd: folder, env: without(process.env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, signal });
+    const work = spawn(process.execPath, ['--use-system-ca', '--disable-warning=ExperimentalWarning', join(import.meta.dirname, 'step.ts'), places.building, ...args], { cwd: folder, env: without(process.env), stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true, signal });
     let said = '';
-    for (const pipe of [work.stdout, work.stderr]) pipe.on('data', (text: Buffer) => { said += text; });
+    for (const pipe of [work.stdout!, work.stderr!]) pipe.on('data', (text: Buffer) => { said += text; });
     let wrong: unknown = null;
     // One that is stopped has to be over before anybody else touches the folder.
     work.once('error', (error) => { wrong = error; if (work.pid === undefined) fail(error); }).once('close', (code) => { if (wrong) return fail(wrong); appendFileSync(places.log, `${new Date().toISOString()} ${args.slice(0, 2).map((one) => basename(one)).join(' ')} ended with ${code}\n${code ? said : ''}`); done({ ok: code === 0, said }); });

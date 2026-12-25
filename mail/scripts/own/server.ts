@@ -57,10 +57,12 @@ function begin(places: Places, version: Version, script: string, args: string[],
   // What this computer trusts, Email trusts: the browser does the same. Many a virus scanner looks into the lines to mail servers.
   try { child = fork(join(version.folder, 'scripts', 'own', script), args, { cwd: version.folder, env: { ...process.env, ...env, ...(alone ? { DEFT_EMAIL_LOCK: places.busy } : {}) }, execArgv: ['--use-system-ca', '--disable-warning=ExperimentalWarning'], stdio: ['ignore', log, log, 'ipc'], detached: true }); }
   finally { closeSync(log); }
-  child.on('message', (said: Says) => { if (said.is === 'may-i') tell(child, 'go'); });
+  child.on('message', (said: Says) => { if (said.is === 'may-i') tell(child, stopped.has(child) ? 'stop' : 'go'); });
   return child;
 }
-const tell = (child: ChildProcess, what: Hears) => { if (child.connected) child.send(what, () => {}); };
+/** One that was told to stop before it could listen hears it again when it asks. */
+const stopped = new WeakSet<ChildProcess>();
+const tell = (child: ChildProcess, what: Hears) => { if (what === 'stop') stopped.add(child); if (child.connected) child.send(what, () => {}); };
 /** Comes when a process has ended and everything it said was heard. Its last words can come in after its end. */
 const overWith = (child: ChildProcess) => new Promise<number | null>((done) => { child.once('error', () => { if (child.pid === undefined) done(null); }).once('exit', (code) => { const heard = () => setImmediate(done, code); if (child.connected) child.once('disconnect', heard); else heard(); }); });
 

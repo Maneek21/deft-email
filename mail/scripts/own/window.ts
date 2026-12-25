@@ -50,7 +50,9 @@ export class Window {
   /** Null: neither a yes nor a no came. */
   async yes(text: string): Promise<boolean | null> { const answer = await this.ask(`${text} (yes or no)`) ?? ''; return /^y(es)?$/i.test(answer) ? true : /^no?$/i.test(answer) ? false : null; }
   /** From now on every question is answered with nothing, also the one that stands. */
-  end(): void { this.#ended = true; const one = this.#asked; this.#asked = null; one?.(null); }
+  end(): void { this.#ended = true; this.drop(); }
+  /** The question that stands is answered with nothing: something else cannot wait for the person. */
+  drop(): void { const one = this.#asked; this.#asked = null; one?.(null); }
   /** After the end there is one more thing to ask. */
   again(): void { this.#ended = false; }
   close(): void { this.#lines.close(); }
