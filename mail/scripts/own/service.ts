@@ -139,8 +139,7 @@ export class Service {
         this.#hears.note(`the new version did not start: ${error.message}`);
       }
     }
-    await this.goBack(change);
-    this.#hears.say(back);
+    await this.goBack(change, back);
   }
   /** The change is over. Whichever of the two is not in use is never started again by itself. */
   async #nowIs(version: string, other: string, more: Partial<Settings>): Promise<void> {
@@ -172,7 +171,7 @@ export class Service {
     return { is: 'version', from: before.version, to: before.for, copy: copy ?? '', back };
   }
   /** Mostly the data stays as it is. What is taken from the copy is put on hold there: what waited in it may have gone out since. */
-  async goBack(change: NewVersion): Promise<void> {
+  async goBack(change: NewVersion, words: string): Promise<void> {
     const old = this.version(change.from), { key, next, before } = this.#places;
     await this.halt();
     if (!isWhole(old)) await this.#mend(old);
@@ -188,7 +187,7 @@ export class Service {
     await bringIn(this.#places, back);
     await this.#run(old);
     await this.#nowIs(change.from, change.to, { before: null });
-    if (back.parts.length) this.#hears.say(`It could not read your data as the other version left it, so it goes on with the copy from before. Mail that waited to go out is on hold: look at it in Email. What was written since then is kept in this folder:\n  ${join(before, back.aside)}`);
+    this.#hears.say(back.parts.length ? `${words} It cannot read your data as the other one left it, so it goes on with the copy from before. Mail that waited to go out is on hold: look at it in Email. What was written since then is kept in this folder:\n  ${join(before, back.aside)}` : words);
   }
 
   // ── Other data ────────────────────────────────────────────────

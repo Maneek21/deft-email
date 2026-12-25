@@ -35,7 +35,7 @@ describe('a version that does not start', () => {
   }, 90_000);
   test('one that changed the form of the data and sent something: the copy comes back, and nobody knows what went, so nothing that waited goes by itself', async () => {
     const { it, page } = await at.inUse(), one = comes(it, made.brokenNewer);
-    await one.shows(/it goes on with the copy from before\. Mail that waited to go out is on hold: look at it in Email\. What was written since then is kept in this folder: .*not-used-/, 40_000);
+    await one.shows(/so Email went back to the one before\. It cannot read your data as the other one left it, so it goes on with the copy from before\. Mail that waited to go out is on hold: look at it in Email\. What was written since then is kept in this folder: .*not-used-/, 40_000);
     await one.shows(OPEN);
     expect([await at.waits(page), aside(it).length]).toEqual([[['on-hold', 'restored']], 1]);
   }, 90_000);

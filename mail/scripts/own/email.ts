@@ -182,7 +182,7 @@ export class Email {
     const answer = !way ? null : copied === null
       ? await window.yes(`${why} Go back to the one before? Everything you have stays as it is.`) && '2'
       : await window.ask(`${why} Best is a newer one. Type 1, and Email fetches the newest: everything you have stays as it is.\nType 2 to go back to the version before. That one cannot read your data as it is now, so it goes on with the copy of ${dayOf(copied)}. Mail that waited to go out is on hold then. What you wrote since that day is not in Email any more, and is kept aside in this folder:\n  ${join(this.#places.before, way.back!.aside)}\nPress Enter to do neither.`);
-    if (way && answer === '2') { await service.goBack(way); this.#say('Email went back to the version before.'); return true; }
+    if (way && answer === '2') { await service.goBack(way, 'Email went back to the version before.'); return true; }
     const newer = answer === '1' ? await newest(this.#desk) : null;
     if (newer) { await service.up(newer); return true; }
     if (anew) { await this.#memory.save({ fell: null }); return false; }
