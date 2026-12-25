@@ -262,6 +262,15 @@ describe('sending', () => {
     for (const email of ['boss@elsewhere.example', 'wait@studio.example']) expect(await send({ from: { name: '', email } })).toMatchObject({ is: 'nothing-went', code: 'not-ours', later: false, text: expect.stringContaining(email) });
     expect(one.google.heard.some((it) => it.path.includes('send') && !it.path.includes('sendAs'))).toBe(false);
   });
+  it('a mail that names somebody it is not meant for does not leave: Google would send it to them too', async () => {
+    const mail = frozen(one, [GOOD, 'ben@northwind.example', 'hidden@northwind.example']);
+    for (const to of [['hidden@northwind.example'], [GOOD], [GOOD, 'ben@northwind.example']]) expect(await one.provider.send({ ...mail, to }, never)).toMatchObject({ is: 'nothing-went', code: 'names-others', later: false });
+    expect(one.box.went).toEqual([]);
+    expect(one.google.heard.some((it) => it.path.endsWith('/send'))).toBe(false);
+    // The same people in capitals are the same people.
+    expect(await one.provider.send({ ...mail, to: mail.to.map((email) => email.toUpperCase()) }, never)).toMatchObject({ is: 'answered' });
+    expect(one.box.went).toHaveLength(1);
+  });
   it('a token that has run out is renewed first, and the mail goes once', async () => {
     await one.provider.check(never);
     one.google.old();

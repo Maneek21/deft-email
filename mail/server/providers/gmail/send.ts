@@ -2,6 +2,8 @@
  * Sending. One try, and an honest answer: a complete no means that nothing went, a missing answer after the mail began to leave means that nobody knows.
  * Google reads the people from the mail and answers once for all of them. An address where nobody lives comes back later as a mail, as in Gmail itself.
  */
+import { emailKey, readAddresses } from '../../content/addresses.ts';
+import { readHeaders } from '../../content/headers.ts';
 import { SignedOut, type FrozenMail, type SendResult } from '../provider.ts';
 import { Trouble } from '../imap/words.ts';
 import { LARGEST, type Api } from './api.ts';
@@ -23,8 +25,15 @@ function without(copy: Uint8Array, people: Set<string>): Uint8Array {
   return line === head ? copy : Buffer.concat([Buffer.from(line), text.subarray(end + 2)]);
 }
 
+/** Whether the mail names somebody it is not meant for: one that went to some people by another way in, and now goes once more to the others. Google would send it to all of them. */
+function namesOthers({ copy, to }: FrozenMail): boolean {
+  const { headers } = readHeaders(Buffer.from(copy.buffer, copy.byteOffset, copy.byteLength)), meant = new Set(to.map(emailKey));
+  return ['to', 'cc', 'bcc'].some((line) => headers.all(line).flatMap(readAddresses).some((one) => !meant.has(emailKey(one.email))));
+}
+
 export async function send(api: Api, sendAs: (signal: AbortSignal) => Promise<SendAs[]>, mail: FrozenMail, signal: AbortSignal): Promise<SendResult> {
   if (mail.copy.length > LARGEST) return tooBig();
+  if (namesOthers(mail)) return nothing('names-others', 'Not sent. This mail also names people who have it already, and Gmail would send it to them again.', 'It is a draft for the others now. Send it from there.');
   try {
     // Google would send it from the main address then, without a word.
     if (!(await sendAs(signal)).some((one) => same(one.email, mail.from.email))) return nothing('not-ours', `Gmail does not know ${mail.from.email} as an address of yours.`, 'Add it in Gmail under “Send mail as”, or choose another address.');
