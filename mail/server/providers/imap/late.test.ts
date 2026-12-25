@@ -1,5 +1,5 @@
 /** A mail server that goes on with a command of a line that is cut, long after the next line is in. On Dovecot: its process for the first line is stopped in the moment in which it gets the mark, and goes on when all is over. */
-import { readdirSync, readFileSync, readlinkSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { ImapFlow } from 'imapflow';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ImapProvider } from './provider.ts';
@@ -8,7 +8,7 @@ import { mailServers, realServers, sleep, until, wire, type Mail, type Wire } fr
 
 const never = new AbortController().signal;
 /** The processes of this Dovecot that talk with somebody who is signed in. */
-const talking = (mail: Mail) => readdirSync('/proc').filter((pid) => /^\d+$/.test(pid)).filter((pid) => { try { return readFileSync(`/proc/${pid}/comm`, 'utf8').trim() === 'imap' && readlinkSync(`/proc/${pid}/cwd`).startsWith(mail.dir); } catch { return false; } }).map(Number);
+const talking = (mail: Mail) => readdirSync('/proc').filter((pid) => /^\d+$/.test(pid)).filter((pid) => { try { const [, name, parent] = /\((.*)\) \S (\d+)/.exec(readFileSync(`/proc/${pid}/stat`, 'utf8'))!; return name === 'imap' && readFileSync(`/proc/${parent}/cmdline`, 'utf8').includes(mail.dir); } catch { return false; } }).map(Number);
 
 describe.skipIf(!realServers)('a mark that a cut line brings late', () => {
   let mail: Mail, cable: Wire, other: ImapFlow, provider: ImapProvider, mirror: Mirror;
