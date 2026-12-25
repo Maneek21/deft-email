@@ -618,7 +618,8 @@ describe('how things stand', () => {
     expect((await stream.next())!.event).toMatchObject({ is: 'link', link: { id: task.id, title: 'Ask the mill again', status: 'In progress', who: 'Jonas Weber', due: Date.UTC(2026, 11, 31, 12) } });
     await until(() => reads() === 2);
     one.deft.behaviour.slowMs = 0;
-    one.clock.ahead += 59_000;
+    // Less than a minute, with what this test has taken so far.
+    one.clock.ahead += 40_000;
     await it.links();
     await new Promise((done) => setTimeout(done, 400));
     expect(reads()).toBe(2);
