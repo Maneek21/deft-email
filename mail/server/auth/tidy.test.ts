@@ -77,20 +77,22 @@ test('what only the one who is gone could see goes too: their drives and project
     insert('link_state', { link: id, private: hidden, asked: '{}' });
   };
   link('l_seen', maya, 'made', 0); link('l_private', maya, 'made', 1); link('l_asked', maya, 'asked', 0); link('l_his', jonas, 'made', 1);
+  // Deft has shown her his.
+  insert('link_seen', { link: 'l_his', person: maya, may: 1, at: 1 });
   // A file in a draft, and the finished bytes of a mail that waits. One of a draft of his stays.
   await keepFile(one.deps, Buffer.from('plan'), (file) => insert('draft_files', { draft: 'd_maya', id: 'f_1', name: 'a.txt', type: 'text/plain', size: 4, file, mark: 'm', revision: 1 }));
   await keepFile(one.deps, Buffer.from('mail'), (file) => db.prepare("UPDATE outgoing SET mail = ? WHERE id = 'o_waits'").run(file));
   insert('drafts', { id: 'd_jonas', person: jonas, mailbox: theirs, key: 'k', body: '{}', revision: 1, saved_at: 1, started_at: 1 });
   const his = await keepFile(one.deps, Buffer.from('his'), (file) => { insert('draft_files', { draft: 'd_jonas', id: 'f_2', name: 'b.txt', type: 'text/plain', size: 3, file, mark: 'm', revision: 1 }); return file; });
   one.store.mail(theirs).refresh([thread]);
-  expect([one.store.mail(theirs).row(thread)!.links, readdirSync(folder).length]).toEqual([3, 3]);
+  expect([one.store.mail(theirs).row(thread)!.links, readdirSync(folder).length]).toEqual([{ [maya]: 3, [jonas]: 1 }, 3]);
   one.deft.remove('u_maya');
   expect(await send('u_maya')).toBe('refused');
   await after(31);
   await until(() => !mailboxes().includes(own), 'the mailbox is still there');
   expect(one.store.db.prepare('SELECT id FROM links ORDER BY id').pluck().all()).toEqual(['l_his', 'l_seen']);
   expect([count('deft_drives'), one.store.db.prepare('SELECT person FROM deft_projects').pluck().all()]).toEqual([0, [jonas]]);
-  expect(one.store.mail(theirs).row(thread)!.links).toBe(2);
+  expect(one.store.mail(theirs).row(thread)!.links).toEqual({ [maya]: 1, [jonas]: 1 });
   expect([readdirSync(folder), count('files')]).toEqual([[his], 1]);
 });
 

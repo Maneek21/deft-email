@@ -38,7 +38,7 @@ function throwAway(deps: Deps, person: string): void {
       UNION ALL SELECT thread FROM links WHERE ${UNSEEN}) WHERE thread IS NOT NULL`).pluck().all({ person }) as string[];
     db.prepare(`DELETE FROM outgoing WHERE person = ? AND state IN ${NEVER_WENT}`).run(person);
     db.prepare(`DELETE FROM links WHERE ${UNSEEN}`).run({ person });
-    for (const table of ['drafts', 'actions', 'agents', 'access', 'sessions', 'begun', 'events', 'deft_drives', 'deft_projects']) db.prepare(`DELETE FROM ${table} WHERE person = ?`).run(person);
+    for (const table of ['drafts', 'actions', 'agents', 'access', 'sessions', 'begun', 'events', 'deft_drives', 'deft_projects', 'link_seen']) db.prepare(`DELETE FROM ${table} WHERE person = ?`).run(person);
     // The row stays, because others may point at it, and so does the name as long as something of theirs is shown to them. Then the next tidy looks again.
     const shown = ['mailboxes', 'notes', 'links', 'outgoing'].some((table) => db.prepare(`SELECT 1 FROM ${table} WHERE person = ? LIMIT 1`).get(person));
     db.prepare(`UPDATE people SET email = '', picture = NULL, settings = '{}' ${shown ? '' : ", name = 'Somebody', refused_at = NULL"} WHERE id = ?`).run(person);
