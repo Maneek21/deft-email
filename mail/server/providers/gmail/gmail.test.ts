@@ -64,7 +64,8 @@ describe('places and labels', () => {
     one.google.behaviour.cut.push({ how: 'middle' });
     await expect(one.provider.apply(ids.slice(0, 2), { place: 'inbox' }, never)).rejects.toBeInstanceOf(SlowDown);
     one.google.behaviour.say.splice(0);
-    expect((await one.provider.apply(ids.slice(0, 2), { place: 'inbox' }, never)).every((answer) => answer.ok)).toBe(true);
+    // With a count of its own, as when the pause is over.
+    expect((await one.more().apply(ids.slice(0, 2), { place: 'inbox' }, never)).every((answer) => answer.ok)).toBe(true);
     expect(one.box.mails('inbox')).toHaveLength(2);
   });
   it('are made, renamed with those inside, and dropped without the mail', async () => {
@@ -80,6 +81,21 @@ describe('places and labels', () => {
     expect(await one.provider.dropLabel(made.ref, never)).toEqual({ ok: true });
     expect(await one.provider.dropLabel('INBOX', never)).toMatchObject({ ok: false, text: expect.stringMatching(/\w/) });
     expect((await one.provider.get([id], never))[0]).toMatchObject({ place: 'inbox', labels: [plans.ref] });
+  });
+  it('a new name that was only half done is carried on by the next try', async () => {
+    const work = await one.provider.makeLabel('Work', never), inside = await Promise.all(['Work/Plans', 'Work/Money', 'Work/Money/Old'].map((name) => one.provider.makeLabel(name, never))), names = () => one.box.labels.map((label) => label.name).sort();
+    let patched = 0;
+    one.google.behaviour.meanwhile = (name) => { if (name === 'labels.patch' && ++patched === 3) for (let i = 0; i < 4; i++) one.google.behaviour.say.push({ status: 503, on: /labels.patch/ }); };
+    await expect(one.provider.renameLabel(work.ref, 'Office', never)).rejects.toMatchObject({ code: 'google-away' });
+    one.google.behaviour.meanwhile = null;
+    expect(names()).not.toEqual(['Office', 'Office/Money', 'Office/Money/Old', 'Office/Plans']);
+    expect(await one.provider.renameLabel(work.ref, 'Office', never)).toEqual({ ref: work.ref, name: 'Office' });
+    expect(names()).toEqual(['Office', 'Office/Money', 'Office/Money/Old', 'Office/Plans']);
+    expect(inside).toHaveLength(3);
+    // A name that is taken by another label stops it before anything has changed, also the name of one inside.
+    one.box.makeLabel('Desk/Plans');
+    await expect(one.provider.renameLabel(work.ref, 'Desk', never)).rejects.toMatchObject({ code: 'taken', text: expect.stringContaining('Desk/Plans') });
+    expect(names()).toEqual(['Desk/Plans', 'Office', 'Office/Money', 'Office/Money/Old', 'Office/Plans']);
   });
   it('names only the addresses that are confirmed, the main one first', async () => {
     one.box.sendAs.unshift({ sendAsEmail: 'hello@studio.example', displayName: 'Studio', isDefault: true, verificationStatus: 'accepted' }, { sendAsEmail: 'wait@studio.example', displayName: '', verificationStatus: 'pending' });
@@ -241,6 +257,24 @@ describe('sending', () => {
     expect(one.google.heard.filter((it) => it.path.endsWith('/send'))).toHaveLength(went ? 1 : 1 - Number(_ === 'a cut line'));
     expect(one.box.went).toHaveLength(went);
     expect((await one.provider.findSent(mail, Date.now() - MINUTE, never)).is).toBe(went ? 'found' : 'absent');
+  });
+  it.each([['a yes without an id', 'no-id'], ['an answer that is too long', 'too-long'], ['a 408', 408]] as const)('%s after the mail left is no yes and no no: it is looked for in Sent', async (_, odd) => {
+    one.google.behaviour.oddSendAnswer = odd;
+    const mail = frozen(one, [GOOD]);
+    expect(await one.provider.send(mail, never)).toEqual({ is: 'answered', ref: null, people: [{ email: GOOD, is: 'unsure', text: null }] });
+    expect(one.box.went).toHaveLength(1);
+    expect((await one.provider.findSent(mail, Date.now() - MINUTE, never)).is).toBe('found');
+  });
+  it('a line that breaks while the sign-in is renewed means that nothing went', async () => {
+    await one.provider.check(never);
+    // It has run out right between the look at the addresses and the mail.
+    one.google.behaviour.meanwhile = (name) => { if (name === 'sendAs.list') one.google.old(); };
+    one.google.behaviour.renew.push('cut');
+    expect(await send()).toMatchObject({ is: 'nothing-went', later: true, code: 'line' });
+    expect(one.box.went).toEqual([]);
+    one.google.behaviour.meanwhile = null;
+    expect(await send()).toMatchObject({ is: 'answered', people: [{ is: 'accepted' }] });
+    expect(one.box.went).toHaveLength(1);
   });
   it('told to stop: before it left nothing went, after it nobody knows', async () => {
     await one.provider.check(never);

@@ -47,7 +47,7 @@ class No extends Error {
 const missing = () => new No(404, 'notFound', 'Requested entity was not found.');
 
 export class GoogleMailbox {
-  readonly email: string; readonly name: string;
+  readonly email: string; readonly name: string; /** Google's own number of the account. It stays when the address changes. */ sub = String(1000 + Math.floor(Math.random() * 1e12));
   readonly sendAs: SendAs[]; readonly labels: Label[] = [];
   /** Every mail that truly left, with the people it reached. */
   readonly went: { operation: string | null; draft: string | null; messageId: string | null; to: string[]; wire: Uint8Array }[] = [];
@@ -144,14 +144,22 @@ export async function startFakeGoogle(options: { now?: () => number; back?: stri
     turnsTokens: false,
     /** No refresh token comes with the sign-in. */
     noRefresh: false,
+    /** How long a renewal takes. */
+    slowRenewMs: 0,
     /** The mail goes out, the answer never comes. */
     loseSendAnswer: false,
+    /** The mail goes out, and what comes back is a yes without an id, an answer that never ends, or a 408. */
+    oddSendAnswer: null as 'no-id' | 'too-long' | 408 | null,
     /** Google writes a Message-ID of its own into what is sent. */
     ownMessageIds: false,
     /** The labels stand beside a message in the history, as they often do. */
     labelsInHistory: false,
     /** Mails whose text can not be given (`raw`), or of which only the labels can be said (`all`). */
-    sick: new Map<string, 'raw' | 'all'>(),
+    sick: new Map<string, 'raw' | 'all' | 'always'>(),
+    /** Every question about a mail gets a 5xx: `true` for as long as it stands here, or only what this says yes to. The history, the lists and the labels are answered as always. */
+    mailsAway: false as boolean | ((id: string) => boolean),
+    /** Runs before a call is answered: so somebody can change the mailbox between two pages of a list. */
+    meanwhile: null as ((name: string, query: URLSearchParams) => void) | null,
     /** Whether it counts what is used, and refuses more. */
     counts: true,
     /** So many requests of one person may run at once. */
@@ -185,7 +193,7 @@ export async function startFakeGoogle(options: { now?: () => number; back?: stri
       if (!code || code.until < now() || form.get('redirect_uri') !== back || createHash('sha256').update(form.get('code_verifier') ?? '').digest('base64url') !== code.challenge) throw no(400, 'invalid_grant');
       const known = grants.some((one) => one.box === code.box && !one.over), grant: Grant = { box: code.box, scopes: code.scopes, refresh: secret('1//0'), over: null };
       grants.push(grant);
-      const claims = { iss: 'https://accounts.google.com', aud: CLIENT.id, sub: '1000', ...(code.scopes.includes(EMAIL) ? { email: code.box.email, email_verified: true } : {}), exp: Math.floor(now() / 1000) + 3600 };
+      const claims = { iss: 'https://accounts.google.com', aud: CLIENT.id, sub: code.box.sub, ...(code.scopes.includes(EMAIL) ? { email: code.box.email, email_verified: true } : {}), exp: Math.floor(now() / 1000) + 3600 };
       return give(grant, { ...(code.offline && (code.asked || !known) && !behaviour.noRefresh ? { refresh_token: grant.refresh } : {}), id_token: `${Buffer.from('{"alg":"RS256"}').toString('base64url')}.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.${secret('sig')}` });
     }
     const said = behaviour.renew.shift();
@@ -203,8 +211,8 @@ export async function startFakeGoogle(options: { now?: () => number; back?: stri
   // ── The API ───────────────────────────────────────────────────
   const minimal = (one: Kept) => ({ id: one.id, threadId: one.threadId, labelIds: [...one.labels], snippet: '', historyId: String(one.history), internalDate: String(one.at), sizeEstimate: one.raw.length });
   const shown = (one: Kept, format: string, only: string[] = []) => {
-    const sick = behaviour.sick.get(one.id);
-    if ((sick && format !== 'minimal' && (sick === 'all' || format !== 'metadata'))) throw new No(500, 'backendError', 'Internal error encountered.');
+    const sick = behaviour.sick.get(one.id), away = typeof behaviour.mailsAway === 'function' ? behaviour.mailsAway(one.id) : behaviour.mailsAway;
+    if (away || sick === 'always' || (sick && format !== 'minimal' && (sick === 'all' || format !== 'metadata'))) throw new No(500, 'backendError', 'Internal error encountered.');
     if (format === 'minimal') return minimal(one);
     if (format === 'raw') return { ...minimal(one), raw: Buffer.from(one.raw).toString('base64url') };
     const headers = unfold(head(one.raw)).split(/\r?\n/).map((line) => { const at = line.indexOf(':'); return { name: line.slice(0, at), value: utf8(line.slice(at + 1).trim()) }; });
@@ -276,7 +284,7 @@ export async function startFakeGoogle(options: { now?: () => number; back?: stri
         for (const one of ids.flatMap((it) => box.find(it) ?? [])) modify(box, one, change);
         return null;
       } };
-      case 'POST messages/send': return { name: 'messages.send', run: () => { const { raw, message } = bytesIn(asked); if (!raw) throw new No(400, 'invalidArgument', "'raw' RFC822 payload message string or uploading message via /upload/* URL required"); const one = send(box, raw, message.threadId); if (behaviour.loseSendAnswer) throw 'cut'; return { id: one.id, threadId: one.threadId, labelIds: [...one.labels] }; } };
+      case 'POST messages/send': return { name: 'messages.send', run: () => { const { raw, message } = bytesIn(asked); if (!raw) throw new No(400, 'invalidArgument', "'raw' RFC822 payload message string or uploading message via /upload/* URL required"); const one = send(box, raw, message.threadId), odd = behaviour.oddSendAnswer; if (behaviour.loseSendAnswer) throw 'cut'; if (odd === 408) throw new No(408, 'timeout', 'Request Timeout'); if (odd) return odd === 'no-id' ? {} : { id: one.id, more: 'x'.repeat(5 * 1024 * 1024) }; return { id: one.id, threadId: one.threadId, labelIds: [...one.labels] }; } };
       case 'GET history': return { name: 'history.list', run: () => {
         const from = Number(query.get('startHistoryId')), types = query.getAll('historyTypes').map((one) => ({ messageAdded: 'messagesAdded', messageDeleted: 'messagesDeleted', labelAdded: 'labelsAdded', labelRemoved: 'labelsRemoved' })[one]);
         if (!from || from < box.oldest) throw missing();
@@ -301,7 +309,9 @@ export async function startFakeGoogle(options: { now?: () => number; back?: stri
   /** One call, alone or as a part of a batch. */
   const call = (asked: Asked): { status: number; body: object | null } | 'cut' => {
     try {
-      const { name, units = COST[name]!, run } = route(asked), at = now(), used = () => asked.box.calls.reduceRight((sum, one) => (one.at > at - MINUTE ? sum + one.units : sum), 0);
+      const { name, units = COST[name]!, run } = route(asked), at = now();
+      behaviour.meanwhile?.(name, asked.query);
+      const used = () => asked.box.calls.reduceRight((sum, one) => (one.at > at - MINUTE ? sum + one.units : sum), 0);
       const said = behaviour.say.findIndex((one) => !one.on || one.on.test(name));
       if (said >= 0) { const [one] = behaviour.say.splice(said, 1); throw Object.assign(new No(one!.status, one!.reason ?? 'backendError', one!.message ?? 'Internal error encountered.'), { headers: one!.headers }); }
       if (behaviour.companySaysNo) throw new No(403, 'domainPolicy', 'The domain administrators have disabled Gmail apps.');
@@ -341,6 +351,7 @@ export async function startFakeGoogle(options: { now?: () => number; back?: stri
       const form = new URLSearchParams(body.toString());
       heard.push({ method, path, form });
       if (path === '/revoke') { const grant = grants.find((one) => one.refresh === form.get('token') || one === access.get(form.get('token') ?? '')?.grant); if (!grant || grant.over) return json(400, { error: 'invalid_token' }); end(grant.box); return json(200, {}); }
+      if (behaviour.slowRenewMs && path === '/token' && form.get('grant_type') === 'refresh_token') await new Promise((done) => setTimeout(done, behaviour.slowRenewMs));
       try { return json(200, token(form)); }
       catch (error) { if (error === 'cut') { request.socket.destroy(); return; } if (!(error instanceof No)) throw error; return json(error.status, { error: error.reason, error_description: 'Bad Request', ...(error as { more?: object }).more }); }
     }

@@ -8,6 +8,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { serve } from '@hono/node-server';
 import pack from '../package.json' with { type: 'json' };
 import type { Folder } from '../shared/api.ts';
@@ -62,8 +63,9 @@ function openProviders(config: Config, store: Store, fakes: boolean): Providers 
       if (row.health.state === 'signed-out' && !again) throw new SignedOut(row.health.text, row.health.fix);
       const there = kept.get(mailbox);
       if (there) return there;
-      // One that was closed meanwhile, because a newer sign-in took its place, may not write its own over it.
-      const made: MailProvider = make(row.kind, row.email, store.signIn(mailbox), (signIn) => { if (kept.get(mailbox) === made) store.keepSignIn(mailbox, signIn); });
+      // When a newer sign-in took the place of the one it was opened with, it may not write its own over that. One that is being closed may: a last answer can still bring a new token.
+      let own = store.signIn(mailbox);
+      const made: MailProvider = make(row.kind, row.email, own, (signIn) => { if (store.mailbox(mailbox) && isDeepStrictEqual(store.signIn(mailbox), own)) store.keepSignIn(mailbox, own = signIn); });
       kept.set(mailbox, made);
       return made;
     },

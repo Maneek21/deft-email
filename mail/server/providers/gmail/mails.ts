@@ -52,10 +52,10 @@ export const getting = (id: string, format: 'raw' | 'metadata' | 'minimal', more
 /** It is this one mail that can not be given, and not Google or the line. */
 const isSick = (error: unknown) => error instanceof TooLong || (error instanceof No && error.status >= 400);
 /** Whole, or with its head, or at least with what its labels say. Null: it is gone, hidden, or Google can say nothing about it. A line that always breaks at one mail counts as that mail's fault, when the next question about it is answered. */
-async function one(api: Api, id: string, rank: Rank, most: number, heard: (bytes: number) => void, signal: AbortSignal): Promise<RemoteMessage | null> {
+async function one(api: Api, id: string, rank: Rank, most: number, signal: AbortSignal): Promise<RemoteMessage | null> {
   for (const format of most > 0 ? ['raw', 'metadata', 'minimal'] as const : ['metadata', 'minimal'] as const) {
     try {
-      const mail = await api.ask<Mail>(getting(id, format, format === 'raw' ? { most: inJson(most), heard } : { most: 2 * MB }), rank, signal);
+      const mail = await api.ask<Mail>(getting(id, format, format === 'raw' ? { most: inJson(most) } : { most: 2 * MB }), rank, signal);
       return isHidden(mail.labelIds ?? []) ? null : remote(mail);
     } catch (error) {
       if (isGone(error)) return null;
@@ -64,7 +64,7 @@ async function one(api: Api, id: string, rank: Rank, most: number, heard: (bytes
   }
   return null;
 }
-export async function whole(api: Api, id: string, rank: Rank, signal: AbortSignal): Promise<RemoteMessage | null> { return one(api, id, rank, LARGEST_ONE, () => {}, signal); }
+export async function whole(api: Api, id: string, rank: Rank, signal: AbortSignal): Promise<RemoteMessage | null> { return one(api, id, rank, LARGEST_ONE, signal); }
 
 /**
  * Several mails at the same time, in their order. `enough`: asked after each few of them whether to go on, with the bytes that are held; what is left out is not in `done`.
@@ -75,7 +75,7 @@ export async function several(api: Api, ids: string[], rank: Rank, signal: Abort
   let bytes = 0, done = 0;
   while (done < ids.length && !(enough && done > 0 && (bytes >= HELD || enough(done)))) {
     const some = ids.slice(done, done + AT_ONCE), stop = new AbortController(), both = AbortSignal.any([signal, stop.signal]);
-    try { for (const mail of await Promise.all(some.map((id) => one(api, id, rank, bytes >= 2 * HELD ? 0 : large, () => {}, both)))) if (mail) { messages.push(mail); bytes += mail.raw?.length ?? 0; } }
+    try { for (const mail of await Promise.all(some.map((id) => one(api, id, rank, bytes >= 2 * HELD ? 0 : large, both)))) if (mail) { messages.push(mail); bytes += mail.raw?.length ?? 0; } }
     // One that breaks stops the others: nobody waits for them any more.
     catch (error) { stop.abort(error); throw error; }
     done += some.length;

@@ -155,6 +155,20 @@ test('signed out at Google and in again: it says so, nothing is lost, and anothe
   expect(await rows()).toEqual(expect.arrayContaining(before));
 });
 
+test('a new refresh token that comes while the server stops is not lost', async () => {
+  const { id } = (await connect()).body.mailbox;
+  await until(() => one.store.mailbox(id)!.health.state === 'live', 'it did not fill');
+  google.behaviour.turnsTokens = true;
+  google.behaviour.slowRenewMs = 200;
+  google.old();
+  const before = google.heard.filter((it) => it.path === '/token').length;
+  await ask(maya, 'checkNow', { params: { id } });
+  await until(() => google.heard.filter((it) => it.path === '/token').length > before, 'it did not renew');
+  await one.restart();
+  expect(one.store.signIn(id)).toMatchObject({ refresh: google.grants[0]!.refresh });
+  await until(() => one.store.mailbox(id)!.health.state === 'live', 'the mailbox does not open any more');
+});
+
 test('removing a mailbox gives the permission back, once, and never waits for it', async () => {
   const { id } = (await connect()).body.mailbox;
   expect((await ask(maya, 'removeMailbox', { params: { id } })).body).toEqual({ ok: true });

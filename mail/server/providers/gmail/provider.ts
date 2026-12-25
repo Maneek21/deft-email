@@ -76,5 +76,5 @@ export class GmailProvider implements MailProvider {
   dropLabel(ref: string, signal: AbortSignal) { return drop(this.#api, ref, signal); }
   search(query: string, limit: number, signal: AbortSignal): Promise<Ref[]> { return search(this.#api, query, limit, signal); }
 
-  async close(): Promise<void> { this.#fill.drop(); this.#key.close(); this.#line.close(); }
+  async close(): Promise<void> { this.#fill.drop(); await this.#key.close(); this.#line.close(); }
 }

@@ -44,15 +44,19 @@ async function ask(line: Line, client: Client, form: Record<string, string>, now
   return { access: { token, until: now() + (Number(said.expires_in) || 3600) * 1000 }, refresh: text(said.refresh_token), said };
 }
 
+/** So long an answer that is on its way is waited for when the mailbox is closed. Tests make it shorter. */
+export const GRACE = { ms: 5000 };
+const closed = () => new Trouble('closed', 'This mailbox was closed.', 'Nothing to do.');
 /** The access token of one mailbox. It is only in memory. */
 export class Key {
   readonly #line: Line; readonly #client: Client; readonly #keep: (signIn: SignIn) => void; readonly #now: () => number; readonly #stop = new AbortController();
-  #refresh: string; #access: Access | null; #renewing: Promise<string> | null = null;
+  #refresh: string; #access: Access | null; #renewing: Promise<string> | null = null; #over = false;
   constructor(line: Line, client: Client, { refresh, access }: SignIn, keep: (signIn: SignIn) => void, now: () => number) { this.#line = line; this.#client = client; this.#refresh = refresh; this.#access = access ?? null; this.#keep = keep; this.#now = now; }
 
   /** One that is good for some minutes more. `not`: one that Google did not take. */
   async token(signal: AbortSignal, not?: string): Promise<string> {
     if (this.#access && this.#access.token !== not && this.#access.until - this.#now() > 2 * 60_000) return this.#access.token;
+    if (this.#over) throw closed();
     // One renewal for everybody who waits. It goes on when one of them gives up.
     const renewing = this.#renewing ??= this.#renew().finally(() => { this.#renewing = null; });
     renewing.catch(() => {});
@@ -70,7 +74,12 @@ export class Key {
     this.#access = access;
     return access.token;
   }
-  close(): void { this.#stop.abort(new Trouble('closed', 'This mailbox was closed.', 'Nothing to do.')); }
+  /** Nothing is renewed any more. An answer that is on its way is waited for: a new refresh token can come with it, and the old one may be worth nothing by then. */
+  async close(): Promise<void> {
+    this.#over = true;
+    if (this.#renewing) { let timer: NodeJS.Timeout | undefined; await Promise.race([this.#renewing.catch(() => {}), new Promise((done) => { timer = setTimeout(done, GRACE.ms); })]); clearTimeout(timer); }
+    this.#stop.abort(closed());
+  }
 }
 
 /** The address in the token that says who signed in. It came from Google itself over a safe line, so its signature says nothing more: https://developers.google.com/identity/openid-connect/openid-connect */
