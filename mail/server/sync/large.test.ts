@@ -1,5 +1,5 @@
 /**
- * What is large in one place: a thread of thousands of mails, how it comes in and how it is opened, and a word that stands in every mail. How long it takes, and the longest time nobody else had a turn.
+ * What is large in one place: a thread of thousands of mails, how it comes in, is opened and is archived, and a word that stands in every mail. How long it takes, and the longest time nobody else had a turn.
  * `MAILS=100000 npx vitest run --no-file-parallelism server/sync/large.test.ts` is the whole measurement, as the job `speed` prints it. Without it a smaller one watches that the time grows with what comes in, and not with what is there.
  */
 import { describe, expect, test } from 'vitest';
@@ -59,12 +59,19 @@ describe.each(['folders', 'labels'] as const)('one thread, with a provider that 
         const opened = await measure(async () => { read = await page.ask('thread', { params: { id: file().list({ list: 'all', limit: 1 })[0]!.id } }); });
         expect(read.body.messages.length).toBe(apart ? 1 : count);
         if (!apart) say(`${style}: that thread is opened`, opened);
-        return { ...both, opened };
+        return { ...both, opened, thread: () => file().list({ list: 'all', limit: 1 })[0]! };
       };
       const few = await comes(TALK), many = await comes(TALK * 4), apart = await comes(TALK, true);
+      const archived = [];
+      for (const { thread } of [few, many]) {
+        const { id, version, count } = thread(), it = await measure(async () => { expect((await page.ask('act', { in: { id: crypto.randomUUID(), threads: [{ id, seen: version }], do: 'move', to: 'archive' } })).status).toBe(200); });
+        say(`${style}: that thread of ${count} mails is archived`, it);
+        archived.push(it.took);
+      }
       // Four times as many take about four times as long. With the square of them it would be sixteen times.
       expect(many.took / few.took).toBeLessThan(9);
       expect(many.opened.took / few.opened.took).toBeLessThan(9);
+      expect(archived[1]! / archived[0]!).toBeLessThan(9);
       // What each mail costs is to read, pack and index it, and to write it to the disk. That it belongs to a long thread costs next to nothing.
       if (WHOLE) { expect(few.took / apart.took).toBeLessThan(2); expect(Math.max(few.worked, many.worked, few.opened.worked)).toBeLessThan(100); expect(few.opened.took).toBeLessThan(1000); }
     } finally { await one.stop(); }

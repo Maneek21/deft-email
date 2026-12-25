@@ -407,9 +407,10 @@ export class MailFile {
   /**
    * One step for both files. What goes into the workspace file (threads that are joined, pins) is one transaction there, inside the one of this file, so when something fails both stay as they were.
    * A stop between the two commits leaves the workspace file ahead. That heals when the same mail comes again, and it does: the sync writes down how far it is only after this.
+   * As a part of a larger step it opens nothing of its own: what fails here ends that whole step (`whole` in sync/file.ts), and in a step within a step SQLite goes through all it has noted there after each statement.
    */
   #write<T>(work: () => T): T {
-    try { return this.db.transaction(() => this.workspace.transaction(work)()).immediate(); }
+    try { return this.db.inTransaction && this.workspace.inTransaction ? work() : this.db.transaction(() => this.workspace.transaction(work)()).immediate(); }
     finally { this.#joined.clear(); this.#open.clear(); this.#called.clear(); }
   }
   #ownAddresses(): Set<string> {
