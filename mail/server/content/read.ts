@@ -4,7 +4,7 @@
  */
 import type { Address, Attachment, Message } from '../../shared/types.ts';
 import { readAddresses } from './addresses.ts';
-import { decodeBytes, wellFormed } from './charset.ts';
+import { decodeBytes, isUtf16, wellFormed } from './charset.ts';
 import { markSeen } from './css.ts';
 import { strip, TURNED } from './ends.ts';
 import { namesApart, SHOWN, safeName, typeOf } from './files.ts';
@@ -257,7 +257,10 @@ function words(part: Part, found: Found): string {
 /** One kind of line end, and no signs that are none or that turn the others around. */
 const tidy = (text: string): string => wellFormed(text.replace(/\r\n?/g, '\n').replace(TURNED, '').replace(/[\0-\x08\x0b\x0e-\x1f\x7f]/g, ''));
 /** HTML can name its own character set. It counts when the mail names none. Whoever could read this name in single bytes knows that UTF-16 is not true: browsers take UTF-8 then. */
-const charsetInside = (bytes: Buffer): string | null => /<meta[^>]{0,200}charset\s*=\s*["']?([\w-]{2,40})/i.exec(bytes.toString('latin1', 0, 2048))?.[1]?.replace(/^utf-?16.*$/i, 'utf-8') ?? null;
+function charsetInside(bytes: Buffer): string | null {
+  const name = /<meta[^>]{0,200}charset\s*=\s*["']?([\w-]{2,40})/i.exec(bytes.toString('latin1', 0, 2048))?.[1];
+  return name === undefined ? null : isUtf16(name) ? 'utf-8' : name;
+}
 
 /** Several forms of the same words. The last one is the best; the plain one is kept for when the best says nothing. */
 function alternative(part: Part, found: Found, related: boolean): void {

@@ -33,13 +33,17 @@ export class Threads {
   }
 
   private next(): void {
-    if (this.busy >= LIMITS.workers || !this.line.length) return;
-    this.busy++;
-    const known = this.idle.pop(), one = known ?? this.fresh();
-    one.now = this.line.shift()!;
-    // A thread with nothing to do does not keep the server from ending.
-    one.worker.ref();
-    if (known) this.begin(one);
+    while (this.busy < LIMITS.workers && this.line.length) {
+      const job = this.line.shift()!, known = this.idle.pop();
+      let one: Thread;
+      // The computer can refuse one more thread. Then this job has failed, and its place is free for the next.
+      try { one = known ?? this.fresh(); } catch { job.fail(new Error('stopped')); continue; }
+      this.busy++;
+      one.now = job;
+      // A thread with nothing to do does not keep the server from ending.
+      one.worker.ref();
+      if (known) this.begin(one);
+    }
   }
   private fresh(): Thread {
     const one: Thread = { worker: new Worker(this.file, { workerData: { job: this.job }, resourceLimits: { maxOldGenerationSizeMb: this.memory } }), now: null, timer: undefined };

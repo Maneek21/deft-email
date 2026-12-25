@@ -14,7 +14,7 @@ export type ReadInvite = Invite & {
   source: { event: Box; zones: string[] };
 };
 
-/** One calendar file. `mine` are the addresses of the mailbox: they say which answer is ours. `zone` is for times that name no place. */
+/** One calendar file. `mine` are the addresses of the mailbox: they say which answer is ours. `zone` is for times that name no place, in a file that names none either. Left out: the zone of this computer. */
 export function readInvite(ics: string, options: { mine?: string[]; method?: string | null; zone?: string } = {}): ReadInvite | null {
   if (ics.length > LIMITS.calendarBytes) return null;
   const calendar = readBoxes(ics);
@@ -27,7 +27,7 @@ export function readInvite(ics: string, options: { mine?: string[]; method?: str
   const zones = calendar.boxes.filter((box) => box.name === 'VTIMEZONE');
   // A time without any zone means the zone the file itself names: in a line of its own, or as its only one.
   const named = [value(calendar, 'X-WR-TIMEZONE').trim(), zones.length === 1 ? value(zones[0]!, 'TZID').trim() : ''];
-  const floating = named.find((one) => one && (zoneName(one) !== null || zones.some((box) => value(box, 'TZID').trim() === one))) ?? options.zone ?? 'UTC';
+  const floating = named.find((one) => one && (zoneName(one) !== null || zones.some((box) => value(box, 'TZID').trim() === one))) ?? options.zone ?? (named[0] || zones.length ? 'UTC' : Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
   const starts = line(event, 'DTSTART');
   const start = starts && readTime(starts, zones, floating);
   if (!start) return null;
@@ -48,7 +48,7 @@ export function readInvite(ics: string, options: { mine?: string[]; method?: str
     place: words(event, 'LOCATION', 1000), organiser: organiser ? mailbox(organiser) : { name: '', email: '' },
     method: cancelled ? 'cancel' : method === 'REPLY' ? 'reply' : method === 'PUBLISH' ? 'publish' : 'request',
     answer: said === 'ACCEPTED' ? 'yes' : said === 'TENTATIVE' ? 'maybe' : said === 'DECLINED' ? 'no' : null,
-    repeats: rule ? ruleInWords(rule, zones, floating) : line(event, 'RDATE') ? 'On several days' : null,
+    repeats: rule ? ruleInWords(rule, zones, named[0] || zones.length ? floating : 'UTC') : line(event, 'RDATE') ? 'On several days' : null,
     source: { event, zones: zones.flatMap((box) => box.raw) },
   };
 }

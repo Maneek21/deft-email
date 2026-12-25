@@ -4,7 +4,7 @@ import createPurify from 'dompurify';
 // @ts-expect-error jsdom brings no types, and the package file is not ours.
 import { JSDOM } from 'jsdom';
 import { describe, expect, test } from 'vitest';
-import { CLEAN_AGAIN, coloursOf, messagePage, ready } from '../../shared/message-page.ts';
+import { CLEAN_AGAIN, coloursOf, DATA_PICTURE, messagePage, ready } from '../../shared/message-page.ts';
 import { cleanLooks, cleanSheet, looksText } from './css.ts';
 import { Cleaner, elsewhere, linkAddress } from './html.ts';
 import { readMail } from './read.ts';
@@ -104,6 +104,10 @@ test('a sheet cannot ask how high its window is: the frame grows with its mail, 
 test('a picture in the text counts however its address is spelled', () => {
   expect(body('<img src="DATA:image/PNG;base64,iVBORw0KGgo=">')).toBe('<img src="data:image/png;base64,iVBORw0KGgo=" alt="">');
   expect(body('<img src="Data:image/svg+xml;base64,AA">')).toBe('<img alt="">');
+});
+
+test('the second cleaner lets the same kinds of pictures through as the first', () => {
+  for (const kind of ['png', 'jpeg', 'jpg', 'gif', 'webp', 'bmp', 'svg+xml', 'x']) expect([kind, CLEAN_AGAIN.ALLOWED_URI_REGEXP.test(`data:image/${kind};base64,AA`), DATA_PICTURE.test(`data:image/${kind};base64,AA`)]).toEqual([kind, ...body(`<img src="data:image/${kind};base64,AA">`).includes('src=') ? [true, true] : [false, false]]);
 });
 
 test('only markers in tags and styles wait for an address, words are left alone', () => {

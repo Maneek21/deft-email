@@ -52,6 +52,15 @@ test('many at once all come, each with its own answer', async () => {
   expect(all.map((one) => one.subject)).toEqual(Array.from({ length: 200 }, (_one, i) => String(i)));
 });
 
+test('when a thread can not be made the job fails, and its place is free again', async () => {
+  // An address that no thread can be made of, and later one that works.
+  const file = new URL('https://a.example/work.ts'), own = new Threads({ file }), raw = mailFile('head-plain');
+  const failed = await Promise.allSettled(Array.from({ length: LIMITS.workers * 3 }, () => own.do('read', [raw])));
+  expect(failed.map((one) => one.status)).toEqual(failed.map(() => 'rejected'));
+  file.href = new URL('./work.ts', import.meta.url).href;
+  expect((await Promise.all(Array.from({ length: LIMITS.workers * 2 }, () => own.do('read', [raw])))).map((one) => one.subject)).toEqual(Array(LIMITS.workers * 2).fill('Lunch on Friday'));
+});
+
 describe('a mail that never ends', () => {
   const was = threads.own;
   const raw = Buffer.from('From: Pat Doe <pat@a.example>\r\nTo: maya@studio.example\r\nMessage-ID: <never@a.example>\r\nSubject: Endless\r\n\r\nThis never ends\r\n');

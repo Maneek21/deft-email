@@ -1,9 +1,10 @@
 /** Tasks, pages, files and events out of mail, through the whole server and a made-up Deft that does what the true one does. */
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test } from 'vitest';
 import { backTo, markOf } from '../../shared/back.ts';
 import { rig, until, type Page, type Rig } from '../../test/help/server.ts';
 import type { FakeMail } from '../providers/fake/index.ts';
 import { DeftAway, DeftSaysNo } from '../auth/deft.ts';
+import { Threads, threads } from '../content/apart.ts';
 import { PATIENCE } from './make.ts';
 
 let one: Rig;
@@ -399,6 +400,19 @@ describe('a file', () => {
     await keep();
     expect(one.deft.documents.map((page) => page.title)).toEqual(['Files from mail']);
     expect((await keep(crypto.randomUUID(), it.threads[1]!)).status).toBe(404);
+  });
+
+  test('out of a mail that never ends is not saved, and the server answers meanwhile', async () => {
+    const mail = withFile(), it = await begin('u_maya', [{ raw: Buffer.from(Buffer.from(mail.raw!).toString('latin1').replace('Here it is.', 'This never ends'), 'latin1') }]), what = await fileIn(it), was = threads.own;
+    await one.signIn('u_maya', it.page, 'files');
+    onTestFinished(() => { threads.own = was; });
+    threads.own = new Threads({ file: new URL('../content/test/never.ts', import.meta.url), job: 'test', ms: 700 });
+    let open = true;
+    const asked = it.page.ask('keepFile', { params: { id: it.thread }, in: { key: crypto.randomUUID(), ...what } }).finally(() => { open = false; }), took: number[] = [];
+    while (open) { const from = performance.now(); await it.page.ask('me'); took.push(performance.now() - from); await new Promise((go) => { setTimeout(go, 10); }); }
+    expect(await asked).toMatchObject({ status: 409, body: { error: { code: 'cannot-read', text: 'This mail could not be read.' } } });
+    expect(Math.max(...took)).toBeLessThan(500);
+    expect([one.deft.files, (await it.page.ask('links', { params: { id: it.thread } })).body.links]).toEqual([[], []]);
   });
 
   test.each(['drive_upload_prepare', 'upload', 'drive_upload_finalize'])('one file, when the answer to %s was lost', async (step) => {

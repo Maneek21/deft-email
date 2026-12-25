@@ -25,7 +25,7 @@ export { checkFile, downloadHeaders, realType, safeName, SHOWN, typeOf, type Fil
 export { inviteAnswer, readInvite, type Answer, type ReadInvite } from './invite.ts';
 export { LIMITS } from './limits.ts';
 export { pressOut } from './outside.ts';
-export { DRAFT_HEADER, OPERATION_HEADER, readFile, type ReadMail, type ReadOptions } from './read.ts';
+export { DRAFT_HEADER, OPERATION_HEADER, type ReadMail, type ReadOptions } from './read.ts';
 export { FORM, type View } from './kept.ts';
 export { messageFor, NoText, rawOf, readOptionsFor, toAnswer, wholeMessage, whyMissing } from './serve.ts';
 export { bareSubject, subjectFor, tidySubject } from './subject.ts';

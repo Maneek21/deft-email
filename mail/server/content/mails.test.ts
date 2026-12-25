@@ -175,3 +175,10 @@ describe.each(all)('%s', (name) => {
     for (const file of mail.files) { const bytes = readFile(raw(name), file.id); expect([bytes?.name, bytes?.bytes.length]).toEqual([file.name, file.size]); }
   });
 });
+
+test('HTML that says it is UTF-16 in single bytes is UTF-8, whatever name it uses for it', () => {
+  const page = (name: string, more = '') => Buffer.from(`Content-Type: text/html${more}\r\n\r\n<html><head><meta charset="${name}"></head><body>Grüße, नमस्ते</body></html>`);
+  for (const name of ['unicode', 'ucs-2', 'csUnicode', 'iso-10646-ucs-2', 'unicodefeff', 'unicodefffe', 'utf-16', 'UTF-16LE', 'utf-16be', 'utf16', 'utf-8']) expect([name, readMail(page(name)).text]).toEqual([name, 'Grüße, नमस्ते']);
+  // Another name still counts.
+  expect(readMail(Buffer.from('Content-Type: text/html\r\n\r\n<meta charset="windows-1251"><p>\xcf\xf0\xe8\xe2\xe5\xf2</p>', 'latin1')).text).toBe('Привет');
+});
