@@ -23,6 +23,8 @@ const letter = (id: string, body: string, labels = ['\\Inbox'], at = new Date('2
 /** Another program deletes a folder and makes a new one with the same name and other mail in it. `validity`: the number of the new one. Many servers count it from the time, some give every folder the same. */
 const anew = (path: string, validity: number, ids: string[]) => { for (const one of [...server.folders.get(path)!.uids.values()]) takeAway(one); server.folders.set(path, { validity, next: 1, uids: new Map() }); for (const id of ids) letter(id, id, [path]); };
 const work = (refs: string[]) => provider.apply(refs, { addLabels: ['Work'] }, never);
+/** The words of the mail that this ref in Work leads to. */
+const at = (one: string | null) => server.folders.get('Work')!.uids.get(Number(one!.split(':')[1]))!.raw.toString().split('\r\n\r\n')[1]!.trim();
 
 describe('copies that go again', () => {
   it.each([['another number', 9000], ['the same number', null]] as const)('stay when the new place was made anew meanwhile, with %s: the numbers in it are other mail', async (_, number) => {
@@ -83,10 +85,36 @@ describe('a server without MOVE that says no to the copy', () => {
     const refs = [letter('same', 'one'), letter('same', 'two')].map((one) => ref('INBOX', one));
     let copies = 0;
     server.script = ({ name, tag, say, cut }) => { if (name !== 'UID COPY') return false; copies++; if (copies === 1) { say(`${tag} NO [CANNOT] no`); return true; } if (copies === 3) { cut(); return true; } return false; };
-    expect((await work(refs)).map((one) => one.ok)).toEqual([true, true]);
+    const answers = await work(refs);
+    expect(answers.map((one) => [one.ok, at(one.newRef)])).toEqual([[true, 'one'], [true, 'two']]);
     const { state } = await provider.changes(null, never);
     await provider.changes(state, never);
     expect([words('INBOX'), words('Work')]).toEqual([[], ['one', 'two']]);
+  });
+  it('and names no numbers: when the second of two mails that are alike must stay, its own copy goes again, whichever the server made first', async () => {
+    await plain(['MOVE', 'UIDPLUS']);
+    const [a, b] = [letter('same', 'one'), letter('same', 'two')], refs = [a, b].map((one) => ref('INBOX', one));
+    let open = '';
+    server.script = ({ name, line, words: said, tag, say }) => {
+      if (/^(SELECT|EXAMINE)$/.test(name)) open = line;
+      if (name === 'UID COPY') { for (const [uid, one] of [['2', b], ['1', a]] as const) if (String(said[0]).includes(uid)) copyTo('Work', one); say(`${tag} OK done`); return true; }
+      if (name !== 'UID STORE' || !open.includes('INBOX') || !/2/.test(String(said[0]))) return false;
+      say(`${tag} NO [NOPERM] Permission denied`);
+      return true;
+    };
+    expect((await work(refs)).map((one) => one.ok)).toEqual([true, false]);
+    expect([words('INBOX'), words('Work')]).toEqual([['two'], ['one']]);
+  });
+  it('and names no numbers: two mails that are alike are there once each, also when the words of one could not be read for a while', async () => {
+    await plain(['MOVE', 'UIDPLUS']);
+    const [a, b] = [letter('same', 'one'), letter('same', 'two')], refs = [a, b].map((one) => ref('INBOX', one));
+    let once = true;
+    server.script = ({ name, cut }) => { if (name !== 'UID STORE' || !once) return false; once = false; server.sick = (one, what) => (one === b && /BODY\.PEEK\[\]/.test(what) ? 'no' : null); cut(); return true; };
+    expect((await work(refs)).map((one) => one.ok)).toEqual([true, true]);
+    server.sick = null;
+    const { state } = await provider.changes(null, never);
+    await provider.changes(state, never);
+    expect([once, words('INBOX'), words('Work')]).toEqual([false, [], ['one', 'two']]);
   });
   it.each([['another number', 9000], ['the same number', null]] as const)('because the folder was made anew right then, with %s: nothing is taken out of the new one', async (_, number) => {
     await plain(['MOVE']);
@@ -133,6 +161,33 @@ describe.each([['UID MOVE', []], ['UID COPY', ['MOVE']]] as const)('a line that 
     const { state } = await provider.changes(null, never);
     await provider.changes(state, never);
     expect([words('INBOX'), words('Work')]).toEqual([['two'], ['one']]);
+  });
+  it('keeps the second one also when half an hour lies between the first one and the no to the second', async () => {
+    const { a, refs } = await twins();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    let told = 0;
+    server.script = ({ name, tag, say, cut }) => {
+      if (name !== command) return false;
+      told++;
+      // All of it is refused, then the first one is taken and the line breaks, and the second one is refused for good.
+      if (told === 2) { copyTo('Work', a); if (command === 'UID MOVE') takeAway(a); server.login = 'NO [LIMIT] Too many sign-ins, try again later'; cut(); } else say(`${tag} NO [CANNOT] no`);
+      return true;
+    };
+    await expect(work(refs)).rejects.toBeInstanceOf(SlowDown);
+    vi.setSystemTime(Date.now() + 31 * MINUTE);
+    server.login = null;
+    expect((await work(refs)).map((one) => one.ok)).toEqual([true, false]);
+    expect([words('INBOX'), words('Work')]).toEqual([['two'], ['one']]);
+  });
+  it('never takes the new folder for the old one, also when both have the same number and the old one was made anew', async () => {
+    await plain([...less]);
+    for (const path of ['Work', 'Archive']) server.folders.set(path, { validity: 77, next: 1, uids: new Map() });
+    const a = letter('a', 'a', ['Work']), old = ref('Work', a);
+    cutOnce(() => { copyTo('Archive', a); anew('Work', 9000, []); });
+    await provider.apply([old], { place: 'archive', removeLabels: ['Work'] }, never);
+    const { state } = await provider.changes(null, never);
+    await provider.changes(state, never);
+    expect([words('Work'), words('Archive')]).toEqual([[], ['a']]);
   });
   it('knows its move again after the longest pause a server can ask for', async () => {
     await plain([...less]);
