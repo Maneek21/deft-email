@@ -66,7 +66,8 @@ describe.each(['folders', 'labels'] as const)('one thread, with a provider that 
       };
       const few = await comes(TALK, 0), many = await comes(TALK * 4, 0);
       // Four times as many take about four times as long. With the square of them it would be sixteen times, in every round. A machine with much else to do is slow now and then: so both are measured by turns until the best of each say it, five times at the most.
-      const steps = ['in', 'opened', 'archived'] as const, time = (one_: typeof few) => ({ in: one_.took, opened: one_.opened.took, archived: one_.archived.took }), [small, large] = [time(few), time(many)], times = (step: (typeof steps)[number]) => large[step] / small[step];
+      // Archiving is one piece of work, so how long the disk takes at its end says nothing about it.
+      const steps = ['in', 'opened', 'archived'] as const, time = (one_: typeof few) => ({ in: one_.took, opened: one_.opened.took, archived: one_.archived.worked }), [small, large] = [time(few), time(many)], times = (step: (typeof steps)[number]) => large[step] / small[step];
       for (let round = 1; round < 5 && steps.some((step) => times(step) >= 9); round++) for (const [best, count] of [[small, TALK], [large, TALK * 4]] as const) { const again = time(await comes(count, round)); for (const step of steps) best[step] = Math.min(best[step], again[step]); }
       for (const step of steps) expect(times(step), step).toBeLessThan(9);
       const apart = await comes(TALK, 0, true);
