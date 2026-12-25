@@ -74,7 +74,7 @@ class Builder {
       this.place(marks).append(img);
       return;
     }
-    if (!/^data:image\/(png|jpe?g|gif|webp);base64,/i.test(src)) { if (!(width <= 2 || high <= 2)) this.lost++; return; }
+    if (!/^data:image\/(png|jpe?g|gif|webp);base64,[\w+/]+=*$/i.test(src)) { if (!(width <= 2 || high <= 2)) this.lost++; return; }
     const img = make('img');
     img.setAttribute('src', src); img.setAttribute('alt', el.getAttribute('alt') ?? '');
     if (width > 2) img.setAttribute('width', String(width));

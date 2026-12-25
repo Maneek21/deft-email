@@ -125,8 +125,8 @@ export class RealSite {
   }
 
   // ── What a test asks for ────────────────────────────────────────
-  /** Signed in already, as the stand-in is. */
-  async open(): Promise<void> {
+  /** Signed in already, as the stand-in is, or not. */
+  async open(signedIn = true): Promise<void> {
     const { page } = this, session = { session: this.person.session, until: this.rig.now() + 90 * 86_400_000, who: null, name: '' };
     if (this.begun) { await page.goto(this.rig.config.url); return; }
     this.begun = true;
@@ -145,7 +145,7 @@ export class RealSite {
       await route.fetch(); this.lostNow++;
       return route.abort('connectionreset');
     });
-    await page.addInitScript((one) => { if (window !== top || sessionStorage.getItem('begun')) return; sessionStorage.setItem('begun', 'yes'); localStorage.setItem('deft-email:session', JSON.stringify(one)); }, session);
+    if (signedIn) await page.addInitScript((one) => { if (window !== top || sessionStorage.getItem('begun')) return; sessionStorage.setItem('begun', 'yes'); localStorage.setItem('deft-email:session', JSON.stringify(one)); }, session);
     await page.goto(this.rig.config.url);
   }
   async tab(shown: boolean): Promise<Page> { const two = await this.page.context().newPage(); if (!shown) return two; await two.goto(this.rig.config.url); await two.locator('.row[data-row]').first().waitFor(); await two.waitForFunction(() => document.querySelector('link[href*="/search-"]')); await two.waitForTimeout(200); return two; }

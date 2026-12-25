@@ -32,10 +32,11 @@ function People({ out }: { out: Outgoing }) {
  */
 export function Sending({ out }: { out: Outgoing }) {
   // One press at a time: until there is an answer the buttons show that they were pressed. It ends with what the press has changed, or when nothing came of it.
-  const [held, setPressed] = useState<string | null>(null), here = useRef(true), waits = useMail((m) => m.waiting.some(({ what }) => what.is === 'ask' && what.ask.name === 'settle' && what.ask.at.id === out.id)), pressed = held ?? (waits ? '' : null);
+  const [held, setPressed] = useState<string | null>(null), here = useRef(true), busy = useRef<object | null>(null), waits = useMail((m) => m.waiting.some(({ what }) => what.is === 'ask' && what.ask.name === 'settle' && what.ask.at.id === out.id)), pressed = held ?? (waits ? '' : null);
   useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
-  useEffect(() => setPressed(null), [out.id, out.state]);
-  const press = (name: string, run: () => Promise<unknown>) => () => { if (pressed !== null) return; setPressed(name); void run().finally(() => { if (here.current) setPressed(null); }); };
+  useEffect(() => { busy.current = null; setPressed(null); }, [out.id, out.state]);
+  // Two presses can come before the buttons are drawn anew.
+  const press = (name: string, run: () => Promise<unknown>) => () => { if (pressed !== null || busy.current) return; const mine = busy.current = {}; setPressed(name); void run().finally(() => { if (busy.current !== mine) return; busy.current = null; if (here.current) setPressed(null); }); };
   const later = useRef<HTMLButtonElement>(null), mine = out.kind === 'mail', missed = out.people.filter((one) => one.is === 'refused').length;
   // The person has said the last word on it. Who did not get it can still be seen, and nothing is asked.
   if (out.closed) return out.state === 'partly' && missed > 0 ? <p className="delivery"><AlertCircle size={13} aria-hidden="true" />{many(missed, 'person', 'people')} did not get it: {out.people.filter((one) => one.is === 'refused').map((one) => one.email).join(', ')}.</p> : null;
