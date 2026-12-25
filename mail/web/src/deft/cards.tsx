@@ -25,7 +25,7 @@ function NoDeft() {
   return <div className="notice" data-tone="review" role="alert"><p>{!up ? 'You are offline, and what Deft offers is not known here yet.' : away ? 'Deft can not be reached right now.' : 'Deft shows no project, and a task needs one.'}</p><button type="button" className="btn secondary small" onClick={() => void askPlaces()}>Ask again</button></div>;
 }
 /** Gives it to Deft and says what became of it. The card opens again with all that was typed when nothing was saved. */
-const give = (ask: Making, id: string, title: string, done: string, open: string, again: Overlay) => { close(); void became(mail.make(ask, id), title, done, open, () => set({ overlay: again })); };
+const give = (ask: Making, id: string, title: string, done: string, open: string, again: Overlay) => { close(); void became(mail.make(ask, id), id, title, done, open, () => set({ overlay: again })); };
 
 /** Deft lists a hundred projects at once. The others are found by typing. */
 function useProjects(kept: Project[]) {
@@ -144,7 +144,7 @@ export function useKeepFile(thread: string, message: string, file: { id: string;
   const keep = () => {
     if (asks) { setTold(undefined); setAsking(true); return; }
     const before = mail.unsureFor(thread).find((one) => one.n === open);
-    void became(before ? mail.tryAgainFor(before) : mail.make({ name: 'keepFile', at: { id: thread }, in: { key: uuid(), message, file: file.id } }, thread), file.name, `${file.name} is in your drive.`, 'Open');
+    void became(before ? mail.tryAgainFor(before) : mail.make({ name: 'keepFile', at: { id: thread }, in: { key: uuid(), message, file: file.id } }, thread), thread, file.name, `${file.name} is in your drive.`, 'Open');
   };
   return {
     keep, waits, kept, words: kept ? 'In Drive' : waits ? 'Saving' : open !== undefined ? 'Save it once more' : 'Save to Drive',

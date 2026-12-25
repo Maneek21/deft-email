@@ -218,7 +218,8 @@ test('what is marked in a mail is what goes to Knowledge', async ({ page }) => {
   await openRow(page, 'proof');
   await page.locator('.mail-frame').last().contentFrame().getByText('Morning both').dblclick({ position: { x: 12, y: 10 } });
   await page.keyboard.press('Shift+S');
-  await expect(page.getByLabel('What to keep')).toHaveValue('Morning');
+  // Who wrote it and when stands before it.
+  await expect(page.getByLabel('What to keep')).toHaveValue(/^Marcus Hale wrote on December \d+, 2026.*:\n\nMorning$/);
 });
 
 test('pictures from outside load only when asked, the mail\'s own are kept here', async ({ page }) => {

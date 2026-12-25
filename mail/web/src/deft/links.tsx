@@ -56,18 +56,19 @@ const AGAIN = { makeTask: 'Try again', makePage: 'Try again', keepFile: 'Save it
 /** Deft's answer was lost. The person looks there, or wants the same again: the server looks for it before it asks Deft. */
 export function Unsure({ id, one }: { id: string; one: Waiting }) {
   const ask = makes(one)!, title = titleOf(mail, id, ask), there = new URL(THERE[ask.name], mail.me?.workspace.url ?? location.origin).href;
-  return <div className="notice unsure" data-tone="review" role="group" aria-label={`Not known: ${title}`}><CircleHelp size={16} strokeWidth={1.5} aria-hidden="true" /><p><strong>Nobody knows whether “{title}” was saved in Deft.</strong> {ask.name === 'keepFile' ? 'Look in your drive. If it is missing, save it once more.' : 'Look there, or try the same again. What is there already is not made twice.'}</p>
-    <span className="unsure-do"><button type="button" className="btn ghost small" onClick={() => mail.settled(one)}>Leave it</button><button type="button" className="btn ghost small" onClick={() => openInDeft(there)}>Look in Deft</button><button type="button" className="btn secondary small" onClick={() => void became(mail.tryAgainFor(one), title, 'Saved in Deft.', 'Open')}>{AGAIN[ask.name]}</button></span></div>;
+  return <div className="notice unsure" data-tone="review" role="alert"><CircleHelp size={16} strokeWidth={1.5} aria-hidden="true" /><p><strong>Nobody knows whether “{title}” was saved in Deft.</strong> {ask.name === 'keepFile' ? 'Look in your drive. If it is missing, save it once more.' : 'Look there, or try the same again. What is there already is not made twice.'}</p>
+    <span className="unsure-do"><button type="button" className="btn ghost small" onClick={() => mail.settled(one)}>Leave it</button><button type="button" className="btn ghost small" onClick={() => openInDeft(there)}>Look in Deft</button><button type="button" className="btn secondary small" onClick={() => void became(mail.tryAgainFor(one), id, title, 'Saved in Deft.', 'Open')}>{AGAIN[ask.name]}</button></span></div>;
 }
 
 /** Says what became of something for Deft. `again` opens the card with everything that was typed, when it is certain that nothing was saved. */
-export async function became(work: Promise<Became>, title: string, done: string, open: string, again?: () => void): Promise<Became> {
+export async function became(work: Promise<Became>, thread: string, title: string, done: string, open: string, again?: () => void): Promise<Became> {
   if (!mail.line.up) toast('You are offline. This goes to Deft when you are back.');
   const it = await work;
   if (mail.phase !== 'in') return it;
   if (it.is === 'made') toast(it.link.earlier ? `“${it.link.title}” was saved already, as you first wanted it.` : done, { ...(it.link.earlier ? { fix: `Who sees it: ${it.link.seenBy}.` } : {}), action: { label: open, run: () => openInDeft(it.link.url) } });
   // Why not was said already.
   if (it.is === 'not' && again) toast('It was not saved in Deft.', { action: { label: 'Open it again', run: again } });
-  if (it.is === 'open') toast(`Nobody knows whether “${title}” was saved in Deft.`, { fix: 'It stands above the mail, with what you can do.' });
+  // Beside the mail it is said already.
+  if (it.is === 'open' && mail.current !== thread) toast(`Nobody knows whether “${title}” was saved in Deft.`, { fix: 'It stands above the mail, with what you can do.' });
   return it;
 }

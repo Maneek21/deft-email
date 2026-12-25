@@ -39,6 +39,8 @@ export class StandIn {
   refuseNext: { text: string; fix: string | null } | null = null;
   /** The answer of the next thing for Deft is lost: it was made, or it was not. */
   loseDeft: 'made' | 'not made' | null = null;
+  /** More projects than Deft lists at once: one of them is found only by its name. */
+  moreProjects = false;
   /** Every file is refused with these words. */
   refuseFile: { text: string; fix: string | null } | null = null;
   /** What is wrong with the backup. */
@@ -600,9 +602,9 @@ export class StandIn {
       return this.goOut('invite-answer', null, held.mailbox, [message.invite.organiser], message.invite.title);
     }),
 
-    places: (_, { person: name }) => (this.away(), {
-      projects: [['studio', 'Studio'], ['brightwell', 'Brightwell Dental'], ['kestrel', 'Kestrel Housing']].map(([id, name]) => ({ id: id!, name: name!, seenBy: 'Everyone in Saltmarsh Studio, and guests of the project' })), people: TEAM.filter((one) => !name || one.name.toLowerCase().includes(name.toLowerCase())).map((one) => ({ id: one.id, name: one.name, email: one.email, picture: faces[`./faces/${one.id}.webp`] ?? null })),
-      pages: [{ audience: 'me', seenBy: 'Only you' }, { audience: 'team', seenBy: 'Everyone in Saltmarsh Studio, but no guests' }], canAskDefty: this.options.canAskDefty ?? false, filesAsk: this.asks('files'), eventsAsk: this.asks('events'), away: false, moreProjects: false, firstFile: !this.links.some((one) => one.kind === 'file'),
+    places: (_, { person: name, project }) => (this.away(), {
+      projects: [['studio', 'Studio'], ['brightwell', 'Brightwell Dental'], ['kestrel', 'Kestrel Housing'], ...(this.moreProjects && project ? [['harbour', 'Harbour office']] : [])].filter((one) => !project || one[1]!.toLowerCase().includes(project.toLowerCase())).map(([id, name]) => ({ id: id!, name: name!, seenBy: 'Everyone in Saltmarsh Studio, and guests of the project' })), people: TEAM.filter((one) => !name || one.name.toLowerCase().includes(name.toLowerCase())).map((one) => ({ id: one.id, name: one.name, email: one.email, picture: faces[`./faces/${one.id}.webp`] ?? null })),
+      pages: [{ audience: 'me', seenBy: 'Only you' }, { audience: 'team', seenBy: 'Everyone in Saltmarsh Studio, but no guests' }], canAskDefty: this.options.canAskDefty ?? false, filesAsk: this.asks('files'), eventsAsk: this.asks('events'), away: false, moreProjects: this.moreProjects, firstFile: !this.links.some((one) => one.kind === 'file'),
     }),
     makeTask: ({ id }, { key, title, who, due }) => this.inDeft(`task ${key}`, () => this.link('task', id!, key, title, `Everyone in Saltmarsh Studio, ${who ? `guests of the project, and ${person(who).name}` : 'and guests of the project'}`, who && person(who).name, due && new Date(due).setUTCHours(12, 0, 0, 0))),
     makePage: ({ id }, { key, title, audience }) => this.inDeft(`page ${key}`, () => this.link('page', id!, key, title, audience === 'me' ? 'Only you' : 'Everyone in Saltmarsh Studio, but no guests')),
@@ -639,7 +641,7 @@ export class StandIn {
     agentLog: () => ({ did: [], cursor: null }),
     events: () => { throw new Refuse(400, 'wrong', 'The stream is opened another way.'); },
   };
-  private listOf(mailbox: string) { return JSON.stringify([...this.access.get(mailbox) ?? []].sort()); }
+  private listOf(mailbox: string) { return [...JSON.stringify([...this.access.get(mailbox) ?? []].sort())].reduce((n, one) => (n * 31 + one.charCodeAt(0)) >>> 0, 7).toString(36); }
   /** The list of people of a mailbox is another one now. */
   private told(mailbox: string) { const box = this.boxes.find((one) => one.id === mailbox)!; box.shared = this.access.get(mailbox)!.size > 1; this.tell({ is: 'mailbox', mailbox: this.box(mailbox) }); }
   /** Makes a thing in Deft once. `loseDeft`: it is made, or not, and nobody can say which. */
