@@ -62,12 +62,12 @@ function FilesView({ files, start, message, thread, told }: { files: Attachment[
 
 // ── Commands ────────────────────────────────────────────────────
 const nameOfCommand = (one: Command) => one.says?.() ?? one.name;
-/** What is done most stands first. */
-const FIRST: CommandGroup[] = ['Sort', 'Write', 'With Deft', 'Go to', 'Choose', 'Move'];
+/** What is done most stands first: with a thread open that is sorting it, and without one it is writing. */
+const FIRST: CommandGroup[] = ['Sort', 'Write', 'With Deft', 'Go to', 'Choose', 'Move'], ALONE: CommandGroup[] = ['Write', 'Go to', 'Sort', 'With Deft', 'Choose', 'Move'];
 function Palette() {
   const [text, setText] = useState(''), [here, setHere] = useState(0), list = useRef<HTMLDivElement>(null), q = text.trim().toLowerCase();
   // What can be done now is worked out once, for the thread that was open when this opened.
-  const ready = useMemo(() => [...COMMANDS, ...boxCommands(), ...labelCommands()].filter((one) => !one.hidden && (!one.ready || one.ready())).sort((a, b) => FIRST.indexOf(a.group) - FIRST.indexOf(b.group)), []);
+  const ready = useMemo(() => { const all = [...COMMANDS, ...boxCommands(), ...labelCommands()].filter((one) => !one.hidden && (!one.ready || one.ready())), order = all.some((one) => one.id === 'archive') ? FIRST : ALONE; return all.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group)); }, []);
   const low = (one: Command) => nameOfCommand(one).toLowerCase(), found = ready.filter((one) => !q || low(one).includes(q) || one.name.toLowerCase().includes(q)).sort((a, b) => Number(low(b).startsWith(q)) - Number(low(a).startsWith(q)));
   const commands = q ? found.slice(0, 7) : ready;
   // Only rows that are here already. The whole mail is searched with "/".

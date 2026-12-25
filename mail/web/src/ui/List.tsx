@@ -22,7 +22,7 @@ const DraftRow = part(() => import('./Seldom.tsx'), (it) => it.DraftRow), OutRow
 export const ChosenBar = part(() => import('./Seldom.tsx'), (it) => it.ChosenBar, { wait: <div className="list-top chosen-bar" /> });
 
 /** How high a row is, with letters as they come. */
-const SIZE = { desk: { big: 80, small: 60, head: 38, none: 40 }, phone: { big: 92, small: 70, head: 46, none: 48 } };
+const SIZE = { desk: { big: 72, small: 54, head: 38, none: 40 }, phone: { big: 84, small: 64, head: 46, none: 48 } };
 const isBig = (row: ThreadRow, flat: boolean) => !flat && row.group !== 'rest';
 
 type RowProps = { row: ThreadRow; found: string | undefined; marks: RegExp | null | undefined; top: number; height: number; current: boolean; chosen: boolean; choosing: boolean; flat: boolean; box: string | null; label: string | null; draft: boolean; index: number; count: number; phone: boolean; tab: boolean };
@@ -69,7 +69,7 @@ const Row = memo(function Row({ row, found, marks, top, height, current, chosen,
 function Marked({ text, marks }: { text: string; marks: RegExp | null | undefined }) { return marks ? <>{text.split(marks).map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part))}</> : <>{text}</>; }
 function Labels({ ids, not }: { ids: string[]; not: string | null }) {
   const known = useMail((m) => m.book.labels), mine = ids.flatMap((id) => (id === not ? [] : known.get(id) ?? []));
-  return mine.length ? <span className="row-labels">{mine.slice(0, 2).map((one) => <span key={one.id} className="row-box"><LabelMark label={one} size={11} />{one.name}</span>)}{mine.length > 2 && <span className="row-box">+{mine.length - 2}</span>}</span> : null;
+  return mine.length ? <span className="row-labels" style={{ '--n': mine.length } as React.CSSProperties}><span className="row-marks" aria-hidden="true"><span>{mine.map((one) => <LabelMark key={one.id} label={one} size={11} />)}</span></span><span className="row-labels-names">{mine.slice(0, 2).map((one) => <span key={one.id} className="row-box"><LabelMark label={one} size={11} />{one.name}</span>)}{mine.length > 2 && <span className="row-box">+{mine.length - 2}</span>}</span></span> : null;
 }
 
 /** Right archives, left snoozes, a long press starts choosing. The row follows the finger and springs back under a third. */
@@ -136,7 +136,7 @@ export function Rows({ items, flat, marks }: { items: Item[]; flat: boolean; mar
     const from = Math.max(0, first - 6), to = Math.min(items.length, last + 7), y = el.scrollTop > 2 ? 1 : 0;
     seen.current = [];
     for (let i = first; i <= Math.min(last, items.length - 1); i++) if (tops[i]! >= el.scrollTop && items[i]!.kind !== 'more') seen.current.push({ id: items[i]!.id, y: tops[i]! - el.scrollTop });
-    for (let i = last; i < Math.min(items.length, last + 40); i++) { const item = items[i]!; if (item.kind === 'more') { if (item.run) item.run(); else void mail.load(item.q, true); break; } }
+    for (let i = last; i < Math.min(items.length, last + 32); i++) { const item = items[i]!; if (item.kind === 'more') { if (item.run) item.run(); else void mail.load(item.q, true); break; } }
     if (!y && get().above) set({ above: 0 });
     setRange((old) => (old.from === from && old.to === to && old.first === first && old.y === y ? old : { from, to, first, y }));
   }, [find, items, tops, size]);

@@ -96,5 +96,7 @@ export async function enter(state: State, page: Page, site: string, theme: strin
   if (state.size) await page.setViewportSize(state.size);
   if (state.by) await state.by(page, site, theme); else await open(page, `theme=${theme}&${state.query ?? ''}`);
   await state.go?.(page);
+  // The part beside the list comes a moment after it.
+  await expect(page.locator('.reader:empty')).toHaveCount(0);
 }
 export const fits = (state: State, phone: boolean) => !state.on || (state.on === 'phone') === phone;
