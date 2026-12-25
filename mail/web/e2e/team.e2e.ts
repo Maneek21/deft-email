@@ -48,6 +48,8 @@ test('the first person is added by keyboard alone, and it says before what they 
   await tabTo('What Priya Nair may do');
   await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown');
   await expect.poll(() => lastSaved(page)).toEqual(['ines manage', 'priya manage']);
+  // While it is being saved nobody can be taken out.
+  await expect(page.getByRole('button', { name: 'Take Priya Nair out' })).toBeEnabled();
   await tabTo('Take Priya Nair out');
   await page.keyboard.press('Enter');
   await expect.poll(() => lastSaved(page)).toEqual(['ines manage']);
