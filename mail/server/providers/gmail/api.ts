@@ -72,9 +72,9 @@ const address = ({ path, query = {} }: Pick<Call, 'path' | 'query'>): string => 
 };
 
 export class Api {
-  readonly #line: Line; readonly #key: Key; readonly #meter: Meter; readonly #time: Clock;
-  constructor(line: Line, key: Key, meter: Meter, time: Clock) { this.#line = line; this.#key = key; this.#meter = meter; this.#time = time; }
-  get time(): Clock { return this.#time; }
+  readonly #line: Line; readonly #key: Key; readonly #meter: Meter;
+  constructor(line: Line, key: Key, meter: Meter) { this.#line = line; this.#key = key; this.#meter = meter; }
+  get time(): Clock { return this.#meter.time; }
 
   /** One call. It is asked again when the line breaks or Google is busy. */
   async ask<T>(call: Call, rank: Rank, signal: AbortSignal): Promise<T> {
@@ -105,7 +105,7 @@ export class Api {
         for (const at of some) {
           const part = parts.get(at);
           if (part && part.status < 300) { answers.set(at, parse<T>(part.body)); continue; }
-          const said = part && read(part.status, part.body, part.after, this.#time.now());
+          const said = part && read(part.status, part.body, part.after, this.time.now());
           // Without an answer of its own, or refused for now: it goes once more with the next round.
           if (!said || isBusy(said) || said.status >= 500) { if (said && isBusy(said)) wait = Math.max(wait ?? 0, said.wait ?? 0); if (round < ROUNDS) { again.push(at); continue; } if (said && isBusy(said)) throw slow(MINUTE); }
           const error = inWords(said ?? { status: 502, reason: '', text: '', wait: null });
@@ -134,13 +134,13 @@ export class Api {
   /** What a busy Google means for whoever sends. */
   busy(said: Said): Error | null { return isBusy(said) ? slow(said.wait ?? (said.reason === 'dailyLimitExceeded' ? HOUR : MINUTE)) : null; }
 
-  #read({ status, body, headers }: Heard): Said { return read(status, body, headers['retry-after'], this.#time.now()); }
+  #read({ status, body, headers }: Heard): Said { return read(status, body, headers['retry-after'], this.time.now()); }
   /** Pauses that grow: 1, 2, 4, 8, 16 seconds, and a little more so that not all come back together. Everybody waits who asks for this mailbox. */
   async #rest(wait: number | null, round: number, signal: AbortSignal): Promise<void> {
     const ms = Math.max(wait ?? 0, SECOND * 2 ** round * (1 + Math.random() / 4));
     if (ms > PATIENCE) throw slow(ms);
     this.#meter.hold(ms);
-    await pause(this.#time, ms, signal);
+    await pause(this.time, ms, signal);
   }
   async #again(units: number, rank: Rank, signal: AbortSignal, work: (token: string) => Promise<Heard>, twice = true): Promise<Heard> {
     let not: string | undefined;
@@ -150,7 +150,7 @@ export class Api {
       let answer: Heard;
       try { answer = await work(token); } catch (error) {
         if (!(error instanceof Broken) || (error.left && !twice) || signal.aborted || round >= 2) throw error;
-        await pause(this.#time, (SECOND / 4) * 2 ** round, signal);
+        await pause(this.time, (SECOND / 4) * 2 ** round, signal);
         continue;
       }
       const said = answer.status >= 300 ? this.#read(answer) : null;
@@ -158,7 +158,7 @@ export class Api {
       // It has run out, or was taken back. A new one says which.
       if (said.status === 401 && not === undefined) { not = token; continue; }
       if (isBusy(said)) { if (round >= ROUNDS) throw slow(said.wait ?? MINUTE); await this.#rest(said.reason === 'dailyLimitExceeded' ? HOUR : said.wait, round, signal); continue; }
-      if (said.status >= 500 && twice && round < 3) { await pause(this.#time, (SECOND / 2) * 2 ** round, signal); continue; }
+      if (said.status >= 500 && twice && round < 3) { await pause(this.time, (SECOND / 2) * 2 ** round, signal); continue; }
       return answer;
     }
   }

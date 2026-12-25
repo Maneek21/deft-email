@@ -11,12 +11,12 @@ import { Heads } from './heads.ts';
 import { drop, labels, make, rename, sendAs } from './labels.ts';
 import { Line } from './line.ts';
 import { BY_REF, everything, isId, several, stateOf, states, whole } from './mails.ts';
-import { clock, meterOf, type Clock, type Meter } from './meter.ts';
+import { meterOf, type Meter } from './meter.ts';
 import { search } from './search.ts';
 import { send } from './send.ts';
 import { Key, type Client, type SignIn } from './sign-in.ts';
 
-export type Settings = { email: string; signIn: SignIn; client: Client; net: Net; /** Writes a newer sign-in down. */ keep(signIn: SignIn): void; /** For tests: another time. */ clock?: Clock; meter?: Meter };
+export type Settings = { email: string; signIn: SignIn; client: Client; net: Net; /** Writes a newer sign-in down. */ keep(signIn: SignIn): void; /** For tests: another count, and with it another clock. */ meter?: Meter };
 
 export class GmailProvider implements MailProvider {
   readonly kind = 'gmail' as const;
@@ -24,10 +24,10 @@ export class GmailProvider implements MailProvider {
   readonly filesSent = true;
   readonly #line: Line; readonly #key: Key; readonly #api: Api; readonly #fill: Fill; readonly #heads: Heads; readonly #drafts: Drafts;
 
-  constructor({ email, signIn, client, net, keep, clock: time = clock, meter = meterOf(email) }: Settings) {
+  constructor({ email, signIn, client, net, keep, meter = meterOf(email) }: Settings) {
     this.#line = new Line(net, client.at);
-    this.#key = new Key(this.#line, client, signIn, keep, time.now);
-    this.#api = new Api(this.#line, this.#key, meter, time);
+    this.#key = new Key(this.#line, client, signIn, keep, meter.time.now);
+    this.#api = new Api(this.#line, this.#key, meter);
     this.#fill = new Fill(this.#api);
     this.#heads = new Heads(this.#api);
     this.#drafts = new Drafts(this.#api, this.#heads);

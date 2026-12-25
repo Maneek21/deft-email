@@ -25,10 +25,11 @@ export const pause = (time: Clock, ms: number, signal: AbortSignal) => new Promi
 
 type Waiting = { units: number; go(): void };
 export class Meter {
-  readonly #time: Clock; readonly #rows: Record<Rank, Waiting[]> = { person: [], news: [], fill: [] };
+  /** All that is done for this mailbox goes by the same clock. */
+  readonly time: Clock; readonly #rows: Record<Rank, Waiting[]> = { person: [], news: [], fill: [] };
   #spent: { at: number; units: number }[] = [];
   #until = 0; #evenly = 0; #start = START; #ring: (() => void) | null = null;
-  constructor(time: Clock = clock) { this.#time = time; }
+  constructor(time: Clock = clock) { this.time = time; }
 
   /** Waits until this much may be used. Whoever is asked for by a person goes before everything else. */
   turn(units: number, rank: Rank, signal: AbortSignal): Promise<void> {
@@ -42,7 +43,7 @@ export class Meter {
     });
   }
   /** Google asked us to wait. Nobody goes before that is over. */
-  hold(ms: number): void { this.#until = Math.max(this.#until, this.#time.now() + ms); this.#look(); }
+  hold(ms: number): void { this.#until = Math.max(this.#until, this.time.now() + ms); this.#look(); }
 
   /** When this one may go. */
   #when({ units }: Waiting, rank: Rank, now: number): number {
@@ -53,11 +54,11 @@ export class Meter {
   #look(): void {
     this.#ring?.(); this.#ring = null;
     for (;;) {
-      const now = this.#time.now(), rank = ORDER.find((one) => this.#rows[one].length);
+      const now = this.time.now(), rank = ORDER.find((one) => this.#rows[one].length);
       if (!rank) return;
       while (this.#spent[0] && this.#spent[0].at + MINUTE <= now) this.#spent.shift();
       const first = this.#rows[rank][0]!, at = this.#when(first, rank, now);
-      if (at > now) { this.#ring = this.#time.after(at - now, () => { this.#ring = null; this.#look(); }); return; }
+      if (at > now) { this.#ring = this.time.after(at - now, () => { this.#ring = null; this.#look(); }); return; }
       this.#rows[rank].shift();
       this.#spent.push({ at: now, units: first.units });
       if (rank === 'fill') { if (this.#start >= first.units) this.#start -= first.units; else this.#evenly = Math.max(now, this.#evenly) + (first.units * MINUTE) / (LIMIT - KEPT); }

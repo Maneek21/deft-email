@@ -9,9 +9,9 @@ export const NAME = 'Maya Lindqvist', never = new AbortController().signal;
 let count = 0;
 export type Desk = { google: FakeGoogle; box: GoogleMailbox; email: string; provider: GmailProvider; /** What was written down, the newest last. */ kept: SignIn[]; more(settings?: Partial<Settings>): GmailProvider; close(): Promise<void> };
 /** Each has an address of its own, because what one address uses is counted together. */
-export async function desk(settings: Partial<Settings> = {}, now?: () => number): Promise<Desk> {
-  const google = await startFakeGoogle(now ? { now } : {}), email = `maya${++count}@studio.example`, box = google.account(email, NAME), kept: SignIn[] = [], all: GmailProvider[] = [];
-  const more = (other: Partial<Settings> = {}) => { const one = new GmailProvider({ email, signIn: { refresh: kept.at(-1)?.refresh ?? google.grant(email) }, client: google.config, net: {}, keep: (signIn) => { kept.push(signIn); }, meter: new Meter(settings.clock), ...settings, ...other }); all.push(one); return one; };
+export async function desk(settings: Partial<Settings> & { time?: Clock } = {}): Promise<Desk> {
+  const { time, ...rest } = settings, google = await startFakeGoogle(time ? { now: time.now } : {}), email = `maya${++count}@studio.example`, box = google.account(email, NAME), kept: SignIn[] = [], all: GmailProvider[] = [];
+  const more = (other: Partial<Settings> = {}) => { const one = new GmailProvider({ email, signIn: { refresh: kept.at(-1)?.refresh ?? google.grant(email) }, client: google.config, net: {}, keep: (signIn) => { kept.push(signIn); }, meter: new Meter(time), ...rest, ...other }); all.push(one); return one; };
   return { google, box, email, kept, more, provider: more(), close: async () => { for (const one of all) await one.close(); await google.stop(); } };
 }
 
@@ -53,7 +53,7 @@ export class Hours implements Clock {
 /** A desk where nobody has to wait for the next minute of Google. */
 export async function quick(): Promise<Desk> {
   let running = () => 0;
-  const time = new Hours(() => running() > 0), it = await desk({ clock: time }, time.now), { close } = it;
+  const time = new Hours(() => running() > 0), it = await desk({ time }), { close } = it;
   running = () => it.google.running;
   return { ...it, close: async () => { await close(); time.stop(); } };
 }

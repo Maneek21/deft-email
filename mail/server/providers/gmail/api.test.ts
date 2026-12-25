@@ -127,7 +127,7 @@ describe('what one person may use', () => {
   it('waits longer each time when Google is busy, and then says how long', async () => {
     const time = new Hours(() => false);
     try {
-      one = await desk({ clock: time }, time.now);
+      one = await desk({ time });
       await one.provider.check(never);
       const began = time.at;
       one.google.behaviour.say.push({ status: 403, reason: 'rateLimitExceeded' }, { status: 429, reason: 'rateLimitExceeded', message: 'Too many concurrent requests for user' }, { status: 403, reason: 'userRateLimitExceeded' });
@@ -164,7 +164,7 @@ describe('what one person may use', () => {
   it('fills a mailbox of 5,000 as fast as the limits of Google let anybody', { timeout: 120_000 }, async () => {
     const time = new Hours(() => (one?.google.running ?? 0) > 0), COUNT = 5000;
     try {
-      one = await desk({ clock: time }, time.now);
+      one = await desk({ time });
       for (let i = 0; i < COUNT; i++) one.box.deliver({ subject: `Mail ${i}`, at: time.at - i * MINUTE });
       const began = time.at, seen = new Set<string>(), screen: number[] = [], done: number[] = [];
       let cursor: string | null = null;

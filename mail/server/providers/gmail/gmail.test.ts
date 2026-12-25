@@ -6,6 +6,7 @@ import { Mirror, sorted, type Line } from '../imap/test/other.ts';
 import { SignedOut, SlowDown, type FrozenMail } from '../provider.ts';
 import { headers } from './heads.ts';
 import { decimal } from './mails.ts';
+import { clock, Meter } from './meter.ts';
 import { never, quick, type Desk } from './test/world.ts';
 
 let one: Desk;
@@ -341,7 +342,7 @@ describe('search', () => {
       '"spring plan"': ['amara'], 'spring -draft': ['amara'], 'spring plan': ['amara', 'archive'], 'label:"good clients"': ['archive'], 'in:plans': ['bin'], '-label:"Good clients" plan': ['amara'], 'label:nothing plan': [], '-is:unread subject:invoice': [], '   ': [],
     })) expect(await find(query), query).toEqual(found);
     const now = Date.parse('2026-12-25T00:00:00Z');
-    expect(await one.more({ clock: { now: () => now, after: (ms, work) => { const timer = setTimeout(work, ms); return () => clearTimeout(timer); } } }).search('newer_than:2w', 50, never)).toHaveLength(1);
+    expect(await one.more({ meter: new Meter({ ...clock, now: () => now }) }).search('newer_than:2w', 50, never)).toHaveLength(1);
     expect(await one.provider.search('plan', 1, never)).toHaveLength(1);
   });
 });
