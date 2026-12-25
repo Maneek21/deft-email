@@ -9,6 +9,7 @@ import { allowed, askToNotify, canNotify } from '../lib/notify.ts';
 import { framed, isPhone, mail, set, toast, useMail } from '../lib/store.ts';
 import { whenIn } from '../lib/time.ts';
 import { IconButton, usePhone } from '../ui/bits.tsx';
+import { Shared } from '../team/People.tsx';
 import { BoxMark } from '../ui/Shell.tsx';
 import { isAddress } from '../write/address.ts';
 import { LinkForm, RichText, Tools, type Rich } from '../write/RichText.tsx';
@@ -56,9 +57,11 @@ function Box({ box, open: first }: { box: Mailbox; open: boolean }) {
   return <li className="set-box"><h3><button type="button" className="set-box-head" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}><BoxMark id={box.id} name={box.name} /><span className="grow"><strong className="ellipsis">{box.name}</strong><span className="quiet ellipsis">{box.email}{box.shared ? ', shared' : ''}</span></span><span className={`small-text ${tone ? 'tone-review' : 'quiet'}`}>{text}</span>{open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}</button></h3>
     <div id={id} hidden={!open}>{open && <div className="set-box-body">
       {box.health.state === 'signed-out' && <div className="notice" data-tone="review"><p>{box.health.text}</p><button type="button" className="btn primary small" onClick={() => set({ setup: { reconnect: box.id } })}>Sign in again</button></div>}
-      <Name box={box} /><Signature box={box} /><Addresses box={box} /><Blocked box={box} />
+      <Shared box={box} />
+      {/* The rest is for whoever manages it. */}
+      {box.may === 'manage' && <><Name box={box} /><Signature box={box} /><Addresses box={box} /><Blocked box={box} />
       {asking ? <div className="notice" data-tone="blocked" role="alert"><p><strong>Disconnect {box.name}?</strong> Its mail, its drafts and its snoozes go from Email. Nothing changes at your provider.</p><span className="set-row"><button type="button" className="btn ghost small" autoFocus onClick={() => setAsking(false)}>Keep it</button><button type="button" className="btn danger small" onClick={() => void remove()}>Disconnect</button></span></div>
-        : <button type="button" className="btn ghost small set-remove" onClick={() => setAsking(true)}>Disconnect this mailbox</button>}</div>}</div></li>;
+        : <button type="button" className="btn ghost small set-remove" onClick={() => setAsking(true)}>Disconnect this mailbox</button>}</>}</div>}</div></li>;
 }
 function Name({ box }: { box: Mailbox }) {
   const [name, setName] = useState(box.name), changed = name.trim() !== box.name;

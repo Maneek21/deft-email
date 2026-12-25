@@ -12,7 +12,7 @@ const task = async (page: Page) => { await page.getByRole('button', { name: isPh
 const linked = async (page: Page) => {
   await task(page); await page.getByRole('button', { name: 'Create task' }).click(); await expect(page.locator('a.chip')).toHaveCount(1);
   for (const [title, audience] of [['What we agreed', 'me'], ['Paper for reports', 'team']] as const) { if (isPhone(page)) await more('Save to Knowledge')(page); else await page.keyboard.press('Shift+S'); await page.locator('#save-title').fill(title); await page.getByLabel('Who reads it').selectOption(audience); await page.locator('.dialog button[type=submit]').click(); await expect(page.locator('a.chip', { hasText: title })).toBeVisible(); }
-  await page.evaluate(() => { const [link] = (window.standIn as unknown as { links: { id: string; title: string }[] }).links.filter((one) => one.title === 'What we agreed'); window.standIn.turn('stands', link!.id, 'Gone from Deft'); });
+  await page.evaluate(() => { const [link] = (window.standIn as unknown as { links: { id: string; title: string }[] }).links.filter((one) => one.title === 'What we agreed'); window.standIn.turn('stands', link!.id, 'gone'); });
   await expect(page.locator('.gone-chip')).toBeVisible();
 };
 

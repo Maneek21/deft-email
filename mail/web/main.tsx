@@ -10,11 +10,13 @@ import { comeBack } from './src/deft/allow.ts';
 import { show } from './src/lib/actions.ts';
 import { framed, get, mail, set } from './src/lib/store.ts';
 import { arriving, comesBack } from './src/setup/arrive.ts';
+import { leaveMailbox } from './src/team/gone.ts';
 import { App } from './src/ui/App.tsx';
 
 document.documentElement.className = get().dark ? 'dark' : 'light';
 createRoot(document.getElementById('root')!).render(<App />);
 
+mail.onGone = leaveMailbox;
 addEventListener('online', () => mail.network(true));
 addEventListener('offline', () => mail.network(false));
 addEventListener('storage', (event) => { if (event.key === SESSION || event.key === null) mail.outElsewhere(); });

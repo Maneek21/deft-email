@@ -2,7 +2,7 @@
  * Writing, from outside: starting a mail, opening a draft, sending it, stopping it, taking it back. The editor itself is in Writing.tsx, which comes with the thread and not with the first load.
  * What is written is kept and sent through `mail.drafts`, `mail.uploads` and `mail.send`.
  */
-import type { Address, Attachment, Message, Outgoing, Thread } from '../../../shared/types.ts';
+import type { Address, Attachment, Mailbox, Message, Outgoing, Thread } from '../../../shared/types.ts';
 import type { Writing } from '../data/drafts.ts';
 import type { LaterAsk, Waiting } from '../data/waiting.ts';
 import { ask, show } from '../lib/actions.ts';
@@ -37,16 +37,19 @@ function whoGets(one: Message, mode: 'reply' | 'all', mine: (who: Address) => bo
   return mode === 'reply' ? { to: from, cc: [] } : { to: [...from, ...(one.mine ? [] : others(one.to))], cc: others(one.cc) };
 }
 
+/** In a mailbox of others somebody may only read, or only read and sort. */
+const maySend = (box: Mailbox | undefined) => box?.may === 'reply' || box?.may === 'manage';
 /** Starts writing: a new message, or an answer to the open thread. `to`: a pressed mailto link. */
 export function compose(mode: Mode, more: { to?: Address[] } = {}): void {
   if (mode === 'new') {
-    const boxes = mail.me?.mailboxes ?? [], box = boxes.find((one) => one.id === get().box) ?? boxes.find((one) => one.mine) ?? boxes[0];
+    const boxes = (mail.me?.mailboxes ?? []).filter(maySend), box = boxes.find((one) => one.id === get().box) ?? boxes.find((one) => one.mine) ?? boxes[0];
     if (!box) { set({ setup: 'connect' }); return; }
     return openDraft(mail.drafts.write(null, { mode, mailbox: box.id, thread: null, answers: null, from: box.sendAs[0]?.email ?? box.email, to: more.to ?? [], cc: [], bcc: [], subject: '', html: '', files: [], signature: true }));
   }
   const id = get().current, thread = id ? mail.threads.get(id) : undefined, waiting = id ? mail.drafts.ofThread(id) : undefined;
   // One draft for each thread: going back to it opens what is there, and another kind of answer turns it into that.
   if (waiting) { if (waiting.body.mode !== mode && thread && !mail.sending(waiting.id)) turnInto(waiting.id, mode, thread); return openDraft(waiting.id); }
+  if (thread && !maySend(mail.mailbox(thread.mailbox))) { toast('You may not send from this mailbox.', { fix: 'Ask whoever shares it with you for more.' }); return; }
   const body = thread && begin(thread, mode);
   if (!body) { toast('The text of this thread is not here yet.', { ms: 3000 }); return; }
   openDraft(mail.drafts.write(null, { ...body, html: '', signature: true }));
