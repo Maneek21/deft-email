@@ -38,6 +38,7 @@ export async function saveNow(d: Drafts, id: string): Promise<'saved' | 'two' | 
     } catch (error) {
       const still = here();
       if (!(error instanceof Trouble)) throw error;
+      if (error.code === 'deft-away') d.host.away(true);
       if (!error.silent) { d.troubled.add(d.all.now(id)); d.host.changed(); }
       if (error.passing || error.status === 401 || error.code === 'refused' || error.code === 'server-restored') throw error;
       // Deleted or sent somewhere else: what is written here stays, as a draft of its own.
@@ -46,6 +47,7 @@ export async function saveNow(d: Drafts, id: string): Promise<'saved' | 'two' | 
       d.host.say(`Your draft is not saved. ${error.text}`, error.fix);
       throw error;
     }
+    d.host.away(false);
     const now = here();
     if (!now) {
       // Thrown away meanwhile. It can still come back, and then it knows its draft.

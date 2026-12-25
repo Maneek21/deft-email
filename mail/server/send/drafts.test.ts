@@ -39,10 +39,10 @@ describe('a save', () => {
     expect(JSON.parse(other.prepare('SELECT body FROM drafts WHERE id = ?').pluck().get(draft.id) as string).html).toBe(body.draft.html);
     other.close();
   });
-  test('of a draft that was sent or thrown away finds nothing', async () => {
+  test('of a draft that was sent says so, and of one that was thrown away finds nothing', async () => {
     it = await start();
     const draft = await it.draft(), sent = (await it.send(draft)).body;
-    expect((await it.save(draft, { html: '' })).status).toBe(404);
+    expect((await it.save(draft, { html: '' })).body.error.code).toBe('gone-out');
     await it.takeBack(sent.id);
     expect((await it.save(draft, { html: 'again' })).status).toBe(200);
     expect((await it.maya.ask('dropDraft', { params: { id: draft.id } })).body).toEqual({ ok: true });

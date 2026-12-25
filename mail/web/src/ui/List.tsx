@@ -266,8 +266,8 @@ export function List() {
           if ((event.key !== 'ArrowDown' && event.key !== 'Enter') || event.nativeEvent.isComposing || !text) return;
           event.preventDefault();
           // A hit of what stands in the field now. Those of the question before may still be on the screen.
-          const open = event.key === 'Enter', [first] = get().found?.text === text ? visible() : [];
-          if (first) { event.currentTarget.blur(); show(first, open); } else enter.wants = { text, open };
+          const open = event.key === 'Enter', { found, box } = get(), [first] = found?.text === text && found.box === box ? visible() : [];
+          if (first) { event.currentTarget.blur(); show(first, open); } else enter.wants = { text, box, open };
         }} />
       {search !== null ? <IconButton icon={X} size={14} label="Close search" className="tiny" onClick={() => set({ search: null })} /> : <kbd aria-hidden="true">/</kbd>}</div>
   );

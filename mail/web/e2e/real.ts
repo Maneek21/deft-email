@@ -166,10 +166,16 @@ export class RealSite {
   theirs<T>(what: T): T {
     let text = JSON.stringify(what);
     for (const [short, long] of [...this.names].sort((a, b) => b[1].length - a[1].length)) text = text.replaceAll(long, short);
-    return JSON.parse(text) as T;
+    // The people of Deft too.
+    return JSON.parse(text.replace(/"s_([a-z]+)"/g, '"$1"')) as T;
   }
   ours(name: string): string { return this.names.get(name) ?? name; }
-  async drafts(): Promise<{ id: string; thread: string | null; html: string }[]> { return this.theirs((await this.person.ask('drafts')).body.drafts); }
+  async drafts(): Promise<{ id: string; mailbox: string; thread: string | null; html: string }[]> { return this.theirs((await this.person.ask('drafts')).body.drafts); }
+  /** Another device of this person sends a draft as the server has it. */
+  async send(id: string): Promise<void> {
+    const { revision } = (await this.person.ask('drafts')).body.drafts.find((one: { id: string }) => one.id === id), { status, body } = await this.person.ask('send', { params: { id }, in: { revision, key: randomUUID() } });
+    if (status !== 200) throw new Error(JSON.stringify(body));
+  }
   /** What has truly gone out, by its operation: whoever counts these knows how often a mail left. */
   get went() { return [...this.boxes.values()].flatMap(({ box }) => box.went); }
   /** Time passes for the server too. */
@@ -177,6 +183,39 @@ export class RealSite {
 
   /** A person asks, and the last time is long enough ago to ask the provider about everything. */
   private async look(id: string): Promise<void> { this.rig.clock.ahead += 61_000; await this.person.ask('checkNow', { params: { id } }); }
+
+  /** Settings of the stand-in that stand for something in the world outside. False: this one does not. */
+  async put(what: Record<string, unknown>): Promise<boolean> {
+    if (!Object.keys(what).every((name) => name === 'deftAway' || name === 'moreProjects')) return false;
+    if (what.deftAway === true) await this.rig.deft.unreachable();
+    if (what.deftAway === false) await this.rig.deft.reachable();
+    // So many that Deft names only a part of them.
+    if (what.moreProjects) { this.rig.deft.projects.push(...Array.from({ length: 300 }, (_, i) => ({ id: `other-${i}`, workspace: 'w_saltmarsh', name: `Other ${i}`, prefix: 'OTH' })), { id: 'harbour', workspace: 'w_saltmarsh', name: 'Harbour office', prefix: 'HAR' }); this.rig.store.db.exec('DELETE FROM deft_projects'); await this.page.reload(); await this.page.locator('.row[data-row]').first().waitFor(); }
+    return true;
+  }
+  /** Somebody else has this mailbox now, and has taken this person out. */
+  takeAway(name: string): void {
+    const { id } = this.boxes.get(name)!, { store, deps } = this.rig, me = this.rig.person(`s_${ME}`);
+    store.changeMailbox(id, { person: this.rig.person('s_tomas') });
+    this.giveBack(name);
+    store.db.prepare('DELETE FROM access WHERE mailbox = ? AND person IN (?, ?)').run(id, me, this.rig.person('s_tomas'));
+    deps.events.say({ is: 'mailbox-gone', id }, { person: me });
+  }
+  /** And lets them in again. */
+  giveBack(name: string): void {
+    const { id } = this.boxes.get(name)!, me = this.rig.person(`s_${ME}`);
+    this.rig.share(id, `s_${ME}`, 'reply');
+    this.rig.deps.events.say({ is: 'mailbox', mailbox: this.rig.store.mailboxFor(me, id)! }, { person: me });
+  }
+  /** The person takes a mailbox out of Email in another page. */
+  async disconnect(name: string): Promise<void> { const { status, body } = await this.person.ask('removeMailbox', { params: { id: this.boxes.get(name)!.id }, in: { sure: 'yes' } }); if (status !== 200) throw new Error(JSON.stringify(body)); }
+  /** A mail with an invitation, there before the page asks for it. */
+  async invite(name: string, one: { uid: string; title: string; start: number; end: number; allDay: boolean; organiser: { name: string; email: string } | null; method: string }): Promise<void> {
+    const { id, box } = this.boxes.get('ines')!, messageId = `${name}-1@made-up.example`, day = (at: number) => new Date(at).toISOString().slice(0, 10).replace(/-/g, ''), me = person(ME), when = one.allDay ? [`DTSTART;VALUE=DATE:${day(one.start)}`, `DTEND;VALUE=DATE:${day(one.end)}`] : [`DTSTART:${stamp(one.start)}`, `DTEND:${stamp(one.end)}`];
+    const calendar = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Made up//EN', `METHOD:${one.method.toUpperCase()}`, 'BEGIN:VEVENT', `UID:${one.uid}`, `DTSTAMP:${stamp(this.rig.now())}`, ...when, `SUMMARY:${one.title}`, ...(one.organiser ? [`ORGANIZER;CN=${one.organiser.name}:${one.organiser.email ? `mailto:${one.organiser.email}` : 'urn:uuid:1'}`] : []), `ATTENDEE;CN=${me.name};PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:${me.email}`, ...(one.method === 'cancel' ? ['STATUS:CANCELLED'] : []), 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
+    box.deliver({ raw: Buffer.from([`Message-ID: <${messageId}>`, 'From: Pat Doe <pat@a.example>', `To: ${me.email}`, `Subject: ${name}`, `Date: ${new Date(this.rig.now()).toUTCString()}`, 'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="i"', '', '--i', 'Content-Type: text/html; charset=utf-8', '', '<p>Planted.</p>', '--i', `Content-Type: text/calendar; charset=utf-8; method=${one.method.toUpperCase()}`, '', calendar, '--i--', ''].join('\r\n')), at: this.rig.now() });
+    this.names.set(name, (await until(() => sql(this.rig.store.mail(id), 'SELECT thread FROM messages WHERE message_id = ?').get(messageId) as { thread: string } | undefined, 'the mail did not come in')).thread);
+  }
 
   /** The switches of the stand-in. False: this one has nothing that it stands for. */
   async turn(turn: string, args: unknown[]): Promise<boolean> {
@@ -227,6 +266,13 @@ export class RealSite {
         one.store.changeMailbox(id, { person: one.person('s_tomas') });
         one.share(id, `s_${ME}`, args[1] as 'read');
         one.deps.events.say({ is: 'mailbox', mailbox: one.store.mailboxFor(one.person(`s_${ME}`), id)! }, { mailbox: id });
+        return true;
+      }
+      case 'shareWith': {
+        const { id } = box(args[0]), who = args[1] as string;
+        if (who === ME) return this.turn('may', [args[0], args[2]]);
+        if (args[2]) one.share(id, `s_${who}`, args[2] as 'read'); else one.store.db.prepare('DELETE FROM access WHERE mailbox = ? AND person = ?').run(id, one.person(`s_${who}`));
+        if (!args[3]) one.deps.events.say({ is: 'mailbox', mailbox: one.store.mailboxFor(one.person(`s_${ME}`), id)! }, { mailbox: id });
         return true;
       }
       case 'keepBack': {

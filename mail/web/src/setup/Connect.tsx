@@ -24,14 +24,14 @@ const said = (error: unknown): Said => { if (!(error instanceof Trouble)) throw 
 export function Connect({ again }: { again?: Mailbox }) {
   // The address that Deft knows is mostly the one of the mailbox. It stands there marked, and the first letter takes its place.
   const [email, setEmail] = useState(() => again?.email ?? (mail.me?.mailboxes.length ? '' : mail.me?.person.email ?? '')), /** What was found, and for which address. */ [known, setKnown] = useState<(Guess & { of: string }) | null>(null), [busy, setBusy] = useState<'asking' | 'signing' | 'arriving' | null>(() => (arriving() ? 'arriving' : again ? 'asking' : null)), [wrong, setWrong] = useState<Said | null>(null);
-  const phone = usePhone(), person = useMail((m) => m.me?.person.name ?? ''), others = useMail((m) => (m.me?.mailboxes.length ?? 0) > 0), stop = useRef<AbortController | null>(null), top = useRef<HTMLHeadingElement>(null), provider = useRef(arriving()?.provider ?? ''), typed = useRef(arriving()?.typed);
+  const phone = usePhone(), person = useMail((m) => m.me?.person.name ?? ''), others = useMail((m) => (m.me?.mailboxes.length ?? 0) > 0), stop = useRef<AbortController | null>(null), here = useRef(true), signing = useRef(false), top = useRef<HTMLHeadingElement>(null), provider = useRef(arriving()?.provider ?? ''), typed = useRef(arriving()?.typed);
   const leave = () => { stop.current?.abort(); leaveSetup(); };
   const cancel = () => { stop.current?.abort(); setBusy(null); };
   /** The mailbox is there, and its mail comes in while one looks. */
   const done = (box: Mailbox) => {
     const first = !others && !again;
     mail.connected(box);
-    goTo('inbox', { box: first ? null : box.id });
+    if (here.current) goTo('inbox', { box: first ? null : box.id });
     const other = again ? null : notTheOneTyped(typed.current, box.email);
     if (other) toast(`${box.email} is connected, not ${other}.`, { fix: `You chose that account at ${provider.current}. The other one can be connected in Settings.`, ms: 15_000 });
     // The first mailbox needs no message: its mail comes in before one's eyes, and the message would lie on it.
@@ -39,7 +39,7 @@ export function Connect({ again }: { again?: Mailbox }) {
   };
   const run = async (what: 'asking' | 'signing' | 'arriving', work: (signal: AbortSignal) => Promise<void>) => {
     const mine = stop.current = new AbortController();
-    setBusy(what); setWrong(null);
+    signing.current = what === 'signing'; setBusy(what); setWrong(null);
     try { await work(mine.signal); if (!mine.signal.aborted) setBusy(null); } catch (error) { if (mine.signal.aborted) return; setBusy(null); setWrong(said(error)); }
   };
   const ask = (address: string) => run('asking', async (signal) => {
@@ -50,7 +50,9 @@ export function Connect({ again }: { again?: Mailbox }) {
   useEffect(() => {
     if (arriving()) void run('arriving', async () => { const box = await handIn(); if (box) done(box); else setWrong({ text: `${provider.current} did not let us in.`, fix: 'Try again, or use another way to sign in.' }); });
     else if (again) void ask(again.email);
-    return () => stop.current?.abort();
+    here.current = true;
+    // The stream can bring the new mailbox before the answer is here, and then the list stands in this place already. What was asked for is still said.
+    return () => { here.current = false; if (!signing.current) stop.current?.abort(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // With the page and not after it: whoever is quick is in the field already, and stays there.
   useLayoutEffect(() => { if (known) top.current?.focus(); }, [known]);

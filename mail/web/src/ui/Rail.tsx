@@ -1,5 +1,5 @@
 import '../styles/later.css';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BookOpen, CalendarDays, CircleCheck, Circle, CircleDotDashed, CircleSlash, Lock, Mail, Plus, type LucideIcon } from 'lucide-react';
 import type { DeftLink } from '../../../shared/types.ts';
 import { GONE, goneTip, isDone, linkTarget, localDay, useBeside, useWaiting } from '../deft/links.tsx';
@@ -55,15 +55,14 @@ export function Rail() {
   </div>;
 }
 
-/** What was begun and not said yet, by thread. It ends with the session, so the next person never sees it. */
-let begun = { session: '', texts: new Map<string, string>() };
-function begunTexts() { const session = mail.kept()?.session ?? ''; if (begun.session !== session) begun = { session, texts: new Map() }; return begun.texts; }
 /** Beside the mail and never in it. In a mailbox of one's own nobody else sees them. */
 function Notes({ id, shared }: { id: string; shared: boolean }) {
   useMail((m) => m.notes.get(id)); useMail((m) => m.came);
-  const notes = notesOf(mail, id), waiting = JSON.parse(useMail((m) => JSON.stringify(waitingNotes(m, id)))) as ReturnType<typeof waitingNotes>, me = useMail((m) => m.me?.person), [text, setText] = useState(() => begunTexts().get(id) ?? '');
-  const write = (next: string) => { setText(next); if (next.trim()) begunTexts().set(id, next); else begunTexts().delete(id); };
-  const say = () => { const words = text.trim(); if (!words) return; write(''); void addNote(id, words, shared).then((done) => { if (done !== null) return; const all = begunTexts(), now = all.get(id); all.set(id, now ? `${words}\n${now}` : words); setText(all.get(id)!); }); };
+  const notes = notesOf(mail, id), waiting = JSON.parse(useMail((m) => JSON.stringify(waitingNotes(m, id)))) as ReturnType<typeof waitingNotes>, me = useMail((m) => m.me?.person), [text, setText] = useState(() => mail.begun().get(id) ?? ''), back = useMail((m) => m.begun().get(id) ?? '');
+  const write = (next: string) => { setText(next); if (next.trim()) mail.begun().set(id, next); else mail.begun().delete(id); };
+  // A note that was not taken comes back into the field.
+  useEffect(() => { if (back.trim()) setText(back); }, [back]);
+  const say = () => { const words = text.trim(); if (!words) return; write(''); void addNote(id, words, shared); };
   const line = (key: string, who: string, at: string, words: string, own = false) => { const one = mail.person(who); return <div key={key} className="note"><Avatar who={one ?? { name: '?', email: '' }} size={24} /><div className="grow"><p className="note-head"><strong>{one?.name ?? 'A colleague'}</strong>{own && <Lock size={11} className="quiet" role="img" aria-label="Only you see it" />}<span className="note-at">{at}</span></p><p className="note-text">{words}</p></div></div>; };
   return <section aria-label="Private notes" className="notes">
     <div className="rail-title"><h3>Private notes</h3><span className="quiet small-text lock"><Lock size={11} aria-hidden="true" />{shared ? 'Team only' : 'Only you'}</span></div>

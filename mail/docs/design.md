@@ -104,7 +104,7 @@ What a mail says goes to Deft as plain words: in a task as rich text in which on
 
 ## Sync
 
-Each mailbox has one keeper, and the keeper does everything in rounds, one thing after the other: ask whether Deft still lets the person in, tell the provider what people did, fetch what is older, look what is new. Between two rounds it waits for a word of the provider, of a person, or for a minute. After a fault it waits longer each time, and says so on the screen from the third one on.
+Each mailbox has one keeper, and the keeper does everything in rounds, one thing after the other: ask whether Deft still lets the person in, tell the provider what people did, fetch what is older, look what is new. Between two rounds it waits for a word of the provider, of a person, or for a minute; a provider that sends no word by itself is asked every 25 seconds. After a fault it waits longer each time, and says so on the screen from the third one on.
 
 After a refused password it is silent: some providers lock a mailbox after a few wrong tries. Only a new sign-in, or somebody who presses "Check now", ends that. When only the server that sends refuses, reading goes on, and the page says that sending does not work.
 
@@ -117,6 +117,8 @@ Two threads can turn out to be one. The name that goes leads to the one that sta
 When a provider no longer knows what has changed, everything it has is compared with everything here, and nothing is dropped before that is done and it was asked once more what has changed meanwhile.
 
 Two mails can have the same head. What was done to one of them is told to the provider only when its text says which of the two it is. The texts are fetched for that; when they are not to be had, nothing is done and the person hears it.
+
+**Marks over IMAP.** A server goes on with a command of a line that was cut, and can come to it after the next line has done something newer. So a mark is set only where nothing has changed since we looked (`UNCHANGEDSINCE`), at every server that counts changes; what somebody else has changed is looked at again.
 
 **Moving over IMAP.** Before a move it is written down where the mail goes and how to know it: its Message-ID, its time, its size. When the line breaks, the next try looks first at both places. A server can finish a move that nobody waits for any more, so a second copy can come late. It is taken away for ten minutes after the last try, and only while the first one is surely there, beside it or where it was moved on to, and says the very same. Whatever is taken away is looked at right before, in the folder that is open for it, because another program can have put another folder in its place. When it is not certain, the mail stays.
 

@@ -122,6 +122,12 @@ test('a mail whose text the provider keeps back opens with its head, and nobody 
   await expect(last(page).getByRole('note')).toContainText('Your mail provider does not hand over the text of this mail.');
   await page.getByRole('button', { name: 'Reply', exact: true }).click();
   await expect(composer(page)).toContainText('The text of the mail you answer is not here, so your answer goes without it.');
+  // Send says so too, so that nothing goes along when the text is there again by then.
+  await page.keyboard.type('Thank you.');
+  await saved(page);
+  await send(page);
+  await expect(toasts(page)).toContainText('Sending in');
+  expect((await asked(page, /\/api\/drafts\/[^/]+$/)).at(-1)!.body!.quote).toBe(false);
 });
 
 test('two threads that turn out to be one: what is open goes on, and so does what is written', async ({ page }) => {

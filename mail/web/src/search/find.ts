@@ -15,7 +15,8 @@ export type Found = {
   /** The provider may still find more. `slow`: it was asked for a while and we stopped waiting. */
   more: 'no' | 'asking' | 'slow' | 'away'; /** `away`: it could not be asked. Only what is on this device. */ here: boolean; /** What was typed and could not be looked for in all of it. */ unsure: string[]; problem: Trouble | null;
 };
-const PAUSE = 140, AGAIN = [1200, 1800, 2500, 4000, 5000, 5000, 8000, 8000, 10_000, 10_000, 15_000, 15_000];
+/** So short that the first hits are here within 200 ms of the last letter, over a line that takes 50. */
+const PAUSE = 60, AGAIN = [1200, 1800, 2500, 4000, 5000, 5000, 8000, 8000, 10_000, 10_000, 15_000, 15_000];
 let last: { who: string; found: Found } | null = null;
 const whose = () => mail.me?.person.id ?? '';
 /** The texts that lie on this device. They are read once for as long as there is no line. */

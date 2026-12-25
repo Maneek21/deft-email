@@ -116,6 +116,31 @@ test('signed out: nothing is shown, and it all comes back after the sign-in', as
   expect(page.url()).not.toContain('code=');
 });
 
+test('a private note that is refused after the page was loaded anew stands in its field again, with all its words', async ({ page }) => {
+  standInOnly(page, 'the server refuses a note');
+  await open(page);
+  const field = page.getByRole('textbox', { name: 'Private note' }), details = async () => { await openRow(page, 'proof'); if (isPhone(page)) await page.getByRole('button', { name: 'Show details' }).click(); await expect(field).toBeVisible(); };
+  await details();
+  await turn(page, 'offline', true);
+  await field.fill('He is worth it.\nAsk him first.');
+  await page.getByRole('button', { name: 'Add note' }).click();
+  await expect(page.locator('.note').last()).toContainText('Saving');
+  // It takes some milliseconds until it is written down on this device, and nobody loads the page anew sooner than that.
+  await expect.poll(() => page.evaluate(async () => {
+    const [one] = await indexedDB.databases(), db = await new Promise<IDBDatabase>((go) => { const ask = indexedDB.open(one!.name!); ask.onsuccess = () => go(ask.result); }), all = await new Promise<unknown[]>((go) => { const ask = db.transaction('waiting').objectStore('waiting').getAll(); ask.onsuccess = () => go(ask.result); });
+    db.close();
+    return JSON.stringify(all);
+  })).toContain('Ask him first.');
+  await page.reload();
+  await details();
+  await expect(field).toHaveValue('');
+  await put(page, { refuseNext: { text: 'This note is too much.', fix: null, of: 'addNote' } });
+  await turn(page, 'offline', false);
+  await page.clock.runFor(20_000);
+  await expect(field).toHaveValue('He is worth it.\nAsk him first.');
+  await expect(status(page)).toContainText('This note is too much.');
+});
+
 test('signing out by hand warns about what has not gone out, then leaves nothing', async ({ page }) => {
   await open(page);
   await settled(page);
@@ -157,8 +182,10 @@ test('at the top of the list new mail simply comes in', async ({ page }) => {
 
 test('a change the server refuses goes back with its reason', async ({ page }) => {
   await open(page);
+  // That it was read is told first, so that the no is about the archive.
+  if (!isPhone(page)) { await openRow(page, 'proof'); await page.waitForTimeout(400); await settled(page); }
   await put(page, { refuseNext: { text: 'Accounts is read only for you.', fix: 'Ask Tomás for more.' } });
-  if (isPhone(page)) await swipe(page, 'proof', 220); else { await openRow(page, 'proof'); await page.keyboard.press('e'); }
+  if (isPhone(page)) await swipe(page, 'proof', 220); else await page.keyboard.press('e');
   await expect(status(page)).toContainText('Accounts is read only for you. Ask Tomás for more.');
   await expect(status(page)).not.toContainText('archived');
   await expect(row(page, 'proof')).toBeVisible();

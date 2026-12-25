@@ -147,6 +147,22 @@ test('a long mail that is passed on stands among the files itself, and leaves wi
   await expect(files).toContainText('report-proof-v4.pdf');
 });
 
+test('a file is taken out of a long mail that is passed on, and Send goes through at the first press', async ({ page }) => {
+  await open(page);
+  await turn(page, 'long', 'proof');
+  await openRow(page, 'proof');
+  if (isPhone(page)) { await page.getByRole('button', { name: 'More', exact: true }).click(); await page.getByRole('menuitem', { name: 'Forward' }).click(); } else await page.keyboard.press('f');
+  await page.keyboard.type('felix@northgatecycles.example,');
+  await editor(page).click();
+  await page.keyboard.type('For you.');
+  await saved(page);
+  // Both in one step, before a save can say anything.
+  await page.evaluate(() => { document.querySelector<HTMLElement>('[aria-label="Remove report-proof-v4.pdf"]')!.click(); setTimeout(() => [...document.querySelectorAll<HTMLElement>('.composer button.primary')].find((one) => one.textContent === 'Send')!.click(), 0); });
+  await expect(toasts(page)).toContainText('Sending in');
+  await expect(toasts(page)).not.toContainText('Not sent');
+  expect((await asked(page, /^PUT \/api\/drafts/)).at(-1)!.body!.files).toEqual([]);
+});
+
 test('bold, italic, lists, a quote, a link, and plain again', async ({ page }) => {
   await open(page);
   await reply(page);
@@ -419,7 +435,7 @@ test('the server does not take it: not saved is said, and nothing is lost', asyn
   await reply(page);
   await page.keyboard.type('One.');
   await saved(page);
-  await put(page, { refuseNext: { text: 'This mailbox is read only for you.', fix: null } });
+  await put(page, { refuseNext: { text: 'This mailbox is read only for you.', fix: null, of: 'saveDraft' } });
   // At once: of words that come letter by letter the last ones can be saved after the first ones were refused.
   await page.keyboard.insertText(' Two.');
   await expect(page.locator('.saved').first()).toHaveText('Not saved');

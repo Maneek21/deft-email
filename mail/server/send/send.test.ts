@@ -77,6 +77,36 @@ describe.each(['folders', 'labels'] as const)('a mailbox with %s', (style) => {
   });
 });
 
+test('a mail goes with the signature that was seen or not at all, also when it was changed while the mail was made ready, and a press that comes again hears the same', async () => {
+  const it = await begin(), draft = await it.draft(), change = (signature: string) => it.maya.ask('changeMailbox', { params: { id: it.id }, in: { signature } }), key = crypto.randomUUID();
+  await change('<p>Maya</p>');
+  expect((await it.send(draft, { key, signature: '<p>Ines</p>' })).body.error).toMatchObject({ code: 'other-signature', text: 'Not sent. The signature of this mailbox was changed after you pressed Send.' });
+  expect((await it.send(draft, { key, signature: '<p>Ines</p>' })).body.error.code).toBe('other-signature');
+  expect((await it.maya.ask('drafts')).body.drafts).toHaveLength(1);
+  // Changed in the same moment: it is made with the one that was seen, or it says no.
+  let [held] = await Promise.all([it.send(draft, { key, signature: '<p>Maya</p>' }), change('<p>Later</p>')]);
+  if (held.body.error) { expect(held.body.error.code).toBe('other-signature'); await change('<p>Maya</p>'); held = await it.send(draft, { key, signature: '<p>Maya</p>' }); await change('<p>Later</p>'); }
+  expect(held.body).toMatchObject({ state: 'held' });
+  it.go();
+  await state(it, held.body.id, 'accepted');
+  expect(Buffer.from(it.box.went[0]!.wire).toString()).toMatch(/Maya/);
+  // One without a signature does not care which one there is.
+  const bare = await it.draft({ signature: false });
+  expect((await it.send(bare, { signature: '<p>Maya</p>' })).body.state).toBe('held');
+});
+
+test('a draft that has gone out says so to whoever saves it or adds a file to it, and one that was deleted is not here', async () => {
+  const it = await begin(), draft = await it.draft(), save = () => it.maya.ask('saveDraft', { params: { id: draft.id }, in: { revision: draft.revision, html: '<p>More.</p>' } }), add = () => it.maya.ask('addFile', { params: { id: draft.id }, body: 'x', headers: { 'Content-Type': 'text/plain', 'X-File-Name': 'plan.txt' } });
+  const out = (await it.send(draft)).body;
+  expect([(await save()).body.error.code, (await add()).body.error.code, (await it.maya.ask('dropDraft', { params: { id: draft.id } })).body.error.code]).toEqual(['gone-out', 'gone-out', 'not-found']);
+  // Somebody else hears nothing of it.
+  const hanne = await one.signIn('u_hanne');
+  expect((await hanne.ask('saveDraft', { params: { id: draft.id }, in: { revision: 1, html: '' } })).body.error.code).toBe('not-found');
+  const { draft: back } = (await it.maya.ask('takeBack', { params: { id: out.id } })).body;
+  expect((await it.maya.ask('dropDraft', { params: { id: back.id } })).body).toEqual({ ok: true });
+  expect([(await save()).body.error.code, (await add()).body.error.code]).toEqual(['not-found', 'not-found']);
+});
+
 test('a mail that becomes due while the server stops does not hold it up, and goes at the next start', async () => {
   // Going round without an end would also stop the clock of this test. So the clock of the server counts how often it is asked, and ends that.
   let stopping = false, asked = 0, ahead = 0;

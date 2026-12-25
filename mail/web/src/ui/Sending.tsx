@@ -6,7 +6,7 @@ import { mail, set, toast, useMail } from '../lib/store.ts';
 import { whenIn } from '../lib/time.ts';
 import { STATE } from '../lib/sending.ts';
 import { many } from '../lib/text.ts';
-import { backWith, changeTime, sayOut, takeBack } from '../write/going.ts';
+import { backWith, changeTime, sayOut, sendNow, takeBack } from '../write/going.ts';
 import { openDraft } from '../write/index.tsx';
 
 type Say = 'it-went' | 'send-again' | 'back-to-draft' | 'release';
@@ -37,14 +37,16 @@ export function Sending({ out }: { out: Outgoing }) {
   useEffect(() => { busy.current = null; setPressed(null); }, [out.id, out.state]);
   // Two presses can come before the buttons are drawn anew.
   const press = (name: string, run: () => Promise<unknown>) => () => { if (pressed !== null || busy.current) return; const mine = busy.current = {}; setPressed(name); void run().finally(() => { if (busy.current !== mine) return; busy.current = null; if (here.current) setPressed(null); }); };
-  const later = useRef<HTMLButtonElement>(null), mine = out.kind === 'mail', missed = out.people.filter((one) => one.is === 'refused').length;
+  const later = useRef<HTMLButtonElement>(null), mine = out.kind === 'mail';
+  // Whoever was tried once more is in a mail of their own by now, which says how it stands with them.
+  const missed = useMail((m) => { const more = (out.thread ? m.threads.get(out.thread)?.messages ?? [] : []).flatMap(({ outgoing: one }) => (one && one.id !== out.id && one.subject === out.subject && one.goesAt > out.goesAt ? one.people.map((who) => who.email) : [])); return out.people.flatMap((one) => (one.is === 'refused' && !more.includes(one.email) ? [one.email] : [])).join(', '); });
   // The person has said the last word on it. Who did not get it can still be seen, and nothing is asked.
-  if (out.closed) return out.state === 'partly' && missed > 0 ? <p className="delivery"><AlertCircle size={13} aria-hidden="true" />{many(missed, 'person', 'people')} did not get it: {out.people.filter((one) => one.is === 'refused').map((one) => one.email).join(', ')}.</p> : null;
+  if (out.closed) return out.state === 'partly' && missed ? <p className="delivery"><AlertCircle size={13} aria-hidden="true" />{many(missed.split(', ').length, 'person', 'people')} did not get it: {missed}.</p> : null;
   if (out.state === 'accepted') return out.copy === 'failed' ? <p className="delivery"><AlertCircle size={13} aria-hidden="true" />Sent. It could not be copied to your Sent folder.</p> : null;
   const button = (name: string, run: () => Promise<unknown>, look = 'secondary') => <button key={name} type="button" className={`btn ${look} small`} disabled={pressed !== null} aria-busy={pressed === name || undefined} onClick={press(name, run)}>{name}</button>;
   if (['held', 'scheduled', 'queued', 'sending'].includes(out.state)) return <p className="delivery" role="status">{out.state === 'sending' ? <span className="ring" aria-hidden="true" /> : <Clock size={13} aria-hidden="true" />}<span>{out.state === 'scheduled' ? `Goes out ${whenIn(out.goesAt)}` : STATE[out.state].row}</span>
     {out.state !== 'sending' && button(mine ? 'Stop and edit' : 'Stop', () => takeBack(out), 'ghost')}
-    {out.state === 'scheduled' && mine && <button ref={later} type="button" className="btn ghost small" disabled={pressed !== null} aria-haspopup="dialog" onClick={() => set({ overlay: { kind: 'later', title: 'Change the time', verb: 'Change', anchor: later.current!.getBoundingClientRect(), run: (at) => press('time', () => changeTime(out, at))() } })}>Change the time</button>}</p>;
+    {out.state === 'scheduled' && mine && <button ref={later} type="button" className="btn ghost small" disabled={pressed !== null} aria-haspopup="dialog" onClick={() => set({ overlay: { kind: 'later', title: 'Change the time', verb: 'Change', anchor: later.current!.getBoundingClientRect(), run: (at) => press('time', () => changeTime(out, at))() } })}>Change the time</button>}{out.state === 'scheduled' && mine && button('Send now', () => sendNow(out), 'ghost')}</p>;
   const no = out.people.filter((one) => one.is === 'refused'), late = out.hold === 'late' || out.hold === 'newer-mail', unknown = out.people.some((one) => one.is === 'unsure');
   const [title, text] = out.state === 'refused' ? ['Not sent.', out.text ?? 'The mail server did not take it.'] : out.state === 'partly' ? [no.length === 1 ? `${no[0]!.email} did not get it.` : no.length ? `${many(no.length, 'person', 'people')} did not get it.` : 'Not everyone got it.', out.text ?? (unknown ? 'For the others nobody can say.' : 'Everyone else has it.')]
     : out.state === 'unsure' ? ['Nobody can say whether this was sent.', out.text ?? 'The connection broke while it went out. Look in Sent, or ask the person.'] : ['Not sent yet.', out.text ?? (out.hold === 'restored' ? 'Email was brought back from a backup, so this may have gone out already.' : 'It waits for you.')];

@@ -1,8 +1,8 @@
 import '../styles/later.css';
 import { Fragment, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Archive, ArrowLeft, BookOpen, CalendarDays, Clock, CornerUpLeft, EllipsisVertical, Forward, Lock, MapPin, PanelRight, PenLine, Repeat, ReplyAll, ShieldAlert, SquareCheck, Star, Trash2 } from 'lucide-react';
+import { Archive, ArrowLeft, BookOpen, CalendarDays, ChevronDown, ChevronUp, Clock, CornerUpLeft, EllipsisVertical, Forward, Lock, MapPin, PanelRight, PenLine, Repeat, ReplyAll, ShieldAlert, SquareCheck, Star, Trash2 } from 'lucide-react';
 import type { Address, Attachment, Invite, Message, Thread as ThreadType, ThreadRow } from '../../../shared/types.ts';
-import { archive, archiveWord, goTo, moveTo, toggleStar } from '../lib/actions.ts';
+import { archive, archiveWord, goTo, hasStep, moveTo, step, toggleStar } from '../lib/actions.ts';
 import { leaveThread } from '../lib/back.ts';
 import { askDefty, caps, command, into, runCommand, showDetails } from '../lib/commands.ts';
 import { clean } from '../lib/html.ts';
@@ -18,7 +18,7 @@ import { Avatar, IconButton, Kbd, usePhone } from './bits.tsx';
 import { DeftyMark, KindIcon } from './Dialog.tsx';
 import { Defty } from './Defty.tsx';
 import { iconOf } from './icons.ts';
-import { MessageFrame } from './MessageFrame.tsx';
+import { MessageFrame, showsFrom } from './MessageFrame.tsx';
 import { Broken, Fence } from './Part.tsx';
 import { Sending } from './Sending.tsx';
 import { LabelMark } from './Shell.tsx';
@@ -63,6 +63,7 @@ const MessageView = memo(function MessageView({ message, index, open, only, phon
   const [quoted, setQuoted] = useState(false), [who, setWho] = useState(false), short = useShort(), leaving = useMail((m) => m.waitingFor(message.thread, 'unsubscribe').length > 0), may = useMail((m) => maySend(message.thread, m));
   // Newer than what this message was fetched with.
   const out = useMail((m) => (message.outgoing ? m.outgoing.get(message.outgoing.id) ?? message.outgoing : null));
+  const shows = useMail((m) => showsFrom(m, message));
   const { from } = message, name = nameOf(from), Name = phone ? 'h2' : 'h3';
   // Cleaned once for as long as it is open, however often it is drawn.
   const files = useMemo(() => { if (!open || !message.files.length) return []; const shown = clean(message.html).files; return message.files.filter((one) => !shown.includes(one.id)); }, [open, message.html, message.files]);
@@ -78,7 +79,7 @@ const MessageView = memo(function MessageView({ message, index, open, only, phon
       {message.unsubscribe && may && <button type="button" className="btn ghost small leave-list" disabled={leaving} onClick={() => set({ overlay: { kind: 'leave-list', message: message.id, thread: message.thread, ...message.unsubscribe!, from: name } })}>{leaving ? 'Leaving the list' : 'Unsubscribe'}</button>}
       <time dateTime={new Date(message.at).toISOString()}>{whenFull(message.at)}</time>
     </div>
-    {who && <dl className="who"><dt>From</dt>{full([from], 'From')}{([['To', message.to], ['Cc', message.cc], ['Bcc', message.bcc], ['Answers go to', message.replyTo]] as const).map(([of, all]) => all.length > 0 && <Fragment key={of}><dt>{of}</dt>{full(all, of)}</Fragment>)}{message.copies > 1 && <><dt>Copies</dt><dd>This mail is here {message.copies === 2 ? 'twice' : `${message.copies} times`}. What you do is done to all of them.</dd></>}</dl>}
+    {who && <dl className="who"><dt>From</dt>{full([from], 'From')}{([['To', message.to], ['Cc', message.cc], ['Bcc', message.bcc], ['Answers go to', message.replyTo]] as const).map(([of, all]) => all.length > 0 && <Fragment key={of}><dt>{of}</dt>{full(all, of)}</Fragment>)}{shows && <><dt>Pictures</dt><dd>Always shown from this sender. <button type="button" className="text-link" onClick={() => mail.showFrom(from.email, false)}>Ask me again</button></dd></>}{message.copies > 1 && <><dt>Copies</dt><dd>This mail is here {message.copies === 2 ? 'twice' : `${message.copies} times`}. What you do is done to all of them.</dd></>}</dl>}
     <div className="message-body">
       {message.warning && <div className="notice warning" data-tone="review" role="note"><ShieldAlert size={16} strokeWidth={1.5} aria-hidden="true" /><p><strong>Be careful.</strong> {message.warning}</p></div>}
       {message.missing ? <div className="notice column missing" data-tone="review" role="note"><p>{message.missing}</p><div><button type="button" className="btn secondary small" onClick={() => mail.tryAgain(message.thread)}>Try again</button></div></div>
@@ -109,6 +110,8 @@ function OneThread({ row, thread }: { row: ThreadRow; thread: ThreadType | undef
   const may = useMail((m) => maySort(row.id, m)), answers = useMail((m) => maySend(row.id, m));
   const phone = usePhone(), Title = phone ? 'h1' : 'h2', scroll = useRef<HTMLDivElement>(null), bar = useRef<HTMLElement>(null), { id } = row;
   const writing = useApp((s) => s.writing), waiting = useMail((m) => m.drafts.ofThread(id)?.id), sent = useMail((m) => Boolean(waiting && m.sending(waiting))), asking = useApp((s) => s.asking === id), rail = useApp((s) => s.rail), canAsk = useMail((m) => m.deft?.canAskDefty ?? false);
+  // On a phone the list is not beside it, so the way to the next one stands here.
+  const before = useMail(() => phone && hasStep(-1)), after = useMail(() => phone && hasStep(1));
   const last = thread?.messages.at(-1), everyone = last ? new Set([...last.to, ...last.cc, last.from].map((one) => one.email)).size > 2 : false;
   useEffect(() => { if (asking) scroll.current?.scrollTo({ top: 1e6 }); }, [asking]);
   useLayoutEffect(() => { if (into.thread === id) { into.thread = null; scroll.current!.focus({ preventScroll: true }); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -121,6 +124,7 @@ function OneThread({ row, thread }: { row: ThreadRow; thread: ThreadType | undef
           <IconButton icon={Trash2} label="Delete" keys="#" onClick={() => moveTo([id], 'bin')} /></>}
           <IconButton icon={EllipsisVertical} label="More" keys="." aria-haspopup="menu" onClick={() => set({ overlay: { kind: 'more', ids: [id] } })} /></>}
         <span className="grow" />
+        {phone && <><IconButton icon={ChevronUp} size={20} label="Previous thread" disabled={!before} onClick={() => step(-1)} /><IconButton icon={ChevronDown} size={20} label="Next thread" disabled={!after} onClick={() => step(1)} /></>}
         {may && <IconButton icon={Star} size={phone ? 20 : 16} label={row.starred ? 'Remove the star' : 'Star'} keys="S" aria-pressed={row.starred} className={row.starred ? 'starred' : ''} onClick={() => toggleStar([id])} />}
         {!phone && <button type="button" className="pill" data-tip="Make a task" data-keys="T" aria-label="Make a task" onClick={() => runCommand('task')}><SquareCheck size={14} strokeWidth={1.7} aria-hidden="true" />Task</button>}
         {!phone && <button type="button" className="pill" data-tip="Save to Knowledge" data-keys="Shift S" aria-label="Save to Knowledge" onClick={() => runCommand('save')}><BookOpen size={14} strokeWidth={1.7} aria-hidden="true" />Save</button>}

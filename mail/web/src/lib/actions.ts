@@ -34,13 +34,24 @@ let stood: string[] = [];
 export function keepPlace(ids: string[] = visible()) { const { current } = get(); if (current !== null && ids.includes(current)) stood = ids; }
 /** The place of a thread in the list, or where it was. */
 const placeIn = (ids: string[], id: string) => (ids.includes(id) ? ids : stood.includes(id) ? stood : ids);
+/** Drafts and what is on its way have no open thread to go on from: there the keyboard itself goes from row to row. */
+function stepRows(by: number) {
+  const rows = [...document.querySelectorAll<HTMLElement>('.rows .row [data-main]')], here = rows.indexOf(document.activeElement as HTMLElement), next = rows[here === -1 ? (by > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, here + by))];
+  next?.focus();
+}
 export function step(by: number, extend = false) {
   const ids = visible(), s = get();
+  if (s.search === null && (s.where === 'drafts' || s.where === 'scheduled')) return stepRows(by);
   if (!ids.length) return;
   const all = s.current ? placeIn(ids, s.current) : ids, here = s.current ? all.indexOf(s.current) : -1, there = new Set(ids), end = by > 0 ? ids.at(-1)! : ids[0]!;
   const next = here === -1 ? (by > 0 ? ids[0]! : ids.at(-1)!) : (by > 0 ? all.slice(here + 1).find((id) => there.has(id)) : all.slice(0, here).findLast((id) => there.has(id))) ?? end;
   if (extend) { const selected = new Set(s.selected); if (s.current && there.has(s.current)) selected.add(s.current); selected.add(next); set({ selected }); }
   show(next);
+}
+/** Whether there is a thread after the open one in the list, or before it. */
+export function hasStep(by: number): boolean {
+  const ids = visible(), { current } = get(), there = new Set(ids), all = current ? placeIn(ids, current) : ids, here = current ? all.indexOf(current) : -1;
+  return here !== -1 && (by > 0 ? all.slice(here + 1) : all.slice(0, here)).some((id) => there.has(id));
 }
 /** The same, without what the person may only read. */
 export const sortable = (s: State = get()): string[] => targets(s).filter((id) => maySort(id));
@@ -150,7 +161,6 @@ export function block(row: ThreadRow, email: string) {
 /** Saves something behind a signed address. */
 export function download(url: string, name = '') { const link = document.createElement('a'); link.href = url; link.download = name; link.rel = 'noopener'; document.body.append(link); link.click(); link.remove(); }
 export async function original(message: string) { const one = await ask(mail.call('source', { at: { id: message } })); if (one) download(one.save, 'message.eml'); }
-/** Resolves with null when the note was refused: then its words belong back into the field. */
 /** `shared`: whether others could read the mailbox when it was written, as the page said it beside the field. */
 export const addNote = (thread: string, text: string, shared: boolean) => mail.later({ name: 'addNote', at: { id: thread }, in: { key: crypto.randomUUID(), text, mentions: [], shared } }, thread);
 
@@ -164,13 +174,15 @@ export async function checkMail() {
   if (boxes.some((one) => one.health.state === 'filling')) { toast('Your mail is still coming in. The newest is here first.'); return; }
   const { news, visit } = mail, before = boxes.map(({ id }) => ({ id, at: looked(id) })), live = before.filter((one) => one.at !== null), over = () => live.every(({ id, at }) => looked(id) !== at);
   set({ checking: true });
-  // The mailbox says itself when its look is over, and what is new has come before that.
-  if (await ask(mail.check(boxes).then(() => true))) await new Promise<void>((go) => {
-    const end = () => { stop(); clearTimeout(clock); go(); }, look = () => { if (over() || !mail.line.up || visit !== mail.visit) end(); }, stop = mail.subscribe(look), clock = setTimeout(end, PATIENCE);
-    look();
+  let told: boolean | null = false;
+  // The mailbox says itself when its look is over, and what is new has come before that. Whoever asked in a session that is over by now never gets an answer.
+  await new Promise<void>((go) => {
+    const end = () => { stop(); clearTimeout(clock); go(); }, look = () => { if (visit !== mail.visit || told === null || (told && (over() || !mail.line.up))) end(); }, stop = mail.subscribe(look), clock = setTimeout(end, PATIENCE);
+    void ask(mail.check(boxes).then(() => true)).then((done) => { told = done; look(); });
   });
   set({ checking: false });
-  if (visit !== mail.visit || !mail.line.up) return;
+  // Why it could not be asked was said already.
+  if (visit !== mail.visit || !mail.line.up || told === null) return;
   if (!over()) toast('This takes longer than usual.', { fix: 'New mail shows up by itself.' });
   else if (live.length === boxes.length && live.every(({ id }) => looked(id) !== null) && mail.news === news) toast('No new mail.', { ms: 2500 });
 }

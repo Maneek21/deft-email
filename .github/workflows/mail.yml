@@ -66,6 +66,28 @@ jobs:
         run: npx vitest run --no-file-parallelism test/speed.test.ts server/sync/speed.test.ts server/sync/large.test.ts
         env:
           MAILS: 100000
+  speed-of-the-page:
+    name: speed of the page
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: mail-speed-of-the-page-${{ github.ref }}
+      cancel-in-progress: true
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --ipc=host --init
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - name: Install exactly what is in the lock file
+        run: npm ci --no-audit --no-fund
+      # The table is also on the page of this run.
+      - name: Print how long a person waits, with 100,000 mails on the server, 5,000 threads in the page and 50 ms added to every answer
+        run: npx playwright test --project=speed --workers=1
+        env:
+          MAILS: 100000
   browser:
     name: browser (${{ matrix.part.name }})
     runs-on: ubuntu-latest
@@ -81,9 +103,13 @@ jobs:
       fail-fast: false
       matrix:
         part:
-          - { name: whole way, tests: test/e2e }
-          - { name: 'page, first half', tests: web/e2e, half: 1/2 }
-          - { name: 'page, second half', tests: web/e2e, half: 2/2 }
+          - { name: whole way, servers: true, tests: test/e2e --project=desk --project=phone }
+          # Every journey with the mouse, with the keyboard alone and with a finger, and what everybody does every day once more with Dovecot and Postfix.
+          - { name: every way, tests: test/e2e/ways --project=mouse --project=keys --project=touch }
+          - { name: 'every way, real mail servers', servers: true, tests: --project=servers-mouse --project=servers-keys --project=servers-touch }
+          - { name: 'page, first half', half: 1/2, tests: web/e2e --project=desk --project=phone --shard=1/2 }
+          - { name: 'page, second half', half: 2/2, tests: web/e2e --project=desk --project=phone --shard=2/2 }
+          - { name: page on the server, tests: web/e2e --project=real-desk --project=real-phone }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
@@ -93,23 +119,23 @@ jobs:
         run: npm ci --no-audit --no-fund
       - run: npm run build
       - name: Install the mail servers of the tests
-        if: matrix.part.tests == 'test/e2e'
+        if: matrix.part.servers
         run: apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends dovecot-core dovecot-imapd dovecot-lmtpd postfix openssl
       - name: Test IMAP, SMTP and sending with real servers
-        if: matrix.part.tests == 'test/e2e'
+        if: matrix.part.name == 'whole way'
         run: npx vitest run server/providers server/mailboxes server/send
         env:
           REAL_SERVERS: 1
       - name: Show hostile mail in the frame, in every browser
-        if: matrix.part.half == '1/2'
+        if: matrix.part.half == '2/2'
         run: npx vitest run server/content/frame.test.ts
         env:
           ALL_BROWSERS: 1
           # Firefox does not start as root when this folder belongs to somebody else.
           HOME: /root
-      - run: npx playwright test ${{ matrix.part.tests }} --shard=${{ matrix.part.half || '1/1' }}
+      - run: npx playwright test ${{ matrix.part.tests }}
         env:
-          REAL_SERVERS: 1
+          REAL_SERVERS: ${{ matrix.part.servers && '1' || '' }}
       - name: Keep pictures and videos of what failed
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

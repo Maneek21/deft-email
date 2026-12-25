@@ -42,6 +42,8 @@ export async function bringUp(u: Uploads, id: string, stop: AbortController): Pr
     if (!one) return;
     if (!(error instanceof Trouble)) throw error;
     u.going.delete(id);
+    // Sent or deleted somewhere else since: the file goes into the draft that is begun anew.
+    if ((error.code === 'gone-out' || error.status === 404) && !u.tries.has(id)) { u.tries.set(id, 1); u.host.anew(one.draft); u.put({ ...one, state: 'waiting', sent: 0 }); return; }
     const count = error.silent ? u.cuts : u.tries, n = (count.get(id) ?? 0) + 1;
     if (error.passing && (error.silent || n < TRIES)) {
       // Without a line it waits. A server that answers but cannot take it now is asked again a few times.

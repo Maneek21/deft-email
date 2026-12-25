@@ -1,7 +1,7 @@
 /** From nothing to a filled list, and the settings, on the stand-in. */
 import { expect, type Page } from '@playwright/test';
 import { asked, openSettings, toasts } from './hand.ts';
-import { isPhone, open, openRow, row, settled, test, turn } from './page.ts';
+import { drafts, isPhone, isReal, open, openRow, put, row, settled, standInOnly, test, turn } from './page.ts';
 
 const box = (page: Page, name: string) => page.locator('.set-box', { has: page.getByRole('button', { name: new RegExp(`^${name}`) }) });
 
@@ -67,12 +67,13 @@ test('another account was chosen on the page of Google: it says which one is con
 test('somebody said no on the page of Google', async ({ page }) => {
   await open(page);
   await page.evaluate(() => localStorage.setItem('deft-email:connecting', JSON.stringify({ browser: 'x'.repeat(30), state: 'abc', at: Date.now(), provider: 'Gmail', again: null })));
-  await page.goto('/stand-in.html?error=access_denied&state=abc');
+  await page.goto(isReal(page) ? `${new URL(page.url()).origin}/?error=access_denied&state=abc` : '/stand-in.html?error=access_denied&state=abc');
   await expect(page.getByRole('alert')).toContainText('Gmail did not let us in. Try again, or use another way to sign in.');
   await expect(page.getByLabel('Email address')).toBeVisible();
 });
 
 test('servers of one\'s own, typed by hand', async ({ page }) => {
+  standInOnly(page, 'a provider that nobody knows: test/e2e/ways/first.e2e.ts walks it with small servers');
   await open(page);
   await openSettings(page);
   await page.getByRole('button', { name: 'Connect a mailbox' }).click();
@@ -147,7 +148,7 @@ test('name, signature and addresses of a mailbox', async ({ page }) => {
   await openRow(page, 'proof');
   await page.getByRole('button', { name: 'Reply', exact: true }).click();
   await page.locator('.who-line').click();
-  await page.getByLabel('From', { exact: true }).selectOption('ines ines.marlow@saltmarsh.example');
+  await page.getByLabel('From', { exact: true }).selectOption({ label: 'ines.marlow@saltmarsh.example' });
   await expect(page.locator('.signature')).toHaveText('Ines Marlow, Saltmarsh');
 });
 
@@ -182,12 +183,13 @@ test('new mail is told outside of the page, when it was allowed and nobody looks
 });
 
 test('the backup: well, and what is wrong with it', async ({ page }) => {
+  standInOnly(page, 'a folder for backups with something wrong about it');
   await open(page);
   await openSettings(page);
   await expect(page.getByText('Everything is backed up.')).toBeVisible();
   await expect(page.locator('.settings')).toContainText('Today, 10:20 AM');
   for (const [wrong, words] of [[{ to: null, lastAt: null }, 'There is no backup.'], [{ problem: 'The folder is full.' }, 'The backup does not work. The folder is full.'], [{ problem: 'One file is missing in the backup.', missing: 1 }, 'Look at the backup. One file is missing in the backup.'], [{ sameDisk: true }, 'The backup lies on the same disk as the data.']] as const) {
-    await page.evaluate((one) => { window.standIn.backup = one; }, wrong);
+    await put(page, { backup: wrong });
     if (isPhone(page)) await page.getByRole('button', { name: 'Back to your mail' }).click(); else await page.getByRole('button', { name: 'Close the settings' }).click();
     await openSettings(page);
     await expect(page.locator('.settings [role="alert"]')).toContainText(words);
@@ -210,7 +212,7 @@ test('disconnecting asks first, and only then the mail goes from here', async ({
 
 test('when something written goes with a mailbox, it is said how much, and asked once more', async ({ page }) => {
   await open(page);
-  const name = 'Ines', count = await page.evaluate(() => window.standIn.draftList().filter((one) => one.mailbox === 'ines').length);
+  const name = 'Ines', count = (await drafts(page)).filter((one) => one.mailbox === 'ines').length;
   expect(count).toBeGreaterThan(0);
   await openSettings(page);
   await box(page, name).getByRole('button', { name: new RegExp(`^${name}`) }).click();

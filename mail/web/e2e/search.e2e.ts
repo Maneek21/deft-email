@@ -98,9 +98,28 @@ test('a long list of hits is read on while scrolling', async ({ page }) => {
   await page.keyboard.type('photos');
   await expect(line(page)).toContainText(/More than \d+ threads found|\d+ threads found/);
   await field(page).fill('the');
+  // The answer to this question, and not the one that still stands there.
+  await expect(line(page)).toHaveAttribute('aria-busy', 'false');
   await expect(line(page)).toContainText('More than 50 threads found');
   await page.locator('.rows').evaluate((el) => { el.scrollTop = 1e6; });
   await expect(line(page)).toContainText('More than 100 threads found');
+});
+
+test('Enter opens a hit of this place, also right after looking in all mailboxes', async ({ page }) => {
+  await open(page);
+  if (isPhone(page)) { await page.getByRole('button', { name: /change mailbox/ }).click(); await page.getByRole('menuitem', { name: /Accounts/ }).click(); } else await page.keyboard.press('4');
+  await begin(page);
+  await page.keyboard.type('the');
+  await expect(line(page)).toContainText(/found in Accounts/);
+  const [old] = await shown(page);
+  // In one step: the hits of the one mailbox are still on the screen.
+  await page.evaluate(() => { [...document.querySelectorAll<HTMLElement>('.search-line button')].find((one) => one.textContent === 'Look in all mailboxes')!.click(); const field = document.querySelector<HTMLElement>('#mail-search')!; field.focus(); field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+  await expect(page.locator('.thread')).toBeVisible();
+  if (isPhone(page)) await page.getByRole('button', { name: 'Back to the list' }).click();
+  await expect(line(page)).toContainText(/found$/);
+  const [first] = await shown(page);
+  expect(first).not.toBe(old);
+  if (!isPhone(page)) expect(await current(page)).toBe(first);
 });
 
 /** Every answer to a search takes this long. */

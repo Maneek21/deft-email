@@ -89,6 +89,9 @@ export function RichText({ start, label, placeholder, api, ...host }: { start: s
     // The keys of Gmail. Page up and down are the browser's own, and code and small letters have none here.
     for (const [key, tool] of [['Shift-7', 'ol'], ['Shift-8', 'ul'], ['Shift-9', 'quote'], ['\\', 'clear']] as const) one.setKeyHandler(KEY + key, does(tool));
     for (const key of ['PageUp', 'PageDown', `${KEY}d`, `${KEY}Shift-5`, `${KEY}Shift-6`]) one.setKeyHandler(key, null);
+    // Tab goes on to the next control, and only in a list of the text it moves the line. Squire would also take a list of the page in which the editor stands.
+    const { _keyHandlers: known } = one as unknown as { _keyHandlers: Record<string, (one: Squire, event: KeyboardEvent, range: Range) => void> };
+    for (const key of ['Tab', 'Shift-Tab']) { const real = known[key]!; one.setKeyHandler(key, (self, event, range) => { if (inside(self, 'ul, ol')) real(self, event, range); }); }
     let marks = '';
     const look = () => {
       const now = [['bold', one.hasFormat('B')], ['italic', one.hasFormat('I')], ['ul', inside(one, 'ul, ol')?.tagName === 'UL'], ['ol', inside(one, 'ul, ol')?.tagName === 'OL'], ['quote', Boolean(inside(one, 'blockquote'))], ['link', Boolean(inside(one, 'a'))]].filter(([, on]) => on).map(([name]) => name).join(' ');

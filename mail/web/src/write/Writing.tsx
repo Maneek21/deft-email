@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { flushSync } from 'react-dom';
 import { AlertCircle, ChevronDown, Clock, ImagePlus, Paperclip, Send, Trash2, X } from 'lucide-react';
 import type { Address, Attachment, Thread } from '../../../shared/types.ts';
+import { Trouble } from '../data/client.ts';
 import type { Body, Writing as Draft } from '../data/versions.ts';
 import type { Upload } from '../data/uploads.ts';
 import { goTo } from '../lib/actions.ts';
@@ -98,10 +99,12 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   useLayoutEffect(() => { if (to.length) rich.current.focus(mode === 'forward' ? undefined : 'end'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     // Nothing is lost when the page is put away.
-    const away = () => { if (document.visibilityState === 'hidden') { takeIn(); keep(); } }, gone = () => { takeIn(); keep(); };
+    const away = () => { if (document.visibilityState === 'hidden') { takeIn(); keep(); mail.leaveWords(); } }, gone = () => { takeIn(); keep(); mail.leaveWords(); };
     // Asked before anybody counts what is only in this page.
     document.addEventListener('visibilitychange', away); addEventListener('pagehide', gone); addEventListener('beforeunload', gone, true);
+    const done = mail.field(() => { takeIn(); keep(); });
     return () => {
+      done();
       document.removeEventListener('visibilitychange', away); removeEventListener('pagehide', gone); removeEventListener('beforeunload', gone, true);
       // An answer that was begun and left without a word is not a draft.
       const id = here.current, last = mail.drafts.all.get(id);
@@ -111,12 +114,12 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   // What is still in the field is taken out of it before the field goes.
   const leaving = useCallback((el: HTMLElement | null) => { section.current = el; return () => { takeIn(); keep(); }; }, [keep, takeIn]);
 
-  // Colleagues see that somebody writes here. It ends by itself.
+  // Colleagues see that somebody writes here. It ends by itself. When one of these is lost the next one says it again, and only a clear no ends them.
   const shared = box?.shared && one.body.thread;
   useEffect(() => {
     if (!shared) return;
-    const say = (on: boolean) => mail.call('writing', { at: { id: shared }, in: { on } }).catch(() => clearInterval(clock_));
-    const clock_ = setInterval(() => void say(true), 8000);
+    const say = (on: boolean) => mail.call('writing', { at: { id: shared }, in: { on } }).catch((error: unknown) => { if (error instanceof Trouble && !error.passing) clearInterval(clock_); });
+    const clock_ = setInterval(() => void say(true), 5000);
     void say(true);
     return () => { clearInterval(clock_); void say(false); };
   }, [shared]);
@@ -127,6 +130,8 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
     const all = [...list ?? []], ids = mail.uploads.add(id, all, true);
     rich.current.show(ids.flatMap((up_, i) => { const url = mail.uploads.urls.get(up_); return url ? [{ id: up_, name: all[i]!.name, url }] : []; }));
   };
+  /** A long mail that is passed on whole (`ORIGINAL` at the server) holds all of its files, so it goes with the first of them that is taken out. */
+  const without = (file: Attachment) => { const theirs = thread?.messages.find((x) => x.id === answers)?.files ?? one.start?.files ?? []; return files.filter((x) => x !== file && !(x.id === 'original' && theirs.some((y) => y.id === file.id))); };
   const cancel = (up_: Upload) => { mail.uploads.cancel(up_.id); if (up_.inline) rich.current.takeOut(up_.id); };
   const take = (event: React.DragEvent) => {
     const items = [...event.dataTransfer.items].filter((item) => item.kind === 'file'), folders = items.filter((item) => item.webkitGetAsEntry?.()?.isDirectory);
@@ -160,6 +165,8 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
       bytes: weigh(now.body, uploads), largest: mail.mailbox(now.body.mailbox)?.largest ?? null, counted: mail.counted.get(id) ?? null,
     }), count = mail.counted.get(id) ?? countPeople(now.body);
     const first = all.find((x) => !x.anyway || !accepted.current.has(x.id)) ?? null;
+    // What the page said under the answer is what goes, also when the text of the answered mail is there again by then.
+    if (!first && quote && mode !== 'forward' && thread?.messages.some((x) => x.id === answers && x.missing)) mail.drafts.write(id, { quote: false });
     if (!first) return void sendDraft(id, { sure: now.mayHaveGone !== null, ...(at ? { goAt: at } : {}), ...(count > MANY_PEOPLE ? { people: count } : {}) });
     setStop(first);
     if (first.id !== 'nobody' && first.id !== 'wrong') return;
@@ -183,6 +190,9 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
     else if (mod && event.key.toLowerCase() === 'k' && (event.target as HTMLElement).closest('[data-editor]')) on(startLink);
     else if (event.key === 'Escape' && !event.defaultPrevented) on(stop && (event.target as HTMLElement).closest('.stop') ? () => { setStop(null); rich.current.focus(); } : close);
   };
+
+  /** A button that goes with its own press leaves the keyboard on the text, and not on nothing. */
+  const leaves = (run: () => void) => { const held = document.activeElement?.matches(':focus-visible') && section.current?.contains(document.activeElement); flushSync(run); if (held && !section.current?.contains(document.activeElement)) rich.current.focus(); };
 
   // ── What is seen ──
   // Said while there is still time to take something out, and not only when Send is pressed.
@@ -215,9 +225,9 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
       </div>
       <div className="writing" onClick={(event) => { if (event.target === event.currentTarget) rich.current.focus('end'); }}>
         <RichText start={html} label="Message" placeholder={fresh || mode === 'forward' ? 'Write your message' : to.length + cc.length === 1 ? `Write to ${firstName(to[0] ?? cc[0]!)}` : 'Write your reply'} api={rich} onType={onType} onMarks={setMarks} onPictures={picture} onFiles={attach} owns={(file) => (mail.drafts.all.get(id)?.body.files ?? []).some((x) => x.id === (mail.uploads.names.get(file) ?? file)) || mail.uploads.of(id).some((x) => x.id === file)} picture={(file) => mail.draftPicture(id, file)} />
-        {own && (signature ? <Signature html={own} onLeave={() => write({ signature: false })} /> : <button type="button" className="add-signature" onClick={() => write({ signature: true })}>Add your signature</button>)}
-        {answers && <Quoted key={`${mode}${answers}`} mode={mode} answers={answers} thread={thread} files={files} on={quote} gone={orphan} onTurn={(on) => write({ quote: on })} />}
-        <Attached id={id} files={files} html={html} onRemove={(file: Attachment) => write({ files: files.filter((x) => x !== file) })} onCancel={cancel} />
+        {own && (signature ? <Signature html={own} onLeave={() => leaves(() => write({ signature: false }))} /> : <button type="button" className="add-signature" onClick={() => leaves(() => write({ signature: true }))}>Add your signature</button>)}
+        {answers && <Quoted key={`${mode}${answers}`} mode={mode} answers={answers} thread={thread} files={files} on={quote} gone={orphan} onTurn={(on) => leaves(() => write({ quote: on }))} />}
+        <Attached id={id} files={files} html={html} onRemove={(file: Attachment) => leaves(() => write({ files: without(file) }))} onCancel={(up_) => leaves(() => cancel(up_))} />
         {(one.draft?.lacks ?? []).length > 0 && <p className="quiet" role="note">Changed in another mail program. {one.draft!.lacks.join(', ')} could not be taken over: add {one.draft!.lacks.length === 1 ? 'it' : 'them'} again here.</p>}
       </div>
       {link !== null && <LinkForm start={link} onDone={endLink} />}

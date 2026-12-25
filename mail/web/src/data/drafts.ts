@@ -41,7 +41,7 @@ export type DraftHost = {
   /** Files of it are still on their way. */
   busy: (id: string) => boolean;
   /** How long it waits for the next key before it saves, and how long before what the browser did not keep is tried again. */
-  gap: number; retry: number; server: () => string; now: () => number; up: () => boolean; changed: () => void; say: (text: string, fix?: string | null, /** The draft it speaks of. */ draft?: string) => void;
+  gap: number; retry: number; server: () => string; now: () => number; up: () => boolean; /** Whether the server waits for Deft, and with a word: that it does or does not. */ away: (is?: boolean) => boolean; changed: () => void; say: (text: string, fix?: string | null, /** The draft it speaks of. */ draft?: string) => void;
 };
 export const MAY_HAVE_GONE = 'This may have gone out already. Look in Sent before you send it.', HAS_GONE = 'This has gone out already, from another place. Look in Sent before you send it.';
 /** For so long a draft that was thrown away can come back. */
@@ -103,7 +103,7 @@ export class Drafts {
     const one = this.all.get(id);
     if (!one) return 'not';
     if (!one.unsaved) return 'saved';
-    return this.host.up() ? (this.troubled.has(one.id) ? 'not' : 'saving') : this.loose.has(one.id) ? 'not' : 'here';
+    return this.host.up() && !(this.host.away() && this.troubled.has(one.id)) ? (this.troubled.has(one.id) ? 'not' : 'saving') : this.loose.has(one.id) ? 'not' : 'here';
   }
   seat(id: string) { const now = this.all.now(id); return this.seats.get(now) ?? this.all.get(now)?.key ?? now; }
   /** Other versions of the same draft: somebody wrote in it in two places. Each names the first one. */
@@ -200,6 +200,15 @@ export class Drafts {
       if (one.key !== id) this.all.names.set(one.key, id);
       if (id !== one.id) { this.all.names.set(one.id, id); void this.keep(this.all.get(id)!, one.id, one.mark); }
     }
+  }
+  /** What this tab is still bringing into the store. */
+  pending(): Writing[] { return [...this.all.values()].filter((one) => one.unsaved && this.keeping.has(one.id)); }
+  /** Words of a tab that was closed before the store had them. When somebody else has written there since, they are another version. */
+  late(one: Writing): Promise<void> {
+    const there = this.all.get(one.id) ?? this.all.get(one.key);
+    if (there?.mark === one.mark || this.leaving.has(one.key)) return Promise.resolve();
+    if (there?.unsaved && there.by !== one.by) { const key = crypto.randomUUID(), { draft: _, going: __, ...words } = one; return this.put({ ...words, id: key, key, asked: false, draft: null, of: firstOf(there) }); }
+    return this.put(there?.draft ? { ...hear(one, there.draft, one.server), id: there.id } : one);
   }
   /** What the other tabs have written since. Nothing that was written in this one is replaced. */
   look(there: Writing[]) {
@@ -385,7 +394,13 @@ export class Drafts {
   /** A thread has another name now. */
   moved(from: string, to: string) { for (const one of [...this.all.values()]) if (one.body.thread === from) void this.put({ ...one, body: { ...one.body, thread: to } }); }
   /** The server has it no more. One that left as a mail stays in sight until it is known what became of it. */
-  gone(id: string) { const one = this.byDraft(id); this.last.set(id, { at: ++this.clock, here: false }); if (one && !one.unsaved && !this.host.leaves(one.id)) this.forget(one.id); }
+  gone(id: string) {
+    const one = this.byDraft(id);
+    this.last.set(id, { at: ++this.clock, here: false });
+    if (!one || one.unsaved || this.host.leaves(one.id)) return;
+    // A file that was added here and is not up yet is something new in it, as words are.
+    if (this.host.busy(one.id)) this.write(one.id, {}); else this.forget(one.id);
+  }
   isGone(draft: string) { return this.last.get(draft)?.here === false; }
   /** Now it is known. */
   known(id: string) { const draft = this.all.get(id)?.draft?.id; if (draft && this.isGone(draft)) this.gone(draft); }

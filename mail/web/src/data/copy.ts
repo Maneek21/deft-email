@@ -22,7 +22,7 @@ export const TAKEN = 45_000;
 export type RowKept = { id: string; row: ThreadRow; opened: number };
 export type TextKept = { id: string; thread: Thread };
 type PictureKept = { key: string; thread: string; blob: Blob };
-export type Kept = { me: Me | null; event: number | null; rows: ThreadRow[]; waiting: Waiting[]; writing: Writing[]; files: Upload[]; /** Too long without the server: the mail in it was thrown away. */ tooOld: boolean };
+export type Kept = { me: Me | null; event: number | null; rows: ThreadRow[]; waiting: Waiting[]; writing: Writing[]; files: Upload[]; /** Senders whose pictures are shown without a question. */ shows: string[]; /** Too long without the server: the mail in it was thrown away. */ tooOld: boolean };
 /** What became of words that were to be written down. `two`: other words lay there, so these ones stand beside them as `other`. `gone`: another tab has sent it or thrown it away. */
 export type Put = { is: 'kept' | 'taken'; one: Writing } | { is: 'two'; one: Writing; other: Writing } | { is: 'gone' } | { is: 'not' };
 const STORES = ['about', 'rows', 'threads', 'pictures', 'waiting', 'writing', 'files'] as const;
@@ -107,22 +107,22 @@ export class Copy {
 
   /** Everything the first picture needs, in one go. */
   async read(now: number): Promise<Kept> {
-    const none: Kept = { me: null, event: null, rows: [], waiting: [], writing: [], files: [], tooOld: false }, words = (all: Writing[]) => all.filter((one) => one.unsaved);
+    const none: Kept = { me: null, event: null, rows: [], waiting: [], writing: [], files: [], shows: [], tooOld: false }, words = (all: Writing[]) => all.filter((one) => one.unsaved);
     const all = await this.in(STORES, 'readonly', (store) => Promise.all([
       answer(store('about').get('me')) as Promise<Me | undefined>, answer(store('about').get('event')) as Promise<number | undefined>, answer(store('about').get('seenAt')) as Promise<number | undefined>,
-      answer(store('rows').getAll()) as Promise<RowKept[]>, answer(store('waiting').getAll()) as Promise<Waiting[]>, answer(store('writing').getAll()) as Promise<Writing[]>, answer(store('about').get('texts')) as Promise<Map<string, number> | undefined>, answer(store('files').getAll()) as Promise<Upload[]>, answer(store('about').get('old')) as Promise<boolean | undefined>,
+      answer(store('rows').getAll()) as Promise<RowKept[]>, answer(store('waiting').getAll()) as Promise<Waiting[]>, answer(store('writing').getAll()) as Promise<Writing[]>, answer(store('about').get('texts')) as Promise<Map<string, number> | undefined>, answer(store('files').getAll()) as Promise<Upload[]>, answer(store('about').get('old')) as Promise<boolean | undefined>, answer(store('about').get('shows')) as Promise<string[] | undefined>,
     ]));
     if (!all) return none;
-    const [me, event, seenAt = 0, rows, waiting, writing, texts, files, old = false] = all;
+    const [me, event, seenAt = 0, rows, waiting, writing, texts, files, old = false, shows = []] = all;
     this.seenAt = seenAt;
     // A clock that was turned back must not make old mail look new, so the distance counts in both directions.
-    if (me && Math.abs(now - seenAt) > DAYS) { await this.forgetMail(); return { ...none, waiting, writing: words(writing), files, tooOld: true }; }
+    if (me && Math.abs(now - seenAt) > DAYS) { await this.forgetMail(); return { ...none, waiting, writing: words(writing), files, shows, tooOld: true }; }
     // Another tab has thrown the mail away, and the server has not answered since.
-    if (!me && old) return { ...none, waiting, writing: words(writing), files, tooOld: true };
+    if (!me && old) return { ...none, waiting, writing: words(writing), files, shows, tooOld: true };
     this.opened.clear(); this.texts.clear();
     for (const one of rows) if (one.opened) this.opened.set(one.id, one.opened);
     texts?.forEach((version, id) => this.texts.set(id, version));
-    return { me: me ?? null, event: event ?? null, rows: rows.map((one) => one.row), waiting, writing, files, tooOld: false };
+    return { me: me ?? null, event: event ?? null, rows: rows.map((one) => one.row), waiting, writing, files, shows, tooOld: false };
   }
   /** Too long since the server last answered. */
   tooOld(now: number) { return this.seenAt > 0 && Math.abs(now - this.seenAt) > DAYS; }
@@ -345,12 +345,15 @@ export class Copy {
   /** Whether it still waits here. Another tab can have brought it up, or the person took it out there. Null: nobody can say. */
   async hasFile(id: string): Promise<boolean | null> { return this.in(['files'], 'readonly', async (store) => await answer(store('files').getKey(id)) !== undefined); }
   async dropFiles(ids: string[]) { await this.in(['files'], 'readwrite', (store) => { for (const id of ids) store('files').delete(id); }); }
-  /** The mail goes, what the person wrote and pressed stays. */
+  /** A sender whose pictures are shown without a question from now on, or not any more. */
+  async show(email: string, on: boolean) { await this.in(['about'], 'readwrite', async (store) => { const all = new Set(await answer(store('about').get('shows')) as string[] | undefined); if (on) all.add(email); else all.delete(email); store('about').put([...all], 'shows'); }); }
+  /** The mail goes, what the person wrote, pressed and chose stays. */
   async forgetMail() {
     this.opened.clear(); this.texts.clear(); this.seenAt = 0;
     await this.in(['about', 'rows', 'threads', 'pictures', 'writing'], 'readwrite', async (store) => {
+      const shows = await answer(store('about').get('shows')) as string[] | undefined;
       for (const name of ['about', 'rows', 'threads', 'pictures'] as const) store(name).clear();
-      store('about').put(true, 'old');
+      store('about').put(true, 'old'); if (shows) store('about').put(shows, 'shows');
       for (const one of await answer(store('writing').getAll()) as Writing[]) if (!one.unsaved) store('writing').delete(one.id);
     });
   }

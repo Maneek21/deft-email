@@ -132,7 +132,7 @@ export async function send(deps: Deps, who: Who, id: string, pressed: Pressed): 
     return row;
   };
   const row = check(), draft = draftOf(row), at = store.now(), operation = newId('o'), undo = undoMs(deps, who.person.id);
-  const { built, sender } = await freeze(deps, draft, { operation, date: Math.max(pressed.at ?? 0, at + undo), zone: pressed.zone });
+  const { built, sender } = await freeze(deps, draft, { operation, date: Math.max(pressed.at ?? 0, at + undo), zone: pressed.zone, signature: pressed.signature });
   tooBig(deps, row.mailbox, built.wire.length);
   const count = built.people.length;
   if (count > MANY_PEOPLE && pressed.people !== count) throw new Refusal(409, 'many-people', `Not sent yet. This mail goes to ${count} people.`, 'If that is right, send it to all of them.', count);
@@ -167,9 +167,10 @@ function tooBig({ store }: Pick<Deps, 'store'>, mailbox: string, size: number): 
   if (largest !== null && size > largest) throw new Refusal(409, 'mail-too-big', `This mail is ${mb(size)} MB. Your mail server takes ${mb(largest)} MB at the most.`, 'Take a file out, or put it online and send a link.');
 }
 
-async function freeze(deps: Deps, draft: Draft, more: { operation: string; date: number; zone?: string }): Promise<{ built: BuiltMail; sender: string }> {
+async function freeze(deps: Deps, draft: Draft, more: { operation: string; date: number; zone?: string; /** The one that the person saw. */ signature?: string }): Promise<{ built: BuiltMail; sender: string }> {
   const { store } = deps, mailbox = store.mailbox(draft.mailbox)!, from = mailbox.sendAs.find((one) => one.email.toLowerCase() === draft.from.toLowerCase());
   if (!from) throw new Refusal(409, 'not-yours', `You can not send as ${draft.from} from this mailbox.`, 'Choose another address to send from.');
+  if (draft.signature && more.signature !== undefined && more.signature !== mailbox.signature) throw new Refusal(409, 'other-signature', 'Not sent. The signature of this mailbox was changed after you pressed Send.', 'Look at it, then send it.');
   const answered = draft.answers ? store.mail(mailboxOf(draft.answers)).message(draft.answers) : null;
   if (draft.answers && !answered) throw isFilling(store, draft.mailbox) ? new Refusal(409, 'still-filling', 'The mail you answer is still being fetched.', 'Send it again in a few minutes.') : new Refusal(409, 'answered-gone', 'The mail you answer is not here any more.', 'Write a new message instead.');
   // One that is not here is left out, and `buildMailApart` says which: the mail does not go without it.

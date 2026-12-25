@@ -12,6 +12,7 @@ import { leaveSetup } from '../lib/back.ts';
 import { framed, mail, set, toast, useMail } from '../lib/store.ts';
 import { whenIn } from '../lib/time.ts';
 import { IconButton, usePhone } from '../ui/bits.tsx';
+import { byHand } from '../team/gone.ts';
 import { Shared } from '../team/People.tsx';
 import { BoxMark } from '../ui/Shell.tsx';
 import { isAddress } from '../write/address.ts';
@@ -58,8 +59,9 @@ const HEALTH = (box: Mailbox): { text: string; tone?: 'review' } => (box.health.
 function Box({ box, open: first }: { box: Mailbox; open: boolean }) {
   const [open, setOpen] = useState(first), [asking, setAsking] = useState(false), [lost, setLost] = useState<string | null>(null), { text, tone } = HEALTH(box), id = useId();
   const remove = async () => {
+    byHand.add(box.id);
     // What was written here goes with it, so the server says first how much that is.
-    const gone = await ask(mail.call('removeMailbox', { at: { id: box.id }, in: lost ? { sure: 'yes' } : {} }).catch((error: unknown) => { if (error instanceof Trouble && error.code === 'has-writing') return error.text; throw error; }));
+    const gone = await ask(mail.call('removeMailbox', { at: { id: box.id }, in: lost ? { sure: 'yes' } : {} }).catch((error: unknown) => { if (error instanceof Trouble && error.code === 'has-writing') return error.text; throw error; })).finally(() => { byHand.delete(box.id); });
     if (typeof gone === 'string') return setLost(gone);
     if (gone) { mail.disconnected(box.id); toast(`${box.name} is disconnected. Your mail is still with your mail provider.`); }
     setAsking(false);

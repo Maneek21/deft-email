@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import type { Attachment, Draft, DraftBody } from '../../shared/types.ts';
 import type { Who } from '../auth/access.ts';
 import { CannotBuild, checkFile, filePart, filesToPassOn, FORM, LIMITS, ORIGINAL, originalFilesApart, rawOf, SHOWN, type View } from '../content/index.ts';
-import { notFound, readBytes, Refusal, stillMay, type Answer, type Deps } from '../http.ts';
+import { goneOut, notFound, readBytes, Refusal, stillMay, type Answer, type Deps } from '../http.ts';
 import { newId } from '../store/cipher.ts';
 import { keepFile, markOf } from '../store/files.ts';
 import { mailboxOf } from '../store/names.ts';
@@ -61,7 +61,7 @@ export async function newDraft(deps: Deps, who: Who, { key, mailbox, thread = nu
     const row = db.prepare('SELECT * FROM drafts WHERE person = ? AND key = ?').get(who.person.id, key) as DraftRow | undefined;
     // An agent never gets to see what its person wrote, and nobody sees a mailbox that was taken from them.
     if (row && ((who.is === 'agent' && row.agent !== who.agent) || !access.may(who, 'reply', { mailbox: row.mailbox }))) throw notFound();
-    if (row && row.sent_at !== null) throw new Refusal(409, 'gone-out', 'This has gone out already.', 'Look in Sent.');
+    if (row && row.sent_at !== null) throw goneOut();
     return row && draftOf(row);
   };
   const there = known();
@@ -141,7 +141,8 @@ export function saveDraft(deps: Deps, who: Who, id: string, { revision: named, m
   const { store } = deps, { db } = store, before = draftRow(deps, id);
   const also = db.transaction((): string | null | 'same' => {
     const row = draftRow(deps, id);
-    if (!row || row.sent_at !== null) throw notFound();
+    if (!row) throw notFound();
+    if (row.sent_at !== null) throw goneOut();
     // Whoever has not heard yet that it came back has the same words. A file that was added since is no other version of them either, and this save could not know of it. It stays.
     const revision = row.back === named + 1 ? row.back : named;
     const old = bodyOf(row), added = new Set(filesOf(deps, id).filter((one) => one.revision > revision).map((one) => one.id)), two = row.revision - revision !== added.size;
@@ -193,7 +194,7 @@ export async function addFile(deps: Deps, who: Who, id: string, request: Request
 }
 export async function putFile(deps: Deps, who: Who, id: string, given: { name: string; type: string; bytes: Uint8Array; inline?: boolean }): Promise<Attachment> {
   const { db, now } = deps.store, mark = markOf(given.bytes);
-  const row = () => { const one = draftRow(deps, id); if (!one || one.sent_at !== null) throw notFound(); return one; };
+  const row = () => { const one = draftRow(deps, id); if (!one) throw notFound(); if (one.sent_at !== null) throw goneOut(); return one; };
   const check = () => {
     const { files } = bodyOf(row()), alone = checkFile(given);
     // The same file once more, because the answer was lost. It is in the draft already and takes no more room.

@@ -25,7 +25,8 @@ export function readState(state: string): Points | null {
   try { const all: unknown = JSON.parse(state[0] === '2' ? inflateRawSync(Buffer.from(state.slice(1), 'base64')).toString() : state[0] === '1' ? state.slice(1) : ''); return all && typeof all === 'object' && !Array.isArray(all) ? pointsOf(Object.entries(all as Points)) : null; } catch { return null; }
 }
 
-const counts = (line: ImapFlow, box: { highestModseq?: bigint | undefined; noModseq?: boolean | undefined }) => line.enabled.has('CONDSTORE') && !!box.highestModseq && !box.noModseq;
+/** Whether the server counts what changes in this folder. */
+export const counts = (line: ImapFlow, box: { highestModseq?: bigint | undefined; noModseq?: boolean | undefined }) => line.enabled.has('CONDSTORE') && !!box.highestModseq && !box.noModseq;
 /** Whether nothing at all happened in a folder, from its numbers in the list of folders. */
 export const untouched = (box: Box, was: Point | undefined) => !!box.status && !!was?.m && was.m === box.status.modseq && was.v === box.status.validity && was.n === box.status.uidNext && was.c === box.status.messages;
 /** The same for a server that does not count changes: it can still hide a star, so it is not certain. */

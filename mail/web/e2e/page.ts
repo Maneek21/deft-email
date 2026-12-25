@@ -6,6 +6,7 @@ import { expect, test as base, type Page } from '@playwright/test';
 import { build, preview } from 'vite';
 import { RealSite } from './real.ts';
 import { policy } from './vite.config.ts';
+import type { Invite } from '../../shared/types.ts';
 import type { StandIn } from '../src/data/stand-in/server.ts';
 
 declare global { interface Window { standIn: StandIn } }
@@ -72,9 +73,38 @@ export const turn = async (page: Page, ...args: Turn): Promise<void> => {
   if (!real) await page.evaluate((all) => window.standIn.turn(...all), args); else if (!(await real.turn(args[0], args.slice(1)))) only(args[0]);
 };
 /** Settings of the stand-in, such as `refuseNext`. */
-export const put = async (page: Page, what: Partial<Pick<StandIn, 'refuseNext' | 'refuseFile' | 'fileMs' | 'slow' | 'backup'>>): Promise<void> => { if (behind.has(page)) only(Object.keys(what).join(', ')); await page.evaluate((one) => { Object.assign(window.standIn, one); }, what); };
+export const put = async (page: Page, what: Partial<Pick<StandIn, 'refuseNext' | 'refuseFile' | 'fileMs' | 'slow' | 'backup' | 'deftAway' | 'moreProjects' | 'loseDeft'>>): Promise<void> => { const real = behind.get(page); if (real) { if (!await real.put(what)) only(Object.keys(what).join(', ')); return; } await page.evaluate((one) => { Object.assign(window.standIn, one); }, what); };
+type Held = { id: string; mailbox: string };
+type Shelf = { standIn: { threads: Map<string, Held>; tell(event: unknown): void }; away?: Held[] };
+/** Somebody takes this mailbox away. From then on none of its mail is handed out, also when a list is asked for once more. */
+export const takeAway = async (page: Page, id: string): Promise<void> => {
+  const real = behind.get(page);
+  if (real) { real.takeAway(id); return; }
+  await page.evaluate((id) => {
+    const here = window as unknown as Shelf, { threads } = here.standIn;
+    here.away = [...threads.values()].filter((one) => one.mailbox === id);
+    for (const one of here.away) threads.delete(one.id);
+    here.standIn.tell({ is: 'mailbox-gone', id });
+  }, id);
+};
+/** And lets the person in again. */
+export const giveBack = async (page: Page, id: string): Promise<void> => {
+  const real = behind.get(page);
+  if (real) { real.giveBack(id); return; }
+  await page.evaluate((id) => { const here = window as unknown as Shelf; for (const one of here.away ?? []) here.standIn.threads.set(one.id, one); window.standIn.turn('shareWith', id, 'jonas', 'read'); }, id);
+};
+/** Nobody has ever left a note, as in a mailbox that only one person has ever read. */
+export const forgetNotes = async (page: Page): Promise<void> => { const real = behind.get(page); if (real) real.rig.store.db.exec('DELETE FROM notes'); else await page.evaluate(() => { (window.standIn as unknown as { notes: unknown[] }).notes = []; }); };
+/** The person takes a mailbox out of Email in another page. */
+export const disconnect = async (page: Page, id: string): Promise<void> => { const real = behind.get(page); if (real) return real.disconnect(id); await page.evaluate((id) => (window.standIn as unknown as { tell: (event: unknown) => void }).tell({ is: 'mailbox-gone', id }), id); };
+/** A mail with an invitation, there before the page asks for it. */
+export const invite = async (page: Page, id: string, one: Invite): Promise<void> => {
+  const real = behind.get(page);
+  if (real) return real.invite(id, one);
+  await page.evaluate(([name, one]) => { window.standIn.turn('plant', name, '<p>Planted.</p>'); (window.standIn as unknown as { threads: Map<string, { messages: { invite: unknown }[] }> }).threads.get(name as string)!.messages[0]!.invite = one; }, [id, one] as const);
+};
 /** The drafts as the server has them. */
-export const drafts = async (page: Page): Promise<{ id: string; thread: string | null; html: string }[]> => behind.get(page)?.drafts() ?? page.evaluate(() => window.standIn.draftList());
+export const drafts = async (page: Page): Promise<{ id: string; mailbox: string; thread: string | null; html: string }[]> => behind.get(page)?.drafts() ?? page.evaluate(() => window.standIn.draftList());
 /** The page first: what the server then says is new to it. */
 export const later = async (page: Page, ms: number): Promise<void> => { await page.clock.fastForward(ms); behind.get(page)?.later(ms); };
 export const isReal = (page: Page) => behind.has(page);

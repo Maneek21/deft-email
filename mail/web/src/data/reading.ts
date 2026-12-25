@@ -9,6 +9,8 @@ import { missing as textsFor } from './tidy.ts';
 import { makes } from './waiting.ts';
 
 const TEXTS = 25;
+/** So often the copy is put in order. */
+const TIDY = 10 * 60_000;
 
 /** `n`: how often it came older than what is known of it. The server gives an older one on purpose while it cannot fetch a mail, so the pauses grow. */
 export async function fetchThread(m: Mail, id: string, n = 0) {
@@ -56,7 +58,10 @@ export async function fill(m: Mail) {
       if (missing.some((id) => (copy.texts.get(id) ?? -1) < (m.book.base.get(id)?.version ?? 0))) break;
       m.changed();
     }
-    await m.copy?.trim(m.world.now());
+    // The clock of the device can go back too.
+    if (Math.abs(m.world.now() - m.trimmedAt) < TIDY) return;
+    m.trimmedAt = m.world.now();
+    await m.copy?.trim(m.trimmedAt);
   } catch { /* the next event starts it again */ } finally { m.filling = false; }
 }
 
@@ -79,7 +84,8 @@ export async function beside(m: Mail, id: string) {
 export async function pictures(m: Mail, message: Message, files: string[], show: (file: string, blob: Blob) => void): Promise<void> {
   const missing: string[] = [], { life } = m;
   for (const file of files) { const blob = await m.copy?.picture(message, file); if (life !== m.life) return; if (blob) show(file, blob); else missing.push(file); }
-  if (!missing.length) return;
+  // A mail of ours can be asked for its files once it lies in the mailbox. It is drawn anew then.
+  if (!missing.length || (message.outgoing && message.id.endsWith(`.${message.outgoing.id}`))) return;
   const { files: addresses } = await m.call('addresses', { at: { id: message.id }, in: { outside: false } });
   await Promise.all(missing.map(async (file) => {
     if (!addresses[file]) return;

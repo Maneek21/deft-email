@@ -1,6 +1,7 @@
 /** Drafts in several tabs and on several devices: one record for each, nothing written over, never three versions out of two. */
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import type { Draft } from '../../../shared/types.ts';
+import { same } from './versions.ts';
 import { Browser, file, inside, settle, texts, until, write, type Tab } from './stand-in/browser.ts';
 
 let it: Browser;
@@ -149,6 +150,11 @@ test('different people, another subject, another sender or another file are diff
   await it.offline();
   for (const tab of [one, two]) { tab.mail.drafts.write(tab.mail.drafts.all.now(id), { html: '<div>The same.</div>' }); await settle(); }
   expect((await it.store(one)).writing.filter((x) => x.body.subject === 'Plan')).toHaveLength(1);
+});
+
+test('an answer to another mail of the thread is another version, whatever words stand in it', () => {
+  const body = { mode: 'reply', mailbox: 'ines', html: '<div>Yes.</div>', answers: 'lead-1' } as const;
+  expect([same(body, { ...body }), same(body, { ...body, answers: 'lead-2' }), same(body, { ...body, answers: null }), same({ mode: 'new', mailbox: 'ines' }, { mode: 'new', mailbox: 'ines', answers: null })]).toEqual([true, false, false, true]);
 });
 
 test('a tab never disagrees with itself, however fast it writes, and goes on from what a closed one left', async () => {

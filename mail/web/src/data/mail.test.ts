@@ -431,6 +431,25 @@ test('a server that answers but cannot do it does not hold up the rest for ever'
   expect(posts()).toHaveLength(1);
 });
 
+test('while Deft is away the server takes nothing: that is said once, everything waits, and goes on by itself', async () => {
+  const mail = await start();
+  await read(mail);
+  const real = server.fetch;
+  let tries = 0;
+  server.fetch = async (url, init) => (init?.method && init.method !== 'GET' ? (tries++, Response.json({ error: { code: 'deft-away', text: 'Deft can not be reached right now.', fix: 'Try the rest again in a moment.' } }, { status: 503 })) : real(url, init));
+  const draft = mail.drafts.write(null, { mode: 'new', mailbox: 'ines', to: [{ name: '', email: 'bea@northwind.example' }], subject: 'Hello', html: '<p>Words</p>' });
+  mail.act(['po'], { do: 'move', to: 'archive' });
+  await until(() => tries > 12);
+  expect(mail.waiting).toHaveLength(1);
+  expect(mail.drafts.state(draft)).toBe('here');
+  expect(said.map((one) => one.text)).toEqual(['Deft can not be reached right now.']);
+  server.fetch = real;
+  await until(() => !mail.waiting.length && !mail.deftAway);
+  void mail.drafts.save(draft);
+  await until(() => mail.drafts.state(mail.drafts.all.now(draft)) === 'saved');
+  expect(said).toHaveLength(1);
+});
+
 const task = (mail: Mail, title: string) => mail.later({ name: 'makeTask', at: { id: 'proof' }, in: { key: crypto.randomUUID(), title, text: '', project: 'studio', who: null, due: null } }, 'proof');
 test('while Deft is slow, mail goes on in its own order, and what is for Deft keeps its order too', async () => {
   const mail = await start();
@@ -497,6 +516,24 @@ test('a note says how the mailbox was when it was written, also when it goes muc
   expect(server.heard.filter((one) => /notes$/.test(one.line) && one.line.startsWith('POST')).map((one) => (one.body as { shared: boolean }).shared).at(-1)).toBe(false);
   await next.beside('proof');
   expect(next.notes.get('proof')).toMatchObject([{ text: 'He always pays late.', own: true }]);
+});
+
+test('a note that the server refuses comes back with all its words, also after a reload, before what was begun in its place', async () => {
+  const mail = await start(), add = (one: Mail, text: string) => void one.later({ name: 'addNote', at: { id: 'proof' }, in: { key: crypto.randomUUID(), text, mentions: [], shared: false } }, 'proof'), words = 'He always pays late.\nAsk for half of it first.';
+  await read(mail);
+  server.offline = true;
+  await until(() => { void mail.call('me').catch(() => {}); return !mail.line.up; });
+  add(mail, words);
+  const next = await reload(mail);
+  expect([waitingNotes(next, 'proof').length, next.begun().size]).toEqual([1, 0]);
+  next.begun().set('proof', 'And something new.');
+  server.refuseNext = { text: 'You may not write notes here any more.', fix: null };
+  server.offline = false;
+  await until(() => !next.waiting.length);
+  expect([next.begun().get('proof'), said.map((one) => one.text), waitingNotes(next, 'proof')]).toEqual([`${words}\nAnd something new.`, ['You may not write notes here any more.'], []]);
+  // The next person never sees them.
+  next.keeper.keep({ session: 'another', until: clock + DAY, who: null, name: '' });
+  expect(next.begun().size).toBe(0);
 });
 
 test('a note that was saved before the list of notes came, or after that list failed, stays on the page', async () => {
