@@ -142,10 +142,10 @@ export function toggleLabel(ids: string[], label: string, on: boolean) {
 export async function ask<T>(what: Promise<T>): Promise<T | null> {
   try { return await what; } catch (error) { if (error instanceof Trouble) toast(error.text, { fix: error.fix }); else throw error; return null; }
 }
-export function block(row: ThreadRow, email: string, name: string) {
+export function block(row: ThreadRow, email: string) {
   const turn = (on: boolean) => mail.later({ name: 'block', at: { id: row.mailbox }, in: { email, on } });
   // A name can be anybody's: the address says who it is.
-  void turn(true).then((done) => { if (done) toast(name === email ? `${email} is blocked. New mail from there goes to the bin.` : `${name} is blocked. New mail from ${email} goes to the bin.`, { undo: () => void turn(false) }); });
+  void turn(true).then((done) => { if (done) toast(`${email} is blocked. New mail from there goes to the bin.`, { undo: () => void turn(false) }); });
 }
 /** Saves something behind a signed address. */
 export function download(url: string, name = '') { const link = document.createElement('a'); link.href = url; link.download = name; link.rel = 'noopener'; document.body.append(link); link.click(); link.remove(); }

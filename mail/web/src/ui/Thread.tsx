@@ -30,10 +30,10 @@ function useShort() {
 }
 
 /** Where a name is cut, its end still says what kind of file it is. */
-const FileName = ({ name }: { name: string }) => { const [, stem = name, end = ''] = /^(.+)(\.\w{1,5})$/.exec(name) ?? []; return <span className="file-name"><span className="ellipsis">{stem}</span>{end}</span>; };
+const FileName = ({ name }: { name: string }) => { const [, stem = name, end = ''] = /^(.+)(\.\w{1,5})$/.exec(name) ?? []; return <><span className="sr-only">{name}, </span><span className="file-name" aria-hidden="true"><span className="ellipsis">{stem}</span>{end}</span></>; };
 export function Files({ files, message }: { files: Attachment[]; message: Message }) {
   return <ul className="files" aria-label={many(files.length, 'file')}>{files.map((file, i) => { const kind = fileKind(file.type, file.name); return (
-    <li key={file.id}><button type="button" className="file" aria-label={`${file.name}, ${size(file.size)}`} title={file.name} onClick={() => set({ overlay: { kind: 'files', files, at: i, message: message.id, thread: message.thread } })}>
+    <li key={file.id}><button type="button" className="file" title={file.name} onClick={() => set({ overlay: { kind: 'files', files, at: i, message: message.id, thread: message.thread } })}>
       <span className="file-tile"><KindIcon kind={kind} size={18} /></span>
       <span className="file-text"><FileName name={file.name} /><span className="file-size">{size(file.size)}</span></span>
     </button></li>); })}</ul>;
@@ -69,12 +69,12 @@ const MessageView = memo(function MessageView({ message, index, open, only, phon
   if (!open) return <li className="message folded" data-message={index}><button type="button" onClick={() => onToggle(message.id)} aria-expanded={false}><Avatar who={from} size={24} /><span className="folded-name">{message.unread && <span className="sr-only">Unread. </span>}{message.mine ? 'Me' : firstName(from)}</span><span className="folded-text" dir="auto">{message.missing ?? gist(message.text)}</span><time dateTime={new Date(message.at).toISOString()}>{when(message.at)}</time></button></li>;
   const list = (all: Address[]) => (all.length > 5 ? `${all.slice(0, 3).map(short).join(', ')} and ${all.length - 3} more` : all.map(short).join(', '));
   // One line for each, so that a name is found. Many of them scroll in their own place.
-  const full = (all: Address[], of: string) => <dd {...(all.length > 8 ? { className: 'who-many', tabIndex: 0, role: 'group', 'aria-label': of } : {})}>{all.map((one, i) => <span key={i}>{one.name && <>{one.name} </>}<span className={one.name ? 'quiet' : undefined}>{one.email}</span></span>)}</dd>;
+  const full = (all: Address[], of: string) => <dd><div {...(all.length > 8 ? { className: 'who-many', tabIndex: 0, role: 'group', 'aria-label': of } : {})}>{all.map((one, i) => <span key={i}>{one.name && <>{one.name} </>}<span className={one.name ? 'quiet' : undefined}>{one.email}</span></span>)}</div></dd>;
   return <li className="message" data-message={index}>
     <div className="message-head">
       {only ? <Avatar who={from} size={32} /> : <button type="button" className="face" aria-label={`Fold the message from ${name}`} data-tip="Fold this message" aria-expanded onClick={() => onToggle(message.id)}><Avatar who={from} size={32} /></button>}
       <div className="grow"><Name className="message-from"><strong>{name}</strong>{from.name && <span className="message-org">{from.email}</span>}</Name>
-        <p className="message-to"><button type="button" className="plain" aria-expanded={who} onClick={() => setWho(!who)}>to {list([...message.to, ...message.bcc]) || 'nobody'}{message.cc.length ? `, cc ${list(message.cc)}` : ''}<span className="sr-only">. All addresses</span></button>{message.draftedBy && <span> · Written by {message.draftedBy}</span>}</p></div>
+        <p className="message-to"><button type="button" className="plain" aria-expanded={who} onClick={() => setWho(!who)}>to {list([...message.to, ...message.bcc].filter((one, i, all) => all.findIndex((x) => x.email === one.email) === i)) || 'nobody'}{message.cc.length ? `, cc ${list(message.cc)}` : ''}<span className="sr-only">. All addresses</span></button>{message.draftedBy && <span> · Written by {message.draftedBy}</span>}</p></div>
       {message.unsubscribe && may && <button type="button" className="btn ghost small leave-list" disabled={leaving} onClick={() => set({ overlay: { kind: 'leave-list', message: message.id, thread: message.thread, ...message.unsubscribe!, from: name } })}>{leaving ? 'Leaving the list' : 'Unsubscribe'}</button>}
       <time dateTime={new Date(message.at).toISOString()}>{whenFull(message.at)}</time>
     </div>

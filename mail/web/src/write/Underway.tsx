@@ -57,7 +57,7 @@ const KIND = { mail: 'On its way', 'invite-answer': 'Your answer to an invitatio
 /** A mail of ours that has no thread yet: a new one, an answer to an invitation, or one to a list. */
 export function OnItsWay({ out }: { out: Outgoing }) {
   return <Pane title={out.state === 'scheduled' ? 'Goes out later' : KIND[out.kind]} fresh><div className="underway-body">
-    <dl className="who"><dt>To</dt><dd>{names(out.to)}</dd><dt>Subject</dt><dd>{out.subject || '(no subject)'}</dd>{out.state === 'scheduled' && <><dt>When</dt><dd>{whenFull(out.goesAt)}</dd></>}</dl>
+    <dl className="who"><dt>To</dt><dd>{names(out.to)}</dd><dt>Subject</dt><dd>{out.subject || '(no subject)'}</dd></dl>
     {out.words && <p className="underway-words">{out.words}</p>}
     <Sending out={out} />{out.state === 'accepted' && <p className="delivery" role="status">This has been sent.</p>}</div></Pane>;
 }

@@ -111,10 +111,13 @@ export const small = (page: Page) => page.evaluate(() => [...document.querySelec
   // So is what lies under a message about something that just happened: it goes away by itself.
   const foot = Math.min(innerHeight - 100, (document.querySelector('.toasts > *')?.getBoundingClientRect().top ?? innerHeight) - 24);
   const reach = (dx: number, dy: number) => { let n = 0; while (n < 60 && hits(dx * (n + 1), dy * (n + 1))) n++; return n; };
-  // What is half out of view is met whole after a little scrolling.
-  if (y < 44 && el.closest('.thread-scroll, .rows, .settings-body, .first-run, .writing, .team-body') || y > foot && el.closest('.thread-scroll, .rows, .settings-body, .first-run, .writing, .team-body') || !hits(0, 0)) return [];
+  // What is half out of view is met whole after a little scrolling. In a list a heading lies over the first line.
+  let around = el.parentElement;
+  while (around && !(around.scrollHeight > around.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(around).overflowY))) around = around.parentElement;
+  const seen = around?.getBoundingClientRect();
+  if (seen && (box.top < seen.top + (around!.matches('.rows') ? 46 : 0) || box.bottom > seen.bottom || y > foot) || !hits(0, 0)) return [];
   const high = 1 + reach(0, -1) + reach(0, 1), wide = 1 + reach(-1, 0) + reach(1, 0);
   return high >= 43 && wide >= 43 ? [] : [`${el.getAttribute('aria-label') ?? el.textContent!.trim().slice(0, 30)} ${wide}x${high}`];
 }));
 /** What reaches out of the page to the side, where nobody finds it. */
-export const sideways = (page: Page) => page.evaluate(() => [...(document.documentElement.scrollWidth > innerWidth ? ['the page itself'] : []), ...[...document.querySelectorAll<HTMLElement>('main button, main a, main input, main textarea, main select, .dialog button, .menu button, .menu input, .toasts button')].filter((el) => { const box = el.getBoundingClientRect(); return el.checkVisibility() && box.width > 0 && (box.right > innerWidth + 1 || box.left < -1); }).map((el) => el.getAttribute('aria-label') ?? el.textContent ?? '')]);
+export const sideways = (page: Page) => page.evaluate(() => [...(document.documentElement.scrollWidth > innerWidth ? ['the page itself'] : []), ...[...document.querySelectorAll<HTMLElement>('main button, main a, main input, main textarea, main select, .dialog button, .menu button, .menu input, .toasts button')].filter((el) => { const box = el.getBoundingClientRect(); return el.checkVisibility() && box.width > 0 && !el.closest('[data-swipe="left"], [data-swipe="right"]') && (box.right > innerWidth + 1 || box.left < -1); }).map((el) => el.getAttribute('aria-label') ?? el.textContent ?? '')]);

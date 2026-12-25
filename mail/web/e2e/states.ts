@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { isPhone, open, openRow, row, turn } from './page.ts';
 import { DEFT_STATES } from './deft-states.ts';
+import { command } from './hand.ts';
 import { MORE_STATES } from './more-states.ts';
 import { WRITE_STATES } from './write-states.ts';
 
@@ -49,13 +50,13 @@ export const STATES: State[] = [
   { name: '21-undo', go: async (page) => { if (isPhone(page)) { await openRow(page, 'proof'); await page.getByRole('button', { name: 'Archive' }).click(); } else await press('j', 'e')(page); await expect(page.locator('.toast')).toBeVisible(); } },
   { name: '22-task', go: thread('home', async (page) => { await page.getByRole('button', { name: isPhone(page) ? 'Task' : 'Make a task' }).first().click(); }) },
   { name: '23-save', go: thread('home', async (page) => { if (isPhone(page)) await more('Save to Knowledge')(page); else await press('Shift+S')(page); }) },
-  { name: '24-commands', on: 'desk', go: press('Control+k') },
-  { name: '25-commands-typed', on: 'desk', go: async (page) => { await press('Control+k')(page); await page.keyboard.type('in'); } },
-  { name: '26-keyboard-map', on: 'desk', go: press('?') },
+  { name: '24-commands', on: 'desk', go: async (page) => { await command(page, ''); } },
+  { name: '25-commands-typed', on: 'desk', go: async (page) => { await command(page, 'in'); } },
+  { name: '26-keyboard-map', on: 'desk', go: async (page) => { await press('?')(page); await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible(); } },
   { name: '27-details', on: 'phone', go: thread('home', async (page) => { await page.getByRole('button', { name: 'Show details' }).click(); await expect(page.getByText('messages from them')).toBeVisible(); }) },
-  { name: '28-places', go: async (page) => { if (isPhone(page)) await page.getByRole('button', { name: 'Places' }).click(); else await page.getByRole('button', { name: /places and mailboxes/ }).click(); } },
+  { name: '28-places', go: async (page) => { if (isPhone(page)) await page.getByRole('button', { name: 'Places' }).click(); else await page.getByRole('button', { name: /places and mailboxes/ }).click(); await expect(page.getByRole('dialog')).toBeVisible(); } },
   { name: '28b-labels', go: async (page) => { await page.getByRole('button', { name: isPhone(page) ? 'Places' : /places and mailboxes/ }).click(); await page.getByRole('button', { name: 'Change labels and folders' }).click(); await page.getByRole('button', { name: 'Delete Print' }).click(); await page.getByRole('button', { name: 'Rename Family' }).click(); await expect(page.getByLabel('New name for Family')).toBeFocused(); } },
-  { name: '29-mailboxes', on: 'phone', go: async (page) => { await page.getByRole('button', { name: /change mailbox/ }).click(); } },
+  { name: '29-mailboxes', on: 'phone', go: async (page) => { await page.getByRole('button', { name: /change mailbox/ }).click(); await expect(page.getByRole('menu')).toBeVisible(); } },
   { name: '30-one-mailbox', on: 'desk', go: press('3') },
   { name: '31-menu-wide', on: 'desk', size: { width: 1440, height: 900 }, go: async (page) => { await page.getByRole('button', { name: 'Wide menu' }).click(); await openRow(page, 'home'); } },
   { name: '32-label-list', on: 'desk', size: { width: 1440, height: 900 }, go: async (page) => { await page.getByRole('button', { name: 'Wide menu' }).click(); await page.getByRole('button', { name: /^Clients/ }).click(); } },

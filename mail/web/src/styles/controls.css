@@ -30,7 +30,7 @@ mark { background: var(--status-review-bg); color: var(--status-review-fg); bord
 
 .btn { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 6px 15px; border: 1px solid transparent; border-radius: 999px; font-size: 13px; font-weight: 500; line-height: 18px; white-space: nowrap; transition: color var(--transition-snappy), background-color var(--transition-snappy), border-color var(--transition-snappy); }
 .btn > svg { flex: none; }
-.btn.small { min-height: 28px; padding: 4px 11px; }
+.btn.small { min-width: 54px; min-height: 28px; padding: 4px 11px; }
 .btn.primary { background: var(--accent-fill); color: var(--on-primary-container); font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent-fill-line); }
 .btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
 .btn.secondary { background: var(--surface-container); border-color: var(--outline-variant); }
@@ -90,7 +90,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .progress { height: 4px; border-radius: 4px; overflow: hidden; background: var(--surface-container-highest); } .progress span { display: block; height: 100%; border-radius: 4px; background: var(--accent-fill); transform-origin: left; transition: transform 200ms linear; }
 
 .empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px 32px 80px; text-align: center; }
-.empty h2 { font-size: 16px; line-height: 22px; } .empty p { max-width: 280px; margin-top: 4px; font-size: 13px; line-height: 18px; color: var(--outline); }
+.empty :is(h1, h2) { font-size: 16px; line-height: 22px; } .empty p { max-width: 280px; margin-top: 4px; font-size: 13px; line-height: 18px; color: var(--outline); }
 .broken-do { display: flex; gap: 6px; } .dialog > .empty { padding: 26px 24px 22px; }
 .empty-icon { display: inline-flex; flex: none; width: 40px; height: 40px; align-items: center; justify-content: center; border-radius: var(--radius-md); background: var(--surface-container-high); color: var(--on-surface-variant); }
 .skeletons { flex: 1; min-height: 0; padding-top: 38px; overflow: hidden; } .skeletons > div { display: grid; align-content: center; gap: 9px; height: 80px; padding: 0 20px 0 32px; }

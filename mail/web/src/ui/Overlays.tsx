@@ -37,7 +37,7 @@ export function timeItems(run: (at: number) => void, verb: string): MenuItem[] {
   const today = new Date(now()), monday = (8 - today.getDay()) % 7 || 7;
   // On a Sunday, Monday is tomorrow.
   const options: [string, number][] = [...(today.getHours() < 14 ? [['Later today', at(0, 15)] as [string, number]] : []), ['Tomorrow morning', at(1, 8)], ...(monday > 1 ? [['Monday morning', at(monday, 8)] as [string, number]] : [])];
-  return [...options.map(([label, t]) => ({ label, note: whenFull(t).replace(/^(Today|Tomorrow), /, ''), icon: Clock, run: () => run(t) })), { custom: <PickTime verb={verb} run={(t) => { close(); run(t); }} /> }];
+  return [...options.map(([label, t]) => ({ label, note: whenFull(t).replace(/^(Today|Tomorrow|Mon), /, ''), icon: Clock, run: () => run(t) })), { custom: <PickTime verb={verb} run={(t) => { close(); run(t); }} /> }];
 }
 
 // ── A file, large ───────────────────────────────────────────────
@@ -163,7 +163,7 @@ function moreItems(ids: string[], first: ThreadRow): MenuItem[] {
     ...(one ? [{ label: 'Print', icon: Printer, run: () => void printThread(one) }] : []),
     ...(them ? [{ label: 'Save the original', icon: FileCode, run: () => void original(them.id) }] : []),
     ...(may ? [{ label: first.places.includes('spam') ? 'Not spam' : 'Mark as spam', icon: ShieldAlert, keys: ['!'], run: () => moveTo(ids, first.places.includes('spam') ? 'inbox' : 'spam') }] : []),
-    ...(them && !them.mine && box?.may === 'manage' ? [{ label: `Block ${nameOf(them.from)}`, icon: Ban, run: () => block(first, them.from.email, nameOf(them.from)) }] : []),
+    ...(them && !them.mine && box?.may === 'manage' ? [{ label: `Block ${nameOf(them.from)}`, icon: Ban, run: () => block(first, them.from.email) }] : []),
     ...(may ? [{ label: 'Delete', icon: Trash2, keys: ['#'], danger: true, run: () => moveTo(ids, 'bin') }] : []),
   ];
 }

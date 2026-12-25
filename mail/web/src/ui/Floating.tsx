@@ -27,7 +27,7 @@ export function useFocusInside(ref: RefObject<HTMLElement | null>, onClose: () =
 
 /** A list of things to do, beside what opened it. On a phone it comes from below. */
 export function Menu({ items, onClose, anchor, label, align = 'start' }: { items: MenuItem[]; onClose: () => void; anchor?: DOMRect | null; label: string; align?: 'start' | 'end' }) {
-  const box = useRef<HTMLDivElement>(null), phone = usePhone(), form = items.some((one) => 'custom' in one);
+  const box = useRef<HTMLDivElement>(null), phone = usePhone(), form = items.some((one) => 'custom' in one), over = Boolean(document.querySelector('.dialog'));
   const [place, setPlace] = useState<CSSProperties>({ opacity: 0 });
   useFocusInside(box, onClose);
   useLayoutEffect(() => {
@@ -45,7 +45,8 @@ export function Menu({ items, onClose, anchor, label, align = 'start' }: { items
     all[event.key === 'Home' ? 0 : event.key === 'End' ? all.length - 1 : (here + (event.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]?.focus();
   };
   return createPortal(
-    <div className={phone ? 'scrim' : 'menu-back'} onPointerDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    // Over a window it stands outside of the page, and needs a place of its own there.
+    <div className={phone ? 'scrim' : 'menu-back'} {...(over ? { role: 'region', 'aria-label': label } : {})} onPointerDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div ref={box} role={form ? 'dialog' : 'menu'} aria-modal={form || undefined} aria-label={label} className="menu" style={place} onKeyDown={move}>
         {phone && <p className="menu-title" aria-hidden="true">{label}</p>}
         {items.map((item, i) => 'heading' in item ? <p key={i} role={form ? undefined : 'presentation'} className="menu-heading">{item.heading}</p>
@@ -55,7 +56,7 @@ export function Menu({ items, onClose, anchor, label, align = 'start' }: { items
               {item.note && <span className="menu-note">{item.note}</span>}{item.keys && !phone && <Kbd keys={item.keys} />}
             </button>)}
       </div>
-    </div>, (document.querySelector('.dialog') ? null : document.querySelector('main')) ?? document.body);
+    </div>, (over ? null : document.querySelector('main')) ?? document.body);
 }
 /** Names for icon buttons, with their key, after a short rest of the pointer or on keyboard focus. */
 export function Tooltips() {

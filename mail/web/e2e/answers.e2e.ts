@@ -89,7 +89,7 @@ test('blocking names the address, can be undone, and later taken back in the set
   await openRow(page, 'numbers');
   const blockIt = async () => { await page.getByRole('button', { name: 'More', exact: true }).last().click(); await page.getByRole('menuitem', { name: /^Block/ }).click(); };
   await blockIt();
-  await expect(toasts(page)).toContainText('New mail from letters@plainnumbers.example goes to the bin.');
+  await expect(toasts(page)).toContainText('letters@plainnumbers.example is blocked. New mail from there goes to the bin.');
   await undo(page).click();
   await expect.poll(async () => (await asked(page, /\/blocked$/)).map((one) => one.body)).toEqual([{ email: 'letters@plainnumbers.example', on: true }, { email: 'letters@plainnumbers.example', on: false }]);
   await blockIt();
