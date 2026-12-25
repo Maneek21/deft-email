@@ -1,5 +1,5 @@
 /** The editor and what can stand in its place: two versions to choose from, or a mail that is on its way. In a thread it stands at its foot, for a new message in place of the thread. */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AlertCircle, ChevronDown, Clock, ImagePlus, Paperclip, Send, Trash2, X } from 'lucide-react';
 import type { Address, Attachment, Thread } from '../../../shared/types.ts';
 import type { Body, Writing as Draft } from '../data/versions.ts';
@@ -80,8 +80,9 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   }, [keep]);
   // The same draft was changed in another place, and nothing here waits to be saved.
   useEffect(() => { if (!dirty.current && html !== mail.uploads.named(mine.current)) { mine.current = html; rich.current.set(html); } }, [html]);
+  // Together with the page: who types right after the press writes here, and not on the keys of the list.
+  useLayoutEffect(() => { if (to.length) rich.current.focus(mode === 'forward' ? undefined : 'end'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (to.length) rich.current.focus(mode === 'forward' ? undefined : 'end');
     // Nothing is lost when the page is put away.
     const away = () => { if (document.visibilityState === 'hidden') { takeIn(); keep(); } }, gone = () => { takeIn(); keep(); };
     // Asked before anybody counts what is only in this page.
@@ -163,7 +164,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   };
   const anyway = () => { if (stop && stop.id !== 'two') accepted.current.add(stop.id); go(goAt.current); };
   const pickTime = () => set({ overlay: { kind: 'later', title: 'Send later', verb: 'Send', anchor: later.current!.getBoundingClientRect(), run: (at) => go(at) } });
-  const close = () => { takeIn(); keep(); closeWriting(); setTimeout(() => (document.querySelector<HTMLElement>('[data-thread-scroll]') ?? document.querySelector<HTMLElement>('.row[data-current="true"] [data-main], .row [data-main][tabindex="0"]'))?.focus(), 0); };
+  const close = () => { takeIn(); keep(); closeWriting(); setTimeout(() => !get().writing && (document.querySelector<HTMLElement>('[data-thread-scroll]') ?? document.querySelector<HTMLElement>('.row[data-current="true"] [data-main], .row [data-main][tabindex="0"]'))?.focus(), 0); };
   const keys = (event: React.KeyboardEvent) => {
     const mod = event.metaKey || event.ctrlKey, on = (what: () => void) => { event.preventDefault(); event.stopPropagation(); what(); };
     if (event.nativeEvent.isComposing) return;
