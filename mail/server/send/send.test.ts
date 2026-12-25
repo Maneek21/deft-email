@@ -3,6 +3,7 @@ import Database from 'better-sqlite3-multiple-ciphers';
 import { afterEach, describe, expect, test } from 'vitest';
 import { rig, until, type Page, type Rig } from '../../test/help/server.ts';
 import type { FakeOptions } from '../providers/fake/index.ts';
+import * as search from '../search/index.ts';
 import { workspacePath } from '../store/index.ts';
 
 let one: Rig;
@@ -69,7 +70,9 @@ test('a mail that becomes due while the server stops does not hold it up, and go
   // Going round without an end would also stop the clock of this test. So the clock of the server counts how often it is asked, and ends that.
   let stopping = false, asked = 0, ahead = 0;
   const now = () => { if (stopping && ++asked > 5000) throw new Error('the server goes round and does not stop'); return Date.now() + ahead; };
-  const it = await begin('folders', { now }), held = (await it.send(await it.draft())).body;
+  // Another part takes a moment to end, as one does that waits for a mail server. It ends before the sending.
+  const slow = { ...search, start: () => () => new Promise<void>((done) => { setTimeout(done, 50); }) };
+  const it = await begin('folders', { now, parts: { search: slow } }), held = (await it.send(await it.draft())).body;
   one.deps.stopping.addEventListener('abort', () => { stopping = true; ahead = 11_000; one.deps.inside.emit('outgoing', it.id); }, { once: true });
   await one.restart(() => { stopping = false; expect(it.box.went).toEqual([]); });
   expect(asked).toBeLessThan(1000);
