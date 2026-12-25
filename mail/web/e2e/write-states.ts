@@ -1,7 +1,7 @@
 /** Every state of writing, sending, searching and setting up. Pictures and the accessibility check walk through them with the others. */
 import { expect, type Page } from '@playwright/test';
 import { composer, editor, file, fresh, goTo, openSettings, reply, saved, send, stop, toasts, twoPlaces } from './hand.ts';
-import { isPhone, openRow, turn } from './page.ts';
+import { isPhone, openRow, row, turn } from './page.ts';
 import type { State } from './states.ts';
 
 type Go = (page: Page) => Promise<void>;
@@ -67,5 +67,14 @@ export const WRITE_STATES: State[] = [
   { name: '106-backup-well', go: async (page) => { await openSettings(page); await expect(page.getByText('Everything is backed up.')).toBeVisible(); await page.locator('#set-server').scrollIntoViewIfNeeded(); } },
   { name: '107-backup-trouble', go: backup({ problem: 'The folder is full.' }) },
   { name: '108-invitation-waits', go: async (page) => { await openRow(page, 'walk'); await turn(page, 'offline', true); await page.waitForTimeout(1500); await page.getByRole('region', { name: 'Invitation' }).getByRole('button', { name: 'Yes' }).click(); await expect(page.getByRole('region', { name: 'Invitation' })).toContainText('when you are back online'); } },
+  { name: '110-text-kept-back', go: async (page) => { await turn(page, 'keepBack', 'lead'); await row(page, 'lead').locator('[data-main]').click(); await expect(page.getByRole('note')).toBeVisible(); } },
+  { name: '111-only-readable', go: async (page) => { await turn(page, 'may', 'accounts', 'read'); await openRow(page, 'po'); await expect(page.locator('.only-read')).toBeVisible(); } },
+  { name: '112-cannot-send', go: async (page) => { await turn(page, 'cannotSend', 'accounts'); await expect(page.getByRole('alert')).toContainText('does not work'); } },
+  { name: '113-too-big', go: writing(async (page) => { await turn(page, 'largest', 1024 * 1024); await page.getByLabel('Files to attach').setInputFiles([file('plan.pdf', 2 * 1024 * 1024)]); await expect(stop(page)).toContainText('This mail is too big'); }) },
+  { name: '114-servers-found', query: 'state=first-run', go: connect('ines@found.example') },
+  { name: '115-quote-left-out', go: writing(async (page) => { await button(page, 'Leave the quoted mail out').click(); await expect(button(page, 'Quote the mail you answer')).toBeVisible(); }) },
+  { name: '116-provider-refused', go: async (page) => { await openRow(page, 'ravi'); await button(page, 'Star').first().click(); await page.waitForTimeout(150); await turn(page, 'refuse', 'ravi'); await expect(toasts(page)).toContainText('did not do'); } },
+  { name: '117-left-as-it-is', go: async (page) => { await out('ravi', { state: 'partly', closed: true, people: [person(ravi, 'accepted'), person('lena@quistphoto.example', 'refused', 'There is no such mailbox.')] })(page); await expect(page.locator('.message').last()).toContainText('did not get it'); } },
+  { name: '118-who-is-blocked', go: async (page) => { await openSettings(page); const box = page.locator('.set-box').first(); await box.getByRole('button').first().click(); await button(page, 'Show them').first().click(); await expect(box).toContainText('Nobody is blocked.'); } },
   { name: '109-leave-by-mail', go: async (page) => { await openRow(page, 'numbers'); await button(page, 'Unsubscribe').click(); await expect(page.getByRole('dialog')).toContainText('A mail goes from you to'); } },
 ];

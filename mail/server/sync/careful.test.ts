@@ -301,3 +301,14 @@ test('a mail that is moved and copied in the same round is here twice', async ()
   await until(() => [moved, copy].every((ref) => it.file().byRef(ref)), 'one of the two is not here');
   expect(it.file().refs().sort()).toEqual([moved, copy].sort());
 });
+
+test('a mail that goes away and comes back to its old ref in the same round stays', async () => {
+  const it = mailbox('folders'), ref = it.box.deliver({ subject: 'There and back', messageId: 'back@x.example' });
+  await one.live(it.id);
+  const { id } = it.file().byRef(ref)!;
+  // In one answer: under another ref, gone from there, and at its old one again.
+  expect(it.box.elsewhere(it.box.elsewhere(it.box.elsewhere(ref, { unread: false }), { place: 'bin' }), { place: 'inbox' })).toBe(ref);
+  await until(() => it.file().byRef(ref)?.unread !== true, 'nothing was heard of it');
+  await rest();
+  expect(it.file().byRef(ref)).toMatchObject({ id, place: 'inbox', unread: false });
+});

@@ -182,11 +182,11 @@ export class FakeMailbox {
         const changes: RemoteChange[] = [];
         for (const { key, change, ref } of some) {
           const one = this.#mails.get(key);
-          // Its own ref tells whether it is still the same place: a mail that has moved on is told about under its newest ref.
-          if (change === 'gone' || !one || one.ref !== ref) { changes.push({ is: 'gone', ref }); continue; }
+          // Its own ref tells whether it is still the same place: a mail that has moved on is told about under its newest ref, and one that went and came back is there.
+          if (!one || one.ref !== ref) { changes.push({ is: 'gone', ref }); continue; }
           if (told.has(ref)) continue;
           told.add(ref);
-          changes.push(change === 'new' ? { is: 'new', message: this.#remote(one) } : { is: 'changed', ref, place: one.place, labels: one.labels, unread: one.unread, starred: one.starred });
+          changes.push(change !== 'changed' ? { is: 'new', message: this.#remote(one) } : { is: 'changed', ref, place: one.place, labels: one.labels, unread: one.unread, starred: one.starred });
         }
         return { changes, state: `${life}:${some.at(-1)?.seq ?? seq}`, more: fresh.length > some.length, lost: false };
       }),
