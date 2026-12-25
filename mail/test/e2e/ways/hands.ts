@@ -80,6 +80,9 @@ export class Way {
   in(page: Page): Way { return new Way(page, this.hand, this.one, this.watch, this.maya, this.hello, this.caller); }
   get touch() { return this.hand === 'touch'; }
 
+  /** The page at its address, or loaded anew, until its list is there. */
+  async load(): Promise<void> { if (this.page.url().startsWith(this.url)) await this.page.reload(); else await this.page.goto(this.url); await expect(this.page.locator('.row[data-row]').first()).toBeVisible(); }
+
   // ── The hand ────────────────────────────────────────────────────
   /** The keyboard goes there: with Tab, and with the arrows inside of a menu, a bar of tools or a row of choices. */
   async reach(to: Locator, most = 150): Promise<void> {
@@ -98,7 +101,7 @@ export class Way {
       if (way === 'here') return;
       await keyboard.press(way);
     }
-    throw new Error(`the keyboard does not get to ${String(to)}`);
+    throw new Error(`the keyboard does not get to ${String(to)}, it is at ${await this.page.evaluate(() => document.activeElement?.outerHTML.slice(0, 200) ?? 'nothing')}`);
   }
   /** A button, a link, a choice. */
   async press(what: Locator): Promise<void> {
@@ -143,6 +146,14 @@ export class Way {
     if (this.hand === 'keys') { await this.walk(subject); await this.page.keyboard.press('Enter'); } else await this.press(this.row(subject).locator('[data-main]'));
     await expect(this.page.locator('.thread')).toHaveAttribute('aria-label', new RegExp(subject.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
     await expect(this.page.locator('.mail-frame').first()).toBeAttached();
+  }
+  /** Opens a draft, or a mail that waits for its hour, out of its list. */
+  async openWritten(subject: string): Promise<void> {
+    const main = this.page.locator('.row', { hasText: subject }).locator('[data-main]');
+    if (this.hand !== 'keys') return this.press(main);
+    await expect(main).toBeVisible();
+    for (let i = 0; i < 20 && !await main.evaluate((el) => el === document.activeElement); i++) await this.page.keyboard.press('j');
+    await this.page.keyboard.press('Enter');
   }
   /** A place out of the menu. */
   async goTo(place: string): Promise<void> {
@@ -192,7 +203,7 @@ export class Way {
   async write(kind: 'new' | 'reply' | 'all' | 'forward'): Promise<void> {
     const { page } = this;
     if (this.hand === 'keys') await page.keyboard.press({ new: 'c', reply: 'r', all: 'a', forward: 'f' }[kind]);
-    else if (kind === 'new') { await this.list(); await this.press(this.touch ? this.button('Write') : this.button(/^New/)); }
+    else if (kind === 'new') { await this.list(); await this.press(this.touch ? this.button('Write') : this.button('New message')); }
     else if (kind === 'reply' || !this.touch) await this.press(this.button({ reply: 'Reply', all: 'Reply all', forward: 'Forward' }[kind], this.touch ? page.getByRole('navigation', { name: 'This thread' }) : page.locator('.thread-foot')));
     else await this.more(kind === 'all' ? 'Reply all' : 'Forward');
     await expect(kind === 'new' || kind === 'forward' ? page.getByRole('combobox', { name: 'To' }) : this.editor).toBeFocused();
@@ -210,7 +221,12 @@ export class Way {
   /** Time passes for the server: what waits for its hour goes, and what was snoozed comes back. */
   later(ms: number): void { this.one.clock.ahead += ms; for (const { id } of [this.maya, this.hello]) { this.one.deps.inside.emit('outgoing', id); this.one.deps.inside.emit('check', id); } }
   /** The time to undo is over, and so many mails have left in all. */
-  async gone(n: number): Promise<FakeMailbox['went']> { this.later(31_000); return until(() => this.went.length >= n && this.went, `${n} mails did not leave: ${JSON.stringify(this.one.store.db.prepare('SELECT state, text FROM outgoing').all())}`); }
+  async gone(n: number): Promise<FakeMailbox['went']> {
+    // The server has the mail before its clock goes on: the time to undo begins there.
+    await until(() => this.went.length >= n || this.one.store.db.prepare("SELECT 1 FROM outgoing WHERE closed_at IS NULL AND state = 'held' LIMIT 1").get(), 'the server has no mail that waits');
+    this.later(31_000);
+    return until(() => this.went.length >= n && this.went, `${n} mails did not leave: ${JSON.stringify(this.one.store.db.prepare('SELECT state, text FROM outgoing').all())}`);
+  }
   get went(): FakeMailbox['went'] { return [...this.maya.box.went, ...this.hello.box.went]; }
   wire(i = -1): string { return Buffer.from(this.went.at(i)!.wire).toString(); }
   /** Where a mail lies at its provider. */
@@ -227,8 +243,8 @@ export class Way {
     expect(acts.filter((one, i) => { const before = acts[i - 1]; return before && before.undone === null && before.what === one.what && before.threads === one.threads && one.threads; }).map((one) => one.what), 'a press was done twice').toEqual([]);
   }
   /** The mailbox at the provider and the one on the server, and what the page shows after it was loaded anew. */
-  async alike(): Promise<void> {
-    const { store, deps } = this.one, { page } = this;
+  async alike(page = this.page): Promise<void> {
+    const { store, deps } = this.one;
     for (const { box, id } of [this.maya, this.hello]) {
       if (!store.mailbox(id) || box.behaviour.signedOut) continue;
       deps.inside.emit('check', id);
@@ -270,7 +286,7 @@ export const test = base.extend<Options & { way: Way; watch: Watch }>({
       }
       await use(way);
       if (info.status === info.expectedStatus) {
-        if (begin.ends !== false) await way.alike();
+        if (begin.ends !== false) await way.alike(page.isClosed() ? page.context().pages().at(-1)! : page);
         way.once();
         await watch.over();
       }
