@@ -176,7 +176,10 @@ export const mustCompare = (file: MailFile): boolean => (file.state<number>('com
 
 /** New mail first and what is gone last: a mail that was moved is there again before it goes, and stays the same mail. */
 async function take(here: Here, changes: RemoteChange[]): Promise<Changed[]> {
-  const news = changes.flatMap((one) => (one.is === 'new' ? [one.message] : [])), states = changes.flatMap((one) => (one.is === 'changed' ? [one] : [])), gone = new Set(changes.flatMap((one) => (one.is === 'gone' ? [one.ref] : [])));
+  // A mail can go away and be back at the same place in one answer. What was said about a place before that is over.
+  const refOf = (one: RemoteChange) => (one.is === 'new' ? one.message.ref : one.ref), begins = new Map(changes.flatMap((one, at) => (one.is === 'changed' ? [] : [[refOf(one), at] as const])));
+  const counts = changes.filter((one, at) => at >= (begins.get(refOf(one)) ?? 0)), news = counts.flatMap((one) => (one.is === 'new' ? [one.message] : [])), states = counts.flatMap((one) => (one.is === 'changed' ? [one] : []));
+  const gone = new Set(counts.flatMap((one) => (one.is === 'gone' ? [one.ref] : [])));
   watchLabels(here, [...news, ...states]);
   return [...(news.length ? [await put(here, news, { gone })] : []), ...(states.length ? [await change(here, states)] : []), ...(gone.size ? [await drop(here, [...gone])] : [])];
 }
