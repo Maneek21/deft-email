@@ -10,7 +10,7 @@ import { keepNames } from './file.ts';
 import { PAUSE } from './keep.ts';
 
 PAUSE.ms = 20;
-const HOUR = 3_600_000;
+const MINUTE = 60_000, HOUR = 60 * MINUTE;
 let one: Rig;
 afterEach(async () => { await one.stop(); });
 const begin = async (style: FakeOptions['style'], more: Partial<FakeOptions> = {}) => {
@@ -44,6 +44,23 @@ describe('while everything is compared', () => {
     it.box.deliver({ subject: 'Came meanwhile' });
     await comparing(it, () => { it.box.elsewhere(it.at('Stays@x.example').ref, { place: 'inbox' }); });
     expect([dropped, it.mail('Stays@x.example')?.id, it.row('Stays').group]).toEqual([[], id, 'needs']);
+  });
+  test('the text of a mail that the provider could not give for a moment comes later, and is not asked for again and again', async () => {
+    const it = await begin('folders'), ref = it.box.deliver({ subject: 'Sick', messageId: 'sick@x.example', text: 'the thimble' });
+    let sick = true, asked = 0, looks = 0;
+    bend(it, (real) => ({
+      page: async (...all) => { const page = await real.page(...all); return { ...page, messages: page.messages.map(headOnly) }; },
+      get: async (refs, signal, later) => { if (refs.includes(ref)) { asked++; if (sick) { later?.add(ref); return []; } } return real.get(refs, signal, later); },
+      changes: async (...all) => { looks++; return real.changes(...all); },
+    }));
+    await one.live(it.id);
+    await until(() => asked === 1, 'nobody asked for its text');
+    for (const began = looks; looks < began + 4;) { one.deps.inside.emit('check', it.id); await new Promise((done) => setTimeout(done, 30)); }
+    expect([asked, it.mail('sick@x.example')?.whole]).toEqual([1, false]);
+    sick = false;
+    one.clock.ahead += 61 * MINUTE;
+    one.deps.inside.emit('check', it.id);
+    await until(() => it.mail('sick@x.example')?.whole, 'its text did not come');
   });
   test('the text of older mail comes also when hundreds of newer ones are too long to be read', async () => {
     const it = await begin('folders');
@@ -287,10 +304,54 @@ describe('what a person did', () => {
     await until(() => noted() === 1 && it.file().state<{ over: boolean }>('fill')?.over, 'it was not filled');
     for (const began = looks; looks < began + 4;) { check(); await new Promise((done) => setTimeout(done, 30)); }
     expect([wishes(), it.at('sick@x.example').starred]).toEqual([1, false]);
+    // Nobody asks again and again meanwhile.
+    const before = looks;
+    await new Promise((done) => setTimeout(done, 15 * PAUSE.ms));
+    expect(looks - before).toBeLessThan(4);
     sick = false;
-    it.file().db.prepare('UPDATE core_later SET next_at = 0').run();
-    check();
-    await until(() => wishes() === 0 && it.at('sick@x.example').starred && it.mail('sick@x.example')?.starred, 'it was never told');
+    await until(() => { one.clock.ahead += MINUTE; check(); return wishes() === 0 && it.at('sick@x.example').starred && it.mail('sick@x.example')?.starred; }, 'it was never told');
+  });
+  test('waits also when the provider does not know its place any more, while there is mail that it can not give: that can be the very one', async () => {
+    const it = await begin('folders'), sick = it.box.deliver({ subject: 'Sick' }), ref = it.box.deliver({ subject: 'Other', messageId: 'other@x.example' }), check = () => { one.deps.inside.emit('check', it.id); };
+    let away = true, looks = 0;
+    bend(it, (real) => ({
+      page: async (...all) => { const page = await real.page(...all); return { ...page, messages: page.messages.filter((mail) => mail.ref !== sick), later: [sick] }; },
+      get: async (refs, signal, later) => { if (refs.includes(sick)) later?.add(sick); return real.get(refs.filter((other) => other !== sick && (!away || other !== ref)), signal, later); },
+      apply: async (refs, change, signal) => (away ? refs.map((other) => ({ ref: other, newRef: null, ok: false, text: 'It is not there.' })) : real.apply(refs, change, signal)),
+      changes: async (...all) => { looks++; return real.changes(...all); },
+    }));
+    await one.live(it.id);
+    await it.act('Other', { do: 'star', star: true });
+    for (const began = looks; looks < began + 5;) { check(); await new Promise((done) => setTimeout(done, 30)); }
+    expect([wishes(), it.at('other@x.example').starred]).toEqual([1, false]);
+    away = false;
+    await until(() => { one.clock.ahead += MINUTE; check(); return wishes() === 0; }, 'it was never told');
+    expect(it.at('other@x.example').starred).toBe(true);
+  });
+  test('is not done to another mail with the same head while the one that was meant can not be given', async () => {
+    const it = await begin('folders'), base: FakeMail = { messageId: 'twin@x.example', subject: 'Twins', at: Date.now() - HOUR };
+    it.box.deliver({ ...base, text: 'the first' });
+    it.box.deliver({ ...base, text: 'the second one' });
+    await one.live(it.id);
+    const [first, second] = it.file().byMessageId('twin@x.example').map(({ id, ref }) => ({ id, ref })), told: string[] = [], check = () => { one.deps.inside.emit('check', it.id); };
+    const wants = Buffer.from(it.box.mails().find((mail) => mail.ref === first!.ref)!.raw), binned = () => it.box.mails('bin').map((mail) => Buffer.from(mail.raw).equals(wants));
+    let sick = true, looks = 0;
+    bend(it, (real) => ({
+      // Of the other one only the head comes at first.
+      page: async (...all) => { const page = await real.page(...all), messages = page.messages.map(headOnly); return sick ? { ...page, messages: messages.filter((mail) => mail.ref !== first!.ref), later: [first!.ref] } : { ...page, messages }; },
+      get: async (refs, signal, later) => { if (sick && refs.includes(first!.ref)) later?.add(first!.ref); return real.get(refs.filter((ref) => !sick || ref !== first!.ref), signal, later); },
+      changes: async (...all) => { looks++; return real.changes(...all); },
+      apply: async (refs, change, signal) => { told.push(...refs); return real.apply(refs, change, signal); },
+    }));
+    one.store.db.prepare("INSERT INTO wishes (mailbox, message, change, at, next_at) VALUES (?, ?, '{\"place\":\"bin\"}', 1, 1)").run(it.id, first!.id);
+    it.file().refresh([it.file().message(first!.id)!.thread]);
+    filling(it);
+    await until(() => { try { return it.file().state<{ over: boolean }>('fill')?.over; } catch { return false; /* The new file has nothing in it yet. */ } }, 'it was not filled');
+    for (const began = looks; looks < began + 4;) { check(); await new Promise((done) => setTimeout(done, 30)); }
+    expect([told, binned(), wishes(), it.file().byRef(second!.ref)?.place]).toEqual([[], [], 1, 'inbox']);
+    sick = false;
+    await until(() => { one.clock.ahead += MINUTE; check(); return wishes() === 0; }, 'it was never told');
+    expect([told, binned()]).toEqual([[first!.ref], [true]]);
   });
   test('and was refused is found in the answer of its press, also when the thread is another one by now', async () => {
     const it = await begin('folders');

@@ -322,12 +322,13 @@ export class MailFile {
   /**
    * The mails whose text must be read before anybody can say whether what was done to this name at this time was meant for the mail that has it now. None: it is that one, or no text can tell more.
    * What was done since the mail is here was done to it. Before that, another mail with the same headers can have had the name, and only the text that its pin remembers tells the two apart.
+   * `missed`: the provider has mail that is not here because it can not give it now. That can be the other one.
    */
-  unproved(id: string, at: number): string[] {
+  unproved(id: string, at: number, missed = false): string[] {
     const row = this.#here('SELECT * FROM messages WHERE name = ?').get(id) as Row | undefined, pins = row && row.came > at && row.body_mark === null ? this.#pins(row.plain) : [], pin = pins.find((one) => one.message === id);
     if (!row || !pin || pin.body === null) return [];
     const others = this.#here('SELECT * FROM messages WHERE plain = ? AND id <> ?').all(row.plain, row.id) as Row[];
-    const able = others.some((one) => one.body_mark === null) || pins.some((one) => one !== pin && fits(one, looks(row)) > 0 && !others.some((other) => other.body_mark === one.body));
+    const able = missed || others.some((one) => one.body_mark === null) || pins.some((one) => one !== pin && fits(one, looks(row)) > 0 && !others.some((other) => other.body_mark === one.body));
     return able ? [row, ...others].filter((one) => one.body_mark === null).map((one) => one.ref) : [];
   }
 

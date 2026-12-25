@@ -52,7 +52,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
   let thrownAway: number[] = [];
   /** Whether the last look came to its end. While it did not, nobody can say that a mail is gone. */
   let looked = false, lookedAt = 0;
-  const queries = new Map<string, Search>(), tooLong = new Set<string>(), strangers = new Set<string>(), notStored = new Set<string>(), askedFor: Asked = new Map();
+  const queries = new Map<string, Search>(), tooLong = new Set<string>(), /** Of these the provider said nothing. They are asked for again after this time. */ unsaid = new Map<string, number>(), strangers = new Set<string>(), notStored = new Set<string>(), askedFor: Asked = new Map();
   let looks = 0, /** How often in a row the provider has lost the thread of the changes, and until when nothing is compared again. */ lost = 0, rests = 0;
   const wait = (ms: number, bell = true) => new Promise<void>((done) => {
     if (signal.aborted || (bell && rung)) return done();
@@ -234,12 +234,13 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     const { file } = here, next = file.db.prepare(`SELECT ref, size FROM messages WHERE whole = 0 AND size <= ${LARGE} AND ref NOT IN (SELECT value FROM json_each(?)) ORDER BY at DESC LIMIT 50`);
     for (;;) {
       const refs: string[] = [];
-      let size = 0;
-      for (const one of next.all(JSON.stringify([...tooLong])) as { ref: string; size: number }[]) { if (refs.length && size + one.size > ROOM) break; refs.push(one.ref); size += one.size; }
+      let size = 0, said = true;
+      const left = [...tooLong, ...[...unsaid].flatMap(([ref, until]) => (until > store.now() ? [ref] : []))];
+      for (const one of next.all(JSON.stringify(left)) as { ref: string; size: number }[]) { if (refs.length && size + one.size > ROOM) break; refs.push(one.ref); size += one.size; }
       if (!refs.length || signal.aborted) return;
       // What did not come whole now is fetched when somebody opens it.
-      try { await fetchAll(here, refs, { old: true }); } catch (error) { if (!(error instanceof NotNow)) throw error; }
-      for (const ref of refs) if (file.byRef(ref)?.whole === false) tooLong.add(ref);
+      try { await fetchAll(here, refs, { old: true }); } catch (error) { if (!(error instanceof NotNow)) throw error; said = false; }
+      for (const ref of refs) { unsaid.delete(ref); if (file.byRef(ref)?.whole === false) { if (said) tooLong.add(ref); else unsaid.set(ref, store.now() + 60 * MINUTE); } }
       slow = 0;
       await between(here);
     }
@@ -346,7 +347,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     if (thrownAway.length > 3 || !isSick(store, mailbox, error)) return false;
     deps.log('The file of one mailbox was damaged. It was thrown away and is filled again.');
     store.emptyMailbox(mailbox);
-    met = 0; looked = false; tooLong.clear();
+    met = 0; looked = false; tooLong.clear(); unsaid.clear();
     health({ state: 'filling', done: 0, total: null }, true);
     return true;
   };

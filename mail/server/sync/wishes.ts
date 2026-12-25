@@ -53,6 +53,8 @@ const AT_ONCE = 200, LOOK_AT = 1000;
 export const PAUSE = { ms: 1000 };
 /** So often the provider is asked for one thing while it answers everything else. After that it counts as a no. */
 const PATIENCE = 6;
+/** So long a wish waits whose mail may be one that the provider can not give now. */
+const MISSED = 60_000;
 export type Told = {
   /** A mail was not where we thought. After the next look it is asked for once more. */
   again: boolean;
@@ -82,7 +84,9 @@ export async function tell(here: Here, complete: boolean, asked: Asked): Promise
     if (self) db.transaction(() => carry(db, message, self.name))();
   }
   const wait = ({ id }: { id: number }) => { passed.add(id); db.prepare('UPDATE wishes SET tries = tries + 1, next_at = ? + ? * (1 << min(tries, 8)) WHERE id = ?').run(now(), PAUSE.ms, id); };
-  const doubtful = () => (complete ? due.all(mailbox, last, now()) as (Row & { at: number })[] : []).flatMap((row) => { const refs = file.unproved(row.message, row.at); return refs.length ? [{ row, refs }] : []; });
+  /** The provider has mail that it can not give now. Nobody knows whether it is the one that is missed, or the one that is meant by a name that another mail has now. One that was asked for all day long is not waited for. */
+  const hidden = sql(file, 'SELECT 1 FROM core_later WHERE tries < 10 AND ref NOT IN (SELECT ref FROM messages) LIMIT 1').get() !== undefined;
+  const doubtful = () => (complete ? due.all(mailbox, last, now()) as (Row & { at: number })[] : []).flatMap((row) => { const refs = file.unproved(row.message, row.at, hidden); return refs.length ? [{ row, refs }] : []; });
   const before = doubtful(), texts = new Set(before.flatMap((one) => one.refs)), known = new Set(before.map((one) => one.row.id));
   if (texts.size) {
     const later = new Set<Ref>();
@@ -98,25 +102,26 @@ export async function tell(here: Here, complete: boolean, asked: Asked): Promise
     const said = no.filter((row) => !still.has(row.mail.ref));
     if (said.length) refuse(here, said, there);
   }
-  /** The provider has mail that it can not give now. Nobody knows whether it is the one that is missed. One that was asked for all day long is not waited for. */
-  const hidden = sql(file, 'SELECT 1 FROM core_later WHERE tries < 10 AND ref NOT IN (SELECT ref FROM messages) LIMIT 1').get() !== undefined;
+  const defer = db.prepare('UPDATE wishes SET next_at = ? WHERE id = ?');
   for (;;) {
-    const some: (Row & { mail: StoredMessage })[] = [], gone: number[] = [];
+    const some: (Row & { mail: StoredMessage })[] = [], gone: number[] = [], rests: number[] = [];
     for (const row of due.all(mailbox, last, now()) as (Row & { at: number })[]) {
       if (passed.has(row.id) || (some[0] && some[0].change !== row.change)) continue;
       const mail = file.message(row.message);
-      if (!mail && hidden) { passed.add(row.id); continue; }
+      if (!mail && hidden) { rests.push(row.id); continue; }
       if (!mail) { if (enough(row.id, null)) gone.push(row.id); else { passed.add(row.id); told.again ||= complete; } continue; }
       if (!complete && !file.surely(row.message)) { passed.add(row.id); continue; }
       // One that has just become the first for its mail: it was not among those that were looked at above. The next round begins with it.
-      if (complete && file.unproved(row.message, row.at).length) { passed.add(row.id); told.again = true; continue; }
+      if (complete && file.unproved(row.message, row.at, hidden).length) { passed.add(row.id); told.again = true; continue; }
       some.push({ ...row, mail });
       // What went wrong before goes alone, so that one bad mail does not hold up the others.
       if (some.length === (some[0]!.tries > 1 ? 1 : AT_ONCE)) break;
     }
     // Whoever is not here any more cannot be told about.
     if (gone.length) db.transaction(() => { for (const id of gone) { drop.run(id); asked.delete(id); } })();
-    if (!some.length) { if (gone.length) continue; return told; }
+    // Not at every round, and whoever comes after them has its turn.
+    if (rests.length) db.transaction(() => { for (const id of rests) defer.run(now() + MISSED, id); })();
+    if (!some.length) { if (gone.length || rests.length) continue; return told; }
 
     await here.may();
     let answers: ChangeResult[];
@@ -138,7 +143,9 @@ export async function tell(here: Here, complete: boolean, asked: Asked): Promise
     // Nobody says now how it stands. So the wish waits.
     const waits = not.filter((one) => later.has(one.mail.ref)), rest = not.filter((one) => !waits.includes(one));
     for (const one of waits) wait(one);
-    const no = rest.filter((one) => there.has(one.mail.ref) || enough(one.id, one.mail.ref)), elsewhere = rest.filter((one) => !no.includes(one));
+    const over = rest.filter((one) => !there.has(one.mail.ref) && enough(one.id, one.mail.ref)), no = rest.filter((one) => there.has(one.mail.ref) || (!hidden && over.includes(one))), elsewhere = rest.filter((one) => !no.includes(one) && !over.includes(one));
+    // After a change of the way in it can be the very one that can not be given now.
+    if (hidden) for (const { id } of over) defer.run(now() + MISSED, id);
     // Somebody moved it a moment ago. The next look finds it at its new place, and what the person did here comes last. Only when a whole look has found nothing it is gone. While not all of the mailbox is here, that look comes in its own time.
     for (const { id } of elsewhere) { passed.add(id); told.again ||= complete; }
     for (const { id } of no) asked.delete(id);
