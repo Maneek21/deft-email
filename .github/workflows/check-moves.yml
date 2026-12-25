@@ -1,0 +1,27 @@
+name: Stories of moves
+on:
+  push:
+    branches: ['check/moves']
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: mail
+jobs:
+  play:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [200001, 210001, 220001, 230001, 240001, 250001, 260001, 270001, 280001, 290001, 300001, 310001]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - run: npm ci --no-audit --no-fund
+      - run: npx vitest run server/providers/imap/moves-story.test.ts
+        env:
+          SEED: ${{ matrix.seed }}
+          MOVES: '600'
