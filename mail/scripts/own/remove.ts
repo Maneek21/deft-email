@@ -32,10 +32,11 @@ export async function removeAll(places: Places, from: string, window: Window, ke
   }
   startAtLogin(places, false);
   // Beside what stands in the list: what a write that was cut off has left, what lies beside a lock whose process has ended, and settings that could not be read.
-  const parts = [...[places.settings, places.key, places.change, places.running].map((path) => `${path}.part`), ...[places.lock, places.busy, places.building].map((path) => `${path}-journal`)], rest = keepData ? [] : [places.change, places.next, ...readdirSync(places.home).filter((name) => /^settings-broken-.*\.json$/.test(name)).map((name) => join(places.home, name))];
+  const parts = [...[places.settings, places.key, places.change, places.running].map((path) => `${path}.part`), ...[places.busy, places.building].map((path) => `${path}-journal`)], rest = keepData ? [] : [places.change, places.next, ...readdirSync(places.home).filter((name) => /^settings-broken-.*\.json$/.test(name)).map((name) => join(places.home, name))];
   for (const path of [...(keepData ? program : [...program, ...mine]).map(([, path]) => path), ...parts, ...rest, places.running, places.busy, places.building]) await remove(places, path);
   // The lock goes last. Windows removes no file that is open.
-  if (process.platform === 'win32') { free(); await remove(places, places.lock).catch(() => {}); } else { await remove(places, places.lock); free(); }
+  const unlock = async () => { for (const path of [places.lock, `${places.lock}-journal`]) await remove(places, path); };
+  if (process.platform === 'win32') { free(); await unlock().catch(() => {}); } else { await unlock(); free(); }
   // Anything else in this folder is not ours.
   if (!readdirSync(places.home).length) rmdirSync(places.home);
   window.say(`\nDone. ${keepData ? `Your data is still here, and the next start of Email finds it:\n  ${places.home}\n` : 'In the settings of Deft you can also take away what Email may do there. '}What is left is the folder you ${isInside(places.home, from) ? 'downloaded. Put it into the bin.' : `started Email from. Put it into the bin:\n  ${from}`}`);

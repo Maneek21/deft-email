@@ -12,7 +12,7 @@ import { isWhole, mend, tidy, type Version } from './versions.ts';
 export class Trouble extends Stop { readonly helps: string; constructor(text: string, helps: string) { super(text); this.helps = helps; } }
 /** What is here cannot be opened without its key. */
 export class Locked extends Trouble {}
-export const ISSUES = 'https://github.com/Maneek21/deft-email/issues';
+const ISSUES = 'https://github.com/Maneek21/deft-email/issues';
 
 type Hears = {
   say(text: string): void; note(text: string): void;

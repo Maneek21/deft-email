@@ -277,10 +277,11 @@ export class Email {
     } catch (error) {
       if (error instanceof Ending || this.#ending) return;
       if (error instanceof Trouble && !this.#service.serving) return this.#failed(error);
-      if (error instanceof Stop) return this.#say(error.message);
-      this.#note(String((error as Error).stack ?? error));
-      this.#say(inWords(error) ?? `That did not work. What happened is written here:\n  ${this.#places.log}`);
-      if (!this.#service.serving && !this.#starting) await this.#failed(new Trouble('Email does not run now.', 'Type o to start it again.'));
+      if (!(error instanceof Stop)) this.#note(String((error as Error).stack ?? error));
+      const words = error instanceof Stop ? error.message : inWords(error) ?? `That did not work. What happened is written here:\n  ${this.#places.log}`;
+      // Nothing runs, and nobody has said so yet.
+      if (!this.#service.serving && !this.#starting && this.#wrong === null) return this.#failed(new Trouble(words, 'Email does not run now. Type o to start it again.'));
+      this.#say(words);
     }
   }
 
