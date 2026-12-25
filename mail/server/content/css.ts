@@ -150,12 +150,13 @@ function seeing(css: string): Says[] {
 const OWN = 1e12, MUST = 1e13;
 /** `div#x > p.a`, taken apart: one step for each element. `last` stands on the element that the rule is for. */
 type Step = { first: boolean; child: boolean; tag: string; names: string[]; last: { says: Says[]; rank: number } | null };
-/** The rules of a sheet that say something about being seen, found by a name or a tag of each step. Rules for special windows do not count, and neither do selectors with more in them than tags, names, spaces and `>`. */
-function stepsOf(css: string): { steps: Step[]; byKey: Map<string, number[]> } {
+/** The rules of a sheet that say something about being seen, found by a name or a tag of each step. Rules for special windows count only when they are asked for (`special`), and selectors with more in them than tags, names, spaces and `>` never do. */
+function stepsOf(css: string, special = false): { steps: Step[]; byKey: Map<string, number[]> } {
   const steps: Step[] = [], byKey = new Map<string, number[]>();
   if (!css) return { steps, byKey };
   let order = 0;
-  for (const [head, inside] of rulesIn(css)) {
+  const rules = function* (text: string): Generator<[head: string, inside: string]> { for (const rule of rulesIn(text)) if (special && /^@media\b/i.test(rule[0])) yield* rules(rule[1]); else yield rule; };
+  for (const [head, inside] of rules(css)) {
     if (head.startsWith('@') || inside.includes('{')) continue;
     const says = seeing(inside);
     if (!says.length) continue;
@@ -192,55 +193,79 @@ function chainOf(selector: string): Pick<Step, 'child' | 'tag' | 'names'>[] | nu
  * - No size and `visibility: hidden` go down to the children, and end where a child has a size or `visible` of its own.
  * True when the time was over. What was not looked at then is not in the page any more.
  */
-export function markSeen(root: El, css = '', until = Infinity): boolean {
-  const { steps, byKey } = stepsOf(css), above = new Uint32Array(steps.length), none = new Set<number>();
+export const markSeen = (root: El, css = '', until = Infinity): boolean => walk(root, css, until, (el, is, shows) => { el.gone = is.gone; el.quiet = is.tiny || is.blind; el.blind = is.blind; el.display = is.display; el.shows = shows; });
+
+/** The page as we show it. Some elements are others there, and its body is an element in a body of ours (`shared/message-page.ts`), so not every rule of the sheet still fits. */
+type Ours = { /** What an element is there. Null: it is taken off, and what is in it stays. */ tag: (el: El) => string | null; /** What the sheet says for special windows counts too. */ special: boolean };
+/** What is seen of one element of it: see `El`. */
+export type Here = Pick<El, 'gone' | 'quiet' | 'display'>;
+/** What a person sees of the page as we show it. Nothing in `root` is changed. */
+export function seenHere(root: El, css: string, until: number, ours: Ours): Map<El, Here> {
+  const out = new Map<El, Here>();
+  walk(root, css, until, (el, is) => { out.set(el, { gone: is.gone, quiet: is.tiny || is.blind, display: is.display }); }, ours);
+  return out;
+}
+
+/** Goes through a page and tells of each element what is seen of it. `shows`: the looks out of the sheet without which it would not be seen. */
+function walk(root: El, css: string, until: number, tell: (el: El, is: Seen, shows: string) => void, ours?: Ours): boolean {
+  const { steps, byKey } = stepsOf(css, ours?.special), above = new Uint32Array(steps.length), none = new Set<number>();
   let work = 0, over = false;
+  const late = () => { if ((++work & 4095) === 0 && Date.now() > until) over = true; return over; };
   /** The steps that end at this element. `parent`: those that end at the one it stands in. */
   const stepsAt = (tag: string, names: string[], parent: Set<number>): Set<number> => {
     if (!steps.length) return none;
     const out = new Set<number>();
     for (const key of [tag, ...names]) for (const i of byKey.get(key) ?? []) {
-      if ((++work & 4095) === 0 && Date.now() > until) { over = true; return out; }
+      if (late()) return out;
       const one = steps[i]!;
       if ((one.tag === '' || one.tag === tag) && one.names.every((name) => names.includes(name)) && (one.first || (one.child ? parent.has(i - 1) : above[i - 1]! > 0))) out.add(i);
     }
     return out;
   };
   const visit = (el: El, parent: Set<number>, tiny: boolean, blind: boolean): void => {
+    const tag = ours ? ours.tag(el) : el.tag;
+    if (tag === null) {
+      tell(el, { gone: false, tiny, blind, display: 'inline', sheet: '' }, '');
+      for (const kid of el.kids) { if (late()) return; if (typeof kid !== 'string') visit(kid, parent, tiny, blind); }
+      return;
+    }
     const id = el.attrs.id, names = [...el.attrs.class ? el.classes().filter(Boolean).map((name) => `.${name}`) : [], ...id ? [`#${id}`] : []];
-    const at = stepsAt(el.tag, names, parent), own = el.attrs.style ? seeing(el.attrs.style) : NOTHING;
+    // What a rule for the body shows is written on the element that we make of it (`Cleaner`).
+    const style = ours && el.tag === 'body' && el.shows ? `${el.attrs.style ?? ''};${el.shows}` : el.attrs.style;
+    const at = stepsAt(tag, names, parent), own = style ? seeing(style) : NOTHING;
     const rules = (some: number[]) => some.flatMap((i) => steps[i]!.last ?? []);
     let sheet = at.size ? rules([...at]) : [];
     let is: Seen = own.length || sheet.length || el.attrs.hidden !== undefined || el.tag === 'font' ? judge(el, own, sheet, tiny, blind) : { gone: false, tiny, blind, display: undefined, sheet: '' };
-    // The page we show has a body of its own, and this one is an element in it. A rule for `body` hides nothing there, so it hides nothing here. What it shows is written on it (`Cleaner`).
-    if (el === root && sheet.length && (is.gone || is.tiny || is.blind)) { sheet = rules([...at].filter((i) => steps[i]!.tag !== 'body')); is = judge(el, own, sheet, tiny, blind); }
-    el.gone = is.gone; el.quiet = is.tiny || is.blind; el.blind = is.blind; el.display = is.display; el.shows = '';
+    // A rule for `body` hides nothing in the page we show, so it hides nothing here.
+    if (!ours && el === root && sheet.length && (is.gone || is.tiny || is.blind)) { sheet = rules([...at].filter((i) => steps[i]!.tag !== 'body')); is = judge(el, own, sheet, tiny, blind); }
+    let shows = '';
     // The sheet shows what the style alone would hide: it, or only things in it. Without the sheet the element has to say it itself.
-    if (sheet.length && !is.gone) { const alone = byStyle(el, { tiny, blind }); if (alone.gone || (alone.tiny && !is.tiny) || (alone.blind && !is.blind)) el.shows = is.sheet; }
+    if (sheet.length && !is.gone) { const alone = byStyle(el, tiny, blind); if (alone.gone || (alone.tiny && !is.tiny) || (alone.blind && !is.blind)) shows = is.sheet; }
+    tell(el, is, shows);
     if (!el.kids.length) return;
     for (const i of at) above[i]!++;
     // A browser puts a `tbody` around rows that have none.
-    const body = el.tag === 'table' && steps.length ? stepsAt('tbody', [], at) : none;
+    const table = tag === 'table' && steps.length > 0, body = table ? stepsAt('tbody', [], at) : none;
     for (const [i, kid] of el.kids.entries()) {
-      if ((++work & 4095) === 0 && Date.now() > until) over = true;
-      if (over) { el.kids.length = i; break; }
+      if (late()) { if (!ours) el.kids.length = i; break; }
       if (typeof kid === 'string') continue;
-      const row = body.size > 0 && kid.tag === 'tr';
+      const row = kid.tag === 'tr' && (ours ? table : body.size > 0);
       if (row) for (const one of body) above[one]!++;
-      visit(kid, row ? new Set([...at, ...body]) : at, is.tiny, is.blind);
+      visit(kid, !row ? at : ours ? body : new Set([...at, ...body]), is.tiny, is.blind);
       if (row) for (const one of body) above[one]!--;
     }
     for (const i of at) above[i]!--;
   };
-  visit(root, none, false, false);
+  let start = none;
+  if (ours) for (const names of [[], ['#mail']]) { start = stepsAt(names.length ? 'div' : 'body', names, start); for (const i of start) above[i]!++; }
+  visit(root, start, false, false);
   return over;
 }
-/** What an element shows by its own style alone, without any sheet. `around`: how it is where it stands. */
-export const byStyle = (el: El, around: Around = { tiny: false, blind: false }): Seen => judge(el, el.attrs.style ? seeing(el.attrs.style) : NOTHING, [], around.tiny, around.blind);
+/** What an element shows by its own style alone, without any sheet. `tiny` and `blind`: how it is around it. */
+export const byStyle = (el: El, tiny = false, blind = false): Seen => judge(el, el.attrs.style ? seeing(el.attrs.style) : NOTHING, [], tiny, blind);
 /** Does the style of this picture hide it? What a sheet hides is not hidden here, because on another screen it may show it. */
 export function hidesItself(el: El): boolean { const is = byStyle(el); return is.gone || is.blind; }
-export type Around = { tiny: boolean; blind: boolean };
-type Seen = Around & { gone: boolean; display: string | undefined; /** What the sheet decided, as a style. */ sheet: string };
+type Seen = { gone: boolean; tiny: boolean; blind: boolean; display: string | undefined; /** What the sheet decided, as a style. */ sheet: string };
 /** Of everything that is said about one element the strongest counts, as in a browser. `tiny` and `blind`: how it is around it. */
 function judge(el: El, own: Says[], sheet: { says: Says[]; rank: number }[], tiny: boolean, blind: boolean): Seen {
   const wins = new Map<string, { value: string; weight: number }>();
