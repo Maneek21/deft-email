@@ -83,11 +83,13 @@ export async function story(one: Rig, page: Page, mailbox: string, world: World,
   const chance = dice(seed), { below, one: some } = chance, file = () => one.store.mail(mailbox), began = performance.now(), { how, steps, noes } = trace(one);
   const told = { elsewhere: 0, ours: 0, undone: 0, cuts: 0, resets: 0, lost: 0, restarts: 0, thrownAway: 0 };
   let made = 0, done = 0, waits = 'the first mails';
-  /** What the test is doing. When it stands still for a minute it says so and ends: no single step takes that long. */
+  /** What the test is doing. When it stands still for a minute it says so and ends: no single step takes that long. And so it does shortly before its time is over. */
   let stuck!: (error: Error) => void, last = '', still = performance.now();
   const stall = new Promise<never>((_, reject) => { stuck = reject; }), looking = setInterval(() => {
     const now = `${made} mails, ${done} changes, ${waits}`;
-    if (now !== last) { last = now; still = performance.now(); } else if (performance.now() - still > 60_000) stuck(new Error(`the story stands still: ${now}, the other program: ${world.waits?.() ?? '-'}, health ${JSON.stringify(one.store.mailbox(mailbox)?.health)}\n${one.lines.slice(-10).join('\n')}`));
+    if (now !== last) { last = now; still = performance.now(); }
+    const why = performance.now() - still > 60_000 ? 'stands still' : performance.now() - began > 280_000 ? 'takes too long' : null;
+    if (why) stuck(new Error(`the story ${why}: ${now}, the other program: ${world.waits?.() ?? '-'}, health ${JSON.stringify(one.store.mailbox(mailbox)?.health)}\n${one.lines.slice(-10).join('\n')}`));
   }, 1000);
   stall.catch(() => {});
   /** Does one step under this watch. */
