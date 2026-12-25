@@ -5,11 +5,13 @@ import { nameOf, placesIn, waitForLock, write } from '../own/places.ts';
 import { dataOf, task } from '../own/server.ts';
 import { Service } from '../own/service.ts';
 import { Memory, readSettings } from '../own/settings.ts';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 
 export type Wish = { up: string } | { restore: { file: string; deft: string; /** The file with another key. */ key?: string } } | { moved: { from: string; to: string } } | { settle: true }
   /** The file with the key is tried on the data of this Deft, and put in its place. */
-  | { key: { file: string; deft: string } } | { deft: string } | { start: true };
+  | { key: { file: string; deft: string } } | { deft: string } | { start: true }
+  /** The settings are gone. The person types their Deft again, the first of these that has data here, and this version is started. */
+  | { lost: string[]; up: string };
 /** `open`: what was cut off before could not be settled, and the window is still there. What does not work then is said, and the window stays. */
 const { home, wish, open } = JSON.parse(process.env.CUT_WISH!) as { home: string; wish: Wish; open?: boolean };
 const places = placesIn(home), memory = new Memory(places, readSettings(places)), says: string[] = [], ending = new AbortController();
@@ -19,7 +21,13 @@ const service = new Service(places, 'nowhere', memory, { say: (text) => { says.p
 (await waitForLock(places.busy))();
 if (!open) await service.settle();
 const act = async () => {
-  if ('up' in wish) await service.up(service.version(wish.up));
+  if ('lost' in wish) {
+    await memory.save({ deft: null, api: null, version: null, replaced: [], before: null });
+    await service.settle();
+    if (!memory.now.deft) { await memory.save({ deft: wish.lost.find((one) => existsSync(join(dataOf(places, one), 'workspace.db'))) ?? wish.lost[0]! }); await service.settle(); }
+    await service.up(service.version(wish.up));
+  }
+  else if ('up' in wish) await service.up(service.version(wish.up));
   else if ('start' in wish) await service.up(service.version(memory.now.version!));
   else if ('deft' in wish) { await service.inPlace(); await memory.save({ deft: wish.deft }); }
   else if ('key' in wish) { const words = readFileSync(wish.key.file); if (await tried(places, words, (file) => task(places, service.version(memory.now.version!), 'opens', file, dataOf(places, wish.key.deft)))) await putKey(places, words); else says.push('another key'); }

@@ -20,7 +20,7 @@ export type Desk = {
   places: Places; window: Window; memory: Memory; service: Service; signal: AbortSignal;
   /** The version in use, whatever else was fetched meanwhile. When there is none yet: the first one, as soon as it is put together. */
   version(): Promise<Version>;
-  /** From now on this one is to run. */
+  /** From now on this one is to run. `service.inPlace` comes before that, and before any other work with the data: then what runs is also written down as the one in use. */
   use(version: Version): void;
   /** Begins again, when nothing runs. */
   start(): void;
@@ -79,6 +79,7 @@ export async function newest(desk: Desk): Promise<Version | null> {
   return version;
 }
 export async function update(desk: Desk): Promise<void> {
+  if (desk.service.serving) await desk.service.inPlace();
   const version = await newest(desk);
   if (!version) return;
   // Also when a change that was cut off cannot be settled: then the newest version is the way out.

@@ -1,5 +1,5 @@
 /**
- * A change that is cut off before every single step, and then the person does something else before it is settled: another version, another key, a backup, another Deft, a new address.
+ * A change that is cut off before every single step, and then the person does something else before it is settled: another version, another key, a backup, another Deft, a new address, or the settings are gone.
  * Whatever they do, the next start works, nothing they wrote is lost, and mail that waits is live once at most. With ALL_CUTS=1 every one of these is done after every step, which takes minutes.
  */
 import { copyFileSync, existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
@@ -42,9 +42,10 @@ const make = async (name: string) => {
   await writeData(places, OTHER, 'theirs');
   const others: Record<string, Wish> = {
     'a later version': { up: 'later' }, 'the version from before': { up: 'old' }, 'a backup': { restore: { file, deft: DEFT } }, 'a backup with another key': { restore: { file: theirs.file, deft: DEFT, key: theirs.key } },
-    'the key again': { key: { file: key, deft: DEFT } }, 'another key': { key: { file: theirs.key, deft: DEFT } }, 'another Deft': { deft: OTHER }, 'a new address': { moved: { from: DEFT, to: THIRD } }, 'the same start': { start: true },
+    'the key again': { key: { file: key, deft: DEFT } }, 'another key': { key: { file: theirs.key, deft: DEFT } }, 'another Deft': { deft: OTHER }, 'a new address': { moved: { from: DEFT, to: THIRD } }, 'the same start': { start: true }, 'the settings are gone': { lost: [DEFT, NEW], up: 'later' },
   };
-  return { places, file, others };
+  const only = process.env.ONLY;
+  return { places, file, others: only ? { [only]: others[only]! } : others };
 };
 const looks = (places: Places, what: string) => {
   const { deft, version } = readSettings(places), all = everything(places), words = [...all.values()].map((one) => one.word);

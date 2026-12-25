@@ -152,6 +152,19 @@ describe('the settings cannot be written for a moment, and then they can', () =>
   }, 120_000);
 });
 
+test('a new version runs, and that could not be written down for a moment: the next letter does it first', async () => {
+  const { it, stamp } = await withNext(), { one, page } = await waiting(it), disk = full(it), old = readSettings(it.places).version;
+  await at.quit(one);
+  disk.full('settings.json 1');
+  const two = at.from(next, it);
+  await two.shows('The disk is full.');
+  await two.shows(OPEN);
+  expect([readSettings(it.places).version, await versionAt(page.base)]).toEqual([old, NEXT]);
+  two.type('u');
+  await two.shows('You have the newest version.');
+  expect([readSettings(it.places), existsSync(it.places.change), await at.waits(page)]).toMatchObject([{ version: stamp, before: { version: old, for: stamp } }, false, [['scheduled', null]]]);
+}, 120_000);
+
 describe('the copy before an update fails, and the old version runs on', () => {
   test('a backup is brought back with the version in use', async () => {
     const { it } = await withNext(), { one, page } = await waiting(it), disk = full(it), old = readSettings(it.places).version;

@@ -38,6 +38,8 @@ export async function restore(desk: Desk): Promise<void> {
   const { places, window, memory, service } = desk, nothing = () => window.say('Nothing was changed.');
   const typed = await window.ask('Bringing back a backup. Connect the disk with it, then type its folder, or pull the folder into this window. Press Enter to leave it.');
   if (!typed) return nothing();
+  // When nothing runs, a backup is the way out, whatever else is still open.
+  if (service.serving) await service.inPlace();
   const all = await choose(window, typedPath(typed)), newest = all?.[0];
   if (!all || !newest) return nothing();
   const of = byFolder([newest])[0]!.of, here = deftsIn(places.data);
