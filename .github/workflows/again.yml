@@ -1,5 +1,5 @@
-# For a short time only: the long story of the sync, many times, to see what fails now and then.
-name: Sync story again and again
+# For a short time only: the crash test, many times, to see whether it is slow now and then or stands still.
+name: Again and again
 on:
   push:
     branches: ['claude/email-cloud-check']
@@ -10,20 +10,17 @@ concurrency:
   cancel-in-progress: true
 jobs:
   again:
-    name: ${{ matrix.style }} ${{ matrix.ref.name }}
+    name: crash ${{ matrix.seed }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        style: [folders]
-        ref:
-          - { name: joined, sha: de73d673766b4b68f7960e5cce1a6e188bb9ead0 }
-          - { name: joined again, sha: de73d673766b4b68f7960e5cce1a6e188bb9ead0 }
+        seed: [1, 3, 5, 7, 9, 11, 13, 15]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ matrix.ref.sha }}
+          ref: 6eb1548aee1bfdd81ecf709a6b28c43ecaf8db6a
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 22.23.2
@@ -31,9 +28,24 @@ jobs:
         working-directory: mail
       - name: Again and again
         working-directory: mail
+        env:
+          SEED: ${{ matrix.seed }}
         run: |
-          bad=0
-          for seed in 1 1 1 4 5 7 12 1 4 5 7 12 12 5; do
-            if DEFT_SEED=$seed timeout 400 npx vitest run server/sync/same-${{ matrix.style }}.test.ts > out.txt 2>&1; then echo "seed $seed good: $(grep -o '"seconds":[0-9.]*' out.txt)"; else bad=$((bad+1)); echo "::group::seed $seed BAD"; grep -v '^$' out.txt | cut -c1-1500 | head -120; echo '::endgroup::'; fi
-          done
-          echo "bad: $bad of 14"; test $bad = 0
+          cat > server/send/test/again.ts <<'T'
+          import { run } from './crash.ts';
+          const seed = Number(process.env.SEED), t = Date.now();
+          let bad = 0;
+          for (const round of [1, 2, 3]) {
+            await Promise.all([seed, seed + 1].map(async (one) => {
+              const began = Date.now(), lines: string[] = [], slow = setTimeout(() => console.log(`round ${round} seed ${one} STILL GOING after 100 s\n${lines.slice(-30).join('\n').slice(0, 9000)}`), 100_000);
+              const answer = await run({ operations: 5000, seed: one, seconds: 25, people: 12, pause: 900, say: (line) => { lines.push(`${Math.round((Date.now() - began) / 1000)} s: ${line}`); } });
+              clearTimeout(slow);
+              const wrong = answer.wrong.length + answer.doubles + answer.unsureWithoutFault.length;
+              if (wrong) { bad++; console.log(lines.join('\n').slice(0, 12000)); }
+              console.log(`round ${round} seed ${one}: ${answer.seconds} s, ${answer.mails} mails, ${answer.kills} kills, ${answer.restores} restores, wrong ${wrong}`);
+            }));
+          }
+          console.log(`all ${Math.round((Date.now() - t) / 1000)} s, bad ${bad}`);
+          process.exit(bad ? 1 : 0);
+          T
+          timeout 900 node server/send/test/again.ts
