@@ -16,17 +16,17 @@
       button { width: 100%; min-height: 44px; margin-top: 1rem; font: inherit; font-weight: 600; color: #fff; background: var(--press); border: 0; border-radius: 10px; cursor: pointer; }
       button[disabled] { opacity: .7; cursor: default; }
       :focus-visible { outline: 3px solid var(--press); outline-offset: 2px; }
-      .wrong { color: var(--wrong); min-height: 1.5em; }
+      .wrong { color: var(--wrong); min-height: 1.5em; white-space: pre-line; overflow-wrap: anywhere; }
       [hidden] { display: none; }
     </style>
   </head>
   <body>
     <main>
-      <form id="ask" novalidate>
+      <form id="ask" novalidate hidden>
         <h1>Where is your Deft?</h1>
         <p>Email signs you in with it. Type the address you see at the top of your browser when Deft is open.</p>
         <label for="address">Address of your Deft</label>
-        <input id="address" name="address" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="team.example" aria-describedby="wrong" autofocus />
+        <input id="address" name="address" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="team.example" aria-describedby="wrong" />
         <p id="wrong" class="wrong" role="alert"></p>
         <button id="go">Continue</button>
         <p>Do you have a backup from another computer? Then go to the window of Email and type r there.</p>
@@ -36,30 +36,39 @@
         <p id="doing"></p>
         <p>You can leave this page open. Nothing more to do.</p>
       </section>
+      <section id="stuck" role="alert" hidden>
+        <h1>Email could not start</h1>
+        <p id="trouble" class="wrong"></p>
+        <p>The window of Email says what helps now. You can leave this page open: your mail opens here when it works.</p>
+      </section>
+      <section id="over" role="alert" hidden>
+        <h1>This page cannot go on</h1>
+        <p id="why"></p>
+      </section>
+      <noscript><p>This page needs JavaScript.</p></noscript>
     </main>
     <script nonce="{{nonce}}">
-      const at = (id) => document.getElementById(id), here = location.pathname;
-      const over = 'The window of Email was closed. Start Email again.';
-      const wrong = (text) => { at('ask').hidden = false; at('wait').hidden = true; at('wrong').textContent = text; at('go').disabled = false; at('go').textContent = 'Continue'; };
-      let timer = 0, given = false;
+{{enter}}
+      let timer = 0;
       const look = async () => {
         let state;
-        try { state = await (await fetch(here + 'state')).json(); } catch { given = false; return wrong(over); }
+        try { state = await ask('state'); } catch (error) { return over(error); }
         if (state.url) return location.replace(state.url);
-        if (state.wrong) { given = false; return wrong(state.wrong); }
-        if (state.given) { at('ask').hidden = true; at('wait').hidden = false; at('doing').textContent = state.doing; }
+        at('doing').textContent = state.doing; at('trouble').textContent = state.wrong ?? '';
+        const now = state.wrong ? 'stuck' : state.given ? 'wait' : 'ask';
+        if (at(now).hidden) { show(now); if (now === 'ask') at('address').focus(); }
         timer = setTimeout(look, 1000);
       };
       at('ask').onsubmit = async (event) => {
         event.preventDefault();
         at('go').disabled = true; at('go').textContent = 'Looking for your Deft'; at('wrong').textContent = '';
         try {
-          const answer = await (await fetch(here + 'deft', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ address: at('address').value }) })).json();
-          if (answer.wrong) { wrong(answer.wrong); at('address').focus(); return; }
-          clearTimeout(timer); void look();
-        } catch { wrong(over); }
+          const { wrong } = await ask('give', { address: at('address').value });
+          if (wrong) { at('wrong').textContent = wrong; at('address').focus(); } else { clearTimeout(timer); void look(); }
+        } catch (error) { over(error); }
+        at('go').disabled = false; at('go').textContent = 'Continue';
       };
-      void look();
+      enter().then(look, over);
     </script>
   </body>
 </html>

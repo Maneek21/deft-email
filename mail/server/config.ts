@@ -48,7 +48,8 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     if (!id !== !secret) throw new CannotStart(`DEFT_EMAIL_${name}_ID and DEFT_EMAIL_${name}_SECRET belong together. Set both, or neither.`);
     return id && secret ? { id, secret } : null;
   };
-  const url = address('DEFT_EMAIL_URL', env.DEFT_EMAIL_URL ?? `http://localhost:${port}`), google = app('GOOGLE'), at = env.DEFT_EMAIL_GOOGLE_AT ? address('DEFT_EMAIL_GOOGLE_AT', env.DEFT_EMAIL_GOOGLE_AT) : null;
+  // The number, not the name: `localhost` can lead to another place of this machine, where this server does not listen.
+  const url = address('DEFT_EMAIL_URL', env.DEFT_EMAIL_URL ?? `http://127.0.0.1:${port}`), google = app('GOOGLE'), at = env.DEFT_EMAIL_GOOGLE_AT ? address('DEFT_EMAIL_GOOGLE_AT', env.DEFT_EMAIL_GOOGLE_AT) : null;
   // Sign-ins would go to whatever answers there. So it is for tests on one machine, and a server that others can open does not start with it.
   if (at && (!onThisMachine(at) || !onThisMachine(url) || env.NODE_ENV === 'production')) throw new CannotStart('DEFT_EMAIL_GOOGLE_AT is only for tests on this machine. Take it away.');
   return {

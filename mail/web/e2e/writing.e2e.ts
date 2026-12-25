@@ -194,7 +194,7 @@ test('pasted from Word: clean words; a picture from the clipboard stands in the 
   await page.keyboard.press('Enter');
   await paste(page, { picture: 'image.png' });
   await expect(editor(page).locator('img')).toHaveCount(1);
-  expect(await editor(page).locator('img').evaluate((img: HTMLImageElement) => img.src.startsWith('blob:') && img.naturalWidth)).toBe(10);
+  await expect.poll(() => editor(page).locator('img').evaluate((img: HTMLImageElement) => img.src.startsWith('blob:') && img.naturalWidth)).toBe(10);
   await expect(page.locator('.up-going')).toHaveCount(0);
   await saved(page);
   const body = () => drafts(page).then((all) => all.find((one) => one.thread === 'lead')!);
