@@ -4,7 +4,7 @@
  * A file is never changed. It is written whole, then one row names it (`draft_files.file`, `outgoing.mail`), and what no row names any more is swept away.
  */
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
-import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Config } from '../config.ts';
@@ -107,6 +107,8 @@ export function sweepFiles({ store, config }: Needs): void {
 }
 
 // ── Backup and restore ──────────────────────────────────────────
+/** A copy that only its owner can read, whoever can read the one it is made from. */
+export function copyForOwner(from: string, to: string): void { copyFileSync(from, to); if (process.platform !== 'win32') chmodSync(to, 0o600); }
 /** Copies these files into a folder, each only once and whole. What lies there with another size than it should have is not whole, and is brought anew. Gives back the ones that are in none of the places. */
 export function bringFiles(files: string[], sizes: Map<string, number>, to: string, ...from: string[]): string[] {
   if (files.length) mkdirSync(to, { recursive: true, mode: 0o700 });
@@ -117,7 +119,7 @@ export function bringFiles(files: string[], sizes: Map<string, number>, to: stri
     if (whole(path, file)) return false;
     const source = from.map((one) => join(one, file)).find((one) => whole(one, file));
     if (!source) return true;
-    copyFileSync(source, part);
+    copyForOwner(source, part);
     const copy = openSync(part, 'r+');
     try { fsyncSync(copy); } finally { closeSync(copy); }
     renameSync(part, path);

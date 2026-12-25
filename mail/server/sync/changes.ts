@@ -188,7 +188,7 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
 
   const moved = some.flatMap(({ was, remote }) => (was ? [{ ref: was, newRef: remote.ref }] : []));
   leftElsewhere(here, some.flatMap(({ was, remote }) => (was ? [{ ...remote, ref: was }] : [])));
-  if (moved.length) keepNames(deps, file, moved.flatMap((one) => [one.ref, one.newRef]), () => file.moved(moved));
+  if (moved.length) all.push(keepNames(deps, file, moved.flatMap((one) => [one.ref, one.newRef]), () => file.moved(moved)));
   const states = some.filter((one) => !one.read).map(({ remote: { ref, place, labels, unread, starred } }) => ({ ref, place, labels, unread, starred }));
   if (states.length) all.push(file.change(states));
 
@@ -220,7 +220,7 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
 }
 
 /** Groups what was touched, and tells the pages. */
-function told({ deps, mailbox }: Here, all: Changed[]): Changed {
+export function told({ deps, mailbox }: Here, all: Changed[]): Changed {
   const changed = together(all), file = deps.store.mail(mailbox), done = together([changed, sort(deps, mailbox, changed.threads.filter((thread) => file.hasThread(thread)))]);
   tellPages(deps, mailbox, done);
   return done;
@@ -345,7 +345,12 @@ export async function compare(here: Here, filled: boolean, between: () => Promis
   }
   const gone = here.gone = new Set([...known].filter((ref) => !there.has(ref)));
   let left: Ref[];
-  try { all.push(await fetchAll(here, missing, { old: !filled, gone }, 'rest', between, later)); left = await insist(here, later, { old: !filled, gone }, all); } finally { delete here.gone; }
+  try {
+    all.push(await fetchAll(here, missing, { old: !filled, gone }, 'rest', between, later));
+    left = await insist(here, later, { old: !filled, gone }, all);
+    // A mail can have moved while everything was listed, from a place that was not listed yet to one that was. Its new place is among the changes since then, and there it takes the place of its old self.
+    await look(here);
+  } finally { delete here.gone; }
   // Noted from before, and still without a copy here.
   const waits = left.length > 0 || (sql(file, 'SELECT ref FROM core_later WHERE ref NOT IN (SELECT ref FROM messages)').pluck().all() as Ref[]).some((ref) => there.has(ref)), doubt = waits && file.state<number>('renamed') === 1;
   if (!doubt) all.push(await drop(here, [...gone]));

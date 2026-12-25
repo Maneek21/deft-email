@@ -127,6 +127,12 @@ describe('one server belongs to one workspace', () => {
     await expect(one.signIn('u_maya')).rejects.toThrow(/DEFT_EMAIL_WORKSPACE to w_studio/);
     await expect(one.signIn('u_priya')).rejects.toThrow('another-workspace');
   });
+  test('with an address of this machine it lets nobody in either while it listens to others too', async () => {
+    await again({ host: '0.0.0.0' });
+    expect(about('DEFT_EMAIL_WORKSPACE')).toHaveLength(1);
+    await expect(one.signIn('u_maya')).rejects.toThrow(/DEFT_EMAIL_WORKSPACE to w_studio/);
+    expect(rows('people')).toBe(0);
+  });
   test('a setting that differs from what is kept stops the start', async () => {
     await one.signIn('u_maya');
     one.config.workspace = 'w_harbour';
@@ -296,9 +302,9 @@ describe('taken out of the workspace, or only signed out', () => {
     one.deft.disconnect('u_maya');
     expect([await ask('u_maya'), stand('u_maya')]).toEqual(['sign-in-again', 'signed-out']);
   });
-  test('a full list of members without somebody who is signed out means refused. A cut one says nothing', async () => {
+  test('somebody who is missing in a full list of members is asked about, and refused only then. A cut list says nothing', async () => {
     for (const person of ['u_maya', 'u_jonas']) await one.signIn(person);
-    // Only the list is left to tell.
+    // Nobody can be asked about her.
     one.deft.behaviour.meanwhile = (what, user) => { if (what === 'member_get' && one.deps.auth.standing(one.person('u_maya')) === 'signed-out' && user === 'u_jonas') throw new Error('Deft is broken'); };
     one.deft.disconnect('u_maya');
     expect(await ask('u_maya')).toBe('sign-in-again');
@@ -311,7 +317,23 @@ describe('taken out of the workspace, or only signed out', () => {
     expect(stand('u_maya')).toBe('signed-out');
     one.deft.people.splice(-200);
     await one.signIn('u_jonas');
+    expect(stand('u_maya')).toBe('signed-out');
+    one.deft.behaviour.meanwhile = null;
+    await one.signIn('u_jonas');
     expect(stand('u_maya')).toBe('refused');
+  });
+  test('the list of somebody who was made a guest between two questions is short, and refuses nobody', async () => {
+    for (const person of ['u_maya', 'u_hanne', 'u_jonas']) await one.signIn(person);
+    one.deft.disconnect('u_maya');
+    expect(await ask('u_maya')).toBe('sign-in-again');
+    const jonas = one.deps.auth.person(one.person('u_jonas'))!, colleagues = () => one.deps.auth.colleagues(jonas).map((person) => person.deftPerson).sort(), before = colleagues();
+    // He is a member when he comes in and when Deft is asked for the workspace, and a guest when it lists the others.
+    let asked = 0;
+    one.deft.behaviour.meanwhile = (what, user) => { if (what === 'platform_context' && user === 'u_jonas' && ++asked === 2) one.deft.people.find((person) => person.id === 'u_jonas')!.role = 'guest'; };
+    await one.signIn('u_jonas');
+    expect([stand('u_maya'), colleagues()]).toEqual(['signed-out', before]);
+    await new Promise((done) => setTimeout(done, 100));
+    expect(stand('u_maya')).toBe('signed-out');
   });
   test('two who are taken out together do not wait for each other', async () => {
     for (const person of ['u_maya', 'u_jonas']) await one.signIn(person);

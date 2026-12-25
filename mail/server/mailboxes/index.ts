@@ -162,8 +162,11 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
       if (mailbox.kind === 'graph') throw new Refusal(409, 'other-way', 'This mailbox was not connected with a password.', 'Sign in the same way as the first time.');
       const again = async (known: Partial<SignIn>) => {
         // Servers a person typed once are not asked for again.
-        const { imap, smtp, user, name = who.person.name } = known, servers = given.servers ?? (imap && smtp ? { imap, smtp, ...(user === mailbox.email ? {} : { user }) } : undefined);
-        return signInFor({ ...given, email: mailbox.email, name, ...(servers ? { servers } : {}) }, outside(deps.config.net), signal).catch((error: unknown) => { throw inWords(error); });
+        const { imap, smtp, user, smtpUser, filesSent, name = who.person.name } = known, servers = given.servers ?? (imap && smtp ? { imap, smtp } : undefined);
+        const signIn = await signInFor({ ...given, email: mailbox.email, name, ...(servers ? { servers } : {}) }, outside(deps.config.net), signal).catch((error: unknown) => { throw inWords(error); });
+        if (!imap || !smtp || !same(imap.host, signIn.imap.host) || !same(smtp.host, signIn.smtp.host)) return signIn;
+        // The same servers: what is known of them stays, and so do the names for reading and for sending, unless the person typed one now.
+        return { ...signIn, ...(user && !given.servers?.user?.trim() ? { user, ...(smtpUser ? { smtpUser } : {}) } : {}), ...(filesSent && signIn.filesSent === 'maybe' ? { filesSent } : {}) };
       };
       if (mailbox.kind === 'imap') { const signIn = await again(store.signIn(id) as SignIn); return letBack(who, id, from, signIn, await attempt('imap', mailbox.email, signIn, signal)); }
       // From Google's page back to an app password.

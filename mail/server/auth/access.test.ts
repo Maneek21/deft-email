@@ -258,8 +258,8 @@ describe('what the walk does not show', () => {
     for (const may of [['file'], ['draft'], ['file', 'draft']] as AgentRight[][]) {
       expect(sees(agent(may)), may.join()).toEqual([false, false, false, false]);
       expect(access.mailboxes(agent(may)), may.join()).toEqual([]);
-      // What it is there for goes on.
-      expect(access.may(agent(may), 'reply', { thread: things.thread })).toBe(true);
+      // What it is there for goes on: sorting with the right to file, answering with the right to draft, and neither with the other one.
+      expect((['sort', 'reply', 'manage'] as const).map((right) => access.may(agent(may), right, { thread: things.thread })), may.join()).toEqual([may.includes('file'), may.includes('draft'), false]);
     }
     const reader = agent(['read']), writer = agent(['draft']), filer = agent(['file']);
     expect([sees(reader), access.mailboxes(reader), access.may(reader, 'reply', { mailbox: personal })]).toEqual([[true, true, true, true], [personal], false]);

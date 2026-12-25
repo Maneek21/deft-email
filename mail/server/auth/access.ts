@@ -175,12 +175,12 @@ export function createAccess(store: Store): Access {
     if (who.is === 'person') return true;
     // An agent: its own list of mailboxes, never more than its person, and it never manages anything.
     if (right === 'manage' || !agentMailbox.get(who.agent, id)) return false;
-    return right === 'read' ? who.may.includes('read') : who.may.includes('file') || who.may.includes('draft');
+    return who.may.includes(right === 'read' ? 'read' : right === 'sort' ? 'file' : 'draft');
   };
 
   /** Two threads can turn out to be one while a page is open. What it still says about the one that is gone is meant for the one that stayed. */
   const follow = (name: keyof Api, { params, in: given }: Named, who: Who): void => {
-    const now = (thread: string) => { const box = mailboxOf(thread); return mailbox(who, 'read', box) || mailbox(who, 'reply', box) ? store.mail(box).nowThread(thread) : thread; };
+    const now = (thread: string) => { const box = mailboxOf(thread); return (['read', 'sort', 'reply'] as const).some((right) => mailbox(who, right, box)) ? store.mail(box).nowThread(thread) : thread; };
     if (api[name].path.startsWith('/api/threads/:id')) params.id = now(params.id!);
     if (typeof given?.thread === 'string') given.thread = now(given.thread);
     if (given?.ids) given.ids = [...new Set(given.ids.map(now))];

@@ -2,12 +2,15 @@
  * One press of Send is one operation: one row in `outgoing`, frozen at that moment. Everything that happens to it later happens to this row, and each step first asks the row whether it still may.
  * So taking it back and sending it can never both win, and what was answered is never sent again. The database holds the same rules once more, see store/workspace.ts.
  */
+import { setTimeout as pause } from 'node:timers/promises';
 import type { z } from 'zod';
 import { MANY_PEOPLE, type api } from '../../shared/api.ts';
 import type { Address, Draft, Message, Outgoing } from '../../shared/types.ts';
 import type { Who } from '../auth/access.ts';
 import { emailKey } from '../content/addresses.ts';
-import { buildMailApart, CannotBuild, messageIdFor, readMailApart, readOptionsFor, toAnswer, type BuiltMail } from '../content/index.ts';
+import { readAnewApart } from '../content/apart.ts';
+import { buildMailApart, CannotBuild, messageIdFor, readForStoreApart, readOptionsFor, toAnswer, type BuiltMail, type View } from '../content/index.ts';
+import { PATIENCE, rests } from '../content/serve.ts';
 import { notFound, Refusal, stillMay, type Deps } from '../http.ts';
 import { newId } from '../store/cipher.ts';
 import { keepFile, readKept } from '../store/files.ts';
@@ -71,11 +74,12 @@ export const outgoing = ({ store, access }: Deps, who: Who): Outgoing[] => acces
 /** What a press is for: one draft, one mail, one kind, and with an invitation one answer. */
 type For = Partial<Pick<OutgoingRow, 'kind' | 'draft' | 'answers' | 'again_of'> & { answer: string }>;
 /** The mail that this press made, or got as its answer. A press that comes again, because its answer was lost, gets the same one. The key of a press for something else is refused. */
-export function pressedBefore({ store }: Pick<Deps, 'store'>, person: string, key: string, of: For): Outgoing | null {
-  const row = store.db.prepare(`SELECT o.id, o.state, o.closed_at, o.kind, o.draft, o.answers, o.again_of, a.answer FROM outgoing o LEFT JOIN invite_answers a ON a.outgoing = o.id
+export function pressedBefore({ store, access }: Pick<Deps, 'store' | 'access'>, person: string, key: string, of: For): Outgoing | null {
+  const row = store.db.prepare(`SELECT o.id, o.mailbox, o.state, o.closed_at, o.kind, o.draft, o.answers, o.again_of, a.answer FROM outgoing o LEFT JOIN invite_answers a ON a.outgoing = o.id
     WHERE (o.person = @person AND o.key = @key) OR o.id = (SELECT outgoing FROM presses WHERE person = @person AND key = @key)`).get({ person, key }) as (OutgoingRow & { answer: string | null }) | undefined;
   if (!row) return null;
   if (Object.entries(of).some(([name, value]) => row[name as keyof For] !== value)) throw new Refusal(409, 'not-understood', 'Not sent. This press belongs to another mail.', 'Load the page again, then send it.');
+  if (access.right(person, row.mailbox) === null) throw notFound();
   if (row.closed_at !== null && ['held', 'scheduled', 'queued', 'on-hold'].includes(row.state)) throw new Refusal(409, 'taken-back', 'This was taken back, so it does not go out.', row.kind === 'mail' ? 'Look in Drafts.' : 'If it should go, press once more.');
   return outgoingOf(store, row.id);
 }
@@ -300,28 +304,37 @@ async function sendAgain(deps: Deps, who: Who, row: OutgoingRow, key: string, no
 }
 
 // ── In its thread before the mailbox has it ─────────────────────
-type Read = Pick<Message, 'from' | 'to' | 'cc' | 'bcc' | 'replyTo' | 'html' | 'quoted' | 'text' | 'files' | 'pictures' | 'missing'>;
-/** What stands in the finished bytes, read once: a page asks for the thread at every change. */
-const read = new WeakMap<Store, Map<string, Read>>();
+type Read = { shown: Pick<Message, 'from' | 'to' | 'cc' | 'bcc' | 'replyTo' | 'html' | 'quoted' | 'text' | 'files' | 'pictures' | 'missing'>; stopped: View['stopped'] };
+/** What stands in the finished bytes, read once: a page asks for the thread at every change. And what is read once more right now, because the last reading was stopped. */
+const read = new WeakMap<Store, { known: Map<string, Read>; again: Map<string, Promise<void>> }>();
 /** Our own mail to this thread that no copy in Sent stands for yet, read from the frozen bytes like any other mail. */
-export async function onTheirWay(deps: Pick<Deps, 'store' | 'config'>, thread: string): Promise<Message[]> {
-  const { store } = deps, mailbox = mailboxOf(thread), known = read.get(store) ?? new Map<string, Read>();
-  read.set(store, known);
+export async function onTheirWay(deps: Pick<Deps, 'store' | 'config' | 'events'>, thread: string): Promise<Message[]> {
+  const { store } = deps, mailbox = mailboxOf(thread), { known, again } = read.get(store) ?? { known: new Map<string, Read>(), again: new Map<string, Promise<void>>() };
+  read.set(store, { known, again });
   // One that went stays here until its copy lies in Sent, also when the person has said all there was to say about it. What we wrote to ourselves is in the inbox too, and that is no copy in Sent.
   const rows = () => (store.db.prepare("SELECT * FROM outgoing WHERE thread = ? AND kind = 'mail' AND (closed_at IS NULL OR state IN ('accepted', 'partly')) AND mail IS NOT NULL ORDER BY made_at").all(thread) as OutgoingRow[])
     .filter((row) => copyInSent(deps, row) === null);
-  await Promise.all(rows().filter((row) => !known.has(row.id)).map(async (row) => {
-    const bytes = await readKept(deps, row.mail!);
+  const open = async (row: OutgoingRow, before?: Read) => {
+    const bytes = await readKept(deps, row.mail!), options = readOptionsFor(deps, mailbox);
     if (!bytes) return;
-    const { from, to, cc, bcc, replyTo, html, quoted, text, files, pictures, unread } = await readMailApart(bytes, readOptionsFor(deps, mailbox));
-    if (known.size >= 100) known.delete(known.keys().next().value!);
-    known.set(row.id, { from, to, cc, bcc, replyTo, html, quoted, text, files, pictures, missing: unread });
-  }));
+    const mail = before ? await readAnewApart(bytes, options, true) : await readForStoreApart({ raw: bytes, headers: null }, options);
+    if (!mail) { known.set(row.id, { ...before!, stopped: { at: store.now(), times: before!.stopped!.times + 1 } }); return; }
+    const { from, to, cc, bcc, replyTo, files } = mail, { html, quoted, text, pictures, unread, stopped } = mail.parts.view as View;
+    if (!known.has(row.id) && known.size >= 100) known.delete(known.keys().next().value!);
+    known.set(row.id, { shown: { from, to, cc, bcc, replyTo, html, quoted, text, files, pictures, missing: unread }, stopped: stopped && { at: store.now(), times: 1 } });
+  };
+  /** One whose reading was stopped is read once more after a while, like any other mail (`wholeMessage`). When that takes long, the rest is shown first, and the page is told when it is there. */
+  const anew = async (row: OutgoingRow, before: Read) => {
+    const one = again.get(row.id) ?? open(row, before).then(() => { const file = store.mail(mailbox); if (!known.get(row.id)!.stopped && file.hasThread(thread)) tellPages(deps, mailbox, file.refresh([thread])); }).catch(() => { /* The mailbox has gone, or the server stops. */ }).finally(() => again.delete(row.id));
+    again.set(row.id, one);
+    await Promise.race([one, pause(PATIENCE.ms, undefined, { ref: false })]);
+  };
+  await Promise.all(rows().map((row) => { const before = known.get(row.id); return !before ? open(row) : before.stopped && !rests(before.stopped, store.now()) ? anew(row, before) : undefined; }));
   // Reading took a moment. Meanwhile one may have been taken back, or lie in Sent.
   return rows().flatMap((row): Message[] => {
     const one = known.get(row.id);
     return !one ? [] : [{
-      ...one, id: `${mailbox}.${row.id}`, thread, place: 'sent', unread: false, at: row.goes_at, invite: null, unsubscribe: null, warning: null, mine: true, draftedBy: draftRow(deps, row.draft)?.written_by ?? null, outgoing: outgoingOf(store, row.id), copies: 1,
+      ...one.shown, id: `${mailbox}.${row.id}`, thread, place: 'sent', unread: false, at: row.goes_at, invite: null, unsubscribe: null, warning: null, mine: true, draftedBy: draftRow(deps, row.draft)?.written_by ?? null, outgoing: outgoingOf(store, row.id), copies: 1,
     }];
   });
 }

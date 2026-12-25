@@ -4,7 +4,7 @@ import type { ImapFlow } from 'imapflow';
 import type { FrozenMail, Ref } from '../provider.ts';
 import { boxFor, readRef, refOf, type Box, type Boxes } from './boxes.ts';
 import { openBox, Shut, sure } from './lines.ts';
-import { bring, find, LOOK } from './load.ts';
+import { bring, find, LOOK, refusal, rowsOf, time } from './load.ts';
 import { pack, pieces } from './uids.ts';
 import { inAllMail, remove } from './write.ts';
 import { Trouble } from './words.ts';
@@ -28,28 +28,40 @@ function fits(headers: Map<string, string>, wanted: Wanted): boolean {
 }
 
 type Found = { uid: number; validity: string; emailId: string | undefined };
-/** Looks through a folder ourselves: not every server can search for headers it does not know. The newest that fits. `id`: its Message-ID, to find it also when the server gave the copy another time. */
-async function lookIn(line: ImapFlow, boxes: Boxes, box: Box, is: (headers: Map<string, string>) => boolean, since: number, id = ''): Promise<Found | null> {
+/** The clock of the server can be behind ours by this much. */
+const CLOCKS = 10 * 60_000;
+/**
+ * Looks through a folder ourselves: not every server can search for headers it does not know. The newest that fits. `ids`: its Message-IDs, to find it also when the server gave the copy another time.
+ * Some mail may be there that the server does not hand out. When its own search names one of those by its Message-ID, it is the one (`blind`). Of the others nobody can tell, except that a mail that lay there before ours was
+ * written (`from`) is another one. Then the answer is that nobody knows, and not that there is none.
+ */
+async function lookIn(line: ImapFlow, boxes: Boxes, box: Box, is: (headers: Map<string, string>) => boolean, since: number, ids: string[] = [], from = since, blind = true): Promise<Found | 'nobody-knows' | null> {
   const open = await openBox(line, box.path, { fresh: true });
   if (!open.exists) return null;
-  const uids = new Set(await find(line, { since: new Date(Math.max(since - 2 * DAY, 0)) }));
-  if (id) for (const uid of (await line.search({ header: { 'message-id': id } }, { uid: true })) || []) uids.add(uid);
+  const uids = new Set(await find(line, { since: new Date(Math.max(since - 2 * DAY, 0)) })), named = new Set<number>(), hidden: number[] = [];
+  for (const id of ids.filter(Boolean)) for (const uid of (await line.search({ header: { 'message-id': id } }, { uid: true })) || []) named.add(uid);
+  for (const uid of named) uids.add(uid);
   let best: Found | null = null;
   for (const some of pieces([...uids].sort((a, b) => b - a), 500)) {
-    await bring(line, boxes, some, { ...LOOK, headers: HEADERS }, (row) => {
+    hidden.push(...await bring(line, boxes, some, { ...LOOK, headers: HEADERS }, (row) => {
       if (!row.flags!.has('\\Deleted') && row.uid > (best?.uid ?? 0) && is(headersOf(row.headers!))) best = { uid: row.uid, validity: open.validity, emailId: row.emailId };
-    });
-    if (best) break;
+    }).catch((error: unknown) => { refusal(error); return some; }));
+    if (best) return best;
   }
-  return best;
+  const left = hidden.length && blind ? await find(line, { uid: pack(hidden), deleted: false }) : [], its = left.filter((uid) => named.has(uid)).at(-1);
+  if (its !== undefined) return { uid: its, validity: open.validity, emailId: (await rowsOf(line, boxes, [its], LOOK)).get(its)?.emailId };
+  const old = new Set<number>();
+  if (left.length) await bring(line, boxes, left, { uid: true, internalDate: true }, (row) => { if (time(row) < from - CLOCKS) old.add(row.uid); });
+  return left.some((uid) => !old.has(uid)) ? 'nobody-knows' : null;
 }
 
-export async function findSent(line: ImapFlow, boxes: Boxes, wanted: Wanted, since: number): Promise<{ is: 'found'; ref: Ref } | { is: 'absent' } | { is: 'cannot-tell' }> {
+export async function findSent(line: ImapFlow, boxes: Boxes, wanted: Wanted, since: number, from = since): Promise<{ is: 'found'; ref: Ref } | { is: 'absent' } | { is: 'cannot-tell' }> {
   const sent = boxes.list.find((one) => one.role === 'sent');
   if (!sent) return { is: 'cannot-tell' };
   try {
-    const found = await lookIn(line, boxes, sent, (headers) => fits(headers, wanted), since, 'messageId' in wanted ? bare(wanted.messageId) : '');
+    const found = await lookIn(line, boxes, sent, (headers) => fits(headers, wanted), since, 'messageId' in wanted ? [bare(wanted.messageId)] : [], from);
     if (!found) return { is: 'absent' };
+    if (found === 'nobody-knows') return { is: 'cannot-tell' };
     const ref = boxes.gmail ? await inAllMail(line, boxes, found.emailId) : refOf(sent.path, found.validity, found.uid);
     return ref ? { is: 'found', ref } : { is: 'cannot-tell' };
   } catch (error) {
@@ -64,8 +76,8 @@ async function put(line: ImapFlow, boxes: Boxes, box: Box, mime: Uint8Array, fla
   const answer = await sure(line, () => line.append(box.path, Buffer.from(mime.buffer, mime.byteOffset, mime.byteLength), flags, at));
   if (answer.uid && answer.uidValidity) return refOf(box.path, String(answer.uidValidity), answer.uid);
   const own = headersOf(mime), same = (theirs: Map<string, string>) => HEADERS.some((name) => own.has(name)) && HEADERS.every((name) => own.get(name) === theirs.get(name));
-  const found = await lookIn(line, boxes, box, same, at.getTime(), bare(own.get('message-id')));
-  if (!found) throw notShown();
+  const found = await lookIn(line, boxes, box, same, at.getTime(), [bare(own.get('message-id'))], at.getTime(), false);
+  if (!found || found === 'nobody-knows') throw notShown();
   return refOf(box.path, found.validity, found.uid);
 }
 
@@ -73,7 +85,7 @@ async function put(line: ImapFlow, boxes: Boxes, box: Box, mime: Uint8Array, fla
 export const dateOf = (mail: FrozenMail): number => { const at = Date.parse(headersOf(mail.copy).get('date') ?? ''); return Number.isFinite(at) ? at : Date.now(); };
 
 export async function fileCopy(line: ImapFlow, boxes: Boxes, mail: FrozenMail): Promise<Ref> {
-  const at = dateOf(mail), sent = await boxFor(line, boxes, 'sent'), there = await findSent(line, boxes, mail, Math.min(at, Date.now() - 2 * DAY));
+  const at = dateOf(mail), sent = await boxFor(line, boxes, 'sent'), there = await findSent(line, boxes, mail, Math.min(at, Date.now() - 2 * DAY), at);
   if (there.is === 'found') return there.ref;
   // Not being able to look is no reason to put a second one there.
   if (there.is === 'cannot-tell') throw new Trouble('refused', 'We could not look into your Sent folder.', 'It is tried again by itself.');
@@ -110,9 +122,10 @@ const markOf = (mime: Uint8Array) => createHash('sha256').update(mime).digest('b
 const parse = (ref: Ref) => { try { return readRef(ref); } catch { return null; } };
 const draftsOf = (boxes: Boxes) => boxes.list.find((one) => one.role === 'drafts');
 
-export async function findDraft(line: ImapFlow, boxes: Boxes, draft: string): Promise<Ref | null> {
-  const drafts = draftsOf(boxes), found = drafts && draft ? await lookIn(line, boxes, drafts, (headers) => headers.get(DRAFT) === draft, 0) : null;
-  return found && refOf(drafts!.path, found.validity, found.uid);
+/** Null when nobody can tell, too: another program can not open and send what the server does not hand out. */
+export async function findDraft(line: ImapFlow, boxes: Boxes, draft: string, ids: string[]): Promise<Ref | null> {
+  const drafts = draftsOf(boxes), found = drafts && draft ? await lookIn(line, boxes, drafts, (headers) => headers.get(DRAFT) === draft, 0, ids.map(bare)) : null;
+  return found && found !== 'nobody-knows' ? refOf(drafts!.path, found.validity, found.uid) : null;
 }
 
 export async function dropDraft(line: ImapFlow, boxes: Boxes, ref: Ref): Promise<'dropped' | 'gone'> {
@@ -120,7 +133,8 @@ export async function dropDraft(line: ImapFlow, boxes: Boxes, ref: Ref): Promise
   if (!was || !drafts || was.path !== drafts.path) return 'gone';
   const open = await openBox(line, drafts.path, { write: true }), ours: number[] = [];
   if (open.validity !== was.validity) return 'gone';
-  await bring(line, boxes, [was.uid], { uid: true, headers: HEADERS }, (row) => { if (headersOf(row.headers!).get(DRAFT)) ours.push(row.uid); });
+  // One that the server does not hand out is known by its number: what lies there never changes.
+  ours.push(...await bring(line, boxes, [was.uid], { uid: true, headers: HEADERS }, (row) => { if (headersOf(row.headers!).get(DRAFT)) ours.push(row.uid); }));
   await remove(line, ours);
   return ours.length ? 'dropped' : 'gone';
 }

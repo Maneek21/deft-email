@@ -108,7 +108,7 @@ export function moveOver(deps: Pick<Deps, 'store'>, mailbox: string, { kind, poi
   db.prepare('UPDATE mailboxes SET kind = ? WHERE id = ?').run(kind, mailbox);
   const now = new Map(old.flatMap(({ ref, name }) => { const there = labels.find((one) => one.name.toLowerCase() === name.toLowerCase()); return there ? [[ref, there.ref] as const] : []; })), renamed = (some: string[]) => some.flatMap((ref) => now.get(ref) ?? []);
   const moves = file.refs().flatMap((ref) => { const newRef = refs.get(ref); return newRef ? [{ ref, newRef }] : []; });
-  keepNames(deps, file, moves.flatMap((one) => [one.ref, one.newRef]), () => file.moved(moves));
+  const joined = keepNames(deps, file, moves.flatMap((one) => [one.ref, one.newRef]), () => file.moved(moves)).threads;
   const threads = relabel(file.db, new Map([...now].map(([from, to]) => [labelName(mailbox, from), labelName(mailbox, to)])));
   file.setLabels(labels, 'label');
   // The colours a person chose go along.
@@ -129,7 +129,7 @@ export function moveOver(deps: Pick<Deps, 'store'>, mailbox: string, { kind, poi
   for (const one of file.db.prepare('SELECT ref FROM core_later').pluck().all() as Ref[]) { const to = refs.get(one); if (to) file.db.prepare('UPDATE OR REPLACE core_later SET ref = ? WHERE ref = ?').run(to, one); else file.db.prepare('DELETE FROM core_later WHERE ref = ?').run(one); }
   file.db.prepare('DELETE FROM core_left').run();
   for (const [key, value] of Object.entries({ way: nextWay(store, mailbox), renamed: 1, changes: point, compare: (file.state<number>('compare') ?? 0) + 1 })) file.setState(key, value);
-  return threads;
+  return [...new Set([...threads, ...joined])];
 }
 /** Gives labels their new ids on all mails, rows and lists at once. The numbers of the lists stay as they are. Gives back the threads that carry one of them. */
 function relabel(db: MailFile['db'], ids: Map<string, string>): string[] {

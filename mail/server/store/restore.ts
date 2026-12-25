@@ -3,7 +3,7 @@
  * A backup is a picture of an earlier moment, and nobody knows what went out after it. So nothing that was waiting goes out by itself, nobody stays signed in, and every page must begin again.
  *   npm run restore -- <file>
  */
-import { copyFileSync, existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CannotStart, readConfig, type Config } from '../config.ts';
@@ -14,7 +14,7 @@ import { migrations as auth } from '../auth/faces.ts';
 import { migrations as deft } from '../deft/index.ts';
 import { wayTables as mailboxes } from '../mailboxes/way.ts';
 import { migrations as send } from '../send/index.ts';
-import { bringFiles, damagedFiles, filesFolder, namedFiles, sizesOf } from './files.ts';
+import { bringFiles, copyForOwner, damagedFiles, filesFolder, namedFiles, sizesOf } from './files.ts';
 import { mailboxFolder, newServer, openWorkspace, removeFile, workspaceKey, workspacePath } from './index.ts';
 import { lock } from './lock.ts';
 import { workspaceSteps } from './workspace.ts';
@@ -84,7 +84,7 @@ export function restore(config: Pick<Config, 'data' | 'key' | 'keyFile'>, file: 
     const path = workspacePath(config.data), next = join(config.data, 'workspace.restoring');
     removeFile(next);
     // What was written last may stand only in the file beside it, when the computer went off.
-    for (const end of ['', '-wal']) if (existsSync(from + end)) copyFileSync(from + end, next + end);
+    for (const end of ['', '-wal']) if (existsSync(from + end)) copyForOwner(from + end, next + end);
     try {
       const look = openFile(next, workspaceKey(keys), { readonly: true });
       try { if (look.pragma('quick_check', { simple: true }) !== 'ok') throw new Unreadable(from); if (!isOurs(look)) throw new CannotStart(`${from} is not a backup of this server. Nothing was changed.`); if (isNewer(look)) throw new CannotStart(`${from} was written by a newer version of this server. Start that version, or take a backup from before. Nothing was changed.`); } finally { look.close(); }

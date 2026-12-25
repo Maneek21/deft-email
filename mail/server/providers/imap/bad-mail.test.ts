@@ -21,6 +21,8 @@ const damage = (letters: Letter[], what: RegExp, how: 'no' | 'stop' | 'silent' |
 const add = (count: number) => Array.from({ length: count }, (_, i) => gmail.add(mime(`m${i + 1}`), { at: ago(i + 1), flags: i === 1 ? ['\\Flagged'] : [] }));
 const short = (one: RemoteMessage) => `${one.raw ? 'whole' : one.headers!.length ? 'head' : 'bare'}${one.raw || one.headers!.length ? ` ${messageId(one)}` : ''}`;
 const page = async () => (await provider.page(null, 50, never)).messages;
+/** Where the line is cut, the first tries may not be enough for several such mails. What was learned is kept. */
+const patient = async <T>(work: () => Promise<T>): Promise<T> => { for (let i = 0; ; i++) try { return await work(); } catch (error) { if (i === 3 || (error as { code?: string }).code !== 'line') throw error; } };
 
 describe('a mail that the server cannot give', () => {
   it.each(['no', 'stop', 'silent', 'cut'] as const)('comes with its head when its text does not (%s), and the others come whole', async (how) => {
@@ -89,6 +91,22 @@ describe('a mail that the server cannot give', () => {
     expect((await page()).map(short)).toEqual(['bare']);
   });
 
+  it.each(['no', 'stop', 'silent', 'cut'] as const)('stops neither a page nor new mail when nothing else is in its folder: a mail of another folder is asked for (%s)', async (how) => {
+    const [good] = add(1), bad = [1, 2, 3].map((n) => gmail.add(mime(`bad${n}`), { area: 'spam', labels: [], at: ago(n) })), kinds = (some: RemoteMessage[]) => some.map((one) => `${one.place} ${short(one).split(' ')[0]}`).sort();
+    damage(bad, CONTENT, how);
+    const all = ['inbox whole', 'spam bare', 'spam bare', 'spam bare'];
+    expect(kinds(await patient(page))).toEqual(all);
+    // They are marked and moved together, from the folder that is open for writing.
+    const { state } = await provider.changes(null, never), refs = bad.map((one) => `${gmail.folders.get('[Gmail]/Spam')!.validity}:${gmail.uid('[Gmail]/Spam', one)}:[Gmail]/Spam`);
+    expect((await patient(() => provider.apply(refs, { unread: false }, never))).map((one) => one.ok)).toEqual([true, true, true]);
+    const more = [4, 5].map((n) => gmail.add(mime(`bad${n}`), { area: 'spam', labels: [] }));
+    damage([...bad, ...more], CONTENT, how);
+    gmail.add(mime('new'));
+    expect(kinds((await patient(() => provider.changes(state, never))).changes.flatMap((one) => (one.is === 'new' ? [one.message] : [])))).toEqual(['inbox whole', 'spam bare', 'spam bare']);
+    // When the mail of the other folder does not come either, it is the server.
+    damage([good!, ...gmail.letters], CONTENT, how);
+    await expect(page()).rejects.toMatchObject({ code: expect.stringMatching(/line|refused/) });
+  });
   it('is named when everything is compared, so that nobody takes it for gone', async () => {
     const [, bad] = add(3);
     await page();
@@ -122,8 +140,6 @@ describe('a server that cuts the line at a mail it cannot read', () => {
   it('stops at none of several, in a page and in a look, and does not begin again for the others', async () => {
     const letters = add(60), bad = [letters[7]!, letters[8]!, letters[40]!];
     damage(bad, CONTENT, 'cut');
-    // The first tries may not be enough for three of them. What was learned is kept.
-    const patient = async <T>(work: () => Promise<T>): Promise<T> => { for (let i = 0; ; i++) try { return await work(); } catch (error) { if (i === 3 || (error as { code?: string }).code !== 'line') throw error; } };
     const messages = (await patient(() => provider.page(null, 60, never))).messages;
     expect(messages.map((one) => short(one).split(' ')[0])).toEqual(letters.map((one) => bad.includes(one) ? 'bare' : 'whole'));
     const { state } = await provider.changes(null, never), fresh = [1, 2, 3].map((n) => gmail.add(mime(`new${n}`)));

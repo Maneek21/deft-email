@@ -13,19 +13,24 @@ const UNSEEN = "person = @person AND (state = 'asked' OR id IN (SELECT link FROM
 
 /** `due` gives the people whose time has come, after a colleague was asked about each once more. */
 export function tidying(deps: Deps, due: () => Promise<string[]>): () => void {
-  const tidy = async () => { for (const person of await due()) if (!deps.stopping.aborted) throwAway(deps, person); };
+  const { db, now: clock } = deps.store, refused = db.prepare("SELECT id, refused_at AS since FROM people WHERE standing = 'refused' AND refused_at <= ?"), still = db.prepare("SELECT 1 FROM people WHERE id = ? AND standing = 'refused' AND refused_at = ?");
+  const tidy = async () => {
+    const since = new Map((refused.all(clock() - KEPT) as { id: string; since: number }[]).map((one) => [one.id, one.since]));
+    // Asking about each of them takes a while. Whoever has come back meanwhile keeps everything, also when they were refused once more after that.
+    for (const person of await due()) if (!deps.stopping.aborted && still.get(person, since.get(person))) throwAway(deps, person);
+  };
   const now = () => void tidy().catch((error: unknown) => { if (!deps.stopping.aborted) deps.log(`auth: the daily tidy failed: ${(error as Error)?.name}`); });
   const timer = setInterval(now, DAY);
   now();
   return () => clearInterval(timer);
 }
 
-/** Safe to do again: a shared mailbox stays as long as somebody else uses it, and goes with the last of them. */
+/** Safe to do again: a shared mailbox stays as long as somebody else uses it, or was refused less than thirty days ago, and goes with the last of them. */
 function throwAway(deps: Deps, person: string): void {
   const { store, inside, providers } = deps, { db } = store;
-  const others = db.prepare("SELECT 1 FROM mailboxes m JOIN access a ON a.mailbox = m.id AND a.person <> m.person JOIN people p ON p.id = a.person WHERE m.id = ? AND m.shared = 1 AND p.standing <> 'refused'");
+  const others = db.prepare("SELECT 1 FROM mailboxes m JOIN access a ON a.mailbox = m.id AND a.person <> m.person JOIN people p ON p.id = a.person WHERE m.id = ? AND m.shared = 1 AND (p.standing <> 'refused' OR p.refused_at > ?)");
   for (const { id } of store.mailboxesOf(person)) {
-    if (others.get(id)) continue;
+    if (others.get(id, store.now() - KEPT)) continue;
     store.removeMailbox(id);
     db.prepare('DELETE FROM events WHERE mailbox = ?').run(id);
     inside.emit('mailbox-gone', id);

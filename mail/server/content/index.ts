@@ -10,7 +10,8 @@
  * - send: `messageIdFor`, `needsUtf8`, `subjectFor`, `quoteBlock`, `checkFile`, `rawOf`, `toAnswer`, `filePart`, `filesToPassOn` with `ORIGINAL`; for lists `pressOut`; for invitations `inviteAnswer`; `plainDraft` for both.
  * - the page of one message: `shared/message-page.ts`. It needs nothing of the server.
  */
-import { notFound, Refusal, type Deps, type Routes } from '../http.ts';
+import type { SignedThing } from '../auth/index.ts';
+import { notFound, Refusal, stillMay, type Deps, type Routes } from '../http.ts';
 import { readKept } from '../store/files.ts';
 import { mailboxOf } from '../store/names.ts';
 import { readFileApart } from './apart.ts';
@@ -67,36 +68,41 @@ export function routes(deps: Deps, pictures = new Pictures()): Routes<'content'>
 
     source({ who, params }) { const one = auth.sign(who, { message: params.id, part: SOURCE }); return { save: one.address, until: one.until }; },
 
-    /** auth.who() has checked the address, its time and the right of the person behind it. Here it is only opened. */
-    async signed({ params, request }) {
-      const thing = auth.signed(params.what);
-      if ('face' in thing) {
-        const one = store.db.prepare('SELECT type, bytes FROM faces WHERE name = ?').get(thing.face) as { type: string; bytes: Uint8Array } | undefined;
-        if (!one) throw new Refusal(404, 'no-picture', 'This picture is not here any more.');
-        const answer = bytes({ name: 'Face', ...one }, true);
-        answer.headers.set('cache-control', 'private, max-age=86400');
-        return answer;
-      }
-      const [kind = '', ...rest] = thing.part.split(':'), id = rest.join(':');
-      if (!['show', 'save', 'picture', SOURCE].includes(kind)) throw new Refusal(501, 'not-built', 'This server does not know this kind of address.');
-      if ('draft' in thing) {
-        const row = store.db.prepare('SELECT name, type, file FROM draft_files WHERE id = ? AND draft = ?').get(id, thing.draft) as { name: string; type: string; file: string } | undefined;
-        const kept = row && (kind === 'show' || kind === 'save') ? await readKept(deps, row.file) : null;
-        if (!row || !kept) throw noFile();
-        return bytes({ name: row.name, type: row.type, bytes: kept }, kind === 'show');
-      }
-      const message = messageOf(thing.message);
-      if (kind === 'picture') {
-        const address = store.mail(mailboxOf(message.id)).part<string[]>(message.id, 'outside')?.[Number(id) - 1];
-        if (!address) throw noFile();
-        try { const picture = await pictures.get(address, { signal: request.signal, mail: message.id }); return bytes({ name: `Picture ${id}`, ...picture }, true); }
-        catch (error) { if (error instanceof Refused) throw new Refusal(404, 'no-picture', 'This picture could not be shown.', error.message); throw error; }
-      }
-      const raw = await rawOf(deps, message);
-      if (kind === 'source') return bytes({ name: `${message.subject || 'Mail'}.eml`, type: 'message/rfc822', bytes: raw }, false);
-      const file = await readFileApart(raw, id).catch((error: unknown) => { throw error instanceof CannotBuild ? new Refusal(422, error.code, error.text, error.fix) : error; });
-      if (!file) throw noFile();
-      return bytes(file, kind === 'show');
+    /** auth.who() has checked the address, its time and the right of the person behind it. Opening it can wait for the provider, so the right is looked at once more before the bytes go out. */
+    async signed({ who, params, request }) {
+      const thing = auth.signed(params.what), answer = await open(thing, request);
+      if (!('face' in thing)) stillMay(deps, who!, 'read', 'draft' in thing ? { draft: thing.draft } : { mailbox: mailboxOf(thing.message) });
+      return answer;
     },
   };
+
+  async function open(thing: SignedThing, request: Request): Promise<Response> {
+    if ('face' in thing) {
+      const one = store.db.prepare('SELECT type, bytes FROM faces WHERE name = ?').get(thing.face) as { type: string; bytes: Uint8Array } | undefined;
+      if (!one) throw new Refusal(404, 'no-picture', 'This picture is not here any more.');
+      const answer = bytes({ name: 'Face', ...one }, true);
+      answer.headers.set('cache-control', 'private, max-age=86400');
+      return answer;
+    }
+    const [kind = '', ...rest] = thing.part.split(':'), id = rest.join(':');
+    if (!['show', 'save', 'picture', SOURCE].includes(kind)) throw new Refusal(501, 'not-built', 'This server does not know this kind of address.');
+    if ('draft' in thing) {
+      const row = store.db.prepare('SELECT name, type, file FROM draft_files WHERE id = ? AND draft = ?').get(id, thing.draft) as { name: string; type: string; file: string } | undefined;
+      const kept = row && (kind === 'show' || kind === 'save') ? await readKept(deps, row.file) : null;
+      if (!row || !kept) throw noFile();
+      return bytes({ name: row.name, type: row.type, bytes: kept }, kind === 'show');
+    }
+    const message = messageOf(thing.message);
+    if (kind === 'picture') {
+      const address = store.mail(mailboxOf(message.id)).part<string[]>(message.id, 'outside')?.[Number(id) - 1];
+      if (!address) throw noFile();
+      try { const picture = await pictures.get(address, { signal: request.signal, mail: message.id }); return bytes({ name: `Picture ${id}`, ...picture }, true); }
+      catch (error) { if (error instanceof Refused) throw new Refusal(404, 'no-picture', 'This picture could not be shown.', error.message); throw error; }
+    }
+    const raw = await rawOf(deps, message);
+    if (kind === 'source') return bytes({ name: `${message.subject || 'Mail'}.eml`, type: 'message/rfc822', bytes: raw }, false);
+    const file = await readFileApart(raw, id).catch((error: unknown) => { throw error instanceof CannotBuild ? new Refusal(422, error.code, error.text, error.fix) : error; });
+    if (!file) throw noFile();
+    return bytes(file, kind === 'show');
+  }
 }
