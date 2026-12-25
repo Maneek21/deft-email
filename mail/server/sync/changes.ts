@@ -30,8 +30,11 @@ export type Here = {
 
 const DAY = 86_400_000;
 /** The server does nothing else while mail is read and stored, so it is done in small pieces: about this long, then others have their turn. How many mails that are is learned on the way. */
-const PIECE_MS = 20, PIECE = 40;
-let each = 1;
+const PIECE_MS = 20, PIECE = 40, FEW = 5;
+let size = 20;
+/** How many mails go together after so many took so long. A part of the time is the same for one mail and for ten: the disk, and what people did that still waits. So a few go together, also when that takes somewhat longer, unless they are slow themselves. */
+export const nextSize = (size: number, ms: number): number => (ms <= PIECE_MS ? Math.min(PIECE, size + 1 + (size >> 2))
+  : ms <= 3 * PIECE_MS ? (size < FEW ? size + 1 : Math.max(FEW, Math.floor((size * PIECE_MS) / ms))) : Math.max(1, size >> 1, Math.floor((size * PIECE_MS) / ms)));
 const breathe = () => new Promise<void>((done) => { setImmediate(done); });
 const NOTHING: Changed = { threads: [], gone: [], arrived: [] };
 const samePlace = (here: Here): void => { if (here.deps.store.mail(here.mailbox) !== here.file) throw new Error('the file of this mailbox was thrown away meanwhile'); };
@@ -58,7 +61,7 @@ export async function put(here: Here, messages: RemoteMessage[], coming: Coming 
   };
   for (let at = 0; at < messages.length;) {
     samePlace(here);
-    const most = Math.max(1, Math.min(PIECE, Math.floor(PIECE_MS / each))), some = messages.slice(at, at + most).flatMap((remote): Come[] => {
+    const most = size, some = messages.slice(at, at + most).flatMap((remote): Come[] => {
       try { const marks = marksOf(remote); return [{ remote, marks, plain: messageName(mailbox, marks) }]; } catch (error) { leaveOut(here, remote.ref, error); return []; }
     });
     at += most;
@@ -72,7 +75,9 @@ export async function put(here: Here, messages: RemoteMessage[], coming: Coming 
     }
     const began = performance.now(), ready = now.map(({ kept, ...one }): Ready => { if (one.was) coming.gone!.delete(one.was); return { ...one, read: kept ? null : reads.get(one.remote)! }; });
     all.push(...storeAll(here, ready, coming.old ?? false));
-    each = each * 0.8 + ((performance.now() - began) / some.length) * 0.2;
+    const took = performance.now() - began;
+    // Fewer than were asked for say something only when they were slow.
+    if (some.length === most || took > 3 * PIECE_MS) size = nextSize(some.length, took);
     await breathe();
   }
   return together(all);

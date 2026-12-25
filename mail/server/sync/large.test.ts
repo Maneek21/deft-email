@@ -6,6 +6,7 @@ import { describe, expect, test } from 'vitest';
 import { rig, until, type Rig } from '../../test/help/server.ts';
 import { newMail } from '../../test/help/store.ts';
 import type { FakeOptions } from '../providers/fake/index.ts';
+import { nextSize } from './changes.ts';
 import { fileOf } from './file.ts';
 
 const WHOLE = process.env.MAILS !== undefined, MAILS = Number(process.env.MAILS ?? 4000), TALK = WHOLE ? 2000 : 400;
@@ -76,6 +77,33 @@ describe.each(['folders', 'labels'] as const)('one thread, with a provider that 
       if (WHOLE) { expect(few.took / apart.took).toBeLessThan(2); expect(Math.max(few.worked, many.worked, few.opened.worked)).toBeLessThan(100); expect(few.opened.took).toBeLessThan(1000); }
     } finally { await one.stop(); }
   });
+});
+
+test('mail comes in several at a time, also while much of what people did waits to be told', { timeout: 120_000 }, async () => {
+  const one = await rig({ checkAnswers: false });
+  try {
+    await one.signIn('u_maya');
+    const { box, id } = one.connect('u_maya', 'maya@studio.example', { style: 'folders' }), file = () => one.store.mail(id), come = (from: number, to: number) => talk(box, from, to, true);
+    come(0, 2500);
+    await one.live(id);
+    // Each piece lays all of these over what the provider said, which takes as long for one mail as for ten.
+    const wish = one.store.db.prepare("INSERT INTO wishes (mailbox, message, change, at, next_at) VALUES (?, ?, '{\"starred\":true}', 1, 9e15)");
+    one.store.db.transaction(() => { for (const ref of file().refs()) wish.run(id, file().byRef(ref)!.id); })();
+    const steps = one.store.db.prepare('SELECT count(*) FROM events').pluck(), before = steps.get() as number;
+    come(2500, 2900);
+    const it = await measure(async () => { one.deps.inside.emit('check', id); await until(() => file().refs().length >= 2900, 'they did not come in', 60_000); }), pieces = (steps.get() as number) - before;
+    say(`400 mails while 2500 presses wait, in ${pieces} pieces`, it);
+    expect(pieces).toBeLessThan(200);
+  } finally { await one.stop(); }
+});
+
+test.each([[20, 5, 26], [1, 5, 2], [40, 5, 40], [20, 40, 10], [20, 400, 10], [2, 200, 1], [1, 500, 1]])('a piece of %i mails that took %i ms is followed by one of %i', (size, ms, next) => { expect(nextSize(size, ms)).toBe(next); });
+test('a piece is never one mail alone for long because every piece takes its time, and never many slow ones', () => {
+  const after = (time: (size: number) => number) => { let size = 20; const all = Array.from({ length: 60 }, () => (size = nextSize(size, time(size)))); return all.slice(-20); };
+  // 30 ms for the disk, whatever is in it, and one more for each mail.
+  expect(Math.min(...after((size) => 30 + size))).toBeGreaterThanOrEqual(5);
+  // 80 ms for each mail.
+  expect(Math.max(...after((size) => 80 * size))).toBe(1);
 });
 
 test(`a word that stands in all of ${MAILS} mails is found at once, and others have their turn`, { timeout: 600_000 }, async () => {
