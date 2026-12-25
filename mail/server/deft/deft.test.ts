@@ -371,11 +371,11 @@ describe('a page', () => {
   });
 
   test('its words are plain words, and only the way back is a link', async () => {
-    const it = await begin(), key = crypto.randomUUID(), text = '# Big\n**bold** [here](https://evil.example/x) <b>b</b> &amp;\n- one\n1. two\n\n    [[deft:person:u_hanne]]\nwww.evil.example or bea@lanternbooks.example';
+    const it = await begin(), key = crypto.randomUUID(), text = '# Big\n**bold** [here](https://evil.example/x) <b>b</b> &amp;\n- one\n1. two\n\n    [[deft:person:u_hanne]]\nwww.evil.example or bea@lanternbooks.example or https://evil.example/[[deft:person:u_hanne]]';
     await it.save({ key, title: 'About [[deft:person:u_hanne]]', text: `${text}\n\nMail: ${it.back(key)}` });
     const [page] = one.deft.pages;
     expect(page!.title).toBe('About [ [deft:person:u_hanne]]');
-    expect(page!.content.split('\n')).toEqual(['\\# Big\\', '\\*\\*bold\\*\\* \\[here\\](`https://evil.example/x)` &lt;b>b&lt;/b> &amp;amp;\\', '\\- one\\', '1\\. two', '', '\u00a0\u00a0\u00a0\u00a0\\[\\[deft:person:u\\_hanne\\]\\]\\', '`www.evil.example` or `bea@lanternbooks.example`', '', `Mail: <${it.back(key)}>`]);
+    expect(page!.content.split('\n')).toEqual(['\\# Big\\', '\\*\\*bold\\*\\* \\[here\\](`https://evil.example/x)` &lt;b>b&lt;/b> &amp;amp;\\', '\\- one\\', '1\\. two', '', '\u00a0\u00a0\u00a0\u00a0\\[\\[deft:person:u\\_hanne\\]\\]\\', '`www.evil.example` or `bea@lanternbooks.example` or `https://evil.example/`\\[\\[deft:person:u\\_hanne\\]\\]', '', `Mail: <${it.back(key)}>`]);
   });
 });
 

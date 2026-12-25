@@ -37,8 +37,8 @@ export function asRichText(text: string, own: string): string {
 
 /** A place for our own link while the rest is made harmless. Mail does not have this sign, and where it has, it goes. */
 const OWN = '\uE000';
-/** An address of a page or of a person. Deft makes a link of it wherever it stands in a text, but not in a piece of code. */
-const ADDRESS = /((?:https?:\/\/|www\.)\S+|[^\s@<>()]+@[^\s@]+\.[^\s@]+)/i;
+/** An address of a page or of a person. Deft makes a link of it wherever it stands in a text, but not in a piece of code. It ends before `[[`, so that no name of something in Deft stands in it. */
+const ADDRESS = /((?:https?:\/\/|www\.)(?:(?!\[\[)\S)+|[^\s@<>()[]+@[^\s@[]+\.[^\s@[]+)/i;
 /** The text of a page. Deft reads it as Markdown, so every sign that means something there is written as the plain sign. Only our own way back is a link. */
 export function asPlainMarkdown(text: string, own: string): string {
   const code = (one: string) => { const fence = '`'.repeat(Math.max(0, ...[...one.matchAll(/`+/g)].map(([run]) => run.length)) + 1), gap = /^`|`$/.test(one) ? ' ' : ''; return `${fence}${gap}${one}${gap}${fence}`; };
