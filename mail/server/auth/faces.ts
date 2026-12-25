@@ -7,8 +7,11 @@ import { pictureSize, realType } from '../content/files.ts';
 import { digest } from '../store/cipher.ts';
 import type { Migration } from '../store/file.ts';
 
-/** Named by what Deft said about it: another picture has another name. */
-export const migrations: Migration[] = ['CREATE TABLE faces (name TEXT PRIMARY KEY, type TEXT NOT NULL, bytes BLOB NOT NULL) STRICT;'];
+/** The steps of this folder: a restore counts them here too. A picture is named by what Deft said about it: another picture has another name. */
+export const migrations: Migration[] = ['CREATE TABLE faces (name TEXT PRIMARY KEY, type TEXT NOT NULL, bytes BLOB NOT NULL) STRICT;', `
+-- One more permission of Deft gives the browser a new session. It names the one that all of them came from by signing in, and a sign-out ends them together. Null: it is that one itself.
+ALTER TABLE sessions ADD COLUMN root TEXT;
+`];
 
 /** What Deft says about somebody. Without the word it says nothing about a picture, and with null there is none. */
 export type Named = { id: string; avatar_url?: string | null };

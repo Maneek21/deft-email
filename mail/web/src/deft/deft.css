@@ -15,6 +15,6 @@
 /* Nobody knows whether it is there: above the mail, with what can be done. */
 .unsure { flex: 1 1 100%; align-items: flex-start; margin: 4px 0 0; } .unsure > svg { margin-top: 1px; } .unsure-do { display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; padding-left: 26px; }
 .find-project .small-text { font-weight: 400; }
-@media (max-width: 720px) { .card-form label.check:not(.sr-only) { min-height: 44px; } .two { grid-template-columns: 1fr; } .files-foot .file-to { flex-basis: 100%; } }
+@media (max-width: 720px) { .card-form label.check:not(.sr-only) { min-height: 44px; } .two { grid-template-columns: 1fr; } .files-foot .file-to { flex-basis: 100%; } .unsure-do { row-gap: 12px; } }
 /* Private notes are never on paper, also when the page itself is printed. */
 @media print { .notes, .note-chip { display: none !important; } }

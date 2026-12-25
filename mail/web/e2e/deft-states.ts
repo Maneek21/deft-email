@@ -7,10 +7,10 @@ import type { State } from './states.ts';
 type Go = (page: Page) => Promise<void>;
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 export const newTask = async (page: Page) => { await button(page, isPhone(page) ? 'Task' : 'Make a task').first().click(); await expect(page.getByRole('dialog', { name: 'New task' })).toBeVisible(); };
-export const lose = (page: Page, how: 'made' | 'not made') => page.evaluate((it) => { window.standIn.loseDeft = it; }, how);
+export const lose = (page: Page, how: 'made' | 'not made' | 'too much since') => page.evaluate((it) => { window.standIn.loseDeft = it; }, how);
 export const notKnown = (page: Page) => page.locator('.unsure');
 /** The answer of Deft is lost, and with it whether the task is there. */
-export const lostTask = async (page: Page, how: 'made' | 'not made' = 'not made', id = 'proof') => { await openRow(page, id); await lose(page, how); await newTask(page); await button(page, /^Create task/).click(); await expect(notKnown(page)).toBeVisible(); };
+export const lostTask = async (page: Page, how: 'made' | 'not made' | 'too much since' = 'not made', id = 'proof') => { await openRow(page, id); await lose(page, how); await newTask(page); await button(page, /^Create task/).click(); await expect(notKnown(page)).toBeVisible(); };
 const file: Go = async (page) => { await openRow(page, 'proof'); await button(page, /report-proof/).click(); await expect(page.locator('.files-stage')).toBeVisible(); };
 /** The mailbox in the settings, unfolded. */
 export const inSettings = async (page: Page, name: string) => { await openSettings(page); await page.locator('.set-box').filter({ has: page.getByText(name, { exact: true }) }).getByRole('button', { expanded: false }).click(); };
@@ -21,6 +21,8 @@ export const mayOnly = (page: Page, box: string, may: string) => page.evaluate((
 
 export const DEFT_STATES: State[] = [
   { name: '120-not-known', go: async (page) => { await lostTask(page); await page.waitForTimeout(6000); } },
+  { name: '132-not-to-find', go: async (page) => { await lostTask(page, 'too much since'); await page.waitForTimeout(6000); } },
+  { name: '133-project-while-away', go: async (page) => { await page.evaluate(() => { window.standIn.moreProjects = true; }); await openRow(page, 'proof'); await newTask(page); await page.evaluate(() => { window.standIn.deftAway = true; }); await page.getByLabel('Find another project').fill('harb'); await expect(page.getByText('so nobody knows whether there is a project')).toBeVisible(); } },
   { name: '121-many-projects', go: async (page) => { await page.evaluate(() => { window.standIn.moreProjects = true; }); await openRow(page, 'proof'); await newTask(page); await page.getByLabel('Find another project').fill('harb'); await expect(page.getByText('One project fits')).toBeVisible(); } },
   { name: '122-file-first-time', go: async (page) => { await file(page); await expect(page.getByText('Files from mail')).toBeVisible(); } },
   { name: '123-file-not-known', go: async (page) => { await file(page); await lose(page, 'not made'); await button(page, 'Save to Drive').click(); await expect(button(page, 'Save it once more').first()).toBeVisible(); await page.waitForTimeout(6000); } },

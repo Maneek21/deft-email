@@ -5,7 +5,7 @@ export type Session = { session: string; until: number; /** How long it lasts fr
 /** After an ended session: whose copy is locked here, and how much of it was never sent. */
 export type Locked = { who: Who; name: string; unsent: number };
 /** A sign-in that is on its way. `browser` is the secret that only this browser knows. */
-export type Asked = { browser: string; state: string | null; at: number; /** Not a sign-in, but one more permission for somebody who is signed in. */ alsoFor?: 'files' | 'events'; /** And who that is. */ who?: Who | null };
+export type Asked = { browser: string; state: string | null; at: number; /** Not a sign-in, but one more permission for somebody who is signed in. */ alsoFor?: 'files' | 'events'; /** And who that is. */ who?: Who | null; /** They have signed out since. Nothing that comes back for it is taken. */ over?: true };
 
 const DAY = 86_400_000;
 /** How long the server keeps a session from its last use. Said here for a device whose clock tells something else than the server's. */
@@ -61,8 +61,8 @@ export class Keeper {
   leaveAt(state: string, now: number, place: unknown) { this.write(PLACES, { ...this.places(now), [state]: { at: now, place } }); }
   /** Given back once. */
   backAt<T>(state: string, now: number): T | null { const { [state]: mine, ...others } = this.places(now); this.write(PLACES, Object.keys(others).length ? others : null); return (mine?.place as T | undefined) ?? null; }
-  /** The person signs out: no page of theirs that is on its way to Deft for a permission brings anything back. */
-  forgetPlaces() { this.write(PLACES, null); const all = this.read<Asked[] | Asked>(ASKED), left = (Array.isArray(all) ? all : []).filter((one) => !one.alsoFor); this.write(ASKED, left.length ? left : null); }
+  /** The person signs out: no page of theirs that is on its way to Deft for a permission brings anything back. It is only known that there was one, to say so. */
+  forgetPlaces() { this.write(PLACES, null); const all = this.read<Asked[] | Asked>(ASKED), left = (Array.isArray(all) ? all : []).flatMap(({ state, at, alsoFor, ...one }): Asked[] => (!alsoFor ? [{ ...one, state, at }] : state === null ? [] : [{ browser: '', state, at, alsoFor, over: true }])); this.write(ASKED, left.length ? left : null); }
 }
 /** 256 random bits, made here and never shown to Deft. */
 export const secret = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');

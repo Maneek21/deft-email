@@ -1,6 +1,7 @@
 /** Who is told of what came out of a mail, in a mailbox that several people read: only whom Deft itself shows it to. */
 import { afterEach, describe, expect, test } from 'vitest';
 import { rig, until, type Page, type Rig } from '../../test/help/server.ts';
+import { DeftAway } from '../auth/deft.ts';
 
 let one: Rig;
 afterEach(async () => { await one.stop(); });
@@ -21,6 +22,12 @@ async function begin(...readers: string[]) {
   const opens = async (as: string, wanted: string[], at = thread) => { await titles(as, at); await until(async () => JSON.stringify(await titles(as, at)) === JSON.stringify(wanted), `${as} does not get ${wanted.join()}`, 3000); };
   const quietly = () => new Promise((done) => setTimeout(done, 120));
   return { maya, pages, box, id, thread, other, task, save, links, titles, count, opens, quietly };
+}
+/** What Deft answers this person about a task waits until `go`: all of it, or only the first few. */
+function holds(user: string, most = Infinity) {
+  const held = { waits: 0, go: () => {} }, gate = new Promise<void>((done) => { held.go = done; });
+  one.deft.behaviour.meanwhile = (what, who) => (what === 'task_get' && who === user && held.waits < most ? (held.waits++, gate) : undefined);
+  return held;
 }
 /** Everything a person hears from a number on. */
 async function heard(page: Page, after: number, enough: (all: string) => boolean): Promise<{ is: string }[]> {
@@ -77,17 +84,99 @@ describe('a colleague who reads the mailbox', () => {
     expect((await it.links('u_maya'))[0]!.gone).toBe(false);
   });
 
-  test('hears how a thing stands, for the thread and for the panel of another one, without a word of it on the stream', async () => {
+  test('sees how a thing stands only as Deft said it to them, in the thread and in the panel of another one, and no word of it is on the stream', async () => {
+    const it = await begin('u_jonas'), beside = async () => (await it.pages.u_jonas!.ask('panel', { params: { id: it.other } })).body.tasks.map((task: Link) => `${task.title} ${task.status}`);
+    await it.task('Ask the mill');
+    await it.opens('u_jonas', ['Ask the mill']);
+    expect(await beside()).toEqual(['Ask the mill Backlog']);
+    Object.assign(one.deft.tasks[0]!, { status: 'in_progress', title: 'Pay the mill' });
+    one.clock.ahead += 60_000;
+    // Her look brings the news. He is asked at once, though no page of his asks, and until Deft has answered him he sees what it last showed him.
+    const first = one.deps.events.newest(), answer = holds('u_jonas'), before = one.deft.calls.length;
+    await it.links('u_maya');
+    await until(async () => (await it.links('u_maya'))[0]!.status === 'In progress', 'she does not get the new status');
+    await until(() => answer.waits > 0, 'he was not asked');
+    expect([(await it.links('u_jonas')).map((link) => `${link.title} ${link.status}`), await beside(), await it.count('u_jonas')]).toEqual([['Ask the mill Backlog'], ['Ask the mill Backlog'], 1]);
+    answer.go();
+    expect(JSON.stringify(await heard(it.pages.u_jonas!, first, (all) => all.includes('look-again')))).not.toMatch(/mill|progress/i);
+    expect([(await it.links('u_jonas')).map((link) => `${link.title} ${link.status}`), await beside()]).toEqual([['Pay the mill In progress'], ['Pay the mill In progress']]);
+    // One piece of news is one question for each of them.
+    await it.quietly();
+    expect(one.deft.calls.slice(before).filter((call) => call.what === 'task_get').map((call) => call.user).sort()).toEqual(['u_jonas', 'u_maya']);
+  });
+
+  test('loses a thing at once when Deft does not show it to them any more, whoever brings the news, and sees none of its new words', async () => {
+    const it = await begin('u_jonas', 'u_hanne');
+    await it.task('Ask the mill');
+    await it.opens('u_jonas', ['Ask the mill']); await it.opens('u_hanne', ['Ask the mill']);
+    // Between Maya and Hanne from now on.
+    Object.assign(one.deft.tasks[0]!, { title: 'Jonas must not know', only: true, assignee_id: 'u_hanne', assignee_name: 'Hanne Vik' });
+    one.clock.ahead += 60_000;
+    const first = one.deps.events.newest();
+    await it.links('u_hanne');
+    // Neither of the others has opened anything.
+    await until(async () => await it.count('u_jonas') === 0, 'it still counts for him');
+    expect([await it.titles('u_jonas'), (await it.pages.u_jonas!.ask('panel', { params: { id: it.other } })).body.tasks]).toEqual([[], []]);
+    expect((await it.pages.u_jonas!.ask('search', { in: { q: 'samples' } })).body.hits.map((hit: { thread: { links: number } }) => hit.thread.links)).toEqual([0]);
+    expect(JSON.stringify(await heard(it.pages.u_jonas!, first, (all) => all.includes('look-again')))).not.toMatch(/must not|mill/);
+    await until(async () => (await it.titles('u_maya'))[0] === 'Jonas must not know', 'she was not asked');
+    expect(one.store.db.prepare("SELECT may, title, status, who, seen_by FROM link_seen WHERE person = ?").get(one.person('u_jonas'))).toEqual({ may: 0, title: null, status: null, who: null, seen_by: null });
+    // He is not told either that it was deleted: the others lose it the moment one of them learns of it.
+    one.deft.trash(String(one.deft.tasks[0]!.id));
+    one.clock.ahead += 60_000;
+    await it.links('u_hanne');
+    await until(async () => (await it.links('u_maya'))[0]!.gone, 'she is not told that it is gone');
+    expect(await it.titles('u_hanne')).toEqual([]);
+  });
+
+  test('the one who made it too gets the words of Deft only with their own answer, and a colleague is never told that it is gone for the maker', async () => {
     const it = await begin('u_jonas');
     await it.task('Ask the mill');
     await it.opens('u_jonas', ['Ask the mill']);
-    expect((await it.pages.u_jonas!.ask('panel', { params: { id: it.other } })).body.tasks).toMatchObject([{ title: 'Ask the mill', status: 'Backlog' }]);
-    Object.assign(one.deft.tasks[0]!, { status: 'in_progress' });
+    // It was handed on, and Deft shows it to him alone.
+    Object.assign(one.deft.tasks[0]!, { title: 'Between him and Hanne', only: true, created_by: 'u_hanne', assignee_id: 'u_jonas', assignee_name: 'Jonas Weber' });
     one.clock.ahead += 60_000;
     const first = one.deps.events.newest();
+    await it.opens('u_jonas', ['Between him and Hanne']);
+    await until(async () => (await it.links('u_maya'))[0]!.gone, 'she was not asked');
+    expect(await it.titles('u_maya')).toEqual(['Ask the mill']);
+    expect(JSON.stringify(await heard(it.maya, first, (all) => all.includes('"gone":true')))).not.toMatch(/Between/);
+    expect(await it.links('u_jonas')).toMatchObject([{ title: 'Between him and Hanne', gone: false }]);
+    expect((await it.pages.u_jonas!.ask('panel', { params: { id: it.other } })).body.tasks).toMatchObject([{ title: 'Between him and Hanne' }]);
+  });
+
+  test('an answer to an older question that comes later counts for nothing', async () => {
+    const it = await begin('u_jonas');
+    await it.task('Ask the mill');
+    await it.opens('u_jonas', ['Ask the mill']);
+    one.clock.ahead += 60_000;
+    // His look is under way with an old yes, when she learns that it is another thing by now.
+    const slow = holds('u_jonas', 1);
+    await it.links('u_jonas');
+    await until(() => slow.waits === 1);
+    Object.assign(one.deft.tasks[0]!, { title: 'Jonas must not know', only: true });
     await it.links('u_maya');
-    expect(JSON.stringify(await heard(it.pages.u_jonas!, first, (all) => all.includes('look-again')))).not.toMatch(/mill|progress/i);
-    expect((await it.pages.u_jonas!.ask('panel', { params: { id: it.other } })).body.tasks).toMatchObject([{ status: 'In progress' }]);
+    await until(async () => await it.count('u_jonas') === 0, 'the newer no does not count');
+    slow.go();
+    await it.quietly();
+    expect([await it.titles('u_jonas'), await it.count('u_jonas')]).toEqual([[], 0]);
+  });
+
+  test('when Deft is away in that moment, they see what it last showed them, and the next look asks at once', async () => {
+    const it = await begin('u_jonas');
+    await it.task('Ask the mill');
+    await it.opens('u_jonas', ['Ask the mill']);
+    Object.assign(one.deft.tasks[0]!, { title: 'Jonas must not know', only: true });
+    one.clock.ahead += 60_000;
+    let cut = 0;
+    const { call } = one.deps.auth;
+    one.deps.auth.call = (person, ...rest) => { if (person === one.person('u_jonas') && cut++ === 0) throw new DeftAway(false); return call(person, ...rest); };
+    await it.links('u_maya');
+    await until(() => cut > 0, 'he was not asked');
+    await it.quietly();
+    // The number first: his next look at the thread asks again.
+    expect([await it.count('u_jonas'), await it.titles('u_jonas')]).toEqual([1, ['Ask the mill']]);
+    await until(async () => await it.count('u_jonas') === 0, 'he was not asked again');
   });
 
   test('a file and an event are never theirs, and neither is a mailbox they are not in', async () => {
@@ -116,6 +205,20 @@ describe('a colleague who reads the mailbox', () => {
     expect(await it.count('u_jonas')).toBe(10);
     await it.links('u_jonas');
     await until(async () => (await it.titles('u_jonas')).length === 14, 'the rest did not come');
+  });
+
+  test('what was kept before the words had a reader is asked for anew, because nobody can say whose they were', async () => {
+    const it = await begin('u_jonas');
+    await it.task('Ask the mill');
+    await it.opens('u_jonas', ['Ask the mill']);
+    // The file as it was in the form before.
+    one.store.db.exec("DROP TABLE link_presses; DROP INDEX links_of; UPDATE meta SET value = '2' WHERE key = 'form of deft'");
+    for (const name of ['title', 'status', 'who', 'due', 'seen_by']) one.store.db.exec(`ALTER TABLE link_seen DROP COLUMN ${name}`);
+    await one.restart();
+    for (const name of ['u_maya', 'u_jonas']) { const { session, server } = it.pages[name]!; Object.assign(it.pages[name] = one.page(session), { server }); }
+    expect([await it.count('u_jonas'), await it.count('u_maya'), await it.titles('u_jonas')]).toEqual([0, 1, []]);
+    await it.opens('u_jonas', ['Ask the mill']);
+    expect(await it.count('u_jonas')).toBe(1);
   });
 
   test('who was taken out and comes back is asked for anew', async () => {

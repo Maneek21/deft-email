@@ -16,11 +16,14 @@ const takeAway = (page: Page, id: string) => page.evaluate((id) => {
   for (const one of here.away) threads.delete(one.id);
   here.standIn.tell({ is: 'mailbox-gone', id });
 }, id);
+/** Nobody but the person has ever read this mailbox, so nobody else has left a note in it. */
+const neverShared = (page: Page) => page.evaluate(() => { const one = window.standIn as unknown as { notes: unknown[] }; one.notes = []; });
 const putBack = (page: Page) => page.evaluate(() => { const here = window as unknown as Shelf; for (const one of here.away ?? []) here.standIn.threads.set(one.id, one); });
 
 test('the first person is added by keyboard alone, and it says before what they will see', async ({ page }) => {
   test.skip(isPhone(page));
   await open(page);
+  await neverShared(page);
   await page.keyboard.press('g'); await page.keyboard.press('i');
   await inSettings(page, 'Ines');
   await page.getByRole('button', { name: 'Share it', exact: true }).focus();
@@ -53,6 +56,24 @@ test('the first person is added by keyboard alone, and it says before what they 
   await expect(list(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Share it', exact: true })).toBeFocused();
   await expect(page.getByText('Only you see this mailbox.')).toBeVisible();
+});
+
+test('when the mailbox was shared before, it says which notes a new colleague sees', async ({ page }) => {
+  await open(page);
+  await people(page, 'Ines');
+  await expect(list(page)).toContainText('This mailbox was shared before. They also see the 2 notes that others could read then, but never those that only you see.');
+  await expect(list(page)).not.toContainText('They never see the notes');
+});
+
+test('while Deft is away nobody says that there is no such person, and when it is back they are found by themselves', async ({ page }) => {
+  await open(page);
+  await people(page, 'Hello');
+  await page.evaluate(() => { window.standIn.deftAway = true; });
+  await finder(page).fill('zebra');
+  await expect(list(page)).toContainText('Deft can not be reached right now, so nobody knows whether there is somebody with this name.');
+  await expect(list(page)).not.toContainText('Nobody with this name');
+  await page.evaluate(() => { window.standIn.deftAway = false; });
+  await expect(list(page)).toContainText('Nobody with this name can be added. Only people of your workspace in Deft can.');
 });
 
 test('somebody is added, changed, taken out and put back with what they had', async ({ page }) => {
@@ -103,6 +124,27 @@ test('who may only sort a mailbox is offered no answer from it, and may still so
   await expect(page.getByRole('button', { name: 'Reply', exact: true })).toHaveCount(0);
   if (!isPhone(page)) await page.keyboard.press('r');
   await expect(page.locator('.composer')).toHaveCount(0);
+});
+
+test('a note that waits says who will read it, and keeps to it when the mailbox is shared before the line is back', async ({ page }) => {
+  await open(page);
+  await openRow(page, 'proof');
+  if (isPhone(page)) await page.getByRole('button', { name: 'Show details' }).click();
+  const notes = page.getByRole('region', { name: 'Private notes' }), write = async (text: string) => { await notes.getByRole('textbox').fill(text); await page.keyboard.press('Enter'); };
+  // The line is there for everything else, so that the page hears that the mailbox is shared.
+  await page.evaluate(() => { const { standIn } = window, real = standIn.fetch.bind(standIn), late = new Promise<void>((go) => { Object.assign(window, { go }); }); standIn.fetch = (async (...args: Parameters<typeof real>) => { if (/notes$/.test(String(args[0])) && args[1]?.method === 'POST') await late; return real(...args); }) as typeof real; });
+  await write('He always pays late.');
+  await expect(notes.locator('.note')).toContainText('Saving, for you alone');
+  await turn(page, 'shareWith', 'ines', 'jonas', 'read');
+  await expect(notes).toContainText('Team only');
+  await write('He called.');
+  await expect(notes.locator('.note', { hasText: 'He called.' })).toContainText('Saving, for the team');
+  await expect(notes.locator('.note', { hasText: 'pays late' })).toContainText('Saving, for you alone');
+  await expect(notes.locator('.note', { hasText: 'pays late' }).getByRole('img', { name: 'Only you see it' })).toBeVisible();
+  await page.evaluate(() => (window as unknown as { go: () => void }).go());
+  await expect(notes).not.toContainText('Saving');
+  await expect(notes.getByRole('img', { name: 'Only you see it' })).toHaveCount(1);
+  expect((await asked(page, /notes$/)).filter((one) => one.body).map((one) => (one.body as { shared: boolean }).shared)).toEqual([false, true]);
 });
 
 test('a mailbox that somebody takes away goes at once, also with its open thread', async ({ page }) => {

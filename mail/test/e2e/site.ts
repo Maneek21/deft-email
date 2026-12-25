@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import { expect, test as base, type Page } from '@playwright/test';
 import { build } from 'vite';
 
-export const test = base.extend<{ quiet: (page: Page) => string[] }, { site: string }>({
+/** `but`: one line of the console, with the address it is about, that is right in this test. */
+export type Quiet = (page: Page, but?: RegExp) => string[];
+export const test = base.extend<{ quiet: Quiet }, { site: string }>({
   site: [async ({}, use) => { // eslint-disable-line no-empty-pattern
     const outDir = await mkdtemp(join(tmpdir(), 'deft-email-page-'));
     await build({ configFile: join(import.meta.dirname, '../../vite.config.ts'), logLevel: 'warn', build: { outDir, emptyOutDir: true } });
@@ -14,12 +16,12 @@ export const test = base.extend<{ quiet: (page: Page) => string[] }, { site: str
   }, { scope: 'worker' }],
   quiet: async ({}, use) => { // eslint-disable-line no-empty-pattern
     const all: string[][] = [];
-    await use((page) => {
+    await use((page, but) => {
       const wrong: string[] = [];
       all.push(wrong);
       page.on('pageerror', (error) => wrong.push(String(error.stack ?? error)));
       // 501: a part of the server that another session builds.
-      page.on('console', (line) => { if (line.type() === 'error' && !/status of 501/.test(line.text())) wrong.push(line.text()); });
+      page.on('console', (line) => { if (line.type() === 'error' && !/status of 501/.test(line.text()) && !but?.test(`${line.text()} ${line.location().url}`)) wrong.push(`${line.text()} ${line.location().url}`); });
       return wrong;
     });
     expect(all.flat()).toEqual([]);

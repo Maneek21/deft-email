@@ -182,8 +182,11 @@ describe('one press makes one thing', () => {
     one.deft.tasks.push(mine!, ...others);
     await reach(true);
     const answer = await it.task({ key });
-    expect([answer.status, answer.body.error]).toEqual([409, { code: 'not-known', text: 'Nobody can say whether this is in Deft already.', fix: 'Look there. If it is missing, make it anew.' }]);
+    expect([answer.status, answer.body.error]).toEqual([409, { code: 'cannot-find', text: 'So much was made in Deft since that nobody can say whether this is there.', fix: 'Look there. If it is missing, make it anew.' }]);
     expect([one.deft.tasks.length, kept()]).toEqual([101, ['asked']]);
+    // The person has looked, and makes it anew: that is another press.
+    expect((await it.task({ title: 'Made anew' })).status).toBe(200);
+    expect(one.deft.tasks.pop()!.title).toBe('Made anew');
     // Older ones than the press can not be it, so the look ends there.
     for (const task of others.slice(0, 98)) Object.assign(task, { created_at: '2026-01-05T09:00:00.000Z' });
     one.deft.tasks.splice(0, 1);
@@ -368,7 +371,7 @@ describe('a page', () => {
     // And when it is not to be seen, nobody knows more than that.
     one.deft.tasks.splice(0);
     const other = await it.task({ key: await (async () => { const next = crypto.randomUUID(); await one.deps.auth.call(one.person('u_gil'), 'task_create', { title: 'x', project_id: 'pr_site', idempotency_key: next }); one.deft.tasks.splice(0); return next; })(), who: null });
-    expect(other.body.error).toMatchObject({ code: 'not-known', text: 'Deft says that this is done, but does not show it.' });
+    expect(other.body.error).toMatchObject({ code: 'cannot-find', text: 'Deft says that this is done, but does not show it.' });
   });
 
   test('its words are plain words, and only the way back is a link', async () => {
@@ -496,6 +499,48 @@ describe('a file', () => {
     expect([one.deft.files.length, called('upload').length]).toEqual([1, 1]);
   });
 
+  test('a second press that joins an open one is written down with it: when its answer is lost, the same press once more gets the file that is there', async () => {
+    const it = await begin('u_maya', [withFile(), { subject: 'Other' }]), what = await fileIn(it), keep = (key: string, more: object = {}) => it.page.ask('keepFile', { params: { id: it.thread }, in: { key, ...what, ...more } }), [first, second] = [crypto.randomUUID(), crypto.randomUUID()];
+    await one.signIn('u_maya', it.page, 'files');
+    loseAll('drive_upload_finalize');
+    expect((await keep(first)).body.error.code).toBe('not-known');
+    await reach();
+    // The page is closed before the answer comes. The server has done it all the same.
+    const line = new AbortController();
+    one.deft.behaviour.meanwhile = (what) => { if (what === 'drive_upload_finalize') { one.deft.behaviour.meanwhile = null; line.abort(); } };
+    const lost = fetch(`${it.page.base}/api/threads/${encodeURIComponent(it.thread)}/file`, { method: 'POST', signal: line.signal, headers: { Authorization: `Bearer ${it.page.session}`, 'X-Email-Server': it.page.server!, 'Content-Type': 'application/json' }, body: JSON.stringify({ key: second, ...what }) }).catch(() => 'lost');
+    expect(await lost).toBe('lost');
+    await until(() => kept().join() === 'made');
+    for (const key of [second, first, second]) expect((await keep(key)).body).toMatchObject({ ref: one.deft.files[0]!.id, key: first });
+    expect([one.deft.files.length, (await it.links()).length]).toEqual([1, 1]);
+    // It belongs to this file, like the press it joined.
+    expect((await it.task({ key: second })).body.error.code).toBe('other-press');
+    expect((await it.task({ key: second }, it.page, it.threads[1])).body.error.code).toBe('other-press');
+    // Another press after that is another wish.
+    expect((await keep(crypto.randomUUID())).body.ref).toBe(one.deft.files[1]!.id);
+  });
+
+  test('a page “Files from mail” that lies in the drive of somebody else by now is passed over: one new page shows the own drive again', async () => {
+    const it = await begin('u_maya', [withFile()]), what = await fileIn(it), keep = async () => { const { status, body } = await it.page.ask('keepFile', { params: { id: it.thread }, in: { key: crypto.randomUUID(), ...what } }); return body.error?.code ?? status; }, forget = () => one.store.db.prepare('DELETE FROM deft_drives').run();
+    await one.signIn('u_maya', it.page, 'files');
+    expect(await keep()).toBe(200);
+    one.deft.documents[0]!.drive = 'dr_u_jonas';
+    // Known no more, as after a restore.
+    for (let i = 0; i < 3; i++) { forget(); expect(await keep()).toBe(200); }
+    expect([one.deft.files.map((file) => file.drive), one.deft.documents.length]).toEqual([Array(4).fill('dr_u_maya'), 2]);
+    // The second page is deleted, and then the third is moved too.
+    one.deft.trash(String(one.deft.documents[1]!.id));
+    forget();
+    expect([await keep(), one.deft.documents.length]).toEqual([200, 3]);
+    one.deft.documents[2]!.drive = 'dr_u_hanne';
+    for (let i = 0; i < 2; i++) { forget(); expect(await keep()).toBe(200); }
+    expect(one.deft.documents.length).toBe(4);
+    // And when Deft gives no drive that is hers, no page is made again and again.
+    one.deft.drivesAre.set('u_maya', { kind: 'personal', role: 'edit' });
+    for (let i = 0; i < 3; i++) expect(await keep()).toBe('no-drive');
+    expect([one.deft.documents.length, new Set(one.deft.files.map((file) => file.drive))]).toEqual([5, new Set(['dr_u_maya'])]);
+  });
+
   test('how it stands is never asked: that would open an upload in Deft', async () => {
     const it = await begin('u_maya', [withFile()]), what = await fileIn(it);
     await one.signIn('u_maya', it.page, 'files');
@@ -530,7 +575,7 @@ test('an event is only the person’s own, leads back to the mail, and is made o
   await make({ key: open });
   await reach();
   one.deft.behaviour.throwsAfter = 'search';
-  expect((await make({ key: open })).body.error).toMatchObject({ code: 'not-known', text: 'Nobody can say whether this is in Deft already.' });
+  expect((await make({ key: open })).body.error).toMatchObject({ code: 'cannot-find', text: 'Nobody can say whether this is in Deft already.' });
   expect(one.deft.events.length).toBe(3);
 });
 
@@ -643,6 +688,21 @@ describe('what stands beside a thread', () => {
     expect(await panel(alone)).toMatchObject({ address: { email: ines.email }, count: 1 });
   });
 
+  test('all that was made with this contact, however much was made with others since, and by whom', async () => {
+    const it = await begin('u_maya', [{ from: bea, subject: 'The old one', messageId: 'a@x.example' }, { from: bea, subject: 'The new one' }, { from: ines, subject: 'Labels' }]), jonas = await one.signIn('u_jonas');
+    one.share(it.id, 'u_jonas', 'read');
+    const [old, now, labels] = it.threads as [string, string, string];
+    await it.task({ title: 'Long ago' }, it.page, old); await it.save({ title: 'Long ago', audience: 'team' }, it.page, old);
+    // Since then much more was made with somebody else, and much with Bea is done.
+    const { db } = one.store, [link] = db.prepare("SELECT * FROM links WHERE kind = 'task'").all() as Record<string, unknown>[], names = Object.keys(link!), add = db.prepare(`INSERT INTO links (${names.join(', ')}) VALUES (${names.map((name) => `@${name}`).join(', ')})`), state = db.prepare("INSERT INTO link_state (link, private, asked, checked_at) VALUES (?, 0, '{}', ?)");
+    db.transaction(() => { for (let i = 0; i < 1200; i++) { add.run({ ...link, id: `k${i}`, key: `key${i}`, thread: i % 2 ? labels : old, status: i % 2 ? 'Backlog' : 'Done', at: Number(link!.at) + 1 + i }); state.run(`k${i}`, one.now()); } })();
+    const beside = async (on: Page) => { const { tasks, pages } = (await on.ask('panel', { params: { id: now } })).body; return [...tasks, ...pages].map((one: { title: string }) => one.title); };
+    expect(await beside(it.page)).toEqual(['Long ago', 'Long ago']);
+    // Deft is asked for a colleague too.
+    expect(await beside(jonas)).toEqual([]);
+    await until(async () => (await beside(jonas)).length === 2, 'he does not get them');
+  });
+
   test('in the team or not is said only when it is known', async () => {
     const it = await begin('u_maya', [{ from: jonas, subject: 'Days off' }, { from: ines, subject: 'Labels' }, { subject: 'Bank details', raw: Buffer.from(['Message-ID: <w@x.example>', 'From: Jonas Weber <jonas@studio.example>', 'Reply-To: jonas.weber@elsewhere.example', 'To: maya@studio.example', 'Subject: Bank details', '', 'Please pay at once.', ''].join('\r\n')) }]);
     const panel = async (id: string, on = it.page) => (await on.ask('panel', { params: { id } })).body, { messages } = (await it.page.ask('thread', { params: { id: it.threads[2]! } })).body;
@@ -705,7 +765,12 @@ describe('what a person can choose from', () => {
     // While Deft is away, those who are known are looked through here.
     await one.deft.unreachable();
     expect([await people('zimm'), await people('jon')]).toEqual([['u_zoe'], ['u_jonas']]);
+    // And it is said that Deft was not asked, for a project too, whatever is known from before.
+    const away = async (given: object) => (await it.page.ask('places', { in: given })).body.away;
+    expect([await away({ person: 'nobody' }), await away({ project: 'nothing' }), await away({})]).toEqual([true, true, false]);
     await one.deft.reachable();
+    one.clock.ahead += 30_000;
+    expect([await away({ person: 'nobody' }), await away({ project: 'nothing' })]).toEqual([false, false]);
   });
 
   test('a guest gets the people Deft shows them, without their addresses, and nobody else', async () => {

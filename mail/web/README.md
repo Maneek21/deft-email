@@ -41,7 +41,7 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 - **A session of somebody else** in the store ends this tab, and this tab never ends that session (`mail.foreign`). `mail.call` gives no answer any more when the session it was asked with is over; whoever waits for something else looks at `mail.life` afterwards.
 - **While there is no line** the page asks by itself with growing pauses, and begins the stream again after a sleep or a minute out of sight (`mail.seen`).
 - **Rows that the page fetched by itself** go in with `book.show`, which changes no number. `book.tell` is for what the server tells of its own accord.
-- **`mail.unsure`** holds what was meant for Deft and of which nobody knows whether it was made. It goes out no more by itself: `mail.tryAgainFor(one)` or `mail.settled(one)`.
+- **`mail.unsure`** holds what was meant for Deft and of which nobody knows whether it was made. It goes out no more by itself: `mail.tryAgainFor(one)` or `mail.settled(one)`. Where `open.anew` stands, trying again never helps: the person looks in Deft, and the card that went along with the press opens again with another key.
 - **A mailbox that was taken away** leaves with its threads, notes, links and panels (`mail.disconnected`, `mail.onGone`), and an answer that was on its way does not bring it back.
 - The screen reads with `useMail(select)` and `useApp(select)`. A selector must give the same thing back while nothing it reads has changed: pick a value, do not build an object.
 - `mail.act(ids, what)` for threads, `mail.later({ name, at, in }, thread)` for the rest that may wait, `mail.call(name, …)` for questions.

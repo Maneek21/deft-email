@@ -5,7 +5,7 @@ import type { DeftLink } from '../../../shared/types.ts';
 import type { Became, Mail } from '../data/mail.ts';
 import { makes, type Making, type Waiting } from '../data/waiting.ts';
 import { openInDeft } from '../lib/actions.ts';
-import { framed, mail, toast, useMail } from '../lib/store.ts';
+import { framed, mail, set, toast, useMail, type Overlay } from '../lib/store.ts';
 import './deft.css';
 
 export const GONE = 'Gone from Deft';
@@ -34,9 +34,6 @@ function waiting(m: Mail, id: string, name: Name): string[] {
   return m.waitingFor(id, name).flatMap((one) => { const ask = makes(one)!; return there.has(ask.in.key) ? [] : [titleOf(m, id, ask)]; });
 }
 export const useWaiting = (id: string, name: Name) => useMail((m) => waiting(m, id, name).join('\u0000')).split('\u0000').filter(Boolean);
-/** The same for the notes of this person. */
-export const waitingNotes = (m: Mail, id: string) => m.waitingFor(id, 'addNote').flatMap(({ what }) => (what.is === 'ask' && what.ask.name === 'addNote' && !(m.notes.get(id) ?? []).some((note) => note.key === (what.ask.in as { key: string }).key) ? [what.ask.in.text] : []));
-
 /** Under the subject: each opens the thing itself. */
 export function LinkChips({ id }: { id: string }) {
   const links = useMail((m) => m.links.get(id)), waits = useMail((m) => NAMES.some((name) => waiting(m, id, name).length > 0)), unsure = useMail((m) => m.unsureFor(id).map((one) => one.n).join(' '));
@@ -52,12 +49,16 @@ export function LinkChips({ id }: { id: string }) {
 export const goneTip = 'It was deleted in Deft, or you may not see it there any more.';
 
 const THERE = { makeTask: '/tasks', makePage: '/knowledge', keepFile: '/drive', makeEvent: '/calendar' };
-const AGAIN = { makeTask: 'Try again', makePage: 'Try again', keepFile: 'Save it once more', makeEvent: 'Try again' };
-/** Deft's answer was lost. The person looks there, or wants the same again: the server looks for it before it asks Deft. */
+const KIND = { makeTask: 'task', makePage: 'save', makeEvent: 'event' } as const;
+/** Deft's answer was lost. The person looks there, or wants the same again: the server looks for it before it asks Deft. Where the server can not find it any more, the person looks, and makes it anew when it is missing. */
 export function Unsure({ id, one }: { id: string; one: Waiting }) {
-  const ask = makes(one)!, title = titleOf(mail, id, ask), there = new URL(THERE[ask.name], mail.me?.workspace.url ?? location.origin).href;
-  return <div className="notice unsure" data-tone="review" role="alert"><CircleHelp size={16} strokeWidth={1.5} aria-hidden="true" /><p><strong>Nobody knows whether “{title}” was saved in Deft.</strong> {ask.name === 'keepFile' ? 'Look in your drive. If it is missing, save it once more.' : 'Look there, or try the same again. What is there already is not made twice.'}</p>
-    <span className="unsure-do"><button type="button" className="btn ghost small" onClick={() => mail.settled(one)}>Leave it</button><button type="button" className="btn ghost small" onClick={() => openInDeft(there)}>Look in Deft</button><button type="button" className="btn secondary small" onClick={() => void became(mail.tryAgainFor(one), id, title, 'Saved in Deft.', 'Open')}>{AGAIN[ask.name]}</button></span></div>;
+  const ask = makes(one)!, title = titleOf(mail, id, ask), there = new URL(THERE[ask.name], mail.me?.workspace.url ?? location.origin).href, card = one.what.is === 'ask' ? one.what.card : undefined;
+  const again = () => void became(mail.tryAgainFor(one), id, title, 'Saved in Deft.', 'Open', card && (() => set({ overlay: { ...card, id } })));
+  /** Another press, so another key. The old one is seen to when this one is saved. */
+  const anew = () => { if (ask.name !== 'keepFile') set({ overlay: card ? { ...card, id, kept: { ...card.kept, key: crypto.randomUUID(), instead: ask.in.key } } as Overlay : { kind: KIND[ask.name], id } }); };
+  const [words, name, run] = ask.name === 'keepFile' ? ['Look in your drive. If it is missing, save it once more.', 'Save it once more', again] : one.open?.anew ? [`${one.open.text} ${one.open.fix ?? ''}`, 'It is missing, make it anew', anew] : ['Look there, or try the same again. What is there already is not made twice.', 'Try again', again];
+  return <div className="notice unsure" data-tone="review" role="alert"><CircleHelp size={16} strokeWidth={1.5} aria-hidden="true" /><p><strong>Nobody knows whether “{title}” was saved in Deft.</strong> {words}</p>
+    <span className="unsure-do"><button type="button" className="btn ghost small" onClick={() => mail.settled(one)}>Leave it</button><button type="button" className="btn ghost small" onClick={() => openInDeft(there)}>Look in Deft</button><button type="button" className="btn secondary small" onClick={run}>{name}</button></span></div>;
 }
 
 /** Says what became of something for Deft. `again` opens the card with everything that was typed, when it is certain that nothing was saved. */

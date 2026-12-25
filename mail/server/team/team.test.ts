@@ -13,7 +13,8 @@ async function begin(style: FakeOptions['style'] = 'folders') {
   box.deliver({ subject: 'Samples', messageId: 'a@x.example', text: 'Which paper?', at: Date.now() - 60_000 });
   await one.live(id);
   const thread = one.store.mail(id).list({ list: 'inbox', limit: 1 })[0]!.id;
-  const note = (page: Page, text: string, more: object = {}) => page.ask('addNote', { params: { id: thread }, in: { key: crypto.randomUUID(), text, mentions: [], ...more } });
+  /** As the page sends it: with what it said about the mailbox when the note was written. */
+  const note = (page: Page, text: string, more: object = {}) => page.ask('addNote', { params: { id: thread }, in: { key: crypto.randomUUID(), text, mentions: [], shared: one.store.mailbox(id)!.shared, ...more } });
   const notes = async (page: Page) => (await page.ask('notes', { params: { id: thread } })).body.notes;
   /** Changes the list as it stands now, or as it was when `from` was read. */
   const named = async (page: Page) => (await page.ask('access', { params: { id } })).body.list as string, set = async (page: Page, people: object[], from?: string) => page.ask('setAccess', { params: { id }, in: { people, from: from ?? await named(maya) } });
@@ -66,6 +67,25 @@ describe('private notes', () => {
     expect(await texts(it.jonas)).toEqual([['He called.', false]]);
   });
 
+  test('a note that comes later than it was written is for those who could read it in both moments', async () => {
+    const it = await begin(), texts = async (page: Page) => (await it.notes(page)).map((note: { text: string; own: boolean }) => [note.text, note.own]), first = one.deps.events.newest();
+    // Written without a line under "Only you", and the mailbox is shared before it arrives. And one of a page that does not say how it was.
+    await it.set(it.maya, [{ id: 'u_jonas', may: 'reply' }]);
+    expect((await it.note(it.maya, 'He always pays late.', { shared: false })).body).toMatchObject({ own: true });
+    expect((await it.note(it.maya, 'Nobody can say.', { shared: undefined })).body).toMatchObject({ own: true });
+    await it.note(it.maya, 'He called.');
+    expect([await texts(it.jonas), (await it.jonas.ask('thread', { params: { id: it.thread } })).body.notes]).toEqual([[['He called.', false]], 1]);
+    const his = await it.jonas.listen(first);
+    expect(JSON.stringify(await hears(his, (all) => all.includes('He called.')))).not.toMatch(/pays late|Nobody can say/);
+    await his.stop();
+    // The other way round: written for both, and nobody else is there any more when it arrives. It stays hers when the mailbox is shared again.
+    await it.set(it.maya, []);
+    expect((await it.note(it.maya, 'For both, too late.', { shared: true })).body).toMatchObject({ own: true });
+    await it.set(it.maya, [{ id: 'u_jonas', may: 'reply' }]);
+    expect(await texts(it.jonas)).toEqual([['He called.', false]]);
+    expect(await texts(it.maya)).toHaveLength(4);
+  });
+
   test('a guest reads the notes, but of the people only those Deft shows them', async () => {
     const it = await begin(), gil = await one.signIn('u_gil');
     await it.set(it.maya, [{ id: 'u_jonas', may: 'reply' }, { id: 'u_gil', may: 'read' }]);
@@ -94,6 +114,21 @@ describe('private notes', () => {
     expect((await agent.ask('thread', { params: { id: it.thread } })).status).toBe(200);
     for (const answer of [await agent.ask('notes', { params: { id: it.thread } }), await it.note(agent, 'x')]) expect(answer.status).toBe(403);
     expect(await it.notes(it.maya)).toHaveLength(1);
+  });
+
+  test('a key that is known and another thread is refused like any other press, and gives out nothing', async () => {
+    const it = await begin(), key = crypto.randomUUID();
+    const other = one.connect('u_maya', 'hello@studio.example');
+    other.box.deliver({ subject: 'Another one', text: 'Hello.' });
+    await one.live(other.id);
+    const at = one.store.mail(other.id).list({ list: 'inbox', limit: 1 })[0]!.id;
+    await it.note(it.maya, 'He always pays late.', { key });
+    const answer = await it.maya.ask('addNote', { params: { id: at }, in: { key, text: 'Something else.', mentions: [] } });
+    expect([answer.status, answer.body.error.code]).toEqual([409, 'other-press']);
+    expect(JSON.stringify(answer.body)).not.toMatch(/pays late/);
+    expect([(await it.maya.ask('notes', { params: { id: at } })).body.notes, (await it.notes(it.maya)).length]).toEqual([[], 1]);
+    // In its own thread it is the same note, as often as it comes.
+    expect((await it.note(it.maya, 'He always pays late.', { key })).status).toBe(200);
   });
 
   test('stay with their thread when the mail is fetched again', async () => {
@@ -190,6 +225,20 @@ describe('who may do what in a mailbox', () => {
     expect(await it.list(it.maya)).toEqual(['u_maya manage']);
     expect((await it.maya.ask('me')).body.mailboxes).toMatchObject([{ shared: false, mine: true }]);
     expect(await it.list(it.hanne)).toBeUndefined();
+  });
+
+  test('says how many notes a new colleague would see, and counts none that only its writer sees', async () => {
+    const it = await begin(), notes = async () => (await it.maya.ask('access', { params: { id: it.id } })).body.notes;
+    await it.note(it.maya, 'He always pays late.');
+    expect(await notes()).toBe(0);
+    await it.set(it.maya, [{ id: 'u_jonas', may: 'reply' }]);
+    await it.note(it.jonas, 'I ask the mill.');
+    // Alone again: the one from that time is still for others.
+    await it.set(it.maya, []);
+    await it.note(it.maya, 'Only for me.');
+    expect(await notes()).toBe(1);
+    await it.set(it.maya, [{ id: 'u_hanne', may: 'read' }]);
+    expect((await it.notes(it.hanne)).map((note: { text: string }) => note.text)).toEqual(['I ask the mill.']);
   });
 
   test('a guest sees their own line and nobody else’s', async () => {

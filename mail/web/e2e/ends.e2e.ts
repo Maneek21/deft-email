@@ -184,7 +184,14 @@ test('a thread that has no mail yet says that it is being fetched, and shows it 
   standInOnly(page, 'a mailbox that still fills');
   await page.evaluate(() => {
     const real = window.standIn.fetch;
-    window.standIn.fetch = async (url, init) => { const answer = await real(url, init); if (!/threads\/ravi$/.test(String(url))) return answer; const one = await answer.json() as { messages: unknown[] }; return Response.json({ ...one, messages: [] }); };
+    window.standIn.fetch = async (url, init) => {
+      const answer = await real(url, init);
+      // The texts that the page fetches by itself, to keep them, do not have it either.
+      if (/threads\/read$/.test(String(url)) && answer.ok) { const { threads } = await answer.json() as { threads: { id: string }[] }; return Response.json({ threads: threads.filter((one) => one.id !== 'ravi') }); }
+      if (!/threads\/ravi$/.test(String(url))) return answer;
+      const one = await answer.json() as { messages: unknown[] };
+      return Response.json({ ...one, messages: [] });
+    };
     Object.assign(window, { back: () => { window.standIn.fetch = real; } });
   });
   // The text that lies on this device is older than this row.
