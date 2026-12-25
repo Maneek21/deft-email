@@ -208,6 +208,17 @@ describe('the backup', () => {
     expect(copy.prepare("SELECT value FROM meta WHERE key = 'mark'").pluck().get()).toBe('written');
     copy.close();
   });
+  test('a backup in the folder that this key does not open keeps the files it may need, and is no failed backup', async () => {
+    await begin();
+    const files = join(backups, 'files'), theirs = 'a'.repeat(40);
+    mkdirSync(files);
+    writeFileSync(join(files, theirs), 'of another key');
+    const old = join(backups, `email-${new Date(one!.now() - MINUTE).toISOString().replace(/[:.]/g, '-')}.backup`);
+    writeFileSync(old, Buffer.alloc(8192, 7));
+    for (let round = 0; round < 2; round++) { await one!.deps.backup.run(); one!.clock.ahead += MINUTE; }
+    expect(one!.deps.backup.status().backup).toMatchObject({ problem: expect.not.stringMatching(/failed|can not be read/), lastAt: expect.any(Number) });
+    expect([existsSync(join(files, theirs)), existsSync(old)]).toEqual([true, true]);
+  });
   test('a folder that can not be read is a warning, and the server starts all the same', async () => {
     const unreadable = { readdirSync: (real: typeof readdirSync) => (...args: unknown[]) => { if (args[0] === backups) throw failing('EACCES'); return (real as (...all: unknown[]) => unknown)(...args); } };
     await withDisk(unreadable, async () => {
@@ -324,6 +335,17 @@ describe('restore', () => {
     for (const name of ['newer', 'newer-send', 'newer-other']) expect(() => bring(at(name)), name).toThrow(/newer version/);
     expect(readdirSync(data).filter((name) => name.includes('restoring') || name.includes('before'))).toEqual([]);
     expect(readFileSync(workspacePath(data)).equals(before)).toBe(true);
+  });
+  test('what stands only in the file beside a copy counts: a computer that went off leaves it there', async () => {
+    await begin();
+    const maya = await one!.signIn('u_maya'), { id: mailbox } = one!.connect('u_maya', 'maya@studio.example'), id = await write(maya, mailbox);
+    await maya.ask('send', { params: { id }, in: { revision: 1, key: uuid(), at: one!.now() + HOUR } });
+    const { data } = filesIn(place.path), from = join(backups, 'as it lay there');
+    for (const end of ['', '-wal']) copyFileSync(workspacePath(data) + end, from + end);
+    await one!.running.stop();
+    expect(bring(from)).toContain('Mails that were waiting to go out: 1.');
+    await begin();
+    expect(one!.store.db.prepare('SELECT state, hold FROM outgoing').all()).toEqual([{ state: 'on-hold', hold: 'restored' }]);
   });
   test('a copy that somebody put back by hand does not start: nobody has looked after what was waiting in it', async () => {
     await begin();

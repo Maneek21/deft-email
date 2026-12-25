@@ -24,9 +24,12 @@ export function entryOf(starter: string, { platform = process.platform as string
 }
 /** Starts whatever version is in use, so it stays the same when the version changes. */
 const STARTER = `// Starts the version of Email that is in use. Made by Email itself.
-import { readFileSync } from 'node:fs';
-const { version } = JSON.parse(readFileSync(new URL('settings.json', import.meta.url), 'utf8'));
-await import(new URL(\`versions/\${version}/scripts/email.mjs\`, import.meta.url));
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+const at = (path) => new URL(path, import.meta.url), ready = (one) => existsSync(at(\`versions/\${one}/ready\`));
+let version;
+try { ({ version } = JSON.parse(readFileSync(at('settings.json'), 'utf8'))); } catch { /* Whatever version is there says it. */ }
+if (!version || !ready(version)) version = readdirSync(at('versions')).find(ready);
+await import(at(\`versions/\${version}/scripts/email.mjs\`));
 `;
 export const startsAtLogin = (places: Places) => existsSync(entryOf(places.starter).path);
 export function startAtLogin(places: Places, on: boolean): void {

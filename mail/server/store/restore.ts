@@ -16,15 +16,16 @@ import { migrations as send } from '../send/index.ts';
 import { bringFiles, damagedFiles, filesFolder, namedFiles, sizesOf } from './files.ts';
 import { mailboxFolder, newServer, openWorkspace, removeFile, workspaceKey, workspacePath } from './index.ts';
 import { lock } from './lock.ts';
+import { workspaceSteps } from './workspace.ts';
 
 export const MAY_HAVE_GONE = 'The server was set back to an earlier copy. This may have gone out already. Look before you send it.';
 
 /** Any file of SQLite can be opened, also an empty one. Ours has these tables and the number of a server. */
-const isOurs = (db: Db) => ['meta', 'people', 'mailboxes', 'drafts', 'outgoing'].every((table) => db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?").get(table)) && db.prepare("SELECT 1 FROM meta WHERE key = 'server'").get() !== undefined;
+export const isOurs = (db: Db) => ['meta', 'people', 'mailboxes', 'drafts', 'outgoing'].every((table) => db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?").get(table)) && db.prepare("SELECT 1 FROM meta WHERE key = 'server'").get() !== undefined;
 
 /** The parts of the server with tables of their own. The start refuses a file in which one of them is ahead of this server, and by then the file that was here would be away. */
 const FORMS: Record<string, unknown[]> = { send, deft, auth };
-const isNewer = (db: Db) => (db.prepare("SELECT key, value FROM meta WHERE key LIKE 'form of %'").all() as { key: string; value: string }[]).some(({ key, value }) => Number(value) > (FORMS[key.slice('form of '.length)]?.length ?? 0));
+export const isNewer = (db: Db) => (db.pragma('user_version', { simple: true }) as number) > workspaceSteps.length || (db.prepare("SELECT key, value FROM meta WHERE key LIKE 'form of %'").all() as { key: string; value: string }[]).some(({ key, value }) => Number(value) > (FORMS[key.slice('form of '.length)]?.length ?? 0));
 
 /** What a restore changes in the copy, all of it or nothing. */
 export function settleAfterRestore(db: Db, now: number): { waiting: number; drafts: number } {
@@ -70,7 +71,8 @@ function bringBack(db: Db, keys: Vault, to: string, from: string[]): string[] {
   return missing;
 }
 
-export function restore(config: Pick<Config, 'data' | 'key' | 'keyFile'>, file: string, say: (line: string) => void, now = Date.now()): void {
+/** `also`: more folders where the files of the copy may lie. `missing` hears how many are in none of them. */
+export function restore(config: Pick<Config, 'data' | 'key' | 'keyFile'>, file: string, say: (line: string) => void, now = Date.now(), { also = [], missing: tell }: { also?: string[]; missing?: (count: number) => void } = {}): void {
   const from = resolve(file);
   if (!existsSync(from) || !statSync(from).isFile()) throw new CannotStart(`There is no file ${from}.`);
   // Without the key a backup is worth nothing, so none is made here.
@@ -80,20 +82,21 @@ export function restore(config: Pick<Config, 'data' | 'key' | 'keyFile'>, file: 
     const keys = vault(masterKey(config, say));
     const path = workspacePath(config.data), next = join(config.data, 'workspace.restoring');
     removeFile(next);
+    // What was written last may stand only in the file beside it, when the computer went off.
+    for (const end of ['', '-wal']) if (existsSync(from + end)) copyFileSync(from + end, next + end);
     try {
-      const look = openFile(from, workspaceKey(keys), { readonly: true });
+      const look = openFile(next, workspaceKey(keys), { readonly: true });
       try { if (look.pragma('quick_check', { simple: true }) !== 'ok') throw new Unreadable(from); if (!isOurs(look)) throw new CannotStart(`${from} is not a backup of this server. Nothing was changed.`); if (isNewer(look)) throw new CannotStart(`${from} was written by a newer version of this server. Start that version, or take a backup from before. Nothing was changed.`); } finally { look.close(); }
     } catch (error) {
       if (error instanceof Unreadable) throw new CannotStart(`The master key does not open ${from}, or the file is damaged. Try another backup. Nothing was changed.`);
       throw error;
     }
-    copyFileSync(from, next);
     const db = openWorkspace(next, keys);
     const files = filesFolder(config.data), bringing = `${files}.restoring`, stamp = `before-restore-${new Date(now).toISOString().replace(/[:.]/g, '-')}`;
     const earlier = (kind: 'workspace' | 'files') => readdirSync(config.data).filter((name) => new RegExp(`^${kind}\\.before-restore-[^.]*Z$`).test(name)).sort().reverse();
     let done: { waiting: number; drafts: number }, missing: string[];
     // A try that was stopped may have put the folder aside already, so what is missing is looked for there too.
-    try { done = settleAfterRestore(db, now); missing = bringBack(db, keys, bringing, [filesFolder(dirname(from)), files, ...earlier('files').map((name) => join(config.data, name))]); db.pragma('journal_mode = DELETE'); } finally { db.close(); }
+    try { done = settleAfterRestore(db, now); missing = bringBack(db, keys, bringing, [filesFolder(dirname(from)), files, ...earlier('files').map((name) => join(config.data, name)), ...also]); db.pragma('journal_mode = DELETE'); } finally { db.close(); }
     // The file that was here is kept beside the new one, never thrown away. It goes first: when this is stopped before the files beside it have
     // followed, there is no workspace file and the server does not start. The next try brings them to the one they belong to.
     const before = existsSync(path) ? `workspace.${stamp}` : earlier('workspace')[0];
@@ -114,6 +117,7 @@ export function restore(config: Pick<Config, 'data' | 'key' | 'keyFile'>, file: 
     say([`Restored from ${from}.`, done.waiting ? `Mails that were waiting to go out: ${done.waiting}. They stay here until each person has said what is true about them.` : '', done.drafts ? `Drafts that now carry a warning: ${done.drafts}.` : '',
       missing.length ? `Files that are missing: ${missing.length} (${missing.join(', ')}). They should lie in ${filesFolder(dirname(from))}. The drafts they belong to say so.` : '',
       'Everybody signs in again. Start the server now.'].filter(Boolean).join(' '));
+    tell?.(missing.length);
   } finally {
     // Still there only when something went wrong.
     removeFile(join(config.data, 'workspace.restoring'));
