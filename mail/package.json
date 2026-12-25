@@ -11,6 +11,11 @@
     "build": "node scripts/build.ts",
     "start": "node dist/server/main.js",
     "restore": "node dist/server/store/restore.js",
+    "email": "node scripts/email.mjs",
+    "key": "node scripts/email.mjs key",
+    "update": "node scripts/email.mjs update",
+    "remove": "node scripts/email.mjs remove",
+    "remove:keep-data": "node scripts/email.mjs remove --keep-data",
     "dev": "node test/dev.ts",
     "e2e": "playwright test"
   },

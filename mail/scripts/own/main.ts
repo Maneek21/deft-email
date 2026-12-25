@@ -1,0 +1,47 @@
+/**
+ * What `Start Email` and the npm scripts call. Without a word Email starts. With one it does one thing:
+ *   key               where the key lies
+ *   update            get the new version, then go on
+ *   backup, restore, deft   the same as the letters b, r and d in the window
+ *   remove [--keep-data]    take Email away again
+ */
+import { spawn } from 'node:child_process';
+import { appendFileSync, existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { Email, keyWords } from './email.ts';
+import { homeFolder, placesIn, readSettings, Stop } from './places.ts';
+import { removeAll } from './remove.ts';
+import { isReady, versionOf } from './versions.ts';
+import { Window } from './window.ts';
+
+const FIRST = ['update', 'backup', 'restore', 'deft'];
+
+export async function run(args: string[]): Promise<number> {
+  const root = join(import.meta.dirname, '..', '..'), places = placesIn(homeFolder()), [word = ''] = args.filter((one) => !one.startsWith('--'));
+  // No folder of the program is held by the window, so it can be moved or removed.
+  process.chdir(homedir());
+  const settings = readSettings(places), now = settings.version && { stamp: settings.version, folder: join(places.versions, settings.version) };
+  // A newer version took the place of this one. It goes on from here, in the same window.
+  if (now && isReady(now) && settings.replaced.includes(versionOf(root, places).stamp)) return new Promise((done, fail) => {
+    const newer = spawn(process.execPath, [join(now.folder, 'scripts', 'email.mjs'), ...args], { stdio: 'inherit' });
+    // The one that goes on hears the same signals, and ends when it is done.
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => { if (signal === 'SIGTERM') newer.kill(signal); });
+    newer.once('error', fail).once('exit', (code) => done(code ?? 1));
+  });
+  const window = new Window();
+  try {
+    if (word === 'key') { window.say(keyWords(places)); return 0; }
+    if (word === 'remove') return await removeAll(places, root, window, args.includes('--keep-data'));
+    if (word && !FIRST.includes(word)) { window.say(`Email does not know the word ${word}. Start it without one, and it shows what it can do.`); return 1; }
+    return await new Email(root, places, window, { login: args.includes('--login'), ...(word ? { first: word } : {}) }).run();
+  } catch (error) {
+    if (error instanceof Stop) window.say(`\n${error.message}\n`);
+    else {
+      const text = String((error as Error).stack ?? error);
+      if (existsSync(places.home)) appendFileSync(places.log, `${new Date().toISOString()} ${text}\n`);
+      window.say(`\nEmail did not start, and this is not your fault: ${(error as Error).message}\nStart it once more. If that does not help, send the file ${places.log} to whoever gave you Email.\n`);
+    }
+    return 1;
+  } finally { window.close(); }
+}
