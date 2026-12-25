@@ -174,8 +174,8 @@ export class Cleaner {
     for (const one of words) { const note = elsewhere(one, href); if (note) return note; }
     // No window shows an address. A rule that is not read here can show what the sheet hides, so that counts then.
     if (this.sheet && !words.some((one) => addressesIn(one).length)) for (const page of this.lifted ??= this.withoutHiding(pages)) { const note = elsewhere(this.wordsIn(link, page), href); if (note) return note; }
-    const [page] = pages as [ShownPage];
-    return page.is.get(link)?.quiet && !pages.some((one) => this.wordsIn(link, one).trim()) ? elsewhere(this.wordsIn(link, page, true), href) : '';
+    if (!words.some((one) => one.trim())) for (const page of pages) { const note = page.is.get(link)?.quiet ? elsewhere(this.wordsIn(link, page, true), href) : ''; if (note) return note; }
+    return '';
   }
   private shownPage(sheet: string, window: Set<string>): ShownPage { return { is: seenHere(this.root, sheet, this.options.until ?? Infinity, { tag: tagHere, window }), seen: new Map(), all: new Map() }; }
   /** The same pages with all that only the sheet hides, and hides in each of them. What it takes out of the page stands in a line of its own. */

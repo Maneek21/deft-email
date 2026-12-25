@@ -207,9 +207,10 @@ const meantFor = (head: string): Meant[] => head.slice(6).split(',').flatMap((on
   }).replace(/\b(only|screen|all|and)\b|\s/gi, '');
   return /^print/i.test(rest) ? [] : [{ ...out, more: rest !== '' }];
 });
-/** The windows in which a sheet says different things: of each one the `@media …` that are meant for it. Two that are never true together are in no window together. More than these nobody has a use for. */
+/** The windows in which a sheet says different things about being seen: of each one the `@media …` that are meant for it. Two that are never true together are in no window together. More than these nobody has a use for. */
 export function windowsOf(css: string): Set<string>[] {
-  const heads = [...new Set([...rulesIn(css)].map(([head]) => head))].filter((head) => /^@media\b/i.test(head)).slice(0, 50).map((head) => ({ head, meant: meantFor(head) })), out = new Map<string, Set<string>>();
+  const says = [...rulesIn(css)].flatMap(([head, inside]) => /^@media\b/i.test(head) && [...rulesIn(inside)].some(([, looks]) => seeing(looks).length) ? [head] : []);
+  const heads = [...new Set(says)].map((head) => ({ head, meant: meantFor(head) })).filter(({ meant }) => meant.length).slice(0, 50), out = new Map<string, Set<string>>();
   // A phone, and a wide window on a wide screen. Then every width at which the sheet says something else, also that of a narrow window on a wide screen.
   const widths = (most: number, first: number[], which: 'window' | 'screen') => [...new Set([...first, ...heads.flatMap(({ meant }) => meant.flatMap(({ [which]: [min, max] }) => [...min > 0 ? [min, min - 1] : [], ...max < Infinity ? [max, max + 1] : []]))])].slice(0, most);
   const windows = widths(40, [390, 1200], 'window'), screens = widths(20, [2560, 390], 'screen');
