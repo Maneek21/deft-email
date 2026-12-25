@@ -3,7 +3,7 @@ import { IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Copy } from './copy.ts';
 import type { Mail } from './mail.ts';
-import { SESSION, type Session } from './session.ts';
+import { LOCKED, SESSION, type Session } from './session.ts';
 import { Browser, file, inside, settle, texts, until, write, type Tab } from './stand-in/browser.ts';
 
 const DAY = 86_400_000;
@@ -254,6 +254,14 @@ test('words that the store had not taken when the page was closed are there in t
   three.mail.leaveWords();
   await three.mail.signOut();
   expect(it.kept.has(WORDS)).toBe(false);
+});
+test('in the moment in which the session is gone another tab can see that this device is locked', async () => {
+  const one = await it.open(), gone = it.kept.delete.bind(it.kept);
+  let locked: boolean | null = null;
+  it.kept.delete = (key) => { if (key === SESSION) locked = it.kept.has(LOCKED); return gone(key); };
+  it.server.turn('signOutAll', 'ended');
+  await until(() => one.mail.phase === 'signed-out');
+  expect([locked, one.mail.out.why]).toEqual([true, 'ended']);
 });
 test('signing out with a second tab open leaves nothing on this device, whichever of the two hears of it first', async () => {
   const one = await it.open(), two = await it.open(), real = it.server.fetch, { who } = inside(one.mail).copy!;

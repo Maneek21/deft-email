@@ -408,8 +408,9 @@ export class Mail {
     this.clear();
     this.session = null;
     // A session that another tab has begun since is not this one's to end.
-    if (session ? !theirs : !this.kept()) this.keeper.forget();
+    // First that it is locked: another tab looks for that in the moment in which the session is gone.
     if (why === 'ended' && !theirs) this.keeper.lock(locked);
+    if (session ? !theirs : !this.kept()) this.keeper.forget();
     this.phase = 'signed-out';
     this.out = { why: why === 'new' && locked ? 'ended' : why, locked, problem };
     const { life } = this;
