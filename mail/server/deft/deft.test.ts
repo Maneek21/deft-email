@@ -588,7 +588,8 @@ describe('how things stand', () => {
     for (let i = 0; i < 45; i++) await it.task({ title: `No. ${i}` });
     one.clock.ahead += 60_000;
     const looks: number[] = [];
-    for (let i = 0; i < 5; i++) { await it.links(); await new Promise((done) => setTimeout(done, 150)); looks.push(reads()); }
+    // A busy machine takes longer than the moment in which a look too many would show.
+    for (const most of [10, 20, 30, 30, 30]) { await it.links(); await until(() => reads() >= most, 'it did not look'); await new Promise((done) => setTimeout(done, 150)); looks.push(reads()); }
     expect(looks).toEqual([10, 20, 30, 30, 30]);
     // While that is used up, nothing that somebody waits for has to wait.
     expect((await it.task({ title: 'Now' })).status).toBe(200);
