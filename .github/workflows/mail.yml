@@ -126,6 +126,8 @@ jobs:
         on: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.on }}
     timeout-minutes: 15
+    env:
+      FOLDER: é ू my program (1) & co, sorted by year, by month and by the person who sent it
     concurrency:
       group: mail-own-${{ matrix.on }}-${{ github.ref }}
       cancel-in-progress: true
@@ -138,9 +140,9 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Test the parts of the start
         run: npx vitest run --config scripts/vitest.config.ts
-      - name: A clean clone, in a folder with a space and other letters
+      - name: A clean clone, in a folder with a long name of spaces and other letters
         shell: bash
-        run: git clone -q .. "$RUNNER_TEMP/é ू my program"
+        run: git clone -q .. "$RUNNER_TEMP/$FOLDER"
       - name: Start it with the one command, read mail, stop, back up, move to a new computer, update, go back, remove
         shell: bash
-        run: node scripts/try-own.ts "$RUNNER_TEMP/é ू my program/mail"
+        run: node scripts/try-own.ts "$RUNNER_TEMP/$FOLDER/mail"
