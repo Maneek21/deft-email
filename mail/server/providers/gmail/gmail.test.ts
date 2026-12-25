@@ -474,6 +474,40 @@ describe('drafts', () => {
       expect(there()).toEqual([]);
     }
   });
+  it('is found among thousands, by the names it can have, and else in the newest of them, for a small price', async () => {
+    const raw = (id: string, of: string) => new TextEncoder().encode(`Message-ID: <${id}>\r\nSubject: ${of}\r\nX-Deft-Mail-Draft: ${of}\r\n\r\nHello`);
+    const place = one.box.newDraft(raw('d-7@second.example', 'd-7'), Date.now());
+    one.box.newDraft(raw('d-8@studio.example', 'd-8'), Date.now());
+    for (let i = 0; i < 1500; i++) one.box.newDraft(new TextEncoder().encode(`Message-ID: <own${i}@far.example>\r\nSubject: Mine\r\n\r\nx`), Date.now());
+    const late = one.box.newDraft(raw('new-name@far.example', 'd-9'), Date.now()), find = (draft: string, ids: string[] = []) => one.provider.findDraft(draft, never, ids);
+    expect(await spent(async () => { expect(await find('d-7', ['<d-7@studio.example>', '<d-7@second.example>'])).toContain(place); })).toBeLessThan(60);
+    // Another program has given it another name. It is one of the newest.
+    expect(await find('d-9', ['<d-9@studio.example>'])).toContain(late);
+    // What was read is not read again, also by a sign-in that is tried anew.
+    expect(await spent(async () => { expect(await one.more().findDraft('d-8', never, [])).toBeNull(); })).toBeLessThan(10);
+    expect(one.google.most.refused).toBe(0);
+  });
+  it('lies in the conversation it answers, also after a change, and all the same when that one is gone', async () => {
+    const asked = one.box.deliver({ messageId: 'question' }), at = () => one.box.find([...one.box.drafts.values()][0]!)!.threadId, save = (before: string | null, thread: string | null) => one.provider.saveDraft(before, write('one'), never, thread);
+    let ref = await save(null, decimal(asked));
+    expect(at()).toBe(asked);
+    ref = await save(ref, decimal(asked));
+    expect([at(), one.box.drafts.size]).toEqual([asked, 1]);
+    await save(ref, decimal('19b0000000fff000'));
+    await one.provider.dropDraft(`draft:${[...one.box.drafts.keys()][0]}:${[...one.box.drafts.values()][0]}`, never);
+    expect(one.box.drafts.size).toBe(0);
+    await save(null, decimal('19b0000000fff000'));
+    expect(one.box.drafts.size).toBe(1);
+  });
+  it('is taken away only when it is still the one we wrote or read last', async () => {
+    const ref = await one.provider.saveDraft(null, write('mine'), never), [draft] = [...one.box.drafts.keys()];
+    one.box.editDraft(draft!, (text) => text.replace('mine', 'theirs'));
+    expect(await one.provider.dropDraft(ref, never)).toBe('changed');
+    expect(there()).toEqual(['theirs']);
+    await one.provider.raw(ref, never);
+    expect(await one.provider.dropDraft(ref, never)).toBe('dropped');
+    expect(await one.provider.dropDraft(ref, never)).toBe('gone');
+  });
   it('the newest of two is found', async () => {
     one.box.newDraft(write('new'), Date.now()); one.box.newDraft(write('old'), Date.now() - DAY);
     expect(subject(await one.provider.raw((await one.provider.findDraft('d-1', never))!, never))).toBe('new');

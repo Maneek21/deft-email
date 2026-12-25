@@ -144,8 +144,8 @@ export async function startFakeGoogle(options: { now?: () => number; back?: stri
     turnsTokens: false,
     /** No refresh token comes with the sign-in. */
     noRefresh: false,
-    /** How long a renewal takes. */
-    slowRenewMs: 0,
+    /** How long a renewal takes, and giving a permission back. */
+    slowRenewMs: 0, slowRevokeMs: 0,
     /** The mail goes out, the answer never comes. */
     loseSendAnswer: false,
     /** The mail goes out, and what comes back is a yes without an id, an answer that never ends, or a 408. */
@@ -350,7 +350,7 @@ export async function startFakeGoogle(options: { now?: () => number; back?: stri
     if (path === '/token' || path === '/revoke') {
       const form = new URLSearchParams(body.toString());
       heard.push({ method, path, form });
-      if (path === '/revoke') { const grant = grants.find((one) => one.refresh === form.get('token') || one === access.get(form.get('token') ?? '')?.grant); if (!grant || grant.over) return json(400, { error: 'invalid_token' }); end(grant.box); return json(200, {}); }
+      if (path === '/revoke') { if (behaviour.slowRevokeMs) await new Promise((done) => setTimeout(done, behaviour.slowRevokeMs)); const grant = grants.find((one) => one.refresh === form.get('token') || one === access.get(form.get('token') ?? '')?.grant); if (!grant || grant.over) return json(400, { error: 'invalid_token' }); end(grant.box); return json(200, {}); }
       if (behaviour.slowRenewMs && path === '/token' && form.get('grant_type') === 'refresh_token') await new Promise((done) => setTimeout(done, behaviour.slowRenewMs));
       try { return json(200, token(form)); }
       catch (error) { if (error === 'cut') { request.socket.destroy(); return; } if (!(error instanceof No)) throw error; return json(error.status, { error: error.reason, error_description: 'Bad Request', ...(error as { more?: object }).more }); }

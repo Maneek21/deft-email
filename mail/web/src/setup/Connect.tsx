@@ -8,7 +8,7 @@ import { goTo } from '../lib/actions.ts';
 import { framed, mail, set, toast, useMail } from '../lib/store.ts';
 import { usePhone } from '../ui/bits.tsx';
 import { isAddress } from '../write/address.ts';
-import { arriving, goThere, handIn } from './arrive.ts';
+import { arriving, goThere, handIn, notTheOneTyped } from './arrive.ts';
 import './setup.css';
 
 type Guess = Out<'guess'>;
@@ -20,7 +20,7 @@ const said = (error: unknown): Said => { if (!(error instanceof Trouble)) throw 
 /** `again`: a mailbox that was signed out. Its address is known. */
 export function Connect({ again }: { again?: Mailbox }) {
   const [email, setEmail] = useState(again?.email ?? ''), [known, setKnown] = useState<Guess | null>(null), [busy, setBusy] = useState<'asking' | 'signing' | 'arriving' | null>(() => (arriving() ? 'arriving' : again ? 'asking' : null)), [wrong, setWrong] = useState<Said | null>(null);
-  const phone = usePhone(), person = useMail((m) => m.me?.person.name ?? ''), others = useMail((m) => (m.me?.mailboxes.length ?? 0) > 0), stop = useRef<AbortController | null>(null), top = useRef<HTMLHeadingElement>(null), provider = useRef(arriving()?.provider ?? '');
+  const phone = usePhone(), person = useMail((m) => m.me?.person.name ?? ''), others = useMail((m) => (m.me?.mailboxes.length ?? 0) > 0), stop = useRef<AbortController | null>(null), top = useRef<HTMLHeadingElement>(null), provider = useRef(arriving()?.provider ?? ''), typed = useRef(arriving()?.typed);
   const leave = () => { stop.current?.abort(); set({ setup: again || !others ? null : 'settings', ...(again ? { opened: false } : {}) }); };
   const cancel = () => { stop.current?.abort(); setBusy(null); };
   /** The mailbox is there, and its mail comes in while one looks. */
@@ -28,7 +28,9 @@ export function Connect({ again }: { again?: Mailbox }) {
     const first = !others && !again;
     mail.connected(box);
     goTo('inbox', { box: first ? null : box.id });
-    toast(again ? `${box.name} is connected again. Nothing was lost.` : `${box.email} is connected.`, { ms: 5000 });
+    const other = again ? null : notTheOneTyped(typed.current, box.email);
+    if (other) toast(`${box.email} is connected, not ${other}.`, { fix: `You chose that account at ${provider.current}. The other one can be connected in Settings.`, ms: 15_000 });
+    else toast(again ? `${box.name} is connected again. Nothing was lost.` : `${box.email} is connected.`, { ms: 5000 });
   };
   const run = async (what: 'asking' | 'signing' | 'arriving', work: (signal: AbortSignal) => Promise<void>) => {
     const mine = stop.current = new AbortController();
@@ -53,7 +55,7 @@ export function Connect({ again }: { again?: Mailbox }) {
     if ('mailbox' in answer) done(answer.mailbox);
   });
   const away = (kind: 'google' | 'microsoft') => run('signing', async (signal) => {
-    const url = await goThere(kind, known!.provider, again?.id ?? null, signal);
+    const url = await goThere(kind, known!.provider, again?.id ?? null, email.trim(), signal);
     // Their page does not open inside of Deft's.
     if (framed) { window.open(url, '_blank', 'noopener'); setWrong({ text: 'Go on in the new tab.', fix: 'Your mail shows up here when you are done there.' }); } else location.assign(url);
     await new Promise((go) => setTimeout(go, 1500));

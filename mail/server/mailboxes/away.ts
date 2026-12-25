@@ -100,7 +100,7 @@ export async function look(provider: MailProvider, labels: Known[], names: (sign
 
 /**
  * Everything that is here stays the same mail under its new ref, and so everything that hangs on it stays too. Labels are found by their names, and the mails and the lists get their new ids in the same step.
- * Then the sync compares all of it once, in small pieces, and brings what is missing. Call it in the step that writes the new sign-in down. Nobody else is served meanwhile; for twenty thousand mails that is half a second.
+ * Then the sync compares all of it once, in small pieces, and brings what is missing. Call it in the step that writes the new sign-in down. Nobody else is served meanwhile; for twenty thousand mails that is a second, and some more when most of them carry labels.
  * The threads it gives back have rows that no page has seen yet.
  */
 export function moveOver(deps: Pick<Deps, 'store'>, mailbox: string, { kind, point, refs, labels }: Way): string[] {
@@ -133,9 +133,11 @@ export function moveOver(deps: Pick<Deps, 'store'>, mailbox: string, { kind, poi
 }
 /** Gives labels their new ids on all mails, rows and lists at once. The numbers of the lists stay as they are. Gives back the threads that carry one of them. */
 function relabel(db: MailFile['db'], ids: Map<string, string>): string[] {
-  const map = JSON.stringify(Object.fromEntries(ids)), swap = (labels: string) => `(SELECT json_group_array(coalesce(n.value, l.value)) FROM json_each(${labels}) l LEFT JOIN json_each(@map) n ON n.key = l.value)`;
-  db.prepare(`UPDATE messages SET labels = ${swap('messages.labels')} WHERE labels <> '[]'`).run({ map });
-  const move = (table: 'lists' | 'counts') => db.prepare(`UPDATE ${table} SET list = 'label:' || (SELECT value FROM json_each(@map) WHERE 'label:' || key = ${table}.list) WHERE list IN (SELECT 'label:' || key FROM json_each(@map))`).run({ map });
-  move('lists'); move('counts');
-  return db.prepare(`UPDATE threads SET row = json_set(row, '$.labels', json(${swap("threads.row, '$.labels'")})) WHERE row <> '' AND json_array_length(row, '$.labels') > 0 RETURNING id`).pluck().all({ map }) as string[];
+  db.exec('CREATE TEMP TABLE IF NOT EXISTS renames (was TEXT PRIMARY KEY, now TEXT NOT NULL) WITHOUT ROWID; DELETE FROM renames');
+  const put = db.prepare('INSERT INTO renames VALUES (?, ?)');
+  for (const one of ids) put.run(...one);
+  const swap = (labels: string) => `(SELECT json_group_array(coalesce((SELECT now FROM renames WHERE was = l.value), l.value)) FROM json_each(${labels}) l)`;
+  db.prepare(`UPDATE messages SET labels = ${swap('messages.labels')} WHERE labels <> '[]'`).run();
+  for (const table of ['lists', 'counts']) db.prepare(`UPDATE ${table} SET list = 'label:' || (SELECT now FROM renames WHERE was = substr(${table}.list, 7)) WHERE list LIKE 'label:%' AND substr(list, 7) IN (SELECT was FROM renames)`).run();
+  return db.prepare(`UPDATE threads SET row = json_set(row, '$.labels', json(${swap("threads.row, '$.labels'")})) WHERE row <> '' AND json_array_length(row, '$.labels') > 0 RETURNING id`).pluck().all() as string[];
 }
