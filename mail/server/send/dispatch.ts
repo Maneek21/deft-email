@@ -170,7 +170,7 @@ async function dispatch(deps: Deps, row: OutgoingRow, signal: AbortSignal, pause
  */
 async function cleared(deps: Deps, row: OutgoingRow, signal: AbortSignal, wait: (ms: number, text: string, fix: string) => void): Promise<boolean> {
   const late = deps.store.now() - row.goes_at;
-  if (late > PATIENCE || !deps.store.db.prepare('SELECT 1 FROM draft_copies WHERE draft = ?').get(row.draft)) return true;
+  if (late > PATIENCE || !deps.store.db.prepare('SELECT 1 FROM draft_copies WHERE ? IN (draft, name, theirs)').get(row.draft)) return true;
   const just = row.state === 'held' && late < JUST, stop = AbortSignal.any([signal, ...(just ? [AbortSignal.timeout(QUICK)] : [])]);
   try {
     return await Promise.race([clearToSend(deps, row.draft, stop), new Promise<never>((_, fail) => { stop.addEventListener('abort', () => fail(stop.reason as Error), { once: true }); })]);

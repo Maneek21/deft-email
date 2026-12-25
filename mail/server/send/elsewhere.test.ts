@@ -87,9 +87,28 @@ describe.each(['folders', 'labels'] as const)('in a mailbox with %s', (style) =>
     sendThere();
     check();
     await until(async () => (await alone()).mayHaveGone === SENT_ELSEWHERE, 'it does not say that it was sent');
-    // The mail of the first draft is another one, and goes in its hour.
+    // It was the copy of the first draft too, whose mail still waits. The person says whether that one goes as well.
+    expect(await it.state(out.id, 'on-hold')).toMatchObject({ hold: 'restored', text: 'The copy of this in your Drafts was sent from another mail program.' });
     it.go(3 * HOUR);
-    await it.state(out.id, 'accepted');
+    await quiet();
+    expect(it.box.went).toEqual([]);
+  });
+
+  test('what somebody made of the copy after the press is looked at once more before the mail goes, and a mail goes in its hour while that one still lies there', async () => {
+    it = await start(style);
+    const mails: { id: string }[] = [];
+    for (const subject of ['Samples', 'More samples']) {
+      const draft = await copied({ subject });
+      goesOn('Changed there.');
+      mails.push((await it.send(draft, later())).body);
+      await until(async () => (await it.drafts()).length === mails.length, 'theirs did not come in');
+      if (mails.length === 1) { it.go(3 * HOUR); await it.state(mails[0]!.id, 'accepted'); it.box.drafts.clear(); }
+    }
+    sendThere();
+    // Nobody looks at the copies before the hour of the mail.
+    it.one.clock.ahead += 3 * HOUR;
+    it.one.deps.inside.emit('outgoing', it.mailbox);
+    await it.state(mails[1]!.id, 'on-hold');
     expect(it.box.went).toHaveLength(1);
   });
 
@@ -143,6 +162,22 @@ describe.each(['folders', 'labels'] as const)('in a mailbox with %s', (style) =>
     await until(() => text().join() === 'Changed here.,Changed there.', 'they do not both have a copy');
   });
 
+  test('what somebody changed at the same time as we did stands beside ours. When they send it before ours is written over it, both say so', async () => {
+    it = await start(style);
+    const draft = await copied();
+    QUIET.ms = 24 * HOUR;
+    await it.save(draft, { html: '<p>Changed here.</p>' });
+    goesOn('Changed there.');
+    check();
+    const own: Draft = await until(async () => (await it.drafts()).find((one: Draft) => one.id !== draft.id), 'theirs did not come in'), out = (await it.send(own, later())).body;
+    sendThere();
+    // Nobody looks at the copies before the hour of the mail.
+    it.one.clock.ahead += 3 * HOUR;
+    it.one.deps.inside.emit('outgoing', it.mailbox);
+    await it.state(out.id, 'on-hold');
+    expect([(await it.drafts()).map((one: Draft) => [one.id === draft.id, one.mayHaveGone]), it.box.went]).toEqual([[[true, SENT_ELSEWHERE]], []]);
+  });
+
   test('somebody sends it right before ours is written over it: no new copy is made, and the draft warns', async () => {
     it = await start(style);
     const draft = await copied();
@@ -173,7 +208,7 @@ describe.each(['folders', 'labels'] as const)('in a mailbox with %s', (style) =>
     goesOn('Changed there.');
     const { ref } = (await provider().readDraft!(copy(draft.id)!.ref!, new AbortController().signal))!, dispatched = (await it.send(draft)).body;
     // As it stood there before: the place of the last look, and no name.
-    await it.one.restart(() => { const db = openWorkspace(workspacePath(it.one.config.data), vault(masterKey(it.one.config, () => {}))); try { db.prepare('UPDATE draft_copies SET ref = ?').run(ref); db.exec('ALTER TABLE draft_copies DROP COLUMN name'); db.prepare("UPDATE meta SET value = value - 1 WHERE key = 'form of send'").run(); } finally { db.close(); } });
+    await it.one.restart(() => { const db = openWorkspace(workspacePath(it.one.config.data), vault(masterKey(it.one.config, () => {}))); try { db.prepare('UPDATE draft_copies SET ref = ?').run(ref); db.exec('ALTER TABLE draft_copies DROP COLUMN name; ALTER TABLE draft_copies DROP COLUMN theirs'); db.prepare("UPDATE meta SET value = value - 1 WHERE key = 'form of send'").run(); } finally { db.close(); } });
     const maya = await it.one.signIn('u_maya');
     it.go();
     const own: Draft = await until(async () => { const [one] = (await maya.ask('drafts')).body.drafts; return one; }, 'what they wrote was deleted');

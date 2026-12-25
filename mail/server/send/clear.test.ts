@@ -109,7 +109,7 @@ describe('a mail on its way', () => {
     const { id } = (await it.send(draft)).body, last = async () => (await it.show()).messages.find((one: { mine: boolean }) => one.mine), sent = () => it.box.mails().find((mail) => Buffer.from(mail.raw).includes(id))!;
     it.go();
     await it.state(id, 'partly');
-    await until(async () => (await last()).outgoing?.copy === 'filed' && it.one.store.mail(it.mailbox).byRef(sent().ref), 'the copy did not come');
+    await until(async () => (await last())?.outgoing?.copy === 'filed' && it.one.store.mail(it.mailbox).byRef(sent().ref), 'the copy did not come');
     it.box.elsewhere(sent().ref, { place: 'archive' });
     it.go(0);
     await until(async () => (await last()).place === 'archive', 'nobody noticed');
