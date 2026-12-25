@@ -9,8 +9,9 @@ import { fakeImap } from '../../server/providers/imap/test/fake-imap.ts';
 import { fakeSmtp } from '../../server/providers/imap/test/fake-smtp.ts';
 import { agree, startFakeDeft } from '../../test/fake-deft/index.ts';
 import { Page, until } from '../../test/help/server.ts';
-import { homeFolder, placesIn, readSettings, saveSettings, type Places } from '../own/places.ts';
-import { filesOf, versionOf } from '../own/versions.ts';
+import { homeFolder, placesIn, type Places } from '../own/places.ts';
+import { readSettings, saveSettings } from '../own/settings.ts';
+import { filesOf, setReady, versionOf } from '../own/versions.ts';
 
 export const windows = process.platform === 'win32';
 /** What the made-up mail server can do: no labels, folders only. */
@@ -72,13 +73,13 @@ export const root = join(import.meta.dirname, '..', '..');
  * A version of this code as `prepare` makes it, with the packages that lie here already. So a test needs neither the internet nor a minute.
  * `change` makes another version of it. Its folder can be started too. `built`: what `npm run build` made here is taken as it is.
  */
-export function putTogether(world: Pick<World, 'path'>, { name = 'made', change = () => {}, built = false }: { name?: string; change?: (put: (file: string, from: string | RegExp, to: string) => void) => void; built?: boolean } = {}): string {
+export async function putTogether(world: Pick<World, 'path'>, { name = 'made', change = () => {}, built = false }: { name?: string; change?: (put: (file: string, from: string | RegExp, to: string) => void) => void; built?: boolean } = {}): Promise<string> {
   const made = join(world.path, name);
   for (const file of [...filesOf(root), 'start.sh', 'Start Email.cmd']) { mkdirSync(dirname(join(made, file)), { recursive: true }); copyFileSync(join(root, file), join(made, file)); }
   change((file, from, to) => { const path = join(made, file), before = readFileSync(path, 'utf8'), after = before.replace(from, to); if (after === before) throw new Error(`nothing to change in ${file}`); writeFileSync(path, after); });
   symlinkSync(join(root, 'node_modules'), join(made, 'node_modules'), 'junction');
   if (built) symlinkSync(join(root, 'dist'), join(made, 'dist'), 'junction'); else execFileSync(process.execPath, [join(made, 'scripts', 'build.ts')], { stdio: 'pipe' });
-  writeFileSync(join(made, 'ready'), '');
+  await setReady({ stamp: '', folder: made });
   return made;
 }
 /** Puts such a version in its place on a computer, under its own name or another one. */

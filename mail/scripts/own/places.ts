@@ -1,11 +1,14 @@
-/** Where everything of Email lies on this computer, the few things it remembers, and how it is written without losing anything. */
-import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs';
+/** Where everything of Email lies on this computer, and how it is written, moved and removed without losing anything. */
+import { createHash } from 'node:crypto';
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-/** The start ends with these words. They are for the person at the window. */
+/** What was asked for did not work. The words are for the person at the window. */
 export class Stop extends Error {}
+/** Email ends, so what was under way is left where it is. */
+export class Ending extends Error {}
 
 /** The folder the system has for what a program keeps for one person. */
 export function homeFolder(env: Record<string, string | undefined> = process.env, platform: string = process.platform, user = homedir()): string {
@@ -19,71 +22,101 @@ export const placesIn = (home: string) => ({
   /** One folder in it for each Deft, so that another Deft never meets the data of the first. */
   data: join(home, 'data'), backups: join(home, 'backups'), key: join(home, 'master.key'),
   settings: join(home, 'settings.json'), versions: join(home, 'versions'), cache: join(home, 'cache'),
-  /** Copies of the data from before a new version, and what a restore has put aside. */
+  /** Copies of the data from before a new version, and what was put aside. */
   before: join(home, 'before'),
-  log: join(home, 'log.txt'), running: join(home, 'running.json'), lock: join(home, '.lock'), starter: join(home, 'start.mjs'),
+  /** The change that is under way (change.ts), and what comes in with it, until it takes its place. */
+  change: join(home, 'change.json'), next: join(home, 'next'),
+  /** `lock` is held by the window, `busy` by the one process of ours that works with the data: a server, or a short piece of work. */
+  log: join(home, 'log.txt'), running: join(home, 'running.json'), lock: join(home, '.lock'), busy: join(home, '.busy'), starter: join(home, 'start.mjs'),
   /** A new version while it is unpacked. */
   fresh: join(home, 'new'),
 });
-/** The name of a folder for one Deft. No system allows a colon in it. */
-export const nameOf = (deft: string) => new URL(deft).host.replace(/[^a-z0-9.-]/g, '_');
+
+/** Names that Windows keeps for itself, also with an ending. */
+const DEVICE = /^(con|prn|aux|nul|com\d|lpt\d)\./;
+/**
+ * The name of a folder for one Deft. An ordinary address is its own name. Any other one gets a mark made of the whole address after a line `_`,
+ * which no ordinary name has: so two addresses never share a folder, and none leads anywhere else.
+ */
+export function nameOf(deft: string): string {
+  const { origin, host, protocol } = new URL(deft);
+  if (protocol === 'https:' && host.length <= 100 && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) && !DEVICE.test(host)) return host;
+  return `${host.replace(/[^a-z0-9-]/g, '_').slice(0, 60)}_${createHash('sha256').update(origin).digest('hex').slice(0, 12)}`;
+}
 export const isInside = (folder: string, path: string) => { const way = relative(folder, path); return way !== '..' && !way.startsWith(`..${sep}`) && !isAbsolute(way); };
-
-export type Settings = {
-  /** The address of the Deft, and of its API when that is another one. */
-  deft: string | null; api: string | null; port: number | null;
-  /** The folder the person chose for backups. Null: ours, beside the data. */
-  backups: string | null;
-  /** The version that is in use, and those it took the place of. */
-  version: string | null; replaced: string[];
-  /** The page about the key was shown. */
-  keyShown: boolean;
-};
-const NOTHING: Settings = { deft: null, api: null, port: null, backups: null, version: null, replaced: [], keyShown: false };
-export function readSettings(places: Pick<Places, 'settings'>): Settings {
-  // A file that cannot be read costs one question more. The data is found by the name of the Deft.
-  try { return { ...NOTHING, ...JSON.parse(readFileSync(places.settings, 'utf8')) as Partial<Settings> }; } catch { return { ...NOTHING }; }
+/** Whatever is moved or removed as a whole lies in our own folder, and is not that folder itself. */
+function mustBeOurs({ home }: Pick<Places, 'home'>, path: string): void {
+  if (!isInside(home, path) || relative(home, path) === '') throw new Error(`${path} does not lie in ${home}`);
 }
-export const saveSettings = (places: Pick<Places, 'settings'>, settings: Settings) => write(places.settings, `${JSON.stringify(settings, null, 2)}\n`);
+export const stampOf = (at: number) => new Date(at).toISOString().replace(/[:.]/g, '-');
 
-/** Whole or not at all, and readable only by this person. */
-export async function write(path: string, text: string | Uint8Array): Promise<void> {
-  const part = `${path}.part`;
-  await patiently(() => { const file = openSync(part, 'w', 0o600); try { writeSync(file, text as string); fsyncSync(file); } finally { closeSync(file); } });
-  await patiently(() => renameSync(part, path));
-}
 const HELD = new Set(['EPERM', 'EBUSY', 'EACCES', 'ENOTEMPTY', 'EMFILE', 'ENFILE']);
-export const isHeld = (error: unknown) => HELD.has((error as { code?: string }).code ?? '');
+const codeOf = (error: unknown) => (error as { code?: string } | null)?.code ?? '';
+export const isHeld = (error: unknown) => HELD.has(codeOf(error)) || /^SQLITE_(BUSY|CANTOPEN)/.test(codeOf(error));
+/** What the system says about a disk or a file, in words. Null: it is something else. */
+export function inWords(error: unknown): string | null {
+  if (/^(ENOSPC|EDQUOT|SQLITE_FULL)$/.test(codeOf(error))) return 'The disk is full. Make room on it, then try again.';
+  if (isHeld(error)) return 'Another program holds a file that Email needs, most often a virus scanner or a backup program. Wait a minute, then try again.';
+  return null;
+}
+/** How long a file that something holds is tried again. */
+export const PATIENCE = { ms: 15_000 };
 /** A virus scanner or a backup program may hold a file for a moment. */
-export async function patiently<T>(work: () => T | Promise<T>, ms = 15_000): Promise<T> {
+export async function patiently<T>(work: () => T | Promise<T>, ms = PATIENCE.ms): Promise<T> {
   for (const end = Date.now() + ms; ;) {
     try { return await work(); }
     catch (error) { if (!isHeld(error) || Date.now() > end) throw error; await new Promise((done) => setTimeout(done, 200)); }
   }
 }
-export const remove = (path: string) => patiently(() => rmSync(path, { recursive: true, force: true }));
+/** A new name in a folder is safe only when the folder itself was written. Windows does that by itself. */
+export function onDisk(folder: string): void {
+  if (process.platform === 'win32') return;
+  const one = openSync(folder, 'r');
+  try { fsyncSync(one); } finally { closeSync(one); }
+}
+/** Whole or not at all, and readable only by this person. When it comes back, it is on the disk. */
+export async function write(path: string, text: string | Uint8Array): Promise<void> {
+  const part = `${path}.part`;
+  await patiently(() => { const file = openSync(part, 'w', 0o600); try { writeFileSync(file, text); fsyncSync(file); } finally { closeSync(file); } });
+  await patiently(() => renameSync(part, path));
+  onDisk(dirname(path));
+}
+/** Gives a folder or a file of ours another place in our folder. Nothing may lie there. */
+export async function move(places: Pick<Places, 'home'>, from: string, to: string): Promise<void> {
+  mustBeOurs(places, from); mustBeOurs(places, to);
+  if (existsSync(to)) throw new Error(`${to} is there already`);
+  mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
+  await patiently(() => renameSync(from, to));
+  for (const folder of new Set([dirname(to), dirname(from)])) onDisk(folder);
+}
+export async function remove(places: Pick<Places, 'home'>, path: string): Promise<void> {
+  mustBeOurs(places, path);
+  await patiently(() => rmSync(path, { recursive: true, force: true }));
+}
 export function makeHome(places: Places, code: string): void {
   if (isInside(code, places.home)) throw new Stop(`Your mail would lie in the folder of the program:\n  ${places.home}\nMove the program to another folder, then start again.`);
   mkdirSync(places.home, { recursive: true, mode: 0o700 });
 }
 
-const held = new Set<DatabaseSync>();
+const locks = new Set<DatabaseSync>();
 /**
- * One Email for one person at a time. The system lets go of this lock by itself when the process ends, however it ends.
+ * One at a time. The system lets go of a lock by itself when the process ends, however it ends.
  * Null: somebody else has it. (The same way as server/store/lock.ts, with what is in Node.)
  */
-export function takeLock(places: Pick<Places, 'lock'>): (() => void) | null {
-  const file = new DatabaseSync(places.lock);
+export function takeLock(path: string): (() => void) | null {
+  const file = new DatabaseSync(path);
   try { file.exec('PRAGMA busy_timeout = 0; PRAGMA journal_mode = DELETE; BEGIN EXCLUSIVE'); }
   catch (error) { file.close(); if ([5, 6].includes((error as { errcode?: number }).errcode ?? 0)) return null; throw error; }
-  held.add(file);
-  return () => { if (held.delete(file)) file.close(); };
+  locks.add(file);
+  return () => { if (locks.delete(file)) file.close(); };
 }
-export async function waitForLock(places: Pick<Places, 'lock'>, ms = 30_000): Promise<() => void> {
-  for (const end = Date.now() + ms; ;) {
-    const free = takeLock(places);
+/** Waits as long as it takes, or until `signal`. `late` hears of it when it is not at once. */
+export async function waitForLock(path: string, { signal, late }: { signal?: AbortSignal; late?: () => void } = {}): Promise<() => void> {
+  for (let round = 0; ; round++) {
+    if (signal?.aborted) throw new Ending();
+    const free = takeLock(path);
     if (free) return free;
-    if (Date.now() > end) throw new Stop('Email is still running in another window. Close that window, then try again.');
+    if (round === 5) late?.();
     await new Promise((done) => setTimeout(done, 200));
   }
 }

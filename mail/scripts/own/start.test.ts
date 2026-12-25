@@ -7,7 +7,7 @@ import { describe, expect, test } from 'vitest';
 import { startFakeDeft } from '../../test/fake-deft/index.ts';
 import { Computer, letter, root, signIn, threads, until, windows } from '../test/computer.ts';
 import { desk, OPEN } from '../test/desk.ts';
-import { readSettings } from './places.ts';
+import { readSettings } from './settings.ts';
 
 let count = 0;
 const at = desk();

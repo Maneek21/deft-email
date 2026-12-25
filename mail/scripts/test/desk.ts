@@ -2,7 +2,7 @@
 import { afterAll, afterEach, beforeAll, expect } from 'vitest';
 import { computerWith, putTogether, root, signIn, world, type Computer, type Started, type World } from './computer.ts';
 
-export const OPEN = /Open Email here: (http:\/\/localhost:\d+)/;
+export const OPEN = /Open Email here: (http:\/\/127\.0\.0\.1:\d+)/;
 export function desk() {
   let count = 0;
   const open: Started[] = [], it = {
@@ -17,7 +17,7 @@ export function desk() {
       return { page, mailbox: answer.body.mailbox.id as string };
     },
   };
-  beforeAll(async () => { it.outside = await world(); it.made = putTogether(it.outside); }, 60_000);
+  beforeAll(async () => { it.outside = await world(); it.made = await putTogether(it.outside); }, 60_000);
   afterAll(() => it.outside.stop());
   afterEach(async () => {
     await Promise.all(open.splice(0).map((one) => { one.type('q'); one.process.stdin!.end(); return one.ended; }));

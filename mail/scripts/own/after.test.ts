@@ -7,7 +7,7 @@ import { Page } from '../../test/help/server.ts';
 import { Computer, install, putTogether, root, signIn, until, windows } from '../test/computer.ts';
 import { desk, OPEN } from '../test/desk.ts';
 import { entryOf } from './login.ts';
-import { readSettings, saveSettings } from './places.ts';
+import { readSettings, saveSettings } from './settings.ts';
 
 const at = desk();
 
@@ -139,7 +139,7 @@ describe('another version', () => {
   };
   const goesBack = async (it: Computer, folder: string) => { install(it, folder); const one = it.start(folder); at.open.push(one); await one.shows('The new version did not start, so Email went back to the one before.', 40_000); await one.shows(OPEN); return one; };
   test('one that changes the form of the data and does not start: the copy comes back, and what waited still waits', async () => {
-    const { it, waits } = await inUse(), one = await goesBack(it, broken('broken', ''));
+    const { it, waits } = await inUse(), one = await goesBack(it, await broken('broken', ''));
     expect(await waits()).toEqual([['scheduled', null]]);
     expect(one.said()).not.toContain('on hold');
     await at.quit(one);
@@ -150,7 +150,7 @@ describe('another version', () => {
     expect(again.said()).not.toContain('did not start');
   }, 90_000);
   test('one that has sent something before it ended: nobody knows what went, so nothing that waited goes by itself', async () => {
-    const { it, waits } = await inUse(), one = await goesBack(it, broken('sends', "store.db.prepare(\"UPDATE outgoing SET state = 'accepted'\").run();"));
+    const { it, waits } = await inUse(), one = await goesBack(it, await broken('sends', "store.db.prepare(\"UPDATE outgoing SET state = 'accepted'\").run();"));
     await one.shows('Mail that waited to go out is on hold now.');
     expect(await waits()).toEqual([['on-hold', 'restored']]);
   }, 90_000);
