@@ -178,10 +178,12 @@ export class RealSite {
       case 'cannotSend': box(args[0]).box.behaviour.sendingOut = true; await this.look(box(args[0]).id); await until(() => one.store.mailbox(box(args[0]).id)!.cannotSend, 'the mailbox was not asked'); return true;
       case 'largest': for (const { id, box: world } of this.boxes.values()) { world.behaviour.largest = args[0] as number; await this.look(id); await until(() => one.store.mailbox(id)!.largest === args[0], 'the mailbox was not asked'); } return true;
       case 'join': {
-        // Somebody answers both at once.
-        const [stays, goes] = args as [string, string], all = seeds(this.at), of = (id: string) => { const seed = all.find((x) => x.id === id)!; return `${id}-${seed.m.length}@made-up.example`; }, { id, box: world } = box('accounts');
-        world.deliver({ from: { name: person('gita').name, email: person('gita').email }, subject: 'Both of them', text: 'These two belong together.', answers: [of(stays), of(goes)], at: this.at(0, '10:24') });
-        await until(() => sql(one.store.mail(id), 'SELECT count(DISTINCT thread) AS n FROM messages WHERE message_id IN (?, ?)').get(of(stays), of(goes))!['n' as never] === 1, 'they did not become one');
+        // The first mail of one answers a mail that was missing until now, and that one answers the other thread.
+        const [stays, goes] = args as [string, string], last = seeds(this.at).find((x) => x.id === stays)!.m.length, of = (seed: string, n: number) => `${seed}-${n}@made-up.example`, { id, box: world } = box('accounts'), file = one.store.mail(id);
+        const [first] = file.byMessageId(of(goes, 1)), [before] = file.byMessageId(of(stays, last)), messageId = 'between@made-up.example';
+        sql(file, 'INSERT INTO names SELECT id, 0, ? FROM messages WHERE name = ?').run(messageId, first!.id);
+        world.deliver({ from: { name: person('gita').name, email: person('gita').email }, to: [first!.from], subject: `Re: ${before!.subject}`, text: 'These two belong together.', messageId, answers: [of(stays, last)], at: this.at(0, '10:24') });
+        await until(() => sql(one.store.mail(id), 'SELECT count(DISTINCT thread) AS n FROM messages WHERE message_id IN (?, ?)').get(of(stays, last), of(goes, 1))!['n' as never] === 1, 'they did not become one');
         return true;
       }
       case 'plant': {
