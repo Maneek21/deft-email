@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSyn
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { certificates } from '../../server/providers/imap/test/rig.ts';
+import { certificates, freePort } from '../../server/providers/imap/test/rig.ts';
 import { fakeImap } from '../../server/providers/imap/test/fake-imap.ts';
 import { fakeSmtp } from '../../server/providers/imap/test/fake-smtp.ts';
 import { agree, startFakeDeft } from '../../test/fake-deft/index.ts';
@@ -87,10 +87,10 @@ export function install(it: Computer, made: string, stamp = versionOf(made, it.p
   symlinkSync(made, join(it.places.versions, stamp), 'junction');
   return stamp;
 }
-/** A computer where that version is in use. */
-export async function computerWith(world: World, made: string, name: string, deft: string | null = world.deft.url): Promise<Computer> {
+/** A computer where that version is in use, with a door that no other test takes meanwhile. `new`: it was never started, and knows neither its Deft nor its door. */
+export async function computerWith(world: World, made: string, name: string, is: 'used' | 'new' = 'used'): Promise<Computer> {
   const it = new Computer(world, name), version = install(it, made);
-  await saveSettings(it.places, { ...readSettings(it.places), deft, version });
+  await saveSettings(it.places, { ...readSettings(it.places), version, ...(is === 'used' ? { deft: world.deft.url, port: await freePort() } : {}) });
   return it;
 }
 

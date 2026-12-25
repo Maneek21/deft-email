@@ -115,7 +115,9 @@ test('it starts with the computer when it is asked to, without opening a page, a
 }, 90_000);
 
 test('several people on one computer start it at the same moment, and each gets an address of their own', async () => {
-  const all = (await Promise.all(['ana', 'bo', 'cy'].map((name) => at.computer(name)))).map((it) => at.start(it));
+  const people = await Promise.all(['ana', 'bo', 'cy'].map((name) => at.computer(name)));
+  for (const { places } of people) await saveSettings(places, { ...readSettings(places), port: null });
+  const all = people.map((it) => at.start(it));
   const addresses = await Promise.all(all.map(async (one) => (await one.shows(OPEN, 40_000))[1]!));
   expect(new Set(addresses).size).toBe(3);
 }, 60_000);
