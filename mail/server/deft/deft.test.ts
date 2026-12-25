@@ -496,6 +496,48 @@ describe('a file', () => {
     expect([one.deft.files.length, called('upload').length]).toEqual([1, 1]);
   });
 
+  test('a second press that joins an open one is written down with it: when its answer is lost, the same press once more gets the file that is there', async () => {
+    const it = await begin('u_maya', [withFile(), { subject: 'Other' }]), what = await fileIn(it), keep = (key: string, more: object = {}) => it.page.ask('keepFile', { params: { id: it.thread }, in: { key, ...what, ...more } }), [first, second] = [crypto.randomUUID(), crypto.randomUUID()];
+    await one.signIn('u_maya', it.page, 'files');
+    loseAll('drive_upload_finalize');
+    expect((await keep(first)).body.error.code).toBe('not-known');
+    await reach();
+    // The page is closed before the answer comes. The server has done it all the same.
+    const line = new AbortController();
+    one.deft.behaviour.meanwhile = (what) => { if (what === 'drive_upload_finalize') { one.deft.behaviour.meanwhile = null; line.abort(); } };
+    const lost = fetch(`${it.page.base}/api/threads/${encodeURIComponent(it.thread)}/file`, { method: 'POST', signal: line.signal, headers: { Authorization: `Bearer ${it.page.session}`, 'X-Email-Server': it.page.server!, 'Content-Type': 'application/json' }, body: JSON.stringify({ key: second, ...what }) }).catch(() => 'lost');
+    expect(await lost).toBe('lost');
+    await until(() => kept().join() === 'made');
+    for (const key of [second, first, second]) expect((await keep(key)).body).toMatchObject({ ref: one.deft.files[0]!.id, key: first });
+    expect([one.deft.files.length, (await it.links()).length]).toEqual([1, 1]);
+    // It belongs to this file, like the press it joined.
+    expect((await it.task({ key: second })).body.error.code).toBe('other-press');
+    expect((await it.task({ key: second }, it.page, it.threads[1])).body.error.code).toBe('other-press');
+    // Another press after that is another wish.
+    expect((await keep(crypto.randomUUID())).body.ref).toBe(one.deft.files[1]!.id);
+  });
+
+  test('a page “Files from mail” that lies in the drive of somebody else by now is passed over: one new page shows the own drive again', async () => {
+    const it = await begin('u_maya', [withFile()]), what = await fileIn(it), keep = async () => { const { status, body } = await it.page.ask('keepFile', { params: { id: it.thread }, in: { key: crypto.randomUUID(), ...what } }); return body.error?.code ?? status; }, forget = () => one.store.db.prepare('DELETE FROM deft_drives').run();
+    await one.signIn('u_maya', it.page, 'files');
+    expect(await keep()).toBe(200);
+    one.deft.documents[0]!.drive = 'dr_u_jonas';
+    // Known no more, as after a restore.
+    for (let i = 0; i < 3; i++) { forget(); expect(await keep()).toBe(200); }
+    expect([one.deft.files.map((file) => file.drive), one.deft.documents.length]).toEqual([Array(4).fill('dr_u_maya'), 2]);
+    // The second page is deleted, and then the third is moved too.
+    one.deft.trash(String(one.deft.documents[1]!.id));
+    forget();
+    expect([await keep(), one.deft.documents.length]).toEqual([200, 3]);
+    one.deft.documents[2]!.drive = 'dr_u_hanne';
+    for (let i = 0; i < 2; i++) { forget(); expect(await keep()).toBe(200); }
+    expect(one.deft.documents.length).toBe(4);
+    // And when Deft gives no drive that is hers, no page is made again and again.
+    one.deft.drivesAre.set('u_maya', { kind: 'personal', role: 'edit' });
+    for (let i = 0; i < 3; i++) expect(await keep()).toBe('no-drive');
+    expect([one.deft.documents.length, new Set(one.deft.files.map((file) => file.drive))]).toEqual([5, new Set(['dr_u_maya'])]);
+  });
+
   test('how it stands is never asked: that would open an upload in Deft', async () => {
     const it = await begin('u_maya', [withFile()]), what = await fileIn(it);
     await one.signIn('u_maya', it.page, 'files');

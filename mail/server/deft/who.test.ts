@@ -206,6 +206,20 @@ describe('a colleague who reads the mailbox', () => {
     await until(async () => (await it.titles('u_jonas')).length === 14, 'the rest did not come');
   });
 
+  test('what was kept before the words had a reader is asked for anew, because nobody can say whose they were', async () => {
+    const it = await begin('u_jonas');
+    await it.task('Ask the mill');
+    await it.opens('u_jonas', ['Ask the mill']);
+    // The file as it was in the form before.
+    one.store.db.exec("DROP TABLE link_presses; DROP INDEX links_of; UPDATE meta SET value = '2' WHERE key = 'form of deft'");
+    for (const name of ['title', 'status', 'who', 'due', 'seen_by']) one.store.db.exec(`ALTER TABLE link_seen DROP COLUMN ${name}`);
+    await one.restart();
+    for (const name of ['u_maya', 'u_jonas']) { const { session, server } = it.pages[name]!; Object.assign(it.pages[name] = one.page(session), { server }); }
+    expect([await it.count('u_jonas'), await it.count('u_maya'), await it.titles('u_jonas')]).toEqual([0, 1, []]);
+    await it.opens('u_jonas', ['Ask the mill']);
+    expect(await it.count('u_jonas')).toBe(1);
+  });
+
   test('who was taken out and comes back is asked for anew', async () => {
     const it = await begin('u_jonas');
     await it.task('Ask the mill');

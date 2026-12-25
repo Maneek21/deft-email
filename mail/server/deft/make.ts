@@ -13,7 +13,7 @@ import { mailboxOf } from '../store/names.ts';
 import { backTo } from '../../shared/back.ts';
 import type { DeftLink } from '../../shared/types.ts';
 import { CannotSay, eventStands, fileStands, look, taskStands, type EventRow, type Finished, type Task } from './find.ts';
-import { linkOf, linksWhere, settle, workspaceName, type Asked, type Kind, type LinkRow, type Stands } from './rows.ts';
+import { linkOf, linksWhere, pressed, settle, workspaceName, type Asked, type Kind, type LinkRow, type Stands } from './rows.ts';
 import { asPlainMarkdown, asRichText, dayOf, inWords, noonOf, plainTitle, seenBy, withBack } from './words.ts';
 
 /** How long a page waits for an answer. The work goes on after that, and the same key asked again finds it. */
@@ -60,8 +60,9 @@ const runningIn = (deps: Deps) => { let all = running.get(deps.store); if (!all)
 export const isRunning = (deps: Deps, row: LinkRow) => runningIn(deps).has(row.key);
 
 async function make(deps: Deps, who: Who, thread: string, key: string, plan: Plan): Promise<DeftLink> {
-  const all = runningIn(deps), [known] = linksWhere(deps, 'l.key = ?', key);
+  const all = runningIn(deps), known = pressed(deps, key);
   if (known && (known.person !== who.person.id || known.thread !== thread || known.kind !== plan.kind)) throw new Refusal(409, 'other-press', 'This press belongs to something else.', 'Load the page again, then save it.');
+  if (known) ({ key } = known);
   const work = (async () => {
     // The same press at the same moment waits for the one that is under way, and then looks what became of it.
     for (let one; (one = all.get(key));) await one.catch(() => {});
@@ -215,34 +216,43 @@ export async function keepFile(deps: Deps, who: Who, thread: string, { key, mess
     },
   };
   // A wish for the same file that is still open is taken up again, whoever pressed for it: another tab, or this page before it was loaded again.
-  const [open] = linksWhere(deps, "l.person = ? AND l.kind = 'file' AND l.state = 'asked' AND l.key <> ? AND x.from_message = ? AND x.from_file = ? ORDER BY l.at DESC LIMIT 1", person.id, key, id, fileId);
-  if (open && !linksWhere(deps, 'l.key = ?', key).length) {
+  const { db } = deps.store, [open] = pressed(deps, key) ? [] : linksWhere(deps, "l.person = ? AND l.kind = 'file' AND l.state = 'asked' AND x.from_message = ? AND x.from_file = ? ORDER BY l.at DESC LIMIT 1", person.id, id, fileId);
+  if (open) {
+    // Written down before anything is answered: when that answer is lost, the same press finds the file that is there.
+    db.prepare('INSERT INTO link_presses VALUES (?, ?)').run(key, open.id);
     try { return await make(deps, who, thread, open.key, plan); }
     // The person was told that nobody knows, has looked, and presses anew.
-    catch (error) { if (!sure || !isNotKnown(error) || (error as Refusal).status !== 409) throw error; deps.store.db.prepare("DELETE FROM links WHERE id = ? AND state = 'asked'").run(open.id); }
+    catch (error) { if (!sure || !isNotKnown(error) || (error as Refusal).status !== 409) throw error; db.prepare("DELETE FROM links WHERE id = ? AND state = 'asked'").run(open.id); }
   }
   return make(deps, who, thread, key, plan);
 }
 type Drive = { id: string; kind: string; role: string };
 export const firstFile = ({ store }: Pick<Deps, 'store'>, person: Person) => store.db.prepare('SELECT 1 FROM deft_drives WHERE person = ?').get(person.id) === undefined;
+/** After so many pages that are gone or lie elsewhere it is given up. */
+const PAGES = 8;
 /**
  * The person's own drive, and no other. Deft's list does not say whose a drive is: one that a colleague shared looks the same. But a page that is made without
  * naming a drive always goes to the person's own, and makes that drive when there is none yet. So one page is made, once, that says why it is there, and where it lies is remembered.
  */
 async function ownDrive(deps: Deps, person: Person, write: Write): Promise<string> {
-  const { db, now } = deps.store, known = db.prepare('SELECT drive FROM deft_drives WHERE person = ?').pluck().get(person.id) as string | undefined;
+  const { db } = deps.store, known = db.prepare('SELECT drive FROM deft_drives WHERE person = ?').pluck().get(person.id) as string | undefined;
   // It may have been handed on since.
   const isMine = async (id: string) => (await deps.auth.call(person.id, 'drive_list', {}) as { drives: Drive[] }).drives.some((one) => one.id === id && one.kind === 'personal' && one.role === 'full');
   if (known && await isMine(known)) return known;
+  /** The drive a page lies in. Undefined: that page was deleted since, or Deft says only that the key was used before. */
   const page = async (key: string) => {
     const { document_id: id } = await write<{ document_id?: string }>('document_create', { title: 'Files from mail', markdown: 'Files that you save from Email are in this drive. You can delete this page.', idempotency_key: key });
-    return id ? (await deps.auth.call(person.id, 'document_get', { document_id: id }) as { drive: { id: string } | null }).drive : undefined;
+    return id ? (await deps.auth.call(person.id, 'document_get', { document_id: id }) as { drive: { id: string } | null }).drive?.id : undefined;
   };
-  // The key was used before: Deft says only that it is done, or that page was deleted since. Another one, once.
-  const drive = await page('email: my drive').catch((error: unknown) => { if (error instanceof DeftSaysNo && error.why === 'DOCUMENT_NOT_FOUND') return undefined; throw error; }) ?? await page(`email: my drive ${now()}`);
-  if (!drive || !await isMine(drive.id)) throw new Refusal(409, 'no-drive', 'Deft names no drive that is yours alone to fill.', 'Open Drive in Deft once, then try again.');
-  db.prepare('INSERT INTO deft_drives VALUES (?, ?) ON CONFLICT DO UPDATE SET drive = excluded.drive').run(person.id, drive.id);
-  return drive.id;
+  // A page can have been moved to a drive that is not theirs. That drive is passed over, and another page is made. Its key says what was passed over, so that however often this comes to it again, it is one page.
+  for (const passed: string[] = []; passed.length < PAGES;) {
+    const drive = await page(passed.length ? `email: my drive ${digest(...passed)}` : 'email: my drive').catch((error: unknown) => { if (error instanceof DeftSaysNo && error.why === 'DOCUMENT_NOT_FOUND') return undefined; throw error; });
+    if (drive && await isMine(drive)) { db.prepare('INSERT INTO deft_drives VALUES (?, ?) ON CONFLICT DO UPDATE SET drive = excluded.drive').run(person.id, drive); return drive; }
+    // The next page would lie there too.
+    if (drive && passed.includes(drive)) break;
+    passed.push(drive ?? 'gone');
+  }
+  throw new Refusal(409, 'no-drive', 'Deft names no drive that is yours alone to fill.', 'Open Drive in Deft once, then try again.');
 }
 
 export function makeEvent(deps: Deps, who: Who, thread: string, { key, start, end, ...one }: Given<'makeEvent'>): Promise<DeftLink> {

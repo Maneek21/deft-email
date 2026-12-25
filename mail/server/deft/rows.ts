@@ -42,6 +42,9 @@ ALTER TABLE link_seen ADD due INTEGER;
 ALTER TABLE link_seen ADD seen_by TEXT;
 -- What came out of the mail of one mailbox, by its threads.
 CREATE INDEX links_of ON links (mailbox, thread);
+-- Presses that were taken along by one for the same file that was still open. They have the same answer for good.
+CREATE TABLE link_presses (key TEXT PRIMARY KEY, link TEXT NOT NULL REFERENCES links ON DELETE CASCADE) WITHOUT ROWID, STRICT;
+CREATE INDEX link_presses_of ON link_presses (link);
 `];
 
 export type Kind = DeftLink['kind'];
@@ -74,6 +77,8 @@ export const linksFor = ({ store }: Pick<Deps, 'store'>, me: string, where: stri
     .map(({ said, ...row }) => { if (!me || row.person === me) return row; const words = JSON.parse(said) as Words; return { ...row, ...words, title: words.title ?? '', seen_by: row.kind === 'task' ? words.seen_by ?? '' : row.seen_by, gone: 0 }; });
 /** The things as their makers know them, for the server itself. */
 export const linksWhere = (deps: Pick<Deps, 'store'>, where: string, ...values: unknown[]): LinkRow[] => linksFor(deps, '', where, ...values);
+/** What a press stands for: the thing it asked for, or the one it was taken along by. */
+export const pressed = (deps: Pick<Deps, 'store'>, key: string): LinkRow | undefined => linksWhere(deps, 'l.key = ? OR l.id = (SELECT link FROM link_presses WHERE key = ?)', key, key)[0];
 /** What this person may be told of: what they made, and what Deft has shown them of what others made. */
 export const isFor = (row: LinkRow, me: string): boolean => row.state === 'made' && (row.person === me || (row.private === 0 && row.may === 1));
 /** What this person sees of it now, to compare it. Null: nothing. */
