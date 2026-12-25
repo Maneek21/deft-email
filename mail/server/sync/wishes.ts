@@ -5,9 +5,10 @@
 import type { Deps } from '../http.ts';
 import { SignedOut, SlowDown, type Change, type ChangeResult, type Ref } from '../providers/provider.ts';
 import type { Changed, MailFile, RemoteState, StoredMessage } from '../store/mailbox.ts';
+import { plainName } from '../store/names.ts';
 import { tellPages, together, type Here } from './changes.ts';
 import { sort } from '../threads/sort.ts';
-import { keepNames, whole } from './file.ts';
+import { carry, keepNames, sql, whole } from './file.ts';
 
 export type Wish = { message: string; change: Change; action: string | null };
 export type Row = { id: number; message: string; change: string; action: string | null; tries: number };
@@ -31,18 +32,19 @@ export function after(now: RemoteState, { place, unread, starred, addLabels = []
   return next;
 }
 
-/** Lays the wishes that still wait over what the provider said, so that nothing jumps back while it has not heard them. */
+/** Lays the wishes that still wait over what the provider said, so that nothing jumps back while it has not heard them. Labels change only when a wish names a place or a label: a folder that just got another name can miss in our list for a moment. */
 export function lay({ store }: Pick<Deps, 'store'>, mailbox: string): Changed {
   const waiting = store.db.prepare('SELECT message, change FROM wishes WHERE mailbox = ? ORDER BY id').all(mailbox) as Pick<Row, 'message' | 'change'>[];
   if (!waiting.length) return { threads: [], gone: [], arrived: [] };
-  const file = store.mail(mailbox), states = new Map<string, { ref: Ref; state: RemoteState } | null>(), { labels } = store.mailbox(mailbox)!.can;
-  for (const { message, change } of waiting) {
+  const file = store.mail(mailbox), states = new Map<string, { ref: Ref; state: RemoteState; labels?: boolean } | null>(), { labels } = store.mailbox(mailbox)!.can;
+  for (const { message, change: text } of waiting) {
+    const change = JSON.parse(text) as Change;
     let one = states.get(message);
     if (one === undefined) { const mail = file.message(message); one = mail && { ref: mail.ref, state: { place: mail.remotePlace, labels: labelRefs(file, mail), unread: mail.unread, starred: mail.starred } }; }
-    if (one) one.state = after(one.state, JSON.parse(change) as Change, labels);
+    if (one) { one.state = after(one.state, change, labels); if (change.place || change.addLabels || change.removeLabels) one.labels = true; }
     states.set(message, one);
   }
-  return file.change([...states.values()].flatMap((one) => (one ? [{ ref: one.ref, ...one.state }] : [])));
+  return file.change([...states.values()].flatMap((one) => (one ? [{ ref: one.ref, ...one.state, labels: one.labels ? one.state.labels : undefined }] : [])));
 }
 
 // ── Telling the provider ────────────────────────────────────────
@@ -72,6 +74,12 @@ export async function tell(here: Here, complete: boolean, asked: Asked): Promise
   const drop = db.prepare('DELETE FROM wishes WHERE id = ?');
   /** Looked for long enough: a look that began after it was missed at this place has ended. Otherwise it is noted, and looked for once more. */
   const enough = (id: number, ref: Ref | null): boolean => { const before = asked.get(id); if (complete && before?.ref === ref && before.looks < here.looks) return true; if (!complete || before?.ref !== ref) asked.set(id, { ref, looks: here.looks }); return false; };
+  // A mail that stood here twice can go by its other name now (see `keepNames`), also after the file was filled again. What was done to the self that is gone is meant for the one that is left, in the order it was done. Its text says that it is the same mail and not another one with the same headers.
+  const text = db.prepare('SELECT body FROM pins WHERE message = ?').pluck();
+  if (complete) for (const message of db.prepare('SELECT DISTINCT message FROM wishes WHERE mailbox = ?').pluck().all(mailbox) as string[]) {
+    const self = file.hasMessage(message) ? undefined : sql(file, 'SELECT name FROM messages WHERE plain = ? AND body_mark = ? ORDER BY length(name), name').get(plainName(message), text.get(message) ?? null) as { name: string } | undefined;
+    if (self) db.transaction(() => carry(db, message, self.name))();
+  }
   for (;;) {
     const some: (Row & { mail: StoredMessage })[] = [], gone: number[] = [];
     for (const row of due.all(mailbox, last, now()) as Row[]) {

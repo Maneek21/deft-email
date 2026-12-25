@@ -338,7 +338,7 @@ export class StandIn {
     if (method === 'GET') return name;
     if (server === null) throw new Refuse(400, 'no-server-number', 'The page did not say which server it knows.');
     if (server !== String(this.number)) throw new Refuse(409, 'server-restored', 'The server was brought back from a backup.', 'Everything is read again.');
-    if (this.refuseNext && !['threadsById', 'addresses', 'signOut', 'checkNow'].includes(name)) { const { text, fix } = this.refuseNext; this.refuseNext = null; throw new Refuse(409, 'not-now', text, fix); }
+    if (this.refuseNext && !['threadsById', 'addresses', 'signOut', 'checkNow', 'writing'].includes(name)) { const { text, fix } = this.refuseNext; this.refuseNext = null; throw new Refuse(409, 'not-now', text, fix); }
     return name;
   }
   private open(after: number, signal: AbortSignal | null): Response {
