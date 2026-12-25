@@ -8,8 +8,8 @@ import { workspacePath } from '../store/index.ts';
 let one: Rig;
 afterEach(async () => { await one.stop(); });
 type It = Awaited<ReturnType<typeof begin>>;
-async function begin(style: FakeOptions['style'] = 'folders') {
-  one = await rig();
+async function begin(style: FakeOptions['style'] = 'folders', options: Parameters<typeof rig>[0] = {}) {
+  one = await rig(options);
   const maya = await one.signIn('u_maya'), { box, id } = one.connect('u_maya', 'maya@studio.example', { style });
   box.deliver({ subject: 'Samples', messageId: 'a@x.example', text: 'Which paper?', at: Date.now() - 60_000 });
   await one.live(id);
@@ -63,6 +63,18 @@ describe.each(['folders', 'labels'] as const)('a mailbox with %s', (style) => {
     expect(it.box.went.map((mail) => mail.operation)).toEqual([second.id]);
     expect((await it.maya.ask('takeBack', { params: { id: second.id } })).body.error.code).toBe('too-late');
   });
+});
+
+test('a mail that becomes due while the server stops does not hold it up, and goes at the next start', async () => {
+  // Going round without an end would also stop the clock of this test. So the clock of the server counts how often it is asked, and ends that.
+  let stopping = false, asked = 0, ahead = 0;
+  const now = () => { if (stopping && ++asked > 5000) throw new Error('the server goes round and does not stop'); return Date.now() + ahead; };
+  const it = await begin('folders', { now }), held = (await it.send(await it.draft())).body;
+  one.deps.stopping.addEventListener('abort', () => { stopping = true; ahead = 11_000; one.deps.inside.emit('outgoing', it.id); }, { once: true });
+  await one.restart(() => { stopping = false; expect(it.box.went).toEqual([]); });
+  expect(asked).toBeLessThan(1000);
+  await until(() => it.box.went.length > 0, 'it did not go at the next start');
+  expect(it.box.went.map((mail) => mail.operation)).toEqual([held.id]);
 });
 
 test('one press is one mail, however often it is asked for, and also when it has gone already', async () => {
