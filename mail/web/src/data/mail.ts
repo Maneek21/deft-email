@@ -155,7 +155,7 @@ export class Mail {
         this.waiting = this.waiting.map((one) => { if (one.what.is !== 'send' || this.drafts.all.now(one.what.draft) !== from || one.by !== this.name || one.what.request) return one; const now: Waiting = { ...one, what: { ...one.what, draft: to } }; this.keepWaiting(now); return now; });
         this.onParted(from, to);
       },
-      went: (draft) => [...this.outgoing.values()].some((one) => one.draft === draft && one.state !== 'refused'),
+      went: (draft) => [...this.outgoing.values()].some((one) => one.draft === draft && one.state !== 'refused'), leaves: (id) => Boolean(this.sending(id)?.left) && !host.went(this.drafts.all.get(id)?.draft?.id ?? id),
       gap: world.hurry ? 30 : 800, retry: world.hurry ? 30 : 5000, server: () => this.me?.server ?? '', now: world.now, up: () => this.line.up && this.phase === 'in', changed: () => this.changed(), say: (text, fix, draft) => this.onSay({ text, fix, ...(draft ? { draft } : {}) }),
     };
     this.drafts = new Drafts(host);
@@ -329,7 +329,7 @@ export class Mail {
       quiet(this.call('outgoing'), ({ outgoing }) => {
         const same = (id: string) => this.outgoing.get(id) === was.get(id);
         for (const id of was.keys()) if (same(id) && !outgoing.some((one) => one.id === id)) this.outgoing.delete(id);
-        for (const one of outgoing) if (same(one.id)) this.outgoing.set(one.id, one);
+        for (const one of outgoing) { if (same(one.id)) this.outgoing.set(one.id, one); this.drafts.known(one.draft); }
       }),
       quiet(this.call('places'), (one) => { this.deft = one; }),
     ]);
@@ -537,7 +537,7 @@ export class Mail {
       case 'labels': this.labelled.set(event.mailbox, n); this.patchMe((me) => ({ labels: [...me.labels.filter((one) => one.mailbox !== event.mailbox), ...event.labels] })); break;
       case 'draft': this.drafts.told(event.draft); break;
       case 'draft-gone': this.drafts.gone(event.id); break;
-      case 'outgoing': this.outs.set(event.outgoing.id, { at: ++this.beat, here: true }); this.outgoing.set(event.outgoing.id, event.outgoing); break;
+      case 'outgoing': this.outs.set(event.outgoing.id, { at: ++this.beat, here: true }); this.outgoing.set(event.outgoing.id, event.outgoing); this.drafts.known(event.outgoing.draft); break;
       case 'outgoing-gone': this.outs.set(event.id, { at: ++this.beat, here: false }); this.outgoing.delete(event.id); break;
       case 'link': this.cameIn({ link: event.link }); break;
       case 'note': this.cameIn({ note: event.note }); break;

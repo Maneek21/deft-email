@@ -128,7 +128,7 @@ async function ready(m: Mail, n: number, what: Extract<Pressed, { is: 'send' }>,
   const saved = await m.drafts.save(what.draft);
   await prove(m);
   const one = m.drafts.all.get(what.draft);
-  if (saved === 'gone' || !one?.draft) { const out = await became(m, what); if (out) return out; throw new Trouble('gone', 'Not sent. The draft was deleted.', null, 404); }
+  if (saved === 'gone' || !one?.draft || m.drafts.isGone(one.draft.id)) { const out = await became(m, what); if (out) return out; throw new Trouble('gone', 'Not sent. The draft was deleted.', null, 404); }
   // Whoever saved it, and whenever: as long as there is another version, the person chooses.
   if (saved === 'two' || m.drafts.twins(one.id).length) throw new Trouble('two-drafts', 'Not sent. This draft was also changed somewhere else.', 'Both are kept in Drafts. Choose one, then send it.', 409);
   const other = what.saw ? differs(what.saw, m.sees(one), { ...one.names, ...Object.fromEntries(m.uploads.names) }) : null;
@@ -188,6 +188,7 @@ function refused(m: Mail, { n, what }: Waiting, trouble: Trouble, tried = false)
   // It may have been done all the same. Then its undo still goes to the server.
   if (what.is === 'act' && !(tried && trouble.passing)) { m.waiting.filter((one) => one.what.is === 'undo' && one.what.id === what.id).forEach((one) => m.finish_(one)); m.befores.delete(what.id); }
   if (what.is === 'send' && trouble.people !== null) m.counted.set(what.draft, trouble.people);
+  if (what.is === 'send') m.drafts.known(what.draft);
   m.lay(); m.changed();
   // The action was never done there, so there is nothing to take back.
   if (what.is === 'undo' && trouble.status === 404) { m.tell_(n, null); return; }

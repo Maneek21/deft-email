@@ -36,6 +36,8 @@ export type DraftHost = {
   tab: string; open: () => Promise<ReadonlySet<string> | null>;
   /** Whether a mail of this draft is on its way or has gone. */
   went: (draft: string) => boolean;
+  /** Whether it left from here as a mail, and nobody can say yet what became of it. */
+  leaves: (id: string) => boolean;
   /** Files of it are still on their way. */
   busy: (id: string) => boolean;
   /** How long it waits for the next key before it saves, and how long before what the browser did not keep is tried again. */
@@ -318,7 +320,7 @@ export class Drafts {
   /** Off this page. What lies in the store is not touched. */
   leave(id: string) { const one = this.all.get(id); if (!one) return; this.notSoon(one.id); if (one.draft) this.last.set(one.draft.id, { at: ++this.clock, here: false }); this.all.delete(one.id); this.troubled.delete(one.id); this.loose.delete(one.id); this.saw.delete(one.id); this.asides.delete(one.id); this.host.changed(); }
   /** It was sent, or the server does not have it any more. */
-  forget(id: string) { const one = this.all.get(id); if (!one) return; this.leave(one.id); this.host.forget(one.id, one.mark); }
+  forget(id: string) { const one = this.all.get(id); if (!one) return this.host.forget(this.all.now(id), ''); this.leave(one.id); this.host.forget(one.id, one.mark); }
 
   // ── What the server says ────────────────────────────────────────
   /** The server says how a draft is now. What is written here and not saved yet is never replaced. */
@@ -377,12 +379,16 @@ export class Drafts {
   isBack(draft: string, asked: number) { const last = this.last.get(draft); return last !== undefined && last.here && last.at > asked; }
   toldAll(drafts: Draft[], asked: number) {
     const here = new Set(drafts.map((one) => one.id)), newer = (id: string) => (this.last.get(id)?.at ?? 0) > asked;
-    for (const one of [...this.all.values()]) if (one.draft && !one.unsaved && !here.has(one.draft.id) && !newer(one.draft.id)) this.forget(one.id);
+    for (const one of [...this.all.values()]) if (one.draft && !one.unsaved && !here.has(one.draft.id) && !newer(one.draft.id)) this.gone(one.draft.id);
     drafts.filter((one) => !newer(one.id)).forEach((one) => this.told(one));
   }
   /** A thread has another name now. */
   moved(from: string, to: string) { for (const one of [...this.all.values()]) if (one.body.thread === from) void this.put({ ...one, body: { ...one.body, thread: to } }); }
-  gone(id: string) { const one = this.byDraft(id); this.last.set(id, { at: ++this.clock, here: false }); if (one && !one.unsaved) this.forget(one.id); }
+  /** The server has it no more. One that left as a mail stays in sight until it is known what became of it. */
+  gone(id: string) { const one = this.byDraft(id); this.last.set(id, { at: ++this.clock, here: false }); if (one && !one.unsaved && !this.host.leaves(one.id)) this.forget(one.id); }
+  isGone(draft: string) { return this.last.get(draft)?.here === false; }
+  /** Now it is known. */
+  known(id: string) { const draft = this.all.get(id)?.draft?.id; if (draft && this.isGone(draft)) this.gone(draft); }
 
   clear() {
     this.life++;

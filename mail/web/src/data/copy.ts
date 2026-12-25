@@ -318,8 +318,13 @@ export class Copy {
   }
   /** Everything that is written, and the files that still go up, as every tab has left them. Null: nothing is kept. */
   async written(): Promise<{ writing: Writing[]; files: Upload[] } | null> { return this.in(['writing', 'files'], 'readonly', async (store) => { const [writing, files] = await Promise.all([answer(store('writing').getAll()) as Promise<Writing[]>, answer(store('files').getAll()) as Promise<Upload[]>]); return { writing, files }; }); }
-  /** Gone from the server too, or sent: nothing of it stays, unless somebody wrote in it what this tab has never seen. */
-  async dropWriting(id: string, mark?: string) { await this.in(['writing'], 'readwrite', async (store) => { const old = await answer(store('writing').get(id)) as Writing | undefined; if (old && !(old.unsaved && old.mark !== mark && mark !== undefined)) store('writing').delete(id); }); }
+  /** Gone from the server too, or sent: nothing of it stays, unless somebody wrote in it what this tab has never seen, or it left as a mail in another tab that has no answer yet. */
+  async dropWriting(id: string, mark?: string) {
+    await this.in(['writing', 'waiting'], 'readwrite', async (store) => {
+      const [old, waiting] = await Promise.all([answer(store('writing').get(id)) as Promise<Writing | undefined>, answer(store('waiting').getAll()) as Promise<Waiting[]>]);
+      if (old && !(old.unsaved && old.mark !== mark && mark !== undefined) && !waiting.some((one) => one.what.is === 'send' && one.what.draft === id && one.left)) store('writing').delete(id);
+    });
+  }
   /** Thrown away, until this moment not for good. Words that this tab has never seen are not its to throw away. */
   async throwWriting(one: Writing, until: number) { await this.words(['writing'], async (store) => { const old = await answer(store('writing').get(one.id)) as Writing | undefined; if (!old?.unsaved || old.mark === one.mark) store('writing').put({ ...one, thrown: until }); return true; }); }
   /** Taken back in time. */

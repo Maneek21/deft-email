@@ -283,3 +283,29 @@ test('a send never goes without a file it should have: one that this browser did
   await until(() => two.said.length && !two.mail.waiting.length);
   expect([sent(), two.said[0]!.text, texts(two)]).toEqual([[], 'Not sent. large.pdf is not in it any more.', ['Here it is.']]);
 });
+
+test('a mail that left stays in sight as long as nobody knows what became of it, also in the next tab, and goes when that is known', async () => {
+  const { one, id } = await written(), real = it.server.fetch, other = await it.open();
+  // The server says that the draft is gone. Then the line is cut, before it says why, and before the answer comes.
+  it.server.fetch = async (url, init) => {
+    if (!/\/send$/.test(String(url))) return real(url, init);
+    const tell = it.server.tell.bind(it.server);
+    it.server.tell = (event) => { if (event.is === 'draft-gone') tell(event); };
+    await real(url, init); it.server.tell = tell;
+    await settle();
+    it.server.offline = true; throw new TypeError('cut');
+  };
+  void one.mail.send(id);
+  await until(() => !one.mail.line.up);
+  await settle();
+  expect([texts(one), one.mail.inDoubt(waits(one, id)), one.said]).toEqual([['Here it is.'], true, []]);
+  it.kill(one);
+  const two = it.page();
+  void two.mail.enter();
+  await until(() => two.mail.phase === 'in');
+  expect([texts(two), two.mail.inDoubt(two.mail.waiting[0]!)]).toEqual([['Here it is.'], true]);
+  it.server.fetch = real; it.server.offline = false;
+  await until(() => !two.mail.waiting.length);
+  await settle();
+  expect([texts(two), out(two).length, texts(other), (await it.store(two)).writing.filter((x) => x.body.subject === 'Plan').length, sent().length]).toEqual([[], 1, [], 0, 2]);
+});

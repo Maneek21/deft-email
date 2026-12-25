@@ -200,7 +200,7 @@ export class StandIn {
   private deft(kind: DeftLink['kind'], id: string) { return `${this.options.deft ?? 'https://deft.example'}/${kind}/${id}`; }
 
   // ── Telling the page ────────────────────────────────────────────
-  private tell(event: Event) { const one = { n: ++this.n, event }; this.log.push(one); this.streams.forEach((stream) => stream.send(one)); }
+  tell(event: Event) { const one = { n: ++this.n, event }; this.log.push(one); this.streams.forEach((stream) => stream.send(one)); }
   private changed(held: Held[], arrived: string[] = []) {
     if (!held.length) return;
     this.tell({ is: 'threads', rows: held.map((one) => this.row(one)), gone: [], arrived });
