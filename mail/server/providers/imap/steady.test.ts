@@ -294,6 +294,54 @@ describe('a server that says no to a move and has made the copies all the same',
   });
 });
 
+describe('a server that says it has moved the mail and lets the old ones lie', () => {
+  let letters: Letter[], refs: string[];
+  /** Three mails go from one folder to another. The server makes the copies, takes one of the old ones away and says that all is done. */
+  const begin = async (from: string, to: string, after = () => {}) => {
+    await plain();
+    letters = ['a', 'b', 'c'].map((id) => server.add(mime(id), { labels: [from === 'INBOX' ? '\\Inbox' : from] }));
+    refs = letters.map((one) => ref(from, one));
+    server.script = ({ name, tag, say }) => {
+      if (name !== 'UID MOVE') return false;
+      const made = letters.map((one) => server.uid(to, copyTo(to, one)));
+      say(`* OK [COPYUID ${server.folders.get(to)!.validity} ${refs.map((one) => one.split(':')[1]).join()} ${made.join()}] Moved UIDs.`);
+      takeAway(letters[2]!);
+      say(`${tag} OK Move completed`);
+      after();
+      return true;
+    };
+  };
+  const all = (to: string) => ['a', 'b', 'c'].map(() => [true, to]), move = async (change: object) => (await provider.apply(refs, change, never)).map((one) => [one.ok, one.newRef?.split(':')[2]]);
+
+  it('has each mail once: what still lies there goes, and nothing is moved again', async () => {
+    await begin('INBOX', 'Work');
+    expect(await move({ addLabels: ['Work'] })).toEqual(all('Work'));
+    expect([subjects('INBOX'), subjects('Work'), heard(/UID MOVE/).length]).toEqual([[], ['a', 'b', 'c'], 1]);
+  });
+  it('has each mail once also when the line is cut right after that', async () => {
+    await begin('INBOX', 'Work');
+    let cuts = 0;
+    const script = server.script!;
+    server.script = (one) => { if (cuts === 0 && one.name !== 'UID MOVE' && heard(/UID MOVE/).length) { cuts++; one.cut(); return true; } return script(one); };
+    expect(await move({ addLabels: ['Work'] })).toEqual(all('Work'));
+    expect([subjects('INBOX'), subjects('Work'), heard(/UID MOVE/).length, cuts]).toEqual([[], ['a', 'b', 'c'], 1, 1]);
+  });
+  it('has moved it also when somebody deletes the empty folder right after that', async () => {
+    await begin('Work', 'Archive', () => { for (const one of letters.slice(0, 2)) takeAway(one); server.folders.delete('Work'); });
+    expect(await move({ place: 'archive', removeLabels: ['Work'] })).toEqual(all('Archive'));
+    expect(subjects('Archive')).toEqual(['a', 'b', 'c']);
+  });
+  it('takes nothing out of a new folder that has the name of the old one now', async () => {
+    await begin('Work', 'Archive', () => {
+      for (const one of letters.slice(0, 2)) takeAway(one);
+      server.folders.set('Work', { validity: 5000, next: 1, uids: new Map() });
+      for (const id of ['x', 'y', 'z']) server.add(mime(id), { labels: ['Work'] });
+    });
+    expect(await move({ place: 'archive', removeLabels: ['Work'] })).toEqual(all('Archive'));
+    expect([subjects('Work'), subjects('Archive')]).toEqual([['x', 'y', 'z'], ['a', 'b', 'c']]);
+  });
+});
+
 describe.each([['names the numbers of copies', ['MOVE']], ['names none', ['MOVE', 'UIDPLUS']]] as const)('a server without MOVE that %s, and does not let old mail go', (_, less) => {
   /** Nothing with one of these numbers may be deleted in the inbox. Elsewhere it may. */
   const keep = (range: RegExp) => { let open = ''; server.script = ({ name, line, words, tag, say }) => { if (/^(SELECT|EXAMINE)$/.test(name)) open = line; if (name !== 'UID STORE' || !line.includes('\\Deleted') || !open.includes('INBOX') || !range.test(String(words[0]))) return false; say(`${tag} NO [NOPERM] Permission denied`); return true; }; };

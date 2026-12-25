@@ -84,7 +84,13 @@ async function move(line: ImapFlow, boxes: Boxes, from: Box, open: Open, rows: M
     if (answer && answer.uidMap && String(answer.uidValidity) === validity) for (const [old, uid] of answer.uidMap) taken.set(old, uid);
     return answer;
   }, rest);
-  const moved = uids.filter((uid) => !failed.has(uid)), stay = atomic ? new Map<number, Trouble>() : await takeOut(line, moved);
+  const moved = uids.filter((uid) => !failed.has(uid)), old = atomic ? [] : moved;
+  // Dovecot can name the copies, say that it moved the mail, and let the old one lie when another program was at it in the same moment. So it is looked after. At Gmail it is one mail in two places.
+  if (atomic && !boxes.gmail && taken.size) {
+    const back = await openBox(line, from.path, { write: true }).catch((error) => { if (error instanceof Shut) return null; throw error; });
+    if (back?.validity === open.validity) for (const some of pieces(moved.filter((uid) => taken.has(uid)))) old.push(...await find(line, { uid: pack(some) }));
+  }
+  const stay = await takeOut(line, old);
   for (const uid of moved) { const there = moves.follow(ref(uid)); if (taken.has(uid)) now.set(uid, refOf(to.path, validity, taken.get(uid)!)); else if (there !== ref(uid)) now.set(uid, there); }
   const marks = new Map(moved.flatMap((uid) => { const mark = now.has(uid) ? undefined : moves.begun(ref(uid)); return mark ? [[uid, mark] as const] : []; }));
   if (marks.size) for (const [uid, there] of await look(line, boxes, to.path, marks)) now.set(uid, there);
