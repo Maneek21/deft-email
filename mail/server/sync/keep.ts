@@ -7,7 +7,7 @@ import type { MailboxHealth } from '../../shared/types.ts';
 import { DeftAway } from '../auth/deft.ts';
 import { Refusal, type Deps } from '../http.ts';
 import { wayOf } from '../mailboxes/way.ts';
-import { SignedOut, SlowDown, type MailProvider } from '../providers/provider.ts';
+import { NotNow, SignedOut, SlowDown, type MailProvider } from '../providers/provider.ts';
 import type { MailboxRow } from '../store/index.ts';
 import { FORM } from '../threads/signs.ts';
 import { nextToWake, wakeDue } from '../threads/snooze.ts';
@@ -237,8 +237,8 @@ export function keep(deps: Deps, mailbox: string): Keeper {
       let size = 0;
       for (const one of next.all(JSON.stringify([...tooLong])) as { ref: string; size: number }[]) { if (refs.length && size + one.size > ROOM) break; refs.push(one.ref); size += one.size; }
       if (!refs.length || signal.aborted) return;
-      await fetchAll(here, refs, { old: true });
       // What did not come whole now is fetched when somebody opens it.
+      try { await fetchAll(here, refs, { old: true }); } catch (error) { if (!(error instanceof NotNow)) throw error; }
       for (const ref of refs) if (file.byRef(ref)?.whole === false) tooLong.add(ref);
       slow = 0;
       await between(here);

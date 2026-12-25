@@ -89,6 +89,53 @@ test('while Google answers about no mail, nothing moves and nothing is written d
   expect([waits(), here(box.mails().at(-1)!.ref)!.starred]).toEqual([[], true]);
 });
 
+test('the head of a mail is here and its text is not to be had right now: it says that this passes, the mail can be answered, and its words come when it is opened later', async () => {
+  const ref = box.deliver({ subject: 'Which paper?', messageId: 'paper', text: 'The grey one or the white one?' });
+  google.behaviour.sick.set(ref, 'raw');
+  bring(); await full();
+  const open = async () => (await maya.ask('message', { params: { id: here(ref)!.id } })).body, answer = async (mode: string) => { const { status, body } = await maya.ask('newDraft', { in: { mode, mailbox: id, thread: here(ref)!.thread, answers: here(ref)!.id, to: [{ name: '', email: 'ines@northwind.example' }], key: crypto.randomUUID(), html: '<p>The grey one.</p>' } }); return status === 200 ? maya.ask('send', { params: { id: body.id }, in: { revision: body.revision, key: crypto.randomUUID() } }) : { status, body }; };
+  expect(await open()).toMatchObject({ text: '', missing: 'Google has trouble with this mail right now. It is still there. Open it again in a few minutes.' });
+  expect((await answer('reply')).status).toBe(200);
+  expect((await answer('forward')).body.error).toMatchObject({ code: 'no-text', text: expect.stringContaining('Google has trouble with this mail right now.'), fix: expect.stringContaining('in a few minutes') });
+  google.behaviour.sick.clear();
+  expect(await open()).toMatchObject({ text: 'The grey one or the white one?', missing: null });
+});
+
+test('a search that finds a mail which can not be had now does not count as complete, brings the others, and finds it the next time', async () => {
+  const ids = Array.from({ length: 300 }, (_, i) => box.deliver({ subject: `Letter ${i}`, text: i > 290 && i < 294 ? 'the needle' : 'hay', at: Date.now() - i * MINUTE })), found = ids.slice(291, 294);
+  google.behaviour.sick.set(found[1]!, 'always');
+  google.behaviour.slowMs = 25;
+  bring();
+  await until(() => file().refs().length >= 5, 'nothing came');
+  const search = async () => (await maya.ask('search', { in: { q: 'needle', mailbox: id } })).body as { hits: object[]; more: string }, over = () => until(async () => { const answer = await search(); return answer.more !== 'asking-provider' && answer; }, 'the search never ended');
+  expect(await over()).toMatchObject({ hits: [{}, {}], more: 'provider-away' });
+  google.behaviour.sick.clear();
+  expect(await over()).toMatchObject({ hits: [{}, {}, {}], more: 'no' });
+  google.behaviour.slowMs = 0;
+  await full();
+});
+
+test('somebody goes on with a draft in Gmail, and once more while we look for it after a lost answer: all of it comes in, and nothing of theirs is deleted', async () => {
+  bring(); await full();
+  const provider = one.deps.providers.of(id), real = provider.saveDraft!.bind(provider), words = () => [...box.drafts.values()].map((mail) => Buffer.from(box.find(mail)!.raw).toString()), row = () => one.store.db.prepare('SELECT mark, wrote_revision AS wrote, revision FROM draft_copies').get() as { mark: string | null; wrote: number; revision: number } | undefined;
+  const draft = (await maya.ask('newDraft', { in: { mode: 'new', mailbox: id, to: [{ name: '', email: 'ines@northwind.example' }], subject: 'Paper', html: '<p>First.</p>', key: crypto.randomUUID() } })).body;
+  await until(() => row()?.mark, 'no copy');
+  // The second one is written, and nobody hears of it.
+  provider.saveDraft = async (...given) => { await real(...given); throw new Error('the line was cut'); };
+  await maya.ask('saveDraft', { params: { id: draft.id }, in: { revision: draft.revision, subject: 'Paper two' } });
+  await until(() => words().join().includes('Subject: Paper two') && row()!.wrote > row()!.revision, 'the second was not written');
+  provider.saveDraft = real;
+  // It is looked for: once somebody changes it before we read it, and once more right after.
+  const [place] = [...box.drafts.keys()] as [string], edits = ['Changed there', 'And once more'];
+  box.editDraft(place, (text) => text.replace('Paper two', edits.shift()!));
+  google.behaviour.meanwhile = (name, query) => { if (name === 'drafts.get' && query.get('format') === 'minimal' && edits.length) box.editDraft(place, (text) => text.replace('Changed there', edits.shift()!)); };
+  for (let looks = 0; edits.length && looks < 20; looks++) { one.clock.ahead += 10 * MINUTE; check(); await new Promise((done) => setTimeout(done, 50)); }
+  expect(edits).toEqual([]);
+  const there = () => words().map((text) => /Subject: (.*)/.exec(text)![1]!.trim()).sort();
+  await until(() => there().join() === 'And once more,Changed there,Paper two', 'something is missing at Google');
+  expect((await maya.ask('drafts')).body.drafts.map((it: { subject: string }) => it.subject).sort()).toEqual(['And once more', 'Changed there', 'Paper two']);
+});
+
 test('the filling goes on past a mail that can not be had, and brings it later', async () => {
   const ids = Array.from({ length: 130 }, (_, i) => box.deliver({ subject: `Letter ${i}`, at: Date.now() - i * MINUTE })), sick = [ids[3]!, ids[80]!, ids[81]!];
   for (const ref of sick) google.behaviour.sick.set(ref, 'always');

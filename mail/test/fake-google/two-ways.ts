@@ -10,7 +10,7 @@ import { startFakeGoogle, type GoogleMailbox } from './index.ts';
 const LABELS: Record<string, string> = { INBOX: '\\Inbox', SENT: '\\Sent', IMPORTANT: '\\Important' };
 export type OverImap = { imap: FakeImap; smtp: FakeSmtp; letters: Map<string, Letter>; servers: object; close(): Promise<void> };
 /** The mail of this mailbox as Gmail shows it over IMAP, with the ids that Google has for it. */
-export async function overImap(box: GoogleMailbox, labels = ['Suppliers', 'Money']): Promise<OverImap> {
+export async function overImap(box: GoogleMailbox, labels = box.labels.map((label) => label.name)): Promise<OverImap> {
   const imap = await fakeImap(labels), smtp = await fakeSmtp(), letters = new Map<string, Letter>(), name = (id: string) => box.labels.find((label) => label.id === id)?.name, door = (port: number) => ({ host: 'smtp.gmail.com', port, tls: 'tls' });
   for (const mail of box.mails().reverse()) {
     const letter = imap.add(Buffer.from(mail.raw), { at: new Date(mail.at), thread: decimal(mail.threadRef), area: mail.place === 'spam' ? 'spam' : mail.place === 'bin' ? 'bin' : 'all', flags: [...(mail.unread ? [] : ['\\Seen']), ...(mail.starred ? ['\\Flagged'] : [])], labels: mail.all.flatMap((label) => LABELS[label] ?? name(label) ?? []) });

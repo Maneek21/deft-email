@@ -54,7 +54,8 @@ test('another reader sees the same mail', async () => {
 test('the wire never names the Bcc people, the copy does, and nothing else is different', async () => {
   const bcc = [{ name: 'Quiet Kim', email: 'kim@secret.example' }, { name: 'Zoë', email: 'zoe@secret.example' }, ...Array.from({ length: 30 }, (_one, i) => ({ name: '', email: `hidden${i}@secret.example` }))];
   const built = await buildMail(mail({ bcc, to: [sam, { name: 'Sam again', email: 'SAM@b.example' }] }));
-  expect(built.wire.toString('latin1').toLowerCase()).not.toMatch(/bcc|secret|quiet|hidden/);
+  // The line between two parts is a name by chance, and can hold these letters.
+  expect(built.wire.toString('latin1').toLowerCase().replace(/^--.*$|boundary="?[^"\s]*"?/gm, '')).not.toMatch(/bcc|secret|quiet|hidden/);
   expect(built.copy.subarray(built.copy.length - built.wire.length).equals(built.wire)).toBe(true);
   expect(readMail(built.copy).bcc).toEqual(bcc);
   expect(built.to).toEqual(['sam@b.example', ...bcc.map((one) => one.email)]);

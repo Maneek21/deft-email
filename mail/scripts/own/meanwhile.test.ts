@@ -43,13 +43,22 @@ const full = (it: Computer) => { const disk = join(it.user, 'disk'); Object.assi
 
 describe('before a Deft is known', () => {
   test('u fetches the new version, the page goes on asking, and the new version starts as soon as the Deft is known', async () => {
-    const { it, stamp } = await withNext('new'), one = at.start(it), tab = await new Tab((await one.shows(PAGE))[1]!).enter();
+    const { it, stamp } = await withNext('new');
+    // Nothing ever ran on this computer.
+    await saveSettings(it.places, { ...readSettings(it.places), version: null });
+    const one = at.start(it), tab = await new Tab((await one.shows(PAGE))[1]!).enter();
     one.type('u');
     await one.shows('The new version is here. It starts as soon as Email knows your Deft.');
     expect(await tab.ask('state')).toMatchObject({ given: false, wrong: null });
     expect(await tab.ask('give', { address: at.outside.deft.url })).toEqual({ wrong: null });
     const base = (await one.shows(OPEN))[1]!;
     expect([await versionAt(base), readSettings(it.places).version, one.said().includes('went wrong')]).toEqual([NEXT, stamp, false]);
+    // The folder that was started has the older one. It has been replaced, though it never ran: opened again, it goes on with the newer one.
+    expect(readSettings(it.places).replaced).toEqual([versionOf(root, it.places).stamp]);
+    await at.quit(one);
+    const again = at.start(it);
+    expect(await versionAt((await again.shows(OPEN))[1]!)).toBe(NEXT);
+    expect(again.said()).not.toMatch(/This is a new version|The new version is in use/);
   }, 120_000);
   test('after the parts could not be fetched u and o ask for the Deft again', async () => {
     const proxies = Object.fromEntries(Object.keys(process.env).filter((name) => /proxy/i.test(name)).map((name) => [name, undefined]));

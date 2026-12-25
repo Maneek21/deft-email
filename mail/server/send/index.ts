@@ -2,7 +2,7 @@
 import type { Deps, Routes } from '../http.ts';
 import type { Migration } from '../store/file.ts';
 import { answerInvite, answerTables, unsubscribe } from './answers.ts';
-import { copySeeks, copyTables, copyWrites, startCopies } from './copies.ts';
+import { copyNames, copySeeks, copyTables, copyWrites, startCopies } from './copies.ts';
 import * as dispatch from './dispatch.ts';
 import { addFile, draftFile, drafts, dropDraft, newDraft, saveDraft } from './drafts.ts';
 import { outgoing, outgoingTables, send, settle, takeBack } from './outgoing.ts';
@@ -15,7 +15,7 @@ export const migrations: Migration[] = [copyTables + outgoingTables + answerTabl
 DROP TABLE too_big;
 ALTER TABLE invite_answers DROP COLUMN before;`,
 // This step and the one before once had the same number. A file that had this one first gets the other one here.
-(db) => db.exec(db.prepare("SELECT 1 FROM pragma_table_info('draft_copies') WHERE name = 'wrote'").get() ? migrations[1] as string : copyWrites), copySeeks];
+(db) => db.exec(db.prepare("SELECT 1 FROM pragma_table_info('draft_copies') WHERE name = 'wrote'").get() ? migrations[1] as string : copyWrites), copySeeks, copyNames];
 export function start(deps: Deps): () => Promise<void> {
   const ends = [dispatch.start(deps), startCopies(deps)];
   return async () => { await Promise.all(ends.map((end) => end())); };

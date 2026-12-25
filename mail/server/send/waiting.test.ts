@@ -8,13 +8,14 @@ import { readMail } from '../content/read.ts';
 import { mime } from '../providers/fake/index.ts';
 import { restore } from '../store/restore.ts';
 import { QUIET } from './copies.ts';
+import { GRACE } from './dispatch.ts';
 import { copyInSent } from './ours.ts';
 import type { OutgoingRow } from './outgoing.ts';
 import { newest, quiet, start, type It } from './test/start.ts';
 
 let it: It;
 beforeEach(() => { QUIET.ms = 40; });
-afterEach(async () => { QUIET.ms = 4000; await it.one.stop(); });
+afterEach(async () => { QUIET.ms = 4000; GRACE.ms = 8000; await it.one.stop(); });
 const HOUR = 3_600_000, me = { name: 'Maya', email: 'maya@studio.example' }, words = (draft: { html: string }) => draft.html.replace(/<[^>]*>/g, '').trim();
 const copy = (draft: string) => it.one.store.db.prepare('SELECT ref, mark, revision FROM draft_copies WHERE draft = ?').get(draft) as { ref: string | null; mark: string | null; revision: number } | undefined;
 const copied = async (given = {}) => { const draft = await it.draft(given); await until(() => copy(draft.id)?.mark, 'no copy was made'); return draft; };
@@ -109,9 +110,9 @@ describe.each(['folders', 'labels'] as const)('in a mailbox with %s', (style) =>
   const due = (ms: number) => { it.one.clock.ahead += ms; it.one.deps.inside.emit('outgoing', it.mailbox); };
   test('when it could not be taken away before the mail is due, the send looks first', async () => {
     it = await start(style);
-    const draft = await copied(), provider = it.one.deps.providers.of(it.mailbox), { dropDraft, raw } = provider;
+    const draft = await copied(), provider = it.one.deps.providers.of(it.mailbox), { dropDraft, readDraft } = provider;
     // Nobody answers for the two hours it waits, and somebody sends it from there meanwhile.
-    provider.dropDraft = provider.raw = async () => { throw new Error('the line was cut'); };
+    provider.dropDraft = provider.readDraft = async () => { throw new Error('the line was cut'); };
     const out = (await it.send(draft, later())).body;
     await quiet(100);
     expect(it.box.drafts.size).toBe(1);
@@ -120,7 +121,7 @@ describe.each(['folders', 'labels'] as const)('in a mailbox with %s', (style) =>
     expect(await it.state(out.id, 'queued')).toMatchObject({ people: [{ is: 'waiting' }] });
     expect(it.box.went).toEqual([]);
     sendThere();
-    Object.assign(provider, { dropDraft, raw });
+    Object.assign(provider, { dropDraft, readDraft });
     due(HOUR);
     await it.state(out.id, 'on-hold');
     expect(it.box.went).toEqual([]);
@@ -154,6 +155,8 @@ test('our own mail is known by its place, by its mark or by its Message-ID, whic
   expect(known({ copy_ref: other })).toBe(other);
   const marked = await put('sent', 'of-the-provider@x.example', true);
   expect(known()).toBe(marked);
+  // It left with a tidy subject, and the row keeps what the person typed.
+  expect(known({ subject: '  Samples ' })).toBe(marked);
   const named = await put('sent', bare, false);
   expect(known()).toBe(named);
 });
@@ -182,6 +185,58 @@ test('a draft that moved to another mailbox before its mail was sent: the copy g
   it.one.deps.inside.emit('outgoing', other.id);
   await it.state(goes.id, 'accepted');
   expect(other.box.went).toHaveLength(1);
+});
+
+test('a mail whose copy lies in another mailbox that is signed out waits until somebody can look there, and one that a person sends anew goes', async () => {
+  it = await start('labels');
+  const other = it.one.connect('u_maya', 'maya@second.example', { style: 'labels' });
+  await it.one.live(other.id);
+  const first = await copied({ subject: 'First' }), second = await copied({ subject: 'Second' }), to = { mailbox: other.id, from: 'maya@second.example' };
+  // Its copy is sent from there, and that mailbox can not be opened any more. So nobody here has heard of it.
+  it.box.behaviour.signedOut = true;
+  sendThere();
+  const outs = [];
+  for (const one of [first, second]) outs.push((await it.send((await it.save(one, to)).body.draft, later())).body);
+  it.one.clock.ahead += 3 * HOUR;
+  it.one.deps.inside.emit('outgoing', other.id);
+  for (const out of outs) {
+    await it.state(out.id, 'queued');
+    expect((it.row(out.id) as unknown as { fix: string }).fix).toContain('It lies in maya@studio.example');
+  }
+  expect(other.box.went).toEqual([]);
+  const { draft } = (await it.takeBack(outs[1].id)).body, again = (await it.send(draft)).body;
+  it.one.clock.ahead += 11_000;
+  it.one.deps.inside.emit('outgoing', other.id);
+  await it.state(again.id, 'accepted');
+  expect(other.box.went).toHaveLength(1);
+  // Signed in again it is seen that the first one has gone already.
+  it.box.behaviour.signedOut = false;
+  it.one.clock.ahead += 6 * 60_000;
+  it.one.deps.inside.emit('mailbox', it.mailbox);
+  it.one.deps.inside.emit('outgoing', other.id);
+  await it.state(outs[0].id, 'on-hold');
+  expect(other.box.went).toHaveLength(1);
+});
+
+test('a server that stops while it looks at the copy writes nothing about the mail, which goes after the next start', async () => {
+  it = await start('labels');
+  const draft = await copied(), provider = it.one.deps.providers.of(it.mailbox), { db } = it.one.store, said: string[] = [];
+  provider.dropDraft = provider.readDraft = async () => { throw new Error('the line was cut'); };
+  const out = (await it.send(draft, later())).body;
+  await quiet(100);
+  let asked = 0;
+  provider.dropDraft = provider.readDraft = (_ref, signal) => new Promise<never>((_done, fail) => { asked++; signal.addEventListener('abort', () => { fail(signal.reason as Error); }, { once: true }); });
+  db.function('said', (text) => { said.push(String(text)); return null; });
+  db.exec('CREATE TEMP TRIGGER hears AFTER UPDATE OF text ON main.outgoing BEGIN SELECT said(NEW.text); END');
+  it.one.clock.ahead += 3 * HOUR;
+  it.one.deps.inside.emit('outgoing', it.mailbox);
+  await until(() => asked);
+  await quiet(50);
+  GRACE.ms = 50;
+  await it.one.restart();
+  expect(said).toEqual([]);
+  await until(() => it.row(out.id).state === 'accepted', 'it did not go after the start');
+  expect(it.box.went).toHaveLength(1);
 });
 
 test('after a restore a mail that went since then is found in Sent, and nobody says that another program sent it', async () => {

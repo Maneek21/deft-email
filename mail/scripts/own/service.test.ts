@@ -3,7 +3,10 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { failing } from '../../test/help/disk.ts';
+import { masterKey, vault } from '../../server/store/cipher.ts';
+import { openFile } from '../../server/store/file.ts';
+import { workspaceKey, workspacePath } from '../../server/store/index.ts';
+import { failing, withDisk } from '../../test/help/disk.ts';
 import { putTogether } from '../test/computer.ts';
 import { backUp, seen, set, writeData } from '../test/cut.ts';
 import { DEFT, NEW, now, OTHER, services } from '../test/service.ts';
@@ -112,7 +115,7 @@ describe('everybody is to be signed out', () => {
   }, 120_000);
   test('the data that is about to be used: no server starts there before it has worked, whatever the reason', async () => {
     // The work itself is stopped for a reason that is no held file.
-    const stops = await putTogether(at, { name: 'stops', change: (put) => put('scripts/own/task.ts', "(db) => { db.exec('DELETE FROM sessions", "(db) => { if (existsSync(join(data, '..', '..', 'stop'))) throw new Error('it stopped'); db.exec('DELETE FROM sessions") });
+    const stops = await putTogether(at, { name: 'stops', change: (put) => put('scripts/own/task.ts', 'const there = db.prepare(', "if (existsSync(join(data, '..', '..', 'stop'))) throw new Error('it stopped');\n    const there = db.prepare(") });
     const { places, service, memory, stranger } = await elsewhere('stops', { version: 'stops' });
     await set(places.home, { stops }, { port: stranger.port, ports: [stranger.port] });
     writeFileSync(join(places.home, 'stop'), '');
@@ -126,6 +129,39 @@ describe('everybody is to be signed out', () => {
     await next.service.up(next.service.version('stops'));
     await next.service.halt();
     expect([next.memory.now.signOutOf, now(places)?.sessions, now(places)?.waits]).toEqual([[], 0, 'scheduled']);
+  }, 120_000);
+  test('the data of another Deft that is not to be seen at this start stays written down, and is dealt with when it is back', async () => {
+    const { places, service, memory, stranger } = await elsewhere('another is away');
+    await writeData(places, OTHER, 'theirs');
+    // It was written down already, and nobody can look into the folder at the next two starts.
+    await memory.save({ signOutOf: ['other.example'] });
+    renameSync(dataOf(places, OTHER), join(places.home, 'elsewhere'));
+    await service.up(service.version('good'));
+    await service.halt();
+    expect([memory.now.signOutOf, now(places)?.sessions]).toEqual([['other.example'], 0]);
+    await stranger.close();
+    renameSync(join(places.home, 'elsewhere'), dataOf(places, OTHER));
+    const next = at.serviceOf(places);
+    await next.service.up(next.service.version('good'));
+    await next.service.halt();
+    expect([next.memory.now.signOutOf, seen(dataOf(places, OTHER), places.key)?.sessions]).toEqual([[], 0]);
+  }, 120_000);
+  test('the folder that is about to be used can not be read for a moment: no server starts there before everybody is signed out', async () => {
+    const { places, service, memory, stranger } = await elsewhere('mine is held'), mine = dataOf(places, DEFT);
+    let looks = 0;
+    await withDisk({ readdirSync: (real) => ((path: string, ...how: []) => { if (path === mine && looks++ < 2) throw failing('EACCES'); return real(path, ...how); }) as never }, () => service.up(service.version('good')));
+    await service.halt();
+    expect([looks > 2, memory.now.signOutOf, now(places)?.sessions]).toEqual([true, [], 0]);
+    await stranger.close();
+  }, 120_000);
+  test('a first start that was killed before there was any table: nobody is signed in there, and Email starts', async () => {
+    const { places, service, memory, stranger } = await elsewhere('no table'), empty = (deft: string) => { mkdirSync(dataOf(places, deft), { recursive: true }); openFile(workspacePath(dataOf(places, deft)), workspaceKey(vault(masterKey({ data: join(places.home, 'none'), key: null, keyFile: places.key }, () => {}))), { full: true }).close(); };
+    rmSync(places.data, { recursive: true });
+    for (const deft of [DEFT, OTHER]) empty(deft);
+    await service.up(service.version('good'));
+    expect([service.url === null, memory.now.signOutOf]).toEqual([false, []]);
+    await service.halt();
+    await stranger.close();
   }, 120_000);
   test('what an earlier version wrote down for all of them counts', async () => {
     const { places, service, memory } = await at.make('from before', { signOut: true });

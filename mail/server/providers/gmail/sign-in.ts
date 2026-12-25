@@ -104,7 +104,11 @@ export function google({ google: client, net }: { google: Client | null; net: Ne
       return { ...whoIs(said.id_token, client.id, Date.now()), scopes: text(said.scope)?.split(' ') ?? [], signIn: refresh ? { refresh, access } satisfies SignIn : null, access: access.token };
     }),
     keeps: (signIn) => ({ refresh: (signIn as SignIn).refresh } satisfies SignIn),
-    async giveBack(token) { await once((line) => line.ask({ to: 'token', method: 'POST', path: '/revoke', headers: FORM, body: new URLSearchParams({ token: typeof token === 'string' ? token : (token as SignIn).refresh }).toString(), most: LONG, ms: 15_000 }, AbortSignal.timeout(15_000))); },
+    async giveBack(token) {
+      const answer = await once((line) => line.ask({ to: 'token', method: 'POST', path: '/revoke', headers: FORM, body: new URLSearchParams({ token: typeof token === 'string' ? token : (token as SignIn).refresh }).toString(), most: LONG, ms: 15_000 }, AbortSignal.timeout(15_000))), { error } = read(answer);
+      // Its own short word for the reason says nothing secret. Whatever else stands there is not repeated.
+      if (answer.status !== 200) throw new Trouble('not-taken-back', `it says ${answer.status}${typeof error === 'string' && /^[a-z_]{1,40}$/.test(error) ? ` ${error}` : ''}`, 'End it in the Google account.');
+    },
   };
 }
 /** A server that has lost its app at Google still opens the mailbox: what is here can be read, and whoever asks Google for something is told in words. */

@@ -396,7 +396,7 @@ describe('after a restore', () => {
     await until(() => it.box.mails('sent').length === 1);
     expect(Buffer.from(it.box.mails('sent')[0]!.raw).toString()).toMatch(/^X-Deft-Mail-Said: person\r\n/);
     await it.one.restart(() => restore(filesIn(place.path), newest(backups), () => {}));
-    const maya = await it.one.signIn('u_maya', it.one.page()), looks = () => (it.box.calls.findSent ?? 0) + (it.box.calls.raw ?? 0), before = looks();
+    const maya = await it.one.signIn('u_maya', it.one.page()), looks = () => (it.box.calls.findSent ?? 0) + (it.box.calls.get ?? 0), before = looks();
     for (let round = 0; round < 5; round++) { it.go(6000); await quiet(30); }
     expect(looks()).toBeGreaterThan(before);
     expect((await maya.ask('outgoing')).body.outgoing).toMatchObject([{ id, state: 'unsure', people: [{ is: 'unsure' }] }]);

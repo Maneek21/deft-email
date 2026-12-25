@@ -69,13 +69,13 @@ test('a file with the same name and size and other bytes is another file', async
 
 test('a copy that could not be read back is read again before anything is written over it: what was changed there is kept', async () => {
   it = await start();
-  const provider = it.one.deps.providers.of(it.mailbox), raw = provider.raw.bind(provider);
-  provider.raw = async () => { throw new Error('the line was cut'); };
+  const provider = it.one.deps.providers.of(it.mailbox), read = provider.readDraft!.bind(provider);
+  provider.readDraft = async () => { throw new Error('the line was cut'); };
   const draft = await it.draft();
   await until(() => it.box.drafts.size === 1);
   await quiet(50);
   expect(mark(draft.id)).toBeNull();
-  provider.raw = raw;
+  provider.readDraft = read;
   const [ref] = it.box.drafts.keys();
   it.box.drafts.set(ref!, mime({ messageId: 'x@x.example', from: me, to: [it.ines], subject: 'Samples', text: 'Changed there.', at: Date.now() }));
   // After a broken line it rests for a moment.
@@ -112,15 +112,15 @@ test('the same when nobody changed it, and when the server stopped right after t
   expect((await it.drafts(maya)).length).toBe(1);
 });
 
-test('the draft goes away while its changed copy comes in', async () => {
+test('the draft goes away while its changed copy comes in: what somebody wrote there is a draft of its own', async () => {
   it = await start();
   const draft = await it.draft();
   await until(() => mark(draft.id));
   whileKept(() => dropDraft(it.one.deps, draft.id));
   theirs([['one.txt', 'one']]);
-  await until(() => it.box.drafts.size === 0, 'the copy stays');
+  const own: Draft = await until(async () => { const [one] = await it.drafts(); return one && one.id !== draft.id && one; }, 'what they wrote is lost');
   await quiet(100);
-  expect([await it.drafts(), it.one.lines.filter((line) => /^(error|drafts)/.test(line))]).toEqual([[], []]);
+  expect([words(own), await contents(own), text(), it.one.lines.filter((line) => /^(error|drafts)/.test(line))]).toEqual(['Changed there.', { 'one.txt': 'one' }, ['Changed there.'], []]);
 });
 
 test('a refused mail leaves the thread and the list when its draft is thrown away', async () => {

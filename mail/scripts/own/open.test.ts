@@ -1,5 +1,5 @@
 /** A change that is still open, and the service with real data and real versions: a Deft with a new address, a step that fails for a moment, and the way back to the version before. */
-import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { failing, withDisk } from '../../test/help/disk.ts';
@@ -7,12 +7,12 @@ import { backUp, seen, set, writeData } from '../test/cut.ts';
 import { breaks, DEFT, form, NEW, now, OTHER, services } from '../test/service.ts';
 import { noteChange, readChange, type Change } from './change.ts';
 import { copyBefore } from './data.ts';
-import type { Places } from './places.ts';
+import { PATIENCE, type Places } from './places.ts';
 import { dataOf, task } from './server.ts';
 import { Locked, type Service } from './service.ts';
 
 /** Two of tomorrow with another form of the data: one that brings the data to it and then breaks, and one that runs. */
-const at = services({ bad: (put) => { form(put); breaks(put); }, tomorrow: form });
+const at = services({ bad: (put) => { form(put); breaks(put); }, tomorrow: form, newest: form, broken: breaks });
 describe('a Deft with a new address', () => {
   const to = (more: Partial<Change & { is: 'moved' }> = {}): Change & { is: 'moved' } => ({ is: 'moved', from: DEFT, to: NEW, api: null, with: 'good', aside: 'moved-x', ...more });
   test('without the key that opens the data nothing is written down', async () => {
@@ -104,6 +104,32 @@ describe('what fails for a moment is finished right after', () => {
     expect([service.serving?.version.stamp, memory.now.version, await readChange(places)]).toEqual(['tomorrow', 'tomorrow', null]);
     await service.halt();
   }, 120_000);
+  test('it runs, falls, and only then it can be written down: the way back that is offered is the one to the version it took the place of', async () => {
+    const { places, service, memory } = await at.make('falls unwritten', { before: { version: 'long ago', for: 'good', copy: 'version-0' } }), version = service.version('tomorrow');
+    await expect(full(1, () => service.up(version))).rejects.toThrow('The disk is full.');
+    await service.halt();
+    await service.ran(version);
+    expect([memory.now, await readChange(places)]).toMatchObject([{ version: 'tomorrow', replaced: ['good'], before: { version: 'good', for: 'tomorrow' } }, null]);
+    expect(await service.wayBack()).toMatchObject({ from: 'good', to: 'tomorrow' });
+    // Whoever has nothing open is asked as before.
+    await service.ran(version);
+    expect(memory.now.version).toBe('tomorrow');
+  }, 120_000);
+  test('a backup has come in, and the folder it was built in can not be cleared, because another program holds it: it has worked, and is not called anything else', async () => {
+    const { places, service, memory, said } = await at.make('held at the end'), file = backUp(places, DEFT, join(at.path, 'disk of held')), usual = PATIENCE.ms;
+    PATIENCE.ms = 200;
+    try { await withDisk({ rmSync: (real) => (path: string, how: object) => { if (path === places.next && existsSync(path) && !existsSync(places.change)) throw failing('EBUSY'); real(path, how); } }, () => wish(places, service, file)); } finally { PATIENCE.ms = usual; }
+    expect([service.did('x'), memory.now.deft, said, now(places)?.waits, existsSync(places.next)]).toEqual([true, DEFT, [], 'on-hold restored', true]);
+    await service.settle();
+    expect([existsSync(places.next), said]).toEqual([false, []]);
+  }, 120_000);
+  test('somebody throws the folder with the old things away while a backup comes in: it has come in, with its settings, and that is what is said', async () => {
+    const { places, service, memory, said } = await at.make('nothing aside'), file = backUp(places, DEFT, join(at.path, 'disk of nothing aside')), change: Change & { is: 'restore' } = { is: 'restore', at: 0, then: { deft: DEFT, id: 'newone' }, swap: { aside: 'x', built: false, parts: [{ path: 'data/team.example', had: true }] } };
+    await expect(full(99, () => service.replace(change, async (next) => { mkdirSync(join(next, 'data'), { recursive: true }); await task(places, service.version('good'), 'restore', places.key, join(next, 'data', 'team.example'), file); }))).rejects.toThrow('ENOSPC');
+    rmSync(places.before, { recursive: true });
+    await service.settle();
+    expect([memory.now.id, now(places)?.waits, await readChange(places), said]).toEqual(['newone', 'on-hold restored', null, [expect.stringContaining('That is finished now: your mail is as it was on')]]);
+  }, 120_000);
   test('a new address of the Deft', async () => {
     const { places, service, memory, said } = await at.make('moves once');
     await full(1, () => service.alone(() => service.moved({ is: 'moved', from: DEFT, to: NEW, api: null, with: 'good', aside: 'y' }), 'y'));
@@ -156,6 +182,41 @@ describe('the way back to the version before', () => {
     await service.up(service.version('good'));
     expect([memory.now.version, await readChange(places), await word(places, service)]).toEqual(['good', null, ['mine', 'on-hold restored', true]]);
   }, 120_000);
+  test('the old one does not start either, and another version goes on with the copy that was meant for it: it says so, and names the folder where the newer writing lies, also after a cut', async () => {
+    const words = (places: Places) => { const [aside] = readdirSync(places.before).filter((name) => name.startsWith('not-used-')); return ` An older version was to take its place and did not start. So Email goes on with your data as it was before: mail that waited to go out is on hold, look at it in Email. What was written since then is kept in this folder:\n  ${join(places.before, aside!)}`; };
+    const goes = async (name: string) => {
+      const it = await at.make(name, { version: 'broken' });
+      await it.service.up(it.service.version('tomorrow'));
+      await expect(it.service.goBack((await it.service.wayBack())!, 'Back.')).rejects.toThrow('this version is broken');
+      expect([it.memory.now.version, now(it.places)?.waits, now(it.places)?.word]).toEqual(['tomorrow', 'on-hold restored', 'mine']);
+      // What the person fetches then is there.
+      await set(it.places.home, at.versions, {});
+      it.said.length = 0;
+      return it;
+    };
+    const one = await goes('newest');
+    await one.service.up(one.service.version('newest'));
+    expect(one.said).toEqual([`The new version is in use. The one before and a copy of your data are kept for a while.${words(one.places)}`]);
+    await one.service.halt();
+    expect([one.memory.now.version, seen(join(one.places.before, words(one.places).split(/[\\/]/).at(-1)!, 'data', 'team.example'), one.places.key)?.waits]).toEqual(['newest', 'scheduled']);
+    // The same version once more, mended.
+    const same = await goes('same once more');
+    await same.service.up(same.service.version('tomorrow'));
+    expect([same.said, await readChange(same.places)]).toEqual([[words(same.places).trim()], null]);
+    await same.service.halt();
+    // The newest does not start, and the one before it goes on.
+    const bad = await goes('newest is bad');
+    await bad.service.up(bad.service.version('bad'));
+    expect(bad.said).toEqual(['The new version did not start, so Email went back to the one before.', words(bad.places).trim()]);
+    await bad.service.halt();
+    // Cut off right after the copy for the newest was made.
+    const cut = await goes('newest after a cut'), kept = words(cut.places).split(/[\\/]/).at(-1)!;
+    await copyBefore(cut.places, 'version-9');
+    await noteChange(cut.places, { is: 'version', from: 'tomorrow', to: 'newest', copy: 'version-9', kept });
+    await cut.service.settle();
+    expect(cut.said).toEqual([`Email was cut off while a new version came in. That is finished now: the new version is in use.${words(cut.places)}`]);
+    await cut.service.halt();
+  }, 240_000);
   test('it was built, and what was built is gone: it is built once more, and Email never starts empty', async () => {
     for (const cut of ['before anything moved', 'when the data was aside']) for (const next of ['settle', 'up'] as const) {
       const { places, service, memory, left } = await halfway(`gone ${cut} ${next}`);

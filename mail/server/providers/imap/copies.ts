@@ -7,7 +7,7 @@ import { openBox, Shut, sure } from './lines.ts';
 import { bring, find, LOOK, refusal, rowsOf, time } from './load.ts';
 import { pack, pieces } from './uids.ts';
 import { inAllMail, remove } from './write.ts';
-import { Trouble } from './words.ts';
+import { Gone, Trouble } from './words.ts';
 
 /** The headers that the send slice writes into every mail of ours (`server/content/build.ts`). */
 export const OPERATION = 'x-deft-mail-operation', DRAFT = 'x-deft-mail-draft';
@@ -20,10 +20,10 @@ function headersOf(bytes: Uint8Array): Map<string, string> {
 }
 
 const bare = (id: string | undefined) => (id ?? '').replace(/[<>\s]/g, '');
-export type Wanted = { operation: string; messageId: string } | { draft: string };
+export type Wanted = { operation: string; messageId: string } | { draft: string; elsewhere?: true };
 /** Whether these headers are those of the mail we look for. */
 function fits(headers: Map<string, string>, wanted: Wanted): boolean {
-  if (!('messageId' in wanted)) return !!wanted.draft && headers.get(DRAFT) === wanted.draft;
+  if (!('messageId' in wanted)) return !!wanted.draft && headers.get(DRAFT) === wanted.draft && !(wanted.elsewhere && headers.get(OPERATION));
   return (!!wanted.operation && headers.get(OPERATION) === wanted.operation) || (!!bare(wanted.messageId) && bare(headers.get('message-id')) === bare(wanted.messageId));
 }
 
@@ -35,12 +35,13 @@ const CLOCKS = 10 * 60_000;
  * Some mail may be there that the server does not hand out. When its own search names one of those by its Message-ID, it is the one (`blind`). Of the others nobody can tell, except that a mail that lay there before ours was
  * written (`from`) is another one. Then the answer is that nobody knows, and not that there is none.
  */
-async function lookIn(line: ImapFlow, boxes: Boxes, box: Box, is: (headers: Map<string, string>) => boolean, since: number, ids: string[] = [], from = since, blind = true): Promise<Found | 'nobody-knows' | null> {
+async function lookIn(line: ImapFlow, boxes: Boxes, box: Box, is: (headers: Map<string, string>) => boolean, since: number, ids: string[] = [], from = since, blind = true, except: Ref[] = []): Promise<Found | 'nobody-knows' | null> {
   const open = await openBox(line, box.path, { fresh: true });
   if (!open.exists) return null;
   const uids = new Set(await find(line, { since: new Date(Math.max(since - 2 * DAY, 0)) })), named = new Set<number>(), hidden: number[] = [];
   for (const id of ids.filter(Boolean)) for (const uid of (await line.search({ header: { 'message-id': id } }, { uid: true })) || []) named.add(uid);
   for (const uid of named) uids.add(uid);
+  for (const uid of uids) if (except.includes(refOf(box.path, open.validity, uid))) uids.delete(uid);
   let best: Found | null = null;
   for (const some of pieces([...uids].sort((a, b) => b - a), 500)) {
     hidden.push(...await bring(line, boxes, some, { ...LOOK, headers: HEADERS }, (row) => {
@@ -100,14 +101,17 @@ export async function fileCopy(line: ImapFlow, boxes: Boxes, mail: FrozenMail): 
  * The new copy first, then the old one goes. If the line breaks between the two there are two for a while, never none.
  * What goes is the one before, because a mail never changes at its place, and copies that a broken line left behind: those hold byte for byte what was written here (`wrote`). A copy that was edited in another program stays,
  * whatever its headers say. After a restart nobody remembers what was written; then whoever keeps the copies finds what was left behind (`findDraft`).
+ * When the one before is `Gone`, somebody changed, sent or deleted it, also while ours was on its way. Then ours goes again.
  */
 export async function saveDraft(line: ImapFlow, boxes: Boxes, before: Ref | null, mime: Uint8Array, wrote: Set<string>): Promise<Ref> {
+  if (before !== null && !await isDraft(line, boxes, before)) throw new Gone();
   if (wrote.size > 200) wrote.clear();
   wrote.add(markOf(mime));
   const drafts = await boxFor(line, boxes, 'drafts'), ref = await put(line, boxes, drafts, mime, ['\\Draft', '\\Seen'], new Date()), { uid, validity } = readRef(ref);
   const own = headersOf(mime), id = own.get(DRAFT), was = before ? parse(before) : null, open = await openBox(line, drafts.path, { write: true, fresh: true });
   if (open.validity !== validity || !id) return ref;
   const known = was && was.path === drafts.path && was.validity === validity ? was.uid : 0;
+  if (before !== null && !await isUnmarked(line, known)) { await remove(line, [uid]); throw new Gone(); }
   const old = new Set([known, ...(await line.search({ header: { [DRAFT]: id } }, { uid: true })) || []].filter((one) => one > 0 && one < uid)), gone: number[] = [], perhaps: number[] = [];
   for (const some of pieces([...old])) await bring(line, boxes, some, { uid: true, headers: HEADERS }, (row) => {
     const theirs = headersOf(row.headers!);
@@ -122,19 +126,28 @@ const markOf = (mime: Uint8Array) => createHash('sha256').update(mime).digest('b
 const parse = (ref: Ref) => { try { return readRef(ref); } catch { return null; } };
 const draftsOf = (boxes: Boxes) => boxes.list.find((one) => one.role === 'drafts');
 
+/** Whether a mail lies there. Many programs only mark a draft as deleted once they have changed or sent it, and leave it until the folder is cleared. */
+const isUnmarked = async (line: ImapFlow, uid: number): Promise<boolean> => uid > 0 && (await find(line, { uid: String(uid), deleted: false })).length > 0;
+/** Whether this place in Drafts still holds its draft. */
+export async function isDraft(line: ImapFlow, boxes: Boxes, ref: Ref): Promise<boolean> {
+  const was = parse(ref), drafts = draftsOf(boxes);
+  return !!was && !!drafts && was.path === drafts.path && (await openBox(line, drafts.path, { fresh: true })).validity === was.validity && isUnmarked(line, was.uid);
+}
+
 /** Null when nobody can tell, too: another program can not open and send what the server does not hand out. */
-export async function findDraft(line: ImapFlow, boxes: Boxes, draft: string, ids: string[]): Promise<Ref | null> {
-  const drafts = draftsOf(boxes), found = drafts && draft ? await lookIn(line, boxes, drafts, (headers) => headers.get(DRAFT) === draft, 0, ids.map(bare)) : null;
+export async function findDraft(line: ImapFlow, boxes: Boxes, draft: string, ids: string[], except: Ref[] = []): Promise<Ref | null> {
+  const drafts = draftsOf(boxes), found = drafts && draft ? await lookIn(line, boxes, drafts, (headers) => headers.get(DRAFT) === draft, 0, ids.map(bare), 0, true, except) : null;
   return found && found !== 'nobody-knows' ? refOf(drafts!.path, found.validity, found.uid) : null;
 }
 
-export async function dropDraft(line: ImapFlow, boxes: Boxes, ref: Ref): Promise<'dropped' | 'gone'> {
-  const was = parse(ref), drafts = draftsOf(boxes);
-  if (!was || !drafts || was.path !== drafts.path) return 'gone';
-  const open = await openBox(line, drafts.path, { write: true }), ours: number[] = [];
-  if (open.validity !== was.validity) return 'gone';
+/** `seen`: whether an earlier try has seen it there. */
+export async function dropDraft(line: ImapFlow, boxes: Boxes, ref: Ref, seen: { it: boolean }): Promise<'dropped' | 'gone'> {
+  if (!await isDraft(line, boxes, ref)) return seen.it ? 'dropped' : 'gone';
+  const { path, uid } = readRef(ref), ours: number[] = [];
+  await openBox(line, path, { write: true });
   // One that the server does not hand out is known by its number: what lies there never changes.
-  ours.push(...await bring(line, boxes, [was.uid], { uid: true, headers: HEADERS }, (row) => { if (headersOf(row.headers!).get(DRAFT)) ours.push(row.uid); }));
+  ours.push(...await bring(line, boxes, [uid], { uid: true, headers: HEADERS }, (row) => { if (headersOf(row.headers!).get(DRAFT)) ours.push(row.uid); }));
+  seen.it ||= ours.length > 0;
   await remove(line, ours);
-  return ours.length ? 'dropped' : 'gone';
+  return seen.it ? 'dropped' : 'gone';
 }

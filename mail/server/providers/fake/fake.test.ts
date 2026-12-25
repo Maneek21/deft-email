@@ -85,9 +85,19 @@ describe('the fake mailbox misbehaves as it is told', () => {
   });
   test('the copy of a draft can be read back, and one that is not there is gone', async () => {
     const provider = box().open(), words = new TextEncoder().encode('Subject: Not done yet\r\n\r\nHello'), ref = await provider.saveDraft!(null, words, signal);
-    expect(await provider.raw(ref, signal)).toEqual(words);
-    await provider.dropDraft!(ref, signal);
-    await expect(provider.raw(ref, signal)).rejects.toMatchObject({ code: 'gone' });
+    expect(await provider.readDraft!(ref, signal)).toEqual({ ref, raw: words });
+    expect(await provider.dropDraft!(ref, signal)).toBe('dropped');
+    expect(await provider.readDraft!(ref, signal)).toBeNull();
+  });
+  test('a draft that was changed where it lies has another ref, and only the version that is named goes or is written over', async () => {
+    const one = box(), provider = one.open(), draft = (text: string) => new TextEncoder().encode(`X-Deft-Mail-Draft: d\r\nSubject: ${text}\r\n\r\n`), ref = await provider.saveDraft!(null, draft('one'), signal);
+    one.drafts.set(ref, draft('edited'));
+    const now = (await provider.readDraft!(ref, signal))!;
+    expect([now.ref === ref, now.raw, await provider.findDraft!('d', signal), await provider.dropDraft!(ref, signal)]).toEqual([false, draft('edited'), now.ref, 'changed']);
+    await expect(provider.saveDraft!(ref, draft('over what nobody read'), signal)).rejects.toMatchObject({ code: 'gone' });
+    await provider.saveDraft!(now.ref, draft('over it'), signal);
+    expect([...one.drafts.values()]).toEqual([draft('over it')]);
+    expect(await provider.dropDraft!(now.ref, signal)).toBe('gone');
   });
   test('it finds the newest copy of a draft, also one that another program edited', async () => {
     const one = box(), provider = one.open(), draft = (id: string, text: string) => new TextEncoder().encode(`X-Deft-Mail-Draft: ${id}\r\nSubject: ${text}\r\n\r\n`);
@@ -98,6 +108,7 @@ describe('the fake mailbox misbehaves as it is told', () => {
     one.drafts.delete(ref);
     one.drafts.set('draft/elsewhere', draft('d', 'edited'));
     expect(await provider.findDraft!('d', signal)).toBe('draft/elsewhere');
+    expect(await provider.findDraft!('d', signal, [], ['draft/elsewhere'])).toBeNull();
   });
   test('it wakes whoever watches', async () => {
     const one = box(), provider = one.open(), stop = new AbortController();

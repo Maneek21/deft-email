@@ -28,8 +28,8 @@ export function startLooking(deps: Deps): () => Promise<void> {
 
   // One whose copy in Drafts was sent from another program lies in Sent already, and only the person can say whether that was enough.
   const unsure = db.prepare("SELECT * FROM outgoing WHERE closed_at IS NULL AND (state = 'unsure' OR (hold = 'restored' AND copy <> 'filed')) AND text IS NOT ?"), warned = db.prepare('SELECT * FROM drafts WHERE sent_at IS NULL AND may_have_gone IS NOT NULL AND may_have_gone <> ?');
-  /** What we put there ourselves on the word of the person proves nothing. After a restore it would come back as an answer of the mail server. */
-  const proof = async (provider: MailProvider, ref: string) => !provider.fileCopy || !headersOf(headerPart(await provider.raw(ref, stopping))).has(BY_WORD.toLowerCase());
+  /** What we put there ourselves on the word of the person proves nothing. After a restore it would come back as an answer of the mail server. It is looked for at every provider: the mailbox may have had another way in when it was put there. */
+  const proof = async (provider: MailProvider, ref: string) => { const [mail] = await provider.get([ref], stopping), head = mail && (mail.raw ? headerPart(mail.raw) : mail.headers); return !!head?.length && !headersOf(head).has(BY_WORD.toLowerCase()); };
   const wanted = (): Wanted[] => [
     ...(unsure.all(NOT_TO_WHOM) as OutgoingRow[]).map((row) => ({ id: row.id, mailbox: row.mailbox, from: row.made_at, look: async (provider: MailProvider) => {
       const way = wayOf(store, row.mailbox), here = copyInSent(deps, row);

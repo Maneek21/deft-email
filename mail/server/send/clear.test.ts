@@ -101,14 +101,33 @@ describe('a mail on its way', () => {
     expect(shown.outgoing).toMatchObject({ id, state: 'partly', closed: true, people: [{ is: 'accepted' }, { is: 'refused' }] });
   });
 
+  test.each(['folders', 'labels'] as const)('that was put away from Sent since still says who wrote it and who did not get it, in a mailbox with %s', async (style) => {
+    it = await start(style);
+    it.box.behaviour.people = { 'gone@northwind.example': 'refused' };
+    const draft = await it.draft({ mode: 'reply', thread: it.thread, answers: it.message, cc: [person('gone')] });
+    it.one.store.db.prepare("UPDATE drafts SET written_by = 'Defty' WHERE id = ?").run(draft.id);
+    const { id } = (await it.send(draft)).body, last = async () => (await it.show()).messages.find((one: { mine: boolean }) => one.mine), sent = () => it.box.mails().find((mail) => Buffer.from(mail.raw).includes(id))!;
+    it.go();
+    await it.state(id, 'partly');
+    await until(async () => (await last())?.outgoing?.copy === 'filed' && it.one.store.mail(it.mailbox).byRef(sent().ref), 'the copy did not come');
+    it.box.elsewhere(sent().ref, { place: 'archive' });
+    it.go(0);
+    await until(async () => (await last()).place === 'archive', 'nobody noticed');
+    expect(await last()).toMatchObject({ draftedBy: 'Defty', outgoing: { id, people: [{ is: 'accepted' }, { email: 'gone@northwind.example', is: 'refused' }] } });
+    // It comes back to us over a list, with the same name in its head. That one is not the mail we sent.
+    it.box.deliver({ raw: Buffer.concat([Buffer.from('X-List: printers\r\n'), sent().raw, Buffer.from('\r\n')]), at: it.one.now() });
+    it.go(0);
+    await until(async () => (await it.show()).messages.length === 3, 'it did not come');
+    expect((await it.show()).messages.filter((one: { mine: boolean }) => one.mine).map((one: { place: string; outgoing: object | null }) => [one.place, one.outgoing !== null]).sort()).toEqual([['archive', true], ['inbox', false]]);
+  });
+
   test('of a mailbox that is asked to wait: every mail waits as long as was said, also one that is pressed meanwhile', async () => {
     it = await start();
     const first = (await it.send(await it.draft())).body;
-    it.box.behaviour.slowDown.push(5 * 60_000);
     // Only the one that sends is asked to wait.
     const provider = it.one.deps.providers.of(it.mailbox), real = provider.send.bind(provider);
     let knocks = 0;
-    provider.send = async (mail, signal) => { knocks++; return real(mail, signal); };
+    provider.send = async (mail, signal) => { if (!knocks++) it.box.behaviour.slowDown.push(5 * 60_000); return real(mail, signal); };
     it.one.clock.ahead += 11_000;
     it.one.deps.inside.emit('outgoing', it.mailbox);
     await until(() => it.row(first.id).state === 'queued');

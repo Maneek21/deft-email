@@ -1,13 +1,13 @@
 /** The server behind the window: which version runs, with which data and at which address, and every change of these. One thing after the other: the window sees to that. */
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { bringIn, build, changeIsOver, Gone, isOpen, noteChange, readChange, swapOver, takeBack, Unknown, type Change, type Swap } from './change.ts';
-import { copyBefore, copyDeft, dataToTry, deftsIn, hasData, holdsNothing, tidyCopies } from './data.ts';
+import { bringIn, build, changeIsOver, clearNext, Gone, isOpen, Lost, noteChange, readChange, swapOver, takeBack, Unknown, type Change, type Swap } from './change.ts';
+import { copyBefore, copyDeft, dataToTry, deftsIn, foldersIn, hasData, holdsData, holdsNothing, tidyCopies } from './data.ts';
 import { isKey, keyAside } from './key.ts';
 import { Ending, inWords, isHeld, move, nameOf, remove, stampOf, Stop, write, type Places } from './places.ts';
 import { addressOf, chooseDoor, NotStarted, serve, task, type Serving } from './server.ts';
 import type { Memory } from './settings.ts';
-import { isWhole, mend, tidy, type Version } from './versions.ts';
+import { isWhole, mend, stampIn, tidy, type Version } from './versions.ts';
 
 /** Email cannot start. `helps`: what the person can do about it in the window. */
 export class Trouble extends Stop { readonly helps: string; constructor(text: string, helps: string) { super(text); this.helps = helps; } }
@@ -27,6 +27,8 @@ type Restored = Change & { is: 'restore' };
 type Moved = Change & { is: 'moved' };
 /** The folder for what the version before cannot read. */
 const asideNow = () => `not-used-${stampOf(Date.now())}`;
+/** Where the newer writing lies when the data is from the copy that another version was to have. */
+const keptBy = (left: Change | null): string | undefined => (left?.is !== 'version' ? undefined : left.back?.built && left.back.parts.length ? left.back.aside : left.kept);
 
 export class Service {
   readonly #places: Places; readonly #root: string; readonly #memory: Memory; readonly #hears: Hears; readonly #signal: AbortSignal;
@@ -53,10 +55,14 @@ export class Service {
       if (left?.is === 'version') {
         // The one from before is asked for, and another one may have had the data since.
         if (left.from === version.stamp) return await this.#goBack(left, 'Email goes on with the version you had.');
+        const older = this.#older(keptBy(left));
+        if (older) this.#hears.say(older.trim());
         await changeIsOver(this.#places);
       }
       await this.#run(version);
-      if (!now || replaced.includes(version.stamp)) await this.#memory.save({ version: version.stamp, replaced: replaced.filter((one) => one !== version.stamp) });
+      // Somebody may have fetched another version before the one in their folder ever ran. From here on that one has been replaced: opened once more, it does not go back.
+      const folder = now ? null : stampIn(this.#root), other = folder === null || folder === version.stamp ? [] : [folder];
+      if (!now || replaced.includes(version.stamp)) await this.#memory.save({ version: version.stamp, replaced: [...replaced.filter((one) => one !== version.stamp && !other.includes(one)), ...other] });
       await this.#tidy();
     } catch (error) { throw this.#explain(error); }
   }
@@ -91,13 +97,17 @@ export class Service {
   }
   /**
    * Ends all sessions. `all`: in all data there is, and that is written down first. In the data that is about to be used it must have worked before a server starts there.
-   * For the data of another Deft it stays written down until it has worked, and Email starts all the same.
+   * For the data of another Deft it stays written down until it has worked, also while its folder can not be read, and Email starts all the same.
    */
   async #signOut(version: Version, all: boolean): Promise<void> {
     const { data, key } = this.#places, mine = nameOf(this.#memory.now.deft!), still: string[] = [];
-    if (all) await this.#memory.save({ signOut: false, signOutOf: deftsIn(data) });
+    if (all) await this.#memory.save({ signOut: false, signOutOf: [...new Set([...this.#memory.now.signOutOf, ...foldersIn(data)])] });
     if (!this.#memory.now.signOutOf.length) return;
-    for (const name of deftsIn(data).filter((one) => this.#memory.now.signOutOf.includes(one))) {
+    for (const name of this.#memory.now.signOutOf) {
+      const holds = holdsData(join(data, name));
+      // Where no data is nobody is signed in. The Deft in use gets its folder now when it has none.
+      if (holds === false || (holds === null && name === mine && !existsSync(join(data, name)))) continue;
+      if (holds === null) { if (name === mine) throw new NotStarted('held', `${join(data, name)} can not be read`); still.push(name); continue; }
       try { await task(this.#places, version, 'sign-out', key, join(data, name)); }
       catch (error) {
         const { message } = error as Error;
@@ -108,7 +118,7 @@ export class Service {
         throw new NotStarted('other', inWords(error) ?? message);
       }
     }
-    await this.#memory.save({ signOutOf: still });
+    if (still.length < this.#memory.now.signOutOf.length) await this.#memory.save({ signOutOf: still });
   }
   /** Whoever works with the data needs the key that opens it. Otherwise nothing is begun, and the person is asked for their copy. */
   async #withKey(version: Version, data = dataToTry(this.#places.data, this.#memory.now.deft && nameOf(this.#memory.now.deft))): Promise<void> {
@@ -172,7 +182,7 @@ export class Service {
         await this.#withKey(version, this.#movesFrom(left));
         await this.#move(left, version);
         say(`Email was cut off while your Deft moved to its new address. That is finished now: your Deft is ${left.to}.`);
-      } else if (this.#isOver(left)) { await changeIsOver(this.#places); say(left.back ? 'Email went back to the version before.' : 'The new version is in use.'); }
+      } else if (this.#isOver(left)) { await changeIsOver(this.#places); say(`${left.back ? 'Email went back to the version before.' : 'The new version is in use.'}${this.#older(left.kept)}`); }
       // It runs already, and only that could not be written down.
       else if (this.#serving && this.#serving.version.stamp === (left.back ? left.from : left.to)) await this.#over(left);
       else {
@@ -186,10 +196,15 @@ export class Service {
   /** What was built for the way back is gone. Everything goes to where it was, and it can be built once more. */
   async #notBuilt(change: NewVersion, back: Swap): Promise<void> { await takeBack(this.#places, back); back.built = false; await noteChange(this.#places, change); }
 
+  /** After a way back whose version did not start, another one goes on with the copy that was meant for it. Whoever says that it runs says this too. */
+  #older(kept: string | undefined): string {
+    return kept === undefined ? '' : ` An older version was to take its place and did not start. So Email goes on with your data as it was before: mail that waited to go out is on hold, look at it in Email. What was written since then is kept in this folder:\n  ${join(this.#places.before, kept)}`;
+  }
+
   // ── Another version ───────────────────────────────────────────
   /** From one version to another. The data is copied before the new one touches it. */
   async #change(from: string, to: Version): Promise<void> {
-    const left = await readChange(this.#places), change: NewVersion = { is: 'version', from, to: to.stamp, copy: `version-${stampOf(Date.now())}` };
+    const left = await readChange(this.#places), change: NewVersion = { is: 'version', from, to: to.stamp, copy: `version-${stampOf(Date.now())}`, kept: keptBy(left) };
     // The change from this version was cut off, and now it goes to another one. Another version may have had the data since, but nobody has worked with it. So its copy is still the one from before,
     // until the data that was built from it is in its place.
     if (left?.is === 'version' && left.from === from && !left.back?.built && left.copy && existsSync(join(this.#places.before, left.copy))) { change.copy = left.copy; await noteChange(this.#places, change); }
@@ -197,7 +212,7 @@ export class Service {
     catch (error) {
       this.#hears.note(`the data could not be copied: ${(error as Error).message}`);
       await this.#notBegun(change);
-      this.#hears.say(`Your data could not be copied, so the new version is not used yet, and Email goes on with the one you had.${inWords(error) ? ` ${inWords(error)}` : ''}`);
+      this.#hears.say(`Your data could not be copied, so the new version is not used yet, and Email goes on with the one you had.${inWords(error) ? ` ${inWords(error)}` : ''}${this.#older(change.kept)}`);
       return this.#run(this.version(from));
     }
     await this.#cross(change, 'The new version is in use. The one before and a copy of your data are kept for a while.', 'The new version did not start, so Email went back to the one before.');
@@ -209,7 +224,7 @@ export class Service {
       try {
         await this.#run(this.version(change.to));
         await this.#over(change);
-        return this.#hears.say(forward);
+        return this.#hears.say(`${forward}${this.#older(change.kept)}`);
       } catch (error) {
         // Without the right key neither of them starts. One whose files are gone, and cannot be had again, does not start either.
         if (error instanceof NotStarted ? /key/.test(error.kind) : !(error instanceof Stop)) throw error;
@@ -226,6 +241,8 @@ export class Service {
     this.#falls = [];
     await this.#tidy();
   }
+  /** This version has run. When that could not be written down, the note of its change is still open. It is settled before anybody is asked about the versions, or they would be asked about older ones. */
+  async ran({ stamp }: Version): Promise<void> { const left = await readChange(this.#places); if (left?.is === 'version' && stamp === (left.back ? left.from : left.to)) await this.#over(left); }
   /** After a good start, and only then. */
   async #tidy(): Promise<void> {
     const { version, before } = this.#memory.now;
@@ -257,7 +274,7 @@ export class Service {
   async goBack(change: NewVersion, words: string): Promise<void> { try { await this.#goBack(change, words); } catch (error) { throw this.#explain(error); } }
   /** Mostly the data stays as it is. What is taken from the copy is put on hold there: what waited in it may have gone out since. */
   async #goBack(change: NewVersion, words: string): Promise<void> {
-    const old = this.version(change.from), { key, next, before } = this.#places;
+    const old = this.version(change.from), { key, before } = this.#places;
     await this.halt();
     if (!isWhole(old)) await this.#mend(old);
     const back = change.back ??= { aside: asideNow(), parts: [], built: false };
@@ -267,7 +284,7 @@ export class Service {
         back.parts = await this.#unread(old);
         if (back.parts.length && !(change.copy && existsSync(join(before, change.copy)))) throw new Trouble('The version before cannot read your data as it is now, and the copy from before is gone.', 'Type u to fetch the newest version. Your data stays as it is.');
       }
-      await build(this.#places, change, back, async () => {
+      await build(this.#places, change, back, async (next) => {
         for (const { path } of back.parts) {
           const copy = join(before, change.copy, basename(path));
           if (!existsSync(copy)) continue;
@@ -283,11 +300,12 @@ export class Service {
     const kept = `is kept in this folder:\n  ${join(before, back.aside)}`;
     this.#hears.say(!back.parts.length ? words : !back.parts.some((one) => one.comes !== false) ? `${words} It cannot read what the other one wrote, and there was nothing before that. What the other one wrote ${kept}`
       : `${words} It cannot read your data as the other one left it, so it goes on with the copy from before. Mail that waited to go out is on hold: look at it in Email. What was written since then ${kept}`);
+    if (change.kept) this.#hears.say(this.#older(change.kept).trim());
   }
 
   // ── Other data ────────────────────────────────────────────────
   /** Puts data in place that was built beside what is here. */
-  async replace(change: Restored, make: () => Promise<void>): Promise<void> {
+  async replace(change: Restored, make: (next: string) => Promise<void>): Promise<void> {
     try { await this.#inPlace(this.#hears.say); }
     catch (error) {
       // A backup is the way out of a note that nobody can read, and of data that cannot get the new address of its Deft. What only lasts a moment is waited for.
@@ -346,10 +364,10 @@ export class Service {
     try {
       await this.#inPlace(say);
       const change = await readChange(this.#places);
-      if (!change) { if (existsSync(this.#places.next)) await remove(this.#places, this.#places.next); return; }
+      if (!change) return void await clearNext(this.#places);
       // Without the address of the Deft no server can start. It is asked for first.
       if (change.is !== 'version' || !this.#memory.now.deft) return;
-      if (!change.back && !existsSync(join(this.#places.before, change.copy))) { await this.#notBegun(change); return say('Email was cut off before the new version came in. Nothing was changed.'); }
+      if (!change.back && !existsSync(join(this.#places.before, change.copy))) { await this.#notBegun(change); return say(`Email was cut off before the new version came in. Nothing was changed.${this.#older(change.kept)}`); }
       await this.#cross(change, 'Email was cut off while a new version came in. That is finished now: the new version is in use.', 'Email was cut off in the middle of a new version, and that one does not run. So the version from before is back.');
     } catch (error) { throw this.#explain(error); }
   }
@@ -359,6 +377,7 @@ export class Service {
     catch (error) {
       // Everything is where it was, unless its note is still there.
       if (await isOpen(this.#places, change.swap.aside)) throw error;
+      if (error instanceof Lost) return say(error.message);
       const words = inWords(error);
       return say(`Email was cut off while a backup was brought back, and that could not be finished.${words ? ` ${words}` : ''} What you had is here as it was. Type r to begin again.`);
     }

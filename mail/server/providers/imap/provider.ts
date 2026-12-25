@@ -5,7 +5,7 @@ import { NotNow, SignedOut, SlowDown } from '../provider.ts';
 import { isGoogle } from '../known.ts';
 import { isGmail, readBoxes, readRef, refOf, stateOf, type Boxes } from './boxes.ts';
 import { Lost, looksUntouched, pointNow, pointsOf, readState, scan, sets, Told, untouched, writeState } from './changes.ts';
-import { dateOf, dropDraft, fileCopy, findDraft, findSent, saveDraft, type Wanted } from './copies.ts';
+import { dateOf, dropDraft, fileCopy, findDraft, findSent, isDraft, saveDraft, type Wanted } from './copies.ts';
 import { Fill, ifThere } from './fill.ts';
 import { Lines, openBox, Shut } from './lines.ts';
 import { find, load, LOOK, rowsOf } from './load.ts';
@@ -259,8 +259,17 @@ export class ImapProvider implements MailProvider {
   }
   findSent(what: Wanted, since: number, signal: AbortSignal) { return this.#lines.use('front', signal, async (line) => findSent(line, await readBoxes(line), what, since)); }
   saveDraft(before: Ref | null, mime: Uint8Array, signal: AbortSignal): Promise<Ref> { return this.#lines.use('front', signal, async (line) => saveDraft(line, await readBoxes(line), before, mime, this.#wrote), false); }
-  findDraft(draft: string, signal: AbortSignal, messageIds: string[] = []): Promise<Ref | null> { return this.#lines.use('front', signal, async (line) => findDraft(line, await readBoxes(line), draft, messageIds)); }
-  dropDraft(ref: Ref, signal: AbortSignal): Promise<'dropped' | 'gone'> { return this.#lines.use('front', signal, async (line) => dropDraft(line, await readBoxes(line), ref)); }
+  findDraft(draft: string, signal: AbortSignal, messageIds: string[] = [], except: Ref[] = []): Promise<Ref | null> { return this.#lines.use('front', signal, async (line) => findDraft(line, await readBoxes(line), draft, messageIds, except)); }
+  /** A mail never changes at its place, so the place names the version. */
+  async readDraft(ref: Ref, signal: AbortSignal): Promise<{ ref: Ref; raw: Uint8Array } | null> {
+    if (!await this.#lines.use('front', signal, async (line) => isDraft(line, await readBoxes(line), ref))) return null;
+    try { return { ref, raw: await this.raw(ref, signal) }; } catch (error) { if (error instanceof Gone) return null; throw error; }
+  }
+  dropDraft(ref: Ref, signal: AbortSignal): Promise<'dropped' | 'gone'> {
+    // The line can break after it was taken away and before we heard it. The next try finds nothing there, and knows why.
+    const seen = { it: false };
+    return this.#lines.use('front', signal, async (line) => dropDraft(line, await readBoxes(line), ref, seen));
+  }
 
   makeLabel(name: string, signal: AbortSignal): Promise<{ ref: string; name: string }> {
     return this.#lines.use('front', signal, async (line) => {

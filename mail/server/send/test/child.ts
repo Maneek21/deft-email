@@ -27,7 +27,7 @@ const provider: MailProvider = {
   // The real way out, with every byte of it.
   send: (mail, signal) => send(mail, smtp, signal),
   ...(birth.filesSent ? {} : { fileCopy: ({ operation, copy }) => ask('fileCopy', { operation, copy }) }),
-  findSent: (what) => ask('findSent', what), saveDraft: (before, mime) => ask('saveDraft', before, mime), dropDraft: (ref) => ask('dropDraft', ref), close: async () => {},
+  findSent: (what) => ask('findSent', what), saveDraft: (before, mime) => ask('saveDraft', before, mime), dropDraft: (ref) => ask('dropDraft', ref), readDraft: (ref) => ask('readDraft', ref), close: async () => {},
 };
 fakeMailboxes.set('maya@studio.example', { open: () => provider } as FakeMailbox);
 

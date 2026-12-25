@@ -200,6 +200,18 @@ describe('who signed in, and into what', () => {
   });
 });
 
+test('when Google does not say its number of the account, and it was known, the address alone is not enough', async () => {
+  const { id } = (await connect()).body.mailbox, before = one.store.signIn(id), number = box.sub;
+  box.sub = '';
+  const no = await finish(await google.agree((await begin(maya, id)).body.goTo, EMAIL));
+  expect([no.status, no.body.error]).toEqual([409, { code: 'another-mailbox', text: 'Google did not say which account this is, so it can not be taken for the one of this mailbox.', fix: 'Sign in with Google once more.' }]);
+  expect(one.store.signIn(id)).toEqual(before);
+  // A mailbox whose number nobody knows goes by its address, as before.
+  one.store.db.prepare('UPDATE ways SET account = NULL').run();
+  expect((await finish(await google.agree((await begin(maya, id)).body.goTo, EMAIL))).status).toBe(200);
+  box.sub = number;
+});
+
 describe('a permission that nobody needs', () => {
   const without = async (taken: string[], as = EMAIL) => finish(await google.agree((await begin()).body.goTo, as, { without: taken }));
   test('is given back also when no address came with it', async () => {
@@ -221,6 +233,22 @@ describe('a permission that nobody needs', () => {
     await without([MODIFY, MAIL], 'third@studio.example');
     await new Promise((done) => setTimeout(done, 100));
     expect(google.letsIn('third@studio.example')).toBe(true);
+  });
+  test('is given back by the address that the mailbox itself has said, when the sign-in is refused after that', async () => {
+    const { id } = (await connect()).body.mailbox;
+    // Of the mailbox here nobody knows the number, so only the address can say that it is another one. Google does not name it with the sign-in.
+    one.store.db.prepare('UPDATE ways SET account = NULL').run();
+    google.account('other@studio.example');
+    const back = await google.agree((await begin(maya, id)).body.goTo, 'other@studio.example', { without: [MAIL] });
+    expect((await finish(back)).body.error).toMatchObject({ code: 'another-mailbox', text: `This is the mailbox of ${EMAIL}, not of other@studio.example.` });
+    await until(() => !google.letsIn('other@studio.example'), 'the permission was not given back');
+    expect(google.letsIn(EMAIL)).toBe(true);
+  });
+  test('and what Google does not take back stands in the log, without anything secret', async () => {
+    const { id } = (await connect()).body.mailbox;
+    google.takeAway(EMAIL);
+    await ask(maya, 'removeMailbox', { params: { id } });
+    await until(() => one.lines.some((line) => line === 'mailboxes: Google did not take a permission back: it says 400 invalid_token'), 'it is not in the log');
   });
   test('ends before a new sign-in is begun, so that it does not end that one too', async () => {
     const { id } = (await connect()).body.mailbox;
@@ -264,6 +292,7 @@ test('removing a mailbox gives the permission back, once, and never waits for it
   // Google can not be reached: the mailbox goes all the same.
   await google.stop();
   expect((await ask(jonas, 'removeMailbox', { params: { id: theirs } })).body).toEqual({ ok: true });
+  await until(() => one.lines.includes('mailboxes: Google did not take a permission back: Google does not answer.'), 'it is not in the log');
 });
 
 test('Google is offered only when this server has an app there', async () => {

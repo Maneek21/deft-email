@@ -4,7 +4,7 @@ import { bothNames } from '../providers/gmail/both.ts';
 import { google } from '../providers/gmail/index.ts';
 import { open as graph } from '../providers/graph/index.ts';
 import { signInFor, type SignIn } from '../providers/imap/index.ts';
-import { forPage, guess, outside } from '../providers/known.ts';
+import { forPage, guess, isGoogle, outside } from '../providers/known.ts';
 import type { MailProvider } from '../providers/provider.ts';
 import type { MailboxRow } from '../store/index.ts';
 import { sql, whole } from '../sync/file.ts';
@@ -33,7 +33,7 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
   const change = (id: string, what: Parameters<typeof store.changeMailbox>[1]) => store.db.transaction(() => { store.changeMailbox(id, what); tell(id); }).immediate();
 
   /** Signs in for reading and for sending, and says no in words when one of them does not work. Nothing is kept here. */
-  const attempt = async (kind: 'imap' | 'gmail' | 'graph' | 'fake', email: string, signIn: unknown, signal: AbortSignal, over?: (provider: MailProvider, it: Awaited<ReturnType<MailProvider['check']>>) => Promise<Way>) => {
+  const attempt = async (kind: 'imap' | 'gmail' | 'graph' | 'fake', email: string, signIn: unknown, signal: AbortSignal, over?: (provider: MailProvider, it: Awaited<ReturnType<MailProvider['check']>>) => Promise<Way> | undefined) => {
     let provider: MailProvider | undefined;
     try { provider = deps.providers.attempt(kind, email, signIn); const it = await provider.check(signal); return { it, can: provider.can, largest: provider.largest ?? null, way: await over?.(provider, it) }; }
     catch (error) { throw inWords(error); }
@@ -44,6 +44,11 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
   const have = (person: string, who: Signed) => { if (store.mailboxesOf(person).some((one) => isOf(deps, one, who))) throw new Refusal(409, 'have-it', 'This mailbox is here already.', 'Look for it in the menu.'); };
   const another = (mailbox: MailboxRow, email: string) => sameBox(email, mailbox.email) ? new Refusal(409, 'another-mailbox', `This is another account than the one this mailbox was connected with, though both are called ${mailbox.email}.`, 'Connect it as a new mailbox.')
     : new Refusal(409, 'another-mailbox', `This is the mailbox of ${mailbox.email}, not of ${email}.`, `Sign in as ${mailbox.email}, or connect the other one as a new mailbox.`);
+  /** At Gmail an app password opens the mailbox that the user name says, and that name is its address. With another one, somebody else's mail would come in under this address. Other servers have names of their own. */
+  const byItsName = ({ imap, smtp, user, smtpUser = user }: SignIn, email: string) => {
+    const other = [...(isGoogle(imap.host) ? [user] : []), ...(isGoogle(smtp.host) ? [smtpUser] : [])].find((name) => !sameBox(name, email));
+    if (other !== undefined) throw new Refusal(409, 'another-mailbox', `At Gmail the user name is the address of the mailbox, here ${email}, and not ${other}.`, `Leave the user name out, or type ${email} there.`);
+  };
   /** Somebody else, or the same person in another tab, was quicker. What was tried here began from what is over. */
   const sameWay = (id: string, way: number) => { if (wayOf(store, id) !== way) throw new Refusal(409, 'changed-meanwhile', 'This mailbox has got another way to sign in meanwhile.', 'Look whether it works now. If it does not, sign in once more.'); };
   /** A mailbox that let us in, kept. */
@@ -123,7 +128,9 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
       const signal = patience(request), email = given.email.trim();
       have(person.id, { email, account: null });
       // Tried before it is kept: a password that does not work is said at once.
-      const signIn = await signInFor({ ...given, email, name: person.name }, outside(deps.config.net), signal).catch((error: unknown) => { throw inWords(error); }), tried = await attempt('imap', email, signIn, signal);
+      const signIn = await signInFor({ ...given, email, name: person.name }, outside(deps.config.net), signal).catch((error: unknown) => { throw inWords(error); });
+      byItsName(signIn, email);
+      const tried = await attempt('imap', email, signIn, signal);
       // The same press twice takes some seconds each time.
       have(person.id, { email, account: null });
       deps.auth.still(who);
@@ -134,15 +141,24 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
     async connectFinish({ who, in: given, request }) {
       const signal = patience(request), { house, tokens, mailbox: id, way } = await comeBack(deps, houses, { ...given, person: who.person.id }, signal).catch((error: unknown) => { throw inWords(error); });
       const signed = { email: tokens.email, account: tokens.account };
+      /** Whether this is the right one, as far as it is known by now who signed in. A number that was known and is not said now is no small thing: the address alone can belong to somebody else by now. */
+      const fits = (mailbox: MailboxRow | null) => {
+        if (!mailbox) return have(who.person.id, signed);
+        if (signed.account === null && accountOf(store, mailbox.id) !== null) throw new Refusal(409, 'another-mailbox', `${house.name} did not say which account this is, so it can not be taken for the one of this mailbox.`, `Sign in with ${house.name} once more.`);
+        if (!isOf(deps, mailbox, signed)) throw another(mailbox, signed.email ?? 'another account');
+      };
       try {
         // The trade took a while. Before anything of the mailbox is used: is it still theirs, and as it was when they went there?
-        const now = deps.auth.still(who), mailbox = id === null ? null : row(id), fits = (it: Signed) => { if (!mailbox) have(who.person.id, it); else if (!isOf(deps, mailbox, it)) throw another(mailbox, it.email ?? 'another account'); };
+        const now = deps.auth.still(who), mailbox = id === null ? null : row(id);
         if (mailbox) { deps.access.must(now, 'manage', { mailbox: mailbox.id }); sameWay(mailbox.id, way); }
-        if (signed.email !== null || (mailbox && signed.account !== null && accountOf(store, mailbox.id) !== null)) fits(signed);
+        if (signed.email !== null || (mailbox && accountOf(store, mailbox.id) !== null)) fits(mailbox);
         const change = mailbox && mailbox.kind !== house.kind, before = change ? store.signIn(mailbox.id) as SignIn : null;
-        const tried = await attempt(house.kind as 'gmail', tokens.email ?? '', tokens.signIn, signal, change ? (provider, it) => look(provider, it.labels, (stop) => bothNames(before!, deps.config.net, stop), signal) : undefined);
-        // The address the mailbox itself says is the one that counts.
-        fits({ ...signed, email: tried.it.email });
+        const tried = await attempt(house.kind as 'gmail', tokens.email ?? '', tokens.signIn, signal, (provider, it) => {
+          // The address the mailbox itself says is the one that counts, also when the permission goes back because of what comes after this.
+          signed.email = it.email;
+          return change ? look(provider, it.labels, (stop) => bothNames(before!, deps.config.net, stop), signal) : undefined;
+        });
+        fits(mailbox);
         const still = deps.auth.still(who), keep = house.keeps(tokens.signIn);
         return mailbox ? await letBack(still, mailbox.id, way, keep, tried, tokens.account) : bringIn(still, house.kind, tried.it.email, keep, tried, tokens.account);
       } catch (error) { giveBack(deps, house, signed, tokens.signIn); throw error; }
@@ -165,16 +181,15 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
         const { imap, smtp, user, smtpUser, filesSent, name = who.person.name } = known, servers = given.servers ?? (imap && smtp ? { imap, smtp } : undefined);
         const signIn = await signInFor({ ...given, email: mailbox.email, name, ...(servers ? { servers } : {}) }, outside(deps.config.net), signal).catch((error: unknown) => { throw inWords(error); });
         if (!imap || !smtp || !same(imap.host, signIn.imap.host) || !same(smtp.host, signIn.smtp.host)) return signIn;
-        // The same servers: what is known of them stays, and so do the names for reading and for sending, unless the person typed one now.
-        return { ...signIn, ...(user && !given.servers?.user?.trim() ? { user, ...(smtpUser ? { smtpUser } : {}) } : {}), ...(filesSent && signIn.filesSent === 'maybe' ? { filesSent } : {}) };
+        // The same servers: what is known of them stays, and so do the names for reading and for sending, unless the person typed one now. At Gmail there is only one name.
+        const named = !given.servers?.user?.trim();
+        return { ...signIn, ...(user && named && !isGoogle(imap.host) ? { user } : {}), ...(user && named && !isGoogle(smtp.host) ? { smtpUser: smtpUser ?? user } : {}), ...(filesSent && signIn.filesSent === 'maybe' ? { filesSent } : {}) };
       };
-      if (mailbox.kind === 'imap') { const signIn = await again(store.signIn(id) as SignIn); return letBack(who, id, from, signIn, await attempt('imap', mailbox.email, signIn, signal)); }
+      if (mailbox.kind === 'imap') { const signIn = await again(store.signIn(id) as SignIn); byItsName(signIn, mailbox.email); return letBack(who, id, from, signIn, await attempt('imap', mailbox.email, signIn, signal)); }
       // From Google's page back to an app password.
       const signIn = await again({});
       if (!signIn.gmail) throw new Refusal(409, 'other-way', 'These are not the servers of Gmail.', 'Leave the servers out. They are known.');
-      // It has to be this very mailbox, also when the person typed the servers and a name for them.
-      const other = [signIn.user, signIn.smtpUser ?? signIn.user].find((name) => !sameBox(name, mailbox.email));
-      if (other !== undefined) throw another(mailbox, other);
+      byItsName(signIn, mailbox.email);
       return letBack(who, id, from, signIn, await attempt('imap', mailbox.email, signIn, signal, (provider, it) => look(provider, it.labels, async (stop) => new Map([...await bothNames(signIn, deps.config.net, stop)].map(([a, b]) => [b, a])), signal)));
     },
 

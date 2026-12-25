@@ -36,7 +36,7 @@ Google wants to know which program asks for mail. So your server needs an "app" 
 
 From now on Email offers "Continue with Google" for Gmail addresses. The app password stays there as the other way.
 
-When you change a mailbox from an app password to Google or back, everything that is here stays: threads, labels, snoozes, notes and drafts. You sign in to the same mailbox. Google's own number of the account says whether it is the same one, also when its address has changed.
+When you change a mailbox from an app password to Google or back, everything that is here stays: threads, labels, snoozes, notes and drafts. You sign in to the same mailbox. Google's own number of the account says whether it is the same one, also when its address has changed. When Google has said that number once and does not say it with a new sign-in, Email does not take the new one, and the mailbox goes on as it was.
 
 ## "Google hasn't verified this app"
 
@@ -52,7 +52,7 @@ Tell your people before that they will see this page, and that they should press
 
 A sign-in also ends when the person changes their Google password, takes the access away in their Google account, or when it was not used for six months ([Google](https://developers.google.com/identity/protocols/oauth2)). A company can ask its people to sign in again after some hours or days. Email then says so, and nothing is lost: mail that came meanwhile is fetched after the next sign-in.
 
-When you remove a mailbox from Email, the permission is given back to Google.
+When you remove a mailbox from Email, or change it to an app password, Email asks Google to end the permission, once. It does not when another mailbox here is the same account, because that one needs it. When Google can not be reached or says no, the permission stays, and the log of your server says so. You can always end it yourself in your Google account, where it lists the apps that have access.
 
 ## What a company's admin has to allow
 
@@ -65,11 +65,11 @@ If your company limits which apps may read mail, the admin has to trust this one
 - **A yes is not the last word.** Google takes a mail first and can still find afterwards that it does not deliver it, for instance because the limit of the day is reached, or because nobody has this address. Then a mail comes back that says so. Email shows such a mail as sent, because Google took it. Look at what comes in.
 - **Speed**: when Google asks for a pause, Email waits as long as it says, and the page tells you until when.
 
-When Google has trouble with single mails, the others go on. A mail that can not be had now is asked for again, later and later, until it is here. Opening it says that Google has trouble, and not that the mail is gone.
+When Google has trouble with single mails, the others go on. A mail that can not be had now is asked for again, with pauses that grow to a day, for as long as Google has it. Opening it says that Google has trouble, and not that the mail is gone. A search that finds such a mail says that there may be more. Look again later.
 
 ## What it costs
 
-Nothing for your own server. Google lets every project use the Gmail API without charge and without a payment card. Above its limits it slows an app down ([Google](https://developers.google.com/workspace/guides/quota-pricing)). Email knows these limits and keeps below them.
+Nothing for your own server. Google lets every project use the Gmail API without charge and without a payment card. Above its limits it slows an app down ([Google](https://developers.google.com/workspace/guides/quota-pricing)). Email counts what it uses and tries to stay below these limits. When Google asks for a pause all the same, it waits.
 
 Only somebody who offers one app to the public has to be checked by Google. For an app that reads mail this includes a security check every twelve months by an outside company, which wants to be paid ([Google](https://support.google.com/cloud/answer/13463817)). You do not need it for your own server and your own people.
 
@@ -83,6 +83,8 @@ Only somebody who offers one app to the public has to be checked by Google. For 
 | Google does not take the address in step 5 | It is a bare IP address, or its ending is not a public one. Use a real name |
 | "This mailbox has got another way to sign in meanwhile" | It was changed in another tab, or by somebody else. Look whether it works. If not, sign in once more |
 | "The copy of this in your Drafts was sent from another mail program" | A mail that waited for its hour was sent from Gmail. Say that it was sent, or take it back as a draft |
+| "Its copy in your Drafts could not be looked at for a whole day" | A mail for a later hour was not sent, because nobody could say whether it had gone out from Gmail. It is a draft again. Look in Sent, then send it |
+| "At Gmail the user name is the address of the mailbox" | With an app password, leave the user name out |
 | Everybody is signed out after a week | The app is still in testing. Press "Publish app" |
 | "Your company does not let this app into your mail" | Ask the admin, see above |
 

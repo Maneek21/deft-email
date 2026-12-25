@@ -253,19 +253,25 @@ export const dovecot = (name: string, less: string[]) => describe.skipIf(!realSe
     const start = await drafts();
     const one = await provider.saveDraft(null, write('one'), never), two = await provider.saveDraft(one, write('two'), never);
     expect(await drafts()).toEqual([...start, 'two']);
-    // The answer to the second save was lost, so the first ref comes again.
-    const three = await provider.saveDraft(one, write('three'), never);
-    expect(await drafts()).toEqual([...start, 'three']);
-    await provider.dropDraft(two, never);
-    expect(await drafts()).toEqual([...start, 'three']);
+    // The answer to the second save was lost, so the first ref comes again. Nobody writes over what is not there: it is looked for first.
+    await expect(provider.saveDraft(one, write('three'), never)).rejects.toMatchObject({ code: 'gone' });
+    expect([await drafts(), await provider.findDraft('d1', never)]).toEqual([[...start, 'two'], two]);
+    const three = await provider.saveDraft(two, write('three'), never);
+    expect([await drafts(), await provider.dropDraft(two, never)]).toEqual([[...start, 'three'], 'gone']);
     expect(await provider.findDraft('d1', never)).toBe(three);
     // Another program edited it: there it has a new number and a new Message-ID, and only that one stays.
-    const edited = await on('Drafts', async () => { await other.messageDelete(String(await uid('<d1@far.example>')), { uid: true }); return other.append('Drafts', mime('edited', { subject: 'edited', headers: 'X-Deft-Mail-Draft: d1' }), ['\\Draft']); });
+    const edited = await on('Drafts', async () => { await other.messageDelete(three.split(':')[1]!, { uid: true }); return other.append('Drafts', mime('edited', { subject: 'edited', headers: 'X-Deft-Mail-Draft: d1' }), ['\\Draft']); });
     expect(edited).toBeTruthy();
-    const four = await provider.findDraft('d1', never), five = await provider.saveDraft(three, write('five'), never);
-    expect(await drafts()).toEqual([...start, 'edited', 'five']);
-    expect(await provider.findDraft('d1', never)).toBe(five);
-    await provider.dropDraft(four!, never);
+    await expect(provider.saveDraft(three, write('five'), never)).rejects.toMatchObject({ code: 'gone' });
+    expect([await drafts(), await provider.readDraft(three, never)]).toEqual([[...start, 'edited'], null]);
+    const four = await provider.findDraft('d1', never), five = await provider.saveDraft(null, write('five'), never);
+    expect([await drafts(), await provider.findDraft('d1', never)]).toEqual([[...start, 'edited', 'five'], five]);
+    // One that another program has only marked as deleted is not there any more. It is not ours to clear away.
+    await on('Drafts', () => other.messageFlagsAdd(four!.split(':')[1]!, ['\\Deleted'], { uid: true }));
+    expect([await provider.readDraft(four!, never), await provider.dropDraft(four!, never)]).toEqual([null, 'gone']);
+    await expect(provider.saveDraft(four, write('six'), never)).rejects.toMatchObject({ code: 'gone' });
+    expect(await drafts()).toEqual([...start, 'five']);
+    await on('Drafts', () => other.messageDelete(four!.split(':')[1]!, { uid: true }));
     await provider.dropDraft(five, never);
     await provider.dropDraft(five, never);
     expect(await drafts()).toEqual(start);
