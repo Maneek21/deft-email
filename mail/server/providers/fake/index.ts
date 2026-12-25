@@ -22,6 +22,8 @@ export type FakeOptions = {
    * `folders`: like IMAP. A mail gets a new ref when it moves, threads have no id, and we file the Sent copy.
    */
   style?: 'labels' | 'folders';
+  /** Its clock, for what comes in without a time. */
+  now?: () => number;
 };
 
 const line = (value: string) => (/^[\x20-\x7e]*$/.test(value) ? value : `=?utf-8?B?${Buffer.from(value).toString('base64')}?=`);
@@ -84,11 +86,11 @@ export class FakeMailbox {
   readonly #folderLife = new Map<string, number>();
   readonly #wakes = new Set<() => void>();
 
-  constructor(options: FakeOptions) { this.options = { name: '', style: 'labels', sendAs: [{ name: options.name ?? '', email: options.email }], labels: [], ...options }; }
+  constructor(options: FakeOptions) { this.options = { name: '', style: 'labels', sendAs: [{ name: options.name ?? '', email: options.email }], labels: [], now: Date.now, ...options }; }
 
   // ── The world outside ─────────────────────────────────────────
   deliver(mail: FakeMail = {}): Ref {
-    const at = mail.at ?? Date.now(), place = mail.place ?? 'inbox', me = { name: this.options.name, email: this.options.email }, other = { name: 'Ines Duarte', email: 'ines@northwind.example' };
+    const at = mail.at ?? this.options.now(), place = mail.place ?? 'inbox', me = { name: this.options.name, email: this.options.email }, other = { name: 'Ines Duarte', email: 'ines@northwind.example' };
     const raw = mail.raw ?? mime({ ...mail, at, from: mail.from ?? (place === 'sent' ? me : other), to: mail.to ?? [place === 'sent' ? other : me] });
     const key = this.#next++;
     // An answer goes to the thread of any mail it names, and otherwise the first name in it begins one.

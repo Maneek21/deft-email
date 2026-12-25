@@ -1,6 +1,6 @@
 /** Mail that goes with one press: the answer to an invitation, leaving a list. And blocking. The page says first who it goes to. */
 import { expect, type Page } from '@playwright/test';
-import { asked, openSettings, toasts } from './hand.ts';
+import { asked, later, openSettings, toasts } from './hand.ts';
 import { isPhone, open, openRow, test, turn } from './page.ts';
 
 const invite = (page: Page) => page.getByRole('region', { name: 'Invitation' }), dialog = (page: Page) => page.getByRole('dialog');
@@ -27,7 +27,7 @@ test('an answer to an invitation names who it goes to, goes as a mail, and can b
   await expect(invite(page).getByRole('button', { name: 'Maybe' })).toHaveAttribute('aria-pressed', 'true');
   await expect(yes).toHaveAttribute('aria-pressed', 'false');
   expect((await asked(page, /\/invite$/)).map((one) => one.body!.answer)).toEqual(['yes', 'yes', 'maybe']);
-  await page.clock.runFor(12_000);
+  await later(page, 12_000);
   await expect(toasts(page)).toContainText('Sent.');
   await expect(invite(page)).toContainText('Another answer goes by mail to s.lindgren@tidewatermuseum.example.');
 });

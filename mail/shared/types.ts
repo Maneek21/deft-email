@@ -143,7 +143,7 @@ export type Message = z.infer<typeof Message>;
 /** One line of a list. Everything a row shows, and nothing it does not. */
 export const ThreadRow = z.object({
   id: Id, mailbox: Id, subject: z.string(), snippet: z.string(), at: Time,
-  /** The people in it, the latest writer last. `team` is a member of this Deft workspace. */
+  /** Who wrote in it, the latest writer last. Where only we did, also who it went to. `team` is a member of this Deft workspace. */
   people: z.array(Address.extend({ team: z.boolean(), me: z.boolean() })), count: z.number().int(),
   unread: z.boolean(), starred: z.boolean(), files: z.number().int(), places: z.array(Place), labels: z.array(Id),
   group: Group,

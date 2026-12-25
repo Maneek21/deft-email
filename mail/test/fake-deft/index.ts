@@ -18,7 +18,7 @@ export const PEOPLE: DeftUser[] = [
   { id: 'u_priya', workspace: 'w_harbour', name: 'Priya Nair', email: 'priya@harbour.example', role: 'owner', active: true },
 ];
 export const WORKSPACES: Record<string, string> = { w_studio: 'Studio', w_harbour: 'Harbour' };
-const PROJECTS = [{ id: 'pr_site', workspace: 'w_studio', name: 'Website', prefix: 'WEB' }, { id: 'pr_print', workspace: 'w_studio', name: 'Print room', prefix: 'PRT' }, { id: 'pr_dock', workspace: 'w_harbour', name: 'Dock', prefix: 'DCK' }];
+export const PROJECTS = [{ id: 'pr_site', workspace: 'w_studio', name: 'Website', prefix: 'WEB' }, { id: 'pr_print', workspace: 'w_studio', name: 'Print room', prefix: 'PRT' }, { id: 'pr_dock', workspace: 'w_harbour', name: 'Dock', prefix: 'DCK' }];
 const READ = ['read:workspace', 'read:wiki', 'read:tasks', 'read:messages', 'read:calendar', 'read:modules'];
 const KNOWN = new Set([...READ, 'write:tasks', 'write:messages', 'write:wiki', 'write:calendar', 'write:modules', 'write:workspace', 'approve:actions', 'read:apps', 'invoke:apps', 'read:app-runs', 'offline_access']);
 

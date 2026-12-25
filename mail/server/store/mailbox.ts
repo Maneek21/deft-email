@@ -490,7 +490,8 @@ export class MailFile {
 
     const lists = new Map<string, number>();
     const stand = (list: string, unread: number) => lists.set(list, Math.max(lists.get(list) ?? 0, unread));
-    const people = new Map<string, Address & { me: boolean }>();
+    const people = new Map<string, Address & { me: boolean }>(), alone = rows.every((row) => row.mine === 1);
+    const there = (one: Address) => { const email = low(one.email); people.delete(email); people.set(email, { ...one, me: own.has(email) }); };
     const places = new Set<Place>(), labels = new Set<string>();
     let at = 0, snoozedUntil: number | null = null, files = 0;
     for (const row of rows) {
@@ -501,9 +502,9 @@ export class MailFile {
       at = Math.max(at, row.at, snooze?.back_at ?? 0);
       if (place === 'snoozed') snoozedUntil = Math.min(snoozedUntil ?? Infinity, snooze!.until);
       files += head.files.filter((file) => !file.inline).length;
-      const email = low(head.from.email);
-      people.delete(email);
-      people.set(email, { ...head.from, me: own.has(email) });
+      there(head.from);
+      // Nobody has answered yet: what counts is who it went to.
+      if (alone) (head.to.length ? head.to : head.cc).slice(0, 20).forEach(there);
       places.add(place);
       stand(place, row.unread);
       if (place !== 'spam' && place !== 'bin') stand('all', row.unread);

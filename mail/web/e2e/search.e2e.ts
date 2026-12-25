@@ -1,6 +1,6 @@
 /** Looking for mail, on the stand-in. */
 import { expect, type Page } from '@playwright/test';
-import { current, heard, isPhone, open, row, settled, shown, test, turn } from './page.ts';
+import { current, heard, isPhone, lines, open, row, settled, shown, test, turn } from './page.ts';
 
 const field = (page: Page) => page.getByRole('searchbox', { name: 'Search mail' }), line = (page: Page) => page.locator('.search-line');
 const begin = async (page: Page) => { if (isPhone(page)) await page.getByRole('button', { name: 'Search' }).click(); else await page.keyboard.press('/'); await expect(field(page)).toBeFocused(); };
@@ -19,7 +19,7 @@ test('help for the words, then hits while typing, with the words marked', async 
   await expect(page.locator('.rows .row')).toContainText('Paid: invoice 2037');
   expect(await page.locator('.rows .row mark').allInnerTexts()).toContain('invoice');
   // One question for the whole word, not one for each letter.
-  const asked = await page.evaluate(() => window.standIn.heard.filter((one) => one.line.startsWith('GET /api/search')).map((one) => new URL(one.line.slice(4), 'http://x').searchParams.get('q')));
+  const asked = (await lines(page)).filter((one) => one.line.startsWith('GET /api/search')).map((one) => new URL(one.line.slice(4), 'http://x').searchParams.get('q'));
   expect(asked.length).toBeLessThan(8);
   expect(asked.at(-1)).toBe('invoice kes');
   await page.getByRole('button', { name: 'From Marcus Hale' }).click();

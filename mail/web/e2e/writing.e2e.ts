@@ -1,7 +1,7 @@
 /** Writing and sending, with keys on a computer and a thumb on a phone. */
 import { expect, type Page } from '@playwright/test';
 import { asked, composer, editor, file, fresh, goTo, html, later, paste, reply, saved, send, stop, toasts, twoPlaces } from './hand.ts';
-import { isPhone, open, openRow, row, settled, test, turn } from './page.ts';
+import { drafts, isPhone, open, openRow, put, row, settled, test, turn } from './page.ts';
 
 test('answer, take it back with every word, send it', async ({ page }) => {
   await open(page);
@@ -93,7 +93,7 @@ test('a new message: people are offered, another address sends it, and it lies i
   await expect(toasts(page)).toContainText('Sent.');
   await goTo(page, 'Sent');
   await expect(page.locator('.row', { hasText: 'Lunch on Friday' })).toContainText(/To .*Felix Brandt/);
-  const sent = await page.evaluate(() => window.standIn.draftList().length);
+  const sent = (await drafts(page)).length;
   expect(sent).toBe(1);
 });
 
@@ -197,8 +197,8 @@ test('pasted from Word: clean words; a picture from the clipboard stands in the 
   expect(await editor(page).locator('img').evaluate((img: HTMLImageElement) => img.src.startsWith('blob:') && img.naturalWidth)).toBe(10);
   await expect(page.locator('.up-going')).toHaveCount(0);
   await saved(page);
-  const body = () => page.evaluate(() => window.standIn.draftList().find((one) => one.thread === 'lead')!);
-  await expect.poll(async () => (await body()).html).toMatch(/<img[^>]+src="mail-file:file-\d+"/);
+  const body = () => drafts(page).then((all) => all.find((one) => one.thread === 'lead')!);
+  await expect.poll(async () => (await body()).html).toMatch(/<img[^>]+src="mail-file:[\w-]+"/);
   expect((await body()).html).not.toMatch(/blob:|data-file|up-/);
   // After a reload the picture comes from the server.
   await page.reload();
@@ -234,7 +234,7 @@ test('files: chosen, dropped, stopped, refused and tried again', async ({ page }
   await open(page);
   await reply(page);
   await page.keyboard.type('Here it is.');
-  await page.evaluate(() => { window.standIn.fileMs = 1500; });
+  await put(page, { fileMs: 1500 });
   const files = page.getByRole('list', { name: 'Files of this mail' });
   await page.getByLabel('Files to attach').setInputFiles([file('plan.pdf'), file('prices.pdf')]);
   await expect(files.getByRole('progressbar', { name: 'plan.pdf goes up' })).toBeVisible();
@@ -244,14 +244,14 @@ test('files: chosen, dropped, stopped, refused and tried again', async ({ page }
   await expect(files.getByRole('button', { name: 'Remove plan.pdf' })).toBeVisible();
   await expect(files).toContainText('4 KB');
   // The server says no: the reason stands there until the person does something.
-  await page.evaluate(() => { window.standIn.fileMs = 40; window.standIn.refuseFile = { text: 'This file can not be sent.', fix: null }; });
+  await put(page, { fileMs: 40, refuseFile: { text: 'This file can not be sent.', fix: null } });
   await page.evaluate(() => { const data = new DataTransfer(); data.items.add(new File(['x'], 'notes.txt', { type: 'text/plain' })); const at = document.querySelector('.composer')!; at.dispatchEvent(new DragEvent('dragover', { dataTransfer: data, bubbles: true, cancelable: true })); });
   await expect(page.getByText('Let go to attach')).toBeVisible();
   await page.evaluate(() => { const data = new DataTransfer(); data.items.add(new File(['x'], 'notes.txt', { type: 'text/plain' })); document.querySelector('.composer')!.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true })); });
   await expect(files.getByRole('alert')).toContainText('This file can not be sent.');
   await send(page);
   await expect(stop(page)).toContainText('notes.txt is not up yet. Try it again, or take it out.');
-  await page.evaluate(() => { window.standIn.refuseFile = null; });
+  await put(page, { refuseFile: null });
   await files.getByRole('button', { name: 'Try again' }).click();
   await expect(files.getByRole('button', { name: 'Remove notes.txt' })).toBeVisible();
   // Too big is said before anything is sent.
@@ -259,7 +259,7 @@ test('files: chosen, dropped, stopped, refused and tried again', async ({ page }
   await expect(files.getByRole('alert')).toContainText('One file can have 25 MB.');
   await files.getByRole('button', { name: 'Remove film.mov' }).click();
   // Sent while one still goes up: the mail waits for it.
-  await page.evaluate(() => { window.standIn.fileMs = 900; });
+  await put(page, { fileMs: 900 });
   await page.getByLabel('Files to attach').setInputFiles([file('late.pdf')]);
   await send(page);
   await expect(page.locator('.waits-line')).toContainText('Its files still go up.');
@@ -315,7 +315,7 @@ test('left without a word nothing stays; thrown away it can come back', async ({
   await expect(editor(page)).toHaveText('Half a thought');
   await page.getByRole('button', { name: 'Delete this draft' }).click();
   await later(page, 9000);
-  await expect.poll(() => page.evaluate(() => window.standIn.draftList().some((one) => one.thread === 'lead'))).toBe(false);
+  await expect.poll(async () => (await drafts(page)).some((one) => one.thread === 'lead')).toBe(false);
 });
 
 test('send later: a sensible time, the list, another time, and back to writing', async ({ page }) => {
@@ -392,7 +392,7 @@ test('the server does not take it: not saved is said, and nothing is lost', asyn
   await reply(page);
   await page.keyboard.type('One.');
   await saved(page);
-  await page.evaluate(() => { window.standIn.refuseNext = { text: 'This mailbox is read only for you.', fix: null }; });
+  await put(page, { refuseNext: { text: 'This mailbox is read only for you.', fix: null } });
   await page.keyboard.type(' Two.');
   await expect(page.locator('.saved').first()).toHaveText('Not saved');
   await expect(toasts(page)).toContainText('Your draft is not saved. This mailbox is read only for you.');
