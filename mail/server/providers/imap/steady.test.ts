@@ -41,14 +41,17 @@ describe.each([['UID MOVE', []], ['UID COPY', ['MOVE']]] as const)('a line that 
     expect(await move()).toEqual([{ ref: old, newRef: work(), ok: true, text: null }]);
     expect([subjects('INBOX'), subjects('Work'), tries]).toEqual([[], ['a', 'other'], 1]);
   });
-  it.each([['before', 'NOOP'], ['after', 'STATUS']])('and the server ends its work right %s the mail was looked at: nobody hears that it is gone', async (_, moment) => {
-    let done = false;
-    await begin(({ name, cut }) => {
+  // After the cut it looks at the old place and at the new one. Then it opens the old place again to go on, and asks for the numbers of the new one right before it moves.
+  it.each([['before', /^SELECT$/], ['after', /^STATUS$/]])('and the server ends its work right %s the mail was looked at: nobody hears that it is gone', async (_, moment) => {
+    let looked = false, done = false;
+    await begin(({ name, line, cut }) => {
       if (name === command && tries === 1) { cut(); return true; }
-      if (tries === 1 && !done && name === moment) { done = true; copyTo('Work', a); takeAway(a); }
+      if (looked && !done && moment.test(name)) { done = true; copyTo('Work', a); takeAway(a); }
+      looked ||= tries === 1 && name === 'EXAMINE' && line.includes('Work');
       return false;
     });
     expect(await move()).toEqual([{ ref: old, newRef: work(), ok: true, text: null }]);
+    expect(done).toBe(true);
     expect([subjects('INBOX'), subjects('Work')]).toEqual([[], ['a', 'other']]);
   });
   it('and the server does it once more after it was asked again: the second copy goes with the next look, before anybody sees it', async () => {
