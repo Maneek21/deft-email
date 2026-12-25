@@ -14,13 +14,13 @@ export const nextToWake = ({ store }: Pick<Deps, 'store'>, mailbox: string): num
 /** Brings back what is due, or with `threads` everything that sleeps in them, because an answer came. Call it inside `whole`. */
 export function wake(deps: Pick<Deps, 'store' | 'events'>, mailbox: string, threads?: string[]): Changed {
   const { db, now } = deps.store, file = fileOf(deps, mailbox), at = now(), back = db.prepare('UPDATE snoozes SET back_at = ? WHERE message = ?');
-  const due = (threads ? threads.flatMap((thread) => db.prepare('SELECT message, thread FROM snoozes WHERE mailbox = ? AND thread = ? AND back_at IS NULL').all(mailbox, thread))
-    : db.prepare('SELECT message, thread FROM snoozes WHERE mailbox = ? AND back_at IS NULL AND until <= ?').all(mailbox, at)) as { message: string; thread: string }[];
+  const due = (threads ? threads.flatMap((thread) => db.prepare('SELECT message, thread, restored FROM snoozes WHERE mailbox = ? AND thread = ? AND back_at IS NULL').all(mailbox, thread))
+    : db.prepare('SELECT message, thread, restored FROM snoozes WHERE mailbox = ? AND back_at IS NULL AND until <= ?').all(mailbox, at)) as { message: string; thread: string; restored: number }[];
   if (!due.length) return NOTHING;
-  for (const { message } of due) {
+  for (const { message, restored } of due) {
     back.run(at, message);
-    // It was asleep outside of the inbox, or it is not here yet: then its place is made sure of.
-    if (file.message(message)?.remotePlace !== 'inbox') wish(deps, mailbox, [{ message, change: { place: 'inbox' }, action: null }]);
+    // It was asleep outside of the inbox, or it is not here yet: then its place is made sure of. What slept before a restore stands where the provider has it: nobody knows what was done with it since.
+    if (!restored && file.message(message)?.remotePlace !== 'inbox') wish(deps, mailbox, [{ message, change: { place: 'inbox' }, action: null }]);
   }
   return together([file.refresh([...new Set(due.map((one) => one.thread))].filter((thread) => file.hasThread(thread))), lay(deps, mailbox)]);
 }

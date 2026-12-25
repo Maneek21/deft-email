@@ -131,14 +131,17 @@ export function sayOut(out: Outgoing, words = 'Sending'): void {
     else if (now) toast(now.state === 'unsure' ? 'Nobody can say whether this was sent.' : now.state === 'partly' ? 'Not sent to everyone.' : 'Not sent.', { action: { label: 'Look', run: () => openOut(now) } });
   });
 }
+/** Somebody else wrote it, so the draft is theirs again. */
+export const backWith = (writer: string) => `Not sent. ${writer} wrote it and has the draft again.`;
 /** Back to a draft. An answer to an invitation and a mail to a list are only stopped: there is nothing to write on. */
 export async function takeBack(out: Outgoing, then: 'open' | 'quiet' = 'open') {
-  const draft = await ask(mail.call('takeBack', { at: { id: out.id } }));
-  if (!draft) return null;
+  const done = await ask(mail.call('takeBack', { at: { id: out.id } }));
+  if (!done) return null;
+  const { draft, writer } = done;
   const bar = bars.get(out.id);
   if (bar) dismiss(bar);
   mail.outgoing.delete(out.id);
-  if (out.kind !== 'mail') { mail.changed(); if (get().writing === out.id) set({ writing: null }); toast('Not sent.', { ms: 3000 }); return null; }
+  if (!draft) { mail.changed(); if (get().writing === out.id) set({ writing: null }); toast(writer ? backWith(writer) : 'Not sent.', { ms: writer ? 6000 : 3000 }); return null; }
   mail.drafts.told(draft); mail.changed();
   const { id } = mail.drafts.list().find((one) => one.draft?.id === draft.id)!;
   if (then === 'open') { openDraft(id); toast('Not sent. It is a draft again.', { ms: 4000 }); }

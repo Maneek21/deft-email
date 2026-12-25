@@ -25,7 +25,7 @@ export const routes = (deps: Deps): Routes<'send'> => ({
   draftFile: ({ who, params }) => draftFile(deps, who, params.id, params.file),
   send: ({ who, params, in: pressed }) => send(deps, who, params.id, pressed),
   outgoing: ({ who }) => ({ outgoing: outgoing(deps, who) }),
-  takeBack: ({ params }) => takeBack(deps, params.id),
+  takeBack: ({ who, params }) => takeBack(deps, who, params.id),
   settle: ({ who, params, in: given }) => settle(deps, who, params.id, given),
   unsubscribe: ({ who, params, in: given }) => unsubscribe(deps, who, params.id, given),
   answerInvite: ({ who, params, in: given }) => answerInvite(deps, who, params.id, given),

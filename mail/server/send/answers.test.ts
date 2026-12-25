@@ -48,7 +48,7 @@ describe('an invitation', () => {
   test('taken back, or refused: the invitation stands as before, nothing lies in Drafts, and it can be answered again', async () => {
     await invited();
     const before = await shown(), first = (await answer('yes')).body, back = (await it.takeBack(first.id)).body;
-    expect([back.mode, back.subject, await shown(), await it.drafts()]).toEqual(['new', first.subject, before, []]);
+    expect([back, await shown(), await it.drafts()]).toEqual([{ draft: null }, before, []]);
     expect((await it.takeBack(first.id)).status).toBe(200);
     const second = (await answer('yes')).body;
     it.box.behaviour.people[second.people[0].email] = 'refused';
@@ -65,7 +65,7 @@ describe('an invitation', () => {
     it.go();
     await it.state(id, 'unsure');
     expect((await answer('yes')).body).toMatchObject({ id, state: 'unsure' });
-    expect((await it.settle(id, 'back-to-draft')).body.draft.mayHaveGone).toContain('may have gone out already');
+    expect((await it.settle(id, 'back-to-draft')).body).toEqual({ draft: null });
     expect([(await answer('yes')).body.id === id, await it.drafts()]).toEqual([false, []]);
   });
   test('without one there is nothing to answer, and who may only read a mailbox can not answer for it', async () => {

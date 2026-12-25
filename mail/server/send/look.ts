@@ -20,7 +20,9 @@ type Wanted = { id: string; mailbox: string; from: number; look(provider: MailPr
 
 export function startLooking(deps: Deps): () => Promise<void> {
   const { store, inside, stopping } = deps, { db, now } = store, begun = new Map<string, { at: number; looks: number; rest: number }>();
-  let timer: NodeJS.Timeout | undefined, running: Promise<void> | null = null, again = false, over = false;
+  /** One thing after the other in each mailbox, and the mailboxes beside each other: a mail server that hangs holds up nobody else. */
+  const running = new Map<string, Promise<void>>();
+  let timer: NodeJS.Timeout | undefined, over = false;
 
   const unsure = db.prepare("SELECT * FROM outgoing WHERE closed_at IS NULL AND (state = 'unsure' OR hold = 'restored') AND text IS NOT ?"), warned = db.prepare('SELECT * FROM drafts WHERE sent_at IS NULL AND may_have_gone IS NOT NULL AND may_have_gone <> ?');
   /** What we put there ourselves on the word of the person proves nothing. After a restore it would come back as an answer of the mail server. */
@@ -43,8 +45,8 @@ export function startLooking(deps: Deps): () => Promise<void> {
   /** When it is looked for next. Counted from when it was first missed here, also after a restart: a new look costs little. */
   const next = (one: Wanted): number => { const it = begun.get(one.id) ?? { at: now(), looks: 0, rest: 0 }; begun.set(one.id, it); const wait = LOOKS[it.looks]; return wait === undefined ? Infinity : Math.max(it.at + wait, it.rest); };
 
-  const round = async () => {
-    for (const one of wanted().filter((one) => next(one) <= now())) {
+  const round = async (mailbox: string) => {
+    for (const one of wanted().filter((one) => one.mailbox === mailbox && next(one) <= now())) {
       if (over) return;
       const it = begun.get(one.id)!;
       try {
@@ -55,22 +57,19 @@ export function startLooking(deps: Deps): () => Promise<void> {
   };
   const look = () => {
     clearTimeout(timer);
-    if (over) return;
-    if (running) { again = true; return; }
-    again = false;
-    running = round().catch((error: unknown) => { deps.log(`send: looking in Sent failed: ${(error as Error)?.name}`); }).finally(() => {
-      running = null;
-      if (over) return;
-      if (again) return look();
-      const at = Math.min(...wanted().map(next));
-      if (Number.isFinite(at)) timer = setTimeout(look, Math.min(MINUTE, Math.max(SECOND / 4, at - now())));
-    });
+    if (over || stopping.aborted) return;
+    const all = wanted().filter((one) => !running.has(one.mailbox));
+    for (const mailbox of new Set(all.filter((one) => next(one) <= now()).map((one) => one.mailbox))) {
+      running.set(mailbox, round(mailbox).catch((error: unknown) => { deps.log(`send: looking in Sent failed: ${(error as Error)?.name}`); }).finally(() => { running.delete(mailbox); look(); }));
+    }
+    const at = Math.min(...all.filter((one) => !running.has(one.mailbox)).map(next));
+    if (Number.isFinite(at)) timer = setTimeout(look, Math.min(MINUTE, Math.max(SECOND / 4, at - now())));
   };
   /** After a restore nobody is let in before they have signed in again. */
   const allowed = () => { for (const it of begun.values()) it.rest = 0; look(); };
   inside.on('check', look).on('allowed', allowed);
   look();
-  return async () => { over = true; clearTimeout(timer); inside.off('check', look).off('allowed', allowed); await running; };
+  return async () => { over = true; clearTimeout(timer); inside.off('check', look).off('allowed', allowed); await Promise.all(running.values()); };
 }
 
 /**

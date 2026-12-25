@@ -25,7 +25,10 @@ export function settleAfterRestore(db: Db, now: number): { waiting: number; draf
     // `on-hold` too: a mail that waited for a word of the person in the backup may have got that word afterwards.
     const waiting = db.prepare(`UPDATE outgoing SET state = 'on-hold', hold = 'restored', next_at = NULL, text = ?, fix = ?
       WHERE closed_at IS NULL AND state IN ('held', 'scheduled', 'queued', 'sending', 'on-hold')`).run('The server was set back to an earlier copy while this was waiting. It may have gone out already.', 'Look in Sent and ask the other person. Then say that it went, or take it back as a draft.').changes;
-    db.prepare(`UPDATE outgoing SET fix = ? WHERE closed_at IS NULL AND state = 'partly'`).run('The server was set back to an earlier copy. Look first whether you sent it to the others again since.');
+    db.exec('UPDATE outgoing SET restored = 1');
+    db.prepare(`UPDATE outgoing SET fix = ? WHERE closed_at IS NULL AND state = 'partly'`).run('The server was set back to an earlier copy. Look first whether you sent it to the others again since. Then leave it, or take it back as a draft.');
+    // What was done with a sleeping mail since then is seen at the provider.
+    db.exec('UPDATE snoozes SET restored = 1');
     const drafts = db.prepare('UPDATE drafts SET may_have_gone = ? WHERE sent_at IS NULL').run(MAY_HAVE_GONE).changes;
     // What the provider was still to be told is old by now. The mailbox is read again as it is.
     db.exec('DELETE FROM wishes');

@@ -85,7 +85,7 @@ export const SendState = z.enum([
 export type SendState = z.infer<typeof SendState>;
 export const Outgoing = z.object({
   id: Id, draft: Id, thread: Id.nullable(), mailbox: Id, state: SendState,
-  /** Why it is `on-hold`. */
+  /** Why it is `on-hold`. `restored` stands on a `partly` and an `unsure` mail too when it is from before a restore: then it is not sent again, and can be taken back as a draft that warns. */
   hold: z.enum(['restored', 'late', 'newer-mail']).nullable(),
   /** An answer to an invitation and a mail to leave a list go the same way as any other mail. */
   kind: z.enum(['mail', 'invite-answer', 'unsubscribe']), /** The people of its To line. `people` below has everyone. */ to: z.array(Address), subject: z.string(),

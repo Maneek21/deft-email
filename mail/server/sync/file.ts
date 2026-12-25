@@ -47,6 +47,9 @@ export function fileOf({ store }: Pick<Deps, 'store'>, mailbox: string): MailFil
   return file;
 }
 
+/** Not all mail is here yet. Then nobody can say of one that it is gone. */
+export const isFilling = ({ mail }: Pick<Deps['store'], 'mail'>, mailbox: string): boolean => mail(mailbox).state<{ over: boolean }>('fill')?.over !== true;
+
 const prepared = new WeakMap<MailFile, Map<string, Statement>>();
 /** A statement over a mailbox file, prepared once. */
 export function sql(file: MailFile, text: string): Statement {

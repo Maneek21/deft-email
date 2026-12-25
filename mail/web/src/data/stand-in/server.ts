@@ -543,7 +543,7 @@ export class StandIn {
     takeBack: ({ id }) => {
       const out = this.outgoing.get(id!);
       if (!out || !['held', 'scheduled', 'queued', 'on-hold', 'refused'].includes(out.state)) throw new Refuse(409, 'too-late', 'It is too late, this mail is on its way.', 'Write to the person if something was wrong.');
-      return this.toDraft(out, null);
+      return { draft: this.toDraft(out, null) };
     },
     settle: ({ id }, { key, say }) => this.once(`settle ${key}`, () => {
       const out = this.outgoing.get(id!)!;
@@ -639,14 +639,14 @@ export class StandIn {
   private need(what: 'files' | 'events') { if (this.asks(what)) throw new Refuse(403, `needs-${what}`, what === 'files' ? 'Deft must first allow Email to save files.' : 'Deft must first allow Email to make events.', 'Give the permission in Deft, then try again.'); }
   private tellLabels(mailbox: string) { this.tell({ is: 'labels', mailbox, labels: this.labels.filter((one) => one.mailbox === mailbox).map((one) => this.label(one)) }); }
   private noteDraft(draft: Draft, id: string | null) { const held = draft.thread ? this.threads.get(draft.thread) : undefined; if (held && held.draft !== id) { held.draft = id; held.version++; this.changed([held]); } }
-  private toDraft(out: Outgoing, mayHaveGone: string | null): Draft {
+  private toDraft(out: Outgoing, mayHaveGone: string | null): Draft | null {
     const held = out.thread ? this.threads.get(out.thread) : undefined, message = held?.messages.find((one) => one.outgoing?.id === out.id), before = this.sent.get(out.id);
     this.outgoing.delete(out.id); this.fresh.delete(out.id);
     this.tell({ is: 'outgoing-gone', id: out.id });
     if (out.kind !== 'mail') {
       // Nothing to write on: only the answer to the invitation is open again.
       for (const one of this.threads.values()) for (const m of one.messages) if (out.kind === 'invite-answer' && m.invite?.title === out.subject) { m.invite.answer = null; one.version++; this.changed([one]); }
-      return { mode: 'new', mailbox: out.mailbox, from: '', thread: null, answers: null, to: out.to, cc: [], bcc: [], subject: out.subject, html: '', files: [], signature: false, id: out.draft, revision: 1, savedAt: this.now(), startedAt: this.now(), writtenBy: null, edited: false, mayHaveGone: null, askedToSend: null };
+      return null;
     }
     const alone = held?.messages.length === 1, draft = this.addDraft({ mode: alone || !held ? 'new' : 'reply', mailbox: out.mailbox, thread: alone ? null : held?.id ?? null, to: message?.to ?? out.to, cc: message?.cc ?? [], subject: out.subject, html: message?.html ?? '', files: message?.files ?? [] });
     // It is the same draft again, word for word.

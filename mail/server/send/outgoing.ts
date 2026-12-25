@@ -15,6 +15,7 @@ import type { Store } from '../store/index.ts';
 import { mailboxOf } from '../store/names.ts';
 import { outgoingOf, outgoingWhere } from '../store/outgoing.ts';
 import { tellPages } from '../sync/changes.ts';
+import { isFilling } from '../sync/file.ts';
 import { showAnswer } from './answers.ts';
 import { bodyOf, copyDraft, draftOf, draftRow, filesOf, tellDraft } from './drafts.ts';
 
@@ -22,7 +23,7 @@ type Pressed = z.output<typeof api.send.in>;
 export type OutgoingRow = {
   id: string; person: string; mailbox: string; key: string; draft: string; revision: number; thread: string | null; answers: string | null; again_of: string | null; kind: Outgoing['kind']; state: Outgoing['state']; hold: Outgoing['hold'];
   subject: string; goes_at: number; made_at: number; started_at: number | null; settled_at: number | null; closed_at: number | null; message_id: string; sender: string; mail: string | null; wire_at: number;
-  copy: Outgoing['copy']; copy_ref: string | null; tries: number; next_at: number | null; text: string | null; fix: string | null;
+  copy: Outgoing['copy']; copy_ref: string | null; tries: number; next_at: number | null; text: string | null; fix: string | null; restored: number;
 };
 type PersonRow = { email: string; name: string; field: 'to' | 'cc' | 'bcc'; state: Outgoing['people'][number]['is'] };
 const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
@@ -30,6 +31,8 @@ const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 const LATE = HOUR;
 /** A mail to more people than this is asked about once. */
 export const MANY = 50;
+/** So long a person has to take a mail back at the most (`undoSeconds`). An hour after that is one they chose. */
+export const UNDO = 30 * SECOND;
 /** A mail that waits for its line is tried again quietly at first. After this long the person is told. */
 export const QUIETLY = 2 * MINUTE;
 export const MAY_HAVE_GONE = 'This may have gone out already. Look in Sent before you send it.';
@@ -64,31 +67,41 @@ export const outgoing = ({ store, access }: Deps, who: Who): Outgoing[] => acces
   outgoingWhere(store, "mailbox = ? AND closed_at IS NULL AND (state <> 'accepted' OR settled_at > ?) ORDER BY made_at DESC LIMIT 500", mailbox, store.now() - DAY));
 
 // ── One operation ───────────────────────────────────────────────
-/** The mail that this press made. A press that comes again, because its answer was lost, gets the same one. */
-export function pressedBefore({ store }: Pick<Deps, 'store'>, person: string, key: string): Outgoing | null {
-  const row = store.db.prepare('SELECT id, state, closed_at FROM outgoing WHERE person = ? AND key = ?').get(person, key) as Pick<OutgoingRow, 'id' | 'state' | 'closed_at'> | undefined;
+/** What a press is for: one draft, one mail, one kind, and with an invitation one answer. */
+type For = Partial<Pick<OutgoingRow, 'kind' | 'draft' | 'answers' | 'again_of'> & { answer: string }>;
+/** The mail that this press made, or got as its answer. A press that comes again, because its answer was lost, gets the same one. The key of a press for something else is refused. */
+export function pressedBefore({ store }: Pick<Deps, 'store'>, person: string, key: string, of: For): Outgoing | null {
+  const row = store.db.prepare(`SELECT o.id, o.state, o.closed_at, o.kind, o.draft, o.answers, o.again_of, a.answer FROM outgoing o LEFT JOIN invite_answers a ON a.outgoing = o.id
+    WHERE (o.person = @person AND o.key = @key) OR o.id = (SELECT outgoing FROM presses WHERE person = @person AND key = @key)`).get({ person, key }) as (OutgoingRow & { answer: string | null }) | undefined;
   if (!row) return null;
-  if (row.closed_at !== null && ['held', 'scheduled', 'queued', 'on-hold'].includes(row.state)) throw new Refusal(409, 'taken-back', 'This was taken back, so it does not go out.', 'Look in Drafts.');
+  if (Object.entries(of).some(([name, value]) => row[name as keyof For] !== value)) throw new Refusal(409, 'not-understood', 'Not sent. This press belongs to another mail.', 'Load the page again, then send it.');
+  if (row.closed_at !== null && ['held', 'scheduled', 'queued', 'on-hold'].includes(row.state)) throw new Refusal(409, 'taken-back', 'This was taken back, so it does not go out.', row.kind === 'mail' ? 'Look in Drafts.' : 'If it should go, press once more.');
   return outgoingOf(store, row.id);
+}
+/** This press got a mail that was there already. It keeps that answer, so that it never makes a mail of its own later. */
+export function sameMail({ store }: Pick<Deps, 'store'>, person: string, key: string, id: string): Outgoing {
+  store.db.prepare('INSERT OR IGNORE INTO presses (person, key, outgoing) VALUES (?, ?, ?)').run(person, key, id);
+  return outgoingOf(store, id)!;
 }
 export const undoMs = ({ auth }: Pick<Deps, 'auth'>, person: string) => auth.settings(person).undoSeconds * SECOND;
 
 export type One = {
   id: string; person: string; mailbox: string; key: string; kind: Outgoing['kind']; draft: string; revision: number; thread: string | null; answers: string | null; againOf?: string;
-  subject: string; goesAt: number; state: 'held' | 'scheduled' | 'on-hold'; hold?: { hold: 'late' | 'newer-mail'; text: string; fix: string } | null;
+  subject: string; /** Left out: the time to take it back begins when it is written down. */ goesAt?: number; state?: 'held' | 'scheduled' | 'on-hold'; hold?: { hold: 'late' | 'newer-mail'; text: string; fix: string } | null;
   messageId: string; sender: string; bytes: Uint8Array; wireAt: number; people: Pick<PersonRow, 'email' | 'name' | 'field'>[];
 };
 /**
- * Writes one operation down: the sender, everybody with Bcc, and the finished bytes, in one transaction. `also` runs in it, before anything else, and can still say no.
- * Building took time, so the key is asked for once more: the first press wins.
+ * Writes one operation down: the sender, everybody with Bcc, and the finished bytes, in one transaction. `also` runs in it, before anything else, and can still say no, or name a mail that is there already.
+ * Building took time, so the key is asked for once more: the first press wins. What can have changed meanwhile, `also` gives as it is now.
  */
-export async function begin(deps: Deps, one: One, also: (at: number) => void): Promise<Outgoing> {
-  const { store } = deps, { db } = store, again = () => pressedBefore(deps, one.person, one.key);
-  const out = await keepFile(deps, one.bytes, (mail) => {
-    const known = again();
+export async function begin(deps: Deps, given: One, of: For, also: (at: number) => Partial<One> | { instead: string }): Promise<Outgoing> {
+  const { store } = deps, { db } = store;
+  const out = await keepFile(deps, given.bytes, (mail) => {
+    const known = pressedBefore(deps, given.person, given.key, of);
     if (known) return known;
-    const at = store.now();
-    also(at);
+    const at = store.now(), now = also(at);
+    if ('instead' in now) return sameMail(deps, given.person, given.key, now.instead);
+    const one = { goesAt: at + undoMs(deps, given.person), state: 'held', ...given, ...now };
     db.prepare(`INSERT INTO outgoing (id, person, mailbox, key, draft, revision, thread, answers, again_of, kind, state, hold, subject, goes_at, made_at, message_id, sender, mail, wire_at, text, fix)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(one.id, one.person, one.mailbox, one.key, one.draft, one.revision, one.thread, one.answers, one.againOf ?? null, one.kind, one.state, one.hold?.hold ?? null,
       one.subject, one.goesAt, at, one.messageId, one.sender, mail, one.wireAt, one.hold?.text ?? null, one.hold?.fix ?? null);
@@ -96,14 +109,14 @@ export async function begin(deps: Deps, one: One, also: (at: number) => void): P
     for (const { email, name, field } of one.people) person.run(one.id, email, name, field);
     return outgoingOf(store, one.id)!;
   });
-  if (out.id === one.id) { tellOutgoing(deps, out.id); deps.inside.emit('outgoing', one.mailbox); }
+  if (out.id === given.id) { tellOutgoing(deps, out.id); deps.inside.emit('outgoing', given.mailbox); }
   return out;
 }
 export const inWords = (error: unknown): unknown => (error instanceof CannotBuild ? new Refusal(409, error.code, error.text, error.fix) : error);
 
 // ── Send ────────────────────────────────────────────────────────
 export async function send(deps: Deps, who: Who, id: string, pressed: Pressed): Promise<Outgoing> {
-  const { store } = deps, { db } = store, known = pressedBefore(deps, who.person.id, pressed.key);
+  const { store } = deps, { db } = store, of = { kind: 'mail', draft: id, again_of: null } as const, known = pressedBefore(deps, who.person.id, pressed.key, of);
   if (known) return known;
   const check = () => {
     const row = draftRow(deps, id);
@@ -113,20 +126,21 @@ export async function send(deps: Deps, who: Who, id: string, pressed: Pressed): 
     if (db.prepare("SELECT 1 FROM outgoing WHERE draft = ? AND state = 'unsure' AND closed_at IS NULL").get(id)) throw new Refusal(409, 'may-have-gone', 'This may have gone out already, and nobody can say it for sure.', 'Look in Sent and say what is true. Then it can be sent.');
     return row;
   };
-  const row = check(), draft = draftOf(row), at = store.now(), operation = newId('o'), soonest = at + undoMs(deps, who.person.id);
-  const hold = fits(deps, row.thread, pressed, at), later = pressed.at !== undefined && pressed.at > soonest, goesAt = later ? pressed.at! : soonest;
-  const { built, sender } = await freeze(deps, draft, { operation, date: goesAt, zone: pressed.zone });
+  const row = check(), draft = draftOf(row), at = store.now(), operation = newId('o'), undo = undoMs(deps, who.person.id);
+  const { built, sender } = await freeze(deps, draft, { operation, date: Math.max(pressed.at ?? 0, at + undo), zone: pressed.zone });
   tooBig(deps, row.mailbox, built.wire.length);
   askAboutMany(store, id, pressed, built.people.length, at);
   const out = await begin(deps, {
-    id: operation, person: who.person.id, mailbox: row.mailbox, key: pressed.key, kind: 'mail', draft: id, revision: row.revision, thread: row.thread, answers: row.answers, subject: draft.subject, goesAt, state: hold ? 'on-hold' : later ? 'scheduled' : 'held', hold,
+    id: operation, person: who.person.id, mailbox: row.mailbox, key: pressed.key, kind: 'mail', draft: id, revision: row.revision, thread: row.thread, answers: row.answers, subject: draft.subject,
     messageId: built.messageId, sender, bytes: built.copy, wireAt: built.copy.length - built.wire.length, people: built.people,
-  }, (now) => {
-    // Reading files and the answered mail took time. What is written down is what the person saw, or nothing.
-    check();
+  }, of, (now) => {
+    // Reading files and the answered mail took time. What is written down is what the person saw, or nothing. The time to take it back, and whether it still fits, count from now.
+    const { thread, answers } = check(), hold = fits(deps, thread, pressed, now), later = pressed.at !== undefined && pressed.at > now + undo;
     // An older try that the server refused has said all it had to say.
     db.prepare("UPDATE outgoing SET closed_at = ? WHERE draft = ? AND state = 'refused' AND closed_at IS NULL").run(now, id);
     db.prepare('UPDATE drafts SET sent_at = ?, asked_to_send = NULL WHERE id = ?').run(now, id);
+    // One that waits for a word of the person has no hour of its own, if they chose none.
+    return { thread, answers, hold, state: hold ? 'on-hold' : later ? 'scheduled' : 'held', goesAt: later ? pressed.at! : hold ? now : now + undo };
   });
   if (out.id === operation) tellDraft(deps, id);
   return out;
@@ -164,7 +178,7 @@ async function freeze(deps: Deps, draft: Draft, more: { operation: string; date:
   const { store } = deps, mailbox = store.mailbox(draft.mailbox)!, from = mailbox.sendAs.find((one) => one.email.toLowerCase() === draft.from.toLowerCase());
   if (!from) throw new Refusal(409, 'not-yours', `You can not send as ${draft.from} from this mailbox.`, 'Choose another address to send from.');
   const answered = draft.answers ? store.mail(mailboxOf(draft.answers)).message(draft.answers) : null;
-  if (draft.answers && !answered) throw new Refusal(409, 'answered-gone', 'The mail you answer is not here any more.', 'Write a new message instead.');
+  if (draft.answers && !answered) throw isFilling(store, draft.mailbox) ? new Refusal(409, 'still-filling', 'The mail you answer is still being fetched.', 'Send it again in a few minutes.') : new Refusal(409, 'answered-gone', 'The mail you answer is not here any more.', 'Write a new message instead.');
   // One that is not here is left out, and `buildMailApart` says which: the mail does not go without it.
   const files = (await Promise.all(filesOf(deps, draft.id).map(async ({ id, name, type, file }) => { const bytes = await readKept(deps, file); return bytes && { id, name, type, bytes }; }))).filter((one) => one !== null);
   try {
@@ -176,56 +190,75 @@ async function freeze(deps: Deps, draft: Draft, more: { operation: string; date:
 }
 
 // ── Take back, and say what is true ─────────────────────────────
-/** An answer to an invitation or a mail to a list was never a draft. When it is taken back, the page still gets one, but nothing lies in Drafts. */
-const asDraft = (deps: Pick<Deps, 'store'>, row: OutgoingRow, mayHaveGone: string | null): Draft => ({
-  id: row.draft, mode: 'new', mailbox: row.mailbox, from: row.sender, thread: null, answers: null, to: peopleOf(deps, row.id).map(({ name, email }) => ({ name, email })), cc: [], bcc: [], subject: row.subject, html: '', files: [], signature: false,
-  revision: row.revision, savedAt: row.made_at, startedAt: row.made_at, writtenBy: null, edited: false, mayHaveGone, askedToSend: null,
-});
+/** What comes back: the draft, for whoever wrote it. Anybody else is told who that is. An answer to an invitation and a mail to a list nobody wrote. */
+type Back = { draft: Draft | null; writer?: string };
+/**
+ * The people a later try speaks for: the second try of this mail, its draft when that came back, and whatever became of the two. `has`: they have it. `goes`: it went to them, is about to, or asks something itself.
+ * `draft`: they stand in a draft of their own. Somebody whose draft was thrown away stands nowhere, and is not named.
+ */
+function later({ store }: Pick<Deps, 'store'>, id: string): Map<string, 'has' | 'goes' | 'draft'> {
+  const rows = store.db.prepare(`WITH RECURSIVE later (id, draft) AS (SELECT id, draft FROM outgoing WHERE again_of = ? UNION SELECT o.id, o.draft FROM later l JOIN outgoing o ON o.again_of = l.id OR o.draft = l.draft)
+    SELECT p.email, CASE WHEN p.state = 'accepted' THEN 'has' WHEN o.closed_at IS NULL AND o.state <> 'refused' THEN 'goes' WHEN o.state IN ('accepted', 'partly') AND p.state <> 'refused' THEN 'goes' WHEN d.id IS NOT NULL THEN 'draft' END AS how
+    FROM later l JOIN outgoing o ON o.id = l.id JOIN outgoing_people p ON p.outgoing = o.id LEFT JOIN drafts d ON d.id = o.draft AND d.sent_at IS NULL`).all(id) as { email: string; how: 'has' | 'goes' | 'draft' | null }[];
+  const found = new Map<string, 'has' | 'goes' | 'draft'>();
+  for (const how of ['draft', 'goes', 'has'] as const) for (const one of rows) if (one.how === how) found.set(one.email, how);
+  return found;
+}
+/** A mail that reached somebody keeps its own draft: the database never lets that one go again. What comes back is another one. */
+const draftBack = (row: OutgoingRow): string => (row.state === 'partly' ? row.id.replace(/^o/, 'd') : row.draft);
 /** Ends the operation, but only when it has not begun to leave. The same row is what the dispatch claims before the first byte. */
-function close(deps: Deps, id: string, states: Outgoing['state'][], mayHaveGone: string | null): Draft | null {
-  const { db, now } = deps.store, row = outgoingRow(deps, id)!, done = db.transaction(() => {
+function close(deps: Deps, who: Who, id: string, states: Outgoing['state'][], mayHaveGone: string | null): Back | null {
+  const { db, now } = deps.store, row = outgoingRow(deps, id)!, own = draftBack(row), done = db.transaction(() => {
     if (db.prepare(`UPDATE outgoing SET closed_at = ? WHERE id = ? AND closed_at IS NULL AND state IN (${states.map(() => '?').join(', ')})`).run(now(), id, ...states).changes === 0) return false;
     if (row.kind !== 'mail') return true;
-    db.prepare('UPDATE drafts SET sent_at = NULL, may_have_gone = coalesce(?, may_have_gone) WHERE id = ?').run(mayHaveGone, row.draft);
-    // Whoever said yes has it. The draft that comes back is only for the others.
-    const has = peopleOf(deps, id).filter((one) => one.state === 'accepted'), draft = has.length ? draftRow(deps, row.draft) : null;
-    if (draft) db.prepare('UPDATE drafts SET body = ?, revision = revision + 1, may_have_gone = ? WHERE id = ?').run(JSON.stringify(without(draft, has)), `${mayHaveGone ?? MAY_HAVE_GONE} It is no longer to ${has.map((one) => one.email).join(', ')}, who got it.`, draft.id);
+    if (own !== row.draft) copyDraft(deps, row.draft, { id: own });
+    db.prepare('UPDATE drafts SET sent_at = NULL, may_have_gone = coalesce(?, may_have_gone) WHERE id = ?').run(mayHaveGone, own);
+    // Whoever said yes has it, and whoever is in a second try is looked after there. The draft that comes back is only for the others.
+    const others = later(deps, id), has = peopleOf(deps, id).filter((one) => one.state === 'accepted' || others.get(one.email) === 'has').map((one) => one.email), of = (how: 'goes' | 'draft') => [...others].filter(([email, is]) => is === how && !has.includes(email)).map(([email]) => email);
+    const goes = of('goes'), stand = of('draft'), out = [...has, ...goes, ...stand], draft = out.length ? draftRow(deps, own) : null, are = (all: string[]) => `${all.join(', ')} ${all.length === 1 ? 'is' : 'are'}`;
+    const words = [mayHaveGone ?? MAY_HAVE_GONE, ...(has.length ? [`It is no longer to ${has.join(', ')}, who got it.`] : []), ...(goes.length ? [`${are(goes)} in a second mail, so not in this one.`] : []), ...(stand.length ? [`${are(stand)} in another draft, so not in this one.`] : [])];
+    if (draft) db.prepare('UPDATE drafts SET body = ?, revision = revision + 1, may_have_gone = ? WHERE id = ?').run(JSON.stringify(without(draft, out)), words.join(' '), draft.id);
     return true;
   }).immediate();
-  if (done) { tellOutgoing(deps, id); if (row.kind === 'mail') tellDraft(deps, row.draft); else if (row.answers) showAnswer(deps, row.answers); }
-  if (row.kind !== 'mail') return done || (row.closed_at !== null && states.includes(row.state)) ? asDraft(deps, row, mayHaveGone) : null;
-  const draft = draftRow(deps, row.draft);
+  if (done) { tellOutgoing(deps, id); if (row.kind === 'mail') tellDraft(deps, own); else if (row.answers) showAnswer(deps, row.answers); }
+  if (row.kind !== 'mail') return done || (row.closed_at !== null && states.includes(row.state)) ? { draft: null } : null;
+  const draft = draftRow(deps, own);
   // The same word once more, because the answer to the first was lost.
-  return draft && draft.sent_at === null && (done || row.closed_at !== null) ? draftOf(draft) : null;
+  if (!draft || draft.sent_at !== null || !(done || row.closed_at !== null)) return null;
+  // It is back with the one who wrote it, whoever took it back.
+  return draft.person === who.person.id ? { draft: draftOf(draft) } : { draft: null, writer: db.prepare('SELECT name FROM people WHERE id = ?').pluck().get(draft.person) as string };
 }
 /** The words of a draft without some of its people. */
-function without(draft: Parameters<typeof bodyOf>[0], some: { email: string }[]) {
-  const body = bodyOf(draft), not = new Set(some.map((one) => emailKey(one.email))), rest = (all: Address[]) => all.filter((one) => !not.has(emailKey(one.email)));
+function without(draft: Parameters<typeof bodyOf>[0], some: string[]) {
+  const body = bodyOf(draft), not = new Set(some.map(emailKey)), rest = (all: Address[]) => all.filter((one) => !not.has(emailKey(one.email)));
   return { ...body, to: rest(body.to), cc: rest(body.cc), bcc: rest(body.bcc) };
 }
 
-export function takeBack(deps: Deps, id: string): Draft {
-  const row = outgoingRow(deps, id)!, draft = close(deps, id, ['held', 'scheduled', 'queued', 'on-hold', 'refused'], row.hold === 'restored' ? warning(row) : null);
-  if (!draft) throw new Refusal(409, 'too-late', 'It is too late, this mail is on its way.', 'Write to the person if something was wrong.');
-  return draft;
+export function takeBack(deps: Deps, who: Who, id: string): Back {
+  const row = outgoingRow(deps, id)!, back = close(deps, who, id, ['held', 'scheduled', 'queued', 'on-hold', 'refused'], row.hold === 'restored' ? warning(row) : null);
+  if (!back) throw new Refusal(409, 'too-late', 'It is too late, this mail is on its way.', 'Write to the person if something was wrong.');
+  return back;
 }
 
-export async function settle(deps: Deps, who: Who, id: string, { say, key }: z.output<typeof api.settle.in>): Promise<{ outgoing: Outgoing } | { draft: Draft }> {
+export async function settle(deps: Deps, who: Who, id: string, { say, key }: z.output<typeof api.settle.in>): Promise<{ outgoing: Outgoing } | Back> {
   const { db, now } = deps.store, row = outgoingRow(deps, id)!, no = () => new Refusal(409, 'not-allowed', 'That does not fit how this mail stands now.', 'Look at it again.');
   if (say === 'send-again') return { outgoing: await sendAgain(deps, who, row, key, no) };
   if (say === 'back-to-draft') {
-    const draft = close(deps, id, ['unsure', 'on-hold'], row.state === 'unsure' || row.hold === 'restored' ? warning(row) : null);
-    if (!draft) throw no();
-    return { draft };
+    // From before a restore: the others may have been sent it again since, so they go back to a draft that warns.
+    const back = close(deps, who, id, ['unsure', 'on-hold', ...(row.restored ? ['partly' as const] : [])], row.state === 'unsure' || row.state === 'partly' || row.hold === 'restored' ? warning(row) : null);
+    if (!back) throw no();
+    return back;
   }
   if (say === 'release') {
-    // What came out of a backup may have gone. Nothing lets it go from here.
-    if (db.prepare("UPDATE outgoing SET state = 'queued', hold = NULL, text = NULL, fix = NULL, goes_at = ? WHERE id = ? AND state = 'on-hold' AND hold IN ('late', 'newer-mail') AND closed_at IS NULL").run(now(), id).changes) { tellOutgoing(deps, id); deps.inside.emit('outgoing', row.mailbox); }
+    // What came out of a backup may have gone. Nothing lets it go from here. One whose hour is still to come keeps it.
+    const chosen = `goes_at > max(@now, made_at + ${UNDO})`;
+    if (db.prepare(`UPDATE outgoing SET state = CASE WHEN ${chosen} THEN 'scheduled' ELSE 'queued' END, made_at = CASE WHEN ${chosen} THEN made_at ELSE @now END, goes_at = CASE WHEN ${chosen} THEN goes_at ELSE @now END, hold = NULL, text = NULL, fix = NULL
+      WHERE id = @id AND state = 'on-hold' AND hold IN ('late', 'newer-mail') AND closed_at IS NULL`).run({ now: now(), id }).changes) { tellOutgoing(deps, id); deps.inside.emit('outgoing', row.mailbox); }
     // Released already, and it has gone on since.
-    else if (row.closed_at !== null || !['queued', 'sending', 'accepted'].includes(row.state)) throw no();
+    else if (row.closed_at !== null || !['scheduled', 'queued', 'sending', 'accepted'].includes(row.state)) throw no();
   } else {
-    // The person says that it went. What the server answered about each one stays as it was. For a mail that went to some, the word means: leave it so.
-    const went = db.prepare(`UPDATE outgoing SET closed_at = @now, settled_at = coalesce(settled_at, @now), text = NULL, fix = NULL, hold = NULL, tries = 0, next_at = NULL, state = CASE state WHEN 'partly' THEN 'partly' ELSE 'accepted' END
+    // The person says that it went. What the server answered about each one stays as it was, and somebody with a clear no still did not get it. For a mail that went to some, the word means: leave it so.
+    const went = db.prepare(`UPDATE outgoing SET closed_at = @now, settled_at = coalesce(settled_at, @now), text = NULL, fix = NULL, hold = NULL, tries = 0, next_at = NULL, state = CASE WHEN EXISTS (SELECT 1 FROM outgoing_people WHERE outgoing = @id AND state = 'refused') THEN 'partly' ELSE 'accepted' END
       WHERE id = @id AND closed_at IS NULL AND (state IN ('unsure', 'partly') OR hold = 'restored')`).run({ id, now: now() }).changes;
     // The copy for Sent is still to come.
     if (went) { tellOutgoing(deps, id); deps.inside.emit('outgoing', row.mailbox); }
@@ -239,13 +272,19 @@ export async function settle(deps: Deps, who: Who, id: string, { say, key }: z.o
  * The bytes are the frozen ones. Only the marks that say which operation this is are new.
  */
 async function sendAgain(deps: Deps, who: Who, row: OutgoingRow, key: string, no: () => Refusal): Promise<Outgoing> {
-  const { store } = deps, { db } = store, known = pressedBefore(deps, who.person.id, key);
+  const { store } = deps, { db } = store, of = { kind: 'mail', again_of: row.id } as const, known = pressedBefore(deps, who.person.id, key, of);
   if (known) return known;
   const people = peopleOf(deps, row.id), refused = people.filter((one) => one.state === 'refused');
   const check = () => {
-    if (db.prepare('SELECT 1 FROM outgoing WHERE again_of = ?').get(row.id)) throw new Refusal(409, 'sent-again', 'You have sent it to them again already.', 'Look in Sent.');
+    const again = later(deps, row.id);
+    if (db.prepare('SELECT 1 FROM outgoing WHERE again_of = ?').get(row.id)) {
+      throw again.size && [...again.values()].every((how) => how === 'draft') ? new Refusal(409, 'taken-back', 'You have tried that already. The mail for them is a draft again.', 'Look in Drafts.')
+        : again.size ? new Refusal(409, 'sent-again', 'You have sent it to them again already.', 'Look in Sent.') : new Refusal(409, 'taken-back', 'You have tried that already, and thrown its draft away.', 'Write a new message.');
+    }
     const now = outgoingRow(deps, row.id)!;
     if (now.closed_at !== null || !['partly', 'unsure'].includes(now.state) || now.kind !== 'mail' || !refused.length) throw no();
+    if (now.restored) throw new Refusal(409, 'may-have-gone', 'The server was set back to an earlier copy. You may have sent it to them again since.', 'Take it back as a draft. It warns.');
+    return now;
   };
   check();
   const bytes = row.mail && await readKept(deps, row.mail), draft = draftRow(deps, row.draft);
@@ -254,13 +293,15 @@ async function sendAgain(deps: Deps, who: Who, row: OutgoingRow, key: string, no
   const messageId = row.message_id.replaceAll(row.id, id);
   if (messageId === row.message_id || !marked.includes(messageId)) throw new Error('the marks of this mail were not found');
   const out = await begin(deps, {
-    id, person: who.person.id, mailbox: row.mailbox, key, kind: 'mail', draft: other, revision: 1, thread: row.thread, answers: row.answers, againOf: row.id, subject: row.subject, goesAt: store.now() + undoMs(deps, who.person.id), state: 'held',
+    id, person: who.person.id, mailbox: row.mailbox, key, kind: 'mail', draft: other, revision: 1, thread: row.thread, answers: row.answers, againOf: row.id, subject: row.subject,
     messageId, sender: row.sender, bytes: Buffer.concat([marked, bytes.subarray(at)]), wireAt: row.wire_at, people: refused,
-  }, (now) => {
-    check();
-    copyDraft(deps, row.draft, { id: other, person: who.person.id, body: without(draft, people.filter((one) => one.state !== 'refused')), sentAt: now });
+  }, of, (now) => {
+    const { thread, answers, state } = check();
+    // Its draft belongs to the one who wrote the first.
+    copyDraft(deps, row.draft, { id: other, body: without(draft, people.filter((one) => one.state !== 'refused').map((one) => one.email)), sentAt: now });
     // From here on the new one speaks for them. One that is unsure about others still waits for its own word.
-    if (row.state === 'partly') db.prepare('UPDATE outgoing SET closed_at = ? WHERE id = ?').run(now, row.id);
+    if (state === 'partly') db.prepare('UPDATE outgoing SET closed_at = ? WHERE id = ?').run(now, row.id);
+    return { thread, answers };
   });
   if (out.id === id) tellOutgoing(deps, row.id);
   return out;
@@ -274,8 +315,9 @@ const read = new WeakMap<Store, Map<string, Read>>();
 export async function onTheirWay(deps: Pick<Deps, 'store' | 'config'>, thread: string): Promise<Message[]> {
   const { store } = deps, mailbox = mailboxOf(thread), file = store.mail(mailbox), known = read.get(store) ?? new Map<string, Read>();
   read.set(store, known);
-  const rows = () => (store.db.prepare("SELECT * FROM outgoing WHERE thread = ? AND kind = 'mail' AND closed_at IS NULL AND mail IS NOT NULL ORDER BY made_at").all(thread) as OutgoingRow[])
-    .filter((row) => file.byMessageId(row.message_id.replace(/[<>]/g, '')).length === 0);
+  // One that went stays here until its copy lies in Sent, also when the person has said all there was to say about it. What we wrote to ourselves is in the inbox too, and that is no copy in Sent.
+  const rows = () => (store.db.prepare("SELECT * FROM outgoing WHERE thread = ? AND kind = 'mail' AND (closed_at IS NULL OR state IN ('accepted', 'partly')) AND mail IS NOT NULL ORDER BY made_at").all(thread) as OutgoingRow[])
+    .filter((row) => !file.byMessageId(row.message_id.replace(/[<>]/g, '')).some((one) => row.copy === 'filed' || one.remotePlace === 'sent'));
   await Promise.all(rows().filter((row) => !known.has(row.id)).map(async (row) => {
     const bytes = await readKept(deps, row.mail!);
     if (!bytes) return;

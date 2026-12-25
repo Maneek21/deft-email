@@ -50,7 +50,7 @@ describe('send again', () => {
     await until(() => it.box.mails('sent').length === 2);
   });
   test('taken back, it is a draft for those people alone, and never goes to the others', async () => {
-    const { id, draft } = await partly(), again = (await it.settle(id, 'send-again')).body.outgoing, back = (await it.takeBack(again.id)).body;
+    const { id, draft } = await partly(), again = (await it.settle(id, 'send-again')).body.outgoing, back = (await it.takeBack(again.id)).body.draft;
     expect(back).toMatchObject({ to: [{ email: 'gone@northwind.example' }], cc: [], bcc: [{ email: 'full@northwind.example' }], html: draft.html, thread: it.thread, mayHaveGone: null });
     expect(back.id).not.toBe(draft.id);
     const right = (await it.save(back, { to: people('here'), bcc: [] })).body.draft, { id: last } = (await it.send(right)).body;

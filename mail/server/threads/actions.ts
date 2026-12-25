@@ -82,7 +82,7 @@ const rows = ({ store }: Deps) => {
   return {
     sleep: (message: string) => (db.prepare('SELECT person, until, back_at FROM snoozes WHERE message = ?').get(message) as SnoozeRow | undefined) ?? null,
     putSleep(mailbox: string, message: string, thread: string, row: SnoozeRow | null) {
-      if (row) db.prepare('INSERT INTO snoozes (message, mailbox, thread, person, until, back_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET thread = excluded.thread, person = excluded.person, until = excluded.until, back_at = excluded.back_at').run(message, mailbox, thread, row.person, row.until, row.back_at);
+      if (row) db.prepare('INSERT INTO snoozes (message, mailbox, thread, person, until, back_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET thread = excluded.thread, person = excluded.person, until = excluded.until, back_at = excluded.back_at, restored = 0').run(message, mailbox, thread, row.person, row.until, row.back_at);
       else db.prepare('DELETE FROM snoozes WHERE message = ?').run(message);
     },
     group: (thread: string) => (db.prepare('SELECT grp, why, due, person, at FROM groups WHERE thread = ?').get(thread) as GroupRow | undefined) ?? null,

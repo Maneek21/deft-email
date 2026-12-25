@@ -243,4 +243,15 @@ ALTER TABLE outgoing ADD COLUMN mail TEXT REFERENCES files;
 -- Where in it the bytes begin that go over the line. Before them stands the line with the Bcc people, for our own Sent only.
 ALTER TABLE outgoing ADD COLUMN wire_at INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX outgoing_mail ON outgoing (mail) WHERE mail IS NOT NULL;
+`, `
+-- 1: it was written down before the server was set back to a backup. Nobody knows what was done with it since.
+ALTER TABLE outgoing ADD COLUMN restored INTEGER NOT NULL DEFAULT 0 CHECK (restored IN (0, 1));
+ALTER TABLE snoozes ADD COLUMN restored INTEGER NOT NULL DEFAULT 0 CHECK (restored IN (0, 1));
+-- When next_at was written down: when the clock is set back, it is counted from another one.
+ALTER TABLE outgoing ADD COLUMN waits_since INTEGER;
+-- A press that got a mail of another press as its answer. It keeps that answer and never makes a mail of its own.
+CREATE TABLE presses (
+  person TEXT NOT NULL REFERENCES people ON DELETE CASCADE, key TEXT NOT NULL, outgoing TEXT NOT NULL REFERENCES outgoing ON DELETE CASCADE, PRIMARY KEY (person, key)
+) WITHOUT ROWID, STRICT;
+CREATE INDEX presses_of ON presses (outgoing);
 `];
