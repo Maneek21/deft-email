@@ -30,6 +30,8 @@ export type Keeper = {
 };
 
 const SECOND = 1000, MINUTE = 60 * SECOND, CLOCK = MINUTE;
+/** A provider that calls nobody is asked this often, so that new mail is on the screen within half a minute. Tests make it shorter. */
+export const LOOK = { ms: 25 * SECOND };
 /** A page shows when a mailbox was last looked at. It is told so at least this often. */
 const SAID = 5 * MINUTE;
 /** The first screen: small pages until so many threads are here. After that the pages are larger. */
@@ -165,7 +167,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
   const between = async (here: Here) => {
     await hear(here);
     await search(here);
-    if (rung || Date.now() - lookedAt > CLOCK) { rung = false; const news = await lookNow(here); if (filled()) health({ state: 'live', checkedAt: store.now() }, news); }
+    if (rung || Date.now() - lookedAt > (watching ? CLOCK : LOOK.ms)) { rung = false; const news = await lookNow(here); if (filled()) health({ state: 'live', checkedAt: store.now() }, news); }
   };
   /** After the provider has lost the thread. A folder may have come, gone or changed its name, so the folders are asked for first. When that happens again meanwhile, it is all done once more, after a pause that is longer each time: a provider that loses it at every question would be read without an end. */
   const catchUp = async (here: Here): Promise<boolean> => {
@@ -302,8 +304,9 @@ export function keep(deps: Deps, mailbox: string): Keeper {
   };
   /** Until the next look, or sooner when something is to be told once more. */
   const pauseNow = (): number => {
+    const clock = watching ? CLOCK : LOOK.ms;
     const next = store.db.prepare('SELECT min(next_at) FROM wishes WHERE mailbox = ?').pluck().get(mailbox) as number | null;
-    return Math.min(CLOCK, next === null ? CLOCK : Math.max(PAUSE.ms, next - store.now()), mustCompare(fileOf(deps, mailbox)) ? Math.max(PAUSE.ms, rests - Date.now()) : CLOCK);
+    return Math.min(clock, next === null ? clock : Math.max(PAUSE.ms, next - store.now()), mustCompare(fileOf(deps, mailbox)) ? Math.max(PAUSE.ms, rests - Date.now()) : clock);
   };
   /** What went wrong, said once in words, and how long to wait. */
   const wrong = async (error: unknown) => {

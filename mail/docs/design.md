@@ -104,7 +104,7 @@ What a mail says goes to Deft as plain words: in a task as rich text in which on
 
 ## Sync
 
-Each mailbox has one keeper, and the keeper does everything in rounds, one thing after the other: ask whether Deft still lets the person in, tell the provider what people did, fetch what is older, look what is new. Between two rounds it waits for a word of the provider, of a person, or for a minute. After a fault it waits longer each time, and says so on the screen from the third one on.
+Each mailbox has one keeper, and the keeper does everything in rounds, one thing after the other: ask whether Deft still lets the person in, tell the provider what people did, fetch what is older, look what is new. Between two rounds it waits for a word of the provider, of a person, or for a minute; a provider that sends no word by itself is asked every 25 seconds. After a fault it waits longer each time, and says so on the screen from the third one on.
 
 After a refused password it is silent: some providers lock a mailbox after a few wrong tries. Only a new sign-in, or somebody who presses "Check now", ends that. When only the server that sends refuses, reading goes on, and the page says that sending does not work.
 

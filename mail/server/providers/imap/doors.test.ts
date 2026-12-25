@@ -86,6 +86,24 @@ describe('waiting for news', () => {
     await new Promise((done) => setTimeout(done, 100));
     expect(woken).toBe(before);
   });
+  it('asks a server that cannot call every few seconds, and one that can only now and then', async () => {
+    const server = await fake();
+    server.can = server.can.replace(' IDLE', '');
+    const one = open(server.port, { times: { look: 30, clock: 100_000 } }), stop = new AbortController();
+    let woken = 0;
+    const watching = one.watch(() => { woken++; }, stop.signal);
+    await until(() => woken >= 3);
+    stop.abort();
+    await watching;
+    const quiet = await fake(), two = open(quiet.port, { times: { look: 30, clock: 100_000 } }), end = new AbortController();
+    let heard = 0;
+    const listening = two.watch(() => { heard++; }, end.signal);
+    await until(() => quiet.heard.some((line) => / IDLE$/.test(line)));
+    await new Promise((done) => setTimeout(done, 150));
+    expect(heard).toBe(0);
+    end.abort();
+    await listening;
+  });
   it('waits longer and longer for a server that is away', async () => {
     const server = await fake(), one = open(server.port, { times: { back: 20, clock: 100_000 } }), stop = new AbortController();
     server.greeting = '* BYE not now';

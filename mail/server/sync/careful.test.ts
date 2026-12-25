@@ -5,7 +5,7 @@ import { FORM } from '../content/index.ts';
 import type { FakeOptions } from '../providers/fake/index.ts';
 import type { MailProvider } from '../providers/provider.ts';
 import { plainName } from '../store/names.ts';
-import { PAUSE } from './keep.ts';
+import { LOOK, PAUSE } from './keep.ts';
 
 const HOUR = 60 * 60_000, rest = (ms = 120) => new Promise((done) => { setTimeout(done, ms); });
 let one: Rig, maya: Page;
@@ -326,4 +326,18 @@ test('"check now" that is pressed while a round runs counts for the next one', a
   await maya.ask('checkNow', { params: { id: it.id } });
   it.box.behaviour.slowMs = 0;
   await until(() => it.file().labels().some((label) => label.name === 'New'), 'the press was forgotten', 3000);
+});
+
+test('new mail of a provider that calls nobody comes by itself, within half a minute', async () => {
+  expect(LOOK.ms).toBeLessThanOrEqual(25_000);
+  const before = LOOK.ms;
+  LOOK.ms = 60;
+  try {
+    const it = mailbox();
+    it.bend(() => ({ watch: undefined }));
+    it.box.deliver({ subject: 'Here' });
+    await one.live(it.id);
+    it.box.deliver({ subject: 'By itself' });
+    await until(() => it.row('By itself'), 'nobody looked', 3000);
+  } finally { LOOK.ms = before; }
 });

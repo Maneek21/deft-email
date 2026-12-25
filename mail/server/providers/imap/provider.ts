@@ -23,7 +23,7 @@ export type Settings = {
   /** Whether the provider puts what we send into Sent by itself. With `maybe` we wait a moment before we do it. For a mailbox at Gmail the server for sending decides. */
   filesSent?: 'yes' | 'no' | 'maybe'; gmail?: boolean;
   /** For tests: shorter times. */
-  times?: { renew?: number; clock?: number; recheck?: number; silence?: number; back?: number; late?: number; send?: Smtp['waits'] };
+  times?: { renew?: number; clock?: number; look?: number; recheck?: number; silence?: number; back?: number; late?: number; send?: Smtp['waits'] };
 };
 const MINUTE = 60_000;
 type Item = ReturnType<MailProvider['all']> extends AsyncIterable<(infer T)[]> ? T : never;
@@ -127,7 +127,7 @@ export class ImapProvider implements MailProvider {
 
   /** Runs until it is stopped. The clock looks after the other folders, and after servers that forget to call. */
   async watch(wake: () => void, signal: AbortSignal): Promise<void> {
-    const stop = AbortSignal.any([signal, this.#lines.closed]), { renew = 9 * MINUTE, clock = 3 * MINUTE, back = 1000 } = this.#is.times ?? {};
+    const stop = AbortSignal.any([signal, this.#lines.closed]), { renew = 9 * MINUTE, clock = 3 * MINUTE, look = 25_000, back = 1000 } = this.#is.times ?? {};
     const ticking = setInterval(wake, clock).unref();
     let wait = back, first = true;
     try {
@@ -136,6 +136,8 @@ export class ImapProvider implements MailProvider {
         try {
           line = await this.#lines.listen(stop, renew);
           const end = () => line!.close();
+          // A server that cannot call is asked often enough that new mail is here within half a minute.
+          const looking = line.capabilities.has('IDLE') ? undefined : setInterval(wake, look).unref();
           stop.addEventListener('abort', end, { once: true });
           try {
             await openBox(line, 'INBOX');
@@ -144,7 +146,7 @@ export class ImapProvider implements MailProvider {
             if (!first) wake();
             first = false;
             while (line.usable && !stop.aborted) { const began = Date.now(); await line.idle(); if (Date.now() - began > 1000) wait = back; else await pause(back, stop); }
-          } finally { stop.removeEventListener('abort', end); }
+          } finally { clearInterval(looking); stop.removeEventListener('abort', end); }
         } catch (error) {
           const words = stop.aborted ? null : inWords(error, 'imap', this.#is.imap.host);
           if (words instanceof SignedOut) throw words;
