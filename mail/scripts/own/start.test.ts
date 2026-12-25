@@ -209,6 +209,23 @@ describe('the key', () => {
   }, 60_000);
 });
 
+test('the page about the key is there for at most an hour, and the next start shows it again', async () => {
+  const it = await at.computer();
+  Object.assign(it.env, { LATER: join(it.user, 'later'), NODE_OPTIONS: `${it.env.NODE_OPTIONS} --import=${pathToFileURL(join(root, 'scripts', 'test', 'later.mjs')).href}` });
+  const one = at.start(it), base = (await one.shows(OPEN))[1]!;
+  await at.connect(base);
+  const tab = await new Tab((await one.shows(/it is about your key: (\S+)/))[1]!).enter();
+  writeFileSync(join(it.user, 'later'), String(61 * 60_000));
+  await expect(tab.ask('about')).rejects.toThrow('This page is done.');
+  await expect(tab.ask('copy')).rejects.toThrow('This page is done.');
+  one.mark();
+  one.type('o');
+  await one.shows(`Open this address in your browser: ${base}`);
+  await at.quit(one);
+  expect(readSettings(it.places).keyShown).toBe(false);
+  await at.start(it).shows('it is about your key:');
+}, 60_000);
+
 describe('the address', () => {
   test('somebody else took it: another one is used, everybody signs in anew, and the first address comes back as soon as it can be had', async () => {
     const it = await at.computer(), first = at.start(it), base = (await first.shows(OPEN))[1]!, { page } = await at.connect(base), port = Number(new URL(base).port);

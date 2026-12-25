@@ -1,7 +1,8 @@
 /** Another version, with the real start command: it comes in, it does not start, or a file of it is gone. Nothing here needs the internet. */
-import { existsSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, test } from 'vitest';
+import { startFakeDeft } from '../../test/fake-deft/index.ts';
 import { install, putTogether, type Computer } from '../test/computer.ts';
 import { desk, OPEN } from '../test/desk.ts';
 import { readSettings, saveSettings } from './settings.ts';
@@ -57,6 +58,30 @@ describe('a version that does not start', () => {
     expect(readSettings(it.places)).toMatchObject({ version: expect.not.stringMatching(old), replaced: [old], before: { version: old } });
   }, 90_000);
 });
+
+test('nothing starts, and the window stays: every letter works that can work, and the others say why not', async () => {
+  const from = await at.inUse(), other = await startFakeDeft(), stick = join(from.it.user, 'stick.txt'), it = await at.computer(undefined, { made: made.broken, env: { DEFT_EMAIL_UPDATE: 'http://127.0.0.1:1/' } }), one = at.from(made.broken, it), again = /Email did not start: this version is broken Type o to try again, or u to fetch the newest version\./;
+  try {
+    copyFileSync(from.it.places.key, stick);
+    const first = at.start(from.it);
+    await first.talk([OPEN, 'b'], [/The newest: \d.*type its folder/, '']);
+    await at.quit(first);
+    await one.shows(again);
+    await one.talk([/^/, 'k'], ['Put a copy of it into your folder for downloads now?', '']);
+    await one.talk([/^/, 'b'], ['Email makes a backup only while it runs, and it does not run now.', 's'], ['Should Email start with your computer?', ''], ['Nothing was changed.', 'x'], ['Type 1 to remove everything', ''], ['Nothing was removed.', 'u']);
+    await one.shows('The new version could not be fetched. Is this computer on the internet? Email stays as it is.');
+    await one.talk([/^/, 'o']);
+    await one.shows(again);
+    await one.talk([/^/, 'd'], ['Type the address of the other Deft', other.url], ['the same Deft as before', 'no'], ['begin anew there?', 'yes'], [`Your Deft is ${other.url} now.`, '']);
+    await one.shows(again);
+    // The data comes back, though the version still does not start.
+    await one.talk([/^/, 'r'], ['type its folder', from.it.places.backups], ['Bring it back?', 'yes'], ['Where is your copy of the key?', stick], ['Your mail is back', '']);
+    await one.shows(again);
+    expect(readSettings(it.places).deft).toBe(at.outside.deft.url);
+    one.type('q');
+    expect(await one.ended).toBe(0);
+  } finally { await other.stop(); }
+}, 90_000);
 
 describe('a file of a version is gone', () => {
   test('the window stays and says what helps, and goes on when the file is back', async () => {
