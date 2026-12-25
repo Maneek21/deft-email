@@ -86,6 +86,7 @@ describe('a link that shows another address than it opens', () => {
     expect(elsewhere('pat@bank.example', 'mailto:pat@bank.example?subject=a@b.example')).toBe('');
     expect(elsewhere('pat@bank.example', 'mailto:pat@bank.example,thief@evil.example')).toBe('writes to pat@bank.example, thief@evil.example');
     expect(elsewhere('Write to pat@bank.example or kim@bank.example', 'mailto:kim@bank.example')).toBe('writes to kim@bank.example');
+    expect([elsewhere('Email:pat@bank.example', 'mailto:pat@bank.example'), elsewhere('Email:pat@bank.example', 'mailto:pat@evil.example')]).toEqual(['', 'writes to pat@evil.example']);
     expect(elsewhere('www.bank.example', 'mailto:thief@evil.example')).toBe('writes to thief@evil.example');
     expect(elsewhere('pat@bank.example', 'mailto:%zz@evil.example')).toBe('writes to %zz@evil.example');
   });
