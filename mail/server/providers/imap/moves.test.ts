@@ -105,6 +105,18 @@ describe('a server without MOVE that says no to the copy', () => {
     expect((await work(refs)).map((one) => one.ok)).toEqual([true, false]);
     expect([words('INBOX'), words('Work')]).toEqual([['two'], ['one']]);
   });
+  it.each([['still says no', false], ['lets it go now', true]])('and takes back the copy of one that must stay: a mail that is alike and that somebody else puts there after that is not taken for it when the server %s', async (_, ok) => {
+    await plain(['MOVE', 'UIDPLUS']);
+    const old = ref('INBOX', letter('same', 'two'));
+    let open = '', no = true;
+    server.script = ({ name, line, tag, say }) => { if (/^(SELECT|EXAMINE)$/.test(name)) open = line; if (name !== 'UID STORE' || !open.includes('INBOX') || !no) return false; say(`${tag} NO [NOPERM] Permission denied`); return true; };
+    expect(await work([old])).toMatchObject([{ ok: false }]);
+    expect([words('INBOX'), words('Work')]).toEqual([['two'], []]);
+    letter('same', 'one', ['Work']);
+    no = !ok;
+    expect(await work([old])).toMatchObject([{ ok }]);
+    expect([words('INBOX'), words('Work')]).toEqual(ok ? [[], ['one', 'two']] : [['two'], ['one']]);
+  });
   it('and names no numbers: two mails that are alike are there once each, also when the words of one could not be read for a while', async () => {
     await plain(['MOVE', 'UIDPLUS']);
     const [a, b] = [letter('same', 'one'), letter('same', 'two')], refs = [a, b].map((one) => ref('INBOX', one));
@@ -178,6 +190,25 @@ describe.each([['UID MOVE', []], ['UID COPY', ['MOVE']]] as const)('a line that 
     server.login = null;
     expect((await work(refs)).map((one) => one.ok)).toEqual([true, false]);
     expect([words('INBOX'), words('Work')]).toEqual([['two'], ['one']]);
+    // A day after the first one it is asked for once more.
+    vi.setSystemTime(Date.now() + (24 * 60 - 26) * MINUTE);
+    expect((await work(refs.slice(1))).map((one) => one.ok)).toEqual([false]);
+    expect([words('INBOX'), words('Work')]).toEqual([['two'], ['one']]);
+  });
+  it('keeps both of two mails that say the very same when a third one that is alike can not be read for a while', async () => {
+    await plain([...less]);
+    const all = ['one', 'one', 'two'].map((text) => letter('same', text)), [a, , c] = all as [Letter, Letter, Letter], refs = all.map((one) => ref('INBOX', one));
+    cutOnce(() => { copyTo('Work', a); takeAway(a); copyTo('Work', c); server.sick = (one, what) => (one === c && /BODY\.PEEK\[\]/.test(what) ? 'no' : null); });
+    await work(refs);
+    server.sick = null;
+    expect([...words('INBOX'), ...words('Work')].filter((text) => text === 'one').length).toBeGreaterThan(1);
+  });
+  it('takes nothing for the copy of a mail that says something else, also when the server could not say what the other one is', async () => {
+    const { a, refs } = await twins();
+    server.sick = (one, what) => (one === a && /HEADER/.test(what) ? 'no' : null);
+    cutOnce(() => { copyTo('Work', a); if (command === 'UID MOVE') takeAway(a); server.sick = null; });
+    expect((await work(refs))[1]).toMatchObject({ ok: true });
+    expect([words('INBOX'), [...new Set(words('Work'))]]).toEqual([[], ['one', 'two']]);
   });
   it('never takes the new folder for the old one, also when both have the same number and the old one was made anew', async () => {
     await plain([...less]);

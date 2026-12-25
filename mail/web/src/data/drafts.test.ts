@@ -254,6 +254,8 @@ test('a second version that has files of the first one lives on when the first i
   await until(() => two.mail.drafts.all.get(draft)?.body.html === '<div>First.</div>' && two.mail.drafts.twins(draft).length === 1);
   two.mail.drafts.drop(draft);
   await settle();
+  // Nobody saves the first one in the same moment: what is written in a tab that is open is kept, also when its draft goes.
+  it.kill(one);
   await it.offline(false);
   two.mail.drafts.drop(draft);
   await until(() => plans().length === 1 && !two.mail.drafts.unsent());

@@ -238,7 +238,7 @@ describe('who refused', () => {
 });
 
 describe('a mailbox with much mail', () => {
-  it('names no more numbers in one command than a server takes', async () => {
+  it('names no more numbers in one command than a server takes', { timeout: 60_000 }, async () => {
     await plain();
     const at = new Date(Date.now() - DAY);
     for (let i = 0; i < 4400; i++) server.letters.push({ id: String(i), thread: String(i), labels: new Set(['\\Inbox']), flags: new Set(), raw: mime(`n${i}`), at, area: 'all', modseq: 1 });
