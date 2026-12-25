@@ -124,10 +124,10 @@ test('several people on one computer start it at the same moment, and each gets 
 
 describe('another version', () => {
   /** A version that tells the store of a form of tomorrow, does something, and ends. */
-  const broken = (name: string, before: string) => putTogether(at.outside, name, (put) => {
+  const broken = (name: string, before: string) => putTogether(at.outside, { name, change: (put) => {
     put('server/store/workspace.ts', /`\];\s*$/, "`, 'CREATE TABLE from_tomorrow (id TEXT) STRICT'];\n");
     put('server/main.ts', 'backup.start();', `backup.start();\n    ${before}\n    if (config.port) throw new Error('this version is broken');`);
-  });
+  } });
   /** A computer in use, with a mail that waits for tomorrow. */
   const inUse = async () => {
     const it = await at.computer(), one = at.start(it), { page, mailbox } = await at.connect((await one.shows(OPEN))[1]!);

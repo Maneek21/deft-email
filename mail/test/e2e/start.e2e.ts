@@ -63,7 +63,7 @@ test('on one\'s own computer: the Deft is asked for once, a mailbox is connected
   const outside = await world();
   try {
     outside.imap.add(letter('Paper samples', 'The three samples have arrived.'));
-    const maya = await computerWith(outside, putTogether(outside), 'maya', 'new'), window = maya.start(join(import.meta.dirname, '../..'));
+    const maya = await computerWith(outside, putTogether(outside, { built: true }), 'maya', 'new'), window = maya.start(join(import.meta.dirname, '../..'));
     const wrong: string[] = [];
     context.on('weberror', (error) => wrong.push(String(error.error())));
     context.on('console', (line) => { if (/policy|refused to/i.test(line.text())) wrong.push(line.text()); });

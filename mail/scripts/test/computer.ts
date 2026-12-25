@@ -70,14 +70,14 @@ export class Computer {
 export const root = join(import.meta.dirname, '..', '..');
 /**
  * A version of this code as `prepare` makes it, with the packages that lie here already. So a test needs neither the internet nor a minute.
- * `change` makes another version of it. Its folder can be started too.
+ * `change` makes another version of it. Its folder can be started too. `built`: what `npm run build` made here is taken as it is.
  */
-export function putTogether(world: Pick<World, 'path'>, name = 'made', change: (put: (file: string, from: string | RegExp, to: string) => void) => void = () => {}): string {
+export function putTogether(world: Pick<World, 'path'>, { name = 'made', change = () => {}, built = false }: { name?: string; change?: (put: (file: string, from: string | RegExp, to: string) => void) => void; built?: boolean } = {}): string {
   const made = join(world.path, name);
   for (const file of [...filesOf(root), 'start.sh', 'Start Email.cmd']) { mkdirSync(dirname(join(made, file)), { recursive: true }); copyFileSync(join(root, file), join(made, file)); }
   change((file, from, to) => { const path = join(made, file), before = readFileSync(path, 'utf8'), after = before.replace(from, to); if (after === before) throw new Error(`nothing to change in ${file}`); writeFileSync(path, after); });
   symlinkSync(join(root, 'node_modules'), join(made, 'node_modules'), 'junction');
-  execFileSync(process.execPath, [join(made, 'scripts', 'build.ts')], { stdio: 'pipe' });
+  if (built) symlinkSync(join(root, 'dist'), join(made, 'dist'), 'junction'); else execFileSync(process.execPath, [join(made, 'scripts', 'build.ts')], { stdio: 'pipe' });
   writeFileSync(join(made, 'ready'), '');
   return made;
 }
