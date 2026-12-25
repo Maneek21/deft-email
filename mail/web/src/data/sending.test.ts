@@ -335,7 +335,7 @@ test('the answer is lost and the mailbox is taken away: nobody says that the mai
     if (++tries > 1) return Response.json({ error: { code: 'not-found', text: 'This is not here.', fix: null } }, { status: 404 });
     // It goes, and with the mailbox every word of it goes too.
     await real(url, init);
-    await one.mail.call('removeMailbox', { at: { id: 'ines' } });
+    await one.mail.call('removeMailbox', { at: { id: 'ines' }, in: { sure: 'yes' } });
     throw new TypeError('cut');
   };
   expect(await one.mail.send(id)).toBeNull();
