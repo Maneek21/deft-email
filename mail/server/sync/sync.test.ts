@@ -505,8 +505,8 @@ describe('what a careful reader found', () => {
     expect([it.file().row(row.id)!.places, same(it)]).toEqual([['inbox'], true]);
   });
 
-  test.each(['is moved on in the middle of a look', 'is found when the file is filled again'] as const)('what was done to a mail that stood here twice is done when one of the two is gone and the other %s', async (how) => {
-    const it = await begin('folders'), first = it.box.deliver({ subject: 'Twice', messageId: 'twice@x.example', unread: true });
+  test.each(['is moved on in the middle of a look', 'is found when the file is filled again', 'has only its second name when the file is filled again'] as const)('what was done to a mail that stood here twice is done when one of the two is gone and the other %s', async (how) => {
+    const it = await begin('folders'), first = it.box.deliver({ subject: 'Twice', messageId: 'twice@x.example', unread: true, place: how.startsWith('has') ? 'sent' : 'inbox' });
     let away = false, halves = false;
     bend(it, (real) => ({
       apply: async (...asked) => { if (away) throw new Error('the line is away'); return real.apply(...asked); },
@@ -519,22 +519,25 @@ describe('what a careful reader found', () => {
       },
     }));
     await one.live(it.id);
-    const second = it.box.copy(first, 'archive'), refs = (...all: string[]) => until(() => it.file().refs().sort().join() === [...all].sort().join(), `not here: ${all}`);
-    await refs(first, second);
+    const refs = (...all: string[]) => until(() => it.file().refs().sort().join() === [...all].sort().join(), `not here: ${all}`), again = () => { one.store.emptyMailbox(it.id); one.deps.inside.emit('mailbox', it.id); };
     away = true;
+    await press(it, 'Twice', { do: 'star', star: true });
+    const second = it.box.copy(first, 'archive');
+    await refs(first, second);
     await press(it, 'Twice', { do: 'read', read: true });
     await press(it, 'Twice', { do: 'move', to: 'spam' });
     it.box.removeElsewhere(first);
-    await refs(second);
-    expect(it.file().byRef(second)!.id).toMatch(/~2$/);
-    if (how === 'is moved on in the middle of a look') { halves = true; await refs(it.box.elsewhere(second, { place: 'bin' })); expect(halves).toBe(false); }
-    else { one.store.emptyMailbox(it.id); one.deps.inside.emit('mailbox', it.id); await refs(second); }
+    if (how.startsWith('has')) { again(); await refs(second); } else {
+      await refs(second);
+      if (how.startsWith('is moved')) { halves = true; await refs(it.box.elsewhere(second, { place: 'bin' })); expect(halves).toBe(false); } else { again(); await refs(second); }
+    }
+    expect(it.file().byRef(it.file().refs()[0]!)!.id.endsWith('~2')).toBe(how.startsWith('has'));
     // What is done after that comes last.
     await press(it, 'Twice', { do: 'move', to: 'inbox' });
     away = false;
     await until(quiet);
     await until(() => same(it));
-    expect(it.box.mails()).toMatchObject([{ unread: false, place: 'inbox' }]);
+    expect(it.box.mails()).toMatchObject([{ unread: false, starred: true, place: 'inbox' }]);
   });
 
   test('a mail keeps its folder while only a mark of it is changed, also when the folder is missing in the list for a moment', async () => {

@@ -124,8 +124,8 @@ export async function story(one: Rig, page: Page, mailbox: string, world: World,
     return true;
   };
   const filled = () => file().state<{ over: boolean }>('fill')?.over === true;
-  /** While a folder that was made new is compared, a mail can stand here twice: as it was, and as it is now. The second one has a name of its own until the first one goes. */
-  const two = () => file().db.prepare("SELECT 1 FROM messages WHERE message_id LIKE 'keep-%' AND name <> plain LIMIT 1").get() !== undefined;
+  /** While a folder that was made new is compared, a mail can stand here twice: as it was, and as it is now. Each has a name of its own, and what was done under the second one waits longer when the file is filled again. */
+  const two = () => file().db.prepare("SELECT 1 FROM messages WHERE message_id LIKE 'keep-%' GROUP BY plain HAVING count(*) > 1 LIMIT 1").get() !== undefined || one.store.db.prepare("SELECT 1 FROM wishes WHERE mailbox = ? AND message GLOB '*~*' LIMIT 1").get(mailbox) !== undefined;
 
   /** How far it is after the last change. Two looks that say the same mean that nothing moved in between. */
   let now = '';

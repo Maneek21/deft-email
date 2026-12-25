@@ -68,8 +68,8 @@ export async function tell(here: Here, complete: boolean, asked: Map<number, num
   const { deps, mailbox, provider, signal, file } = here, { db, now } = deps.store, told: Told = { again: false, broke: null }, passed = new Set<number>(), last = (db.prepare('SELECT max(id) FROM wishes').pluck().get() as number | null) ?? 0;
   const due = db.prepare(`SELECT id, message, change, action, tries FROM wishes AS w WHERE mailbox = ? AND id <= ? AND next_at <= ? AND NOT EXISTS (SELECT 1 FROM wishes WHERE mailbox = w.mailbox AND message = w.message AND id < w.id) ORDER BY id LIMIT ${LOOK_AT}`);
   const drop = db.prepare('DELETE FROM wishes WHERE id = ?');
-  // What was done to the second self of a mail (see `keepNames`), while only one is left and goes by the first name: it is meant for that one, in the order it was done.
-  if (complete) for (const message of db.prepare("SELECT DISTINCT message FROM wishes WHERE mailbox = ? AND message GLOB '*~*'").pluck().all(mailbox) as string[]) {
+  // A mail that stood here twice can go by its other name now (see `keepNames`), also after the file was filled again. What was done to the self that is gone is meant for the one that is left, in the order it was done.
+  if (complete) for (const message of db.prepare('SELECT DISTINCT message FROM wishes WHERE mailbox = ?').pluck().all(mailbox) as string[]) {
     const self = file.hasMessage(message) ? undefined : sql(file, 'SELECT name FROM messages WHERE plain = ? ORDER BY length(name), name').get(plainName(message)) as { name: string } | undefined;
     if (self) db.transaction(() => carry(db, message, self.name))();
   }
