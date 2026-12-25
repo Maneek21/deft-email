@@ -1,0 +1,6 @@
+Sender: Robot <robot@a.example>
+To: sam@b.example
+Subject: Who is it
+Content-Type: text/plain; charset=utf-8
+
+Hi

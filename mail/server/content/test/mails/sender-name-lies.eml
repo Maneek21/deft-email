@@ -1,0 +1,6 @@
+From: "service@bank.example" <x93@mailer.example>
+To: sam@b.example
+Subject: News
+Content-Type: text/plain; charset=utf-8
+
+Hello.

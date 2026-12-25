@@ -1,0 +1,57 @@
+From: Pat Doe <pat@a.example>
+To: Sam Roe <sam@b.example>
+Date: Thu, 03 Dec 2026 10:15:00 +0530
+Message-ID: <invite-request@a.example>
+MIME-Version: 1.0
+Subject: Invitation: Team lunch
+Content-Type: multipart/mixed; boundary=b
+
+--b
+Content-Type: multipart/alternative; boundary=c
+
+--c
+Content-Type: text/plain; charset=utf-8
+
+You are invited.
+--c
+Content-Type: text/calendar; charset=utf-8; method=REQUEST
+Content-Transfer-Encoding: 8bit
+
+BEGIN:VCALENDAR
+PRODID:-//Made up//EN
+VERSION:2.0
+METHOD:REQUEST
+BEGIN:VEVENT
+UID:lunch@a.example
+DTSTAMP:20261201T080000Z
+ORGANIZER;CN=Pat Doe:mailto:pat@a.example
+DTSTART;TZID=Asia/Kolkata:20261211T130000
+DTEND;TZID=Asia/Kolkata:20261211T140000
+SUMMARY:Team lunch\, with cake
+LOCATION:The garden\, table 4
+SEQUENCE:2
+ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=
+ TRUE;CN="Roe, Sam":mailto:sam@b.example
+ATTENDEE;PARTSTAT=ACCEPTED;CN=Pat Doe:mailto:pat@a.example
+DESCRIPTION:A long text that was folded in the mid
+ dle of a word.
+END:VEVENT
+END:VCALENDAR
+--c--
+--b
+Content-Transfer-Encoding: base64
+Content-Type: application/ics; name="invite.ics"
+Content-Disposition: attachment; filename="invite.ics"
+
+QkVHSU46VkNBTEVOREFSDQpQUk9ESUQ6LS8vTWFkZSB1cC8vRU4NClZFUlNJT046Mi4wDQpNRVRI
+T0Q6UkVRVUVTVA0KQkVHSU46VkVWRU5UDQpVSUQ6bHVuY2hAYS5leGFtcGxlDQpEVFNUQU1QOjIw
+MjYxMjAxVDA4MDAwMFoNCk9SR0FOSVpFUjtDTj1QYXQgRG9lOm1haWx0bzpwYXRAYS5leGFtcGxl
+DQpEVFNUQVJUO1RaSUQ9QXNpYS9Lb2xrYXRhOjIwMjYxMjExVDEzMDAwMA0KRFRFTkQ7VFpJRD1B
+c2lhL0tvbGthdGE6MjAyNjEyMTFUMTQwMDAwDQpTVU1NQVJZOlRlYW0gbHVuY2hcLCB3aXRoIGNh
+a2UNCkxPQ0FUSU9OOlRoZSBnYXJkZW5cLCB0YWJsZSA0DQpTRVFVRU5DRToyDQpBVFRFTkRFRTtD
+VVRZUEU9SU5ESVZJRFVBTDtST0xFPVJFUS1QQVJUSUNJUEFOVDtQQVJUU1RBVD1ORUVEUy1BQ1RJ
+T047UlNWUD0NCiBUUlVFO0NOPSJSb2UsIFNhbSI6bWFpbHRvOnNhbUBiLmV4YW1wbGUNCkFUVEVO
+REVFO1BBUlRTVEFUPUFDQ0VQVEVEO0NOPVBhdCBEb2U6bWFpbHRvOnBhdEBhLmV4YW1wbGUNCkRF
+U0NSSVBUSU9OOkEgbG9uZyB0ZXh0IHRoYXQgd2FzIGZvbGRlZCBpbiB0aGUgbWlkDQogZGxlIG9m
+IGEgd29yZC4NCkVORDpWRVZFTlQNCkVORDpWQ0FMRU5EQVINCg==
+--b--

@@ -1,0 +1,11 @@
+From: Pat Doe <pat@a.example>
+To: Sam Roe <sam@b.example>
+Date: Thu, 03 Dec 2026 10:15:00 +0530
+Message-ID: <body-broken-qp@a.example>
+MIME-Version: 1.0
+Subject: Letters
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+A long line that =   
+is one line. 100=% sure, =C3=A9t=C3=A9 =XY =

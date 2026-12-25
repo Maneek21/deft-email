@@ -1,0 +1,21 @@
+From: Pat Doe <pat@a.example>
+To: Sam Roe <sam@b.example>
+Date: Thu, 03 Dec 2026 10:15:00 +0530
+Message-ID: <invite-published@a.example>
+MIME-Version: 1.0
+Subject: Concert
+Content-Type: multipart/mixed; boundary=b
+
+--b
+Content-Type: text/plain; charset=utf-8
+
+The concert is in the file.
+--b
+Content-Transfer-Encoding: base64
+Content-Type: application/octet-stream; name="concert.ics"
+Content-Disposition: attachment; filename="concert.ics"
+
+QkVHSU46VkNBTEVOREFSClBST0RJRDotLy9NYWRlIHVwLy9FTgpWRVJTSU9OOjIuMApCRUdJTjpW
+RVZFTlQKVUlEOmNvbmNlcnQKRFRTVEFSVDoyMDI3MDYwMVQyMDAwMDAKU1VNTUFSWTpDb25jZXJ0
+CkxPQ0FUSU9OOlRvd24gaGFsbApFTkQ6VkVWRU5UCkVORDpWQ0FMRU5EQVIK
+--b--

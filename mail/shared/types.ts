@@ -1,0 +1,212 @@
+/**
+ * What the server and the page tell each other about mail. One place, for every part.
+ * The schemas are the contract: requests are checked with them on the server, and the types come out of them.
+ * Times are milliseconds since 1970. Ids are opaque strings.
+ */
+import { z } from 'zod';
+
+export const Id = z.string().min(1).max(200);
+export const Time = z.number().int().nonnegative();
+
+export const Address = z.object({ name: z.string().max(300), email: z.string().max(320) });
+export type Address = z.infer<typeof Address>;
+
+// ── Mailboxes ───────────────────────────────────────────────────
+export const ProviderKind = z.enum(['imap', 'gmail', 'graph', 'fake']);
+export type ProviderKind = z.infer<typeof ProviderKind>;
+
+/** How a mailbox is doing. `text` and `fix` are written for a person. */
+export const MailboxHealth = z.discriminatedUnion('state', [
+  z.object({ state: z.literal('filling'), done: z.number().int(), total: z.number().int().nullable() }),
+  z.object({ state: z.literal('live'), checkedAt: Time }),
+  z.object({ state: z.literal('signed-out'), since: Time, text: z.string(), fix: z.string() }),
+  z.object({ state: z.literal('trouble'), since: Time, text: z.string(), fix: z.string(), retryAt: Time.nullable() }),
+]);
+export type MailboxHealth = z.infer<typeof MailboxHealth>;
+
+export const Mailbox = z.object({
+  id: Id, kind: ProviderKind, name: z.string(), email: z.string(),
+  /**
+   * The addresses the person can choose from, the main one first. `from: 'provider'`: the provider says it may be used.
+   * `from: 'person'`: added by hand. Nothing here proves that it is theirs: their mail server decides whether it lets them send from it, as with any mail program.
+   */
+  sendAs: z.array(Address.extend({ from: z.enum(['provider', 'person']) })), signature: z.string(),
+  /** False: private to the person who connected it. True: open to the people in its access list. */
+  shared: z.boolean(), mine: z.boolean(), health: MailboxHealth,
+  /** What the provider can do. The page hides what is not there. */
+  can: z.object({ labels: z.boolean(), searchAll: z.boolean() }),
+  unread: z.number().int(),
+});
+export type Mailbox = z.infer<typeof Mailbox>;
+
+/**
+ * A label (Gmail) or a folder (other servers). A thread can carry many labels and stay where it is.
+ * A folder holds a thread instead of the inbox: putting it on moves the thread there, taking it off brings the thread back to the inbox.
+ */
+export const Label = z.object({ id: Id, mailbox: Id, kind: z.enum(['label', 'folder']), name: z.string(), color: z.string().nullable(), unread: z.number().int() });
+export type Label = z.infer<typeof Label>;
+
+// ── Threads and messages ────────────────────────────────────────
+/**
+ * Where a message is. Each message has one place; a thread is in the place of every message in it.
+ * An answer in the inbox and our first mail in Sent: the thread stands in both lists. Labels are extra.
+ */
+export const Place = z.enum(['inbox', 'snoozed', 'archive', 'spam', 'bin', 'sent']);
+export type Place = z.infer<typeof Place>;
+/** The three parts of the inbox: needs the person, waits for someone else, the rest. */
+export const Group = z.enum(['needs', 'waiting', 'rest']);
+export type Group = z.infer<typeof Group>;
+
+export const Attachment = z.object({
+  id: Id, name: z.string(), type: z.string(), size: z.number().int(), inline: z.boolean(),
+});
+export type Attachment = z.infer<typeof Attachment>;
+
+export const Invite = z.object({
+  uid: z.string(), title: z.string(), start: Time, end: Time, allDay: z.boolean(), place: z.string(), organiser: Address,
+  method: z.enum(['request', 'cancel', 'reply', 'publish']), answer: z.enum(['yes', 'maybe', 'no']).nullable(),
+  /** How it repeats, in words: "Every week on Monday, until 3 March 2027". Null when it is once. `start` and `end` are the first time. */
+  repeats: z.string().nullable(),
+});
+export type Invite = z.infer<typeof Invite>;
+
+/** A message of ours on its way out. See SendState for what each word means. */
+export const SendState = z.enum([
+  'held',       // the undo time is running
+  'scheduled',  // goes out later
+  'queued',     // its time has come, waits for a free worker or for the connection
+  'sending',    // written down BEFORE the first byte leaves
+  'accepted',   // the provider said yes for everyone
+  'partly',     // yes for some people, a clear no for others: see `people`
+  'refused',    // a clear no for everyone: nothing went out, the draft is back
+  'unsure',     // no clear answer: never sent again by itself, the person decides
+  'on-hold',    // waits for the person: restored from a backup (it may have gone out already), or pressed offline and the world has moved on
+]);
+export type SendState = z.infer<typeof SendState>;
+export const Outgoing = z.object({
+  id: Id, draft: Id, thread: Id.nullable(), mailbox: Id, state: SendState,
+  /** Why it is `on-hold`. */
+  hold: z.enum(['restored', 'late', 'newer-mail']).nullable(),
+  /** An answer to an invitation and a mail to leave a list go the same way as any other mail. */
+  kind: z.enum(['mail', 'invite-answer', 'unsubscribe']), /** The people of its To line. `people` below has everyone. */ to: z.array(Address), subject: z.string(),
+  /** When the hold ends, or when a scheduled one goes. */
+  goesAt: Time, startedAt: Time.nullable(), settledAt: Time.nullable(),
+  /** One answer for each person it goes to. Only `refused` ones can be offered again, and only the person can do it. All of them stay as they were answered. */
+  people: z.array(z.object({ email: z.string(), is: z.enum(['waiting', 'accepted', 'refused', 'unsure']), text: z.string().nullable() })),
+  /** The copy in Sent is a step of its own. A missing copy never means that the mail did not go. */
+  copy: z.enum(['waiting', 'filed', 'failed']),
+  text: z.string().nullable(), fix: z.string().nullable(),
+});
+export type Outgoing = z.infer<typeof Outgoing>;
+
+export const Message = z.object({
+  id: Id, thread: Id, place: Place, unread: z.boolean(), from: Address, to: z.array(Address), cc: z.array(Address), bcc: z.array(Address), replyTo: z.array(Address), at: Time,
+  /**
+   * Cleaned HTML. The page cleans it once more and shows it in a frame without scripts.
+   * It holds no address that runs out: a picture in the mail is `mail-file:<id of the file>`, one from outside is `mail-picture:<number>`.
+   * The page asks `addresses` for what it shows, and may keep the pictures of the mail itself in its local copy.
+   */
+  html: z.string(),
+  /** The older mail quoted under it, cleaned, folded away by the page. */
+  quoted: z.string().nullable(),
+  /** The words of `html` without any looks. The older mail quoted under it is left out here too: it is only in `quoted`. */
+  text: z.string(), files: z.array(Attachment), invite: Invite.nullable(),
+  /** How many pictures from outside it has. They are shown only when the person asks. */
+  pictures: z.number().int(),
+  /** A list a person can leave: by one press, by mail, or by a page. `to` is the mail address or the site it goes to; the page shows it before the person agrees. */
+  unsubscribe: z.object({ way: z.enum(['press', 'mail', 'page']), to: z.string() }).nullable(),
+  /** Set when something about the sender does not add up, in words for a person. */
+  warning: z.string().nullable(),
+  mine: z.boolean(), draftedBy: z.string().nullable(),
+  /**
+   * Set on a mail of ours that this server sent or is about to send. An answer that is still on its way stands in its thread too, with place `sent`, before the mailbox has it.
+   * When its copy in Sent comes in, that one takes its place, under another id. Until then its files, pictures and source cannot be asked for by the message.
+   */
+  outgoing: Outgoing.nullable(),
+});
+export type Message = z.infer<typeof Message>;
+
+/** One line of a list. Everything a row shows, and nothing it does not. */
+export const ThreadRow = z.object({
+  id: Id, mailbox: Id, subject: z.string(), snippet: z.string(), at: Time,
+  /** The people in it, the latest writer last. `team` is a member of this Deft workspace. */
+  people: z.array(Address.extend({ team: z.boolean(), me: z.boolean() })), count: z.number().int(),
+  unread: z.boolean(), starred: z.boolean(), files: z.number().int(), places: z.array(Place), labels: z.array(Id),
+  group: Group,
+  /** Why it is in its group, in a few words. */
+  why: z.string().nullable(), due: Time.nullable(), snoozedUntil: Time.nullable(),
+  /** Who has taken it, in a shared mailbox. A Deft person's id. */
+  owner: Id.nullable(), draft: Id.nullable(), sending: SendState.nullable(),
+  /** How many tasks, pages and files in Deft came out of it. */
+  links: z.number().int(), notes: z.number().int(),
+  /** Goes up with every change, also when mail comes in. A row with a lower number is old. */
+  version: z.number().int(),
+});
+export type ThreadRow = z.infer<typeof ThreadRow>;
+export const Thread = ThreadRow.extend({ messages: z.array(Message) });
+export type Thread = z.infer<typeof Thread>;
+
+export const Where = z.enum(['inbox', 'snoozed', 'archive', 'spam', 'bin', 'sent', 'starred', 'all', 'drafts', 'scheduled']);
+export type Where = z.infer<typeof Where>;
+
+// ── Changes to threads ──────────────────────────────────────────
+/**
+ * One thing a person does to one or more threads. `id` is made by the page: the same id twice does nothing twice.
+ * `seen` is the version of the row the person was looking at. It works on the mail that was there then: mail that came later stays where it is.
+ */
+export const Action = z.object({ id: z.uuid(), threads: z.array(z.object({ id: Id, seen: z.number().int() })).min(1).max(500) }).and(z.discriminatedUnion('do', [
+  z.object({ do: z.literal('move'), to: z.enum(['inbox', 'archive', 'spam', 'bin']) }),
+  z.object({ do: z.literal('snooze'), until: Time }),
+  z.object({ do: z.literal('read'), read: z.boolean() }),
+  z.object({ do: z.literal('star'), star: z.boolean() }),
+  z.object({ do: z.literal('label'), label: Id, on: z.boolean() }),
+  z.object({ do: z.literal('group'), group: Group }),
+  z.object({ do: z.literal('own'), person: Id.nullable() }),
+]));
+export type Action = z.infer<typeof Action>;
+
+// ── Writing ─────────────────────────────────────────────────────
+export const DraftMode = z.enum(['new', 'reply', 'all', 'forward']);
+export const DraftBody = z.object({
+  mode: DraftMode, mailbox: Id, from: z.string(), thread: Id.nullable(), answers: Id.nullable(),
+  to: z.array(Address), cc: z.array(Address), bcc: z.array(Address), subject: z.string().max(2000), html: z.string().max(2_000_000),
+  files: z.array(Attachment), signature: z.boolean(),
+});
+export const Draft = DraftBody.extend({
+  id: Id,
+  /** Goes up with each save. A save names the revision it changes; if that is not the newest, both versions are kept. */
+  revision: z.number().int(), savedAt: Time, startedAt: Time,
+  /** Who wrote the first version, when it was not the person: Defty or a named agent. */
+  writtenBy: z.string().nullable(), edited: z.boolean(),
+  /** Words that say it may have gone out already. Set on every unsent draft after a restore, and when a send of it ended as `unsure`.
+   * Not finding it in Sent does not take the words away. The person must agree before it is sent. */
+  mayHaveGone: z.string().nullable(),
+  /** An agent asks the person to send it. Only the person can. */
+  askedToSend: z.object({ by: z.string(), at: Time, note: z.string() }).nullable(),
+});
+export type DraftBody = z.infer<typeof DraftBody>;
+export type Draft = z.infer<typeof Draft>;
+
+// ── Work in Deft ────────────────────────────────────────────────
+export const DeftPerson = z.object({ id: Id, name: z.string(), email: z.string(), picture: z.string().nullable() });
+export type DeftPerson = z.infer<typeof DeftPerson>;
+export const DeftLink = z.object({
+  id: Id, kind: z.enum(['task', 'page', 'file', 'event']), ref: Id, title: z.string(), url: z.string(), status: z.string().nullable(),
+  /** Who can see it in Deft, in a few words: "Only you", "Everyone in Studio". */
+  seenBy: z.string(),
+  who: z.string().nullable(), due: Time.nullable(), thread: Id, by: Id, at: Time,
+});
+export type DeftLink = z.infer<typeof DeftLink>;
+export const Note = z.object({ id: Id, thread: Id, who: Id, at: Time, text: z.string().max(10_000), mentions: z.array(Id) });
+export type Note = z.infer<typeof Note>;
+/** What stands beside a thread: who this is, and what we have with them. */
+export const PersonPanel = z.object({
+  address: Address, team: DeftPerson.nullable(), firstAt: Time.nullable(), lastAt: Time.nullable(), count: z.number().int(),
+  threads: z.array(ThreadRow), tasks: z.array(DeftLink), pages: z.array(DeftLink), files: z.array(DeftLink),
+});
+export type PersonPanel = z.infer<typeof PersonPanel>;
+
+// ── Problems ────────────────────────────────────────────────────
+/** Every failed answer looks like this. `text` says what happened and `fix` what to do, in words for a person. */
+export const Problem = z.object({ error: z.object({ code: z.string(), text: z.string(), fix: z.string().nullable() }) });
+export type Problem = z.infer<typeof Problem>;

@@ -1,0 +1,37 @@
+import { useState } from 'react';
+import { Trouble } from '../data/client.ts';
+import { signIn } from '../data/start.ts';
+import { remember } from '../deft/allow.ts';
+import { framed, mail, useApp, useMail } from '../lib/store.ts';
+import { many } from '../lib/text.ts';
+import { LOGO } from './bits.tsx';
+
+/** The thread in the address, for somebody who followed a link here and must sign in first. */
+const named = () => { const id = /^#?\/t\/(.+)$/.exec(location.hash || location.pathname)?.[1]; return id ? decodeURIComponent(id) : null; };
+/** A full page of its own. Deft asks for the password, not this page. */
+export function SignIn() {
+  const out = useMail((m) => m.out), dark = useApp((s) => s.dark), [busy, setBusy] = useState(false), [problem, setProblem] = useState<{ text: string; fix: string | null } | null>(null);
+  const go = async () => {
+    setBusy(true); setProblem(null);
+    try { if (mail.signInAgain) mail.signInAgain(); else await signIn(mail, { search: '', clean: () => {}, go: (url) => { remember(url, null, named()); location.assign(url); } }); }
+    catch (error) { if (!(error instanceof Trouble)) throw error; setProblem(error); setBusy(false); }
+  };
+  const { locked } = out, first = locked?.name.split(' ')[0];
+  const [title, text] = out.why === 'refused' ? ['You cannot use Email here any more', 'Deft no longer lets you in, so everything of your mail was deleted from this device. Your mail itself is still with your provider.']
+    : out.why === 'by-hand' ? ['You are signed out', 'Nothing of your mail is left on this device.']
+      : locked ? [`Welcome back${first ? `, ${first}` : ''}`, `Your session has ended, so your mail is locked here.${locked.unsent ? ` ${many(locked.unsent, 'thing')} you wrote or changed ${locked.unsent === 1 ? 'is' : 'are'} kept on this device and ${locked.unsent === 1 ? 'comes' : 'come'} back when you sign in.` : ''}`]
+        : ['Your mail, next to your work', 'Sign in with your Deft account. Deft asks you whether Email may know who you are.'];
+  const wrong = problem ?? out.problem;
+  return <main className="sign-in"><div className="first-box">
+    <img src={dark ? LOGO.dark : LOGO.light} alt="Deft" height={30} width={99} />
+    <h1 className="page-title">{title}</h1><p className="lede">{text}</p>
+    {wrong && <p className="wrong" role="alert">{wrong.text} {wrong.fix}</p>}
+    <button type="button" className="btn primary wide" aria-busy={busy} disabled={busy} onClick={() => void go()}>{busy ? 'Going to Deft' : out.why === 'refused' ? 'Try again with Deft' : 'Sign in with Deft'}</button>
+    {framed && <a className="btn secondary wide" href={location.origin} target="_blank" rel="noopener">Open Email in its own tab</a>}
+  </div></main>;
+}
+/** In a frame, before Deft and the session agree on who is there. */
+export function Asking() {
+  const problem = useMail((m) => m.out.problem);
+  return <main className="sign-in"><div className="first-box center" role="status">{problem ? <><h1 className="place-title">{problem.text}</h1><p className="lede">{problem.fix}</p></> : <><span className="ring big" aria-hidden="true" /><h1 className="sr-only">Email</h1><p className="lede">Opening your mail</p></>}</div></main>;
+}

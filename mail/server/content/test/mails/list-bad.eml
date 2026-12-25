@@ -1,0 +1,7 @@
+From: Club <news@club.example>
+To: sam@b.example
+Subject: News
+List-Unsubscribe: <javascript:alert(1)>, <mailto:>
+Content-Type: text/plain; charset=utf-8
+
+Hello.

@@ -1,0 +1,279 @@
+/**
+ * The one way in. Every request to a route of shared/api.ts goes through the same steps here, in this order:
+ * who is it, does Deft still let them in, does the page know this server, is the request well formed, is the session still good, may they touch what it names. Then the part does its work.
+ * A part only answers: it never looks at a header and never sees an id its person may not touch.
+ */
+import { randomUUID } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
+import { extname, join, relative, sep } from 'node:path';
+import type { EventEmitter } from 'node:events';
+import { Hono } from 'hono';
+import type { z } from 'zod';
+import { api, type Api, type Folder } from '../shared/api.ts';
+import { Id, type Problem, type ProviderKind } from '../shared/types.ts';
+import type { Access, Who } from './auth/access.ts';
+import type { Auth } from './auth/index.ts';
+import type { Config } from './config.ts';
+import type { Events } from './events/index.ts';
+import type { MailProvider } from './providers/provider.ts';
+import type { Migration } from './store/file.ts';
+import type { Backup } from './store/backup.ts';
+import type { Store } from './store/index.ts';
+
+// ── What a part gets and gives ──────────────────────────────────
+export type Deps = {
+  config: Config; store: Store; auth: Auth; access: Access; events: Events; providers: Providers; backup: Backup;
+  /** What one part tells another inside the server. Nothing here goes to a page. */
+  inside: EventEmitter<Inside>;
+  /** Goes off when the server stops. */
+  stopping: AbortSignal;
+  /** One line for the owner of the server. Never put mail, names, addresses or secrets in it. */
+  log(line: string): void;
+};
+export type Inside = {
+  /** Look at this mailbox now. */
+  check: [mailbox: string];
+  /** Something waits to be told to the provider of this mailbox (`wishes`), or to go out (`outgoing`). */
+  wishes: [mailbox: string]; outgoing: [mailbox: string];
+  /** Deft lets this person in (again), or stopped doing so. Work for their mailboxes begins or ends. */
+  allowed: [person: string]; stopped: [person: string, why: 'signed-out' | 'refused'];
+  /** A mailbox was connected or removed. */
+  mailbox: [mailbox: string]; 'mailbox-gone': [mailbox: string];
+  /** Somebody signed out, or an agent's key was ended. */
+  'session-ended': [person: string];
+  /** An event was written down. */
+  said: [];
+};
+export type Providers = {
+  /** The one open provider of a mailbox, made when it is first asked for. */
+  of(mailbox: string): MailProvider;
+  /** A provider that is not kept, to try a sign-in before it is saved. */
+  attempt(kind: ProviderKind, email: string, signIn: unknown): MailProvider;
+  /** Forgets the open one, after a new sign-in or when the mailbox is removed. */
+  close(mailbox: string): Promise<void>;
+};
+/** What `server/providers/<kind>/index.ts` exports as `open`. `signIn` is what that folder made when the mailbox was connected; `keep` saves a newer one. */
+export type OpenProvider = (it: { email: string; signIn: unknown; keep(signIn: unknown): void; config: Config }) => MailProvider;
+
+type Names<F extends Folder> = { [K in keyof Api]: Api[K]['by'] extends F ? K : never }[keyof Api];
+type Params<P extends string> = P extends `${string}:${infer Name}/${infer Rest}` ? { [K in Name | keyof Params<Rest>]: string } : P extends `${string}:${infer Name}` ? { [K in Name]: string } : {};
+type Given<K extends keyof Api> = Api[K] extends { in: infer S extends z.ZodType } ? z.output<S> : undefined;
+export type Answer<K extends keyof Api> = Api[K]['out'] extends z.ZodType ? z.input<Api[K]['out']> : Response;
+export type Asked<K extends keyof Api> = {
+  /** Null only on a route that is `open`. */
+  who: Api[K] extends { open: true } ? Who | null : Who;
+  in: Given<K>; params: Params<Api[K]['path']>;
+  /** Ids in the request that are not there for this person, on routes that take several. They are already taken out of `in`. */
+  missing: string[];
+  /** For raw bytes and for the signal. Everything else is above. */
+  request: Request;
+};
+export type Handler<K extends keyof Api> = (asked: Asked<K>) => Answer<K> | Promise<Answer<K>>;
+/** What `routes(deps)` of a folder gives back: its handlers by the name of the route. A missing one answers "not built yet". */
+export type Routes<F extends Folder> = { [K in Names<F>]?: Handler<K> };
+export type Part = {
+  routes?(deps: Deps): Record<string, unknown>;
+  /** Work in the background. What it returns is called when the server stops. */
+  start?(deps: Deps): void | (() => void | Promise<void>);
+  /** Tables of its own in the workspace file, numbered for this part alone. */
+  migrations?: Migration[];
+  /** Only `agents` has it: the MCP endpoint. */
+  mcp?(request: Request, deps: Deps): Response | Promise<Response>;
+};
+
+// ── Refusals ────────────────────────────────────────────────────
+/** A "no" with words for a person. Throw it anywhere; everything else that is thrown becomes "something went wrong" without details. */
+export class Refusal extends Error {
+  readonly status: number; readonly code: string; readonly text: string; readonly fix: string | null;
+  constructor(status: number, code: string, text: string, fix: string | null = null) { super(code); this.status = status; this.code = code; this.text = text; this.fix = fix; }
+}
+/** The same words for a thing that is not there and for a thing that is somebody else's. */
+export const notFound = () => new Refusal(404, 'not-found', 'This is not here.', 'It may have been moved or deleted. Go back to the list.');
+export const signIn = () => new Refusal(401, 'sign-in', 'You are not signed in.', 'Sign in with Deft.');
+export const notAllowed = (text: string, fix: string | null = null) => new Refusal(403, 'not-allowed', text, fix);
+
+const problem = (refusal: Refusal) => Response.json({ error: { code: refusal.code, text: refusal.text, fix: refusal.fix } } satisfies Problem, { status: refusal.status });
+
+// ── Headers ─────────────────────────────────────────────────────
+/** What every answer carries. */
+export function headers(config: Config): { all: Record<string, string>; page: Record<string, string>; api: Record<string, string>; bytes: Record<string, string> } {
+  const all: Record<string, string> = {
+    'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()', 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Resource-Policy': 'same-origin',
+    ...(config.url.startsWith('https:') ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}),
+  };
+  return {
+    all,
+    // Styles inside a mail are written into its tags, and its frame has the policy of the page: that is the only reason for 'unsafe-inline' here.
+    page: {
+      'Content-Security-Policy': [
+        "default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' blob: data:", "font-src 'self'", "connect-src 'self'", "media-src 'self' blob:",
+        "worker-src 'self'", "manifest-src 'self'", "frame-src 'self' blob:", "object-src 'none'", "base-uri 'none'", "form-action 'none'", `frame-ancestors ${config.deft.url}`,
+      ].join('; '),
+    },
+    api: { 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'" },
+    // A file out of a mail can hold anything. It never runs as a page of ours. The frame of a mail has no address of its own, so its pictures count as asked for from elsewhere.
+    bytes: { 'Cache-Control': 'private, no-store', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox; frame-ancestors 'self'", 'Cross-Origin-Resource-Policy': 'cross-origin' },
+  };
+}
+
+// ── The routes ──────────────────────────────────────────────────
+const LARGEST_REQUEST = 10_000_000;
+
+/** Reads the bytes of a request and stops as soon as there are too many. */
+export async function readBytes(request: Request, most: number): Promise<Uint8Array<ArrayBuffer>> {
+  const tooLarge = () => new Refusal(413, 'too-large', `This is larger than ${Math.floor(most / 1_000_000)} MB.`, 'Use a smaller file.');
+  if (Number(request.headers.get('content-length') ?? 0) > most) throw tooLarge();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  if (request.body) for await (const part of request.body) {
+    size += part.byteLength;
+    if (size > most) throw tooLarge();
+    parts.push(part);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const part of parts) { all.set(part, at); at += part.byteLength; }
+  return all;
+}
+
+async function given(name: keyof Api, request: Request): Promise<unknown> {
+  const route = api[name] as { method: string; in?: z.ZodType };
+  if (!route.in) return undefined;
+  let raw: unknown;
+  if (route.method === 'GET' || route.method === 'DELETE') raw = Object.fromEntries(new URL(request.url).searchParams);
+  else {
+    // A browser asks before it sends JSON to another site, and does not ask before it sends plain text.
+    if (!/^application\/json\s*(;|$)/i.test(request.headers.get('content-type') ?? '')) throw new Refusal(415, 'not-understood', 'The request does not say that it is JSON.', 'Load the page again.');
+    try { raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await readBytes(request, LARGEST_REQUEST))); }
+    catch (error) { if (error instanceof Refusal) throw error; throw new Refusal(400, 'not-understood', 'The request is not JSON.'); }
+  }
+  const read = route.in.safeParse(raw);
+  if (read.success) return read.data;
+  // The name of the field comes from our own schema; what was in it is not repeated.
+  const fields = [...new Set(read.error.issues.map((issue) => issue.path.join('.')).filter(Boolean))].slice(0, 5);
+  throw new Refusal(400, 'not-understood', `The request was not understood${fields.length ? `: ${fields.join(', ')}` : ''}.`, 'Load the page again. If it comes back, the page and the server do not fit together.');
+}
+
+/** The same request, for a part that reads the bytes itself. When the last of them has come in, `look` may throw, and reading ends with that. */
+function watched(request: Request, look: () => unknown): Request {
+  if (!request.body) return request;
+  const init: RequestInit & { duplex: 'half' } = { body: request.body.pipeThrough(new TransformStream({ flush() { look(); } })), duplex: 'half' };
+  return new Request(request, init);
+}
+
+export type AppOptions = {
+  parts: Record<Folder, Part>;
+  /** The folder with the built page. Null: this server has no page (when it is developed, vite serves it). */
+  page: string | null;
+  /** Checks each answer with its schema and fails when it does not fit. On in tests and in `npm run dev`. */
+  checkAnswers?: boolean;
+};
+
+export function createApp(deps: Deps, options: AppOptions): Hono {
+  const app = new Hono();
+  const head = headers(deps.config);
+  const handlers = new Map<string, Handler<never>>();
+  for (const [folder, part] of Object.entries(options.parts)) {
+    for (const [name, handler] of Object.entries(part.routes?.(deps) ?? {})) {
+      if (api[name as keyof Api]?.by !== folder) throw new Error(`${folder} answers ${name}, which is not its route`);
+      handlers.set(name, handler as Handler<never>);
+    }
+  }
+
+  const refuse = (error: unknown): Response => {
+    if (error instanceof Refusal) return problem(error);
+    const id = randomUUID().slice(0, 8);
+    // Where it broke, not what was in it: a message can hold a piece of mail.
+    const at = error instanceof Error ? `${error.name} ${(error as { code?: string }).code ?? ''} ${(error.stack ?? '').split('\n').filter((line) => line.startsWith('    at ')).slice(0, 6).map((line) => line.trim()).join(' | ')}` : typeof error;
+    deps.log(`error ${id}: ${at}`);
+    return problem(new Refusal(500, 'broken', 'Something went wrong on the server.', `Try again. If it comes back, tell the owner of the server this number: ${id}.`));
+  };
+  const finish = (response: Response, more: Record<string, string>): Response => {
+    const answer = new Response(response.body, response);
+    for (const [name, value] of Object.entries({ ...head.all, ...more })) if (!response.headers.has(name)) answer.headers.set(name, value);
+    return answer;
+  };
+
+  for (const [key, route] of Object.entries(api)) {
+    const name = key as keyof Api;
+    const extra = route.out === 'bytes' ? { ...head.api, ...head.bytes } : head.api;
+    app.on(route.method, route.path, async (c) => {
+      const request = c.req.raw;
+      try {
+        const params: Record<string, string> = c.req.param();
+        let who = await deps.auth.who(request, name, params);
+        // Everything but reading must come from a page that knows this server: after a restore, what waited in an old page must not be done.
+        if (route.method !== 'GET' && !('open' in route) && request.headers.get('x-email-server') !== deps.store.server()) {
+          throw new Refusal(409, 'server-restored', 'The server was set back to an earlier copy since you did this, so it was not done.', 'Look at what is here now, then do it again if it is still needed.');
+        }
+        for (const [param, value] of Object.entries(params)) if (param !== 'what' && !Id.safeParse(value).success) throw notFound();
+        const input = await given(name, request);
+        // A body comes in as slowly as its sender likes, and the session may have ended meanwhile.
+        const reads = route.method !== 'GET' && route.method !== 'DELETE';
+        if (who && reads && 'in' in route) who = 'open' in route ? (deps.auth.alive(who) ? who : null) : deps.auth.still(who);
+        const raw = who && reads && !('in' in route) ? watched(request, () => deps.auth.still(who!)) : request;
+        const asked = { who, in: input, params, missing: [], request: raw };
+        deps.access.guard(name, asked);
+        const handler = handlers.get(name) as ((asked: unknown) => unknown) | undefined;
+        if (!handler) throw new Refusal(501, 'not-built', 'This is not built yet.');
+        const answer = await handler(asked);
+        if (route.out === 'stream' || route.out === 'bytes') return finish(answer as Response, extra);
+        if (options.checkAnswers) {
+          const read = (route.out as z.ZodType).safeParse(answer);
+          if (!read.success) throw new Error(`the answer of ${name} does not fit its schema: ${read.error.message}`);
+        }
+        return finish(Response.json(answer), extra);
+      } catch (error) {
+        if (options.checkAnswers && !(error instanceof Refusal)) deps.log(`${name}: ${String((error as Error)?.stack ?? error)}`);
+        return finish(refuse(error), head.api);
+      }
+    });
+  }
+  app.all('/api/*', () => finish(problem(new Refusal(404, 'not-found', 'There is no such address on this server.')), head.api));
+  app.all('/mcp', async (c) => {
+    const mcp = options.parts.agents.mcp;
+    try {
+      if (!mcp) throw new Refusal(501, 'not-built', 'This is not built yet.');
+      return finish(await mcp(c.req.raw, deps), head.api);
+    } catch (error) { return finish(refuse(error), head.api); }
+  });
+
+  const page = options.page ? readPage(options.page) : null;
+  app.get('*', (c) => {
+    const index = page?.get('/index.html');
+    if (!page || !index) return finish(new Response('The page is not built. Run: npm run build\n', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }), head.api);
+    const path = c.req.path;
+    const file = page.get(path);
+    // An address inside the page (a thread, the way back from Deft) is the page itself. Ids have a dot in them, so only what looks like a file of ours is missing.
+    if (!file && (path.startsWith('/assets/') || extname(path) in TYPES)) return finish(new Response('Not here.\n', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }), head.api);
+    const { bytes, br, type } = file ?? index;
+    const small = br && /\bbr\b/.test(c.req.header('accept-encoding') ?? '');
+    return finish(new Response(small ? br : bytes, {
+      headers: {
+        'Content-Type': type, Vary: 'Accept-Encoding', ...(small ? { 'Content-Encoding': 'br' } : {}),
+        // Files in assets/ have the mark of their content in their name.
+        'Cache-Control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+      },
+    }), type.startsWith('text/html') ? head.page : {});
+  });
+  return app;
+}
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
+};
+type PageFile = { bytes: Uint8Array<ArrayBuffer>; br: Uint8Array<ArrayBuffer> | null; type: string };
+/** The built page is small and does not change while the server runs: it is read once. The build puts a packed `.br` beside each file. */
+function readPage(folder: string): Map<string, PageFile> {
+  const files = new Map<string, PageFile>();
+  const names = new Set(readdirSync(folder, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => join(one.parentPath, one.name)));
+  for (const path of names) {
+    if (path.endsWith('.br')) continue;
+    files.set(`/${relative(folder, path).split(sep).join('/')}`, {
+      bytes: new Uint8Array(readFileSync(path)), br: names.has(`${path}.br`) ? new Uint8Array(readFileSync(`${path}.br`)) : null, type: TYPES[extname(path)] ?? 'application/octet-stream',
+    });
+  }
+  return files;
+}

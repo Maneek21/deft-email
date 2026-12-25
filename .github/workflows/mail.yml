@@ -1,0 +1,95 @@
+name: Mail client checks
+
+on:
+  pull_request:
+    paths: ['mail/**', '.github/workflows/mail.yml']
+  push:
+    branches: ['claude/email-*']
+    paths: ['mail/**', '.github/workflows/mail.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mail-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: mail
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - name: Install exactly what is in the lock file
+        run: npm ci --no-audit --no-fund
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+      - name: Start the built server, sign in and ask who it is
+        run: node scripts/try-build.ts
+      - name: Start npm run dev, sign in and see the made-up mail
+        run: node scripts/try-dev.ts
+  browser:
+    name: browser (${{ matrix.part.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The browser of the Playwright version in package.json. Raise both together.
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --ipc=host --init
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: whole way, tests: test/e2e }
+          - { name: page, tests: web/e2e }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - name: Install exactly what is in the lock file
+        run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Install the mail servers of the tests
+        if: matrix.part.tests == 'test/e2e'
+        run: apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends dovecot-core dovecot-imapd dovecot-lmtpd postfix openssl
+      - name: Test IMAP, SMTP and sending with real servers
+        if: matrix.part.tests == 'test/e2e'
+        run: npx vitest run server/providers server/mailboxes server/send
+        env:
+          REAL_SERVERS: 1
+      - run: npx playwright test ${{ matrix.part.tests }}
+        env:
+          REAL_SERVERS: 1
+      - name: Keep pictures and videos of what failed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: failures ${{ matrix.part.name }}
+          path: mail/test-results
+          if-no-files-found: ignore
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - name: Install exactly what is in the lock file
+        run: npm ci --no-audit --no-fund
+      - name: Test the start, the lock, encrypted storage, files, backup and restore
+        run: npx vitest run server/store/start.test.ts server/store/backup.test.ts server/store/files.test.ts
+      - run: npm run build
+      - name: Start the built server, sign in and ask who it is
+        run: node scripts/try-build.ts
+      - name: Start npm run dev, sign in and see the made-up mail
+        run: node scripts/try-dev.ts

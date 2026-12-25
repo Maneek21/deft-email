@@ -1,0 +1,107 @@
+/**
+ * One way in to a mailbox. IMAP, Gmail, Microsoft and the fake one for tests all look like this to the rest of the server.
+ * A provider never touches storage and never decides: it reads, it changes what it is told to, and it reports honestly.
+ */
+import type { Address, Place, ProviderKind } from '../../shared/types.ts';
+
+/**
+ * Where the provider keeps a message right now. Only the provider reads what is inside, and it holds everything that makes it certain:
+ * for IMAP the folder, its UIDVALIDITY and the UID. A ref that no longer fits is answered with "gone", never with another message.
+ */
+export type Ref = string;
+
+export type RemoteMessage = {
+  ref: Ref;
+  /** The provider's own thread id when it has one. Otherwise threads are made from Message-ID, In-Reply-To and References. */
+  threadRef: string | null;
+  place: Place; labels: string[]; unread: boolean; starred: boolean; at: number;
+  /** The whole message as it came, or null when only the headers were fetched (`headers`). */
+  raw: Uint8Array | null; headers: Uint8Array | null; size: number;
+};
+export type RemoteChange =
+  | { is: 'new'; message: RemoteMessage }
+  | { is: 'changed'; ref: Ref; place: Place; labels: string[]; unread: boolean; starred: boolean }
+  | { is: 'gone'; ref: Ref };
+
+export type FrozenMail = {
+  /** Our own id for this send. It is in the Message-ID and in a header, and it is how the message is found in Sent. `draft` is in a header too: after a restore it shows that a draft has gone out. */
+  operation: string; draft: string; messageId: string; from: Address;
+  /** Everyone it goes to, Bcc included. This is the envelope. */
+  to: string[];
+  /** What goes over the line. It never names the Bcc people. */
+  wire: Uint8Array;
+  /** The same mail with its Bcc line, for our own Sent. A provider whose API reads the people from the mail and takes the Bcc line out by itself (Gmail) is given this one. */
+  copy: Uint8Array;
+  /**
+   * True when a name before an @ is not in plain letters. Then the mail server must know SMTPUTF8. A provider that finds that its server does not know it
+   * answers `nothing-went` in words before anything leaves. It never sends such an address some other way.
+   */
+  utf8: boolean;
+  thread: { threadRef: string | null; answers: Ref | null };
+};
+/**
+ * `nothing-went` only when it is certain that the mail went to nobody. `later` says that trying again can help. It is also the word when the mail server took nobody and every no
+ * was a temporary one (SMTP 4xx to the sender, to all people, or to the mail itself), with `later`, and when the mail is too big for it (552), whenever it says so.
+ * `answered` has one answer for each person. A complete answer of the mail server is clear, also a no after the body (SMTP 4xx or 5xx to DATA).
+ * When one person was accepted, everybody else has their own answer beside it, also a temporary no: the mail is never sent again by itself then.
+ * `unsure` is for a missing answer after the body began to leave: a cut line, a timeout, an HTTP 5xx. A clear no that came before a cut line stays a clear no.
+ */
+export type SendResult =
+  | { is: 'answered'; ref: Ref | null; people: { email: string; is: 'accepted' | 'refused' | 'unsure'; text: string | null }[] }
+  | { is: 'nothing-went'; code: string; text: string; fix: string; later: boolean };
+
+/** `place: 'sent'` only brings our own mail back to where it lay, for an undo. */
+export type Change = { place?: Exclude<Place, 'snoozed'>; unread?: boolean; starred?: boolean; addLabels?: string[]; removeLabels?: string[] };
+export type ChangeResult = { ref: Ref; newRef: Ref | null; ok: boolean; text: string | null };
+
+/** The person has to sign in again. Every other error may pass by itself. */
+export class SignedOut extends Error {
+  readonly text: string; readonly fix: string;
+  /** Set by `check` when reading works, and only the server that sends refused. */
+  readonly only?: 'sending';
+  constructor(text: string, fix: string, only?: 'sending') { super(text); this.text = text; this.fix = fix; if (only) this.only = only; }
+}
+/** The provider asked us to slow down. */
+export class SlowDown extends Error {
+  readonly waitMs: number;
+  constructor(waitMs: number) { super(`wait ${waitMs} ms`); this.waitMs = waitMs; }
+}
+
+export interface MailProvider {
+  readonly kind: ProviderKind;
+  readonly can: { labels: boolean; searchAll: boolean };
+  /** Signs in and says who this is. Throws SignedOut with words for a person when it cannot. */
+  check(signal: AbortSignal): Promise<{ email: string; sendAs: Address[]; labels: { ref: string; name: string; color: string | null }[] }>;
+  /** The mailbox from the newest backwards. The first page is small, so that a screen fills in seconds. */
+  page(cursor: string | null, limit: number, signal: AbortSignal): Promise<{ messages: RemoteMessage[]; cursor: string | null; total: number | null }>;
+  /** Everything that changed since `state`, in its order: the last word about a ref is how it is now, so a place that is filled again is not `gone`. `lost` means the provider no longer knows that point: compare with `all` again, drop nothing before that is done. */
+  changes(state: string | null, signal: AbortSignal): Promise<{ changes: RemoteChange[]; state: string; more: boolean; lost: boolean }>;
+  /** Calls back when something may have changed. Without it the server asks on a clock. */
+  watch?(wake: () => void, signal: AbortSignal): Promise<void>;
+  /** Everything that exists now with its state but without its text, for finding what a gap has hidden. */
+  all(signal: AbortSignal): AsyncIterable<{ ref: Ref; place: Place; labels: string[]; unread: boolean; starred: boolean }[]>;
+  /** Whole messages by their refs, for a search hit or a gap. What is gone is left out. */
+  get(refs: Ref[], signal: AbortSignal): Promise<RemoteMessage[]>;
+  raw(ref: Ref, signal: AbortSignal): Promise<Uint8Array>;
+  /** One answer for each mail. What the provider refuses, or what is not there any more, is `ok: false` with words. It throws only when it could not ask; then the same call comes again. */
+  apply(refs: Ref[], change: Change, signal: AbortSignal): Promise<ChangeResult[]>;
+  send(mail: FrozenMail, signal: AbortSignal): Promise<SendResult>;
+  /** True when the provider files the copy in Sent by itself. Otherwise `fileCopy` is called after the send, as a step of its own. */
+  readonly filesSent: boolean;
+  /** Puts the copy in Sent. Safe to call again: it looks first. */
+  fileCopy?(mail: FrozenMail, signal: AbortSignal): Promise<Ref>;
+  /** Looks in Sent for a send of ours. `absent` never proves that nothing went out. */
+  findSent(what: { operation: string; messageId: string } | { draft: string }, since: number, signal: AbortSignal): Promise<{ is: 'found'; ref: Ref } | { is: 'absent' } | { is: 'cannot-tell' }>;
+  /** Keeps a copy of a draft in the provider's own Drafts. Returns its new place. */
+  saveDraft?(before: Ref | null, mime: Uint8Array, signal: AbortSignal): Promise<Ref>;
+  /** Only a copy of ours is deleted: what lies at this place must have our header. */
+  dropDraft?(ref: Ref, signal: AbortSignal): Promise<void>;
+  /** Looks in the provider's Drafts for the newest mail with our header for this draft. A draft that was edited in another program lies at another place than the one we know. */
+  findDraft?(draft: string, signal: AbortSignal): Promise<Ref | null>;
+  makeLabel?(name: string, signal: AbortSignal): Promise<{ ref: string; name: string }>;
+  renameLabel?(ref: string, name: string, signal: AbortSignal): Promise<{ ref: string; name: string }>;
+  dropLabel?(ref: string, signal: AbortSignal): Promise<{ ok: true } | { ok: false; text: string }>;
+  /** Searches the whole mailbox at the provider, for mail that is not here yet. `get` brings what is found. */
+  search?(query: string, limit: number, signal: AbortSignal): Promise<Ref[]>;
+  close(): Promise<void>;
+}

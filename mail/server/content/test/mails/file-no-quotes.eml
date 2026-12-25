@@ -1,0 +1,20 @@
+From: Pat Doe <pat@a.example>
+To: Sam Roe <sam@b.example>
+Date: Thu, 03 Dec 2026 10:15:00 +0530
+Message-ID: <file-no-quotes@a.example>
+MIME-Version: 1.0
+Subject: Files
+Content-Type: multipart/mixed; boundary=b
+
+--b
+Content-Type: text/plain; charset=utf-8
+
+Hi
+--b
+Content-Transfer-Encoding: base64
+Content-Type: application/octet-stream; name=my long plan.pdf
+Content-Disposition: attachment; filename=my long plan.pdf
+
+JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZz4+ZW5kb2JqCnRyYWlsZXI8PC9Sb290IDEg
+MCBSPj4KJSVFT0YK
+--b--

@@ -1,0 +1,29 @@
+From: MAILER-DAEMON@b.example (Mail Delivery System)
+To: pat@a.example
+Date: Thu, 03 Dec 2026 10:15:00 +0530
+Subject: Undelivered Mail Returned to Sender
+Auto-Submitted: auto-replied
+Content-Type: multipart/report; report-type=delivery-status; boundary=b
+
+--b
+Content-Type: text/plain; charset=utf-8
+
+Your mail to nobody@b.example could not be delivered.
+--b
+Content-Type: message/delivery-status
+
+Reporting-MTA: dns; mx.b.example
+
+Final-Recipient: rfc822; nobody@b.example
+Action: failed
+Status: 5.1.1
+--b
+Content-Type: message/rfc822
+
+From: Kim Lee <kim@c.example>
+To: pat@a.example
+Subject: =?utf-8?Q?Pl=C3=A4ne?=
+Content-Type: text/plain; charset=utf-8
+
+The plans are ready.
+--b--

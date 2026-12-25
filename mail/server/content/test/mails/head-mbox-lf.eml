@@ -1,0 +1,7 @@
+From pat@a.example Thu Dec  3 10:15:00 2026
+From: Pat <pat@a.example>
+To: sam@b.example
+Subject: From a mail file
+
+Lines end with LF only.
+Second line.

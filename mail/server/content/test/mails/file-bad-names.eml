@@ -1,0 +1,50 @@
+From: Pat Doe <pat@a.example>
+To: Sam Roe <sam@b.example>
+Date: Thu, 03 Dec 2026 10:15:00 +0530
+Message-ID: <file-bad-names@a.example>
+MIME-Version: 1.0
+Subject: Files
+Content-Type: multipart/mixed; boundary=b
+
+--b
+Content-Type: text/plain; charset=utf-8
+
+Files.
+--b
+Content-Transfer-Encoding: base64
+Content-Type: image/jpeg
+Content-Disposition: attachment; filename="../../etc/photo.jpg"
+
+TVqQACBub3QgYSBwaWN0dXJl
+--b
+Content-Transfer-Encoding: base64
+Content-Type: application/octet-stream
+Content-Disposition: attachment; filename="invoice‮fdp.exe"
+
+TVqQAA==
+--b
+Content-Transfer-Encoding: base64
+Content-Type: application/pdf
+Content-Disposition: attachment; filename="C:\\Users\\pat\\con.pdf"
+
+JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZz4+ZW5kb2JqCnRyYWlsZXI8PC9Sb290IDEg
+MCBSPj4KJSVFT0YK
+--b
+Content-Transfer-Encoding: base64
+Content-Type: text/plain
+Content-Disposition: attachment; filename=" .. "
+
+aGVsbG8=
+--b
+Content-Transfer-Encoding: base64
+Content-Type: text/plain
+Content-Disposition: attachment; filename="a.txt"
+
+b25l
+--b
+Content-Transfer-Encoding: base64
+Content-Type: text/plain
+Content-Disposition: attachment; filename="A.txt"
+
+dHdv
+--b--

@@ -1,0 +1,9 @@
+From: Pat Doe <pat@a.example>
+To: Sam Roe <sam@b.example>
+Date: Thu, 03 Dec 2026 10:15:00 +0530
+Message-ID: <broken-no-boundary@a.example>
+MIME-Version: 1.0
+Subject: No line between
+Content-Type: multipart/mixed; boundary=b
+
+The line between the parts never comes.

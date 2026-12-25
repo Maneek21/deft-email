@@ -1,0 +1,199 @@
+/**
+ * What people write. A draft belongs to the one who writes it. Each save names the revision it changes, so nothing is written over in silence.
+ * The list of files is a part of the draft like its words. The bytes lie in files of their own (store/files.ts), and `draft_files` says which.
+ */
+import { randomUUID } from 'node:crypto';
+import type { Attachment, Draft, DraftBody } from '../../shared/types.ts';
+import type { Who } from '../auth/access.ts';
+import { CannotBuild, checkFile, filePart, LIMITS, originalFilesApart, rawOf, SHOWN, type View } from '../content/index.ts';
+import { notFound, readBytes, Refusal, type Answer, type Deps } from '../http.ts';
+import { newId } from '../store/cipher.ts';
+import { keepFile, markOf } from '../store/files.ts';
+import { mailboxOf } from '../store/names.ts';
+import { tellPages } from '../sync/changes.ts';
+import { wakeCopies } from './copies.ts';
+import { startOf } from './people.ts';
+
+/** Without the mailbox, the thread and the message it answers: those have columns of their own. */
+export type Body = Omit<DraftBody, 'mailbox' | 'thread' | 'answers'>;
+export type DraftRow = {
+  id: string; person: string; mailbox: string; key: string; thread: string | null; answers: string | null; body: string; revision: number; saved_at: number; started_at: number;
+  agent: string | null; written_by: string | null; edited: number; may_have_gone: string | null; asked_to_send: string | null; sent_at: number | null;
+};
+type Needs = Pick<Deps, 'store' | 'events'>;
+type FileRow = { id: string; name: string; type: string; size: number; file: string; mark: string; revision: number };
+
+export const draftRow = ({ store }: Pick<Deps, 'store'>, id: string) => store.db.prepare('SELECT * FROM drafts WHERE id = ?').get(id) as DraftRow | undefined;
+export const bodyOf = (row: Pick<DraftRow, 'body'>): Body => ({ mode: 'new', from: '', to: [], cc: [], bcc: [], subject: '', html: '', files: [], signature: true, ...JSON.parse(row.body) as Partial<Body> });
+export const filesOf = ({ store }: Pick<Deps, 'store'>, draft: string) => store.db.prepare('SELECT * FROM draft_files WHERE draft = ?').all(draft) as FileRow[];
+export function draftOf(row: DraftRow): Draft {
+  return {
+    ...bodyOf(row), id: row.id, mailbox: row.mailbox, thread: row.thread, answers: row.answers, revision: row.revision, savedAt: row.saved_at, startedAt: row.started_at,
+    writtenBy: row.written_by, edited: row.edited === 1, mayHaveGone: row.may_have_gone, askedToSend: row.asked_to_send === null ? null : JSON.parse(row.asked_to_send),
+  };
+}
+
+/** Its row in the lists, and the draft itself for its writer. */
+export function tellDraft(deps: Needs, id: string, ...threads: (string | null)[]): void {
+  const row = draftRow(deps, id);
+  if (!row) return;
+  const file = deps.store.mail(row.mailbox), named = [...new Set([row.thread, ...threads])].filter((one) => one !== null && file.hasThread(one)) as string[];
+  if (named.length) tellPages(deps, row.mailbox, file.refresh(named));
+  deps.events.say(row.sent_at === null ? { is: 'draft', draft: draftOf(row) } : { is: 'draft-gone', id }, { mailbox: row.mailbox, person: row.person });
+  wakeCopies(deps.store);
+}
+
+export function drafts({ store, access }: Deps, who: Who): Draft[] {
+  const mine = new Set(access.mailboxes(who, 'reply'));
+  return (store.db.prepare('SELECT * FROM drafts WHERE person = ? AND sent_at IS NULL ORDER BY saved_at DESC').all(who.person.id) as DraftRow[]).filter((row) => mine.has(row.mailbox)).map(draftOf);
+}
+
+// ── New ─────────────────────────────────────────────────────────
+type New = Partial<DraftBody> & Pick<DraftBody, 'mode' | 'mailbox'> & { key: string };
+/** The same key makes one draft, however often it is asked for. What the page leaves out of an answer (its people, its subject, the files of a forwarded mail) is filled in here. */
+export async function newDraft(deps: Deps, who: Who, { key, mailbox, thread = null, answers = null, ...given }: New): Promise<Draft> {
+  const { store, access } = deps, { db } = store;
+  const known = () => {
+    const row = db.prepare('SELECT * FROM drafts WHERE person = ? AND key = ?').get(who.person.id, key) as DraftRow | undefined;
+    // An agent never gets to see what its person wrote, and nobody sees a mailbox that was taken from them.
+    if (row && ((who.is === 'agent' && row.agent !== who.agent) || !access.may(who, 'reply', { mailbox: row.mailbox }))) throw notFound();
+    return row && draftOf(row);
+  };
+  const there = known();
+  if (there) return there;
+  const box = store.mailbox(mailbox)!, own = box.sendAs.length ? box.sendAs : [{ email: box.email }];
+  const begun = answers ? await fromAnswered(deps, answers, given, own) : { from: own[0]!.email, thread: null };
+  const again = known();
+  if (again) return again;
+  const at = store.now(), id = newId('d'), { thread: found, ...start } = begun;
+  const body: Body = { to: [], cc: [], bcc: [], subject: '', html: '', files: [], signature: true, ...start, ...given };
+  db.transaction(() => {
+    db.prepare('INSERT INTO drafts (id, person, mailbox, key, thread, answers, body, revision, saved_at, started_at, agent, written_by) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)')
+      .run(id, who.person.id, mailbox, key, thread ?? found, answers, '{}', at, at, who.is === 'agent' ? who.agent : null, who.is === 'agent' ? who.name : null);
+    write(deps, who, id, body);
+  }).immediate();
+  tellDraft(deps, id);
+  return draftOf(draftRow(deps, id)!);
+}
+async function fromAnswered(deps: Deps, answers: string, { mode, files }: Pick<New, 'mode' | 'files'>, own: { email: string }[]) {
+  const file = deps.store.mail(mailboxOf(answers)), message = file.message(answers)!;
+  const start = startOf(mode, { ...message, list: file.part<View>(answers, 'view')?.list ?? false }, own);
+  // A forwarded mail takes its files along. The person sees them and can take one out.
+  const theirs = mode !== 'forward' || files ? [] : message.whole ? message.files.filter((one) => !one.inline) : await originalFilesApart(await rawOf(deps, message)).catch((error: unknown) => { throw error instanceof CannotBuild ? new Refusal(409, error.code, error.text, error.fix) : error; });
+  return { ...start, files: theirs, thread: mode === 'new' ? null : message.thread };
+}
+
+/** Writes the body down with its list of files. A file that is named and is in another draft of the same writer comes along; one that is not named any more goes. */
+function write({ store }: Pick<Deps, 'store'>, who: { person: { id: string } } & ({ is: 'person' } | { is: 'agent'; agent: string }), id: string, body: Body): void {
+  const { db } = store, here = new Set(filesOf({ store }, id).map((one) => one.id)), wanted = new Set(body.files.map((one) => one.id));
+  for (const one of here) if (!wanted.has(one)) db.prepare('DELETE FROM draft_files WHERE draft = ? AND id = ?').run(id, one);
+  const link = db.prepare(`INSERT INTO draft_files SELECT @id, f.id, f.name, f.type, f.size, f.file, f.mark, 0 FROM draft_files f JOIN drafts d ON d.id = f.draft
+    WHERE f.id = @file AND d.person = @person AND (@agent IS NULL OR d.agent = @agent) LIMIT 1`);
+  for (const file of wanted) if (!here.has(file)) link.run({ id, file, person: who.person.id, agent: who.is === 'agent' ? who.agent : null });
+  // What we know ourselves about a file is not taken from the page. One that is not ours belongs to the answered mail, or is gone: then sending says so.
+  const known = new Map(filesOf({ store }, id).map((one) => [one.id, one])), seen = new Set<string>();
+  const files = body.files.filter((one) => !seen.has(one.id) && seen.add(one.id)).map((one): Attachment => { const own = known.get(one.id); return own ? { id: own.id, name: own.name, type: own.type, size: own.size, inline: one.inline } : one; });
+  db.prepare('UPDATE drafts SET body = ? WHERE id = ?').run(JSON.stringify({ ...body, files }), id);
+}
+
+// ── Save ────────────────────────────────────────────────────────
+type Change = Partial<DraftBody> & { revision: number };
+/** Copies a draft as it is now into one of its own. */
+export function copyDraft({ store }: Pick<Deps, 'store'>, id: string, more: { id?: string; person?: string; body?: Body; sentAt?: number } = {}): string {
+  const { db } = store, other = more.id ?? newId('d');
+  db.prepare(`INSERT INTO drafts (id, person, mailbox, key, thread, answers, body, revision, saved_at, started_at, agent, written_by, edited, may_have_gone, sent_at)
+    SELECT ?, coalesce(?, person), mailbox, ?, thread, answers, coalesce(?, body), 1, saved_at, started_at, agent, written_by, edited, may_have_gone, ? FROM drafts WHERE id = ?`).run(other, more.person ?? null, randomUUID(), more.body ? JSON.stringify(more.body) : null, more.sentAt ?? null, id);
+  db.prepare('INSERT INTO draft_files SELECT ?, id, name, type, size, file, mark, 0 FROM draft_files WHERE draft = ?').run(other, id);
+  return other;
+}
+
+/**
+ * Saves over the revision that is named. When somebody else had saved meanwhile, both are kept: this one, and theirs beside it as a draft of its own.
+ * `theirs`: it comes from another mail program, and then it is the one that moves aside.
+ */
+export function saveDraft(deps: Deps, who: Who, id: string, { revision, mailbox, thread, answers, ...change }: Change, theirs = false): { draft: Draft; also: Draft | null } {
+  const { store } = deps, { db } = store, before = draftRow(deps, id);
+  const also = db.transaction((): string | null | 'same' => {
+    const row = draftRow(deps, id);
+    if (!row || row.sent_at !== null) throw notFound();
+    // A file that was added since is no other version of the words, and this save could not know of it. It stays.
+    const old = bodyOf(row), added = new Set(filesOf(deps, id).filter((one) => one.revision > revision).map((one) => one.id)), two = row.revision - revision !== added.size;
+    const files = change.files ? [...change.files, ...(two ? [] : old.files.filter((one) => added.has(one.id) && !change.files!.some((other) => other.id === one.id)))] : old.files;
+    const next: Body = { ...old, ...change, files }, place = [mailbox ?? row.mailbox, thread === undefined ? row.thread : thread, answers === undefined ? row.answers : answers] as const;
+    // The same words once more, because the answer to the first save was lost.
+    if (two && JSON.stringify([next, ...place]) === JSON.stringify([old, row.mailbox, row.thread, row.answers])) return 'same';
+    const other = two ? copyDraft(deps, id) : null;
+    if (other && theirs) { write(deps, who, other, next); return other; }
+    write(deps, who, id, next);
+    db.prepare('UPDATE drafts SET mailbox = ?, thread = ?, answers = ?, revision = revision + 1, saved_at = ?, edited = ? WHERE id = ?').run(...place, store.now(), touched(row, who), id);
+    return other;
+  }).immediate();
+  if (also !== 'same') tellDraft(deps, id, before?.thread ?? null);
+  const kept = also === 'same' ? null : also;
+  if (kept) tellDraft(deps, kept);
+  return { draft: draftOf(draftRow(deps, id)!), also: kept === null ? null : draftOf(draftRow(deps, kept)!) };
+}
+/** From the moment a person changes what an agent wrote, it is theirs, and the agent can not change it any more. */
+const touched = (row: DraftRow, who: Who): number => Number(row.edited === 1 || (row.written_by !== null && who.is === 'person'));
+
+export function dropDraft(deps: Deps, id: string): void {
+  const { store, events } = deps, row = draftRow(deps, id);
+  if (!row || store.db.prepare('DELETE FROM drafts WHERE id = ? AND sent_at IS NULL').run(id).changes === 0) return;
+  const file = store.mail(row.mailbox);
+  if (row.thread && file.hasThread(row.thread)) tellPages(deps, row.mailbox, file.refresh([row.thread]));
+  events.say({ is: 'draft-gone', id }, { mailbox: row.mailbox, person: row.person });
+  wakeCopies(store);
+}
+
+/** An agent asks the person to send its draft. Nothing is sent by this: only the person can. */
+export function askToSend(deps: Deps, who: Who & { is: 'agent' }, id: string, note: string): Draft {
+  deps.access.must(who, 'reply', { draft: id });
+  deps.store.db.prepare('UPDATE drafts SET asked_to_send = ? WHERE id = ? AND sent_at IS NULL').run(JSON.stringify({ by: who.name, at: deps.store.now(), note: note.slice(0, 2000) }), id);
+  tellDraft(deps, id);
+  return draftOf(draftRow(deps, id)!);
+}
+
+// ── Files ───────────────────────────────────────────────────────
+const nameIn = (request: Request): string => { const raw = request.headers.get('x-file-name') ?? ''; try { return decodeURIComponent(raw); } catch { return raw; } };
+/** A header can only hold plain letters, so the page writes the name the way it stands in an address (`encodeURIComponent`). */
+export async function addFile(deps: Deps, who: Who, id: string, request: Request): Promise<Attachment> {
+  let bytes: Uint8Array;
+  try { bytes = await readBytes(request, LIMITS.file); }
+  catch (error) { if (error instanceof Refusal) throw new Refusal(413, 'file-too-big', `This file is too big. Mail can carry ${LIMITS.file / 1024 / 1024} MB.`, 'Put it somewhere online and send a link.'); throw error; }
+  return putFile(deps, who, id, { name: nameIn(request), type: request.headers.get('content-type') ?? '', bytes });
+}
+export async function putFile(deps: Deps, who: Who, id: string, given: { name: string; type: string; bytes: Uint8Array; inline?: boolean }): Promise<Attachment> {
+  const { db, now } = deps.store, mark = markOf(given.bytes);
+  const row = () => { const one = draftRow(deps, id); if (!one || one.sent_at !== null) throw notFound(); return one; };
+  const check = () => {
+    const { files } = bodyOf(row()), alone = checkFile(given);
+    // The same file once more, because the answer was lost. It is in the draft already and takes no more room.
+    const same = filesOf(deps, id).find((file) => file.mark === mark && alone.ok && file.name === alone.name), there = same && files.find((file) => file.id === same.id);
+    if (there) return there;
+    const one = checkFile(given, files.reduce((sum, file) => sum + file.size, 0));
+    if (!one.ok) throw new Refusal(one.code === 'file-empty' ? 400 : 413, one.code, one.text, one.fix);
+    return one;
+  };
+  const first = check();
+  if ('id' in first) return first;
+  const made = await keepFile(deps, given.bytes, (file) => {
+    // Writing it took a moment. Another file may have come meanwhile, or the draft has gone.
+    const one = check();
+    if ('id' in one) return one;
+    const draft = row(), body = bodyOf(draft), added: Attachment = { id: newId('f'), name: one.name, type: one.type, size: one.size, inline: given.inline ?? false };
+    db.prepare('INSERT INTO draft_files VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, added.id, added.name, added.type, added.size, file, mark, draft.revision + 1);
+    db.prepare('UPDATE drafts SET body = ?, revision = revision + 1, saved_at = ?, edited = ? WHERE id = ?').run(JSON.stringify({ ...body, files: [...body.files, added] }), now(), touched(draft, who), id);
+    return added;
+  });
+  tellDraft(deps, id);
+  return made;
+}
+
+/** Signed addresses for one file of a draft. A file that comes from the answered mail is opened there. */
+export function draftFile(deps: Deps, who: Who, id: string, file: string): Answer<'draftFile'> {
+  const { auth, access } = deps, row = draftRow(deps, id)!, one = bodyOf(row).files.find((other) => other.id === file);
+  const ours = filesOf(deps, id).some((other) => other.id === file), from = ours ? { draft: id } : row.answers && access.may(who, 'read', { message: row.answers }) ? { message: row.answers } : null;
+  if (!one || !from) throw new Refusal(404, 'no-file', 'This file is not in the draft any more.', 'Add it again.');
+  const save = auth.sign(who, { ...from, part: filePart(file, 'save') });
+  return { show: SHOWN.has(one.type) ? auth.sign(who, { ...from, part: filePart(file, 'show') }).address : null, save: save.address, until: save.until };
+}

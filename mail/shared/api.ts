@@ -1,0 +1,162 @@
+/**
+ * Every address of the server, with what goes in and what comes out.
+ * A route here is served by exactly one folder under `server/` (its `by`), and that folder is the only one that changes it.
+ * All routes want `Authorization: Bearer <session>`, except where `open` is true. There are no cookies.
+ * What a browser fetches by itself (a picture, a download) has a signed address: made for one thing and one session, valid for minutes.
+ * Every route is for signed-in people only, unless `agent` names the right that an agent's key needs for it. Then it works only for the mailboxes of that key.
+ * No route that sends, that puts something in Deft, or that writes a note has `agent`. With `file`, an agent can archive, bring back, snooze,
+ * star, label, group and mark as read. It cannot use the bin, spam, `own` or `block`, and it sees and changes only drafts it made itself.
+ * Every request that changes something carries `X-Email-Server: <number>`: the number the page had from `me` WHEN THE PERSON PRESSED. Waiting work keeps
+ * that number, also over a new sign-in. The number is new after a restore from a backup: an older one is answered with code `server-restored` and
+ * nothing is done. The page then drops waiting sends and actions, says so, keeps writing that was not saved as a new draft with `mayHaveGone`,
+ * and reads everything again.
+ */
+import { z } from 'zod';
+import {
+  Action, Address, Attachment, DeftLink, DeftPerson, Draft, DraftBody, Id, Label, Mailbox, Message, Note, Outgoing, PersonPanel, Thread, ThreadRow, Time, Where, Group,
+} from './types.ts';
+
+type Route = {
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path: string; by: Folder;
+  agent?: 'read' | 'file' | 'draft'; open?: boolean; in?: z.ZodType; out: z.ZodType | 'stream' | 'bytes';
+};
+export type Folder = 'auth' | 'mailboxes' | 'threads' | 'send' | 'content' | 'search' | 'deft' | 'agents' | 'team' | 'events';
+const route = <const R extends Route>(one: R) => one;
+const Ok = z.object({ ok: z.literal(true) });
+const Cursor = z.string().max(500);
+
+export const Me = z.object({
+  /** Inside a frame, Deft names its current person and workspace. The page shows nothing until both are these. */
+  person: DeftPerson, workspace: z.object({ id: Id, name: z.string(), url: z.string() }), role: z.enum(['owner', 'admin', 'member', 'guest']),
+  mailboxes: z.array(Mailbox), labels: z.array(Label),
+  settings: z.object({ undoSeconds: z.number().int().min(5).max(30), pictures: z.enum(['ask', 'show']), theme: z.enum(['system', 'light', 'dark']), notify: z.enum(['all', 'needs', 'none']) }),
+  /** See `X-Email-Server` above. */
+  server: z.string(),
+  /** The number of the newest event at the moment this was read. The event stream starts from it. */
+  event: z.number().int(),
+});
+
+/** How a mailbox is connected. Secrets go in and never come out. */
+export const Connect = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('password'), email: z.string().max(320), password: z.string().max(500), name: z.string().max(200).optional(),
+    /** Left out for the providers we know: found from the address. */
+    servers: z.object({ imap: z.object({ host: z.string(), port: z.number().int(), tls: z.enum(['tls', 'starttls']) }), smtp: z.object({ host: z.string(), port: z.number().int(), tls: z.enum(['tls', 'starttls']) }), user: z.string().optional() }).optional() }),
+  /** `browser`: a secret this browser made and keeps. `connectFinish` takes the answer only with the same one. */
+  z.object({ kind: z.literal('google'), browser: z.string().min(20).max(200) }), z.object({ kind: z.literal('microsoft'), browser: z.string().min(20).max(200) }),
+]);
+/** What the setup screen shows once an address is typed: whose mail it is, how to sign in, and the steps to get an app password. */
+export const Guess = z.object({
+  provider: z.string(), way: z.enum(['google', 'microsoft', 'password', 'servers']), alsoPassword: z.boolean(),
+  steps: z.array(z.object({ text: z.string(), url: z.string().nullable() })), servers: z.object({ imap: z.string(), smtp: z.string() }).nullable(),
+});
+
+const Page = z.object({ threads: z.array(ThreadRow), cursor: Cursor.nullable(), total: z.number().int(), groups: z.record(Group, z.object({ count: z.number().int(), unread: z.number().int() })).nullable() });
+const Done = z.object({ id: z.uuid(), threads: z.array(z.object({ id: Id, ok: z.boolean(), text: z.string().nullable() })), rows: z.array(ThreadRow), undoUntil: Time.nullable() });
+const Hit = z.object({ thread: ThreadRow, message: Id, /** The found words are between \u0001 and \u0002. */ text: z.string() });
+export const Agent = z.object({ id: Id, name: z.string(), mailboxes: z.array(Id), may: z.array(z.enum(['read', 'file', 'draft'])), madeAt: Time, usedAt: Time.nullable() });
+
+export const api = {
+  // Sign-in with Deft. The page opens `start`, Deft asks the person, and `finish` trades the one-time code for a session.
+  signInStart: route({ method: 'POST', path: '/api/auth/start', by: 'auth', open: true, in: z.object({ /** `frame`: Deft's own page hands the code to the frame. Not before Deft can do that. */ way: z.enum(['page', 'frame']), browser: z.string().min(20).max(200), /** One more permission for someone who is signed in: to save files, or to make events. The answer comes back through `finish` like a sign-in. */ alsoFor: z.enum(['files', 'events']).optional() }), out: z.object({ url: z.string() }) }),
+  signInFinish: route({ method: 'POST', path: '/api/auth/finish', by: 'auth', open: true, in: z.object({ code: z.string(), state: z.string(), /** The same secret this browser gave to `start`. */ browser: z.string().min(20).max(200) }), out: z.object({ session: z.string(), until: Time }) }),
+  signOut: route({ method: 'POST', path: '/api/auth/out', by: 'auth', out: Ok }),
+  me: route({ method: 'GET', path: '/api/me', by: 'auth', agent: 'read', out: Me }),
+  settings: route({ method: 'PATCH', path: '/api/me/settings', by: 'auth', in: Me.shape.settings.partial(), out: Me.shape.settings }),
+
+  /** For the workspace's owner and admins: is the backup running, where to, and is anything wrong. No mail and no names of mailboxes. */
+  server: route({ method: 'GET', path: '/api/server', by: 'auth', out: z.object({ version: z.string(), backup: z.object({ to: z.string().nullable(), lastAt: Time.nullable(), sameDisk: z.boolean(), problem: z.string().nullable() }), restoredAt: Time.nullable() }) }),
+
+  guess: route({ method: 'POST', path: '/api/mailboxes/guess', by: 'mailboxes', in: z.object({ email: z.string().max(320) }), out: Guess }),
+  connect: route({ method: 'POST', path: '/api/mailboxes', by: 'mailboxes', in: Connect, out: z.union([z.object({ mailbox: Mailbox }), z.object({ goTo: z.string() })]) }),
+  /** The end of a sign-in at Google or Microsoft: tied to the browser that began it and used once. */
+  connectFinish: route({ method: 'POST', path: '/api/mailboxes/finish', by: 'mailboxes', in: z.object({ code: z.string(), state: z.string(), browser: z.string().min(20).max(200) }), out: z.object({ mailbox: Mailbox }) }),
+  /** The same choices again, for a mailbox that was signed out. Nothing kept is lost. */
+  reconnect: route({ method: 'POST', path: '/api/mailboxes/:id/reconnect', by: 'mailboxes', in: Connect, out: z.union([z.object({ mailbox: Mailbox }), z.object({ goTo: z.string() })]) }),
+  changeMailbox: route({ method: 'PATCH', path: '/api/mailboxes/:id', by: 'mailboxes', in: z.object({ name: z.string().max(200), signature: z.string().max(50_000) }).partial(), out: Mailbox }),
+  /** Forgets the mailbox here. Nothing at the provider changes. Refused while something is on its way out. */
+  removeMailbox: route({ method: 'DELETE', path: '/api/mailboxes/:id', by: 'mailboxes', out: Ok }),
+  /** Adds an address by hand for a mailbox whose provider has no list of them. Refused when the provider has one. Only who may manage the mailbox. */
+  addSendAs: route({ method: 'POST', path: '/api/mailboxes/:id/send-as', by: 'mailboxes', in: z.object({ address: Address }), out: Mailbox }),
+  dropSendAs: route({ method: 'DELETE', path: '/api/mailboxes/:id/send-as/:email', by: 'mailboxes', out: Mailbox }),
+  makeLabel: route({ method: 'POST', path: '/api/mailboxes/:id/labels', by: 'mailboxes', in: z.object({ name: z.string().min(1).max(200), color: z.string().max(20).nullable() }), out: Label }),
+  changeLabel: route({ method: 'PATCH', path: '/api/labels/:id', by: 'mailboxes', in: z.object({ name: z.string().min(1).max(200), color: z.string().max(20).nullable() }).partial(), out: Label }),
+  /** A folder with mail in it is not deleted: the answer says how much is in it. */
+  dropLabel: route({ method: 'DELETE', path: '/api/labels/:id', by: 'mailboxes', out: Ok }),
+  checkNow: route({ method: 'POST', path: '/api/mailboxes/:id/check', by: 'mailboxes', out: Ok }),
+
+  threads: route({ method: 'GET', path: '/api/threads', by: 'threads', agent: 'read', in: z.object({ where: Where, mailbox: Id.optional(), label: Id.optional(), group: Group.optional(), cursor: Cursor.optional(), limit: z.coerce.number().int().min(1).max(200).default(50) }), out: Page }),
+  thread: route({ method: 'GET', path: '/api/threads/:id', by: 'threads', agent: 'read', out: Thread }),
+  /** Several threads with their messages at once, for the copy the page keeps. */
+  threadsById: route({ method: 'POST', path: '/api/threads/read', by: 'threads', agent: 'read', in: z.object({ ids: z.array(Id).min(1).max(50) }), out: z.object({ threads: z.array(Thread) }) }),
+  act: route({ method: 'POST', path: '/api/actions', by: 'threads', agent: 'file', in: Action, out: Done }),
+  undo: route({ method: 'POST', path: '/api/actions/:id/undo', by: 'threads', agent: 'file', out: Done }),
+
+  /** From now on mail from this address goes to the bin in this mailbox. */
+  block: route({ method: 'POST', path: '/api/mailboxes/:id/blocked', by: 'threads', in: z.object({ email: z.string().max(320), on: z.boolean() }), out: z.object({ blocked: z.array(z.string()) }) }),
+
+  search: route({ method: 'GET', path: '/api/search', by: 'search', agent: 'read', in: z.object({ q: z.string().max(1000), mailbox: Id.optional(), cursor: Cursor.optional() }), out: z.object({ hits: z.array(Hit), cursor: Cursor.nullable(), more: z.enum(['no', 'asking-provider']) }) }),
+  people: route({ method: 'GET', path: '/api/people', by: 'search', in: z.object({ q: z.string().max(200) }), out: z.object({ people: z.array(Address.extend({ team: z.boolean(), count: z.number().int() })) }) }),
+
+  drafts: route({ method: 'GET', path: '/api/drafts', by: 'send', out: z.object({ drafts: z.array(Draft) }) }),
+  /** An agent's draft says who wrote it. An agent can change only its own drafts, and only until the person has touched them. */
+  newDraft: route({ method: 'POST', path: '/api/drafts', by: 'send', agent: 'draft', in: DraftBody.partial().extend({ mode: DraftBody.shape.mode, mailbox: Id, key: z.uuid() }), out: Draft }),
+  saveDraft: route({ method: 'PUT', path: '/api/drafts/:id', by: 'send', agent: 'draft', in: DraftBody.partial().extend({ revision: z.number().int() }), out: z.object({ draft: Draft, /** Set when someone else had saved: both are kept, this is the other one. */ also: Draft.nullable() }) }),
+  dropDraft: route({ method: 'DELETE', path: '/api/drafts/:id', by: 'send', out: Ok }),
+  /**
+   * Freezes exactly this revision. A different newest revision is refused, so what goes out is what the person saw.
+   * Pressed offline (`pressedAt`): it ends as `on-hold`, with the reason, when more than an hour has passed or the thread has mail newer than `seen`.
+   * When a save of the same draft answered with `also`, the page does not send by itself: the person chooses first.
+   */
+  send: route({ method: 'POST', path: '/api/drafts/:id/send', by: 'send', in: z.object({ revision: z.number().int(), key: z.uuid(), at: Time.optional(), /** When the person pressed Send, if that was offline. */ pressedAt: Time.optional(), /** The version of the thread the person was looking at. */ seen: z.number().int().optional(), /** The person read `mayHaveGone` and sends it all the same. */ sureItDidNotGo: z.boolean().optional(), /** The person's time zone, `Europe/Berlin`: for the line over the quoted mail, "On 3 March 2026 at 10:15". */ zone: z.string().max(100).optional() }), out: Outgoing }),
+  outgoing: route({ method: 'GET', path: '/api/outgoing', by: 'send', out: z.object({ outgoing: z.array(Outgoing) }) }),
+  takeBack: route({ method: 'POST', path: '/api/outgoing/:id/take-back', by: 'send', out: Draft }),
+  /**
+   * For `unsure`, `partly` and `on-hold`: the person looked and says what is true, or wants more done.
+   * `send-again` makes a new operation for the people whose answer was a clear `refused`, and for nobody else.
+   * `back-to-draft` for `unsure` and for `restored` gives a draft with `mayHaveGone`.
+   * `release` is only for `late` and `newer-mail`, which certainly never started. It is refused for `restored`, whatever the backup says
+   * and even when Sent is empty: there the person says it went, or takes it back as a draft that warns.
+   */
+  settle: route({ method: 'POST', path: '/api/outgoing/:id/settle', by: 'send', in: z.object({ key: z.uuid(), say: z.enum(['it-went', 'send-again', 'back-to-draft', 'release']) }), out: z.union([z.object({ outgoing: Outgoing }), z.object({ draft: Draft })]) }),
+
+  /** A file for one draft: raw bytes, its name in `X-File-Name`. */
+  addFile: route({ method: 'POST', path: '/api/drafts/:id/files', by: 'send', out: Attachment }),
+  draftFile: route({ method: 'GET', path: '/api/drafts/:id/files/:file', by: 'send', out: z.object({ show: z.string().nullable(), save: z.string(), until: Time }) }),
+  /** Signed addresses: one to show (only for safe kinds of file) and one to save. */
+  file: route({ method: 'GET', path: '/api/messages/:id/files/:file', by: 'content', agent: 'read', out: z.object({ show: z.string().nullable(), save: z.string(), until: Time }) }),
+  message: route({ method: 'GET', path: '/api/messages/:id', by: 'content', agent: 'read', out: Message }),
+  /** Signed addresses for what `Message.html` names: the mail's own pictures, and the ones from outside when the person asked for them. */
+  addresses: route({ method: 'POST', path: '/api/messages/:id/addresses', by: 'content', in: z.object({ outside: z.boolean() }), out: z.object({ files: z.record(z.string(), z.string()), pictures: z.record(z.string(), z.string()), until: Time }) }),
+  source: route({ method: 'GET', path: '/api/messages/:id/source', by: 'content', out: z.object({ save: z.string(), until: Time }) }),
+  /** What a signed address gives: a file, a source, or one picture from outside that the server fetched. */
+  signed: route({ method: 'GET', path: '/api/signed/:what', by: 'content', open: true, out: 'bytes' }),
+  /** By one press where the list allows it (https and public addresses only), by a mail through the one way out (the page shows first who it goes to), or by a page to open. */
+  unsubscribe: route({ method: 'POST', path: '/api/messages/:id/unsubscribe', by: 'send', in: z.object({ key: z.uuid(), /** What the page showed as `to`. Refused when it is not the same. */ to: z.string() }), out: z.union([z.object({ done: z.literal(true) }), z.object({ goTo: z.string() }), z.object({ outgoing: Outgoing })]) }),
+  answerInvite: route({ method: 'POST', path: '/api/messages/:id/invite', by: 'send', in: z.object({ key: z.uuid(), answer: z.enum(['yes', 'maybe', 'no']) }), out: Outgoing }),
+
+  places: route({ method: 'GET', path: '/api/deft/places', by: 'deft', out: z.object({ projects: z.array(z.object({ id: Id, name: z.string(), seenBy: z.string() })), people: z.array(DeftPerson), pages: z.array(z.object({ audience: z.enum(['me', 'team']), seenBy: z.string() })), /** False until this Deft can run Defty without tools. The button is then not shown. */ canAskDefty: z.boolean(), /** True when Deft must be asked for one more permission first: `signInStart` with `alsoFor`. */ filesAsk: z.boolean(), eventsAsk: z.boolean() }) }),
+  /** `text` is exactly what goes to Deft. The page shows it, and who will see it, before the person presses Save. */
+  makeTask: route({ method: 'POST', path: '/api/threads/:id/task', by: 'deft', in: z.object({ key: z.uuid(), title: z.string().min(1).max(500), text: z.string().max(20_000), project: Id.nullable(), who: Id.nullable(), due: Time.nullable() }), out: DeftLink }),
+  makePage: route({ method: 'POST', path: '/api/threads/:id/page', by: 'deft', in: z.object({ key: z.uuid(), title: z.string().min(1).max(500), text: z.string().max(200_000), audience: z.enum(['me', 'team']) }), out: DeftLink }),
+  keepFile: route({ method: 'POST', path: '/api/threads/:id/file', by: 'deft', in: z.object({ key: z.uuid(), message: Id, file: Id }), out: DeftLink }),
+  makeEvent: route({ method: 'POST', path: '/api/threads/:id/event', by: 'deft', in: z.object({ key: z.uuid(), title: z.string().min(1).max(500), start: Time, end: Time, place: z.string().max(500) }), out: DeftLink }),
+  links: route({ method: 'GET', path: '/api/threads/:id/links', by: 'deft', out: z.object({ links: z.array(DeftLink) }) }),
+  panel: route({ method: 'GET', path: '/api/threads/:id/panel', by: 'deft', out: PersonPanel }),
+  /** Defty reads only the messages named here. The answer comes over the event stream as `defty`. */
+  askDefty: route({ method: 'POST', path: '/api/threads/:id/defty', by: 'deft', in: z.object({ key: z.uuid(), messages: z.array(Id).min(1).max(50), want: z.enum(['reply', 'summary', 'question']), text: z.string().max(2000) }), out: Ok }),
+
+  notes: route({ method: 'GET', path: '/api/threads/:id/notes', by: 'team', out: z.object({ notes: z.array(Note) }) }),
+  addNote: route({ method: 'POST', path: '/api/threads/:id/notes', by: 'team', in: z.object({ key: z.uuid(), text: z.string().min(1).max(10_000), mentions: z.array(Id).max(50) }), out: Note }),
+  access: route({ method: 'GET', path: '/api/mailboxes/:id/access', by: 'team', out: z.object({ people: z.array(DeftPerson.extend({ may: z.enum(['read', 'reply', 'manage']) })) }) }),
+  setAccess: route({ method: 'PUT', path: '/api/mailboxes/:id/access', by: 'team', in: z.object({ people: z.array(z.object({ id: Id, may: z.enum(['read', 'reply', 'manage']) })).max(500) }), out: Ok }),
+  /** "I am writing here." Sent every few seconds while an editor is open; it ends by itself. */
+  writing: route({ method: 'POST', path: '/api/threads/:id/writing', by: 'team', in: z.object({ on: z.boolean() }), out: Ok }),
+
+  agents: route({ method: 'GET', path: '/api/agents', by: 'agents', out: z.object({ agents: z.array(Agent) }) }),
+  newAgent: route({ method: 'POST', path: '/api/agents', by: 'agents', in: Agent.pick({ name: true, mailboxes: true, may: true }), out: z.object({ agent: Agent, key: z.string(), address: z.string() }) }),
+  dropAgent: route({ method: 'DELETE', path: '/api/agents/:id', by: 'agents', out: Ok }),
+  agentLog: route({ method: 'GET', path: '/api/agents/log', by: 'agents', in: z.object({ cursor: Cursor.optional() }), out: z.object({ did: z.array(z.object({ agent: z.string(), what: z.string(), thread: Id.nullable(), at: Time })), cursor: Cursor.nullable() }) }),
+
+  events: route({ method: 'GET', path: '/api/events', by: 'events', in: z.object({ after: z.coerce.number().int().nonnegative() }), out: 'stream' }),
+} as const;
+export type Api = typeof api;

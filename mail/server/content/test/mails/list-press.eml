@@ -1,0 +1,9 @@
+From: Club <news@club.example>
+To: sam@b.example
+Subject: News
+List-Unsubscribe: <mailto:out@club.example>,
+ <https://club.example/out?x=1&y=2>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+Content-Type: text/plain; charset=utf-8
+
+Hello.
