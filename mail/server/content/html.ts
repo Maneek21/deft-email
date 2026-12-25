@@ -4,7 +4,7 @@
  */
 import { mailtoOf } from '../../shared/message-page.ts';
 import { domainOf, hasRealEnding, hostName, sameEmail, siteOf } from './addresses.ts';
-import { cleanLooks, cleanSheet, hidesItself, looksText, type Look } from './css.ts';
+import { byStyle, cleanLooks, cleanSheet, hidesItself, looksText, type Around, type Look } from './css.ts';
 import { Front, NO_ROOM, strip, TURNED } from './ends.ts';
 import { LIMITS } from './limits.ts';
 import { BLOCKS, El, escapeHtml } from './tree.ts';
@@ -58,8 +58,8 @@ export class Cleaner {
   private steps = 0;
   private sheet = '';
   private readonly notes = new Set<string>();
-  /** What is seen of each link, for links in links. */
-  private readonly links = new Map<El, string>();
+  /** What stands in each link, by both readings of it, for links in links. */
+  private readonly links = { seen: new Map<El, string>(), styles: new Map<El, string>() };
 
   constructor(options: CleanOptions, styles: string[] = []) {
     this.options = options;
@@ -116,7 +116,8 @@ export class Cleaner {
     if ((++this.steps & 511) === 0 && this.options.until && Date.now() > this.options.until) { this.cut = true; return; }
     const tag = RENAMED.get(node.tag) ?? node.tag;
     if (DROPPED.has(tag)) return;
-    if (!KEPT.has(tag)) { for (const kid of node.kids) this.write(kid, onColour, tight); return; }
+    // It is taken off with its style. What that style hides stays hidden.
+    if (!KEPT.has(tag)) { if (!(node.gone && byStyle(node).gone)) for (const kid of node.kids) this.write(kid, onColour, tight); return; }
     if (tag === 'img') { this.image(node); return; }
 
     let looks = this.styleOf(node);
@@ -148,7 +149,7 @@ export class Cleaner {
       const href = linkAddress(node.attrs.href ?? '');
       if (href) {
         open += ` href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer nofollow"`;
-        if (!this.options.sending) note = elsewhere(this.seen(node), href);
+        if (!this.options.sending) note = elsewhere(this.wordsIn(node, 'seen'), href) || elsewhere(this.wordsIn(node, 'styles'), href);
         if (note && tight) this.notes.add(note);
       }
     }
@@ -161,29 +162,31 @@ export class Cleaner {
     if (note) this.out.push(`<small style="${NOTE_LOOK}"> (${escapeHtml(note)})</small>`);
   }
 
-  /** What a person sees of a link, in its lines, and no more of it than somebody reads. Where nothing in it is seen, all of its words: it may be there for another screen. */
-  private seen(link: El): string {
-    const seen = this.wordsIn(link, false);
-    return seen.trim() || !link.quiet ? seen : this.wordsIn(link, true);
-  }
-  private wordsIn(link: El, all: boolean): string {
-    const known = all ? undefined : this.links.get(link), out = new Front(20_000);
+  /**
+   * What stands in a link, in its lines, and no more of it than somebody reads. An address that is seen by one of two readings is enough for a note:
+   * - `seen`: what a person sees of the page as it came;
+   * - `styles`: all that is not hidden by a style of its own. The sheet hides less in the page we show, because that one is built a little differently, and on another screen it may show more.
+   */
+  private wordsIn(link: El, by: 'seen' | 'styles'): string {
+    const known = this.links[by].get(link), out = new Front(20_000);
     if (known !== undefined) return known;
-    const visit = (el: El): void => {
+    const visit = (el: El, around: Around | null): void => {
       for (const kid of el.kids) {
         if (out.full) return;
-        if (typeof kid === 'string') { if (all || !el.quiet) out.add(kid); continue; }
-        if (kid.gone) continue;
-        const line = kid.tag === 'br' || standsAlone(kid);
+        if (typeof kid === 'string') { if (!(around ? around.tiny || around.blind : el.quiet)) out.add(kid); continue; }
+        // What is taken off in `write` has no style any more and begins no line.
+        const is = around && byStyle(kid, around), off = is !== null && !KEPT.has(RENAMED.get(kid.tag) ?? kid.tag);
+        if (is ? is.gone && (!off || kid.gone) : kid.gone) continue;
+        const line = kid.tag === 'br' || (!off && standsAlone(kid));
         if (line) out.line();
         // The words of a link in a link are not read twice.
-        if (kid.tag === 'a') for (const [i, one] of this.wordsIn(kid, all).split('\n').entries()) { if (i) out.line(); out.add(one); } else visit(kid);
+        if (kid.tag === 'a') for (const [i, one] of this.wordsIn(kid, by).split('\n').entries()) { if (i) out.line(); out.add(one); } else visit(kid, off ? around : is);
         if (line) out.line();
       }
     };
-    visit(link);
+    visit(link, by === 'seen' ? null : { tiny: false, blind: false });
     const words = out.text.slice(0, out.limit);
-    if (!all) this.links.set(link, words);
+    this.links[by].set(link, words);
     return words;
   }
 
@@ -269,6 +272,7 @@ export function elsewhere(text: string, href: string): string {
     const wrong = shown.some((one) => !to.some((email) => one.email ? sameEmail(one.email, email) : siteOf(one.host) === siteOf(domainOf(email)))) || (emails.length > 0 && to.some((email) => !emails.some((one) => sameEmail(one, email))));
     return wrong && to.length ? `writes to ${to.slice(0, 5).join(', ')}` : '';
   }
-  const { hostname } = new URL(href), site = siteOf(hostname);
-  return shown.some((one) => siteOf(one.host) !== site) ? `goes to ${hostname}` : '';
+  // `gov.uk` and `www.gov.uk` are one site, though others have theirs under it.
+  const { hostname } = new URL(href), place = (host: string) => siteOf(host.replace(/^www\./, '')), site = place(hostname);
+  return shown.some((one) => place(one.host) !== site) ? `goes to ${hostname}` : '';
 }
