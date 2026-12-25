@@ -1,0 +1,61 @@
+# For a short time only: the start on one's own computer with the other lines of Node.
+name: Lines of Node
+on:
+  push:
+    branches: ['claude/email-cloud-check-2']
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: mail
+jobs:
+  own:
+    name: own computer, ${{ matrix.on }}, Node ${{ matrix.node }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [windows-latest, macos-latest, ubuntu-latest]
+        node: [26.15.1, 24.24.0]
+        exclude: [{ on: macos-latest, node: 24.24.0 }]
+    env:
+      FOLDER: é ू my program (1) & co, sorted by year, by month and by the person who sent it
+      TEMP: ${{ runner.temp }}
+      TMP: ${{ runner.temp }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: fe80e07cfb855af89783b95a85c4736dbaf72bfb
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci --no-audit --no-fund
+      - run: npx vitest run --config scripts/vitest.config.ts
+        if: '!cancelled()'
+      - name: A clean clone
+        if: '!cancelled()'
+        shell: bash
+        run: git clone -q .. "$RUNNER_TEMP/$FOLDER"
+      - name: The whole way
+        if: '!cancelled()'
+        shell: bash
+        run: node scripts/try-own.ts "$RUNNER_TEMP/$FOLDER/mail"
+  tests:
+    name: all tests, Node ${{ matrix.node }}, part ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [26.15.1, 24.24.0]
+        part: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: fe80e07cfb855af89783b95a85c4736dbaf72bfb
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci --no-audit --no-fund
+      - run: npx vitest run --shard=${{ matrix.part }}/2
