@@ -78,6 +78,16 @@ describe('copies that go again', () => {
 });
 
 describe('a server without MOVE that says no to the copy', () => {
+  it.each([['names the numbers of copies', ['MOVE']], ['names none', ['MOVE', 'UIDPLUS']]] as const)('of two mails that are alike, takes the first one alone, and breaks the line at the second: each is there once (it %s)', async (_, less) => {
+    await plain([...less]);
+    const refs = [letter('same', 'one'), letter('same', 'two')].map((one) => ref('INBOX', one));
+    let copies = 0;
+    server.script = ({ name, tag, say, cut }) => { if (name !== 'UID COPY') return false; copies++; if (copies === 1) { say(`${tag} NO [CANNOT] no`); return true; } if (copies === 3) { cut(); return true; } return false; };
+    expect((await work(refs)).map((one) => one.ok)).toEqual([true, true]);
+    const { state } = await provider.changes(null, never);
+    await provider.changes(state, never);
+    expect([words('INBOX'), words('Work')]).toEqual([[], ['one', 'two']]);
+  });
   it.each([['another number', 9000], ['the same number', null]] as const)('because the folder was made anew right then, with %s: nothing is taken out of the new one', async (_, number) => {
     await plain(['MOVE']);
     const old = ref('Work', letter('a', 'a', ['Work'])), { validity } = server.folders.get('Work')!;
@@ -116,6 +126,14 @@ describe.each([['UID MOVE', []], ['UID COPY', ['MOVE']]] as const)('a line that 
     expect([words('INBOX'), words('Work')]).toEqual([[], ['one', 'two']]);
   });
 
+  it('keeps the second of two mails that are alike in everything but their words, when the server takes only the first one', async () => {
+    const { a, refs } = await twins(), first = String(server.uid('INBOX', a));
+    server.script = ({ name, words: said, tag, say }) => { if (name !== command || String(said[0]) === first) return false; say(`${tag} NO [CANNOT] no`); return true; };
+    expect((await work(refs)).map((one) => one.ok)).toEqual([true, false]);
+    const { state } = await provider.changes(null, never);
+    await provider.changes(state, never);
+    expect([words('INBOX'), words('Work')]).toEqual([['two'], ['one']]);
+  });
   it('knows its move again after the longest pause a server can ask for', async () => {
     await plain([...less]);
     const a = letter('a', 'a'), old = ref('INBOX', a);

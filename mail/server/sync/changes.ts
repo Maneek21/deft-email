@@ -169,8 +169,10 @@ export async function askLater(here: Here): Promise<void> {
  */
 async function settleDoubt(here: Here): Promise<void> {
   const { file } = here, doubt = file.state<Ref[]>('doubt') ?? [];
-  if (!doubt.length || sql(file, 'SELECT 1 FROM core_later WHERE ref NOT IN (SELECT ref FROM messages) LIMIT 1').get()) return;
-  await drop(here, doubt);
+  // With nobody left in doubt it is over too, once everything was compared.
+  if (!doubt.length && (file.state<number>('renamed') !== 1 || mustCompare(file))) return;
+  if (sql(file, 'SELECT 1 FROM core_later WHERE ref NOT IN (SELECT ref FROM messages) LIMIT 1').get()) return;
+  if (doubt.length) await drop(here, doubt);
   step(here, () => { file.setState('doubt', []); file.setState('renamed', 0); });
 }
 
