@@ -3,13 +3,15 @@
  * stopped and its file is thrown away. At the end both sides must hold the same mail in the same places, and what a person did to mail that nobody else touched must be exactly what the provider has.
  */
 import { expect } from 'vitest';
-import { until, type Page, type Rig } from '../../../test/help/server.ts';
+import type { Page, Rig } from '../../../test/help/server.ts';
 import { dice } from '../../providers/imap/test/dice.ts';
 import type { MailFile } from '../../store/mailbox.ts';
 import { labelRefs } from '../wishes.ts';
 
 export type State = { place: string; labels: string[]; unread: boolean; starred: boolean };
 export type There = State & { id: string };
+/** One mail went from this place to that one, as the server said it to whoever moved it. The places are named as our provider names them. */
+export type Step = { from: string; to: string; at: number };
 export type World = {
   /** Folders or labels a mail can be put into, by the names the provider has for them. */
   labels: string[];
@@ -19,6 +21,13 @@ export type World = {
   /** Everything that is there, true copies one by one. */
   all(): Promise<There[]>;
   cut(): void; lose(): Promise<void>; reset(): Promise<void>;
+  /**
+   * For a world in which nobody makes copies: how it came that this mail is there twice, in a few words, when the server did it by itself. Null when it was not the server: then it was us.
+   * `ours` is everything we were told of our own moves. A world that makes copies leaves it out.
+   */
+  twice?(id: string, ours: Step[]): string | null;
+  /** What the other program waits for right now. */
+  waits?(): string;
 };
 const line = ({ id, place, labels, unread, starred }: There) => `${id} ${place}${labels.length ? ` [${[...labels].sort().join()}]` : ''}${unread ? ' unread' : ''}${starred ? ' starred' : ''}`;
 export const lines = (all: There[]) => all.map(line).sort();
@@ -35,19 +44,21 @@ export function sound(file: MailFile): void {
   expect(numbers('SELECT count(*) AS n FROM messages')).toBe(numbers('SELECT count(*) AS n FROM core_signs'));
 }
 
-/** Every change the provider was told, with its answers. When something is wrong at the end, this says how it came. */
-function trace(one: Rig): (id: string, file: MailFile) => string {
-  const all: { at: number; refs: string[]; change: string; answers: string[] }[] = [], seen = new WeakSet<object>(), watch = () => {
-    const { providers } = one.deps, of = providers.of;
+/** Every change the provider was told, with its answers. When something is wrong at the end, `how` says how it came. `noes`: what people heard about changes that were not done, and how often. */
+function trace(one: Rig): { how(id: string, file: MailFile): string; steps(): Step[]; noes: Record<string, number> } {
+  const noes: Record<string, number> = {};
+  const all: { at: number; refs: string[]; change: string; answers: string[]; moved: Step[] }[] = [], seen = new WeakSet<object>(), watch = () => {
+    const { providers, events } = one.deps, of = providers.of, say = events.say;
+    events.say = (event, to) => { if (event.is === 'refused') { const text = event.text.replace(/“.*?”/g, '“…”').replace(/\d+/g, 'n'); noes[text] = (noes[text] ?? 0) + 1; } say(event, to); };
     providers.of = (mailbox) => {
       const provider = of(mailbox);
       if (seen.has(provider)) return provider;
       seen.add(provider);
       const apply = provider.apply.bind(provider);
       provider.apply = async (refs, change, signal) => {
-        const note = { at: one.now(), refs, change: JSON.stringify(change), answers: [] as string[] };
+        const note = { at: one.now(), refs, change: JSON.stringify(change), answers: [] as string[], moved: [] as Step[] };
         all.push(note);
-        try { const answers = await apply(refs, change, signal); note.answers = refs.map((ref) => { const answer = answers.find((it) => it.ref === ref); return answer?.ok ? answer.newRef ?? 'done' : `no: ${answer?.text}`; }); return answers; }
+        try { const answers = await apply(refs, change, signal); note.moved = answers.flatMap((it) => (it.newRef ? [{ from: it.ref, to: it.newRef, at: one.now() }] : [])); note.answers = refs.map((ref) => { const answer = answers.find((it) => it.ref === ref); return answer?.ok ? answer.newRef ?? 'done' : `no: ${answer?.text}`; }); return answers; }
         catch (error) { note.answers = [`broke: ${String(error)}`]; throw error; }
       };
       return provider;
@@ -56,7 +67,7 @@ function trace(one: Rig): (id: string, file: MailFile) => string {
   watch();
   const restart = one.restart.bind(one);
   one.restart = async (between) => { await restart(between); watch(); };
-  return (id, file) => {
+  return { noes, steps: () => all.flatMap((note) => note.moved), how: (id, file) => {
     const mail = file.byMessageId(id)[0];
     if (!mail) return `${id} is not here`;
     const refs = new Set([mail.ref]);
@@ -65,16 +76,24 @@ function trace(one: Rig): (id: string, file: MailFile) => string {
     const told = all.flatMap((note) => note.refs.flatMap((ref, i) => (refs.has(ref) ? [`${note.at} ${ref} ${note.change} -> ${note.answers[i] ?? note.answers[0]}`] : [])));
     const pressed = one.store.db.prepare('SELECT a.what, a.at, a.undone_at AS undone, m.before FROM action_messages m JOIN actions a ON a.id = m.action WHERE m.message = ? ORDER BY a.at').all(mail.id) as object[];
     return [`${id} is at ${mail.ref}, here since ${mail.since}`, ...pressed.map((press) => `  pressed ${JSON.stringify(press)}`), ...told.map((text) => `  told ${text}`)].join('\n');
-  };
+  } };
 }
 
 export async function story(one: Rig, page: Page, mailbox: string, world: World, { mails, changes, seed }: { mails: number; changes: number; seed?: number }) {
-  const chance = dice(seed), { below, one: some } = chance, file = () => one.store.mail(mailbox), began = performance.now(), how = trace(one);
+  const chance = dice(seed), { below, one: some } = chance, file = () => one.store.mail(mailbox), began = performance.now(), { how, steps, noes } = trace(one);
   const told = { elsewhere: 0, ours: 0, undone: 0, cuts: 0, resets: 0, lost: 0, restarts: 0, thrownAway: 0 };
-  let made = 0;
+  let made = 0, done = 0, waits = 'the first mails';
+  /** What the test is doing. When it stands still for a minute it says so and ends: no single step takes that long. */
+  let stuck!: (error: Error) => void, last = '', still = performance.now();
+  const stall = new Promise<never>((_, reject) => { stuck = reject; }), looking = setInterval(() => {
+    const now = `${made} mails, ${done} changes, ${waits}`;
+    if (now !== last) { last = now; still = performance.now(); } else if (performance.now() - still > 60_000) stuck(new Error(`the story stands still: ${now}, the other program: ${world.waits?.() ?? '-'}, health ${JSON.stringify(one.store.mailbox(mailbox)?.health)}\n${one.lines.slice(-10).join('\n')}`));
+  }, 1000);
+  stall.catch(() => {});
+  /** Does one step under this watch. */
+  const step = <T>(what: string, work: Promise<T>): Promise<T> => { waits = what; return Promise.race([work, stall]); };
   /** Three of ten mails are touched by nobody else: for them it is certain how they must end. */
   const deliver = async () => { const n = made++, alone = n % 10 < 3, answers = !alone && n > 20 && below(3) === 0 ? [`free-${(Math.floor(below(n) / 10) * 10) + 3 + below(7)}@made-up.example`] : []; await world.deliver(`${alone ? 'keep' : 'free'}-${n}@made-up.example`, answers, { place: some(['inbox', 'inbox', 'inbox', 'archive', 'sent']), unread: below(2) === 0 }); };
-  for (let i = 0; i < mails; i++) await deliver();
   one.deps.inside.emit('mailbox', mailbox);
 
   const wanted = new Map<string, string>(), names = new Map<string, string>(), presses: string[] = [];
@@ -102,41 +121,60 @@ export async function story(one: Rig, page: Page, mailbox: string, world: World,
   };
   const filled = () => file().state<{ over: boolean }>('fill')?.over === true;
 
-  for (let done = 0; done < changes;) {
-    if (below(100) < 65) { if (below(20) === 0) await deliver(); else await world.change(chance); told.elsewhere++; done++; }
-    else if (await press().catch((error: unknown) => { if (/database connection is not open/.test(String(error))) return false; throw error; })) done++;
-    else await new Promise((next) => setTimeout(next, 5));
-    if (below(120) === 0) { world.cut(); told.cuts++; }
-    if (done % 4 === 0) await new Promise((next) => setImmediate(next));
-    const at = done / changes;
-    if (at > 0.3 && !told.lost) { await world.lose(); told.lost++; }
-    if (at > 0.45 && !told.resets) { await world.reset(); told.resets++; }
-    if (at > 0.6 && !told.restarts) { await one.restart(); page = one.page(page.session); page.server = one.store.server(); told.restarts++; }
-    if (at > 0.7 && told.resets < 2) { await world.reset(); told.resets++; }
-    // Not while presses for mail that is not here yet wait: the story could not say then how those mails must end.
-    if (at > 0.8 && !told.thrownAway && filled()) { one.store.emptyMailbox(mailbox); one.deps.inside.emit('mailbox', mailbox); told.thrownAway++; }
-  }
-
-  let last = '';
+  /** How far it is after the last change. Two looks that say the same mean that nothing moved in between. */
+  let now = '';
   const settled = async () => {
     one.deps.inside.emit('check', mailbox);
-    if (one.store.db.prepare('SELECT 1 FROM wishes WHERE mailbox = ?').get(mailbox) || !filled() || one.store.mailbox(mailbox)!.health.state !== 'live') { last = `wishes ${one.store.db.prepare('SELECT count(*) FROM wishes').pluck().get()}, ${JSON.stringify(one.store.mailbox(mailbox)!.health)}`; return false; }
-    const there = lines(await world.all()), mine = lines(here(file()));
-    if (JSON.stringify(there) === JSON.stringify(mine)) return { there, mine };
-    const a = new Set(there), b = new Set(mine);
-    const odd = mine.find((one_) => !a.has(one_))?.split(' ')[0];
-    last = `only there: ${there.filter((one_) => !b.has(one_)).slice(0, 5).join(' | ')} — only here: ${mine.filter((one_) => !a.has(one_)).slice(0, 5).join(' | ')} — ${there.length} and ${mine.length}${odd ? `\n${how(odd, file())}` : ''}`;
-    await new Promise((next) => setTimeout(next, 200));
-    return false;
+    const { health } = one.store.mailbox(mailbox)!, wishes = one.store.db.prepare('SELECT count(*) FROM wishes WHERE mailbox = ?').pluck().get(mailbox) as number, says = `${health.state}${'text' in health ? `: ${health.text}` : ''}`;
+    if (wishes || !filled()) { now = `${wishes} wishes wait, ${file().state<{ done: number }>('fill')?.done ?? 0} mails are filled, ${says}`; return null; }
+    const there = lines(await step('what is there', world.all())), mine = lines(here(file()));
+    // After a no of the provider the mailbox can say for a while that something was not done. Whether both are alike does not depend on it.
+    if (JSON.stringify(there) === JSON.stringify(mine) && health.state !== 'filling') return { there, mine, health: says };
+    const a = new Set(there), b = new Set(mine), odd = mine.find((text) => !a.has(text))?.split(' ')[0];
+    now = `only there: ${there.filter((text) => !b.has(text)).slice(0, 5).join(' | ')} — only here: ${mine.filter((text) => !a.has(text)).slice(0, 5).join(' | ')} — ${there.length} and ${mine.length}, ${says}${odd ? `\n${how(odd, file())}` : ''}`;
+    return null;
   };
-  const both = await until(settled, 'the two did not become alike', 25_000).catch((error: Error) => { throw new Error(`${error.message}: ${last}\n${one.lines.slice(-10).join('\n')}`); });
-  // A folder is not there for a moment while another program makes it new. What the provider refused then went back, and the answer to that press says so.
-  const no = new Set((one.store.db.prepare('SELECT a.answer, m.message, m.thread FROM actions a JOIN action_messages m ON m.action = a.id').all() as { answer: string; message: string; thread: string }[]).flatMap(({ answer, message, thread }) => ((JSON.parse(answer) as { threads: { id: string; ok: boolean }[] }).threads.some((it) => it.id === thread && !it.ok) ? [file().message(message)?.messageId ?? ''] : [])));
-  for (const id of no) wanted.delete(id);
-  // What was done here to mail that nobody else touched.
-  const now = new Map(both.there.map((text) => [text.split(' ')[0]!, text])), wrong = [...wanted].filter(([id, text]) => now.get(id) !== text).map(([id, text]) => `${text} -> ${now.get(id)}\n${how(id, file())}`);
-  if (wrong.length) throw new Error(`${wrong.length} mails that only a person here touched stand in another way:\n${wrong.slice(0, 3).join('\n')}`);
-  expect(new Set(both.mine).size).toBeGreaterThan(mails / 2);
-  sound(file());
-  return { ...told, refused: no.size, mails: both.there.length, certain: wanted.size, seconds: Math.round((performance.now() - began) / 100) / 10 };
+
+  try {
+    for (let i = 0; i < mails; i++) await step('the first mails', deliver());
+    one.deps.inside.emit('mailbox', mailbox);
+    while (done < changes) {
+      if (below(100) < 65) { if (below(20) === 0) await step('a new mail', deliver()); else await step('a change of the other program', world.change(chance)); told.elsewhere++; done++; }
+      else if (await step('a press', press()).catch((error: unknown) => { if (/database connection is not open/.test(String(error))) return false; throw error; })) done++;
+      else await new Promise((next) => setTimeout(next, 5));
+      if (below(120) === 0) { world.cut(); told.cuts++; }
+      if (done % 4 === 0) await new Promise((next) => setImmediate(next));
+      const at = done / changes;
+      if (at > 0.3 && !told.lost) { await step('losing the point', world.lose()); told.lost++; }
+      if (at > 0.45 && !told.resets) { await step('making a folder new', world.reset()); told.resets++; }
+      if (at > 0.6 && !told.restarts) { await step('the restart', one.restart()); page = one.page(page.session); page.server = one.store.server(); told.restarts++; }
+      if (at > 0.7 && told.resets < 2) { await step('making a folder new again', world.reset()); told.resets++; }
+      // Not while presses for mail that is not here yet wait: the story could not say then how those mails must end.
+      if (at > 0.8 && !told.thrownAway && filled()) { one.store.emptyMailbox(mailbox); one.deps.inside.emit('mailbox', mailbox); told.thrownAway++; }
+    }
+
+    // A slow machine may take its time, as long as something moves.
+    let both = await settled();
+    for (let before = '', since = performance.now(); !both; both = await settled()) {
+      if (now !== before) { before = now; since = performance.now(); } else if (performance.now() - since > 25_000) throw new Error(`the two did not become alike: ${now}\n${one.lines.slice(-10).join('\n')}`);
+      waits = `both sides to become alike: ${now}`;
+      await new Promise((next) => setTimeout(next, 100));
+    }
+    // A folder is not there for a moment while another program makes it new. What the provider refused then went back, and the answer to that press says so.
+    const no = new Set((one.store.db.prepare('SELECT a.answer, m.message, m.thread FROM actions a JOIN action_messages m ON m.action = a.id').all() as { answer: string; message: string; thread: string }[]).flatMap(({ answer, message, thread }) => ((JSON.parse(answer) as { threads: { id: string; ok: boolean }[] }).threads.some((it) => it.id === thread && !it.ok) ? [file().message(message)?.messageId ?? ''] : [])));
+    for (const id of no) wanted.delete(id);
+    // What was done here to mail that nobody else touched.
+    const end = new Map(both.there.map((text) => [text.split(' ')[0]!, text])), wrong = [...wanted].filter(([id, text]) => end.get(id) !== text).map(([id, text]) => `${text} -> ${end.get(id)}\n${how(id, file())}`);
+    if (wrong.length) throw new Error(`${wrong.length} mails that only a person here touched stand in another way:\n${wrong.slice(0, 3).join('\n')}`);
+    // Nobody has made a copy, so no mail is there twice. Where the server did it by itself it is said how, and counted.
+    const twice: Record<string, number> = {};
+    if (world.twice) for (const [id, copies] of Map.groupBy(both.there.map((text) => text.split(' ')[0]!), (id) => id)) if (copies.length > 1) {
+      const way = world.twice(id, steps());
+      if (!way) throw new Error(`${id} is there ${copies.length} times, and it was not the server that did it:\n${both.there.filter((text) => text.startsWith(`${id} `)).join('\n')}\n${how(id, file())}`);
+      twice[way] = (twice[way] ?? 0) + 1;
+    }
+    expect(new Set(both.mine).size).toBeGreaterThan(mails / 2);
+    sound(file());
+    return { ...told, refused: no.size, noes, mails: both.there.length, certain: wanted.size, ...(world.twice ? { twice } : {}), ...(both.health === 'live' ? {} : { health: both.health }), seconds: Math.round((performance.now() - began) / 100) / 10 };
+  } finally { clearInterval(looking); }
 }
