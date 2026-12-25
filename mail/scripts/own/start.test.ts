@@ -1,5 +1,6 @@
 /** Whole starts with the real start command, on a version that was put together before. So nothing here needs the internet. */
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, test } from 'vitest';
@@ -14,13 +15,12 @@ const at = desk();
 describe('what is missing is said in words', () => {
   const without = (more: NodeJS.ProcessEnv) => new Computer(at.outside, `bare ${++count}`, more);
   test('no Node', async () => {
-    const it = without(windows ? { PATH: undefined, Path: 'C:\\Windows\\System32' } : { PATH: '/nowhere:/usr/bin:/bin' });
-    // On some systems Node lies in the one folder that the shell cannot do without.
-    if (!windows && ['/usr/bin/node', '/bin/node', '/usr/local/bin/node', '/opt/homebrew/bin/node'].some(existsSync)) return;
-    // Where Node lies by itself is not to be changed from outside on Windows, so this looks for it at another place.
-    const bare = join(at.outside.path, 'no node');
-    mkdirSync(join(bare, 'scripts'), { recursive: true });
-    for (const file of ['start.sh', 'Start Email.cmd', 'scripts/email.mjs']) writeFileSync(join(bare, file), readFileSync(join(root, file), 'utf8').replaceAll('%\\nodejs\\', '%\\nowhere\\'));
+    // Where Node lies by itself is not to be changed from outside, so this looks for it at another place.
+    const bare = join(at.outside.path, 'no node'), tools = join(at.outside.path, 'tools');
+    for (const folder of [join(bare, 'scripts'), tools]) mkdirSync(folder, { recursive: true });
+    for (const file of ['start.sh', 'Start Email.cmd', 'scripts/email.mjs']) writeFileSync(join(bare, file), readFileSync(join(root, file), 'utf8').replaceAll('%\\nodejs\\', '%\\nowhere\\').replaceAll('/bin/node', '/nowhere/node'));
+    if (!windows) for (const tool of ['sh', 'dirname']) symlinkSync(execFileSync('sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).trim(), join(tools, tool));
+    const it = without(windows ? { PATH: undefined, Path: 'C:\\Windows\\System32' } : { PATH: tools });
     const one = it.start(bare);
     at.open.push(one);
     one.process.stdin!.end('\n');
