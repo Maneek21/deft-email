@@ -21,8 +21,6 @@ jobs:
         exclude: [{ on: macos-latest, node: 24.24.0 }]
     env:
       FOLDER: é ू my program (1) & co, sorted by year, by month and by the person who sent it
-      TEMP: ${{ runner.temp }}
-      TMP: ${{ runner.temp }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -31,6 +29,9 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm ci --no-audit --no-fund
+      - name: Use the fast disk
+        shell: bash
+        run: echo "TEMP=$RUNNER_TEMP" >> $GITHUB_ENV; echo "TMP=$RUNNER_TEMP" >> $GITHUB_ENV
       - run: npx vitest run --config scripts/vitest.config.ts
         if: '!cancelled()'
       - name: A clean clone
