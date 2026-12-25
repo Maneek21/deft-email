@@ -138,13 +138,24 @@ async function look<K>(line: ImapFlow, boxes: Boxes, path: string, marks: Map<K,
   return found;
 }
 
-/** Takes away the second copies that a server made of what it was told twice. One goes only while the first one lies beside it: somebody can have taken that away and brought it back since, and then it is the only one. */
+/** Whether one of ours, which we moved on ourselves since, still lies where we put it. */
+async function movedOn(line: ImapFlow, boxes: Boxes, { ours, mark }: Late, moves: Moves): Promise<boolean> {
+  for (const ref of ours) {
+    const now = moves.follow(ref), { path, validity, uid } = readRef(now), open = now !== ref && await openBox(line, path).catch((error) => { if (error instanceof Shut) return null; throw error; });
+    if (open && open.validity === validity) for (const row of (await rowsOf(line, boxes, [uid], { ...LOOK, ...PRINT })).values()) if (print(row) === mark.print && !row.flags!.has('\\Deleted')) return true;
+  }
+  return false;
+}
+/**
+ * Takes away the second copies that a server made of what it was told twice. It can make one long after we have moved the first one on to another folder. One goes only while the first one lies beside it or where we put it after that:
+ * somebody else can have taken that away and brought it back since, and then it is the only one.
+ */
 export async function dropSecond(line: ImapFlow, boxes: Boxes, moves: Moves): Promise<void> {
   for (const [path, some] of Map.groupBy(moves.late(), (one) => one.mark.path)) try {
     const { validity, of } = await prints(line, boxes, path, some.map((one) => one.mark));
     for (const one of some) {
       const there = one.mark.validity === validity ? (of.get(one.mark.print) ?? []).filter((uid) => uid >= one.mark.from) : [], second = there.filter((uid) => !one.ours.has(refOf(path, validity, uid))).slice(0, one.more);
-      if (!second.length || !there.some((uid) => one.ours.has(refOf(path, validity, uid)))) continue;
+      if (!second.length || !(there.some((uid) => one.ours.has(refOf(path, validity, uid))) || await movedOn(line, boxes, one, moves))) continue;
       // Made anew by another program since we looked: then these numbers are other mail.
       if (!await stillOpen(line, path, validity)) break;
       await remove(line, second);

@@ -116,6 +116,33 @@ describe.each([['UID MOVE', []], ['UID COPY', ['MOVE']]] as const)('a line that 
     expect(await work([old])).toMatchObject([{ ok: true, newRef: ref('Work', server.letters.at(-1)!) }]);
     expect([words('INBOX'), words('Work')]).toEqual([[], ['a']]);
   });
+  /** The line is cut before the server has done anything we can see, so it is told once more. It does the first one late. */
+  const late = async () => {
+    await plain([...less]);
+    const a = letter('a', 'a'), old = ref('INBOX', a);
+    cutOnce(() => {});
+    const [moved] = await work([old]);
+    expect(moved).toMatchObject({ ok: true });
+    return { a, old, moved: moved!.newRef! };
+  };
+  it.each([['before we move it on', true], ['after we moved it on', false]])('has a mail once that we move on to another folder ourselves, when the server makes its second copy late, %s', async (_, before) => {
+    const { a, old } = await late();
+    if (before) copyTo('Work', a);
+    // Both the very first name of the mail and its new one lead to it.
+    expect(await provider.apply([old], { place: 'bin' }, never)).toMatchObject([{ ok: true }]);
+    if (!before) copyTo('Work', a);
+    const { state } = await provider.changes(null, never);
+    await provider.changes(state, never);
+    expect([words('INBOX'), words('Work'), words('[Gmail]/Trash')]).toEqual([[], [], ['a']]);
+  });
+  it('leaves the second copy when nobody can find the first one any more: it is the only one then', async () => {
+    const { a, old } = await late();
+    copyTo('Work', a);
+    expect(await provider.apply([old], { place: 'bin' }, never)).toMatchObject([{ ok: true }]);
+    takeAway([...server.folders.get('[Gmail]/Trash')!.uids.values()][0]!);
+    await provider.changes(null, never);
+    expect([words('Work'), words('[Gmail]/Trash')]).toEqual([['a'], []]);
+  });
   it('takes no equal mail for a second copy of its own when that long time is over', async () => {
     await plain([...less]);
     const a = letter('a', 'a'), old = ref('INBOX', a);
