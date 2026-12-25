@@ -54,7 +54,8 @@ async function connect(way: Way, at: Servers, wrong = false): Promise<void> {
   await way.fill(password(way), at.password);
   await enter(way, 'Connect');
   // The first mailbox needs no message: its mail comes in before one's eyes.
-  await expect(way.row('Paper samples 1')).not.toHaveCount(0);
+  // Whatever stops it is said on the page, and then here too.
+  await until(async () => { const said = (await page.getByRole('alert').allTextContents()).join(' ').trim(); if (said) throw new Error(`it was not connected: ${said}`); return await way.row('Paper samples 1').count() > 0; }, 'the list did not come', 15_000);
 }
 const box = (way: Way) => way.one.store.mailbox(way.one.store.db.prepare('SELECT id FROM mailboxes').pluck().get() as string);
 
