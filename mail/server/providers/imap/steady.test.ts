@@ -72,21 +72,25 @@ describe.each([['UID MOVE', []], ['UID COPY', ['MOVE']]] as const)('a line that 
     await mirror.follow();
     expect(subjects('Work')).toEqual(['a', 'a', 'new', 'other']);
   });
-  it('and an equal mail that somebody puts there later stays, when the server said that the second try found nothing', async () => {
-    await begin(({ name, tag, say, cut }) => {
-      if (name !== command) return false;
-      if (tries === 1) { cut(); return true; }
-      if (tries > 2) return false;
-      // The first try has just ended.
-      copyTo('Work', a);
-      takeAway(a);
-      say(`${tag} NO ${SOME_GONE}`);
-      return true;
-    });
-    expect(await move()).toEqual([{ ref: old, newRef: work(), ok: true, text: null }]);
-    copyTo('Work', a);
+  it('and somebody takes the mail away and brings it back: it is the only one and stays', async () => {
+    await begin(({ name, cut }) => { if (name !== command || tries > 1) return false; cut(); return true; });
+    expect((await move())[0]!.ok).toBe(true);
+    const [first] = [...server.folders.get('Work')!.uids.values()].slice(-1);
+    server.relabel(first!, () => { first!.labels = new Set(['Archive']); });
     await provider.changes(null, never);
-    expect(subjects('Work')).toEqual(['a', 'a', 'other']);
+    server.relabel(first!, () => { first!.labels = new Set(['Work']); });
+    await provider.changes(null, never);
+    expect([subjects('Work'), subjects('Archive')]).toEqual([['a', 'other'], []]);
+  });
+  it('and a mail without a Message-ID is never taken for another one, whatever else is the same', async () => {
+    let other: Letter;
+    await begin(({ name, cut }) => { if (name !== command || tries > 1) return false; copyTo('Work', other); cut(); return true; });
+    const bare = (id: string) => server.add(Buffer.from(mime(id).toString().replace(/^Message-ID:.*\r\n/m, '')), { labels: [id === 'c' ? 'Archive' : '\\Inbox'], at: a.at }), b = bare('b');
+    other = bare('c');
+    const [answer] = await provider.apply([ref('INBOX', b)], { addLabels: ['Work'] }, never);
+    await provider.changes(null, never);
+    expect(answer).toMatchObject({ ok: true });
+    expect([subjects('INBOX'), subjects('Work')]).toEqual([['a'], ['b', 'c', 'other']]);
   });
   it('and an equal mail that we put there too stays: both were there before', async () => {
     await begin(({ name, cut }) => { if (name !== command || tries > 1) return false; cut(); return true; });
@@ -236,6 +240,54 @@ describe('a no of the server', () => {
     expect(await provider.apply([ref('INBOX', a)], { starred: true }, never)).toMatchObject([{ ok: false, text: 'This folder does not keep stars.' }]);
     expect(await provider.apply([ref('INBOX', a)], { addLabels: ['Nowhere'] }, never)).toMatchObject([{ ok: false, text: 'This folder is not there any more.' }]);
     expect(logins()).toBe(1);
+  });
+});
+
+describe('a server that says no to a move and has made the copies all the same', () => {
+  const refuse = (after: () => void) => { let once = true; server.script = ({ name, tag, say, cut }) => {
+    if (name !== 'UID MOVE' || !once) return false;
+    once = false;
+    after();
+    say(`${tag} NO Mailbox was deleted under us (0.004 + 0.000 secs).`);
+    if (!server.folders.get('Plans')) return true;
+    say('* BYE IMAP session state is inconsistent, please relogin.');
+    cut();
+    return true;
+  }; };
+  it('has each mail once: the old ones go, and nothing is moved again', async () => {
+    await plain();
+    const all = ['a', 'b'].map((id) => server.add(mime(id))), refs = all.map((one) => ref('INBOX', one));
+    refuse(() => { for (const one of all) copyTo('Work', one); });
+    expect((await provider.apply(refs, { addLabels: ['Work'] }, never)).map((one) => [one.ok, one.newRef?.split(':')[2]])).toEqual([[true, 'Work'], [true, 'Work']]);
+    expect([subjects('INBOX'), subjects('Work'), heard(/UID MOVE/).length]).toEqual([[], ['a', 'b'], 1]);
+  });
+  it('has each mail once when its folder got another name in the middle: the old ones are found there by the number of the folder', async () => {
+    await plain();
+    const all = ['a', 'b'].map((id) => server.add(mime(id), { labels: ['Work'] })), stays = server.add(mime('stays'), { labels: ['Work'] }), refs = all.map((one) => ref('Work', one));
+    refuse(() => {
+      for (const one of all) copyTo('Archive', one);
+      // Another program gives the folder another name, and makes a new one with the old name.
+      const box = server.folders.get('Work')!;
+      server.folders.set('Plans', box);
+      server.folders.set('Work', { validity: 5000, next: 1, uids: new Map() });
+      for (const one of [...all, stays]) one.labels = new Set(['Plans']);
+    });
+    expect((await provider.apply(refs, { place: 'archive', removeLabels: ['Work'] }, never)).map((one) => [one.ok, one.newRef?.split(':')[2]])).toEqual([[true, 'Archive'], [true, 'Archive']]);
+    expect([subjects('Plans'), subjects('Work'), subjects('Archive')]).toEqual([['stays'], [], ['a', 'b']]);
+  });
+  it('takes nothing out of a folder that only has the same number', async () => {
+    await plain();
+    const a = server.add(mime('a'), { labels: ['Work'] }), old = ref('Work', a);
+    refuse(() => {
+      copyTo('Archive', a);
+      const { validity } = server.folders.get('Work')!;
+      takeAway(a);
+      server.folders.delete('Work');
+      server.folders.set('Plans', { validity, next: 1, uids: new Map() });
+      server.add(mime('other'), { labels: ['Plans'] });
+    });
+    expect((await provider.apply([old], { place: 'archive', removeLabels: ['Work'] }, never))[0]!.ok).toBe(true);
+    expect([subjects('Plans'), subjects('Archive')]).toEqual([['other'], ['a']]);
   });
 });
 

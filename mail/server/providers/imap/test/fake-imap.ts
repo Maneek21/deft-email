@@ -192,8 +192,11 @@ export async function fakeImap(labels: string[] = []): Promise<FakeImap> {
           }
           const olds = some.map(([uid]) => uid);
           for (const [, one] of some) settle(one);
-          if (it.can.includes('UIDPLUS')) say(`* OK [COPYUID ${target.validity} ${olds.join(',')} ${(made.length ? made : some.map(([, one]) => one)).map((one) => it.uid(to, one)).join(',')}] moved`);
-          ok();
+          const numbers = `[COPYUID ${target.validity} ${olds.join(',')} ${(made.length ? made : some.map(([, one]) => one)).map((one) => it.uid(to, one)).join(',')}]`;
+          // A move names the numbers in a line of its own, before the old ones go. A copy names them in its answer.
+          if (!it.can.includes('UIDPLUS') || !olds.length) return ok();
+          if (verb === 'MOVE') say(`* OK ${numbers} moved`);
+          ok(verb === 'COPY' ? `${numbers} copied` : 'done');
         } else if (verb === 'EXPUNGE') { for (const [, one] of some) if (one.flags.has('\\Deleted')) { letters.splice(letters.indexOf(one), 1); settle(one); } ok(); } else say(`${tag} BAD ${name}`);
       } else say(`${tag} BAD ${name}`);
     };
