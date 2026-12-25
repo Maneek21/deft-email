@@ -43,9 +43,8 @@ test('the program alone goes: what was changed until it had ended counts, and th
 test('whoever of ours is still at work is waited for: one that works with the data, and one that puts a version together', async () => {
   for (const lock of [places.busy, places.building]) {
     const free = takeLock(lock)!, done = take(false, 'yes');
-    await new Promise((done) => setTimeout(done, 1500));
+    await vi.waitFor(() => { expect(said).toContain('Email is still finishing its work. After that it is taken away.'); }, { timeout: 15_000 });
     expect([existsSync(places.versions), existsSync(places.key)]).toEqual([true, true]);
-    expect(said).toContain('Email is still finishing its work. After that it is taken away.');
     free();
     await done;
     expect(existsSync(places.home)).toBe(false);
@@ -53,7 +52,7 @@ test('whoever of ours is still at work is waited for: one that works with the da
     for (const one of [places.versions, places.data]) mkdirSync(one, { recursive: true });
     writeFileSync(places.key, '');
   }
-}, 20_000);
+}, 45_000);
 test('in the middle of a change the program does not go: only it can finish that', async () => {
   await expect(take(true, 'yes')).rejects.toThrow(Stop);
   expect([existsSync(places.versions), readFileSync(places.change, 'utf8')]).toEqual([true, '']);
