@@ -127,6 +127,24 @@ describe.each(['labels', 'folders'] as const)('a mailbox with %s', (style) => {
     expect(it.subjects('inbox').sort()).toEqual(['Came in the gap', 'Changes', 'Stays']);
     expect(it.file().messages(name).map((one_) => one_.id)).toEqual([message]);
   });
+
+  test('a mail that was marked as deleted only while everything was listed stays, when its mark goes before all is compared', async () => {
+    const it = await begin(style);
+    let marked: string | null = null, listed = 0;
+    bend(it, (real) => ({
+      async *all(signal) { for await (const some of real.all(signal)) yield some.filter((one_) => one_.ref !== marked); listed++; },
+      // The mark goes while what is missing here is fetched.
+      get: async (refs, signal) => { if (marked) { it.box.elsewhere(marked, { starred: true }); marked = null; } return real.get(refs, signal); },
+    }));
+    for (const subject of ['Stays', 'Marked']) it.box.deliver({ subject });
+    await one.live(it.id);
+    marked = it.refOf('Marked');
+    it.box.loseState();
+    it.box.deliver({ subject: 'Came in the gap' });
+    await until(() => listed === 1 && it.file().state('compare') === it.file().state('compared') && it.subjects('inbox').includes('Came in the gap'), 'nothing was compared');
+    expect(it.subjects('inbox').sort()).toEqual(['Came in the gap', 'Marked', 'Stays']);
+    expect(same(it)).toBe(true);
+  });
 });
 
 describe.each(['labels', 'folders'] as const)('trouble in a mailbox with %s', (style) => {
@@ -485,6 +503,63 @@ describe('what a careful reader found', () => {
     it.box.behaviour.slowMs = 0;
     await until(() => one.store.mailbox(it.id)!.health.state === 'live' && quiet() && it.box.mails('bin').length === 0, 'the undo was forgotten');
     expect([it.file().row(row.id)!.places, same(it)]).toEqual([['inbox'], true]);
+  });
+
+  test.each(['is moved on in the middle of a look', 'is found when the file is filled again', 'has only its second name when the file is filled again'] as const)('what was done to a mail that stood here twice is done when one of the two is gone and the other %s', async (how) => {
+    const it = await begin('folders'), first = it.box.deliver({ subject: 'Twice', messageId: 'twice@x.example', unread: true, place: how.startsWith('has') ? 'sent' : 'inbox' });
+    let away = false, halves = false;
+    bend(it, (real) => ({
+      apply: async (...asked) => { if (away) throw new Error('the line is away'); return real.apply(...asked); },
+      // The old place is told first, and the new one with the rest of the same look.
+      changes: async (state, signal) => {
+        const next = await real.changes(state, signal), gone = next.changes.filter((change) => change.is === 'gone');
+        if (!halves || !gone.length || next.lost) return next;
+        halves = false;
+        return { ...next, changes: gone, state: state!, more: true };
+      },
+    }));
+    await one.live(it.id);
+    const refs = (...all: string[]) => until(() => it.file().refs().sort().join() === [...all].sort().join(), `not here: ${all}`), again = () => { one.store.emptyMailbox(it.id); one.deps.inside.emit('mailbox', it.id); };
+    away = true;
+    await press(it, 'Twice', { do: 'star', star: true });
+    const second = it.box.copy(first, 'archive');
+    await refs(first, second);
+    await press(it, 'Twice', { do: 'read', read: true });
+    await press(it, 'Twice', { do: 'move', to: 'spam' });
+    it.box.removeElsewhere(first);
+    if (how.startsWith('has')) { again(); await refs(second); } else {
+      await refs(second);
+      if (how.startsWith('is moved')) { halves = true; await refs(it.box.elsewhere(second, { place: 'bin' })); expect(halves).toBe(false); } else { again(); await refs(second); }
+    }
+    expect(it.file().byRef(it.file().refs()[0]!)!.id.endsWith('~2')).toBe(how.startsWith('has'));
+    // What is done after that comes last.
+    await press(it, 'Twice', { do: 'move', to: 'inbox' });
+    away = false;
+    await until(quiet);
+    await until(() => same(it));
+    expect(it.box.mails()).toMatchObject([{ unread: false, starred: true, place: 'inbox' }]);
+  });
+
+  test('a mail keeps its folder while only a mark of it is changed, also when the folder is missing in the list for a moment', async () => {
+    const it = await begin('folders');
+    bend(it, () => ({ apply: async () => { throw new Error('the line is away'); } }));
+    it.box.options.labels.push({ ref: 'f/plans', name: 'Plans', color: null });
+    it.box.elsewhere(it.box.deliver({ subject: 'Lies there' }), { addLabels: ['f/plans'] });
+    await one.live(it.id);
+    const mail = () => it.file().byRef(it.refOf('Lies there'))!, { labels } = mail();
+    expect(labels.length).toBe(1);
+    it.box.options.labels.length = 0;
+    it.file().setLabels([], 'folder');
+    await press(it, 'Lies there', { do: 'star', star: true });
+    // Something else comes, and what still waits is laid over all of it.
+    it.box.deliver({ subject: 'New' });
+    await until(() => it.subjects('inbox').includes('New'));
+    expect(mail()).toMatchObject({ starred: true, labels });
+    // Whoever puts it somewhere else takes it out of the folder.
+    await press(it, 'Lies there', { do: 'move', to: 'bin' });
+    it.box.deliver({ subject: 'Newer' });
+    await until(() => it.subjects('inbox').includes('Newer'));
+    expect(mail()).toMatchObject({ remotePlace: 'bin', labels: [] });
   });
 
   test('while a mailbox fills, a mail that somebody else moved is looked for before a change is given up', async () => {

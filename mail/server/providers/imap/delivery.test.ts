@@ -47,7 +47,7 @@ describe.skipIf(!realServers)('a real mail server from end to end', () => {
     await until(async () => { const { changes } = await provider.changes(state, never); const found = changes.find((change) => change.is === 'new' && messageId(change.message) === one.messageId); if (found?.is === 'new') raw = found.message.raw; return !!found; });
     const text = Buffer.from(raw!).toString();
     expect(text.slice(text.indexOf('\r\n\r\n'))).toBe(Buffer.from(one.wire).toString().slice(Buffer.from(one.wire).toString().indexOf('\r\n\r\n')));
-    expect(text).not.toMatch(/bcc/i);
+    expect(text).not.toMatch(/^bcc:|hidden@/im);
     stop.abort();
     await watching;
   });

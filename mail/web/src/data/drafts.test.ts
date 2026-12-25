@@ -53,7 +53,7 @@ test('the step from the first name to the id of the server takes everything alon
     store('waiting').put({ n: 1, server: '1', at: it.clock, offline: true, what: { is: 'send', draft: key, key: 'k', goAt: null, sure: false, seen: null } });
     store('files').put({ id: 'up-1', draft: key, name: 'plan.pdf', type: '', size: 1, inline: false, bytes: new Blob(['x']), state: 'waiting', sent: 0, problem: null });
   });
-  const draft = { ...body, id: 'draft-9', key, from: 'ines@saltmarsh.example', thread: null, answers: null, to: [], cc: [], bcc: [], files: [], signature: true, quote: true, revision: 1, savedAt: it.clock, startedAt: it.clock, writtenBy: null, edited: true, mayHaveGone: null, askedToSend: null, versionOf: null } as Draft;
+  const draft = { ...body, id: 'draft-9', key, from: 'ines@saltmarsh.example', thread: null, answers: null, to: [], cc: [], bcc: [], files: [], signature: true, quote: true, revision: 1, savedAt: it.clock, startedAt: it.clock, writtenBy: null, edited: true, mayHaveGone: null, askedToSend: null, versionOf: null, lacks: [] } as Draft;
   await copy!.hearWriting(draft, '1');
   const { writing, files } = await it.store(one), [wait] = await it.waits(one);
   expect(writing.filter((x) => x.body.subject === 'Plan').map((x) => [x.id, x.key, x.of])).toEqual([['draft-9', key, undefined], ['other', 'other', 'draft-9']]);

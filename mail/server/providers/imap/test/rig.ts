@@ -12,6 +12,8 @@ export const realServers = process.getuid?.() === 0 && has('dovecot') && has('po
 if (process.env.REAL_SERVERS && !realServers) throw new Error('REAL_SERVERS is set, but Dovecot and Postfix are not installed, or this is not root');
 
 export const HOST = 'mail.example';
+/** With KEEP_SAID=1 the folder of the servers stays: `said` has every line of both sides, with its time, in two files for each session, and `dovecot.log` is beside it. */
+const KEEP = !!process.env.KEEP_SAID;
 export const lookup: Lookup = async (host) => {
   if (!host.endsWith('.example')) throw Object.assign(new Error('no such name'), { code: 'ENOTFOUND' });
   return [{ address: '127.0.0.1', family: 4 }];
@@ -66,8 +68,8 @@ export async function mailServers(options: { less?: string[]; smtp?: boolean; /*
   chmodSync(dir, 0o755);
   const vmail = { uid: Number(execFileSync('id', ['-u', 'mail'])), gid: Number(execFileSync('id', ['-g', 'mail'])) };
   const [imaps, imap, smtps, submission] = [await freePort(), await freePort(), await freePort(), await freePort()];
-  for (const one of ['home', 'dovecot', 'postfix', 'queue', 'data']) mkdirSync(join(dir, one));
-  chownSync(join(dir, 'home'), vmail.uid, vmail.gid);
+  for (const one of ['home', 'dovecot', 'postfix', 'queue', 'data', 'said']) mkdirSync(join(dir, one));
+  for (const one of ['home', 'said']) chownSync(join(dir, one), vmail.uid, vmail.gid);
   if (options.smtp) chownSync(join(dir, 'data'), Number(execFileSync('id', ['-u', 'postfix'])), 0);
   const user = 'ana@home.example', password = 'right horse "battery" staple';
   writeFileSync(join(dir, 'users'), [user, ...options.users ?? []].map((one) => `${one}:{PLAIN}${password}::::::\n`).join(''));
@@ -93,6 +95,7 @@ maildir_copy_with_hardlinks = yes
 mail_fsync = never
 lock_method = flock
 auth_failure_delay = 0
+${KEEP ? `rawlog_dir = ${dir}/said` : ''}
 passdb {
   driver = passwd-file
   args = scheme=PLAIN username_format=%u ${dir}/users
@@ -225,7 +228,7 @@ scache unix - - n - 1 scache
       process.removeListener('exit', last);
       stopPostfix();
       await down();
-      rmSync(dir, { recursive: true, force: true });
+      if (!KEEP) rmSync(dir, { recursive: true, force: true });
     },
   };
 }

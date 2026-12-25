@@ -11,7 +11,7 @@ export type Imap = { server: Server; user: string; password: string; net: Net; /
 export type Lane = 'front' | 'back';
 
 /** What the server said when it refused something, or which marks a folder does not keep. The library writes it to its log and answers only `false`. */
-type No = { responseStatus?: string; serverResponseCode?: string; response?: unknown; dropped?: string[] };
+type No = { responseStatus?: string; responseText?: string; serverResponseCode?: string; response?: unknown; dropped?: string[] };
 const refusals = new WeakMap<ImapFlow, No>();
 
 export async function openLine(imap: Imap, signal: AbortSignal, options: { silenceMs?: number; renewMs?: number } = {}): Promise<ImapFlow> {
@@ -62,10 +62,10 @@ export class Lines {
 
   /**
    * Does one piece of work on a lane. When a line that was opened earlier turns out to be dead, the work is done again on a new one. So it is when a line broke while messages
-   * were asked for: the next try asks in another way, and finds the one the server cannot read.
-   * That is only for work that may be done twice (`again`). For the rest the line is tried first.
+   * were asked for: the next try asks in another way, and finds the one the server cannot read. And when a folder does not open: Dovecot can keep it shut for one line for as long as it is asked, and opens it on a new one.
+   * That is only for work that may be done twice (`again`). For the rest the line is tried first. The work hears whether its line is a new one (`fresh`).
    */
-  async use<T>(lane: Lane, signal: AbortSignal, work: (line: ImapFlow) => Promise<T>, again = true): Promise<T> {
+  async use<T>(lane: Lane, signal: AbortSignal, work: (line: ImapFlow, fresh: boolean) => Promise<T>, again = true): Promise<T> {
     const place = this.#lanes[lane], stop = AbortSignal.any([signal, this.#stop.signal]);
     const turn = place.last.then(async () => {
       const began = Date.now();
@@ -77,10 +77,10 @@ export class Lines {
         const line = old ? used : place.line = await openLine(this.#imap, stop);
         if (!old) { share(line, this.suspects); this.onOpen(line); }
         try {
-          return await untilStopped(line, stop, work(line));
+          return await untilStopped(line, stop, work(line, !old));
         } catch (error) {
           stop.throwIfAborted();
-          const words = inWords(error, 'imap', this.#imap.server.host), broken = !alive(line) || (words instanceof Trouble && ['line', 'not-reached'].includes(words.code));
+          const words = inWords(error, 'imap', this.#imap.server.host), broken = !alive(line) || (words instanceof Trouble && ['line', 'not-reached'].includes(words.code)) || (old && words instanceof Shut && !words.certain);
           if (broken) line.close();
           const learned = broken && this.suspects.broke(line);
           if (again && ((broken && old && round === 0) || (learned && round < 12 && Date.now() - began < 60_000))) continue;
@@ -126,11 +126,12 @@ async function untilStopped<T>(line: ImapFlow, signal: AbortSignal, work: Promis
  */
 export async function sure<T>(line: ImapFlow, work: () => Promise<T | false | undefined>): Promise<T> {
   refusals.delete(line); // what was said to something else before
-  const answer = await work();
-  if (answer !== false && answer !== undefined) return answer;
-  const said = refusals.get(line);
+  const answer = await work(), said = refusals.get(line);
+  // One no the library takes for a yes, because for a FETCH it is one: that some of the messages are gone. Then a server has moved, copied and marked nothing at all.
+  const nothing = said?.responseStatus === 'NO' && /no longer exist/i.test(said.responseText ?? '');
+  if (answer !== false && answer !== undefined && !nothing) return answer;
   if (!alive(line) || (said && !said.dropped && said.responseStatus !== 'NO' && said.responseStatus !== 'BAD')) throw Object.assign(new Error('the line broke'), { code: 'NoConnection' });
-  if (said?.dropped) throw new Trouble('refused', `This folder does not keep ${said.dropped.includes('\\Flagged') ? 'stars' : 'this mark'}.`, 'Move the mail to another folder, or leave it as it is.');
+  if (said?.dropped) throw new Trouble('not-kept', `This folder does not keep ${said.dropped.includes('\\Flagged') ? 'stars' : 'this mark'}.`, 'Move the mail to another folder, or leave it as it is.');
   if (!said) throw refused(undefined);
   // Not every command names the code of its no.
   const code = (said.response as { attributes?: { section?: { value?: unknown }[] }[] } | undefined)?.attributes?.[0]?.section?.[0]?.value;
@@ -144,17 +145,22 @@ export class Shut extends Trouble {
 }
 /** The numbers of a folder as they were when it was opened. */
 export type Open = Pick<MailboxObject, 'exists' | 'uidNext' | 'highestModseq' | 'noModseq' | 'readOnly'> & { validity: string; /** The server itself said the next number. */ named: boolean };
-/** Opens a folder. For reading only unless `write`. `fresh` asks again even when it is open already, for its newest numbers. */
+/**
+ * Opens a folder. For reading only unless `write`. `fresh` asks again even when it is open already, for its newest numbers. A folder that a person made is always opened anew: another program
+ * can have given it another name since, and a new one the old name. Dovecot damages the new one when somebody goes on in the old one, and then no program can use it that knew the old one.
+ */
 export async function openBox(line: ImapFlow, path: string, how: { write?: boolean; fresh?: boolean } = {}): Promise<Open> {
   const now = line.mailbox;
-  let box = now && now.path === path && !how.fresh && (!how.write || !now.readOnly) ? now : null;
+  let box = now && now.path === path && now.specialUse && !how.fresh && (!how.write || !now.readOnly) ? now : null;
   try {
     // In a folder that stays open the server shows mail that has just come only after it was asked. Without this a new mail would look gone.
     if (box) { await line.noop(); box = line.mailbox || null; }
     box ??= await line.mailboxOpen(path, { readOnly: !how.write });
   } catch (error) {
-    const { responseStatus, serverResponseCode = '', mailboxMissing } = error as { responseStatus?: string; serverResponseCode?: string; mailboxMissing?: boolean };
-    if (alive(line) && (responseStatus === 'NO' || responseStatus === 'BAD')) throw new Shut(path, !!mailboxMissing || /NONEXISTENT|NOPERM|CANNOT/i.test(serverResponseCode));
+    const { responseStatus, responseText = '', serverResponseCode = '', mailboxMissing } = error as { responseStatus?: string; responseText?: string; serverResponseCode?: string; mailboxMissing?: boolean };
+    // A folder can stand in the list and not be there: Dovecot leaves half of one behind when two programs use it in the moment in which it is deleted. It says so only in words.
+    const none = !!mailboxMissing || /NONEXISTENT|NOPERM|CANNOT/i.test(serverResponseCode) || /(does not|doesn't) exist|no such (mailbox|folder)/i.test(responseText);
+    if (alive(line) && (responseStatus === 'NO' || responseStatus === 'BAD')) throw new Shut(path, none);
     throw error;
   }
   if (!box) throw Object.assign(new Error('the line broke'), { code: 'NoConnection' });

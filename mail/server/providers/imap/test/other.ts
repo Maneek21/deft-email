@@ -54,10 +54,13 @@ export class Mirror {
   cursor: string | null = null;
   filled = false;
   lost = 0;
+  /** What came while everything was compared. */
+  #came = new Set<Ref>();
   readonly #signal = new AbortController().signal;
   constructor(provider: MailProvider) { this.provider = provider; }
 
   #put(message: RemoteMessage): void {
+    this.#came.add(message.ref);
     this.refs.set(message.ref, { id: messageId(message), place: message.place, labels: message.labels.join(), unread: message.unread, starred: message.starred });
   }
   async begin(): Promise<void> { this.state = (await this.provider.changes(null, this.#signal)).state; }
@@ -82,9 +85,10 @@ export class Mirror {
       if (!next.more) return;
     }
   }
-  /** After a gap: everything is compared, and what is missing is brought. */
+  /** After a gap: everything is compared, and what is missing is brought. A page can bring something meanwhile that was marked as deleted when it was listed: that stays. */
   async compare(): Promise<void> {
     const there = new Set<Ref>(), missing: Ref[] = [];
+    this.#came = new Set();
     for await (const some of this.provider.all(this.#signal)) {
       for (const one of some) {
         there.add(one.ref);
@@ -92,7 +96,7 @@ export class Mirror {
         if (row) Object.assign(row, { place: one.place, labels: one.labels.join(), unread: one.unread, starred: one.starred }); else missing.push(one.ref);
       }
     }
-    for (const ref of this.refs.keys()) if (!there.has(ref)) this.refs.delete(ref);
+    for (const ref of this.refs.keys()) if (!there.has(ref) && !this.#came.has(ref)) this.refs.delete(ref);
     for (let i = 0; i < missing.length; i += 100) for (const message of await this.provider.get(missing.slice(i, i + 100), this.#signal)) this.#put(message);
   }
   /** The same shape as `truth`. A message that is here twice is a mistake and shows as one. */
