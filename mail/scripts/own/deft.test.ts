@@ -109,6 +109,17 @@ describe('what an answer says about another address is not believed', () => {
       for (const one of [...asked, ...sent]) expect(one.startsWith(TEAM)).toBe(true);
     }
   });
+  test('a public name that begins like a number of this computer is an address on the internet', async () => {
+    const ODD = 'https://127.team.example', to = 'http://localhost:3000';
+    const asked = internet({ [ODD]: answers(() => to), [to]: answers(() => to) });
+    expect(await no('127.team.example')).toContain('For whoever runs this Deft');
+    expect(asked.every((one) => one.startsWith(ODD))).toBe(true);
+    internet({ [ODD]: (_, say) => say(302, '', { Location: `${to}/x` }), [to]: answers(() => to) });
+    expect(await no('127.team.example')).toContain('Email does not go there from an address on the internet');
+    // And others may lead there.
+    internet({ [TEAM]: (_, say) => say(301, '', { Location: `${ODD}/` }), [ODD]: answers(() => ODD) });
+    expect(await look('team.example')).toEqual({ ok: true, deft: ODD, api: ODD });
+  });
   test('what is no address of the web is none', async () => {
     for (const odd of ['javascript:alert(1)', 'file:///etc/passwd', 'data:text/html,x', 'nothing', 7, null]) {
       internet({ [TEAM]: answers(() => TEAM, { [ABOUT]: [200, about(TEAM, { authorization_endpoint: odd })] }) });

@@ -26,14 +26,14 @@ const isFree = async (port: number) => !await answers(port) && new Promise<boole
 /** `keep`: this one counts from now on, once a server has started there. `signOut`: somebody else has the address that the browser knew. */
 export type Door = { port: number; keep: boolean; signOut: boolean };
 /**
- * What was written in the browser belongs to the address, so the first one Email ever had is tried first, and then the one of the last time. A program that has just ended gets a moment to let go of it.
- * One that nobody has, and that cannot be had all the same, may be free tomorrow: then another one is only for today.
+ * What was written in the browser belongs to the address, so the first one Email ever had is tried first, then the next, and the search ends at the one of the last time. A program that has just ended gets a moment to let go of that one.
+ * When it cannot be had, any other one that Email had comes before a new one. One that nobody has, and that cannot be had all the same, may be free tomorrow: then another one is only for today.
  */
 export async function chooseDoor({ port, ports }: Pick<Settings, 'port' | 'ports'>, patience = 3000): Promise<Door> {
-  for (const one of ports) if (one !== port && await isFree(one)) return { port: one, keep: true, signOut: true };
+  for (const one of ports) { if (one === port) break; if (await isFree(one)) return { port: one, keep: true, signOut: true }; }
   for (const end = Date.now() + patience; port !== null;) { if (await isFree(port)) return { port, keep: false, signOut: false }; if (Date.now() > end) break; await new Promise((done) => setTimeout(done, 300)); }
   const theirs = port !== null && await answers(port);
-  for (let one = FIRST_PORT; one < FIRST_PORT + 200; one++) if (one !== port && !ports.includes(one) && await isFree(one)) return { port: one, keep: port === null || theirs, signOut: theirs };
+  for (const one of new Set([...ports, ...Array.from({ length: 200 }, (_, i) => FIRST_PORT + i)])) if (one !== port && await isFree(one)) return { port: one, keep: port === null || theirs, signOut: theirs };
   throw new Stop('Email found no free door (port) on this computer. Restart the computer, then start Email again.');
 }
 /** Email listens at this number and nowhere else. The name `localhost` can lead to another place, where somebody else may listen. */
