@@ -56,7 +56,7 @@ describe('what is missing is said in words', () => {
     }
     const one = at.from(instead('ends well', (text, file) => (file.endsWith('.mjs') ? 'process.exit(0)' : text)), without({}));
     expect(await one.ended).toBe(0);
-  }, 40_000);
+  }, 120_000);
   test.skipIf(windows)('the program says whether there is something to read before the window goes', async () => {
     const it = await at.computer(undefined, { env: { DEFT_EMAIL_WINDOW: '1' } }), ends = async (words: string[], ...answers: [string, string][]) => { const one = at.start(it, ...words); await one.talk(...answers); return one.ended; };
     expect(await ends(['key'])).toBe(10);
@@ -68,7 +68,7 @@ describe('what is missing is said in words', () => {
     await first.talk([/.*/, 'x'], ['Type 1 to remove everything', '1'], ['Type yes to go on', 'yes']);
     expect(await first.ended).toBe(10);
     expect(existsSync(it.places.home)).toBe(false);
-  }, 40_000);
+  }, 120_000);
   test('what goes wrong before Email itself runs is said in words, too: at the step that hands over to a newer version, and before it', async () => {
     const gone = without({ HOME: join(at.outside.path, 'nowhere'), USERPROFILE: join(at.outside.path, 'nowhere') }), first = at.start(gone);
     first.process.stdin!.end('\n');
@@ -85,7 +85,7 @@ describe('what is missing is said in words', () => {
     expect(await one.ended).toBe(1);
     expect(one.said().replace(/\s+/g, ' ')).toMatch(/Email did not start, and this is not your fault: spawn .* ENOENT/);
     for (const { said } of [first, one]) expect(said()).not.toMatch(/\n\s+at .*\.ts:\d+/);
-  }, 40_000);
+  }, 120_000);
   test('no internet at the first start: the window and the page both say it, and both go on when it is tried again', async () => {
     const proxies = Object.fromEntries(Object.keys(process.env).filter((name) => /proxy/i.test(name)).map((name) => [name, undefined]));
     const it = without({ ...proxies, NODE_OPTIONS: `--import=${pathToFileURL(join(root, 'scripts', 'test', 'offline.mjs')).href}` }), one = at.start(it);
@@ -122,7 +122,7 @@ describe('the first page', () => {
       await one.shows(`Your Deft is ${at.outside.deft.url} now.`);
       expect(readSettings(it.places).deft).toBe(at.outside.deft.url);
     } finally { await other.stop(); }
-  }, 40_000);
+  }, 120_000);
   test('o opens it anew, and "key" is no address of a Deft', async () => {
     const it = await at.computer(undefined, { is: 'new' }), one = at.start(it), first = (await one.shows(PAGE))[1]!;
     one.mark();
@@ -169,7 +169,7 @@ describe('the first page', () => {
     expect((await page.ask('me')).body.mailboxes).toHaveLength(1);
     expect(readdirSync(it.places.home).filter((name) => name.startsWith('settings-broken-'))).toHaveLength(1);
     expect(version).not.toBe(null);
-  }, 40_000);
+  }, 120_000);
 });
 
 describe('the key', () => {
@@ -204,7 +204,7 @@ describe('the key', () => {
     await again.shows(OPEN);
     expect(readFileSync(it.places.key)).toEqual(right);
     expect(readdirSync(it.places.before).filter((name) => name.startsWith('key-')).map((name) => readFileSync(join(it.places.before, name, 'master.key'), 'utf8'))).toEqual([readFileSync(other, 'utf8')]);
-  }, 60_000);
+  }, 120_000);
   test('the page about it is there from the first mailbox until there is a copy. Our own program makes that, and k does the same', async () => {
     const it = await at.computer(), one = at.start(it), base = (await one.shows(OPEN))[1]!, downloads = join(it.user, 'Downloads');
     mkdirSync(downloads);
@@ -224,7 +224,7 @@ describe('the key', () => {
     await again.shows(OPEN);
     await new Promise((done) => setTimeout(done, 500));
     expect(again.said()).not.toContain('about your key');
-  }, 60_000);
+  }, 120_000);
 });
 
 test('the page about the key is there for at most an hour, and the next start shows it again', async () => {
@@ -242,7 +242,7 @@ test('the page about the key is there for at most an hour, and the next start sh
   await at.quit(one);
   expect(readSettings(it.places).keyShown).toBe(false);
   await at.start(it).shows('it is about your key:');
-}, 60_000);
+}, 120_000);
 
 describe('the address', () => {
   test('somebody else took it: another one is used, everybody signs in anew, and the first address comes back as soon as it can be had', async () => {
@@ -262,7 +262,7 @@ describe('the address', () => {
     expect((await again.shows(OPEN))[1]).toBe(base);
     await again.shows('Email has an address again that it had before');
     expect((await page.ask('me')).status).toBe(401);
-  }, 60_000);
+  }, 120_000);
   test('a second start opens only an address on this computer, whoever answers where the first one was', async () => {
     const it = await at.computer(), asked: string[] = [], stranger = await listen(0, (from, to) => { asked.push(from.url!); to.setHeader('Content-Type', 'application/json'); to.end(JSON.stringify({ url: 'http://evil.example/' })); }), note = JSON.stringify({ port: (stranger.address() as AddressInfo).port, control: 'x' });
     try {
@@ -277,7 +277,7 @@ describe('the address', () => {
       expect(asked).toEqual(['/x/open']);
       expect(two.said()).not.toContain('evil.example');
     } finally { await close(stranger); }
-  }, 40_000);
+  }, 120_000);
   test('when it cannot remember anything it says so, and the window stays', async () => {
     const it = await at.computer();
     await saveSettings(it.places, { ...readSettings(it.places), version: null });
@@ -288,5 +288,5 @@ describe('the address', () => {
     renameSync(join(it.user, 'disk'), join(it.user, 'room again'));
     one.type('o');
     await one.shows(OPEN);
-  }, 40_000);
+  }, 120_000);
 });

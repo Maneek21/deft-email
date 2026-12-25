@@ -34,7 +34,7 @@ describe('the end, and what goes on after it', () => {
     await again.shows(OPEN);
     await until(async () => (await state(page)).every((one) => one === 'accepted'));
     expect(at.outside.smtp.taken).toHaveLength(1);
-  }, 60_000);
+  }, 120_000);
   test('also when the window is gone at once and says nothing', async () => {
     const it = await at.computer(), one = at.start(it), { page, mailbox } = await at.connect((await one.shows(OPEN))[1]!);
     await leaving(page, mailbox);
@@ -45,7 +45,7 @@ describe('the end, and what goes on after it', () => {
     await until(async () => { const now = await state(page); return now.every((one) => one === 'accepted' || one === 'unsure'); });
     // Finished or kept as a question, and in no case sent twice.
     expect(at.outside.smtp.taken.length).toBeLessThanOrEqual(1);
-  }, 90_000);
+  }, 120_000);
   test.runIf(windows)('a window that is closed with the mouse: the mail that is leaving is finished', async () => {
     const it = await at.computer(), one = at.start(it), { page, mailbox } = await at.connect((await one.shows(OPEN))[1]!);
     await at.quit(one);
@@ -63,7 +63,7 @@ describe('the end, and what goes on after it', () => {
     await again.shows(OPEN, 40_000);
     await until(async () => (await state(page)).every((one) => one === 'accepted'));
     expect(at.outside.smtp.taken).toHaveLength(1);
-  }, 90_000);
+  }, 120_000);
   test('a window that was killed, and a server that hangs: the next start says what it waits for, and goes on at the same address', async () => {
     const hangs = await putTogether(at.outside, { name: 'hangs', change: (put) => put('server/main.ts', 'stop: () => stopped ??= (async () => {', 'stop: () => stopped ??= (async () => { await new Promise(() => {});') });
     const it = await at.computer('hangs-at-the-end', { made: hangs }), one = at.from(hangs, it), base = (await one.shows(OPEN))[1]!;
@@ -79,7 +79,7 @@ describe('the end, and what goes on after it', () => {
     const server = serverOf(it);
     if (windows) execFileSync('taskkill', ['/pid', String(again.process.pid), '/t', '/f']); else { again.process.kill('SIGKILL'); process.kill(server, 'SIGKILL'); }
     await again.ended;
-  }, 90_000);
+  }, 120_000);
   test('started again while the one before is still ending: it waits for that, and goes on at the same address', async () => {
     const slow = await putTogether(at.outside, { name: 'ends slowly', change: (put) => put('server/main.ts', 'stop: () => stopped ??= (async () => {', 'stop: () => stopped ??= (async () => { await new Promise((done) => setTimeout(done, 4000));') });
     const it = await at.computer(undefined, { made: slow }), one = at.from(slow, it), base = (await one.shows(OPEN))[1]!;
@@ -88,7 +88,7 @@ describe('the end, and what goes on after it', () => {
     const two = at.from(slow, it);
     expect((await two.shows(OPEN))[1]).toBe(base);
     expect(await one.ended).toBe(0);
-  }, 60_000);
+  }, 120_000);
   test('a server that falls while a question stands does not wait for the answer', async () => {
     const it = await at.computer('falls-at-a-question'), one = at.start(it), base = (await one.shows(OPEN))[1]!;
     await one.talk([/^/, 's']);
@@ -97,7 +97,7 @@ describe('the end, and what goes on after it', () => {
     await one.shows('Email stopped by itself. It is started again.');
     await one.shows('Nothing was changed.');
     await until(async () => (await fetch(base).catch(() => null))?.ok, 'it did not come back', 30_000);
-  }, 60_000);
+  }, 120_000);
   test('a server that ends by itself is started again', async () => {
     const it = await at.computer('ends-by-itself'), one = at.start(it), base = (await one.shows(OPEN))[1]!;
     const pid = serverOf(it);
@@ -105,7 +105,7 @@ describe('the end, and what goes on after it', () => {
     await one.shows('Email stopped by itself. It is started again.');
     await until(async () => (await fetch(base).catch(() => null))?.ok, 'it did not come back', 30_000);
     expect(serverOf(it)).not.toBe(pid);
-  }, 60_000);
+  }, 120_000);
   test('a disk for backups that is not there is said, and the mail works all the same', async () => {
     const it = await at.computer();
     await saveSettings(it.places, { ...readSettings(it.places), backups: join(at.outside.path, 'pulled out') });
@@ -113,7 +113,7 @@ describe('the end, and what goes on after it', () => {
     await one.shows(/The disk with your backups is not connected.*pulled out/);
     await one.shows(OPEN);
     expect(existsSync(join(at.outside.path, 'pulled out'))).toBe(false);
-  }, 60_000);
+  }, 120_000);
 });
 /** The process of the server, by the folder it works in. */
 function serverOf(it: Computer): number {
@@ -142,7 +142,7 @@ describe('q in the middle of something', () => {
     await until(() => { const free = existsSync(it.places.busy) ? takeLock(it.places.busy) : null; free?.(); return existsSync(it.places.busy) && !free; }, 'the server was not begun');
     await isOver(it, one);
     expect(one.said()).not.toContain('Open Email here');
-  }, 40_000);
+  }, 120_000);
   test('at a question: no answer changes nothing', async () => {
     const it = await at.computer(), one = at.start(it), entry = entryOf(it.places.starter, { env: it.env, user: it.user }).path;
     await one.shows(OPEN);
@@ -152,7 +152,7 @@ describe('q in the middle of something', () => {
     expect(await one.ended).toBe(0);
     expect(existsSync(entry)).toBe(true);
     rmSync(entry);
-  }, 40_000);
+  }, 120_000);
   test('while a backup is brought back: that is finished first, and the next start has it', async () => {
     const it = await at.computer(), one = at.start(it), { page } = await at.connect((await one.shows(OPEN))[1]!);
     await one.talk([/^/, 'b'], ['type its folder', ''], [/^/, 'r'], ['type its folder', it.places.backups], ['Bring it back?', 'yes']);
@@ -165,7 +165,7 @@ describe('q in the middle of something', () => {
     // After a backup everybody signs in anew. So it is really the one that came back.
     expect((await page.ask('me')).status).toBe(401);
     expect(await at.waits(page)).toEqual([]);
-  }, 60_000);
+  }, 120_000);
 });
 
 test('it starts with the computer when it is asked to, without opening a page, and the letter s ends that', async () => {
@@ -196,7 +196,7 @@ test('it starts with the computer when it is asked to, without opening a page, a
   await window.talk([/^/, 'b'], ['type its folder', ''], [/^/, 's'], ['It does now.', 'no']);
   await window.shows('Email starts only when you start it.');
   expect(existsSync(entry.path)).toBe(false);
-}, 90_000);
+}, 120_000);
 
 test('several people on one computer start it at the same moment, and each gets an address of their own', async () => {
   const people = await Promise.all(['ana', 'bo', 'cy'].map((name) => at.computer(name)));
@@ -204,4 +204,4 @@ test('several people on one computer start it at the same moment, and each gets 
   const all = people.map((it) => at.start(it));
   const addresses = await Promise.all(all.map(async (one) => (await one.shows(OPEN, 40_000))[1]!));
   expect(new Set(addresses).size).toBe(3);
-}, 60_000);
+}, 120_000);

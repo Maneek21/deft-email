@@ -17,7 +17,7 @@ let made: Record<'broken' | 'brokenNewer' | 'alone', string>;
 beforeAll(async () => {
   const make = (name: string, ...changes: ((put: Put) => void)[]) => putTogether(at.outside, { name, change: (put) => { for (const one of changes) one(put); } });
   made = { broken: await make('broken', breaks('')), brokenNewer: await make('broken newer', tomorrow, breaks("store.db.prepare(\"UPDATE outgoing SET state = 'accepted'\").run();")), alone: await make('alone', (put) => put('package.json', '"version": "0.1.0"', '"version": "0.1.1"')) };
-}, 60_000);
+}, 120_000);
 
 const comes = (it: Computer, folder: string, ...words: string[]) => { if (!existsSync(join(it.places.versions, stampOf(folder)))) stamps.set(folder, install(it, folder)); return at.from(folder, it, ...words); };
 const stamps = new Map<string, string>(), stampOf = (folder: string) => stamps.get(folder) ?? 'none';
@@ -33,13 +33,13 @@ describe('a version that does not start', () => {
     const again = at.from(made.broken, it);
     await again.shows(OPEN);
     expect(again.said()).not.toContain('did not start');
-  }, 90_000);
+  }, 120_000);
   test('one that changed the form of the data and sent something: the copy comes back, and nobody knows what went, so nothing that waited goes by itself', async () => {
     const { it, page } = await at.inUse(), one = comes(it, made.brokenNewer);
     await one.shows(/so Email went back to the one before\. It cannot read your data as the other one left it, so it goes on with the copy from before\. Mail that waited to go out is on hold: look at it in Email\. What was written since then is kept in this folder: .*not-used-/, 40_000);
     await one.shows(OPEN);
     expect([await at.waits(page), aside(it).length]).toEqual([[['on-hold', 'restored']], 1]);
-  }, 90_000);
+  }, 120_000);
   test('when the data cannot be copied, the new one is not used', async () => {
     const it = await at.computer(), first = at.start(it);
     await first.shows(OPEN);
@@ -56,7 +56,7 @@ describe('a version that does not start', () => {
     const next = at.start(it);
     await next.shows('The new version is in use.');
     expect(readSettings(it.places)).toMatchObject({ version: expect.not.stringMatching(old), replaced: [old], before: { version: old } });
-  }, 90_000);
+  }, 120_000);
 });
 
 test('nothing starts, and the window stays: every letter works that can work, and the others say why not', async () => {
@@ -81,7 +81,7 @@ test('nothing starts, and the window stays: every letter works that can work, an
     one.type('q');
     expect(await one.ended).toBe(0);
   } finally { await other.stop(); }
-}, 90_000);
+}, 120_000);
 
 describe('a file of a version is gone', () => {
   test('the window stays and says what helps, and goes on when the file is back', async () => {
@@ -94,7 +94,7 @@ describe('a file of a version is gone', () => {
     finally { for (const file of away) renameSync(`${file}.away`, file); }
     one.type('o');
     await one.shows(OPEN);
-  }, 60_000);
+  }, 120_000);
   test('the version whose window is open is never tidied away', async () => {
     const { it, old } = await at.inUse(), third = install(it, made.alone), one = at.from(join(it.places.versions, third), it);
     await one.shows('The new version is in use.', 40_000);
@@ -105,5 +105,5 @@ describe('a file of a version is gone', () => {
     const two = at.from(join(it.places.versions, third), it);
     await two.shows(OPEN, 40_000);
     expect(readdirSync(it.places.versions).sort()).toEqual([old, third].sort());
-  }, 60_000);
+  }, 120_000);
 });

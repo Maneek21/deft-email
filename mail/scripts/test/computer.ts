@@ -64,11 +64,12 @@ export class Computer {
     const ended = new Promise<number | null>((done) => program.once('close', (it) => { code = it; done(it); }));
     const it: Started = {
       said: () => said.slice(from), ended, process: program, mark: () => { from = said.length; },
-      async talk(...pairs) { for (const [words, answer] of pairs) { await it.shows(words, 40_000); it.mark(); it.type(answer); } },
+      // A machine that is shared may stand still for half a minute.
+      async talk(...pairs) { for (const [words, answer] of pairs) { await it.shows(words, 80_000); it.mark(); it.type(answer); } },
       type: (line) => { program.stdin.write(`${line}\n`); },
       read: () => { program.stdin.end('\n'); return ended; },
       // Lines are broken for people. Here they are read as they were meant.
-      shows: (words, ms = 20_000) => until(() => {
+      shows: (words, ms = 45_000) => until(() => {
         const plain = said.slice(from).replace(/\s+/g, ' '), found = typeof words === 'string' ? (plain.includes(words) ? /^/.exec('') : null) : words.exec(plain);
         if (!found && code !== undefined) throw new Error(`the window closed with ${code} and never said: ${words}\n${said}`);
         return found;

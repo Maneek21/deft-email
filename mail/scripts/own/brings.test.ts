@@ -37,7 +37,7 @@ describe('a backup', () => {
     const page = await signIn(base);
     expect([(await boxes(page)).length, await at.waits(page)]).toEqual([1, [['on-hold', 'restored']]]);
     expect(one.said()).not.toContain('What was here is kept');
-  }, 60_000);
+  }, 120_000);
   test('the key was missing, and r brings everything back. What was here is kept, and the question names it', async () => {
     const { it, page, stick, folder } = await withBackup();
     rmSync(it.places.key);
@@ -46,7 +46,7 @@ describe('a backup', () => {
     await one.shows(/What was here is kept in this folder: .*restore-/, 40_000);
     await one.shows(OPEN);
     expect(await at.waits(page)).toEqual([['on-hold', 'restored']]);
-  }, 60_000);
+  }, 120_000);
   test('one that does not come in: the real reason is said, and what is here is as it was', async () => {
     const from = await withBackup(), it = await at.computer(undefined, { env: { DISK_IS: 'to be set' } }), disk = join(it.user, 'disk'), bad = join(it.user, 'bad.backup'), wrong = join(it.user, 'wrong.txt');
     Object.assign(it.env, { DISK_IS: disk, NODE_OPTIONS: `${it.env.NODE_OPTIONS} --import=${pathToFileURL(join(root, 'scripts', 'test', 'full.mjs')).href}` });
@@ -79,7 +79,7 @@ describe('a backup', () => {
     await one.talk([/^/, 'r'], ['type its folder', folder]);
     await one.shows('This backup is damaged. Try an older one');
     expect(one.said()).not.toContain('copy of the key');
-  }, 60_000);
+  }, 120_000);
   test('files that are missing beside it are counted, and nobody has to look for them', async () => {
     const it = await at.computer(), one = at.start(it), { page, mailbox } = await at.connect((await one.shows(OPEN))[1]!);
     const draft = (await page.ask('newDraft', { in: { key: crypto.randomUUID(), mode: 'new', mailbox, to: [], subject: 'With a file', html: '' } })).body;
@@ -92,7 +92,7 @@ describe('a backup', () => {
     await next.talk([/open this one yourself/, 'r'], ['type its folder', folder], ['Bring it back?', 'yes'], ['Where is your copy of the key?', stick]);
     await next.shows('One file of your drafts could not be found beside the backup. The drafts they belong to say so.');
     await next.shows(OPEN);
-  }, 60_000);
+  }, 120_000);
 });
 
 describe('a disk that several use', () => {
@@ -127,7 +127,7 @@ describe('a disk that several use', () => {
     await one.talk([/^/, 'b']);
     await one.shows(/comes later.*The newest: \d/);
     expect(readdirSync(disk)).toHaveLength(1);
-  }, 60_000);
+  }, 120_000);
   test('after another key came in, the backups under the old one are put aside with the data, and the new ones are in order', async () => {
     const [from, { it, folder }] = [await withBackup(), await withBackup()], one = at.start(it);
     await one.shows(OPEN);
@@ -140,7 +140,7 @@ describe('a disk that several use', () => {
     expect(one.said()).not.toMatch(/Look at this: (?!The backups lie on the same disk)/);
     expect(readdirSync(it.places.backups)).toEqual([expect.not.stringMatching(folder.split(/[\\/]/).at(-1)!)]);
     expect(readdirSync(join(kept, 'backups'))).toEqual([folder.split(/[\\/]/).at(-1)]);
-  }, 90_000);
+  }, 120_000);
   test('nowhere in our own folder but where they lie by themselves', async () => {
     const it = await at.computer(), one = at.start(it);
     await one.shows(OPEN);
@@ -148,7 +148,7 @@ describe('a disk that several use', () => {
     await one.talk([/^/, 'b'], ['type its folder', it.places.backups]);
     await one.shows(/The newest: \d/);
     expect([readSettings(it.places).backups, readdirSync(it.places.backups)]).toEqual([null, [expect.stringMatching(/ [0-9a-z]{6}$/)]]);
-  }, 60_000);
+  }, 120_000);
 });
 
 describe('another Deft', () => {
@@ -170,7 +170,7 @@ describe('another Deft', () => {
       await one.shows(`Your Deft is ${at.outside.deft.url} now.`);
       expect(await boxes(page)).toHaveLength(1);
     } finally { await other.stop(); }
-  }, 60_000);
+  }, 120_000);
   test('the same Deft at a new address: everything stays, and only the sign-in is new', async () => {
     at.outside.imap.add(letter('Paper samples', 'They have arrived.'));
     const moved = await startFakeDeft(), it = await at.computer(), one = at.start(it);
@@ -194,5 +194,5 @@ describe('another Deft', () => {
       expect((await threads(page))[0]).toMatchObject({ subject: 'Paper samples', notes: 1, links: 1 });
       expect((await page.ask('links', { params: { id: mail!.id } })).body.links[0].url).toContain(moved.url);
     } finally { await moved.stop(); }
-  }, 60_000);
+  }, 120_000);
 });

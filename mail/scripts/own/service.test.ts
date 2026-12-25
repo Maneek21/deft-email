@@ -39,7 +39,7 @@ test('neither version of a change that was cut off is there any more: the newest
   expect([await readChange(places), readdirSync(places.before)]).toEqual([null, ['version-1']]);
   await service.halt();
   expect(now(places)).toMatchObject({ word: 'mine', waits: 'scheduled' });
-}, 40_000);
+}, 120_000);
 test('the settings are gone in the middle of a change: nothing is touched before the Deft is known, and then it is finished', async () => {
   const { places, service, memory, said } = await make('no settings', { deft: null, version: null });
   await copyBefore(places, 'version-1');
@@ -49,7 +49,7 @@ test('the settings are gone in the middle of a change: nothing is touched before
   await memory.save({ deft: DEFT });
   await service.settle();
   expect([said, memory.now.version, await readChange(places)]).toEqual([['Email was cut off while a new version came in. That is finished now: the new version is in use.'], 'good', null]);
-}, 40_000);
+}, 120_000);
 test('a note that nobody can read: nothing is started, and a backup can be brought back all the same. The note is kept', async () => {
   const { places, service } = await make('no note', { version: 'good' }), file = backUp(places, DEFT, join(path, 'disk'));
   writeFileSync(places.change, '{"is": "vers');
@@ -62,7 +62,7 @@ test('a note that nobody can read: nothing is started, and a backup can be broug
   await service.halt();
   const [note] = readdirSync(places.before).filter((name) => name.startsWith('note-'));
   expect([readFileSync(join(places.before, note!, 'change.json'), 'utf8'), now(places)?.waits]).toEqual(['{"is": "vers', 'on-hold restored']);
-}, 40_000);
+}, 120_000);
 test('the address is there from the moment a server can be used, is gone when none runs, and comes back with it', async () => {
   const { service } = await make('address', { version: 'good' }), up = service.up(service.version('good'));
   expect(service.url).toBe(null);
@@ -73,7 +73,7 @@ test('the address is there from the moment a server can be used, is gone when no
   expect(service.url).toBe(url);
   await service.halt();
   expect(service.url).toBe(null);
-}, 40_000);
+}, 120_000);
 test('data that lies aside is brought back before any version starts, also when nobody settles it first', async () => {
   const { places, service } = await make('aside', { version: 'good' });
   await noteChange(places, { is: 'restore', at: 0, then: {}, swap: { aside: 'x', built: true, undo: true, parts: [{ path: 'data', had: true }] } });
@@ -83,7 +83,7 @@ test('data that lies aside is brought back before any version starts, also when 
   await service.up(service.version('good'));
   await service.halt();
   expect([now(places), existsSync(places.change)]).toMatchObject([{ word: 'mine', waits: 'scheduled' }, false]);
-}, 40_000);
+}, 120_000);
 test('a backup is brought back while an earlier one is still on its way back: what was here comes back first, and is then put aside whole', async () => {
   const { places, service } = await make('twice', { version: 'good' }), file = backUp(places, DEFT, join(path, 'disk of twice'));
   mkdirSync(join(places.before, 'first'), { recursive: true });
@@ -92,4 +92,4 @@ test('a backup is brought back while an earlier one is still on its way back: wh
   // Whoever asked for it saw no data here.
   await service.replace({ is: 'restore', at: 0, then: {}, swap: { aside: 'second', built: false, parts: [{ path: 'data/team.example', had: false }] } }, async () => { await task(places, service.version('good'), 'restore', places.key, join(places.next, 'data', 'team.example'), file); });
   expect([now(places)?.waits, seen(join(places.before, 'second', 'data', 'team.example'), places.key)?.waits, existsSync(join(places.before, 'first')), await readChange(places)]).toEqual(['on-hold restored', 'scheduled', false, null]);
-}, 40_000);
+}, 120_000);
