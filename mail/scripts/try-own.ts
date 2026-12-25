@@ -118,12 +118,15 @@ try {
   open.push(moving);
   // As the guide has it: when the browser asks for the Deft, she goes to the window instead and types r, long before Email is put together.
   await moving.shows(/open this one yourself/, 30_000);
-  await moving.talk([/^/, 'r'], ['pull the folder into this window', windows ? disk : disk.replace(/ /g, '\\ ')], ['Bring it back?', 'yes'], ['pull the file (deft-email-key.txt) into this window', kept]);
-  await moving.shows('That is all Email has to know.');
+  await moving.talk([/^/, 'r'], ['pull the folder into this window', windows ? disk : disk.replace(/ /g, '\\ ')], ['Bring it back?', 'yes']);
+  await moving.shows('pull the file (deft-email-key.txt) into this window', 80_000);
   must(!existsSync(newPlace.places.data) && !moving.said().includes('Open Email here'), 'on a new computer r asks all its questions at once, while Email is still being put together');
   window = start('update');
   await window.shows('The new version is in use', LONG);
   must((await window.shows(OPEN))[1] === base && (await page.ask('me')).status === 200, 'the new version is fetched, takes the place of the old one, and all is there');
+  // Both of these computers are this one, with one set of doors. So the new one gets its last answer only now: before, it could take her door while her Email was changing.
+  await moving.talk(['pull the file (deft-email-key.txt) into this window', kept]);
+  await moving.shows('That is all Email has to know.');
   const versionNow = async () => { const hanne = await signIn(base, 'u_hanne'); return (await hanne.ask('server')).body.version; };
   must(await versionNow() === '0.2.0', 'it is really the new one');
   must(readdirSync(maya.places.before).some((name) => name.startsWith('version-')), 'a copy of the data from before was kept');
