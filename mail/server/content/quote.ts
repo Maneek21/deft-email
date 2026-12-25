@@ -131,12 +131,12 @@ export function partHtml(root: El, subject = ''): Parted<El> {
   if (behind && before && !isFooter(wordsBehind(root, last))) return whole;
   if (behind && hasQuote(root, last)) return whole;
   const kids = found.at.kids.splice(found.from, found.to - found.from + 1);
-  // What hides words can stand around them, and then it goes along.
-  const quoted = kids.some((kid) => hides(kid, found.at)) ? within(root, found.at.like(kids), found.at) : root.like(kids);
+  // What hides words, and what shows them, can stand around them. Then it goes along.
+  const quoted = kids.some((kid) => needs(kid, found.at)) ? within(root, found.at.like(kids), found.at) : root.like(kids);
   if (!behind) withoutEmptyEnd(root);
   return { fresh: root, quoted };
 }
-const hides = (node: El | string, at: El): boolean => typeof node === 'string' ? at.quiet : node.gone || node.quiet || node.kids.some((kid) => hides(kid, node));
+const needs = (node: El | string, at: El): boolean => typeof node === 'string' ? at.quiet : node.gone || node.quiet || node.shows !== '' || node.kids.some((kid) => needs(kid, node));
 /** The empty lines that stood between the words and the older mail say nothing any more. */
 function withoutEmptyEnd(el: El): void {
   const blank = (kid: El | string): boolean => typeof kid === 'string' ? !kid.trim() : kid.tag === 'br' || (LINES.has(kid.tag) && kid.kids.every(blank));

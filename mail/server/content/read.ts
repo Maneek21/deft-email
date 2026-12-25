@@ -141,13 +141,14 @@ type Tree = { root: El; styles: string[]; words: string; cut: boolean };
 /** The text of a mail as one tree. Null when it is plain text, and also when its HTML says nothing and a plain text beside it does. */
 function treeOf(pieces: Piece[], plain: Piece[], file: (address: string) => string | null, until: number): Tree | null {
   if (!pieces.some((piece) => piece.html)) return null;
-  const root = new El('body'), styles: string[] = [];
-  let cut = false;
+  const styles: string[] = [];
+  let root = new El('body'), cut = false;
   for (const piece of pieces) {
     const page = readHtml(piece.html ? piece.text : textToHtml(piece.text), until);
     cut ||= page.cut;
     if (page.styles.length) styles.push(page.styles.join(''));
-    if (pieces.length === 1) { root.attrs = page.root.attrs; for (const kid of page.root.kids) root.add(kid); }
+    // One page stays as it is, with what was found out about its body.
+    if (pieces.length === 1) root = page.root;
     else { page.root.tag = 'div'; root.add(page.root); }
   }
   // The sheets of all pieces count for all of them.
@@ -414,7 +415,7 @@ export function readForQuote(raw: Uint8Array): QuoteSource {
 }
 /** Takes out what nobody sees. What is only seen because the sheet says so says it itself from here on. */
 function withoutHidden(el: El): void {
-  el.kids = el.kids.filter((kid) => typeof kid === 'string' || (!kid.gone && !(kid.tag === 'img' && kid.blind)));
+  el.kids = el.gone ? [] : el.kids.filter((kid) => typeof kid === 'string' || (!kid.gone && !(kid.tag === 'img' && kid.blind)));
   if (el.quiet) el.kids = el.kids.map((kid) => typeof kid !== 'string' ? kid : /\s/.test(kid) ? ' ' : '');
   if (el.shows) el.attrs.style = `${el.attrs.style ?? ''};${el.shows}`;
   for (const kid of el.kids) if (typeof kid !== 'string') withoutHidden(kid);

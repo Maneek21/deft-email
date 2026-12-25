@@ -140,10 +140,16 @@ export function siteOf(host: string): string {
   return getDomain(name, { allowPrivateDomains: true, extractHostname: false, validateHostname: false }) ?? name;
 }
 
-/** Does this name end like one that can be on the internet: `bank.com`, and not `7.30pm`? */
+/** Does this name end like one that can be on the internet: `bank.com`, and not `7.30pm`? Others have their names under `gov.uk`, and it is a site of its own too. */
 export function hasRealEnding(host: string): boolean {
-  const { domain, isIcann } = parse(hostName(host), { extractHostname: false, validateHostname: false });
-  return domain !== null && isIcann === true;
+  const { domain, publicSuffix, isIcann } = parse(hostName(host), { extractHostname: false, validateHostname: false });
+  return isIcann === true && (domain !== null || publicSuffix?.includes('.') === true);
+}
+
+/** `www.gov.uk` is the site `gov.uk`, though others have their names under that. `www.github.io` stays as it is: anybody can be `www` there. */
+export function withoutWww(host: string): string {
+  const name = hostName(host), bare = name.replace(/^www\./, ''), { domain, isIcann } = parse(bare, { extractHostname: false, validateHostname: false });
+  return domain === null && isIcann === true ? bare : name;
 }
 
 /** Two spellings of one mailbox. Only the sure rule: capitals do not count. */

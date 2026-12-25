@@ -71,9 +71,11 @@ describe('a link that shows another address than it opens', () => {
     for (const file of ['plan.pdf', 'node.js', 'README.md', 'invoice.zip', 'run.sh', 'a.py', 'jquery.min.js', 'backup.tar.gz']) expect([file, elsewhere(file, evil)]).toEqual([file, '']);
   });
   test('one word without http and www counts only with a real ending', () => {
-    for (const text of ['7.30pm', '2.5kg', '1.5GB', 'Dr.Smith', 'node.js', 'a.example', '10.0.0.1', '3.14', 'co.uk']) expect([text, elsewhere(text, evil), elsewhere(`Lunch\n${text}\nPat`, evil)]).toEqual([text, '', '']);
-    for (const text of ['example.com', 'Example.ORG', 'www-1.example.net/login?x=1', 'example.co.uk', 'пример.рф', 'example.com:8080/x']) expect([text, elsewhere(text, evil)]).toEqual([text, 'goes to evil.example']);
+    for (const text of ['7.30pm', '2.5kg', '1.5GB', 'Dr.Smith', 'node.js', 'a.example', '10.0.0.1', '3.14']) expect([text, elsewhere(text, evil), elsewhere(`Lunch\n${text}\nPat`, evil)]).toEqual([text, '', '']);
+    for (const text of ['example.com', 'Example.ORG', 'www-1.example.net/login?x=1', 'example.co.uk', 'пример.рф', 'example.com:8080/x', 'gov.uk', 'GOV.UK/browse']) expect([text, elsewhere(text, evil)]).toEqual([text, 'goes to evil.example']);
     expect(elsewhere('пример.рф', 'https://xn--e1afmkfd.xn--p1ai/')).toBe('');
+    expect([elsewhere('GOV.UK', 'https://www.gov.uk/browse'), elsewhere('https://www.gov.uk', 'https://gov.uk/'), elsewhere('gov.uk', 'https://gov.uk.evil.example/')]).toEqual(['', '', 'goes to gov.uk.evil.example']);
+    expect([elsewhere('https://github.io', 'https://www.github.io/'), elsewhere('www.bank.co.in', 'https://bank.co.in/')]).toEqual(['goes to www.github.io', '']);
     // With one of the two it is an address, whatever it ends with.
     expect([elsewhere('https://bank.example', evil), elsewhere('www.bank.example', evil)]).toEqual(['goes to evil.example', 'goes to evil.example']);
   });

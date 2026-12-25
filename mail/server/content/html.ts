@@ -3,8 +3,8 @@
  * The page puts the result in a frame that cannot run scripts and cannot load from outside (`shared/message-page.ts`), so there are more walls than this one.
  */
 import { mailtoOf } from '../../shared/message-page.ts';
-import { domainOf, hasRealEnding, hostName, sameEmail, siteOf } from './addresses.ts';
-import { cleanLooks, cleanSheet, hidesItself, looksText, type Look } from './css.ts';
+import { domainOf, hasRealEnding, hostName, sameEmail, siteOf, withoutWww } from './addresses.ts';
+import { byStyle, cleanLooks, cleanSheet, hidesItself, looksText, type Around, type Look } from './css.ts';
 import { Front, NO_ROOM, strip, TURNED } from './ends.ts';
 import { LIMITS } from './limits.ts';
 import { BLOCKS, El, escapeHtml } from './tree.ts';
@@ -58,8 +58,8 @@ export class Cleaner {
   private steps = 0;
   private sheet = '';
   private readonly notes = new Set<string>();
-  /** What is seen of each link, for links in links. */
-  private readonly links = new Map<El, string>();
+  /** What stands in each link, by each reading of it, for links in links. */
+  private readonly links = { seen: new Map<El, string>(), styles: new Map<El, string>(), all: new Map<El, string>() };
 
   constructor(options: CleanOptions, styles: string[] = []) {
     this.options = options;
@@ -114,9 +114,13 @@ export class Cleaner {
     if (this.cut) return;
     if (typeof node === 'string') { this.out.push(escapeHtml(plainWay(node))); return; }
     if ((++this.steps & 511) === 0 && this.options.until && Date.now() > this.options.until) { this.cut = true; return; }
-    const tag = RENAMED.get(node.tag) ?? node.tag;
+    let tag = RENAMED.get(node.tag) ?? node.tag;
     if (DROPPED.has(tag)) return;
-    if (!KEPT.has(tag)) { for (const kid of node.kids) this.write(kid, onColour, tight); return; }
+    if (!KEPT.has(tag)) {
+      // It is taken off with its style. Where that style hides it, a `div` stands there with the same style, which another screen may show.
+      if (!(node.gone && byStyle(node).gone)) { for (const kid of node.kids) this.write(kid, onColour, tight); return; }
+      tag = 'div';
+    }
     if (tag === 'img') { this.image(node); return; }
 
     let looks = this.styleOf(node);
@@ -125,7 +129,8 @@ export class Cleaner {
       if (marker && !/[()'"\s\\]/.test(marker)) looks = [...looks, ['background-image', `url(${marker})`]];
     }
     if (node.tag === 'body') {
-      // These two only work on a body, and this is a div now.
+      // All of these only work on a body, and this is a div now.
+      if (node.shows) looks = [...looks, ...cleanLooks(node.shows, this.picture)];
       if (node.attrs.text && COLOUR.test(node.attrs.text.trim())) looks = [['color', node.attrs.text.trim()], ...looks];
       if (node.attrs.bgcolor && COLOUR.test(node.attrs.bgcolor.trim())) looks = [['background-color', node.attrs.bgcolor.trim()], ...looks];
     }
@@ -148,7 +153,7 @@ export class Cleaner {
       const href = linkAddress(node.attrs.href ?? '');
       if (href) {
         open += ` href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer nofollow"`;
-        if (!this.options.sending) note = elsewhere(this.seen(node), href);
+        if (!this.options.sending) note = this.noteFor(node, href);
         if (note && tight) this.notes.add(note);
       }
     }
@@ -161,29 +166,38 @@ export class Cleaner {
     if (note) this.out.push(`<small style="${NOTE_LOOK}"> (${escapeHtml(note)})</small>`);
   }
 
-  /** What a person sees of a link, in its lines, and no more of it than somebody reads. Where nothing in it is seen, all of its words: it may be there for another screen. */
-  private seen(link: El): string {
-    const seen = this.wordsIn(link, false);
-    return seen.trim() || !link.quiet ? seen : this.wordsIn(link, true);
+  /** An address that is seen by one of two readings is enough for a note. Where neither finds a word in a link that has no size or sight, all of its words count: another screen may show them. */
+  private noteFor(link: El, href: string): string {
+    const seen = this.wordsIn(link, 'seen'), styles = this.wordsIn(link, 'styles');
+    return elsewhere(seen, href) || elsewhere(styles, href) || (link.quiet && !(seen + styles).trim() ? elsewhere(this.wordsIn(link, 'all'), href) : '');
   }
-  private wordsIn(link: El, all: boolean): string {
-    const known = all ? undefined : this.links.get(link), out = new Front(20_000);
+  /**
+   * What stands in a link, in its lines, and no more of it than somebody reads:
+   * - `seen`: what a person sees of the page as it came;
+   * - `styles`: all that is not hidden by a style of its own. The sheet hides less in the page we show, because that one is built a little differently, and on another screen it may show more;
+   * - `all`: also what has no size or sight.
+   */
+  private wordsIn(link: El, by: 'seen' | 'styles' | 'all'): string {
+    const known = this.links[by].get(link), out = new Front(20_000);
     if (known !== undefined) return known;
-    const visit = (el: El): void => {
+    const visit = (el: El, around: Around | null): void => {
       for (const kid of el.kids) {
         if (out.full) return;
-        if (typeof kid === 'string') { if (all || !el.quiet) out.add(kid); continue; }
-        if (kid.gone) continue;
-        const line = kid.tag === 'br' || standsAlone(kid);
+        if (typeof kid === 'string') { if (by === 'all' || !(around ? around.tiny || around.blind : el.quiet)) out.add(kid); continue; }
+        // What is taken off in `write` has no style any more and begins no line.
+        const is = around && byStyle(kid, around), off = is !== null && !KEPT.has(RENAMED.get(kid.tag) ?? kid.tag);
+        if (is ? is.gone && (!off || kid.gone) : kid.gone) continue;
+        // What only the sheet hides is no part of the word beside it.
+        const line = kid.gone || kid.tag === 'br' || (!off && standsAlone(kid));
         if (line) out.line();
         // The words of a link in a link are not read twice.
-        if (kid.tag === 'a') for (const [i, one] of this.wordsIn(kid, all).split('\n').entries()) { if (i) out.line(); out.add(one); } else visit(kid);
+        if (kid.tag === 'a') for (const [i, one] of this.wordsIn(kid, by).split('\n').entries()) { if (i) out.line(); out.add(one); } else visit(kid, off ? around : is);
         if (line) out.line();
       }
     };
-    visit(link);
+    visit(link, by === 'styles' ? { tiny: false, blind: false } : null);
     const words = out.text.slice(0, out.limit);
-    if (!all) this.links.set(link, words);
+    this.links[by].set(link, words);
     return words;
   }
 
@@ -269,6 +283,6 @@ export function elsewhere(text: string, href: string): string {
     const wrong = shown.some((one) => !to.some((email) => one.email ? sameEmail(one.email, email) : siteOf(one.host) === siteOf(domainOf(email)))) || (emails.length > 0 && to.some((email) => !emails.some((one) => sameEmail(one, email))));
     return wrong && to.length ? `writes to ${to.slice(0, 5).join(', ')}` : '';
   }
-  const { hostname } = new URL(href), site = siteOf(hostname);
-  return shown.some((one) => siteOf(one.host) !== site) ? `goes to ${hostname}` : '';
+  const { hostname } = new URL(href), site = siteOf(withoutWww(hostname));
+  return shown.some((one) => siteOf(withoutWww(one.host)) !== site) ? `goes to ${hostname}` : '';
 }
