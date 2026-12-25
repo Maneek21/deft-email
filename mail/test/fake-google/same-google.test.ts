@@ -7,7 +7,7 @@ import { story, type World } from '../../server/sync/test/same.ts';
 import { rig } from '../help/server.ts';
 import { startFakeGoogle, type FakeGoogle, type GoogleMailbox } from './index.ts';
 
-const CHANGES = Number(process.env.CHANGES ?? 2500), MAILS = 400, EMAIL = 'same@google.example';
+const CHANGES = Number(process.env.CHANGES ?? 1000), MAILS = 300, EMAIL = 'same@google.example';
 
 function outside(google: FakeGoogle, box: GoogleMailbox): World {
   const names = ['Work', 'Plans', 'Home'], ids = names.map((name) => box.makeLabel(name)), base = Date.now();

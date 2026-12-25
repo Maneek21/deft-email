@@ -1,6 +1,6 @@
 # Gmail: signing in with Google
 
-There are two ways to bring a Gmail mailbox into Email. Both show the same mail, and you can change from one to the other later without losing anything.
+There are two ways to bring a Gmail mailbox into Email. Both show the same mail. When a mailbox has to sign in again, you can choose the other way there, and nothing is lost.
 
 | | App password | Sign in with Google |
 | --- | --- | --- |
