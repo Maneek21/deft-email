@@ -91,8 +91,8 @@ export const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) <= 720;
 /** Everything that was asked with a change in it, as the server heard it. */
 export const heard = async (page: Page) => (await lines(page)).filter((one) => !one.line.startsWith('GET'));
 export const lines = async (page: Page) => behind.get(page)?.heard ?? page.evaluate(() => window.standIn.heard.map((one) => ({ line: one.line, server: one.server, body: one.body as Record<string, unknown> | null })));
-/** How much the page has written down that the server has not answered yet. What only the person can settle does not count. */
-const waits = (page: Page): Promise<number> => page.evaluate(async () => {
+/** How much the page has written down that the server has not answered yet. What only the person can settle does not count. A page that was not opened yet has no store, and the browser refuses to look for one. */
+const waits = async (page: Page): Promise<number> => (!/^http/.test(page.url()) ? 0 : page.evaluate(async () => {
   let n = 0;
   for (const { name } of await indexedDB.databases()) {
     const db = await new Promise<IDBDatabase | null>((go) => { const ask = indexedDB.open(name!); ask.onupgradeneeded = () => ask.transaction!.abort(); ask.onsuccess = () => go(ask.result); ask.onerror = () => go(null); });
@@ -100,7 +100,7 @@ const waits = (page: Page): Promise<number> => page.evaluate(async () => {
     db?.close();
   }
   return n;
-}).catch(() => 0);
+}).catch(() => 0));
 /** Nothing waits any more. What can not go now, without a line for instance, is not waited for long. */
 export const settled = async (page: Page) => { await page.waitForTimeout(250); for (let i = 0; i < 25 && await waits(page); i++) await page.waitForTimeout(100); };
 /** Everything a finger could press that is smaller than 44 px. */
