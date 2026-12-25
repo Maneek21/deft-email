@@ -1,6 +1,7 @@
 /** Search, and the people a person writes with. What is here answers at once. While a mailbox still fills, its provider is asked too, and what it finds comes in like any other mail. */
 import type { Deps, Routes } from '../http.ts';
 import { rowFor, teamOf } from '../store/lists.ts';
+import { turns } from '../store/turns.ts';
 import { askProvider, mended } from '../sync/index.ts';
 import { find, type Found, type Point } from './find.ts';
 import { people } from './people.ts';
@@ -9,11 +10,11 @@ import { forProvider, readQuery } from './query.ts';
 const PAGE = 50, PEOPLE = 12;
 export const routes = (deps: Deps): Routes<'search'> => ({
   async search({ who, in: { q, mailbox, cursor } }) {
-    const { store, access } = deps, terms = readQuery(q, store.now()), mailboxes = mailbox ? [mailbox] : access.mailboxes(who), after = cursor ? readPoint(cursor) : null;
+    const { store, access } = deps, terms = readQuery(q, store.now()), mailboxes = mailbox ? [mailbox] : access.mailboxes(who), after = cursor ? readPoint(cursor) : null, turn = turns();
     if (!terms.length) return { hits: [], cursor: null, more: 'no' };
     const question = forProvider(terms), asked = question === '' ? [] : mailboxes.map((one) => askProvider(deps, one, question));
     // One more than asked shows whether there is a next page.
-    const found = await Promise.all(mailboxes.map(async (one): Promise<Found> => { try { return await find(deps, one, terms, PAGE + 1, after); } catch (error) { return mended(deps, one, error, () => ({ hits: [], until: null })); } }));
+    const found = await Promise.all(mailboxes.map(async (one): Promise<Found> => { try { return await find(deps, one, terms, PAGE + 1, after, turn); } catch (error) { return mended(deps, one, error, () => ({ hits: [], until: null })); } }));
     const newer = (a: Point, b: Point) => b.at - a.at || (a.mailbox < b.mailbox ? -1 : a.mailbox > b.mailbox ? 1 : a.id - b.id);
     // Where one mailbox did not get to its end in time, nothing older is shown yet: the next page goes on from there.
     const [until = null] = found.flatMap((one) => one.until ?? []).sort(newer), all = found.flatMap((one) => one.hits).filter((hit) => !until || newer(hit, until) <= 0).sort(newer);

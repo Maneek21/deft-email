@@ -1,5 +1,5 @@
 /**
- * What is large in one place: a thread of thousands of mails, and a word that stands in every mail. How long it takes, and the longest time nobody else had a turn.
+ * What is large in one place: a thread of thousands of mails, how it comes in and how it is opened, and a word that stands in every mail. How long it takes, and the longest time nobody else had a turn.
  * `MAILS=100000 npx vitest run --no-file-parallelism server/sync/large.test.ts` is the whole measurement, as the job `speed` prints it. Without it a smaller one watches that the time grows with what comes in, and not with what is there.
  */
 import { describe, expect, test } from 'vitest';
@@ -44,7 +44,7 @@ describe.each(['folders', 'labels'] as const)('one thread, with a provider that 
   test(`${TALK} mails of it come in, and then four times as many`, { timeout: 300_000 }, async () => {
     const one = await rig({ checkAnswers: false });
     try {
-      await one.signIn('u_maya');
+      const page = await one.signIn('u_maya');
       const comes = async (count: number, apart = false) => {
         const { box, id } = one.connect('u_maya', `maya${count}${apart}@studio.example`, { style }), file = () => one.store.mail(id), all = (n: number) => until(() => file().refs().length >= n, 'they did not come in', 280_000), what = apart ? 'mails of as many threads' : 'mails of one thread';
         talk(box, 0, count / 2, apart);
@@ -55,13 +55,18 @@ describe.each(['folders', 'labels'] as const)('one thread, with a provider that 
         if (!apart) { await until(() => file().list({ list: 'all', limit: 5 })[0]?.count === count); expect(file().list({ list: 'all', limit: 5 })).toMatchObject([{ count, unread: true }]); }
         const both = { took: filled.took + came.took, held: Math.max(filled.held, came.held), worked: Math.max(filled.worked, came.worked) };
         say(`${style}: ${count} ${what}, half of them old and half of them new`, both);
-        return both;
+        let read: any;
+        const opened = await measure(async () => { read = await page.ask('thread', { params: { id: file().list({ list: 'all', limit: 1 })[0]!.id } }); });
+        expect(read.body.messages.length).toBe(apart ? 1 : count);
+        if (!apart) say(`${style}: that thread is opened`, opened);
+        return { ...both, opened };
       };
       const few = await comes(TALK), many = await comes(TALK * 4), apart = await comes(TALK, true);
       // Four times as many take about four times as long. With the square of them it would be sixteen times.
       expect(many.took / few.took).toBeLessThan(9);
+      expect(many.opened.took / few.opened.took).toBeLessThan(9);
       // What each mail costs is to read, pack and index it, and to write it to the disk. That it belongs to a long thread costs next to nothing.
-      if (WHOLE) { expect(few.took / apart.took).toBeLessThan(2); expect(Math.max(few.worked, many.worked)).toBeLessThan(100); }
+      if (WHOLE) { expect(few.took / apart.took).toBeLessThan(2); expect(Math.max(few.worked, many.worked, few.opened.worked)).toBeLessThan(100); expect(few.opened.took).toBeLessThan(1000); }
     } finally { await one.stop(); }
   });
 });
@@ -69,10 +74,14 @@ describe.each(['folders', 'labels'] as const)('one thread, with a provider that 
 test(`a word that stands in all of ${MAILS} mails is found at once, and others have their turn`, { timeout: 600_000 }, async () => {
   const one = await rig({ checkAnswers: false });
   try {
-    const page = await one.signIn('u_maya'), id = one.store.addMailbox({ person: one.person('u_maya'), kind: 'fake', name: 'Big', email: 'maya@big.example', signIn: { box: 'none' } }), file = fileOf(one.deps, id);
-    for (let i = 0; i < MAILS; i += 200) {
-      file.put(Array.from({ length: Math.min(200, MAILS - i) }, (_, n) => newMail({ ref: `r${i + n}`, from: people[n % 4]!, subject: `Letter ${i + n}`, text: `Paper and price number${i + n} ${'colour weight delivery studio '.repeat(8)}`, at: Date.now() - (MAILS - i - n) * 60_000 })), { filling: true });
-      await new Promise((done) => setImmediate(done));
+    const page = await one.signIn('u_maya'), SMALL = MAILS / 20;
+    // One large mailbox, and five smaller ones that are searched with it.
+    for (const [n, count] of [MAILS, SMALL, SMALL, SMALL, SMALL, SMALL].entries()) {
+      const file = fileOf(one.deps, one.store.addMailbox({ person: one.person('u_maya'), kind: 'fake', name: `Box ${n}`, email: `maya${n}@big.example`, signIn: { box: 'none' } }));
+      for (let i = 0; i < count; i += 200) {
+        file.put(Array.from({ length: Math.min(200, count - i) }, (_, k) => newMail({ ref: `r${i + k}`, from: people[k % 4]!, subject: `Letter ${i + k}`, text: `Paper and price ${n ? 'small' : `number${i + k}`} ${'colour weight delivery studio '.repeat(8)}`, at: Date.now() - (count - i - k) * 60_000 })), { filling: true });
+        await new Promise((done) => setImmediate(done));
+      }
     }
     let next: string | null = null;
     for (const [what, q, hits] of [['the first page', 'paper', 50], ['the next page', 'paper', 50], ['a rare word beside it', `paper number${MAILS - 7}`, 1], ['all mails without it, and there are none', 'price -paper', 0]] as const) {

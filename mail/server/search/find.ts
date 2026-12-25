@@ -5,6 +5,7 @@
 import type { View } from '../content/index.ts';
 import type { Deps } from '../http.ts';
 import { total, type MailFile, type StoredMessage } from '../store/mailbox.ts';
+import { turns } from '../store/turns.ts';
 import { fileOf, sql } from '../sync/file.ts';
 import { ownOf } from '../threads/sort.ts';
 import type { Term } from './query.ts';
@@ -26,13 +27,13 @@ function match({ is, text, exact }: Of<'words' | 'from' | 'to' | 'cc' | 'subject
   return is === 'words' ? phrase : `${is === 'subject' ? 'subject' : 'people'} : ${phrase}`;
 }
 const SOME = 2000, STEP = 1000, HIDDEN = new Set(['spam', 'bin']);
-/** How long one search may look, and how long it holds the server without a pause. */
+/** How long one search may look. */
 export const PATIENCE = { ms: 2000 };
-const HOLD = 10;
 export type Found = { hits: Hit[]; /** Set when it stopped before the end for want of time: everything newer than this was looked at. */ until: Point | null };
 
-/** At most `limit` mails, one for each thread: the newest one that fits. `after`: go on behind this point. */
-export async function find(deps: Pick<Deps, 'store'>, mailbox: string, terms: Term[], limit: number, after: Point | null): Promise<Found> {
+/** At most `limit` mails, one for each thread: the newest one that fits. `after`: go on behind this point. `turn`: shared by all mailboxes that are searched at once. */
+export async function find(deps: Pick<Deps, 'store'>, mailbox: string, terms: Term[], limit: number, after: Point | null, turn = turns()): Promise<Found> {
+  if (turn.over()) await turn.others();
   const file = fileOf(deps, mailbox), own = ownOf(deps, mailbox), words = terms.filter(isWords).filter((one) => !isMe(one) && tokens(one.text).length);
   const labels = new Map(terms.flatMap((one) => (one.is === 'label' ? [[one.name, labelIds(file, one.name)] as const] : [])));
   if (terms.some((one) => one.is === 'label' && !one.not && !labels.get(one.name)!.length)) return NOTHING;
@@ -91,14 +92,13 @@ export async function find(deps: Pick<Deps, 'store'>, mailbox: string, terms: Te
   };
   const behind = (one: { id: number; at: number }) => !after || one.at < after.at || (one.at === after.at && (mailbox > after.mailbox || (mailbox === after.mailbox && one.id > after.id)));
   const seen = new Set<string>(), hits: Hit[] = [], began = performance.now();
-  let held = began, looked = 0;
+  let looked = 0;
   for (const step of steps()) {
     for (const one of step) {
       if (!behind(one)) continue;
-      const now = performance.now();
       // At least some are looked at each time, so that every page comes further than the last.
-      if (looked++ >= 100 && now - began > PATIENCE.ms) return { hits, until: { ...one, mailbox, id: one.id - 1 } };
-      if (now - held > HOLD) { await new Promise<void>((done) => { setImmediate(done); }); held = performance.now(); }
+      if (looked++ >= 100 && performance.now() - began > PATIENCE.ms) return { hits, until: { ...one, mailbox, id: one.id - 1 } };
+      if (turn.over()) await turn.others();
       if (!allowed(one.id)) continue;
       const message = load(one.id);
       if (!message || seen.has(message.thread) || !fits(message)) continue;

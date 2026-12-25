@@ -6,6 +6,7 @@ import { onTheirWay } from '../send/index.ts';
 import { labelList, listName, listPage, rowFor, teamOf } from '../store/lists.ts';
 import type { MailFile, StoredMessage } from '../store/mailbox.ts';
 import { mailboxOf, plainName } from '../store/names.ts';
+import { turns } from '../store/turns.ts';
 import type { Person } from '../auth/access.ts';
 import { sql } from '../sync/file.ts';
 import { mended } from '../sync/index.ts';
@@ -65,11 +66,14 @@ function once(file: MailFile, thread: string, all: StoredMessage[]): StoredMessa
   });
 }
 
-/** So many mails of one thread are fetched at the same time. */
+/** So many mails of one thread are fetched at the same time. What is here already needs no wait, so now and then the others have a turn. */
 const AT_ONCE = 8;
 async function some<T, R>(all: T[], work: (one: T) => Promise<R>): Promise<R[]> {
-  const done: R[] = [], left = all.entries();
-  await Promise.all(Array.from({ length: Math.min(AT_ONCE, all.length) }, async () => { for (const [i, one] of left) done[i] = await work(one); }));
+  const done: R[] = [], left = all.entries(), turn = turns();
+  await Promise.all(Array.from({ length: Math.min(AT_ONCE, all.length) }, async () => { for (const [i, one] of left) {
+    if (turn.over()) await turn.others();
+    done[i] = await work(one);
+  } }));
   return done;
 }
 /** So often a thread is read once more because mail came or went while it was read. */

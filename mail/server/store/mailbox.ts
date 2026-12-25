@@ -343,7 +343,7 @@ export class MailFile {
   byMessageId(messageId: string): StoredMessage[] { return (this.#here('SELECT * FROM messages WHERE message_id = ? ORDER BY name').all(messageId) as Row[]).map(stored); }
   /** How many true copies of this mail lie in its thread, itself among them. While its text is not here nobody can say, and then it counts alone. */
   copies(id: string): number {
-    return Math.max(1, (this.#here('SELECT count(*) AS n FROM messages a JOIN messages b ON b.plain = a.plain AND b.thread = a.thread AND b.body_mark = a.body_mark WHERE a.name = ?').get(id) as { n: number }).n);
+    return Math.max(1, (this.#here('SELECT count(*) AS n FROM messages a JOIN messages b INDEXED BY messages_plain ON b.plain = a.plain AND b.thread = a.thread AND b.body_mark = a.body_mark WHERE a.name = ?').get(id) as { n: number }).n);
   }
   /** The messages of a thread, the oldest first. */
   messages(thread: string): StoredMessage[] { return (this.#here('SELECT * FROM messages WHERE thread = ? ORDER BY at, name').all(thread) as Row[]).map(stored); }
