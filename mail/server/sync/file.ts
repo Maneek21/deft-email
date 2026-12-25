@@ -98,12 +98,15 @@ export function keepNames<T>({ store }: Pick<Deps, 'store'>, file: MailFile, ref
     if (!now.length) continue;
     for (const { id, name } of was) {
       if (now.some((one) => one.name === name)) continue;
-      const to = (now.find((one) => one.id === id) ?? now[0]!).name;
-      db.prepare('UPDATE wishes SET message = ? WHERE message = ?').run(to, name);
-      for (const table of ['snoozes', 'action_messages']) { db.prepare(`UPDATE OR IGNORE ${table} SET message = ? WHERE message = ?`).run(to, name); db.prepare(`DELETE FROM ${table} WHERE message = ?`).run(name); }
+      carry(db, name, (now.find((one) => one.id === id) ?? now[0]!).name);
     }
   }
   return done;
+}
+/** What somebody did under one name of a mail goes on under another one. */
+export function carry(db: Deps['store']['db'], from: string, to: string): void {
+  db.prepare('UPDATE wishes SET message = ? WHERE message = ?').run(to, from);
+  for (const table of ['snoozes', 'action_messages']) { db.prepare(`UPDATE OR IGNORE ${table} SET message = ? WHERE message = ?`).run(to, from); db.prepare(`DELETE FROM ${table} WHERE message = ?`).run(from); }
 }
 
 /** The disk, a file or the whole mailbox is at fault, and not the one mail that was to be stored. */

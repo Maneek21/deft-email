@@ -505,6 +505,38 @@ describe('what a careful reader found', () => {
     expect([it.file().row(row.id)!.places, same(it)]).toEqual([['inbox'], true]);
   });
 
+  test.each(['is moved on in the middle of a look', 'is found when the file is filled again'] as const)('what was done to a mail that stood here twice is done when one of the two is gone and the other %s', async (how) => {
+    const it = await begin('folders'), first = it.box.deliver({ subject: 'Twice', messageId: 'twice@x.example', unread: true });
+    let away = false, halves = false;
+    bend(it, (real) => ({
+      apply: async (...asked) => { if (away) throw new Error('the line is away'); return real.apply(...asked); },
+      // The old place is told first, and the new one with the rest of the same look.
+      changes: async (state, signal) => {
+        const next = await real.changes(state, signal), gone = next.changes.filter((change) => change.is === 'gone');
+        if (!halves || !gone.length || next.lost) return next;
+        halves = false;
+        return { ...next, changes: gone, state: state!, more: true };
+      },
+    }));
+    await one.live(it.id);
+    const second = it.box.copy(first, 'archive'), refs = (...all: string[]) => until(() => it.file().refs().sort().join() === [...all].sort().join(), `not here: ${all}`);
+    await refs(first, second);
+    away = true;
+    await press(it, 'Twice', { do: 'read', read: true });
+    await press(it, 'Twice', { do: 'move', to: 'spam' });
+    it.box.removeElsewhere(first);
+    await refs(second);
+    expect(it.file().byRef(second)!.id).toMatch(/~2$/);
+    if (how === 'is moved on in the middle of a look') { halves = true; await refs(it.box.elsewhere(second, { place: 'bin' })); expect(halves).toBe(false); }
+    else { one.store.emptyMailbox(it.id); one.deps.inside.emit('mailbox', it.id); await refs(second); }
+    // What is done after that comes last.
+    await press(it, 'Twice', { do: 'move', to: 'inbox' });
+    away = false;
+    await until(quiet);
+    await until(() => same(it));
+    expect(it.box.mails()).toMatchObject([{ unread: false, place: 'inbox' }]);
+  });
+
   test('while a mailbox fills, a mail that somebody else moved is looked for before a change is given up', async () => {
     const it = await begin('folders');
     for (let i = 0; i < 400; i++) it.box.deliver({ subject: `Mail ${i}`, at: Date.now() - (500 - i) * 60_000 });

@@ -5,8 +5,9 @@
 import type { Deps } from '../http.ts';
 import { SignedOut, SlowDown, type Change, type ChangeResult, type Ref } from '../providers/provider.ts';
 import type { Changed, MailFile, RemoteState, StoredMessage } from '../store/mailbox.ts';
+import { plainName } from '../store/names.ts';
 import { tellPages, together, type Here } from './changes.ts';
-import { keepNames, whole } from './file.ts';
+import { carry, keepNames, sql, whole } from './file.ts';
 
 export type Wish = { message: string; change: Change; action: string | null };
 type Row = { id: number; message: string; change: string; action: string | null; tries: number };
@@ -66,6 +67,11 @@ export async function tell(here: Here, complete: boolean, asked: Map<number, num
   const { deps, mailbox, provider, signal, file } = here, { db, now } = deps.store, told: Told = { again: false, broke: null }, passed = new Set<number>(), last = (db.prepare('SELECT max(id) FROM wishes').pluck().get() as number | null) ?? 0;
   const due = db.prepare(`SELECT id, message, change, action, tries FROM wishes AS w WHERE mailbox = ? AND id <= ? AND next_at <= ? AND NOT EXISTS (SELECT 1 FROM wishes WHERE mailbox = w.mailbox AND message = w.message AND id < w.id) ORDER BY id LIMIT ${LOOK_AT}`);
   const drop = db.prepare('DELETE FROM wishes WHERE id = ?');
+  // What was done to the second self of a mail (see `keepNames`), while only one is left and goes by the first name: it is meant for that one, in the order it was done.
+  if (complete) for (const message of db.prepare("SELECT DISTINCT message FROM wishes WHERE mailbox = ? AND message GLOB '*~*'").pluck().all(mailbox) as string[]) {
+    const self = file.hasMessage(message) ? undefined : sql(file, 'SELECT name FROM messages WHERE plain = ? ORDER BY length(name), name').get(plainName(message)) as { name: string } | undefined;
+    if (self) db.transaction(() => carry(db, message, self.name))();
+  }
   for (;;) {
     const some: (Row & { mail: StoredMessage })[] = [], gone: number[] = [];
     for (const row of due.all(mailbox, last, now()) as Row[]) {
