@@ -47,7 +47,7 @@ jobs:
       - name: Install exactly what is in the lock file
         run: npm ci --no-audit --no-fund
       - name: Print how long a list, a thread, an archive and a search take out of 100,000 mails
-        run: npx vitest run server/sync/speed.test.ts
+        run: npx vitest run --no-file-parallelism test/speed.test.ts server/sync/speed.test.ts
         env:
           MAILS: 100000
   browser:
