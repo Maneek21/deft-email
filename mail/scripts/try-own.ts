@@ -193,7 +193,8 @@ try {
   await all.shows('Type yes');
   all.type('yes');
   await all.shows(`Put it into the bin: ${mail}`.replace(/\s+/g, ' '));
-  must(await all.read() === 0 && !existsSync(maya.places.home), 'everything is taken away');
+  const last = await all.read(), left = existsSync(maya.places.home) ? readdirSync(maya.places.home) : [];
+  must(last === 0 && !left.length, `everything is taken away${last || left.length ? ` (it ended with ${last}, and left ${left.join(', ')})` : ''}`);
   must(readdirSync(lies).length > 0, 'the backup on the disk stays');
   github.close(); other?.close();
 } catch (error) {
