@@ -53,6 +53,20 @@ describe('places and labels', () => {
     expect(one.box.mails('bin')).toHaveLength(30);
     expect(one.google.most.refused).toBe(0);
   });
+  it('of several calls in one batch only those are asked again that Google was too busy for', async () => {
+    const ids = Array.from({ length: 6 }, () => one.box.deliver()), calls = () => one.box.calls.filter((call) => call.name === 'messages.trash').length;
+    one.google.behaviour.say.push({ status: 429, reason: 'rateLimitExceeded', on: /trash/ }, { status: 403, reason: 'userRateLimitExceeded', on: /trash/ }, { status: 500, on: /trash/ });
+    expect((await one.provider.apply(ids, { place: 'bin' }, never)).map((answer) => answer.ok)).toEqual(ids.map(() => true));
+    expect([calls(), one.box.mails('bin').length]).toEqual([6, 6]);
+    expect(one.google.heard.filter((it) => it.path === '/batch')).toHaveLength(2);
+    // Busy again and again: it could not be asked, and the same call comes later.
+    for (let i = 0; i < 40; i++) one.google.behaviour.say.push({ status: 429, reason: 'rateLimitExceeded', on: /untrash/ });
+    one.google.behaviour.cut.push({ how: 'middle' });
+    await expect(one.provider.apply(ids.slice(0, 2), { place: 'inbox' }, never)).rejects.toBeInstanceOf(SlowDown);
+    one.google.behaviour.say.splice(0);
+    expect((await one.provider.apply(ids.slice(0, 2), { place: 'inbox' }, never)).every((answer) => answer.ok)).toBe(true);
+    expect(one.box.mails('inbox')).toHaveLength(2);
+  });
   it('are made, renamed with those inside, and dropped without the mail', async () => {
     const made = await one.provider.makeLabel('Work', never), plans = await one.provider.makeLabel('Work/Plans', never), id = one.box.deliver({ labels: [made.ref, plans.ref] });
     one.box.makeLabel('Money', { backgroundColor: '#16a766', textColor: '#ffffff' });
