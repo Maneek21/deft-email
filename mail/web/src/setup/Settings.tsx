@@ -44,7 +44,7 @@ export function Settings() {
         <Notifications value={settings.notify} onChange={(notify) => put({ notify })} /></section>
       {(me.role === 'owner' || me.role === 'admin') && <Server />}
       <section aria-labelledby="set-you"><h2 id="set-you">You</h2><p>{me.person.name}, {me.person.email}, in {me.workspace.name}.</p>
-        {framed ? <p className="quiet">Here you are signed in as long as you are signed in to Deft.</p> : <button type="button" className="btn secondary" onClick={() => set({ overlay: { kind: 'sign-out' } })}>Sign out</button>}<p className="quiet small-text">{FAR}</p></section>
+        {framed ? <p className="quiet">Here you are signed in as long as you are signed in to Deft.</p> : <button type="button" className="btn secondary" onClick={() => set({ overlay: { kind: 'sign-out' } })}>Sign out</button>}<p className="quiet small-text set-far">{FAR}</p></section>
     </div></section>;
 }
 
@@ -99,7 +99,7 @@ function Addresses({ box }: { box: Mailbox }) {
   const drop = async (address: string) => { const now = await ask(mail.call('dropSendAs', { at: { id: box.id, email: address } })); if (now) { mail.connected(now); more.current?.focus(); } };
   return <div role="group" aria-label="Addresses you send from"><p className="set-label">Addresses you send from</p>
     <ul className="set-addresses">{box.sendAs.map((one, i) => <li key={one.email}><span className="grow"><span className="address">{one.email}</span>{one.name && <span className="quiet"> {one.name}</span>}</span>{i === 0 && <span className="quiet small-text">The first choice</span>}{one.from === 'person' && <IconButton icon={X} size={13} className="tiny" label={`Remove ${one.email}`} onClick={() => void drop(one.email)} />}</li>)}</ul>
-    {adding ? <form className="card-form" onSubmit={(event) => void add(event)} noValidate><div className="two"><label>Name<input className="input" value={name} maxLength={300} onChange={(event) => setName(event.target.value)} /></label><label>Email address<input ref={field} className="input" type="email" autoFocus autoCapitalize="off" value={email} aria-invalid={wrong ? true : undefined} aria-describedby={wrong ? 'send-as-wrong' : undefined} onChange={(event) => { setEmail(event.target.value); setWrong(''); }} /></label></div>
+    {adding ? <form className="card-form" onSubmit={(event) => void add(event)} noValidate><div className="set-two"><label>Name<input className="input" value={name} maxLength={300} onChange={(event) => setName(event.target.value)} /></label><label>Email address<input ref={field} className="input" type="email" autoFocus autoCapitalize="off" value={email} aria-invalid={wrong ? true : undefined} aria-describedby={wrong ? 'send-as-wrong' : undefined} onChange={(event) => { setEmail(event.target.value); setWrong(''); }} /></label></div>
       <p className="quiet small-text">Your mail server decides whether it lets you send from it.</p><p id="send-as-wrong" className="wrong" role="alert">{wrong}</p><div className="card-foot"><button type="button" className="btn ghost small" onClick={() => { setAdding(false); setWrong(''); }}>Cancel</button><button type="submit" className="btn secondary small">Add</button></div></form>
       : <button ref={more} type="button" className="btn ghost small set-more" onClick={() => setAdding(true)}><Plus size={13} aria-hidden="true" />Add an address</button>}</div>;
 }

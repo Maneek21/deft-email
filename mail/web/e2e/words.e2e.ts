@@ -105,6 +105,17 @@ test('the settings and the question before signing out say what a device without
   await expect(page.getByRole('dialog', { name: 'Sign out of Email?' })).toContainText(words);
 });
 
+test('the two halves of an event are equally wide, also after the settings came', async ({ page, isMobile }) => {
+  test.skip(isMobile);
+  await open(page);
+  await openSettings(page);
+  await page.keyboard.press('Escape');
+  await openRow(page, 'walk');
+  await page.getByRole('button', { name: 'Put it in my calendar' }).click();
+  const wide = (name: string) => page.getByRole('dialog').getByLabel(name).evaluate((el) => Math.round(el.getBoundingClientRect().width));
+  expect(await wide('Begins')).toBe(await wide('Ends'));
+});
+
 test('a colleague is shown with their picture, and with a letter when it can not be had', async ({ page }) => {
   await open(page);
   // The page itself asks nobody but its own server for one.

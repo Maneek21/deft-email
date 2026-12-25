@@ -175,7 +175,7 @@ test('messages, menus and windows stay above the keyboard, and below what has sl
   await openRow(page, 'ravi');
   // The page keeps its size, the keyboard lies over it, and what is seen has moved down.
   await page.evaluate(() => { const view = window.visualViewport!; Object.defineProperty(view, 'height', { configurable: true, get: () => 508 }); Object.defineProperty(view, 'offsetTop', { configurable: true, get: () => 60 }); view.dispatchEvent(new Event('resize')); });
-  const seen = async (what: string) => { const box = (await page.locator(what).last().boundingBox())!; expect(box.y, what).toBeGreaterThanOrEqual(60); expect(box.y + box.height, what).toBeLessThanOrEqual(568); };
+  const seen = async (what: string) => { await page.locator(what).last().evaluate((el) => Promise.all(el.getAnimations().map((one) => one.finished))); const box = (await page.locator(what).last().boundingBox())!; expect(box.y, what).toBeGreaterThanOrEqual(60); expect(box.y + box.height, what).toBeLessThanOrEqual(568); };
   await page.getByRole('button', { name: 'Star' }).click();
   await expect(toasts(page)).toContainText('Undo');
   await seen('.toast');
@@ -195,6 +195,14 @@ test('a message never lies over what a menu offers', async ({ page }) => {
   await page.getByRole('menuitem', { name: 'Label' }).click();
   for (const name of ['Clients', 'Print', 'Family']) await page.getByRole('menuitemcheckbox', { name }).click();
   await expect(toasts(page)).toContainText('Label Family added.');
+  await page.locator('.menu').evaluate((el) => Promise.all(el.getAnimations().map((one) => one.finished)));
   const menu = (await page.locator('.menu').boundingBox())!, last = (await page.locator('.toast').last().boundingBox())!;
   expect(last.y + last.height).toBeLessThanOrEqual(menu.y + 1);
+  // A tall window has its way out at the top, and there it lies further down.
+  await page.goBack();
+  await expect(page.locator('.menu')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Show details' }).click();
+  await expect(page.locator('.toast').last()).toBeVisible();
+  await page.getByRole('dialog', { name: 'Details' }).getByRole('button', { name: 'Close' }).click({ timeout: 1000 });
+  await expect(page.locator('.dialog')).toHaveCount(0);
 });
