@@ -71,7 +71,7 @@ function Name({ box }: { box: Mailbox }) {
 /** Written with the same tools as a mail. */
 function Signature({ box }: { box: Mailbox }) {
   const rich = useRef<Rich>(null), phone = usePhone(), start = useRef(/<[a-z][^>]*>/i.test(box.signature) ? box.signature : box.signature.split('\n').map((line) => { const one = document.createElement('div'); one.textContent = line; return one.outerHTML; }).join('')), [marks, setMarks] = useState(''), [changed, setChanged] = useState(false), id = useId();
-  const save = async () => { const now = await ask(mail.call('changeMailbox', { at: { id: box.id }, in: { signature: rich.current!.html() } })); if (now) { mail.connected(now); setChanged(false); toast('Saved.', { ms: 2500 }); } };
+  const save = async () => { const signature = rich.current!.html(), now = await ask(mail.call('changeMailbox', { at: { id: box.id }, in: { signature } })); if (now) { mail.connected(now); if (rich.current?.html() === signature) setChanged(false); toast('Saved.', { ms: 2500 }); } };
   const [link, setLink] = useState<string | null>(null);
   return <div className="set-signature" role="group" aria-labelledby={id}><p id={id} className="set-label">Signature</p>
     <div className="signature-field"><RichText start={start.current} label="Signature" placeholder="Your name, and how to reach you" api={rich} onType={() => setChanged(true)} onMarks={setMarks} />

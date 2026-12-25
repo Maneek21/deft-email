@@ -114,7 +114,8 @@ export function block(row: ThreadRow, email: string, name: string) {
 /** Saves something behind a signed address. */
 export function download(url: string, name = '') { const link = document.createElement('a'); link.href = url; link.download = name; link.rel = 'noopener'; document.body.append(link); link.click(); link.remove(); }
 export async function original(message: string) { const one = await ask(mail.call('source', { at: { id: message } })); if (one) download(one.save, 'message.eml'); }
-export const addNote = (thread: string, text: string) => void mail.later({ name: 'addNote', at: { id: thread }, in: { key: crypto.randomUUID(), text, mentions: [] } }, thread);
+/** Resolves with null when the note was refused: then its words belong back into the field. */
+export const addNote = (thread: string, text: string) => mail.later({ name: 'addNote', at: { id: thread }, in: { key: crypto.randomUUID(), text, mentions: [] } }, thread);
 
 export async function checkMail() {
   if (get().checking || !mail.me) return;

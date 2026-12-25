@@ -2,7 +2,7 @@
 import { useEffect, useRef } from 'react';
 import { Clock, X } from 'lucide-react';
 import type { Address, Outgoing } from '../../../shared/types.ts';
-import type { Writing as Draft } from '../data/drafts.ts';
+import type { Writing as Draft } from '../data/versions.ts';
 import type { Waiting } from '../data/waiting.ts';
 import { mail, set, toast, useMail } from '../lib/store.ts';
 import { nameOf } from '../lib/text.ts';
@@ -38,9 +38,9 @@ function Pane({ title, fresh, children }: { title: string; fresh: boolean; child
 
 /** Pressed without a line, or while a file goes up. It has its own key already, so it goes once, whatever happens. */
 export function Waits({ one, waits }: { one: Draft; waits: Waiting }) {
-  const up = useMail((m) => m.line.up), files = useMail((m) => m.uploads.of(one.id).length), goAt = waits.what.is === 'send' ? waits.what.goAt : null, left = waits.left && !up;
+  const up = useMail((m) => m.line.up), files = useMail((m) => m.uploads.of(one.id).length), goAt = waits.what.is === 'send' ? waits.what.goAt : null, left = waits.left, doubt = useMail((m) => { const now = m.sending(one.id); return Boolean(now && m.inDoubt(now)); });
   return <Pane title="Waits to go out" fresh={!one.body.thread}><div className="underway-body">
-    <p className="delivery" role="status"><Clock size={13} aria-hidden="true" />{left ? 'It may be on its way already. What became of it shows when Email answers again.' : files && up ? 'It goes out when its files are up.' : `${goAt ? `It is planned for ${whenIn(goAt)}. ` : ''}${up ? 'It goes out in a moment.' : 'It goes out when you are back online.'}`}</p>
+    <p className="delivery" role="status"><Clock size={13} aria-hidden="true" />{doubt ? 'Nobody knows yet whether this has gone out. Email asks again until there is an answer, and it never goes twice.' : left ? 'It is on its way to Email.' : files && up ? 'It goes out when its files are up.' : `${goAt ? `It is planned for ${whenIn(goAt)}. ` : ''}${up ? 'It goes out in a moment.' : 'It goes out when you are back online.'}`}</p>
     <dl className="who"><dt>To</dt><dd>{toWhom(one.body)}</dd><dt>Subject</dt><dd>{one.body.subject || '(no subject)'}</dd></dl>
     <Words one={one} /></div>
     <div className="composer-foot"><span className="grow" />{!left && <button type="button" className="btn secondary" onClick={() => stopSending(one.id)}>Stop and edit</button>}</div></Pane>;
@@ -48,8 +48,8 @@ export function Waits({ one, waits }: { one: Draft; waits: Waiting }) {
 
 /** The same in one line, at the foot of its thread. */
 export function WaitsLine({ id }: { id: string }) {
-  const up = useMail((m) => m.line.up), left = useMail((m) => Boolean(m.sending(id)?.left)) && !up, files = useMail((m) => m.uploads.of(id).length);
-  return <div className="colleague waits-line" role="status"><Clock size={15} strokeWidth={1.5} aria-hidden="true" /><p className="grow"><strong>Your reply waits to go out.</strong> {left ? 'It may be on its way already.' : files && up ? 'Its files still go up.' : up ? 'It goes in a moment.' : 'It goes when you are back online.'}</p>
+  const up = useMail((m) => m.line.up), left = useMail((m) => Boolean(m.sending(id)?.left)), doubt = useMail((m) => { const now = m.sending(id); return Boolean(now && m.inDoubt(now)); }), files = useMail((m) => m.uploads.of(id).length);
+  return <div className="colleague waits-line" role="status"><Clock size={15} strokeWidth={1.5} aria-hidden="true" /><p className="grow"><strong>{doubt ? 'Nobody knows yet whether your reply has gone out.' : 'Your reply waits to go out.'}</strong> {doubt ? 'Email asks again until there is an answer.' : left ? 'It goes in a moment.' : files && up ? 'Its files still go up.' : up ? 'It goes in a moment.' : 'It goes when you are back online.'}</p>
     <button type="button" className="btn ghost small" onClick={() => openDraft(id)}>Look</button>{!left && <button type="button" className="btn secondary small" onClick={() => stopSending(id)}>Stop and edit</button>}</div>;
 }
 
@@ -72,10 +72,11 @@ export function Choose({ id }: { id: string }) {
     set({ writing: null }); openDraft(one.id);
     toast('The other version is deleted.', { ms: 8000, undo: () => { backs.forEach((back) => back()); set({ writing: null }); openDraft(one.id); } });
   };
-  const differs = (what: 'subject' | 'files') => new Set(all.map(({ body }) => (what === 'subject' ? body.subject : (body.files ?? []).map((x) => x.name).join()))).size > 1, people = new Set(all.map(({ body }) => toWhom(body))).size > 1;
+  const files = (one: Draft) => [...one.body.files ?? [], ...mail.uploads.of(one.id)].map((x) => x.name).join(', ');
+  const differs = (what: 'subject' | 'files' | 'from') => new Set(all.map((one) => (what === 'files' ? files(one) : one.body[what] ?? ''))).size > 1, people = new Set(all.map(({ body }) => toWhom(body))).size > 1;
   return <Pane title={`${all.length === 2 ? 'Two' : all.length} versions of this draft`} fresh={!first.body.thread}><div className="underway-body"><p>It was changed in more than one place. Keep the one that is right.</p>
     <ul className="versions">{all.map((one, i) => <li key={one.id}><p className="version-head"><strong>{i === 0 ? 'The newest' : 'Before it'}</strong> <span className="quiet">{whenFull(one.at)}</span></p>
-      {(people || differs('subject') || differs('files')) && <dl className="who">{people && <><dt>To</dt><dd>{toWhom(one.body)}</dd></>}{differs('subject') && <><dt>Subject</dt><dd>{one.body.subject || '(no subject)'}</dd></>}{differs('files') && <><dt>Files</dt><dd>{(one.body.files ?? []).map((x) => x.name).join(', ') || 'None'}</dd></>}</dl>}
+      {(people || differs('from') || differs('subject') || differs('files')) && <dl className="who">{differs('from') && <><dt>From</dt><dd>{one.body.from}</dd></>}{people && <><dt>To</dt><dd>{toWhom(one.body)}</dd></>}{differs('subject') && <><dt>Subject</dt><dd>{one.body.subject || '(no subject)'}</dd></>}{differs('files') && <><dt>Files</dt><dd>{files(one) || 'None'}</dd></>}</dl>}
       <div className="version-text" tabIndex={0} role="region" aria-label={`Text of version ${i + 1}`}><Words one={one} /></div>
       <button type="button" className="btn secondary small" onClick={() => take(one)}>Keep this one<span className="sr-only">, version {i + 1}</span></button></li>)}</ul></div></Pane>;
 }
