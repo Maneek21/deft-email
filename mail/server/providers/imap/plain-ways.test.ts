@@ -166,7 +166,8 @@ describe('our own copies', () => {
     server.letters[0]!.flags.add('\\Deleted');
     expect([await provider.readDraft(first, never), await provider.dropDraft(first, never), server.letters.length]).toEqual([null, 'gone', 1]);
     await expect(provider.saveDraft(first, draft('d', 'ours again'), never)).rejects.toMatchObject({ code: 'gone' });
-    expect(there()).toEqual([]);
+    // Ours was never put there, so a line that breaks now leaves nothing of it behind.
+    expect([there(), heard(/APPEND/).length]).toEqual([[], 1]);
   });
   it.each(['sent', 'changed'])('one that is %s while ours is on its way stays the only one: ours goes again', async (what) => {
     await plain();
