@@ -392,21 +392,26 @@ describe('a round', () => {
     await until(() => !said.length && it.mail('back@x.example')?.whole, 'its text did not come once more');
   });
 
-  test('tells the pages when a second copy goes because the provider says that both are one', async () => {
+  test.each(['a person moves it', 'the provider tells of a move'] as const)('tells the pages when a second copy goes because both are one mail (%s)', async (how) => {
     const it = await begin('folders');
     it.box.deliver({ subject: 'Twice', messageId: 'twice@x.example', place: 'archive' });
     await one.live(it.id);
-    const { ref, thread } = it.mail('twice@x.example')!, copy = it.box.copy(ref, 'bin');
+    const { ref, thread } = it.mail('twice@x.example')!, copy = it.box.copy(ref, how === 'a person moves it' ? 'bin' : 'archive');
     await until(() => it.file().refs().length === 2);
+    const provider = one.deps.providers.of(it.id), { changes } = provider, [mail] = await provider.get([copy], new AbortController().signal);
     // After a cut line the copy that lies there already is found, and taken for the one of the move.
-    const provider = one.deps.providers.of(it.id);
     provider.apply = async (refs) => { for (const one_ of refs) if (one_ === ref) it.box.removeElsewhere(ref); return refs.map((one_) => ({ ref: one_, newRef: one_ === ref ? copy : null, ok: true, text: null })); };
     // Nothing that comes after it tells them.
-    provider.changes = (_, signal) => new Promise((__, fail) => { signal.addEventListener('abort', () => fail(signal.reason as Error)); });
-    const events = await it.maya.listen(one.deps.events.newest()), places = () => events.heard.flatMap(({ event }) => (event.is === 'threads' ? event.rows : [])).filter((row) => row.id === thread).map((row) => row.count);
-    await it.act('Twice', { do: 'move', to: 'bin' });
+    let told = how === 'a person moves it';
+    provider.changes = async (state, signal) => {
+      if (told) return new Promise((_, fail) => { signal.addEventListener('abort', () => fail(signal.reason as Error)); });
+      told = true;
+      return { ...await changes(state, signal), changes: [{ is: 'gone', ref }, { is: 'new', message: mail! }] };
+    };
+    const events = await it.maya.listen(one.deps.events.newest());
+    if (told) await it.act('Twice', { do: 'move', to: 'bin' }); else one.deps.inside.emit('check', it.id);
     await until(() => it.file().refs().length === 1);
-    await until(() => places().at(-1) === it.file().row(thread)!.count && it.file().messages(thread).length === 1 && events.heard.some(({ event }) => event.is === 'threads' && event.rows.some((row) => row.version === it.file().row(thread)!.version)), 'the pages were not told');
+    await until(() => events.heard.some(({ event }) => event.is === 'threads' && event.rows.some((row) => row.id === thread && row.count === 1 && row.version === it.file().row(thread)!.version)), 'the pages were not told');
     await events.stop();
   });
 });
