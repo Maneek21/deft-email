@@ -6,7 +6,7 @@ import { ask, block, download, goTo, moveTo, original, putLabel, regroup, show, 
 import { boxCommands, caps, COMMANDS, labelCommands, type Command, type CommandGroup } from '../lib/commands.ts';
 import { GROUPS, placeOf } from '../lib/lists.ts';
 import { printThread } from '../lib/print.ts';
-import { get, isPhone, mail, set, useApp, useMail, type Overlay } from '../lib/store.ts';
+import { get, isPhone, mail, maySort, set, useApp, useMail, type Overlay } from '../lib/store.ts';
 import { at, fromField, now, toField, whenFull } from '../lib/time.ts';
 import { fileKind, many, nameOf, names, size } from '../lib/text.ts';
 import { compose, leaveList } from '../write/index.tsx';
@@ -131,19 +131,21 @@ function MenuFor({ overlay }: { overlay: Extract<Overlay, { ids: string[] }> }) 
   return <Menu label="More" anchor={anchor} onClose={away} items={moreItems(ids, first)} />;
 }
 function moreItems(ids: string[], first: ThreadRow): MenuItem[] {
+  const may = ids.some((id) => maySort(id)), box = mail.mailbox(first.mailbox);
   const phone = isPhone(), one = ids.length === 1 ? mail.threads.get(ids[0]!) : undefined, them = one && lastFrom(one.messages), over = (kind: 'move' | 'label') => () => setTimeout(() => set({ overlay: { kind, ids } }), 0);
   return [
-    ...(phone && one ? [{ label: 'Reply all', icon: ReplyAll, run: () => compose('all') }, { label: 'Forward', icon: Forward, run: () => compose('forward') }, { label: 'Save to Knowledge', icon: BookPlus, run: () => setTimeout(() => set({ overlay: { kind: 'save', id: ids[0]! } }), 0) }] as MenuItem[] : []),
-    { label: first.unread ? 'Mark read' : 'Mark unread', icon: first.unread ? MailOpen : Mail, keys: caps(first.unread ? 'shift+i' : 'shift+u'), run: () => { toggleUnread(ids); if (phone) set({ opened: false }); } },
+    ...(phone && one && may ? [{ label: 'Reply all', icon: ReplyAll, run: () => compose('all') }, { label: 'Forward', icon: Forward, run: () => compose('forward') }] as MenuItem[] : []),
+    ...(phone && one ? [{ label: 'Save to Knowledge', icon: BookPlus, run: () => setTimeout(() => set({ overlay: { kind: 'save', id: ids[0]! } }), 0) }] as MenuItem[] : []),
+    ...(may ? [{ label: first.unread ? 'Mark read' : 'Mark unread', icon: first.unread ? MailOpen : Mail, keys: caps(first.unread ? 'shift+i' : 'shift+u'), run: () => { toggleUnread(ids); if (phone) set({ opened: false }); } },
     ...(phone ? [] : [{ label: first.starred ? 'Take the star off' : 'Star', icon: Star, keys: ['S'], run: () => toggleStar(ids) }]),
     { label: 'Label', icon: Tag, keys: ['L'], run: over('label') }, { label: 'Move to', icon: MoveRight, keys: ['V'], run: over('move') },
-    ...(first.places.includes('inbox') ? [] : [{ label: 'Back to the inbox', icon: CornerUpLeft, run: () => moveTo(ids, 'inbox') }]),
+    ...(first.places.includes('inbox') ? [] : [{ label: 'Back to the inbox', icon: CornerUpLeft, run: () => moveTo(ids, 'inbox') }])] as MenuItem[] : []),
     ...(one ? [{ label: 'Make an event', icon: CalendarPlus, run: () => setTimeout(() => set({ overlay: { kind: 'event', id: one.id } }), 0) }] : []),
     ...(one ? [{ label: 'Print', icon: Printer, run: () => void printThread(one) }] : []),
     ...(them ? [{ label: 'Save the original', icon: FileCode, run: () => void original(them.id) }] : []),
-    { label: first.places.includes('spam') ? 'Not spam' : 'Mark as spam', icon: ShieldAlert, keys: ['!'], run: () => moveTo(ids, first.places.includes('spam') ? 'inbox' : 'spam') },
-    ...(them && !them.mine ? [{ label: `Block ${nameOf(them.from)}`, icon: Ban, run: () => block(first, them.from.email, nameOf(them.from)) }] : []),
-    { label: 'Delete', icon: Trash2, keys: ['#'], danger: true, run: () => moveTo(ids, 'bin') },
+    ...(may ? [{ label: first.places.includes('spam') ? 'Not spam' : 'Mark as spam', icon: ShieldAlert, keys: ['!'], run: () => moveTo(ids, first.places.includes('spam') ? 'inbox' : 'spam') }] : []),
+    ...(them && !them.mine && box?.may === 'manage' ? [{ label: `Block ${nameOf(them.from)}`, icon: Ban, run: () => block(first, them.from.email, nameOf(them.from)) }] : []),
+    ...(may ? [{ label: 'Delete', icon: Trash2, keys: ['#'], danger: true, run: () => moveTo(ids, 'bin') }] : []),
   ];
 }
 function Boxes() {

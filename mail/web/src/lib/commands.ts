@@ -2,17 +2,17 @@
 import { Archive, BookPlus, CalendarPlus, CircleHelp, Clock, CornerUpLeft, Forward, Inbox, ListChecks, Lock, Mail, MailOpen, Moon, MoveRight, PanelRight, PenLine, RefreshCw, ReplyAll, Search, Send, Settings, ShieldAlert, Sparkles, SquareCheck, Star, Tag, Trash2, Undo2, type LucideIcon } from 'lucide-react';
 import { flushSync } from 'react-dom';
 import { compose } from '../write/index.tsx';
-import { archive, checkMail, chooseBy, goTo, markRead, moveTo, setTheme, show, step, targets, toggleSelect, toggleStar, undoLast, visible } from './actions.ts';
+import { archive, checkMail, chooseBy, goTo, markRead, moveTo, setTheme, show, step, sortable, targets, toggleSelect, toggleStar, undoLast, visible } from './actions.ts';
 import { WHERE } from './lists.ts';
-import { get, isPhone, mail, set } from './store.ts';
+import { get, isPhone, mail, maySort, set } from './store.ts';
 
 export const isMac = /mac|iphone|ipad/i.test(navigator.platform);
 export const MOD = isMac ? '⌘' : 'Ctrl';
 export type CommandGroup = 'Move' | 'Choose' | 'Sort' | 'Write' | 'With Deft' | 'Go to';
 export type Command = { id: string; name: string; /** What to press: "shift+u", "g i". The first is the one that is shown. */ keys: string[]; icon: LucideIcon; group: CommandGroup; run: () => void; ready?: () => boolean; /** Only in the keyboard map. */ hidden?: boolean };
 
-const any = () => targets().length > 0, open = () => Boolean(get().current && mail.book.row(get().current!));
-const over = (kind: 'snooze' | 'move' | 'label' | 'more') => () => { if (any()) set({ overlay: { kind, ids: targets() } }); };
+const any = () => targets().length > 0, sorts = () => sortable().length > 0, open = () => Boolean(get().current && mail.book.row(get().current!)), answers = () => open() && maySort(get().current);
+const over = (kind: 'snooze' | 'move' | 'label' | 'more') => () => { const ids = kind === 'more' ? targets() : sortable(); if (ids.length) set({ overlay: { kind, ids } }); };
 const wide = () => matchMedia('(min-width: 1181px)').matches;
 
 // The field gets the keyboard within the same tap or key: a phone opens its keyboard only then, and no letter is lost.
@@ -44,24 +44,24 @@ export const COMMANDS: Command[] = [
   { id: 'all-read', name: 'Choose all read', keys: ['* r'], icon: ListChecks, group: 'Choose', run: () => chooseBy((row) => !row.unread), hidden: true },
   { id: 'all-starred', name: 'Choose all starred', keys: ['* s'], icon: ListChecks, group: 'Choose', run: () => chooseBy((row) => row.starred), hidden: true },
 
-  { id: 'archive', name: 'Archive', keys: ['e'], icon: Archive, group: 'Sort', run: () => archive(), ready: any },
-  { id: 'archive-next', name: 'Archive, then the next one', keys: [']'], icon: Archive, group: 'Sort', run: () => archive(targets(), 'next'), ready: any, hidden: true },
-  { id: 'archive-previous', name: 'Archive, then the one before', keys: ['['], icon: Archive, group: 'Sort', run: () => archive(targets(), 'previous'), ready: any, hidden: true },
-  { id: 'snooze', name: 'Snooze', keys: ['b'], icon: Clock, group: 'Sort', run: over('snooze'), ready: any },
-  { id: 'star', name: 'Star, or take the star off', keys: ['s'], icon: Star, group: 'Sort', run: () => toggleStar(), ready: any },
-  { id: 'label', name: 'Label', keys: ['l'], icon: Tag, group: 'Sort', run: over('label'), ready: any },
-  { id: 'move', name: 'Move to', keys: ['v'], icon: MoveRight, group: 'Sort', run: over('move'), ready: any },
-  { id: 'read', name: 'Mark read', keys: ['shift+i'], icon: MailOpen, group: 'Sort', run: () => markRead(targets(), true), ready: any },
-  { id: 'unread', name: 'Mark unread', keys: ['shift+u'], icon: Mail, group: 'Sort', run: () => markRead(targets(), false), ready: any },
-  { id: 'spam', name: 'Mark as spam', keys: ['!'], icon: ShieldAlert, group: 'Sort', run: () => moveTo(targets(), 'spam'), ready: any },
-  { id: 'delete', name: 'Delete', keys: ['#'], icon: Trash2, group: 'Sort', run: () => moveTo(targets(), 'bin'), ready: any },
+  { id: 'archive', name: 'Archive', keys: ['e'], icon: Archive, group: 'Sort', run: () => archive(), ready: sorts },
+  { id: 'archive-next', name: 'Archive, then the next one', keys: [']'], icon: Archive, group: 'Sort', run: () => archive(targets(), 'next'), ready: sorts, hidden: true },
+  { id: 'archive-previous', name: 'Archive, then the one before', keys: ['['], icon: Archive, group: 'Sort', run: () => archive(targets(), 'previous'), ready: sorts, hidden: true },
+  { id: 'snooze', name: 'Snooze', keys: ['b'], icon: Clock, group: 'Sort', run: over('snooze'), ready: sorts },
+  { id: 'star', name: 'Star, or take the star off', keys: ['s'], icon: Star, group: 'Sort', run: () => toggleStar(), ready: sorts },
+  { id: 'label', name: 'Label', keys: ['l'], icon: Tag, group: 'Sort', run: over('label'), ready: sorts },
+  { id: 'move', name: 'Move to', keys: ['v'], icon: MoveRight, group: 'Sort', run: over('move'), ready: sorts },
+  { id: 'read', name: 'Mark read', keys: ['shift+i'], icon: MailOpen, group: 'Sort', run: () => markRead(targets(), true), ready: sorts },
+  { id: 'unread', name: 'Mark unread', keys: ['shift+u'], icon: Mail, group: 'Sort', run: () => markRead(targets(), false), ready: sorts },
+  { id: 'spam', name: 'Mark as spam', keys: ['!'], icon: ShieldAlert, group: 'Sort', run: () => moveTo(targets(), 'spam'), ready: sorts },
+  { id: 'delete', name: 'Delete', keys: ['#'], icon: Trash2, group: 'Sort', run: () => moveTo(targets(), 'bin'), ready: sorts },
   { id: 'undo', name: 'Undo', keys: ['z'], icon: Undo2, group: 'Sort', run: undoLast },
   { id: 'more', name: 'More to do', keys: ['.'], icon: ListChecks, group: 'Sort', run: over('more'), ready: any, hidden: true },
 
-  { id: 'new', name: 'New message', keys: ['c'], icon: PenLine, group: 'Write', run: () => compose('new') },
-  { id: 'reply', name: 'Reply', keys: ['r'], icon: CornerUpLeft, group: 'Write', run: () => compose('reply'), ready: open },
-  { id: 'replyall', name: 'Reply all', keys: ['a'], icon: ReplyAll, group: 'Write', run: () => compose('all'), ready: open },
-  { id: 'forward', name: 'Forward', keys: ['f'], icon: Forward, group: 'Write', run: () => compose('forward'), ready: open },
+  { id: 'new', name: 'New message', keys: ['c'], icon: PenLine, group: 'Write', run: () => compose('new'), ready: () => !mail.me?.mailboxes.length || mail.me.mailboxes.some((one) => one.may !== 'read') },
+  { id: 'reply', name: 'Reply', keys: ['r'], icon: CornerUpLeft, group: 'Write', run: () => compose('reply'), ready: answers },
+  { id: 'replyall', name: 'Reply all', keys: ['a'], icon: ReplyAll, group: 'Write', run: () => compose('all'), ready: answers },
+  { id: 'forward', name: 'Forward', keys: ['f'], icon: Forward, group: 'Write', run: () => compose('forward'), ready: answers },
   // The editor has its own keys. They stand here for the map.
   { id: 'send', name: 'Send', keys: ['mod+Enter'], icon: Send, group: 'Write', run: () => {}, ready: () => false, hidden: true },
   { id: 'send-later', name: 'Send later', keys: ['mod+shift+Enter'], icon: Clock, group: 'Write', run: () => {}, ready: () => false, hidden: true },

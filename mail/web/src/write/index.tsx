@@ -37,26 +37,29 @@ function whoGets(one: Message, mode: 'reply' | 'all', mine: (who: Address) => bo
   return mode === 'reply' ? { to: from, cc: [] } : { to: [...from, ...(one.mine ? [] : others(one.to))], cc: others(one.cc) };
 }
 
-/** Starts writing: a new message, or an answer to the open thread. `to`: a pressed mailto link. */
-export function compose(mode: Mode, more: { to?: Address[] } = {}): void {
+/** The words of a link as words, never as looks. */
+const asHtml = (text: string) => text.split(/\r?\n/).map((line) => `<div>${line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') || '<br>'}</div>`).join('');
+/** Starts writing: a new message, or an answer to the open thread. What a pressed mailto link brings along (`to`, `subject`, `text`) stands in the editor, and nothing is sent by it. */
+export function compose(mode: Mode, more: { to?: Address[]; subject?: string; text?: string } = {}): void {
   if (mode === 'new') {
-    const boxes = mail.me?.mailboxes ?? [], box = boxes.find((one) => one.id === get().box) ?? boxes.find((one) => one.mine) ?? boxes[0];
-    if (!box) { set({ setup: 'connect' }); return; }
-    return openDraft(mail.drafts.write(null, { mode, mailbox: box.id, thread: null, answers: null, from: box.sendAs[0]?.email ?? box.email, to: more.to ?? [], cc: [], bcc: [], subject: '', html: '', files: [], signature: true }));
+    const boxes = (mail.me?.mailboxes ?? []).filter((one) => one.may !== 'read'), box = boxes.find((one) => one.id === get().box) ?? boxes.find((one) => one.mine) ?? boxes[0];
+    if (!box) { if (mail.me?.mailboxes.length) toast('You can only read here.', { fix: 'Ask the person who looks after this mailbox.' }); else set({ setup: 'connect' }); return; }
+    return openDraft(mail.drafts.write(null, { mode, mailbox: box.id, thread: null, answers: null, from: box.sendAs[0]?.email ?? box.email, to: more.to ?? [], cc: [], bcc: [], subject: more.subject?.replace(/\s+/g, ' ').trim().slice(0, 2000) ?? '', html: more.text?.trim() ? asHtml(more.text.slice(0, 100_000)) : '', files: [], signature: true, quote: true }));
   }
   const id = get().current, thread = id ? mail.threads.get(id) : undefined, waiting = id ? mail.drafts.ofThread(id) : undefined;
   // One draft for each thread: going back to it opens what is there, and another kind of answer turns it into that.
   if (waiting) { if (waiting.body.mode !== mode && thread && !mail.sending(waiting.id)) turnInto(waiting.id, mode, thread); return openDraft(waiting.id); }
   const body = thread && begin(thread, mode);
   if (!body) { toast('The text of this thread is not here yet.', { ms: 3000 }); return; }
-  openDraft(mail.drafts.write(null, { ...body, html: '', signature: true }));
+  if (mail.mailbox(thread.mailbox)?.may === 'read') { toast('You can only read here.', { fix: 'Ask the person who looks after this mailbox.' }); return; }
+  openDraft(mail.drafts.write(null, { ...body, html: '', signature: true, quote: true }));
 }
 /** The words stay. The people, the subject and the files of the other mail follow the new kind. */
 export function turnInto(id: string, mode: Exclude<Mode, 'new'>, thread: Thread): void {
   const old = mail.drafts.all.get(id)?.body, body = begin(thread, mode);
   if (!old || !body) return;
   const theirs = new Set(thread.messages.flatMap((one) => one.files.map((file) => file.id)));
-  mail.drafts.write(id, { mode, answers: body.answers, to: body.to, cc: body.cc, bcc: [], subject: body.subject, files: [...(old.files ?? []).filter((file) => !theirs.has(file.id)), ...body.files] });
+  mail.drafts.write(id, { mode, answers: body.answers, to: body.to, cc: body.cc, bcc: [], subject: body.subject, quote: true, files: [...(old.files ?? []).filter((file) => !theirs.has(file.id)), ...body.files] });
 }
 
 /** The list was on the screen of the phone before, so it comes back after the editor. */
@@ -96,7 +99,7 @@ const bars = new Map<string, number>();
 const heldUntil = (out: Outgoing) => { const most = Date.now() + (mail.me?.settings.undoSeconds ?? 10) * 1000; return out.goesAt > Date.now() && out.goesAt < most ? out.goesAt : most; };
 
 /** Sends a draft and shows for how long it can be taken back. Without a line, or while a file goes up, it waits, and says so. */
-export async function sendDraft(id: string, how: { sure?: boolean; goAt?: number } = {}): Promise<void> {
+export async function sendDraft(id: string, how: { sure?: boolean; goAt?: number; people?: number } = {}): Promise<void> {
   const fresh = !mail.drafts.all.get(id)?.body.thread;
   set({ writing: null, ...(fresh && isPhone() ? { opened: false } : {}) });
   // An answer that waits says so at the foot of its thread.
@@ -133,12 +136,13 @@ export function sayOut(out: Outgoing, words = 'Sending'): void {
 }
 /** Back to a draft. An answer to an invitation and a mail to a list are only stopped: there is nothing to write on. */
 export async function takeBack(out: Outgoing, then: 'open' | 'quiet' = 'open') {
-  const draft = await ask(mail.call('takeBack', { at: { id: out.id } }));
-  if (!draft) return null;
+  const done = await ask(mail.call('takeBack', { at: { id: out.id } }));
+  if (!done) return null;
+  const { draft } = done;
   const bar = bars.get(out.id);
   if (bar) dismiss(bar);
   mail.outgoing.delete(out.id);
-  if (out.kind !== 'mail') { mail.changed(); if (get().writing === out.id) set({ writing: null }); toast('Not sent.', { ms: 3000 }); return null; }
+  if (!draft) { mail.changed(); if (get().writing === out.id) set({ writing: null }); toast('Not sent.', { ms: 3000 }); return null; }
   mail.drafts.told(draft); mail.changed();
   const { id } = mail.drafts.list().find((one) => one.draft?.id === draft.id)!;
   if (then === 'open') { openDraft(id); toast('Not sent. It is a draft again.', { ms: 4000 }); }
@@ -176,5 +180,5 @@ export async function leaveList(message: string, thread: string, to: string) {
 /** Another time for a mail that waits for its hour. It is taken back and pressed once more, so it never goes twice. */
 export async function changeTime(out: Outgoing, goAt: number): Promise<void> {
   const id = await takeBack(out, 'quiet');
-  if (id) await sendDraft(id, { goAt, ...(mail.drafts.all.get(id)?.mayHaveGone ? { sure: true } : {}) });
+  if (id) await sendDraft(id, { goAt, ...(mail.drafts.all.get(id)?.mayHaveGone ? { sure: true } : {}), people: out.people.length });
 }

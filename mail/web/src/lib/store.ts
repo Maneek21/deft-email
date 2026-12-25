@@ -66,6 +66,9 @@ export const mail = new Mail({
 /** One value out of the mail, under the same rule. */
 export const useMail = <T>(select: (m: Mail) => T): T => useSyncExternalStore(mail.subscribe, () => select(mail));
 
+/** Whether the person may answer and sort in the mailbox of this thread, and not only read. What the server would refuse is not offered. */
+export const maySort = (id: string | null | undefined, m: Mail = mail) => { const row = id ? m.book.row(id) : undefined; return !row || m.mailbox(row.mailbox)?.may !== 'read'; };
+
 let toastId = 1;
 const clocks = new Map<number, ReturnType<typeof setTimeout>>();
 export function toast(text: string, more: Omit<Toast, 'id' | 'text'> & { ms?: number } = {}): number {

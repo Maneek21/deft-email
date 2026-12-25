@@ -55,6 +55,12 @@ export class Mail {
   /** Threads with mail that came in and was not looked at yet. */
   readonly arrived = new Set<string>();
   readonly defty = new Map<string, Extract<Numbered['event'], { is: 'defty' }>>();
+  /** How often a search at a provider came to its end. */
+  searched = 0;
+  /** How many people the server counts for a draft it asked about. */
+  readonly counted = new Map<string, number>();
+  /** Two threads are one now: the first name is not there any more. */
+  onJoined: (from: string, to: string) => void = () => {};
   rev = 0;
   onSay: (one: Say) => void = () => {};
   onArrived: (rows: ThreadRow[]) => void = () => {};
@@ -231,7 +237,7 @@ export class Mail {
     this.stream?.stop(); this.stream = null;
     clearTimeout(this.retry.mail); clearTimeout(this.retry.deft); clearTimeout(this.recount);
     this.book.clear(); this.drafts.clear(); this.uploads.clear();
-    for (const one of [this.threads, this.missing, this.outgoing, this.notes, this.links, this.panels, this.unknown, this.writers, this.defty, this.arrived, this.befores, this.answers]) one.clear();
+    for (const one of [this.threads, this.missing, this.outgoing, this.notes, this.links, this.panels, this.unknown, this.writers, this.defty, this.arrived, this.befores, this.answers, this.counted]) one.clear();
     this.loading.clear();
     this.waiting = []; this.me = null; this.deft = null; this.event = null; this.current = null; this.running = new Set(); this.tries = { mail: 0, deft: 0 }; this.tooOld = false;
   }
@@ -351,6 +357,8 @@ export class Mail {
         const fresh = event.rows.filter((row) => event.arrived.includes(row.id) && (this.book.base.get(row.id)?.version ?? -1) < row.version);
         if (this.book.tell(event.rows, event.gone)) this.countAgain();
         event.gone.forEach((id) => { this.threads.delete(id); this.missing.delete(id); });
+        // It may be one with another thread now. The server knows both names.
+        if (this.current && event.gone.includes(this.current)) void this.fetchThread(this.current);
         save({ rows: event.rows, gone: event.gone });
         const { current } = this;
         if (current && event.rows.some((row) => row.id === current && row.version > (this.threads.get(current)?.version ?? 0))) void this.fetchThread(current);
@@ -376,6 +384,8 @@ export class Mail {
       case 'note': this.addNoteRow(event.note); break;
       case 'writing': { const who = new Set(this.writers.get(event.thread)); if (event.on) who.add(event.who); else who.delete(event.who); this.writers.set(event.thread, who); break; }
       case 'defty': this.defty.set(event.thread, event); break;
+      case 'refused': this.onSay({ text: event.text, fix: event.fix, ...(event.action ? { not: [event.action] } : {}) }); break;
+      case 'searched': this.searched++; break;
       case 'signed-out': if (n < this.began) break; if (event.why === 'refused') void this.wipe('refused'); else this.leave('ended'); return;
     }
     if (event.is !== 'threads') save(this.me && ['mailbox', 'mailbox-gone', 'labels'].includes(event.is) ? { me: this.me } : {});
@@ -512,6 +522,7 @@ export class Mail {
     try {
       const thread = await this.call('thread', { at: { id } });
       if (life !== this.life) return;
+      if (thread.id !== id) { this.drafts.moved(id, thread.id); if (this.current === id) this.current = thread.id; this.onJoined(id, thread.id); }
       this.put(thread);
       const { messages: _, ...row } = thread;
       this.book.tell([row]);
@@ -633,9 +644,9 @@ export class Mail {
     return new Promise((done) => { this.answers.set(one.n, done as (one: unknown) => void); });
   }
   /** Sends a draft, now or later. Pressed offline, the server decides whether it may still go. */
-  send(draft: string, how: { goAt?: number; sure?: boolean } = {}) {
+  send(draft: string, how: { goAt?: number; sure?: boolean; people?: number } = {}) {
     const thread = this.drafts.all.get(draft)?.body.thread, row = thread ? this.book.base.get(thread) : undefined;
-    const one = this.wait_({ is: 'send', draft, key: uuid(), goAt: how.goAt ?? null, sure: how.sure ?? false, seen: row?.version ?? null });
+    const one = this.wait_({ is: 'send', draft, key: uuid(), goAt: how.goAt ?? null, sure: how.sure ?? false, seen: row?.version ?? null, ...(how.people ? { people: how.people } : {}) });
     return new Promise<Outgoing | null>((done) => { this.answers.set(one.n, done as (one: unknown) => void); });
   }
   /** A send that has no answer yet: the line is away, or a file still goes up. */
@@ -706,7 +717,7 @@ export class Mail {
         if (saved === 'two') throw new Trouble('two-drafts', 'Not sent. This draft was also changed somewhere else.', 'Both are kept in Drafts. Choose one, then send it.', 409);
         if (saved === 'gone' || !draft) throw new Trouble('gone', 'Not sent. The draft was deleted.', null, 404);
         await this.leaves(n);
-        return this.call('send', { at: { id: draft.id }, server, in: { revision: draft.revision, key: what.key, ...(what.goAt ? { at: what.goAt } : {}), ...(offline || this.world.now() - at > OLD_PRESS ? { pressedAt: at } : {}), ...(what.seen !== null ? { seen: what.seen } : {}), ...(what.sure ? { sureItDidNotGo: true } : {}), zone: Intl.DateTimeFormat().resolvedOptions().timeZone } });
+        return this.call('send', { at: { id: draft.id }, server, in: { revision: draft.revision, key: what.key, ...(what.goAt ? { at: what.goAt } : {}), ...(offline || this.world.now() - at > OLD_PRESS ? { pressedAt: at } : {}), ...(what.seen !== null ? { seen: what.seen } : {}), ...(what.sure ? { sureItDidNotGo: true } : {}), ...(what.people ? { people: what.people } : {}), zone: Intl.DateTimeFormat().resolvedOptions().timeZone } });
       }
     }
   }
@@ -740,6 +751,7 @@ export class Mail {
   /** The server said no: what was shown goes back, and the person hears why. */
   private refused({ n, what }: Waiting, trouble: Trouble) {
     if (what.is === 'act') { this.waiting.filter((one) => one.what.is === 'undo' && one.what.id === what.id).forEach((one) => this.finish_(one)); this.befores.delete(what.id); }
+    if (what.is === 'send' && trouble.people !== null) this.counted.set(what.draft, trouble.people);
     this.lay(); this.changed();
     this.onSay({ text: trouble.text, fix: trouble.fix, ...(trouble.code === 'needs-files' ? { needs: 'files' as const } : trouble.code === 'needs-events' ? { needs: 'events' as const } : {}), ...(what.is === 'act' ? { not: [what.id] } : {}) });
     this.answers.get(n)?.(null);

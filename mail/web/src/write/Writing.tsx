@@ -12,7 +12,7 @@ import { firstName, nameOf } from '../lib/text.ts';
 import { clock, dayDiff, when } from '../lib/time.ts';
 import { DeftyMark, IconButton, MenuButton, usePhone, type MenuItem } from '../ui/bits.tsx';
 import { Attached } from './Attached.tsx';
-import { stops, type Stop } from './check.ts';
+import { countPeople, MANY_PEOPLE, stops, tooBig, type Stop } from './check.ts';
 import { closeWriting, discard, isBlank, sendDraft, turnInto } from './index.tsx';
 import { People } from './People.tsx';
 import { Quoted } from './Quoted.tsx';
@@ -21,8 +21,8 @@ import { Choose, OnItsWay, Waits } from './Underway.tsx';
 import './write.css';
 
 const TITLES = { reply: 'Reply', all: 'Reply all', forward: 'Forward', new: 'New message' };
-/** After the last key, and at the latest in the middle of a long run of them. */
-const PAUSE = 400, LONGEST = 2500;
+/** After the last key, and at the latest a second after the first one: whoever writes without a pause is saved each second. */
+const PAUSE = 400, LONGEST = 1000;
 
 /** It is shown while `writing` in the store is set. */
 export function Writing({ draft: id, thread }: { draft: string; thread: Thread | null }) {
@@ -36,7 +36,7 @@ export function Writing({ draft: id, thread }: { draft: string; thread: Thread |
 const NO_STOP = { id: 'two', text: 'This draft was also changed somewhere else.', anyway: false } as const;
 function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: Thread | null; onBoth: () => void }) {
   const phone = usePhone(), state = useMail((m) => m.drafts.state(id)), two = useMail((m) => m.drafts.twins(id).length > 0), box = useMail((m) => m.mailbox(one.body.mailbox)), boxes = useMail((m) => m.me?.mailboxes);
-  const { to = [], cc = [], bcc = [], files = [], subject = '', signature = true, mode, html = '', from = '', answers = null } = one.body, fresh = !one.body.thread;
+  const { to = [], cc = [], bcc = [], files = [], subject = '', signature = true, quote = true, mode, html = '', from = '', answers = null } = one.body, fresh = !one.body.thread;
   const section = useRef<HTMLElement>(null), rich = useRef<Rich>(null!), pick = useRef<HTMLInputElement>(null), pickPicture = useRef<HTMLInputElement>(null), later = useRef<HTMLButtonElement>(null);
   const [typing, setTyping] = useState(false), [marks, setMarks] = useState(''), [link, setLink] = useState<string | null>(null), [drop, setDrop] = useState(false), [stop, setStop] = useState<Stop | typeof NO_STOP | null>(null);
   const [full, setFull] = useState(fresh || mode === 'forward' || !to.length), [copies, setCopies] = useState(cc.length + bcc.length > 0), [blind, setBlind] = useState(bcc.length > 0), [focus, setFocus] = useState(to.length ? 0 : 1);
@@ -45,7 +45,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   const mine = useRef(html), dirty = useRef(0), timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   /** What was passed with "Send anyway". Anything that changes is asked about again. */
   const accepted = useRef(new Set<string>()), goAt = useRef<number | undefined>(undefined);
-  const write = (change: Partial<Body>) => { setStop(null); accepted.current.clear(); mail.drafts.write(id, change); };
+  const write = (change: Partial<Body>) => { setStop(null); accepted.current.clear(); if (change.to || change.cc || change.bcc) mail.counted.delete(id); mail.drafts.write(id, change); };
   const keep = useCallback(() => {
     clearTimeout(timer.current);
     if (!dirty.current || !rich.current) return;
@@ -63,7 +63,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
       if (mail.drafts.all.has(id)) mail.drafts.write(id, {});
     }
     clearTimeout(timer.current);
-    timer.current = setTimeout(keep, performance.now() - dirty.current > LONGEST ? 0 : PAUSE);
+    timer.current = setTimeout(keep, Math.max(0, Math.min(PAUSE, dirty.current + LONGEST - performance.now())));
   }, [keep]);
   // The same draft was changed in another place, and nothing here waits to be saved.
   useEffect(() => { if (!dirty.current && html !== mail.uploads.named(mine.current)) { mine.current = html; rich.current.set(html); } }, [html]);
@@ -136,9 +136,10 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
     const all = stops({
       mode, to: now.body.to ?? [], cc: now.body.cc ?? [], bcc: now.body.bcc ?? [], subject: now.body.subject ?? '', text: rich.current.words(), files: (now.body.files ?? []).length + uploads.length, thread: thread?.messages ?? [],
       mine: [...(boxes ?? []).flatMap((x) => [x.email, ...x.sendAs.map((y) => y.email)]), mail.me?.person.email ?? ''], writer: known ? firstName(known) : null, mayHaveGone: now.mayHaveGone, failed: uploads.find((x) => x.state === 'failed')?.name ?? null,
-    });
+      bytes: weigh(now.body, uploads), largest: mail.mailbox(now.body.mailbox)?.largest ?? null, counted: mail.counted.get(id) ?? null,
+    }), count = mail.counted.get(id) ?? countPeople(now.body);
     const first = all.find((x) => !x.anyway || !accepted.current.has(x.id)) ?? null;
-    if (!first) return void sendDraft(id, { sure: now.mayHaveGone !== null, ...(at ? { goAt: at } : {}) });
+    if (!first) return void sendDraft(id, { sure: now.mayHaveGone !== null, ...(at ? { goAt: at } : {}), ...(count > MANY_PEOPLE ? { people: count } : {}) });
     setStop(first);
     if (first.id === 'nobody' || first.id === 'wrong') { setFull(true); setFocus((n) => n + 1); }
   };
@@ -154,7 +155,9 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   };
 
   // ── What is seen ──
-  const senders = (fresh ? boxes ?? [] : box ? [box] : []).flatMap((x) => x.sendAs.map((address) => ({ mailbox: x.id, name: address.name, email: address.email }))), sender = `${one.body.mailbox} ${from}`;
+  // Said while there is still time to take something out, and not only when Send is pressed.
+  const uploads = useMail((m) => m.uploads.of(id).map((x) => x.size).join()), big = tooBig(weigh(one.body, uploads ? uploads.split(',').map((size) => ({ size: Number(size) })) : []), box?.largest ?? null);
+  const senders = (fresh ? (boxes ?? []).filter((x) => x.may !== 'read') : box ? [box] : []).flatMap((x) => x.sendAs.map((address) => ({ mailbox: x.id, name: address.name, email: address.email }))), sender = `${one.body.mailbox} ${from}`;
   const saved = one.draft?.savedAt, words = typing || state === 'saving' ? (isBlank(one) && !typing ? 'Nothing to save yet' : 'Saving') : state === 'saved' ? (saved && !isBlank(one) ? `Saved ${dayDiff(saved) === 0 ? clock(saved) : when(saved)}` : 'Nothing to save yet') : state === 'here' ? 'Saved on this device' : 'Not saved', wrong = state === 'not' && !typing;
   const savedLine = <span className="saved" data-wrong={wrong || undefined}>{words}</span>;
   const names = (all: Address[]) => all.map(nameOf).join(', '), short = box && (box.shared || box.sendAs.length > 1) ? `, from ${box.shared ? `${from.split('@')[0]}@` : from}` : '';
@@ -183,12 +186,12 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
       <div className="writing" onClick={(event) => { if (event.target === event.currentTarget) rich.current.focus('end'); }}>
         <RichText start={html} label="Message" placeholder={fresh || mode === 'forward' ? 'Write your message' : `Write to ${to[0] ? firstName(to[0]) : 'them'}`} api={rich} onType={onType} onMarks={setMarks} onPictures={picture} onFiles={attach} picture={(file) => mail.draftPicture(id, file)} />
         {own && (signature ? <Signature html={own} onLeave={() => write({ signature: false })} /> : <button type="button" className="add-signature" onClick={() => write({ signature: true })}>Add your signature</button>)}
-        {answers && <Quoted key={`${mode}${answers}`} mode={mode} answers={answers} thread={thread} />}
+        {answers && <Quoted key={`${mode}${answers}`} mode={mode} answers={answers} thread={thread} on={quote} onTurn={(on) => write({ quote: on })} />}
         <Attached id={id} files={files} html={html} onRemove={(file: Attachment) => write({ files: files.filter((x) => x !== file) })} onCancel={cancel} />
       </div>
       {link !== null && <LinkForm start={link} onDone={endLink} />}
-      {stop ? <StopLine key={stop.id} text={stop.text} button={stop.id === 'two' ? 'Look at both' : stop.anyway ? 'Send anyway' : null} press={stop.id === 'two' ? onBoth : anyway} other={stop.id === 'may-have-gone' ? { name: 'Look in Sent', run: () => { keep(); goTo('sent'); } } : null} grab={stop.anyway || stop.id === 'two'} />
-        : two ? <StopLine text={NO_STOP.text} button="Look at both" press={onBoth} other={null} grab={false} /> : one.mayHaveGone ? <StopLine text={one.mayHaveGone} button={null} press={onBoth} other={{ name: 'Look in Sent', run: () => { keep(); goTo('sent'); } }} grab={false} /> : null}
+      {stop ? <StopLine key={stop.id} text={stop.text} button={stop.id === 'two' ? 'Look at both' : stop.id === 'many' ? 'Send to all of them' : stop.anyway ? 'Send anyway' : null} press={stop.id === 'two' ? onBoth : anyway} other={stop.id === 'may-have-gone' ? { name: 'Look in Sent', run: () => { keep(); goTo('sent'); } } : null} grab={stop.anyway || stop.id === 'two'} />
+        : big ? <StopLine text={big} button={null} press={anyway} other={null} grab={false} /> : two ? <StopLine text={NO_STOP.text} button="Look at both" press={onBoth} other={null} grab={false} /> : one.mayHaveGone ? <StopLine text={one.mayHaveGone} button={null} press={onBoth} other={{ name: 'Look in Sent', run: () => { keep(); goTo('sent'); } }} grab={false} /> : null}
       <div className="composer-foot">
         <Tools marks={marks} run={run} phone={phone} others={[{ id: 'attach', icon: Paperclip, label: 'Attach files', run: () => pick.current!.click() }, { id: 'picture', icon: ImagePlus, label: 'Picture in the text', run: () => pickPicture.current!.click(), wide: true }]} />
         <input ref={pick} type="file" multiple hidden aria-label="Files to attach" onChange={(event) => { attach(event.target.files); event.target.value = ''; }} /><input ref={pickPicture} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden aria-label="Pictures for the text" onChange={(event) => { picture(event.target.files); event.target.value = ''; }} />
@@ -201,6 +204,8 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   );
 }
 
+/** What a mail weighs before it is made ready: its files, also those that still go up, and its words. */
+const weigh = ({ files = [], html = '' }: Partial<Body>, going: { size: number }[]) => [...files, ...going].reduce((sum, file) => sum + file.size, 0) + html.length;
 /** Who wrote it, when it was not the person, and what they ask. */
 function By({ one: { draft } }: { one: Draft }) {
   if (!draft || (!draft.writtenBy && !draft.askedToSend)) return null;
