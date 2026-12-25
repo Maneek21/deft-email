@@ -3,10 +3,10 @@ import { existsSync, readdirSync, rmdirSync } from 'node:fs';
 import { askRunning } from './email.ts';
 import { deftsIn } from './data.ts';
 import { startAtLogin, startsAtLogin } from './login.ts';
-import { readSettings, remove, saveSettings, waitForLock, type Places } from './places.ts';
+import { isInside, readSettings, remove, saveSettings, waitForLock, type Places } from './places.ts';
 import type { Window } from './window.ts';
 
-export async function removeAll(places: Places, root: string, window: Window, keepData: boolean): Promise<number> {
+export async function removeAll(places: Places, from: string, window: Window, keepData: boolean): Promise<number> {
   if (!existsSync(places.home)) { window.say('Email keeps nothing on this computer.'); return 0; }
   const settings = readSettings(places), program: [string, string][] = [['the program as it was put together', places.versions], ['what it fetched from the internet', places.cache], ['what it wrote about its work', places.log], ['the same from before', `${places.log}.old`]];
   const mine: [string, string][] = [[`your mail, drafts, notes and snoozes here${deftsIn(places.data).length ? ` (${deftsIn(places.data).join(', ')})` : ''}`, places.data], ['your key', places.key], ['the backups on this computer', places.backups], ['copies from before a new version or a restore', places.before], ['which Deft you use', places.settings]];
@@ -27,7 +27,7 @@ export async function removeAll(places: Places, root: string, window: Window, ke
   await remove(places.lock);
   // Anything else in this folder is not ours.
   if (!readdirSync(places.home).length) rmdirSync(places.home);
-  window.say(`\nDone. ${keepData ? `Your data is still here, and the next start of Email finds it:\n  ${places.home}\n` : 'In the settings of Deft you can also take away what Email may do there. '}What is left is the folder you started Email from. Put it into the bin:\n  ${root}`);
+  window.say(`\nDone. ${keepData ? `Your data is still here, and the next start of Email finds it:\n  ${places.home}\n` : 'In the settings of Deft you can also take away what Email may do there. '}What is left is the folder you ${isInside(places.home, from) ? 'downloaded. Put it into the bin.' : `started Email from. Put it into the bin:\n  ${from}`}`);
   return 0;
 }
 /** Only when somebody has the lock is there anybody to ask. */

@@ -41,6 +41,8 @@ export class Email {
   readonly #state: State = { given: false, doing: 'Email is being put together.', url: null, wrong: null, seen: false };
   /** Waits until a Deft is known. */
   #known!: () => void; #hasDeft: Promise<void> = Promise.resolve();
+  /** What the person wants when Email has ended: it is taken away. */
+  after: 'remove' | 'keep-data' | null = null;
   #over!: (code: number) => void; readonly #end = new Promise<number>((done) => { this.#over = done; });
 
   constructor(root: string, places: Places, window: Window, how: How = {}) { this.#root = root; this.#places = places; this.#window = window; this.#how = how; this.#settings = readSettings(places); }
@@ -226,7 +228,7 @@ export class Email {
   }
   #menu() {
     this.#say('Keep this window open while you use Email. Closing it stops Email, and nothing is lost.\n\nType a letter, then press Enter:');
-    for (const line of [`o  open the page               b  backup: make one, see where it lies`, `k  where your key lies         r  bring a backup back`, `u  get the new version         d  change your Deft`, `s  start with the computer: ${startsAtLogin(this.#places) ? 'yes' : 'no '}`, `q  stop Email`]) this.#say(`  ${line}`);
+    for (const line of [`o  open the page               b  backup: make one, see where it lies`, `k  where your key lies         r  bring a backup back`, `u  get the new version         d  change your Deft`, `s  start with the computer: ${startsAtLogin(this.#places) ? 'yes' : 'no '} x  take Email away again`, `q  stop Email`]) this.#say(`  ${line}`);
   }
   #firstMailbox() {
     // Told once in this window. That it was seen is kept when the page was really shown.
@@ -241,7 +243,8 @@ export class Email {
     try {
       if (!this.#settings.deft && line.length > 1 && line !== 'restore') { const wrong = await this.#take(line); if (wrong) this.#say(wrong); return; }
       if (/^k(ey)?$/i.test(line)) return this.#say(keyWords(this.#places));
-      if (/^s$/i.test(line)) return this.#login();
+      if (/^s$/i.test(line)) return await this.#login();
+      if (/^x$/i.test(line)) return await this.#away();
       if (/^(r|restore)$/i.test(line)) { await this.#restore(); return; }
       if (!this.#serving) return this.#say(this.#settings.deft ? 'Email is still being put together. Try that again when its address stands here.' : 'First Email needs the address of your Deft.');
       if (/^o$/i.test(line)) openInBrowser(this.#serving.url);
@@ -258,6 +261,12 @@ export class Email {
     const on = await this.#window.yes(`Should Email start with your computer? ${startsAtLogin(this.#places) ? 'It does now.' : 'It does not now.'}`);
     startAtLogin(this.#places, on);
     this.#say(on ? 'Email starts by itself from now on, when you sign in to this computer.' : 'Email starts only when you start it.');
+  }
+  async #away(): Promise<void> {
+    const what = await this.#window.ask('Take Email away from this computer? Type 1 to remove everything, or 2 to remove the program and keep your data. Press Enter to leave it.');
+    if (what !== '1' && what !== '2') return this.#say('Nothing was removed.');
+    this.after = what === '1' ? 'remove' : 'keep-data';
+    void this.quit();
   }
   async #update(): Promise<void> {
     this.#say('Looking for a new version at github.com/Maneek21/deft-email.');
@@ -354,7 +363,6 @@ export class Email {
     this.#pages?.close();
     rmSync(this.#places.running, { force: true });
     this.#free();
-    this.#window.close();
   }
   async quit(): Promise<void> {
     if (this.#ending) return;

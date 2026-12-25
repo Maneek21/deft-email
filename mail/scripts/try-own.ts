@@ -156,9 +156,16 @@ try {
   await no.shows('Type yes');
   no.type('');
   must(await no.ended === 0 && existsSync(maya.places.data), 'nothing is removed without a yes');
-  const all = start('remove');
+  // The program is not here any more, so this start puts it together again and finds her data. Then it is all taken away from its window.
+  const all = start();
+  await all.shows(OPEN, LONG);
+  must((await page.ask('me')).status === 200 && (await everything(page)).waits === 'scheduled', 'after a new start with the data that stayed, all is there');
+  all.type('x');
+  await all.shows('Type 1 to remove everything');
+  all.type('1');
   await all.shows('Type yes');
   all.type('yes');
+  await all.shows(`Put it into the bin: ${mail}`.replace(/\s+/g, ' '));
   must(await all.ended === 0 && !existsSync(maya.places.home), 'everything is taken away');
   must(readdirSync(lies).length > 0, 'the backup on the disk stays');
   github.close(); other?.close();

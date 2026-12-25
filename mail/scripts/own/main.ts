@@ -24,17 +24,19 @@ export async function run(args: string[]): Promise<number> {
   const settings = readSettings(places), now = settings.version && { stamp: settings.version, folder: join(places.versions, settings.version) };
   // A newer version took the place of this one. It goes on from here, in the same window.
   if (now && isReady(now) && settings.replaced.includes(versionOf(root, places).stamp)) return new Promise((done, fail) => {
-    const newer = spawn(process.execPath, [join(now.folder, 'scripts', 'email.mjs'), ...args], { stdio: 'inherit' });
+    const newer = spawn(process.execPath, [join(now.folder, 'scripts', 'email.mjs'), ...args], { stdio: 'inherit', env: { ...process.env, DEFT_EMAIL_FROM: root } });
     // The one that goes on hears the same signals, and ends when it is done.
     for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => { if (signal === 'SIGTERM') newer.kill(signal); });
     newer.once('error', fail).once('exit', (code) => done(code ?? 1));
   });
-  const window = new Window();
+  /** The folder the person started, which may be an older one than this. */
+  const window = new Window(), from = process.env.DEFT_EMAIL_FROM ?? root;
   try {
     if (word === 'key') { window.say(keyWords(places)); return 0; }
-    if (word === 'remove') return await removeAll(places, root, window, args.includes('--keep-data'));
+    if (word === 'remove') return await removeAll(places, from, window, args.includes('--keep-data'));
     if (word && !FIRST.includes(word)) { window.say(`Email does not know the word ${word}. Start it without one, and it shows what it can do.`); return 1; }
-    return await new Email(root, places, window, { login: args.includes('--login'), ...(word ? { first: word } : {}) }).run();
+    const email = new Email(root, places, window, { login: args.includes('--login'), ...(word ? { first: word } : {}) }), code = await email.run();
+    return email.after ? await removeAll(places, from, window, email.after === 'keep-data') : code;
   } catch (error) {
     if (error instanceof Stop) window.say(`\n${error.message}\n`);
     else {
