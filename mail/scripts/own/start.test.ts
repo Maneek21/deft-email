@@ -20,7 +20,7 @@ describe('what is missing is said in words', () => {
     for (const folder of [join(bare, 'scripts'), tools]) mkdirSync(folder, { recursive: true });
     for (const file of ['start.sh', 'Start Email.cmd', 'scripts/email.mjs']) writeFileSync(join(bare, file), readFileSync(join(root, file), 'utf8').replaceAll('%\\nodejs\\', '%\\nowhere\\').replaceAll('/bin/node', '/nowhere/node'));
     if (!windows) for (const tool of ['sh', 'dirname']) symlinkSync(execFileSync('sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).trim(), join(tools, tool));
-    const it = without(windows ? { PATH: undefined, Path: 'C:\\Windows\\System32' } : { PATH: tools });
+    const it = without(windows ? { PATH: 'C:\\Windows\\System32', Path: 'C:\\Windows\\System32' } : { PATH: tools });
     const one = it.start(bare);
     at.open.push(one);
     one.process.stdin!.end('\n');
