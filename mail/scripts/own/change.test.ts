@@ -123,6 +123,12 @@ test('the folder where it was built can not be cleared: the change is over all t
     await expect(build(places, third, third.swap, async () => { throw failing('ENOSPC'); })).rejects.toThrow('ENOSPC');
     await changeIsOver(places, third.left);
     expect([readFileSync(places.change, 'utf8'), now()]).toEqual([third.left, ['later', 'their key']]);
+    // And with one whose data has come in: what lies in the folder now is not what was built for it.
+    const back = { aside: 'y', built: true, parts: [{ path: 'data', had: true, comes: true }] };
+    await changeIsOver(places, JSON.stringify({ is: 'version', from: 'a', to: 'b', copy: 'c', back }));
+    const again = await readChange(places) as Change & { is: 'version' };
+    await bringIn(places, again.back!);
+    expect([now(), read(places.before, 'y', 'data', 'a'), read(places.next, 'data', 'a')]).toEqual([['later', 'their key'], 'theirs', 'left behind']);
   });
   await changeIsOver(places);
   expect(existsSync(places.next)).toBe(false);

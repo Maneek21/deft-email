@@ -184,7 +184,7 @@ export class Service {
         say(`Email was cut off while your Deft moved to its new address. That is finished now: your Deft is ${left.to}.`);
       } else if (this.#isOver(left)) { await changeIsOver(this.#places); say(`${left.back ? 'Email went back to the version before.' : 'The new version is in use.'}${this.#older(left.kept)}`); }
       // It runs already, and only that could not be written down.
-      else if (this.#serving && this.#serving.version.stamp === (left.back ? left.from : left.to)) await this.#over(left);
+      else if (this.#serving && this.#serving.version.stamp === (left.back ? left.from : left.to)) { await this.#over(left); if (left.kept !== undefined) say(this.#older(left.kept).trim()); }
       else {
         if (left.back?.built) try { await bringIn(this.#places, left.back); } catch (error) { if (!(error instanceof Gone)) throw error; await this.#notBuilt(left, left.back); }
         return;
