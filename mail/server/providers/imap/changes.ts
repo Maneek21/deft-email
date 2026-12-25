@@ -177,5 +177,7 @@ export async function scan(line: ImapFlow, boxes: Boxes, box: Box, was: Point | 
   if (boxes.gmail && !counted) point.t = was?.t ?? Date.now();
   if (known) point.k = pack(known);
   if (hidden.size) point.h = pack(hidden);
-  return { changes: [...arrived.map((message): RemoteChange => ({ is: 'new', message })), ...changes], point, more, said: new Map([...said].filter(([uid]) => uid < upTo)) };
+  // Somebody can take the mark of a deleted mail off while we look. It was brought last, so what was seen of it before that is over.
+  const seen = changes.filter((one) => one.is === 'new' || !here.has(readRef(one.ref).uid));
+  return { changes: [...arrived.map((message): RemoteChange => ({ is: 'new', message })), ...seen], point, more, said: new Map([...said].filter(([uid]) => uid < upTo)) };
 }

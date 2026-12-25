@@ -176,6 +176,31 @@ describe.each([['counts changes', []], ['counts nothing', ['CONDSTORE', 'ENABLE'
   });
 });
 
+describe('a mail that is marked as deleted and comes back while we look', () => {
+  it('is there, and is never told as gone after it was told as new', async () => {
+    await plain();
+    const a = server.add(mime('a')), mirror = new Mirror(provider);
+    server.add(mime('b'));
+    await mirror.begin();
+    while (await mirror.fill(10));
+    // It is brought by its name, as when everything is compared: then the next look asks for it once more.
+    expect(await provider.get([ref('INBOX', a)], never)).toHaveLength(1);
+    server.relabel(a, () => a.flags.add('\\Deleted'));
+    let looks = 0;
+    server.script = ({ name, line }) => {
+      if (name === 'UID FETCH' && line.includes('CHANGEDSINCE')) looks = 1;
+      // The first answer has the mark. Before the second one somebody takes it off.
+      else if (name === 'UID FETCH' && looks === 1) { looks = 2; server.relabel(a, () => a.flags.delete('\\Deleted')); }
+      return false;
+    };
+    await mirror.follow();
+    expect(looks).toBe(2);
+    expect([...mirror.view().keys()].sort()).toEqual(['<a@far.example>', '<b@far.example>']);
+    await mirror.follow();
+    expect([...mirror.view().keys()].sort()).toEqual(['<a@far.example>', '<b@far.example>']);
+  });
+});
+
 describe('a folder that does not open on this line any more', () => {
   /** What Dovecot says on a line that knew another folder by this name, for as long as it is asked. A new line opens it. */
   const shutOn = (lines: (count: number) => boolean) => { server.script = ({ name, line, tag, say }) => { if (!/^(SELECT|EXAMINE)$/.test(name) || !line.includes('Work') || !lines(logins())) return false; say(`${tag} NO Mailbox was deleted under us (0.001 + 0.000 secs).`); return true; }; };
