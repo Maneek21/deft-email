@@ -50,6 +50,42 @@ describe('a save', () => {
   });
 });
 
+describe('a new draft', () => {
+  test('that is asked for again with its key is given as it is now, with that key, and a save of the first words keeps both', async () => {
+    it = await start();
+    const key = crypto.randomUUID(), first = await it.draft({ key, html: '<p>Mine.</p>' });
+    expect(first).toMatchObject({ key, revision: 1, versionOf: null });
+    await it.save(first, { html: '<p>From the phone.</p>' });
+    const again = await it.draft({ key, html: '<p>Mine.</p>' });
+    expect(again).toMatchObject({ id: first.id, revision: 2, html: '<p>From the phone.</p>' });
+    const { draft, also } = (await it.save(first, { html: '<p>Mine.</p>' })).body;
+    expect([draft.html, also.html, also.versionOf]).toEqual(['<p>Mine.</p>', '<p>From the phone.</p>', first.id]);
+  });
+  test('that has gone out is not given back as something to write on', async () => {
+    it = await start();
+    const key = crypto.randomUUID(), draft = await it.draft({ key }), { id } = (await it.send(draft)).body;
+    expect((await it.draft({ key })).error).toMatchObject({ code: 'gone-out', text: 'This has gone out already.' });
+    await it.takeBack(id);
+    expect((await it.draft({ key })).id).toBe(draft.id);
+  });
+  test('from another tab is the other version of the first one, with files of its own, also when the first is thrown away', async () => {
+    it = await start();
+    const first = await it.draft(), file = (await it.addFile(first, 'plan.pdf', '%PDF-1.4 the plan')).body;
+    const other = await it.draft({ versionOf: first.id, html: '<p>From the other tab.</p>', files: [file] }), third = await it.draft({ versionOf: other.id });
+    expect([other.versionOf, other.files, third.versionOf]).toEqual([first.id, [file], first.id]);
+    // The server's own second version of a version names the first one too.
+    await it.save(other, { html: '<p>One.</p>' });
+    expect((await it.save(other, { html: '<p>Two.</p>' })).body.also.versionOf).toBe(first.id);
+    await it.maya.ask('dropDraft', { params: { id: first.id } });
+    const { save } = (await it.maya.ask('draftFile', { params: { id: other.id, file: file.id } })).body;
+    expect(await (await fetch(it.maya.base + save)).text()).toBe('%PDF-1.4 the plan');
+    // One that is not there, or is somebody else's, is left out of account.
+    const jonas = await it.one.signIn('u_jonas');
+    it.one.share(it.mailbox, 'u_jonas', 'reply');
+    expect([(await it.draft({ versionOf: 'd_none' })).versionOf, (await it.draft({ versionOf: other.id }, jonas)).versionOf]).toEqual([null, null]);
+  });
+});
+
 describe('files', () => {
   test('are a part of the draft, travel with the mail, and go when nobody needs them', async () => {
     it = await start();

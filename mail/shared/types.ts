@@ -205,6 +205,8 @@ export const Draft = DraftBody.extend({
   askedToSend: z.object({ by: z.string(), at: Time, note: z.string() }).nullable(),
   /** The draft that this one is the other version of. Both are kept until the person chooses. */
   versionOf: Id.nullable(),
+  /** The key it was begun with. A page that has not heard the answer to its first save knows its draft by it, and so does every other tab of the same browser. */
+  key: z.string().optional(),
 });
 export type DraftBody = z.infer<typeof DraftBody>;
 export type Draft = z.infer<typeof Draft>;

@@ -29,7 +29,7 @@ export const filesOf = ({ store }: Pick<Deps, 'store'>, draft: string) => store.
 export function draftOf(row: DraftRow): Draft {
   return {
     ...bodyOf(row), id: row.id, mailbox: row.mailbox, thread: row.thread, answers: row.answers, revision: row.revision, savedAt: row.saved_at, startedAt: row.started_at,
-    writtenBy: row.written_by, edited: row.edited === 1, mayHaveGone: row.may_have_gone, askedToSend: row.asked_to_send === null ? null : JSON.parse(row.asked_to_send), versionOf: row.version_of,
+    writtenBy: row.written_by, edited: row.edited === 1, mayHaveGone: row.may_have_gone, askedToSend: row.asked_to_send === null ? null : JSON.parse(row.asked_to_send), versionOf: row.version_of, key: row.key,
   };
 }
 
@@ -49,14 +49,15 @@ export function drafts({ store, access }: Deps, who: Who): Draft[] {
 }
 
 // ── New ─────────────────────────────────────────────────────────
-type New = Partial<DraftBody> & Pick<DraftBody, 'mode' | 'mailbox'> & { key: string };
+type New = Partial<DraftBody> & Pick<DraftBody, 'mode' | 'mailbox'> & { key: string; versionOf?: string };
 /** The same key makes one draft, however often it is asked for. What the page leaves out of an answer (its people, its subject, the files of a forwarded mail) is filled in here. */
-export async function newDraft(deps: Deps, who: Who, { key, mailbox, thread = null, answers = null, ...given }: New): Promise<Draft> {
+export async function newDraft(deps: Deps, who: Who, { key, mailbox, thread = null, answers = null, versionOf, ...given }: New): Promise<Draft> {
   const { store, access } = deps, { db } = store;
   const known = () => {
     const row = db.prepare('SELECT * FROM drafts WHERE person = ? AND key = ?').get(who.person.id, key) as DraftRow | undefined;
     // An agent never gets to see what its person wrote, and nobody sees a mailbox that was taken from them.
     if (row && ((who.is === 'agent' && row.agent !== who.agent) || !access.may(who, 'reply', { mailbox: row.mailbox }))) throw notFound();
+    if (row && row.sent_at !== null) throw new Refusal(409, 'gone-out', 'This has gone out already.', 'Look in Sent.');
     return row && draftOf(row);
   };
   const there = known();
@@ -68,8 +69,10 @@ export async function newDraft(deps: Deps, who: Who, { key, mailbox, thread = nu
   const at = store.now(), id = newId('d'), { thread: found, ...start } = begun;
   const body: Body = { to: [], cc: [], bcc: [], subject: '', html: '', files: [], signature: true, quote: true, ...start, ...given };
   db.transaction(() => {
-    db.prepare('INSERT INTO drafts (id, person, mailbox, key, thread, answers, body, revision, saved_at, started_at, agent, written_by) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)')
-      .run(id, who.person.id, mailbox, key, thread ?? found, answers, '{}', at, at, who.is === 'agent' ? who.agent : null, who.is === 'agent' ? who.name : null);
+    // The other version belongs to the first one, also when it was made beside a version. An agent has no two tabs.
+    const other = versionOf && who.is === 'person' ? db.prepare('SELECT coalesce(version_of, id) FROM drafts WHERE id = ? AND person = ?').pluck().get(versionOf, who.person.id) as string | undefined : undefined;
+    db.prepare('INSERT INTO drafts (id, person, mailbox, key, thread, answers, body, revision, saved_at, started_at, agent, written_by, version_of) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)')
+      .run(id, who.person.id, mailbox, key, thread ?? found, answers, '{}', at, at, who.is === 'agent' ? who.agent : null, who.is === 'agent' ? who.name : null, other ?? null);
     write(deps, who, id, body);
   }).immediate();
   tellDraft(deps, id);
@@ -99,10 +102,10 @@ function write({ store }: Pick<Deps, 'store'>, who: { person: { id: string } } &
 // ── Save ────────────────────────────────────────────────────────
 type Change = Partial<DraftBody> & { revision: number };
 /** Copies a draft as it is now into one of its own. */
-export function copyDraft({ store }: Pick<Deps, 'store'>, id: string, more: { id?: string; person?: string; body?: Body; sentAt?: number; /** It is the other version of the one it is copied from. */ version?: true } = {}): string {
+export function copyDraft({ store }: Pick<Deps, 'store'>, id: string, more: { id?: string; person?: string; body?: Body; sentAt?: number; /** It is the other version of the one it is copied from. All versions name the first one. */ version?: true } = {}): string {
   const { db } = store, other = more.id ?? newId('d');
   db.prepare(`INSERT INTO drafts (id, person, mailbox, key, thread, answers, body, revision, saved_at, started_at, agent, written_by, edited, may_have_gone, sent_at, version_of)
-    SELECT ?, coalesce(?, person), mailbox, ?, thread, answers, coalesce(?, body), 1, saved_at, started_at, agent, written_by, edited, may_have_gone, ?, ? FROM drafts WHERE id = ?`).run(other, more.person ?? null, randomUUID(), more.body ? JSON.stringify(more.body) : null, more.sentAt ?? null, more.version ? id : null, id);
+    SELECT ?, coalesce(?, person), mailbox, ?, thread, answers, coalesce(?, body), 1, saved_at, started_at, agent, written_by, edited, may_have_gone, ?, iif(?, coalesce(version_of, id), NULL) FROM drafts WHERE id = ?`).run(other, more.person ?? null, randomUUID(), more.body ? JSON.stringify(more.body) : null, more.sentAt ?? null, Number(more.version ?? false), id);
   db.prepare('INSERT INTO draft_files SELECT ?, id, name, type, size, file, mark, 0 FROM draft_files WHERE draft = ?').run(other, id);
   return other;
 }
