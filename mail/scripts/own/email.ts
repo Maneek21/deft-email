@@ -209,7 +209,7 @@ export class Email {
     this.#window.drop();
     if (!often) this.#say('Email stopped by itself. It is started again.');
     this.#queue(async () => {
-      if (often) { await this.#memory.save({ fell: version.stamp }); if (await this.#askBack()) this.#ready(false); return; }
+      if (often) { await this.#service.ran(version); await this.#memory.save({ fell: version.stamp }); if (await this.#askBack()) this.#ready(false); return; }
       await new Promise((done) => setTimeout(done, 1000 * falls));
       if (!this.#service.serving) await this.#service.up(version);
     }).catch((error: unknown) => this.#failed(error));

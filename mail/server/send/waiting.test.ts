@@ -109,9 +109,9 @@ describe.each(['folders', 'labels'] as const)('in a mailbox with %s', (style) =>
   const due = (ms: number) => { it.one.clock.ahead += ms; it.one.deps.inside.emit('outgoing', it.mailbox); };
   test('when it could not be taken away before the mail is due, the send looks first', async () => {
     it = await start(style);
-    const draft = await copied(), provider = it.one.deps.providers.of(it.mailbox), { dropDraft, raw } = provider;
+    const draft = await copied(), provider = it.one.deps.providers.of(it.mailbox), { dropDraft, readDraft } = provider;
     // Nobody answers for the two hours it waits, and somebody sends it from there meanwhile.
-    provider.dropDraft = provider.raw = async () => { throw new Error('the line was cut'); };
+    provider.dropDraft = provider.readDraft = async () => { throw new Error('the line was cut'); };
     const out = (await it.send(draft, later())).body;
     await quiet(100);
     expect(it.box.drafts.size).toBe(1);
@@ -120,7 +120,7 @@ describe.each(['folders', 'labels'] as const)('in a mailbox with %s', (style) =>
     expect(await it.state(out.id, 'queued')).toMatchObject({ people: [{ is: 'waiting' }] });
     expect(it.box.went).toEqual([]);
     sendThere();
-    Object.assign(provider, { dropDraft, raw });
+    Object.assign(provider, { dropDraft, readDraft });
     due(HOUR);
     await it.state(out.id, 'on-hold');
     expect(it.box.went).toEqual([]);

@@ -1,10 +1,11 @@
 /** A version that says it is ready and ends again and again, with the real start command. Nothing here needs the internet. */
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { beforeAll, describe, expect, test } from 'vitest';
-import { install, putTogether, windows, type Computer } from '../test/computer.ts';
+import { install, putTogether, root, windows, type Computer } from '../test/computer.ts';
 import { desk, OPEN } from '../test/desk.ts';
-import { readSettings } from './settings.ts';
+import { readSettings, saveSettings } from './settings.ts';
 
 const at = desk();
 type Put = (file: string, from: string | RegExp, to: string) => void;
@@ -65,6 +66,24 @@ describe('a version that ends again and again', () => {
     await last.talk([ASKS, '']);
     await last.shows(OPEN);
     expect(readSettings(it.places)).toMatchObject({ version: stampOf(made.falls), fell: null });
+  }, 180_000);
+  test('its change could not be written down before it fell for the last time: that is done first, and the way back is the one to the version before it', async () => {
+    const disk = join(at.outside.path, 'disk that is full'), it = await at.computer(undefined, { env: { DISK_IS: disk } }), first = at.start(it);
+    Object.assign(it.env, { NODE_OPTIONS: `${it.env.NODE_OPTIONS} --import=${pathToFileURL(join(root, 'scripts', 'test', 'full.mjs')).href}` });
+    await first.shows(OPEN);
+    await at.quit(first);
+    const { version: old } = readSettings(it.places);
+    // Before the version in use there was another one. Nobody is asked about that.
+    await saveSettings(it.places, { ...readSettings(it.places), before: { version: install(it, at.made, 'long-ago'), for: old!, copy: null } });
+    // Each of its five starts could not be written down. After that there is room again.
+    writeFileSync(disk, 'ENOSPC settings.json 5');
+    const one = comes(it, made.falls);
+    await one.shows(`${OFTEN} Go back to the one before? Everything you have stays as it is.`, 80_000);
+    one.type('yes');
+    await one.shows('Email went back to the version before.');
+    await one.shows(OPEN);
+    expect(existsSync(disk)).toBe(false);
+    expect(readSettings(it.places)).toMatchObject({ version: old, before: null, fell: null, replaced: [stampOf(made.falls)] });
   }, 180_000);
   test('when there is none before it, it stops there, and the window stays', async () => {
     const it = await at.computer(undefined, { made: made.falls }), one = at.from(made.falls, it);

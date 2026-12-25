@@ -204,7 +204,7 @@ export async function fakeImap(labels: string[] = []): Promise<FakeImap> {
     const line = async (text: string) => {
       if (it.slowMs) await new Promise((done) => setTimeout(done, it.slowMs));
       if (idle) { if (text === 'DONE') { say(`${idle} OK done`); idle = ''; } return; }
-      if (sasl) { const tag = sasl; sasl = ''; say(`${tag} ${it.login ?? `OK [CAPABILITY ${it.can}] welcome`}`); return; }
+      if (sasl) { const tag = sasl; sasl = ''; it.heard.push(text); say(`${tag} ${it.login ?? `OK [CAPABILITY ${it.can}] welcome`}`); return; }
       it.heard.push(text);
       const words = parse(text), tag = String(words.shift()), first = String(words.shift()).toUpperCase(), name = first === 'UID' ? `UID ${String(words.shift()).toUpperCase()}` : first;
       const heard: Heard = { tag, name, line: text, words, say, cut };

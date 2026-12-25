@@ -4,6 +4,10 @@ import { basename, dirname, join } from 'node:path';
 import { isHeld, move, patiently, remove, type Places } from './places.ts';
 
 const WORKSPACE = 'workspace.db', FILES = 'files';
+/** Every folder in the data, also one that holds nothing yet or can not be read right now. */
+export const foldersIn = (data: string): string[] => (existsSync(data) ? readdirSync(data, { withFileTypes: true }).filter((one) => one.isDirectory() || one.isSymbolicLink()).map((one) => one.name) : []);
+/** Whether there is data of a Deft in this folder. Null: nobody can say, because the folder is not there or can not be read. */
+export function holdsData(folder: string): boolean | null { try { return readdirSync(folder).includes(WORKSPACE); } catch { return null; } }
 export const deftsIn = (data: string): string[] => (existsSync(data) ? readdirSync(data).filter((name) => existsSync(join(data, name, WORKSPACE))) : []);
 /** The data that shows whether a key is the right one: of the Deft in use, or else of any other. */
 export const dataToTry = (data: string, name: string | null): string | null => { const all = deftsIn(data), one = all.find((it) => it === name) ?? all[0]; return one === undefined ? null : join(data, one); };

@@ -212,6 +212,27 @@ test('what was learned about the size from the old way is forgotten', async () =
   expect(it.one.store.mailbox(it.id)).toMatchObject({ kind: 'gmail', largest: null, largestAt: null });
 });
 
+test('labels that change their ids among each other: each keeps its mail, its number and its colour, and one that is gone gives its old id away', async () => {
+  // Over IMAP the id of a label is its name. At Google the one called Suppliers has the id Money and the other way round, and Plans has the id Old.
+  it.box.labels.splice(0, Infinity, ...([['Money', 'Suppliers'], ['Suppliers', 'Money'], ['Old', 'Plans'], ['Label_9', 'Old']] as const).map(([id, name]) => ({ id, name, type: 'user' as const })));
+  letters(12, (i) => ({ labels: [['Money'], ['Suppliers', 'Label_9'], ['Money', 'Suppliers', 'Old']][i % 3] }));
+  await it.byPassword(); await it.live();
+  const labels = () => it.one.store.labels(it.id).filter((label) => label.name !== 'Old'), of = (name: string) => it.one.store.labels(it.id).find((label) => label.name === name)!.id;
+  const all = () => ({
+    labels: Object.fromEntries(labels().map((label) => [label.name, [label.color, label.unread, it.file().list({ list: `label:${label.id}`, limit: 50 }).map((row) => row.subject).sort().join()]])),
+    mails: it.picture().map((mail) => [mail[0], String(mail[6]).split(',').filter((name) => name !== 'Old').join()]),
+  });
+  for (const [name, color] of [['Money', '#3b7a57'], ['Suppliers', '#a4452c'], ['Old', '#000000']] as const) await it.ask('changeLabel', { params: { id: of(name) }, in: { color } });
+  it.box.dropLabel('Label_9');
+  const before = all();
+  // What the change itself has written, before anything is compared.
+  let after: unknown;
+  it.one.deps.inside.prependOnceListener('mailbox', () => { after = all(); });
+  await it.byGoogle();
+  expect(after).toEqual(before);
+  expect(before.labels).toMatchObject({ Money: ['#3b7a57', 8, expect.any(String)], Suppliers: ['#a4452c', 8, expect.any(String)], Plans: [null, 4, expect.any(String)] });
+});
+
 test('back to a password: only as this very mailbox, also when the servers are typed by hand', async () => {
   letters(1);
   await it.byGoogle(); await it.live();

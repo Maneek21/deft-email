@@ -45,7 +45,7 @@ export async function goThere({ auth, config, store }: Pick<Deps, 'auth' | 'conf
 }
 
 /** Only the browser and the person that began it, and once. What comes out is a sign-in that has all it needs, or a no in words. */
-export async function comeBack(deps: Pick<Deps, 'auth' | 'config' | 'store'>, houses: Record<string, House | null>, it: { code: string; state: string; browser: string; person: string }, signal: AbortSignal): Promise<{ house: House; tokens: Tokens; mailbox: string | null; way: number }> {
+export async function comeBack(deps: Pick<Deps, 'auth' | 'config' | 'store' | 'log'>, houses: Record<string, House | null>, it: { code: string; state: string; browser: string; person: string }, signal: AbortSignal): Promise<{ house: House; tokens: Tokens; mailbox: string | null; way: number }> {
   const { auth, config } = deps;
   const { person, data } = auth.end<Begun>({ purpose: PURPOSE, browser: it.browser, state: it.state }), house = houses[data.house];
   if (person !== it.person || !house) throw new Refusal(400, 'sign-in-over', 'This sign-in was begun by somebody else.', 'Begin again from the start.');
@@ -63,15 +63,15 @@ const given = (store: Deps['store']): Promise<unknown> => Promise.all(going.get(
 type Who = Pick<Tokens, 'email' | 'account'>;
 /**
  * Nobody needs this permission any more. The house ends it for the person and this server as a whole, so it stays when another mailbox here is the same one, or may be: when nobody can say who signed in, any mailbox at
- * this house may be theirs. It is asked once, and whoever wanted something else does not wait for the answer.
+ * this house may be theirs. It is asked once, and whoever wanted something else does not wait for the answer. A no is written to the log: then the person can end it in their account there.
  */
-export function giveBack({ store }: Pick<Deps, 'store'>, house: House, { email, account }: Who, token: unknown): void {
+export function giveBack({ store, log }: Pick<Deps, 'store' | 'log'>, house: House, { email, account }: Who, token: unknown): void {
   const others = store.db.prepare('SELECT m.email, w.account FROM mailboxes m LEFT JOIN ways w ON w.mailbox = m.id WHERE m.kind = ?').all(house.kind) as { email: string; account: string | null }[], all = going.get(store) ?? new Set();
   if (!house.giveBack || others.some((one) => (one.account !== null && account !== null ? one.account === account : email === null || sameBox(one.email, email)))) return;
-  const over = house.giveBack(token).catch(() => { /* The person can also end it in their account there. */ }).finally(() => all.delete(over));
+  const over = house.giveBack(token).catch((error: unknown) => { log(`mailboxes: ${house.name} did not take a permission back: ${(error as { text?: string }).text ?? (error as Error).name}`); }).finally(() => all.delete(over));
   going.set(store, all.add(over));
 }
-/** Whether whoever signed in is the one this mailbox belongs to. The number of the account says it when both are known: an address can go to somebody else, and an account can get another address. */
+/** Whether whoever signed in may be the one this mailbox belongs to. The number of the account says it when both are known: an address can go to somebody else, and an account can get another address. */
 export function isOf({ store }: Pick<Deps, 'store'>, mailbox: { id: string; email: string }, { email, account }: Who): boolean {
   const known = accountOf(store, mailbox.id);
   return known !== null && account !== null ? known === account : email !== null && sameBox(email, mailbox.email);
@@ -111,9 +111,10 @@ export function moveOver(deps: Pick<Deps, 'store'>, mailbox: string, { kind, poi
   const joined = keepNames(deps, file, moves.flatMap((one) => [one.ref, one.newRef]), () => file.moved(moves)).threads;
   const threads = relabel(file.db, new Map([...now].map(([from, to]) => [labelName(mailbox, from), labelName(mailbox, to)])));
   file.setLabels(labels, 'label');
-  // The colours a person chose go along.
-  const colours = db.prepare('UPDATE OR REPLACE label_colors SET label = ? WHERE label = ?');
-  for (const [from, to] of now) colours.run(labelName(mailbox, to), labelName(mailbox, from));
+  // The colours a person chose go along. In two passes, like the labels themselves.
+  const colour = db.prepare('UPDATE label_colors SET label = ? WHERE label = ?'), over = db.prepare('DELETE FROM label_colors WHERE label = ?'), ids = [...now].map(([from, to]) => [labelName(mailbox, from), labelName(mailbox, to)] as const);
+  for (const [from, to] of ids) colour.run(MOVING + to, from);
+  for (const [, to] of ids) { over.run(to); colour.run(to, MOVING + to); }
   // What the provider was not told yet, and what an undo would put back, name labels in the old way.
   const swap = (it: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(it).map(([name, one]) => [name, Array.isArray(one) && /labels$/i.test(name) ? renamed(one as string[]) : one && typeof one === 'object' && !Array.isArray(one) ? swap(one as Record<string, unknown>) : one]));
   for (const [table, column, key] of [['wishes', 'change', 'id'], ['action_messages', 'before', 'action']] as const) {
@@ -124,20 +125,30 @@ export function moveOver(deps: Pick<Deps, 'store'>, mailbox: string, { kind, poi
   // Where our sent mail lies. One nobody has a name for is known by its marks.
   for (const { id, copy_ref } of db.prepare('SELECT id, copy_ref FROM outgoing WHERE mailbox = ? AND copy_ref IS NOT NULL').all(mailbox) as { id: string; copy_ref: Ref }[]) db.prepare('UPDATE outgoing SET copy_ref = ? WHERE id = ?').run(refs.get(copy_ref) ?? null, id);
   // The copies of drafts have another place there. Whoever looks after them finds it, or makes them anew (send/copies.ts).
-  db.prepare('UPDATE draft_copies SET ref = NULL, seek = 1 WHERE mailbox = ? AND (ref IS NOT NULL OR wrote IS NOT NULL)').run(mailbox);
+  // One that was only begun has no place to lose, and is looked for all the same.
+  db.prepare('UPDATE draft_copies SET ref = NULL, seek = 1 WHERE mailbox = ? AND ref IS NOT NULL').run(mailbox);
   // What the provider said nothing about waits under its new name. One without a name is found by the comparison.
   for (const one of file.db.prepare('SELECT ref FROM core_later').pluck().all() as Ref[]) { const to = refs.get(one); if (to) file.db.prepare('UPDATE OR REPLACE core_later SET ref = ? WHERE ref = ?').run(to, one); else file.db.prepare('DELETE FROM core_later WHERE ref = ?').run(one); }
   file.db.prepare('DELETE FROM core_left').run();
   for (const [key, value] of Object.entries({ way: nextWay(store, mailbox), renamed: 1, changes: point, compare: (file.state<number>('compare') ?? 0) + 1 })) file.setState(key, value);
   return [...new Set([...threads, ...joined])];
 }
-/** Gives labels their new ids on all mails, rows and lists at once. The numbers of the lists stay as they are. Gives back the threads that carry one of them. */
+/** Before an id while its label moves. */
+const MOVING = 'moving:';
+/**
+ * Gives labels their new ids on all mails, rows and lists at once. The numbers of the lists stay as they are. Gives back the threads that carry one of them.
+ * The old id of one label can be the new one of another. So all of them go to a name of their own first and only then to the new one, and a label that has no new id is over where another one takes its old one.
+ */
 function relabel(db: MailFile['db'], ids: Map<string, string>): string[] {
   db.exec('CREATE TEMP TABLE IF NOT EXISTS renames (was TEXT PRIMARY KEY, now TEXT NOT NULL) WITHOUT ROWID; DELETE FROM renames');
   const put = db.prepare('INSERT INTO renames VALUES (?, ?)');
   for (const one of ids) put.run(...one);
-  const swap = (labels: string) => `(SELECT json_group_array(coalesce((SELECT now FROM renames WHERE was = l.value), l.value)) FROM json_each(${labels}) l)`;
+  const swap = (labels: string) => `(SELECT json_group_array(coalesce(r.now, l.value)) FROM json_each(${labels}) l LEFT JOIN renames r ON r.was = l.value WHERE r.now IS NOT NULL OR l.value NOT IN (SELECT now FROM renames))`;
   db.prepare(`UPDATE messages SET labels = ${swap('messages.labels')} WHERE labels <> '[]'`).run();
-  for (const table of ['lists', 'counts']) db.prepare(`UPDATE ${table} SET list = 'label:' || (SELECT now FROM renames WHERE was = substr(${table}.list, 7)) WHERE list LIKE 'label:%' AND substr(list, 7) IN (SELECT was FROM renames)`).run();
+  for (const table of ['lists', 'counts']) db.prepare(`UPDATE ${table} SET list = '${MOVING}' || (SELECT now FROM renames WHERE was = substr(${table}.list, 7)) WHERE list LIKE 'label:%' AND substr(list, 7) IN (SELECT was FROM renames)`).run();
+  for (const table of ['lists', 'counts']) {
+    db.prepare(`DELETE FROM ${table} WHERE list IN (SELECT 'label:' || now FROM renames)`).run();
+    db.prepare(`UPDATE ${table} SET list = 'label:' || substr(list, ${MOVING.length + 1}) WHERE list LIKE '${MOVING}%'`).run();
+  }
   return db.prepare(`UPDATE threads SET row = json_set(row, '$.labels', json(${swap("threads.row, '$.labels'")})) WHERE row <> '' AND json_array_length(row, '$.labels') > 0 RETURNING id`).pluck().all() as string[];
 }

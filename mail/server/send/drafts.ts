@@ -225,7 +225,7 @@ export type Brought = Attachment & { file: string; mark: string };
  * Takes in what somebody wrote in another mail program, words and files in one step. `base`: the revision they began from. When ours has gone on since, or when nobody knows what they began from (null), theirs stands beside ours
  * as a draft of its own, and nothing is written over. `also` runs in the same step. Null: there is no such draft any more, or it may have gone out meanwhile.
  */
-export function takeTheirs(deps: Deps, who: Who, id: string, base: number | null, { files, ...words }: Omit<Partial<Body>, 'files'> & { files: (Attachment | Brought)[] }, also: (it: { row: DraftRow; beside: boolean }) => void): string | null {
+export function takeTheirs(deps: Deps, who: Who, id: string, base: number | null, { files, ...words }: Omit<Partial<Body>, 'files'> & { files: (Attachment | Brought)[] }, also: (it: { row: DraftRow; beside: string | null }) => void): string | null {
   const { store } = deps, { db } = store, taken = db.transaction(() => {
     const row = draftRow(deps, id);
     if (!row || row.sent_at !== null || row.may_have_gone !== null) return null;
@@ -235,7 +235,7 @@ export function takeTheirs(deps: Deps, who: Who, id: string, base: number | null
     for (const one of files) if ('mark' in one) put.run(to, one.id, one.name, one.type, one.size, one.file, one.mark, 0);
     write(deps, who, to, { ...old, ...words, files: withoutTaken(deps, row.answers, [...files.map(({ id, name, type, size, inline }) => ({ id, name, type, size, inline })), ...(beside ? [] : old.files.filter((one) => added.includes(one.id) && !files.some((other) => other.id === one.id)))], { id, files: old.files }) });
     db.prepare('UPDATE drafts SET revision = revision + ?, saved_at = ?, edited = ? WHERE id = ?').run(Number(!beside), store.now(), touched(row, who), to);
-    also({ row: draftRow(deps, id)!, beside });
+    also({ row: draftRow(deps, id)!, beside: beside ? to : null });
     return to;
   }).immediate();
   if (taken) tellDraft(deps, taken);

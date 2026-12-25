@@ -72,7 +72,11 @@ const all: Asked = {
     })();
   }),
   // Without `openWorkspace`: that would bring the file to the form of this version.
-  'sign-out': (keyFile, data) => using(openFile(workspacePath(data), workspaceKey(keysIn(keyFile)), { full: true }), (db) => { db.exec('DELETE FROM sessions; DELETE FROM begun'); }),
+  'sign-out': (keyFile, data) => using(openFile(workspacePath(data), workspaceKey(keysIn(keyFile)), { full: true }), (db) => {
+    // A first start that was cut off can have left a file without any table. Nobody ever signed in there.
+    const there = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN ('sessions', 'begun')").pluck().all() as string[];
+    db.transaction(() => { for (const table of there) db.exec(`DELETE FROM ${table}`); })();
+  }),
 };
 const [what, ...given] = process.argv.slice(2) as [keyof Asked, ...string[]];
 const say = (answer: unknown) => { if (process.connected) process.send!(answer, undefined, undefined, () => { if (process.connected) process.disconnect(); }); };
