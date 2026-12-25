@@ -6,7 +6,7 @@ import type { Deps } from '../http.ts';
 import { SignedOut, SlowDown, type Change, type ChangeResult, type Ref } from '../providers/provider.ts';
 import type { Changed, MailFile, RemoteState, StoredMessage } from '../store/mailbox.ts';
 import { plainName } from '../store/names.ts';
-import { samePlace, step, tellPages, together, type Here } from './changes.ts';
+import { samePlace, step, tellPages, together, told as shown, type Here } from './changes.ts';
 import { sort } from '../threads/sort.ts';
 import { carry, keepNames, sql, whole } from './file.ts';
 
@@ -108,7 +108,7 @@ export async function tell(here: Here, complete: boolean, asked: Asked): Promise
     step(here, () => {
       const moved = answers.flatMap(({ ref, newRef, ok }) => (ok && newRef ? [{ ref, newRef }] : []));
       for (const one of some) if (!not.includes(one)) drop.run(one.id);
-      if (moved.length) keepNames(deps, file, moved.flatMap((one) => [one.ref, one.newRef]), () => file.moved(moved));
+      if (moved.length) shown(here, [keepNames(deps, file, moved.flatMap((one) => [one.ref, one.newRef]), () => file.moved(moved))]);
     });
     if (!not.length) continue;
     const later = new Set<Ref>(), there = new Map((await provider.get(not.map((one) => one.mail.ref), signal, later)).map((one) => [one.ref, one]));
@@ -116,8 +116,8 @@ export async function tell(here: Here, complete: boolean, asked: Asked): Promise
     const waits = not.filter((one) => later.has(one.mail.ref)), rest = not.filter((one) => !waits.includes(one));
     for (const { id } of waits) { passed.add(id); db.prepare('UPDATE wishes SET tries = tries + 1, next_at = ? + ? * (1 << min(tries, 8)) WHERE id = ?').run(now(), PAUSE.ms, id); }
     const no = rest.filter((one) => there.has(one.mail.ref) || enough(one.id, one.mail.ref)), elsewhere = rest.filter((one) => !no.includes(one));
-    // Somebody moved it a moment ago. The next look finds it at its new place, and what the person did here comes last. Only when a whole look has found nothing it is gone.
-    for (const { id } of elsewhere) { passed.add(id); told.again = true; }
+    // Somebody moved it a moment ago. The next look finds it at its new place, and what the person did here comes last. Only when a whole look has found nothing it is gone. While not all of the mailbox is here, that look comes in its own time.
+    for (const { id } of elsewhere) { passed.add(id); told.again ||= complete; }
     for (const { id } of no) asked.delete(id);
     refuse(here, no.map((one) => ({ ...one, text: byRef.get(one.mail.ref)?.text ?? 'The mail server did not do it.' })), there);
   }

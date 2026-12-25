@@ -173,7 +173,9 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     if (!mustCompare(here.file) || (Date.now() < rests && here.file.state('renamed') !== 1)) return false;
     rests = Date.now() + Math.min(30 * MINUTE, PAUSE.ms * 2 ** Math.min(lost++, 12));
     await relabel(here);
-    return compare(here, filled(), () => between(here));
+    const news = await compare(here, filled(), () => between(here));
+    looks = here.looks;
+    return news;
   };
   /** The point from which changes count. It is taken before the first page, so that nothing falls between the two. */
   const begin = async (here: Here) => {
@@ -235,7 +237,8 @@ export function keep(deps: Deps, mailbox: string): Keeper {
       if (!refs.length || signal.aborted) return;
       await fetchAll(here, refs, { old: true });
       // What did not come whole now is fetched when somebody opens it.
-      for (const ref of refs) tooLong.add(ref);
+      for (const ref of refs) if (file.byRef(ref)?.whole === false) tooLong.add(ref);
+      slow = 0;
       await between(here);
     }
   };
@@ -286,13 +289,16 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     // Everything else was answered, so it is this one thing that does not work.
     if (told.broke) await struck(here, told.broke);
     if (here.relabel) await relabel(here);
-    failed = 0; slow = 0;
-    health({ state: 'live', checkedAt: store.now() }, news || loud);
+    const well = (loud: boolean) => health({ state: 'live', checkedAt: store.now() }, loud);
+    // New mail is here. After a round that broke off it is said only when the rest works too.
+    if (!failed) well(news || loud);
     await deepen(here);
     await tryLeft(here);
     await askLater(here);
     await renew(here);
     rest(here);
+    if (failed) well(news || loud);
+    failed = 0; slow = 0;
   };
   /** Until the next look, or sooner when something is to be told once more. */
   const pauseNow = (): number => {

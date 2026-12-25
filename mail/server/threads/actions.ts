@@ -100,7 +100,7 @@ const rows = ({ store }: Deps) => {
 };
 const before = (file: MailFile, step: Step, style: boolean): Before => {
   const { message, change } = step, now = { place: message.remotePlace, labels: labelRefs(file, message), unread: message.unread, starred: message.starred }, next = after(now, change, style), was = stood(file, step, style);
-  return { ...was, left: { ...(change.unread !== undefined ? { unread: next.unread } : {}), ...(change.starred !== undefined ? { starred: next.starred } : {}), ...(was.place !== undefined ? { place: next.place as Exclude<Place, 'snoozed'>, ...(style ? {} : { labels: next.labels }) } : {}) } };
+  return { ...was, left: { ...(change.unread !== undefined ? { unread: next.unread } : {}), ...(change.starred !== undefined ? { starred: next.starred } : {}), ...(was.place !== undefined || step.sleep !== undefined ? { place: next.place as Exclude<Place, 'snoozed'>, ...(style ? {} : { labels: next.labels }) } : {}) } };
 };
 const stood = (file: MailFile, { message, change }: Step, style: boolean): Stood => {
   const was: Before = { ...(change.unread !== undefined ? { unread: message.unread } : {}), ...(change.starred !== undefined ? { starred: message.starred } : {}) }, now = labelRefs(file, message);
@@ -132,10 +132,14 @@ function untouched(file: MailFile, mail: StoredMessage | null, { left, ...was }:
   const kept: Stood = { ...was }, now = labelRefs(file, mail), stands = ({ place, labels = [] }: Stood) => mail.remotePlace === place && (style || labels.toSorted().join() === now.toSorted().join());
   if (left.unread !== undefined && mail.unread !== left.unread) delete kept.unread;
   if (left.starred !== undefined && mail.starred !== left.starred) delete kept.starred;
-  // A folder is a place too, so there the two belong together. What stands as it did before needs nothing: the provider may have refused the move.
-  if (was.place === undefined || stands(left)) return { was: kept, stays: false };
+  // A folder is a place too, so there the two belong together.
+  if (left.place === undefined || stands(left)) return { was: kept, stays: false };
   delete kept.place; delete kept.labels;
-  return { was: kept, stays: !stands(was) };
+  // What stands as it did before needs nothing: the provider may have refused the move.
+  if (was.place !== undefined && stands(was)) return { was: kept, stays: false };
+  // Whoever put it somewhere else is done with it. It does not sleep there, and does not come back from there.
+  delete kept.sleep;
+  return { was: kept, stays: true };
 }
 
 // ── Doing it ────────────────────────────────────────────────────
