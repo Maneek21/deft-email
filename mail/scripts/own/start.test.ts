@@ -11,6 +11,7 @@ import { Computer, install, root, until, windows } from '../test/computer.ts';
 import { desk, OPEN } from '../test/desk.ts';
 import { Tab } from '../test/tab.ts';
 import { readSettings, saveSettings } from './settings.ts';
+import { versionOf } from './versions.ts';
 
 let count = 0;
 const at = desk(), PAGE = /open this one yourself: (\S+)/;
@@ -67,6 +68,23 @@ describe('what is missing is said in words', () => {
     await first.talk([/.*/, 'x'], ['Type 1 to remove everything', '1'], ['Type yes to go on', 'yes']);
     expect(await first.ended).toBe(10);
     expect(existsSync(it.places.home)).toBe(false);
+  }, 40_000);
+  test('what goes wrong before Email itself runs is said in words, too: at the step that hands over to a newer version, and before it', async () => {
+    const gone = without({ HOME: join(at.outside.path, 'nowhere'), USERPROFILE: join(at.outside.path, 'nowhere') }), first = at.start(gone);
+    first.process.stdin!.end('\n');
+    expect(await first.ended).toBe(1);
+    expect(first.said()).toMatch(/Email did not start, and this is not your fault: ENOENT/);
+    // The newer version is there and whole, and the program that should run it cannot be started.
+    const it = await at.computer(), stop = join(it.user, 'stop.mjs'), old = versionOf(root, it.places).stamp;
+    writeFileSync(stop, "import child from 'node:child_process'; import { syncBuiltinESMExports } from 'node:module'; const real = child.spawn; child.spawn = (program, args, ...more) => (args?.some((one) => one.includes('email.mjs')) ? real(`${program} is gone`, args, ...more) : real(program, args, ...more)); syncBuiltinESMExports();");
+    install(it, at.made, 'newer');
+    await saveSettings(it.places, { ...readSettings(it.places), version: 'newer', replaced: [old] });
+    Object.assign(it.env, { NODE_OPTIONS: `${it.env.NODE_OPTIONS} --import=${pathToFileURL(stop).href}` });
+    const one = at.start(it);
+    one.process.stdin!.end('\n');
+    expect(await one.ended).toBe(1);
+    expect(one.said().replace(/\s+/g, ' ')).toMatch(/Email did not start, and this is not your fault: spawn .* ENOENT/);
+    for (const { said } of [first, one]) expect(said()).not.toMatch(/\n\s+at .*\.ts:\d+/);
   }, 40_000);
   test('no internet at the first start: the window and the page both say it, and both go on when it is tried again', async () => {
     const proxies = Object.fromEntries(Object.keys(process.env).filter((name) => /proxy/i.test(name)).map((name) => [name, undefined]));
