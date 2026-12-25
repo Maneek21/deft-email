@@ -77,7 +77,8 @@ test('snoozed until tomorrow it is gone, and comes back by itself at its hour; u
   await expect(way.row(LUNCH)).toHaveCount(0);
 });
 
-test('a label goes on and off, and the list of the label shows it', async ({ way }) => {
+test('a label goes on and off, and the list of the label shows it', async ({ way, real }) => {
+  test.skip(real, 'a mailbox over IMAP has folders and no labels');
   const labels = () => way.at('paper-1@made-up.example').labels;
   await way.open(PAPER);
   await way.menu('Label');
@@ -105,13 +106,13 @@ test('into a folder and back to the inbox', async ({ way }) => {
   await way.choose('Clients');
   await expect(way.toasts).toContainText('Moved to Clients.');
   await expect(way.row(WORKSHOP)).toHaveCount(0);
-  await until(() => String(way.at('workshop-1@made-up.example').labels) === 'clients', 'the folder was not told');
+  await until(() => /^clients$/i.test(String(way.at('workshop-1@made-up.example').labels)), 'the folder was not told');
   await way.undo();
   await way.lies('workshop-1@made-up.example', 'inbox');
   await way.open(WORKSHOP);
   await way.menu('Move to');
   await way.choose('Clients');
-  await until(() => String(way.at('workshop-1@made-up.example').labels) === 'clients');
+  await until(() => /^clients$/i.test(String(way.at('workshop-1@made-up.example').labels)));
   await list(way, 'Clients');
   await way.open(WORKSHOP);
   await way.act('inbox');

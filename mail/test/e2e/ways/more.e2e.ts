@@ -123,7 +123,7 @@ test('somebody is blocked and their mail goes to the bin; let in again it comes 
   await way.open('Another offer 2');
   await way.more(/^Block Oscar Lind/);
   await until(() => way.one.store.db.prepare('SELECT count(*) FROM blocked').pluck().get() === 1);
-  await settings(way);
+  await way.settings();
   const box = way.page.locator('.set-box', { hasText: MAYA });
   await way.press(box.getByRole('button', { name: new RegExp(MAYA) }));
   await way.press(box.getByRole('button', { name: 'Show them' }));
@@ -132,14 +132,6 @@ test('somebody is blocked and their mail goes to the bin; let in again it comes 
   more(3);
   await way.lies('offer-3@made-up.example', 'inbox');
 });
-/** The settings, out of the menu of the person. */
-export async function settings(way: Way): Promise<void> {
-  const { page } = way;
-  await way.list();
-  if (way.hand === 'keys') { await page.keyboard.press('Control+k'); await page.keyboard.type('Settings'); await page.keyboard.press('Enter'); }
-  else { if (way.touch) { await way.press(way.button('Places')); await way.press(page.getByRole('dialog').getByRole('button', { name: 'More options' })); } else await way.press(way.button(/more options/)); await way.choose('Settings'); }
-  await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeFocused();
-}
 
 test('pictures from outside come for one mail when asked, and always from a sender one trusts, until that is taken back', async ({ way }) => {
   const letter = (n: number, from = NEWS) => way.maya.box.deliver({ from, subject: `Picture letter ${n}`, text: 'Look.', html: `<p>Look.</p><img src="${way.outside.url}/letter-${n}.png" alt="Letter ${n}">`, messageId: `picture-${n}@made-up.example` });

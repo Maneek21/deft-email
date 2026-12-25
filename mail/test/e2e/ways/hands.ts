@@ -5,18 +5,27 @@
  * Beside each journey somebody watches. At its end these must be true, or it fails: nothing went wrong in the page without a word, no request was refused or lost without its words on the screen,
  * no mail left twice or after it was taken back, no press was done twice, and the page, the server and the mailbox say the same.
  */
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { routes as content } from '../../../server/content/index.ts';
 import { Pictures } from '../../../server/content/outside.ts';
-import type { FakeMail, FakeMailbox } from '../../../server/providers/fake/index.ts';
+import type { FakeMail } from '../../../server/providers/fake/index.ts';
 import { sql } from '../../../server/sync/file.ts';
 import { here, lines } from '../../../server/sync/test/same.ts';
-import { rig, until, type Page as Caller, type Rig } from '../../help/server.ts';
+import { testNet } from '../../../server/providers/imap/test/rig.ts';
+import { rig, until as first, type Page as Caller, type Rig } from '../../help/server.ts';
 import { expect, test as base } from '../site.ts';
+import { House, realServers, type Box } from './house.ts';
 
-export { expect, until };
+export { expect };
+/** A mail that is on its way from one folder to another lies in both or in none for a moment. */
+class OnItsWay extends Error {}
+/** Waits until something is so. */
+export const until = <T>(look: () => T | Promise<T>, why?: string, ms?: number) => first(async () => { try { return await look(); } catch (error) { if (error instanceof OnItsWay) return false as T; throw error; } }, why, ms);
 export type Hand = 'mouse' | 'keys' | 'touch';
 export const BEA = { name: 'Bea Oduya', email: 'bea@lanternbooks.example' }, OSCAR = { name: 'Oscar Lind', email: 'oscar@harbourprint.example' }, IVO = { name: 'Ivo Marsh', email: 'ivo@coastline.example' };
 export const MAYA = 'maya@studio.example', HELLO = 'hello@studio.example';
@@ -87,10 +96,15 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR
 export class Way {
   outside: Outside = { url: '', asked: [] };
   readonly page: Page; readonly hand: Hand; readonly one: Rig; readonly url: string; readonly watch: Watch;
-  readonly maya: { box: FakeMailbox; id: string }; readonly hello: { box: FakeMailbox; id: string }; readonly caller: Caller;
+  /** Her own mailbox and one more. A journey that begins without them puts in here what it connects. */
+  maya: { box: Box; id: string }; hello: { box: Box; id: string }; readonly caller: Caller;
+  /** The real mail servers, when they are asked for. */
+  house: House | null = null;
+  /** What a journey has opened beside it. It is closed after the server. */
+  readonly closes: (() => Promise<void>)[] = [];
   constructor(page: Page, hand: Hand, one: Rig, watch: Watch, maya: Way['maya'], hello: Way['hello'], caller: Caller) { this.page = page; this.hand = hand; this.one = one; this.url = one.config.url; this.watch = watch; this.maya = maya; this.hello = hello; this.caller = caller; }
   /** The same hand in another tab, or in another browser. */
-  in(page: Page): Way { const other = new Way(page, this.hand, this.one, this.watch, this.maya, this.hello, this.caller); other.outside = this.outside; return other; }
+  in(page: Page): Way { const other = new Way(page, this.hand, this.one, this.watch, this.maya, this.hello, this.caller); other.outside = this.outside; other.house = this.house; return other; }
   get touch() { return this.hand === 'touch'; }
 
   /** The page at its address, or loaded anew, until its list is there. */
@@ -141,7 +155,7 @@ export class Way {
   get last(): Locator { return this.page.locator('.message').last(); }
   words(text: string): Locator { return this.page.locator('.mail-frame').last().contentFrame().getByText(text); }
   /** The list again. On a phone a thread stands in its place. */
-  async list(): Promise<void> { const back = this.button('Back to the list'); if (this.touch && await back.count()) await back.tap(); }
+  async list(): Promise<void> { const close = this.button('Close, keep as draft'); if (this.touch && await close.count()) await close.tap(); const back = this.button('Back to the list'); if (this.touch && await back.count()) await back.tap(); }
   /** Goes with the keys to a row, as somebody who reads the list. */
   private async walk(subject: string): Promise<void> {
     const { keyboard } = this.page, here = () => this.page.evaluate(() => document.querySelector<HTMLElement>('.row[data-current="true"]')?.dataset.row ?? null), to = await this.row(subject).getAttribute('data-row');
@@ -227,29 +241,40 @@ export class Way {
     await this.page.keyboard.press('ControlOrMeta+End');
     await this.page.keyboard.type(text);
   }
-  async saved(): Promise<void> { await expect(this.page.locator('.saved').first()).toHaveText(/^Saved \d/); }
+  async saved(): Promise<void> { await expect(this.page.locator('.saved').first()).toHaveText(/^Saved (?!on this device)/); }
   async send(): Promise<void> { if (this.hand === 'keys') await this.page.keyboard.press('ControlOrMeta+Enter'); else await this.press(this.button('Send', this.composer)); }
+
+  /** The settings, out of the menu of the person. */
+  async settings(): Promise<void> {
+    const { page } = this;
+    await this.list();
+    if (this.hand === 'keys') { await page.keyboard.press('Control+k'); await page.keyboard.type('Settings'); await page.keyboard.press('Enter'); }
+    else { if (this.touch) { await this.press(this.button('Places')); await this.press(page.getByRole('dialog').getByRole('button', { name: 'More options' })); } else await this.press(this.button(/more options/)); await this.choose('Settings'); }
+    await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeFocused();
+  }
+  /** Agrees on the page of Deft, and comes back to Email. */
+  async allow(name = 'Maya'): Promise<void> { const button = this.page.getByRole('button', { name: new RegExp(`Allow as ${name}`) }); await expect(button).toBeVisible(); await this.press(button); await this.page.waitForURL((url) => url.origin === new URL(this.url).origin); }
 
   // ── Outside ─────────────────────────────────────────────────────
   /** Time passes for the server: what waits for its hour goes, and what was snoozed comes back. */
-  later(ms: number): void { this.one.clock.ahead += ms; for (const { id } of [this.maya, this.hello]) { this.one.deps.inside.emit('outgoing', id); this.one.deps.inside.emit('check', id); } }
+  later(ms: number): void { this.one.clock.ahead += ms; for (const { id } of [this.maya, this.hello].filter(Boolean)) { this.one.deps.inside.emit('outgoing', id); this.one.deps.inside.emit('check', id); } }
   /** The time to undo is over, and so many mails have left in all. */
-  async gone(n: number): Promise<FakeMailbox['went']> {
+  async gone(n: number): Promise<Box['went']> {
     // The server has the mail before its clock goes on: the time to undo begins there.
     await until(() => this.went.length >= n || this.one.store.db.prepare("SELECT 1 FROM outgoing WHERE closed_at IS NULL AND state = 'held' LIMIT 1").get(), 'the server has no mail that waits');
     this.later(31_000);
     return until(() => this.went.length >= n && this.went, `${n} mails did not leave: ${JSON.stringify(this.one.store.db.prepare('SELECT state, text FROM outgoing').all())}`);
   }
-  get went(): FakeMailbox['went'] { return [...this.maya.box.went, ...this.hello.box.went]; }
+  get went(): Box['went'] { return [this.maya, this.hello].filter(Boolean).flatMap(({ box }) => box.went); }
   wire(i = -1): string { return Buffer.from(this.went.at(i)!.wire).toString(); }
   /** Where a mail lies at its provider. */
-  at(messageId: string) { const all = [...this.maya.box.mails(), ...this.hello.box.mails()].filter((mail) => mail.messageId === messageId); if (all.length !== 1) throw new Error(`${messageId} lies there ${all.length} times`); return all[0]!; }
-  async lies(messageId: string, place: string): Promise<void> { await until(() => this.at(messageId).place === place, `${messageId} did not come to ${place}: it is in ${this.at(messageId).place}`); }
+  at(messageId: string) { const all = [this.maya, this.hello].filter(Boolean).flatMap(({ box }) => box.mails()).filter((mail) => mail.messageId === messageId); if (all.length !== 1) throw new OnItsWay(`${messageId} lies there ${all.length} times`); return all[0]!; }
+  async lies(messageId: string, place: string): Promise<void> { await until(() => this.at(messageId).place === place, `${messageId} did not come to ${place}`); }
 
   // ── At the end ──────────────────────────────────────────────────
   /** No mail left twice, none after it was taken back, and no press was done twice in a row. */
   once(): void {
-    const { db } = this.one.store, went = this.went.map((one) => one.operation), back = db.prepare("SELECT id FROM outgoing WHERE closed_at IS NOT NULL AND state IN ('held', 'scheduled', 'queued', 'on-hold')").pluck().all() as string[];
+    const { db } = this.one.store, went = this.went.map((one) => one.operation), back = (db.prepare("SELECT id, message_id FROM outgoing WHERE closed_at IS NOT NULL AND state IN ('held', 'scheduled', 'queued', 'on-hold')").raw().all() as string[][]).flat();
     expect(went.length, 'a mail left twice').toBe(new Set(went).size);
     expect(went.filter((id) => back.includes(id)), 'a mail left that was taken back').toEqual([]);
     const acts = db.prepare('SELECT a.what, a.undone_at AS undone, group_concat(DISTINCT m.thread) AS threads FROM actions a LEFT JOIN action_messages m ON m.action = a.id GROUP BY a.id ORDER BY a.at, a.rowid').all() as { what: string; undone: number | null; threads: string | null }[];
@@ -258,7 +283,7 @@ export class Way {
   /** The mailbox at the provider and the one on the server, and what the page shows after it was loaded anew. */
   async alike(page = this.page): Promise<void> {
     const { store, deps } = this.one;
-    for (const { box, id } of [this.maya, this.hello]) {
+    for (const { box, id } of [this.maya, this.hello].filter(Boolean)) {
       if (!store.mailbox(id) || box.behaviour.signedOut) continue;
       deps.inside.emit('check', id);
       const there = () => JSON.stringify(lines(box.mails().map(({ messageId, place, labels, unread, starred }) => ({ id: messageId ?? '', place, labels, unread, starred })))), mine = () => JSON.stringify(lines(here(store.mail(id))));
@@ -277,31 +302,47 @@ export const outgoing = (way: Way, subject: string) => way.one.store.db.prepare(
 /** Looks into a mailbox file. */
 export const inFile = <T>(way: Way, id: string, what: string): T[] => sql(way.one.store.mail(id), what).all() as T[];
 
-/** `ends`: false when the page does not stand at the end, or shows somebody else's mail. */
-export type Options = { hand: Hand; begin: { seeds?: typeof SEEDS; signedIn?: boolean; ends?: boolean; undoSeconds?: number } };
+/**
+ * `boxes`: false when no mailbox is connected yet. `backups`: whether copies are made, into a folder of their own. `ends`: false when the page does not stand at the end, or shows somebody else's mail.
+ * `real`: the mailboxes lie on Dovecot, and what is sent goes through Postfix.
+ */
+export type Options = { hand: Hand; real: boolean; begin: { seeds?: typeof SEEDS; signedIn?: boolean; boxes?: boolean; backups?: boolean; ends?: boolean; undoSeconds?: number } };
 export const test = base.extend<Options & { way: Way; watch: Watch }>({
-  hand: ['mouse', { option: true }], begin: [{}, { option: true }], timezoneId: 'Europe/Berlin', locale: 'en-US', contextOptions: { reducedMotion: 'reduce' },
+  hand: ['mouse', { option: true }], real: [false, { option: true }], begin: [{}, { option: true }], timezoneId: 'Europe/Berlin', locale: 'en-US', contextOptions: { reducedMotion: 'reduce' },
   watch: async ({ context }, use) => { const watch = new Watch(); await watch.on(context); await use(watch); },
-  way: async ({ page, site, hand, watch, begin }, use, info) => {
+  way: async ({ page, site, hand, real, watch, begin }, use, info) => {
+    base.skip(real && !realServers, 'Dovecot and Postfix are not installed, or this is not root');
+    const house = real ? await House.open([MAYA, HELLO]) : null;
     const asked: string[] = [], shop: Server = createServer((ask, say) => { asked.push(ask.url!); say.setHeader('Content-Type', 'image/png'); say.end(PNG); });
     await new Promise<void>((go) => shop.listen(0, '127.0.0.1', go));
     const out = (shop.address() as AddressInfo).port, pictures = new Pictures({ allowed: () => true, ports: new Set(['', String(out)]), lookup: (_host, done) => done(null, [{ address: '127.0.0.1', family: 4 }]) });
-    const port = 5800 + info.parallelIndex, one = await rig({ page: site, config: { port, url: `http://localhost:${port}` }, parts: { content: { routes: (deps) => content(deps, pictures) } } });
+    const backups = mkdtempSync(join(tmpdir(), 'email-backups-')), port = 5800 + info.parallelIndex, one = await rig({ page: site, config: { port, url: `http://localhost:${port}`, net: testNet(), backups: begin.backups ? backups : null }, parts: { content: { routes: (deps) => content(deps, pictures) } } });
+    let closes: Way['closes'] = [];
     try {
       const maya = await one.signIn('u_maya');
       await one.signIn('u_hanne');
-      const boxes = { maya: one.connect('u_maya', MAYA, { style: 'labels', labels: [{ ref: 'print', name: 'Print', color: '#7c5cff' }, { ref: 'work', name: 'Work', color: null }] }), hello: one.connect('u_maya', HELLO, { style: 'folders', labels: [{ ref: 'clients', name: 'Clients', color: null }] }) };
-      one.store.changeMailbox(boxes.hello.id, { name: 'Hello' });
-      const seeds = begin.seeds ?? SEEDS;
-      for (const [i, { in: place, ...mail }] of [...seeds.entries()].reverse()) boxes[place ?? 'maya'].box.deliver({ to: [{ name: 'Maya Lindqvist', email: place === 'hello' ? HELLO : MAYA }], at: Date.now() - (i + 1) * HOUR, ...mail });
-      for (const { id } of Object.values(boxes)) await one.live(id);
+      const inHouse = async (email: string, how: Parameters<House['box']>[1], put: (box: Box) => void) => {
+        const box = house!.box(email, how);
+        put(box);
+        const { status, body } = await maya.ask('connect', { in: { kind: 'password', email, password: house!.password, servers: house!.servers } });
+        if (status !== 200) throw new Error(`${email} was not connected: ${JSON.stringify(body)}`);
+        return { box, id: body.mailbox.id as string };
+      };
+      const seeds = begin.seeds ?? SEEDS, fill = (which: 'maya' | 'hello', box: Box) => { for (const [i, { in: place, ...mail }] of [...seeds.entries()].reverse()) if ((place ?? 'maya') === which) box.deliver({ to: [{ name: 'Maya Lindqvist', email: place === 'hello' ? HELLO : MAYA }], at: Date.now() - (i + 1) * HOUR, ...mail }); };
+      const made = (which: 'maya' | 'hello', email: string, more: Parameters<Rig['connect']>[2]) => { const it = one.connect('u_maya', email, more); fill(which, it.box); return it; };
+      const boxes: { maya: Way['maya']; hello: Way['hello'] } = begin.boxes === false ? { maya: undefined!, hello: undefined! } : house ? { maya: await inHouse(MAYA, { sent: true }, (box) => fill('maya', box)), hello: await inHouse(HELLO, { folders: ['Clients'] }, (box) => fill('hello', box)) }
+        : { maya: made('maya', MAYA, { style: 'labels', labels: [{ ref: 'print', name: 'Print', color: '#7c5cff' }, { ref: 'work', name: 'Work', color: null }] }), hello: made('hello', HELLO, { style: 'folders', labels: [{ ref: 'clients', name: 'Clients', color: null }] }) };
+      if (boxes.hello) one.store.changeMailbox(boxes.hello.id, { name: 'Hello' });
+      for (const { id } of Object.values(boxes).filter(Boolean)) await one.live(id);
       await maya.ask('settings', { in: { undoSeconds: begin.undoSeconds ?? 5 } });
       const way = new Way(page, hand, one, watch, boxes.maya, boxes.hello, maya);
+      way.house = house;
+      closes = way.closes;
       way.outside = { url: `http://pictures.example:${out}`, asked };
       if (begin.signedIn !== false) {
         await page.addInitScript((kept) => { if (window !== top || sessionStorage.getItem('begun')) return; sessionStorage.setItem('begun', 'yes'); localStorage.setItem('deft-email:session', JSON.stringify(kept)); }, { session: maya.session, until: Date.now() + 90 * 86_400_000, who: null, name: '' });
         await page.goto(one.config.url);
-        if (seeds.length) await expect(page.locator('.row[data-row]').first()).toBeVisible();
+        if (seeds.length && boxes.maya) await expect(page.locator('.row[data-row]').first()).toBeVisible();
       }
       await use(way);
       if (info.status === info.expectedStatus) {
@@ -313,6 +354,9 @@ export const test = base.extend<Options & { way: Way; watch: Watch }>({
       // The server is stopped next. A page that is still open would rightly complain about that.
       for (const tab of page.context().pages()) await tab.goto('about:blank').catch(() => {});
       await one.stop();
+      await house?.close();
+      for (const close of closes) await close();
+      rmSync(backups, { recursive: true, force: true });
       shop.closeAllConnections(); shop.close();
     }
   },

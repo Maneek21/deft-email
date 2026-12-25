@@ -16,6 +16,8 @@ export default defineConfig<{ real: boolean; hand: 'mouse' | 'keys' | 'touch' }>
   projects: [
     { name: 'desk', use: desk, testIgnore: ways }, { name: 'phone', use: phone, testIgnore: ways },
     { name: 'mouse', use: { ...large, ...quick, hand: 'mouse' }, testMatch: ways }, { name: 'keys', use: { ...large, ...quick, hand: 'keys' }, testMatch: ways }, { name: 'touch', use: { ...phone, ...quick, hand: 'touch' }, testMatch: ways },
+    // What everybody does on every day once more, with Dovecot and Postfix.
+    ...(['mouse', 'keys', 'touch'] as const).map((hand) => ({ name: `servers-${hand}`, use: { ...(hand === 'touch' ? phone : large), ...quick, hand, real: true }, testMatch: /test\/e2e\/ways\/(first|read|write)\.e2e\.ts/ })),
     // The journeys of the page once more, on the real server.
     ...web.projects!.filter(({ name }) => name!.startsWith('real')).map((one) => ({ ...one, testIgnore: ways })),
   ],

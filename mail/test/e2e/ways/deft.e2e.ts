@@ -5,8 +5,6 @@ import { BEA, expect, MAYA, outgoing, test, until, type Way } from './hands.ts';
 const PAPER = 'Paper samples for the spring book', LUNCH = 'Lunch on Thursday';
 const card = (way: Way, name: string) => way.page.getByRole('dialog', { name });
 const save = (way: Way, name: string, button: string | RegExp) => (way.hand === 'keys' ? way.page.keyboard.press('Enter') : way.press(card(way, name).getByRole('button', { name: button })));
-/** Agrees on the page of Deft, and comes back to where one was. */
-const allow = async (way: Way, name = 'Maya') => { const button = way.page.getByRole('button', { name: new RegExp(`Allow as ${name}`) }); await expect(button).toBeVisible(); await way.press(button); await way.page.waitForURL((url) => url.origin === new URL(way.url).origin); };
 const details = async (way: Way) => { if (way.touch) await way.press(way.button('Show details')); };
 
 test('out of one mail come a task, a page, an event, a file and a note, each of them once', async ({ way }) => {
@@ -29,14 +27,14 @@ test('out of one mail come a task, a page, an event, a file and a note, each of 
   await way.more('Make an event');
   await way.fill(page.locator('#event-title'), 'Talk about the plan');
   await way.press(card(way, 'New event').getByRole('button', { name: 'Allow in Deft' }));
-  await allow(way);
+  await way.allow();
   await expect(page.locator('#event-title')).toHaveValue('Talk about the plan');
   await way.press(card(way, 'New event').getByRole('button', { name: /^Save/ }));
   await expect(way.toasts).toContainText('The event is in your calendar.');
   await way.press(page.locator('.files').getByRole('button', { name: /Plan\.zip/ }));
   await way.press(page.locator('#keep-file'));
   await way.press(page.locator('.files-ask').getByRole('button', { name: 'Allow in Deft' }));
-  await allow(way);
+  await way.allow();
   await expect(card(way, 'Plan.zip')).toBeVisible();
   if (!deft.files.length) await way.press(page.locator('#keep-file'));
   await until(() => deft.files.length, 'the file did not come to Deft');
@@ -157,7 +155,7 @@ test('the sign-in at Deft ends in the middle of a sentence: the mail is locked, 
   await expect(page.getByRole('heading', { name: 'Welcome back, Maya' })).toBeVisible({ timeout: 15_000 });
   expect(await page.content()).not.toContain('a little warm');
   await way.press(way.button('Sign in with Deft'));
-  await allow(way);
+  await way.allow();
   await expect(way.row(PAPER)).toBeVisible();
   await way.open(PAPER);
   await way.press(way.touch ? way.button('Go on') : way.button('Go on with your reply'));
