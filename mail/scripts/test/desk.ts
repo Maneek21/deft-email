@@ -1,7 +1,8 @@
 /** What the tests of whole starts have in common: the world outside, a version that is put together, and windows that are closed afterwards. */
+import { execFileSync } from 'node:child_process';
 import { afterAll, afterEach, beforeAll, expect } from 'vitest';
 import type { Page } from '../../test/help/server.ts';
-import { computerWith, putTogether, root, signIn, world, type Computer, type Started, type World } from './computer.ts';
+import { computerWith, putTogether, root, signIn, windows, world, type Computer, type Started, type World } from './computer.ts';
 import { readSettings } from '../own/settings.ts';
 
 export const OPEN = /Open Email here: (http:\/\/127\.0\.0\.1:\d+)/;
@@ -15,6 +16,8 @@ export function desk() {
     /** From the folder of another version. */
     from: (folder: string, on: Computer, ...words: string[]) => { const one = on.start(folder, ...words); open.push(one); return one; },
     quit: async (one: Started) => { one.type('q'); expect(await one.ended).toBe(0); },
+    /** The window is gone at once, with all that belongs to it. */
+    kill: async (one: Started) => { if (windows) execFileSync('taskkill', ['/pid', String(one.process.pid), '/t', '/f']); else one.process.kill('SIGKILL'); await one.ended; },
     connect: async (base: string, address = 'maya@home.example') => {
       const page = await signIn(base), answer = await page.ask('connect', { in: { kind: 'password', email: address, password: 'made up', servers: it.outside.servers } });
       expect(answer.status).toBe(200);
@@ -35,7 +38,7 @@ export function desk() {
     await it.quit(one);
     return { it: on, page, mailbox, old: readSettings(on.places).version! };
   };
-  beforeAll(async () => { it.outside = await world(); it.made = await putTogether(it.outside); }, 60_000);
+  beforeAll(async () => { it.outside = await world(); it.made = await putTogether(it.outside); }, 120_000);
   afterAll(() => it.outside.stop());
   afterEach(async () => {
     await Promise.all(open.splice(0).map((one) => { one.type('q'); one.process.stdin!.end(); return one.ended; }));

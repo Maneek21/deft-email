@@ -5,6 +5,8 @@ import { isHeld, move, patiently, remove, type Places } from './places.ts';
 
 const WORKSPACE = 'workspace.db', FILES = 'files';
 export const deftsIn = (data: string): string[] => (existsSync(data) ? readdirSync(data).filter((name) => existsSync(join(data, name, WORKSPACE))) : []);
+/** The data that shows whether a key is the right one: of the Deft in use, or else of any other. */
+export const dataToTry = (data: string, name: string | null): string | null => { const all = deftsIn(data), one = all.find((it) => it === name) ?? all[0]; return one === undefined ? null : join(data, one); };
 export const hasData = (places: Pick<Places, 'data'>) => deftsIn(places.data).length > 0;
 /** A folder that is not there, or that has no file in it but the lock of a server. */
 export const holdsNothing = (folder: string): boolean => !existsSync(folder) || readdirSync(folder, { withFileTypes: true }).every((one) => (one.isDirectory() ? holdsNothing(join(folder, one.name)) : one.name.startsWith('.lock')));

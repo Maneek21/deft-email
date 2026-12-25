@@ -33,6 +33,19 @@ test('the first address is tried again at each start. What was written in the br
   await taken(first);
   expect(await chooseDoor({ port: now, ports: [first, now] })).toEqual({ port: now, keep: false, signOut: false });
 });
+test('of two addresses that are both free it is always the first one, and nobody has to sign in anew for it', async () => {
+  const [first, second, third] = [await free(), await free(), await free()];
+  for (let start = 0; start < 3; start++) expect(await chooseDoor({ port: first, ports: [first, second] })).toEqual({ port: first, keep: false, signOut: false });
+  // What comes behind the one of the last time is not looked at.
+  expect(await chooseDoor({ port: second, ports: [first, second, third] })).toEqual({ port: first, keep: true, signOut: true });
+  await taken(first);
+  expect(await chooseDoor({ port: third, ports: [first, second, third] })).toEqual({ port: second, keep: true, signOut: true });
+  expect(await chooseDoor({ port: second, ports: [first, second, third] })).toEqual({ port: second, keep: false, signOut: false });
+});
+test('when the one of the last time is taken, one that Email had before comes before a new one', async () => {
+  const [now, later] = [await taken(0), await free()];
+  expect(await chooseDoor({ port: now, ports: [now, later] }, 300)).toEqual({ port: later, keep: true, signOut: true });
+});
 test('a door that nobody has, and that cannot be had all the same, is only passed by for today', async (it) => {
   // This one belongs to the system: below 1024 only its owner may listen. As the owner of the system nobody is refused.
   if (process.getuid?.() === 0 || process.platform === 'win32') return it.skip();

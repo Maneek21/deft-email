@@ -16,7 +16,7 @@ let made: Record<'falls' | 'fallsNewer', string>;
 beforeAll(async () => {
   const make = (name: string, ...changes: ((put: Put) => void)[]) => putTogether(at.outside, { name, change: (put) => { for (const one of changes) one(put); } });
   made = { falls: await make('falls', falls), fallsNewer: await make('falls newer', tomorrow, falls) };
-}, 60_000);
+}, 120_000);
 
 const comes = (it: Computer, folder: string, ...words: string[]) => { if (!existsSync(join(it.places.versions, stampOf(folder)))) stamps.set(folder, install(it, folder)); return at.from(folder, it, ...words); };
 const stamps = new Map<string, string>(), stampOf = (folder: string) => stamps.get(folder) ?? 'none';
@@ -46,6 +46,25 @@ describe('a version that ends again and again', () => {
     expect([await at.waits(page), readSettings(it.places)]).toMatchObject([[['on-hold', 'restored']], { version: old, before: null, fell: null }]);
     const kept = join(it.places.before, aside(it)[0]!, 'data');
     expect(existsSync(join(kept, readdirSync(kept)[0]!, 'workspace.db'))).toBe(true);
+  }, 180_000);
+  test('q at the question is no answer, and neither is a window that is closed: the next start asks again, and does not run it before', async () => {
+    const { it } = await at.inUse(), one = comes(it, made.falls), ASKS = `${OFTEN} Go back to the one before?`;
+    await one.shows(ASKS, 80_000);
+    await at.quit(one);
+    for (const end of ['q', 'closed']) {
+      const next = at.from(made.falls, it);
+      await next.shows(ASKS);
+      const second = at.from(made.falls, it);
+      await second.shows('Email runs in another window, and it waits there for your answer. Go to that window.');
+      if (end === 'q') next.type('q'); else next.process.stdin!.end();
+      expect(await next.ended).toBe(end === 'q' ? 0 : 1);
+      expect([end, next.said().includes('Open Email here'), readSettings(it.places).fell]).toEqual([end, false, stampOf(made.falls)]);
+    }
+    // Enter is an answer: it is tried again.
+    const last = at.from(made.falls, it);
+    await last.talk([ASKS, '']);
+    await last.shows(OPEN);
+    expect(readSettings(it.places)).toMatchObject({ version: stampOf(made.falls), fell: null });
   }, 180_000);
   test('when there is none before it, it stops there, and the window stays', async () => {
     const it = await at.computer(undefined, { made: made.falls }), one = at.from(made.falls, it);

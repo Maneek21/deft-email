@@ -16,7 +16,7 @@ export type Says =
   /** It holds the lock for the data now, and waits for `go`. */
   | { is: 'may-i' }
   | { is: 'ready' }
-  /** `newer`: the data was written by a newer version. `key`: the key does not fit. `held`: something holds a file, and it may work in a moment. `port`: another program was faster. */
+  /** `newer`: the data was written by a newer version. `key`: the key does not fit, or what lies in its place is none. `held`: something holds a file, and it may work in a moment. `port`: another program was faster. */
   | { is: 'cannot'; kind: 'newer' | 'key' | 'held' | 'port' | 'other'; text: string }
   /** There is at least one mailbox now. */
   | { is: 'mailbox' }
@@ -66,5 +66,5 @@ try {
 } catch (error) {
   const { message: text, code = '' } = error as Error & { code?: string };
   console.error(error);
-  say({ is: 'cannot', text, kind: /written by a newer version/.test(text) ? 'newer' : /master key does not open/.test(text) ? 'key' : /^Port \d+ is taken/.test(text) ? 'port' : HELD.test(code) ? 'held' : 'other' }, () => process.exit(1));
+  say({ is: 'cannot', text, kind: /written by a newer version/.test(text) ? 'newer' : /master key (does not open|in .* is not a key)/.test(text) ? 'key' : /^Port \d+ is taken/.test(text) ? 'port' : HELD.test(code) ? 'held' : 'other' }, () => process.exit(1));
 }

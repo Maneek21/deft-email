@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { failing, withDisk } from '../../test/help/disk.ts';
-import { copyKey, foldersOf, keyIn, keyWords, putKey, tried } from './key.ts';
+import { copyKey, foldersOf, isKey, keyIn, keyWords, putKey, tried } from './key.ts';
 import { placesIn, type Places } from './places.ts';
 
 let path: string, places: Places;
@@ -67,12 +67,21 @@ test('a folder that cannot be written to is passed by, and nothing half stays th
   expect([copy, readdirSync(one)]).toEqual([join(two, 'deft-email-key.txt'), []]);
   await expect(copyKey(places, [join(path, 'nowhere')])).rejects.toThrow(places.key);
 }, 40_000);
+test('a key that is tried touches nothing of a change that is still open', async () => {
+  mkdirSync(join(places.next, 'data'), { recursive: true });
+  writeFileSync(join(places.next, 'data', 'a'), 'built already');
+  await expect(tried(places, Buffer.from('bmV3\n'), async () => { throw new Error('no'); })).rejects.toThrow('no');
+  expect([read(places.next, 'data', 'a'), readdirSync(places.home).sort()]).toEqual(['built already', ['master.key', 'next']]);
+});
+test('what can be a key', () => {
+  for (const [text, is] of [['', false], ['\0'.repeat(44), false], ['c2VjcmV0', false], [Buffer.alloc(32, 7).toString('base64'), true], [` ${'a1'.repeat(32)}\n`, true]] as const) { writeFileSync(places.key, text); expect([text, isKey(places.key)]).toEqual([text, is]); }
+});
 test('a key that is tried lies nowhere afterwards, and one that is put in its place throws none away', async () => {
   const stick = join(path, 'stick.txt');
   writeFileSync(stick, 'bmV3\n');
   expect([keyIn(stick)!.toString(), keyIn(path), keyIn(join(path, 'nowhere'))]).toEqual(['bmV3\n', null, null]);
   expect(await tried(places, keyIn(stick)!, async (file) => read(file))).toBe('bmV3\n');
-  expect(existsSync(places.next)).toBe(false);
+  expect(readdirSync(places.home)).toEqual(['master.key']);
   await putKey(places, keyIn(stick)!);
   expect([read(places.key), read(places.before, readdirSync(places.before)[0]!, 'master.key')]).toEqual(['bmV3\n', 'c2VjcmV0\n']);
 });

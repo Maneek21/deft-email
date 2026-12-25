@@ -8,8 +8,11 @@ export type Settings = {
   deft: string | null; api: string | null;
   /** The door (port) that counts, and all that Email ever had, the first one first. What was written in the browser belongs to the address, so an old one is taken again when it can be had. */
   port: number | null; ports: number[];
-  /** Somebody else had the address of Email. Before the next server starts, all sessions end. */
-  signOut: boolean;
+  /**
+   * Somebody else had the address of Email, so all sessions end. `signOutOf` names the folders in `data` where that has not worked yet: no server starts in one of them before.
+   * `signOut` is what an earlier version wrote down for all of them at once.
+   */
+  signOut: boolean; signOutOf: string[];
   /** The folder the person chose for backups. Null: ours, beside the data. `id` is of this installation, and stands in the name of its folder there. */
   backups: string | null; id: string | null;
   /** The version that is in use, and those that are never started again by themselves. */
@@ -23,8 +26,8 @@ export type Settings = {
 };
 /** The name of an installation: short, because people read it on their disk. */
 export const newId = () => Array.from({ length: 6 }, () => randomInt(36).toString(36)).join('');
-const NOTHING: Settings = { deft: null, api: null, port: null, ports: [], signOut: false, backups: null, id: null, version: null, replaced: [], before: null, fell: null, keyShown: false };
-const KINDS: Record<keyof Settings, string> = { deft: 'string', api: 'string', port: 'number', ports: 'list', signOut: 'boolean', backups: 'string', id: 'string', version: 'string', replaced: 'list', before: 'object', fell: 'string', keyShown: 'boolean' };
+const NOTHING: Settings = { deft: null, api: null, port: null, ports: [], signOut: false, signOutOf: [], backups: null, id: null, version: null, replaced: [], before: null, fell: null, keyShown: false };
+const KINDS: Record<keyof Settings, string> = { deft: 'string', api: 'string', port: 'number', ports: 'list', signOut: 'boolean', signOutOf: 'list', backups: 'string', id: 'string', version: 'string', replaced: 'list', before: 'object', fell: 'string', keyShown: 'boolean' };
 const kindOf = (value: unknown) => (Array.isArray(value) ? 'list' : typeof value);
 
 /** The file is there, and what stands in it are no settings. */
@@ -55,12 +58,14 @@ export const saveSettings = (places: Pick<Places, 'settings'>, settings: Setting
 
 /** What is remembered while Email runs. It counts only when it was really written. */
 export class Memory {
-  readonly #places: Places; #now: Settings; #last: Promise<unknown> = Promise.resolve();
-  constructor(places: Places, settings: Settings) { this.#places = places; this.#now = settings; }
+  readonly #places: Places; #now: Settings; #last: Promise<unknown> = Promise.resolve(); #known: () => void = () => {};
+  /** Comes as soon as a Deft is known, wherever that comes from. */
+  readonly hasDeft = new Promise<void>((done) => { this.#known = done; });
+  constructor(places: Places, settings: Settings) { this.#places = places; this.#now = settings; if (settings.deft) this.#known(); }
   get now(): Readonly<Settings> { return this.#now; }
   /** One after the other, each with all that is known by then. */
   save(change: Partial<Settings>): Promise<void> {
-    const one = this.#last.then(async () => { const next = { ...this.#now, ...change }; await saveSettings(this.#places, next); this.#now = next; });
+    const one = this.#last.then(async () => { const next = { ...this.#now, ...change }; await saveSettings(this.#places, next); this.#now = next; if (next.deft) this.#known(); });
     this.#last = one.catch(() => {});
     return one;
   }
