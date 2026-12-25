@@ -40,7 +40,7 @@ export class Email {
   #work: Promise<unknown> = Promise.resolve();
   readonly #state: State = { given: false, doing: 'Email is being put together.', url: null, wrong: null, seen: false };
   /** Waits until a Deft is known. */
-  #known!: () => void; #hasDeft: Promise<void> = Promise.resolve();
+  #known: (() => void) | null = null; #hasDeft: Promise<void> = Promise.resolve();
   /** What the person wants when Email has ended: it is taken away. */
   after: 'remove' | 'keep-data' | null = null;
   #over!: (code: number) => void; readonly #end = new Promise<number>((done) => { this.#over = done; });
@@ -49,7 +49,9 @@ export class Email {
 
   #say(text = '') { this.#window.say(text); }
   #note(text: string) { appendFileSync(this.#places.log, `${new Date().toISOString()} ${text}\n`); }
-  #save(change: Partial<Settings>) { this.#settings = { ...this.#settings, ...change }; return saveSettings(this.#places, this.#settings); }
+  #saved: Promise<void> = Promise.resolve();
+  /** One after the other, each with all that is known by then. */
+  #save(change: Partial<Settings>) { this.#settings = { ...this.#settings, ...change }; return this.#saved = this.#saved.catch(() => {}).then(() => saveSettings(this.#places, this.#settings)); }
   #version(stamp: string): Version { return { stamp, folder: join(this.#places.versions, stamp) }; }
   /** The version in use, when it is here. */
   get #current(): Version | null { const { version } = this.#settings, one = version ? this.#version(version) : null; return one && isReady(one) ? one : null; }
@@ -68,7 +70,7 @@ export class Email {
     for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', ...(process.platform === 'win32' ? ['SIGBREAK' as const] : [])] as const) process.on(signal, () => void this.quit());
     this.#pages = await servePages({
       state: this.#state, keyFile: places.key, deft: (address) => this.#take(address), stop: () => { this.#say('\nEmail goes on in another window. You can close this one.'); void this.quit(); },
-      open: () => ({ url: this.#state.url ?? (this.#settings.deft ? null : this.#pages.deft), wrong: this.#state.wrong }), keySeen: () => void this.#save({ keyShown: true }),
+      open: () => ({ url: this.#state.url ?? (this.#settings.deft ? null : this.#pages.deft), wrong: this.#state.wrong }), keySeen: () => void this.#save({ keyShown: true }).catch((error: Error) => this.#note(error.message)),
     });
     await write(places.running, JSON.stringify({ port: this.#pages.port, control: this.#pages.control }));
     try {
@@ -130,7 +132,7 @@ export class Email {
     await this.#save({ deft: found.deft, api: found.api === found.deft ? null : found.api });
     this.#state.given = true;
     this.#say(`Your Deft is ${found.deft}.`);
-    this.#known();
+    this.#known?.();
     return null;
   }
 
@@ -170,7 +172,7 @@ export class Email {
   }
   /** From one version to another. The server is stopped, and the data is copied before the new one touches it. */
   async #change(from: Version, to: Version): Promise<void> {
-    const copy = await copyBefore(this.#places), without = (stamp: string) => this.#settings.replaced.filter((one) => one !== stamp);
+    const copy = await copyBefore(this.#places);
     let next = to;
     try { this.#serving = await this.#serve(to); }
     catch (error) {
@@ -178,11 +180,10 @@ export class Email {
       this.#note(`the new version did not start: ${error.message}`);
       next = from;
       this.#serving = await this.#goBack(from, copy);
-    }
+    } finally { await doneWithCopy(this.#places); }
     // Whichever of the two is not in use is never started again by itself.
     const other = next === to ? from : to;
-    await this.#save({ version: next.stamp, replaced: [...without(other.stamp).filter((one) => one !== next.stamp), other.stamp] });
-    await doneWithCopy(this.#places);
+    await this.#save({ version: next.stamp, replaced: [...this.#settings.replaced.filter((one) => one !== next.stamp && one !== other.stamp), other.stamp] });
     await tidy(this.#places, [from.stamp, to.stamp]);
     this.#say(next === to ? 'The new version is in use. The one before and a copy of your data are kept for a while.' : 'The new version did not start, so Email went back to the one before. Nothing is lost.');
   }

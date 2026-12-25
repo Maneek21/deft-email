@@ -1,5 +1,6 @@
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { request } from 'node:http';
+import { createServer, request } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
@@ -63,3 +64,12 @@ test.skipIf(process.platform === 'win32')('the browser of the system gets the ad
     expect(openInBrowser('http://localhost:8790')).toBe(false);
   } finally { process.env = before; }
 });
+test.runIf(process.platform === 'win32')('Windows opens the address in the browser of the person', async () => {
+  const asked: string[] = [], before = process.env.BROWSER, site = createServer((from, to) => { asked.push(from.url!); to.end('ok'); });
+  await new Promise<void>((done) => { site.listen(0, '127.0.0.1', done); });
+  delete process.env.BROWSER;
+  try {
+    expect(openInBrowser(`http://localhost:${(site.address() as AddressInfo).port}/here?a=1&b=2`)).toBe(true);
+    await until(() => asked.includes('/here?a=1&b=2'), 'no browser came', 60_000);
+  } finally { if (before !== undefined) process.env.BROWSER = before; site.close(); site.closeAllConnections(); }
+}, 70_000);

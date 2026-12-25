@@ -1,5 +1,7 @@
 /** The address of a Deft as a person types it, and a look whether a Deft answers there that lets apps sign in. */
 
+import tls from 'node:tls';
+
 /** Every permission the server asks for (SCOPES in server/auth/deft.ts). Written here again, because nothing is installed yet when this runs. A test compares the two. */
 export const NEEDED = ['read:workspace', 'read:tasks', 'read:wiki', 'write:tasks', 'write:wiki', 'offline_access', 'write:workspace', 'write:calendar'];
 
@@ -17,6 +19,14 @@ export function clean(typed: string): string | null {
   // One word without a dot is a name somebody forgot to finish.
   if (!local(url.hostname) && !url.hostname.includes('.') && !url.hostname.startsWith('[')) return null;
   return url.origin;
+}
+
+let trusted = false;
+/** What this computer trusts, Email trusts, as the browser does: many a company network and virus scanner has an authority of its own there. */
+export function trustThisComputer(): void {
+  if (trusted) return;
+  trusted = true;
+  tls.setDefaultCACertificates([...new Set([...tls.getCACertificates('default'), ...tls.getCACertificates('system')])]);
 }
 
 type Answer = { status: number; body: Record<string, unknown>; to: string | null };
@@ -43,6 +53,7 @@ const originOf = (address: unknown): string | null => { try { return typeof addr
 export async function look(typed: string, hops = 3): Promise<Found> {
   const deft = clean(typed);
   if (!deft) return no('That does not look like an address. Write it like team.example, as you see it at the top of your browser when Deft is open.');
+  trustThisComputer();
   const url = new URL(deft), { host } = url;
   if (url.protocol === 'http:' && !local(url.hostname)) return no(`Email signs in only over a secure connection. Try it with https://${host}.`);
   try {

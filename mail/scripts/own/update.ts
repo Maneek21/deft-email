@@ -5,6 +5,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { trustThisComputer } from './deft.ts';
 import { remove, Stop, type Places } from './places.ts';
 import { versionOf, type Version } from './versions.ts';
 
@@ -28,6 +29,7 @@ const safe = (name: string) => !/[\\:\0]/.test(name) && name.split('/').every((p
 export async function fetchNewest(places: Places): Promise<{ root: string; version: Version }> {
   const from = process.env.DEFT_EMAIL_UPDATE || FROM, root = places.fresh, stop = (text: string) => new Stop(`${text} Email stays as it is.`);
   let tar: Buffer;
+  trustThisComputer();
   try {
     const answer = await fetch(from, { signal: AbortSignal.timeout(300_000) });
     if (!answer.ok || !answer.body) throw stop('The new version is not there right now. Try again later.');
