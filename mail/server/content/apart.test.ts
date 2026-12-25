@@ -67,7 +67,7 @@ describe('a mail that never ends', () => {
     expect(performance.now() - from).toBeGreaterThan(690);
     expect(kept).toMatchObject({ subject: 'Endless', from: { email: 'pat@a.example' }, snippet: expect.stringMatching(/^This mail could not be read\./) });
     expect([view.cut, kept.parts.raw]).toEqual([true, raw]);
-    expect(await readMailApart(raw)).toMatchObject({ subject: 'Endless', cut: true, text: view.text });
+    expect(await readMailApart(raw)).toMatchObject({ subject: 'Endless', cut: true, text: '', unread: view.unread });
     // When its head does not end either, only the line and the original are left.
     expect(await readForStoreApart({ raw: Buffer.concat([raw, Buffer.from('Not even its head')]), headers: null })).toMatchObject({ subject: '', snippet: expect.stringMatching(/^This mail could not be read\./) });
     expect(await said(readFileApart(raw, 'p1'))).toBe('cannot-read');
@@ -96,7 +96,7 @@ describe('a mail that never ends', () => {
     while (open) { const from = performance.now(); expect((await maya.ask('me')).status).toBe(200); took.push(performance.now() - from); await new Promise((go) => setTimeout(go, 10)); }
     expect(took.length).toBeGreaterThan(10);
     expect(Math.max(...took)).toBeLessThan(200);
-    expect((await opened).body).toMatchObject({ id, text: expect.stringMatching(/^This mail could not be read\./), from: { name: 'Pat Doe' } });
+    expect((await opened).body).toMatchObject({ id, text: '', html: '', missing: expect.stringMatching(/^This mail could not be read\./), from: { name: 'Pat Doe' } });
     // Its original can be saved all the same, and a file of it says what is wrong.
     const { save } = (await maya.ask('source', { params: { id } })).body;
     expect(Buffer.from(await (await fetch(`${one.running.url}${save}`)).arrayBuffer()).equals(raw)).toBe(true);

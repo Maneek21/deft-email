@@ -69,6 +69,14 @@ export class FakeMailbox {
     cannotSearchSent: false,
     /** The mail server does not know SMTPUTF8: addresses in other letters are refused before anything leaves. */
     plainLettersOnly: false,
+    /** Reading works, and the server that sends refuses the sign-in. */
+    sendingOut: false,
+    /** The largest mail it says it takes. */
+    largest: null as number | null,
+    /** Its own copy in Sent leaves the Bcc people out. */
+    hidesBcc: false,
+    /** Of mails with these words in their head it gives nothing but the head, however often it is asked. With `marks` not even that. */
+    keepsBack: null as { words: string; marks?: boolean } | null,
   };
   readonly #mails = new Map<number, Kept>();
   #log: { seq: number; key: number; change: RemoteChange['is']; ref: Ref }[] = [];
@@ -131,6 +139,8 @@ export class FakeMailbox {
       return answer;
     };
     const send = (mail: FrozenMail): SendResult => {
+      if (behaviour.sendingOut) return { is: 'nothing-went', code: 'signed-out', text: 'The server for outgoing mail did not take this password.', fix: 'Sign in to this mailbox again.', later: false };
+      if (behaviour.largest !== null && mail.wire.length > behaviour.largest) return { is: 'nothing-went', code: 'too-big', text: 'This mail is too big for your mail server.', fix: 'Take out a file, or send it as a link.', later: false };
       if (mail.utf8 && behaviour.plainLettersOnly) return { is: 'nothing-went', code: 'no-utf8', text: 'Your mail server only knows addresses in plain letters.', fix: 'Use another address of this person.', later: false };
       const people = mail.to.map((email) => ({ email, is: behaviour.people[email] ?? 'accepted' as Verdict }));
       // `unsure` people got it here: that is the worse of the two cases, and the one a test must be able to see.
@@ -138,7 +148,7 @@ export class FakeMailbox {
       let ref: Ref | null = null;
       if (reached.length) {
         this.went.push({ operation: mail.operation, draft: mail.draft, messageId: mail.messageId, to: reached, wire: mail.wire });
-        if (!folders && !behaviour.noSentCopy) ref = this.deliver({ raw: mail.copy, place: 'sent', ...(mail.thread.threadRef ? { threadRef: mail.thread.threadRef } : {}) });
+        if (!folders && !behaviour.noSentCopy) ref = this.deliver({ raw: behaviour.hidesBcc ? mail.wire : mail.copy, place: 'sent', ...(mail.thread.threadRef ? { threadRef: mail.thread.threadRef } : {}) });
       }
       if (behaviour.loseSendAnswer) return lost(mail);
       return { is: 'answered', ref, people: people.map((one) => ({ ...one, text: one.is === 'accepted' ? null : one.is === 'refused' ? REFUSED : LOST })) };
@@ -150,7 +160,12 @@ export class FakeMailbox {
 
     return {
       kind: 'fake', can: { labels: !folders, searchAll: true }, filesSent: !folders,
-      check: (signal) => call('check', signal, () => ({ email: options.email, sendAs: options.sendAs, labels: options.labels })),
+      check: (signal) => call('check', signal, () => {
+        if (behaviour.sendingOut) throw new SignedOut('The server for outgoing mail did not take this password.', 'Sign in to this mailbox again.', 'sending');
+        return { email: options.email, sendAs: options.sendAs, labels: options.labels };
+      }),
+      labels: (signal) => call('labels', signal, () => structuredClone(options.labels)),
+      get largest() { return behaviour.largest; },
       page: (cursor, limit, signal) => call('page', signal, () => {
         const all = this.#newest(), from = cursor === null ? 0 : all.findIndex((one) => one.at < Number(cursor.split(':')[0]) || (one.at === Number(cursor.split(':')[0]) && one.key < Number(cursor.split(':')[1])));
         const mails = from === -1 ? [] : all.slice(from, from + limit), last = mails.at(-1);
@@ -185,7 +200,13 @@ export class FakeMailbox {
       },
       get: (refs, signal) => call('get', signal, () => refs.map((ref) => this.#find(ref)).filter((one) => one !== undefined).map((one) => this.#remote(one))),
       // The copy of a draft is given back like any other mail, as IMAP does.
-      raw: (ref, signal) => call('raw', signal, () => this.drafts.get(ref) ?? this.#must(ref).raw),
+      raw: (ref, signal) => call('raw', signal, () => {
+        const one = this.drafts.get(ref);
+        if (one) return one;
+        const { raw } = this.#remote(this.#must(ref));
+        if (!raw) throw Object.assign(new Error('this mail is not given'), { code: 'gone' });
+        return raw;
+      }),
       apply: (refs, change, signal) => call('apply', signal, () => refs.map((ref): ChangeResult => {
         const one = this.#find(ref);
         if (!one) return { ref, newRef: null, ok: false, text: 'This mail is not there any more.' };
@@ -235,6 +256,11 @@ export class FakeMailbox {
   #must(ref: Ref): Kept { const one = this.#find(ref); if (!one) throw Object.assign(new Error('this mail is not there'), { code: 'gone' }); return one; }
   #refOf(one: Kept): Ref { const folder = one.labels[0] ?? one.place; return this.options.style === 'folders' ? `${folder}/${this.#folderLife.get(one.place) ?? 1}/${one.key}` : `mail/${this.#folderLife.get(one.place) ?? 1}/${one.key}`; }
   #remote(one: Kept): RemoteMessage {
+    const { keepsBack } = this.behaviour, head = keepsBack && headOf(one.raw).includes(keepsBack.words) ? new TextEncoder().encode(keepsBack.marks ? '' : `${Buffer.from(one.raw).toString('latin1').split(/\r?\n\r?\n/, 1)[0]}\r\n\r\n`) : null;
+    if (head) return { ...this.#given(one), raw: null, headers: head };
+    return this.#given(one);
+  }
+  #given(one: Kept): RemoteMessage {
     return { ref: one.ref, threadRef: this.options.style === 'labels' ? one.threadRef : null, place: one.place, labels: one.labels, unread: one.unread, starred: one.starred, at: one.at, raw: one.raw, headers: null, size: one.raw.length };
   }
   #note(one: Kept, change: RemoteChange['is'], ref = one.ref): void { this.#log.push({ seq: ++this.#seq, key: one.key, change, ref }); for (const wake of this.#wakes) wake(); }

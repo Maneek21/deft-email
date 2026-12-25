@@ -6,7 +6,7 @@ import type { Numbered } from '../../shared/events.ts';
 import type { Outgoing } from '../../shared/types.ts';
 import { until } from '../../test/help/server.ts';
 import { filesIn, folder } from '../../test/help/store.ts';
-import { readMail } from '../content/index.ts';
+import { readMail } from '../content/read.ts';
 import { SlowDown } from '../providers/provider.ts';
 import { restore } from '../store/restore.ts';
 import { GRACE } from './dispatch.ts';
@@ -50,7 +50,7 @@ describe('send again', () => {
     await until(() => it.box.mails('sent').length === 2);
   });
   test('taken back, it is a draft for those people alone, and never goes to the others', async () => {
-    const { id, draft } = await partly(), again = (await it.settle(id, 'send-again')).body.outgoing, back = (await it.takeBack(again.id)).body;
+    const { id, draft } = await partly(), again = (await it.settle(id, 'send-again')).body.outgoing, back = (await it.takeBack(again.id)).body.draft;
     expect(back).toMatchObject({ to: [{ email: 'gone@northwind.example' }], cc: [], bcc: [{ email: 'full@northwind.example' }], html: draft.html, thread: it.thread, mayHaveGone: null });
     expect(back.id).not.toBe(draft.id);
     const right = (await it.save(back, { to: people('here'), bcc: [] })).body.draft, { id: last } = (await it.send(right)).body;
@@ -238,26 +238,22 @@ describe('a mail that can not leave yet', () => {
 });
 
 describe('asked before anybody waits', () => {
-  test('more than fifty people: the first press asks, the second is the yes, and a repeated one is not', async () => {
+  test('more than fifty people: the press says how many the person has seen. Without a number, or with another one, it is asked', async () => {
     it = await start();
     const some = (count: number) => Array.from({ length: count }, (_, i) => ({ name: '', email: `p${i}@northwind.example` })), draft = await it.draft({ to: some(1), bcc: some(51) }), key = crypto.randomUUID();
     const first = await it.send(draft, { key });
-    expect([first.status, first.body.error]).toEqual([409, { code: 'many-people', text: 'Not sent yet. This mail goes to 51 people.', fix: 'If that is right, press Send once more.' }]);
-    // The same press again, because its answer was lost. And a double click.
-    it.one.clock.ahead += 60_000;
-    expect((await it.send(draft, { key })).body.error.code).toBe('many-people');
-    expect((await it.send(draft)).body.error.code).toBe('many-people');
-    it.one.clock.ahead += 5000;
-    const changed = (await it.save(draft, { subject: 'Now with a subject' })).body.draft;
-    // Another revision is another question.
-    expect((await it.send(changed)).body.error.code).toBe('many-people');
-    it.one.clock.ahead += 5000;
-    const { id } = (await it.send(changed)).body;
+    expect([first.status, first.body.error]).toEqual([409, { code: 'many-people', text: 'Not sent yet. This mail goes to 51 people.', fix: 'If that is right, send it to all of them.', people: 51 }]);
+    // However often it is pressed: only the number is the yes.
+    expect([(await it.send(draft, { key })).body.error.code, (await it.send(draft)).body.error.code]).toEqual(['many-people', 'many-people']);
+    // Somebody was added in another window since the person saw the number.
+    const changed = (await it.save(draft, { bcc: some(52) })).body.draft;
+    expect((await it.send(changed, { people: 51 })).body.error).toMatchObject({ code: 'many-people', people: 52 });
+    const { id } = (await it.send(changed, { people: 52 })).body;
     it.go();
-    expect((await it.state(id, 'accepted')).people.length).toBe(51);
+    expect((await it.state(id, 'accepted')).people.length).toBe(52);
     expect((await it.send(await it.draft({ to: some(50) }))).status).toBe(200);
   });
-  test('what the server called too big once is refused at the press from then on', async () => {
+  test('what the server called too big once is known from then on, to the page and at the press', async () => {
     it = await start();
     const draft = await it.draft();
     await it.addFile(draft, 'film.bin', new Uint8Array(3_000_000).fill(7));
@@ -265,7 +261,8 @@ describe('asked before anybody waits', () => {
     provider.send = async (mail, signal) => (mail.wire.length > 2_000_000 ? { is: 'nothing-went', code: 'too-big', text: 'This mail is too big for your mail server.', fix: 'Take out a file, or send it as a link.', later: false } : real(mail, signal));
     it.go();
     expect((await it.state(id, 'refused')).text).toContain('too big');
-    expect((await it.send((await it.drafts())[0])).body.error).toMatchObject({ code: 'mail-too-big', text: 'This mail is 4 MB. Your mail server did not take one of 4 MB.' });
+    expect((await it.send((await it.drafts())[0])).body.error).toMatchObject({ code: 'mail-too-big', text: expect.stringMatching(/^This mail is 3\.9 MB\. Your mail server takes 3\.9 MB at the most\.$/) });
+    expect((await it.maya.ask('me')).body.mailboxes[0].largest).toBeGreaterThan(3_900_000);
     expect((await it.send(await it.draft())).status).toBe(200);
   });
 });

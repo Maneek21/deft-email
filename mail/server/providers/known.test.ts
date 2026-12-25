@@ -74,8 +74,8 @@ describe('who is behind an address', () => {
     for (const [domain, imap, smtp] of [['far.example', 'imap.host.example', 'smtp.host.example'], ['mixed.example', 'imap.mixed.example', 'smtp.host.example'], ['near.example', 'imap.notnear.example', 'smtp.near.example']] as const) {
       const it = await guess(`ana@${domain}`, out);
       expect(it).toMatchObject({ way: 'servers', provider: domain });
-      // The page shows what was found, and only what the person sends back is used.
-      expect(Guess.parse(forPage(it)).servers).toEqual({ imap, smtp });
+      // The page fills in what was found, with port and all, and only what the person sends back is used.
+      expect(Guess.parse(forPage(it)).servers).toEqual({ imap: { host: imap, port: domain === 'far.example' ? 1993 : 993, tls: 'tls' }, smtp: { host: smtp, port: 465, tls: 'tls' } });
       await expect(signInFor({ kind: 'password', email: `ana@${domain}`, password: 'p' }, out)).rejects.toMatchObject({ code: 'no-servers', text: expect.stringContaining(imap) });
       expect(await signInFor({ kind: 'password', email: `ana@${domain}`, password: 'p', servers: it.servers! }, out)).toMatchObject({ user: `ana@${domain}`, imap: { host: imap }, smtp: { host: smtp } });
     }

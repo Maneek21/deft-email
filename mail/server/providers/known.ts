@@ -273,4 +273,4 @@ export async function guess(email: string, out: Outside = outside(), signal: Abo
 }
 
 /** What the page shows. */
-export const forPage = ({ provider, way, alsoPassword, steps, servers }: Known): z.infer<typeof Guess> => ({ provider, way, alsoPassword, steps, servers: servers && { imap: servers.imap.host, smtp: servers.smtp.host } });
+export const forPage = ({ provider, way, alsoPassword, steps, servers }: Known): z.infer<typeof Guess> => ({ provider, way, alsoPassword, steps, servers });

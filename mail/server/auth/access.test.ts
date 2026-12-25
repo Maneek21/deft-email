@@ -71,6 +71,7 @@ const cases: { [K in keyof Api]: (it: typeof ids & { mailbox: string }) => Kind 
   threadsById: ({ thread }) => ({ needs: 'read', asking: { in: { ids: [thread] } } }),
   act: ({ thread }) => ({ needs: 'reply', asking: { in: { id: uuid(), threads: [{ id: thread, seen: 1 }], do: 'move', to: 'archive' } } }),
   undo: ({ action }) => ({ needs: 'reply', asking: { params: { id: action } } }),
+  blocked: ({ mailbox }) => ({ needs: 'manage', asking: { params: { id: mailbox } } }),
   block: ({ mailbox }) => ({ needs: 'manage', asking: { params: { id: mailbox }, in: { email: 'a@b.example', on: true } } }),
   search: ({ mailbox }) => ({ needs: 'read', asking: { in: { q: 'x', mailbox } } }),
   people: () => ({ needs: 'anyone', asking: { in: { q: 'x' } } }),

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { until } from '../../test/help/server.ts';
 import { mime } from '../providers/fake/index.ts';
-import { readMail } from '../content/index.ts';
+import { readMail } from '../content/read.ts';
 import { QUIET, SENT_ELSEWHERE } from './copies.ts';
 import { quiet, start, type It } from './test/start.ts';
 

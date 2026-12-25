@@ -13,7 +13,7 @@ import { El, escapeHtml, readHtml } from './tree.ts';
 
 export type FileBytes = { id: string; name: string; type: string; bytes: Uint8Array };
 export type MailToBuild = {
-  draft: Pick<DraftBody, 'mode' | 'to' | 'cc' | 'bcc' | 'subject' | 'html' | 'files' | 'signature'> & { /** Its words, when it was written as plain text (`plainDraft`). */ text?: string };
+  draft: Pick<DraftBody, 'mode' | 'to' | 'cc' | 'bcc' | 'subject' | 'html' | 'files' | 'signature'> & { /** Its words, when it was written as plain text (`plainDraft`). */ text?: string; /** False: an answer goes without the mail it answers. */ quote?: boolean };
   /** The address the person chose, with its name. */
   from: Address;
   /** From `messageIdFor`. It stays the same for as long as this is the same send. */
@@ -39,6 +39,8 @@ export type BuiltMail = {
   messageId: string;
   /** True when a name before the @ is not in plain letters. The mail server must know SMTPUTF8 for that. */
   utf8: boolean;
+  /** What the person wrote, plain, with the signature and without the older mail. */
+  words: string;
 };
 /** The mail cannot be made. `text` and `fix` are for the person. */
 export class CannotBuild extends Error {
@@ -92,10 +94,11 @@ export async function buildMail(mail: MailToBuild): Promise<BuiltMail> {
     html += `<br><div class="${SIGNATURE_CLASS}">${cleaner.clean(own)}</div>`;
     text += `\n\n-- \n${plain ?? textOf(own, { links: true })}`;
   }
+  const words = text;
   // Only pictures that stand in an address go along. A name of a file among the words is only words.
   const inText = new Set(cleaner.shown);
   let whole: FileBytes | null = null;
-  if (answered && !hasClass(page, QUOTE_CLASS)) {
+  if (answered && (draft.quote !== false || draft.mode === 'forward') && !hasClass(page, QUOTE_CLASS)) {
     const passedOn = draft.mode === 'forward';
     if (passedOn && answered.short) whole = { id: '', name: safeName(`${answered.subject || 'Mail'}.eml`, 'message/rfc822'), type: 'message/rfc822', bytes: mail.answers! };
     const quote = quoteBlock(answered, passedOn ? 'forward' : 'reply', mail.zone ?? 'UTC', whole?.name);
@@ -134,7 +137,7 @@ export async function buildMail(mail: MailToBuild): Promise<BuiltMail> {
   const wire = await composer.compile().build();
   if (wire.length > LIMITS.mail) throw new CannotBuild('mail-too-big', `This mail is ${Math.ceil(wire.length / 1024 / 1024)} MB. Most mail servers take ${Math.floor(LIMITS.mail / 1024 / 1024)} MB.`, 'Take a file out, or put it online and send a link.');
   const copy = people.bcc.length ? Buffer.concat([await bccLine(people.bcc), wire]) : wire;
-  return { wire, copy, to, people: all, messageId: mail.messageId, utf8: needsUtf8([from.email, ...to]) };
+  return { wire, copy, to, people: all, messageId: mail.messageId, utf8: needsUtf8([from.email, ...to]), words };
 }
 
 /** True when one of these addresses can only go to a server that knows SMTPUTF8. */

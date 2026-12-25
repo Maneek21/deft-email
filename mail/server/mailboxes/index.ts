@@ -29,7 +29,7 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
   /** Signs in for reading and for sending, and says no in words when one of them does not work. Nothing is kept here. */
   const attempt = async (kind: 'imap' | 'fake', email: string, signIn: unknown, signal: AbortSignal) => {
     let provider: MailProvider | undefined;
-    try { provider = deps.providers.attempt(kind, email, signIn); return { it: await provider.check(signal), can: provider.can }; }
+    try { provider = deps.providers.attempt(kind, email, signIn); const it = await provider.check(signal); return { it, can: provider.can, largest: provider.largest ?? null }; }
     catch (error) { throw inWords(error); }
     finally { await provider?.close(); }
   };
@@ -53,11 +53,12 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
       const have = () => { if (store.mailboxesOf(person.id).some((one) => same(one.email, email))) throw new Refusal(409, 'have-it', 'This mailbox is here already.', 'Look for it in the menu.'); };
       have();
       // Tried before it is kept: a password that does not work is said at once.
-      const signIn = await signInFor({ ...given, email, name: person.name }, outside(deps.config.net), signal).catch((error: unknown) => { throw inWords(error); }), { it, can } = await attempt('imap', email, signIn, signal);
+      const signIn = await signInFor({ ...given, email, name: person.name }, outside(deps.config.net), signal).catch((error: unknown) => { throw inWords(error); }), { it, can, largest } = await attempt('imap', email, signIn, signal);
       // The same press twice takes some seconds each time.
       have();
       const id = store.db.transaction(() => {
         const made = store.addMailbox({ person: person.id, kind: 'imap', name: given.name?.trim() || email, email: it.email, signIn, sendAs: it.sendAs.map((one) => ({ ...one, from: 'provider' as const })), can });
+        store.changeMailbox(made, { largest });
         tell(made);
         return made;
       }).immediate();
@@ -77,11 +78,11 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
         const { imap, smtp, user, name } = store.signIn(id) as SignIn, servers = given.servers ?? { imap, smtp, ...(user === mailbox.email ? {} : { user }) };
         signIn = await signInFor({ ...given, email: mailbox.email, name, servers }, outside(deps.config.net), signal).catch((error: unknown) => { throw inWords(error); });
       } else throw new Refusal(409, 'other-way', 'This mailbox was not connected with a password.', 'Sign in the same way as the first time.');
-      const { it, can } = await attempt(mailbox.kind, mailbox.email, signIn, signal), now = row(id);
+      const { it, can, largest } = await attempt(mailbox.kind, mailbox.email, signIn, signal), now = row(id);
       store.db.transaction(() => {
         store.keepSignIn(id, signIn);
         const known = it.sendAs.map((one) => ({ ...one, from: 'provider' as const })), filled = store.mail(id).state<{ done: number; over: boolean }>('fill');
-        store.changeMailbox(id, { can, sendAs: [...known, ...now.sendAs.filter((one) => one.from === 'person' && !known.some((other) => same(other.email, one.email)))], health: filled?.over ? { state: 'live', checkedAt: store.now() } : { state: 'filling', done: filled?.done ?? 0, total: null } });
+        store.changeMailbox(id, { can, sendAs: [...known, ...now.sendAs.filter((one) => one.from === 'person' && !known.some((other) => same(other.email, one.email)))], cannotSend: null, largest, health: filled?.over ? { state: 'live', checkedAt: store.now() } : { state: 'filling', done: filled?.done ?? 0, total: null } });
         tell(id);
       }).immediate();
       inside.emit('mailbox', id);
@@ -130,7 +131,7 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
 
     checkNow({ params }) {
       row(params.id);
-      inside.emit('check', params.id);
+      inside.emit('check', params.id, true);
       return { ok: true };
     },
   };

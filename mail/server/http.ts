@@ -31,8 +31,8 @@ export type Deps = {
   log(line: string): void;
 };
 export type Inside = {
-  /** Look at this mailbox now. */
-  check: [mailbox: string];
+  /** Look at this mailbox now. `asked`: a person pressed "Check now". Only that, or a new sign-in, tries a sign-in once more that was refused. */
+  check: [mailbox: string, asked?: boolean];
   /** Something waits to be told to the provider of this mailbox (`wishes`), or to go out (`outgoing`). */
   wishes: [mailbox: string]; outgoing: [mailbox: string];
   /** Deft lets this person in (again), or stopped doing so. Work for their mailboxes begins or ends. */
@@ -45,8 +45,8 @@ export type Inside = {
   said: [];
 };
 export type Providers = {
-  /** The one open provider of a mailbox, made when it is first asked for. */
-  of(mailbox: string): MailProvider;
+  /** The one open provider of a mailbox, made when it is first asked for. After its sign-in was refused it throws `SignedOut`, so that nothing signs in again by itself. `again`: a person asked for it. */
+  of(mailbox: string, again?: boolean): MailProvider;
   /** A provider that is not kept, to try a sign-in before it is saved. */
   attempt(kind: ProviderKind, email: string, signIn: unknown): MailProvider;
   /** Forgets the open one, after a new sign-in or when the mailbox is removed. */
@@ -85,14 +85,16 @@ export type Part = {
 /** A "no" with words for a person. Throw it anywhere; everything else that is thrown becomes "something went wrong" without details. */
 export class Refusal extends Error {
   readonly status: number; readonly code: string; readonly text: string; readonly fix: string | null;
-  constructor(status: number, code: string, text: string, fix: string | null = null) { super(code); this.status = status; this.code = code; this.text = text; this.fix = fix; }
+  /** The number of people that is asked about, with `many-people`. */
+  readonly people?: number;
+  constructor(status: number, code: string, text: string, fix: string | null = null, people?: number) { super(code); this.status = status; this.code = code; this.text = text; this.fix = fix; if (people !== undefined) this.people = people; }
 }
 /** The same words for a thing that is not there and for a thing that is somebody else's. */
 export const notFound = () => new Refusal(404, 'not-found', 'This is not here.', 'It may have been moved or deleted. Go back to the list.');
 export const signIn = () => new Refusal(401, 'sign-in', 'You are not signed in.', 'Sign in with Deft.');
 export const notAllowed = (text: string, fix: string | null = null) => new Refusal(403, 'not-allowed', text, fix);
 
-const problem = (refusal: Refusal) => Response.json({ error: { code: refusal.code, text: refusal.text, fix: refusal.fix } } satisfies Problem, { status: refusal.status });
+const problem = (refusal: Refusal) => Response.json({ error: { code: refusal.code, text: refusal.text, fix: refusal.fix, ...(refusal.people === undefined ? {} : { people: refusal.people }) } } satisfies Problem, { status: refusal.status });
 
 // ── Headers ─────────────────────────────────────────────────────
 /** What every answer carries. */

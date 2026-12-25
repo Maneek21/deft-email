@@ -27,7 +27,7 @@ export function start(deps: Deps): () => Promise<void> {
     'mailbox-gone': quit,
     allowed: (person: string) => { for (const mailbox of of(person)) if (keepers.has(mailbox)) keepers.get(mailbox)!.wake(); else alone(begin(mailbox)); },
     stopped: (person: string) => { for (const mailbox of of(person)) quit(mailbox); },
-    check: (mailbox: string) => keepers.get(mailbox)?.wake(true),
+    check: (mailbox: string, asked?: boolean) => keepers.get(mailbox)?.wake(true, asked),
     wishes: (mailbox: string) => keepers.get(mailbox)?.wake(),
   };
   const tidy = () => { store.db.prepare('DELETE FROM actions WHERE at < ? AND NOT EXISTS (SELECT 1 FROM wishes WHERE action = actions.id)').run(store.now() - KEPT); }, tidying = setInterval(tidy, DAY);
@@ -53,7 +53,8 @@ export function mended<T>(deps: Pick<Deps, 'store' | 'inside' | 'log'>, mailbox:
   if (!isDamaged(error) || !isSick(deps.store, mailbox, error)) throw error;
   deps.log('The file of one mailbox was damaged. It was thrown away and is filled again.');
   deps.store.emptyMailbox(mailbox);
-  deps.store.changeMailbox(mailbox, { health: { state: 'filling', done: 0, total: null } });
+  // One that is signed out fills again when its person has signed in.
+  if (deps.store.mailbox(mailbox)?.health.state !== 'signed-out') deps.store.changeMailbox(mailbox, { health: { state: 'filling', done: 0, total: null } });
   deps.inside.emit('mailbox', mailbox);
   return otherwise();
 }

@@ -5,7 +5,8 @@ import type { RemoteMessage } from '../providers/provider.ts';
 import { put, type Here } from '../sync/changes.ts';
 import { charsetName } from './charset.ts';
 import { safeName, typeOf } from './files.ts';
-import { readForStore, readOptionsFor, type View } from './index.ts';
+import { readOptionsFor, type View } from './index.ts';
+import { readForStore } from './kept.ts';
 import { ruleInWords } from './invite.ts';
 import { LIMITS } from './limits.ts';
 import { readForQuote, readMail } from './read.ts';
@@ -53,12 +54,13 @@ test('what an Outlook packet holds counts like all other text', () => {
 /** Nothing is known that makes the reader fail. So it is given an address of ours that is none, and an invitation, which asks for it. */
 const broken = { mine: [undefined as never] };
 const invitation = Buffer.from('From: Pat Doe <pat@a.example>\r\nTo: sam@b.example\r\nSubject: Lunch\r\nMessage-ID: <lunch@a.example>\r\nContent-Type: text/calendar; method=REQUEST\r\n\r\nBEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20270101\r\nATTENDEE:mailto:sam@b.example\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n');
-test('when reading fails all the same, the mail stays with its head, an honest line and its original', () => {
+test('when reading fails all the same, the mail stays with its head, a line of ours beside it, and its original', () => {
   expect(() => readMail(invitation, broken)).toThrow();
   const kept = readForStore({ raw: invitation, headers: null }, broken), view = kept.parts.view as View;
   expect(kept).toMatchObject({ from: { name: 'Pat Doe', email: 'pat@a.example' }, to: [{ name: '', email: 'sam@b.example' }], subject: 'Lunch', files: [] });
   expect(kept.snippet).toMatch(/^This mail could not be read\. Save the original/);
-  expect([view.text, view.html]).toEqual([kept.snippet, `<p><em>${kept.snippet}</em></p>`]);
+  // Our words never stand where the words of the mail belong.
+  expect([view.unread, view.text, view.html, kept.text]).toEqual([kept.snippet, '', '', '']);
   expect([view.cut, view.invite, view.quoted]).toEqual([true, null, null]);
   expect(kept.parts.raw).toBe(invitation);
 });

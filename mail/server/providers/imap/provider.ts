@@ -39,6 +39,7 @@ export class ImapProvider implements MailProvider {
   /** When each folder of a server that does not count changes was last compared in full. */
   readonly #compared = new Map<string, number>();
   #gmail: boolean;
+  #largest: number | null = null;
 
   constructor(settings: Settings) {
     this.#is = settings;
@@ -63,9 +64,12 @@ export class ImapProvider implements MailProvider {
     // The clearest word first: a password that is wrong is wrong for both.
     const wrong = both.filter((one) => one.status === 'rejected').map((one) => one.reason as unknown);
     if (wrong.length) throw wrong.find((one) => one instanceof SignedOut) ?? wrong[0];
-    const { list } = (both[0] as PromiseFulfilledResult<Boxes>).value;
-    return { email: this.#is.email, sendAs: [{ name: this.#is.name, email: this.#is.email }], labels: list.filter((one) => one.role === 'folder').map(({ path, name }) => ({ ref: path, name, color: null })) };
+    this.#largest = (both[1] as PromiseFulfilledResult<number | null>).value;
+    return { email: this.#is.email, sendAs: [{ name: this.#is.name, email: this.#is.email }], labels: foldersOf((both[0] as PromiseFulfilledResult<Boxes>).value) };
   }
+  labels(signal: AbortSignal) { return this.#lines.use('front', signal, async (line) => foldersOf(await readBoxes(line, false))); }
+  /** As the server for sending said it when we signed in (RFC 1870). */
+  get largest(): number | null { return this.#largest; }
 
   page(cursor: string | null, limit: number, signal: AbortSignal) { return this.#fill.page(cursor, limit, signal); }
 
@@ -292,6 +296,7 @@ export class ImapProvider implements MailProvider {
   async close(): Promise<void> { this.#fill.drop(); await this.#lines.close(); }
 }
 
+const foldersOf = ({ list }: Boxes) => list.filter((one) => one.role === 'folder').map(({ path, name }) => ({ ref: path, name, color: null }));
 /** A name as a person writes it, in parts for the server. A slash makes a folder in a folder. The server's own separator may not be in a part. */
 function parts(line: ImapFlow, name: string): string[] {
   const separator = line.namespace?.delimiter ?? '/';

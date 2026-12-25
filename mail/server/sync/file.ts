@@ -15,6 +15,8 @@ CREATE TABLE IF NOT EXISTS core_loose (subject TEXT NOT NULL, message INTEGER NO
 CREATE INDEX IF NOT EXISTS core_loose_of ON core_loose (message);
 -- With whom there is real mail: how often we wrote to them and they to us. No lists, no machines, no spam. Kept by the triggers below.
 CREATE TABLE IF NOT EXISTS core_people (email TEXT PRIMARY KEY, wrote INTEGER NOT NULL, got INTEGER NOT NULL, last_at INTEGER NOT NULL) WITHOUT ROWID, STRICT;
+-- Mail that could not be taken in. It is tried again now and then, and by every new reader.
+CREATE TABLE IF NOT EXISTS core_left (ref TEXT PRIMARY KEY, at INTEGER NOT NULL, form INTEGER NOT NULL) WITHOUT ROWID, STRICT;
 CREATE INDEX IF NOT EXISTS core_by_time ON messages (at DESC, id);
 CREATE INDEX IF NOT EXISTS core_unread ON messages (at DESC) WHERE unread = 1;
 CREATE INDEX IF NOT EXISTS core_starred ON messages (at DESC) WHERE starred = 1;
@@ -104,6 +106,13 @@ export function keepNames<T>({ store }: Pick<Deps, 'store'>, file: MailFile, ref
   return done;
 }
 
+/** The disk, a file or the whole mailbox is at fault, and not the one mail that was to be stored. */
+export function isNoFaultOfMail({ store }: Pick<Deps, 'store'>, mailbox: string, error: unknown): boolean {
+  const { code = '' } = (error ?? {}) as { code?: string };
+  if (/^SQLITE_/.test(code) && !/^SQLITE_(CONSTRAINT|TOOBIG|MISMATCH|RANGE)/.test(code)) return true;
+  // The file was thrown away or the mailbox removed meanwhile.
+  try { return !store.db.open || !store.mailbox(mailbox) || !store.mail(mailbox).db.open; } catch { return true; }
+}
 /** SQLite says that a file is damaged. */
 export const isDamaged = (error: unknown): boolean => /^SQLITE_(CORRUPT|NOTADB|IOERR_SHORT_READ)/.test((error as { code?: string } | null)?.code ?? '');
 /** Whether it is the file of this mailbox. The workspace file says the same words, and nothing here may be thrown away because of it. */

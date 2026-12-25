@@ -30,7 +30,8 @@ describe.each(['labels', 'folders'] as const)('a mailbox with %s', (style) => {
     const told: string[] = [];
     for (let next = await events.next(); next; next = await events.next()) { if (next.event.is !== 'mailbox') continue; const { health } = next.event.mailbox; told.push(health.state === 'filling' ? `${health.done} of ${health.total}` : health.state); if (health.state === 'live') break; }
     // Fifty threads fill the first screen, so the first page has fifty mails.
-    expect(told).toEqual(['50 of 260', '150 of 260', '250 of 260', 'live']);
+    // Before the first page the page hears what the provider can do.
+    expect(told).toEqual(['0 of null', '50 of 260', '150 of 260', '250 of 260', 'live']);
     await events.stop();
   });
 
@@ -115,22 +116,27 @@ describe.each(['labels', 'folders'] as const)('trouble in a mailbox with %s', (s
     const events = await it.maya.listen(one.deps.events.newest()), id = crypto.randomUUID(), threads = ['Fine', 'Locked', 'Also fine'].map((subject) => seen(it, subject));
     const first = await it.maya.ask('act', { in: { id, threads, do: 'move', to: 'archive' } });
     expect(first.body.rows.map((row: { places: string[] }) => row.places)).toEqual([['archive'], ['archive'], ['archive']]);
-    await until(() => it.subjects('inbox').includes('Locked') && one.store.mailbox(it.id)!.health.state === 'trouble');
+    await until(() => it.subjects('inbox').includes('Locked'));
     expect([it.subjects('inbox'), it.subjects('archive').sort()]).toEqual([['Locked'], ['Also fine', 'Fine']]);
-    expect(one.store.mailbox(it.id)!.health).toMatchObject({ text: 'Your mail provider did not do what you did with “Locked”. This mail is locked.', fix: expect.stringMatching(/\w/) });
+    // The page hears which press it was and why, in the words of the provider. The mailbox itself is well.
     const heard: string[] = [];
-    while (!heard.includes('trouble')) { const { event } = (await events.next())!; if (event.is === 'mailbox') heard.push(event.mailbox.health.state); if (event.is === 'threads') heard.push(...event.rows.map((row) => `${row.subject}: ${row.places}`)); }
+    for (;;) {
+      const { event } = (await events.next())!;
+      if (event.is === 'threads') heard.push(...event.rows.map((row) => `${row.subject}: ${row.places}`));
+      if (event.is !== 'refused') continue;
+      expect(event).toEqual({ is: 'refused', mailbox: it.id, action: id, threads: [threads[1]!.id], text: 'Your mail provider did not do what you did with “Locked”. This mail is locked.', fix: expect.stringMatching(/\w/) });
+      break;
+    }
+    const last = (await events.next())!.event;
+    if (last.is === 'threads') heard.push(...last.rows.map((row) => `${row.subject}: ${row.places}`));
     expect(heard.filter((line) => line.startsWith('Locked'))).toEqual(['Locked: archive', 'Locked: inbox']);
     await events.stop();
+    expect(one.store.mailbox(it.id)!.health.state).toBe('live');
     // The same press once more tells what became of it.
     const again = await it.maya.ask('act', { in: { id, threads, do: 'move', to: 'archive' } });
     expect(again.body.threads.map((thread: { ok: boolean; text: string }) => [thread.ok, thread.text])).toEqual([[true, null], [false, 'This mail is locked.'], [true, null]]);
     expect(again.body.rows[1].places).toEqual(['inbox']);
     await until(() => same(it));
-    // After a minute it is an ordinary mailbox again.
-    one.clock.ahead += 61_000;
-    one.deps.inside.emit('check', it.id);
-    await until(() => one.store.mailbox(it.id)!.health.state === 'live');
   });
 
   test('a call that never works holds up nothing else, and counts as a no in the end', async () => {
@@ -305,7 +311,7 @@ test('a change and what the pages are told about it are one step: both happen, o
   let broken = 0;
   events.say = (event, to) => { say(event, to); if (event.is === 'threads' && broken < 2) { broken++; throw new Error('stopped in the middle'); } };
   it.box.deliver({ subject: 'After' });
-  await until(() => broken === 1);
+  await until(() => broken > 0);
   expect([it.subjects('inbox'), rows()]).toEqual([['Before'], before]);
   await until(() => it.subjects('inbox').length === 2);
   expect([rows(), broken]).toEqual([before + 1, 2]);
@@ -367,13 +373,20 @@ test('mail that was read by older rules gets its group and its people once more'
   await until(() => it.file().row(row!.id)!.group === 'needs' && db.prepare('SELECT sum(got) FROM core_people').pluck().get() === 1);
 });
 
-test('a label the provider names on a mail and does not list is asked for once, and not with every mail', async () => {
+test('a label the provider names on a mail and does not list is asked for once, over the open line, and not with every mail', async () => {
   const it = await begin('labels');
   await one.live(it.id);
-  const calls = it.box.calls.check!;
+  const signIns = it.box.calls.check!, asked = () => it.box.calls.labels ?? 0;
   for (let i = 0; i < 3; i++) { it.box.deliver({ subject: `Hidden ${i}`, labels: ['hidden'] }); await until(() => it.subjects('inbox').length === i + 1); }
+  await until(() => asked() === 1);
+  // The list is another one because of a second label. The first is still nobody's, and is not asked for again.
+  it.box.options.labels.push({ ref: 'plans', name: 'Plans', color: null });
+  it.box.deliver({ subject: 'Planned', labels: ['plans', 'hidden'] });
+  await until(() => one.store.labels(it.id).length === 1 && asked() === 2);
+  it.box.deliver({ subject: 'Hidden again', labels: ['hidden'] });
+  await until(() => it.subjects('inbox').length === 5);
   await new Promise((done) => setTimeout(done, 50));
-  expect(it.box.calls.check).toBe(calls + 1);
+  expect([asked(), it.box.calls.check]).toEqual([2, signIns]);
 });
 
 describe('what a careful reader found', () => {

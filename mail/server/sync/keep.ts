@@ -7,10 +7,11 @@ import type { MailboxHealth } from '../../shared/types.ts';
 import { DeftAway } from '../auth/deft.ts';
 import { Refusal, type Deps } from '../http.ts';
 import { SignedOut, SlowDown, type MailProvider } from '../providers/provider.ts';
+import type { MailboxRow } from '../store/index.ts';
 import { FORM } from '../threads/signs.ts';
 import { nextToWake, wakeDue } from '../threads/snooze.ts';
 import { sort } from '../threads/sort.ts';
-import { compare, fetchAll, look, mustCompare, put, tellNumbers, tellPages, together, type Here } from './changes.ts';
+import { compare, fetchAll, look, mustCompare, put, tellNumbers, tellPages, together, tryLeft, type Here } from './changes.ts';
 import { behind, fileOf, isDamaged, isSick, whole } from './file.ts';
 import { door } from './gate.ts';
 import { lay, PAUSE, struck, tell, type Told } from './wishes.ts';
@@ -18,8 +19,8 @@ import { lay, PAUSE, struck, tell, type Told } from './wishes.ts';
 export { PAUSE };
 
 export type Keeper = {
-  /** `asked`: a person wants to know, so the pages are told also when nothing is new. */
-  wake(asked?: boolean): void;
+  /** `asked`: somebody wants to know, so the pages are told also when nothing is new. `byHand`: a person pressed "Check now", and then a sign-in that was refused is tried once more. */
+  wake(asked?: boolean, byHand?: boolean): void;
   /** Asks the provider for mail that is not here yet. `asking` until it has answered, `known` when all it found is here. */
   find(query: string): 'asking' | 'known';
   stop(): Promise<void>;
@@ -39,11 +40,14 @@ type Filled = { cursor: string | null; done: number; over: boolean };
 export function keep(deps: Deps, mailbox: string): Keeper {
   const { store, events } = deps, stop = new AbortController(), signal = AbortSignal.any([stop.signal, deps.stopping]);
   let rung = true, asked = false, wake = () => {}, watching = false, met = 0, said = 0, failed = 0, slow = 0, alarm: NodeJS.Timeout | undefined;
-  /** What the provider did not do stays on the screen for a moment. */
-  let refused: { text: string; since: number } | null = null, thrownAway: number[] = [];
+  /** The sign-in was refused. Then nobody signs in here any more, not the clock and not a ring: some providers lock a mailbox after a few wrong tries. Only a person ends it. */
+  let shut = store.mailbox(mailbox)?.health.state === 'signed-out', byHand = false, refusedAt: SignedOut | null = null;
+  /** The provider that was watched last. What an older one says is not true any more. */
+  let used: MailProvider | null = null;
+  let thrownAway: number[] = [];
   /** Whether the last look came to its end. While it did not, nobody can say that a mail is gone. */
   let looked = false, lookedAt = 0;
-  const queries = new Map<string, 'asking' | 'known'>(), tooLong = new Set<string>(), strangers = new Set<string>(), askedFor = new Map<number, number>();
+  const queries = new Map<string, 'asking' | 'known'>(), tooLong = new Set<string>(), strangers = new Set<string>(), notStored = new Set<string>(), askedFor = new Map<number, number>();
   let looks = 0;
   const wait = (ms: number, bell = true) => new Promise<void>((done) => {
     if (signal.aborted || (bell && rung)) return done();
@@ -86,38 +90,56 @@ export function keep(deps: Deps, mailbox: string): Keeper {
   // ── The steps of a round ──────────────────────────────────────
   /** Every open file keeps some megabytes of itself at hand. Whoever has nothing to do gives them back, so that fifty mailboxes need little more than one. Reading them again takes no time worth naming. */
   const rest = (here: Here) => { here.file.db.pragma('shrink_memory'); };
-  /** Who is this, and what can it do. */
-  const meet = async (here: Here, again = false): Promise<void> => {
-    const { file, provider } = here, known = file.state<boolean>('met') === true, listed = () => JSON.stringify(file.db.prepare('SELECT ref, name FROM labels ORDER BY ref').all()), before = listed();
+  type Labels = Awaited<ReturnType<NonNullable<MailProvider['labels']>>>;
+  /** Asks for the labels, alone or with something else, and writes them down. Somebody may make or rename one while the answer is on its way: then the answer is older than that, and it is asked for once more. */
+  const labelsBy = async <T extends { labels: Labels }>({ file, provider }: Here, ask: () => Promise<T>, also: (it: T) => void, again = false): Promise<void> => {
+    const listed = () => JSON.stringify(file.db.prepare('SELECT ref, name FROM labels ORDER BY ref').all()), before = listed(), it = await ask();
+    if (listed() !== before && !again) return labelsBy({ file, provider } as Here, ask, also, true);
+    whole(deps, [mailbox], () => {
+      const shown = JSON.stringify(file.labels());
+      if (listed() === before) file.setLabels(it.labels, provider.can.labels ? 'label' : 'folder');
+      for (const { ref } of it.labels) strangers.delete(ref);
+      also(it);
+      file.setState('met', true);
+      if (JSON.stringify(file.labels()) !== shown) events.say({ is: 'labels', mailbox, labels: file.labels() }, { mailbox });
+    });
+  };
+  /** Only the labels, over the line that is open. */
+  const relabel = async (here: Here): Promise<void> => {
+    here.relabel = false;
+    if (!here.provider.labels) return meet(here);
+    await here.may();
+    await labelsBy(here, async () => ({ labels: await here.provider.labels!(signal) }), () => {});
+  };
+  const change = (what: Partial<Pick<MailboxRow, 'can' | 'sendAs' | 'cannotSend' | 'largest'>>) => {
+    const { can, sendAs, cannotSend, largest } = store.mailbox(mailbox)!, was = { can, sendAs, cannotSend, largest };
+    if (JSON.stringify({ ...was, ...what }) === JSON.stringify(was)) return;
+    store.db.transaction(() => { store.changeMailbox(mailbox, what); events.say({ is: 'mailbox', mailbox: store.mailboxFor(store.mailbox(mailbox)!.person, mailbox)! }, { mailbox }); })();
+  };
+  /** Who is this, and what can it do. This signs in anew, so it is done now and then only. While the server that sends refuses us it is not asked again by itself. */
+  const meet = async (here: Here): Promise<void> => {
+    const { file, provider } = here, known = file.state<boolean>('met') === true, low = (email: string) => email.toLowerCase();
+    if (store.mailbox(mailbox)!.cannotSend && !byHand) { if (provider.labels) await relabel(here); met = store.now(); return; }
     await here.may();
     try {
-      const it = await provider.check(signal), low = (email: string) => email.toLowerCase();
-      // Somebody made or renamed a label while the answer was on its way: it is older than that.
-      if (listed() !== before && !again) return await meet(here, true);
-      whole(deps, [mailbox], () => {
+      await labelsBy(here, () => provider.check(signal), (it) => {
         // Read now and not before: a person may have added an address meanwhile.
-        const { sendAs } = store.mailbox(mailbox)!, shown = JSON.stringify(file.labels());
-        if (listed() === before) { file.setLabels(it.labels, provider.can.labels ? 'label' : 'folder'); if (listed() !== before) strangers.clear(); }
-        store.changeMailbox(mailbox, { can: provider.can, sendAs: [...it.sendAs.map((one) => ({ ...one, from: 'provider' as const })), ...sendAs.filter((one) => one.from === 'person' && !it.sendAs.some((other) => low(other.email) === low(one.email)))] });
-        file.setState('met', true);
-        if (JSON.stringify(file.labels()) !== shown) events.say({ is: 'labels', mailbox, labels: file.labels() }, { mailbox });
+        const own = store.mailbox(mailbox)!.sendAs.filter((one) => one.from === 'person' && !it.sendAs.some((other) => low(other.email) === low(one.email)));
+        change({ can: provider.can, sendAs: [...it.sendAs.map((one) => ({ ...one, from: 'provider' as const })), ...own], cannotSend: null, ...(provider.largest ? { largest: provider.largest } : {}) });
       });
+      here.relabel = false;
     } catch (error) {
+      // Reading works. The person is told that sending does not, and mail goes on coming in.
+      if (error instanceof SignedOut && error.only === 'sending') { change({ cannotSend: { text: error.text, fix: error.fix } }); if (provider.labels) await relabel(here); }
       // The server for sending can be away while mail still comes in.
-      if (error instanceof SignedOut || error instanceof SlowDown || signal.aborted || isDamaged(error) || !known) throw error;
+      else if (error instanceof SignedOut || error instanceof SlowDown || signal.aborted || isDamaged(error) || !known) throw error;
     }
     met = store.now();
-    here.relabel = false;
   };
   const hear = async (here: Here): Promise<Told> => {
     const told = await tell(here, looked && filled() && !mustCompare(here.file), askedFor);
-    if (told.refused.length) say(told);
     if (told.again) rung = true;
     return told;
-  };
-  const say = ({ refused: no }: Told) => {
-    const [first] = no, text = `Your mail provider did not do ${no.length === 1 ? `what you did with “${first!.subject || '(no subject)'}”` : `${no.length} of your changes`}. ${first!.text}`;
-    refused = { text, since: store.now() };
   };
   /** Brings what a search found at the provider. The search here finds it then, and the page is told that it can look again. */
   const search = async (here: Here) => {
@@ -129,7 +151,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
         await fetchAll(here, refs.filter((ref) => here.file.byRef(ref) === null), { old: true }, 'first');
       } catch (error) { if (error instanceof SignedOut || error instanceof SlowDown || signal.aborted || isDamaged(error)) throw error; }
       queries.set(query, 'known');
-      health(store.mailbox(mailbox)!.health, true);
+      events.say({ is: 'searched', mailbox }, { mailbox });
     }
   };
   const lookNow = async (here: Here): Promise<boolean> => { looked = false; const news = await look(here); looked = true; lookedAt = Date.now(); looks = here.looks; if (news) tellNumbers(deps, mailbox, false); return news; };
@@ -140,7 +162,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     if (rung || Date.now() - lookedAt > CLOCK) { rung = false; const news = await lookNow(here); if (filled()) health({ state: 'live', checkedAt: store.now() }, news); }
   };
   /** After the provider has lost the thread. A folder may have come, gone or changed its name, so the folders are asked for first. When that happens again meanwhile, it is all done once more. */
-  const catchUp = async (here: Here): Promise<boolean> => { let news = false; while (mustCompare(here.file) && !signal.aborted) { await meet(here); news = await compare(here, filled(), () => between(here)) || news; } return news; };
+  const catchUp = async (here: Here): Promise<boolean> => { let news = false; while (mustCompare(here.file) && !signal.aborted) { await relabel(here); news = await compare(here, filled(), () => between(here)) || news; } return news; };
   /** The point from which changes count. It is taken before the first page, so that nothing falls between the two. */
   const begin = async ({ file, provider, may }: Here) => { if (file.state('changes') === null) { if (!file.refs().length) file.setState('signs', FORM); await may(); file.setState('changes', (await provider.changes(null, signal)).state); lookedAt = Date.now(); } };
   /** The mailbox from the newest backwards. It goes on where it was. */
@@ -199,8 +221,9 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     if (watching || !provider.watch) return;
     const began = Date.now();
     watching = true;
+    used = provider;
     // When it ends by itself the next round says why, and begins it again.
-    provider.watch(ring, signal).catch(() => {}).finally(() => { watching = false; if (!signal.aborted && Date.now() - began > MINUTE / 2) ring(); });
+    provider.watch(ring, signal).catch((error: unknown) => { if (error instanceof SignedOut && provider === used) { refusedAt = error; ring(); } }).finally(() => { watching = false; if (!signal.aborted && Date.now() - began > MINUTE / 2) ring(); });
   };
 
   const round = async () => {
@@ -213,9 +236,9 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     // Deft's yes counts for minutes, so this costs nothing most of the time.
     const may = async () => { signal.throwIfAborted(); if (Date.now() - checked < SECOND) return; await deps.auth.check(row.person, 'work'); checked = Date.now(); signal.throwIfAborted(); };
     await may();
-    const file = fileOf(deps, mailbox), provider = deps.providers.of(mailbox), here: Here = { deps, mailbox, provider, signal, file, may, relabel: false, strangers, looks };
+    const file = fileOf(deps, mailbox), provider = deps.providers.of(mailbox, byHand), here: Here = { deps, mailbox, provider, signal, file, may, relabel: false, strangers, failed: notStored, looks };
     if (loud) for (const [query, state] of queries) if (state === 'known') queries.delete(query);
-    if (!met || store.now() - met > MEET || (loud && store.now() - met > MINUTE)) await meet(here);
+    if (!met || store.now() - met > MEET || (byHand && (store.mailbox(mailbox)!.cannotSend || store.now() - met > MINUTE))) await meet(here);
     const told = await hear(here);
     await search(here);
     await begin(here);
@@ -224,12 +247,12 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     await fill(here);
     const fresh = await lookNow(here), news = await catchUp(here) || fresh;
     // Everything else was answered, so it is this one thing that does not work.
-    if (told.broke) { await struck(here, told.broke, told); if (told.refused.length) say(told); }
-    if (here.relabel) await meet(here);
-    failed = 0; slow = 0;
-    if (refused && store.now() - refused.since >= MINUTE) refused = null;
-    health(refused ? { state: 'trouble', since: refused.since, text: refused.text, fix: 'It is shown as it is there. Try it again, or do it on the site of your mail provider.', retryAt: null } : { state: 'live', checkedAt: store.now() }, news || loud);
+    if (told.broke) await struck(here, told.broke);
+    if (here.relabel) await relabel(here);
+    failed = 0; slow = 0; byHand = false;
+    health({ state: 'live', checkedAt: store.now() }, news || loud);
     await deepen(here);
+    await tryLeft(here);
     await renew(here);
     rest(here);
   };
@@ -255,7 +278,12 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     }
     // Deft must say yes first. `allowed` wakes us when it does.
     if (error instanceof Refusal || error instanceof DeftAway) { rung = false; return wait(error instanceof DeftAway ? MINUTE / 2 : 5 * MINUTE); }
-    if (error instanceof SignedOut) { rung = false; met = 0; health({ state: 'signed-out', since, text: error.text, fix: error.fix }, false); return wait(30 * MINUTE); }
+    if (error instanceof SignedOut) {
+      shut = true; met = 0; used = null;
+      health({ state: 'signed-out', since, text: error.text, fix: error.fix }, false);
+      // The lines that are still open would sign in anew by themselves.
+      return deps.providers.close(mailbox);
+    }
     // What rang while it went wrong does not make it go wrong faster. Whoever rings from now on is heard.
     rung = false;
     const pause = Math.min(5 * MINUTE, PAUSE.ms * 2 ** failed++), { text, fix } = error as { text?: unknown; fix?: unknown };
@@ -282,13 +310,23 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     const file = fileOf(deps, mailbox), missed = behind(deps, mailbox);
     whole(deps, [mailbox], () => tellPages(deps, mailbox, together([file.refresh(missed.filter((thread) => file.hasThread(thread))), lay(deps, mailbox)])));
   };
+  /** Whether a round may begin. After a refused sign-in only a person can say so. */
+  const locked = async (): Promise<boolean> => {
+    if (refusedAt && !byHand) { const error = refusedAt; refusedAt = null; throw error; }
+    refusedAt = null;
+    if (!shut || byHand) { shut = false; return false; }
+    rung = false;
+    await wait(30 * MINUTE);
+    return true;
+  };
   const running = (async () => {
     try { repair(); } catch (error) { try { if (isDamaged(error)) mend(error); } catch { /* the first round says what is wrong */ } }
     sleepers();
     for (;;) {
-      try { if (signal.aborted || !store.mailbox(mailbox)) break; await round(); await wait(pauseNow()); }
+      try { if (signal.aborted || !store.mailbox(mailbox)) break; if (await locked()) continue; await round(); await wait(pauseNow()); }
       catch (error) {
         if (signal.aborted) break;
+        byHand = false;
         // Even the words for what went wrong may not get written, for example when the disk is full. One mailbox must never end the server or hold it up.
         try { await wrong(error); } catch (worse) { rung = false; if (failed++ % 20 === 0) deps.log(`sync: what went wrong in one mailbox could not be written down: ${(worse as { code?: string })?.code ?? (worse as Error)?.name}`); await wait(Math.min(5 * MINUTE, PAUSE.ms * 2 ** Math.min(failed, 10)), false); }
       }
@@ -296,7 +334,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     clearTimeout(alarm);
   })();
   return {
-    wake(ask = false) { asked ||= ask; sleepers(); ring(); },
+    wake(ask = false, hand = false) { asked ||= ask; byHand ||= hand; sleepers(); ring(); },
     find(query) {
       const state = queries.get(query);
       if (state) return state;

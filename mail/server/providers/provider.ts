@@ -15,7 +15,10 @@ export type RemoteMessage = {
   /** The provider's own thread id when it has one. Otherwise threads are made from Message-ID, In-Reply-To and References. */
   threadRef: string | null;
   place: Place; labels: string[]; unread: boolean; starred: boolean; at: number;
-  /** The whole message as it came, or null when only the headers were fetched (`headers`). */
+  /**
+   * The whole message as it came, or null when only the headers were fetched (`headers`). Null after `get` of this mail alone: the provider does not hand its text over.
+   * Null with empty `headers` means that only the marks are known: the place, the labels, unread, starred.
+   */
   raw: Uint8Array | null; headers: Uint8Array | null; size: number;
 };
 export type RemoteChange =
@@ -80,7 +83,7 @@ export interface MailProvider {
   watch?(wake: () => void, signal: AbortSignal): Promise<void>;
   /** Everything that exists now with its state but without its text, for finding what a gap has hidden. */
   all(signal: AbortSignal): AsyncIterable<{ ref: Ref; place: Place; labels: string[]; unread: boolean; starred: boolean }[]>;
-  /** Whole messages by their refs, for a search hit or a gap. What is gone is left out. */
+  /** Messages by their refs, for a search hit or a gap. What is gone is left out. One alone comes whole. Of several, those over 32 MB come with their head only: whoever needs one of them whole asks for it alone. */
   get(refs: Ref[], signal: AbortSignal): Promise<RemoteMessage[]>;
   raw(ref: Ref, signal: AbortSignal): Promise<Uint8Array>;
   /** One answer for each mail. What the provider refuses, or what is not there any more, is `ok: false` with words. It throws only when it could not ask; then the same call comes again. */
@@ -104,4 +107,8 @@ export interface MailProvider {
   /** Searches the whole mailbox at the provider, for mail that is not here yet. `get` brings what is found. */
   search?(query: string, limit: number, signal: AbortSignal): Promise<Ref[]>;
   close(): Promise<void>;
+  /** The labels or folders as they are now, over a line that is open. Without a new sign-in, unlike `check`. */
+  labels?(signal: AbortSignal): Promise<{ ref: string; name: string; color: string | null }[]>;
+  /** The largest finished mail it takes, in bytes, as far as it has said so by now. */
+  readonly largest?: number | null;
 }
