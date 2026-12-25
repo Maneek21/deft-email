@@ -240,7 +240,7 @@ async function look<K>(line: ImapFlow, boxes: Boxes, path: string, marks: Map<K,
 /** Everything that these messages of the open folder say, as a short mark. Those the server does not hand out are left out. */
 async function texts(line: ImapFlow, boxes: Boxes, uids: number[]): Promise<Map<number, string>> {
   const all = new Map<number, string>();
-  for (const uid of uids) await bring(line, boxes, [uid], { uid: true, source: true }, (row) => { all.set(uid, createHash('sha256').update(row.source!).digest('base64')); });
+  for (const some of pieces(uids, 50)) await bring(line, boxes, some, { uid: true, source: true }, (row) => { all.set(row.uid, createHash('sha256').update(row.source!).digest('base64')); });
   return all;
 }
 /**
