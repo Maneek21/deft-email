@@ -13,7 +13,7 @@ import { rowFor, teamOf } from '../store/lists.ts';
 import type { MailFile, StoredMessage } from '../store/mailbox.ts';
 import { mailboxOf } from '../store/names.ts';
 import { tellNumbers, tellPages, together } from '../sync/changes.ts';
-import { whole } from '../sync/file.ts';
+import { isFilling, whole } from '../sync/file.ts';
 import { wish } from '../sync/index.ts';
 import { after, labelRefs } from '../sync/wishes.ts';
 import { sort } from './sort.ts';
@@ -173,7 +173,9 @@ export function act(deps: Deps, who: Who, action: z.output<typeof Action>, missi
       kept.set(thread, { id: thread, ok: true, text: null });
     } catch (error) { if (!(error instanceof Refusal)) throw error; kept.set(thread, { id: thread, ok: false, text: [error.text, error.fix].filter(Boolean).join(' ') }); }
   }
-  const done: Kept = { threads: [...kept.values(), ...missing.map((one) => ({ id: one, ok: false, text: 'It is not here any more.' }))], undoUntil: at + UNDO_MS }, row = rows(deps);
+  // While a mailbox is filled again, a thread that is not here is still on its way. Whoever may not read the mailbox is told nothing about it.
+  const gone = (thread: string) => (deps.access.may(who, 'read', { mailbox: mailboxOf(thread) }) && isFilling(store, mailboxOf(thread)) ? 'It is still being fetched. Do it again in a few minutes.' : 'It is not here any more.');
+  const done: Kept = { threads: [...kept.values(), ...missing.map((one) => ({ id: one, ok: false, text: gone(one) }))], undoUntil: at + UNDO_MS }, row = rows(deps);
   whole(deps, plans.map((one) => one.mailbox), () => {
     db.prepare('INSERT INTO actions (id, person, agent, what, answer, at, undo_until) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, who.person.id, who.is === 'agent' ? who.agent : null, JSON.stringify(what), JSON.stringify(done), at, done.undoUntil);
     const note = db.prepare('INSERT OR IGNORE INTO action_messages (action, message, mailbox, thread, before) VALUES (?, ?, ?, ?, ?)');

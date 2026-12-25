@@ -156,6 +156,21 @@ describe.each(['folders', 'labels'] as const)('an undo in a mailbox with %s', (s
     void put;
   });
 });
+test('a thread that is not here is only gone when the mailbox is not being filled', async () => {
+  await begin('folders');
+  box.deliver({ subject: 'Plan', messageId: 'plan@x.example' });
+  box.deliver({ subject: 'Other', messageId: 'other@x.example' });
+  await one.live(id);
+  const other = row('Other'), says = async (missing: string) => (await maya.ask('act', { in: { id: crypto.randomUUID(), threads: [{ id: other.id, seen: Date.now() }, { id: missing, seen: 1 }], do: 'star', star: true } })).body.threads.find((it: { ok: boolean }) => !it.ok).text;
+  expect(await says(`${id}.tnone`)).toBe('It is not here any more.');
+  file().setState('fill', { cursor: 'x', done: 1, over: false });
+  expect(await says(`${id}.tnone`)).toBe('It is still being fetched. Do it again in a few minutes.');
+  // A mailbox of somebody else looks the same as one that does not exist.
+  await one.signIn('u_jonas');
+  const theirs = one.connect('u_jonas', 'jonas@studio.example').id;
+  expect([await says(`${theirs}.tnone`), await says('mnobody.tnone')]).toEqual(['It is not here any more.', 'It is not here any more.']);
+});
+
 test('mail that leaves the bin for a folder asks for something again, and so does what the provider did not do', async () => {
   await begin('folders', { labels: [{ ref: 'work', name: 'Work', color: null }] });
   box.deliver({ subject: 'Plan', messageId: 'plan@x.example', from: ines, text: 'Hi Maya, which one do you want?' });
