@@ -52,10 +52,19 @@ export async function isOpen(places: Pick<Places, 'change'>, aside: string): Pro
   try { const one = await readChange(places); return one?.is === 'restore' ? one.swap.aside === aside : one?.is === 'moved' && one.aside === aside; }
   catch (error) { if (error instanceof Unknown) return false; throw error; }
 }
+/** What another change has built still lies in `next`, because a program holds it. It is nothing for the change of this note, which looks in a folder of its own from now on. */
+function apart(note: string): string {
+  let one: Change;
+  try { one = JSON.parse(note) as Change; } catch { return note; }
+  const swap = one.is === 'version' ? one.back : one.is === 'restore' ? one.swap : undefined;
+  if (!swap) return note;
+  swap.at = stampOf(Date.now());
+  return `${JSON.stringify(one, null, 2)}\n`;
+}
 /** `left`: the note that counts again from now on. When the note is gone, the change is over, and nothing that comes after that can make it fail. */
 export async function changeIsOver(places: Places, left?: string): Promise<void> {
   // What was built for this change is nothing for another one, so it goes first there.
-  if (left !== undefined) { await clearNext(places); return write(places.change, left); }
+  if (left !== undefined) { const clear = await clearNext(places); return write(places.change, clear ? left : apart(left)); }
   await patiently(() => rmSync(places.change, { force: true }));
   // Should the note come back after a cut, the same is done once more.
   try { onDisk(places.home); } catch { /* As said. */ }
