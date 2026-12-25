@@ -78,6 +78,8 @@ export class Mail {
   searched = 0;
   /** How many people the server counts for a draft it asked about. */
   readonly counted = new Map<string, number>();
+  /** Senders whose pictures from outside are shown without a question, by their address. This device knows them. */
+  shows: ReadonlySet<string> = new Set();
   /** Two threads are one now: the first name is not there any more. */
   onJoined: (from: string, to: string) => void = () => {};
   rev = 0;
@@ -277,6 +279,7 @@ export class Mail {
     if (life !== this.life) return;
     const waiting = kept.waiting.sort((a, b) => a.n - b.n);
     this.waiting = waiting.filter((one) => !one.open); this.unsure = waiting.filter((one) => one.open);
+    this.shows = new Set(kept.shows);
     this.drafts.recall(kept.writing);
     const whose = nameOf(copy.who), late = this.keeper.words<Writing>(whose);
     if (late.length) void Promise.all(late.map((one) => this.drafts.late(one))).then(() => { if (life === this.life) this.keeper.forgetWords(whose); });
@@ -384,7 +387,7 @@ export class Mail {
     this.forgetMail(); this.drafts.clear(); this.uploads.clear();
     for (const one of [this.befores, this.answers, this.keeping, this.boxes, this.unkept, this.aside, this.fails, this.asked_, this.labelled]) one.clear();
     this.loading.clear();
-    this.waiting = []; this.unsure = []; this.me = null; this.event = null; this.current = null; this.running = new Set(); this.tries = { mail: 0, deft: 0 }; this.tooOld = this.drafts.locked = false; this.written = false;
+    this.shows = new Set(); this.waiting = []; this.unsure = []; this.me = null; this.event = null; this.current = null; this.running = new Set(); this.tries = { mail: 0, deft: 0 }; this.tooOld = this.drafts.locked = false; this.written = false;
     this.filling = this.restoring = false; this.trimmedAt = 0; this.pulses = this.choosing = 0; this.stale = false;
   }
   unsent() { return this.drafts.unsent() + this.waiting.length; }
@@ -752,6 +755,9 @@ export class Mail {
   // ── Pictures of a mail ──────────────────────────────────────────
   /** The mail's own pictures: from the copy, or from the server and then into the copy. */
   async pictures(message: Message, files: string[], show: (file: string, blob: Blob) => void): Promise<void> { await this.reading('pictures', message, files, show); }
+
+  /** From now on pictures of this sender are shown without a question, or are asked about again. */
+  showFrom(email: string, on: boolean) { const one = email.toLowerCase(), all = new Set(this.shows); if (on) all.add(one); else all.delete(one); this.shows = all; void this.copy?.show(one, on); this.changed(); }
 
   /** A picture that stands in the text of a draft. */
   async draftPicture(draft: string, file: string): Promise<string | null> { return await this.reading('draftPicture', draft, file) ?? null; }

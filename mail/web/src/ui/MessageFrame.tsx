@@ -6,16 +6,19 @@ import { Trouble } from '../data/client.ts';
 import { ask } from '../lib/actions.ts';
 import { clean, facesReady, fillIn, forgetCleaned, lend, prepare } from '../lib/html.ts';
 import { mail, useApp, useMail } from '../lib/store.ts';
+import { firstName } from '../lib/text.ts';
 import { compose } from '../write/index.tsx';
 
 mail.onForget(forgetCleaned);
+/** Whether pictures of this sender are shown without a question. Anybody can write a name over a mail, so one whose sender does not add up is asked about all the same. */
+export const showsFrom = (m: typeof mail, { from, warning }: Message) => warning === null && m.shows.has(from.email.toLowerCase());
 
 /**
  * One message in a frame of its own: no scripts, its looks stay inside, nothing loads from outside. The text is written into the
  * frame and measured from here before the browser paints, so it is there at once and nothing jumps.
  */
 export function MessageFrame({ message, html, title }: { message: Message; html: string; title: string }) {
-  const frame = useRef<HTMLIFrameElement>(null), dark = useApp((s) => s.dark), always = useMail((m) => m.me?.settings.pictures === 'show'), [asked, setAsked] = useState(false);
+  const frame = useRef<HTMLIFrameElement>(null), dark = useApp((s) => s.dark), always = useMail((m) => m.me?.settings.pictures === 'show' || showsFrom(m, message)), [asked, setAsked] = useState(false);
   const part = useMemo(() => clean(html), [html]), ours = takesOurs(part.plain, dark), outside = html.includes('mail-picture:'), show = outside && (always || asked);
   const page = useRef<Document | null>(null);
 
@@ -62,7 +65,7 @@ export function MessageFrame({ message, html, title }: { message: Message; html:
   }, [show, always, message.id, part, ours, dark]);
 
   return <div className="html-mail" data-paper={!ours || undefined}>
-    {outside && !show && <div className="line-note"><ImageOff size={14} strokeWidth={1.5} aria-hidden="true" /><span className="grow">Pictures are off, so the sender does not learn that you opened this.</span><button type="button" className="btn ghost small" onClick={() => setAsked(true)}>Show pictures</button></div>}
+    {outside && !show && <div className="line-note"><ImageOff size={14} strokeWidth={1.5} aria-hidden="true" /><span className="grow">Pictures are off, so the sender does not learn that you opened this.</span><button type="button" className="btn ghost small" onClick={() => setAsked(true)}>Show pictures</button>{!message.mine && !message.warning && <button type="button" className="btn ghost small" onClick={() => mail.showFrom(message.from.email, true)}>Always from {firstName(message.from)}</button>}</div>}
     <iframe ref={frame} title={title} className="mail-frame" sandbox={FRAME_SANDBOX} />
   </div>;
 }

@@ -17,7 +17,7 @@ import { Avatar, IconButton, Kbd, usePhone } from './bits.tsx';
 import { DeftyMark, KindIcon } from './Dialog.tsx';
 import { Defty } from './Defty.tsx';
 import { iconOf } from './icons.ts';
-import { MessageFrame } from './MessageFrame.tsx';
+import { MessageFrame, showsFrom } from './MessageFrame.tsx';
 import { Broken, Fence } from './Part.tsx';
 import { Sending } from './Sending.tsx';
 import { LabelMark } from './Shell.tsx';
@@ -60,6 +60,7 @@ const MessageView = memo(function MessageView({ message, index, open, only, phon
   const [quoted, setQuoted] = useState(false), [who, setWho] = useState(false), short = useShort(), leaving = useMail((m) => m.waitingFor(message.thread, 'unsubscribe').length > 0), may = useMail((m) => maySend(message.thread, m));
   // Newer than what this message was fetched with.
   const out = useMail((m) => (message.outgoing ? m.outgoing.get(message.outgoing.id) ?? message.outgoing : null));
+  const shows = useMail((m) => showsFrom(m, message));
   const { from } = message, name = nameOf(from), Name = phone ? 'h2' : 'h3';
   // Cleaned once for as long as it is open, however often it is drawn.
   const files = useMemo(() => { if (!open || !message.files.length) return []; const shown = clean(message.html).files; return message.files.filter((one) => !shown.includes(one.id)); }, [open, message.html, message.files]);
@@ -73,7 +74,7 @@ const MessageView = memo(function MessageView({ message, index, open, only, phon
       {message.unsubscribe && may && <button type="button" className="btn ghost small leave-list" disabled={leaving} onClick={() => set({ overlay: { kind: 'leave-list', message: message.id, thread: message.thread, ...message.unsubscribe!, from: name } })}>{leaving ? 'Leaving the list' : 'Unsubscribe'}</button>}
       <time dateTime={new Date(message.at).toISOString()}>{whenFull(message.at)}</time>
     </div>
-    {who && <dl className="who"><dt>From</dt><dd>{full([from])}</dd>{message.to.length > 0 && <><dt>To</dt><dd>{full(message.to)}</dd></>}{message.cc.length > 0 && <><dt>Cc</dt><dd>{full(message.cc)}</dd></>}{message.bcc.length > 0 && <><dt>Bcc</dt><dd>{full(message.bcc)}</dd></>}{message.replyTo.length > 0 && <><dt>Answers go to</dt><dd>{full(message.replyTo)}</dd></>}{message.copies > 1 && <><dt>Copies</dt><dd>It lies in this mailbox {message.copies === 2 ? 'twice' : `${message.copies} times`}. What you do is done to all of them.</dd></>}</dl>}
+    {who && <dl className="who"><dt>From</dt><dd>{full([from])}</dd>{message.to.length > 0 && <><dt>To</dt><dd>{full(message.to)}</dd></>}{message.cc.length > 0 && <><dt>Cc</dt><dd>{full(message.cc)}</dd></>}{message.bcc.length > 0 && <><dt>Bcc</dt><dd>{full(message.bcc)}</dd></>}{message.replyTo.length > 0 && <><dt>Answers go to</dt><dd>{full(message.replyTo)}</dd></>}{shows && <><dt>Pictures</dt><dd>Always shown from this sender. <button type="button" className="text-link" onClick={() => mail.showFrom(from.email, false)}>Ask me again</button></dd></>}{message.copies > 1 && <><dt>Copies</dt><dd>It lies in this mailbox {message.copies === 2 ? 'twice' : `${message.copies} times`}. What you do is done to all of them.</dd></>}</dl>}
     <div className="message-body">
       {message.warning && <div className="notice warning" data-tone="review" role="note"><ShieldAlert size={16} strokeWidth={1.5} aria-hidden="true" /><p><strong>Be careful.</strong> {message.warning}</p></div>}
       {message.missing ? <div className="notice column missing" data-tone="review" role="note"><p>{message.missing}</p><div><button type="button" className="btn secondary small" onClick={() => mail.tryAgain(message.thread)}>Try again</button></div></div>
