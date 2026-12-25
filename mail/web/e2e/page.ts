@@ -115,7 +115,7 @@ export const small = (page: Page) => page.evaluate(() => [...document.querySelec
   let around = el.parentElement;
   while (around && !(around.scrollHeight > around.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(around).overflowY))) around = around.parentElement;
   const seen = around?.getBoundingClientRect();
-  if (seen && (box.top < seen.top + (around!.matches('.rows') ? 46 : 0) || box.bottom > seen.bottom || y > foot) || !hits(0, 0)) return [];
+  if (seen && (Math.min(box.top, y - 22) < seen.top + (around!.matches('.rows') ? 46 : 0) || Math.max(box.bottom, y + 22) > seen.bottom || y > foot) || !hits(0, 0)) return [];
   const high = 1 + reach(0, -1) + reach(0, 1), wide = 1 + reach(-1, 0) + reach(1, 0);
   return high >= 43 && wide >= 43 ? [] : [`${el.getAttribute('aria-label') ?? el.textContent!.trim().slice(0, 30)} ${wide}x${high}`];
 }));

@@ -1,6 +1,6 @@
 import '../styles/later.css';
 import { createElement, useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, Ban, BookPlus, CalendarPlus, ChevronLeft, ChevronRight, Clock, CornerUpLeft, Download, FileCode, FolderPlus, Forward, Mail, MailOpen, MoveRight, Pencil, Plus, Printer, ReplyAll, Search, ShieldAlert, SquareCheck, Star, Tag, Trash2 } from 'lucide-react';
+import { Archive, Ban, BookPlus, CalendarPlus, ChevronLeft, ChevronRight, Clock, CornerUpLeft, Download, FileCode, FolderPlus, Forward, Mail, MailOpen, Mails, MoveRight, Pencil, Plus, Printer, ReplyAll, Search, ShieldAlert, SquareCheck, Star, Tag, Trash2 } from 'lucide-react';
 import type { Attachment, ThreadRow } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
 import { ask, block, download, goTo, moveTo, original, putLabel, regroup, show, snooze, toggleLabel, toggleStar, toggleUnread } from '../lib/actions.ts';
@@ -169,7 +169,7 @@ function moreItems(ids: string[], first: ThreadRow): MenuItem[] {
 }
 function Boxes() {
   const boxes = useMail((m) => m.me?.mailboxes) ?? [], box = useApp((s) => s.box), where = useApp((s) => s.where);
-  return <Menu label="Mailbox" onClose={close} items={[{ label: 'All mailboxes', on: !box, run: () => goTo(where, { box: null }) }, ...boxes.map((one): MenuItem => ({ label: one.name, note: one.shared ? 'Shared' : 'Only you', mark: <BoxMark id={one.id} name={one.name} />, on: box === one.id, run: () => goTo(where, { box: one.id }) }))]} />;
+  return <Menu label="Mailbox" onClose={close} items={[{ label: 'All mailboxes', icon: Mails, on: !box, run: () => goTo(where, { box: null }) }, ...boxes.map((one): MenuItem => ({ label: one.name, note: one.shared ? 'Shared' : 'Only you', mark: <BoxMark id={one.id} name={one.name} />, on: box === one.id, run: () => goTo(where, { box: one.id }) }))]} />;
 }
 
 /** What was opened last lies on top. What it was opened over stays as it is. */

@@ -2,6 +2,7 @@
 .menu { position: fixed; min-width: 14.5rem; max-width: min(21.25rem, calc(100vw - 16px)); max-height: calc(100dvh - 16px); overflow-y: auto; padding: 5px; border: 1px solid var(--ghost-border); border-radius: var(--radius-md); background: var(--surface-container); box-shadow: var(--shadow-pop); animation: fade var(--motion-fast) var(--ease-enter); }
 .menu-item { display: flex; width: 100%; min-height: 34px; align-items: center; gap: 10px; padding: 0 10px; border-radius: 8px; color: var(--on-surface); font-size: .8125rem; line-height: 1.125rem; }
 .menu-item > svg { flex: none; color: var(--on-surface-variant); }
+.menu-blank { flex: none; width: 16px; }
 .menu-item:hover, .menu-item:focus-visible { background: var(--surface-container-high); outline: none; }
 .menu-item:focus-visible { box-shadow: inset 0 0 0 2px var(--primary-container); }
 .menu-item[data-on] { font-weight: 600; background: var(--bg-active); color: var(--primary); }
@@ -50,10 +51,12 @@ textarea.input { display: block; padding-block: 7px; resize: none; }
 .message { padding: 14px 0 16px; border-top: 1px solid var(--ghost-border); }
 .message-head { display: flex; align-items: flex-start; gap: 11px; }
 .message-head time { flex: none; padding-top: 2px; font-size: .75rem; line-height: 1rem; color: var(--outline); }
-.message-from { line-height: 1.125rem; }
-.message-org { margin-left: 7px; font-size: .75rem; color: var(--outline); }
+.message-who { display: flex; flex-wrap: wrap; column-gap: 7px; }
+.message-who > * { min-width: 0; line-height: 1.125rem; }
+.message-from { font-weight: 600; overflow-wrap: anywhere; }
+.message-org { overflow: hidden; font-size: .75rem; color: var(--outline); text-overflow: ellipsis; white-space: nowrap; }
 .plain { max-width: 100%; border-radius: 4px; }
-.message-to { font-size: .75rem; line-height: 1.0625rem; color: var(--outline); }
+.message-who .message-to { flex-basis: 100%; font-size: .75rem; line-height: 1.0625rem; color: var(--outline); }
 .face { flex: none; border-radius: 999px; display: inline-flex; position: relative; }
 .message-to .plain { margin: -4px 0 -3px; padding: 4px 0 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .message-to .plain:hover { color: var(--on-surface); }
@@ -210,7 +213,6 @@ textarea.input { display: block; padding-block: 7px; resize: none; }
   .thread-scroll { padding: 0 16px 20px; }
   .message-body { padding-left: 0; padding-top: 12px; }
   .who { margin-left: 0; }
-  .message-to { font-size: .8125rem; }
   .message-to .plain { position: relative; padding: 15px 0 12px; margin: -15px 0 -12px; min-width: 44px; min-height: 44px; text-align: start; }
   .links { gap: 8px; }
   .fold { min-height: 3.25rem; }
@@ -255,8 +257,6 @@ textarea.input { display: block; padding-block: 7px; resize: none; }
 .icon-button.starred:not(:hover, :active) { background: none; }
 .icon-button.starred svg { color: var(--status-review-fg); fill: currentColor; }
 .leave-list { margin: -4px 0; color: var(--outline); }
-.message-from { display: flex; flex-wrap: wrap; column-gap: 7px; font-weight: 400; overflow-wrap: anywhere; }
-.message-org { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .message-head time { white-space: nowrap; }
 .notice.warning { margin: 0 0 12px; align-items: flex-start; flex-wrap: nowrap; }
 .notice.warning > svg { margin-top: 1px; }
@@ -302,9 +302,16 @@ textarea.input { display: block; padding-block: 7px; resize: none; }
 .labels-line .btn { min-height: 36px; white-space: nowrap; }
 @media (max-width: 45em) {
   .thread-head h1 { font-size: 1.3125rem; line-height: 1.6875rem; }
-  .message-org { flex-basis: 100%; }
+  /* The day stands beside the name alone. The address and the people have the whole line. */
+  .message-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 11px; row-gap: 0; }
+  .message-head > :first-child { grid-row: 1 / span 3; }
+  .message-who { display: contents; }
+  .message-from { grid-area: 1 / 2; }
+  .message-head time { grid-area: 1 / 3; }
+  .message-org { grid-area: 2 / 2 / auto / -1; justify-self: start; max-width: 100%; }
+  .message-who .message-to { grid-column: 2 / -1; font-size: .8125rem; }
   .message-head:has(.leave-list) { position: relative; padding-bottom: 6px; }
-  .message-head:has(.leave-list) .message-to { padding-right: 84px; }
+  .message-head:has(.leave-list) .message-to { padding-right: 90px; }
   .btn.leave-list { position: absolute; right: -11px; bottom: -2px; margin: 0; min-height: 36px; color: var(--on-surface-variant); }
   .rail-row, .rail-title .icon-button { min-height: 44px; }
   .rail-title .icon-button { width: 44px; height: 44px; }

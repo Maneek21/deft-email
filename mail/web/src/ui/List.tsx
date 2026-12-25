@@ -32,7 +32,7 @@ const Row = memo(function Row({ row, found, marks, top, height, current, chosen,
   const mailbox = useMail((m) => (box ? undefined : m.mailbox(row.mailbox))), may = useMail((m) => maySort(id, m)), names_ = names(row);
   const state = row.sending && row.sending !== 'accepted' ? row.sending : null, wrong = state && STATE[state].wrong;
   const line: ReactNode = writer ? <span className="tone-progress"><PenLine size={12} aria-hidden="true" /> {firstName(writer)} is replying</span>
-    : wrong ? <span className="tone-blocked"><AlertCircle size={12} aria-hidden="true" /> {row.why ?? STATE[state].row}</span>
+    : wrong ? <span className="tone-blocked"><AlertCircle size={12} aria-hidden="true" /> {state === 'refused' ? 'Your reply was not sent' : STATE[state].row}</span>
       : state ? <span>{STATE[state].row}</span>
         : row.places.includes('snoozed') && row.snoozedUntil ? <span>Back {whenIn(row.snoozedUntil)}</span> : row.why;
   const swipe = useSwipe(phone && may, () => archive([id]), () => set({ overlay: { kind: 'snooze', ids: [id] } }), () => choose(id));
@@ -223,9 +223,10 @@ const inView = (boxes: Mailbox[] | undefined, box: string | null) => (boxes ?? [
 function SyncLine() {
   const line = useMail((m) => m.line), box = useApp((s) => s.box), checking = useApp((s) => s.checking), boxes = useMail((m) => m.me?.mailboxes), mine = inView(boxes, box);
   if (!boxes) return <p className="list-note"><span role="status">{line.up ? 'Opening your mail' : 'Email cannot be reached'}</span></p>;
-  const name = boxes.length < 2 ? null : box ? mine[0]?.name : 'All mailboxes', filling = mine.some((one) => one.health.state === 'filling'), times = mine.flatMap((one) => (one.health.state === 'live' ? [one.health.checkedAt] : []));
+  // Since when nobody answers has the line for itself: it has to be read whole.
+  const name = boxes.length < 2 || !line.up ? null : box ? mine[0]?.name : 'All mailboxes', filling = mine.some((one) => one.health.state === 'filling'), times = mine.flatMap((one) => (one.health.state === 'live' ? [one.health.checkedAt] : []));
   const text = !line.up ? `${line.why === 'server' ? 'No answer' : 'Offline'} since ${clock(line.since)}` : checking ? 'Checking for new mail' : filling ? 'Your mail is coming in' : times.length ? `Checked ${when(Math.min(...times))}` : 'Not checked';
-  return <p className="list-note">{name && <><span className="keep">{name}</span><span aria-hidden="true">·</span></>}<span role="status" className="ellipsis">{text}</span>
+  return <p className="list-note">{name && <><span className="keep" data-all={!box || undefined}>{name}</span><span aria-hidden="true">·</span></>}<span role="status" className="ellipsis">{text}</span>
     {line.up && !filling && times.length > 0 && <IconButton icon={RefreshCw} size={13} label="Check for new mail" className={`tiny${checking ? ' spin' : ''}`} onClick={() => void checkMail()} />}</p>;
 }
 /** What is wrong, in one sentence, and the one thing to do about it. */

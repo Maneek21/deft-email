@@ -11,7 +11,8 @@ if (sharp) {
   for (const theme of ['light', 'dark']) for (const state of STATES) test(`picture ${state.name} ${theme}`, async ({ page, site, quiet }, info) => {
     test.skip(!fits(state, info.project.name === 'phone'));
     await enter(state, page, site, theme);
-    await page.waitForTimeout(150);
+    // What stands in for something that is on its way shows only when it takes a moment.
+    await page.waitForTimeout(await page.locator('.skeleton, .ring').count() ? 450 : 150);
     await page.screenshot({ path: `${folder}/${state.name}-${isPhone(page) ? 'phone-' : ''}${theme}.png` });
     if (state.noisy) quiet.length = 0;
   });

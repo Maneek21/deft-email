@@ -54,7 +54,7 @@ export function Results({ text }: { text: string }) {
     <People text={text} />
     {items.length ? <Rows key="search" items={items} flat marks={marks} />
       : !found ? <Skeleton flat rows={4} />
-        : found.problem ? <div className="empty"><div role="alert"><h2>{found.problem.text}</h2><p>{found.problem.fix}</p></div><button type="button" className="btn secondary small" onClick={again}>Search again</button></div>
+        : found.problem ? <div className="empty"><div role="alert"><h2>{found.problem.text.replace(/\.$/, '')}</h2><p>{found.problem.fix}</p></div><button type="button" className="btn secondary small" onClick={again}>Search again</button></div>
           : found.more === 'asking' ? <Empty icon={Search} title="Nothing here yet" text="Your mail provider is asked too. What it finds shows up here by itself." />
             : <Empty icon={Search} title="Nothing found" text={found.here ? 'You are offline, so only the mail on this device was searched.' : 'Check the spelling, or use fewer words. To look in spam or in the bin, add in:spam or in:bin.'} />}
   </>;

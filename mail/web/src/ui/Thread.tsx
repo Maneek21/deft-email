@@ -73,7 +73,7 @@ const MessageView = memo(function MessageView({ message, index, open, only, phon
   return <li className="message" data-message={index}>
     <div className="message-head">
       {only ? <Avatar who={from} size={32} /> : <button type="button" className="face" aria-label={`Fold the message from ${name}`} data-tip="Fold this message" aria-expanded onClick={() => onToggle(message.id)}><Avatar who={from} size={32} /></button>}
-      <div className="grow"><Name className="message-from"><strong>{name}</strong>{from.name && <span className="message-org">{from.email}</span>}</Name>
+      <div className="grow message-who"><Name className="message-from">{name}</Name>{from.name && <span className="message-org">{from.email}</span>}
         <p className="message-to"><button type="button" className="plain" aria-expanded={who} onClick={() => setWho(!who)}>to {list([...message.to, ...message.bcc].filter((one, i, all) => all.findIndex((x) => x.email === one.email) === i)) || 'nobody'}{message.cc.length ? `, cc ${list(message.cc)}` : ''}<span className="sr-only">. All addresses</span></button>{message.draftedBy && <span> · Written by {message.draftedBy}</span>}</p></div>
       {message.unsubscribe && may && <button type="button" className="btn ghost small leave-list" disabled={leaving} onClick={() => set({ overlay: { kind: 'leave-list', message: message.id, thread: message.thread, ...message.unsubscribe!, from: name } })}>{leaving ? 'Leaving the list' : 'Unsubscribe'}</button>}
       <time dateTime={new Date(message.at).toISOString()}>{whenFull(message.at)}</time>
@@ -215,7 +215,7 @@ function Links({ row }: { row: ThreadRow }) {
 const Hint = ({ id, name }: { id: string; name?: string }) => { const one = command(id), Icon = iconOf(id); return <li><button type="button" onClick={() => runCommand(id)}><Icon size={16} strokeWidth={1.5} aria-hidden="true" /><span className="grow">{name ?? one.says?.() ?? one.name}</span><Kbd keys={caps(one.keys[0]!)} /></button></li>; };
 function Nothing({ id }: { id: string | null }) {
   const box = useApp((s) => s.box), inbox = useApp((s) => s.where === 'inbox' && s.search === null), view = { where: 'inbox', ...(box ? { mailbox: box } : {}) } as const;
-  const needs = useMail((m) => m.book.total({ ...view, group: 'needs' }).count), some = useMail((m) => (['waiting', 'rest'] as const).some((group) => m.book.total({ ...view, group }).count > 0)), known = useMail((m) => m.book.list({ ...view, group: 'needs' }).read), listed = useMail((m) => { const s = get(); return s.search !== null ? !s.search.trim() || Boolean(s.found?.hits.size) : onScreen(m, s).length > 0 || (inbox && known); });
+  const needs = useMail((m) => m.book.total({ ...view, group: 'needs' }).count), some = useMail((m) => (['waiting', 'rest'] as const).some((group) => m.book.total({ ...view, group }).count > 0)), known = useMail((m) => m.book.list({ ...view, group: 'needs' }).read), hits = useApp((s) => (s.search === null ? null : Boolean(s.search.trim() && s.found?.hits.size))), rows = useMail((m) => onScreen(m, get()).length > 0 || (inbox && known)), listed = hits ?? rows;
   if (id) return <Missing id={id} />;
   // Where the list says that there is nothing, or is still on its way, there is nothing to choose.
   if (!listed) return <div className="nothing" />;

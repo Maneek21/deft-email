@@ -35,5 +35,5 @@ export function SignIn() {
 /** In a frame, before Deft and the session agree on who is there. */
 export function Asking() {
   const problem = useMail((m) => m.out.problem);
-  return <main className="sign-in"><div className="first-box center" role="status">{problem ? <><h1 className="place-title">{problem.text}</h1><p className="lede">{problem.fix}</p></> : <><span className="ring big" aria-hidden="true" /><h1 className="sr-only">Email</h1><p className="lede">Opening your mail</p></>}</div></main>;
+  return <main className="sign-in"><div className="first-box center" role="status">{problem ? <><h1 className="place-title">{problem.text.replace(/\.$/, '')}</h1><p className="lede">{problem.fix}</p></> : <><span className="ring big" aria-hidden="true" /><h1 className="sr-only">Email</h1><p className="lede">Opening your mail</p></>}</div></main>;
 }

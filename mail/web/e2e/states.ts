@@ -31,7 +31,7 @@ export const STATES: State[] = [
   { name: '02-thread', go: thread('proof') },
   { name: '03-thread-long', go: thread('home') },
   { name: '04-thread-unfolded', on: 'desk', go: thread('home', press(';')) },
-  { name: '05-quoted', go: thread('home', async (page) => { await page.getByRole('button', { name: 'Show quoted text' }).click(); }) },
+  { name: '05-quoted', go: thread('home', async (page) => { await page.getByRole('button', { name: 'Show quoted text' }).click(); await page.getByRole('button', { name: 'Hide quoted text' }).evaluate((el) => el.scrollIntoView({ block: 'center' })); }) },
   { name: '06-invitation', go: thread('walk') },
   { name: '07-invitation-answered', go: thread('walk', async (page) => { await page.getByRole('button', { name: 'Maybe' }).click(); }) },
   { name: '08-mail-with-looks', go: thread('gutter') },
@@ -96,7 +96,7 @@ export async function enter(state: State, page: Page, site: string, theme: strin
   if (state.size) await page.setViewportSize(state.size);
   if (state.by) await state.by(page, site, theme); else await open(page, `theme=${theme}&${state.query ?? ''}`);
   await state.go?.(page);
-  // The part beside the list comes a moment after it.
-  await expect(page.locator('.reader:empty')).toHaveCount(0);
+  // The parts beside the list come a moment after it, and so do the rows for what is written.
+  await expect(page.locator('.reader:empty, .rail > .skeleton, .rows > :only-child')).toHaveCount(0);
 }
 export const fits = (state: State, phone: boolean) => !state.on || (state.on === 'phone') === phone;

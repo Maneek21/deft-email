@@ -27,7 +27,7 @@ export function useFocusInside(ref: RefObject<HTMLElement | null>, onClose: () =
 
 /** A list of things to do, beside what opened it. On a phone it comes from below. */
 export function Menu({ items, onClose, anchor, label, align = 'start' }: { items: MenuItem[]; onClose: () => void; anchor?: DOMRect | null; label: string; align?: 'start' | 'end' }) {
-  const box = useRef<HTMLDivElement>(null), phone = usePhone(), form = items.some((one) => 'custom' in one), over = Boolean(document.querySelector('.dialog'));
+  const box = useRef<HTMLDivElement>(null), phone = usePhone(), form = items.some((one) => 'custom' in one), marked = items.some((one) => 'label' in one && (one.mark || one.icon)), over = Boolean(document.querySelector('.dialog'));
   const [place, setPlace] = useState<CSSProperties>({ opacity: 0 });
   useFocusInside(box, onClose);
   useLayoutEffect(() => {
@@ -52,7 +52,7 @@ export function Menu({ items, onClose, anchor, label, align = 'start' }: { items
         {items.map((item, i) => 'heading' in item ? <p key={i} role={form ? undefined : 'presentation'} className="menu-heading">{item.heading}</p>
           : 'custom' in item ? <div key={i} className="menu-custom">{item.custom}</div>
             : <button key={i} type="button" role={form ? undefined : item.many ? 'menuitemcheckbox' : 'menuitem'} aria-checked={item.many && !form ? Boolean(item.on) : undefined} className={`menu-item${item.danger ? ' danger' : ''}`} data-on={item.on || undefined} onClick={() => { if (!item.many) onClose(); item.run(); }}>
-              {item.mark}{item.icon && <item.icon size={16} strokeWidth={1.5} aria-hidden="true" />}<span className="grow">{item.label}{item.on && !item.many && <span className="sr-only">, chosen</span>}</span>
+              {item.mark}{item.icon && <item.icon size={16} strokeWidth={1.5} aria-hidden="true" />}{marked && !item.mark && !item.icon && <span className="menu-blank" />}<span className="grow">{item.label}{item.on && !item.many && <span className="sr-only">, chosen</span>}</span>
               {item.note && <span className="menu-note">{item.note}</span>}{item.keys && !phone && <Kbd keys={item.keys} />}
             </button>)}
       </div>
