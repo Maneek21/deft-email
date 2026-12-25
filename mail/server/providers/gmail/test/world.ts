@@ -3,7 +3,7 @@ import { startFakeGoogle, type FakeGoogle, type GoogleMailbox } from '../../../.
 import type { Outside, World } from '../../../../test/provider-suite.ts';
 import { GmailProvider, type Settings } from '../provider.ts';
 import type { SignIn } from '../sign-in.ts';
-import { Meter, type Clock } from '../meter.ts';
+import { Meter, meters, type Clock } from '../meter.ts';
 
 export const NAME = 'Maya Lindqvist', never = new AbortController().signal;
 let count = 0;
@@ -57,3 +57,5 @@ export async function quick(): Promise<Desk> {
   running = () => it.google.running;
   return { ...it, close: async () => { await close(); time.stop(); } };
 }
+/** For tests through the whole server, which has no other clock for this: a minute of Google passes in a few milliseconds. */
+export const hurry = (email: string, times = 5000): void => { const began = Date.now(); meters.set(email.toLowerCase(), new Meter({ now: () => began + (Date.now() - began) * times, after(ms, work) { const timer = setTimeout(work, ms / times); return () => clearTimeout(timer); } })); };

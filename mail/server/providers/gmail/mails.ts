@@ -11,6 +11,8 @@ export type State = { place: Place; labels: string[]; unread: boolean; starred: 
 const MB = 1024 * 1024;
 /** Of several mails, one that is larger than this comes with its head, and all of them together hold about so much memory. */
 const LARGE = 6 * MB, HELD = 16 * MB;
+/** The same for mails that are asked for by their refs: the sync asks for no more than this together when it knows how large they are. */
+export const BY_REF = 12 * MB;
 /** A single one that somebody opens. */
 const LARGEST_ONE = 100 * MB;
 /** So many run at the same time. Google refuses "too many concurrent requests" and does not say how many that is. */
@@ -68,12 +70,12 @@ export async function whole(api: Api, id: string, rank: Rank, signal: AbortSigna
  * Several mails at the same time, in their order. `enough`: asked after each few of them whether to go on, with the bytes that are held; what is left out is not in `done`.
  * Without it all of them come, and when there is no room any more the rest comes with the head.
  */
-export async function several(api: Api, ids: string[], rank: Rank, signal: AbortSignal, enough?: (done: number) => boolean): Promise<{ messages: RemoteMessage[]; done: number }> {
+export async function several(api: Api, ids: string[], rank: Rank, signal: AbortSignal, enough?: (done: number) => boolean, large = LARGE): Promise<{ messages: RemoteMessage[]; done: number }> {
   const messages: RemoteMessage[] = [];
   let bytes = 0, done = 0;
   while (done < ids.length && !(enough && done > 0 && (bytes >= HELD || enough(done)))) {
     const some = ids.slice(done, done + AT_ONCE), stop = new AbortController(), both = AbortSignal.any([signal, stop.signal]);
-    try { for (const mail of await Promise.all(some.map((id) => one(api, id, rank, bytes >= 2 * HELD ? 0 : LARGE, () => {}, both)))) if (mail) { messages.push(mail); bytes += mail.raw?.length ?? 0; } }
+    try { for (const mail of await Promise.all(some.map((id) => one(api, id, rank, bytes >= 2 * HELD ? 0 : large, () => {}, both)))) if (mail) { messages.push(mail); bytes += mail.raw?.length ?? 0; } }
     // One that breaks stops the others: nobody waits for them any more.
     catch (error) { stop.abort(error); throw error; }
     done += some.length;

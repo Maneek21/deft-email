@@ -66,5 +66,5 @@ export class Meter {
   }
 }
 /** Two people here can have connected the same mailbox, and a new sign-in is tried while the old one still works. Google counts them together. */
-const meters = new Map<string, Meter>();
+export const meters = new Map<string, Meter>();
 export const meterOf = (email: string): Meter => { const key = email.trim().toLowerCase(); let one = meters.get(key); if (!one) meters.set(key, one = new Meter()); return one; };

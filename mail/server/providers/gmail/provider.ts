@@ -10,7 +10,7 @@ import { Fill } from './fill.ts';
 import { Heads } from './heads.ts';
 import { drop, labels, make, rename, sendAs } from './labels.ts';
 import { Line } from './line.ts';
-import { everything, isId, several, stateOf, states, whole } from './mails.ts';
+import { BY_REF, everything, isId, several, stateOf, states, whole } from './mails.ts';
 import { clock, meterOf, type Clock, type Meter } from './meter.ts';
 import { search } from './search.ts';
 import { send } from './send.ts';
@@ -55,7 +55,7 @@ export class GmailProvider implements MailProvider {
     const ids = refs.filter(isId);
     // One alone is what somebody opens: it comes whole, and before everything else.
     if (refs.length === 1) { const mail = ids[0] && await whole(this.#api, ids[0], 'person', signal); return mail ? [mail] : []; }
-    return (await several(this.#api, [...new Set(ids)], 'fill', signal)).messages;
+    return (await several(this.#api, [...new Set(ids)], 'fill', signal, undefined, BY_REF)).messages;
   }
   async raw(ref: Ref, signal: AbortSignal): Promise<Uint8Array> {
     if (isDraft(ref)) return this.#drafts.raw(ref, signal);

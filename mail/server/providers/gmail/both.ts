@@ -18,7 +18,7 @@ export async function bothNames({ user, password, imap }: SignIn, net: Net, sign
       if (!boxes.gmail) return;
       for (const box of boxes.shown) {
         const { validity, exists } = await openBox(line, box.path, { fresh: true });
-        if (exists) for await (const row of line.fetch('1:*', { uid: true })) if (row.emailId) all.set(refOf(box.path, validity, row.uid), hex(row.emailId));
+        if (exists) for await (const row of line.fetch('1:*', { uid: true }, { uid: true })) if (row.emailId) all.set(refOf(box.path, validity, row.uid), hex(row.emailId));
       }
     });
     return all;
