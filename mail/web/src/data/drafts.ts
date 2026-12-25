@@ -41,7 +41,7 @@ export type DraftHost = {
   /** Files of it are still on their way. */
   busy: (id: string) => boolean;
   /** How long it waits for the next key before it saves, and how long before what the browser did not keep is tried again. */
-  gap: number; retry: number; server: () => string; now: () => number; up: () => boolean; changed: () => void; say: (text: string, fix?: string | null, /** The draft it speaks of. */ draft?: string) => void;
+  gap: number; retry: number; server: () => string; now: () => number; up: () => boolean; /** Whether the server waits for Deft, and with a word: that it does or does not. */ away: (is?: boolean) => boolean; changed: () => void; say: (text: string, fix?: string | null, /** The draft it speaks of. */ draft?: string) => void;
 };
 export const MAY_HAVE_GONE = 'This may have gone out already. Look in Sent before you send it.', HAS_GONE = 'This has gone out already, from another place. Look in Sent before you send it.';
 /** For so long a draft that was thrown away can come back. */
@@ -103,7 +103,7 @@ export class Drafts {
     const one = this.all.get(id);
     if (!one) return 'not';
     if (!one.unsaved) return 'saved';
-    return this.host.up() ? (this.troubled.has(one.id) ? 'not' : 'saving') : this.loose.has(one.id) ? 'not' : 'here';
+    return this.host.up() && !(this.host.away() && this.troubled.has(one.id)) ? (this.troubled.has(one.id) ? 'not' : 'saving') : this.loose.has(one.id) ? 'not' : 'here';
   }
   seat(id: string) { const now = this.all.now(id); return this.seats.get(now) ?? this.all.get(now)?.key ?? now; }
   /** Other versions of the same draft: somebody wrote in it in two places. Each names the first one. */

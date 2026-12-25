@@ -431,6 +431,25 @@ test('a server that answers but cannot do it does not hold up the rest for ever'
   expect(posts()).toHaveLength(1);
 });
 
+test('while Deft is away the server takes nothing: that is said once, everything waits, and goes on by itself', async () => {
+  const mail = await start();
+  await read(mail);
+  const real = server.fetch;
+  let tries = 0;
+  server.fetch = async (url, init) => (init?.method && init.method !== 'GET' ? (tries++, Response.json({ error: { code: 'deft-away', text: 'Deft can not be reached right now.', fix: 'Try the rest again in a moment.' } }, { status: 503 })) : real(url, init));
+  const draft = mail.drafts.write(null, { mode: 'new', mailbox: 'ines', to: [{ name: '', email: 'bea@northwind.example' }], subject: 'Hello', html: '<p>Words</p>' });
+  mail.act(['po'], { do: 'move', to: 'archive' });
+  await until(() => tries > 12);
+  expect(mail.waiting).toHaveLength(1);
+  expect(mail.drafts.state(draft)).toBe('here');
+  expect(said.map((one) => one.text)).toEqual(['Deft can not be reached right now.']);
+  server.fetch = real;
+  await until(() => !mail.waiting.length && !mail.deftAway);
+  void mail.drafts.save(draft);
+  await until(() => mail.drafts.state(mail.drafts.all.now(draft)) === 'saved');
+  expect(said).toHaveLength(1);
+});
+
 const task = (mail: Mail, title: string) => mail.later({ name: 'makeTask', at: { id: 'proof' }, in: { key: crypto.randomUUID(), title, text: '', project: 'studio', who: null, due: null } }, 'proof');
 test('while Deft is slow, mail goes on in its own order, and what is for Deft keeps its order too', async () => {
   const mail = await start();

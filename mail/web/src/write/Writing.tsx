@@ -102,7 +102,9 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
     const away = () => { if (document.visibilityState === 'hidden') { takeIn(); keep(); mail.leaveWords(); } }, gone = () => { takeIn(); keep(); mail.leaveWords(); };
     // Asked before anybody counts what is only in this page.
     document.addEventListener('visibilitychange', away); addEventListener('pagehide', gone); addEventListener('beforeunload', gone, true);
+    const done = mail.field(() => { takeIn(); keep(); });
     return () => {
+      done();
       document.removeEventListener('visibilitychange', away); removeEventListener('pagehide', gone); removeEventListener('beforeunload', gone, true);
       // An answer that was begun and left without a word is not a draft.
       const id = here.current, last = mail.drafts.all.get(id);

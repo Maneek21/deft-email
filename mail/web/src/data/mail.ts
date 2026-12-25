@@ -168,7 +168,7 @@ export class Mail {
         this.onParted(from, to);
       },
       went: (draft) => [...this.outgoing.values()].some((one) => one.draft === draft && one.state !== 'refused'), leaves: (id) => Boolean(this.sending(id)?.left) && !host.went(this.drafts.all.get(id)?.draft?.id ?? id),
-      gap: world.hurry ? 30 : 800, retry: world.hurry ? 30 : 5000, server: () => this.me?.server ?? '', now: world.now, up: () => this.line.up && this.phase === 'in', changed: () => this.changed(), say: (text, fix, draft) => this.onSay({ text, fix, ...(draft ? { draft } : {}) }),
+      gap: world.hurry ? 30 : 800, retry: world.hurry ? 30 : 5000, server: () => this.me?.server ?? '', now: world.now, up: () => this.line.up && this.phase === 'in', away: (is) => { if (is !== undefined) this.waitsForDeft(is); return this.deftAway; }, changed: () => this.changed(), say: (text, fix, draft) => this.onSay({ text, fix, ...(draft ? { draft } : {}) }),
     };
     this.drafts = new Drafts(host);
     const files: UploadHost = {
@@ -210,6 +210,9 @@ export class Mail {
     this.uploads.look(all.files, safe);
   }
   onParted: (from: string, to: string) => void = () => {};
+  private readonly fields = new Set<() => void>();
+  /** A field whose words nobody has yet. It is asked for them right before the sign-in ends. */
+  field(take: () => void): () => void { this.fields.add(take); return () => { this.fields.delete(take); }; }
   /** The page goes in this moment, and with it what the store has not taken yet. */
   leaveWords() { const who = this.session?.who, all = who ? this.drafts.pending() : []; if (who && all.length) this.keeper.leaveWords(nameOf(who), this.name, all); }
 
@@ -393,6 +396,7 @@ export class Mail {
   unsent() { return this.drafts.unsent() + this.waiting.length; }
   /** The session is over. The copy stays on this device, locked: nothing shows it until the same person signs in again. */
   leave(why: Out_['why'], problem: Out_['problem'] = null) {
+    if (why === 'ended') { this.fields.forEach((take) => take()); this.leaveWords(); }
     const { session, copy } = this, who = session?.who ?? null, theirs = this.foreign();
     if (why === 'ended' && this.keeper.isLeaving()) why = 'by-hand';
     const locked = why === 'ended' && who ? { who, name: session!.name, unsent: this.unsent() } : this.keeper.locked();
@@ -500,6 +504,9 @@ export class Mail {
   async finish(code: string, state: string): Promise<boolean> { return (await load(() => import('./signing.ts'))).finish(this, code, state); }
 
   // ── The line ────────────────────────────────────────────────────
+  /** The server takes nothing now, because it cannot ask Deft whether this person still may. What is here can be read, and what is done waits. It is said once. */
+  deftAway = false;
+  waitsForDeft(away: boolean) { if (away === this.deftAway) return; this.deftAway = away; if (away) this.onSay({ text: 'Deft can not be reached right now.', fix: 'What you write and do is kept here. It goes on by itself when Deft is back.' }); this.changed(); }
   private heard(trouble: Trouble | null) {
     if (this.leaving) return;
     // The server's words for a session that is over: `sign-in`, `sign-in-again` when it was Deft's grant, `refused` when Deft lets this person in no more.

@@ -53,6 +53,7 @@ export async function runLane(m: Mail, lane: Lane): Promise<void> {
         const answer = await doIt(m, one);
         if (life !== m.life) return;
         m.tries[lane] = 0;
+        if (lane === 'mail') m.waitsForDeft(false);
         m.finish_(one);
         answered(m, one, answer);
       } catch (error) {
@@ -67,6 +68,8 @@ export async function runLane(m: Mail, lane: Lane): Promise<void> {
         const tried = now.tried || (error.passing && error.code !== 'deft-away'), left = sends(one) && now.left;
         if (tried || is === 'gone') { m.waiting = m.waiting.map((x) => (x.n === one.n ? { ...x, tried: true, ...(is === 'gone' ? { left: true } : {}) } : x)); m.changed(); }
         if (error.passing && error.silent) { void m.copy?.release(one.n, m.name, tried); if (m.line.up) again(m.wait(m.tries[lane]++)); return; }
+        // Nothing is taken from this person until Deft can be asked again, so nothing is lost by waiting for it.
+        if (lane === 'mail' && error.code === 'deft-away') { m.waitsForDeft(true); void m.copy?.release(one.n, m.name, tried); again(m.wait(m.tries[lane]++)); return; }
         // A server that answers but cannot do it is asked a few times, so that it does not hold up the rest for ever.
         // A mail that has left is asked about for as long as it takes, with growing pauses, and the rest goes on meanwhile.
         if (error.passing && (left || is === 'gone' || m.tries[lane] < 5)) {
