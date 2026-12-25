@@ -1,7 +1,7 @@
 /** A mailbox over IMAP and SMTP. Everything that knows a server's language is in the files beside this one; here is only who does what on which line. */
 import type { ImapFlow } from 'imapflow';
 import type { Change, ChangeResult, FrozenMail, MailProvider, Ref, RemoteChange, RemoteMessage, SendResult } from '../provider.ts';
-import { SignedOut, SlowDown } from '../provider.ts';
+import { NotNow, SignedOut, SlowDown } from '../provider.ts';
 import { isGoogle } from '../known.ts';
 import { isGmail, readBoxes, readRef, refOf, stateOf, type Boxes } from './boxes.ts';
 import { Lost, looksUntouched, pointNow, pointsOf, readState, scan, sets, Told, untouched, writeState } from './changes.ts';
@@ -214,8 +214,10 @@ export class ImapProvider implements MailProvider {
     return this.#lines.use('front', signal, async (line) => {
       const { path, validity, uid } = readRef(ref), open = await ifThere(null, () => openBox(line, path));
       const row = open?.validity === validity && await line.fetchOne(String(uid), { uid: true, source: true }, { uid: true });
-      if (!row || !row.source) throw new Gone();
-      return row.source;
+      if (row && row.source) return row.source;
+      // It lies there all the same, and only its text does not come.
+      if (open?.validity === validity && (await find(line, { uid: String(uid) })).length) throw new NotNow('Your mail server does not hand this mail over.', 'Try again later, or open it on the site of your mail provider.');
+      throw new Gone();
     });
   }
 
@@ -255,7 +257,7 @@ export class ImapProvider implements MailProvider {
   }
   findSent(what: Wanted, since: number, signal: AbortSignal) { return this.#lines.use('front', signal, async (line) => findSent(line, await readBoxes(line), what, since)); }
   saveDraft(before: Ref | null, mime: Uint8Array, signal: AbortSignal): Promise<Ref> { return this.#lines.use('front', signal, async (line) => saveDraft(line, await readBoxes(line), before, mime, this.#wrote), false); }
-  findDraft(draft: string, signal: AbortSignal): Promise<Ref | null> { return this.#lines.use('front', signal, async (line) => findDraft(line, await readBoxes(line), draft)); }
+  findDraft(draft: string, signal: AbortSignal, messageIds: string[] = []): Promise<Ref | null> { return this.#lines.use('front', signal, async (line) => findDraft(line, await readBoxes(line), draft, messageIds)); }
   dropDraft(ref: Ref, signal: AbortSignal): Promise<'dropped' | 'gone'> { return this.#lines.use('front', signal, async (line) => dropDraft(line, await readBoxes(line), ref)); }
 
   makeLabel(name: string, signal: AbortSignal): Promise<{ ref: string; name: string }> {
@@ -293,7 +295,7 @@ export class ImapProvider implements MailProvider {
       // On Gmail a label holds nothing: the mail stays where it is.
       if (!boxes.gmail) {
         // Opened anew: a count of a folder that is open already can be old, and mail that has just come would be lost.
-        const messages = await ifThere(0, async () => ((await openBox(line, ref, { fresh: true })).exists ? (await find(line, { deleted: false })).length : 0));
+        const messages = await openBox(line, ref, { fresh: true }).then(async ({ exists }) => (exists ? (await find(line, { deleted: false })).length : 0), (error) => { if (error instanceof Shut && error.missing) return 0; throw error; });
         if (messages) return { ok: false, text: `There ${messages === 1 ? 'is 1 message' : `are ${messages} messages`} in this folder. Move ${messages === 1 ? 'it' : 'them'} first.` };
         if (boxes.list.some((one) => one !== there && one.name.startsWith(`${there.name}/`))) return { ok: false, text: 'There are folders in this folder. Delete them first.' };
       }
@@ -302,6 +304,9 @@ export class ImapProvider implements MailProvider {
       if (line.mailbox && line.mailbox.path === ref) await openBox(line, 'INBOX');
       await line.mailboxDelete(ref);
       return { ok: true };
+    }).catch((error: unknown) => {
+      if (error instanceof Shut) return { ok: false, text: 'We can not look into this folder, so there may be mail in it, and it stays. Delete it on the site of your mail provider.' };
+      throw error;
     });
   }
   #label(boxes: Boxes, path: string): { ref: string; name: string } {
