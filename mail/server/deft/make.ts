@@ -66,7 +66,8 @@ export const isRunning = (deps: Deps, row: LinkRow) => runningIn(deps).has(row.k
 async function make(deps: Deps, who: Who, thread: string, key: string, plan: Plan): Promise<DeftLink> {
   const all = runningIn(deps), known = pressed(deps, key);
   if (known && (known.person !== who.person.id || known.thread !== thread || known.kind !== plan.kind)) throw new Refusal(409, 'other-press', 'This press belongs to something else.', 'Load the page again, then save it.');
-  if (known) ({ key } = known);
+  // One that comes again and had joined another press stays written down with that one (see `writeDown`).
+  if (known) { if (known.key !== key) plan = { ...plan, joined: key }; ({ key } = known); }
   const work = (async () => {
     // The same press at the same moment waits for the one that is under way, and then looks what became of it.
     for (let one; (one = all.get(key));) await one.catch(() => {});
