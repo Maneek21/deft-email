@@ -68,7 +68,8 @@ export async function became(work: Promise<Became>, thread: string, title: strin
   if (it.is === 'made') toast(it.link.earlier ? `“${it.link.title}” was saved already, as you first wanted it.` : done, { ...(it.link.earlier ? { fix: `Who sees it: ${it.link.seenBy}.` } : {}), action: { label: open, run: () => openInDeft(it.link.url) } });
   // Why not was said already.
   if (it.is === 'not' && again) toast('It was not saved in Deft.', { action: { label: 'Open it again', run: again } });
-  // Beside the mail it is said already.
-  if (it.is === 'open' && mail.current !== thread) toast(`Nobody knows whether “${title}” was saved in Deft.`, { fix: 'It stands above the mail, with what you can do.' });
+  // Above the open mail it is said already, and it comes into view there.
+  if (it.is === 'open' && mail.current === thread) setTimeout(() => [...document.querySelectorAll('.unsure')].at(-1)?.scrollIntoView({ block: 'center' }), 50);
+  else if (it.is === 'open') toast(`Nobody knows whether “${title}” was saved in Deft.`, { fix: 'It stands above the mail, with what you can do.' });
   return it;
 }

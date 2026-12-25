@@ -23,6 +23,15 @@ test('nobody knows whether the task was made: the page says so, and the same aga
   expect(sent[1]).toEqual(sent[0]);
 });
 
+test('what nobody knows comes into view, also where the thread stands at its newest mail', async ({ page }) => {
+  test.skip(!isPhone(page));
+  await page.setViewportSize({ width: 320, height: 640 });
+  await open(page);
+  await lostTask(page);
+  await expect(notKnown(page)).toBeInViewport({ ratio: 0.9 });
+  await expect(notKnown(page).getByRole('button', { name: 'Try again' })).toBeInViewport();
+});
+
 test('when the server has told of the task all the same, it is there, and nothing is asked', async ({ page }) => {
   await open(page);
   await openRow(page, 'proof');
