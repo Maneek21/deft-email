@@ -254,4 +254,7 @@ CREATE TABLE presses (
   person TEXT NOT NULL REFERENCES people ON DELETE CASCADE, key TEXT NOT NULL, outgoing TEXT NOT NULL REFERENCES outgoing ON DELETE CASCADE, PRIMARY KEY (person, key)
 ) WITHOUT ROWID, STRICT;
 CREATE INDEX presses_of ON presses (outgoing);
+-- Threads can turn out to be one, or two, and then everything that names them moves.
+CREATE INDEX action_messages_in ON action_messages (thread);
+CREATE INDEX agent_log_in ON agent_log (thread) WHERE thread IS NOT NULL;
 `];

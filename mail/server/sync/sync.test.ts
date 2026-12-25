@@ -216,7 +216,7 @@ describe.each(['labels', 'folders'] as const)('trouble in a mailbox with %s', (s
       return { ...next, state: state!, changes: next.changes.filter((change) => change.is === 'new'), more: true };
     } }));
     await one.live(it.id);
-    it.box.elsewhere(it.refOf('Two selves'), { place: 'spam' });
+    it.box.elsewhere(it.refOf('Two selves'), { place: 'archive' });
     await until(() => hold && it.file().byMessageId('two@x.example').length === 2);
     await act(it, 'Two selves', { do: 'star', star: true });
     await act(it, 'Two selves', { do: 'move', to: 'inbox' });

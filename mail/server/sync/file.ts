@@ -10,9 +10,6 @@ const REAL = "NOT IN ('spam', 'bin')", MET = (sender: string, mine: string) => `
 const MORE = `
 -- What a mail says about itself, found once when it comes: written by a machine, asks something, names a date. See threads/signs.ts.
 CREATE TABLE IF NOT EXISTS core_signs (message INTEGER PRIMARY KEY REFERENCES messages ON DELETE CASCADE, robot INTEGER NOT NULL, sender TEXT NOT NULL, signs TEXT NOT NULL) STRICT;
--- Answers that name no mail they answer, by their subject. The mail they belong to may come later, because a mailbox is filled backwards.
-CREATE TABLE IF NOT EXISTS core_loose (subject TEXT NOT NULL, message INTEGER NOT NULL REFERENCES messages ON DELETE CASCADE, PRIMARY KEY (subject, message)) WITHOUT ROWID, STRICT;
-CREATE INDEX IF NOT EXISTS core_loose_of ON core_loose (message);
 -- With whom there is real mail: how often we wrote to them and they to us. No lists, no machines, no spam. Kept by the triggers below.
 CREATE TABLE IF NOT EXISTS core_people (email TEXT PRIMARY KEY, wrote INTEGER NOT NULL, got INTEGER NOT NULL, last_at INTEGER NOT NULL) WITHOUT ROWID, STRICT;
 CREATE INDEX IF NOT EXISTS core_by_time ON messages (at DESC, id);

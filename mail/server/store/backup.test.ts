@@ -76,7 +76,7 @@ describe('the drill', () => {
     // One is scheduled, one is written and not sent.
     const later = await write(maya, mailbox), waiting = await write(maya, mailbox), pressed = send(later, uuid(), { at: one!.now() + HOUR });
     expect((await maya.ask('send', pressed)).body.state).toBe('scheduled');
-    one!.store.mail(mailbox).put([newMail({ ref: 'x', messageId: 'x@x.example' })]);
+    one!.store.mail(mailbox).put([newMail({ ref: 'x', messageId: 'x@x.example', at: 1000 })]);
     const thread = one!.store.mail(mailbox).byRef('x')!.thread;
     one!.store.db.prepare("INSERT INTO notes (id, mailbox, thread, person, key, text, at) VALUES ('n', ?, ?, ?, 'k', 'Call them', 1)").run(mailbox, thread, one!.person('u_maya'));
     one!.store.mail(mailbox).refresh([thread]);
@@ -119,7 +119,7 @@ describe('the drill', () => {
     expect(() => one!.store.db.prepare("UPDATE outgoing SET state = 'queued', hold = NULL").run()).toThrow(/can not be sent/);
 
     // What people did is there again as soon as the mail is, and an old place in the stream begins again.
-    one!.store.mail(mailbox).put([newMail({ ref: 'new', messageId: 'x@x.example' })], { filling: true });
+    one!.store.mail(mailbox).put([newMail({ ref: 'new', messageId: 'x@x.example', at: 1000 })], { filling: true });
     expect(one!.store.mail(mailbox).row(thread)?.notes).toBe(1);
     expect((await (await back.listen(event)).next())!.event.is).toBe('start-again');
     expect(one!.deps.backup.status().restoredAt).toBeGreaterThan(0);

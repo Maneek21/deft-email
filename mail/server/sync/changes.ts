@@ -5,7 +5,7 @@ import type { MailProvider, Ref, RemoteChange, RemoteMessage } from '../provider
 import { total, type Changed, type MailFile, type NewMail, type RemoteState } from '../store/mailbox.ts';
 import { marksOf, messageName, type Marks } from '../store/names.ts';
 import { wake } from '../threads/snooze.ts';
-import { calledOf, isAnswer, kinOf, looseKey, note, ownOf, saidBy, sort } from '../threads/sort.ts';
+import { calledOf, note, ownOf, saidBy, sort } from '../threads/sort.ts';
 import { door, type Which } from './gate.ts';
 import { keepNames, sql, whole } from './file.ts';
 import { lay, wish } from './wishes.ts';
@@ -73,8 +73,7 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
   const { deps, mailbox, file } = here, { db, now } = deps.store, own = ownOf(deps, mailbox), called = calledOf(deps, mailbox), all: Changed[] = [];
   // Only for mail that is new. When a file is filled again, somebody may have taken a mail of theirs out of the bin before.
   const blocked = new Set(db.prepare('SELECT email FROM blocked WHERE mailbox = ?').pluck().all(mailbox) as string[]);
-  const same = sql(file, 'SELECT 1 FROM messages WHERE plain = ? UNION ALL SELECT 1 FROM messages WHERE message_id = ? LIMIT 1'), pin = db.prepare('INSERT OR IGNORE INTO pins (mailbox, message, thread, body) VALUES (?, ?, ?, ?)');
-  const row = sql(file, 'SELECT id, name, thread, mine FROM messages WHERE ref = ?');
+  const same = sql(file, 'SELECT 1 FROM messages WHERE plain = ?'), sameId = sql(file, 'SELECT 1 FROM messages WHERE message_id = ?'), row = sql(file, 'SELECT id, name, thread, mine FROM messages WHERE ref = ?');
 
   const moved = some.flatMap(({ was, remote }) => (was ? [{ ref: was, newRef: remote.ref }] : []));
   leftElsewhere(here, some.flatMap(({ was, remote }) => (was ? [{ ...remote, ref: was }] : [])));
@@ -82,19 +81,20 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
   const states = some.filter((one) => !one.read).map(({ remote: { ref, place, labels, unread, starred } }) => ({ ref, place, labels, unread, starred }));
   if (states.length) all.push(file.change(states));
 
+  const seen = new Set<string>(), fresh = some.flatMap(({ remote, marks, plain, read, was }) => {
+    if (!read) return [];
+    const sender = read.from.email.trim().toLowerCase(), mine = remote.place === 'sent' || own.has(sender), id = marks.messageId === null ? plain : `<${marks.messageId}>`;
+    const here = was !== null || seen.has(plain) || same.get(plain) !== undefined, known = here || seen.has(id) || sameId.get(marks.messageId) !== undefined;
+    seen.add(plain).add(id);
+    // The same mail once more, or one that lay somewhere for long, did not arrive just now. A blocked sender is known by the mail itself: a Message-ID is easily written once more.
+    const news = !old && !known, just = news && remote.at > now() - DAY, shut = !old && !here && !mine && remote.place === 'inbox' && blocked.has(sender);
+    return [{ remote, read, mine, news, just, shut }];
+  });
+  if (fresh.length) all.push(file.put(fresh.map(({ remote, read, news, just, shut }): NewMail => ({ remote, read, filling: !news, quiet: !just || shut }))));
   const answers = new Set<string>();
-  for (const { remote, marks, plain, read, was } of some) {
-    if (!read) continue;
-    const mail: NewMail = { remote, read }, alone = remote.threadRef === null && marks.answers.length === 0, sender = read.from.email.trim().toLowerCase(), mine = remote.place === 'sent' || own.has(sender);
-    const known = was !== null || same.get(plain, marks.messageId) !== undefined;
-    // A pin is how the store learns which thread a mail belongs to when the mail itself does not say it.
-    if (alone && !known) { const kin = kinOf(file, { read, at: remote.at }, own); if (kin) pin.run(mailbox, plain, kin, marks.body); }
-    // The same mail once more, or one that lay somewhere for long, did not arrive just now.
-    const news = !old && !known, just = news && remote.at > now() - DAY, shut = news && !mine && remote.place === 'inbox' && blocked.has(sender);
-    const changed = file.put([mail], { filling: !news }), at = row.get(remote.ref) as { id: number; name: string; thread: string; mine: number };
-    all.push({ ...changed, arrived: just && !shut ? changed.arrived : [] });
+  for (const { remote, read, mine, news, shut } of fresh) {
+    const at = row.get(remote.ref) as { id: number; name: string; thread: string; mine: number };
     note(file, at.id, saidBy({ from: read.from, at: remote.at, mine: at.mine === 1, whole: remote.raw !== null }, read.parts.view as Parameters<typeof saidBy>[1], called));
-    if (alone && isAnswer(read.subject)) sql(file, 'INSERT OR IGNORE INTO core_loose VALUES (?, ?)').run(looseKey(read.subject), at.id);
     if (shut) wish(deps, mailbox, [{ message: at.name, change: { place: 'bin' }, action: null }]);
     else if (news && !mine && remote.place === 'inbox') answers.add(at.thread);
   }

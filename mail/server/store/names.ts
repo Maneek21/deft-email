@@ -41,6 +41,8 @@ export type Marks = {
   messageId: string | null;
   /** The Message-IDs it answers, the first mail of the thread first. */
   answers: string[];
+  /** The same with the nearest one first: References from the end, then In-Reply-To. */
+  names: string[];
   mark: string;
   /** A mark of the text, when it is here. It tells apart two mails with the same headers. */
   body: string | null;
@@ -54,9 +56,9 @@ export function marksOf(mail: { raw: Uint8Array | null; headers: Uint8Array | nu
   const headers = headersOf(bytes);
   const first = (name: string) => headers.get(name)?.[0];
   const messageId = ids(first('message-id'))[0] ?? (first('message-id') || null);
+  const references = ids(first('references')), reply = ids(first('in-reply-to')), others = (all: string[]) => [...new Set(all)].filter((id) => id !== messageId);
   return {
-    messageId,
-    answers: [...new Set([...ids(first('references')), ...ids(first('in-reply-to'))])].filter((id) => id !== messageId),
+    messageId, answers: others([...references, ...reply]), names: others([...references.toReversed(), ...reply]),
     mark: digest(...MARKED.map((name) => (headers.get(name) ?? []).join('\n'))),
     body: mail.raw ? sha256(mail.raw.subarray(bodyAt(mail.raw))).toString('base64url').slice(0, 22) : null,
   };
