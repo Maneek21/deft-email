@@ -11,14 +11,10 @@ import { notAllowed, Refusal, signIn, type Deps, type Routes } from '../http.ts'
 import { newId, secret, sha256 } from '../store/cipher.ts';
 import type { AgentRight, Person, Thing, Who } from './access.ts';
 import { createDeft, DeftAway, DeftSaysNo, notAMember, notFoundThere, SCOPES, TOOLS, WrongAddress, type GrantKind, type Tokens, type Tool } from './deft.ts';
-import { createFaces, migrations as faceSteps } from './faces.ts';
-import type { Migration } from '../store/file.ts';
+import { createFaces } from './faces.ts';
 import { KEPT, tidying } from './tidy.ts';
 
-export const migrations: Migration[] = [...faceSteps, `
--- One more permission of Deft gives the browser a new session. It names the one that all of them came from by signing in, and a sign-out ends them together. Null: it is that one itself.
-ALTER TABLE sessions ADD COLUMN root TEXT;
-`];
+export { migrations } from './faces.ts';
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 /** The longest time the server believes an answer of Deft. */
