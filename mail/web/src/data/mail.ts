@@ -791,7 +791,7 @@ export class Mail {
     // Not sent yet, so it was never done. When it may have left, here or from another page, it goes first and is taken back at the server after it.
     const { life } = this;
     this.waiting = this.waiting.filter((one) => one !== mine); this.lay(); this.changed();
-    void this.withdraw(mine).then((stopped) => { if (stopped || life !== this.life) return; this.waiting = [...this.waiting, mine].sort((a, b) => a.n - b.n); undo(); });
+    void this.withdraw(mine).then((stopped) => { if (life !== this.life) return; if (stopped) { this.finish_(mine); this.changed(); return; } this.waiting = [...this.waiting, mine].sort((a, b) => a.n - b.n); undo(); });
   }
   /** Stops it in the browser's store, where the other pages look too. */
   private async withdraw(one: Waiting): Promise<boolean> {

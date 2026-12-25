@@ -67,6 +67,16 @@ test('words, presses and files that the store does not take: they stay in memory
   const three = await it.reload(one);
   expect([texts(three), three.mail.uploads.of(id).map((x) => x.name), three.mail.waiting.map((x) => x.what.is)]).toEqual([['Here it is.'], ['plan.pdf'], ['act']]);
 });
+test('a press that is taken back before it left is not counted as something that could get lost', async () => {
+  const one = await it.open();
+  await it.offline();
+  const room = full('waiting'), done = one.mail.act(['po'], { do: 'star', star: true })!;
+  await until(() => one.mail.atRisk() === 1);
+  done.undo();
+  await until(() => one.mail.atRisk() === 0);
+  expect(one.mail.waiting).toEqual([]);
+  room();
+});
 test('when the disk is full, the copy of the mail makes room for what was written', async () => {
   const one = await it.open();
   await until(async () => { const db = inside(one.mail).copy!; return (await db.thread('po')) !== null; });
