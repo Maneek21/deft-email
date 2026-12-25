@@ -1,3 +1,4 @@
+import '../styles/later.css';
 import { useState } from 'react';
 import { BookOpen, CalendarDays, CircleCheck, Circle, CircleDotDashed, CircleSlash, Lock, Mail, Plus, type LucideIcon } from 'lucide-react';
 import type { DeftLink, Note } from '../../../shared/types.ts';
@@ -6,7 +7,8 @@ import { addNote, show } from '../lib/actions.ts';
 import { mail, set, useApp, useMail } from '../lib/store.ts';
 import { dayDiff, dueWord, monthName, when, whenFull } from '../lib/time.ts';
 import { fileKind, many, nameOf } from '../lib/text.ts';
-import { Avatar, IconButton, KindIcon } from './bits.tsx';
+import { Avatar, IconButton } from './bits.tsx';
+import { KindIcon } from './Dialog.tsx';
 
 const mark = (status: string | null): LucideIcon => (/^done$/i.test(status ?? '') ? CircleCheck : /^cancelled$/i.test(status ?? '') ? CircleSlash : /progress|review/i.test(status ?? '') ? CircleDotDashed : Circle);
 const NOTHING: DeftLink[] = [];

@@ -76,8 +76,8 @@ test('a mail that somebody looks at while it waits stays in sight when it leaves
   await editor(page).click(); await page.keyboard.type('See you.');
   await saved(page);
   await turn(page, 'offline', true);
-  // The page has heard of it.
-  await settled(page);
+  // The device says so, and the page knows it from this moment.
+  await page.evaluate(() => { dispatchEvent(new Event('offline')); });
   await page.getByRole('button', { name: 'Send later' }).click();
   await page.getByRole('button', { name: /Monday morning/ }).click();
   await goTo(page, 'Scheduled');

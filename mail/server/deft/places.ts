@@ -20,8 +20,8 @@ export function shownTo({ store }: Pick<Deps, 'store'>, person: Pick<Person, 'id
   return new Set([me, ...(kept ? JSON.parse(kept) as string[] : [])]);
 }
 
-export async function places(deps: Deps, { person }: Who, { project: words, person: name }: Asked<'places'>['in']): Promise<Answer<'places'>> {
-  const { store, auth } = deps, { db, now } = store, workspace = workspaceName(deps, person);
+export async function places(deps: Deps, who: Who, { project: words, person: name }: Asked<'places'>['in']): Promise<Answer<'places'>> {
+  const { store, auth } = deps, { db, now } = store, { person } = who, workspace = workspaceName(deps, person);
   const list = async (query?: string) => (await auth.call(person.id, 'project_list', { limit: LISTED, ...(query ? { query } : {}) }) as (Project & { is_archived?: boolean })[]).filter((one) => !one.is_archived).map(({ id, name }) => ({ id, name }));
   /** What was kept is given at once when it is new enough, and when Deft is slow or away. `away` says that it did not come from Deft now. */
   const known = async <T>(table: 'deft_projects' | 'deft_shown', column: string, none: T, ask: () => Promise<T>): Promise<{ all: T; away: boolean }> => {
@@ -43,15 +43,15 @@ export async function places(deps: Deps, { person }: Who, { project: words, pers
   const [last] = linksWhere(deps, "l.person = ? AND l.kind = 'task' AND l.state = 'made' ORDER BY l.at DESC LIMIT 1", person.id), used = last && (JSON.parse(last.asked) as Partial<Wish>).project;
   const projects = [...listed.all.filter((one) => one.id === used), ...listed.all.filter((one) => one.id !== used)];
   return {
-    projects: projects.map((one) => ({ ...one, seenBy: seenBy.project(workspace) })), people: colleagues(deps, person).filter((one) => !wanted || (found ? found.has(one.id) : one.name.toLowerCase().includes(wanted.toLowerCase()))),
+    projects: projects.map((one) => ({ ...one, seenBy: seenBy.project(workspace) })), people: colleagues(deps, who).filter((one) => !wanted || (found ? found.has(one.id) : one.name.toLowerCase().includes(wanted.toLowerCase()))),
     pages: [{ audience: 'me', seenBy: seenBy.me }, ...(person.role === 'guest' ? [] : [{ audience: 'team' as const, seenBy: seenBy.team(workspace) }])],
     canAskDefty: false, filesAsk: !auth.has(person.id, 'files'), eventsAsk: !auth.has(person.id, 'events'), away: listed.away, moreProjects: listed.all.length >= LISTED, firstFile: firstFile(deps, person),
   };
 }
 /** A guest gets the names of those Deft shows them, and no address but their own. */
-function colleagues(deps: Deps, person: Person): Answer<'places'>['people'] {
-  const shown = shownTo(deps, person);
-  if (!shown) return deps.auth.colleagues(person).map((one) => ({ id: one.deftPerson, name: one.name, email: one.email, picture: one.picture }));
+function colleagues(deps: Deps, who: Who): Answer<'places'>['people'] {
+  const { person } = who, shown = shownTo(deps, person);
+  if (!shown) return deps.auth.colleagues(person).map((one) => ({ id: one.deftPerson, name: one.name, email: one.email, picture: deps.auth.face(who, one.picture) }));
   const all = deps.store.db.prepare('SELECT id AS mine, person AS id, name, email, picture FROM people WHERE deft = ? AND workspace = ? AND person IN (SELECT value FROM json_each(?)) ORDER BY name COLLATE NOCASE').all(person.deft, person.workspace, JSON.stringify([...shown])) as { mine: string; id: string; name: string; email: string; picture: string | null }[];
-  return all.map(({ mine, ...one }) => ({ ...one, email: mine === person.id ? one.email : '' }));
+  return all.map(({ mine, ...one }) => ({ ...one, email: mine === person.id ? one.email : '', picture: deps.auth.face(who, one.picture) }));
 }

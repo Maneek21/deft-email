@@ -269,7 +269,7 @@ export class Drafts {
   save(id: string): Promise<'saved' | 'two' | 'gone'> {
     const at = this.all.now(id), going = this.saving.get(at);
     if (going) return going;
-    const run = load(import('./saving.ts')).then((how) => how.saveNow(this, at)).finally(() => { for (const [name, one] of this.saving) if (one === run) this.saving.delete(name); });
+    const run = load(() => import('./saving.ts')).then((how) => how.saveNow(this, at)).finally(() => { for (const [name, one] of this.saving) if (one === run) this.saving.delete(name); });
     this.saving.set(at, run);
     return run;
   }
@@ -311,7 +311,7 @@ export class Drafts {
     if (one.unsaved) this.soon(this.all.now(id));
   }
   private async end(id: string): Promise<void> {
-    const { life } = this, how = await load(import('./saving.ts')).catch(() => null);
+    const { life } = this, how = await load(() => import('./saving.ts')).catch(() => null);
     if (life !== this.life) return;
     if (how) await how.end(this, id); else if (this.thrown.has(id)) this.bring(id);
   }

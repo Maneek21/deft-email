@@ -3,8 +3,9 @@
 import { fits, STATES } from './states.ts';
 import { isPhone, open, test } from './page.ts';
 
-for (const theme of ['light', 'dark']) for (const state of STATES) test(`picture ${state.name} ${theme}`, async ({ page }, info) => {
-  test.skip(!process.env.PICTURES || !fits(state, info.project.name === 'phone'));
+// Only when somebody asks for them: even one that is left out opens a page first.
+if (process.env.PICTURES) for (const theme of ['light', 'dark']) for (const state of STATES) test(`picture ${state.name} ${theme}`, async ({ page }, info) => {
+  test.skip(!fits(state, info.project.name === 'phone'));
   if (state.size) await page.setViewportSize(state.size);
   await open(page, `theme=${theme}&${state.query ?? ''}`);
   await state.go?.(page);

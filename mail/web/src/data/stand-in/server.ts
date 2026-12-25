@@ -585,6 +585,7 @@ export class StandIn {
       if (!draft) throw notHere();
       if (draft.revision !== revision) throw new Refuse(409, 'newer-draft', 'Not sent. This draft was changed somewhere else.', 'Look at it, then send it.');
       if (draft.mayHaveGone && !sureItDidNotGo) throw new Refuse(409, 'may-have-gone', draft.mayHaveGone, 'Send it all the same, if you are sure.');
+      if (draft.answers && ![...this.threads.values()].some((one) => one.messages.some((m) => m.id === draft.answers))) throw new Refuse(409, 'answered-gone', 'The mail you answer is not here any more.', 'Write a new message instead.');
       const everyone = new Map([...draft.to, ...draft.cc, ...draft.bcc].map((one) => [one.email.toLowerCase(), one])), to = [...everyone.values()], heavy = draft.files.reduce((sum, one) => sum + one.size * 1.37, 0), mb = (some: number) => (some / 1024 / 1024).toLocaleString('en-GB', { maximumFractionDigits: 1 });
       if (!to.length) throw new Refuse(409, 'no-people', 'This mail has nobody to go to.', 'Add an address.');
       if (this.largest !== null && heavy > this.largest) throw new Refuse(409, 'mail-too-big', `This mail is ${mb(heavy)} MB. Your mail server takes ${mb(this.largest)} MB at the most.`, 'Take a file out, or put it online and send a link.');

@@ -18,14 +18,14 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 | --- | --- |
 | `src/data/` | The mail as the page knows it. `mail.ts` holds it together, `book.ts` rows and lists, `rows.ts` what a press does to a row, `drafts.ts` what is written, `versions.ts` when two versions of a draft are one, `uploads.ts` the files that go up, `waiting.ts` what waits, `copy.ts` the local copy, `stream.ts` the events, `session.ts` who is signed in, `tabs.ts` which tabs are open, `start.ts` and `frame.ts` the two homes. Loaded right after the first picture: `out.ts` what was pressed goes out, `saving.ts`, `upload.ts`, `reading.ts`, `signing.ts`, `tidy.ts`, `restored.ts`, `framed.ts` |
 | `src/data/stand-in/` | A made-up server inside the page that answers the whole contract. Not in the built client |
-| `src/lib/` | State of the screen, keys, words, times, the page of one message |
-| `src/ui/` | The screens |
+| `src/lib/` | State of the screen, keys (`commands.ts`), what lies over the list and how it goes away (`back.ts`), words, times, the page of one message |
+| `src/ui/` | The screens. `Part.tsx` loads what comes after the first list, and says so when a part fails |
 | `src/write/` | Writing, sending, and everything a mail of ours can become on its way |
 | `src/deft/` | The cards for a task, a page and an event, the links, what nobody can say is there, and the way to Deft and back for one more permission |
 | `src/team/` | Who may do what in a mailbox |
-| `src/search/` | Looking for mail |
+| `src/search/` | Looking for mail. `here.ts` answers from this device without a line |
 | `src/setup/` | The first run, connecting and signing in again, the settings |
-| `e2e/` | Tests in a browser. `states.ts` lists every state (`write-states.ts` those of writing, search and setup, `deft-states.ts` those of Deft and of sharing), `hand.ts` what a hand does when it writes, `real.ts` the real server, `tabs.e2e.ts` two tabs, closed tabs and lost answers on it |
+| `e2e/` | Tests in a browser. `states.ts` lists every state (`write-states.ts` those of writing, search and setup, `deft-states.ts` those of Deft and of sharing), `hand.ts` what a hand does when it writes, `real.ts` the real server, `tabs.e2e.ts` two tabs, closed tabs and lost answers on it. `keys`, `touch`, `focus` what the hands expect, `ends` parts and mail that are not there, `words` that the sentences are true |
 
 ## How the data works
 
@@ -60,10 +60,24 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 - **`ui/Sending.tsx`** has the words and the buttons for each `SendState` and `hold`. What nobody can say was sent never gets a button that sends it again.
 - Mark every field that takes keys for itself with `data-editor`, so that the shortcuts rest there.
 
+## Keys, and the way back
+
+- **What a key does is decided by what is on the screen** (`onKey` in `lib/commands.ts`), never by where the focus is. Keys for threads work only while the list or the thread has the page. Escape, `?` and Ctrl K work everywhere. A control keeps its own keys. The frame of a mail hands its keys on, so they follow the same rules.
+- **An action is only for what is seen:** the open thread, or rows that are chosen and in the list (`targets`, `seen` in `lib/actions.ts`). What was chosen goes with the list it was chosen in.
+- **`lib/back.ts` holds the order in which things close**, for Escape and for the way back of a phone. The state of the screen gives the layers; a menu or a window puts itself on top with `useWindow`, and `useFocusInside` does that for them. Each open thing is one step in the history of the browser on a phone. When the browser does not answer within half a second, the steps are counted anew.
+- **The focus is set in a layout effect**, together with what opens. A thread that was asked for with `intoThread(id)` takes it when it is drawn, and no other one does.
+
+## Parts
+
+- The first load holds the list and what keeps the mail safe. Everything else is a `part(…)`: `ahead()` fetches it when the page rests, the settings and connecting once the first list stands. A part that is here is drawn at once.
+- A part that breaks or does not come shows a sentence and "Try again" in its place. When the server answers and the file is still not there, the page is loaded anew: it is from before an update.
+- `styles/later.css` holds the looks of all parts and is loaded before each. `mail.css` and `controls.css` hold those of the list.
+- The visible height of the page is kept on the root (`--view-height`, `--view-top`, `--under`), so windows and messages stay above the keyboard of a phone.
+
 ## Search and setup
 
 - `<Results text />` stands in place of the list while `search` in the store is not null. `found` in the store maps each hit to the message where the words stand. While the server answers `more: 'asking'` it is asked again by itself.
-- `<Setup what />` is for `'settings'`, `'connect'` (also shown by itself when there is no mailbox) and `{ reconnect: id }`. A sign-in at Google or Microsoft comes back with a `code` and a `state` that this browser did not ask Deft for: `arrive.ts` keeps the other half for an hour and hands both in.
+- `<Setup what />` is for `'settings'`, `'connect'` (also shown by itself when there is no mailbox) and `{ reconnect: id }`. A sign-in at Google or Microsoft comes back with a `code` and a `state` that this browser did not ask Deft for: `going.ts` keeps the other half for an hour, `arrive.ts` sees who comes back, and both halves are handed in.
 
 ## The stand-in
 
@@ -76,6 +90,7 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 ## What the page needs from the server
 
 - The page policy must allow styles in tags and pictures from `blob:` and `data:`; the frames of the mails inherit it.
+- The pictures of people come from the server itself, under signed addresses. It fetches them from Deft (`server/auth/faces.ts`).
 - Deft sends the browser back to `/signed-in?code=…&state=…`.
 - `/t/<thread id>` and `/#/t/<thread id>` open one thread. `?press=` behind it is for the server alone, and goes from the address.
 

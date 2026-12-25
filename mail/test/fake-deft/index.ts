@@ -8,7 +8,7 @@ import type { AddressInfo } from 'node:net';
 import { serve } from '@hono/node-server';
 import { Hono, type Context } from 'hono';
 
-export type DeftUser = { id: string; workspace: string; name: string; email: string; role: 'owner' | 'admin' | 'member' | 'guest'; active: boolean; agent?: boolean };
+export type DeftUser = { id: string; workspace: string; name: string; email: string; role: 'owner' | 'admin' | 'member' | 'guest'; active: boolean; agent?: boolean; /** Where the picture lies. Only a team says it. */ avatar_url?: string };
 export const PEOPLE: DeftUser[] = [
   { id: 'u_maya', workspace: 'w_studio', name: 'Maya Lindqvist', email: 'maya@studio.example', role: 'member', active: true },
   { id: 'u_jonas', workspace: 'w_studio', name: 'Jonas Weber', email: 'jonas@studio.example', role: 'member', active: true },
@@ -57,6 +57,10 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
   const drives = new Set(['u_jonas', 'u_hanne']);
   /** More projects than Deft lists at once, the ones changed last first. */
   const projects = PROJECTS.map((one) => ({ ...one }));
+  /** Without any, nobody hears of a picture. */
+  const teams: { id: string; workspace: string; name: string; members: string[] }[] = [];
+  /** The pictures that its own pages show, by their path. A string: it sends the browser there. */
+  const pictures = new Map<string, Uint8Array<ArrayBuffer> | string>();
   /** Who shares a room with a guest. A guest sees nobody else. */
   const met: { guest: string; with: string }[] = [];
   /** How Deft calls the own drive of somebody, when it is not as usual. */
@@ -213,6 +217,12 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
     if (!row.grant.user.active) return refuse(c, 403, 'forbidden', 'OAuth token owner is not an active org member');
     return row.grant;
   };
+  // A picture of a person, as its web page has them: for everybody, and without a word about who asks.
+  app.get('/avatars/:name', (c) => {
+    const one = pictures.get(c.req.path);
+    heard(c, { what: 'picture', user: null, args: { path: c.req.path, asks: c.req.header('Authorization') ?? null } });
+    return typeof one === 'string' ? c.redirect(one) : one ? c.body(one, 200, { 'Content-Type': 'image/png' }) : c.body(null, 404);
+  });
   app.post('/api/mcp/v1/ping', (c) => {
     const grant = who(c);
     heard(c, { what: 'ping', user: grant instanceof Response ? null : grant.user.id });
@@ -259,6 +269,11 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
       // A guest finds nobody by an address.
       const one = seenBy(user).find((person) => (said(args.user_id) ? person.id === args.user_id : user.role !== 'guest' && person.email === args.email));
       return one ? text({ ...shown(user, one), is_active: true }) : text('member_get: member not found', true);
+    } },
+    team_list: { scope: 'read:workspace', run: (args, { user }) => { const all = teams.filter((one) => one.workspace === user.workspace).slice(0, Math.min(Math.max(1, Number(args.limit ?? 50)), 100)); return text({ teams: all.map(({ id, name, members }) => ({ id, name, handle: slugify(name), avatar_url: null, member_count: members.length })), count: all.length }); } },
+    team_get: { scope: 'read:workspace', run: (args, { user }) => {
+      const team = teams.find((one) => one.id === args.team_id && one.workspace === user.workspace);
+      return text(team ? { status: 'resolved', team: { id: team.id, name: team.name }, members: seenBy(user).filter((one) => team.members.includes(one.id)).map((one) => ({ user_id: one.id, role: 'member', name: one.name, email: shown(user, one).email, avatar_url: one.avatar_url ?? null, title: null, kind: one.agent ? 'agent' : 'human', agent: null })), resources: [] } : { status: 'not_found', query: args.team_id, candidates: [] });
     } },
     task_create: { scope: 'write:tasks', run: (args, grant) => once('task_create', grant, args, () => {
       const title = said(args.title), project = projects.find((one) => one.workspace === grant.user.workspace && (args.project_id ? one.id === args.project_id : true));
@@ -407,7 +422,7 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
   };
   const must = (id: string) => { const one = people.find((person) => person.id === id); if (!one) throw new Error(`no such person: ${id}`); return one; };
   return {
-    url, people, calls, behaviour, tasks, pages, documents, events, files, grants, shared, projects, met, drivesAre,
+    url, people, calls, behaviour, tasks, pages, documents, events, files, grants, shared, projects, teams, pictures, met, drivesAre,
     /** Deft comes to the end of what it was still at work on. */
     finish() { const { work } = unfinished!; unfinished = null; work(); },
     agree,

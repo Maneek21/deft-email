@@ -1,5 +1,5 @@
 /** The field a mail is written in, on Squire, and the tools beside it. It keeps its own text; whoever shows it asks for the HTML when something was typed. */
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Bold, Ellipsis, Italic, Link, List, ListOrdered, RemoveFormatting, TextQuote, type LucideIcon } from 'lucide-react';
 import Squire from 'squire-rte';
 import { isMac, MOD } from '../lib/commands.ts';
@@ -195,7 +195,7 @@ const addressOf = (typed: string): string => { const text = typed.trim(); return
 /** `onDone` gets the address, nothing for a link that goes, or null when nothing changes. */
 export function LinkForm({ start, onDone }: { start: string; onDone: (address: string | null) => void }) {
   const [text, setText] = useState(start), field = useRef<HTMLInputElement>(null);
-  useEffect(() => { field.current!.focus(); field.current!.select(); }, []);
+  useLayoutEffect(() => { field.current!.focus(); field.current!.select(); }, []);
   return <form className="link-form" onSubmit={(event) => { event.preventDefault(); onDone(addressOf(text)); }}><input ref={field} className="input" type="text" inputMode="url" autoCapitalize="off" spellCheck={false} aria-label="Address of the link" placeholder="Paste or type an address" value={text} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onDone(null); } }} />
     <button type="submit" className="btn secondary small" disabled={!text.trim() && !start}>{start ? 'Change' : 'Add link'}</button>{start && <button type="button" className="btn ghost small" onClick={() => onDone('')}>Remove</button>}</form>;
 }

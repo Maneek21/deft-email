@@ -7,7 +7,7 @@ export type Place = { search: string; clean: () => void; go: (url: string) => vo
 
 /** At its own address. Somebody can be on the way back from Deft: then the address says so. */
 export async function start(mail: Mail, place: Place): Promise<void> {
-  if (new URLSearchParams(place.search).has('state')) await (await load(import('./signing.ts'))).comeBack(mail, place);
+  if (new URLSearchParams(place.search).has('state')) await (await load(() => import('./signing.ts'))).comeBack(mail, place);
   else await mail.enter();
 }
 export async function signIn(mail: Mail, place: Place): Promise<void> { place.go(await mail.signIn('page')); }
