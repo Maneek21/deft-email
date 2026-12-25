@@ -61,7 +61,8 @@ function openProviders(config: Config, store: Store, fakes: boolean): Providers 
       if (there) return there;
       const row = store.mailbox(mailbox);
       if (!row) throw new Error('no such mailbox');
-      const made = make(row.kind, row.email, store.signIn(mailbox), (signIn) => store.keepSignIn(mailbox, signIn));
+      // One that was closed meanwhile, because a newer sign-in took its place, may not write its own over it.
+      const made: MailProvider = make(row.kind, row.email, store.signIn(mailbox), (signIn) => { if (kept.get(mailbox) === made) store.keepSignIn(mailbox, signIn); });
       kept.set(mailbox, made);
       return made;
     },
