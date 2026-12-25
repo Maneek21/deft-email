@@ -256,4 +256,24 @@ ALTER TABLE drafts DROP COLUMN remote;
 ALTER TABLE drafts ADD COLUMN version_of TEXT;
 -- The words of a mail that stands in no thread yet, so that it can be read before it goes.
 ALTER TABLE outgoing ADD COLUMN words TEXT;
+`, `
+-- Whom Deft shows a thing that somebody else made out of a mail, asked with the sign-in of each person. Without a row nobody has asked yet, and they are told nothing of it.
+CREATE TABLE link_seen (
+  link TEXT NOT NULL REFERENCES links ON DELETE CASCADE, person TEXT NOT NULL REFERENCES people ON DELETE CASCADE, may INTEGER NOT NULL CHECK (may IN (0, 1)), at INTEGER NOT NULL, PRIMARY KEY (link, person)
+) WITHOUT ROWID, STRICT;
+-- 1: written while the mailbox was one person's alone. Only its writer sees it, also after the mailbox was shared.
+ALTER TABLE notes ADD own INTEGER NOT NULL DEFAULT 0 CHECK (own IN (0, 1));
+UPDATE notes SET own = 1 WHERE mailbox IN (SELECT id FROM mailboxes WHERE shared = 0);
+-- The rows of threads count links and notes for each person now: they are brought up to date, and pages read their lists again.
+DELETE FROM events;
+DELETE FROM meta WHERE key = 'closed well';
+-- 'sort' stands between reading and sending.
+CREATE TABLE access_now (
+  mailbox TEXT NOT NULL REFERENCES mailboxes ON DELETE CASCADE, person TEXT NOT NULL REFERENCES people ON DELETE CASCADE,
+  may TEXT NOT NULL CHECK (may IN ('read', 'sort', 'reply', 'manage')), PRIMARY KEY (mailbox, person)
+) WITHOUT ROWID, STRICT;
+INSERT INTO access_now SELECT mailbox, person, may FROM access;
+DROP TABLE access;
+ALTER TABLE access_now RENAME TO access;
+CREATE INDEX access_of ON access (person);
 `];

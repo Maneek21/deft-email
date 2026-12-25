@@ -2,7 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Label, Mailbox, MailboxHealth, ProviderKind } from '../../shared/types.ts';
+import type { Label, Mailbox, MailboxHealth, ProviderKind, May } from '../../shared/types.ts';
 import { CannotStart, type Config } from '../config.ts';
 import { hasData, masterKey, newId, secret, vault, type Vault } from './cipher.ts';
 import { migrate, openFile, TooNew, Unreadable, type Db, type Migration } from './file.ts';
@@ -111,7 +111,7 @@ function storeOver(db: Db, keys: Vault, data: string, now: () => number, say: (l
   const metaGet = db.prepare<[string], { value: string }>('SELECT value FROM meta WHERE key = ?');
   const metaSet = db.prepare('INSERT INTO meta VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value');
   const mailboxGet = db.prepare('SELECT id, workspace, person, kind, name, email, send_as, signature, shared, can, health, made_at, cannot_send, largest FROM mailboxes WHERE id = ?');
-  const mayGet = db.prepare<[string, string], { may: Mailbox['may'] }>('SELECT may FROM access WHERE mailbox = ? AND person = ?');
+  const mayGet = db.prepare<[string, string], { may: May }>('SELECT may FROM access WHERE mailbox = ? AND person = ?');
   const secretsGet = db.prepare<[string], { sign_in: Buffer; file_key: Buffer }>('SELECT sign_in, file_key FROM mailboxes WHERE id = ?');
 
   // Files of mailboxes that are no longer known can not be opened by anyone.

@@ -2,6 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import { api, type Api } from '../../shared/api.ts';
 import type { Numbered } from '../../shared/events.ts';
+import type { May } from '../../shared/types.ts';
 import type { Config } from '../../server/config.ts';
 import { start, type Options, type Running } from '../../server/main.ts';
 import { FakeMailbox, fakeMailboxes, type FakeOptions } from '../../server/providers/fake/index.ts';
@@ -98,7 +99,7 @@ export async function rig(options: Options & { path?: string; deft?: FakeDeft; c
       running.deps.inside.emit('mailbox', mailbox);
       await until(() => { const { health } = running.deps.store.mailbox(mailbox)!; if (health.state === 'signed-out' || health.state === 'trouble') throw new Error(health.text); return health.state === 'live' && running.deps.store.mail(mailbox).state('fill') !== null; }, 'the mailbox did not fill', ms);
     },
-    share(mailbox: string, deftPerson: string, may: 'read' | 'reply' | 'manage') {
+    share(mailbox: string, deftPerson: string, may: May) {
       const { store } = running.deps;
       store.changeMailbox(mailbox, { shared: true });
       store.db.prepare('INSERT INTO access VALUES (?, (SELECT id FROM people WHERE person = ?), ?) ON CONFLICT DO UPDATE SET may = excluded.may').run(mailbox, deftPerson, may);

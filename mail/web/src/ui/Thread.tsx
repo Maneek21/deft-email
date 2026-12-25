@@ -4,7 +4,7 @@ import type { Address, Attachment, Invite, Message, Thread as ThreadType, Thread
 import { archive, moveTo, toggleStar } from '../lib/actions.ts';
 import { askDefty, caps, command, runCommand, showDetails } from '../lib/commands.ts';
 import { clean } from '../lib/html.ts';
-import { calledBefore, get, mail, maySort, set, useApp, useMail } from '../lib/store.ts';
+import { calledBefore, get, mail, maySend, maySort, set, useApp, useMail } from '../lib/store.ts';
 import { clock, dateHere, dayDiff, dayName, monthShort, when, whenFull } from '../lib/time.ts';
 import { fileKind, firstName, gist, many, nameOf, size } from '../lib/text.ts';
 import { answerInvite, compose, openDraft, stopPress } from '../write/index.tsx';
@@ -33,7 +33,7 @@ export function Files({ files, message }: { files: Attachment[]; message: Messag
 
 function InviteCard({ invite, message }: { invite: Invite; message: Message }) {
   // The answer shows at once, and goes back when it was refused.
-  const waiting = useMail((m) => m.waitingFor(message.thread, 'answerInvite').at(-1)), what = waiting?.what, pressed = what?.is === 'ask' && what.ask.name === 'answerInvite' && what.ask.at.id === message.id ? what.ask.in.answer : null, answer = pressed ?? invite.answer, up = useMail((m) => m.line.up), may = useMail((m) => maySort(message.thread, m));
+  const waiting = useMail((m) => m.waitingFor(message.thread, 'answerInvite').at(-1)), what = waiting?.what, pressed = what?.is === 'ask' && what.ask.name === 'answerInvite' && what.ask.at.id === message.id ? what.ask.in.answer : null, answer = pressed ?? invite.answer, up = useMail((m) => m.line.up), may = useMail((m) => maySend(message.thread, m));
   // It ends when the next day begins, so the last day is the one before.
   const start = invite.allDay ? dateHere(invite.start) : invite.start, end = invite.allDay ? dateHere(Math.max(invite.start, invite.end - 86_400_000)) : invite.end, one = dayDiff(start, end) === 0;
   const to = invite.organiser.email, name = nameOf(invite.organiser), asks = invite.method === 'request' && !message.mine && may;
@@ -52,7 +52,7 @@ function InviteCard({ invite, message }: { invite: Invite; message: Message }) {
 }
 
 const MessageView = memo(function MessageView({ message, index, open, only, phone, onToggle }: { message: Message; index: number; open: boolean; only: boolean; phone: boolean; onToggle: (id: string) => void }) {
-  const [quoted, setQuoted] = useState(false), [who, setWho] = useState(false), short = useShort(), leaving = useMail((m) => m.waitingFor(message.thread, 'unsubscribe').length > 0), may = useMail((m) => maySort(message.thread, m));
+  const [quoted, setQuoted] = useState(false), [who, setWho] = useState(false), short = useShort(), leaving = useMail((m) => m.waitingFor(message.thread, 'unsubscribe').length > 0), may = useMail((m) => maySend(message.thread, m));
   // Newer than what this message was fetched with.
   const out = useMail((m) => (message.outgoing ? m.outgoing.get(message.outgoing.id) ?? message.outgoing : null));
   const { from } = message, name = nameOf(from), Name = phone ? 'h2' : 'h3';
@@ -91,7 +91,7 @@ export function Thread() {
 }
 
 function OneThread({ row, thread }: { row: ThreadRow; thread: ThreadType | undefined }) {
-  const may = useMail((m) => maySort(row.id, m));
+  const may = useMail((m) => maySort(row.id, m)), answers = useMail((m) => maySend(row.id, m));
   const phone = usePhone(), Title = phone ? 'h1' : 'h2', scroll = useRef<HTMLDivElement>(null), bar = useRef<HTMLElement>(null), { id } = row, inbox = row.places.includes('inbox');
   const writing = useApp((s) => s.writing), waiting = useMail((m) => m.drafts.ofThread(id)?.id), sent = useMail((m) => Boolean(waiting && m.sending(waiting))), asking = useApp((s) => s.asking === id), rail = useApp((s) => s.rail), canAsk = useMail((m) => m.deft?.canAskDefty ?? false);
   const last = thread?.messages.at(-1), everyone = last ? new Set([...last.to, ...last.cc, last.from].map((one) => one.email)).size > 2 : false;
@@ -118,7 +118,7 @@ function OneThread({ row, thread }: { row: ThreadRow; thread: ThreadType | undef
       <div className="thread-foot">
         <Colleagues id={id} />
         {writing ? <Writing draft={writing} thread={thread ?? null} /> : asking ? <Defty id={id} /> : sent && waiting ? <WaitsLine id={waiting} />
-          : !may ? <p className="delivery only-read">You can read this mailbox. To answer or sort its mail, ask the person who looks after it.</p>
+          : !answers ? <p className="delivery only-read">{may ? 'You can read and sort the mail of this mailbox. To answer it, ask the person who looks after it.' : 'You can read this mailbox. To answer or sort its mail, ask the person who looks after it.'}</p>
           : !phone && <div className="reply-row">{waiting ? <button type="button" className="btn primary" onClick={() => openDraft(waiting)}><PenLine size={14} aria-hidden="true" />Go on with your reply</button> : <>
             <button type="button" className="btn secondary" data-tip="Reply" data-keys="R" onClick={() => compose('reply')}><CornerUpLeft size={14} aria-hidden="true" />Reply</button>
             {everyone && <button type="button" className="btn secondary" data-tip="Reply all" data-keys="A" onClick={() => compose('all')}><ReplyAll size={14} aria-hidden="true" />Reply all</button>}

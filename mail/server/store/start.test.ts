@@ -196,7 +196,7 @@ describe('the form of the files', () => {
     db.prepare("DELETE FROM meta WHERE key = 'closed well'").run();
     db.close();
     const again = start();
-    expect(again.mail(mailbox).row(thread)!.notes).toBe(2);
+    expect(again.mail(mailbox).row(thread)!.notes).toEqual({ '': 2 });
   });
 });
 
@@ -207,7 +207,7 @@ describe('after a stop that was not clean', () => {
     store.db.prepare('INSERT INTO notes (id, mailbox, thread, person, key, text, at) VALUES (?, ?, ?, ?, ?, ?, 1)').run(key, mailbox, thread, person, key, 'x');
     return thread;
   };
-  const notes = (store: Store, mailbox: string) => { const file = store.mail(mailbox); return file.row(file.byRef('x')!.thread)!.notes; };
+  const notes = (store: Store, mailbox: string) => { const file = store.mail(mailbox); return file.row(file.byRef('x')!.thread)!.notes[''] ?? 0; };
   /** The server dies: nothing says that it has closed well. */
   const die = (store: Store) => { store.close(); const { data, keyFile } = filesIn(place.path), db = openWorkspace(workspacePath(data), vault(Buffer.from(readFileSync(keyFile, 'utf8'), 'base64'))); db.prepare("DELETE FROM meta WHERE key = 'closed well'").run(); db.close(); };
   beforeEach(() => {

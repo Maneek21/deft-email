@@ -85,8 +85,8 @@ test('a mailbox a person may only read has no button that the server would refus
   await openSettings(page);
   const box = page.locator('.set-box', { has: page.getByRole('button', { name: /accounts@saltmarsh/ }) });
   await box.getByRole('button', { name: /accounts@saltmarsh/ }).click();
-  await expect(box).toContainText('You can read this mailbox. Its settings belong to the person who looks after it.');
-  await expect(box.getByRole('button')).toHaveCount(1);
+  await expect(box).toContainText('You may read the mail in it. Whoever manages it can change that.');
+  await expect(box.getByRole('button')).toHaveText([/accounts@saltmarsh/, 'Who sees it']);
 });
 
 test('when only sending does not work, reading goes on and it is said', async ({ page }) => {

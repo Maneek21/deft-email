@@ -33,6 +33,8 @@ export const Event = z.discriminatedUnion('is', [
   z.object({ is: z.literal('refused'), mailbox: Id, action: z.uuid().nullable(), threads: z.array(Id), text: z.string(), fix: z.string() }),
   /** The search at the provider of this mailbox is over. What it found is here, so a search that got `asking-provider` can be asked once more. */
   z.object({ is: z.literal('searched'), mailbox: Id }),
+  /** Something in Deft that belongs to this thread is new or stands otherwise. The page asks for its links, notes and panel again, and gets what this person may see. */
+  z.object({ is: z.literal('look-again'), thread: Id }),
 ]);
 export type Event = z.infer<typeof Event>;
 export type Numbered = { n: number; event: Event };

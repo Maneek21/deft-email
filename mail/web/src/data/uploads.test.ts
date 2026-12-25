@@ -120,7 +120,7 @@ test('a send that waits can be stopped, and then nothing goes', async () => {
   server.turn('offline', true);
   await until(() => !mail.line.up);
   const done = mail.send(id);
-  expect(mail.unsend(id)).toBe(true);
+  expect(await mail.unsend(id)).toBe(true);
   expect(await done).toBeNull();
   expect(mail.sending(id)).toBeUndefined();
   server.turn('offline', false);

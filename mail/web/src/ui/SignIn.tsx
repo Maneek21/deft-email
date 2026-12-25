@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Trouble } from '../data/client.ts';
 import { signIn } from '../data/start.ts';
-import { remember } from '../deft/allow.ts';
+import { remember } from '../deft/place.ts';
 import { framed, mail, useApp, useMail } from '../lib/store.ts';
 import { many } from '../lib/text.ts';
 import { LOGO } from './bits.tsx';

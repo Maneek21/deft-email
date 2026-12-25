@@ -21,9 +21,11 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 | `src/lib/` | State of the screen, keys, words, times, the page of one message |
 | `src/ui/` | The screens |
 | `src/write/` | Writing, sending, and everything a mail of ours can become on its way |
+| `src/deft/` | The cards for a task, a page and an event, the links, what nobody can say is there, and the way to Deft and back for one more permission |
+| `src/team/` | Who may do what in a mailbox |
 | `src/search/` | Looking for mail |
 | `src/setup/` | The first run, connecting and signing in again, the settings |
-| `e2e/` | Tests in a browser. `states.ts` lists every state (`write-states.ts` those of writing, search and setup), `hand.ts` what a hand does when it writes |
+| `e2e/` | Tests in a browser. `states.ts` lists every state (`write-states.ts` those of writing, search and setup, `deft-states.ts` those of Deft and of sharing), `hand.ts` what a hand does when it writes |
 
 ## How the data works
 
@@ -31,6 +33,9 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 - **Every press keeps the server's number of its moment** (`Waiting.server`), also over a reload and a new sign-in. Email's server refuses what was pressed before a restore.
 - **The local copy** is one IndexedDB database for each Deft address, workspace and person: the inbox and opened threads of 30 days, 1,000 threads at most. After 30 days without an answer of the server it is thrown away; unsent writing stays.
 - **A row with a lower `version` never replaces a newer one.** Only after a restore everything starts again.
+- **Several tabs are one person.** Before every try a tab takes the waiting thing in one step in the browser's store, or finds that it was stopped or done elsewhere. Without a line nothing is taken, so everything can still be stopped in every tab.
+- **`mail.unsure`** holds what was meant for Deft and of which nobody knows whether it was made. It goes out no more by itself: `mail.tryAgainFor(one)` or `mail.settled(one)`.
+- **A mailbox that was taken away** leaves with its threads, notes, links and panels (`mail.disconnected`, `mail.onGone`), and an answer that was on its way does not bring it back.
 - The screen reads with `useMail(select)` and `useApp(select)`. A selector must give the same thing back while nothing it reads has changed: pick a value, do not build an object.
 - `mail.act(ids, what)` for threads, `mail.later({ name, at, in }, thread)` for the rest that may wait, `mail.call(name, …)` for questions.
 
@@ -55,7 +60,7 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 
 ## The stand-in
 
-`standIn.turn(name, …)` in the console of `stand-in.html` changes the made-up world: `offline`, `arrive`, `restore`, `nextSend` (how the next mail ends), `onItsWay` (a mail in any state), `draftBy` (a draft of an agent), `changeDraft` (the same draft from another device), `askProvider` (the provider is still looking), `refuse` (it does not do the last thing that was done to a thread), `keepBack` (it does not hand over the text of a mail), `join` (two threads become one), `may` (what the person may do in a mailbox), `cannotSend`, `largest`. Fields: `refuseNext`, `refuseFile`, `fileMs`, `backup`. Addresses at `gmail.example`, `outlook.example`, `own.example` and `found.example` show the other ways to connect; the password `wrong` is refused.
+`standIn.turn(name, …)` in the console of `stand-in.html` changes the made-up world: `offline`, `arrive`, `restore`, `nextSend` (how the next mail ends), `onItsWay` (a mail in any state), `draftBy` (a draft of an agent), `changeDraft` (the same draft from another device), `askProvider` (the provider is still looking), `refuse` (it does not do the last thing that was done to a thread), `keepBack` (it does not hand over the text of a mail), `join` (two threads become one), `may` (what the person may do in a mailbox), `cannotSend`, `largest`, `shareWith` (somebody changes who sees a mailbox), `stands` (how a thing stands in Deft, or `gone`). Fields: `refuseNext`, `refuseFile`, `fileMs`, `backup`, `loseDeft` (the next answer of Deft is lost), `moreProjects`. Addresses at `gmail.example`, `outlook.example`, `own.example` and `found.example` show the other ways to connect; the password `wrong` is refused.
 
 `e2e/real.ts` gives the real server the same mail and turns these switches into what they stand for. A journey that uses one without a counterpart there is left out on the real server, and says so.
 
@@ -63,7 +68,7 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 
 - The page policy must allow styles in tags and pictures from `blob:` and `data:`; the frames of the mails inherit it.
 - Deft sends the browser back to `/signed-in?code=…&state=…`.
-- `/t/<thread id>` and `/#/t/<thread id>` open one thread.
+- `/t/<thread id>` and `/#/t/<thread id>` open one thread. `?press=` behind it is for the server alone, and goes from the address.
 
 ## How it looks
 

@@ -15,9 +15,10 @@ async function begin(style: FakeOptions['style'] = 'folders') {
   const thread = one.store.mail(id).list({ list: 'inbox', limit: 1 })[0]!.id;
   const note = (page: Page, text: string, more: object = {}) => page.ask('addNote', { params: { id: thread }, in: { key: crypto.randomUUID(), text, mentions: [], ...more } });
   const notes = async (page: Page) => (await page.ask('notes', { params: { id: thread } })).body.notes;
-  const set = (page: Page, people: object[]) => page.ask('setAccess', { params: { id }, in: { people } });
+  /** Changes the list as it stands now, or as it was when `from` was read. */
+  const named = async (page: Page) => (await page.ask('access', { params: { id } })).body.list as string, set = async (page: Page, people: object[], from?: string) => page.ask('setAccess', { params: { id }, in: { people, from: from ?? await named(maya) } });
   const list = async (page: Page) => (await page.ask('access', { params: { id } })).body.people?.map((person: { id: string; may: string }) => `${person.id} ${person.may}`);
-  return { maya, jonas, hanne, box, id, thread, note, notes, set, list };
+  return { maya, jonas, hanne, box, id, thread, note, notes, set, list, named };
 }
 /** What a stream has said so far, up to `enough`. */
 async function hears(stream: Awaited<ReturnType<Page['listen']>>, enough: (all: string) => boolean) {
@@ -34,7 +35,7 @@ describe('private notes', () => {
     expect(mine).toMatchObject({ who: 'u_maya', thread: it.thread, text: 'Do not promise Thursday.', mentions: [] });
     expect((await it.note(it.jonas, 'I ask the mill.', { mentions: ['u_maya', 'u_hanne', 'u_maya'] })).body).toMatchObject({ who: 'u_jonas', mentions: ['u_maya'] });
     for (const page of [it.maya, it.jonas]) expect((await it.notes(page)).map((note: { text: string }) => note.text)).toEqual(['Do not promise Thursday.', 'I ask the mill.']);
-    expect(one.store.mail(it.id).row(it.thread)!.notes).toBe(2);
+    expect(one.store.mail(it.id).row(it.thread)!.notes).toEqual({ '': 2 });
     // Hanne owns the workspace. That gives her no right to anybody's mail.
     for (const answer of [await it.hanne.ask('notes', { params: { id: it.thread } }), await it.note(it.hanne, 'x')]) expect([answer.status, answer.body.error.code]).toEqual([404, 'not-found']);
     const [his, hers] = [await it.jonas.listen(first), await it.hanne.listen(first)];
@@ -45,6 +46,42 @@ describe('private notes', () => {
     // Out of the list again, he sees none of it.
     await it.set(it.maya, []);
     expect((await it.jonas.ask('notes', { params: { id: it.thread } })).status).toBe(404);
+  });
+
+  test('what somebody wrote while the mailbox was theirs alone stays their own, also after it was shared', async () => {
+    const it = await begin(), before = (await it.note(it.maya, 'He always pays late.')).body, first = one.deps.events.newest();
+    expect(before).toMatchObject({ own: true });
+    await it.set(it.maya, [{ id: 'u_jonas', may: 'reply' }]);
+    expect((await it.note(it.maya, 'He called.')).body).toMatchObject({ own: false });
+    const texts = async (page: Page) => (await it.notes(page)).map((note: { text: string; own: boolean }) => [note.text, note.own]), count = async (page: Page) => (await page.ask('thread', { params: { id: it.thread } })).body.notes;
+    expect([await texts(it.maya), await texts(it.jonas)]).toEqual([[['He always pays late.', true], ['He called.', false]], [['He called.', false]]]);
+    expect([await count(it.maya), await count(it.jonas)]).toEqual([2, 1]);
+    const his = await it.jonas.listen(first);
+    expect(JSON.stringify(await hears(his, (all) => all.includes('He called.')))).not.toMatch(/pays late/);
+    await his.stop();
+    // Alone again, what she writes is her own again. What was written for both stays for both.
+    await it.set(it.maya, []);
+    expect((await it.note(it.maya, 'Only for me.')).body).toMatchObject({ own: true });
+    await it.set(it.maya, [{ id: 'u_jonas', may: 'read' }]);
+    expect(await texts(it.jonas)).toEqual([['He called.', false]]);
+  });
+
+  test('a guest reads the notes, but of the people only those Deft shows them', async () => {
+    const it = await begin(), gil = await one.signIn('u_gil');
+    await it.set(it.maya, [{ id: 'u_jonas', may: 'reply' }, { id: 'u_gil', may: 'read' }]);
+    const first = one.deps.events.newest();
+    await it.note(it.jonas, 'Ask Maya and Gil.', { mentions: ['u_maya', 'u_gil'] });
+    const [seen] = await it.notes(gil);
+    expect(seen).toMatchObject({ who: 'somebody', text: 'Ask Maya and Gil.', mentions: ['u_gil'] });
+    const stream = await gil.listen(first), said = (await hears(stream, (all) => all.includes('Ask Maya'))).filter((event) => event.is === 'note');
+    expect(said).toEqual([{ is: 'note', note: seen }]);
+    await stream.stop();
+    // He is not told either that somebody he does not see reads this.
+    expect((await it.note(gil, 'Yes.', { mentions: ['u_maya', 'u_hanne'] })).body.mentions).toEqual([]);
+    // Deft shows him Jonas now.
+    one.deft.met.push({ guest: 'u_gil', with: 'u_jonas' });
+    await gil.ask('places');
+    expect((await it.notes(gil))[0]).toMatchObject({ who: 'u_jonas', mentions: ['u_gil'] });
   });
 
   test('the same key writes one, an empty one is not kept, and an agent has no way to them', async () => {
@@ -67,7 +104,7 @@ describe('private notes', () => {
     await one.live(it.id);
     const page = one.page(it.maya.session);
     expect((await it.notes(page)).map((note: { text: string }) => note.text)).toEqual(['Still here.']);
-    expect(one.store.mail(it.id).row(it.thread)!.notes).toBe(1);
+    expect(one.store.mail(it.id).row(it.thread)!.notes).toEqual({ [one.person('u_maya')]: 1 });
   });
 
   /** Words that stand nowhere but in the notes. */
@@ -153,6 +190,41 @@ describe('who may do what in a mailbox', () => {
     expect(await it.list(it.maya)).toEqual(['u_maya manage']);
     expect((await it.maya.ask('me')).body.mailboxes).toMatchObject([{ shared: false, mine: true }]);
     expect(await it.list(it.hanne)).toBeUndefined();
+  });
+
+  test('a guest sees their own line and nobody else’s', async () => {
+    const it = await begin(), gil = await one.signIn('u_gil');
+    await it.set(it.maya, [{ id: 'u_jonas', may: 'reply' }, { id: 'u_gil', may: 'read' }]);
+    expect([await it.list(gil), await it.list(it.jonas)]).toEqual([['u_gil read'], ['u_maya manage', 'u_gil read', 'u_jonas reply']]);
+    // With the list they are shown, everybody else would be out.
+    await it.set(it.maya, [{ id: 'u_jonas', may: 'reply' }, { id: 'u_gil', may: 'manage' }]);
+    expect((await it.set(gil, [{ id: 'u_gil', may: 'manage' }])).body.error.code).toBe('not-allowed');
+    expect(await it.list(it.maya)).toEqual(['u_maya manage', 'u_gil manage', 'u_jonas reply']);
+  });
+
+  test('a list that has changed since is refused, so that nobody who was taken out comes back', async () => {
+    const it = await begin();
+    await it.set(it.maya, [{ id: 'u_jonas', may: 'reply' }, { id: 'u_hanne', may: 'manage' }]);
+    const old = await it.named(it.hanne);
+    await it.set(it.maya, [{ id: 'u_hanne', may: 'manage' }]);
+    // Hanne still looks at the list with Jonas in it.
+    const answer = await it.set(it.hanne, [{ id: 'u_jonas', may: 'read' }, { id: 'u_hanne', may: 'manage' }], old);
+    expect([answer.status, answer.body.error]).toEqual([409, { code: 'list-changed', text: 'Somebody else has changed this list meanwhile, so nothing was saved.', fix: 'Look at it as it is now, then make your change again.' }]);
+    expect(await it.list(it.maya)).toEqual(['u_maya manage', 'u_hanne manage']);
+    // Two changes from the same list at the same moment: one of them is done.
+    const now = await it.named(it.maya), both = await Promise.all([it.set(it.maya, [{ id: 'u_hanne', may: 'read' }], now), it.set(it.maya, [{ id: 'u_hanne', may: 'reply' }], now)]);
+    expect(both.map((one) => one.status).sort()).toEqual([200, 409]);
+  });
+
+  test('somebody who sorts may do that and not write, and their page is told what they may', async () => {
+    const it = await begin(), first = one.deps.events.newest();
+    await it.set(it.maya, [{ id: 'u_jonas', may: 'sort' }]);
+    const seen = one.store.mail(it.id).row(it.thread)!.version, act = await it.jonas.ask('act', { in: { id: crypto.randomUUID(), threads: [{ id: it.thread, seen }], do: 'move', to: 'archive' } });
+    const draft = await it.jonas.ask('newDraft', { in: { mode: 'new', mailbox: it.id, key: crypto.randomUUID() } });
+    expect([act.status, draft.status, (await it.jonas.ask('me')).body.mailboxes[0].may, (await it.maya.ask('me')).body.mailboxes[0].may]).toEqual([200, 404, 'sort', 'manage']);
+    const stream = await it.jonas.listen(first);
+    expect((await hears(stream, (all) => all.includes('"mailbox"'))).find((event) => event.is === 'mailbox')).toMatchObject({ mailbox: { id: it.id, mine: false, may: 'sort' } });
+    await stream.stop();
   });
 
   test('only people of the workspace, and all of the list or nothing', async () => {

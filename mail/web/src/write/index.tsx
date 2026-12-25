@@ -6,7 +6,7 @@ import type { Address, Attachment, Message, Outgoing, Thread } from '../../../sh
 import type { Writing } from '../data/drafts.ts';
 import type { LaterAsk, Waiting } from '../data/waiting.ts';
 import { ask, show } from '../lib/actions.ts';
-import { dismiss, get, isPhone, mail, set, toast } from '../lib/store.ts';
+import { dismiss, get, isPhone, mail, sends, set, toast } from '../lib/store.ts';
 import { firstName } from '../lib/text.ts';
 import { whenIn } from '../lib/time.ts';
 
@@ -42,16 +42,16 @@ const asHtml = (text: string) => text.split(/\r?\n/).map((line) => `<div>${line.
 /** Starts writing: a new message, or an answer to the open thread. What a pressed mailto link brings along (`to`, `subject`, `text`) stands in the editor, and nothing is sent by it. */
 export function compose(mode: Mode, more: { to?: Address[]; subject?: string; text?: string } = {}): void {
   if (mode === 'new') {
-    const boxes = (mail.me?.mailboxes ?? []).filter((one) => one.may !== 'read'), box = boxes.find((one) => one.id === get().box) ?? boxes.find((one) => one.mine) ?? boxes[0];
-    if (!box) { if (mail.me?.mailboxes.length) toast('You can only read here.', { fix: 'Ask the person who looks after this mailbox.' }); else set({ setup: 'connect' }); return; }
+    const boxes = (mail.me?.mailboxes ?? []).filter(sends), box = boxes.find((one) => one.id === get().box) ?? boxes.find((one) => one.mine) ?? boxes[0];
+    if (!box) { if (mail.me?.mailboxes.length) toast('You may not send from this mailbox.', { fix: 'Ask whoever shares it with you for more.' }); else set({ setup: 'connect' }); return; }
     return openDraft(mail.drafts.write(null, { mode, mailbox: box.id, thread: null, answers: null, from: box.sendAs[0]?.email ?? box.email, to: more.to ?? [], cc: [], bcc: [], subject: more.subject?.replace(/\s+/g, ' ').trim().slice(0, 2000) ?? '', html: more.text?.trim() ? asHtml(more.text.slice(0, 100_000)) : '', files: [], signature: true, quote: true }));
   }
   const id = get().current, thread = id ? mail.threads.get(id) : undefined, waiting = id ? mail.drafts.ofThread(id) : undefined;
   // One draft for each thread: going back to it opens what is there, and another kind of answer turns it into that.
   if (waiting) { if (waiting.body.mode !== mode && thread && !mail.sending(waiting.id)) turnInto(waiting.id, mode, thread); return openDraft(waiting.id); }
+  if (thread && !sends(mail.mailbox(thread.mailbox))) { toast('You may not send from this mailbox.', { fix: 'Ask whoever shares it with you for more.' }); return; }
   const body = thread && begin(thread, mode);
   if (!body) { toast('The text of this thread is not here yet.', { ms: 3000 }); return; }
-  if (mail.mailbox(thread.mailbox)?.may === 'read') { toast('You can only read here.', { fix: 'Ask the person who looks after this mailbox.' }); return; }
   openDraft(mail.drafts.write(null, { ...body, html: '', signature: true, quote: true }));
 }
 /** The words stay. The people, the subject and the files of the other mail follow the new kind. */
@@ -112,9 +112,9 @@ export async function sendDraft(id: string, how: { sure?: boolean; goAt?: number
 }
 const stopped = new Set<string>();
 /** Stops a send that still waits on this device, and opens the words again. */
-export function stopSending(id: string): void {
+export async function stopSending(id: string): Promise<void> {
   stopped.add(id);
-  if (mail.unsend(id)) { openDraft(id); return; }
+  if (await mail.unsend(id)) { openDraft(id); return; }
   stopped.delete(id);
   toast('It may be on its way already.', { fix: 'You can take it back when Email answers again.' });
 }
@@ -154,9 +154,9 @@ function press<A extends Extract<LaterAsk, { name: 'answerInvite' | 'unsubscribe
   if (one && !mail.line.up) { const bar = toast('You are offline. This goes out when you are back.', { undo: () => stopPress(one) }); void answer.then(() => dismiss(bar)); }
   return answer;
 }
-export function stopPress(one: Waiting): void {
+export async function stopPress(one: Waiting): Promise<void> {
   const now = mail.waiting.find((x) => x.n === one.n);
-  if (now && !mail.stop(now)) toast('It may be on its way already.', { fix: 'You can take it back when Email answers again.' });
+  if (now && !await mail.stop(now)) toast('It may be on its way already.', { fix: 'You can take it back when Email answers again.' });
 }
 /** The answer that went last, for each invitation. */
 const said = new Map<string, string>();

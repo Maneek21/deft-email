@@ -24,6 +24,10 @@ export const MailboxHealth = z.discriminatedUnion('state', [
 ]);
 export type MailboxHealth = z.infer<typeof MailboxHealth>;
 
+/** What somebody may do in a mailbox: read it; read and sort the mail; also send from it; also decide who else may. */
+export const May = z.enum(['read', 'sort', 'reply', 'manage']);
+export type May = z.infer<typeof May>;
+
 export const Mailbox = z.object({
   id: Id, kind: ProviderKind, name: z.string(), email: z.string(),
   /**
@@ -36,8 +40,8 @@ export const Mailbox = z.object({
   /** What the provider can do. The page hides what is not there. */
   can: z.object({ labels: z.boolean(), searchAll: z.boolean() }),
   unread: z.number().int(),
-  /** What this person may do in it: only read, also answer and sort, or also change the mailbox itself, its labels and who is blocked. The page shows no button that the server refuses. */
-  may: z.enum(['read', 'reply', 'manage']),
+  /** What this person may do in it. The page offers nothing that is refused anyway. */
+  may: May,
   /** Set when mail comes in and only the server that sends refuses the sign-in: why, in words for a person. */
   cannotSend: z.object({ text: z.string(), fix: z.string() }).nullable(),
   /** The largest finished mail its provider takes, in bytes. Files grow by a third on the way. Null: not known. */
@@ -151,7 +155,7 @@ export const ThreadRow = z.object({
   why: z.string().nullable(), due: Time.nullable(), snoozedUntil: Time.nullable(),
   /** Who has taken it, in a shared mailbox. A Deft person's id. */
   owner: Id.nullable(), draft: Id.nullable(), sending: SendState.nullable(),
-  /** How many tasks, pages and files in Deft came out of it. */
+  /** How many tasks, pages, files and events came out of it that Deft shows to this person, and how many notes they may read. */
   links: z.number().int(), notes: z.number().int(),
   /** Goes up with every change, also when mail comes in. A row with a lower number is old. */
   version: z.number().int(),
@@ -213,14 +217,29 @@ export const DeftLink = z.object({
   /** Who can see it in Deft, in a few words: "Only you", "Everyone in Studio". */
   seenBy: z.string(),
   who: z.string().nullable(), due: Time.nullable(), thread: Id, by: Id, at: Time,
+  /** Deft does not have it any more, or does not show it to its maker any more. `status` is how it stood last. */
+  gone: z.boolean(),
+  /** For a file: the message and the file it came from. */
+  from: z.object({ message: Id, file: Id }).nullable(),
+  /** The key of the press that made it. Only its maker gets it. */
+  key: z.uuid().nullable(),
+  /** Only in the answer to a press: an earlier try of the same press had made it, with another wish than the one that came now. Nothing was changed. */
+  earlier: z.boolean().optional(),
 });
 export type DeftLink = z.infer<typeof DeftLink>;
-export const Note = z.object({ id: Id, thread: Id, who: Id, at: Time, text: z.string().max(10_000), mentions: z.array(Id) });
+export const Note = z.object({ id: Id, thread: Id, who: Id, at: Time, text: z.string().max(10_000), mentions: z.array(Id),
+  /** Written while the mailbox was one person's alone: only its writer sees it, also after the mailbox was shared. */
+  own: z.boolean(),
+  /** The key of the press that wrote it. Only its writer gets it. */
+  key: z.uuid().nullable(),
+});
 export type Note = z.infer<typeof Note>;
 /** What stands beside a thread: who this is, and what we have with them. */
 export const PersonPanel = z.object({
   address: Address, team: DeftPerson.nullable(), firstAt: Time.nullable(), lastAt: Time.nullable(), count: z.number().int(),
   threads: z.array(ThreadRow), tasks: z.array(DeftLink), pages: z.array(DeftLink), files: z.array(DeftLink),
+  /** False where nobody can say whether they are in the team: for a guest, in a list of people that is too long, and for a mail whose sender does not add up. */
+  teamKnown: z.boolean(),
 });
 export type PersonPanel = z.infer<typeof PersonPanel>;
 

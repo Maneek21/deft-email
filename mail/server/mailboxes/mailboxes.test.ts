@@ -43,7 +43,7 @@ test('the largest mail the server takes is known from the start, and each person
   expect(body.mailbox).toMatchObject({ largest: 12 * 1024 * 1024, cannotSend: null, may: 'manage' });
   delete smtp.plan.size;
   const jonas = await one.signIn('u_jonas'), { id } = body.mailbox, seen = async () => (await jonas.ask('me')).body.mailboxes.find((it: { id: string }) => it.id === id);
-  for (const may of ['read', 'reply', 'manage'] as const) { one.share(id, 'u_jonas', may); expect((await seen()).may).toBe(may); }
+  for (const may of ['read', 'sort', 'reply', 'manage'] as const) { one.share(id, 'u_jonas', may); expect((await seen()).may).toBe(may); }
   // Who may manage it sees who is blocked, and takes somebody off.
   const block = async (email: string, on: boolean) => (await jonas.ask('block', { params: { id }, in: { email, on } })).body.blocked, list = () => jonas.ask('blocked', { params: { id } });
   await block('Loud@shop.example', true);

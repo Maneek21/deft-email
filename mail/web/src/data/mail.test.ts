@@ -217,16 +217,13 @@ test('a late answer to the old session does not end the new one', async () => {
 test('what waited in the old session is not sent by it with the next one', async () => {
   const mail = await start();
   await read(mail);
-  server.turn('offline', true);
-  await until(() => !mail.line.up);
-  const { copy } = mail as unknown as { copy: Copy }, real = copy.stillWaiting.bind(copy);
+  const { copy } = mail as unknown as { copy: Copy }, real = copy.claim.bind(copy);
   let go = () => {}, asked = false;
   // The disk is slow, and the session ends meanwhile.
-  copy.stillWaiting = async (n) => { asked = true; await new Promise<void>((done) => { go = done; }); return real(n).then(() => true); };
+  copy.claim = async (...args) => { asked = true; await new Promise<void>((done) => { go = done; }); return real(...args); };
   mail.act(['po'], { do: 'move', to: 'archive' });
   await until(() => asked);
   server.turn('signOutAll', 'ended');
-  server.turn('offline', false);
   await until(() => mail.phase === 'signed-out');
   server.heard.length = 0;
   await signInAgain(mail);
@@ -416,7 +413,7 @@ test('a permission that is missing in Deft is named', async () => {
   const real = server.fetch;
   server.fetch = async (url, init) => (String(url).endsWith('/file') ? Response.json({ error: { code: 'needs-files', text: 'Deft must first allow Email to save files.', fix: null } }, { status: 403 }) : real(url, init));
   expect(await mail.later({ name: 'keepFile', at: { id: 'proof' }, in: { key: crypto.randomUUID(), message: 'proof-3', file: 'f-proof' } }, 'proof')).toBeNull();
-  expect(said.at(-1)).toMatchObject({ needs: 'files' });
+  expect(said.at(-1)).toMatchObject({ needs: { for: 'files', thread: 'proof', ask: { name: 'keepFile', in: { message: 'proof-3', file: 'f-proof' } } } });
   expect(mail.phase).toBe('in');
 });
 
@@ -592,4 +589,334 @@ test('pressed offline, a send says when it was pressed and what the person saw',
   const sent = server.heard.find((one) => /\/send$/.test(one.line))!;
   expect(sent.body).toMatchObject({ pressedAt: pressed, seen: 11 });
   await until(() => !mail.drafts.all.has(draft));
+});
+
+// ── More than one page of the same person ───────────────────────
+test('two pages have the same thing waiting: it goes out once, and both hear of it', async () => {
+  const one = await start();
+  await read(one);
+  server.turn('offline', true);
+  await until(() => !one.line.up);
+  const made = one.make({ name: 'makeTask', at: { id: 'proof' }, in: { key: crypto.randomUUID(), title: 'Once', text: '', project: 'studio', who: null, due: null } }, 'proof');
+  one.act(['po'], { do: 'move', to: 'archive' });
+  await settle(one);
+  const two = page();
+  void two.enter();
+  await until(() => two.waiting.length === 2);
+  server.heard.length = 0;
+  server.turn('offline', false);
+  await until(() => !one.waiting.length && !two.waiting.length);
+  await settle(one);
+  expect([posts().length, server.heard.filter((it) => /\/task$/.test(it.line)).length]).toEqual([1, 1]);
+  // Whoever pressed is not told that it did not happen, when the other page saw to it.
+  expect(['made', 'elsewhere']).toContain((await made).is);
+  await one.beside('proof'); await two.beside('proof');
+  expect([one, two].map((it) => it.links.get('proof')!.map((link) => link.title))).toEqual([['Once'], ['Once']]);
+});
+
+test('what is stopped in one page never leaves from another', async () => {
+  const one = await start();
+  await read(one);
+  server.turn('offline', true);
+  await until(() => !one.line.up);
+  const answered = one.later({ name: 'answerInvite', at: { id: 'walk-1' }, in: { key: crypto.randomUUID(), answer: 'yes' } }, 'walk'), away = one.act(['po'], { do: 'move', to: 'archive' })!;
+  await settle(one);
+  const two = page();
+  void two.enter();
+  await until(() => two.waiting.length === 2);
+  expect(await one.stop(one.waitingFor('walk', 'answerInvite')[0])).toBe(true);
+  away.undo();
+  expect(await answered).toBeNull();
+  await settle(one);
+  server.heard.length = 0;
+  server.turn('offline', false);
+  await until(() => two.line.up && !two.waiting.length && !one.waiting.length);
+  await settle(two);
+  expect(server.heard.filter((it) => /invite|actions/.test(it.line))).toEqual([]);
+  expect(ids(two, NEEDS)).toContain('po');
+});
+
+test('an action whose answer was lost is taken back at the server, after it', async () => {
+  const mail = await start(), { fetch } = server, heard: string[] = [];
+  await read(mail);
+  // It is done there, and the line is cut before the answer.
+  let cut = false;
+  server.fetch = async (...args) => {
+    const line = String(args[0]), answer = cut ? null : await fetch.call(server, ...args);
+    if (/actions/.test(line) && !cut) { cut = true; heard.push('done'); }
+    if (cut) throw new TypeError('no line');
+    return answer!;
+  };
+  const away = mail.act(['po'], { do: 'move', to: 'archive' })!;
+  await until(() => cut && !mail.line.up);
+  away.undo();
+  await until(() => ids(mail, NEEDS).includes('po'));
+  await settle(mail);
+  server.fetch = async (...args) => { if (/actions/.test(String(args[0]))) heard.push(/undo/.test(String(args[0])) ? 'back' : 'again'); return fetch.call(server, ...args); };
+  await until(() => mail.line.up && !mail.waiting.length);
+  await settle(mail);
+  expect(heard).toEqual(['done', 'again', 'back']);
+  expect([mail.book.base.get('po')!.places.includes('inbox'), ids(mail, NEEDS).includes('po')]).toEqual([true, true]);
+});
+
+test('what another page has just sent can not be stopped here any more, and an action of it is taken back at the server', async () => {
+  const one = await start(), two = await start();
+  await read(one); await read(two);
+  server.turn('offline', true);
+  await until(() => !one.line.up);
+  void one.later({ name: 'answerInvite', at: { id: 'walk-1' }, in: { key: crypto.randomUUID(), answer: 'yes' } }, 'walk');
+  const act = one.act(['po'], { do: 'move', to: 'archive' })!, [answer, move] = one.waiting;
+  await settle(one);
+  // The other page has both of them in its hands at this moment.
+  const { copy } = two as unknown as { copy: Copy };
+  expect(await copy.claim(answer!.n, 'two', clock, true)).toMatchObject({ left: true });
+  await copy.claim(move!.n, 'two', clock);
+  expect(await one.stop(answer)).toBe(false);
+  act.undo();
+  await until(() => one.waiting.some((it) => it.what.is === 'undo'));
+  // It is left alone as long as the other page can be at it, and taken over when that one was closed in the middle.
+  server.turn('offline', false);
+  await until(() => one.line.up);
+  await settle(one);
+  expect(server.heard.filter((it) => /invite/.test(it.line))).toEqual([]);
+  clock += 60_000;
+  await until(() => server.heard.some((it) => /invite/.test(it.line)));
+});
+
+test('a browser that keeps nothing sends what waits all the same, once', async () => {
+  const mail = new Mail({ fetch: (...args) => server.fetch(...args), storage, indexedDB: null, now: () => clock, online: () => true, hurry: true });
+  open.push(mail);
+  mail.keeper.keep({ session: 'stand-in', until: clock + DAY, who: null, name: '' });
+  void mail.enter();
+  mail.look([NEEDS, REST]);
+  await until(() => mail.phase === 'in' && mail.me);
+  await read(mail);
+  mail.act(['po'], { do: 'move', to: 'archive' });
+  await until(() => !mail.waiting.length);
+  expect(posts()).toHaveLength(1);
+});
+
+// ── What nobody can say ─────────────────────────────────────────
+const wish = (title: string) => ({ name: 'makeTask' as const, at: { id: 'proof' }, in: { key: crypto.randomUUID(), title, text: '', project: 'studio', who: null, due: null } });
+test('when nobody knows whether it was made, it is kept and said so, also after a reload, until it is found or tried again', async () => {
+  let mail = await start();
+  await read(mail);
+  server.loseDeft = 'not made';
+  const ask = wish('Ask the mill');
+  expect(await mail.make(ask, 'proof')).toEqual({ is: 'open' });
+  expect([mail.waiting, mail.unsureFor('proof').map((one) => one.open)]).toEqual([[], [{ text: 'Nobody can say whether this is in Deft already.', fix: 'Look there. If it is missing, make it anew.' }]]);
+  // Nobody is told that it was not saved.
+  expect(said).toEqual([]);
+  mail = await reload(mail);
+  expect(mail.unsureFor('proof')).toHaveLength(1);
+  // The same wish goes with the same key: what is there already is not made twice.
+  const again = await mail.tryAgainFor(mail.unsureFor('proof')[0]!), asked = server.heard.filter((one) => /\/task$/.test(one.line)).map((one) => (one.body as { key: string }).key);
+  expect(again).toMatchObject({ is: 'made', link: { title: 'Ask the mill', key: ask.in.key } });
+  expect([mail.unsure, asked]).toEqual([[], [ask.in.key, ask.in.key]]);
+  await settle(mail);
+  expect((await reload(mail)).unsure).toEqual([]);
+});
+
+test('one that is found is known by its key: nothing else with the same title is taken for it', async () => {
+  const mail = await start(), tell = (link: object) => (server as unknown as { tell: (event: object) => void }).tell({ is: 'link', link });
+  await read(mail);
+  // The stream has told of it before the answer was lost.
+  server.loseDeft = 'made';
+  expect(await mail.make(wish('Ask the mill'), 'proof')).toMatchObject({ is: 'made', link: { title: 'Ask the mill' } });
+  const lost = wish('Ask the mill');
+  server.loseDeft = 'not made';
+  await mail.make(lost, 'proof');
+  await mail.beside('proof');
+  expect([mail.unsureFor('proof').length, mail.links.get('proof')!.length]).toEqual([1, 1]);
+  // The server finds it later. Somebody has given it another title by then.
+  tell({ ...mail.links.get('proof')![0], id: 'task-later', key: lost.in.key, title: 'Call the mill' });
+  await until(() => !mail.unsure.length);
+  expect(mail.links.get('proof')!.map((one) => one.title)).toEqual(['Call the mill', 'Ask the mill']);
+});
+
+test('a file that is saved once more says that the person has looked, and has a key of its own', async () => {
+  const mail = await start(), key = crypto.randomUUID();
+  await read(mail);
+  server.loseDeft = 'not made';
+  expect((await mail.make({ name: 'keepFile', at: { id: 'proof' }, in: { key, message: 'proof-3', file: 'f-proof' } }, 'proof')).is).toBe('open');
+  expect(await mail.tryAgainFor(mail.unsureFor('proof')[0]!)).toMatchObject({ is: 'made', link: { from: { message: 'proof-3', file: 'f-proof' } } });
+  const asked = server.heard.filter((one) => /\/file$/.test(one.line)).map((one) => one.body as { key: string; sure?: boolean });
+  expect([asked.length, asked[0]!.sure, asked[1]!.sure, asked[1]!.key === key]).toEqual([2, undefined, true, false]);
+});
+
+test('a server that never gave a clear answer leaves it open, and a clear no of Deft does not', async () => {
+  const mail = await start();
+  await read(mail);
+  const real = server.fetch;
+  let answers = [502];
+  server.fetch = async (url, init) => (String(url).endsWith('/task') ? Response.json({ error: { code: answers[0] === 409 ? 'deft-said-no' : 'broken', text: 'No.', fix: null } }, { status: answers.length > 1 ? answers.shift()! : answers[0]! }) : real(url, init));
+  expect((await mail.make(wish('One'), 'proof')).is).toBe('open');
+  expect(said).toEqual([]);
+  answers = [502, 409];
+  expect((await mail.make(wish('Two'), 'proof')).is).toBe('not');
+  expect(said.map((one) => one.text)).toEqual(['No.']);
+});
+
+test('after a restore the lines go on, and what waited for Deft is not known, not undone', async () => {
+  const mail = await start(), told: { lost: string }[] = [];
+  mail.onRestored = (one) => told.push(one);
+  await read(mail);
+  server.turn('offline', true);
+  await until(() => !mail.line.up);
+  const made = mail.make(wish('Ask the mill'), 'proof');
+  mail.act(['po'], { do: 'move', to: 'archive' });
+  await settle(mail);
+  server.turn('restore');
+  // Something is pressed for the server as it is now, while everything is read again.
+  let next: ReturnType<Mail['make']> | undefined;
+  mail.onRestored = (one) => { told.push(one); next = mail.make(wish('A new one'), 'proof'); };
+  server.turn('offline', false);
+  await until(() => told.length);
+  expect(told[0]!.lost).toBe('1 change you made was not done. Nobody knows whether 1 thing for Deft was saved: look beside its thread. ');
+  expect(await made).toEqual({ is: 'open' });
+  expect(await next).toMatchObject({ is: 'made', link: { title: 'A new one' } });
+  expect(mail.unsureFor('proof').map((one) => one.what.is === 'ask' && 'title' in one.what.ask.in && one.what.ask.in.title)).toEqual(['Ask the mill']);
+  // Tried again it goes to the server as it is now.
+  expect((await mail.tryAgainFor(mail.unsure[0]!)).is).toBe('made');
+});
+
+// ── Beside a thread ─────────────────────────────────────────────
+test('a thread that was opened without a line gets its panel, notes and links when the line is back', async () => {
+  const mail = await start();
+  await read(mail);
+  await until(() => (mail as unknown as { copy: Copy }).copy.texts.size > 30);
+  server.turn('offline', true);
+  await until(() => !mail.line.up);
+  await mail.open('proof');
+  await mail.beside('proof');
+  expect([mail.panels.has('proof'), mail.notes.has('proof'), mail.links.has('proof')]).toEqual([false, false, false]);
+  server.turn('offline', false);
+  await until(() => mail.panels.has('proof') && mail.notes.has('proof') && mail.links.has('proof'));
+});
+
+test('an answer does not take away what came in since it was asked, and an older answer does not come over a newer one', async () => {
+  const mail = await start();
+  await read(mail);
+  await mail.beside('proof');
+  const real = server.fetch, go: (() => void)[] = [];
+  /** The answer is made at once and comes late. */
+  server.fetch = async (url, init) => { const answer = await real(url, init); if (/\/(links|notes)$/.test(String(url)) && (init?.method ?? 'GET') === 'GET') await new Promise<void>((next) => go.push(next)); return answer; };
+  const late = mail.beside('proof');
+  await until(() => go.length === 2);
+  await mail.make(wish('Meanwhile'), 'proof');
+  await mail.later({ name: 'addNote', at: { id: 'proof' }, in: { key: crypto.randomUUID(), text: 'Meanwhile too.', mentions: [] } }, 'proof');
+  const newer = mail.beside('proof');
+  await until(() => go.length === 4);
+  go.slice(2).forEach((next) => next());
+  await newer;
+  go.slice(0, 2).forEach((next) => next());
+  await late;
+  expect([mail.links.get('proof')!.map((one) => one.title), mail.notes.get('proof')!.at(-1)!.text]).toEqual([['Meanwhile'], 'Meanwhile too.']);
+  // The same when the answer itself is older than what came in.
+  const last = mail.beside('proof');
+  await until(() => go.length === 6);
+  await mail.make(wish('And one more'), 'proof');
+  go.forEach((next) => next());
+  await last;
+  expect(mail.links.get('proof')!.map((one) => one.title)).toEqual(['And one more', 'Meanwhile']);
+});
+
+test('somebody else’s thing: the page hears only that there is something, and asks', async () => {
+  const mail = await start();
+  await read(mail);
+  await mail.open('proof'); await mail.beside('proof');
+  server.heard.length = 0;
+  (server as unknown as { tell: (event: object) => void }).tell({ is: 'look-again', thread: 'home' });
+  await settle(mail);
+  expect(server.heard.filter((one) => /links|panel|notes/.test(one.line))).toEqual([]);
+  (server as unknown as { tell: (event: object) => void }).tell({ is: 'look-again', thread: 'proof' });
+  await until(() => server.heard.some((one) => /proof\/links/.test(one.line)) && server.heard.some((one) => /proof\/panel/.test(one.line)));
+});
+
+test('a mailbox that is taken away leaves nothing on the page or on the device, also not the thread that is open', async () => {
+  const mail = await start(), gone: [string, boolean][] = [];
+  mail.onGone = (box, told) => gone.push([box.id, told]);
+  await read(mail);
+  await until(() => (mail as unknown as { copy: Copy }).copy.texts.size > 30);
+  const box = mail.book.row('po')!.mailbox, mine = [...mail.book.base.values()].filter((row) => row.mailbox === box).map((row) => row.id);
+  expect(mine.length).toBeGreaterThan(1);
+  await mail.open('po'); await mail.beside('po'); await mail.beside('proof');
+  (server as unknown as { tell: (event: object) => void }).tell({ is: 'mailbox-gone', id: box });
+  await until(() => gone.length);
+  expect(gone).toEqual([[box, true]]);
+  for (const id of mine) expect([mail.threads.has(id), mail.notes.has(id), mail.links.has(id), mail.panels.has(id), mail.book.row(id)], id).toEqual([false, false, false, false, undefined]);
+  expect([mail.current, mail.mailbox(box), mail.panels.has('proof')]).toEqual([null, undefined, true]);
+  await settle(mail);
+  const kept = await (mail as unknown as { copy: Copy }).copy.read(clock);
+  expect([kept.rows.some((row) => row.mailbox === box), kept.me!.mailboxes.some((one) => one.id === box)]).toEqual([false, false]);
+});
+
+test('an answer that was on its way when a mailbox was taken away does not bring it back', async () => {
+  const mail = await start(), { fetch } = server, box = 'ines';
+  await read(mail);
+  const ids = [...mail.book.base.values()].filter((row) => row.mailbox === box).map((row) => row.id);
+  expect(ids.length).toBeGreaterThan(1);
+  // Written by the server before, and heard after.
+  const late: (() => void)[] = [];
+  server.fetch = async (...args) => { const answer = await fetch.call(server, ...args); if (!String(args[0]).includes('/events')) await new Promise<void>((go) => late.push(go)); return answer; };
+  void mail.open(ids[0]!); void mail.load({ where: 'inbox' }, false); mail.network(true);
+  await until(() => late.length >= 2);
+  (server as unknown as { tell: (event: object) => void }).tell({ is: 'mailbox-gone', id: box });
+  await until(() => !mail.mailbox(box));
+  server.fetch = fetch;
+  late.forEach((go) => go());
+  await settle(mail);
+  expect([mail.mailbox(box), ids.filter((id) => mail.threads.has(id) || mail.book.row(id))]).toEqual([undefined, []]);
+});
+
+test('a mailbox that is not in what the server says of this person any more goes from the page, also when nobody told of it', async () => {
+  const mail = await start(), gone: string[] = [];
+  mail.onGone = (box) => gone.push(box.id);
+  await read(mail);
+  const all = server as unknown as { boxes: { id: string }[] };
+  all.boxes = all.boxes.filter((one) => one.id !== 'hello');
+  mail.network(true);
+  await until(() => gone.length);
+  expect([gone, mail.mailbox('hello'), [...mail.book.base.values()].filter((row) => row.mailbox === 'hello').length]).toEqual([['hello'], undefined, 0]);
+});
+
+test('a mailbox that somebody shares comes with its threads and labels at once', async () => {
+  const mail = await start(), all = server as unknown as { boxes: { id: string }[]; tell: (event: object) => void; box: (id: string) => object };
+  await read(mail);
+  mail.disconnected('hello');
+  expect(mail.mailbox('hello')).toBeUndefined();
+  server.heard.length = 0;
+  all.tell({ is: 'mailbox', mailbox: all.box('hello') });
+  await until(() => mail.mailbox('hello') && [...mail.book.base.values()].some((row) => row.mailbox === 'hello'));
+});
+
+test('somebody who may only read is told so, and nothing is sent', async () => {
+  const mail = await start();
+  await read(mail);
+  const box = mail.book.row('po')!.mailbox;
+  mail.connected({ ...mail.mailbox(box)!, may: 'read' });
+  expect(mail.act(['po'], { do: 'move', to: 'archive' })).toBeNull();
+  expect(said.map((one) => one.text)).toEqual(['You may only read this mailbox.']);
+  // That it was read is not worth a word.
+  expect(mail.act(['po'], { do: 'read', read: true })).toBeNull();
+  expect([said.length, posts().length]).toEqual([1, 0]);
+});
+
+test('two pages are on their way to Deft at once, and each comes back with its own answer', async () => {
+  const one = await start(), two = await start();
+  await read(one); await read(two);
+  const [a, b] = [new URL(await one.signIn('page', 'files')).searchParams, new URL(await two.signIn('page', 'events')).searchParams];
+  one.keeper.leaveAt(a.get('state')!, clock, 'files'); two.keeper.leaveAt(b.get('state')!, clock, 'events');
+  const name = one.kept()!.name;
+  expect(name).not.toBe('');
+  expect(await one.finish(a.get('code')!, a.get('state')!)).toBe(true);
+  // The copy on this device is still theirs, before the server has said who they are.
+  expect(one.kept()).toMatchObject({ name, who: { person: one.me!.person.id } });
+  expect(await two.finish(b.get('code')!, b.get('state')!)).toBe(true);
+  expect([two.keeper.backAt(b.get('state')!, clock), one.keeper.backAt(a.get('state')!, clock), one.keeper.backAt(a.get('state')!, clock)]).toEqual(['events', 'files', null]);
+  // Signing out takes away where they were, and the way back in that a page was on.
+  const c = new URL(await two.signIn('page', 'files')).searchParams;
+  two.keeper.leaveAt(c.get('state')!, clock, 'files');
+  await one.signOut();
+  expect([two.keeper.backAt(c.get('state')!, clock), two.asked(c.get('state')!)]).toEqual([null, false]);
 });

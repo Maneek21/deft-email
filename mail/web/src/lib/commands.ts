@@ -4,14 +4,14 @@ import { flushSync } from 'react-dom';
 import { compose } from '../write/index.tsx';
 import { archive, checkMail, chooseBy, goTo, markRead, moveTo, setTheme, show, step, sortable, targets, toggleSelect, toggleStar, undoLast, visible } from './actions.ts';
 import { WHERE } from './lists.ts';
-import { get, isPhone, mail, maySort, set } from './store.ts';
+import { get, isPhone, mail, maySend, sends, set } from './store.ts';
 
 export const isMac = /mac|iphone|ipad/i.test(navigator.platform);
 export const MOD = isMac ? '⌘' : 'Ctrl';
 export type CommandGroup = 'Move' | 'Choose' | 'Sort' | 'Write' | 'With Deft' | 'Go to';
 export type Command = { id: string; name: string; /** What to press: "shift+u", "g i". The first is the one that is shown. */ keys: string[]; icon: LucideIcon; group: CommandGroup; run: () => void; ready?: () => boolean; /** Only in the keyboard map. */ hidden?: boolean };
 
-const any = () => targets().length > 0, sorts = () => sortable().length > 0, open = () => Boolean(get().current && mail.book.row(get().current!)), answers = () => open() && maySort(get().current);
+const any = () => targets().length > 0, sorts = () => sortable().length > 0, open = () => Boolean(get().current && mail.book.row(get().current!)), answers = () => open() && maySend(get().current);
 const over = (kind: 'snooze' | 'move' | 'label' | 'more') => () => { const ids = kind === 'more' ? targets() : sortable(); if (ids.length) set({ overlay: { kind, ids } }); };
 const wide = () => matchMedia('(min-width: 1181px)').matches;
 
@@ -23,7 +23,7 @@ export const askDefty = () => { const id = get().current; if (id && mail.deft?.c
 const inThread = (detail: string) => () => dispatchEvent(new CustomEvent('thread-key', { detail }));
 const place = (id: string, name: string, keys: string[], icon: LucideIcon): Command => ({ id: `go-${id}`, name, keys, icon, group: 'Go to', run: () => goTo(id as 'inbox') });
 /** What the person has marked in one of the messages. Each has a page of its own. */
-export const selectedText = () => [...document.querySelectorAll<HTMLIFrameElement>('.mail-frame')].map((one) => one.contentDocument?.getSelection()?.toString().trim()).find(Boolean);
+export const selected = () => [...document.querySelectorAll<HTMLIFrameElement>('.mail-frame')].flatMap((one) => { const text = one.contentDocument?.getSelection()?.toString().trim(); return text ? [{ text, message: Number(one.closest<HTMLElement>('[data-message]')?.dataset.message) - 1 }] : []; })[0];
 
 export const COMMANDS: Command[] = [
   { id: 'next', name: 'Next thread', keys: ['j', 'ArrowDown'], icon: MoveRight, group: 'Move', run: () => step(1), hidden: true },
@@ -58,7 +58,7 @@ export const COMMANDS: Command[] = [
   { id: 'undo', name: 'Undo', keys: ['z'], icon: Undo2, group: 'Sort', run: undoLast },
   { id: 'more', name: 'More to do', keys: ['.'], icon: ListChecks, group: 'Sort', run: over('more'), ready: any, hidden: true },
 
-  { id: 'new', name: 'New message', keys: ['c'], icon: PenLine, group: 'Write', run: () => compose('new'), ready: () => !mail.me?.mailboxes.length || mail.me.mailboxes.some((one) => one.may !== 'read') },
+  { id: 'new', name: 'New message', keys: ['c'], icon: PenLine, group: 'Write', run: () => compose('new'), ready: () => !mail.me?.mailboxes.length || mail.me.mailboxes.some(sends) },
   { id: 'reply', name: 'Reply', keys: ['r'], icon: CornerUpLeft, group: 'Write', run: () => compose('reply'), ready: answers },
   { id: 'replyall', name: 'Reply all', keys: ['a'], icon: ReplyAll, group: 'Write', run: () => compose('all'), ready: answers },
   { id: 'forward', name: 'Forward', keys: ['f'], icon: Forward, group: 'Write', run: () => compose('forward'), ready: answers },
@@ -68,7 +68,7 @@ export const COMMANDS: Command[] = [
 
   { id: 'defty', name: 'Ask Defty', keys: ['d'], icon: Sparkles, group: 'With Deft', run: askDefty, ready: () => open() && Boolean(mail.deft?.canAskDefty) },
   { id: 'task', name: 'Make a task', keys: ['t'], icon: SquareCheck, group: 'With Deft', run: () => { const [id] = targets(); if (id) set({ overlay: { kind: 'task', id } }); }, ready: any },
-  { id: 'save', name: 'Save to Knowledge', keys: ['shift+s'], icon: BookPlus, group: 'With Deft', run: () => { const id = get().current, text = selectedText(); if (id) set({ overlay: { kind: 'save', id, ...(text ? { text } : {}) } }); }, ready: open },
+  { id: 'save', name: 'Save to Knowledge', keys: ['shift+s'], icon: BookPlus, group: 'With Deft', run: () => { const id = get().current, some = selected(); if (id) set({ overlay: { kind: 'save', id, ...(some ? { picked: { text: some.text, message: mail.threads.get(id)?.messages[some.message]?.id ?? null } } : {}) } }); }, ready: open },
   { id: 'event', name: 'Make an event', keys: [], icon: CalendarPlus, group: 'With Deft', run: () => { const id = get().current; if (id) set({ overlay: { kind: 'event', id } }); }, ready: open },
   { id: 'note', name: 'Write a private note', keys: ['shift+n'], icon: Lock, group: 'With Deft', run: writeNote, ready: open },
   { id: 'details', name: 'Show or hide details', keys: ['i'], icon: PanelRight, group: 'With Deft', run: showDetails, ready: open },

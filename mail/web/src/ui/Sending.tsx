@@ -1,16 +1,13 @@
 /** What a message of ours is doing on its way out, in words, with the one thing a person can do about it. */
 import { useRef } from 'react';
 import { AlertCircle, Check, CircleHelp, Clock, X } from 'lucide-react';
-import type { Outgoing, SendState } from '../../../shared/types.ts';
+import type { Outgoing } from '../../../shared/types.ts';
 import { mail, set } from '../lib/store.ts';
 import { whenIn } from '../lib/time.ts';
+import { STATE } from '../lib/sending.ts';
 import { many } from '../lib/text.ts';
 import { changeTime, openDraft, sayOut, takeBack } from '../write/index.tsx';
 
-export const STATE: Record<SendState, { row: string; wrong?: boolean }> = {
-  held: { row: 'Goes out in a moment' }, scheduled: { row: 'Goes out later' }, queued: { row: 'Waits to go out' }, sending: { row: 'Sending' }, accepted: { row: 'Sent' },
-  partly: { row: 'Not sent to everyone', wrong: true }, refused: { row: 'Not sent', wrong: true }, unsure: { row: 'Nobody can say whether this was sent', wrong: true }, 'on-hold': { row: 'Not sent, it waits for you', wrong: true },
-};
 type Say = 'it-went' | 'send-again' | 'back-to-draft' | 'release';
 async function settle(out: Outgoing, say: Say) {
   const done = await mail.later({ name: 'settle', at: { id: out.id }, in: { key: crypto.randomUUID(), say } }, out.thread);

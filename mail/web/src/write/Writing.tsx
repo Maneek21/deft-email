@@ -7,7 +7,7 @@ import type { Upload } from '../data/uploads.ts';
 import { goTo } from '../lib/actions.ts';
 import { MOD } from '../lib/commands.ts';
 import { clean } from '../lib/html.ts';
-import { get, mail, set, toast, useMail } from '../lib/store.ts';
+import { get, mail, sends, set, toast, useMail } from '../lib/store.ts';
 import { firstName, nameOf } from '../lib/text.ts';
 import { clock, dayDiff, when } from '../lib/time.ts';
 import { DeftyMark, IconButton, MenuButton, usePhone, type MenuItem } from '../ui/bits.tsx';
@@ -157,7 +157,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   // ── What is seen ──
   // Said while there is still time to take something out, and not only when Send is pressed.
   const uploads = useMail((m) => m.uploads.of(id).map((x) => x.size).join()), big = tooBig(weigh(one.body, uploads ? uploads.split(',').map((size) => ({ size: Number(size) })) : []), box?.largest ?? null);
-  const senders = (fresh ? (boxes ?? []).filter((x) => x.may !== 'read') : box ? [box] : []).flatMap((x) => x.sendAs.map((address) => ({ mailbox: x.id, name: address.name, email: address.email }))), sender = `${one.body.mailbox} ${from}`;
+  const senders = (fresh ? (boxes ?? []).filter(sends) : box ? [box] : []).flatMap((x) => x.sendAs.map((address) => ({ mailbox: x.id, name: address.name, email: address.email }))), sender = `${one.body.mailbox} ${from}`;
   const saved = one.draft?.savedAt, words = typing || state === 'saving' ? (isBlank(one) && !typing ? 'Nothing to save yet' : 'Saving') : state === 'saved' ? (saved && !isBlank(one) ? `Saved ${dayDiff(saved) === 0 ? clock(saved) : when(saved)}` : 'Nothing to save yet') : state === 'here' ? 'Saved on this device' : 'Not saved', wrong = state === 'not' && !typing;
   const savedLine = <span className="saved" data-wrong={wrong || undefined}>{words}</span>;
   const names = (all: Address[]) => all.map(nameOf).join(', '), short = box && (box.shared || box.sendAs.length > 1) ? `, from ${box.shared ? `${from.split('@')[0]}@` : from}` : '';

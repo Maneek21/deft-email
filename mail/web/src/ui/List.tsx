@@ -11,7 +11,11 @@ import { compose, openDraft, openOut } from '../write/index.tsx';
 import { pieces } from '../search/words.ts';
 import { IconButton, usePhone } from './bits.tsx';
 import { LabelMark, useWideMenu } from './Shell.tsx';
-import { STATE } from './Sending.tsx';
+import { STATE } from '../lib/sending.ts';
+
+/** It comes right after the list, see App.tsx. */
+export const search = () => import('../search/index.tsx');
+const Results = lazy(async () => ({ default: (await search()).Results }));
 
 // Searching comes a moment after the first load (App.tsx), like the reader.
 const Results = lazy(async () => ({ default: (await import('../search/index.tsx')).Results }));

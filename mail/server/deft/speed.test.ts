@@ -4,7 +4,7 @@ import type { Deps } from '../http.ts';
 import { createAccess, type Who } from '../auth/access.ts';
 import type { NewMail } from '../store/mailbox.ts';
 import { addMailbox, addPerson, folder, storeIn } from '../../test/help/store.ts';
-import { linkOf, linksWhere, migrations, SHOWN } from './rows.ts';
+import { linkOf, linksFor, migrations } from './rows.ts';
 import { panel } from './panel.ts';
 
 const MAILS = 30_000, LINKS = 2000;
@@ -38,7 +38,7 @@ test('the panel and the links of a thread, for somebody with 10,000 mails and 2,
     let seen = panel(deps, who, threads[0]!);
     expect(seen).toMatchObject({ address: { email: 'News@weeklysheet.example' }, count: 10_000 });
     expect([seen.threads.length, seen.tasks.length]).toEqual([5, 20]);
-    const beside = time((i) => { seen = panel(deps, who, threads[(i * 41) % threads.length]!); }), links = time((i) => { linksWhere(deps, `l.thread = ? AND ${SHOWN} ORDER BY l.at DESC LIMIT 200`, threads[i]!, id).map(linkOf); });
+    const beside = time((i) => { seen = panel(deps, who, threads[(i * 41) % threads.length]!); }), links = time((i) => { linksFor(deps, id, 'l.thread = ? ORDER BY l.at DESC LIMIT 200', threads[i]!).map((row) => linkOf(row, id)); });
     console.log([['panel', beside], ['links', links]].map(([name, one]) => `${name as string}: ${Object.entries(one as object).map(([what, ms]) => `${what} ${(ms as number).toFixed(1)} ms`).join(', ')}`).join('\n'));
     expect(beside.p95).toBeLessThan(50);
     expect(links.p95).toBeLessThan(10);
