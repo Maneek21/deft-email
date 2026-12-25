@@ -97,6 +97,6 @@ export function task<T>(places: Places, version: Version, what: string, ...args:
   return new Promise((done, fail) => {
     const child = begin(places, version, 'task.ts', [what, ...args]);
     child.once('message', (said: { ok: true; answer: T } | { ok: false; text: string }) => { if (said.ok) done(said.answer); else fail(new Stop(said.text)); });
-    child.once('error', fail).once('close', () => fail(new Stop(`Something went wrong. What happened is written in ${places.log}.`)));
+    child.once('error', fail).once('close', () => fail(new Stop(`Something went wrong. What happened is written here:\n  ${places.log}`)));
   });
 }

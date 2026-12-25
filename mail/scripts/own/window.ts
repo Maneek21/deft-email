@@ -6,12 +6,13 @@ import { createInterface, type Interface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
 
 const WIDE = 86;
-/** Long lines are broken between words, and never inside of an address or a path. */
+/** Long lines are broken between words. A line that is set in stays as it is: a path can hold spaces, and people copy it. */
 export function wrap(text: string, indent = '  '): string {
   return text.split('\n').map((line) => {
-    const more = indent + /^ */.exec(line)![0], out: string[] = [];
-    let now = more;
-    for (const word of line.trim().split(' ')) { if (now.trim() && now.length + word.length > WIDE) { out.push(now.trimEnd()); now = more; } now += `${word} `; }
+    if (line.startsWith('  ')) return indent + line;
+    const out: string[] = [];
+    let now = indent;
+    for (const word of line.split(' ')) { if (now.trim() && now.length + word.length > WIDE) { out.push(now.trimEnd()); now = indent; } now += `${word} `; }
     return [...out, now.trimEnd()].join('\n');
   }).join('\n');
 }

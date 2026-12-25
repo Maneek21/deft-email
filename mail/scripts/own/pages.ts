@@ -59,9 +59,10 @@ export async function servePages(asks: Asks): Promise<Pages> {
   return { deft: `${base}/`, key: `${base}/key`, port, control, close: () => { server.close(); server.closeAllConnections(); } };
 }
 
-/** Opens an address in the browser of the person. `BROWSER=none` opens nothing. When it does not work the address stands in the window. */
-export function openInBrowser(address: string): void {
-  if (process.env.BROWSER === 'none') return;
+/** Opens an address in the browser of the person. With `BROWSER=none` it opens nothing and says so. */
+export function openInBrowser(address: string): boolean {
+  if (process.env.BROWSER === 'none') return false;
   const [program, ...args] = process.platform === 'win32' ? ['rundll32', 'url.dll,FileProtocolHandler', address] : [process.platform === 'darwin' ? 'open' : 'xdg-open', address];
   spawn(program!, args, { stdio: 'ignore', detached: true }).on('error', () => {}).unref();
+  return true;
 }

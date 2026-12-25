@@ -61,7 +61,7 @@ export async function patiently<T>(work: () => T | Promise<T>, ms = 15_000): Pro
 }
 export const remove = (path: string) => patiently(() => rmSync(path, { recursive: true, force: true }));
 export function makeHome(places: Places, code: string): void {
-  if (isInside(code, places.home)) throw new Stop(`Your mail would lie in the folder of the program (${places.home}). Move the program to another folder, then start again.`);
+  if (isInside(code, places.home)) throw new Stop(`Your mail would lie in the folder of the program:\n  ${places.home}\nMove the program to another folder, then start again.`);
   mkdirSync(places.home, { recursive: true, mode: 0o700 });
 }
 

@@ -1,0 +1,79 @@
+/** Computers for tests: each has a person with folders of their own, and Email is started there as the person does it. The world outside is a made-up Deft and a made-up mail server. */
+import { spawn, type ChildProcess } from 'node:child_process';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { certificates } from '../../server/providers/imap/test/rig.ts';
+import { fakeImap } from '../../server/providers/imap/test/fake-imap.ts';
+import { fakeSmtp } from '../../server/providers/imap/test/fake-smtp.ts';
+import { agree, startFakeDeft } from '../../test/fake-deft/index.ts';
+import { Page, until } from '../../test/help/server.ts';
+import { homeFolder, placesIn, type Places } from '../own/places.ts';
+
+export const windows = process.platform === 'win32';
+const PLAIN = 'IMAP4rev1 UNSELECT IDLE NAMESPACE ID CHILDREN AUTH=PLAIN UIDPLUS ENABLE MOVE CONDSTORE ESEARCH SPECIAL-USE LIST-STATUS LIST-EXTENDED';
+let count = 0;
+export const letter = (subject: string, text: string, from = 'Ines Duarte <ines@northwind.example>') => Buffer.from([
+  `Message-ID: <own-${++count}@northwind.example>`, `Date: ${new Date().toUTCString()}`, `From: ${from}`, 'To: Maya Lindqvist <maya@home.example>', `Subject: ${subject}`, 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', '', text, ''].join('\r\n'));
+
+export type World = Awaited<ReturnType<typeof world>>;
+export async function world() {
+  const path = realpathSync(mkdtempSync(join(tmpdir(), 'deft-email-own-'))), deft = await startFakeDeft(), imap = await fakeImap(), smtp = await fakeSmtp(), ca = join(path, 'ca.crt');
+  imap.can = PLAIN;
+  writeFileSync(ca, certificates().ca);
+  const servers = { imap: { host: 'mail.example', port: imap.port, tls: 'tls' }, smtp: { host: 'mail.example', port: smtp.port, tls: 'tls' } } as const;
+  return {
+    path, deft, imap, smtp, servers,
+    env: { NODE_EXTRA_CA_CERTS: ca, NODE_OPTIONS: `--import=${pathToFileURL(join(import.meta.dirname, 'names.mjs')).href}`, DEFT_EMAIL_PRIVATE_HOSTS: 'mail.example', BROWSER: 'none' },
+    async stop() { await Promise.all([deft.stop(), imap.close(), smtp.close()]); rmSync(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }); },
+  };
+}
+
+/** What stands in the window, and a hand that types into it. */
+export type Started = { said(): string; type(line: string): void; shows(words: string | RegExp, ms?: number): Promise<RegExpExecArray>; ended: Promise<number | null>; process: ChildProcess };
+export class Computer {
+  readonly env: NodeJS.ProcessEnv; readonly places: Places; readonly user: string;
+  constructor(world: Pick<World, 'path' | 'env'>, name: string, more: NodeJS.ProcessEnv = {}) {
+    this.user = join(world.path, name);
+    mkdirSync(this.user, { recursive: true });
+    const own = { HOME: this.user, USERPROFILE: this.user, LOCALAPPDATA: join(this.user, 'AppData', 'Local'), APPDATA: join(this.user, 'AppData', 'Roaming'), XDG_DATA_HOME: undefined, XDG_CONFIG_HOME: undefined };
+    this.env = { ...process.env, ...own, ...world.env, ...more };
+    this.places = placesIn(homeFolder(this.env, process.platform, this.user));
+  }
+  /** As a double click does it on Windows, and the one line elsewhere. `mail` is the folder of the program. */
+  start(mail: string, ...words: string[]): Started {
+    const program = windows
+      ? spawn('cmd.exe', ['/d', '/s', '/c', `""${join(mail, 'Start Email.cmd')}" ${words.join(' ')}"`], { env: this.env, windowsVerbatimArguments: true, stdio: ['pipe', 'pipe', 'pipe'] })
+      : spawn('sh', [join(mail, 'start.sh'), ...words], { env: this.env, stdio: ['pipe', 'pipe', 'pipe'] });
+    let said = '', code: number | null | undefined;
+    for (const pipe of [program.stdout, program.stderr]) pipe.setEncoding('utf8').on('data', (text: string) => { said += text; if (process.env.SHOW) process.stdout.write(text); });
+    program.stdin.on('error', () => {});
+    const ended = new Promise<number | null>((done) => program.once('close', (it) => { code = it; done(it); }));
+    return {
+      said: () => said, ended, process: program,
+      type: (line) => { program.stdin.write(`${line}\n`); },
+      // Lines are broken for people. Here they are read as they were meant.
+      shows: (words, ms = 20_000) => until(() => {
+        const plain = said.replace(/\s+/g, ' '), found = typeof words === 'string' ? (plain.includes(words) ? /^/.exec('') : null) : words.exec(plain);
+        if (!found && code !== undefined) throw new Error(`the window closed with ${code} and never said: ${words}\n${said}`);
+        return found;
+      }, `the window did not say: ${words}`, ms).catch((error: Error) => { throw new Error(`${error.message}\n--- it said:\n${said}`); }),
+    };
+  }
+}
+
+/** The way through the sign-in, as the page goes it. */
+export async function signIn(base: string, person = 'u_maya', page = new Page(base)): Promise<Page> {
+  const begun = await page.ask('signInStart', { in: { way: 'page', browser: page.browser } });
+  if (begun.status !== 200) throw new Error(`the sign-in did not begin: ${JSON.stringify(begun.body)}`);
+  const back = await agree(begun.body.url, person);
+  if (back.origin !== base) throw new Error(`Deft sent the browser to ${back.origin}, not to ${base}`);
+  const done = await page.ask('signInFinish', { in: { code: back.searchParams.get('code'), state: back.searchParams.get('state'), browser: page.browser } });
+  if (done.status !== 200) throw new Error(`the sign-in did not finish: ${JSON.stringify(done.body)}`);
+  page.session = done.body.session;
+  page.server = (await page.ask('me')).body.server;
+  return page;
+}
+export const threads = async (page: Page, where = 'inbox') => (await page.ask('threads', { in: { where } })).body.threads as { id: string; subject: string; version: number; notes: number; links: number }[];
+export { until };

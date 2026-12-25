@@ -27,7 +27,7 @@ export async function removeAll(places: Places, root: string, window: Window, ke
   await remove(places.lock);
   // Anything else in this folder is not ours.
   if (!readdirSync(places.home).length) rmdirSync(places.home);
-  window.say(`\nDone. ${keepData ? `Your data is still in ${places.home}, and the next start of Email finds it. ` : 'In the settings of Deft you can also take away what Email may do there. '}What is left is the folder you started Email from. Put it into the bin: ${root}`);
+  window.say(`\nDone. ${keepData ? `Your data is still here, and the next start of Email finds it:\n  ${places.home}\n` : 'In the settings of Deft you can also take away what Email may do there. '}What is left is the folder you started Email from. Put it into the bin:\n  ${root}`);
   return 0;
 }
 /** Only when somebody has the lock is there anybody to ask. */

@@ -62,7 +62,7 @@ function why(said: string, log: string): string {
   if (/\bE(INTEGRITY)\b/.test(said)) return 'A part that came from the internet is not the one that belongs here, so it was thrown away. Try again, best in another network.';
   if (/\bENOSPC\b/.test(said)) return 'The disk is full. Email needs about 600 MB for its first start. Make room, then start it again.';
   if (HELD.test(said)) return 'Another program holds a file that Email needs, most often a virus scanner. Wait a minute, then start Email again.';
-  return `Email could not be put together. Start it again. If that does not help, send the file ${log} to whoever gave you Email.`;
+  return `Email could not be put together. Start it again. If that does not help, send this file to whoever gave you Email:\n  ${log}`;
 }
 
 /** Makes a version ready to run. Each step that was finished before is left out. */

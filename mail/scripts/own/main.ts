@@ -40,7 +40,7 @@ export async function run(args: string[]): Promise<number> {
     else {
       const text = String((error as Error).stack ?? error);
       if (existsSync(places.home)) appendFileSync(places.log, `${new Date().toISOString()} ${text}\n`);
-      window.say(`\nEmail did not start, and this is not your fault: ${(error as Error).message}\nStart it once more. If that does not help, send the file ${places.log} to whoever gave you Email.\n`);
+      window.say(`\nEmail did not start, and this is not your fault: ${(error as Error).message}\nStart it once more. If that does not help, send this file to whoever gave you Email:\n  ${places.log}\n`);
     }
     return 1;
   } finally { window.close(); }

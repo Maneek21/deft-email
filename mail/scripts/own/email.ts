@@ -117,9 +117,8 @@ export class Email {
   #askForDeft() {
     this.#hasDeft = new Promise((done) => { this.#known = done; });
     this.#say('What is the address of your Deft? Type it in the page that opens now, or here in this window.');
-    openInBrowser(this.#pages.deft);
-    // Somebody may have no page: then the address of it helps.
-    setTimeout(() => { if (!this.#state.seen && !this.#settings.deft && !this.#ending) this.#say(`If no page opened, open this one yourself: ${this.#pages.deft}`); }, 10_000).unref();
+    // Somebody may see no page: then the address of it helps.
+    setTimeout(() => { if (!this.#state.seen && !this.#settings.deft && !this.#ending) this.#say(`If no page opened, open this one yourself:\n  ${this.#pages.deft}`); }, openInBrowser(this.#pages.deft) ? 10_000 : 0).unref();
   }
   /** Looks whether Deft is there, and keeps the address. Gives back what is wrong. */
   async #take(typed: string): Promise<string | null> {
@@ -143,7 +142,7 @@ export class Email {
   async #bringUp(version: Version): Promise<void> {
     if (this.#ending) return;
     const { port } = this.#settings, before = this.#current;
-    if (hasData(this.#places) && !existsSync(this.#places.key)) throw new Locked(`The key that opens your mail is missing. It should lie here:\n${this.#places.key}\nPut your copy of it there under this name, then start Email again.`);
+    if (hasData(this.#places) && !existsSync(this.#places.key)) throw new Locked(`The key that opens your mail is missing. It should lie here:\n  ${this.#places.key}\nPut your copy of it there under this name, then start Email again.`);
     this.#port = await choosePort(port);
     if (port && port !== this.#port) this.#say(`Another program uses the door Email had (${port}), so Email has another address from now on. In the browser you sign in once more.`);
     await this.#save({ port: this.#port });
@@ -154,10 +153,10 @@ export class Email {
   #explain(error: unknown): unknown {
     if (!(error instanceof NotStarted)) return error;
     this.#note(`did not start: ${error.message}`);
-    if (error.kind === 'key') return new Locked(`The key at ${this.#places.key} does not open your mail. Put your copy of the right key there under this name, then start Email again. If it is the right key, the data is damaged.`);
+    if (error.kind === 'key') return new Locked(`This key does not open your mail:\n  ${this.#places.key}\nPut your copy of the right key there under this name, then start Email again. If it is the right key, the data is damaged.`);
     if (error.kind === 'newer') return new Stop('Your mail was last opened by a newer version of Email. Start that one again, or fetch the newest one.');
     if (error.kind === 'held') return new Stop('Another program holds the files of Email, most often a virus scanner or a backup program. Wait a minute, then start Email again.');
-    return new Stop(`Email did not start: ${error.message}\nStart it once more. If that does not help, look at ${ISSUES} and send the file ${this.#places.log} along.`);
+    return new Stop(`Email did not start: ${error.message}\nStart it once more. If that does not help, look at ${ISSUES} and send this file along:\n  ${this.#places.log}`);
   }
   /** From one version to another. The server is stopped, and the data is copied before the new one touches it. */
   async #change(from: Version, to: Version): Promise<void> {
@@ -196,7 +195,7 @@ export class Email {
     if (this.#serving !== serving) return;
     this.#serving = null;
     this.#falls = [...this.#falls.filter((at) => Date.now() - at < 600_000), Date.now()];
-    this.#say(this.#falls.length > 4 ? `Email stops again and again. Close this window and start it anew. If that does not help, send the file ${this.#places.log} to ${ISSUES}.` : 'Email stopped by itself. It is started again.');
+    this.#say(this.#falls.length > 4 ? `Email stops again and again. Close this window and start it anew. If that does not help, look at ${ISSUES} and send this file along:\n  ${this.#places.log}` : 'Email stopped by itself. It is started again.');
     if (this.#falls.length > 4) return;
     void this.#queue(async () => { await new Promise((done) => setTimeout(done, 1000 * this.#falls.length)); await this.#bringUp(serving.version); }).catch((error: unknown) => this.#say((error as Error).message));
   }
@@ -214,18 +213,18 @@ export class Email {
     this.#state.url = url;
     this.#say(`\nOpen Email here: ${url}\n`);
     if (open) openInBrowser(url);
-    if (this.#settings.backups && !existsSync(this.#settings.backups)) this.#say(`The disk with your backups is not connected (${this.#settings.backups}). Connect it, and the next backup lies there.\n`);
+    if (this.#settings.backups && !existsSync(this.#settings.backups)) this.#say(`The disk with your backups is not connected. Connect it, and the next backup lies there again:\n  ${this.#settings.backups}\n`);
     this.#menu();
   }
   #menu() {
     this.#say('Keep this window open while you use Email. Closing it stops Email, and nothing is lost.\n\nType a letter, then press Enter:');
-    for (const line of [`o  open the page               b  backup: make one, see where it lies`, `k  where your key lies         r  bring a backup back`, `u  get the new version         d  change your Deft`, `s  start with the computer: ${startsAtLogin(this.#places) ? 'yes' : 'no '}`, `q  stop Email`]) this.#say(`  ${line.replace(/ {2,}/g, (gap) => '\u00a0'.repeat(gap.length))}`);
+    for (const line of [`o  open the page               b  backup: make one, see where it lies`, `k  where your key lies         r  bring a backup back`, `u  get the new version         d  change your Deft`, `s  start with the computer: ${startsAtLogin(this.#places) ? 'yes' : 'no '}`, `q  stop Email`]) this.#say(`  ${line}`);
   }
   #firstMailbox() {
     // Told once in this window. That it was seen is kept when the page was really shown.
     if (this.#settings.keyShown || this.#keyTold || this.#ending) return;
     this.#keyTold = true;
-    this.#say(`\nYour first mailbox is connected. Read this page once, it is about your key: ${this.#pages.key}`);
+    this.#say(`\nYour first mailbox is connected. Read this page once, it is about your key:\n  ${this.#pages.key}`);
     openInBrowser(this.#pages.key);
   }
   #queue<T>(work: () => Promise<T>): Promise<T> { const one = this.#work.then(work); this.#work = one.catch(() => {}); return one; }
@@ -243,7 +242,7 @@ export class Email {
       else if (/^(d|deft)$/i.test(line)) await this.#otherDeft();
       else this.#menu();
     } catch (error) {
-      if (!(error instanceof Stop)) { this.#note(`${String((error as Error).stack ?? error)}`); this.#say(`That did not work. What happened is written in ${this.#places.log}.`); } else this.#say(error.message);
+      if (!(error instanceof Stop)) { this.#note(`${String((error as Error).stack ?? error)}`); this.#say(`That did not work. What happened is written here:\n  ${this.#places.log}`); } else this.#say(error.message);
     }
   }
 
@@ -266,7 +265,7 @@ export class Email {
 
   // ── Backup ────────────────────────────────────────────────────
   #standing({ backup }: Status) {
-    this.#say(`\nBackups are made every five minutes while Email runs.\nThey lie here: ${backup.to}\nThe newest: ${inWords(backup.lastAt)}${backup.problem ? `\nLook at this: ${backup.problem}` : ''}`);
+    this.#say(`\nBackups are made every five minutes while Email runs.\nThey lie here:\n  ${backup.to}\nThe newest: ${inWords(backup.lastAt)}${backup.problem ? `\nLook at this: ${backup.problem}` : ''}`);
   }
   async #backup(): Promise<void> {
     this.#standing(await this.#serving!.backup());
@@ -305,7 +304,7 @@ export class Email {
       if (key) {
         // Read first: it may lie in the very place that is put aside now.
         const words = readFileSync(key), aside = hasData(this.#places) || existsSync(this.#places.key) ? await putAside(this.#places) : null;
-        if (aside) this.#say(`What was here is kept in ${aside}.`);
+        if (aside) this.#say(`What was here is kept in this folder:\n  ${aside}`);
         await write(this.#places.key, words);
       }
       if (deft !== this.#settings.deft) await this.#save({ deft, api: null });
@@ -358,5 +357,5 @@ export class Email {
 }
 
 export const keyWords = (places: Places) => (existsSync(places.key)
-  ? `Your key lies here: ${places.key}\nIt opens everything Email keeps on this computer, and every backup. Keep a copy of this file in another place, for example on a USB stick or in your password manager, and never beside the backup. Show it to nobody.`
-  : `There is no key yet. Email makes it when it is started for the first time, and puts it here: ${places.key}`);
+  ? `Your key lies here:\n  ${places.key}\nIt opens everything Email keeps on this computer, and every backup. Keep a copy of this file in another place, for example on a USB stick or in your password manager, and never beside the backup. Show it to nobody.`
+  : `There is no key yet. Email makes it when it is started for the first time, and puts it here:\n  ${places.key}`);
