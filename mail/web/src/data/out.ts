@@ -78,9 +78,13 @@ export async function runLane(m: Mail, lane: Lane): Promise<void> {
           return;
         }
         m.tries[lane] = 0;
-        // Only Deft itself can say no to something that may have been made before.
-        const anew = error.code === 'cannot-find', known = anew || error.code === 'not-known';
-        if (makes(one) && (known || (tried && error.code !== 'deft-said-no' && !error.code.startsWith('needs-')))) { lose(m, one, known ? { text: error.text, fix: error.fix, anew } : { text: 'Email gave no clear answer, so nobody knows whether this was saved in Deft.', fix: 'Look in Deft, or try the same once more.' }); m.changed(); continue; }
+        // Only Deft itself can say no to something that may have been made before. Where our server refuses the press itself, the same again never helps.
+        const known = error.code === 'not-known' || error.code === 'cannot-find';
+        if (makes(one) && (known || (tried && error.code !== 'deft-said-no' && !error.code.startsWith('needs-')))) {
+          const anew = error.code === 'cannot-find' || (!known && !error.passing);
+          lose(m, one, known ? { text: error.text, fix: error.fix, anew } : anew ? { text: 'Email can not ask Deft for this once more.', fix: 'Look there. If it is missing, make it anew.', anew } : { text: 'Email gave no clear answer, so nobody knows whether this was saved in Deft.', fix: 'Look in Deft, or try the same once more.' });
+          m.changed(); continue;
+        }
         m.finish_(one);
         refused(m, one, error, tried);
       }

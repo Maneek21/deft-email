@@ -90,11 +90,14 @@ What a part gives to the others. Call these, do not write them again.
 ### `deft`
 
 - One press makes one thing. How is in [design.md](design.md#deft). `make.ts` asks for it, `find.ts` looks for it after a lost answer, `rows.ts` says who is told of it.
-- `not-known` means that nobody can say whether it was made. With 503 the page asks again by itself, with 409 only the person can. `other-press`: this key belongs to another person, thread or kind.
+- `not-known` means that nobody can say whether it was made. With 503 the page asks again by itself, with 409 only the person can. `cannot-find`: asking again never helps, so the person looks in Deft and makes it anew, with another key. `other-press`: this key belongs to another person, thread or kind.
 - `DeftLink.key` and `from` are for the maker only. `gone` says that it was deleted there or is not shown to this person any more. `earlier`: the answer to a press shows what an earlier wish with this key made.
-- `Note.own` is a note that only its writer sees, also in a shared mailbox.
+- `Note.own` is a note that only its writer sees, also in a shared mailbox. `addNote` says with `shared` whether others could read the mailbox when the note was written, and the server takes the narrower of then and now. Without the word it is the writer's own.
+- `access` says with `notes` how many notes are for others too, also from an earlier time. Whoever is added sees them.
 - `setAccess` sends back `list` as `from`, as `access` gave it. `list-changed` (409) says that somebody else changed the list since then.
 - `places` takes a part of the name of a project or a person, for those beyond the first 100 or 200.
+- What a person sees of a thing that somebody else made is what Deft said to them: ask `linksFor` with their id, never `links` itself.
+- `places` with a part of a name says `away` when Deft was not asked. Then nobody may say that there is no such project or person.
 - The panel of a thread is asked for once and kept (`mail.panels`). When it cannot be had, the page shows the sender and says "Not known right now."
 - To keep a file in Deft one more tool is needed, `drive_list`, for the drive it goes to. It is on the list of tools. The list is empty until the person has made a first document in Deft: then only `document_create` can make their drive.
 - Deft lists at most 200 people at once. `auth.colleagues` has those; the others are found by name with `member_list`.
@@ -129,7 +132,7 @@ What a part gives to the others. Call these, do not write them again.
 - Every request with a body in our schema says `Content-Type: application/json`, or it is answered with 415. Raw bytes (`addFile`) say what they are.
 - Every request that is not GET and not `open` needs `X-Email-Server`, also `threadsById`, `addresses` and `guess`, which only read. One rule is easier to keep than a list.
 - The page Deft sends the browser back to is `/signed-in?code=…&state=…`.
-- Codes a page must know: `sign-in`, `sign-in-again` (Deft's grant ended), `refused` (wipe everything), `server-restored`, `deft-away`, `needs-files`, `needs-events`, `not-found`, `not-allowed`, `not-understood`, `not-built`, `newer-draft` and `may-have-gone` (from `send`), `gone-out` (from `newDraft`: the draft of this key has gone out), `many-people` (with `people`, how many) and `mail-too-big` (from `send`), `too-late` (from `takeBack` and `undo`), `person-has-it` (an agent and a draft the person changed), `not-known`, `other-press` and `list-changed` (see `deft`). At the end of a sign-in also `another-workspace` and `workspace-not-set`; and `wrong-setting`, when Deft goes by another address than this server has for it.
+- Codes a page must know: `sign-in`, `sign-in-again` (Deft's grant ended), `refused` (wipe everything), `server-restored`, `deft-away`, `needs-files`, `needs-events`, `not-found`, `not-allowed`, `not-understood`, `not-built`, `newer-draft` and `may-have-gone` (from `send`), `gone-out` (from `newDraft`: the draft of this key has gone out), `many-people` (with `people`, how many) and `mail-too-big` (from `send`), `too-late` (from `takeBack` and `undo`), `person-has-it` (an agent and a draft the person changed), `not-known`, `cannot-find`, `other-press` and `list-changed` (see `deft`). At the end of a sign-in also `another-workspace` and `workspace-not-set`; and `wrong-setting`, when Deft goes by another address than this server has for it.
 - Ids of threads, messages and labels begin with the id of their mailbox and a dot.
 - A changed draft is looked at as it will be: mailbox, thread and answered mail belong together. Whether they are there is asked only for what changes, so writing can be saved when the answered mail is gone.
 - A press of Send that comes again gets its mail only for the same person, key and draft, and before the draft is looked at.
@@ -170,6 +173,7 @@ What a part gives to the others. Call these, do not write them again.
 
 ## Traps
 
+- One more permission of Deft gives a new session, which belongs to the same sign-in as the one it was asked from (`sessions.root`). A sign-out ends all of them, and a permission that comes back after it signs nobody in.
 - **What a session began ends with it.** Everything in `web/src/data` that waits for an answer must look, after each `await`, whether it still belongs to the same session (`client.ts`, `mail.ts`). A late answer of the old one has signed the next one out before.
 - An answer that was asked for before a save may come after it. What the person wrote meanwhile wins.
 - A mail is in its thread before the mailbox has it, then the copy in Sent takes its place. The two have different ids. Compare the Message-ID.

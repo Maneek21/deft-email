@@ -551,7 +551,13 @@ export class Mail {
       case 'link': this.cameIn({ link: event.link }); break;
       case 'note': this.cameIn({ note: event.note }); break;
       // Somebody else's thing is new, or stands otherwise. What this person may see of it the server says to them alone.
-      case 'look-again': if (this.current && (event.thread === this.current || this.beside_(this.current).some((one) => one.thread === event.thread))) void this.beside(this.current); break;
+      case 'look-again': {
+        const has = (id: string) => id === event.thread || this.beside_(id).some((one) => one.thread === event.thread);
+        // What is kept beside other threads may be what Deft does not show any more. It is asked for when they are opened.
+        for (const id of new Set([...this.links.keys(), ...this.panels.keys()])) if (id !== this.current && has(id)) { this.links.delete(id); this.panels.delete(id); }
+        if (this.current && has(this.current)) void this.beside(this.current);
+        break;
+      }
       case 'writing': { const who = new Set(this.writers.get(event.thread)); if (event.on) who.add(event.who); else who.delete(event.who); this.writers.set(event.thread, who); break; }
       case 'defty': this.defty.set(event.thread, event); break;
       case 'refused': this.onSay({ text: event.text, fix: event.fix, ...(event.action ? { not: [event.action] } : {}) }); break;
@@ -728,9 +734,10 @@ export class Mail {
     for (const { what } of this.waiting) if (what.is === 'act') presses.push({ id: what.id, do: what.do, threads: what.threads }); else if (what.is === 'undo') presses.push({ id: what.id, undo: what.back });
     this.book.setPresses(presses);
   }
-  private wait_(what: Pressed): Waiting {
+  /** `tried`: an earlier press for the same may have been done. */
+  private wait_(what: Pressed, tried = false): Waiting {
     const last = this.waiting.at(-1)?.n ?? 0, at = this.world.now();
-    const one: Waiting = { n: Math.max(at * 1000 + Math.floor(Math.random() * 1000), last + 1), by: this.name, server: this.me?.server ?? '', at, offline: !this.line.up, what };
+    const one: Waiting = { n: Math.max(at * 1000 + Math.floor(Math.random() * 1000), last + 1), by: this.name, server: this.me?.server ?? '', at, offline: !this.line.up, what, ...(tried ? { tried } : {}) };
     this.waiting = [...this.waiting, one];
     this.keepWaiting(one);
     this.lay(); this.changed();
@@ -798,8 +805,8 @@ export class Mail {
     return new Promise((done) => { this.answers.set(one.n, (what) => done(typeof what === 'symbol' ? undefined : what as Out<A['name']> | null)); });
   }
   /** Something for Deft. Whoever asked hears what became of it. */
-  make(ask: Making, thread: string, card?: Card): Promise<Became> {
-    const one = this.wait_({ is: 'ask', ask, thread, ...(card ? { card } : {}) });
+  make(ask: Making, thread: string, card?: Card, tried = false): Promise<Became> {
+    const one = this.wait_({ is: 'ask', ask, thread, ...(card ? { card } : {}) }, tried);
     return new Promise((done) => { this.answers.set(one.n, (what) => done(what === OPEN ? { is: 'open' } : what === ELSEWHERE ? { is: 'elsewhere' } : what ? { is: 'made', link: what as DeftLink } : { is: 'not' })); });
   }
   unsureFor(thread: string) { return this.unsure.filter((one) => one.what.is === 'ask' && one.what.thread === thread); }
@@ -807,7 +814,7 @@ export class Mail {
   tryAgainFor(one: Waiting): Promise<Became> {
     const ask = makes(one)!, { thread, card } = one.what as Extract<Pressed, { is: 'ask' }>;
     this.settled(one);
-    return this.make(ask.name === 'keepFile' ? { ...ask, in: { ...ask.in, key: uuid(), sure: true } } : ask, thread ?? '', card);
+    return ask.name === 'keepFile' ? this.make({ ...ask, in: { ...ask.in, key: uuid(), sure: true } }, thread ?? '') : this.make(ask, thread ?? '', card, true);
   }
   /** Found, or the person has seen to it. */
   settled(one: Waiting) { this.unsure = this.unsure.filter((x) => x.n !== one.n); void this.copy?.dropWaiting(one.n); this.changed(); }

@@ -514,6 +514,47 @@ test('a note that was saved before the list of notes came, or after that list fa
   expect([texts(), mail.notes.get('proof')!.length]).toEqual([['Before.', 'After it failed.'], 2]);
 });
 
+test('trying again while Deft is away does not make it certain that nothing was saved, and what never helps leads to the card', async () => {
+  const mail = await start(), wish = { name: 'makeTask' as const, at: { id: 'proof' }, in: { key: crypto.randomUUID(), title: 'Ask the mill', text: '', project: 'studio', who: null, due: null } }, card = { kind: 'task' as const, kept: { key: wish.in.key, title: 'Ask the mill', who: '', due: '', project: 'studio', text: '', quote: false, found: [] } };
+  await read(mail);
+  server.loseDeft = 'not made';
+  expect(await mail.make(wish, 'proof', card)).toEqual({ is: 'open' });
+  server.deftAway = true;
+  expect(await mail.tryAgainFor(mail.unsure[0]!)).toEqual({ is: 'open' });
+  expect([mail.unsure.length, mail.unsure[0]!.open!.anew, mail.unsure[0]!.what]).toMatchObject([1, undefined, { card }]);
+  // The server does not know this mail any more. That says nothing about Deft, and asking again will not either.
+  server.deftAway = false;
+  const { fetch } = server;
+  server.fetch = async (url, init) => (/task$/.test(String(url)) ? Response.json({ error: { code: 'not-found', text: 'This is not here.', fix: null } }, { status: 404 }) : fetch(url, init));
+  expect(await mail.tryAgainFor(mail.unsure[0]!)).toEqual({ is: 'open' });
+  expect(mail.unsure[0]!.open).toMatchObject({ anew: true });
+  server.fetch = fetch;
+  expect(await mail.tryAgainFor(mail.unsure[0]!)).toMatchObject({ is: 'made', link: { title: 'Ask the mill' } });
+  expect(mail.unsure).toEqual([]);
+});
+
+test('when Deft has taken a permission back, the page knows it from the refusal on', async () => {
+  make({ asks: true });
+  const mail = await start();
+  await read(mail);
+  await until(() => mail.deft);
+  mail.deft = { ...mail.deft!, filesAsk: false, eventsAsk: false };
+  expect(await mail.make({ name: 'makeEvent', at: { id: 'proof' }, in: { key: crypto.randomUUID(), title: 'Review', start: 1, end: 2, place: '' } }, 'proof')).toEqual({ is: 'not' });
+  expect([mail.deft.eventsAsk, mail.deft.filesAsk]).toEqual([true, false]);
+});
+
+test('what Deft may not show any more is not kept for a thread that is opened again later', async () => {
+  const mail = await start();
+  await read(mail);
+  await task(mail, 'Ask the mill');
+  await mail.beside('proof'); await mail.beside('home');
+  mail.current = 'home';
+  expect([mail.links.get('proof')!.length, mail.panels.has('proof')]).toEqual([1, true]);
+  server.tell({ is: 'look-again', thread: 'proof' });
+  await until(() => !mail.links.has('proof'));
+  expect([mail.panels.has('proof'), mail.links.has('home')]).toEqual([false, true]);
+});
+
 test('one more permission: whatever Deft says, the person stays signed in and nothing of theirs is lost', async () => {
   let mail = await start();
   await read(mail);
