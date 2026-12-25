@@ -7,6 +7,16 @@ import { isPhone, open, openRow, row, test, turn } from './page.ts';
 const names = (page: Page) => list(page).getByRole('list', { name: 'People' }).locator('strong').allTextContents();
 const lastSaved = async (page: Page) => ((await asked(page, /access$/)).at(-1)?.body as { people: { id: string; may: string }[] } | undefined)?.people.map((one) => `${one.id} ${one.may}`);
 const finder = (page: Page) => page.getByLabel('Add somebody of your workspace');
+type Held = { id: string; mailbox: string };
+type Shelf = { standIn: { threads: Map<string, Held>; tell(event: unknown): void }; away?: Held[] };
+/** Somebody takes this mailbox away. From then on the stand-in hands out none of its mail, also when a list is asked for once more. */
+const takeAway = (page: Page, id: string) => page.evaluate((id) => {
+  const here = window as unknown as Shelf, { threads } = here.standIn;
+  here.away = [...threads.values()].filter((one) => one.mailbox === id);
+  for (const one of here.away) threads.delete(one.id);
+  here.standIn.tell({ is: 'mailbox-gone', id });
+}, id);
+const putBack = (page: Page) => page.evaluate(() => { const here = window as unknown as Shelf; for (const one of here.away ?? []) here.standIn.threads.set(one.id, one); });
 
 test('the first person is added by keyboard alone, and it says before what they will see', async ({ page }) => {
   test.skip(isPhone(page));
@@ -100,7 +110,7 @@ test('a mailbox that somebody takes away goes at once, also with its open thread
   const id = await page.evaluate(() => (window.standIn as unknown as { threads: Map<string, { mailbox: string }> }).threads.get('lead')!.mailbox);
   expect(id).toBe('hello');
   await openRow(page, 'lead');
-  await page.evaluate(() => (window.standIn as unknown as { tell: (event: unknown) => void }).tell({ is: 'mailbox-gone', id: 'hello' }));
+  await takeAway(page, 'hello');
   await expect(toasts(page)).toContainText('You do not see Hello any more.');
   await expect(page.locator('.thread-title, .subject').filter({ hasText: 'New website for a law firm' })).toHaveCount(0);
   await expect(row(page, 'lead')).toHaveCount(0);
@@ -127,8 +137,9 @@ test('the way back of the phone closes the list of people first, and the setting
 
 test('a colleague who shares a mailbox makes it appear here at once', async ({ page }) => {
   await open(page);
-  await page.evaluate(() => (window.standIn as unknown as { tell: (event: unknown) => void }).tell({ is: 'mailbox-gone', id: 'hello' }));
+  await takeAway(page, 'hello');
   await expect(row(page, 'lead')).toHaveCount(0);
+  await putBack(page);
   await turn(page, 'shareWith', 'hello', 'jonas', 'read');
   await expect(row(page, 'lead')).toBeVisible();
 });

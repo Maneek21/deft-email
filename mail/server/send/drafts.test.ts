@@ -245,6 +245,18 @@ describe('a mail that is passed on and too long for the text', () => {
     const read = await goes(again);
     expect([names(read), read.text.trimEnd().endsWith(LEFT)]).toEqual([['one.txt', 'two.txt'], true]);
   });
+  test('stays out for good when the mail is not whole here, and nobody can see which files are in it', async () => {
+    it = await start('folders', { mail: { raw: long() } });
+    const file = it.one.store.mail(it.mailbox), all = ['one.txt', 'two.txt', 'Long.eml'];
+    file.db.prepare('UPDATE messages SET whole = 0').run();
+    const begun = async (given: object = {}) => (await it.maya.ask('newDraft', { in: { mode: 'forward', mailbox: it.mailbox, answers: it.message, to: [it.ines], key: crypto.randomUUID(), ...given } })).body;
+    const draft = await begun(), wish = { files: [draft.files[1], draft.files[2]] }, kept = (await it.save(draft, { html: '<p>See.</p>', files: draft.files })).body.draft;
+    expect([names(draft), names(kept)]).toEqual([all, all]);
+    const once = (await it.save(kept, wish)).body.draft, twice = (await it.save(once, { ...wish, html: '<p>Look.</p>' })).body.draft;
+    expect([names(once), names(twice), names(await begun(wish)), file.message(it.message)!.whole]).toEqual([['two.txt'], ['two.txt'], ['two.txt'], false]);
+    const read = await goes(twice);
+    expect([names(read), Buffer.from(it.box.went[0]!.wire).toString('latin1').includes('one.txt')]).toEqual([['two.txt'], false]);
+  });
   test('is not taken from a page that has left one of its files out already, and comes back when an answer is turned into a mail that passes it on', async () => {
     const { files } = await begin(), given = (some: object[]) => it.draft({ mode: 'forward', answers: it.message, files: some });
     expect([names(await given(files)), names(await given(files.slice(1))), names(await given(files.slice(0, 2)))]).toEqual([['one.txt', 'two.txt', 'Long.eml'], ['two.txt'], ['one.txt', 'two.txt']]);
