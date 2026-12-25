@@ -172,3 +172,16 @@ test('the last answer to an invitation is still there when the mailbox file was 
   expect((await it.takeBack(body.id)).body).toEqual({ draft: null });
   expect([await shown(), group()]).toEqual([null, 'needs']);
 });
+
+test('a mail whose time comes while the server stops waits for the next start, and the server ends', async () => {
+  // Another part takes a moment to end, and the queue is still there.
+  it = await start('labels', { rig: { parts: { agents: { start: () => () => quiet(400) } } } });
+  const { body: mail } = await it.send(await it.draft());
+  it.one.clock.ahead += mail.goesAt - it.one.now() - 150;
+  it.one.deps.inside.emit('outgoing', it.mailbox);
+  const began = performance.now();
+  let was = '';
+  await it.one.restart(() => { was = 'stopped'; });
+  expect([was, performance.now() - began < 5000]).toEqual(['stopped', true]);
+  await until(() => it.box.went.length === 1, 'it did not go after the start');
+});

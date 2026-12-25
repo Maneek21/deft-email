@@ -42,7 +42,8 @@ export function start(deps: Deps): () => Promise<void> {
   /** One mail after the other in each mailbox, and the mailboxes beside each other. */
   const look = () => {
     clearTimeout(timer);
-    if (over) return;
+    // While the server stops nothing more leaves. Whoever looked on would find the same mail again and again, and the server would never end.
+    if (over || stopping.aborted) return;
     for (const one of setBack) one.run({ now: now() });
     for (const mailbox of db.prepare(`SELECT DISTINCT mailbox FROM outgoing WHERE ${DUE} AND ${WHEN} <= ?`).pluck().all(now()) as string[]) {
       if (!busy.has(mailbox) && !restsUntil(mailbox)) busy.set(mailbox, work(mailbox).catch((error: unknown) => { deps.log(`send: ${(error as Error)?.name} ${((error as Error)?.stack ?? '').split('\n')[1]?.trim() ?? ''}`); return pause(5 * SECOND); }).finally(() => { busy.delete(mailbox); look(); }));
