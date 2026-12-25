@@ -67,7 +67,7 @@ export function startCopies(deps: Deps): () => Promise<void> {
   let timer: NodeJS.Timeout | undefined, over = false;
   afterRestore(deps);
 
-  const aside = db.prepare(`SELECT c.* FROM draft_copies c JOIN drafts d ON d.id = c.draft WHERE d.sent_at IS NOT NULL AND d.mailbox = c.mailbox AND EXISTS (SELECT 1 FROM outgoing o WHERE o.draft = d.id AND o.closed_at IS NULL AND o.state IN ${WAITS})`);
+  const aside = db.prepare(`SELECT c.* FROM draft_copies c JOIN drafts d ON d.id = c.draft WHERE d.sent_at IS NOT NULL AND EXISTS (SELECT 1 FROM outgoing o WHERE o.draft = d.id AND o.closed_at IS NULL AND o.state IN ${WAITS})`);
   const gone = db.prepare(`SELECT c.* FROM draft_copies c LEFT JOIN drafts d ON d.id = c.draft WHERE d.id IS NULL OR d.mailbox <> c.mailbox OR d.may_have_gone IS NOT NULL
     OR (d.sent_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM outgoing o WHERE o.draft = d.id AND o.closed_at IS NULL AND o.state IN ('held', 'scheduled', 'queued', 'sending', 'on-hold')))`);
   // A draft that may have gone out would lie there without its warning.
@@ -193,15 +193,18 @@ async function clear(at: At, draft: string, asks: boolean): Promise<{ text: stri
   forget();
   return null;
 }
-/** For whoever sends: may this mail go, as far as its copy in Drafts is concerned? It is taken away first. */
-export async function clearToSend(deps: Deps, provider: MailProvider, draft: string, signal: AbortSignal): Promise<{ text: string; ref: string | null } | null> {
-  const copy = copyRow(deps, draft);
-  return !copy || !provider.saveDraft ? null : alone(deps, draft, () => clear({ deps, provider, mailbox: copy.mailbox, way: wayOf(deps.store, copy.mailbox), signal }, draft, true));
+/** For whoever sends: may this mail go, as far as the copy of its draft is concerned? That one is taken away first, also when it lies in another mailbox because the draft was begun there. */
+export async function clearToSend(deps: Deps, draft: string, signal: AbortSignal): Promise<{ text: string; ref: string | null } | null> {
+  const copy = copyRow(deps, draft), owner = copy && deps.store.mailbox(copy.mailbox)?.person;
+  if (!copy || !owner) return null;
+  await deps.auth.check(owner, 'work');
+  const provider = deps.providers.of(copy.mailbox);
+  return provider.saveDraft ? alone(deps, draft, () => clear({ deps, provider, mailbox: copy.mailbox, way: wayOf(deps.store, copy.mailbox), signal }, draft, true)) : null;
 }
-/** The mail of this draft waits for the person from now on: it may have gone out already, by another way. It can be settled or taken back as a draft that warns, and never goes by itself. */
+/** The mail of this draft waits for the person from now on: it may have gone out already, by another way. It can be settled or taken back as a draft that warns, and never goes by itself. One from before a restore does so already, and what lies in Sent can be that very mail (look.ts). */
 export function holdBack(deps: Pick<Deps, 'store' | 'events'>, draft: string, { ref }: { ref: string | null }): void {
   const words = ref === null ? ['The copy of this in your Drafts is gone, and nobody can say whether it was sent from there.', 'Look in Sent, then say what is true.'] : ['The copy of this in your Drafts was sent from another mail program.', 'Look in Sent. If that is enough, say that it was sent.'];
-  for (const id of deps.store.db.prepare(`UPDATE outgoing SET state = 'on-hold', hold = 'restored', text = ?, fix = ?, next_at = NULL, copy = iif(@ref IS NULL, copy, 'filed'), copy_ref = coalesce(@ref, copy_ref) WHERE draft = @draft AND closed_at IS NULL AND state IN ('held', 'scheduled', 'queued', 'on-hold') RETURNING id`).pluck().all(...words, { ref, draft }) as string[]) tellOutgoing(deps, id);
+  for (const id of deps.store.db.prepare(`UPDATE outgoing SET state = 'on-hold', hold = 'restored', text = ?, fix = ?, next_at = NULL, copy = iif(@ref IS NULL, copy, 'filed'), copy_ref = coalesce(@ref, copy_ref) WHERE draft = @draft AND closed_at IS NULL AND state IN ('held', 'scheduled', 'queued', 'on-hold') AND hold IS NOT 'restored' RETURNING id`).pluck().all(...words, { ref, draft }) as string[]) tellOutgoing(deps, id);
 }
 
 /**

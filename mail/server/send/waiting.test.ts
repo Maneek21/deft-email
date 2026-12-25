@@ -1,12 +1,16 @@
 /** A mail that waits has no copy in Drafts that somebody could send too, and one that has left from there is never sent again. */
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { until } from '../../test/help/server.ts';
+import { filesIn, folder } from '../../test/help/store.ts';
 import { readMail } from '../content/read.ts';
 import { mime } from '../providers/fake/index.ts';
+import { restore } from '../store/restore.ts';
 import { QUIET } from './copies.ts';
 import { copyInSent } from './ours.ts';
 import type { OutgoingRow } from './outgoing.ts';
-import { quiet, start, type It } from './test/start.ts';
+import { newest, quiet, start, type It } from './test/start.ts';
 
 let it: It;
 beforeEach(() => { QUIET.ms = 40; });
@@ -152,6 +156,57 @@ test('our own mail is known by its place, by its mark or by its Message-ID, whic
   expect(known()).toBe(marked);
   const named = await put('sent', bare, false);
   expect(known()).toBe(named);
+});
+
+test('a draft that moved to another mailbox before its mail was sent: the copy goes from where it lies, and one that was sent from there holds the mail back', async () => {
+  it = await start('labels');
+  const other = it.one.connect('u_maya', 'maya@second.example', { style: 'labels' });
+  await it.one.live(other.id);
+  const second = await copied({ subject: 'Second' });
+  sendThere();
+  const [moved] = (await it.drafts()).filter((one: { id: string }) => one.id === second.id), to = { mailbox: other.id, from: 'maya@second.example' };
+  // Whoever looks after the copies is told of nothing before the mail is due.
+  const provider = it.one.deps.providers.of(it.mailbox), { dropDraft } = provider;
+  provider.dropDraft = async () => { throw new Error('the line was cut'); };
+  const now = (await it.save(moved, to)).body.draft, out = (await it.send(now, later())).body;
+  await quiet(100);
+  provider.dropDraft = dropDraft!;
+  it.one.clock.ahead += 3 * HOUR;
+  it.one.deps.inside.emit('outgoing', other.id);
+  await it.state(out.id, 'on-hold');
+  expect([it.box.went, other.box.went]).toEqual([[], []]);
+  // Nobody sent this one: it is gone from the old mailbox before the mail leaves by the new one.
+  const first = await copied({ subject: 'First' }), goes = (await it.send((await it.save(first, to)).body.draft, later())).body;
+  await until(() => it.box.drafts.size === 0, 'the copy stays in the old mailbox');
+  it.one.clock.ahead += 3 * HOUR;
+  it.one.deps.inside.emit('outgoing', other.id);
+  await it.state(goes.id, 'accepted');
+  expect(other.box.went).toHaveLength(1);
+});
+
+test('after a restore a mail that went since then is found in Sent, and nobody says that another program sent it', async () => {
+  const place = folder(), backups = join(place.path, 'backups');
+  mkdirSync(backups);
+  it = await start('labels', { rig: { path: place.path, config: { backups } } });
+  const draft = await copied(), provider = it.one.deps.providers.of(it.mailbox), { dropDraft } = provider;
+  provider.dropDraft = async () => { throw new Error('the line was cut'); };
+  const out = (await it.send(draft, later())).body;
+  await quiet(60);
+  // The backup knows of the copy, and of the mail that waits.
+  await it.one.deps.backup.run();
+  provider.dropDraft = dropDraft!;
+  it.one.clock.ahead += 3 * HOUR;
+  it.go(0);
+  await it.state(out.id, 'accepted');
+  await until(() => it.box.drafts.size === 0);
+  await it.one.restart(() => restore(filesIn(place.path), newest(backups), () => {}));
+  await it.one.signIn('u_maya');
+  const row = () => it.one.store.db.prepare('SELECT state, text FROM outgoing WHERE id = ?').get(out.id) as { state: string; text: string | null };
+  it.one.deps.inside.emit('check', it.mailbox);
+  await until(() => row().state === 'accepted', 'it is not found in Sent');
+  expect([row().text, it.box.went.length]).toEqual([null, 1]);
+  await it.one.running.stop();
+  place.remove();
 });
 
 test('one that somebody went on with after ours was thrown away here, or after its mail had gone, is a draft of its own', async () => {

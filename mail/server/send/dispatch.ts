@@ -168,8 +168,7 @@ async function cleared(deps: Deps, row: OutgoingRow, signal: AbortSignal, wait: 
   if (!deps.store.db.prepare('SELECT 1 FROM draft_copies WHERE draft = ?').get(row.draft)) return true;
   const just = row.state === 'held', stop = AbortSignal.any([signal, ...(just ? [AbortSignal.timeout(QUICK)] : [])]);
   try {
-    await deps.auth.check(deps.store.mailbox(row.mailbox)!.person, 'work');
-    const why = await Promise.race([clearToSend(deps, deps.providers.of(row.mailbox), row.draft, stop), new Promise<never>((_, fail) => { stop.addEventListener('abort', () => fail(stop.reason as Error), { once: true }); })]);
+    const why = await Promise.race([clearToSend(deps, row.draft, stop), new Promise<never>((_, fail) => { stop.addEventListener('abort', () => fail(stop.reason as Error), { once: true }); })]);
     if (why === null) return true;
     holdBack(deps, row.draft, why);
     return false;

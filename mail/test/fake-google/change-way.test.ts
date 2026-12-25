@@ -131,7 +131,7 @@ test('without the names, a mail that can not be had yet keeps its old copy until
   await it.ask('checkNow', { params: { id: it.id } });
   await until(() => refs().join() === atGoogle().join(), 'the two are not settled');
   expect(it.picture()).toEqual(before.filter((mail) => mail[0] !== 'm6'));
-  expect(it.file().hasThread(row.id)).toBe(true);
+  expect([it.file().hasThread(row.id), it.file().state('renamed'), it.file().state('doubt')]).toEqual([true, 0, []]);
 });
 
 test('labels move together with the mails: no list of one is empty in between, and an undo from before finds its label', async () => {

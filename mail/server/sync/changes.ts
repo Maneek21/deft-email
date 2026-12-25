@@ -171,7 +171,7 @@ async function settleDoubt(here: Here): Promise<void> {
   const { file } = here, doubt = file.state<Ref[]>('doubt') ?? [];
   if (!doubt.length || sql(file, 'SELECT 1 FROM core_later WHERE ref NOT IN (SELECT ref FROM messages) LIMIT 1').get()) return;
   await drop(here, doubt);
-  step(here, () => { file.setState('doubt', []); });
+  step(here, () => { file.setState('doubt', []); file.setState('renamed', 0); });
 }
 
 /** The mail that has this very content and whose place is empty now. */
@@ -275,7 +275,7 @@ export async function look(here: Here): Promise<boolean> {
     const end = await door(deps.store, 'look').turn(signal);
     let next: Awaited<ReturnType<MailProvider['changes']>>;
     try { next = await provider.changes(file.state<string>('changes'), signal); if (!next.lost) all.push(...await take(here, next.changes)); } finally { end(); }
-    const later = await insist(here, next.later ?? [], {}, all);
+    const later = await insist(here, next.later ?? [], here.gone ? { gone: here.gone } : {}, all);
     // Written down last: when the server stops before this, the same is read once more and changes nothing.
     step(here, () => { noteLater(here, later, false); if (next.lost) file.setState('compare', (file.state<number>('compare') ?? 0) + 1); file.setState('changes', next.state); });
     if (!next.more) break;

@@ -47,10 +47,10 @@ test('mail that Google says nothing about is written down, stops nobody, and is 
   await stop();
   await one.restart();
   expect(waits()).toHaveLength(2);
-  google.behaviour.sick.delete(sick[0]!);
-  one.clock.ahead += 3 * MINUTE;
   maya = await one.signIn('u_maya');
   const later = await maya.listen((await maya.ask('me')).body.event);
+  google.behaviour.sick.delete(sick[0]!);
+  one.clock.ahead += 3 * MINUTE;
   check();
   await until(() => here(sick[0]!), 'it did not come');
   await until(() => waits().length === 1, 'it is still written down');
