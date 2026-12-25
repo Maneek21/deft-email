@@ -1,4 +1,5 @@
 /** Our own mail on the server: the copy in Sent, and drafts. We always look before we put something there. */
+import { createHash } from 'node:crypto';
 import type { ImapFlow } from 'imapflow';
 import type { FrozenMail, Ref } from '../provider.ts';
 import { boxFor, readRef, refOf, type Box, type Boxes } from './boxes.ts';
@@ -85,21 +86,27 @@ export async function fileCopy(line: ImapFlow, boxes: Boxes, mail: FrozenMail): 
 
 /**
  * The new copy first, then the old one goes. If the line breaks between the two there are two for a while, never none.
- * What goes is the one before, and copies of this very mail that a broken line left behind. A copy of the draft that was edited in another program has another Message-ID, and stays.
+ * What goes is the one before, because a mail never changes at its place, and copies that a broken line left behind: those hold byte for byte what was written here (`wrote`). A copy that was edited in another program stays,
+ * whatever its headers say. After a restart nobody remembers what was written; then whoever keeps the copies finds what was left behind (`findDraft`).
  */
-export async function saveDraft(line: ImapFlow, boxes: Boxes, before: Ref | null, mime: Uint8Array): Promise<Ref> {
+export async function saveDraft(line: ImapFlow, boxes: Boxes, before: Ref | null, mime: Uint8Array, wrote: Set<string>): Promise<Ref> {
+  if (wrote.size > 200) wrote.clear();
+  wrote.add(markOf(mime));
   const drafts = await boxFor(line, boxes, 'drafts'), ref = await put(line, boxes, drafts, mime, ['\\Draft', '\\Seen'], new Date()), { uid, validity } = readRef(ref);
   const own = headersOf(mime), id = own.get(DRAFT), was = before ? parse(before) : null, open = await openBox(line, drafts.path, { write: true, fresh: true });
   if (open.validity !== validity || !id) return ref;
   const known = was && was.path === drafts.path && was.validity === validity ? was.uid : 0;
-  const old = new Set([known, ...(await line.search({ header: { [DRAFT]: id } }, { uid: true })) || []].filter((one) => one > 0 && one < uid)), gone: number[] = [];
+  const old = new Set([known, ...(await line.search({ header: { [DRAFT]: id } }, { uid: true })) || []].filter((one) => one > 0 && one < uid)), gone: number[] = [], perhaps: number[] = [];
   for (const some of pieces([...old])) await bring(line, boxes, some, { uid: true, headers: HEADERS }, (row) => {
     const theirs = headersOf(row.headers!);
-    if (theirs.get(DRAFT) === id && (row.uid === known || (!!bare(own.get('message-id')) && bare(theirs.get('message-id')) === bare(own.get('message-id'))))) gone.push(row.uid);
+    if (theirs.get(DRAFT) !== id) return;
+    if (row.uid === known) gone.push(row.uid); else if (bare(theirs.get('message-id')) === bare(own.get('message-id'))) perhaps.push(row.uid);
   });
+  for (const one of perhaps) { const row = await line.fetchOne(String(one), { uid: true, source: true }, { uid: true }); if (row && row.source && wrote.has(markOf(row.source))) gone.push(one); }
   await remove(line, gone);
   return ref;
 }
+const markOf = (mime: Uint8Array) => createHash('sha256').update(mime).digest('base64');
 const parse = (ref: Ref) => { try { return readRef(ref); } catch { return null; } };
 const draftsOf = (boxes: Boxes) => boxes.list.find((one) => one.role === 'drafts');
 
@@ -108,11 +115,12 @@ export async function findDraft(line: ImapFlow, boxes: Boxes, draft: string): Pr
   return found && refOf(drafts!.path, found.validity, found.uid);
 }
 
-export async function dropDraft(line: ImapFlow, boxes: Boxes, ref: Ref): Promise<void> {
+export async function dropDraft(line: ImapFlow, boxes: Boxes, ref: Ref): Promise<'dropped' | 'gone'> {
   const was = parse(ref), drafts = draftsOf(boxes);
-  if (!was || !drafts || was.path !== drafts.path) return;
+  if (!was || !drafts || was.path !== drafts.path) return 'gone';
   const open = await openBox(line, drafts.path, { write: true }), ours: number[] = [];
-  if (open.validity !== was.validity) return;
+  if (open.validity !== was.validity) return 'gone';
   await bring(line, boxes, [was.uid], { uid: true, headers: HEADERS }, (row) => { if (headersOf(row.headers!).get(DRAFT)) ours.push(row.uid); });
   await remove(line, ours);
+  return ours.length ? 'dropped' : 'gone';
 }

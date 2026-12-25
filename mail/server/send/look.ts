@@ -7,6 +7,7 @@ import type { MailProvider } from '../providers/provider.ts';
 import { headerPart, headersOf } from '../store/names.ts';
 import type { DraftRow } from './drafts.ts';
 import { tellDraft } from './drafts.ts';
+import { wayOf } from '../mailboxes/way.ts';
 import { LIES_IN_SENT, NOT_TO_WHOM, outgoingRow, tellOutgoing, type OutgoingRow } from './outgoing.ts';
 
 const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
@@ -29,10 +30,10 @@ export function startLooking(deps: Deps): () => Promise<void> {
   const proof = async (provider: MailProvider, ref: string) => !provider.fileCopy || !headersOf(headerPart(await provider.raw(ref, stopping))).has(BY_WORD.toLowerCase());
   const wanted = (): Wanted[] => [
     ...(unsure.all(NOT_TO_WHOM) as OutgoingRow[]).map((row) => ({ id: row.id, mailbox: row.mailbox, from: row.made_at, look: async (provider: MailProvider) => {
-      const here = store.mail(row.mailbox).byMessageId(row.message_id.replace(/[<>]/g, '')).find((one) => one.place === 'sent');
+      const way = wayOf(store, row.mailbox), here = store.mail(row.mailbox).byMessageId(row.message_id.replace(/[<>]/g, '')).find((one) => one.place === 'sent');
       const found = here ? { is: 'found' as const, ref: here.ref } : await provider.findSent({ operation: row.id, messageId: row.message_id }, row.made_at - DAY, stopping);
       if (found.is !== 'found' || !await proof(provider, found.ref)) return false;
-      itWent(deps, row.id, found.ref);
+      itWent(deps, row.id, wayOf(store, row.mailbox) === way ? found.ref : null);
       return true;
     } })),
     // After a restore: a draft that was sent since the backup. Its mail carries its name.
@@ -76,7 +77,7 @@ export function startLooking(deps: Deps): () => Promise<void> {
  * It was found in Sent, so it went out. Whoever was not refused has it, when we heard what was said about each of them. When that was lost, one person alone must be the one who has it.
  * Of several nobody can say it: then the mail says so, and the person has the last word.
  */
-export function itWent(deps: Pick<Deps, 'store' | 'events'>, id: string, ref: string): void {
+export function itWent(deps: Pick<Deps, 'store' | 'events'>, id: string, ref: string | null): void {
   const { db, now } = deps.store;
   const done = db.transaction(() => {
     const row = outgoingRow(deps, id);

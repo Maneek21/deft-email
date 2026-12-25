@@ -6,6 +6,7 @@
 import type { MailboxHealth } from '../../shared/types.ts';
 import { DeftAway } from '../auth/deft.ts';
 import { Refusal, type Deps } from '../http.ts';
+import { wayOf } from '../mailboxes/way.ts';
 import { SignedOut, SlowDown, type MailProvider } from '../providers/provider.ts';
 import type { MailboxRow } from '../store/index.ts';
 import { FORM } from '../threads/signs.ts';
@@ -60,7 +61,8 @@ export function keep(deps: Deps, mailbox: string): Keeper {
   const ring = () => { rung = true; wake(); };
   const health = (next: MailboxHealth, loud: boolean) => {
     const before = store.mailbox(mailbox);
-    if (!before) return;
+    // What an ended keeper still learns says nothing about the one that comes after it.
+    if (!before || signal.aborted) return;
     store.db.transaction(() => {
       store.changeMailbox(mailbox, { health: next });
       if (loud || before.health.state !== next.state || store.now() - said > SAID) { said = store.now(); events.say({ is: 'mailbox', mailbox: store.mailboxFor(before.person, mailbox)! }, { mailbox }); }
@@ -94,10 +96,11 @@ export function keep(deps: Deps, mailbox: string): Keeper {
   const rest = (here: Here) => { here.file.db.pragma('shrink_memory'); };
   type Labels = Awaited<ReturnType<NonNullable<MailProvider['labels']>>>;
   /** Asks for the labels, alone or with something else, and writes them down. Somebody may make or rename one while the answer is on its way: then the answer is older than that, and it is asked for once more. */
-  const labelsBy = async <T extends { labels: Labels }>({ file, provider }: Here, ask: () => Promise<T>, also: (it: T) => void, again = false): Promise<void> => {
+  const labelsBy = async <T extends { labels: Labels }>(here: Here, ask: () => Promise<T>, also: (it: T) => void, again = false): Promise<void> => {
+    const { file, provider } = here;
     const listed = () => JSON.stringify(file.db.prepare('SELECT ref, name FROM labels ORDER BY ref').all()), before = listed(), it = await ask();
-    if (listed() !== before && !again) return labelsBy({ file, provider } as Here, ask, also, true);
-    whole(deps, [mailbox], () => {
+    if (listed() !== before && !again) return labelsBy(here, ask, also, true);
+    step(here, () => {
       const shown = JSON.stringify(file.labels());
       if (listed() === before) file.setLabels(it.labels, provider.can.labels ? 'label' : 'folder');
       for (const { ref } of it.labels) strangers.delete(ref);
@@ -166,13 +169,37 @@ export function keep(deps: Deps, mailbox: string): Keeper {
   };
   /** After the provider has lost the thread. A folder may have come, gone or changed its name, so the folders are asked for first. When that happens again meanwhile, it is all done once more, after a pause that is longer each time: a provider that loses it at every question would be read without an end. */
   const catchUp = async (here: Here): Promise<boolean> => {
-    if (!mustCompare(here.file) || Date.now() < rests) return false;
+    // With refs of another way in nothing else can be done before that.
+    if (!mustCompare(here.file) || (Date.now() < rests && here.file.state('renamed') !== 1)) return false;
     rests = Date.now() + Math.min(30 * MINUTE, PAUSE.ms * 2 ** Math.min(lost++, 12));
     await relabel(here);
     return compare(here, filled(), () => between(here));
   };
   /** The point from which changes count. It is taken before the first page, so that nothing falls between the two. */
-  const begin = async ({ file, provider, may }: Here) => { if (file.state('changes') === null) { if (!file.refs().length) file.setState('signs', FORM); await may(); file.setState('changes', (await provider.changes(null, signal)).state); lookedAt = Date.now(); } };
+  const begin = async (here: Here) => {
+    const { file, provider, may } = here;
+    if (file.state('changes') !== null) return;
+    if (!file.refs().length) file.setState('signs', FORM);
+    await may();
+    const { state } = await provider.changes(null, signal);
+    step(here, () => { file.setState('changes', state); });
+    lookedAt = Date.now();
+  };
+  /**
+   * The file says which way in its refs, its point and its cursor belong to. When that is another one than the workspace file says, the server was stopped between the two in the middle of a change. Then nothing of it is read by
+   * the new way: a new point is taken, and everything is compared once, so that every mail is found again by what is in it.
+   */
+  const sameWay = (here: Here) => {
+    const { file, way } = here, its = file.state<number>('way');
+    if ((its ?? 0) === way) return;
+    step(here, () => {
+      if (its !== null || file.refs().length || file.state('changes') !== null) {
+        for (const [key, value] of Object.entries({ changes: null, compare: (file.state<number>('compare') ?? 0) + 1, renamed: 1 })) file.setState(key, value);
+        file.db.prepare('DELETE FROM core_later').run(); file.db.prepare('DELETE FROM core_left').run();
+      }
+      file.setState('way', way);
+    });
+  };
   /** The mailbox from the newest backwards. It goes on where it was. */
   const fill = async (here: Here) => {
     const { file, provider } = here;
@@ -245,7 +272,8 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     // Deft's yes counts for minutes, so this costs nothing most of the time.
     const may = async () => { signal.throwIfAborted(); if (Date.now() - checked < SECOND) return; await deps.auth.check(row.person, 'work'); checked = Date.now(); signal.throwIfAborted(); };
     await may();
-    const file = fileOf(deps, mailbox), provider = deps.providers.of(mailbox, hand), here: Here = { deps, mailbox, provider, signal, file, may, relabel: false, strangers, failed: notStored, looks };
+    const file = fileOf(deps, mailbox), provider = deps.providers.of(mailbox, hand), here: Here = { deps, mailbox, provider, signal, file, way: wayOf(store, mailbox), may, relabel: false, strangers, failed: notStored, looks };
+    sameWay(here);
     if (loud) for (const [query, state] of queries) if (state !== 'asking') queries.delete(query);
     if (!met || store.now() - met > MEET || (hand && (store.mailbox(mailbox)!.cannotSend || store.now() - met > MINUTE))) await meet(here, hand);
     const told = await hear(here);

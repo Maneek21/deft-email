@@ -145,7 +145,7 @@ test('from an app password to Google and back: nothing is fetched twice, and eve
   expect(one.store.mail(id).refs().sort()).toEqual(box.mails().map((mail) => mail.ref).sort());
   expect(one.store.labels(id).find((label) => label.name === 'Money')!.color).toBe('#3b7a57');
   expect(box.drafts.size).toBe(1);
-  expect(one.store.db.prepare('SELECT ref FROM draft_copies').pluck().get()).toContain(draft);
+  await until(() => (one.store.db.prepare('SELECT ref FROM draft_copies').pluck().get() as string | null)?.includes(draft), 'the copy of the draft was not found');
 
   // New mail goes into the thread it belongs to, and what a person does is told to Google.
   box.deliver({ subject: 'Re: Letter 1', messageId: 'third', threadId: there('Letter 1').threadRef, text: 'No name of an older mail in it', answers: [] });

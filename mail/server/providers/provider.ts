@@ -110,12 +110,15 @@ export interface MailProvider {
   fileCopy?(mail: FrozenMail, signal: AbortSignal): Promise<Ref>;
   /** Looks in Sent for a send of ours. `absent` never proves that nothing went out. */
   findSent(what: { operation: string; messageId: string } | { draft: string }, since: number, signal: AbortSignal): Promise<{ is: 'found'; ref: Ref } | { is: 'absent' } | { is: 'cannot-tell' }>;
-  /** Keeps a copy of a draft in the provider's own Drafts. Returns its new place. */
-  saveDraft?(before: Ref | null, mime: Uint8Array, signal: AbortSignal): Promise<Ref>;
-  /** Only a copy of ours is deleted: what lies at this place must have our header. */
-  dropDraft?(ref: Ref, signal: AbortSignal): Promise<void>;
-  /** Looks in the provider's Drafts for the newest mail with our header for this draft. A draft that was edited in another program lies at another place than the one we know. */
-  findDraft?(draft: string, signal: AbortSignal): Promise<Ref | null>;
+  /** Keeps a copy of a draft in the provider's own Drafts. Returns its new place. `before` is written over only when it is still the one we wrote or read last. `threadRef`: the conversation it answers, for a provider that has them. */
+  saveDraft?(before: Ref | null, mime: Uint8Array, signal: AbortSignal, threadRef?: string | null): Promise<Ref>;
+  /** Takes the copy away when it is still the one we wrote or read last. `changed`: somebody went on with it since, and it stays. `gone`: nothing is at this place any more. */
+  dropDraft?(ref: Ref, signal: AbortSignal): Promise<'dropped' | 'changed' | 'gone'>;
+  /**
+   * Looks in the provider's Drafts for the newest mail with our header for this draft. A draft that was edited in another program lies at another place than the one we know.
+   * `messageIds`: the Message-IDs that the copy can have. It is looked for by them first. Null does not prove that there is none: where there are very many drafts, only the newest are looked through.
+   */
+  findDraft?(draft: string, signal: AbortSignal, messageIds?: string[]): Promise<Ref | null>;
   makeLabel?(name: string, signal: AbortSignal): Promise<{ ref: string; name: string }>;
   renameLabel?(ref: string, name: string, signal: AbortSignal): Promise<{ ref: string; name: string }>;
   dropLabel?(ref: string, signal: AbortSignal): Promise<{ ok: true } | { ok: false; text: string }>;

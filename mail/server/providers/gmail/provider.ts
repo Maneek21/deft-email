@@ -29,7 +29,7 @@ export class GmailProvider implements MailProvider {
     this.#key = new Key(this.#line, client, signIn, keep, meter.time.now);
     this.#api = new Api(this.#line, this.#key, meter);
     this.#fill = new Fill(this.#api);
-    this.#heads = new Heads(this.#api);
+    this.#heads = new Heads(this.#api, email);
     this.#drafts = new Drafts(this.#api, this.#heads);
   }
 
@@ -71,9 +71,9 @@ export class GmailProvider implements MailProvider {
   apply(refs: Ref[], change: Change, signal: AbortSignal): Promise<ChangeResult[]> { return apply(this.#api, refs, change, signal); }
   send(mail: FrozenMail, signal: AbortSignal): Promise<SendResult> { return send(this.#api, (stop) => sendAs(this.#api, stop), mail, signal); }
   findSent(what: Wanted, since: number, signal: AbortSignal) { return findSent(this.#api, this.#heads, what, since, signal); }
-  saveDraft(before: Ref | null, mime: Uint8Array, signal: AbortSignal): Promise<Ref> { return this.#drafts.save(before, mime, signal); }
-  dropDraft(ref: Ref, signal: AbortSignal): Promise<void> { return this.#drafts.drop(ref, signal); }
-  findDraft(draft: string, signal: AbortSignal): Promise<Ref | null> { return this.#drafts.find(draft, signal); }
+  saveDraft(before: Ref | null, mime: Uint8Array, signal: AbortSignal, threadRef: string | null = null): Promise<Ref> { return this.#drafts.save(before, mime, threadRef, signal); }
+  dropDraft(ref: Ref, signal: AbortSignal) { return this.#drafts.drop(ref, signal); }
+  findDraft(draft: string, signal: AbortSignal, messageIds: string[] = []): Promise<Ref | null> { return this.#drafts.find(draft, messageIds, signal); }
 
   makeLabel(name: string, signal: AbortSignal) { return make(this.#api, name, signal); }
   renameLabel(ref: string, name: string, signal: AbortSignal) { return rename(this.#api, ref, name, signal); }

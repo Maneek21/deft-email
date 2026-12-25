@@ -108,7 +108,7 @@ function write({ store }: Pick<Deps, 'store'>, who: { person: { id: string } } &
  * A draft comes back, because its mail did not go. It has a new number: a press of Send for the one before, which is still on its way from another tab, is told that the draft changed and sends nothing. Its copy in Drafts holds the same words.
  */
 export function bringBack({ store: { db } }: Pick<Deps, 'store'>, id: string): void {
-  if (db.prepare('UPDATE drafts SET sent_at = NULL, revision = revision + 1, back = revision + 1 WHERE id = ? AND sent_at IS NOT NULL').run(id).changes) db.prepare('UPDATE draft_copies SET revision = revision + 1 WHERE draft = @id AND revision = (SELECT revision - 1 FROM drafts WHERE id = @id)').run({ id });
+  if (db.prepare('UPDATE drafts SET sent_at = NULL, revision = revision + 1, back = revision + 1 WHERE id = ? AND sent_at IS NOT NULL').run(id).changes) db.prepare('UPDATE draft_copies SET revision = revision + 1, wrote_revision = iif(wrote_revision = revision, revision + 1, wrote_revision) WHERE draft = @id AND revision = (SELECT revision - 1 FROM drafts WHERE id = @id)').run({ id });
 }
 
 // ── Save ────────────────────────────────────────────────────────
@@ -228,6 +228,24 @@ export function takeTheirs(deps: Deps, who: Who, id: string, base: number | null
   }).immediate();
   if (taken) tellDraft(deps, taken);
   return taken;
+}
+
+/**
+ * The same when ours is over: its draft was thrown away here, or its mail waits or has gone. What somebody wrote there since is a draft of its own, in the thread of ours when that one is still known. `also` runs in the same step.
+ */
+export function takeAlone(deps: Deps, person: string, mailbox: string, id: string, { files, ...words }: Omit<Partial<Body>, 'files'> & { files: (Attachment | Brought)[] }, also: (made: string) => void): string {
+  const { store } = deps, { db } = store, made = db.transaction(() => {
+    const row = draftRow(deps, id), at = store.now(), to = row ? copyDraft(deps, id) : newId('d');
+    if (!row) db.prepare("INSERT INTO drafts (id, person, mailbox, key, body, revision, saved_at, started_at) VALUES (?, ?, ?, ?, '{}', 1, ?, ?)").run(to, person, mailbox, randomUUID(), at, at);
+    const put = db.prepare('INSERT INTO draft_files (draft, id, name, type, size, file, mark, revision) VALUES (?, ?, ?, ?, ?, ?, ?, 0)');
+    for (const one of files) if ('mark' in one) put.run(to, one.id, one.name, one.type, one.size, one.file, one.mark);
+    write(deps, { is: 'person', person: { id: person } }, to, { ...bodyOf(row ?? { body: '{}' }), ...words, files: files.map(({ id, name, type, size, inline }) => ({ id, name, type, size, inline })) });
+    db.prepare('UPDATE drafts SET saved_at = ?, mailbox = ? WHERE id = ?').run(at, mailbox, to);
+    also(to);
+    return to;
+  }).immediate();
+  tellDraft(deps, made);
+  return made;
 }
 
 /** Signed addresses for one file of a draft. A file that comes from the answered mail is opened there. */

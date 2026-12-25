@@ -82,12 +82,12 @@ export class Key {
   }
 }
 
-/** The address in the token that says who signed in. It came from Google itself over a safe line, so its signature says nothing more: https://developers.google.com/identity/openid-connect/openid-connect */
-function whoIs(token: unknown, client: string, now: number): string | null {
+/** The address and the number of the account in the token that says who signed in. The number stays the same for good, an address can change. It came from Google itself over a safe line, so its signature says nothing more: https://developers.google.com/identity/openid-connect/openid-connect */
+function whoIs(token: unknown, client: string, now: number): { email: string | null; account: string | null } {
   try {
     const it = JSON.parse(Buffer.from(String(token).split('.')[1]!, 'base64url').toString('utf8')) as Record<string, unknown>;
-    return it.aud === client && (it.iss === PAGE || it.iss === 'accounts.google.com') && Number(it.exp) * 1000 > now ? text(it.email) : null;
-  } catch { return null; }
+    return it.aud === client && (it.iss === PAGE || it.iss === 'accounts.google.com') && Number(it.exp) * 1000 > now ? { email: text(it.email), account: text(it.sub) } : { email: null, account: null };
+  } catch { return { email: null, account: null }; }
 }
 
 /** Google, as a house where a person signs in. */
@@ -101,7 +101,7 @@ export function google({ google: client, net }: { google: Client | null; net: Ne
     }).toString()}`,
     trade: ({ back, code, verifier }, signal): Promise<Tokens> => once(async (line) => {
       const { access, refresh, said } = await ask(line, client, { grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: back }, Date.now, signal);
-      return { email: whoIs(said.id_token, client.id, Date.now()), scopes: text(said.scope)?.split(' ') ?? [], signIn: refresh ? { refresh, access } satisfies SignIn : null, access: access.token };
+      return { ...whoIs(said.id_token, client.id, Date.now()), scopes: text(said.scope)?.split(' ') ?? [], signIn: refresh ? { refresh, access } satisfies SignIn : null, access: access.token };
     }),
     keeps: (signIn) => ({ refresh: (signIn as SignIn).refresh } satisfies SignIn),
     async giveBack(token) { await once((line) => line.ask({ to: 'token', method: 'POST', path: '/revoke', headers: FORM, body: new URLSearchParams({ token: typeof token === 'string' ? token : (token as SignIn).refresh }).toString(), most: LONG, ms: 15_000 }, AbortSignal.timeout(15_000))); },

@@ -94,7 +94,7 @@ export class GoogleMailbox {
   relabel(one: Kept, add: string[], remove: string[]): void { this.#label(one, add, remove); }
   put(raw: Uint8Array, labels: string[], at: number, threadId?: string): Kept { return this.#must(this.#add(raw, labels, at, threadId)); }
   newDraft(raw: Uint8Array, at: number, threadId?: string): string { const id = `r-${BigInt(`0x${randomBytes(7).toString('hex')}`)}`; this.drafts.set(id, this.#add(raw, ['DRAFT'], at, threadId)); return id; }
-  putDraft(draft: string, raw: Uint8Array): void { this.#replace(draft, raw); }
+  putDraft(draft: string, raw: Uint8Array, threadId?: string): void { this.#replace(draft, raw, threadId); }
   dropLabel(id: string): void { this.labels.splice(0, Infinity, ...this.labels.filter((one) => one.id !== id)); for (const one of this.#mails.values()) if (one.labels.has(id)) this.#label(one, [], [id]); }
 
   // ── Inside ────────────────────────────────────────────────────
@@ -107,7 +107,7 @@ export class GoogleMailbox {
     this.#note('messagesAdded', kept, []);
     return id;
   }
-  #replace(draft: string, raw: Uint8Array): void { const old = this.#must(this.drafts.get(draft)!); this.#mails.delete(old.id); this.#note('messagesDeleted', old, []); this.drafts.set(draft, this.#add(raw, ['DRAFT'], Date.now(), old.threadId)); }
+  #replace(draft: string, raw: Uint8Array, threadId?: string): void { const old = this.#must(this.drafts.get(draft)!); this.#mails.delete(old.id); this.#note('messagesDeleted', old, []); this.drafts.set(draft, this.#add(raw, ['DRAFT'], Date.now(), threadId ?? old.threadId)); }
   #label(one: Kept, add: string[], remove: string[]): void {
     const fresh = add.filter((label) => !one.labels.has(label)), gone = remove.filter((label) => one.labels.has(label));
     for (const label of fresh) one.labels.add(label);
@@ -293,8 +293,8 @@ export async function startFakeGoogle(options: { now?: () => number; back?: stri
       } };
       case 'GET drafts': return { name: 'drafts.list', run: () => { const all = [...box.drafts].filter(([, message]) => fits(box.find(message)!, box, query.get('q') ?? '')).reverse(), { some, more } = slice(all, query); return { ...(some.length ? { drafts: some.map(([one, message]) => ({ id: one, message: { id: message, threadId: box.find(message)!.threadId } })) } : {}), ...more, resultSizeEstimate: all.length }; } };
       case 'GET drafts/:id': return { name: 'drafts.get', ...three, run: () => { const one = draft(); return { id: one.id, message: shown(one.message, format) }; } };
-      case 'POST drafts': return { name: 'drafts.create', run: () => { const { raw, message } = bytesIn(asked), made = box.newDraft(raw!, now(), message.threadId), one = box.find(box.drafts.get(made)!)!; return { id: made, message: { id: one.id, threadId: one.threadId, labelIds: ['DRAFT'] } }; } };
-      case 'PUT drafts/:id': return { name: 'drafts.update', run: () => { draft(); box.putDraft(id!, bytesIn(asked).raw!); const one = box.find(box.drafts.get(id!)!)!; return { id: id!, message: { id: one.id, threadId: one.threadId, labelIds: ['DRAFT'] } }; } };
+      case 'POST drafts': return { name: 'drafts.create', run: () => { const { raw, message } = bytesIn(asked); if (message.threadId && !box.thread(message.threadId)) throw missing(); const made = box.newDraft(raw!, now(), message.threadId), one = box.find(box.drafts.get(made)!)!; return { id: made, message: { id: one.id, threadId: one.threadId, labelIds: ['DRAFT'] } }; } };
+      case 'PUT drafts/:id': return { name: 'drafts.update', run: () => { draft(); const { raw, message } = bytesIn(asked); if (message.threadId && !box.thread(message.threadId)) throw missing(); box.putDraft(id!, raw!, message.threadId); const one = box.find(box.drafts.get(id!)!)!; return { id: id!, message: { id: one.id, threadId: one.threadId, labelIds: ['DRAFT'] } }; } };
       case 'DELETE drafts/:id': return { name: 'drafts.delete', run: () => { const one = draft(); box.removeElsewhere(one.message.id); return null; } };
       case 'GET labels': return { name: 'labels.list', run: () => ({ labels: [...SYSTEM.map((one) => ({ id: one, name: one, type: 'system' })), ...box.labels.map(({ id: ref, name }) => ({ id: ref, name, messageListVisibility: 'show', labelListVisibility: 'labelShow', type: 'user' }))] }) };
       case 'GET labels/:id': return { name: 'labels.get', run: () => { const one = label(box, id!); return { ...one, messagesTotal: box.newest().filter((it) => it.labels.has(one.id)).length }; } };

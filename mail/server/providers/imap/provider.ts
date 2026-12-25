@@ -38,6 +38,8 @@ export class ImapProvider implements MailProvider {
   readonly #told = new Told();
   /** When each folder of a server that does not count changes was last compared in full. */
   readonly #compared = new Map<string, number>();
+  /** Marks of the copies of drafts that were written here. */
+  readonly #wrote = new Set<string>();
   /** Folders that did not open on a new line either. No line is given up for them. */
   readonly #shut = new Set<string>();
   #gmail: boolean;
@@ -252,9 +254,9 @@ export class ImapProvider implements MailProvider {
     };
   }
   findSent(what: Wanted, since: number, signal: AbortSignal) { return this.#lines.use('front', signal, async (line) => findSent(line, await readBoxes(line), what, since)); }
-  saveDraft(before: Ref | null, mime: Uint8Array, signal: AbortSignal): Promise<Ref> { return this.#lines.use('front', signal, async (line) => saveDraft(line, await readBoxes(line), before, mime), false); }
+  saveDraft(before: Ref | null, mime: Uint8Array, signal: AbortSignal): Promise<Ref> { return this.#lines.use('front', signal, async (line) => saveDraft(line, await readBoxes(line), before, mime, this.#wrote), false); }
   findDraft(draft: string, signal: AbortSignal): Promise<Ref | null> { return this.#lines.use('front', signal, async (line) => findDraft(line, await readBoxes(line), draft)); }
-  dropDraft(ref: Ref, signal: AbortSignal): Promise<void> { return this.#lines.use('front', signal, async (line) => dropDraft(line, await readBoxes(line), ref)); }
+  dropDraft(ref: Ref, signal: AbortSignal): Promise<'dropped' | 'gone'> { return this.#lines.use('front', signal, async (line) => dropDraft(line, await readBoxes(line), ref)); }
 
   makeLabel(name: string, signal: AbortSignal): Promise<{ ref: string; name: string }> {
     return this.#lines.use('front', signal, async (line) => {

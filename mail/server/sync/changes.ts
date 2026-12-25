@@ -1,6 +1,7 @@
 /** What the provider tells, put into the mailbox file and told to the pages. */
 import { FORM, readForStoreApart, readOptionsFor } from '../content/index.ts';
 import type { Deps } from '../http.ts';
+import { wayOf } from '../mailboxes/way.ts';
 import type { MailProvider, Ref, RemoteChange, RemoteMessage } from '../providers/provider.ts';
 import { total, type Changed, type MailFile, type NewMail, type RemoteState } from '../store/mailbox.ts';
 import { isHeadless, marksOf, messageName, type Marks } from '../store/names.ts';
@@ -14,6 +15,8 @@ export type Here = {
   deps: Deps; mailbox: string; provider: MailProvider; signal: AbortSignal;
   /** The file at the beginning of the round. When it was thrown away in between, the round ends there and the next one begins with the new file. */
   file: MailFile;
+  /** The way in that `provider` belongs to. When the mailbox has changed it meanwhile, nothing that still comes by the old one is written. */
+  way: number;
   /** Asked before each thing the provider is asked: Deft must still let the person in, and somebody may have ended the work. */
   may(): Promise<void>;
   /** A mail has a label nobody told us about, or a folder went away: the labels are asked for again. */
@@ -37,9 +40,12 @@ export const nextSize = (size: number, ms: number): number => (ms <= PIECE_MS ? 
   : ms <= 3 * PIECE_MS ? (size < FEW ? size + 1 : Math.max(FEW, Math.floor((size * PIECE_MS) / ms))) : Math.max(1, size >> 1, Math.floor((size * PIECE_MS) / ms)));
 const breathe = () => new Promise<void>((done) => { setImmediate(done); });
 const NOTHING: Changed = { threads: [], gone: [], arrived: [] };
-const samePlace = (here: Here): void => { if (here.deps.store.mail(here.mailbox) !== here.file) throw new Error('the file of this mailbox was thrown away meanwhile'); };
+export const samePlace = ({ deps: { store }, mailbox, file, way }: Pick<Here, 'deps' | 'mailbox' | 'file'> & { way?: number }): void => {
+  if (store.mail(mailbox) !== file) throw new Error('the file of this mailbox was thrown away meanwhile');
+  if (way !== undefined && wayOf(store, mailbox) !== way) throw new Error('this mailbox has another way in by now');
+};
 
-/** One step of the sync: whole or not at all, and only into the file it began with. */
+/** One step of the sync: whole or not at all, and only into the file and for the way in it began with. */
 export const step = <T>(here: Here, work: () => T): T => whole(here.deps, [here.mailbox], () => { samePlace(here); return work(); });
 
 // ── Mail comes in ───────────────────────────────────────────────
