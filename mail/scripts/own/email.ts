@@ -1,7 +1,7 @@
 /** Email on one's own computer, from the start of the window to its end: a version, a Deft, a server, and what a person can ask for meanwhile. */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { copyBefore, copyDeft, doneWithCopy, findBackups, hasData, putAside, putBack } from './data.ts';
+import { copyBefore, copyDeft, doneWithCopy, findBackups, hasData, putAside, putBack, takeBack } from './data.ts';
 import { clean, look } from './deft.ts';
 import { startAtLogin, startsAtLogin } from './login.ts';
 import { openInBrowser, servePages, type Pages, type State } from './pages.ts';
@@ -34,7 +34,7 @@ export async function askRunning(places: Places, what: 'open' | 'stop'): Promise
 export class Email {
   readonly #places: Places; readonly #root: string; readonly #window: Window; readonly #how: How;
   #settings: Settings; #pages!: Pages; #free: () => void = () => {};
-  #serving: Serving | null = null; #ending = false; #locked = false; #keyTold = false; #port = 0;
+  #serving: Serving | null = null; #ending = false; #locked = false; #keyTold = false; #up = false; #port = 0;
   readonly #stopping = new AbortController();
   /** What is asked for is done one after the other. */
   #work: Promise<unknown> = Promise.resolve();
@@ -172,8 +172,14 @@ export class Email {
   }
   /** From one version to another. The server is stopped, and the data is copied before the new one touches it. */
   async #change(from: Version, to: Version): Promise<void> {
-    const copy = await copyBefore(this.#places);
-    let next = to;
+    let copy: string | null, next = to;
+    try { copy = await copyBefore(this.#places); }
+    catch (error) {
+      this.#note(`the data could not be copied: ${(error as Error).message}`);
+      this.#say('Your data could not be copied, so the new version is not used yet, and Email goes on with the one you had. Is the disk full?');
+      this.#serving = await this.#serve(from).catch((why: unknown) => { throw this.#explain(why); });
+      return;
+    }
     try { this.#serving = await this.#serve(to); }
     catch (error) {
       if (!(error instanceof NotStarted)) throw error;
@@ -222,6 +228,7 @@ export class Email {
   #ready(open: boolean) {
     const { url } = this.#serving!;
     this.#state.url = url;
+    this.#up = true;
     this.#say(`\nOpen Email here: ${url}\n`);
     if (open) openInBrowser(url);
     if (this.#settings.backups && !existsSync(this.#settings.backups)) this.#say(`The disk with your backups is not connected. Connect it, and the next backup lies there again:\n  ${this.#settings.backups}\n`);
@@ -247,7 +254,7 @@ export class Email {
       if (/^s$/i.test(line)) return await this.#login();
       if (/^x$/i.test(line)) return await this.#away();
       if (/^(r|restore)$/i.test(line)) { await this.#restore(); return; }
-      if (!this.#serving) return this.#say(this.#settings.deft ? 'Email is still being put together. Try that again when its address stands here.' : 'First Email needs the address of your Deft.');
+      if (!this.#serving) return this.#say(this.#up ? 'Email is not running right now. Close this window and start it again.' : this.#settings.deft ? 'Email is still being put together. Try that again when its address stands here.' : 'First Email needs the address of your Deft.');
       if (/^o$/i.test(line)) openInBrowser(this.#serving.url);
       else if (/^(b|backup)$/i.test(line)) await this.#backup();
       else if (/^(u|update)$/i.test(line)) await this.#update();
@@ -318,15 +325,15 @@ export class Email {
     }
     const deft = clean(defts[0] ?? '');
     if (!deft) throw new Stop('Nobody ever signed in to the Email of this backup, so there is nothing in it. Nothing was changed.');
+    const bring = async () => { await task(this.#places, version, 'restore', dataOf(this.#places, deft), this.#places.key, newest.file).catch(() => { throw new Stop('This backup is damaged. Try another one: type r, and pull the file of an older one into this window. What you have here is as it was.'); }); };
     await this.#alone(async () => {
       if (key) {
         // Read first: it may lie in the very place that is put aside now.
-        const words = readFileSync(key), aside = hasData(this.#places) || existsSync(this.#places.key) ? await putAside(this.#places) : null;
-        if (aside) this.#say(`What was here is kept in this folder:\n  ${aside}`);
-        await write(this.#places.key, words);
-      }
+        const words = readFileSync(key), aside = await putAside(this.#places);
+        try { await write(this.#places.key, words); await bring(); } catch (error) { await takeBack(this.#places, aside); throw error; }
+        if (existsSync(join(aside, 'data'))) this.#say(`What was here is kept in this folder:\n  ${aside}`);
+      } else await bring();
       if (deft !== this.#settings.deft) await this.#save({ deft, api: null });
-      await task(this.#places, version, 'restore', dataOf(this.#places, deft), this.#places.key, newest.file);
     });
     this.#say(`Your mail is back as it was on ${inWords(newest.at)}, for ${deft}. Sign in again. Mail that was waiting to go out has not been sent: Email shows it to you, and you decide.`);
     this.#state.given = true;

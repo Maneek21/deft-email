@@ -66,22 +66,31 @@ export class Computer {
   }
 }
 
-const root = join(import.meta.dirname, '..', '..');
-/** A version of this code as `prepare` makes it, with the packages that lie here already. So a test needs neither the internet nor a minute. */
-export function putTogether(world: Pick<World, 'path'>): string {
-  const made = join(world.path, 'made');
-  for (const file of filesOf(root)) { mkdirSync(dirname(join(made, file)), { recursive: true }); copyFileSync(join(root, file), join(made, file)); }
+/** The folder of this code. */
+export const root = join(import.meta.dirname, '..', '..');
+/**
+ * A version of this code as `prepare` makes it, with the packages that lie here already. So a test needs neither the internet nor a minute.
+ * `change` makes another version of it. Its folder can be started too.
+ */
+export function putTogether(world: Pick<World, 'path'>, name = 'made', change: (put: (file: string, from: string | RegExp, to: string) => void) => void = () => {}): string {
+  const made = join(world.path, name);
+  for (const file of [...filesOf(root), 'start.sh', 'Start Email.cmd']) { mkdirSync(dirname(join(made, file)), { recursive: true }); copyFileSync(join(root, file), join(made, file)); }
+  change((file, from, to) => { const path = join(made, file), before = readFileSync(path, 'utf8'), after = before.replace(from, to); if (after === before) throw new Error(`nothing to change in ${file}`); writeFileSync(path, after); });
   symlinkSync(join(root, 'node_modules'), join(made, 'node_modules'), 'junction');
   execFileSync(process.execPath, [join(made, 'scripts', 'build.ts')], { stdio: 'pipe' });
   writeFileSync(join(made, 'ready'), '');
   return made;
 }
+/** Puts such a version in its place on a computer, under its own name or another one. */
+export function install(it: Computer, made: string, stamp = versionOf(made, it.places).stamp): string {
+  mkdirSync(it.places.versions, { recursive: true });
+  symlinkSync(made, join(it.places.versions, stamp), 'junction');
+  return stamp;
+}
 /** A computer where that version is in use. */
 export async function computerWith(world: World, made: string, name: string, deft: string | null = world.deft.url): Promise<Computer> {
-  const it = new Computer(world, name), { stamp, folder } = versionOf(root, it.places);
-  mkdirSync(dirname(folder), { recursive: true });
-  symlinkSync(made, folder, 'junction');
-  await saveSettings(it.places, { ...readSettings(it.places), deft, version: stamp });
+  const it = new Computer(world, name), version = install(it, made);
+  await saveSettings(it.places, { ...readSettings(it.places), deft, version });
   return it;
 }
 

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { timeOf } from '../../server/store/backup.ts';
-import { copyBefore, doneWithCopy, findBackups, hasData, NAME, putAside, putBack } from './data.ts';
+import { copyBefore, doneWithCopy, findBackups, hasData, NAME, putAside, putBack, takeBack } from './data.ts';
 import { placesIn, type Places } from './places.ts';
 
 let path: string, places: Places;
@@ -41,6 +41,12 @@ test('a copy is put back, and what was there is put aside', async () => {
 test('before mail with another key comes in, all that is here goes aside with its key', async () => {
   const aside = await putAside(places);
   expect([hasData(places), existsSync(places.key), read(aside, 'master.key'), read(aside, 'data', 'team.example', 'workspace.db')]).toEqual([false, false, 'the key', 'mail of team.example']);
+});
+test('when it does not come in, everything is as it was', async () => {
+  const aside = await putAside(places);
+  put('half', places.data, 'new.example', 'workspace.db'); put('another key', places.key);
+  await takeBack(places, aside);
+  expect([readdirSync(places.data).sort(), read(places.key), read(places.data, 'team.example', 'workspace.db'), existsSync(aside)]).toEqual([['other.example', 'team.example'], 'the key', 'mail of team.example', false]);
 });
 test('the newest backup is found, whatever folder of the disk is named', () => {
   const disk = join(path, 'a disk'), names = ['email-2027-01-02T10-00-00-000Z.backup', 'email-2027-01-03T10-00-00-000Z.backup', 'email-2027-01-04T10-00-00-000Z.backup.part', 'holiday.backup'];

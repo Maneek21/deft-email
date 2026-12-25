@@ -52,6 +52,15 @@ export async function putAside(places: Places, now = Date.now()): Promise<string
   return to;
 }
 
+/** It did not come in: what was put aside is here again. */
+export async function takeBack(places: Places, aside: string): Promise<void> {
+  await remove(places.data);
+  await remove(places.key);
+  if (existsSync(join(aside, 'data'))) await patiently(() => renameSync(join(aside, 'data'), places.data));
+  if (existsSync(join(aside, 'master.key'))) await patiently(() => renameSync(join(aside, 'master.key'), places.key));
+  await remove(aside);
+}
+
 /** The name of a backup says when it was made (server/store/backup.ts). */
 export const NAME = /^email-(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z\.backup$/;
 export type Found = { file: string; at: number };
