@@ -1,4 +1,4 @@
-# For a short time only: the long story on Dovecot, many times, with the words of the mail server when a folder does not get empty.
+# For a short time only: the long story on Dovecot, many times, with a trace.
 name: Folder made new
 on:
   push:
@@ -12,7 +12,7 @@ jobs:
   again:
     name: folder ${{ matrix.machine }}
     runs-on: ubuntu-latest
-    timeout-minutes: 14
+    timeout-minutes: 12
     container:
       image: mcr.microsoft.com/playwright:v1.63.0-noble
       options: --ipc=host --init
@@ -39,19 +39,48 @@ jobs:
         run: |
           set +e
           cat > /tmp/patch.cjs <<'T'
-          const fs = require('fs'), must = (text, a, b) => { if (!text.includes(a)) throw new Error('not found: ' + a); return text.replace(a, () => b); };
-          let other = fs.readFileSync('server/providers/imap/test/other.ts', 'utf8');
-          other = must(other, 'logger: false, disableAutoIdle: true', "logger: new Proxy({}, { get: (_, level) => (row: any) => { const all = ((globalThis as any).said ??= []); all.push(`${new Date().toISOString().slice(17)} ${String(level)} ${String(row?.src ?? '')} ${String(row?.msg ?? row?.err?.message ?? '').slice(0, 300)}`); if (all.length > 4000) all.splice(0, 2000); } }) as any, disableAutoIdle: true");
-          fs.writeFileSync('server/providers/imap/test/other.ts', other);
-          let same = fs.readFileSync('server/mailboxes/same-imap.test.ts', 'utf8');
-          same = must(same, 'if (left && tries > 100) throw', "if (left && tries === 100) { const { execSync } = await import('node:child_process'); const all: string[] = (globalThis as any).said; const at = all.findLastIndex((one) => / RENAME /.test(one)); console.log(`STUCK ${left}\\n${all.slice(at - 6, at + 60).join('\\n')}\\n...\\n${all.slice(-24).join('\\n')}\\n--- the log of the mail server\\n${execSync('tail -n 25 /tmp/deft-mail-*/dovecot.log; find /tmp/deft-mail-*/home -maxdepth 4 -type d | head -60; for d in $(find /tmp/deft-mail-*/home -type d -name Old); do ls -la $d | head -30; for s in cur new tmp; do echo $s $(ls $d/$s | wc -l); done; head -c 300 $d/dovecot-uidlist; echo; ls $d/cur | head -5; done').toString()}`); }\n        if (left && tries > 700) throw");
-          same = must(same, "if (left) await new Promise((done) => setTimeout(done, 50));", "if (!left && tries > 3) console.log(`EMPTY after ${tries} tries`);\n        if (left) await new Promise((done) => setTimeout(done, 50));");
-          fs.writeFileSync('server/mailboxes/same-imap.test.ts', same);
+          const fs = require('fs'), edit = (file, ...pairs) => { let text = fs.readFileSync(file, 'utf8'); for (const [a, b] of pairs) { if (!text.includes(a)) throw new Error(file + ': not found: ' + a); text = text.replace(a, () => b); } fs.writeFileSync(file, text); };
+          const W = "(globalThis as any).why";
+          fs.writeFileSync('test/help/why.ts', `import { appendFileSync } from 'node:fs';
+          export const why = (text: string) => { appendFileSync('/tmp/why.txt', \`\${Date.now()} \${text}\\n\`); };
+          (globalThis as any).why = why;
+          `);
+          edit('server/providers/imap/test/other.ts', ['logger: false, disableAutoIdle: true', "logger: { debug: () => {}, info() {}, trace() {}, error() {}, warn: (row: any) => { " + W + "?.(`outside: ${JSON.stringify({ code: row?.err?.serverResponseCode ?? row?.err?.code, status: row?.err?.responseStatus, text: row?.err?.responseText, command: row?.err?.executedCommand })?.slice(0, 500)}`); } } as any, disableAutoIdle: true"]);
+          edit('server/mailboxes/same-imap.test.ts',
+            ["import { expect, test } from 'vitest';", "import { expect, test } from 'vitest';\nimport '../../test/help/why.ts';\nimport { execSync } from 'node:child_process';"],
+            ["await other.mailboxOpen('INBOX');\n      await other.mailboxRename", W + "('reset begins');\n      await other.mailboxOpen('INBOX');\n      await other.mailboxRename"],
+            ['if (left && tries > 100) throw', "if (tries < 3 || tries % 50 === 0) " + W + "(`reset: try ${tries}, left ${left}`);\n        if (left && tries === 100) { await new Promise((done) => setTimeout(done, 20_000)); " + W + "(`after 20 s: ${(await other.status('Old', { messages: true }) as any).messages}`); " + W + "(execSync('tail -n 40 /tmp/deft-mail-*/dovecot.log | grep -v \"Login:\\\\|ID sent\\\\|Disconnected\" ; true').toString()); }\n        if (left && tries > 130) throw"],
+            ["cut: () => { cable.cutAll(); }", "cut: () => { " + W + "('cut'); cable.cutAll(); }"]);
+          edit('server/sync/test/same.ts',
+            ["if (undo) told.undone++;", "if (undo) " + W + "?.(`undo ${undo}`);\n    if (undo) told.undone++;"],
+            ["names.set(mail.id, mail.messageId);", "names.set(mail.id, mail.messageId);\n      " + W + "?.(`press ${mail.messageId} ${mail.id} ${undo ? `undo ${undo}` : `${body.id} ${JSON.stringify(what)}`} now ${mail.ref} ${mail.remotePlace} ${JSON.stringify(mail.labels)} of ${touched.join()}`);"],
+            ["told.thrownAway++; }", "told.thrownAway++; " + W + "?.('thrown away'); }"],
+            ["await one.restart();", W + "?.('restart'); await one.restart(); " + W + "?.('restarted');"],
+            ["if (wrong.length) throw", "for (const [id] of [...wanted].filter(([id, text]) => now.get(id) !== text)) " + W + "?.(`WRONG ${id}: there ${JSON.stringify(both.there.filter((text) => text.startsWith(`${id} `)))} here ${JSON.stringify(file().byMessageId(id).map((one) => [one.id, one.ref]))}`);\n  { const twice = both.there.length - new Set(both.there.map((text) => text.split(' ')[0])).size; " + W + "?.(`mails that are there twice: ${twice}`); }\n  if (wrong.length) throw"],
+            ["note.answers = refs.map(", "(globalThis as any).why?.(`apply ${JSON.stringify(change)} ${refs.map((ref) => { const answer = answers.find((it) => it.ref === ref); return `${ref} -> ${answer?.ok ? answer.newRef ?? 'done' : answer?.text}`; }).join(' ; ')}`); note.answers = refs.map("]);
+          edit('server/sync/wishes.ts',
+            ["refuse(here, no.map(", "if (no.length) " + W + "?.(`REFUSED ${JSON.stringify(no.map((one) => ({ id: one.id, tries: one.tries, ref: one.mail.ref, change: one.change, answer: byRef.get(one.mail.ref)?.text, there: there.has(one.mail.ref), asked: asked.get(one.id), looks: here.looks, complete })))}`);\n    refuse(here, no.map("]);
+          edit('server/providers/imap/write.ts',
+            ["const there = await still(), looking", "const there = await still(); " + W + "?.(`finish moves of ${path}: ${some.map((ref) => `${ref} -> ${moves.begun(ref)!.path} from ${moves.begun(ref)!.from}${there.has(readRef(ref).uid) ? ' STILL THERE' : ''}`).join(' ; ')}`); const looking"]);
           T
           node /tmp/patch.cjs || exit 1
-          for round in 1 2 3 4 5 6; do
-            timeout 200 npx vitest run server/mailboxes/same-imap.test.ts > /tmp/out.txt 2>&1; code=$?
-            grep -E "EMPTY|the same as the mailbox" /tmp/out.txt | cut -c1-200
-            echo "round $round: $code"
-            if grep -q STUCK /tmp/out.txt || [ $code != 0 ]; then sed 's/\x1b\[[0-9;]*m//g' /tmp/out.txt | cut -c1-420 | head -300; exit 1; fi
+          mkdir -p /tmp/rep /tmp/keep
+          export NODE_OPTIONS='--report-on-signal --report-signal=SIGUSR2 --report-directory=/tmp/rep'
+          for round in 1 2 3 4 5; do
+            rm -f /tmp/why.txt
+            timeout -k 5 170 npx vitest run server/mailboxes/same-imap.test.ts > /tmp/out.txt 2>&1 & main=$!
+            ( sleep 140; kill -0 $main 2>/dev/null && for p in $(pgrep node); do kill -USR2 $p; done ) & guard=$!
+            wait $main; code=$?; kill $guard 2>/dev/null
+            grep "the same as the mailbox" /tmp/out.txt | cut -c1-260
+            echo "round $round: $code twice: $(grep -c 'there twice: [1-9]' /tmp/why.txt)"
+            if [ $code != 0 ] || grep -q 'there twice: [1-9]' /tmp/why.txt; then
+              sed 's/\x1b\[[0-9;]*m//g' /tmp/out.txt | cut -c1-900 | head -60; cp /tmp/out.txt /tmp/why.txt /tmp/deft-mail-*/dovecot.log /tmp/rep/* /tmp/keep/ 2>/dev/null; [ $code != 0 ] && exit 1
+            fi
           done
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: why ${{ matrix.machine }}
+          path: /tmp/keep
+          if-no-files-found: ignore
+          retention-days: 3
