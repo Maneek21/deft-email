@@ -160,7 +160,7 @@ export const api = {
   notes: route({ method: 'GET', path: '/api/threads/:id/notes', by: 'team', out: z.object({ notes: z.array(Note) }) }),
   /** `shared`: whether others could read this mailbox when the note was written, as the page said it then. The note is for them only with `true`, and only when others can read here now too. Otherwise it stays with its writer. */
   addNote: route({ method: 'POST', path: '/api/threads/:id/notes', by: 'team', in: z.object({ key: z.uuid(), text: z.string().min(1).max(10_000), mentions: z.array(Id).max(50), shared: z.boolean().optional() }), out: Note }),
-  access: route({ method: 'GET', path: '/api/mailboxes/:id/access', by: 'team', out: z.object({ people: z.array(DeftPerson.extend({ may: May })), /** The name of this list as it is now, for `setAccess`. */ list: z.string() }) }),
+  access: route({ method: 'GET', path: '/api/mailboxes/:id/access', by: 'team', out: z.object({ people: z.array(DeftPerson.extend({ may: May })), /** The name of this list as it is now, for `setAccess`. */ list: z.string(), /** How many notes in this mailbox were written for others too. Whoever is added sees them, also when nobody else is in it now. */ notes: z.number().int() }) }),
   /** The whole list, as it shall be. `from` names the list it was made from: when that one has changed meanwhile it is refused with `list-changed`. */
   setAccess: route({ method: 'PUT', path: '/api/mailboxes/:id/access', by: 'team', in: z.object({ people: z.array(z.object({ id: Id, may: May })).max(500), from: z.string().max(100) }), out: Ok }),
   /** "I am writing here." Sent every few seconds while an editor is open; it ends by itself. */

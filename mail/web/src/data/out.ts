@@ -79,7 +79,8 @@ export async function runLane(m: Mail, lane: Lane): Promise<void> {
         }
         m.tries[lane] = 0;
         // Only Deft itself can say no to something that may have been made before.
-        if (makes(one) && (error.code === 'not-known' || (tried && error.code !== 'deft-said-no' && !error.code.startsWith('needs-')))) { lose(m, one, error.code === 'not-known' ? error : { text: 'Email gave no clear answer, so nobody knows whether this was saved in Deft.', fix: 'Look in Deft, or try the same once more.' }); m.changed(); continue; }
+        const anew = error.code === 'cannot-find', known = anew || error.code === 'not-known';
+        if (makes(one) && (known || (tried && error.code !== 'deft-said-no' && !error.code.startsWith('needs-')))) { lose(m, one, known ? { text: error.text, fix: error.fix, anew } : { text: 'Email gave no clear answer, so nobody knows whether this was saved in Deft.', fix: 'Look in Deft, or try the same once more.' }); m.changed(); continue; }
         m.finish_(one);
         refused(m, one, error, tried);
       }
@@ -196,13 +197,15 @@ function refused(m: Mail, { n, what }: Waiting, trouble: Trouble, tried = false)
   // The action was never done there, so there is nothing to take back.
   if (what.is === 'undo' && trouble.status === 404) { m.tell_(n, null); return; }
   const ask = makes({ what }), need = trouble.code === 'needs-files' ? 'files' : trouble.code === 'needs-events' ? 'events' : null;
+  // The cards say so from now on, before Deft is asked for its places again.
+  if (need && m.deft) m.deft = { ...m.deft, [need === 'files' ? 'filesAsk' : 'eventsAsk']: true };
   m.onSay({ text: trouble.text, fix: trouble.fix, ...(need && ask && what.is === 'ask' && what.thread ? { needs: { for: need, ask, thread: what.thread } } : {}), ...(what.is === 'act' ? { not: [what.id] } : {}) });
   m.tell_(n, null);
 }
 
 /** Nobody can say whether it was made. It is kept with these words, and goes out no more by itself. */
-export function lose(m: Mail, one: Waiting, { text, fix }: { text: string; fix: string | null }) {
-  const { taken: _, ...rest } = one, open: Waiting = { ...rest, open: { text, fix } }, { key } = makes(one)!.in;
+export function lose(m: Mail, one: Waiting, { text, fix, anew }: NonNullable<Waiting['open']>) {
+  const { taken: _, ...rest } = one, open: Waiting = { ...rest, open: { text, fix, ...(anew ? { anew } : {}) } }, { key } = makes(one)!.in;
   m.waiting = m.waiting.filter((x) => x.n !== one.n);
   // The stream has told of it before: then it is there.
   const there = [...m.came.map((x) => x.link), ...m.beside_(one.what.is === 'ask' ? one.what.thread ?? '' : '')].find((link) => link?.key === key);

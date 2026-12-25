@@ -227,6 +227,20 @@ describe('who may do what in a mailbox', () => {
     expect(await it.list(it.hanne)).toBeUndefined();
   });
 
+  test('says how many notes a new colleague would see, and counts none that only its writer sees', async () => {
+    const it = await begin(), notes = async () => (await it.maya.ask('access', { params: { id: it.id } })).body.notes;
+    await it.note(it.maya, 'He always pays late.');
+    expect(await notes()).toBe(0);
+    await it.set(it.maya, [{ id: 'u_jonas', may: 'reply' }]);
+    await it.note(it.jonas, 'I ask the mill.');
+    // Alone again: the one from that time is still for others.
+    await it.set(it.maya, []);
+    await it.note(it.maya, 'Only for me.');
+    expect(await notes()).toBe(1);
+    await it.set(it.maya, [{ id: 'u_hanne', may: 'read' }]);
+    expect((await it.notes(it.hanne)).map((note: { text: string }) => note.text)).toEqual(['I ask the mill.']);
+  });
+
   test('a guest sees their own line and nobody else’s', async () => {
     const it = await begin(), gil = await one.signIn('u_gil');
     await it.set(it.maya, [{ id: 'u_jonas', may: 'reply' }, { id: 'u_gil', may: 'read' }]);

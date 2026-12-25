@@ -92,6 +92,82 @@ test('a project that Deft does not list is found by its name, with the keyboard 
   expect((await asked(page, /task$/)).map((one) => (one.body as { project: string }).project)).toEqual(['harbour']);
 });
 
+test('while Deft is away nobody says that there is no such project, and when it is back it is found by itself', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => { window.standIn.moreProjects = true; });
+  await openRow(page, 'proof');
+  await newTask(page);
+  const said = page.locator('.find-project [role="status"]');
+  await page.evaluate(() => { window.standIn.deftAway = true; });
+  await page.getByLabel('Find another project').fill('harb');
+  await expect(said).toHaveText('Deft can not be reached right now, so nobody knows whether there is a project with this name. It is looked for again by itself.');
+  await page.evaluate(() => { window.standIn.deftAway = false; });
+  await expect(said).toHaveText('One project fits. Enter takes Harbour office.');
+});
+
+test('when so much was made since that Deft can not be looked through, the person looks, and the card opens again with all that was typed', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => { window.standIn.moreProjects = true; });
+  await openRow(page, 'proof');
+  await newTask(page);
+  const card = page.getByRole('dialog', { name: 'New task' });
+  await card.locator('#task-title').fill('Ask for a cooler grey');
+  await card.getByLabel('Due').fill('2026-12-21');
+  await card.getByLabel('Quote the mail').check();
+  await card.getByRole('textbox', { name: 'Text of the task' }).fill('Only this line.');
+  await card.getByLabel('Find another project').fill('harb');
+  await expect(card.getByText('One project fits')).toBeVisible();
+  await card.getByLabel('Find another project').press('Enter');
+  await lose(page, 'not made');
+  await card.getByRole('button', { name: /^Create task/ }).click();
+  await expect(notKnown(page)).toBeVisible();
+  await lose(page, 'too much since');
+  await notKnown(page).getByRole('button', { name: 'Try again' }).click();
+  await expect(notKnown(page)).toContainText('So much was made in Deft since that nobody can say whether this is there. Look there. If it is missing, make it anew.');
+  await expect(notKnown(page).getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  // It stays so over a reload, and as long as nothing is saved.
+  await page.waitForTimeout(300);
+  await page.reload();
+  await openRow(page, 'proof');
+  const anew = notKnown(page).getByRole('button', { name: 'It is missing, make it anew' });
+  await anew.click();
+  await card.getByRole('button', { name: 'Cancel' }).click();
+  await anew.click();
+  await expect(card.locator('#task-title')).toHaveValue('Ask for a cooler grey');
+  await expect(card.getByLabel('Due')).toHaveValue('2026-12-21');
+  await expect(card.getByRole('textbox', { name: 'Text of the task' })).toHaveValue('Only this line.');
+  await expect(card.getByRole('combobox', { name: 'Project' })).toHaveValue('harbour');
+  await card.getByRole('button', { name: /^Create task/ }).click();
+  await expect(toasts(page)).toContainText('The task is in Deft.');
+  await expect(notKnown(page)).toHaveCount(0);
+  await expect(page.locator('a.chip')).toHaveCount(1);
+  // The same wish with another key, and the way back carries the mark of that one.
+  const sent = (await asked(page, /task$/)).map((one) => one.body as { key: string; text: string; title: string; project: string; due: number }), last = sent.at(-1)!;
+  expect(last).toMatchObject({ title: 'Ask for a cooler grey', project: 'harbour', due: Date.UTC(2026, 11, 21, 12) });
+  expect([last.text.startsWith('Only this line.'), last.text.includes(`press=${last.key.replace(/-/g, '').slice(0, 12)}`)]).toEqual([true, true]);
+});
+
+for (const what of ['event', 'file'] as const) test(`after Deft did not give a permission, the card for ${what === 'event' ? 'an event' : 'a file'} says so from the first moment, before the places are here`, async ({ page }) => {
+  // Deft says no, and after that its places take their time.
+  await page.route(/[?&]code=code-/, (route) => { const url = new URL(route.request().url()); url.searchParams.delete('code'); url.searchParams.set('error', 'access_denied'); return route.fulfill({ status: 302, headers: { location: url.href } }); });
+  await page.addInitScript(() => {
+    if (!location.search.includes('error=')) return;
+    const late = new Promise<void>((go) => { Object.assign(window, { places: go }); });
+    Object.defineProperty(window, 'standIn', { configurable: true, set(one: { fetch(...all: unknown[]): Promise<unknown> }) { const real = one.fetch.bind(one); one.fetch = async (...all) => { if (/places/.test(String(all[0]))) await late; return real(...all); }; Object.defineProperty(window, 'standIn', { value: one, writable: true }); } });
+  });
+  await open(page, 'asks');
+  await openRow(page, 'proof');
+  const card = page.getByRole('dialog', { name: what === 'event' ? 'New event' : /report-proof/ }), allow = card.getByRole('button', { name: 'Allow in Deft' });
+  if (what === 'event') { await page.getByRole('button', { name: 'More', exact: true }).last().click(); await page.getByRole('menuitem', { name: 'Make an event' }).click(); } else { await page.getByRole('button', { name: /report-proof/ }).click(); await card.getByRole('button', { name: 'Save to Drive' }).click(); }
+  await allow.click();
+  await page.waitForURL((url) => !url.search.includes('state='));
+  await expect(card.getByRole('alert')).toContainText('Deft did not give the permission. Nothing was saved.');
+  await expect(allow).toBeVisible();
+  await expect(card.getByRole('button', { name: /^Save(?! to Drive)/ })).toHaveCount(0);
+  await page.evaluate(() => (window as unknown as { places: () => void }).places());
+  await expect(allow).toBeVisible();
+});
+
 test('when Deft is away the card says so, and not that there is no project', async ({ page }) => {
   await open(page, 'away');
   await openRow(page, 'proof');

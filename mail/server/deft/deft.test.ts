@@ -182,8 +182,11 @@ describe('one press makes one thing', () => {
     one.deft.tasks.push(mine!, ...others);
     await reach(true);
     const answer = await it.task({ key });
-    expect([answer.status, answer.body.error]).toEqual([409, { code: 'not-known', text: 'Nobody can say whether this is in Deft already.', fix: 'Look there. If it is missing, make it anew.' }]);
+    expect([answer.status, answer.body.error]).toEqual([409, { code: 'cannot-find', text: 'So much was made in Deft since that nobody can say whether this is there.', fix: 'Look there. If it is missing, make it anew.' }]);
     expect([one.deft.tasks.length, kept()]).toEqual([101, ['asked']]);
+    // The person has looked, and makes it anew: that is another press.
+    expect((await it.task({ title: 'Made anew' })).status).toBe(200);
+    expect(one.deft.tasks.pop()!.title).toBe('Made anew');
     // Older ones than the press can not be it, so the look ends there.
     for (const task of others.slice(0, 98)) Object.assign(task, { created_at: '2026-01-05T09:00:00.000Z' });
     one.deft.tasks.splice(0, 1);
@@ -368,7 +371,7 @@ describe('a page', () => {
     // And when it is not to be seen, nobody knows more than that.
     one.deft.tasks.splice(0);
     const other = await it.task({ key: await (async () => { const next = crypto.randomUUID(); await one.deps.auth.call(one.person('u_gil'), 'task_create', { title: 'x', project_id: 'pr_site', idempotency_key: next }); one.deft.tasks.splice(0); return next; })(), who: null });
-    expect(other.body.error).toMatchObject({ code: 'not-known', text: 'Deft says that this is done, but does not show it.' });
+    expect(other.body.error).toMatchObject({ code: 'cannot-find', text: 'Deft says that this is done, but does not show it.' });
   });
 
   test('its words are plain words, and only the way back is a link', async () => {
@@ -572,7 +575,7 @@ test('an event is only the person’s own, leads back to the mail, and is made o
   await make({ key: open });
   await reach();
   one.deft.behaviour.throwsAfter = 'search';
-  expect((await make({ key: open })).body.error).toMatchObject({ code: 'not-known', text: 'Nobody can say whether this is in Deft already.' });
+  expect((await make({ key: open })).body.error).toMatchObject({ code: 'cannot-find', text: 'Nobody can say whether this is in Deft already.' });
   expect(one.deft.events.length).toBe(3);
 });
 
@@ -762,7 +765,12 @@ describe('what a person can choose from', () => {
     // While Deft is away, those who are known are looked through here.
     await one.deft.unreachable();
     expect([await people('zimm'), await people('jon')]).toEqual([['u_zoe'], ['u_jonas']]);
+    // And it is said that Deft was not asked, for a project too, whatever is known from before.
+    const away = async (given: object) => (await it.page.ask('places', { in: given })).body.away;
+    expect([await away({ person: 'nobody' }), await away({ project: 'nothing' }), await away({})]).toEqual([true, true, false]);
     await one.deft.reachable();
+    one.clock.ahead += 30_000;
+    expect([await away({ person: 'nobody' }), await away({ project: 'nothing' })]).toEqual([false, false]);
   });
 
   test('a guest gets the people Deft shows them, without their addresses, and nobody else', async () => {

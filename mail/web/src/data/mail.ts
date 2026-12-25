@@ -13,6 +13,7 @@ import { before, keyOf, type Before, type Do, type Query, type Seen } from './ro
 import { Keeper, type Locked, type Session } from './session.ts';
 import { listen, type Listening } from './stream.ts';
 import type { Tabs } from './tabs.ts';
+import type { Card } from '../deft/drafts.ts';
 import { Uploads, type UploadHost } from './uploads.ts';
 import type { Writing } from './versions.ts';
 import { ELSEWHERE, laneOf, makes, OPEN, pressOf, sends, type Lane, type LaterAsk, type Making, type Pressed, type Saw, type Waiting } from './waiting.ts';
@@ -797,16 +798,16 @@ export class Mail {
     return new Promise((done) => { this.answers.set(one.n, (what) => done(typeof what === 'symbol' ? undefined : what as Out<A['name']> | null)); });
   }
   /** Something for Deft. Whoever asked hears what became of it. */
-  make(ask: Making, thread: string): Promise<Became> {
-    const one = this.wait_({ is: 'ask', ask, thread });
+  make(ask: Making, thread: string, card?: Card): Promise<Became> {
+    const one = this.wait_({ is: 'ask', ask, thread, ...(card ? { card } : {}) });
     return new Promise((done) => { this.answers.set(one.n, (what) => done(what === OPEN ? { is: 'open' } : what === ELSEWHERE ? { is: 'elsewhere' } : what ? { is: 'made', link: what as DeftLink } : { is: 'not' })); });
   }
   unsureFor(thread: string) { return this.unsure.filter((one) => one.what.is === 'ask' && one.what.thread === thread); }
   /** The same wish once more. The server looks for it first. Deft has no key for a file, so there the person says that they have looked. */
   tryAgainFor(one: Waiting): Promise<Became> {
-    const ask = makes(one)!;
+    const ask = makes(one)!, { thread, card } = one.what as Extract<Pressed, { is: 'ask' }>;
     this.settled(one);
-    return this.make(ask.name === 'keepFile' ? { ...ask, in: { ...ask.in, key: uuid(), sure: true } } : ask, one.what.is === 'ask' ? one.what.thread! : '');
+    return this.make(ask.name === 'keepFile' ? { ...ask, in: { ...ask.in, key: uuid(), sure: true } } : ask, thread ?? '', card);
   }
   /** Found, or the person has seen to it. */
   settled(one: Waiting) { this.unsure = this.unsure.filter((x) => x.n !== one.n); void this.copy?.dropWaiting(one.n); this.changed(); }

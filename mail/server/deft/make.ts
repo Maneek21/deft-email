@@ -40,8 +40,10 @@ type Making = {
 
 /** Nobody can say whether the thing is there. 503: asking again by itself can help. 409: only the person can. */
 export const notKnown = (status: 409 | 503, why: string, fix: string) => new Refusal(status, 'not-known', why, fix);
+/** The same, and asking again never helps: only the person can look, and make it anew when it is missing. */
+const cannotFind = (why: string) => new Refusal(409, 'cannot-find', why, 'Look there. If it is missing, make it anew.');
 const lost = () => notKnown(503, 'Deft did not answer, so nobody knows yet whether this was saved.', 'Look in Deft, or try the same once more. It is not made twice.');
-const isNotKnown = (error: unknown) => error instanceof Refusal && error.code === 'not-known';
+const isNotKnown = (error: unknown) => error instanceof Refusal && (error.code === 'not-known' || error.code === 'cannot-find');
 /** Only the tool itself can say no. What was said at the door, and a tool that broke, leave it open whether it was done. */
 const isAtWork = (error: unknown) => error instanceof DeftSaysNo && error.why === 'in_progress';
 const isClearNo = (error: unknown) => error instanceof DeftSaysNo && error.answered === 200 && !isAtWork(error) && !/^Tool "[^"]*" threw/.test(error.said);
@@ -128,14 +130,15 @@ async function go(deps: Deps, who: Who, thread: string, key: string, plan: Plan)
         return await seek() ?? ask();
       });
       found = made === 'done' ? await seek() : made;
-      if (!found) throw notKnown(409, 'Deft says that this is done, but does not show it.', 'Look in Deft before you do it again.');
+      if (!found) throw plan.kind === 'file' ? notKnown(409, 'Deft says that this is done, but does not show it.', 'Look in your drive before you do it again.') : cannotFind('Deft says that this is done, but does not show it.');
     }
     there = found;
   } catch (error) {
     // It is certain that nothing was made, so nothing is kept of it.
     if (asked.sent === null) { db.prepare("DELETE FROM links WHERE id = ? AND state = 'asked'").run(id); throw inWords(error); }
     if (comesFirst(error) || isNotKnown(error)) throw error;
-    if (error instanceof CannotSay) throw notKnown(409, 'Nobody can say whether this is in Deft already.', plan.kind === 'file' ? 'Look in your drive. If it is missing, save it once more.' : 'Look there. If it is missing, make it anew.');
+    if (error instanceof CannotSay) throw plan.kind === 'file' ? notKnown(409, 'Nobody can say whether this is in Deft already.', 'Look in your drive. If it is missing, save it once more.')
+      : cannotFind(error.newer ? 'So much was made in Deft since that nobody can say whether this is there.' : 'Nobody can say whether this is in Deft already.');
     // The person may not read this mail any more, or something here broke. What Deft did is as open as before.
     throw error instanceof DeftAway || isAtWork(error) || !(error instanceof Refusal) ? lost() : notKnown(409, 'Deft gave no clear answer, so nobody knows whether this was saved.', 'Look in Deft, or try the same once more. It is not made twice.');
   }

@@ -12,8 +12,11 @@ import { hasMark, markOf } from '../../shared/back.ts';
 import type { Asked, Kind, Stands } from './rows.ts';
 import { momentOf, noonOf, statusOf } from './words.ts';
 
-/** Deft can not say that the thing is not there. */
-export class CannotSay extends Error {}
+/** Deft can not say that the thing is not there. `newer`: so much was made there since that the look does not come back to it, today or later. */
+export class CannotSay extends Error {
+  readonly newer: boolean;
+  constructor(newer = false) { super(); this.newer = newer; }
+}
 
 type Ask = <T>(tool: Tool, args: Record<string, unknown>) => Promise<T>;
 export type Sought = { kind: Kind; asked: Asked; /** The key of the press. */ key: string; /** When it was pressed. */ since: number; ask: Ask; /** Asks for something that may make the thing. */ making: Ask };
@@ -43,7 +46,7 @@ const LOOK: Record<Kind, (it: Sought) => Promise<Stands | null>> = {
       if (task && hasMark(task.description, mark)) return taskStands(task);
       if (task && momentOf(task.created_at) < since - CLOCKS) return null;
     }
-    if (rows.length > OPENED || rows.length >= LISTED) throw new CannotSay();
+    if (rows.length > OPENED || rows.length >= LISTED) throw new CannotSay(true);
     return null;
   },
   async page({ asked, ask }) {

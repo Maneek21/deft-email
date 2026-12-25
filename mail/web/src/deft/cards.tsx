@@ -4,15 +4,16 @@ import { Mail } from 'lucide-react';
 import { backTo } from '../../../shared/back.ts';
 import type { Invite } from '../../../shared/types.ts';
 import { makes, type Making } from '../data/waiting.ts';
-import { closeOverlay, mail, set, useMail, type Overlay } from '../lib/store.ts';
+import { closeOverlay, mail, set, useMail } from '../lib/store.ts';
 import { nameOf } from '../lib/text.ts';
 import { bare, guessEvent, guessTask, lastFrom, quoteOf } from './guess.ts';
 import { dateHere, fromField, now, toField } from '../lib/time.ts';
 import { Kbd } from '../ui/bits.tsx';
 import { Dialog } from '../ui/Dialog.tsx';
 import { allow, askPlaces, WHY } from './allow.ts';
-import type { EventDraft, PageDraft, Project, TaskDraft } from './drafts.ts';
+import type { Card, EventDraft, PageDraft, Project, TaskDraft } from './drafts.ts';
 import { became } from './links.tsx';
+import { useLook } from './look.ts';
 
 const close = closeOverlay;
 const uuid = () => crypto.randomUUID();
@@ -26,20 +27,18 @@ function NoDeft() {
   return <div className="notice" data-tone="review" role="alert"><p>{!up ? 'You are offline, and what Deft offers is not known here yet.' : away ? 'Deft can not be reached right now.' : 'Deft shows no project, and a task needs one.'}</p><button type="button" className="btn secondary small" onClick={() => void askPlaces()}>Ask again</button></div>;
 }
 /** Gives it to Deft and says what became of it. The card opens again with all that was typed when nothing was saved. */
-const give = (ask: Making, id: string, title: string, done: string, open: string, again: Overlay) => { close(); void became(mail.make(ask, id), id, title, done, open, () => set({ overlay: again })); };
+const give = (ask: Making, id: string, title: string, done: string, open: string, card: Card) => {
+  close();
+  for (const one of mail.unsureFor(id)) if (makes(one)?.in.key === card.kept.instead) mail.settled(one);
+  void became(mail.make(ask, id, card), id, title, done, open, () => set({ overlay: { ...card, id } }));
+};
 
 /** Deft lists a hundred projects at once. The others are found by typing. */
 function useProjects(kept: Project[]) {
-  const places = useMail((m) => m.deft), [words, setWords] = useState(''), [found, setFound] = useState<Project[]>(kept), [busy, setBusy] = useState(false), query = words.trim().toLowerCase();
-  useEffect(() => {
-    if (!query) return;
-    let mine = true;
-    setBusy(true);
-    const timer = setTimeout(() => { mail.call('places', { in: { project: query } }).then(({ projects }) => { if (mine) setFound((old) => [...projects, ...old.filter((one) => !projects.some((x) => x.id === one.id))]); }, () => {}).finally(() => { if (mine) setBusy(false); }); }, 250);
-    return () => { mine = false; clearTimeout(timer); };
-  }, [query]);
+  const places = useMail((m) => m.deft), [words, setWords] = useState(''), [found, setFound] = useState<Project[]>(kept), query = words.trim().toLowerCase();
+  const { busy, away } = useLook(query, (project) => ({ project }), ({ projects }) => setFound((old) => [...projects, ...old.filter((one) => !projects.some((x) => x.id === one.id))]));
   const all = [...places?.projects ?? [], ...found.filter((one) => !places?.projects.some((x) => x.id === one.id))];
-  return { all, found, more: places?.moreProjects ?? false, words, setWords, busy, fits: query ? all.filter((one) => one.name.toLowerCase().includes(query)) : places?.projects ?? [] };
+  return { all, found, more: places?.moreProjects ?? false, words, setWords, busy, away, fits: query ? all.filter((one) => one.name.toLowerCase().includes(query)) : places?.projects ?? [] };
 }
 
 export function TaskCard({ id, kept }: { id: string; kept?: TaskDraft }) {
@@ -56,7 +55,7 @@ export function TaskCard({ id, kept }: { id: string; kept?: TaskDraft }) {
   const save = () => {
     if (!ready) return;
     const [y, m, d] = it.due.split('-').map(Number), title = it.title.trim();
-    give({ name: 'makeTask', at: { id }, in: { key: it.key, title, text: `${it.text.trim()}\n\n${link}`.trim(), project: project.id, who: who?.id ?? null, due: it.due ? Date.UTC(y!, m! - 1, d!, 12) : null } }, id, title, 'The task is in Deft.', 'Open task', { kind: 'task', id, kept: { ...it, project: project.id, found: choice.found } });
+    give({ name: 'makeTask', at: { id }, in: { key: it.key, title, text: `${it.text.trim()}\n\n${link}`.trim(), project: project.id, who: who?.id ?? null, due: it.due ? Date.UTC(y!, m! - 1, d!, 12) : null } }, id, title, 'The task is in Deft.', 'Open task', { kind: 'task', kept: { ...it, project: project.id, found: choice.found } });
   };
   // The one that is chosen stays in the list, also when it does not fit what is typed.
   const options = project && !choice.fits.some((one) => one.id === project.id) ? [project, ...choice.fits] : choice.fits;
@@ -67,7 +66,7 @@ export function TaskCard({ id, kept }: { id: string; kept?: TaskDraft }) {
         <label>Due<input type="date" className="input" value={it.due} onChange={(event) => change({ due: event.target.value })} /></label>
         <label>Project<select className="input" value={project?.id ?? ''} disabled={!options.length} onChange={(event) => change({ project: event.target.value })}>{options.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}</select></label></div>
       {choice.more && <label className="find-project">Find another project<input type="search" className="input" value={choice.words} maxLength={200} autoComplete="off" onChange={(event) => choice.setWords(event.target.value)} onKeyDown={(event) => { if (event.key !== 'Enter' || !choice.words.trim()) return; event.preventDefault(); const [first] = choice.fits; if (first) { change({ project: first.id }); choice.setWords(''); } }} />
-        <span className="quiet small-text" role="status">{!choice.words.trim() ? 'Deft lists 100 projects at once. The others are found by their name.' : choice.busy ? 'Asking Deft' : choice.fits.length ? `${choice.fits.length === 1 ? 'One project fits' : `${choice.fits.length} projects fit`}. Enter takes ${choice.fits[0]!.name}.` : 'No project with this name.'}</span></label>}
+        <span className="quiet small-text" role="status">{!choice.words.trim() ? 'Deft lists 100 projects at once. The others are found by their name.' : choice.busy ? 'Asking Deft' : choice.fits.length ? `${choice.fits.length === 1 ? 'One project fits' : `${choice.fits.length} projects fit`}. Enter takes ${choice.fits[0]!.name}.${choice.away ? ` ${choice.away}, so there may be more.` : ''}` : choice.away ? `${choice.away}, so nobody knows whether there is a project with this name. It is looked for again by itself.` : 'No project with this name.'}</span></label>}
       {!places?.projects.length && <NoDeft />}
       <div className="goes">
         <div className="goes-head"><span id="task-text">Text of the task</span>{mine && <label className="check"><input type="checkbox" checked={it.quote} onChange={(event) => quote(event.target.checked)} />Quote the mail</label>}</div>
@@ -89,7 +88,7 @@ export function SaveCard({ id, picked, kept }: { id: string; picked?: { text: st
     return { key: uuid(), title: bare(row?.subject ?? ''), text: from ? `${nameOf(from.from)} wrote on ${DATE.format(from.at)}:\n\n${text}` : text, audience: 'me' };
   });
   const change = (more: Partial<PageDraft>) => setIt((old) => ({ ...old, ...more })), ready = it.title.trim() !== '' && it.text.trim() !== '', link = lastLine(id, it.key);
-  const save = () => { const title = it.title.trim(); if (ready) give({ name: 'makePage', at: { id }, in: { key: it.key, title, text: `${it.text.trim()}\n\n${link}`, audience: it.audience } }, id, title, 'Saved in Knowledge.', 'Open page', { kind: 'save', id, kept: it }); };
+  const save = () => { const title = it.title.trim(); if (ready) give({ name: 'makePage', at: { id }, in: { key: it.key, title, text: `${it.text.trim()}\n\n${link}`, audience: it.audience } }, id, title, 'Saved in Knowledge.', 'Open page', { kind: 'save', kept: it }); };
   const choices = pages ?? [{ audience: 'me' as const, seenBy: 'Only you' }], seenBy = choices.find((one) => one.audience === it.audience)?.seenBy ?? 'Only you';
   useEffect(() => { void askPlaces(); }, []);
   return <Dialog title="Save to Knowledge" onClose={close} width={500} first="#save-title">
@@ -104,7 +103,7 @@ export function SaveCard({ id, picked, kept }: { id: string; picked?: { text: st
 }
 
 export function EventCard({ id, invite, kept, told }: { id: string; invite?: Invite; kept?: EventDraft; told?: string }) {
-  const row = mail.book.row(id), asks = useMail((m) => m.deft?.eventsAsk ?? false);
+  const row = mail.book.row(id), asks = useMail((m) => m.deft?.eventsAsk ?? told !== undefined);
   const [it, setIt] = useState<EventDraft>(() => {
     if (kept) return kept;
     const from = invite ? (invite.allDay ? { ...invite, start: dateHere(invite.start), end: dateHere(invite.end) } : invite) : (row ? guessEvent(row, mail.threads.get(id)?.messages ?? [], now()) : { title: '', start: now(), end: now() + 3_600_000, place: '' });
@@ -118,7 +117,7 @@ export function EventCard({ id, invite, kept, told }: { id: string; invite?: Inv
     if (!ready) return;
     if (asks) { void allow('events', { is: 'event', kept: it }, id); return; }
     const title = it.title.trim();
-    give({ name: 'makeEvent', at: { id }, in: { key: it.key, title, start, end, place: it.place.trim() } }, id, title, 'The event is in your calendar.', 'Open calendar', { kind: 'event', id, kept: it });
+    give({ name: 'makeEvent', at: { id }, in: { key: it.key, title, start, end, place: it.place.trim() } }, id, title, 'The event is in your calendar.', 'Open calendar', { kind: 'event', kept: it });
   };
   return <Dialog title="New event" onClose={close} width={460} first="#event-title">
     <form className="card-form" onSubmit={(event) => { event.preventDefault(); save(); }}>
@@ -136,7 +135,7 @@ export function EventCard({ id, invite, kept, told }: { id: string; invite?: Inv
 /** Under a file: into the person's own drive. It says before who sees it there, the first time also what is made there, and what Deft must allow. */
 export function useKeepFile(thread: string, message: string, file: { id: string; name: string }, said?: string) {
   const same = (wish: { message: string; file: string } | null) => wish !== null && wish.message === message && wish.file === file.id, wishOf = (one: Parameters<typeof makes>[0]) => { const ask = makes(one); return ask?.name === 'keepFile' ? ask.in : null; };
-  const asks = useMail((m) => m.deft?.filesAsk ?? false), first = useMail((m) => m.deft?.firstFile ?? false), kept = useMail((m) => m.links.get(thread)?.some((one) => same(one.from) && !one.gone) ?? false);
+  const asks = useMail((m) => m.deft?.filesAsk ?? said !== undefined), first = useMail((m) => m.deft?.firstFile ?? false), kept = useMail((m) => m.links.get(thread)?.some((one) => same(one.from) && !one.gone) ?? false);
   const waits = useMail((m) => m.waitingFor(thread, 'keepFile').some((one) => same(wishOf(one)))), open = useMail((m) => m.unsureFor(thread).find((one) => same(wishOf(one)))?.n);
   const [told, setTold] = useState(said), [asking, setAsking] = useState(said !== undefined), shown = useRef(file.id);
   useEffect(() => { void askPlaces(); }, []);

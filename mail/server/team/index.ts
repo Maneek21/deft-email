@@ -55,7 +55,7 @@ export const routes = (deps: Deps): Routes<'team'> => {
     },
 
     /** A guest is told of nobody else. */
-    access: ({ who, params }) => ({ people: people(deps, params.id).filter((one) => who.person.role !== 'guest' || one.mine === who.person.id).map(({ mine: _, role: __, ...one }) => ({ ...one, picture: deps.auth.face(who, one.picture) })), list: listOf(deps, params.id) }),
+    access: ({ who, params }) => ({ people: people(deps, params.id).filter((one) => who.person.role !== 'guest' || one.mine === who.person.id).map(({ mine: _, role: __, ...one }) => ({ ...one, picture: deps.auth.face(who, one.picture) })), list: listOf(deps, params.id), notes: db.prepare('SELECT count(*) FROM notes WHERE mailbox = ? AND own = 0').pluck().get(params.id) as number }),
     /** The whole list, as it shall be from now on. The one who connected the mailbox always manages it and can not be taken out. */
     setAccess({ who, params: { id }, in: given }) {
       // They would take out everybody they are not told of.

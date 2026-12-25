@@ -6,6 +6,7 @@ import { Mail, type Say } from './mail.ts';
 import type { Query } from './rows.ts';
 import { StandIn, type Options } from './stand-in/server.ts';
 import { start as begin } from './start.ts';
+import { notesOf, waitingNotes } from '../deft/notes.ts';
 
 const store = () => { const all = new Map<string, string>(); return { getItem: (key: string) => all.get(key) ?? null, setItem: (key: string, value: string) => void all.set(key, value), removeItem: (key: string) => void all.delete(key), clear: () => all.clear(), key: () => null, get length() { return all.size; } } as Storage; };
 const NEEDS: Query = { where: 'inbox', group: 'needs' }, REST: Query = { where: 'inbox', group: 'rest' }, ARCHIVE: Query = { where: 'archive' };
@@ -477,6 +478,40 @@ test('how a thing stands is brought up to date wherever it is shown, and it keep
   await until(() => mail.links.get('proof')![1]!.status === 'Done');
   expect(mail.panels.get('proof')!.tasks.find((one) => one.id === first!.id)!.status).toBe('Done');
   expect(mail.links.get('proof')!.map((one) => one.title)).toEqual(['Second', 'First']);
+});
+
+test('a note says how the mailbox was when it was written, also when it goes much later, and it says meanwhile who will read it', async () => {
+  const mail = await start();
+  await read(mail);
+  expect(mail.mailbox(mail.book.row('proof')!.mailbox)).toMatchObject({ id: 'ines', shared: false });
+  server.offline = true;
+  await until(() => { void mail.call('me').catch(() => {}); return !mail.line.up; });
+  void mail.later({ name: 'addNote', at: { id: 'proof' }, in: { key: crypto.randomUUID(), text: 'He always pays late.', mentions: [], shared: false } }, 'proof');
+  expect(waitingNotes(mail, 'proof')).toEqual([{ text: 'He always pays late.', shared: false }]);
+  server.turn('shareWith', 'ines', 'jonas', 'read');
+  // Also over a reload.
+  const next = await reload(mail);
+  expect(waitingNotes(next, 'proof')).toEqual([{ text: 'He always pays late.', shared: false }]);
+  server.offline = false;
+  await until(() => !next.waiting.length);
+  expect(server.heard.filter((one) => /notes$/.test(one.line) && one.line.startsWith('POST')).map((one) => (one.body as { shared: boolean }).shared).at(-1)).toBe(false);
+  await next.beside('proof');
+  expect(next.notes.get('proof')).toMatchObject([{ text: 'He always pays late.', own: true }]);
+});
+
+test('a note that was saved before the list of notes came, or after that list failed, stays on the page', async () => {
+  const mail = await start(), { fetch } = server, texts = () => notesOf(mail, 'proof').map((one) => one.text), add = (text: string) => mail.later({ name: 'addNote', at: { id: 'proof' }, in: { key: crypto.randomUUID(), text, mentions: [], shared: false } }, 'proof');
+  await read(mail);
+  await add('Before.');
+  expect([texts(), waitingNotes(mail, 'proof')]).toEqual([['Before.'], []]);
+  // The list can not be had.
+  server.fetch = async (url, init) => (/\/notes$/.test(String(url)) && init?.method === 'GET' ? new Response('{}', { status: 500 }) : fetch(url, init));
+  await mail.beside('proof');
+  await add('After it failed.');
+  expect([texts(), mail.notes.has('proof')]).toEqual([['Before.', 'After it failed.'], false]);
+  server.fetch = fetch;
+  await mail.beside('proof');
+  expect([texts(), mail.notes.get('proof')!.length]).toEqual([['Before.', 'After it failed.'], 2]);
 });
 
 test('one more permission: whatever Deft says, the person stays signed in and nothing of theirs is lost', async () => {
