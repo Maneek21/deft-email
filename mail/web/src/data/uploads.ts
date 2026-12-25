@@ -24,8 +24,8 @@ export type UploadHost = {
   now: (draft: string) => string;
   /** Says whether this device has it now. */
   keep: (one: Upload) => Promise<boolean>; forget: (ids: string[]) => void;
-  /** Whether it still waits in the store. Null: nobody can say. */
-  still: (id: string) => Promise<boolean | null>;
+  /** Whether it still waits in the store, and whether the tab it was added in is there to see to it. */
+  still: (one: Upload) => Promise<'here' | 'gone' | 'busy'>;
   tab: string; up: () => boolean; changed: () => void; wait: (n: number) => number;
 };
 /** The server says the same (`LIMITS.file`). Said here first, nobody waits for a no. */
@@ -48,8 +48,10 @@ export class Uploads {
   readonly pauses = new Map<string, ReturnType<typeof setTimeout>>();
   /** Drafts that were thrown away and can still come back. */
   private readonly resting = new Set<string>();
-  /** What this device did not keep. */
-  readonly loose = new Set<string>();
+  /** What this device did not keep, and what it did. */
+  readonly loose = new Set<string>(); private readonly safe = new Set<string>();
+  /** Taken out here. An older look at the store does not bring it back. */
+  private readonly over = new Set<string>();
   private again_: ReturnType<typeof setTimeout> | undefined;
   private waiting: (() => void)[] = [];
   constructor(host: UploadHost) { this.host = host; }
@@ -57,14 +59,21 @@ export class Uploads {
   of(draft: string): Upload[] { const id = this.host.now(draft); return [...this.all.values()].filter((one) => one.draft === id && !this.resting.has(id)); }
   /** What is kept nowhere but in this page. One that is too big never leaves it. */
   atRisk(): string[] { return [...this.loose].filter((id) => (this.all.get(id)?.size ?? Infinity) <= FILE_MOST); }
+  /** Those that are in the store now, before it is looked at. */
+  kept() { return new Set(this.safe); }
+  /** What the other tabs have done since: a file that is not in the store any more is up, or was taken out. `safe`: what this tab had put there before that look. */
+  look(there: Upload[], safe: ReadonlySet<string>) {
+    const here = new Set(there.map((one) => one.id));
+    this.recall(there.filter((one) => this.host.has(one.draft)));
+    for (const one of [...this.all.values()]) if ((one.by !== this.host.tab || safe.has(one.id)) && !here.has(one.id) && !this.loose.has(one.id) && !this.going.has(one.id)) this.take(one.id);
+    this.changed(); this.run();
+  }
   /** From the local copy. */
-  /** What the other tabs have done since: a file of theirs that is not in the store any more is up, or was taken out. */
-  look(there: Upload[]) { const here = new Set(there.map((one) => one.id)); this.recall(there); for (const one of [...this.all.values()]) if (one.by !== this.host.tab && !here.has(one.id) && !this.loose.has(one.id) && !this.going.has(one.id)) this.take(one.id); }
-  recall(kept: Upload[]) { for (const one of kept) { if (this.all.has(one.id)) continue; this.all.set(one.id, one.state === 'failed' ? one : { ...one, state: 'waiting', sent: 0 }); if (one.inline) this.show(one.draft, one.id, one.bytes); } }
+  recall(kept: Upload[]) { for (const one of kept) { if (this.all.has(one.id) || this.over.has(one.id) || this.names.has(one.id)) continue; if (one.by === this.host.tab) this.safe.add(one.id); this.all.set(one.id, one.state === 'failed' ? one : { ...one, state: 'waiting', sent: 0 }); if (one.inline) this.show(one.draft, one.id, one.bytes); } }
   put(one: Upload, keep = true) { this.all.set(one.id, one); if (keep) this.keep(one); this.changed(); }
   private keep(one: Upload) {
     void this.host.keep(one).then((kept) => {
-      if (kept) { if (this.loose.delete(one.id)) this.host.changed(); if (!this.all.has(one.id)) this.host.forget([one.id]); return; }
+      if (kept) { this.safe.add(one.id); if (this.loose.delete(one.id)) this.host.changed(); if (!this.all.has(one.id)) this.host.forget([one.id]); return; }
       if (!this.all.has(one.id)) return;
       if (!this.loose.has(one.id)) { this.loose.add(one.id); this.host.changed(); }
       clearTimeout(this.again_);
@@ -87,8 +96,8 @@ export class Uploads {
     this.run();
     return ids;
   }
-  take(id: string) { this.going.get(id)?.abort(); this.going.delete(id); this.all.delete(id); this.tries.delete(id); this.cuts.delete(id); this.loose.delete(id); clearTimeout(this.pauses.get(id)); this.pauses.delete(id); }
-  cancel(id: string) { this.take(id); this.host.forget([id]); this.changed(); this.run(); }
+  take(id: string) { this.going.get(id)?.abort(); this.going.delete(id); this.all.delete(id); this.tries.delete(id); this.cuts.delete(id); this.loose.delete(id); this.safe.delete(id); clearTimeout(this.pauses.get(id)); this.pauses.delete(id); }
+  cancel(id: string) { this.take(id); this.over.add(id); this.host.forget([id]); this.changed(); this.run(); }
   again(id: string) { const one = this.all.get(id); if (!one || one.size > FILE_MOST) return; this.tries.delete(id); clearTimeout(this.pauses.get(id)); this.pauses.delete(id); this.put({ ...one, state: 'waiting', sent: 0, problem: null }); this.run(); }
   /** The draft was sent, or is gone for good. */
   forget(draft: string) {
@@ -150,7 +159,7 @@ export class Uploads {
   clear() {
     clearTimeout(this.again_); this.pauses.forEach((one) => clearTimeout(one)); this.going.forEach((one) => one.abort());
     this.of_.forEach((_, url) => URL.revokeObjectURL(url));
-    for (const one of [this.pauses, this.going, this.all, this.tries, this.cuts, this.names, this.urls, this.of_, this.resting, this.loose]) one.clear();
+    for (const one of [this.pauses, this.going, this.all, this.tries, this.cuts, this.names, this.urls, this.of_, this.resting, this.loose, this.safe, this.over]) one.clear();
     const all = this.waiting; this.waiting = []; all.forEach((go) => go());
   }
 }

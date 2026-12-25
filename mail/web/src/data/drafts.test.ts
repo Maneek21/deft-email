@@ -362,3 +362,28 @@ test('a draft that has gone out from another place is not saved over, and what i
   const [kept] = one.mail.drafts.list().filter((x) => x.body.subject === 'Plan');
   expect([kept!.body.html, kept!.mayHaveGone]).toEqual(['<div>Written on.</div>', 'This has gone out already, from another place. Look in Sent before you send it.']);
 });
+
+test('a file that waits belongs to the tab it was added in: the other one brings it up only when that tab is closed, and never again', async () => {
+  const one = await it.open(), id = write(one);
+  await saved(one, id);
+  const two = await it.open(), draft = plans()[0]!.id;
+  await until(() => texts(two).length === 1);
+  await it.offline();
+  one.mail.uploads.add(id, [file('one.pdf'), file('out.pdf')]);
+  await until(async () => (await it.store(two)).files.length === 2);
+  // An older look at the store, from before the file went up.
+  const then = await it.store(two);
+  await two.mail.catchUp();
+  expect(two.mail.uploads.of(draft).map((x) => x.name).sort()).toEqual(['one.pdf', 'out.pdf']);
+  // Taken out here, it does not go up there either.
+  two.mail.uploads.cancel(two.mail.uploads.of(draft).find((x) => x.name === 'out.pdf')!.id);
+  await until(async () => (await it.store(two)).files.length === 1);
+  await one.mail.catchUp();
+  expect(one.mail.uploads.of(id).map((x) => x.name)).toEqual(['one.pdf']);
+  it.kill(one);
+  await it.offline(false);
+  await until(() => plans()[0]!.files.length === 1 && !two.mail.drafts.unsent());
+  two.mail.uploads.look(then.files, new Set());
+  await settle();
+  expect([two.mail.uploads.of(draft).length, it.asked(/\/files$/).length, plans()[0]!.files.map((x) => x.name)]).toEqual([0, 1, ['one.pdf']]);
+});

@@ -9,8 +9,14 @@ export async function bringUp(u: Uploads, id: string, stop: AbortController): Pr
   if (!here()) return;
   const { name, bytes } = here()!;
   try {
-    // Another tab can have brought it up by now, or the person took it out there.
-    if (u.all.get(id)?.by !== u.host.tab && !u.loose.has(id) && await u.host.still(id) === false) { if (here()) { u.take(id); u.changed(); } return; }
+    // The tab it was added in brings it up while it is open. It can have done so by now, or the person took it out there.
+    const is = here()!.by === u.host.tab || u.loose.has(id) ? 'here' : await u.host.still(here()!);
+    if (is !== 'here') {
+      const now = here();
+      if (now && is === 'gone') { u.take(id); u.changed(); }
+      if (now && is === 'busy') { u.going.delete(id); u.pauses.set(id, setTimeout(() => { u.pauses.delete(id); u.run(); }, u.host.wait(1))); u.put({ ...now, state: 'waiting' }, false); }
+      return;
+    }
     const one = here(), at = one && await u.host.draft(one.draft);
     if (!here()) return;
     if (at === null || at === undefined) { u.forget(here()!.draft); return; }

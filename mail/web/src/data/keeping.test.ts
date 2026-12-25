@@ -172,10 +172,25 @@ test('answers that come after signing out change and say nothing', async () => {
   await until(() => late.held >= 2);
   it.server.turn('signOutAll', 'ended');
   await until(() => one.mail.phase === 'signed-out');
-  const { rev } = one.mail;
   late.go();
   await settle();
-  expect([one.mail.phase, one.mail.me, one.said, one.mail.rev, more]).toEqual(['signed-out', null, [], rev, 'no answer']);
+  nothing(one.mail);
+  expect([one.mail.phase, one.mail.me, one.said, more]).toEqual(['signed-out', null, [], 'no answer']);
+});
+test('texts that were read or being kept when the person signed out do not come back into memory', async () => {
+  const one = await it.open(), { copy } = inside(one.mail), slow: (() => void)[] = [];
+  const keep = copy!.keepThreads.bind(copy), read = copy!.thread.bind(copy);
+  copy!.keepThreads = async (...all) => { await keep(...all); await new Promise<void>((go) => { slow.push(go); }); };
+  copy!.thread = async (id) => { const text = await read(id); await new Promise<void>((go) => { slow.push(go); }); return text; };
+  it.server.turn('arrive');
+  one.mail.threads.clear();
+  void one.mail.open('po');
+  await until(() => slow.length >= 2);
+  it.server.turn('signOutAll', 'ended');
+  await until(() => one.mail.phase === 'signed-out');
+  slow.forEach((go) => go());
+  await settle();
+  nothing(one.mail);
 });
 test('signing out counts what no tab has brought to the server, each thing once', async () => {
   const one = await it.open(), two = await it.open();

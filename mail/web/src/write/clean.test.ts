@@ -59,3 +59,21 @@ test('a draft that somebody else wrote cannot lay itself over the page', () => {
   const html = forEditor('<div class="scrim gmail_quote" id="root" style="position:fixed;inset:0;z-index:99;color:red;margin-top:-900px;background-color:#fff;background:url(https://t.example)">x</div>');
   expect(html).toBe('<div class="gmail_quote" style="color:red;background-color:#fff">x</div>');
 });
+
+test('what is shown in the page itself brings no styles, no names, no address but links that open a page, a mail or a call', () => {
+  const html = forEditor(`<style>.app{display:none}</style><div class="scrim toast" id="root" name="mail">a</div>
+    <a href="https://ok.example/">1</a><a href="mailto:felix@northgatecycles.example">2</a><a href="tel:+4930123">3</a><a href="javascript:x()">4</a><a href="data:text/html,x">5</a><a href="/settings">6</a><a href="blob:https://t.example/1">7</a><a href="ftp://t.example/">8</a>
+    <img src="https://t.example/p.gif"><img src="blob:https://t.example/1"><img src="/api/me"><img src="mail-file:f_1"><img srcset="https://t.example/2.png 2x"><img data-picture="x"><svg><style>*{color:red}</style><image href="https://t.example/3.png"/></svg>
+    <video src="https://t.example/v.mp4" poster="https://t.example/4.png"></video><table background="https://t.example/5.png"><tr><td>b</td></tr></table>`);
+  const page = new DOMParser().parseFromString(html, 'text/html'), all = [...page.body.querySelectorAll('*')];
+  expect(page.querySelectorAll('style, svg, video, [id], [name], [class], [src], [srcset], [poster], [background], [data-picture]')).toHaveLength(0);
+  expect(all.flatMap((el) => el.getAttribute('href') ?? [])).toEqual(['https://ok.example/', 'mailto:felix@northgatecycles.example', 'tel:+4930123']);
+  expect([...page.querySelectorAll('img[data-file]')].map((el) => el.getAttribute('data-file'))).toEqual(['f_1']);
+  // The address of a picture from elsewhere is kept with the words and asks for nothing.
+  expect([...page.querySelectorAll('[data-away]')].map((el) => el.getAttribute('data-away'))).toEqual(['https://t.example/p.gif']);
+});
+test('a picture that says it is of this draft is one only when the draft has it', () => {
+  const both = '<p>x<img data-file="f_1" src="blob:x" alt="ours"><img data-file="f_2" alt="not ours" width="300" height="200"><img data-file="../me" width="300"></p>';
+  expect(cleanPaste(both, (file) => file === 'f_1')).toEqual({ html: '<p>x<img data-file="f_1" alt="ours"></p>', lost: 2 });
+  expect(cleanPaste(both).html).toBe('<p>x</p>');
+});

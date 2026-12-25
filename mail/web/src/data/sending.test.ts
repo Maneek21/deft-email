@@ -233,12 +233,12 @@ test('the same when it has gone out by then', async () => {
 
 test('an action whose answer was lost is taken back at the server, also after a reload and long after', async () => {
   let one = await it.open();
-  const lost = it.lose(/^POST \/api\/actions$/);
+  const { fetch } = it.server, lost = it.lose(/^POST \/api\/actions$/, 99);
   await until(() => one.mail.book.row('po'));
   one.mail.act(['po'], { do: 'move', to: 'bin' });
   // The page is closed before it hears that its answer is lost.
   await until(() => lost.lost);
-  it.server.offline = true;
+  it.server.offline = true; it.server.fetch = fetch;
   it.kill(one);
   it.clock += 120_000;
   one = it.page();

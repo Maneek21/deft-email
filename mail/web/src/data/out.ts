@@ -96,7 +96,7 @@ async function claim(m: Mail, n: number, leaves = false, request?: SendRequest):
   return 'mine';
 }
 async function doIt(m: Mail, { n, what, server, offline, at }: Waiting): Promise<unknown> {
-  m.asked_.set(n, { beat: m.beat, drafts: m.drafts.asking() });
+  m.asked_.set(n, { beat: m.beat, drafts: m.drafts.asking(), rows: m.book.asking() });
   switch (what.is) {
     case 'act': return m.call('act', { in: { id: what.id, threads: what.threads.map(({ id, seen }) => ({ id, seen })), ...what.do }, server });
     case 'undo': return m.call('undo', { at: { id: what.id }, server });
@@ -159,10 +159,10 @@ async function leaves(m: Mail, n: number, request?: SendRequest) {
   throw new Trouble(is === 'busy' ? 'busy' : 'stopped', '', null, 409);
 }
 function answered(m: Mail, { n, what }: Waiting, answer: unknown) {
-  const asked = m.asked_.get(n) ?? { beat: m.beat, drafts: m.drafts.asking() };
+  const asked = m.asked_.get(n) ?? { beat: m.beat, drafts: m.drafts.asking(), rows: m.book.asking() };
   m.asked_.delete(n);
   if (what.is === 'act' || what.is === 'undo') {
-    const done = answer as Out<'act'>, rows = m.stay(done.rows), not = done.threads.filter((one) => !one.ok);
+    const done = answer as Out<'act'>, rows = m.book.still(m.stay(done.rows), asked.rows), not = done.threads.filter((one) => !one.ok);
     if (m.book.tell(rows)) m.countAgain();
     void m.copy?.save({ rows }, m.world.now());
     if (not.length) m.onSay({ text: `${not.length === done.threads.length && not.length === 1 ? 'That did not work.' : `${many(not.length, 'thread')} did not change.`} ${not[0]!.text ?? ''}`.trim() });

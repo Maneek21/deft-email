@@ -113,7 +113,7 @@ export class Mail {
   /** The last word of the stream about each mail on its way: when, and whether it is still there. */
   private outs = new Map<string, { at: number; here: boolean }>();
   /** When a send was asked for, on both clocks. */
-  asked_ = new Map<number, { beat: number; drafts: number }>();
+  asked_ = new Map<number, { beat: number; drafts: number; rows: number }>();
   /** Until which event the labels of each mailbox are known, and how often a setting was chosen. */
   labelled = new Map<string, number>(); private choices = 0; private choosing = 0;
   /** Said to the other tabs: how much there is that only this one has. */
@@ -163,7 +163,7 @@ export class Mail {
       draft: async (id) => (await this.drafts.save(id) === 'gone' ? null : this.drafts.all.get(id)?.draft?.id ?? null),
       send: (id, file, signal, sent) => this.call('addFile', { at: { id }, file, signal, sent }),
       has: (id) => this.drafts.all.has(id), arrived: (id, up, file) => this.drafts.arrived(id, up, file), now: (id) => this.drafts.all.now(id),
-      keep: async (one) => await this.copy?.keepFile(one) ?? false, forget: (ids) => void this.copy?.dropFiles(ids), still: async (id) => await this.copy?.hasFile(id) ?? null, tab: this.name, up: host.up, changed: host.changed, wait: (n) => this.wait(n),
+      keep: async (one) => await this.copy?.keepFile(one) ?? false, forget: (ids) => void this.copy?.dropFiles(ids), still: async ({ id, by }) => (await this.copy?.hasFile(id) === false ? 'gone' : by !== undefined && (await this.open_())?.has(by) ? 'busy' : 'here'), tab: this.name, up: host.up, changed: host.changed, wait: (n) => this.wait(n),
     };
     this.uploads = new Uploads(files);
   }
@@ -192,10 +192,10 @@ export class Mail {
   async unsentAll(): Promise<{ drafts: number; presses: number }> { return (await load(import('./signing.ts'))).unsentAll(this); }
   /** Takes what other tabs have written and added since. */
   async catchUp(): Promise<void> {
-    const { life } = this, all = await this.copy?.written();
+    const { life } = this, safe = this.uploads.kept(), all = await this.copy?.written();
     if (!all || life !== this.life) return;
     this.drafts.look(all.writing);
-    this.uploads.look(all.files.filter((one) => this.drafts.all.has(one.draft)));
+    this.uploads.look(all.files, safe);
   }
   onParted: (from: string, to: string) => void = () => {};
 
@@ -630,7 +630,7 @@ export class Mail {
       if (life !== this.life) return;
       page.threads = this.stay(page.threads);
       if (!this.book.page(q, page, !more, asked)) this.countAgain();
-      void this.copy?.save({ rows: page.threads }, this.world.now());
+      void this.copy?.save({ rows: this.book.still(page.threads, asked) }, this.world.now());
       this.changed();
     } catch (error) {
       if (life !== this.life || !(error instanceof Trouble)) return;
@@ -672,14 +672,15 @@ export class Mail {
     if (!id) return;
     const row = this.book.base.get(id);
     if (row) void this.copy?.open(row, this.world.now());
-    const here = this.threads.get(id) ?? await this.bring(id);
-    if (!here || here.version < (row?.version ?? 0)) await this.fetchThread(id);
+    const { life } = this, here = this.threads.get(id) ?? await this.bring(id);
+    if (life === this.life && (!here || here.version < (row?.version ?? 0))) await this.fetchThread(id);
   }
   /** From the disk into memory. Used ahead for the threads next to the open one. */
   async bring(id: string): Promise<Thread | null> {
     const here = this.threads.get(id);
     if (here) return here;
-    const thread = await this.copy?.thread(id) ?? null;
+    const { life } = this, thread = await this.copy?.thread(id) ?? null;
+    if (life !== this.life) return null;
     if (thread && !this.threads.has(id)) { this.put(thread); this.changed(); }
     return thread;
   }

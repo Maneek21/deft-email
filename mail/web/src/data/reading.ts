@@ -12,12 +12,14 @@ const TEXTS = 25;
 
 /** `n`: how often it came older than what is known of it. The server gives an older one on purpose while it cannot fetch a mail, so the pauses grow. */
 export async function fetchThread(m: Mail, id: string, n = 0) {
-  const key = `thread ${id}`, life = m.life;
+  const key = `thread ${id}`, life = m.life, asked = m.book.asking();
   if (m.loading.has(key) || !m.session) return;
   m.loading.add(key);
   try {
     const thread = await m.call('thread', { at: { id } });
     if (life !== m.life || m.isGone(thread.mailbox)) return;
+    // Gone while it was read. When it is on the screen the server is asked again what became of it.
+    if (!m.book.still([thread], asked).length) { m.loading.delete(key); if (m.current === id && n < 5) void fetchThread(m, id, n + 1); return; }
     m.put(thread);
     const { messages: _, ...row } = thread;
     m.book.show([row]);
@@ -44,9 +46,11 @@ export async function fill(m: Mail) {
       if (life !== m.life || !m.line.up || m.phase !== 'in' || !m.copy) return;
       const { copy } = m, now = m.world.now(), missing = textsFor(copy, m.book.base.values(), now, TEXTS);
       if (!missing.length) break;
-      const threads = m.stay((await m.call('threadsById', { in: { ids: missing } })).threads);
+      const asked = m.book.asking(), all = m.stay((await m.call('threadsById', { in: { ids: missing } })).threads);
       if (life !== m.life) return;
+      const threads = m.book.still(all, asked);
       await copy.keepThreads(threads, now);
+      if (life !== m.life) return;
       for (const thread of threads) if (m.threads.size < KEEP_IN_MEMORY || m.threads.has(thread.id)) m.put(thread);
       // What the server does not give, or what the copy does not keep, is not asked for again and again.
       if (missing.some((id) => (copy.texts.get(id) ?? -1) < (m.book.base.get(id)?.version ?? 0))) break;
