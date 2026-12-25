@@ -12,7 +12,7 @@ import { desk, OPEN } from '../test/desk.ts';
 import { Tab } from '../test/tab.ts';
 import { noteChange } from './change.ts';
 import { readSettings, saveSettings } from './settings.ts';
-import { filesOf } from './versions.ts';
+import { filesOf, versionOf } from './versions.ts';
 
 const at = desk(), PAGE = /open this one yourself: (\S+)/, NEXT = '0.1.2';
 /** The version of tomorrow, as `u` fetches it, and the same put together, because a test has no internet. */
@@ -28,8 +28,14 @@ beforeAll(async () => {
   await new Promise<void>((done) => { github.listen(0, '127.0.0.1', done); });
 }, 120_000);
 afterAll(() => { github.close(); github.closeAllConnections(); });
-/** A computer where `u` finds the version of tomorrow, and does not have to put it together. */
-const withNext = async (is: 'used' | 'new' = 'used', env: NodeJS.ProcessEnv = {}) => { const it = await at.computer(undefined, { is, env: { DEFT_EMAIL_UPDATE: `http://127.0.0.1:${(github.address() as AddressInfo).port}/`, ...env } }); return { it, stamp: install(it, next) }; };
+/** A computer where `u` finds the version of tomorrow. Nobody can put it together there: it has to lie there already. */
+const withNext = async (is: 'used' | 'new' = 'used', env: NodeJS.ProcessEnv = {}) => {
+  const it = await at.computer(undefined, { is, env: { DEFT_EMAIL_UPDATE: `http://127.0.0.1:${(github.address() as AddressInfo).port}/`, npm_config_registry: 'http://127.0.0.1:1/', ...env } }), stamp = versionOf(next, it.places).stamp;
+  /** A good start tidies away what is not in use. */
+  const lies = () => { if (!existsSync(join(it.places.versions, stamp))) install(it, next); };
+  lies();
+  return { it, stamp, lies };
+};
 const versionAt = async (base: string) => (await (await signIn(base, 'u_hanne')).ask('server')).body.version as string;
 const waiting = async (it: Computer) => { const one = at.start(it), { page, mailbox } = await at.connect((await one.shows(OPEN))[1]!); await at.waiting(page, mailbox); return { one, page }; };
 /** The disk is full wherever a path has these words in it. */
@@ -153,8 +159,9 @@ describe('the settings cannot be written for a moment, and then they can', () =>
 });
 
 test('a new version runs, and that could not be written down for a moment: the next letter does it first', async () => {
-  const { it, stamp } = await withNext(), { one, page } = await waiting(it), disk = full(it), old = readSettings(it.places).version;
+  const { it, stamp, lies } = await withNext(), { one, page } = await waiting(it), disk = full(it), old = readSettings(it.places).version;
   await at.quit(one);
+  lies();
   disk.full('settings.json 1');
   const two = at.from(next, it);
   await two.shows('The disk is full.');
@@ -167,12 +174,13 @@ test('a new version runs, and that could not be written down for a moment: the n
 
 describe('the copy before an update fails, and the old version runs on', () => {
   test('a backup is brought back with the version in use', async () => {
-    const { it } = await withNext(), { one, page } = await waiting(it), disk = full(it), old = readSettings(it.places).version;
+    const { it, lies } = await withNext(), { one, page } = await waiting(it), disk = full(it), old = readSettings(it.places).version;
     await at.quit(one);
     const two = at.start(it);
     await two.shows(OPEN);
     await two.talk([/^/, 'b'], [/The newest: \d.*type its folder/, '']);
     disk.full('before/version');
+    lies();
     two.type('u');
     await two.shows('Your data could not be copied, so the new version is not used yet, and Email goes on with the one you had. The disk is full.');
     await two.shows(OPEN);
@@ -183,9 +191,10 @@ describe('the copy before an update fails, and the old version runs on', () => {
     expect([await at.waits(page), await versionAt(page.base), readSettings(it.places).version]).toEqual([[['on-hold', 'restored']], '0.1.0', old]);
   }, 120_000);
   test('and so is the new address of the Deft', async () => {
-    const moved = await startFakeDeft(), { it } = await withNext(), disk = full(it), { one, page } = await waiting(it);
+    const moved = await startFakeDeft(), { it, lies } = await withNext(), disk = full(it), { one, page } = await waiting(it);
     try {
       disk.full('before/version');
+      lies();
       one.type('u');
       await one.shows('so the new version is not used yet');
       await one.shows(OPEN);

@@ -66,7 +66,13 @@ export async function build(places: Places, change: Change, swap: Swap, make: ()
   await noteChange(places, change);
 }
 /** Something may have come into the place of a part while its change was open, a key perhaps. It makes room, and is kept. */
-const makeRoom = async (places: Places, live: string, path: string) => { if (existsSync(live)) await move(places, live, join(places.before, `between-${stampOf(Date.now())}`, path)); };
+async function makeRoom(places: Places, live: string, path: string): Promise<void> {
+  if (!existsSync(live)) return;
+  const name = join(places.before, `between-${stampOf(Date.now())}`);
+  let to = join(name, path);
+  for (let count = 2; existsSync(to); count++) to = join(`${name}-${count}`, path);
+  await move(places, live, to);
+}
 /** What was built for a change is not there any more. */
 export class Gone extends Error {}
 /** First everything that was live goes aside, then the new comes in. Nothing makes room for something that is gone. */
