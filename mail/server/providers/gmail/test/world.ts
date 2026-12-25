@@ -3,7 +3,7 @@ import { startFakeGoogle, type FakeGoogle, type GoogleMailbox } from '../../../.
 import type { Outside, World } from '../../../../test/provider-suite.ts';
 import { GmailProvider, type Settings } from '../provider.ts';
 import type { SignIn } from '../sign-in.ts';
-import { Meter } from '../meter.ts';
+import { Meter, type Clock } from '../meter.ts';
 
 export const NAME = 'Maya Lindqvist', never = new AbortController().signal;
 let count = 0;
@@ -28,3 +28,32 @@ export const world = async (): Promise<World> => {
     signOut: async () => google.takeAway(box.email), loseState: async () => box.loseState(), loseSendAnswer: async () => { google.behaviour.loseSendAnswer = true; }, close,
   };
 };
+
+/** Time that goes on only when nobody works and somebody waits for it. */
+export class Hours implements Clock {
+  at = Date.now(); #waiting: { at: number; work: () => void }[] = []; #running = true;
+  readonly now = () => this.at;
+  readonly after = (ms: number, work: () => void) => { const one = { at: this.at + ms, work }; this.#waiting.push(one); return () => { this.#waiting = this.#waiting.filter((it) => it !== one); }; };
+  constructor(busy: () => boolean) {
+    let quiet = 0;
+    const look = () => {
+      if (!this.#running) return;
+      setImmediate(look);
+      if (busy() || !this.#waiting.length) { quiet = 0; return; }
+      if (quiet++ < 5) return;
+      quiet = 0;
+      const next = this.#waiting.sort((a, b) => a.at - b.at).shift()!;
+      this.at = Math.max(this.at, next.at);
+      next.work();
+    };
+    setImmediate(look);
+  }
+  stop() { this.#running = false; }
+}
+/** A desk where nobody has to wait for the next minute of Google. */
+export async function quick(): Promise<Desk> {
+  let running = () => 0;
+  const time = new Hours(() => running() > 0), it = await desk({ clock: time }, time.now), { close } = it;
+  running = () => it.google.running;
+  return { ...it, close: async () => { await close(); time.stop(); } };
+}

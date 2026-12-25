@@ -64,8 +64,11 @@ export class Line {
       const clock = setTimeout(broke, ms);
       stop.addEventListener('abort', stopped, { once: true });
       asked.setTimeout(SILENCE, () => broke()).on('error', broke);
-      const go = () => { left = true; asked.end(body); };
-      if (own) asked.once('socket', (socket) => { socket.once(at ? 'connect' : 'secureConnect', go); }); else go();
+      asked.once('socket', (socket) => {
+        const open = () => { left = true; if (own) asked.end(body); };
+        if (socket.connecting || own) socket.once(at ? 'connect' : 'secureConnect', open); else open();
+      });
+      if (!own) asked.end(body);
     });
   }
   close(): void { this.#stop.abort(new Trouble('closed', 'This mailbox was closed.', 'Nothing to do.')); this.#agent.destroy(); }

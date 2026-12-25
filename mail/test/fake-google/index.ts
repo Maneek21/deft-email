@@ -290,7 +290,7 @@ export async function startFakeGoogle(options: { now?: () => number; back?: stri
       case 'DELETE drafts/:id': return { name: 'drafts.delete', run: () => { const one = draft(); box.removeElsewhere(one.message.id); return null; } };
       case 'GET labels': return { name: 'labels.list', run: () => ({ labels: [...SYSTEM.map((one) => ({ id: one, name: one, type: 'system' })), ...box.labels.map(({ id: ref, name }) => ({ id: ref, name, messageListVisibility: 'show', labelListVisibility: 'labelShow', type: 'user' }))] }) };
       case 'GET labels/:id': return { name: 'labels.get', run: () => { const one = label(box, id!); return { ...one, messagesTotal: box.newest().filter((it) => it.labels.has(one.id)).length }; } };
-      case 'POST labels': return { name: 'labels.create', run: () => { const { name } = json() as unknown as { name: string }; named(box, name); return box.labels.find((one) => one.id === box.makeLabel(name))!; } };
+      case 'POST labels': return { name: 'labels.create', run: () => { const { name } = json() as unknown as { name: string }; named(box, name); return label(box, box.makeLabel(name)); } };
       case 'PATCH labels/:id': return { name: 'labels.patch', run: () => { const one = label(box, id!), { name } = json() as unknown as { name: string }; named(box, name, id!); one.name = name; return one; } };
       case 'DELETE labels/:id': return { name: 'labels.delete', run: () => { label(box, id!); box.dropLabel(id!); return null; } };
       case 'GET settings/:id': if (id === 'sendAs') return { name: 'sendAs.list', run: () => ({ sendAs: box.sendAs.map((one) => ({ replyToAddress: '', signature: '', ...one })) }) };
@@ -366,6 +366,8 @@ export async function startFakeGoogle(options: { now?: () => number; back?: stri
 
   return {
     url: at, boxes, grants, behaviour, heard, most, secrets,
+    /** How many requests it is working on. */
+    get running() { return running; },
     /** What stands in the settings of our server. */
     config: { ...CLIENT, at },
     /** Somebody with a Google account. */
