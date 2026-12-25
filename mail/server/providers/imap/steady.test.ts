@@ -11,8 +11,9 @@ let server: FakeImap, provider: ImapProvider;
 const plain = async (less: string[] = []) => {
   server = await fakeImap(['Work', 'Archive']);
   server.can = server.can.split(' ').filter((one) => ![...less, 'X-GM-EXT-1'].includes(one)).join(' ');
-  provider = new ImapProvider({ email: 'ana@home.example', name: 'Ana', user: 'ana@home.example', password: 'x', net: testNet(), times: { recheck: 0 }, imap: { host: HOST, port: server.port, tls: 'tls' }, smtp: { host: HOST, port: 1, tls: 'tls' } });
+  provider = connect();
 };
+const connect = () => new ImapProvider({ email: 'ana@home.example', name: 'Ana', user: 'ana@home.example', password: 'x', net: testNet(), times: { recheck: 0 }, imap: { host: HOST, port: server.port, tls: 'tls' }, smtp: { host: HOST, port: 1, tls: 'tls' } });
 afterEach(async () => { await provider.close(); await server.close(); });
 const ref = (path: string, letter: Letter) => `${server.folders.get(path)!.validity}:${server.uid(path, letter)}:${path}`;
 /** Somebody else takes it away. */
@@ -102,6 +103,41 @@ describe.each([['UID MOVE', []], ['UID COPY', ['MOVE']]] as const)('a server tha
     expect(answers.map((one) => one.ok)).toEqual([false, false, false]);
     expect(answers[0]!.text).toContain('Your mail server refused this');
     expect([subjects('INBOX'), subjects('Work')]).toEqual([['a', 'b', 'c'], []]);
+  });
+});
+
+describe.each([['counts changes', []], ['counts nothing', ['CONDSTORE', 'ENABLE']]] as const)('what is gone before the next look, on a server that %s', (_, less) => {
+  const gone = async (state: string) => { const next = await provider.changes(state, never); return next.lost ? 'lost' : next.changes.flatMap((one) => (one.is === 'gone' ? [one.ref] : [])); };
+  /** Our server starts anew: whatever was only in its memory is no more. */
+  const restart = async () => { await provider.close(); provider = connect(); };
+  it.each([['in the same process', false], ['after a restart', true]])('is told when we moved it there ourselves, %s', async (__, anew) => {
+    await plain([...less]);
+    const a = server.add(mime('a')), { state } = await provider.changes(null, never), [moved] = await provider.apply([ref('INBOX', a)], { addLabels: ['Work'] }, never);
+    takeAway([...server.folders.get('Work')!.uids.values()][0]!);
+    server.add(mime('b'), { labels: ['Work'] });
+    if (anew) await restart();
+    expect(await gone(state)).toContain(moved!.newRef);
+  });
+  it.each([['in the same process', false], ['after a restart', true]])('is found out when its folder went with it, and nothing was in it before, %s', async (__, anew) => {
+    await plain([...less]);
+    const a = server.add(mime('a')), { state } = await provider.changes(null, never);
+    expect((await provider.apply([ref('INBOX', a)], { addLabels: ['Work'] }, never))[0]!.ok).toBe(true);
+    server.folders.delete('Work');
+    if (anew) await restart();
+    expect(await gone(state)).toBe('lost');
+    const next = await provider.changes(null, never);
+    expect(await gone(next.state)).toEqual([]);
+  });
+  it('is found out when its folder was made and deleted between two looks', async () => {
+    await plain([...less]);
+    const a = server.add(mime('a')), { state } = await provider.changes(null, never);
+    expect(await provider.makeLabel('Short', never)).toMatchObject({ ref: 'Short' });
+    expect((await provider.apply([ref('INBOX', a)], { addLabels: ['Short'] }, never))[0]!.ok).toBe(true);
+    server.folders.delete('Short');
+    const next = await provider.changes(state, never);
+    expect(next.lost).toBe(true);
+    // Once is enough.
+    expect(await gone(next.state)).toEqual([]);
   });
 });
 

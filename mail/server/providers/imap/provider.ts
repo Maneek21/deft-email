@@ -83,9 +83,9 @@ export class ImapProvider implements MailProvider {
         return { changes: [], state: writeState(points), more: false, lost };
       };
       if (!was) return start(state !== null);
-      const here = new Set(boxes.shown.map((box) => box.path));
-      // A folder that had mail and is gone, or has another name: nobody can say what became of each message.
-      if (Object.entries(was).some(([path, point]) => !here.has(path) && point.c > 0)) return start(true);
+      const here = new Set(boxes.shown.map((box) => box.path)), away = this.#told.paths().filter((path) => !boxes.list.some((box) => box.path === path));
+      // A folder that is gone, or has another name: nobody can say what became of each message. One that was empty at the last look can have had some since, also from us, and so can one that no look has seen.
+      if (away.length || Object.keys(was).some((path) => !here.has(path))) { for (const path of away) this.#told.forget(path); return start(true); }
       const points = pointsOf(Object.entries(was).filter(([path]) => here.has(path))), found: RemoteChange[] = [];
       const budget = { messages: 100, whole: 8 * 1024 * 1024, budget: 24 * 1024 * 1024 };
       const dealt: (() => void)[] = [];
