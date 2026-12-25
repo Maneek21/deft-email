@@ -96,6 +96,24 @@ test('what only the one who is gone could see goes too: their drives and project
   expect([readdirSync(folder), count('files')]).toEqual([[his], 1]);
 });
 
+test('notes that only the one who is gone could read go too, and whom Deft showed them, also where others go on', async () => {
+  const maya = one.person('u_maya'), jonas = one.person('u_jonas'), mine = one.store.mail(shared).byRef('x')!.thread;
+  const note = (id: string, person: string, mailbox: string, at: string, own: number) => insert('notes', { id, mailbox, thread: at, person, key: id, text: id, at: 1, own });
+  // One from before she shared her own mailbox, and one that came too late in the one of Jonas.
+  note('n_own', maya, shared, mine, 1); note('n_all', maya, shared, mine, 0); note('n_late', maya, theirs, thread, 1); note('n_his', jonas, theirs, thread, 1);
+  insert('deft_shown', { person: maya, people: '["u_jonas"]', at: 1 });
+  insert('deft_shown', { person: jonas, people: '[]', at: 1 });
+  for (const [mailbox, at] of [[shared, mine], [theirs, thread]] as const) one.store.mail(mailbox).refresh([at]);
+  expect(one.store.mail(shared).row(mine)!.notes).toEqual({ [maya]: 1, '': 1 });
+  one.deft.remove('u_maya');
+  expect(await send('u_maya')).toBe('refused');
+  await after(31);
+  await until(() => !mailboxes().includes(own), 'the mailbox is still there');
+  expect(one.store.db.prepare('SELECT id FROM notes ORDER BY id').pluck().all()).toEqual(['n', 'n_all', 'n_his']);
+  expect([one.store.mail(shared).row(mine)!.notes, one.store.mail(theirs).row(thread)!.notes]).toEqual([{ '': 1 }, { '': 1, [jonas]: 1 }]);
+  expect(one.store.db.prepare('SELECT person FROM deft_shown').pluck().all()).toEqual([jonas]);
+});
+
 test('somebody who is only signed out loses nothing', async () => {
   one.deft.disconnect('u_maya');
   expect(await send('u_maya')).toBe('sign-in-again');
