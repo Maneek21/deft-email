@@ -164,6 +164,39 @@ describe('what a person did', () => {
     expect(told).toEqual([`${second!.ref} filled`]);
     it.box.behaviour.slowMs = 0;
   });
+  test.each(['folders', 'labels'] as const)('to a copy, while it had the name of another mail that was not here yet, is done to that copy, and what is older to the other (%s)', async (style) => {
+    const it = await begin(style), name = 'twin@x.example';
+    it.box.deliver({ subject: 'Twins', messageId: name, place: 'sent', at: Date.now() - 900 * HOUR });
+    // The copy will be the last one on the second page, and the mail itself the first on the third.
+    for (let i = 0; i < 149; i++) it.box.deliver({ subject: `Mail ${i}`, at: Date.now() - (1 + i) * HOUR });
+    await one.live(it.id);
+    // Something rests on the mail in Sent, so its name is kept for it.
+    await it.act('Twins', { do: 'read', read: false });
+    await until(() => wishes() === 0);
+    const how = (all: { ref: string; unread: boolean; starred: boolean }[]) => all.map(({ ref, unread, starred }) => ({ ref, unread, starred })).sort((a, b) => (a.ref < b.ref ? -1 : 1)), here = () => how(it.file().byMessageId(name)), there = () => how(it.box.mails().filter((mail) => mail.messageId === name));
+    const older = it.mail(name)!.id, sent = it.mail(name)!.ref, seen: ReturnType<typeof here>[] = [];
+    let pages = 0, copy = '';
+    bend(it, (real) => ({
+      page: async (cursor, limit, signal) => {
+        pages++;
+        if (pages === 2) copy = it.box.copy(sent, 'inbox');
+        if (pages === 3) { seen.push(here()); await it.act('Twins', { do: 'star', star: true }); seen.push(here()); }
+        return real.page(cursor, limit, signal);
+      },
+    }));
+    one.store.db.prepare("INSERT INTO wishes (mailbox, message, change, at, next_at) VALUES (?, ?, '{\"unread\":false}', 1, 1)").run(it.id, older);
+    filling(it);
+    await until(() => pages > 2 && it.file().state<{ over: boolean }>('fill')?.over === true && wishes() === 0, 'it was not filled', 15_000);
+    // The person sees what they do at once. What is older is shown too until the other one is here: mostly it is the same mail at another place.
+    expect(seen).toEqual([[{ ref: copy, unread: false, starred: false }], [{ ref: copy, unread: false, starred: true }]]);
+    const end = how([{ ref: copy, unread: true, starred: true }, { ref: sent, unread: false, starred: false }]);
+    await until(() => JSON.stringify(here()) === JSON.stringify(end)).catch(() => {});
+    expect([here(), there()]).toEqual([end, end]);
+    // Taken back, it is taken back where it was done.
+    const [press] = one.store.db.prepare("SELECT id FROM actions WHERE what ->> 'do' = 'star'").pluck().all() as string[];
+    expect((await it.maya.ask('undo', { params: { id: press! } })).status).toBe(200);
+    await until(() => there().every((mail) => !mail.starred), 'it was not taken back');
+  });
   test('waits for a mail that moves while it is looked for, and is given up only when a whole look has not found it', async () => {
     const it = await begin('folders');
     it.box.deliver({ subject: 'Runs', messageId: 'runs@x.example' });
