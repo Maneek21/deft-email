@@ -26,7 +26,7 @@ const safe = (name: string) => !/[\\:\0]/.test(name) && name.split('/').every((p
 
 /** Puts the newest version into a folder of ours and says which one it is. */
 export async function fetchNewest(places: Places): Promise<{ root: string; version: Version }> {
-  const from = process.env.DEFT_EMAIL_UPDATE || FROM, root = join(places.home, 'new'), stop = (text: string) => new Stop(`${text} Email stays as it is.`);
+  const from = process.env.DEFT_EMAIL_UPDATE || FROM, root = places.fresh, stop = (text: string) => new Stop(`${text} Email stays as it is.`);
   let tar: Buffer;
   try {
     const answer = await fetch(from, { signal: AbortSignal.timeout(300_000) });

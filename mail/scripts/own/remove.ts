@@ -8,7 +8,7 @@ import type { Window } from './window.ts';
 
 export async function removeAll(places: Places, from: string, window: Window, keepData: boolean): Promise<number> {
   if (!existsSync(places.home)) { window.say('Email keeps nothing on this computer.'); return 0; }
-  const settings = readSettings(places), program: [string, string][] = [['the program as it was put together', places.versions], ['what it fetched from the internet', places.cache], ['what it wrote about its work', places.log], ['the same from before', `${places.log}.old`]];
+  const settings = readSettings(places), program: [string, string][] = [['the program as it was put together', places.versions], ['what it fetched from the internet', places.cache], ['what it wrote about its work', places.log], ['the same from before', `${places.log}.old`], ['a new version that was being fetched', places.fresh]];
   const mine: [string, string][] = [[`your mail, drafts, notes and snoozes here${deftsIn(places.data).length ? ` (${deftsIn(places.data).join(', ')})` : ''}`, places.data], ['your key', places.key], ['the backups on this computer', places.backups], ['copies from before a new version or a restore', places.before], ['which Deft you use', places.settings]];
   const there = (all: [string, string][]) => all.filter(([, path]) => existsSync(path)), list = (all: [string, string][]) => there(all).map(([what, path]) => `  ${what}: ${path}`).join('\n');
   window.say(`\nThis removes from this computer:\n${list(keepData ? program : [...program, ...mine])}${startsAtLogin(places) ? '\n  that Email starts with this computer' : ''}`);

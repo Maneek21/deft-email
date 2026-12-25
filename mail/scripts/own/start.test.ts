@@ -34,10 +34,15 @@ const connect = async (base: string, address = 'maya@home.example') => { const p
 describe('what is missing is said in words', () => {
   const without = (more: NodeJS.ProcessEnv) => new Computer(outside, `bare ${++count}`, more);
   test('no Node', async () => {
-    const it = without(windows ? { PATH: 'C:\\Windows\\System32', Path: 'C:\\Windows\\System32', ProgramFiles: 'C:\\none', ProgramW6432: 'C:\\none' } : { PATH: '/nowhere:/usr/bin:/bin' });
+    const it = without(windows ? { PATH: undefined, Path: 'C:\\Windows\\System32' } : { PATH: '/nowhere:/usr/bin:/bin' });
     // On some systems Node lies in the one folder that the shell cannot do without.
     if (!windows && ['/usr/bin/node', '/bin/node', '/usr/local/bin/node', '/opt/homebrew/bin/node'].some(existsSync)) return;
-    const one = start(it);
+    // Where Node lies by itself is not to be changed from outside on Windows, so this looks for it at another place.
+    const bare = join(outside.path, 'no node');
+    mkdirSync(join(bare, 'scripts'), { recursive: true });
+    for (const file of ['start.sh', 'Start Email.cmd', 'scripts/email.mjs']) writeFileSync(join(bare, file), readFileSync(join(root, file), 'utf8').replaceAll('%\\nodejs\\', '%\\nowhere\\'));
+    const one = it.start(bare);
+    open.push(one);
     await one.shows('Email needs Node.js, and this computer does not have it. Get the newest one marked LTS from https://nodejs.org');
     one.process.stdin!.end('\n');
     expect(await one.ended).toBe(1);
@@ -185,6 +190,24 @@ describe('the end, and what goes on after it', () => {
     await until(async () => { const now = await state(page); return now.every((one) => one === 'accepted' || one === 'unsure'); });
     // Finished or kept as a question, and in no case sent twice.
     expect(outside.smtp.taken.length).toBeLessThanOrEqual(1);
+  }, 90_000);
+  test.runIf(windows)('a window that is closed with the mouse: the mail that is leaving is finished', async () => {
+    const it = await computer(), one = start(it), { page, mailbox } = await connect((await one.shows(OPEN))[1]!);
+    await quit(one);
+    // Now in a window of its own, as a double click opens it.
+    const shell = spawn('cmd.exe', ['/d', '/s', '/c', `start "Email" "${join(root, 'Start Email.cmd')}"`], { env: it.env, windowsVerbatimArguments: true, stdio: 'ignore' });
+    await new Promise((done) => shell.once('exit', done));
+    await until(async () => (await page.ask('me').catch(() => null))?.status === 200, 'it did not start', 30_000);
+    await leaving(page, mailbox);
+    // WM_CLOSE is what the cross in the corner sends.
+    const found = execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t); [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);'; $h = [W.U]::FindWindow([NullString]::Value, 'Email'); if ($h -ne [IntPtr]::Zero) { [W.U]::PostMessage($h, 16, [IntPtr]::Zero, [IntPtr]::Zero) } else { 'no window' }`], { encoding: 'utf8' });
+    expect(found.trim()).toBe('True');
+    await until(async () => fetch(page.base).then(() => false, () => true), 'it did not stop', 30_000);
+    await until(() => outside.smtp.taken.length === 1, 'the mail was not finished');
+    const again = start(it);
+    await again.shows(OPEN, 40_000);
+    await until(async () => (await state(page)).every((one) => one === 'accepted'));
+    expect(outside.smtp.taken).toHaveLength(1);
   }, 90_000);
   test('a server that ends by itself is started again', async () => {
     const it = await computer('ends-by-itself'), one = start(it), base = (await one.shows(OPEN))[1]!;

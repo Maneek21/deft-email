@@ -22,6 +22,8 @@ export const placesIn = (home: string) => ({
   /** Copies of the data from before a new version, and what a restore has put aside. */
   before: join(home, 'before'),
   log: join(home, 'log.txt'), running: join(home, 'running.json'), lock: join(home, '.lock'), starter: join(home, 'start.mjs'),
+  /** A new version while it is unpacked. */
+  fresh: join(home, 'new'),
 });
 /** The name of a folder for one Deft. No system allows a colon in it. */
 export const nameOf = (deft: string) => new URL(deft).host.replace(/[^a-z0-9.-]/g, '_');

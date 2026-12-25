@@ -12,6 +12,8 @@ if (old) {
   console.error(`\n  Email needs Node.js ${wanted} or newer, and this computer has ${process.versions.node}.\n  Get the newest one marked LTS from https://nodejs.org/en/download, install it, then start Email again.\n`);
   process.exitCode = 1;
 } else {
+  // The name of the window. Windows would write the whole path of Node into it.
+  if (process.platform === 'win32') process.title = 'Email';
   // Node says of some of its own parts that they are new. That is nothing for the person at the window.
   process.removeAllListeners('warning');
   const { run } = await import('./own/main.ts');
