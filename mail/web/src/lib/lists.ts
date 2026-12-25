@@ -12,17 +12,18 @@ export const GROUPS: { id: Group; name: string; none: string }[] = [
   { id: 'waiting', name: 'Waiting on others', none: 'You are not waiting for anyone.' },
   { id: 'rest', name: 'Everything else', none: 'Nothing here.' },
 ];
-export const WHERE: { id: Where; name: string; empty: string }[] = [
-  { id: 'inbox', name: 'Inbox', empty: 'New mail shows up here by itself.' },
-  { id: 'starred', name: 'Starred', empty: 'Mail you star is listed here, wherever it is.' },
-  { id: 'snoozed', name: 'Snoozed', empty: 'Mail you snooze waits here and comes back to the inbox on its day.' },
-  { id: 'drafts', name: 'Drafts', empty: 'No drafts. What you write is saved here until you send it.' },
-  { id: 'scheduled', name: 'Scheduled', empty: 'Nothing is waiting to be sent.' },
-  { id: 'sent', name: 'Sent', empty: 'Nothing sent yet.' },
-  { id: 'archive', name: 'Archive', empty: 'Archived mail is kept here.' },
-  { id: 'all', name: 'All mail', empty: 'No mail yet.' },
-  { id: 'spam', name: 'Spam', empty: 'No spam.' },
-  { id: 'bin', name: 'Bin', empty: 'The bin is empty.' },
+/** `none`: said where the place is empty. `empty`: what brings mail here, when that is not plain from its name. */
+export const WHERE: { id: Where; name: string; none: string; empty: string }[] = [
+  { id: 'inbox', name: 'Inbox', none: 'Your inbox is empty', empty: 'New mail shows up here by itself.' },
+  { id: 'starred', name: 'Starred', none: 'Nothing in Starred', empty: 'Star a thread to find it here.' },
+  { id: 'snoozed', name: 'Snoozed', none: 'Nothing in Snoozed', empty: 'A thread you snooze waits here until its time.' },
+  { id: 'drafts', name: 'Drafts', none: 'No drafts', empty: 'What you write is kept here until you send it.' },
+  { id: 'scheduled', name: 'Scheduled', none: 'Nothing in Scheduled', empty: 'Mail you send later waits here.' },
+  { id: 'sent', name: 'Sent', none: 'Nothing sent yet', empty: '' },
+  { id: 'archive', name: 'Archive', none: 'Nothing in Archive', empty: 'A thread you archive is kept here.' },
+  { id: 'all', name: 'All mail', none: 'No mail yet', empty: '' },
+  { id: 'spam', name: 'Spam', none: 'No spam', empty: '' },
+  { id: 'bin', name: 'Bin', none: 'The bin is empty', empty: '' },
 ];
 export const placeOf = (where: Where) => WHERE.find((one) => one.id === where)!;
 

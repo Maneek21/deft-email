@@ -41,7 +41,7 @@ test('what may have gone already asks first, whatever else there is to say', () 
   expect(all.map((x) => x.id)).toEqual(['may-have-gone', 'no-file']);
   expect(all[0]!.anyway).toBe(true);
 });
-test('a file that did not go up keeps the mail here', () => { expect(stops(mail({ failed: 'plan.pdf' }))[0]).toEqual({ id: 'file-failed', text: 'plan.pdf is not up yet. Try it again, or take it out.', anyway: false }); });
+test('a file that did not go up keeps the mail here', () => { expect(stops(mail({ failed: 'plan.pdf' }))[0]).toEqual({ id: 'file-failed', text: 'plan.pdf is not uploaded yet. Try again, or take it out.', anyway: false }); });
 
 test('a mail that is too large for its mailbox is said with both sizes, before anything is sent', () => {
   const MB = 1024 * 1024;

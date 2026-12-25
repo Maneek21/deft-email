@@ -38,7 +38,7 @@ test('an invitation: yes, then maybe, then no, then yes again; each goes as one 
   let n = 0;
   for (const [name, word] of [['Yes', 'ACCEPTED'], ['Maybe', 'TENTATIVE'], ['No', 'DECLINED']] as const) {
     await press(name);
-    await expect(way.toasts).toContainText(`You said ${name.toLowerCase()}. Sofia gets your answer by mail.`);
+    await expect(way.toasts).toContainText(`You said ${name.toLowerCase()}. The mail to Sofia goes`);
     await on(name);
     const went = await way.gone(++n);
     expect([went.length, went.at(-1)!.to, says(went.at(-1)!.wire)]).toEqual([n, [SOFIA.email], word]);
@@ -66,7 +66,7 @@ test('leaving a list by one press', async ({ way }) => {
     way.maya.box.deliver({ raw: mail(...head('list-1', NEWS, 'Numbers of the week', 'List-Id: <plain.numbers.example>', 'List-Unsubscribe: <https://plainnumbers.example/leave?u=1>', 'List-Unsubscribe-Post: List-Unsubscribe=One-Click', 'Content-Type: text/plain'), '', 'Seven.', '') });
     await way.open('Numbers of the week');
     await way.press(way.button('Unsubscribe'));
-    await expect(dialog(way)).toContainText('The server tells plainnumbers.example that you want to leave.');
+    await expect(dialog(way)).toContainText('Email tells plainnumbers.example that you want to leave.');
     expect(asked).toEqual([]);
     await way.press(dialog(way).getByRole('button', { name: 'Unsubscribe' }));
     await expect(way.toasts).toContainText('You have left this list.');
@@ -77,7 +77,7 @@ test('leaving a list by one press', async ({ way }) => {
 test('leaving a list by mail, once taken back and once for good', async ({ way }) => {
   way.maya.box.deliver({ raw: mail(...head('list-2', NEWS, 'Letters of the week', 'List-Id: <letters.example>', 'List-Unsubscribe: <mailto:stop@plainnumbers.example?subject=leave>', 'Content-Type: text/plain'), '', 'A to K.', '') });
   await way.open('Letters of the week');
-  const leave = async () => { await way.press(way.button('Unsubscribe')); await expect(dialog(way)).toContainText('A mail goes from you to stop@plainnumbers.example.'); await way.press(dialog(way).getByRole('button', { name: 'Unsubscribe' })); await expect(way.toasts).toContainText('A mail goes to stop@plainnumbers.example.'); };
+  const leave = async () => { await way.press(way.button('Unsubscribe')); await expect(dialog(way)).toContainText('A mail goes from you to stop@plainnumbers.example.'); await way.press(dialog(way).getByRole('button', { name: 'Unsubscribe' })); await expect(way.toasts).toContainText('You leave this list. The mail to stop@plainnumbers.example goes'); };
   await leave();
   await way.undo();
   await expect(way.toasts).toContainText('Not sent.');
@@ -94,7 +94,7 @@ test('leaving a list on its page: it opens only when the person says so, beside 
   await way.page.context().route('https://northlightfestival.example/**', (route) => route.fulfill({ body: 'You are off the list.' }));
   await way.open('Festival news');
   await way.press(way.button('Unsubscribe'));
-  await expect(dialog(way)).toContainText('It will know that you opened it.');
+  await expect(dialog(way)).toContainText('You can only leave this list on its own page');
   const page = way.page.context().waitForEvent('page');
   await way.press(dialog(way).getByRole('link', { name: 'Open the page' }));
   const other = await page;
@@ -109,7 +109,7 @@ test('somebody is blocked and their mail goes to the bin; let in again it comes 
   const more = (n: number) => { way.maya.box.deliver({ from: OSCAR, subject: `Another offer ${n}`, text: 'Cheaper than ever.', messageId: `offer-${n}@made-up.example` }); };
   await way.open('Proof of the cover');
   await way.more(/^Block Oscar Lind/);
-  await expect(way.toasts).toContainText(`From now on mail from Oscar Lind (${OSCAR.email}) goes to the bin.`);
+  await expect(way.toasts).toContainText(`${OSCAR.email} is blocked. New mail from there goes to the bin.`);
   more(1);
   await way.lies('offer-1@made-up.example', 'bin');
   await expect(way.row('Another offer 1')).toHaveCount(0);
@@ -127,7 +127,7 @@ test('somebody is blocked and their mail goes to the bin; let in again it comes 
   const box = way.page.locator('.set-box', { hasText: MAYA });
   await way.press(box.getByRole('button', { name: new RegExp(MAYA) }));
   await way.press(box.getByRole('button', { name: 'Show them' }));
-  await way.press(box.getByRole('button', { name: `Let ${OSCAR.email} in again` }));
+  await way.press(box.getByRole('button', { name: `Unblock ${OSCAR.email}` }));
   await expect(box).toContainText('Nobody is blocked.');
   more(3);
   await way.lies('offer-3@made-up.example', 'inbox');

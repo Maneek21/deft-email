@@ -3,9 +3,9 @@ import { expect, type Page } from '@playwright/test';
 import { asked, toasts } from './hand.ts';
 import { isReal, open, openRow, row, small, standInOnly, test } from './page.ts';
 
-const places = async (page: Page) => { await page.getByRole('button', { name: /^(Places|All places, mailboxes and labels)$/ }).click(); await expect(page.getByRole('dialog', { name: 'Mail' })).toBeVisible(); };
+const places = async (page: Page) => { await page.getByRole('button', { name: /^(Places|All places, mailboxes and labels)$/ }).click(); await expect(page.getByRole('dialog', { name: 'Places' })).toBeVisible(); };
 const window_ = (page: Page, name = 'Labels and folders') => page.getByRole('dialog', { name });
-const inPlaces = (page: Page, name: string) => page.getByRole('navigation', { name: 'Mail' }).getByRole('button', { name: new RegExp(`^${name}\\b`) });
+const inPlaces = (page: Page, name: string) => page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: new RegExp(`^${name}\\b`) });
 const of = (page: Page, box: string) => window_(page).getByRole('region', { name: box, exact: true });
 
 test('a label gets another name, and a new one stands in the menu', async ({ page, isMobile }) => {
@@ -44,12 +44,12 @@ test('before a delete the page says what happens to the mail', async ({ page }) 
   await places(page);
   await page.getByRole('button', { name: 'Change labels and folders' }).click();
   await of(page, 'Ines').getByRole('button', { name: 'Delete Print' }).click();
-  await expect(window_(page).getByRole('alert')).toContainText('Delete the label Print? The mail in it stays where it is, and only loses this label.');
+  await expect(window_(page).getByRole('alert')).toContainText('Delete the label Print? The mail in it stays, without this label.');
   await expect(page.getByRole('button', { name: 'Keep it' })).toBeFocused();
   await page.getByRole('button', { name: 'Keep it' }).click();
   expect(await asked(page, /DELETE/)).toEqual([]);
   await of(page, 'Accounts').getByRole('button', { name: 'Delete Tax' }).click();
-  await expect(window_(page).getByRole('alert')).toContainText('Only an empty folder is deleted.');
+  await expect(window_(page).getByRole('alert')).toContainText('Only an empty folder can be deleted.');
   // In a folder with mail in it: it stays, and the page says how much there is. In the made-up mail of the real server nothing lies in one.
   if (!isReal(page)) {
     await page.getByRole('button', { name: 'Delete', exact: true }).click();

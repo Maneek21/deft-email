@@ -16,7 +16,7 @@ test('the first person is added by keyboard alone, and it says before what they 
   await inSettings(page, 'Ines');
   await page.getByRole('button', { name: 'Share it', exact: true }).focus();
   await page.keyboard.press('Enter');
-  await expect(list(page)).toContainText('Whoever you add sees all mail in this mailbox, the old mail too, and all that comes. They never see the notes you wrote before.');
+  await expect(list(page)).toContainText('Whoever you add sees all mail in this mailbox, old and new. They never see the notes you wrote before.');
   const tabTo = async (label: string) => { for (let i = 0; i < 12; i++) { if (await page.evaluate((name) => { const el = document.activeElement as HTMLInputElement; return (el.getAttribute('aria-label') ?? el.labels?.[0]?.textContent ?? el.textContent) === name; }, label)) return; await page.keyboard.press('Tab'); } throw new Error(`No way to ${label} by keyboard`); };
   await tabTo('Add somebody of your workspace');
   await page.keyboard.type('priya');
@@ -58,7 +58,7 @@ test('while Deft is away nobody says that there is no such person, and when it i
   await people(page, 'Hello');
   await put(page, { deftAway: true });
   await finder(page).fill('zebra');
-  await expect(list(page)).toContainText('Deft can not be reached right now, so nobody knows whether there is somebody with this name.');
+  await expect(list(page)).toContainText('Deft cannot be reached right now, so nobody knows whether there is somebody with this name.');
   await expect(list(page)).not.toContainText('Nobody with this name');
   await put(page, { deftAway: false });
   await expect(list(page)).toContainText('Nobody with this name can be added. Only people of your workspace in Deft can.');

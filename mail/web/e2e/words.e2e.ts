@@ -47,7 +47,7 @@ test('while one mailbox comes in for the first time, what is empty elsewhere say
   await goTo(page, 'Drafts');
   await page.locator('.row [data-main]').first().click();
   await page.getByRole('button', { name: 'Delete this draft' }).click();
-  await expect(page.getByRole('heading', { name: 'Nothing in Drafts' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No drafts' })).toBeVisible();
   await expect(page.locator('.skeletons')).toHaveCount(0);
   // Accounts is done long since. Hello is not.
   const box = async (name: string) => { if (isPhone(page)) { await page.getByRole('button', { name: /change mailbox/ }).click(); await page.getByRole('menuitem', { name: new RegExp(`^${name}`) }).click(); } else await page.keyboard.press(name === 'Accounts' ? '4' : '3'); };
@@ -65,7 +65,7 @@ test('the steps to sign in always belong to the address on the screen', async ({
   await page.evaluate(() => { const real = window.standIn.fetch; window.standIn.fetch = async (url, init) => { if (/guess$/.test(String(url))) await new Promise((go) => setTimeout(go, 700)); return real(url, init); }; });
   await field.fill('ines@gmail.example');
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('button', { name: 'Looking up your provider' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Looking up your mail provider' })).toBeVisible();
   await field.fill('ines@own.example');
   // Nothing is looked up any more, and nothing comes of the first address.
   await expect(page.getByRole('button', { name: 'Continue' })).toBeEnabled();
@@ -98,7 +98,7 @@ test('a mail for an hour that is left out or comes twice says when it really goe
 });
 
 test('the settings and the question before signing out say what a device without a line keeps', async ({ page }) => {
-  const words = 'A device without a connection can not be emptied from afar.';
+  const words = 'A device that is offline keeps its copy of your mail.';
   await open(page);
   await openSettings(page);
   await expect(page.getByRole('region', { name: 'You', exact: true })).toContainText(words);

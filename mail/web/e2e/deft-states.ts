@@ -20,12 +20,12 @@ export const people = async (page: Page, name: string) => { await inSettings(pag
 export const mayOnly = (page: Page, box: string, may: string) => turn(page, 'shareWith', box, 'ines', may);
 
 export const DEFT_STATES: State[] = [
-  { name: '120-not-known', go: async (page) => { await lostTask(page); await page.waitForTimeout(6000); } },
-  { name: '132-not-to-find', go: async (page) => { await lostTask(page, 'too much since'); await page.waitForTimeout(6000); } },
+  { name: '120-not-known', go: async (page) => { await lostTask(page); await page.clock.fastForward(9000); await expect(page.locator('.toast')).toHaveCount(0); } },
+  { name: '132-not-to-find', go: async (page) => { await lostTask(page, 'too much since'); await page.clock.fastForward(9000); await expect(page.locator('.toast')).toHaveCount(0); } },
   { name: '133-project-while-away', go: async (page) => { await put(page, { moreProjects: true }); await openRow(page, 'proof'); await newTask(page); await put(page, { deftAway: true }); await page.getByLabel('Find another project').fill('harb'); await expect(page.getByText('so nobody knows whether there is a project')).toBeVisible(); } },
   { name: '121-many-projects', go: async (page) => { await put(page, { moreProjects: true }); await openRow(page, 'proof'); await newTask(page); await page.getByLabel('Find another project').fill('harb'); await expect(page.getByText('One project fits')).toBeVisible(); } },
   { name: '122-file-first-time', go: async (page) => { await file(page); await expect(page.getByText('Files from mail')).toBeVisible(); } },
-  { name: '123-file-not-known', go: async (page) => { await file(page); await lose(page, 'not made'); await button(page, 'Save to Drive').click(); await expect(button(page, 'Save it once more').first()).toBeVisible(); await page.waitForTimeout(6000); } },
+  { name: '123-file-not-known', go: async (page) => { await file(page); await lose(page, 'not made'); await button(page, 'Save to Drive').click(); await expect(button(page, 'Save it once more').first()).toBeVisible(); await page.clock.fastForward(9000); await expect(page.locator('.toast')).toHaveCount(0); } },
   { name: '124-share-in-settings', go: (page) => inSettings(page, 'Hello') },
   { name: '125-share-first', go: (page) => people(page, 'Ines') },
   { name: '126-share-list', go: (page) => people(page, 'Hello') },

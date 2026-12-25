@@ -47,7 +47,7 @@ test('every word the search knows finds what it says, and the same without a lin
 test('in one mailbox first, then in all of them, and the hit opens at its words', async ({ way }) => {
   const { page } = way, { name } = way.one.store.mailbox(way.maya.id)!;
   await way.list();
-  if (way.hand === 'keys') await page.keyboard.press('2'); else if (way.touch) { await way.press(way.button(/change mailbox/)); await way.choose(name); } else { await way.press(way.button('All places, mailboxes and labels')); await way.press(page.getByRole('dialog', { name: 'Mail', exact: true }).getByRole('button', { name, exact: true })); }
+  if (way.hand === 'keys') await page.keyboard.press('2'); else if (way.touch) { await way.press(way.button(/change mailbox/)); await way.choose(name); } else { await way.press(way.button('All places, mailboxes and labels')); await way.press(page.getByRole('dialog', { name: 'Places', exact: true }).getByRole('button', { name, exact: true })); }
   await expect(way.row('A question about your workshop')).toHaveCount(0);
   await look(way, 'saturday');
   await expect(line(way)).toContainText(`Nothing found in ${name}`);
@@ -70,8 +70,8 @@ test('a mailbox still fills and its provider takes its time: that is said, the h
   await until(() => (way.one.store.mail(old.id).refs().length > 0), 'nothing came', 20_000);
   await way.load();
   await look(way, 'walrus');
-  await expect(line(way)).toContainText('Still looking at your provider');
-  await expect(way.page.getByText('Not on this server yet')).toBeVisible();
+  await expect(line(way)).toContainText('Still looking at your mail provider');
+  await expect(way.page.getByRole('heading', { name: 'Nothing here yet' })).toBeVisible();
   await expect(way.row('Order 690')).toBeVisible({ timeout: 15_000 });
   await expect(line(way)).not.toContainText('Still looking', { timeout: 15_000 });
   await look(way, 'unicorn');

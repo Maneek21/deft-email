@@ -189,7 +189,7 @@ export class Way {
     else if (this.hand === 'keys') { await page.keyboard.press('Control+k'); await expect(page.getByRole('combobox', { name: 'Search commands and mail' })).toBeFocused(); await page.keyboard.type(place === 'Archive' ? 'Go to the archive' : place); await page.keyboard.press('Enter'); }
     else {
       await this.list();
-      const menu = page.getByRole('dialog', { name: 'Mail', exact: true });
+      const menu = page.getByRole('dialog', { name: 'Places', exact: true });
       if (this.touch) await page.getByRole('navigation', { name: 'Main actions' }).getByRole('button', { name: 'Places' }).tap(); else await this.button('All places, mailboxes and labels').click();
       const one = menu.getByRole('button', { name: new RegExp(`^${place}`) }).first();
       if (!await one.count()) await this.press(this.button('More', menu));
@@ -204,7 +204,7 @@ export class Way {
     const { page, hand } = this, key = { archive: 'e', star: 's', bin: '#', spam: '!', unread: 'Shift+U', inbox: 'e', 'not spam': 'e' }[what];
     if (hand === 'keys') return page.keyboard.press(key);
     const bar = page.locator('.thread-bar'), foot = page.getByRole('navigation', { name: 'This thread' });
-    if (what === 'star') return this.press(bar.getByRole('button', { name: /^(Star|Take the star off)$/ }));
+    if (what === 'star') return this.press(bar.getByRole('button', { name: /^(Star|Remove the star)$/ }));
     if (what === 'archive') return this.press(this.button('Archive', this.touch ? foot : bar));
     if (what === 'bin' && !this.touch) return this.press(this.button('Delete', bar));
     await this.press(this.button('More', this.touch ? foot : bar));

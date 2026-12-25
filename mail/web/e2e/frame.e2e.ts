@@ -22,13 +22,13 @@ test('nothing of the mail is shown while Deft says nothing', async ({ page, site
   await page.waitForTimeout(500);
   await expect(email.locator('.row, .list')).toHaveCount(0);
   await page.clock.fastForward(12_000);
-  await expect(email.getByText('Deft does not answer.')).toBeVisible({ timeout: 15_000 });
+  await expect(email.getByText('Deft does not answer')).toBeVisible({ timeout: 15_000 });
 });
 test('when another person comes in Deft, the mail is gone at once', async ({ page, site }) => {
   test.skip(isPhone(page));
   const email = await openDeft(page, site);
   await expect(email.locator('.row[data-row="proof"]')).toBeVisible();
   await page.evaluate(() => (window as unknown as { turn: (now: unknown) => void }).turn(null));
-  await expect(email.getByText('You are signed out of Deft.')).toBeVisible();
+  await expect(email.getByText('You are signed out of Deft')).toBeVisible();
   await expect(email.locator('.row')).toHaveCount(0);
 });

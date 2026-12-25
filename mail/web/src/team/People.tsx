@@ -27,7 +27,7 @@ export function Shared({ box }: { box: Mailbox }) {
   return <div role="group" aria-label="People"><p className="set-label">People</p>
     <p className="team-line"><span className="grow">{!box.shared ? 'Only you see this mailbox.' : people === null || people < 2 ? 'It is shared.' : `${many(people - 1, 'other person', 'other people')} can see this mailbox.`}</span><button type="button" className="btn secondary small" onClick={() => setOpen(true)}>{manages ? (box.shared ? 'Change' : 'Share it') : 'Who sees it'}</button></p>
     {!manages && <p className="quiet small-text">{box.may === 'read' ? 'You may read the mail in it.' : box.may === 'sort' ? 'You may read and sort the mail in it.' : 'You may read, sort and send in it.'} Whoever manages it can change that.</p>}
-    {open && <People box={box} onClose={() => setOpen(false)} />}</div>;
+    {open && <People box={box} count={people} onClose={() => setOpen(false)} />}</div>;
 }
 
 /** With the right they had, into the list as it is by then. */
@@ -35,7 +35,7 @@ async function putBack(box: Mailbox, one: Member) {
   const now = await mail.call('access', { at: { id: box.id } });
   return mail.call('setAccess', { at: { id: box.id }, in: { people: [...now.people.filter((x) => x.id !== one.id), one].map(({ id, may }) => ({ id, may })), from: now.list } });
 }
-function People({ box, onClose }: { box: Mailbox; onClose: () => void }) {
+function People({ box, count, onClose }: { box: Mailbox; /** How many there are, when that is known already. */ count: number | null; onClose: () => void }) {
   const me = useMail((m) => m.me?.person.id), guest = useMail((m) => m.me?.role === 'guest'), [now, setNow] = useState<Access | null>(null), [problem, setProblem] = useState<{ text: string; fix: string | null } | null>(null), [busy, setBusy] = useState(false), [said, setSaid] = useState('');
   const manages = box.may === 'manage' && !guest, here = useRef(true), top = useRef<HTMLParagraphElement>(null), latest = useRef<Access | null>(null), [chosen, setChosen] = useState<ReadonlyMap<string, May>>(new Map()), wishes = useRef(new Map<string, May>()), choosing = useRef(false);
   const read = async () => { try { const one = await mail.call('access', { at: { id: box.id } }); latest.current = one; if (here.current) setNow(one); return one; } catch (error) { if (!(error instanceof Trouble)) throw error; if (here.current) setProblem(error); return null; } };
@@ -82,7 +82,7 @@ function People({ box, onClose }: { box: Mailbox; onClose: () => void }) {
     <div className="card-form team-body">
       <p className="team-first" ref={top} tabIndex={-1}><span className="address">{box.email}</span></p>
       {problem && <div className="notice" data-tone="blocked" role="alert"><p><strong>{problem.text}</strong> {problem.fix}</p></div>}
-      {!now ? !problem && <p className="quiet" role="status">Asking who sees it</p> : <>
+      {!now ? !problem && <div role="status"><span className="sr-only">Asking who sees it</span><ul className="team-list" aria-hidden="true">{Array.from({ length: count ?? 2 }, (_, i) => <li key={i}><span className="skeleton face-wait" /><span className="team-name"><span className="skeleton" style={{ width: '38%' }} /><span className="skeleton" style={{ width: '56%' }} /></span></li>)}</ul></div> : <>
         <ul className="team-list" aria-label="People">{now.people.map((one, i) => <li key={one.id}>
           <Avatar who={one} size={32} /><span className="team-name"><strong className="ellipsis">{one.name}{one.id === me ? ' (you)' : ''}</strong><span className="quiet ellipsis">{one.email}</span></span>
           {/* The first is the one who connected it, but for a guest, who is told of nobody else. */}
@@ -106,7 +106,7 @@ function Add({ here, busy, first, notes, onAdd }: { here: Member[]; busy: boolea
   const choose = (one: DeftPerson) => { setChosen(one); setWords(''); setMay('read'); }, returns = useRef(false), back = () => { returns.current = true; setChosen(null); };
   // Together with the field: whoever is quick types the next name already.
   useLayoutEffect(() => { if (!chosen && returns.current) { returns.current = false; field.current?.focus(); } }, [chosen]);
-  const sentence = first && <p className="team-sentence"><strong>Whoever you add sees all mail in this mailbox, the old mail too, and all that comes.</strong> {!notes ? 'They never see the notes you wrote before.' : `This mailbox was shared before. They also see the ${notes === 1 ? 'note' : `${notes} notes`} that others could read then, but never those that only you see.`}</p>;
+  const sentence = first && <p className="team-sentence"><strong>Whoever you add sees all mail in this mailbox, old and new.</strong> {!notes ? 'They never see the notes you wrote before.' : `This mailbox was shared before. They also see the ${notes === 1 ? 'note' : `${notes} notes`} that others could read then, but never those that only you see.`}</p>;
   if (chosen) return <form className="team-add" onSubmit={(event) => { event.preventDefault(); void onAdd(chosen, may).then((done) => { if (done) back(); }); }}>
     {sentence}<div className="team-new"><Avatar who={chosen} size={32} /><span className="team-name"><strong className="ellipsis">{chosen.name}</strong><span className="quiet ellipsis">{chosen.email}</span></span><Right value={may} label={`What ${chosen.name} may do`} busy={busy} onChange={setMay} /></div>
     <div className="card-foot"><button type="button" className="btn ghost" onClick={back}>Cancel</button><button type="submit" className="btn primary" autoFocus disabled={busy} aria-busy={busy}>{first ? `Share it with ${chosen.name}` : `Add ${chosen.name}`}</button></div></form>;
@@ -114,5 +114,5 @@ function Add({ here, busy, first, notes, onAdd }: { here: Member[]; busy: boolea
     <label htmlFor={id} className="team-find">Add somebody of your workspace</label><div className="team-field"><Search size={15} strokeWidth={1.5} aria-hidden="true" /><input id={id} ref={field} className="input" type="search" autoComplete="off" spellCheck={false} placeholder="Name" value={words} maxLength={200} onChange={(event) => setWords(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); if (fits[0]) choose(fits[0]); } if (event.key === 'ArrowDown' && fits.length) { event.preventDefault(); event.currentTarget.closest('.team-add')!.querySelector<HTMLElement>('.team-found button')?.focus(); } }} /></div>
     {fits.length > 0 && <ul className="team-found" aria-label="People with this name">{fits.map((one) => <li key={one.id}><button type="button" onClick={() => choose(one)}><Avatar who={one} size={24} /><span className="ellipsis">{one.name}</span><span className="quiet small-text ellipsis">{one.email}</span></button></li>)}</ul>}
     <p className="sr-only" role="status">{!query ? '' : fits.length ? `${many(fits.length, 'person', 'people')} found.` : looks ? 'Looking' : away ? `${away}.` : 'Nobody found.'}</p>
-    {query && !fits.length && !looks && <p className="quiet small-text">{away ? `${away}, so nobody knows whether there is somebody with this name.${again ? ' They are looked for again by themselves.' : ''}` : `Nobody with this name can be added. ${all.some((one) => one.name.toLowerCase().includes(query)) ? 'They see it already.' : 'Only people of your workspace in Deft can.'}`}</p>}</div>;
+    {query && !fits.length && !looks && <p className="quiet small-text">{away ? `${away}, so nobody knows whether there is somebody with this name.${again ? ' The search goes on by itself.' : ''}` : `Nobody with this name can be added. ${all.some((one) => one.name.toLowerCase().includes(query)) ? 'They see it already.' : 'Only people of your workspace in Deft can.'}`}</p>}</div>;
 }

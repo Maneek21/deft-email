@@ -127,7 +127,7 @@ async function list(way: Way, name: string): Promise<void> {
   if (way.hand === 'keys') { await page.keyboard.press('Control+k'); await page.keyboard.type(name); await expect(page.getByRole('option', { name: new RegExp(`(Label|Folder): ${name}`) })).toBeVisible(); await page.keyboard.press('Enter'); }
   else {
     if (way.touch) await page.getByRole('button', { name: 'Places' }).tap(); else await way.button('All places, mailboxes and labels').click();
-    await way.press(page.getByRole('dialog', { name: 'Mail', exact: true }).getByRole('button', { name: new RegExp(`^${name}`) }));
+    await way.press(page.getByRole('dialog', { name: 'Places', exact: true }).getByRole('button', { name: new RegExp(`^${name}`) }));
   }
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
 }

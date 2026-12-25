@@ -89,7 +89,7 @@ test('a message that is open is not cleaned again, however much was read in betw
   standInOnly(page, 'a thread of two hundred messages');
   await open(page);
   await page.evaluate(() => {
-    const said = window as unknown as { cleaned: number; printed?: boolean }, parse = DOMParser.prototype.parseFromString, real = window.standIn.fetch;
+    const said = window as unknown as { cleaned: number; printed?: boolean; given?: boolean }, parse = DOMParser.prototype.parseFromString, real = window.standIn.fetch;
     said.cleaned = 0;
     DOMParser.prototype.parseFromString = function (...given) { said.cleaned++; return parse.apply(this, given); };
     // The same thread with many short messages before its own.
@@ -97,12 +97,15 @@ test('a message that is open is not cleaned again, however much was read in betw
       const answer = await real(url, init);
       if (!/\/api\/threads\/(ravi|read)$/.test(String(url))) return answer;
       const body = await answer.json(), more = (one: { id: string; messages: object[] }) => (one.id === 'ravi' ? { ...one, messages: [...Array.from({ length: 205 }, (_, i) => ({ ...one.messages[0], id: `old-${i}`, unread: false, html: `<p>Number ${i}</p>`, quoted: null, files: [] })), ...one.messages] } : one);
+      if ((body.threads ?? [body]).some((one: { id: string }) => one.id === 'ravi')) said.given = true;
       return Response.json(body.threads ? { ...body, threads: body.threads.map(more) } : more(body), { status: answer.status });
     };
     const view = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentWindow')!;
     Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', { get(this: HTMLIFrameElement) { const it = (view.get as () => Window | null).call(this); if (it && this.className === 'print-frame') it.print = () => { said.printed = true; }; return it; } });
   });
   await turn(page, 'arriveOn', 'ravi', 'Thank you, that is fine.');
+  // The page may have read the short thread already. It reads it again by itself when something came.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { given?: boolean }).given)).toBe(true);
   await openRow(page, 'ravi');
   await expect(page.locator('.thread')).toContainText(/20\d earlier messages/);
   await page.locator('.thread .message.folded button').first().click();

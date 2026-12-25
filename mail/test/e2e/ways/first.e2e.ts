@@ -53,7 +53,7 @@ async function connect(way: Way, at: Servers, wrong = false): Promise<void> {
   at.wrong(false);
   await way.fill(password(way), at.password);
   await enter(way, 'Connect');
-  await expect(way.toasts).toContainText(`${MAYA} is connected.`);
+  // The first mailbox needs no message: its mail comes in before one's eyes.
   await expect(way.row('Paper samples 1')).not.toHaveCount(0);
 }
 const box = (way: Way) => way.one.store.mailbox(way.one.store.db.prepare('SELECT id FROM mailboxes').pluck().get() as string);
@@ -132,7 +132,9 @@ test.describe('later', () => {
     await way.press(mine.getByRole('button', { name: 'Disconnect', exact: true }));
     await expect(mine.getByRole('alert')).toContainText('Disconnect it all the same?');
     await way.press(mine.getByRole('button', { name: 'Disconnect', exact: true }));
-    await expect(way.toasts).toContainText('Your mail is still with your provider.');
+    await expect(way.toasts).toContainText('Your mail is still with your mail provider.');
+    // Said once, whichever of the answer and the stream comes first.
+    await expect(way.toasts.getByText('is disconnected.')).toHaveCount(1);
     await expect.poll(() => way.one.store.db.prepare('SELECT count(*) FROM mailboxes').pluck().get()).toBe(0);
     expect(await page.content()).not.toContain('Paper samples');
     expect(at.mails()).toBe(there);

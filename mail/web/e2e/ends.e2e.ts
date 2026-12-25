@@ -14,7 +14,7 @@ test('a window that can not be loaded says so, the mail goes on, and trying agai
   await openRow(page, 'ravi');
   if (isPhone(page)) await page.getByRole('button', { name: 'Task' }).click(); else await page.keyboard.press('t');
   const window_ = page.getByRole('alertdialog');
-  await expect(window_).toContainText('This window could not be loaded.');
+  await expect(window_).toContainText('This window could not be loaded');
   await page.keyboard.press('Escape');
   await expect(window_).toHaveCount(0);
   await expect(page.locator('.thread')).toBeVisible();
@@ -34,12 +34,12 @@ test('the line goes right after the list came: when it is back, a thread opens a
   page.on('load', () => { loads++; });
   await open(page);
   await row(page, 'proof').locator('[data-main]').click();
-  await expect(page.getByRole('alert').first()).toContainText('This part could not be loaded.');
+  await expect(page.getByRole('alert').first()).toContainText('This part could not be loaded');
   if (isPhone(page)) {
     // It has the whole screen, and a way out of its own.
     await page.getByRole('button', { name: 'Back to the list' }).click();
     await row(page, 'proof').locator('[data-main]').click();
-    await expect(page.getByRole('alert').first()).toContainText('This part could not be loaded.');
+    await expect(page.getByRole('alert').first()).toContainText('This part could not be loaded');
   } else await page.keyboard.press('e');
   await settled(page);
   expect(await asked(page, /\/actions$/)).toEqual([]);
@@ -77,7 +77,7 @@ test('after an update of the server the page is loaded anew, when somebody tries
   await open(page);
   if (isPhone(page)) { await page.getByRole('button', { name: 'Places' }).click(); await page.getByRole('button', { name: 'More options' }).click(); } else await page.getByRole('button', { name: /more options/ }).click();
   await page.getByRole('menuitem', { name: 'Settings' }).click();
-  await expect(page.getByRole('alert')).toContainText(/This part could not be loaded\.\s*Email may have been updated meanwhile\./);
+  await expect(page.getByRole('alert')).toContainText(/This part could not be loaded\s*Email may have been updated meanwhile\./);
   await Promise.all([page.waitForEvent('load'), again(page).click()]);
   gone = false;
   await expect(row(page, 'proof')).toBeVisible();
@@ -105,7 +105,7 @@ test('one mail that can not be shown takes nothing else with it', async ({ page,
   standInOnly(page, 'a mail with a day that no calendar has');
   await page.evaluate(() => { const held = (window.standIn as unknown as Inside).threads.get('walk')!, { invite } = held.messages.find((one) => one.invite)!; invite!.start = invite!.end = 9e15; held.version++; });
   await page.evaluate(() => { location.hash = '#/t/walk'; });
-  await expect(page.locator('.thread')).toContainText('This part does not work right now.');
+  await expect(page.locator('.thread')).toContainText('This part does not work right now');
   await expect(page.locator('.mail-frame').last()).toBeVisible();
   if (!isPhone(page)) { await openRow(page, 'proof'); await expect(page.locator('.thread .broken')).toHaveCount(0); }
   quiet.length = 0;
@@ -128,7 +128,7 @@ test('a draft that is sent or deleted elsewhere while it is open: the thread is 
     await expect(toasts(page)).toContainText(words);
     if (isPhone(page)) { await page.getByRole('button', { name: 'Back to the list' }).click(); continue; }
     await page.keyboard.press('s');
-    await expect(toasts(page)).toContainText(/Thread (not )?starred/);
+    await expect(toasts(page)).toContainText(/Thread starred|Star removed/);
   }
 });
 

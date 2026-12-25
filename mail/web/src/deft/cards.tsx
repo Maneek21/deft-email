@@ -24,7 +24,7 @@ const lastLine = (thread: string, key: string) => `Mail: ${backTo(location.origi
 /** Why nothing can be chosen: there is no line, Deft is away, or it has no project for this person. */
 function NoDeft() {
   const up = useMail((m) => m.line.up), away = useMail((m) => m.deft?.away ?? true);
-  return <div className="notice" data-tone="review" role="alert"><p>{!up ? 'You are offline, and what Deft offers is not known here yet.' : away ? 'Deft can not be reached right now.' : 'Deft shows no project, and a task needs one.'}</p><button type="button" className="btn secondary small" onClick={() => void askPlaces()}>Ask again</button></div>;
+  return <div className="notice" data-tone="review" role="alert"><p>{!up ? 'You are offline, so the projects are not here yet.' : away ? 'Deft cannot be reached right now.' : 'Deft shows no project, and a task needs one.'}</p><button type="button" className="btn secondary small" onClick={() => void askPlaces()}>Ask again</button></div>;
 }
 /** Gives it to Deft and says what became of it. The card opens again with all that was typed when nothing was saved. */
 const give = (ask: Making, id: string, title: string, done: string, open: string, card: Card) => {
@@ -70,7 +70,7 @@ export function TaskCard({ id, kept }: { id: string; kept?: TaskDraft }) {
         <label>Due<input type="date" className="input" value={it.due} onChange={(event) => change({ due: event.target.value })} /></label>
         <label>Project<select className="input" value={project?.id ?? ''} disabled={!options.length} onChange={(event) => change({ project: event.target.value })}>{options.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}</select></label></div>
       {choice.more && <label className="find-project">Find another project<input type="search" className="input" value={choice.words} maxLength={200} autoComplete="off" onChange={(event) => choice.setWords(event.target.value)} onKeyDown={(event) => { if (event.key !== 'Enter' || !choice.words.trim()) return; event.preventDefault(); const [first] = choice.fits; if (first) { change({ project: first.id }); choice.setWords(''); } }} />
-        <span className="quiet small-text" role="status">{!choice.words.trim() ? 'Deft lists 100 projects at once. The others are found by their name.' : choice.busy ? 'Asking Deft' : choice.fits.length ? `${choice.fits.length === 1 ? 'One project fits' : `${choice.fits.length} projects fit`}. Enter takes ${choice.fits[0]!.name}.${choice.away ? ` ${choice.away}, so there may be more.` : ''}` : choice.away ? `${choice.away}, so nobody knows whether there is a project with this name.${choice.again ? ' It is looked for again by itself.' : ''}` : 'No project with this name.'}</span></label>}
+        <span className="quiet small-text" role="status">{!choice.words.trim() ? 'Not in the list above? Find it by its name.' : choice.busy ? 'Asking Deft' : choice.fits.length ? `${choice.fits.length === 1 ? 'One project fits' : `${choice.fits.length} projects fit`}. Enter takes ${choice.fits[0]!.name}.${choice.away ? ` ${choice.away}, so there may be more.` : ''}` : choice.away ? `${choice.away}, so nobody knows whether there is a project with this name.${choice.again ? ' The search goes on by itself.' : ''}` : 'No project with this name.'}</span></label>}
       {!places?.projects.length && <NoDeft />}
       <div className="goes">
         <div className="goes-head"><span id="task-text">Text of the task</span>{mine && <label className="check"><input type="checkbox" checked={it.quote} onChange={(event) => quote(event.target.checked)} />Quote the mail</label>}</div>
@@ -103,7 +103,7 @@ export function SaveCard({ id, picked, kept }: { id: string; picked?: { text: st
       <div className="goes"><label>What to keep<textarea className="input" rows={7} value={it.text} maxLength={190_000} onChange={(event) => change({ text: event.target.value })} onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); save(); } }} /></label>
         <p className="goes-text"><span className="sr-only">At its end stands: </span>{link}</p></div>
       <label>Who reads it<select className="input" value={audience} onChange={(event) => change({ audience: event.target.value as 'me' | 'team' })}>{choices.map((one) => <option key={one.audience} value={one.audience}>{one.seenBy}</option>)}</select></label>
-      <p className="source"><Mail size={14} strokeWidth={1.5} aria-hidden="true" /><span>Exactly this text goes to a new page in Deft, as plain words. Who sees it: <strong>{seenBy}</strong>. The mail itself stays yours.</span></p>
+      <p className="source"><Mail size={14} strokeWidth={1.5} aria-hidden="true" /><span>Who sees it: <strong>{seenBy}</strong>. The mail itself stays yours.</span></p>
       <div className="card-foot"><button type="button" className="btn ghost" onClick={close}>Cancel</button><button type="submit" className="btn primary" disabled={!ready}>Save<Kbd keys={['Enter']} /></button></div>
     </form></Dialog>;
 }
@@ -154,7 +154,7 @@ export function useKeepFile(thread: string, message: string, file: { id: string;
   };
   return {
     keep, waits, kept, words: kept ? 'In Drive' : waits ? 'Saving' : open !== undefined ? 'Save it once more' : 'Save to Drive',
-    goes: open !== undefined && !kept ? `Nobody knows whether ${file.name} is in your drive already. Look there before you save it once more.` : `It goes to your own drive in Deft. People you share that drive with see it too.${first ? ' The first time, a page “Files from mail” is made there.' : ''}`,
+    goes: open !== undefined && !kept ? `Nobody knows whether ${file.name} is in your drive already. Look there before you save it once more.` : `It goes to your drive in Deft. People who share that drive see it too.${first ? ' A page “Files from mail” is made for it.' : ''}`,
     says: told ?? WHY.files, asking: asking && asks, stop: () => setAsking(false), go: () => void allow('files', { is: 'file', message, file: file.id }, thread),
   };
 }

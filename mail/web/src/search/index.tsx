@@ -1,10 +1,11 @@
 /** Search: help for its words while nothing is typed, then the hits as one types, with the found words marked. It stands in the place of the list. */
 import { useEffect, useLayoutEffect, useMemo } from 'react';
+import { Search } from 'lucide-react';
 import type { Item } from '../lib/lists.ts';
 import { show } from '../lib/actions.ts';
 import { get, isPhone, mail, set, useApp, useMail } from '../lib/store.ts';
 import { many, nameOf } from '../lib/text.ts';
-import { Empty, Rows } from '../ui/List.tsx';
+import { Empty, Rows, Skeleton } from '../ui/List.tsx';
 import { enter, leave } from './enter.ts';
 import { useSearch } from './find.ts';
 import { usePeople } from './people.ts';
@@ -47,14 +48,14 @@ export function Results({ text }: { text: string }) {
   if (!text.trim()) return <Help />;
   const n = items.filter((one) => one.kind === 'thread').length, count = !found ? 'Searching' : found.problem ? 'The search did not work' : n ? `${found.cursor ? `More than ${many(n, 'thread')}` : many(n, 'thread')} found${found.here ? ' on this device' : ''}` : found.more === 'asking' ? 'Nothing here yet' : 'Nothing found';
   return <>
-    <div className="search-line" aria-busy={busy}><p><span role="status">{count}{name ? ` in ${name}` : ''}</span>{found?.more === 'asking' && <span className="search-more" role="status"><span className="ring" aria-hidden="true" />Still looking at your provider</span>}{found?.more === 'slow' && <button type="button" className="text-link search-more" onClick={again}>Your provider is slow. Look again</button>}{found?.more === 'away' && <button type="button" className="text-link search-more" onClick={again}>Your provider could not be asked, so there may be more. Look again</button>}</p>
+    <div className="search-line" aria-busy={busy}><p><span role="status" className={items.length || !found || found.more === 'asking' ? undefined : 'sr-only'}>{count}{name ? ` in ${name}` : ''}</span>{found?.more === 'asking' && <span className="search-more" role="status"><span className="ring" aria-hidden="true" />Still looking at your mail provider</span>}{found?.more === 'slow' && <button type="button" className="text-link search-more" onClick={again}>Your mail provider is slow. Look again</button>}{found?.more === 'away' && <button type="button" className="text-link search-more" onClick={again}>Your mail provider could not be asked, so there may be more. Look again</button>}</p>
       {found && found.unsure.length > 0 && <p className="search-unsure" role="status">Without a connection {found.unsure.map((one) => `“${one}”`).join(' and ')} can only be looked for in mail whose text is on this device.</p>}
       {box && found && !found.here && <button type="button" className="text-link" onClick={() => { set({ box: null }); if (!isPhone()) document.querySelector<HTMLInputElement>('#mail-search')?.focus(); }}>Look in all mailboxes</button>}</div>
     <People text={text} />
     {items.length ? <Rows key="search" items={items} flat marks={marks} />
-      : !found ? <div className="search-wait" aria-hidden="true">{[0, 1, 2].map((i) => <div key={i}><span className="skeleton" style={{ width: `${46 + i * 11}%` }} /><span className="skeleton" style={{ width: `${82 - i * 9}%` }} /></div>)}</div>
-        : found.problem ? <div className="empty"><div role="alert"><h2>{found.problem.text}</h2><p>{found.problem.fix}</p></div><button type="button" className="btn secondary small" onClick={again}>Search again</button></div>
-          : found.more === 'asking' ? <Empty title="Not on this server yet" text="Your provider is asked too. What it finds shows up here by itself." />
-            : <Empty title="Nothing found" text={found.here ? 'You are offline, so only the mail on this device was searched.' : 'Check the spelling, or use fewer words. Spam and the bin are only searched when you ask: in:spam.'} />}
+      : !found ? <Skeleton flat rows={4} />
+        : found.problem ? <div className="empty"><div role="alert"><h2>{found.problem.text.replace(/\.$/, '')}</h2><p>{found.problem.fix}</p></div><button type="button" className="btn secondary small" onClick={again}>Search again</button></div>
+          : found.more === 'asking' ? <Empty icon={Search} title="Nothing here yet" text="Your mail provider is asked too. What it finds shows up here by itself." />
+            : <Empty icon={Search} title="Nothing found" text={found.here ? 'You are offline, so only the mail on this device was searched.' : 'Check the spelling, or use fewer words. To look in spam or in the bin, add in:spam or in:bin.'} />}
   </>;
 }

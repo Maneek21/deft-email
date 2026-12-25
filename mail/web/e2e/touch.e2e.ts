@@ -8,7 +8,7 @@ test.skip(({ isMobile }) => !isMobile, 'Fingers are for a phone.');
 const step = (page: Page) => page.evaluate(() => (history.state as { step?: number } | null)?.step ?? 0);
 const steps = (page: Page, n: number) => expect.poll(() => step(page)).toBe(n);
 const bar = (page: Page) => page.locator('.chosen-bar'), list = (page: Page) => page.locator('.list'), settings = (page: Page) => page.getByRole('heading', { name: 'Settings', level: 1 });
-const places = async (page: Page) => { await page.getByRole('button', { name: 'Places' }).click(); await expect(page.getByRole('dialog', { name: 'Mail' })).toBeVisible(); };
+const places = async (page: Page) => { await page.getByRole('button', { name: 'Places' }).click(); await expect(page.getByRole('dialog', { name: 'Places' })).toBeVisible(); };
 const toSettings = async (page: Page) => { await places(page); await page.getByRole('button', { name: 'More options' }).click(); await page.getByRole('menuitem', { name: 'Settings' }).click(); await expect(settings(page)).toBeVisible(); };
 
 test('back closes the menu of a button, then the sheet it is in', async ({ page }) => {
@@ -19,7 +19,7 @@ test('back closes the menu of a button, then the sheet it is in', async ({ page 
   await steps(page, 2);
   await page.goBack();
   await expect(page.getByRole('menuitem', { name: 'Settings' })).toHaveCount(0);
-  await expect(page.getByRole('dialog', { name: 'Mail' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Places' })).toBeVisible();
   await page.goBack();
   await expect(page.locator('.dialog')).toHaveCount(0);
   await expect(list(page)).toBeVisible();

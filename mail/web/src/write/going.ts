@@ -17,7 +17,7 @@ export async function sendDraft(id: string, how: { sure?: boolean; goAt?: number
   const fresh = !mail.drafts.all.get(id)?.body.thread;
   set({ writing: null, ...(fresh && isPhone() ? { opened: false } : {}) });
   // An answer that waits says so at the foot of its thread.
-  const stop = () => stopSending(id), waits = !fresh ? 0 : !mail.line.up ? toast('You are offline. This goes out when you are back.', { undo: stop }) : mail.uploads.of(id).length ? toast('This goes out when its files are up.', { undo: stop }) : 0;
+  const stop = () => stopSending(id), waits = !fresh ? 0 : !mail.line.up ? toast('You are offline. This goes out when you are back.', { undo: stop }) : mail.uploads.of(id).length ? toast('This goes out when its files are uploaded.', { undo: stop }) : 0;
   const out = await mail.send(id, how);
   if (waits) dismiss(waits);
   // Another tab has seen to it, or it was taken back by the time the answer came.
@@ -86,15 +86,15 @@ export async function answerInvite(thread: string, message: Message, answer: 'ye
   const out = await press({ name: 'answerInvite', at: { id: message.id }, in: { key: crypto.randomUUID(), answer } }, thread);
   if (!out) return;
   said.set(message.id, out.id);
-  sayOut(out, `${{ yes: 'You said yes', maybe: 'You said maybe', no: 'You said no' }[answer]}. ${firstName(message.invite!.organiser)} gets your answer by mail.`);
+  sayOut(out, `${{ yes: 'You said yes', maybe: 'You said maybe', no: 'You said no' }[answer]}. The mail to ${firstName(message.invite!.organiser)} goes`);
 }
 export async function leaveList(message: string, thread: string, to: string) {
   set({ overlay: null });
   const done = await press({ name: 'unsubscribe', at: { id: message }, in: { key: crypto.randomUUID(), to } }, thread);
   if (!done) return;
-  if ('outgoing' in done) { mail.took(done.outgoing); mail.changed(); sayOut(done.outgoing, `A mail goes to ${to}. Leaving can take a few days.`); }
-  else if ('goTo' in done) toast('This list wants you to leave on its own page.', { action: { label: 'Open page', run: () => window.open(done.goTo, '_blank', 'noopener,noreferrer') } });
-  else toast('You have left this list. It can take a few days.');
+  if ('outgoing' in done) { mail.took(done.outgoing); mail.changed(); sayOut(done.outgoing, `You leave this list. The mail to ${to} goes`); }
+  else if ('goTo' in done) toast('You can only leave this list on its own page.', { action: { label: 'Open page', run: () => window.open(done.goTo, '_blank', 'noopener,noreferrer') } });
+  else toast('You have left this list. Mail can still come for a few days.');
 }
 /** A mail that waits for its hour goes now, with the time to take it back. */
 export const sendNow = async (out: Outgoing): Promise<void> => { const id = await takeBack(out, 'quiet'); if (id) await sendDraft(id, { ...(mail.drafts.all.get(id)?.mayHaveGone ? { sure: true } : {}), people: out.people.length }); };

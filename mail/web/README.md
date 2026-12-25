@@ -12,6 +12,8 @@ npx playwright test -c web/playwright.config.ts --project=real-desk --project=re
 PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every state, light and dark, into test-results/pictures
 ```
 
+`test-results/pictures/index.html` shows them side by side. `PICTURES=2` makes them twice as sharp. The workflow `mail-pictures.yml` does the same on GitHub when somebody starts it by hand, and keeps them for 14 days.
+
 `npm run e2e` runs the same journeys, and the whole way through the real server (`test/e2e`). It leaves out the speed test, which is measured alone.
 
 | Folder | What is in it |
@@ -25,7 +27,7 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 | `src/team/` | Who may do what in a mailbox |
 | `src/search/` | Looking for mail. `here.ts` answers from this device without a line |
 | `src/setup/` | The first run, connecting and signing in again, the settings |
-| `e2e/` | Tests in a browser. `states.ts` lists every state (`write-states.ts` those of writing, search and setup, `deft-states.ts` those of Deft and of sharing), `hand.ts` what a hand does when it writes, `real.ts` the real server, `tabs.e2e.ts` two tabs, closed tabs and lost answers on it. `keys`, `touch`, `focus` what the hands expect, `ends` parts and mail that are not there, `words` that the sentences are true |
+| `e2e/` | Tests in a browser. `states.ts` lists every state (`write-states.ts` those of writing, search and setup, `deft-states.ts` those of Deft and of sharing, `more-states.ts` waiting, broken, empty and very full ones with the mail in `odd-mail.ts`), `hand.ts` what a hand does when it writes, `real.ts` the real server, `tabs.e2e.ts` two tabs, closed tabs and lost answers on it. `keys`, `touch`, `focus` what the hands expect, `ends` parts and mail that are not there, `words` that the sentences are true, `motion` what moves and for how long, `large` letters twice as large and a page enlarged four times, `heard` what a screen reader is told. `axe.ts` runs the rules of axe |
 
 ## How the data works
 
@@ -73,6 +75,13 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 - A part that breaks or does not come shows a sentence and "Try again" in its place. When the server answers and the file is still not there, the page is loaded anew: it is from before an update.
 - `styles/later.css` holds the looks of all parts and is loaded before each. `mail.css` and `controls.css` hold those of the list.
 - The visible height of the page is kept on the root (`--view-height`, `--view-top`, `--under`), so windows and messages stay above the keyboard of a phone.
+
+## Sizes and movement
+
+- **Letters, line heights and what depends on them are in `rem`, and the widths at which the page changes are in `em`.** So whoever sets larger letters in the browser gets the layout that has room for them. The heights of the rows are worked out in `List.tsx` and follow `lib/letters.ts`. Gaps and icons stay in pixels.
+- **What is looked for first comes first in a row**: who, what about, what they want. Names of labels give their room to the subject and leave their mark.
+- **Nothing moves longer than 200 ms**, nothing moves the text that is being read, and with less motion nothing moves. The row that leaves is closed by `close()` in `List.tsx`. Mail that arrives by itself is just there.
+- What waits keeps the place of what comes. A picture that was not asked for has a box with its description.
 
 ## Search and setup
 
