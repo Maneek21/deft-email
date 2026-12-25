@@ -77,8 +77,7 @@ export interface MailProvider {
   check(signal: AbortSignal): Promise<{ email: string; sendAs: Address[]; labels: { ref: string; name: string; color: string | null }[] }>;
   /** The mailbox from the newest backwards. The first page is small, so that a screen fills in seconds. */
   page(cursor: string | null, limit: number, signal: AbortSignal): Promise<{ messages: RemoteMessage[]; cursor: string | null; total: number | null }>;
-  /** Everything that changed since `state`. `lost` means the provider no longer knows that point: compare with `all` again, drop nothing before that is done.
-   * When a ref is named twice in one answer, the last word counts. */
+  /** Everything that changed since `state`, in its order: the last word about a ref is how it is now, so a place that is filled again is not `gone`. `lost` means the provider no longer knows that point: compare with `all` again, drop nothing before that is done. */
   changes(state: string | null, signal: AbortSignal): Promise<{ changes: RemoteChange[]; state: string; more: boolean; lost: boolean }>;
   /** Calls back when something may have changed. Without it the server asks on a clock. */
   watch?(wake: () => void, signal: AbortSignal): Promise<void>;

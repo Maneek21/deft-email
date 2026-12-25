@@ -178,15 +178,15 @@ export class FakeMailbox {
         if (state === null) return { changes: [], state: now, more: false, lost: false };
         const [life, seq] = state.split(':').map(Number);
         if (life !== this.#life) return { changes: [], state: now, more: false, lost: true };
-        const fresh = this.#log.filter((one) => one.seq > seq!), some = fresh.slice(0, 50), told = new Set<string>();
+        const fresh = this.#log.filter((one) => one.seq > seq!), some = fresh.slice(0, 50), told = new Set<string>(), came = new Set(some.flatMap((one) => (one.change === 'new' ? [one.ref] : [])));
         const changes: RemoteChange[] = [];
         for (const { key, change, ref } of some) {
           const one = this.#mails.get(key);
-          // Its own ref tells whether it is still the same place: a mail that has moved on is told about under its newest ref, and one that went and came back is there.
+          // Its own ref tells whether it is still the same place: a mail that has moved on is told about under its newest ref, and one that went away and came back was never gone.
           if (!one || one.ref !== ref) { changes.push({ is: 'gone', ref }); continue; }
-          if (told.has(ref)) continue;
+          if (change === 'gone' || told.has(ref)) continue;
           told.add(ref);
-          changes.push(change !== 'changed' ? { is: 'new', message: this.#remote(one) } : { is: 'changed', ref, place: one.place, labels: one.labels, unread: one.unread, starred: one.starred });
+          changes.push(came.has(ref) ? { is: 'new', message: this.#remote(one) } : { is: 'changed', ref, place: one.place, labels: one.labels, unread: one.unread, starred: one.starred });
         }
         return { changes, state: `${life}:${some.at(-1)?.seq ?? seq}`, more: fresh.length > some.length, lost: false };
       }),

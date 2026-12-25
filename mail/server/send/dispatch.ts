@@ -42,7 +42,7 @@ export function start(deps: Deps): () => Promise<void> {
   /** One mail after the other in each mailbox, and the mailboxes beside each other. */
   const look = () => {
     clearTimeout(timer);
-    // While the server stops nothing more leaves. Whoever looked on would find the same mail again and again, and the server would never end.
+    // From the first word that the server stops, nothing is begun. A mail that is due would be looked at and left alone again and again, and nothing else would ever get a turn.
     if (over || stopping.aborted) return;
     for (const one of setBack) one.run({ now: now() });
     for (const mailbox of db.prepare(`SELECT DISTINCT mailbox FROM outgoing WHERE ${DUE} AND ${WHEN} <= ?`).pluck().all(now()) as string[]) {

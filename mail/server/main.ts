@@ -62,7 +62,8 @@ function openProviders(config: Config, store: Store, fakes: boolean): Providers 
       if (row.health.state === 'signed-out' && !again) throw new SignedOut(row.health.text, row.health.fix);
       const there = kept.get(mailbox);
       if (there) return there;
-      const made = make(row.kind, row.email, store.signIn(mailbox), (signIn) => store.keepSignIn(mailbox, signIn));
+      // One that was closed meanwhile, because a newer sign-in took its place, may not write its own over it.
+      const made: MailProvider = make(row.kind, row.email, store.signIn(mailbox), (signIn) => { if (kept.get(mailbox) === made) store.keepSignIn(mailbox, signIn); });
       kept.set(mailbox, made);
       return made;
     },

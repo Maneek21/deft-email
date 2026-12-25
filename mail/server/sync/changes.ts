@@ -225,10 +225,12 @@ export async function look(here: Here): Promise<boolean> {
 /** Whether everything must still be compared. */
 export const mustCompare = (file: MailFile): boolean => (file.state<number>('compare') ?? 0) > (file.state<number>('compared') ?? 0);
 
-/** New mail first and what is gone last: a mail that was moved is there again before it goes, and stays the same mail. Where an answer names a ref twice, the last word counts. */
+/** New mail first and what is gone last: a mail that was moved is there again before it goes, and stays the same mail. */
 async function take(here: Here, changes: RemoteChange[]): Promise<Changed[]> {
-  const news = changes.flatMap((one) => (one.is === 'new' ? [one.message] : [])), states = changes.flatMap((one) => (one.is === 'changed' ? [one] : [])), gone = new Set<Ref>();
-  for (const one of changes) if (one.is === 'gone') gone.add(one.ref); else gone.delete(one.is === 'new' ? one.message.ref : one.ref);
+  // A mail can go away and be back at the same place in one answer. What was said about a place before that is over.
+  const refOf = (one: RemoteChange) => (one.is === 'new' ? one.message.ref : one.ref), begins = new Map(changes.flatMap((one, at) => (one.is === 'changed' ? [] : [[refOf(one), at] as const])));
+  const counts = changes.filter((one, at) => at >= (begins.get(refOf(one)) ?? 0)), news = counts.flatMap((one) => (one.is === 'new' ? [one.message] : [])), states = counts.flatMap((one) => (one.is === 'changed' ? [one] : []));
+  const gone = new Set(counts.flatMap((one) => (one.is === 'gone' ? [one.ref] : [])));
   watchLabels(here, [...news, ...states]);
   return [...(news.length ? [await put(here, news, { gone })] : []), ...(states.length ? [await change(here, states)] : []), ...(gone.size ? [await drop(here, [...gone])] : [])];
 }
