@@ -122,6 +122,8 @@ export async function story(one: Rig, page: Page, mailbox: string, world: World,
     return true;
   };
   const filled = () => file().state<{ over: boolean }>('fill')?.over === true;
+  /** While a folder that was made new is compared, a mail can stand here twice: as it was, and as it is now. The second one has a name of its own until the first one goes. */
+  const two = () => file().db.prepare("SELECT 1 FROM messages WHERE message_id LIKE 'keep-%' AND name <> plain LIMIT 1").get() !== undefined;
 
   /** How far it is after the last change. Two looks that say the same mean that nothing moved in between. */
   let now = '';
@@ -151,8 +153,8 @@ export async function story(one: Rig, page: Page, mailbox: string, world: World,
       if (at > 0.45 && !told.resets) { await step('making a folder new', world.reset()); told.resets++; }
       if (at > 0.6 && !told.restarts) { await step('the restart', one.restart()); page = one.page(page.session); page.server = one.store.server(); told.restarts++; }
       if (at > 0.7 && told.resets < 2) { await step('making a folder new again', world.reset()); told.resets++; }
-      // Not while presses for mail that is not here yet wait: the story could not say then how those mails must end.
-      if (at > 0.8 && !told.thrownAway && filled()) { one.store.emptyMailbox(mailbox); one.deps.inside.emit('mailbox', mailbox); told.thrownAway++; }
+      // Not while presses for mail that is not here yet wait, or for the second self of a mail, whose name a new file does not know: the story could not say then how those mails must end.
+      if (at > 0.8 && !told.thrownAway && filled() && !two()) { one.store.emptyMailbox(mailbox); one.deps.inside.emit('mailbox', mailbox); told.thrownAway++; }
     }
 
     // A slow machine may take its time, as long as something moves.
