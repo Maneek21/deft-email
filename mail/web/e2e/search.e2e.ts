@@ -98,6 +98,8 @@ test('a long list of hits is read on while scrolling', async ({ page }) => {
   await page.keyboard.type('photos');
   await expect(line(page)).toContainText(/More than \d+ threads found|\d+ threads found/);
   await field(page).fill('the');
+  // The answer to this question, and not the one that still stands there.
+  await expect(line(page)).toHaveAttribute('aria-busy', 'false');
   await expect(line(page)).toContainText('More than 50 threads found');
   await page.locator('.rows').evaluate((el) => { el.scrollTop = 1e6; });
   await expect(line(page)).toContainText('More than 100 threads found');
