@@ -8,7 +8,8 @@ export const say = (name: string, all: number[], limit: number) => { const sorte
 export async function press(page: Page, key: string, done: string): Promise<number> {
   await page.evaluate((test_) => {
     const is = new Function(`return (${test_})`) as () => boolean;
-    Object.assign(window, { took: new Promise<number>((say_) => addEventListener('keydown', (event) => {
+    Object.assign(window, { took: new Promise<number>((say_, no) => addEventListener('keydown', (event) => {
+      setTimeout(() => no(new Error(`it did not come within 15 seconds: ${test_}`)), 15_000);
       const look = () => { if (!is()) return requestAnimationFrame(look); const channel = new MessageChannel(); channel.port1.onmessage = () => say_(performance.now() - event.timeStamp); channel.port2.postMessage(0); };
       requestAnimationFrame(look);
     }, { once: true, capture: true })) });

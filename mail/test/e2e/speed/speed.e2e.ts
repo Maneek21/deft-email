@@ -10,15 +10,18 @@ import { FORM, type View } from '../../../server/content/kept.ts';
 import type { NewMail } from '../../../server/store/mailbox.ts';
 import { LOOK } from '../../../server/sync/keep.ts';
 import { at95, current, far, press, usable } from '../../../web/e2e/measure.ts';
-import { mailbox } from '../../help/many.ts';
+import { mailbox, WORDS } from '../../help/many.ts';
 import { rig, until, type Rig } from '../../help/server.ts';
 import { expect, test } from '../site.ts';
 
 const MAILS = Number(process.env.MAILS ?? 100_000), THREADS = Math.min(5000, MAILS / 20), RUNS = Number(process.env.SPEED_RUNS ?? 100), LOADS = Number(process.env.LOAD_RUNS ?? 40);
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 const table: { what: string; took: number; limit: number; half: number; slowest: number; runs: number }[] = [];
-const note = (what: string, all: number[], limit: number) => { const sorted = [...all].sort((a, b) => a - b); table.push({ what, took: at95(all), limit, half: sorted[all.length >> 1]!, slowest: sorted.at(-1)!, runs: all.length }); };
+const began = Date.now(), at = (what: string) => console.log(`${((Date.now() - began) / 1000).toFixed(0)} s: ${what}`);
+const note = (what: string, all: number[], limit: number) => { at(what); const sorted = [...all].sort((a, b) => a - b); table.push({ what, took: at95(all), limit, half: sorted[all.length >> 1]!, slowest: sorted.at(-1)!, runs: all.length }); };
 
+// A picture of each browser that is closed costs the time that is measured here.
+test.use({ screenshot: 'off', video: 'off' });
 test('what a person waits for', async ({ browser, site }, info) => {
   test.skip(info.config.workers > 1, 'measured alone: npx playwright test --project=speed --workers=1');
   test.setTimeout(14 * 60_000);
@@ -31,9 +34,11 @@ test('what a person waits for', async ({ browser, site }, info) => {
     big.box.open = () => { const real = open(); return { ...real, apply: async (refs) => refs.map((ref) => ({ ref, ok: true, newRef: ref, text: null })) }; };
     quiet.box.open = () => ({ ...silent(), watch: undefined });
     for (const { id } of [big, small, quiet]) await one.live(id);
-    const file = one.store.mail(big.id);
-    for (let some: NewMail[] = [], left = mailbox(MAILS, 1, Date.now() - 28 * 86_400_000, Math.floor(28 * 86_400_000 / MAILS)); ;) { const next = left.next(); if (!next.done) some.push(whole(next.value)); if (some.length === 1000 || (next.done && some.length)) { file.put(some, { filling: true }); some = []; await new Promise((go) => setImmediate(go)); } if (next.done) break; }
+    // What is searched for is in the mail: a sender with a word of one mail, which few have, and two words that thousands have.
+    const file = one.store.mail(big.id), asks: string[] = [];
+    for (let some: NewMail[] = [], left = mailbox(MAILS, 1, Date.now() - 28 * 86_400_000, Math.floor(28 * 86_400_000 / MAILS)); ;) { const next = left.next(); if (!next.done) { some.push(whole(next.value)); const { from, text } = next.value.read; if (asks.length < RUNS / 2 && from.name.startsWith('Person') && next.value.remote.place === 'inbox') asks.push(asks.length % 2 ? `${WORDS[asks.length % 20]} ${WORDS[(asks.length * 7 + 3) % 20]}` : `${text.split(' ')[3]} ${from.email.split('@')[0]}`); } if (some.length === 1000 || (next.done && some.length)) { file.put(some, { filling: true }); some = []; await new Promise((go) => setImmediate(go)); } if (next.done) break; }
     expect((file.db.prepare('SELECT count(*) AS n FROM messages').get() as { n: number }).n).toBe(MAILS);
+    at(`${MAILS} mails are on the server`);
     const session = JSON.stringify({ session: maya.session, until: Date.now() + 90 * 86_400_000, who: null, name: '' });
     const enter = async (more: object = {}): Promise<BrowserContext> => { const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, timezoneId: 'Europe/Berlin', locale: 'en-US', reducedMotion: 'reduce', ...more }); await context.addInitScript((kept) => { if (window === top && location.protocol === 'http:' && !localStorage.getItem('deft-email:session')) localStorage.setItem('deft-email:session', kept); }, session); return context; };
 
@@ -48,6 +53,7 @@ test('what a person waits for', async ({ browser, site }, info) => {
     await page.goto(one.config.url);
     await usable(page);
     await load(page);
+    at(`${THREADS} threads are in the page`);
     await page.locator('.rows').evaluate((el) => { el.scrollTop = 0; });
     await page.waitForTimeout(1000);
     const next: number[] = [], opened: number[] = [], archived: number[] = [], found: number[] = [];
@@ -68,8 +74,7 @@ test('what a person waits for', async ({ browser, site }, info) => {
 
     // From the last letter to the first hits. Every question is another one, so that nothing was kept from the one before.
     const field = page.getByRole('searchbox', { name: 'Search mail' });
-    for (let i = 0; i < RUNS / 2; i++) {
-      const word = `${['shipment', 'meeting', 'contract', 'invoice', 'delivery', 'matte', 'colour', 'weight', 'studio', 'quote'][i % 10]} person${10 + i}`;
+    for (const word of asks) {
       await field.fill('');
       await page.keyboard.press('Escape');
       await field.click();
