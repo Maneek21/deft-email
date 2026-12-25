@@ -20,7 +20,7 @@ const fetched = async <T,>(load: () => Promise<T>): Promise<T> => {
 const isOld = async () => { try { return (await fetch(location.origin, { cache: 'no-store' })).ok; } catch { return false; } };
 
 type Say = { missing: boolean; again: () => void };
-const Broken = ({ missing, again }: Say) => <div className="empty broken" role="alert"><div><h2>{missing ? 'This part could not be loaded.' : 'This part does not work right now.'}</h2><p>{!missing ? 'Everything else goes on.' : mail.line.up ? 'Email may have been updated meanwhile.' : 'It is not on this device yet, and there is no connection.'}</p></div><button type="button" className="btn secondary small" onClick={again}>Try again</button></div>;
+export const Broken = ({ missing, again }: Say) => <div className="empty broken" role="alert"><div><h2>{missing ? 'This part could not be loaded.' : 'This part does not work right now.'}</h2><p>{!missing ? 'Everything else goes on.' : mail.line.up ? 'Email may have been updated meanwhile.' : 'It is not on this device yet, and there is no connection.'}</p></div><button type="button" className="btn secondary small" onClick={again}>Try again</button></div>;
 
 /** `on`: what is shown in it. With something else the part begins anew. */
 export class Fence extends Component<{ on?: unknown; again?: () => void; say?: (it: Say) => ReactNode; children: ReactNode }, { wrong: Error | null; on: unknown }> {

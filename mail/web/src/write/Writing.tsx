@@ -7,7 +7,7 @@ import type { Upload } from '../data/uploads.ts';
 import { goTo } from '../lib/actions.ts';
 import { editor } from '../lib/back.ts';
 import { MOD } from '../lib/commands.ts';
-import { get, mail, sends, set, toast, useMail } from '../lib/store.ts';
+import { get, mail, sends, set, toast, useApp, useMail } from '../lib/store.ts';
 import { firstName, nameOf } from '../lib/text.ts';
 import { clock, dayDiff, when } from '../lib/time.ts';
 import { IconButton, MenuButton, usePhone, type MenuItem } from '../ui/bits.tsx';
@@ -31,9 +31,18 @@ const PAUSE = 400, LONGEST = 1000;
 
 /** It is shown while `writing` in the store is set. */
 export function Writing({ draft: id, thread }: { draft: string; thread: Thread | null }) {
-  const one = useMail((m) => m.drafts.all.get(id)), waits = useMail((m) => m.sending(id)), out = useMail((m) => m.outgoing.get(id) ?? (m.drafts.all.has(id) ? undefined : [...m.outgoing.values()].find((x) => !x.closed && m.drafts.all.every(id).includes(x.draft)))), gone = !one, [both, setBoth] = useState(() => mail.drafts.twins(id).length > 0);
+  const one = useMail((m) => m.drafts.all.get(id)), was = useRef(false), waits = useMail((m) => m.sending(id)), out = useMail((m) => m.outgoing.get(id) ?? (m.drafts.all.has(id) ? undefined : [...m.outgoing.values()].find((x) => !x.closed && m.drafts.all.every(id).includes(x.draft)))), gone = !one, [both, setBoth] = useState(() => mail.drafts.twins(id).length > 0);
   // It has left while somebody looked at it: a mail without a thread is shown where it is now, and one in a thread stands there. When nothing is left of it, nothing stays open.
-  useEffect(() => { if (gone && out?.id !== id) { if (out) set({ writing: out.thread ? null : out.id }); else closeWriting(); } }, [gone, out, id]);
+  useEffect(() => {
+    if (!gone || out?.id === id) return;
+    if (out) set({ writing: out.thread ? null : out.id }); else closeWriting();
+    if (!was.current) return;
+    was.current = false;
+    // It was open here, and nobody pressed anything here. That it was sent can be told a moment after it went from the drafts.
+    const sent = () => [...mail.outgoing.values()].some((x) => mail.drafts.all.every(id).includes(x.draft)), say = () => { toast(sent() ? 'This draft was sent from another place.' : 'This draft was deleted in another place.'); };
+    if (sent()) say(); else setTimeout(() => { if (mail.phase === 'in' && !mail.drafts.all.has(id)) say(); }, 700);
+  }, [gone, out, id]);
+  useEffect(() => { if (one) was.current = !waits; }, [one, waits]);
   if (!one) return out ? <OnItsWay out={out} /> : null;
   if (waits) return <Waits key={id} one={one} waits={waits} />;
   if (both && mail.drafts.twins(id).length) return <Choose id={id} />;
@@ -46,7 +55,9 @@ const LINES: Line[] = ['to', 'cc', 'bcc'];
 const NO_STOP = { id: 'two', text: 'This draft was also changed somewhere else.', anyway: false } as const;
 function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: Thread | null; onBoth: () => void }) {
   const phone = usePhone(), state = useMail((m) => m.drafts.state(id)), two = useMail((m) => m.drafts.twins(id).length > 0), box = useMail((m) => m.mailbox(one.body.mailbox)), boxes = useMail((m) => m.me?.mailboxes);
-  const { to = [], cc = [], bcc = [], files = [], subject = '', signature = true, quote = true, mode, html = '', from = '', answers = null } = one.body, fresh = !one.body.thread;
+  const { to = [], cc = [], bcc = [], files = [], subject = '', signature = true, quote = true, mode, html = '', from = '', answers = null } = one.body, fresh = useApp((s) => s.alone) || !one.body.thread;
+  /** The server has no such thread any more, and takes no answer to a mail that is not there. The words can still go. */
+  const orphan = useMail((m) => { const its = one.body.thread; return Boolean(its && !m.book.row(its) && m.missing.get(its)?.status === 404); });
   const section = useRef<HTMLElement>(null), rich = useRef<Rich>(null!), pick = useRef<HTMLInputElement>(null), pickPicture = useRef<HTMLInputElement>(null), later = useRef<HTMLButtonElement>(null);
   const [typing, setTyping] = useState(false), [marks, setMarks] = useState(''), [link, setLink] = useState<string | null>(null), [drop, setDrop] = useState(false), [stop, setStop] = useState<Stop | typeof NO_STOP | null>(null);
   const [full, setFull] = useState(fresh || mode === 'forward' || !to.length), [copies, setCopies] = useState(cc.length + bcc.length > 0), [blind, setBlind] = useState(bcc.length > 0), [focus, setFocus] = useState<{ line: Line; n: number }>({ line: 'to', n: to.length ? 0 : 1 }), focusOn = (line: Line) => setFocus(({ n }) => ({ line, n: n + 1 })), [bad, setBad] = useState<{ line: Line; text: string } | null>(null);
@@ -137,6 +148,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   const go = (at?: number) => {
     takeIn(); keep();
     goAt.current = at;
+    if (orphan) mail.drafts.write(id, { mode: 'new', thread: null, answers: null, files: files.filter((file) => !one.start?.files?.some((x) => x.id === file.id)) });
     const now = mail.drafts.all.get(id);
     if (!now) return;
     if (mail.drafts.twins(id).length) return setStop(NO_STOP);
@@ -202,7 +214,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
       <div className="writing" onClick={(event) => { if (event.target === event.currentTarget) rich.current.focus('end'); }}>
         <RichText start={html} label="Message" placeholder={fresh || mode === 'forward' ? 'Write your message' : `Write to ${to[0] ? firstName(to[0]) : 'them'}`} api={rich} onType={onType} onMarks={setMarks} onPictures={picture} onFiles={attach} owns={(file) => (mail.drafts.all.get(id)?.body.files ?? []).some((x) => x.id === (mail.uploads.names.get(file) ?? file)) || mail.uploads.of(id).some((x) => x.id === file)} picture={(file) => mail.draftPicture(id, file)} />
         {own && (signature ? <Signature html={own} onLeave={() => write({ signature: false })} /> : <button type="button" className="add-signature" onClick={() => write({ signature: true })}>Add your signature</button>)}
-        {answers && <Quoted key={`${mode}${answers}`} mode={mode} answers={answers} thread={thread} on={quote} onTurn={(on) => write({ quote: on })} />}
+        {answers && <Quoted key={`${mode}${answers}`} mode={mode} answers={answers} thread={thread} on={quote} gone={orphan} onTurn={(on) => write({ quote: on })} />}
         <Attached id={id} files={files} html={html} onRemove={(file: Attachment) => write({ files: files.filter((x) => x !== file) })} onCancel={cancel} />
         {(one.draft?.lacks ?? []).length > 0 && <p className="quiet" role="note">Changed in another mail program. {one.draft!.lacks.join(', ')} could not be taken over: add {one.draft!.lacks.length === 1 ? 'it' : 'them'} again here.</p>}
       </div>

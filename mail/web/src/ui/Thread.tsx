@@ -2,11 +2,11 @@ import '../styles/later.css';
 import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Archive, ArrowLeft, BookOpen, CalendarDays, Clock, CornerUpLeft, EllipsisVertical, Forward, Lock, MapPin, PanelRight, PenLine, Repeat, ReplyAll, ShieldAlert, SquareCheck, Star, Trash2 } from 'lucide-react';
 import type { Address, Attachment, Invite, Message, Thread as ThreadType, ThreadRow } from '../../../shared/types.ts';
-import { archive, moveTo, toggleStar } from '../lib/actions.ts';
+import { archive, archiveWord, goTo, moveTo, toggleStar } from '../lib/actions.ts';
 import { leaveThread } from '../lib/back.ts';
 import { askDefty, caps, command, into, runCommand, showDetails } from '../lib/commands.ts';
 import { clean } from '../lib/html.ts';
-import { calledBefore, get, mail, maySend, maySort, set, useApp, useMail } from '../lib/store.ts';
+import { calledBefore, get, mail, maySend, maySort, set, toast, useApp, useMail } from '../lib/store.ts';
 import { clock, dateHere, dayDiff, dayName, monthShort, when, whenFull } from '../lib/time.ts';
 import { fileKind, firstName, gist, many, nameOf, size } from '../lib/text.ts';
 import { answerInvite, compose, openDraft, stopPress } from '../write/index.tsx';
@@ -18,6 +18,7 @@ import { DeftyMark, KindIcon } from './Dialog.tsx';
 import { Defty } from './Defty.tsx';
 import { iconOf } from './icons.ts';
 import { MessageFrame } from './MessageFrame.tsx';
+import { Broken, Fence } from './Part.tsx';
 import { Sending } from './Sending.tsx';
 import { LabelMark } from './Shell.tsx';
 
@@ -75,7 +76,7 @@ const MessageView = memo(function MessageView({ message, index, open, only, phon
       {message.warning && <div className="notice warning" data-tone="review" role="note"><ShieldAlert size={16} strokeWidth={1.5} aria-hidden="true" /><p><strong>Be careful.</strong> {message.warning}</p></div>}
       {message.missing ? <div className="notice column missing" data-tone="review" role="note"><p>{message.missing}</p><div><button type="button" className="btn secondary small" onClick={() => mail.tryAgain(message.thread)}>Try again</button></div></div>
         : <MessageFrame message={message} html={message.html} title={`Message from ${name}`} />}
-      {message.invite && <InviteCard invite={message.invite} message={message} />}
+      {message.invite && <Fence on={message.invite}><InviteCard invite={message.invite} message={message} /></Fence>}
       {message.quoted && <><button type="button" className="quoted-button" aria-expanded={quoted} aria-label={quoted ? 'Hide quoted text' : 'Show quoted text'} data-tip={quoted ? 'Hide quoted text' : 'Show quoted text'} onClick={() => setQuoted(!quoted)}>···</button>{quoted && <div className="quoted"><MessageFrame message={message} html={message.quoted} title="Quoted text" /></div>}</>}
       {files.length > 0 && <Files files={files} message={message} />}
       {out && <Sending out={out} />}
@@ -87,8 +88,11 @@ export function Thread() {
   const wanted = useApp((s) => s.current), before = useDeferredValue(wanted);
   // What stood there stays until the next one is drawn, unless it is gone by then.
   const id = useMail((m) => (before && (m.book.row(before) || m.threads.has(before)) ? before : wanted)), row = useMail((m) => (id ? m.book.row(id) : undefined)), thread = useMail((m) => (id ? m.threads.get(id) : undefined));
-  const chosen = useApp((s) => s.selected.size), writing = useApp((s) => s.writing);
-  if (writing && !mail.drafts.all.get(writing)?.body.thread) return <Writing draft={writing} thread={null} />;
+  const chosen = useApp((s) => s.selected.size), writing = useApp((s) => s.writing), alone = useApp((s) => s.alone);
+  // What is written under a thread that can not be had, or that has gone, goes on by itself. It stays like that until it is closed, so that nobody is interrupted when the thread comes after all.
+  const lost = useMail((m) => { const its = writing ? m.drafts.all.get(writing)?.body.thread : null; return Boolean(its && !m.book.row(its) && !m.threads.has(its) && (m.missing.has(its) || !m.line.up)); });
+  useLayoutEffect(() => { if (lost) set({ alone: true }); }, [lost]);
+  if (writing && (alone || lost)) return <Writing draft={writing} thread={null} />;
   if (chosen > 1) return <Chosen n={chosen} />;
   if (!id || (!row && !thread)) return <Nothing id={id} />;
   return <OneThread key={calledBefore.get(id) ?? id} row={row ?? thread!} thread={thread} />;
@@ -96,7 +100,7 @@ export function Thread() {
 
 function OneThread({ row, thread }: { row: ThreadRow; thread: ThreadType | undefined }) {
   const may = useMail((m) => maySort(row.id, m)), answers = useMail((m) => maySend(row.id, m));
-  const phone = usePhone(), Title = phone ? 'h1' : 'h2', scroll = useRef<HTMLDivElement>(null), bar = useRef<HTMLElement>(null), { id } = row, inbox = row.places.includes('inbox');
+  const phone = usePhone(), Title = phone ? 'h1' : 'h2', scroll = useRef<HTMLDivElement>(null), bar = useRef<HTMLElement>(null), { id } = row;
   const writing = useApp((s) => s.writing), waiting = useMail((m) => m.drafts.ofThread(id)?.id), sent = useMail((m) => Boolean(waiting && m.sending(waiting))), asking = useApp((s) => s.asking === id), rail = useApp((s) => s.rail), canAsk = useMail((m) => m.deft?.canAskDefty ?? false);
   const last = thread?.messages.at(-1), everyone = last ? new Set([...last.to, ...last.cc, last.from].map((one) => one.email)).size > 2 : false;
   useEffect(() => { if (asking) scroll.current?.scrollTo({ top: 1e6 }); }, [asking]);
@@ -105,7 +109,7 @@ function OneThread({ row, thread }: { row: ThreadRow; thread: ThreadType | undef
     <article className="thread" ref={bar} aria-label={row.subject}>
       <div className="thread-bar">
         {phone ? <IconButton icon={ArrowLeft} size={20} label="Back to the list" onClick={leaveThread} /> : <>{may && <>
-          <IconButton icon={Archive} label={inbox ? 'Archive' : 'Back to the inbox'} keys="E" onClick={() => archive([id])} />
+          <IconButton icon={Archive} label={archiveWord([id])} keys="E" onClick={() => archive([id])} />
           <IconButton icon={Clock} label="Snooze" keys="B" onClick={() => set({ overlay: { kind: 'snooze', ids: [id] } })} />
           <IconButton icon={Trash2} label="Delete" keys="#" onClick={() => moveTo([id], 'bin')} /></>}
           <IconButton icon={EllipsisVertical} label="More" keys="." aria-haspopup="menu" onClick={() => set({ overlay: { kind: 'more', ids: [id] } })} /></>}
@@ -118,7 +122,7 @@ function OneThread({ row, thread }: { row: ThreadRow; thread: ThreadType | undef
       </div>
       <div ref={scroll} className="thread-scroll" data-thread-scroll={id} tabIndex={0} role="region" aria-label="Messages" onScroll={(event) => bar.current!.toggleAttribute('data-scrolled', event.currentTarget.scrollTop > 2)}>
         <header className="thread-head"><Title className="place-title">{row.subject || '(no subject)'}</Title><Links row={row} /></header>
-        {thread ? <Messages thread={thread} /> : <Waiting id={id} />}
+        {thread?.messages.length ? <Messages thread={thread} /> : <Waiting id={id} coming={thread !== undefined} />}
       </div>
       <div className="thread-foot">
         <Colleagues id={id} />
@@ -162,17 +166,19 @@ function Messages({ thread }: { thread: ThreadType }) {
   }, [messages]);
 
   const quiet = messages.slice(1, -2), hidden = unfolded || quiet.some(wants) ? 0 : quiet.length;
-  const view = (message: Message) => <MessageView key={message.id} message={message} index={messages.indexOf(message) + 1} open={open.has(message.id)} only={messages.length === 1} phone={phone} onToggle={toggle} />;
+  const view = (message: Message) => <Fence key={message.id} on={message} say={(it) => <li className="message"><Broken {...it} /></li>}><MessageView message={message} index={messages.indexOf(message) + 1} open={open.has(message.id)} only={messages.length === 1} phone={phone} onToggle={toggle} /></Fence>;
   return <ol className="messages" ref={list}>
     {view(messages[0]!)}
     {hidden > 0 && <li className="fold"><button type="button" onClick={() => setUnfolded(true)}>{many(hidden, 'earlier message')}</button></li>}
     {messages.slice(1 + hidden).map(view)}
   </ol>;
 }
-/** The text is not here yet, or cannot be had. */
-function Waiting({ id }: { id: string }) {
+/** The text is not here yet, or cannot be had. `coming`: the mailbox still fills, and has only told that there is such a thread. It says so when the mail is there. */
+function Waiting({ id, coming }: { id: string; coming?: boolean }) {
   const problem = useMail((m) => m.missing.get(id)), up = useMail((m) => m.line.up);
-  if (!problem) return <div className="skeletons thread-wait" role="status"><span className="sr-only">Opening the thread</span><div aria-hidden="true"><span className="skeleton" style={{ width: '34%' }} /><span className="skeleton" style={{ width: '82%' }} /><span className="skeleton" style={{ width: '76%' }} /><span className="skeleton" style={{ width: '58%' }} /></div></div>;
+  // The address of the page named something that nobody has. The list is more use than that.
+  useEffect(() => { if (into.named === id && problem && !problem.silent) { into.named = null; if (problem.status === 404) { goTo('inbox'); toast('The mail in that address is not here.', { fix: 'It may have been moved or deleted.' }); } } }, [id, problem]);
+  if (!problem) return <div className="skeletons thread-wait" role="status">{coming ? <p className="quiet">This mail is still being fetched.</p> : <span className="sr-only">Opening the thread</span>}<div aria-hidden="true"><span className="skeleton" style={{ width: '34%' }} /><span className="skeleton" style={{ width: '82%' }} /><span className="skeleton" style={{ width: '76%' }} /><span className="skeleton" style={{ width: '58%' }} /></div></div>;
   return <div className="notice column missing" data-tone={up ? 'review' : 'neutral'} role="alert"><p>{up ? `${problem.text} ${problem.fix ?? ''}` : 'The text of this thread is not on this device. It opens when you are back online.'}</p><div><button type="button" className="btn secondary small" onClick={() => mail.tryAgain(id)}>Try again</button></div></div>;
 }
 

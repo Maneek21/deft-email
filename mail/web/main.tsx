@@ -6,8 +6,10 @@ import './src/styles/mail.css';
 import { Trouble } from './src/data/client.ts';
 import { SESSION } from './src/data/session.ts';
 import { addressOf, start, startInFrame } from './src/data/start.ts';
-import { show } from './src/lib/actions.ts';
+import { goTo, show } from './src/lib/actions.ts';
+import { into } from './src/lib/commands.ts';
 import { framed, get, mail, set } from './src/lib/store.ts';
+import { threadIn } from './src/lib/text.ts';
 import { arriving, comesBack } from './src/setup/arrive.ts';
 import { leaveMailbox } from './src/team/gone.ts';
 import { App } from './src/ui/App.tsx';
@@ -22,8 +24,14 @@ addEventListener('storage', (event) => { if (event.key === SESSION || event.key 
 document.addEventListener('visibilitychange', () => mail.seen(document.visibilityState === 'visible'));
 setInterval(() => mail.checkAge(), 3_600_000);
 
-/** `/t/<id>` and `#/t/<id>` open one thread: a link from a task, or from Deft. */
-const openNamed = () => { const id = /^#?\/t\/(.+)$/.exec(location.hash || location.pathname)?.[1]; if (!id || mail.phase !== 'in') return; const url = new URL(location.href); url.hash = ''; if (!location.hash) url.pathname = '/'; url.searchParams.delete('press'); history.replaceState(history.state, '', url); show(decodeURIComponent(id.replace(/\?.*$/, '')), true); };
+/** `/t/<id>` and `#/t/<id>` open one thread: a link from a task, or from Deft. Any other address means nothing, and there the inbox is. */
+const openNamed = () => {
+  if (mail.phase !== 'in') return;
+  const id = threadIn(location), url = new URL(location.href), lost = Boolean(location.hash) && id === null;
+  url.hash = ''; if (!/\.html$/.test(url.pathname)) url.pathname = '/'; url.searchParams.delete('press');
+  if (url.href !== location.href) history.replaceState(history.state, '', url);
+  if (id !== null) { into.named = id; show(id, true); } else if (lost) goTo('inbox');
+};
 addEventListener('hashchange', openNamed);
 // Back from Deft: to the place that was left, with what Deft had to say.
 const returned = new URLSearchParams(location.search).get('state');

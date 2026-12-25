@@ -9,8 +9,9 @@ const who = (one: Address) => (one.name ? `${one.name} <${one.email}>` : one.ema
 /** The same words as `quoteBlock` in server/content/build.ts. */
 const stamp = (at: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }).format(at);
 
-export function Quoted({ mode, answers, thread, on, onTurn }: { mode: DraftBody['mode']; answers: string; thread: Thread | null; /** Whether it goes along. */ on: boolean; onTurn: (on: boolean) => void }) {
+export function Quoted({ mode, answers, thread, on, gone, onTurn }: { /** Nobody has it any more. */ gone: boolean; mode: DraftBody['mode']; answers: string; thread: Thread | null; /** Whether it goes along. */ on: boolean; onTurn: (on: boolean) => void }) {
   const [open, setOpen] = useState(mode === 'forward'), one = thread?.messages.find((message) => message.id === answers), passedOn = mode === 'forward';
+  if (gone) return <p className="quote-note">{passedOn ? 'The mail you pass on is not here any more. Only what you write goes out.' : 'The mail you answer is not here any more. This goes out as a new message.'}</p>;
   // Our own words about a mail are not its words: they never go along.
   if (one?.missing) return <p className="quote-note">{passedOn ? 'The text of this mail is not here, so it can not be passed on.' : 'The text of the mail you answer is not here, so your answer goes without it.'}</p>;
   if (!on && !passedOn) return <button type="button" className="add-signature" onClick={() => onTurn(true)}>Quote the mail you answer</button>;
