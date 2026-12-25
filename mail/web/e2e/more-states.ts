@@ -2,7 +2,7 @@
 import { expect, type Page } from '@playwright/test';
 import { command, composer, editor, file, fresh, openSettings, paste, reply, send, stop, toasts } from './hand.ts';
 import { bring, FORTY, wait } from './odd-mail.ts';
-import { DAY, isPhone, openRow, row, turn } from './page.ts';
+import { DAY, heard, isPhone, openRow, row, settled, turn } from './page.ts';
 import type { State } from './states.ts';
 
 type Go = (page: Page) => Promise<void>;
@@ -10,6 +10,8 @@ const button = (page: Page, name: string | RegExp) => page.getByRole('button', {
 /** One of the odd mails, open. */
 const odd = (id: string, then?: Go): Go => async (page) => { await bring(page, id); await openRow(page, id); await then?.(page); };
 const more = async (page: Page, name: string) => { await button(page, 'More').last().click(); await page.getByRole('menuitem', { name }).click(); };
+/** The server has answered what was done to a thread. What it refuses later is the last of these. */
+const reached = async (page: Page, what: string) => { await expect.poll(async () => (await heard(page)).some((one) => one.body?.do === what)).toBe(true); await settled(page); };
 /** Nothing is in any place. */
 const nothing = (page: Page) => page.evaluate(() => { const world = window.standIn as unknown as Record<'threads' | 'drafts' | 'outgoing', Map<string, unknown>> & { tell: (event: unknown) => void }; for (const id of world.drafts.keys()) world.tell({ is: 'draft-gone', id }); for (const id of world.outgoing.keys()) world.tell({ is: 'outgoing-gone', id }); world.threads.clear(); world.drafts.clear(); world.outgoing.clear(); });
 const emptyPlace = (name: string): Go => async (page) => { await nothing(page); if (isPhone(page)) { await button(page, 'Places').click(); if (/Archive|Spam|Bin|All mail/.test(name)) await button(page, 'More').click(); await page.getByRole('dialog').getByRole('button', { name: new RegExp(`^${name}`) }).click(); } else { await command(page, name); await page.keyboard.press('Enter'); } await expect(page.locator('.empty')).toBeVisible(); };
@@ -89,7 +91,7 @@ export const MORE_STATES: State[] = [
 
   // ── Messages that come and go ───────────────────────────────────
   { name: '210-sent', go: async (page) => { await reply(page); await page.keyboard.type('Dear Mr. Stone, Thursday suits me.'); await send(page); await expect(toasts(page)).toContainText('Sending in'); await page.clock.fastForward(11_000); await expect(toasts(page)).toContainText('Sent.'); } },
-  { name: '211-two-messages', go: async (page) => { await openRow(page, 'proof'); await button(page, 'Star').first().click(); await page.waitForTimeout(150); await turn(page, 'refuse', 'proof'); await expect(button(page, 'Star').first()).toBeVisible(); await button(page, 'Star').first().click(); await expect(page.locator('.toast')).toHaveCount(2); } },
+  { name: '211-two-messages', go: async (page) => { await openRow(page, 'proof'); await reached(page, 'read'); await button(page, 'Star').first().click(); await reached(page, 'star'); await turn(page, 'refuse', 'proof'); await expect(button(page, 'Star').first()).toBeVisible(); await button(page, 'Star').first().click(); await expect(page.locator('.toast')).toHaveCount(2); } },
   { name: '212-blocked', go: async (page) => { await openRow(page, 'ravi'); await more(page, 'Block Ravi Anand'); await expect(toasts(page)).toContainText('goes to the bin'); } },
   { name: '213-many-moved', go: async (page) => { await chosen(page); await page.locator('.chosen-bar').getByRole('button', { name: 'Archive' }).click(); await expect(toasts(page)).toContainText('2 threads'); } },
   { name: '214-kept-as-draft', go: async (page) => { await fresh(page); await people(page, 'felix@northgatecycles.example'); await page.getByLabel('Subject').fill('Monday'); await button(page, 'Close, keep as draft').click(); await expect(toasts(page)).toContainText('Drafts'); } },

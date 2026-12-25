@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import type { Frame, Page } from '@playwright/test';
 import type { AxeResults, RunOptions } from 'axe-core';
 
-type Axe = { runPartial: (context: unknown, options: RunOptions) => Promise<unknown>; finishRun: (all: unknown[], options: RunOptions) => Promise<AxeResults>; utils: { getFrameContexts: (context: unknown, options: RunOptions) => Inner[]; shadowSelect: (selector: unknown) => Element | null } };
+type Axe = { run: (context: unknown, options: RunOptions) => Promise<AxeResults>; runPartial: (context: unknown, options: RunOptions) => Promise<unknown>; finishRun: (all: unknown[], options: RunOptions) => Promise<AxeResults>; utils: { getFrameContexts: (context: unknown, options: RunOptions) => Inner[]; shadowSelect: (selector: unknown) => Element | null } };
 type Inner = { frameSelector: unknown; frameContext: unknown };
 const source = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 const ALL: RunOptions = { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'], resultTypes: ['violations'], preload: false };
@@ -28,7 +28,11 @@ async function inside(frame: Frame, context: unknown, options: RunOptions): Prom
 }
 /** What is wrong, in words. */
 export async function wrong(page: Page, what: 'all' | 'colours'): Promise<string[]> {
-  const options = what === 'all' ? ALL : COLOURS, parts = await inside(page.mainFrame(), { include: [], exclude: [SAME] }, options);
-  const { violations } = await page.evaluate(({ parts, options }) => (window as unknown as { axe: Axe }).axe.finishRun(parts, options), { parts, options });
+  const options = what === 'all' ? ALL : COLOURS, context = { include: [], exclude: [SAME] }, main = page.mainFrame();
+  // Parts of several frames are put together from what each says of everything in it. One page alone is asked in one go, which is twice as fast.
+  const alone = !(await Promise.all(page.frames().filter((one) => one !== main).map((one) => runs(one).catch(() => false)))).includes(true);
+  if (alone && !await main.evaluate(() => 'axe' in window)) await main.evaluate(source);
+  const { violations } = alone ? await main.evaluate(({ context, options }) => (window as unknown as { axe: Axe }).axe.run(context, options), { context, options: { ...options, iframes: false } })
+    : await main.evaluate(({ parts, options }) => (window as unknown as { axe: Axe }).axe.finishRun(parts, options), { parts: await inside(main, context, options), options });
   return violations.map((one) => `${one.id}: ${one.help}\n   ${one.nodes.slice(0, 4).map((node) => `${node.target.join(' ')} ${[...node.any, ...node.all, ...node.none].map((x) => x.message).join('; ').slice(0, 160)}`).join('\n   ')}`);
 }
