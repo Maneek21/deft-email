@@ -150,12 +150,12 @@ function seeing(css: string): Says[] {
 const OWN = 1e12, MUST = 1e13;
 /** `div#x > p.a`, taken apart: one step for each element. `last` stands on the element that the rule is for. */
 type Step = { first: boolean; child: boolean; tag: string; names: string[]; last: { says: Says[]; rank: number } | null };
-/** The rules of a sheet that say something about being seen, found by a name or a tag of each step. Rules for special windows count only when they are asked for (`special`), and selectors with more in them than tags, names, spaces and `>` never do. */
-function stepsOf(css: string, special = false): { steps: Step[]; byKey: Map<string, number[]> } {
+/** The rules of a sheet that say something about being seen, found by a name or a tag of each step. Rules for special windows count only for the questions in `yes` (see `windowsOf`), and selectors with more in them than tags, names, spaces and `>` never do. */
+function stepsOf(css: string, yes?: Set<string>): { steps: Step[]; byKey: Map<string, number[]> } {
   const steps: Step[] = [], byKey = new Map<string, number[]>();
   if (!css) return { steps, byKey };
   let order = 0;
-  const rules = function* (text: string): Generator<[head: string, inside: string]> { for (const rule of rulesIn(text)) if (special && /^@media\b/i.test(rule[0])) yield* rules(rule[1]); else yield rule; };
+  const rules = function* (text: string): Generator<[head: string, inside: string]> { for (const rule of rulesIn(text)) if (yes?.has(rule[0])) yield* rules(rule[1]); else yield rule; };
   for (const [head, inside] of rules(css)) {
     if (head.startsWith('@') || inside.includes('{')) continue;
     const says = seeing(inside);
@@ -195,8 +195,24 @@ function chainOf(selector: string): Pick<Step, 'child' | 'tag' | 'names'>[] | nu
  */
 export const markSeen = (root: El, css = '', until = Infinity): boolean => walk(root, css, until, (el, is, shows) => { el.gone = is.gone; el.quiet = is.tiny || is.blind; el.blind = is.blind; el.display = is.display; el.shows = shows; });
 
+const WIDTH = /\((min|max)-(?:device-)?width ?: ?([\d.]+)(px|r?em)\)/gi;
+const edgeOf = (number: string, unit: string): number => Number(number) * (unit.toLowerCase() === 'px' ? 1 : 16);
+/** Is this `@media …` meant for a window so wide? `other`: the answer to everything else it asks for. */
+const isFor = (head: string, width: number, other: boolean): boolean => head.slice(6).split(',').some((one) => {
+  let fits = true;
+  const rest = one.replace(WIDTH, (_all, end: string, number: string, unit: string) => { if (/min/i.test(end) ? width < edgeOf(number, unit) : width > edgeOf(number, unit)) fits = false; return ''; }).replace(/\b(only|screen|all|and)\b|\s/gi, '');
+  return fits && !/^print/i.test(rest) && (rest === '' || other);
+});
+/** The windows in which a sheet says different things: of each one the `@media …` that are meant for it. Two that are never true together are in no window together. */
+export function windowsOf(css: string): Set<string>[] {
+  const heads = [...new Set([...rulesIn(css)].map(([head]) => head))].filter((head) => /^@media\b/i.test(head)), widths = new Set([390, 1200]), out = new Map<string, Set<string>>();
+  for (const head of heads) for (const [, end, number, unit] of head.matchAll(WIDTH)) { const edge = edgeOf(number!, unit!), min = /min/i.test(end!), at = min ? Math.ceil(edge) : Math.floor(edge); widths.add(at).add(min ? at - 1 : at + 1); }
+  // More than these nobody has a use for.
+  for (const width of widths) for (const other of [false, true]) if (out.size < 12) { const some = heads.filter((head) => isFor(head, width, other)); out.set(some.join('\n'), new Set(some)); }
+  return [...out.values()];
+}
 /** The page as we show it. Some elements are others there, and its body is an element in a body of ours (`shared/message-page.ts`), so not every rule of the sheet still fits. */
-type Ours = { /** What an element is there. Null: it is taken off, and what is in it stays. */ tag: (el: El) => string | null; /** What the sheet says for special windows counts too. */ special: boolean };
+type Ours = { /** What an element is there. Null: it is taken off, and what is in it stays. */ tag: (el: El) => string | null; /** The window it stands in: one of `windowsOf`. */ window: Set<string> };
 /** What is seen of one element of it: see `El`. */
 export type Here = Pick<El, 'gone' | 'quiet' | 'display'>;
 /** What a person sees of the page as we show it. Nothing in `root` is changed. */
@@ -208,7 +224,7 @@ export function seenHere(root: El, css: string, until: number, ours: Ours): Map<
 
 /** Goes through a page and tells of each element what is seen of it. `shows`: the looks out of the sheet without which it would not be seen. */
 function walk(root: El, css: string, until: number, tell: (el: El, is: Seen, shows: string) => void, ours?: Ours): boolean {
-  const { steps, byKey } = stepsOf(css, ours?.special), above = new Uint32Array(steps.length), none = new Set<number>();
+  const { steps, byKey } = stepsOf(css, ours?.window), above = new Uint32Array(steps.length), none = new Set<number>();
   let work = 0, over = false;
   const late = () => { if ((++work & 4095) === 0 && Date.now() > until) over = true; return over; };
   /** The steps that end at this element. `parent`: those that end at the one it stands in. */

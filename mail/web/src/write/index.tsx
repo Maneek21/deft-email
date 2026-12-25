@@ -4,6 +4,7 @@
  * What is written is kept and sent through `mail.drafts`, `mail.uploads` and `mail.send`.
  */
 import type { Address, Outgoing } from '../../../shared/types.ts';
+import { fetched } from '../data/client.ts';
 import { same as sameMail, type Writing } from '../data/versions.ts';
 import type { Waiting } from '../data/waiting.ts';
 import { show } from '../lib/actions.ts';
@@ -43,10 +44,12 @@ export function compose(mode: Mode, more: { to?: Address[]; subject?: string; te
   const id = get().current;
   if (!id) return;
   // It is here as soon as a thread is, and begins at once: the next key is not one for the thread any more.
-  if (begins.answer) begins.answer(id, mode); else void import('./answer.ts').then(({ answer }) => { if (get().current === id) answer(id, mode); }, away);
+  if (begins.answer) return begins.answer(id, mode);
+  begins.soon = true;
+  void fetched(() => import('./answer.ts')).then(({ answer }) => { if (get().current === id) answer(id, mode); }, away).finally(() => { begins.soon = false; });
 }
-/** Filled by answer.ts when it is loaded. */
-export const begins: { answer?: (thread: string, mode: Exclude<Mode, 'new'>) => void } = {};
+/** Filled by answer.ts when it is loaded. `soon`: an answer was asked for and has not begun yet, so what is typed belongs to it. */
+export const begins: { answer?: (thread: string, mode: Exclude<Mode, 'new'>) => void; soon: boolean } = { soon: false };
 
 /** The list was on the screen of the phone before, so it comes back after the editor. */
 let fromList = false;
@@ -67,20 +70,23 @@ export function openOut(out: Outgoing): void {
 }
 /** Puts the editor away. What was written stays in Drafts. */
 export function closeWriting(): void {
-  const id = get().writing, one = id ? mail.drafts.all.get(id) : undefined;
-  set({ writing: null, ...(fromList && isPhone() ? { opened: false } : {}) });
+  const { writing: id, alone } = get(), one = id ? mail.drafts.all.get(id) : undefined;
+  // Its thread is not here, so there is nothing to go back to but the list.
+  if (alone && one?.body.thread) mail.current = null;
+  set({ writing: null, ...(alone && one?.body.thread ? { current: null, opened: false } : fromList && isPhone() ? { opened: false } : {}) });
   if (one && !one.body.thread && !isBlank(one) && !mail.sending(one.id)) toast(mail.drafts.state(one.id) === 'not' ? 'It is in Drafts, but not saved yet.' : 'Saved in Drafts.', { ms: 4000, action: { label: 'Open', run: () => openDraft(one.id) } });
 }
 /** Throws a draft away. For a few seconds it can come back. */
 export function discard(id: string): void {
   const one = mail.drafts.all.get(id);
   if (!one) return;
-  const blank = isBlank(one), back = mail.drafts.drop(id, blank ? 0 : 8000);
-  set({ writing: null, ...(fromList && isPhone() ? { opened: false } : {}) });
+  const blank = isBlank(one), back = mail.drafts.drop(id, blank ? 0 : 8000), lost = get().alone && one.body.thread !== null;
+  if (lost) mail.current = null;
+  set({ writing: null, ...(lost ? { current: null, opened: false } : fromList && isPhone() ? { opened: false } : {}) });
   if (!blank) toast('Draft deleted.', { ms: 8000, undo: () => { if (back()) openDraft(id); } });
 }
 
 // ── Sending, for screens that are there before the editor ────────
 type Going = typeof import('./going.ts');
-const going = <K extends keyof Going>(name: K) => async (...all: Parameters<Going[K]>): Promise<Awaited<ReturnType<Going[K]>> | undefined> => { const how = await import('./going.ts').catch(away); return how ? await (how[name] as (...all: unknown[]) => ReturnType<Going[K]>)(...all) as Awaited<ReturnType<Going[K]>> : undefined; };
+const going = <K extends keyof Going>(name: K) => async (...all: Parameters<Going[K]>): Promise<Awaited<ReturnType<Going[K]>> | undefined> => { const how = await fetched(() => import('./going.ts')).catch(away); return how ? await (how[name] as (...all: unknown[]) => ReturnType<Going[K]>)(...all) as Awaited<ReturnType<Going[K]>> : undefined; };
 export const sendDraft = going('sendDraft'), stopSending = going('stopSending'), stopPress: (one: Waiting) => Promise<void> = going('stopPress'), answerInvite = going('answerInvite'), leaveList = going('leaveList');

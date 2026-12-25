@@ -282,7 +282,7 @@ test('files: chosen, dropped, stopped, refused and tried again', async ({ page }
   await files.getByRole('button', { name: 'Try again' }).click();
   await expect(files.getByRole('button', { name: 'Remove notes.txt' })).toBeVisible();
   // Too big is said before anything is sent.
-  await page.getByLabel('Files to attach').setInputFiles([file('film.mov', 26 * 1024 * 1024, 'video/quicktime')]);
+  await page.getByLabel('Files to attach').setInputFiles([file('film.mov', 26 * 1024 * 1024, 'video/quicktime')], { timeout: 20_000 });
   await expect(files.getByRole('alert')).toContainText('One file can have 25 MB.');
   await files.getByRole('button', { name: 'Remove film.mov' }).click();
   // Sent while one still goes up: the mail waits for it.

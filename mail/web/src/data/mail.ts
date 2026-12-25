@@ -3,7 +3,7 @@
  * stream, and sends what the person pressed, in order. The screens only read from here and call its methods.
  */
 import type { Numbered } from '../../../shared/events.ts';
-import type { Address, DeftLink, DeftPerson, Mailbox, Message, Note, Outgoing, PersonPanel, Thread, ThreadRow } from '../../../shared/types.ts';
+import type { Address, DeftLink, DeftPerson, Label, Mailbox, Message, Note, Outgoing, PersonPanel, Thread, ThreadRow } from '../../../shared/types.ts';
 import { Book, type Press } from './book.ts';
 import { call, load, request, Trouble, type Ask, type Wire } from './client.ts';
 import { Copy, nameOf, whoIs, wipeCopy, type Me, type Who } from './copy.ts';
@@ -67,6 +67,10 @@ export class Mail {
   /** Threads with mail that came in and was not looked at yet. */
   readonly arrived = new Set<string>();
   readonly defty = new Map<string, Extract<Numbered['event'], { is: 'defty' }>>();
+  /** How often mail has come in, also into threads that were here. */
+  news = 0;
+  /** The drafts and the mail on its way are known. Before that nobody can say that there are none. */
+  written = false;
   /** How often a search at a provider came to its end. */
   searched = 0;
   /** How many people the server counts for a draft it asked about. */
@@ -189,7 +193,7 @@ export class Mail {
     this.atRisk_ = { n, free: (n && this.session?.who && this.world.tabs?.hold(`risk ${this.name} ${n} ${nameOf(this.session.who)}`)) || (() => {}) };
   }
   /** What a sign-out would lose: here, in the store that all tabs write into, and in tabs whose words the store did not take. */
-  async unsentAll(): Promise<{ drafts: number; presses: number }> { return (await load(import('./signing.ts'))).unsentAll(this); }
+  async unsentAll(): Promise<{ drafts: number; presses: number }> { return (await load(() => import('./signing.ts'))).unsentAll(this); }
   /** Takes what other tabs have written and added since. */
   async catchUp(): Promise<void> {
     const { life } = this, safe = this.uploads.kept(), all = await this.copy?.written();
@@ -335,6 +339,7 @@ export class Mail {
       }),
       quiet(this.call('places'), (one) => { this.deft = one; }),
     ]);
+    if (life === this.life && !this.written) { this.written = true; this.changed(); }
   }
   /** After a cut line, or when the server lost the thread of the events. */
   private async again(all: boolean) {
@@ -363,7 +368,7 @@ export class Mail {
     this.forgetMail(); this.drafts.clear(); this.uploads.clear();
     for (const one of [this.befores, this.answers, this.keeping, this.boxes, this.unkept, this.aside, this.fails, this.asked_, this.labelled]) one.clear();
     this.loading.clear();
-    this.waiting = []; this.unsure = []; this.me = null; this.event = null; this.current = null; this.running = new Set(); this.tries = { mail: 0, deft: 0 }; this.tooOld = this.drafts.locked = false;
+    this.waiting = []; this.unsure = []; this.me = null; this.event = null; this.current = null; this.running = new Set(); this.tries = { mail: 0, deft: 0 }; this.tooOld = this.drafts.locked = false; this.written = false;
     this.filling = this.restoring = false; this.pulses = this.choosing = 0; this.stale = false;
   }
   unsent() { return this.drafts.unsent() + this.waiting.length; }
@@ -418,7 +423,7 @@ export class Mail {
     if (copy) await copy.wipe(); else if (who && this.world.indexedDB) await wipeCopy(who, this.world.indexedDB);
   }
   /** The person signs out. The screen has asked about unsent writing before. */
-  async signOut(): Promise<void> { const how = await import('./signing.ts').catch(() => null); if (how) await how.signOut(this); else await this.wipe('by-hand'); }
+  async signOut(): Promise<void> { const how = await load(() => import('./signing.ts')).catch(() => null); if (how) await how.signOut(this); else await this.wipe('by-hand'); }
   leaving = false;
   /** Something about the session was changed in another tab. This one shows nothing any more when the session that is kept is not its own. */
   outElsewhere() {
@@ -467,11 +472,11 @@ export class Mail {
 
   // ── Signing in ──────────────────────────────────────────────────
   /** Gives the address of Deft's own page. The person says yes there and comes back with a code. */
-  async signIn(way: 'page' | 'frame', alsoFor?: 'files' | 'events'): Promise<string> { return (await load(import('./signing.ts'))).signIn(this, way, alsoFor); }
+  async signIn(way: 'page' | 'frame', alsoFor?: 'files' | 'events'): Promise<string> { return (await load(() => import('./signing.ts'))).signIn(this, way, alsoFor); }
   /** True when this browser asked for the code that came back. */
   asked(state: string) { return this.keeper.asked(this.world.now(), state) !== null; }
   /** Trades the code of Deft for a session. */
-  async finish(code: string, state: string): Promise<boolean> { return (await load(import('./signing.ts'))).finish(this, code, state); }
+  async finish(code: string, state: string): Promise<boolean> { return (await load(() => import('./signing.ts'))).finish(this, code, state); }
 
   // ── The line ────────────────────────────────────────────────────
   private heard(trouble: Trouble | null) {
@@ -529,7 +534,7 @@ export class Mail {
         save({ rows, gone: event.gone });
         const { current } = this;
         if (current && rows.some((row) => row.id === current && row.version > (this.threads.get(current)?.version ?? 0))) void this.fetchThread(current);
-        fresh.forEach((row) => this.arrived.add(row.id));
+        fresh.forEach((row) => this.arrived.add(row.id)); this.news += fresh.length;
         if (fresh.length) this.onArrived(fresh);
         void this.fill();
         break;
@@ -582,6 +587,8 @@ export class Mail {
     this.countAgain(); this.changed();
     if (box) this.onGone(box, told);
   }
+  /** A label as it is now: a new one, or one with another name. Null: it is gone. The other pages hear of it from the server. */
+  labelIs(was: string | null, now: Label | null) { this.patchMe(({ labels }) => ({ labels: [...labels.filter((one) => one.id !== was && one.id !== now?.id), ...(now ? [now] : [])] })); this.changed(); }
   private patchMe(change: (me: Me) => Partial<Me>) { if (this.me) { this.me = { ...this.me, ...change(this.me) }; this.book.setLabels(this.me.labels); } }
   // ── Links and notes ─────────────────────────────────────────────
   /** Everything of Deft that is shown beside a thread. */
@@ -607,7 +614,7 @@ export class Mail {
   async restored() {
     if (this.restoring) return;
     this.restoring = true;
-    const { life } = this, how = await import('./restored.ts').catch(() => null);
+    const { life } = this, how = await load(() => import('./restored.ts')).catch(() => null);
     if (life !== this.life) return;
     if (how) await how.restored(this); else { this.restoring = false; setTimeout(() => { if (life === this.life) void this.restored(); }, this.wait(3)); }
   }
@@ -689,7 +696,7 @@ export class Mail {
   }
   /** What reads from the server for the thread that is open is in reading.ts, which is loaded right after the first picture. Nothing comes back when it can not be had, or when the session has ended meanwhile. */
   private async reading<K extends keyof Reading>(what: K, ...all: Reading[K] extends (m: Mail, ...all: infer A) => unknown ? A : never): Promise<Awaited<ReturnType<Reading[K]>> | undefined> {
-    const { life } = this, how = await load(import('./reading.ts')).catch(() => null);
+    const { life } = this, how = await load(() => import('./reading.ts')).catch(() => null);
     return how && life === this.life ? await (how[what] as (m: Mail, ...all: unknown[]) => ReturnType<Reading[K]>)(this, ...all) : undefined;
   }
   async fetchThread(id: string): Promise<void> { await this.reading('fetchThread', id); }
@@ -835,7 +842,7 @@ export class Mail {
   /** What waits goes out, each kind in its own line. How is in out.ts, which is loaded right after the first picture. */
   async run(): Promise<void> {
     if (!this.waiting.length || !this.line.up) return;
-    const { life } = this, out = await import('./out.ts').catch(() => null);
+    const { life } = this, out = await load(() => import('./out.ts')).catch(() => null);
     if (life !== this.life) return;
     if (out) await Promise.all([out.runLane(this, 'mail'), out.runLane(this, 'deft')]);
     else setTimeout(() => { if (life === this.life) void this.run(); }, this.wait(3));

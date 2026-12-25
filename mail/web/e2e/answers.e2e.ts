@@ -26,7 +26,8 @@ test('an answer to an invitation names who it goes to, goes as a mail, and can b
   await expect(toasts(page).getByText('You said yes.')).toHaveCount(0);
   await expect(invite(page).getByRole('button', { name: 'Maybe' })).toHaveAttribute('aria-pressed', 'true');
   await expect(yes).toHaveAttribute('aria-pressed', 'false');
-  expect((await asked(page, /\/invite$/)).map((one) => one.body!.answer)).toEqual(['yes', 'yes', 'maybe']);
+  // The page says it at once, and the request follows.
+  await expect.poll(async () => (await asked(page, /\/invite$/)).map((one) => one.body!.answer)).toEqual(['yes', 'yes', 'maybe']);
   await later(page, 12_000);
   await expect(toasts(page)).toContainText('Sent.');
   await expect(invite(page)).toContainText('Another answer goes by mail to s.lindgren@tidewatermuseum.example.');

@@ -1,15 +1,18 @@
 /** The editor and what can stand in its place: two versions to choose from, or a mail that is on its way. In a thread it stands at its foot, for a new message in place of the thread. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { AlertCircle, ChevronDown, Clock, ImagePlus, Paperclip, Send, Trash2, X } from 'lucide-react';
 import type { Address, Attachment, Thread } from '../../../shared/types.ts';
 import type { Body, Writing as Draft } from '../data/versions.ts';
 import type { Upload } from '../data/uploads.ts';
 import { goTo } from '../lib/actions.ts';
+import { editor } from '../lib/back.ts';
 import { MOD } from '../lib/commands.ts';
-import { get, mail, sends, set, toast, useMail } from '../lib/store.ts';
+import { get, mail, sends, set, toast, useApp, useMail } from '../lib/store.ts';
 import { firstName, nameOf } from '../lib/text.ts';
 import { clock, dayDiff, when } from '../lib/time.ts';
-import { DeftyMark, IconButton, MenuButton, usePhone, type MenuItem } from '../ui/bits.tsx';
+import { IconButton, MenuButton, usePhone, type MenuItem } from '../ui/bits.tsx';
+import { DeftyMark } from '../ui/Dialog.tsx';
 import { isAddress } from './address.ts';
 import { Attached } from './Attached.tsx';
 import { countPeople, MANY_PEOPLE, stops, tooBig, type Stop } from './check.ts';
@@ -29,9 +32,18 @@ const PAUSE = 400, LONGEST = 1000;
 
 /** It is shown while `writing` in the store is set. */
 export function Writing({ draft: id, thread }: { draft: string; thread: Thread | null }) {
-  const one = useMail((m) => m.drafts.all.get(id)), waits = useMail((m) => m.sending(id)), out = useMail((m) => m.outgoing.get(id) ?? (m.drafts.all.has(id) ? undefined : [...m.outgoing.values()].find((x) => !x.closed && m.drafts.all.every(id).includes(x.draft)))), gone = !one, [both, setBoth] = useState(() => mail.drafts.twins(id).length > 0);
+  const one = useMail((m) => m.drafts.all.get(id)), was = useRef(false), waits = useMail((m) => m.sending(id)), out = useMail((m) => m.outgoing.get(id) ?? (m.drafts.all.has(id) ? undefined : [...m.outgoing.values()].find((x) => !x.closed && m.drafts.all.every(id).includes(x.draft)))), gone = !one, [both, setBoth] = useState(() => mail.drafts.twins(id).length > 0);
   // It has left while somebody looked at it: a mail without a thread is shown where it is now, and one in a thread stands there. When nothing is left of it, nothing stays open.
-  useEffect(() => { if (gone && out?.id !== id) { if (out) set({ writing: out.thread ? null : out.id }); else closeWriting(); } }, [gone, out, id]);
+  useEffect(() => {
+    if (!gone || out?.id === id) return;
+    if (out) set({ writing: out.thread ? null : out.id }); else closeWriting();
+    if (!was.current) return;
+    was.current = false;
+    // It was open here, and nobody pressed anything here. That it was sent can be told a moment after it went from the drafts.
+    const sent = () => [...mail.outgoing.values()].some((x) => mail.drafts.all.every(id).includes(x.draft)), say = () => { toast(sent() ? 'This draft was sent from another place.' : 'This draft was deleted in another place.'); };
+    if (sent()) say(); else setTimeout(() => { if (mail.phase === 'in' && !mail.drafts.all.has(id)) say(); }, 700);
+  }, [gone, out, id]);
+  useEffect(() => { if (one) was.current = !waits; }, [one, waits]);
   if (!one) return out ? <OnItsWay out={out} /> : null;
   if (waits) return <Waits key={id} one={one} waits={waits} />;
   if (both && mail.drafts.twins(id).length) return <Choose id={id} />;
@@ -44,7 +56,9 @@ const LINES: Line[] = ['to', 'cc', 'bcc'];
 const NO_STOP = { id: 'two', text: 'This draft was also changed somewhere else.', anyway: false } as const;
 function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: Thread | null; onBoth: () => void }) {
   const phone = usePhone(), state = useMail((m) => m.drafts.state(id)), two = useMail((m) => m.drafts.twins(id).length > 0), box = useMail((m) => m.mailbox(one.body.mailbox)), boxes = useMail((m) => m.me?.mailboxes);
-  const { to = [], cc = [], bcc = [], files = [], subject = '', signature = true, quote = true, mode, html = '', from = '', answers = null } = one.body, fresh = !one.body.thread;
+  const { to = [], cc = [], bcc = [], files = [], subject = '', signature = true, quote = true, mode, html = '', from = '', answers = null } = one.body, fresh = useApp((s) => s.alone) || !one.body.thread;
+  /** The server has no such thread any more, and takes no answer to a mail that is not there. The words can still go. */
+  const orphan = useMail((m) => { const its = one.body.thread; return Boolean(its && !m.book.row(its) && m.missing.get(its)?.status === 404); });
   const section = useRef<HTMLElement>(null), rich = useRef<Rich>(null!), pick = useRef<HTMLInputElement>(null), pickPicture = useRef<HTMLInputElement>(null), later = useRef<HTMLButtonElement>(null);
   const [typing, setTyping] = useState(false), [marks, setMarks] = useState(''), [link, setLink] = useState<string | null>(null), [drop, setDrop] = useState(false), [stop, setStop] = useState<Stop | typeof NO_STOP | null>(null);
   const [full, setFull] = useState(fresh || mode === 'forward' || !to.length), [copies, setCopies] = useState(cc.length + bcc.length > 0), [blind, setBlind] = useState(bcc.length > 0), [focus, setFocus] = useState<{ line: Line; n: number }>({ line: 'to', n: to.length ? 0 : 1 }), focusOn = (line: Line) => setFocus(({ n }) => ({ line, n: n + 1 })), [bad, setBad] = useState<{ line: Line; text: string } | null>(null);
@@ -97,15 +111,6 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   // What is still in the field is taken out of it before the field goes.
   const leaving = useCallback((el: HTMLElement | null) => { section.current = el; return () => { takeIn(); keep(); }; }, [keep, takeIn]);
 
-  // The phone's own keyboard takes its part of the screen, and the editor keeps to what is left.
-  useEffect(() => {
-    const view = window.visualViewport;
-    if (!phone || !view) return;
-    const fit = () => { const zoomed = view.scale > 1.01, el = section.current; el?.style.setProperty('--view-top', `${zoomed ? 0 : Math.max(0, Math.round(view.offsetTop))}px`); el?.style.setProperty('--view-height', `${Math.round(view.height * view.scale)}px`); };
-    fit();
-    view.addEventListener('resize', fit); view.addEventListener('scroll', fit);
-    return () => { view.removeEventListener('resize', fit); view.removeEventListener('scroll', fit); };
-  }, [phone]);
   // Colleagues see that somebody writes here. It ends by itself.
   const shared = box?.shared && one.body.thread;
   useEffect(() => {
@@ -144,6 +149,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   const go = (at?: number) => {
     takeIn(); keep();
     goAt.current = at;
+    if (orphan) mail.drafts.write(id, { mode: 'new', thread: null, answers: null, files: files.filter((file) => !one.start?.files?.some((x) => x.id === file.id)) });
     const now = mail.drafts.all.get(id);
     if (!now) return;
     if (mail.drafts.twins(id).length) return setStop(NO_STOP);
@@ -164,7 +170,12 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   };
   const anyway = () => { if (stop && stop.id !== 'two') accepted.current.add(stop.id); go(goAt.current); };
   const pickTime = () => set({ overlay: { kind: 'later', title: 'Send later', verb: 'Send', anchor: later.current!.getBoundingClientRect(), run: (at) => go(at) } });
-  const close = () => { takeIn(); keep(); closeWriting(); setTimeout(() => !get().writing && (document.querySelector<HTMLElement>('[data-thread-scroll]') ?? document.querySelector<HTMLElement>('.row[data-current="true"] [data-main], .row [data-main][tabindex="0"]'))?.focus(), 0); };
+  // The keyboard goes back in the same step: what is opened right after this keeps it.
+  const close = () => { takeIn(); keep(); flushSync(closeWriting); if (!get().writing) ['[data-thread-scroll]', `.row[data-row="${CSS.escape(id)}"] [data-main]`, '.row[data-current="true"] [data-main]', '.row [data-main][tabindex="0"]'].map((what) => document.querySelector<HTMLElement>(what)).find(Boolean)?.focus(); };
+  // Escape and the way back of a phone come here too, wherever the keyboard is.
+  const leave = useRef(close);
+  leave.current = close;
+  useLayoutEffect(() => { editor.close = () => leave.current(); return () => { editor.close = null; }; }, []);
   const keys = (event: React.KeyboardEvent) => {
     const mod = event.metaKey || event.ctrlKey, on = (what: () => void) => { event.preventDefault(); event.stopPropagation(); what(); };
     if (event.nativeEvent.isComposing) return;
@@ -205,7 +216,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
       <div className="writing" onClick={(event) => { if (event.target === event.currentTarget) rich.current.focus('end'); }}>
         <RichText start={html} label="Message" placeholder={fresh || mode === 'forward' ? 'Write your message' : `Write to ${to[0] ? firstName(to[0]) : 'them'}`} api={rich} onType={onType} onMarks={setMarks} onPictures={picture} onFiles={attach} owns={(file) => (mail.drafts.all.get(id)?.body.files ?? []).some((x) => x.id === (mail.uploads.names.get(file) ?? file)) || mail.uploads.of(id).some((x) => x.id === file)} picture={(file) => mail.draftPicture(id, file)} />
         {own && (signature ? <Signature html={own} onLeave={() => write({ signature: false })} /> : <button type="button" className="add-signature" onClick={() => write({ signature: true })}>Add your signature</button>)}
-        {answers && <Quoted key={`${mode}${answers}`} mode={mode} answers={answers} thread={thread} files={files} on={quote} onTurn={(on) => write({ quote: on })} />}
+        {answers && <Quoted key={`${mode}${answers}`} mode={mode} answers={answers} thread={thread} files={files} on={quote} gone={orphan} onTurn={(on) => write({ quote: on })} />}
         <Attached id={id} files={files} html={html} onRemove={(file: Attachment) => write({ files: files.filter((x) => x !== file) })} onCancel={cancel} />
         {(one.draft?.lacks ?? []).length > 0 && <p className="quiet" role="note">Changed in another mail program. {one.draft!.lacks.join(', ')} could not be taken over: add {one.draft!.lacks.length === 1 ? 'it' : 'them'} again here.</p>}
       </div>
@@ -242,6 +253,6 @@ function Signature({ html, onLeave }: { html: string; onLeave: () => void }) {
 /** What stands in the way, once, beside Send. `grab`: the keyboard goes to the answer. */
 function StopLine({ text, button, press, other, grab }: { text: string; button: string | null; press: () => void; other: { name: string; run: () => void } | null; grab: boolean }) {
   const first = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (grab) first.current?.focus(); }, [grab]);
+  useLayoutEffect(() => { if (grab) first.current?.focus(); }, [grab]);
   return <div className="stop" role="alert"><AlertCircle size={15} aria-hidden="true" /><p className="grow">{text}</p>{other && <button type="button" className="btn ghost small" onClick={other.run}>{other.name}</button>}{button && <button ref={first} type="button" className="btn secondary small" onClick={press}>{button}</button>}</div>;
 }

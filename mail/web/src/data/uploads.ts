@@ -136,7 +136,7 @@ export class Uploads {
     const stop = new AbortController();
     this.going.set(id, stop);
     this.put({ ...this.all.get(id)!, state: 'going', sent: 0 }, false);
-    const how = await load(import('./upload.ts')).catch(() => null);
+    const how = await load(() => import('./upload.ts')).catch(() => null);
     if (how) return how.bringUp(this, id, stop);
     if (this.going.get(id) !== stop) return;
     this.going.delete(id);

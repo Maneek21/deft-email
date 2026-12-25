@@ -33,8 +33,20 @@ export type Wire = {
 };
 
 const PATIENCE = 30_000;
+/** Files that came under another name. */
+const others = new Map<string, Promise<unknown>>();
+/** Brings a file of the page. Some browsers remember that one did not come, and never ask for it again. Then it is asked for under another name, once for everybody who needs it. */
+export async function fetched<T>(part: () => Promise<T>): Promise<T> {
+  try { return await part(); } catch (error) {
+    const [file] = /https?:\/\/\S+\.js/.exec(String(error)) ?? [];
+    if (!file) throw error;
+    let one = others.get(file);
+    if (!one) { one = import(/* @vite-ignore */ `${file}?again=${Date.now()}`); others.set(file, one); one.catch(() => others.delete(file)); }
+    return await one as T;
+  }
+}
 /** A part of the page that comes after the first picture. When it can not be had now, that passes like a line that is away. */
-export const load = <T>(part: Promise<T>): Promise<T> => part.catch(() => { throw new Trouble('not-loaded', 'A part of Email could not be loaded.', 'It tries again by itself.', 503); });
+export const load = <T>(part: () => Promise<T>): Promise<T> => fetched(part).catch(() => { throw new Trouble('not-loaded', 'A part of Email could not be loaded.', 'It tries again by itself.', 503); });
 
 export async function request<K extends Name>(wire: Wire, name: K, ask: Ask<K> = {}, patience: number | null = PATIENCE): Promise<Response> {
   const [method, path] = routes[name].split(' ') as [string, string];
