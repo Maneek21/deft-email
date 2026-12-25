@@ -48,7 +48,7 @@ test('many at once', async ({ page }) => {
   await expect(page.locator('.chosen-bar')).toContainText('3');
   await page.locator('.chosen-bar').getByRole('button', { name: 'Archive' }).click();
   await expect(status(page)).toContainText('3 threads archived.');
-  expect(await shown(page)).not.toEqual(expect.arrayContaining(['po']));
+  await expect.poll(() => shown(page)).not.toEqual(expect.arrayContaining(['po']));
   await settled(page);
   const acts = (await heard(page)).filter((one) => one.body?.do === 'move');
   expect(acts).toHaveLength(1);

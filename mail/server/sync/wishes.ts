@@ -83,12 +83,13 @@ export async function tell(here: Here, complete: boolean, asked: Asked): Promise
   }
   const wait = ({ id }: { id: number }) => { passed.add(id); db.prepare('UPDATE wishes SET tries = tries + 1, next_at = ? + ? * (1 << min(tries, 8)) WHERE id = ?').run(now(), PAUSE.ms, id); };
   const doubtful = () => (complete ? due.all(mailbox, last, now()) as (Row & { at: number })[] : []).flatMap((row) => { const refs = file.unproved(row.message, row.at); return refs.length ? [{ row, refs }] : []; });
-  const texts = new Set(doubtful().flatMap((one) => one.refs));
+  const before = doubtful(), texts = new Set(before.flatMap((one) => one.refs)), known = new Set(before.map((one) => one.row.id));
   if (texts.size) {
     const later = new Set<Ref>();
     // One alone comes whole, however large it is.
     for (const ref of texts) await fetchAll(here, [ref], { old: true }, 'first', undefined, later);
-    const [waits, never] = [true, false].map((yes) => doubtful().filter((one) => one.refs.some((ref) => later.has(ref)) === yes));
+    // One whose time has come only meanwhile was not asked for. It has its turn in the next round.
+    const [waits, never] = [true, false].map((yes) => doubtful().filter((one) => known.has(one.row.id) && one.refs.some((ref) => later.has(ref)) === yes));
     for (const { row } of waits!) wait(row);
     const no = never!.map(({ row }) => ({ ...row, mail: file.message(row.message)!, text: 'There is another mail with the same head, and nobody can say which of the two you meant.' }));
     const still = new Set<Ref>(), there = new Map((no.length ? await provider.get(no.map((one) => one.mail.ref), signal, still) : []).map((one) => [one.ref, one]));
