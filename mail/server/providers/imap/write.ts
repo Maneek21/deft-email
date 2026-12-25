@@ -78,14 +78,17 @@ async function move(line: ImapFlow, boxes: Boxes, from: Box, open: Open, rows: M
     if (answer && answer.uidMap && String(answer.uidValidity) === validity) for (const [old, uid] of answer.uidMap) taken.set(old, uid);
     return answer;
   });
-  const moved = uids.filter((uid) => !failed.has(uid));
-  if (!line.capabilities.has('MOVE')) await remove(line, moved);
+  const moved = uids.filter((uid) => !failed.has(uid)), stay = line.capabilities.has('MOVE') ? new Map<number, Trouble>() : await takeOut(line, moved);
   for (const uid of moved) if (taken.has(uid)) now.set(uid, refOf(to.path, validity, taken.get(uid)!));
   const unknown = moved.filter((uid) => !now.has(uid));
   if (unknown.length) {
     const marks = new Map(unknown.map((uid) => [uid, moves.begun(ref(uid))!]));
     for (const [uid, there] of await look(line, boxes, to.path, marks)) now.set(uid, there);
   }
+  // What the server does not let go is still at its old place, so its copy goes again.
+  const copies = [...stay.keys()].flatMap((uid) => now.get(uid) ?? []).map((copy) => readRef(copy).uid);
+  if (copies.length) { await openBox(line, to.path, { write: true }); await takeOut(line, copies); }
+  for (const [uid, error] of stay) { now.delete(uid); failed.set(uid, error); }
   // What is in neither list left this folder, and nobody can say where to: someone else took it at the same moment.
   for (const uid of uids) { const there = now.get(uid); if (there) moves.done(ref(uid), there); else moves.forget(ref(uid)); }
   return { now, failed };
@@ -127,11 +130,17 @@ export async function dropSecond(line: ImapFlow, boxes: Boxes, moves: Moves): Pr
   }
 }
 
-/** Takes messages out of the open folder, and only these. Without UIDPLUS they are only marked as deleted, and so not shown any more: a plain EXPUNGE would take everything others have marked. */
-export async function remove(line: ImapFlow, uids: number[]): Promise<void> {
-  const whole = line.capabilities.has('UIDPLUS');
-  for (const some of pieces(uids)) await sure(line, () => whole ? line.messageDelete(pack(some), { uid: true }) : line.messageFlagsAdd(pack(some), ['\\Deleted'], { uid: true }));
+/**
+ * Takes messages out of the open folder, and only these. Without UIDPLUS they are only marked as deleted, and so not shown any more: a plain EXPUNGE would take everything others have marked.
+ * Gives back those the server does not let go. One that it marks and does not take out is gone for us.
+ */
+async function takeOut(line: ImapFlow, uids: number[]): Promise<Map<number, Trouble>> {
+  const stay = await each(line, uids, (range) => line.capabilities.has('UIDPLUS') ? line.messageDelete(range, { uid: true }) : line.messageFlagsAdd(range, ['\\Deleted'], { uid: true }));
+  if (stay.size) for (const uid of await find(line, { uid: pack(stay.keys()), deleted: true })) stay.delete(uid);
+  return stay;
 }
+/** The same, where a no is an error. */
+export async function remove(line: ImapFlow, uids: number[]): Promise<void> { for (const no of (await takeOut(line, uids)).values()) throw no; }
 
 /** Where a message must go, or null when it can stay. */
 async function goal(line: ImapFlow, boxes: Boxes, box: Box, change: Change): Promise<Box | null> {

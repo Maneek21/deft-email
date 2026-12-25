@@ -210,3 +210,25 @@ describe('a no of the server', () => {
     expect(logins()).toBe(1);
   });
 });
+
+describe.each([['names the numbers of copies', ['MOVE']], ['names none', ['MOVE', 'UIDPLUS']]] as const)('a server without MOVE that %s, and does not let old mail go', (_, less) => {
+  /** Nothing with one of these numbers may be deleted in the inbox. Elsewhere it may. */
+  const keep = (range: RegExp) => { let open = ''; server.script = ({ name, line, words, tag, say }) => { if (/^(SELECT|EXAMINE)$/.test(name)) open = line; if (name !== 'UID STORE' || !line.includes('\\Deleted') || !open.includes('INBOX') || !range.test(String(words[0]))) return false; say(`${tag} NO [NOPERM] Permission denied`); return true; }; };
+  const there = () => server.letters.filter((one) => !one.flags.has('\\Deleted')).map((one) => `${/Letter (.)/.exec(one.raw.toString())![1]} ${[...one.labels].join()}`).sort();
+  it.each([['all of it', /./, ['a \\Inbox', 'b \\Inbox'], [false, false]], ['one of two', /1/, ['a \\Inbox', 'b Work'], [false, true]]] as const)('has each mail once, and says what was not done: %s stays', async (__, range, left, ok) => {
+    await plain([...less]);
+    const refs = ['a', 'b'].map((id) => ref('INBOX', server.add(mime(id))));
+    keep(range);
+    const answers = await provider.apply(refs, { addLabels: ['Work'] }, never);
+    expect(answers.map((one) => one.ok)).toEqual(ok);
+    expect(answers[0]).toMatchObject({ newRef: null, text: expect.stringContaining('Permission denied') });
+    expect(there()).toEqual(left);
+  });
+  it('has each mail once when it marks the old one as deleted and only does not take it out: then the new one is the one that is shown', async () => {
+    await plain([...less]);
+    const a = server.add(mime('a')), old = ref('INBOX', a);
+    server.script = ({ name, tag, say }) => { if (name !== 'UID EXPUNGE') return false; say(`${tag} NO [NOPERM] Permission denied`); return true; };
+    expect(await provider.apply([old], { addLabels: ['Work'] }, never)).toMatchObject([{ ok: true, newRef: expect.stringMatching(/:Work$/) }]);
+    expect(there()).toEqual(['a Work']);
+  });
+});
