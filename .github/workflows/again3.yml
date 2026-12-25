@@ -1,0 +1,55 @@
+# For a short time only: the long story on Dovecot, many times, with the words of the mail server when a folder does not get empty.
+name: Folder made new
+on:
+  push:
+    branches: ['claude/email-cloud-check']
+permissions:
+  contents: read
+concurrency:
+  group: folder-${{ github.run_id }}
+  cancel-in-progress: true
+jobs:
+  again:
+    name: folder ${{ matrix.machine }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --ipc=host --init
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: 92ef7d2
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - run: npm ci --no-audit --no-fund
+        working-directory: mail
+      - run: apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends dovecot-core dovecot-imapd dovecot-lmtpd postfix openssl
+      - name: Again and again
+        working-directory: mail
+        env:
+          REAL_SERVERS: 1
+        run: |
+          cat > /tmp/patch.cjs <<'T'
+          const fs = require('fs'), must = (text, a, b) => { if (!text.includes(a)) throw new Error('not found: ' + a); return text.replace(a, () => b); };
+          let other = fs.readFileSync('server/providers/imap/test/other.ts', 'utf8');
+          other = must(other, 'logger: false, disableAutoIdle: true', "logger: new Proxy({}, { get: (_, level) => (row: any) => { const all = ((globalThis as any).said ??= []); all.push(`${new Date().toISOString().slice(17)} ${String(level)} ${String(row?.src ?? '')} ${String(row?.msg ?? row?.err?.message ?? '').slice(0, 300)}`); if (all.length > 4000) all.splice(0, 2000); } }) as any, disableAutoIdle: true");
+          fs.writeFileSync('server/providers/imap/test/other.ts', other);
+          let same = fs.readFileSync('server/mailboxes/same-imap.test.ts', 'utf8');
+          same = must(same, 'if (left && tries > 100) throw', "if (left && tries === 100) { const { execSync } = await import('node:child_process'); const all: string[] = (globalThis as any).said; const at = all.findLastIndex((one) => / RENAME /.test(one)); console.log(`STUCK ${left}\\n${all.slice(at - 6, at + 60).join('\\n')}\\n...\\n${all.slice(-24).join('\\n')}\\n--- the log of the mail server\\n${execSync('tail -n 25 /tmp/deft-mail-*/dovecot.log; find /tmp/deft-mail-*/home -maxdepth 4 -type d | head -60; for d in $(find /tmp/deft-mail-*/home -type d -name Old); do ls -la $d | head -30; for s in cur new tmp; do echo $s $(ls $d/$s | wc -l); done; head -c 300 $d/dovecot-uidlist; echo; ls $d/cur | head -5; done').toString()}`); }\n        if (left && tries > 700) throw");
+          same = must(same, "if (left) await new Promise((done) => setTimeout(done, 50));", "if (!left && tries > 3) console.log(`EMPTY after ${tries} tries`);\n        if (left) await new Promise((done) => setTimeout(done, 50));");
+          fs.writeFileSync('server/mailboxes/same-imap.test.ts', same);
+          T
+          node /tmp/patch.cjs
+          for round in 1 2 3 4 5 6; do
+            timeout 200 npx vitest run server/mailboxes/same-imap.test.ts > /tmp/out.txt 2>&1; code=$?
+            grep -E "EMPTY|the same as the mailbox" /tmp/out.txt | cut -c1-200
+            echo "round $round: $code"
+            if grep -q STUCK /tmp/out.txt || [ $code != 0 ]; then sed 's/\x1b\[[0-9;]*m//g' /tmp/out.txt | cut -c1-420 | head -300; exit 1; fi
+          done
