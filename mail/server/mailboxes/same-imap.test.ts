@@ -54,6 +54,7 @@ async function outside(mail: Mail, cable: { cutAll(): number }, lose: () => void
     async deliver(id, answers, { place = 'inbox', unread = true }) {
       count++;
       const raw = mime(id, { subject: `${answers.length ? 'Re: ' : ''}Mail ${id}`, headers: `Reply-To: ben@far.example${answers.length ? `\r\nReferences: <${answers[0]}>` : ''}` }).toString().replace(`<${id}@far.example>`, `<${id}>`);
+      if (!other.usable) other = await otherClient(mail);
       await other.append(BOX[place]!, Buffer.from(raw), unread ? [] : ['\\Seen'], new Date(base - 1500 * 60_000 + count * 40_000));
     },
     async change({ below, one, chance }) {
