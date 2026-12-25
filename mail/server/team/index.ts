@@ -35,15 +35,18 @@ export const routes = (deps: Deps): Routes<'team'> => {
   return {
     /** What somebody wrote while the mailbox was theirs alone stays their own. */
     notes: ({ who, params }) => ({ notes: (db.prepare(`${NOTES} WHERE n.thread = ? AND (n.own = 0 OR n.person = ?) ORDER BY n.at, n.id`).all(params.id, who.person.id) as NoteRow[]).map(noteFor(deps, who.person)) }),
-    /** A note lies in the workspace file, beside the mail and never in it. Nothing that builds, quotes, sends or finds mail reads this table. */
-    addNote({ who, params, in: { key, text, mentions } }) {
+    /**
+     * A note lies in the workspace file, beside the mail and never in it. Nothing that builds, quotes, sends or finds mail reads this table.
+     * It can come long after it was written. It is for others only when they could read here in that moment and can now.
+     */
+    addNote({ who, params, in: { key, text, mentions, shared } }) {
       const mine = noteFor(deps, who.person), known = () => db.prepare(`${NOTES} WHERE n.person = ? AND n.key = ?`).get(who.person.id, key) as NoteRow | undefined, before = known();
       if (before && before.thread !== params.id) throw new Refusal(409, 'other-press', 'This press belongs to something else.', 'Load the page again, then save it.');
       if (before) return mine(before);
-      const mailbox = mailboxOf(params.id), words = text.trim(), own = !store.mailbox(mailbox)!.shared;
+      const mailbox = mailboxOf(params.id), words = text.trim(), own = !shared || !store.mailbox(mailbox)!.shared;
       if (!words) throw new Refusal(400, 'no-text', 'This note is empty.', 'Write something first.');
       // Only somebody who can read the note can be named in it, and only by somebody who knows of them.
-      const readers = people(deps, mailbox), shown = shownTo(deps, who.person), ids = new Set(readers.map((one) => one.id).filter((one) => !shown || shown.has(one)));
+      const readers = people(deps, mailbox).filter((one) => !own || one.mine === who.person.id), shown = shownTo(deps, who.person), ids = new Set(readers.map((one) => one.id).filter((one) => !shown || shown.has(one)));
       db.prepare('INSERT INTO notes (id, mailbox, thread, person, key, text, mentions, at, own) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(newId('n'), mailbox, params.id, who.person.id, key, words, JSON.stringify([...new Set(mentions)].filter((one) => ids.has(one))), now(), Number(own));
       const note = known()!;
       tellPages(deps, mailbox, store.mail(mailbox).refresh([params.id]));
