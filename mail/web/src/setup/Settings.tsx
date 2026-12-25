@@ -37,21 +37,21 @@ export function Settings() {
     <div className="settings-body">
       <section aria-labelledby="set-boxes"><h2 id="set-boxes">Mailboxes</h2><ul className="set-boxes">{mailboxes.map((one) => <Box key={one.id} box={one} open={mailboxes.length === 1} />)}</ul>
         <button type="button" className="btn secondary" onClick={() => set({ setup: 'connect' })}><Plus size={14} aria-hidden="true" />Connect a mailbox</button></section>
-      <section aria-labelledby="set-ways"><h2 id="set-ways">How it works for you</h2>
+      <section aria-labelledby="set-ways"><h2 id="set-ways">Preferences</h2>
         <Choice legend="Time to undo a send" value={settings.undoSeconds} options={[...new Set([5, 10, 20, 30, settings.undoSeconds])].sort((a, b) => a - b).map((n): [number, string] => [n, `${n} s`])} onChange={(undoSeconds) => put({ undoSeconds })} />
-        <Choice legend="Pictures from outside" note="Whoever sent them learns from it that you opened the mail." value={settings.pictures} options={[['ask', 'Ask me'], ['show', 'Always show']]} onChange={(pictures) => put({ pictures })} />
-        <Choice legend="Colours" value={settings.theme} options={[['system', 'As the device'], ['light', 'Light'], ['dark', 'Dark']]} onChange={(theme) => put({ theme })} />
+        <Choice legend="Pictures from outside" note="They tell the sender that you opened the mail." value={settings.pictures} options={[['ask', 'Ask me'], ['show', 'Always show']]} onChange={(pictures) => put({ pictures })} />
+        <Choice legend="Colours" value={settings.theme} options={[['system', 'Same as the device'], ['light', 'Light'], ['dark', 'Dark']]} onChange={(theme) => put({ theme })} />
         <Notifications value={settings.notify} onChange={(notify) => put({ notify })} /></section>
       {(me.role === 'owner' || me.role === 'admin') && <Server />}
       <section aria-labelledby="set-you"><h2 id="set-you">You</h2><p>{me.person.name}, {me.person.email}, in {me.workspace.name}.</p>
-        {framed ? <p className="quiet">Here you are signed in as long as you are signed in to Deft.</p> : <button type="button" className="btn secondary" onClick={() => set({ overlay: { kind: 'sign-out' } })}>Sign out</button>}<p className="quiet small-text set-far">{FAR}</p></section>
+        {framed ? <p className="quiet">You are signed in here as long as you are signed in to Deft.</p> : <button type="button" className="btn secondary" onClick={() => set({ overlay: { kind: 'sign-out' } })}>Sign out</button>}<p className="quiet small-text set-far">{FAR}</p></section>
     </div></section>;
 }
 
 function Notifications({ value, onChange }: { value: Choices['notify']; onChange: (value: Choices['notify']) => void }) {
   const [may, setMay] = useState(allowed), pick = (next: Choices['notify']) => { onChange(next); if (next !== 'none' && may === 'default') void askToNotify().then(setMay); };
   return <><Choice legend="Tell me about new mail" value={value} options={[['needs', 'When it needs me'], ['all', 'Always'], ['none', 'Never']]} onChange={pick} />
-    {value !== 'none' && may !== 'granted' && <p className="set-note" role="status">{!canNotify() ? (framed ? 'Inside of Deft a page cannot do that. Open Email in its own tab.' : 'This browser cannot do that.') : may === 'denied' ? 'This browser does not allow it. You can change that beside the address of this page.' : <>This browser has to allow it first. <button type="button" className="text-link" onClick={() => void askToNotify().then(setMay)}>Allow it</button></>}</p>}</>;
+    {value !== 'none' && may !== 'granted' && <p className="set-note" role="status">{!canNotify() ? (framed ? 'This does not work inside of Deft. Open Email in its own tab.' : 'This browser cannot do that.') : may === 'denied' ? 'Your browser does not allow it. Change that beside the address of this page.' : <>Your browser has to allow it first. <button type="button" className="text-link" onClick={() => void askToNotify().then(setMay)}>Allow it</button></>}</p>}</>;
 }
 
 const HEALTH = (box: Mailbox): { text: string; tone?: 'review' } => (box.health.state === 'signed-out' ? { text: 'Signed out', tone: 'review' } : box.health.state === 'trouble' ? { text: box.health.text, tone: 'review' } : box.health.state === 'filling' ? { text: 'Your mail is coming in' } : { text: `Checked ${whenIn(box.health.checkedAt)}` });
@@ -61,18 +61,18 @@ function Box({ box, open: first }: { box: Mailbox; open: boolean }) {
     // What was written here goes with it, so the server says first how much that is.
     const gone = await ask(mail.call('removeMailbox', { at: { id: box.id }, in: lost ? { sure: 'yes' } : {} }).catch((error: unknown) => { if (error instanceof Trouble && error.code === 'has-writing') return error.text; throw error; }));
     if (typeof gone === 'string') return setLost(gone);
-    if (gone) { mail.disconnected(box.id); toast(`${box.name} is disconnected. Your mail is still with your provider.`); }
+    if (gone) { mail.disconnected(box.id); toast(`${box.name} is disconnected. Your mail is still with your mail provider.`); }
     setAsking(false);
   };
   return <li className="set-box"><h3><button type="button" className="set-box-head" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}><BoxMark id={box.id} name={box.name} /><span className="grow"><strong className="ellipsis">{box.name}</strong><span className="quiet ellipsis">{box.email}{box.shared ? ', shared' : ''}</span></span><span className={`small-text ${tone ? 'tone-review' : 'quiet'}`}>{text}</span>{open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}</button></h3>
     <div id={id} hidden={!open}>{open && <div className="set-box-body">
-      {box.may === 'manage' && box.health.state !== 'signed-out' && box.cannotSend && <div className="notice" data-tone="review"><p><strong>Sending does not work.</strong> {box.cannotSend.text}</p><button type="button" className="btn primary small" onClick={() => set({ setup: { reconnect: box.id, from: 'settings' } })}>Sign in again</button></div>}
-      {box.may === 'manage' && box.health.state === 'signed-out' && <div className="notice" data-tone="review"><p>{box.health.text}</p><button type="button" className="btn primary small" onClick={() => set({ setup: { reconnect: box.id, from: 'settings' } })}>Sign in again</button></div>}
+      {box.may === 'manage' && box.health.state !== 'signed-out' && box.cannotSend && <div className="notice" data-tone="review"><p><strong>Sending does not work.</strong> {box.cannotSend.text}</p><button type="button" className="btn secondary small" onClick={() => set({ setup: { reconnect: box.id, from: 'settings' } })}>Sign in again</button></div>}
+      {box.may === 'manage' && box.health.state === 'signed-out' && <div className="notice" data-tone="review"><p>{box.health.text}</p><button type="button" className="btn secondary small" onClick={() => set({ setup: { reconnect: box.id, from: 'settings' } })}>Sign in again</button></div>}
       <Shared box={box} />
       {/* The rest is for whoever manages it. */}
       {box.may === 'manage' && <><Name box={box} /><Signature box={box} /><Addresses box={box} /><Blocked box={box} />
-      {asking ? <div className="notice" data-tone="blocked" role="alert"><p><strong>{lost ? 'Disconnect it all the same?' : `Disconnect ${box.name}?`}</strong> {lost ?? 'Its mail, its drafts and its snoozes go from Email. Nothing changes at your provider.'}</p><span className="set-row"><button type="button" className="btn ghost small" autoFocus onClick={() => { setAsking(false); setLost(null); }}>Keep it</button><button type="button" className="btn danger small" onClick={() => void remove()}>Disconnect</button></span></div>
-        : <button type="button" className="btn ghost small set-remove" onClick={() => setAsking(true)}>Disconnect this mailbox</button>}</>}</div>}</div></li>;
+      {asking ? <div className="notice" data-tone="blocked" role="alert"><p><strong>{lost ? 'Disconnect it all the same?' : `Disconnect ${box.name}?`}</strong> {lost ?? 'Its mail, drafts and snoozes are deleted here. Nothing changes at your mail provider.'}</p><span className="set-row"><button type="button" className="btn ghost small" autoFocus onClick={() => { setAsking(false); setLost(null); }}>Keep it</button><button type="button" className="btn danger small" onClick={() => void remove()}>Disconnect</button></span></div>
+        : <button type="button" className="btn ghost small set-remove tone-blocked" onClick={() => setAsking(true)}>Disconnect this mailbox</button>}</>}</div>}</div></li>;
 }
 function Name({ box }: { box: Mailbox }) {
   const [name, setName] = useState(box.name), changed = name.trim() !== box.name;
@@ -98,7 +98,7 @@ function Addresses({ box }: { box: Mailbox }) {
   };
   const drop = async (address: string) => { const now = await ask(mail.call('dropSendAs', { at: { id: box.id, email: address } })); if (now) { mail.connected(now); more.current?.focus(); } };
   return <div role="group" aria-label="Addresses you send from"><p className="set-label">Addresses you send from</p>
-    <ul className="set-addresses">{box.sendAs.map((one, i) => <li key={one.email}><span className="grow"><span className="address">{one.email}</span>{one.name && <span className="quiet"> {one.name}</span>}</span>{i === 0 && <span className="quiet small-text">The first choice</span>}{one.from === 'person' && <IconButton icon={X} size={13} className="tiny" label={`Remove ${one.email}`} onClick={() => void drop(one.email)} />}</li>)}</ul>
+    <ul className="set-addresses">{box.sendAs.map((one, i) => <li key={one.email}><span className="grow"><span className="address">{one.email}</span>{one.name && <span className="quiet"> {one.name}</span>}</span>{i === 0 && <span className="quiet small-text">Main address</span>}{one.from === 'person' && <IconButton icon={X} size={13} className="tiny" label={`Remove ${one.email}`} onClick={() => void drop(one.email)} />}</li>)}</ul>
     {adding ? <form className="card-form" onSubmit={(event) => void add(event)} noValidate><div className="set-two"><label>Name<input className="input" value={name} maxLength={300} onChange={(event) => setName(event.target.value)} /></label><label>Email address<input ref={field} className="input" type="email" autoFocus autoCapitalize="off" value={email} aria-invalid={wrong ? true : undefined} aria-describedby={wrong ? 'send-as-wrong' : undefined} onChange={(event) => { setEmail(event.target.value); setWrong(''); }} /></label></div>
       <p className="quiet small-text">Your mail server decides whether it lets you send from it.</p><p id="send-as-wrong" className="wrong" role="alert">{wrong}</p><div className="card-foot"><button type="button" className="btn ghost small" onClick={() => { setAdding(false); setWrong(''); }}>Cancel</button><button type="submit" className="btn secondary small">Add</button></div></form>
       : <button ref={more} type="button" className="btn ghost small set-more" onClick={() => setAdding(true)}><Plus size={13} aria-hidden="true" />Add an address</button>}</div>;
@@ -110,7 +110,7 @@ function Blocked({ box }: { box: Mailbox }) {
   const look = async () => { const now = await ask(mail.call('blocked', { at: { id: box.id } })); if (now) setAll(now.blocked); };
   const letIn = async (email: string) => { const now = await ask(mail.call('block', { at: { id: box.id }, in: { email, on: false } })); if (now) { setAll(now.blocked); top.current?.focus(); } };
   return <div role="group" aria-label="Blocked addresses"><p className="set-label" ref={top} tabIndex={-1}>Blocked addresses</p>
-    {all === null ? <button type="button" className="btn ghost small set-more" onClick={() => void look()}>Show them</button> : all.length ? <><p className="quiet small-text">Their mail goes to the bin.</p><ul className="set-addresses">{all.map((one) => <li key={one}><span className="grow address">{one}</span><button type="button" className="btn ghost small" aria-label={`Let ${one} in again`} onClick={() => void letIn(one)}>Let in again</button></li>)}</ul></> : <p className="quiet small-text" role="status">Nobody is blocked.</p>}</div>;
+    {all === null ? <p className="team-line"><span className="grow">Their mail goes to the bin.</span><button type="button" className="btn secondary small" onClick={() => void look()}>Show them</button></p> : all.length ? <><ul className="set-addresses">{all.map((one) => <li key={one}><span className="grow address">{one}</span><button type="button" className="btn ghost small" aria-label={`Unblock ${one}`} onClick={() => void letIn(one)}>Unblock</button></li>)}</ul></> : <p className="team-line" role="status">Nobody is blocked.</p>}</div>;
 }
 
 /** For whoever runs the workspace: is everything kept twice, and where. */

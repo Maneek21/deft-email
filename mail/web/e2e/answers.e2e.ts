@@ -14,7 +14,7 @@ test('an answer to an invitation names who it goes to, goes as a mail, and can b
   await expect(yes).toHaveAttribute('aria-pressed', 'false');
   await yes.click();
   await expect(yes).toHaveAttribute('aria-pressed', 'true');
-  await expect(toasts(page)).toContainText('You said yes. Sofia gets your answer by mail.');
+  await expect(toasts(page)).toContainText(/You said yes\. The mail to Sofia goes in \d+ s/);
   await undo(page).click();
   await expect(yes).toHaveAttribute('aria-pressed', 'false');
   await expect(toasts(page)).toContainText('Not sent.');
@@ -30,7 +30,7 @@ test('an answer to an invitation names who it goes to, goes as a mail, and can b
   await expect.poll(async () => (await asked(page, /\/invite$/)).map((one) => one.body!.answer)).toEqual(['yes', 'yes', 'maybe']);
   await later(page, 12_000);
   await expect(toasts(page)).toContainText('Sent.');
-  await expect(invite(page)).toContainText('Another answer goes by mail to s.lindgren@tidewatermuseum.example.');
+  await expect(invite(page)).toContainText('Your answer goes by mail to s.lindgren@tidewatermuseum.example.');
 });
 
 test('an answer without a line waits, says so, and can be stopped', async ({ page }) => {
@@ -50,7 +50,7 @@ test('an answer without a line waits, says so, and can be stopped', async ({ pag
   await expect(invite(page)).toContainText('when you are back online');
   await turn(page, 'offline', false);
   await page.clock.runFor(35_000);
-  await expect(invite(page)).toContainText('Another answer goes by mail');
+  await expect(invite(page)).not.toContainText('when you are back online');
   await expect.poll(async () => (await asked(page, /\/invite$/)).length).toBeGreaterThan(0);
   const all = (await asked(page, /\/invite$/)).filter((one) => one.body);
   // One answer, and every try of it carried the same key.
@@ -65,7 +65,7 @@ test('leaving a list by mail shows the address first, and can be taken back', as
   await expect(dialog(page)).toContainText('A mail goes from you to stop@plainnumbers.example. It says that you want to leave.');
   await expect(dialog(page).getByRole('button', { name: 'Unsubscribe' })).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(toasts(page)).toContainText('A mail goes to stop@plainnumbers.example.');
+  await expect(toasts(page)).toContainText(/You leave this list\. The mail to stop@plainnumbers\.example goes in \d+ s/);
   await undo(page).click();
   await expect(toasts(page)).toContainText('Not sent.');
   expect((await asked(page, /\/unsubscribe$/))[0]!.body!.to).toBe('stop@plainnumbers.example');
@@ -89,7 +89,7 @@ test('blocking names the address, can be undone, and later taken back in the set
   await openRow(page, 'numbers');
   const blockIt = async () => { await page.getByRole('button', { name: 'More', exact: true }).last().click(); await page.getByRole('menuitem', { name: /^Block/ }).click(); };
   await blockIt();
-  await expect(toasts(page)).toContainText('(letters@plainnumbers.example) goes to the bin.');
+  await expect(toasts(page)).toContainText('letters@plainnumbers.example is blocked. New mail from there goes to the bin.');
   await undo(page).click();
   await expect.poll(async () => (await asked(page, /\/blocked$/)).map((one) => one.body)).toEqual([{ email: 'letters@plainnumbers.example', on: true }, { email: 'letters@plainnumbers.example', on: false }]);
   await blockIt();
@@ -101,6 +101,6 @@ test('blocking names the address, can be undone, and later taken back in the set
   const list = box.getByRole('group', { name: 'Blocked addresses' });
   await list.getByRole('button', { name: 'Show them' }).click();
   await expect(list).toContainText('letters@plainnumbers.example');
-  await list.getByRole('button', { name: 'Let letters@plainnumbers.example in again' }).click();
+  await list.getByRole('button', { name: 'Unblock letters@plainnumbers.example' }).click();
   await expect(list).toContainText('Nobody is blocked.');
 });

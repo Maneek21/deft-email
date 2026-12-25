@@ -4,7 +4,7 @@ import { begins, compose } from '../write/index.tsx';
 import { archive, archiveWord, checkMail, chooseBy, goTo, listShown, markRead, moveTo, seen, setTheme, show, step, sortable, targets, toggleSelect, toggleStar, undoLast, visible } from './actions.ts';
 import { closeTop, windowOpen } from './back.ts';
 import { WHERE } from './lists.ts';
-import { get, isPhone, mail, maySend, sends, set, type State } from './store.ts';
+import { get, isPhone, mail, maySend, sends, set, WIDE, type State } from './store.ts';
 
 export const isMac = /mac|iphone|ipad/i.test(navigator.platform);
 export const MOD = isMac ? '⌘' : 'Ctrl';
@@ -15,7 +15,7 @@ const any = () => targets().length > 0, sorts = () => sortable().length > 0, ope
 /** Help and the commands come over whatever is there, and what was there comes back as it was. */
 const openOver = (kind: 'palette' | 'help') => set(({ overlay }) => (overlay?.kind === kind ? {} : { overlay: { kind, ...(overlay ? { under: overlay } : {}) } }));
 const over = (kind: 'snooze' | 'move' | 'label' | 'more') => () => { const ids = kind === 'more' ? targets() : sortable(); if (ids.length) set({ overlay: { kind, ids } }); };
-const wide = () => matchMedia('(min-width: 1181px)').matches;
+const wide = () => matchMedia(WIDE).matches;
 
 // The field gets the keyboard within the same tap or key: a phone opens its keyboard only then, and no letter is lost.
 export const focusSearch = () => { flushSync(() => set({ opened: false, setup: null, search: get().search ?? '' })); document.querySelector<HTMLInputElement>('#mail-search')?.focus(); };
@@ -53,7 +53,7 @@ export const COMMANDS: Command[] = [
   { id: 'archive-next', name: 'Archive, then the next one', keys: [']'], group: 'Sort', run: () => archive(targets(), 'next'), ready: sorts, hidden: true },
   { id: 'archive-previous', name: 'Archive, then the one before', keys: ['['], group: 'Sort', run: () => archive(targets(), 'previous'), ready: sorts, hidden: true },
   { id: 'snooze', name: 'Snooze', keys: ['b'], group: 'Sort', run: over('snooze'), ready: sorts },
-  { id: 'star', name: 'Star, or take the star off', keys: ['s'], group: 'Sort', run: () => toggleStar(), ready: sorts },
+  { id: 'star', name: 'Star, or remove the star', keys: ['s'], group: 'Sort', run: () => toggleStar(), ready: sorts },
   { id: 'label', name: 'Label', keys: ['l'], group: 'Sort', run: over('label'), ready: sorts },
   { id: 'move', name: 'Move to', keys: ['v'], group: 'Sort', run: over('move'), ready: sorts },
   { id: 'read', name: 'Mark read', keys: ['shift+i'], group: 'Sort', run: () => markRead(targets(), true), ready: sorts },

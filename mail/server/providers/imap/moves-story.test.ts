@@ -1,10 +1,15 @@
-/** Moves in every order of what can go wrong: a no, a no to one of them for good, a line that breaks before the server did it, after it, or in the middle, a long pause, words that can not be read for a while, with mails that are alike in all but their words. None is ever lost. None stays twice either, unless more than two things go wrong in one move, or a server takes longer than ten minutes: then a second copy can stay, which a person can delete. */
+/**
+ * Moves in every order of what can go wrong: a no, a no to one of them for good, a line that breaks before the server did it, after it, or in the middle, a long pause, words that can not be read for a while.
+ * None is ever lost, also when mails are alike in all but their words, or in their words too. Those that can be told apart are not there twice either, unless more than two things go wrong in one move, or a server takes longer than
+ * ten minutes. Of those that are alike in their Message-ID, their time and their size one can be there once more than before: rather that than a guess that takes one away.
+ */
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { ImapProvider } from './provider.ts';
 import { dice } from './test/dice.ts';
 import { fakeImap, type Letter } from './test/fake-imap.ts';
 import { mime } from './test/other.ts';
 import { HOST, testNet } from './test/rig.ts';
+import { Moves } from './write.ts';
 
 beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'] }); });
 afterAll(() => { vi.useRealTimers(); });
@@ -16,8 +21,9 @@ async function round(seed: number, less: readonly string[]): Promise<{ lost: str
   server.can = server.can.split(' ').filter((what) => ![...less, 'X-GM-EXT-1'].includes(what)).join(' ');
   const provider = new ImapProvider({ email: 'ana@home.example', name: 'Ana', user: 'ana@home.example', password: 'x', net: testNet(), times: { recheck: 0 }, imap: { host: HOST, port: server.port, tls: 'tls' }, smtp: { host: HOST, port: 1, tls: 'tls' } });
   try {
-    const words = ['one', 'two', 'six', 'ten'].slice(0, 2 + below(3)), at = new Date('2026-03-01T10:00:00Z');
-    const letters = words.map((text, i) => server.add(mime(i === 3 ? 'other' : 'same', { body: text }), { labels: ['\\Inbox'], at }));
+    // Some say the very same, too.
+    const apart = chance(0.5), words = ['one', chance(0.25) ? 'one' : 'two', 'six', 'ten'].slice(0, 2 + below(3)), at = new Date('2026-03-01T10:00:00Z');
+    const letters = words.map((text, i) => server.add(mime(apart ? `mail-${i}` : i === 3 ? 'other' : 'same', { body: text }), { labels: ['\\Inbox'], at }));
     let refs = letters.map((letter) => `${server.folders.get('INBOX')!.validity}:${server.uid('INBOX', letter)}:INBOX`), open = 'INBOX', faults = 1 + below(5), late = false;
     /** The number of a mail that the server does not let go, or does not take, whatever it is told. */
     const stuck = chance(0.35) ? 1 + below(words.length) : 0, turned = chance(0.5), sick = chance(0.3) ? one(letters) : null;
@@ -57,16 +63,23 @@ async function round(seed: number, less: readonly string[]): Promise<{ lost: str
       cut();
       return true;
     };
+    const unheard = new Set<string>();
     for (let tries = 0; tries < 6 && refs.length; tries++) {
-      const answers = await provider.apply(refs, { addLabels: ['Work'] }, never).catch((error: unknown) => { said.push(`- ${(error as { code?: string }).code ?? (error as Error).message}`); return null; });
-      if (answers) { said.push(`- ${answers.map((answer) => (answer.ok ? 'ok' : 'no')).join()}`); refs = answers.filter((answer) => !answer.ok).map((answer) => answer.ref); if (chance(0.3)) break; }
+      // Sometimes only a few of them go, and the others later.
+      const some = chance(0.3) ? refs.filter(() => chance(0.5)) : refs, answers = await provider.apply(some, { addLabels: ['Work'] }, never).catch((error: unknown) => { said.push(`- ${(error as { code?: string }).code ?? (error as Error).message}`); return null; });
+      for (const ref of some) if (answers) unheard.delete(ref); else unheard.add(ref);
+      if (answers) { said.push(`- ${answers.map((answer) => (answer.ok ? 'ok' : 'no')).join()}`); refs = refs.filter((ref) => !answers.some((answer) => answer.ok && answer.ref === ref)); if (chance(0.3)) break; }
       if (chance(0.4)) { const minutes = one([1, 11, 31]); said.push(`- ${minutes} minutes later`); late ||= minutes > 10; vi.setSystemTime(Date.now() + minutes * MINUTE); }
     }
+    // Whoever had no answer asks again, as the queue does.
     faults = 0;
+    if (unheard.size) await provider.apply([...unheard], { addLabels: ['Work'] }, never);
     let state: string | null = null;
     for (let i = 0; i < 4; i++) ({ state } = await provider.changes(state, never));
     const there = ['INBOX', 'Work'].flatMap((path) => [...server.folders.get(path)!.uids.values()].filter((letter) => !letter.flags.has('\\Deleted')).map((letter) => letter.raw.toString().split('\r\n\r\n')[1]!.trim()));
-    return { lost: words.filter((text) => !there.includes(text)), twice: words.filter((text) => there.filter((other) => other === text).length > 1), said, hard: many || late };
+    const more = (text: string) => there.filter((other) => other === text).length - words.filter((other) => other === text).length;
+    const twice = words.filter((text) => more(text) > 0);
+    return { lost: words.filter((text) => more(text) < 0), twice, said, hard: many || late || !(apart || twice.includes('ten')) };
   } finally { await provider.close(); await server.close(); }
 }
 
@@ -82,4 +95,15 @@ it.each(WAYS)('on a server with %s', { timeout: 600_000 }, async (_, less) => {
   }
   console.log(`${ROUNDS} rounds, ${bad.length} lost, ${twice} twice`);
   expect([...bad.slice(0, 3), ...doubles.slice(0, 3)].join('\n')).toBe('');
+});
+
+it('a second copy is not looked for while one that is alike is on its way to the same folder', () => {
+  const moves = new Moves(), mark = { path: 'Work', validity: '7', from: 1, print: 'a|1|2', looks: { id: 'a', at: 1, size: 2 } }, late = () => moves.late().map((one) => one.more);
+  // The server was told twice. Then the mail goes on, and comes back.
+  moves.begin('1:1:INBOX', mark); moves.begin('1:1:INBOX', mark); moves.done('1:1:INBOX', '7:10:Work');
+  expect(late()).toEqual([1]);
+  moves.begin('8:5:Archive', mark);
+  expect(late()).toEqual([]);
+  moves.done('8:5:Archive', '7:11:Work');
+  expect(late()).toEqual([1]);
 });

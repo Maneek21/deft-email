@@ -8,8 +8,8 @@ import { remember, type Over, type Place } from './place.ts';
 export type Need = 'files' | 'events';
 /** One sentence, at the moment it is needed. */
 export const WHY: Record<Need, string> = {
-  files: 'To save files, Email needs one more permission from Deft, and it uses it only when you press Save.',
-  events: 'To put events in your calendar, Email needs one more permission from Deft, and it uses it only when you press Save.',
+  files: 'To save files, Email needs one more permission from Deft. It is used only when you press Save.',
+  events: 'To put events in your calendar, Email needs one more permission from Deft. It is used only when you press Save.',
 };
 /** Asks Deft for the permission. Deft shows its own page and sends the person back. `thread`: where it is needed, whatever is open by now. */
 export async function allow(need: Need, over: Over | null, thread: string): Promise<void> {

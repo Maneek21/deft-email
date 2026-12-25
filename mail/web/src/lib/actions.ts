@@ -124,7 +124,7 @@ export function toggleStar(ids = targets()) {
   if (!ids.length) return;
   const star = ids.some((id) => !mail.book.row(id)?.starred), done = mail.act(ids, { do: 'star', star });
   set({ selected: new Set() });
-  if (done) toast(`${threads(ids.length)} ${star ? 'starred' : 'not starred any more'}.`, { ...done, ms: 4000 });
+  if (done) toast(star ? `${threads(ids.length)} starred.` : ids.length === 1 ? 'Star removed.' : 'Stars removed.', { ...done, ms: 4000 });
 }
 /** Moves them into a folder. */
 export function putLabel(ids: string[], label: string) {
@@ -134,7 +134,7 @@ export function putLabel(ids: string[], label: string) {
 /** Puts a label on or takes it off. The window with the labels stays, for the next one. */
 export function toggleLabel(ids: string[], label: string, on: boolean) {
   const one = mail.book.labels.get(label), done = one && mail.act(ids.filter((id) => maySort(id)), { do: 'label', label, on });
-  if (done) toast(`Label ${one.name} ${on ? 'added' : 'taken off'}.`, { ...done, ms: 5000 });
+  if (done) toast(`Label ${one.name} ${on ? 'added' : 'removed'}.`, { ...done, ms: 5000 });
 }
 
 // ── One message ─────────────────────────────────────────────────
@@ -142,10 +142,10 @@ export function toggleLabel(ids: string[], label: string, on: boolean) {
 export async function ask<T>(what: Promise<T>): Promise<T | null> {
   try { return await what; } catch (error) { if (error instanceof Trouble) toast(error.text, { fix: error.fix }); else throw error; return null; }
 }
-export function block(row: ThreadRow, email: string, name: string) {
+export function block(row: ThreadRow, email: string) {
   const turn = (on: boolean) => mail.later({ name: 'block', at: { id: row.mailbox }, in: { email, on } });
   // A name can be anybody's: the address says who it is.
-  void turn(true).then((done) => { if (done) toast(`From now on mail from ${name === email ? email : `${name} (${email})`} goes to the bin.`, { undo: () => void turn(false) }); });
+  void turn(true).then((done) => { if (done) toast(`${email} is blocked. New mail from there goes to the bin.`, { undo: () => void turn(false) }); });
 }
 /** Saves something behind a signed address. */
 export function download(url: string, name = '') { const link = document.createElement('a'); link.href = url; link.download = name; link.rel = 'noopener'; document.body.append(link); link.click(); link.remove(); }

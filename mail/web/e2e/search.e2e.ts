@@ -68,7 +68,7 @@ test('while the provider still looks it says so, and what it finds comes in by i
   await turn(page, 'askProvider', 2, 'po');
   await begin(page);
   await page.keyboard.type('invoice');
-  await expect(line(page)).toContainText('Still looking at your provider');
+  await expect(line(page)).toContainText('Still looking at your mail provider');
   const before = await page.locator('.rows .row[data-row]').count();
   await expect(line(page)).not.toContainText('Still looking', { timeout: 10_000 });
   await expect(row(page, 'po')).toBeVisible();
@@ -162,7 +162,7 @@ test('while the provider is asked, the pages that were read on stay, with their 
   const rows = page.locator('.rows'), down = () => rows.evaluate((el) => { el.scrollTop = 1e6; });
   await down(); await expect(line(page)).toContainText('More than 100 threads found');
   await down(); await expect(line(page)).toContainText('More than 150 threads found');
-  await expect(line(page)).toContainText('Still looking at your provider');
+  await expect(line(page)).toContainText('Still looking at your mail provider');
   // Everything that stands there from now on, and where a row is.
   await rows.evaluate((el) => { el.scrollTop -= 700; });
   const seen = await page.evaluate(() => { const said: string[] = []; Object.assign(window, { said }); const one = document.querySelector('.search-line')!; new MutationObserver(() => said.push(one.textContent!)).observe(one, { childList: true, subtree: true, characterData: true }); const top = document.querySelector('.rows')!.getBoundingClientRect(), row = [...document.querySelectorAll<HTMLElement>('.row[data-row]')].find((x) => x.getBoundingClientRect().top > top.top + 40)!; return { id: row.dataset.row!, y: row.getBoundingClientRect().top - top.top }; });

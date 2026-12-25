@@ -24,6 +24,7 @@ export function MessageFrame({ message, html, title }: { message: Message; html:
     const { doc, page: inside } = prepare(el, ours, dark, bleed), urls: string[] = [];
     let width = 0, height = 0, going = true;
     page.current = doc;
+    doc.documentElement.toggleAttribute('data-off', outside && !show);
     inside.append(doc.importNode(part.body, true));
     const fit = () => {
       if (!el.isConnected || !inside.isConnected) return;
@@ -57,12 +58,13 @@ export function MessageFrame({ message, html, title }: { message: Message; html:
   useEffect(() => {
     if (!show) return;
     const doc = page.current;
+    doc?.documentElement.removeAttribute('data-off');
     void ask(mail.call('addresses', { at: { id: message.id }, in: { outside: true } }).catch((error: unknown) => { setAsked(false); if (always && error instanceof Trouble && error.passing) return null; throw error; }))
       .then((one) => { if (one && doc && doc === page.current) for (const [id, url] of Object.entries(one.pictures)) fillIn(doc, 'picture', id, url); });
   }, [show, always, message.id, part, ours, dark]);
 
   return <div className="html-mail" data-paper={!ours || undefined}>
-    {outside && !show && <div className="line-note"><ImageOff size={14} strokeWidth={1.5} aria-hidden="true" /><span className="grow">Pictures are off, so the sender does not learn that you opened this.</span><button type="button" className="btn ghost small" onClick={() => setAsked(true)}>Show pictures</button></div>}
+    {outside && !show && <div className="line-note"><ImageOff size={14} strokeWidth={1.5} aria-hidden="true" /><span className="grow">Pictures are off for your privacy.</span><button type="button" className="btn ghost small" onClick={() => setAsked(true)}>Show pictures</button></div>}
     <iframe ref={frame} title={title} className="mail-frame" sandbox={FRAME_SANDBOX} />
   </div>;
 }

@@ -27,7 +27,7 @@ export function Labels({ box: only, ids }: { box?: string; ids?: string[] }) {
   const boxes = useMail((m) => m.me?.mailboxes) ?? [], some = boxes.filter((one) => (!only || one.id === only) && one.may !== 'read');
   return <Dialog title={ids ? `New ${some[0]?.can.labels === false ? 'folder' : 'label'}` : 'Labels and folders'} onClose={closeOverlay} width={440} first="input"><div className="card-form labels">
     {some.map((one) => <Of key={one.id} box={one} alone={some.length === 1} {...(ids ? { ids } : {})} />)}
-    {!some.length && <p>There is no mailbox here whose labels you may change.</p>}</div></Dialog>;
+    {!some.length && <p>You may not change the labels of any mailbox here.</p>}</div></Dialog>;
 }
 function Of({ box, alone, ids }: { box: Mailbox; alone: boolean; ids?: string[] }) {
   const labels = useMail((m) => m.me?.labels ?? NONE).filter((one) => one.mailbox === box.id), kind = box.can.labels ? 'label' : 'folder', [name, setName] = useState(''), { busy, wrong, run, clear } = useChange();
@@ -44,7 +44,7 @@ function Of({ box, alone, ids }: { box: Mailbox; alone: boolean; ids?: string[] 
   };
   return <section aria-label={box.name}>{!alone && <h3 className="labels-of"><BoxMark id={box.id} name={box.name} />{box.name}</h3>}
     {!ids && (labels.length ? <ul>{labels.map((one) => <One key={one.id} label={one} may={box.may === 'manage'} />)}</ul> : <p className="quiet small-text">No {kind}s yet.</p>)}
-    <form className="labels-line" onSubmit={(event) => void make(event)}><label className="grow">{ids ? 'Name' : `New ${kind}`}<input className="input" value={name} maxLength={200} autoComplete="off" onChange={(event) => { setName(event.target.value); clear(); }} /></label><button type="submit" className="btn secondary" disabled={!name.trim() || busy} aria-busy={busy}>{ids ? (kind === 'label' ? 'Make it and put it on' : 'Make it and move there') : 'Make it'}</button></form>
+    <form className="labels-line" onSubmit={(event) => void make(event)}><label className="grow">{ids ? 'Name' : `New ${kind}`}<input className="input" value={name} maxLength={200} autoComplete="off" onChange={(event) => { setName(event.target.value); clear(); }} /></label><button type="submit" className="btn secondary" disabled={!name.trim() || busy} aria-busy={busy}>{!ids ? 'Create' : kind === 'label' ? 'Create and add' : 'Create and move'}</button></form>
     {wrong && <p className="wrong" role="alert">{wrong}</p>}</section>;
 }
 function One({ label, may }: { label: Label; may: boolean }) {
@@ -80,6 +80,6 @@ function Drop({ label, over }: { label: Label; over: () => void }) {
     mail.labelIs(label.id, null);
     toast(`The ${label.kind} ${label.name} is deleted.`);
   };
-  return <div className="notice" data-tone="blocked" role="alert"><p><strong>Delete the {label.kind} {label.name}?</strong> {wrong || (label.kind === 'label' ? 'The mail in it stays where it is, and only loses this label.' : 'Only an empty folder is deleted. If mail lies in it, everything stays as it is, and you are told how much there is.')}</p>
+  return <div className="notice" data-tone="blocked" role="alert"><p><strong>Delete the {label.kind} {label.name}?</strong> {wrong || (label.kind === 'label' ? 'The mail in it stays, without this label.' : 'Only an empty folder can be deleted. If there is mail in it, nothing changes.')}</p>
     <span className="labels-line"><button type="button" className="btn ghost small" autoFocus onClick={over}>Keep it</button><button type="button" className="btn danger small" disabled={busy} aria-busy={busy} onClick={() => void drop()}>Delete</button></span></div>;
 }

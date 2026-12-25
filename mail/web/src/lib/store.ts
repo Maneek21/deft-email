@@ -99,7 +99,9 @@ export const holdToasts = (on: boolean) => { for (const { id } of state.toasts) 
 
 /** When the browser has nothing else to do. Safari does not know the word. */
 export const idle = (run: () => void) => { if ('requestIdleCallback' in window) window.requestIdleCallback(run, { timeout: 400 }); else setTimeout(run, 150); };
-export const isPhone = () => matchMedia('(max-width: 720px)').matches;
+/** Room is counted in letters, not in points: whoever has larger letters has less of it, as if the page was enlarged. 720 and 1180 px with letters as they come. */
+export const PHONE = '(max-width: 45em)', WIDE = '(min-width: 73.8125em)';
+export const isPhone = () => matchMedia(PHONE).matches;
 /** One window less: the one that was under it is there again. */
 export const closeOverlay = () => set((s) => ({ overlay: s.overlay?.under ?? null }));
 export const framed = window.parent !== window;

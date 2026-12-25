@@ -27,7 +27,7 @@ export function useFocusInside(ref: RefObject<HTMLElement | null>, onClose: () =
 
 /** A list of things to do, beside what opened it. On a phone it comes from below. */
 export function Menu({ items, onClose, anchor, label, align = 'start' }: { items: MenuItem[]; onClose: () => void; anchor?: DOMRect | null; label: string; align?: 'start' | 'end' }) {
-  const box = useRef<HTMLDivElement>(null), phone = usePhone(), form = items.some((one) => 'custom' in one);
+  const box = useRef<HTMLDivElement>(null), phone = usePhone(), form = items.some((one) => 'custom' in one), marked = items.some((one) => 'label' in one && (one.mark || one.icon)), over = Boolean(document.querySelector('.dialog'));
   const [place, setPlace] = useState<CSSProperties>({ opacity: 0 });
   useFocusInside(box, onClose);
   useLayoutEffect(() => {
@@ -45,30 +45,35 @@ export function Menu({ items, onClose, anchor, label, align = 'start' }: { items
     all[event.key === 'Home' ? 0 : event.key === 'End' ? all.length - 1 : (here + (event.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]?.focus();
   };
   return createPortal(
-    <div className={phone ? 'scrim' : 'menu-back'} onPointerDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    // Over a window it stands outside of the page, and needs a place of its own there.
+    <div className={phone ? 'scrim' : 'menu-back'} {...(over ? { role: 'region', 'aria-label': label } : {})} onPointerDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div ref={box} role={form ? 'dialog' : 'menu'} aria-modal={form || undefined} aria-label={label} className="menu" style={place} onKeyDown={move}>
         {phone && <p className="menu-title" aria-hidden="true">{label}</p>}
         {items.map((item, i) => 'heading' in item ? <p key={i} role={form ? undefined : 'presentation'} className="menu-heading">{item.heading}</p>
           : 'custom' in item ? <div key={i} className="menu-custom">{item.custom}</div>
             : <button key={i} type="button" role={form ? undefined : item.many ? 'menuitemcheckbox' : 'menuitem'} aria-checked={item.many && !form ? Boolean(item.on) : undefined} className={`menu-item${item.danger ? ' danger' : ''}`} data-on={item.on || undefined} onClick={() => { if (!item.many) onClose(); item.run(); }}>
-              {item.mark}{item.icon && <item.icon size={16} strokeWidth={1.5} aria-hidden="true" />}<span className="grow">{item.label}{item.on && !item.many && <span className="sr-only">, chosen</span>}</span>
+              {item.mark}{item.icon && <item.icon size={16} strokeWidth={1.5} aria-hidden="true" />}{marked && !item.mark && !item.icon && <span className="menu-blank" />}<span className="grow">{item.label}{item.on && !item.many && <span className="sr-only">, chosen</span>}</span>
               {item.note && <span className="menu-note">{item.note}</span>}{item.keys && !phone && <Kbd keys={item.keys} />}
             </button>)}
       </div>
-    </div>, (document.querySelector('.dialog') ? null : document.querySelector('main')) ?? document.body);
+    </div>, (over ? null : document.querySelector('main')) ?? document.body);
 }
 /** Names for icon buttons, with their key, after a short rest of the pointer or on keyboard focus. */
 export function Tooltips() {
-  const [tip, setTip] = useState<{ text: string; keys?: string; x: number; y: number; up: boolean } | null>(null);
+  const [tip, setTip] = useState<{ text: string; keys?: string; x: number; y: number; at: 'under' | 'over' | 'beside' } | null>(null);
   useEffect(() => {
     if (matchMedia('(pointer: coarse)').matches) return;
     let timer: ReturnType<typeof setTimeout> | undefined, warm = 0;
-    const show = (host: HTMLElement) => { const r = host.getBoundingClientRect(); if (!r.width) return; const up = r.bottom + 40 > innerHeight; setTip({ text: host.dataset.tip!, keys: host.dataset.keys, x: Math.max(60, Math.min(innerWidth - 60, r.left + r.width / 2)), y: up ? r.top - 6 : r.bottom + 6, up }); };
+    const show = (host: HTMLElement) => { const r = host.getBoundingClientRect(); if (!r.width) return;
+      // In the narrow menu the next picture stands right under this one.
+      const at = host.closest('.sidebar[data-narrow]') ? 'beside' : r.bottom + 40 > innerHeight ? 'over' : 'under';
+      setTip({ text: host.dataset.tip!, keys: host.dataset.keys, at, x: at === 'beside' ? r.right + 8 : Math.max(60, Math.min(innerWidth - 60, r.left + r.width / 2)), y: at === 'beside' ? r.top + r.height / 2 : at === 'over' ? r.top - 6 : r.bottom + 6 });
+    };
     const hide = () => { clearTimeout(timer); setTip((old) => { if (old) warm = Date.now(); return null; }); };
     const over = (event: Event) => { const host = (event.target as Element).closest?.<HTMLElement>('[data-tip]'); hide(); if (host) timer = setTimeout(() => show(host), Date.now() - warm < 300 ? 60 : 450); };
     const focus = (event: FocusEvent) => { const host = (event.target as Element).closest?.<HTMLElement>('[data-tip]'); hide(); if (host && host.matches(':focus-visible')) show(host); };
     document.addEventListener('pointerover', over); document.addEventListener('focusin', focus); document.addEventListener('pointerdown', hide); document.addEventListener('keydown', hide); addEventListener('scroll', hide, true);
     return () => { clearTimeout(timer); document.removeEventListener('pointerover', over); document.removeEventListener('focusin', focus); document.removeEventListener('pointerdown', hide); document.removeEventListener('keydown', hide); removeEventListener('scroll', hide, true); };
   }, []);
-  return tip && createPortal(<div className="tooltip" data-up={tip.up || undefined} aria-hidden="true" style={{ left: tip.x, top: tip.y }}>{tip.text}{tip.keys && <Kbd keys={tip.keys.split(' ')} />}</div>, document.body);
+  return tip && createPortal(<div className="tooltip" data-at={tip.at} aria-hidden="true" style={{ left: tip.x, top: tip.y }}>{tip.text}{tip.keys && <Kbd keys={tip.keys.split(' ')} />}</div>, document.body);
 }

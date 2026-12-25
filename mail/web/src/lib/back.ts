@@ -6,7 +6,7 @@
  */
 import { useLayoutEffect, useRef } from 'react';
 import { closeWriting } from '../write/index.tsx';
-import { closeOverlay, get, isPhone, mail, set, subscribe, type State } from './store.ts';
+import { closeOverlay, get, isPhone, mail, PHONE, set, subscribe, type State } from './store.ts';
 
 /** The settings, or a mailbox that is being connected. What was opened out of the settings goes back to them. Without any mailbox there is nothing under it. */
 export const leaveSetup = () => set(({ setup }) => ({ setup: (typeof setup === 'object' ? setup?.from : setup === 'connect' && mail.me?.mailboxes.length ? 'settings' : null) ?? null }));
@@ -89,4 +89,4 @@ addEventListener('popstate', () => {
   soon();
 });
 subscribe(soon);
-matchMedia('(max-width: 720px)').addEventListener('change', soon);
+matchMedia(PHONE).addEventListener('change', soon);
