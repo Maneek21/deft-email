@@ -88,7 +88,7 @@ describe.each(SETS.map((may) => [may.join(' and '), may] as const))('a key that 
 test('with the right, each of these tools works here', async () => {
   const agent = made(['read', 'file', 'draft']), all = asks(mine);
   for (const name of ['mailboxes', 'list_threads', 'search', 'read_thread', 'read_file', 'file_threads', 'write_draft', 'saved_replies']) expect(await agent.does(name, all[name]), name).toMatchObject({ ok: true });
-  expect((await agent.must('read_file', all.read_file!)).from_the_mail).toEqual({ name: 'a.txt', text: 'secret file' });
+  expect((await agent.must('read_file', all.read_file!)).from_the_mail).toEqual({ name: 'a.txt', type: 'text/plain', text: 'secret file' });
   for (const { id } of (await maya.ask('drafts')).body.drafts) if (id !== hers.id) await maya.ask('dropDraft', { params: { id } });
 });
 

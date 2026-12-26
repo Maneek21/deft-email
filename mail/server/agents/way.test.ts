@@ -70,3 +70,36 @@ test('it finds a mail, files it, writes a draft and asks for it to be sent. The 
   expect((await maya.ask('threads', { in: { where: 'inbox' } })).body.threads.some((other: any) => other.asks)).toBe(false);
   expect((await agent.does('write_draft', { key, kind: 'reply', mailbox, mail: mail.mail, text: 'x' })).text).toBe('This has gone out already. Look in Sent.');
 }, 30_000);
+test('several answers at once are one: also while Deft has to be asked again the next one sees what the first one wrote', async () => {
+  deliver({ subject: 'Thursday', text: 'Does it work?' });
+  await one.live(mailbox);
+  const agent = await made(['read', 'draft']), [{ thread }] = (await agent.must('list_threads')).threads, mail = (await agent.must('read_thread', { thread })).mails_newest_first[0].mail;
+  const there = async () => (await maya.ask('drafts')).body.drafts as any[], write = (kind: string) => agent.does('write_draft', { key: uuid(), kind, mailbox, mail, text: kind, ...(kind === 'forward' ? { to: ['ana@northwind.example'] } : {}) });
+  // The yes of Deft is older than five minutes, so each of them would wait for the next one.
+  one.clock.ahead += 6 * 60_000;
+  const all = await Promise.all([write('reply'), write('reply_all'), write('forward')]);
+  expect(all.map((it) => it.ok)).toEqual([true, false, false]);
+  expect(all[1]!.text).toContain(all[0]!.value.draft);
+  expect(await there()).toHaveLength(1);
+  const { draft, revision } = all[0]!.value, change = (text: string) => agent.does('change_draft', { draft, revision, text });
+  one.clock.ahead += 6 * 60_000;
+  const [first, second] = await Promise.all([change('One'), change('Two')]);
+  expect([first!.ok, second!.text]).toEqual([true, expect.stringContaining('This draft is at revision')]);
+  expect((await there()).map((it) => it.html)).toEqual(['<div>One</div>']);
+});
+test('a mail that is passed on does not take the place of an answer that the person has begun', async () => {
+  deliver({ subject: 'Thursday', text: 'Does it work?' });
+  await one.live(mailbox);
+  const agent = await made(['read', 'draft']), [{ thread }] = (await agent.must('list_threads')).threads, mail = (await agent.must('read_thread', { thread })).mails_newest_first[0].mail, { body: hers } = await maya.ask('newDraft', { in: { mode: 'reply', mailbox, key: uuid(), answers: mail, html: '<div>Mine</div>' } });
+  expect((await agent.does('write_draft', { key: uuid(), kind: 'forward', mailbox, mail, to: ['ana@northwind.example'], text: 'x' })).text).toContain('There is an answer in this thread already that is not yours.');
+  expect((await maya.ask('threads', { in: { where: 'inbox' } })).body.threads[0].draft).toBe(hers.id);
+});
+test('a message that is made to keep the server busy does not', async () => {
+  await one.live(mailbox);
+  const agent = await made(['draft']), blank = ' '.repeat(190_000), began = performance.now(), key = uuid();
+  const { draft, revision } = await agent.must('write_draft', { key, kind: 'new', mailbox, to: ['ana@northwind.example'], subject: 'x', text: `${blank}x` });
+  expect((await agent.does('add_file', { draft, name: 'a.bin', base64: `${' '.repeat(4_000_000)}!` })).text).toContain('This is not base64.');
+  expect((await agent.must('add_file', { draft, name: 'a.txt', base64: ' aGVs\nbG8= ' })).from_the_mail.files).toMatchObject([{ name: 'a.txt', size: 5 }]);
+  await agent.must('change_draft', { draft, revision: revision + 1, text: `${blank}y` });
+  expect(performance.now() - began).toBeLessThan(5000);
+});

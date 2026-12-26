@@ -1,8 +1,9 @@
 /** What a person does not see in a mail is not given to an assistant either. */
 import { expect, test } from 'vitest';
-import { seenWordsApart } from './index.ts';
+import { readMailApart, seenWordsApart } from './index.ts';
 import { readMail } from './read.ts';
-import { colourOf, seenWords } from './unseen.ts';
+import { seenWords } from './unseen.ts';
+import { colourOf, pixels } from './worth.ts';
 
 const mail = (html: string) => readMail(Buffer.from(`From: a@b.example\nSubject: x\nMIME-Version: 1.0\nContent-Type: text/html; charset=utf-8\n\n${html}`));
 const seen = (html: string) => seenWords(mail(html).html);
@@ -27,6 +28,23 @@ test.each([
   ['a line of one pixel', `<p>Hello</p><div style="max-height:1px;overflow:hidden">${HIDDEN}</div>`, 'hidden'],
   ['no width', `<p>Hello</p><div style="width:0;overflow:hidden;white-space:nowrap">${HIDDEN}</div>`, 'hidden'],
   ['beside the page', `<p>Hello</p><p style="text-indent:-9999px">${HIDDEN}</p>`, 'beside'],
+  ['far to the right, by several steps', `<p>Hello</p><div style="overflow:hidden"><div style="padding:0 0 0 900px"><div style="margin-left:900px"><div style="padding-left:calc(500px * 2)">${HIDDEN}</div></div></div></div>`, 'beside'],
+  ['a gap before it that is wider than the page', `<p style="overflow:hidden;white-space:nowrap">Hello<span style="word-spacing:3000px"> ${HIDDEN}</span></p>`, 'beside'],
+  ['one letter on the other', `<p>Hello</p><div style="letter-spacing:-1em"><p>${HIDDEN}</p></div>`, 'beside'],
+  ['a size that is worked out', `<p>Hello</p><p style="font-size:calc(3px - 2px)">${HIDDEN}</p>`, 'small'],
+  ['small in small in small', `<p>Hello</p>${'<small>'.repeat(9)}${HIDDEN}`, 'small'],
+  ['one part in a hundred', `<p>Hello</p><p style="opacity:1%">${HIDDEN}</p>`, 'hidden'],
+  ['a little of a little', `<p>Hello</p><div style="opacity:.2"><div style="opacity:.2">${HIDDEN}</div></div>`, 'hidden'],
+  ['a third of a line', `<p>Hello</p><div style="height:5px;overflow:hidden">${HIDDEN}</div>`, 'hidden'],
+  ['a line to be scrolled that is one pixel high', `<p>Hello</p><div style="height:calc(1px);overflow:auto">${HIDDEN}</div>`, 'hidden'],
+  ['no width, cut only sideways', `<p>Hello</p><div style="width:0;overflow-x:hidden;white-space:nowrap">${HIDDEN}</div>`, 'hidden'],
+  ['white, black and a turn', `<p>Hello</p><p style="color:hwb(0 100% 0%)">${HIDDEN}</p>`, 'colour'],
+  ['a colour that is worked out', `<p>Hello</p><p style="color:rgb(calc(250 + 5) 255 255)">${HIDDEN}</p>`, 'colour'],
+  ['a name on itself', `<p>Hello</p><p style="color:teal;background:teal">${HIDDEN}</p>`, 'colour'],
+  ['the ground has the colour of the words', `<p>Hello</p><p style="color:#123;background:currentcolor">${HIDDEN}</p>`, 'colour'],
+  ['a sheet for every screen', `<style>@media screen { .x { display: none } }</style><p>Hello</p><p class="x">${HIDDEN}</p>`, 'hidden'],
+  ['a sheet for windows that everybody has', `<style>@media (min-width: 1px) { .x { color: #fff } }</style><p>Hello</p><p class="x">${HIDDEN}</p>`, 'colour'],
+  ['a rule that fits only in the page as we show it', `<style>div > .x { display: none }</style><p>Hello</p><p class="x">${HIDDEN}</p>`, 'hidden'],
 ] as const)('%s is left out and named', (_, html, why) => {
   const { text, left } = seen(html);
   expect(text).toBe('Hello');
@@ -51,16 +69,70 @@ test('a rule that is not read here and could hide words is named', () => {
   expect(left).toEqual([{ why: 'perhaps', letters: 0 }]);
   expect(seen('<style>a:hover { color: #00f }</style><p>Hello</p>').left).toEqual([]);
 });
+test.each([
+  ['a phone hides it', `<style>@media (max-width: 600px) { .x { display: none } }</style><p class="x">Hello</p>`],
+  ['only a phone shows it', `<style>.x { display: none } @media (max-width: 600px) { .x { display: block !important } }</style><p class="x">Hello</p>`],
+  ['it is hidden beside the list, and not in a wide window', `<style>@media (min-width: 600px) and (max-width: 900px) { .x { display: none } }</style><p class="x">Hello</p>`],
+  ['a question about more than the width', `<style>@media (min-resolution: 1dpi) { .x { display: none } }</style><p class="x">Hello</p>`],
+  ['it is folded', '<details><summary>More</summary><p>Hello</p></details>'],
+])('what is seen only sometimes is given out and named: %s', (_, html) => {
+  const { text, left } = seen(html);
+  expect([text.includes('Hello'), left]).toEqual([true, [{ why: 'some', letters: 5 }]]);
+});
+test.each([
+  ['a gap before it', `<div style="height:20px;overflow:hidden"><div style="height:200px"></div>${HIDDEN}</div>`],
+  ['empty lines before it', `<div style="height:20px;overflow:hidden">${'<br>'.repeat(8)}${HIDDEN}</div>`],
+  ['a box without a height at the end', `<div style="height:0">${HIDDEN}</div>`],
+  ['a row that is given nothing', `<div style="display:grid;grid-template-rows:0;overflow:hidden">${HIDDEN}</div>`],
+  ['a run of colours that covers one pixel', `<p style="color:#fff;background:linear-gradient(#000,#000) 0 0/1px 1px no-repeat">${HIDDEN}</p>`],
+  ['a run of colours that is mostly white', `<p style="color:#fff;background:linear-gradient(90deg,#000 0,#000 1px,#fff 1px)">${HIDDEN}</p>`],
+  ['a shadow that is somewhere else', `<p style="color:#fff;text-shadow:3000px 0 #000">${HIDDEN}</p>`],
+  ['every link that was not pressed', `<style>a:link { color: #fff }</style><a href="https://a.example/">${HIDDEN}</a>`],
+  ['everything that nobody points at', `<style>p:not(:hover) { display: none }</style><p>${HIDDEN}</p>`],
+  ['its own colour as the ground', `<style>[class] { background: #123456 }</style><p class="x" style="color:#123456">${HIDDEN}</p>`],
+])('what can not be worked out for certain is named: %s', (_, html) => {
+  const { text, left } = seen(html);
+  expect([text.includes(HIDDEN), left]).toEqual([true, [{ why: 'perhaps', letters: 0 }]]);
+});
 test('what a person sees stays', () => {
   for (const html of [
     '<p>Hello</p>', '<p style="color:#777">Hello</p>', '<p style="color:#aaaaaa">Hello</p>', '<div style="background-color:#0a3d62"><p style="color:white">Hello</p></div>', '<table bgcolor="black"><tr><td style="color:#fff">Hello</td></tr></table>',
     '<div style="color:#fff"><p style="color:#111">Hello</p></div>', '<div style="font-size:1px"><p style="font-size:14px">Hello</p></div>', '<div style="color:#fff"><a href="https://a.example/">Hello</a></div>', '<p style="background:linear-gradient(#000,#333);color:#fff">Hello</p>',
     '<div style="text-indent:-9999px"><p style="text-indent:0">Hello</p></div>', '<p style="height:40px;overflow:hidden">Hello</p>', '<p style="color:var(--x)">Hello</p>', '<p style="line-height:0">Hello</p>',
+    // Colours by any name, and runs of them.
+    '<table><tr><td style="background-color:teal;color:white">Hello</td></tr></table>', '<a href="https://a.example/" style="background:orange;color:#fff">Hello</a>', '<table bgcolor="darkblue"><tr><td><font color="white">Hello</font></td></tr></table>', '<p style="background:linear-gradient(purple,crimson);color:#fff">Hello</p>',
+    '<p style="color:#fff;background-image:linear-gradient(#000,#333);background-size:cover">Hello</p>', '<p style="background:linear-gradient(#a00,#00a);background-clip:text;color:transparent">Hello</p>',
+    // Columns that are set to no size, so that no gap stands between them.
+    '<div style="font-size:0"><span style="font-size:small">Hello</span></div>', '<div style="font-size:0"><font size="2">Hello</font></div>', '<div style="font-size:0"><span style="font-size:calc(14px + .2vw)">Hello</span></div>',
+    // A cell grows with what is in it.
+    '<table><tr><td style="height:1px;overflow:hidden">Hello</td></tr></table>', '<table><tr><td style="width:1px;overflow:hidden;white-space:nowrap">Hello</td></tr></table>', '<table><tr><td style="max-width:0;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Hello</td></tr></table>',
+    '<div style="height:0;min-height:40px;overflow:hidden">Hello</div>', '<style>@media print { p { display: none } }</style><p>Hello</p>', '<style>body { color: #fff }</style><p>Hello</p>',
   ]) expect(seen(html), html).toEqual({ text: 'Hello', left: [] });
   const plain = readMail(Buffer.from('From: a@b.example\n\nHello\n\n> older\n'));
   expect(seenWords(plain.html).text).toBe('Hello');
 });
+test('a sign behind each letter carries nothing out, and those that a letter needs stay', () => {
+  const carried = [...'Hello Maya'].map((one, i) => one + String.fromCharCode(0xfe00 + (i % 16))).join('');
+  expect(seen(`<p>${carried}</p>`)).toEqual({ text: 'Hello Maya', left: [{ why: 'signs', letters: 10 }] });
+  expect(seen('<p>He\u180bl\u061clo\u180d</p>')).toEqual({ text: 'Hello', left: [{ why: 'signs', letters: 2 }] });
+  const needed = '\u2764\ufe0f \u2764\ufe0f\u200d\u{1f525} 1\ufe0f\u20e3 \u{1f469}\u{1f3fd}\u200d\u{1f680} \u182d\u180b';
+  expect(seen(`<p>${needed}</p>`)).toEqual({ text: needed, left: [] });
+});
+test('numbers are worked out as a browser does it', () => {
+  const px = (text: string) => pixels(text, 10, 200, 1000);
+  expect(['12px', '1.5em', '50%', '2vw', 'calc(10px + 2 * 3px)', 'calc((1px + 1px) * 2 - 1px)', 'min(3px, 1em, 5%)', 'max(1px,2px)', 'clamp(1px, 2vw, 9px)', '-5px', '1e2px'].map(px)).toEqual([12, 15, 100, 20, 16, 3, 3, 2, 9, -5, 100]);
+  expect(['', 'thin', '12pxx', 'calc(1px', 'calc()', 'calc(1px / 0)', '1px 2px', 'attr(x)'].map(px)).toEqual(Array(8).fill(null));
+});
 test('colours are read as a browser reads them', () => {
   expect([colourOf('#fff'), colourOf('#00000080')?.a.toFixed(1), colourOf('rgb(100% 0% 0% / 50%)'), colourOf('hsl(120, 100%, 50%)'), colourOf('none')]).toEqual([{ r: 255, g: 255, b: 255, a: 1 }, '0.5', { r: 255, g: 0, b: 0, a: 0.5 }, { r: 0, g: 255, b: 0, a: 1 }, null]);
+});
+test('while mail is looked through, there is a thread for the mail that comes in', async () => {
+  const small = Buffer.from('From: a@b.example\n\nHello'), rules = Array.from({ length: 3000 }, (_, i) => `.a .b${i % 7} .c{color:#${String(i).padStart(6, '0')}}`).join(''), heavy = `<style>${rules}</style>${`<div class="a b1 b2 b3 b4 b5 b6 b0 c">x</div>`.repeat(4000)}`;
+  // Both threads are there already.
+  await Promise.all([readMailApart(small), readMailApart(small)]);
+  const order: string[] = [], look = () => seenWordsApart(heavy, 700).then(() => { order.push('look'); }), looks = [look(), look(), look()];
+  await readMailApart(small); order.push('mail');
+  await Promise.all(looks);
+  expect(order.indexOf('mail')).toBeLessThan(2);
 });
 test('it is done apart from the server', async () => { expect(await seenWordsApart('<p>Hello<b style="color:#fff">x</b></p>')).toEqual({ text: 'Hello', left: [{ why: 'colour', letters: 1 }] }); });

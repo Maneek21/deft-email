@@ -139,7 +139,9 @@ What a part gives to the others. Call these, do not write them again.
 - `log.ts` writes down what was done (`AgentDid`), about which thread or draft and in which action, and no word of a mail. The subject beside a line is read when somebody looks. Lists and reading are written down once an hour.
 - `sweep` ends the keys that have no ground any more: it listens to `session-ended`, `mailbox-gone` and `said`. `access.ts` has asked before that anyway, with every call.
 - **A question is `Draft.askedToSend`, and for the list `ThreadRow.asks`.** The person who is asked has the thread on top of the inbox and nobody else, as with `waits.back`. `notNow` ends it, and so do sending, throwing the draft away, and putting the thread away; an undo of that brings it back. It changes no word, so the draft keeps its `revision`.
-- What the content of a mail is for somebody without eyes is in `content/unseen.ts` (`seenWords`). It asks the same rules as `markSeen` and the colours, sizes and places on top.
+- What the content of a mail is for somebody without eyes is in `content/unseen.ts` (`seenWords`). The measure is the page as we show it, in three widths. It works out lengths and colours (`worth.ts`), and what it can not work out it names (`perhaps`). Whoever lets one more look through in `css.ts` asks whether it can hide words, and then adds it to `reading`.
+- Such looks go one after the other (`seenWordsApart`), so that a thread is left for mail that comes in, and `give.ts` remembers what they found.
+- What agents do to the drafts of one person goes one after the other (`inTurn` in `tools.ts`): a tool looks first and writes then, and Deft can be asked between the two.
 
 ## The store
 

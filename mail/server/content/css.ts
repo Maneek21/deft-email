@@ -152,7 +152,8 @@ function readerOf(looks: Map<string, string>, any: RegExp, picture: Picture): Re
 /** What the declarations of one style say about being seen. */
 const seeing = readerOf(SEEING, /display|visibility|opacity|font|height|overflow/i, () => null);
 /** The same, and what else can keep somebody from reading it: its colour and what lies under it, no room, and a place beside the page. For `unseen.ts`. */
-const reading = readerOf(new Map([...SEEING, ['background', 'background-color'], ...['color', 'background-color', 'background-image', 'text-indent', 'letter-spacing', 'line-height', 'width', 'max-width'].map((name) => [name, name] as const)]), /./s, () => 'picture');
+const reading = readerOf(new Map([...SEEING, ['background', 'background-color'], ...`color background-color background-image background-size background-repeat background-clip text-shadow text-indent letter-spacing word-spacing line-height width max-width min-width min-height
+overflow-x box-sizing padding padding-top padding-right padding-bottom padding-left margin margin-top margin-left flex flex-basis grid-template-rows grid-template-columns`.split(/\s+/).map((name) => [name, name] as const)]), /./s, () => 'picture');
 
 /** How strong a style is that stands on the element itself, and what `!important` adds. The rules of a sheet are weaker: names count more than tags, and the later one more than the one before. */
 const OWN = 1e12, MUST = 1e13;
@@ -163,8 +164,7 @@ function stepsOf(css: string, yes?: Set<string>, read: Reader = seeing): { steps
   const steps: Step[] = [], byKey = new Map<string, number[]>();
   if (!css) return { steps, byKey };
   let order = 0;
-  const rules = function* (text: string): Generator<[head: string, inside: string]> { for (const rule of rulesIn(text)) if (yes?.has(rule[0])) yield* rules(rule[1]); else yield rule; };
-  for (const [head, inside] of rules(css)) {
+  for (const [head, inside] of rulesFor(css, yes)) {
     if (head.startsWith('@') || inside.includes('{')) continue;
     const says = read(inside);
     if (!says.length) continue;
@@ -182,6 +182,8 @@ function stepsOf(css: string, yes?: Set<string>, read: Reader = seeing): { steps
   }
   return { steps, byKey };
 }
+/** The rules of a sheet, and in their place those that stand behind one of the questions in `yes`. */
+function* rulesFor(css: string, yes?: Set<string>): Generator<[head: string, inside: string]> { for (const rule of rulesIn(css)) if (yes?.has(rule[0])) yield* rulesFor(rule[1], yes); else yield rule; }
 function chainOf(selector: string): Pick<Step, 'child' | 'tag' | 'names'>[] | null {
   if (selector.length > 500) return null;
   const out: Pick<Step, 'child' | 'tag' | 'names'>[] = [];
@@ -215,6 +217,21 @@ const meantFor = (head: string): Meant[] => head.slice(6).split(',').flatMap((on
   }).replace(/\b(only|screen|all|and)\b|\s/gi, '');
   return /^print/i.test(rest) ? [] : [{ ...out, more: rest !== '' }];
 });
+/** Whether it is meant for a window so wide on a screen so wide. `more`: what else it asks for is so. */
+const isFor = (meant: Meant[], width: number, screen: number, more: boolean): boolean => meant.some((one) => width >= one.window[0] && width <= one.window[1] && screen >= one.screen[0] && screen <= one.screen[1] && (more || !one.more));
+/**
+ * The windows in which people mostly read: a phone, beside the list, and a wide one. For each the `@media …` of the sheet that are meant for it, out of those that say anything about what `reading` looks at.
+ * What a question asks for besides a width nobody knows here, so there it is once so and once not.
+ */
+export function usualWindows(css: string): { wide: number; rules: Set<string> }[] {
+  const heads = new Map<string, Meant[]>(), out = new Map<string, { wide: number; rules: Set<string> }>();
+  for (const [head, inside] of rulesIn(css)) if (/^@media\b/i.test(head) && !heads.has(head) && [...rulesIn(inside)].some(([, looks]) => reading(looks).length)) heads.set(head, meantFor(head));
+  for (const [wide, screen] of [[1200, 2560], [700, 1440], [390, 390]] as const) for (const more of [false, true]) {
+    const some = [...heads].filter(([, meant]) => isFor(meant, wide, screen, more)).map(([head]) => head), key = some.join('\n');
+    if (!out.has(key)) out.set(key, { wide, rules: new Set(some) });
+  }
+  return [...out.values()];
+}
 /** The windows in which a sheet says different things about being seen: of each one the `@media …` that are meant for it. Two that are never true together are in no window together. More than these nobody has a use for. */
 export function windowsOf(css: string): Set<string>[] {
   const says = [...rulesIn(css)].flatMap(([head, inside]) => /^@media\b/i.test(head) && [...rulesIn(inside)].some(([, looks]) => seeing(looks).length) ? [head] : []);
@@ -224,7 +241,7 @@ export function windowsOf(css: string): Set<string>[] {
   const windows = widths(40, [390, 1200], 'window'), screens = widths(20, [Math.max(2560, ...windows), 390], 'screen');
   for (const [width, screen] of [[390, 390], [1200, 2560], ...screens.flatMap((screen) => [...windows.filter((width) => width < screen), screen].map((width) => [width, screen]))] as [number, number][]) for (const more of [false, true]) {
     if (out.size === 12) return [...out.values()];
-    const some = heads.filter(({ meant }) => meant.some((one) => width >= one.window[0] && width <= one.window[1] && screen >= one.screen[0] && screen <= one.screen[1] && (more || !one.more))).map(({ head }) => head);
+    const some = heads.filter(({ meant }) => isFor(meant, width, screen, more)).map(({ head }) => head);
     out.set(some.join('\n'), new Set(some));
   }
   return [...out.values()];
@@ -240,18 +257,22 @@ export function seenHere(root: El, css: string, until: number, ours: Ours): Map<
   return out;
 }
 
+/** What the strongest rule says about one look of an element. */
+export type Say = (name: string) => string | undefined;
 /**
- * What counts for each element of a page out of everything that its style and the sheet say, a parent before its children: also its colours, its room and its place. Nothing in `root` is changed.
- * `unread`: the rules of the sheet that nobody can read here, because their selectors have more in them than tags and names, and what each says.
+ * What counts for each element of a cleaned page out of everything that its style and the sheet say, a parent before its children: also its colours, its room and its place. It stands in the page as we show it (`shared/message-page.ts`), in a window
+ * for which the `@media …` in `rules` are meant (`usualWindows`). `blind`: its words have no sight. Nothing in `root` is changed.
  */
-export function readLooks(root: El, css: string, until: number, tell: (el: El, look: (name: string) => string | undefined) => void): { unread: ((name: string) => string | undefined)[] } {
-  walk(root, css, until, (el, is) => tell(el, is.look), undefined, reading);
-  const unread = [...rulesIn(css)].flatMap(([head, inside]) => {
-    if (head.startsWith('@') || inside.includes('{') || head.split(',').every((selector) => chainOf(selector))) return [];
+export function readLooks(root: El, css: string, until: number, rules: Set<string>, tell: (el: El, say: Say, blind: boolean) => void): void {
+  walk(root, css, until, (el, is) => tell(el, is.look, is.blind), { tag: (el) => (el === root ? null : el.tag), window: rules }, reading);
+}
+/** The rules of the sheet that nobody can read here, because their selectors have more in them than tags and names, and what each says. Those that count only while somebody points at something are none of them. */
+export function unreadRules(css: string, rules: Set<string>): Say[] {
+  return [...rulesFor(css, rules)].flatMap(([head, inside]) => {
+    if (head.startsWith('@') || inside.includes('{') || head.split(',').every((selector) => chainOf(selector) || (/:(hover|active|visited|focus[\w-]*)\b/i.test(selector) && !/:(not|is|where|has)\(/i.test(selector)))) return [];
     const says = new Map(reading(inside).map(({ name, value }) => [name, value]));
     return says.size ? [(name: string) => says.get(name)] : [];
   });
-  return { unread };
 }
 
 /** Goes through a page and tells of each element what is seen of it. `shows`: the looks out of the sheet without which it would not be seen. */

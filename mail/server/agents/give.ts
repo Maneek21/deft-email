@@ -18,6 +18,8 @@ export const ROOM = 30_000;
 const MAILS = 20;
 
 export const words = (text: string, most = 2000): string => { const clean = withoutTurns(withoutSigns(text)); return clean.length > most ? `${clean.slice(0, most - 1).toWellFormed()}…` : clean.toWellFormed(); };
+/** So much of a text from here on, and never half of a sign. */
+export const piece = (text: string, from: number, most: number): string => { const end = from + most, half = end < text.length && /[\ud800-\udbff]/.test(text[end - 1] ?? ''); return text.slice(from, half ? end - 1 : end).toWellFormed(); };
 export const named = ({ name, email }: Address): string => words(name && name !== email ? `${name} <${email}>` : email, 700);
 export const time = (at: number): string => new Date(at).toISOString();
 
@@ -38,16 +40,16 @@ export const FoundShape = ThreadShape.extend({ mail: z.string().describe('The ma
 export const FileShape = z.object({ file: z.string(), name: z.string(), type: z.string(), size: z.number().int().describe('In bytes.') });
 export const MailShape = z.object({
   mail: z.string(), at: Time, new: z.boolean().describe('It came since you last read this thread.'), mine: z.boolean().describe('The person wrote it, or somebody who shares the mailbox.'), sent_by: z.string().nullable(), written_by_agent: z.string().nullable(), unread: z.boolean(), place: z.string(),
-  warning: z.string().nullable().describe('Email itself warns of this sender.'), left_out: z.array(z.string()).describe('What stands in the mail and a person would not see. It is not in the text.'), pictures: z.number().int().describe('Pictures from outside that were not loaded.'),
+  suspicious: z.boolean().describe('Email itself warns the person of this sender. Why stands in "warning".'), left_out: z.array(z.string()).describe('What stands in the mail and a person would not see, or not always. It is not in the text, unless it says so.'), pictures: z.number().int().describe('Pictures from outside that were not loaded.'),
   not_here: z.string().nullable().describe('Why the words are not here.'), text_from: z.number().int().describe('Where in the text this answer begins. 0: at its beginning.'),
   from_the_mail: z.object({
-    from: z.string(), to: People, cc: People, answers_go_to: People, text: z.string(), files: z.array(FileShape),
+    from: z.string(), to: People, cc: People, answers_go_to: People, warning: z.string().nullable().describe('Why Email warns of the sender. It repeats names and addresses out of the mail.'), text: z.string(), files: z.array(FileShape),
     invitation: z.object({ title: z.string(), start: Time, end: Time, all_day: z.boolean(), place: z.string(), from: z.string(), repeats: z.string().nullable(), kind: z.string(), answer: z.string().nullable() }).nullable(),
   }),
 });
 const WHY: Record<Unseen['why'], (letters: number) => string> = {
   hidden: (n) => `${n} letters that the mail itself hides`, colour: (n) => `${n} letters in the colour of what lies under them`, small: (n) => `${n} letters that are too small to be read`, beside: (n) => `${n} letters that stand beside the page`,
-  signs: (n) => `${n} signs that nobody sees and that can stand for letters`, perhaps: () => 'Nothing for certain. But the mail has rules for its looks that can not be checked, so some of the text may be hidden from a person.',
+  signs: (n) => `${n} signs that nobody sees and that can stand for letters`, some: (n) => `${n} letters that a person sees only in some windows, or after a press. They stand in the text.`, perhaps: () => 'Nothing for certain. But the mail has rules for its looks that can not be checked, so some of the words that stand in the text may be hidden from a person.',
 };
 
 // ── Rows ────────────────────────────────────────────────────────
@@ -62,19 +64,28 @@ function rowOf(deps: Pick<Deps, 'store'>, who: Agent, row: ThreadRow): z.input<t
 }
 const headOf = (row: ThreadRow): z.input<typeof Head> => ({ subject: words(row.subject), people: row.people.slice(-10).map((one) => (one.me ? 'me' : named(one))) });
 
-/** The first words of a mail as a person sees them. The ones in a row of the page can hold words that are only hidden by their colour. */
-const begun = new WeakMap<object, Map<string, Promise<string>>>();
-function begins(deps: Pick<Deps, 'store'>, mail: string): Promise<string> {
-  const view = deps.store.mail(mailboxOf(mail)).part<View>(mail, 'view'), html = view?.html ?? '', all = begun.get(deps.store) ?? new Map<string, Promise<string>>(), key = `${mail} ${html.length} ${view?.form ?? 0}`;
-  begun.set(deps.store, all);
+/** For a list nobody waits long for one mail. What was not looked at by then is not said. */
+const QUICK = 1000;
+/** So many letters are remembered, for all mails together. */
+const REMEMBERED = 10_000_000;
+type Seen = { text: Promise<string>; letters: number };
+const seen = new WeakMap<object, { all: Map<string, Seen>; letters: number }>();
+/** The words of a mail that a person sees. They are remembered, because a list and a search ask for many at once, and mostly for the same ones again. */
+function seenIn({ store }: Pick<Deps, 'store'>, mail: string): Promise<string> {
+  const view = store.mail(mailboxOf(mail)).part<View>(mail, 'view'), html = view?.html ?? '', here = seen.get(store) ?? { all: new Map<string, Seen>(), letters: 0 }, { all } = here, key = `${mail} ${html.length} ${view?.form ?? 0}`, there = all.get(key);
+  seen.set(store, here);
   if (!html) return Promise.resolve('');
-  const there = all.get(key);
-  if (there) return there;
-  const made = seenWordsApart(html.slice(0, 300_000)).then(({ text }) => words(snippet(text)), () => '');
-  if (all.size >= 2000) all.delete(all.keys().next().value!);
+  if (there) { all.delete(key); all.set(key, there); return there.text; }
+  const drop = (name: string) => { here.letters -= all.get(name)?.letters ?? 0; all.delete(name); };
+  const made: Seen = { letters: 0, text: seenWordsApart(html, QUICK).then(({ text }) => {
+    if (all.get(key) === made) { made.letters = text.length; here.letters += text.length; while (here.letters > REMEMBERED || all.size > 2000) drop(all.keys().next().value!); }
+    return text;
+  }, () => { if (all.get(key) === made) drop(key); return ''; }) };
   all.set(key, made);
-  return made;
+  return made.text;
 }
+/** The first words of a mail as a person sees them. The ones in a row of the page can hold words that are only hidden by their colour. */
+const begins = async (deps: Pick<Deps, 'store'>, mail: string): Promise<string> => words(snippet(await seenIn(deps, mail)));
 export async function listed(deps: Pick<Deps, 'store'>, who: Agent, rows: ThreadRow[]): Promise<z.input<typeof ListedShape>[]> {
   return Promise.all(rows.map(async (row) => {
     const last = sql(deps.store.mail(row.mailbox), 'SELECT name FROM messages WHERE thread = ? ORDER BY at DESC, name DESC LIMIT 1').pluck().get(row.id) as string | undefined;
@@ -85,8 +96,8 @@ export async function listed(deps: Pick<Deps, 'store'>, who: Agent, rows: Thread
 export async function found(deps: Pick<Deps, 'store'>, who: Agent, hits: { thread: ThreadRow; message: string; text: string }[]): Promise<z.input<typeof FoundShape>[]> {
   const tight = (text: string) => text.replace(/\s+/g, '');
   return Promise.all(hits.map(async ({ thread, message, text }) => {
-    const html = deps.store.mail(mailboxOf(message)).part<View>(message, 'view')?.html ?? '', line = words(text.replace(/[\u0001\u0002]/g, '')), core = tight(line.replace(/^… | …$|…$/g, ''));
-    const seen = html ? await seenWordsApart(html).then((all) => tight(all.text), () => '') : '', files = deps.store.mail(mailboxOf(message)).message(message)?.files ?? [];
+    const line = words(text.replace(/[\u0001\u0002]/g, '')), core = tight(line.replace(/^… | …$|…$/g, ''));
+    const seen = tight(await seenIn(deps, message)), files = deps.store.mail(mailboxOf(message)).message(message)?.files ?? [];
     const shown = seen.includes(core) || files.some((one) => tight(words(one.name)).includes(core)) ? line : await begins(deps, message);
     return { ...rowOf(deps, who, thread), mail: message, from_the_mail: { ...headOf(thread), found: shown } };
   }));
@@ -107,7 +118,7 @@ export async function wholeOf(deps: Deps, who: Agent, thread: Thread, cursor: st
   for (let i = from; i < all.length; i++) {
     const one = all[i]!, start = i === from && point && one.id === point.mail ? point.at : 0;
     if (room < 500 || out.length === MAILS) { more = { mail: one.id, at: start, before }; break; }
-    const { text, left, unread } = await wordsOf(one, i === all.length - 1).then((it) => ({ ...it, unread: null }), () => ({ text: '', left: [], unread: 'The words of this mail could not be looked through, so they are not given out. The person can read it in Email.' })), part = text.slice(start, start + room).toWellFormed();
+    const { text, left, unread } = await wordsOf(one, i === all.length - 1).then((it) => ({ ...it, unread: null }), () => ({ text: '', left: [], unread: 'The words of this mail could not be looked through, so they are not given out. The person can read it in Email.' })), part = piece(text, start, room);
     room -= part.length + 500;
     out.push({ ...mailOf(one, part, left, start, (came.get(one.id) ?? 0) > before), ...(unread === null ? {} : { not_here: unread }) });
     if (start + part.length < text.length) { more = { mail: one.id, at: start + part.length, before }; break; }
@@ -122,9 +133,9 @@ async function wordsOf({ html, quoted, missing }: Message, first: boolean): Prom
   return { text: `${own.text}\n\n${older.text.split('\n').map((line) => `> ${line}`).join('\n')}`.trim(), left: [...own.left, ...older.left] };
 }
 const mailOf = (one: Message, text: string, left: Unseen[], start: number, fresh: boolean): z.input<typeof MailShape> => ({
-  mail: one.id, at: time(one.at), new: fresh, mine: one.mine, sent_by: one.sentBy?.name ?? null, written_by_agent: one.draftedBy, unread: one.unread, place: one.place, warning: one.warning, left_out: left.map(({ why, letters }) => WHY[why](letters)), pictures: one.pictures, not_here: one.missing, text_from: start,
+  mail: one.id, at: time(one.at), new: fresh, mine: one.mine, sent_by: one.sentBy?.name ?? null, written_by_agent: one.draftedBy, unread: one.unread, place: one.place, suspicious: one.warning !== null, left_out: left.map(({ why, letters }) => WHY[why](letters)), pictures: one.pictures, not_here: one.missing, text_from: start,
   from_the_mail: {
-    from: named(one.from), to: one.to.slice(0, 50).map(named), cc: one.cc.slice(0, 50).map(named), answers_go_to: one.replyTo.slice(0, 10).map(named), text, files: one.files.filter((file) => !file.inline).map(({ id, name, type, size }) => ({ file: id, name: words(name), type, size })),
+    from: named(one.from), to: one.to.slice(0, 50).map(named), cc: one.cc.slice(0, 50).map(named), answers_go_to: one.replyTo.slice(0, 10).map(named), warning: one.warning === null ? null : words(one.warning), text, files: one.files.filter((file) => !file.inline).map(({ id, name, type, size }) => ({ file: id, name: words(name), type, size })),
     invitation: one.invite && { title: words(one.invite.title), start: time(one.invite.start), end: time(one.invite.end), all_day: one.invite.allDay, place: words(one.invite.place), from: named(one.invite.organiser), repeats: one.invite.repeats, kind: one.invite.method, answer: one.invite.answer },
   },
 });

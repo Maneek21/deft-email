@@ -111,5 +111,5 @@ export const mailWayOutApart = (raw: Uint8Array): Promise<WayOut | null> => orSa
 export const readForQuoteApart = (raw: Uint8Array): Promise<QuoteSource> => orSay(threads.own.do('quote', [raw]), cannotRead);
 /** Like `cleanReply`: the words of a saved reply, or nothing when nobody would see any. */
 export const cleanReplyApart = (html: string): Promise<string> => orSay(threads.own.do('reply', [html]), () => new CannotBuild('cannot-read', 'This reply could not be read.', 'Write it once more, with less in it.'));
-/** Like `seenWords`: the words of a mail that a person sees, for whoever has no eyes. */
-export const seenWordsApart = (html: string): Promise<SeenWords> => orSay(threads.own.do('seen', [html]), cannotRead);
+/** Like `seenWords`: the words of a mail that a person sees, for whoever has no eyes. One after the other, so that there is always a thread for mail that comes in. */
+export const seenWordsApart = (html: string, ms?: number): Promise<SeenWords> => orSay(threads.own.do('seen', ms === undefined ? [html] : [html, ms], undefined, true), cannotRead);

@@ -16,7 +16,7 @@ import { asked as tellDevices } from '../push/index.ts';
 import { askToSend } from '../send/index.ts';
 import { draftRow, putFile } from '../send/drafts.ts';
 import { mailboxOf } from '../store/names.ts';
-import { found, FoundShape, listed, ListedShape, More, named, OneThread, ROOM, time, wholeOf, words, type Agent, FileShape } from './give.ts';
+import { found, FoundShape, listed, ListedShape, More, named, OneThread, piece, ROOM, time, wholeOf, words, type Agent, FileShape } from './give.ts';
 import { MAIL, STRANGERS } from './guide.ts';
 import { looked, wrote } from './log.ts';
 import type { Route } from './mcp.ts';
@@ -48,7 +48,7 @@ const Mail = z.string().max(700).describe('"Ana Reed <ana@northwind.example>", o
 const Who = z.array(Mail).max(100);
 const people = (all: string[] | undefined): Address[] | undefined => all?.map((one) => { const [address, more] = readAddresses(one); if (!address?.email.includes('@') || more) throw wrong(`"${one.slice(0, 100)}" is not one mail address.`); return address; });
 /** As the editor of the page writes it: each line stands by itself. */
-const htmlOf = (text: string): string => text.replace(/\r\n?/g, '\n').replace(/\s+$/, '').split('\n').map((line) => `<div>${escapeHtml(line) || '<br>'}</div>`).join('').toWellFormed();
+const htmlOf = (text: string): string => text.replace(/\r\n?/g, '\n').trimEnd().split('\n').map((line) => `<div>${escapeHtml(line) || '<br>'}</div>`).join('').toWellFormed();
 const DraftShape = z.object({
   draft: z.string(), revision: z.number().int().describe('Give it back when you change the draft.'), mailbox: z.string(), thread: z.string().nullable(), from: z.string(), text: z.string().describe('What is written, without the signature and the quoted mail. Those come by themselves.'),
   changed_by_person: z.boolean().describe('True: it is theirs now, and you can not change it any more.'), asked_to_send: z.boolean(), saved_at: z.string(),
@@ -131,13 +131,13 @@ export const TOOLS: Tool[] = [
     name: 'read_file', title: 'Read a file', needs: 'read', hints: READS,
     description: `A file of a mail. One that is plain text comes as text, a long one in parts. For any other you get an address that works for some minutes, without your key: open it if you can read such a file, or tell the person. ${STRANGERS}`,
     given: z.object({ mail: z.string().max(200), file: z.string().max(200), cursor: Cursor }),
-    gives: z.object({ type: z.string(), size: z.number().int(), address: z.string().nullable(), address_works_until: z.string().nullable(), [MAIL]: z.object({ name: z.string(), text: z.string().nullable() }), more: More }),
+    gives: z.object({ size: z.number().int(), address: z.string().nullable(), address_works_until: z.string().nullable(), [MAIL]: z.object({ name: z.string(), type: z.string(), text: z.string().nullable() }), more: More }),
     async run(call, { mail, file, cursor }) {
       const { one, save, until, bytes } = await fileOf(call, mail, file), thread = call.deps.store.mail(mailboxOf(mail)).message(mail)!.thread;
       looked(call.deps, call.who, 'read-file', { thread });
-      if (!isText(one.type) || one.size > TEXT_MOST) return { type: one.type, size: one.size, address: `${call.deps.config.url}${save}`, address_works_until: time(until), [MAIL]: { name: words(one.name), text: null }, more: null } as never;
-      const text = words(decodeBytes(await bytes(), null), Infinity), at = Math.max(0, Math.min(text.length, Number.parseInt(cursor ?? '0', 10) || 0)), end = at + ROOM;
-      return { type: one.type, size: one.size, address: null, address_works_until: null, [MAIL]: { name: words(one.name), text: text.slice(at, end).toWellFormed() }, more: end < text.length ? String(end) : null } as never;
+      if (!isText(one.type) || one.size > TEXT_MOST) return { size: one.size, address: `${call.deps.config.url}${save}`, address_works_until: time(until), [MAIL]: { name: words(one.name), type: one.type, text: null }, more: null } as never;
+      const text = words(decodeBytes(await bytes(), null), Infinity), at = Math.max(0, Math.min(text.length, Number.parseInt(cursor ?? '0', 10) || 0)), part = piece(text, at, ROOM), end = at + part.length;
+      return { size: one.size, address: null, address_works_until: null, [MAIL]: { name: words(one.name), type: one.type, text: part }, more: end < text.length ? String(end) : null } as never;
     },
   }),
   tool({
@@ -181,7 +181,7 @@ export const TOOLS: Tool[] = [
     async run(call, { key, kind, mailbox, mail, text, subject, ...given }) {
       if (kind !== 'new' && !mail) throw wrong(`"${kind}" needs the "mail" that it is about.`);
       if (kind === 'new' && mail) throw wrong('A new mail answers none.', 'Leave out "mail", or choose "reply".');
-      const { db } = call.deps.store, { access } = call.deps, thread = mail && kind !== 'forward' && access.may(call.who, 'read', { message: mail }) ? call.deps.store.mail(mailboxOf(mail)).message(mail)?.thread : undefined, known = db.prepare('SELECT 1 FROM drafts WHERE person = ? AND key = ?').get(call.who.person.id, key) !== undefined;
+      const { db } = call.deps.store, { access } = call.deps, thread = mail && access.may(call.who, 'read', { message: mail }) ? call.deps.store.mail(mailboxOf(mail)).message(mail)?.thread : undefined, known = db.prepare('SELECT 1 FROM drafts WHERE person = ? AND key = ?').get(call.who.person.id, key) !== undefined;
       // The page shows one answer in a thread. A second one would stand in front of what the person has begun.
       const there = known || !thread ? undefined : db.prepare('SELECT agent, id FROM drafts WHERE thread = ? AND person = ? AND sent_at IS NULL').get(thread, call.who.person.id) as { agent: string | null; id: string } | undefined;
       if (there) throw new Refusal(409, 'has-draft', there.agent === call.who.agent ? `You have a draft in this thread already: ${there.id}.` : 'There is an answer in this thread already that is not yours.', there.agent === call.who.agent ? 'Change that one.' : 'Leave it to the person, and tell them what you would have written.');
@@ -211,11 +211,11 @@ export const TOOLS: Tool[] = [
     gives: DraftShape,
     async run(call, { draft: id, name, text, base64, mail, file }) {
       const { deps, who } = call;
-      if ([text, base64, mail].filter((one) => one !== undefined).length !== 1 || (mail !== undefined) !== (file !== undefined)) throw wrong('Give one of these: "text", "base64", or "mail" and "file".');
-      if (mail === undefined && !name) throw wrong('The file needs a "name", with its ending.');
-      if (base64 !== undefined && !/^[A-Za-z0-9+/\s]*={0,2}\s*$/.test(base64)) throw wrong('This is not base64.');
       const guard = () => deps.access.guard('addFile', { who, params: { id }, in: undefined, missing: [] });
       guard();
+      if ([text, base64, mail].filter((one) => one !== undefined).length !== 1 || (mail !== undefined) !== (file !== undefined)) throw wrong('Give one of these: "text", "base64", or "mail" and "file".');
+      if (mail === undefined && !name) throw wrong('The file needs a "name", with its ending.');
+      if (base64 !== undefined && !/^[A-Za-z0-9+/]*={0,2}$/.test(base64.replace(/\s/g, ''))) throw wrong('This is not base64.');
       const from = mail !== undefined && file !== undefined ? await fileOf(call, mail, file) : null, bytes = from ? await from.bytes() : text !== undefined ? new TextEncoder().encode(text) : new Uint8Array(Buffer.from(base64!, 'base64')), title = name ?? from!.one.name;
       guard();
       await putFile(deps, who, id, { name: title, type: from?.one.type ?? typeOf(title, '', bytes), bytes });
@@ -266,13 +266,20 @@ function count({ store }: Deps, agent: string): void {
 }
 
 /** Does what one tool does. Whatever is refused comes back as an answer with words, so that the assistant can go on or tell its person. `held`: why nothing can be done for this person now, while the key itself is right. */
+/** What agents do to the drafts of one person goes one after the other. A look at what is there, and what is written after it, are two steps, and Deft may be asked between them. */
+const turns = new WeakMap<object, Map<string, Promise<unknown>>>();
+async function inTurn<T>({ store }: Pick<Deps, 'store'>, person: string, work: () => Promise<T>): Promise<T> {
+  const all = turns.get(store) ?? new Map<string, Promise<unknown>>(), done = (all.get(person) ?? Promise.resolve()).then(work, work);
+  turns.set(store, all); all.set(person, done);
+  try { return await done; } finally { if (all.get(person) === done) all.delete(person); }
+}
 export async function doTool(deps: Deps, who: Agent | null, held: Refusal | null, route: Route, name: string, raw: unknown): Promise<object> {
   try {
     if (!who) throw held!;
     count(deps, who.agent);
     const one = TOOLS.find((other) => other.name === name)!, given = one.given.safeParse(raw);
     if (!given.success) throw wrong(`This was not understood: ${given.error.issues.slice(0, 5).map((issue) => `${issue.path.join('.') || 'all of it'}: ${issue.message}`).join('; ')}.`);
-    const open = () => JSON.stringify((['read', 'sort', 'reply'] as const).map((right) => deps.access.mailboxes(who, right))), before = open(), value = await one.run({ deps, who, route }, given.data as never);
+    const open = () => JSON.stringify((['read', 'sort', 'reply'] as const).map((right) => deps.access.mailboxes(who, right))), before = open(), run = () => one.run({ deps, who, route }, given.data as never), value = await (one.needs === 'draft' && !one.hints.readOnlyHint ? inTurn(deps, who.person.id, run) : run());
     // Reading takes a moment. Whoever has lost a mailbox, or the key, meanwhile gets nothing of it.
     deps.auth.still(who);
     if (open() !== before) throw new Refusal(409, 'changed-since', 'What this key may open has changed just now.', 'Ask for "mailboxes", and then once more.');
