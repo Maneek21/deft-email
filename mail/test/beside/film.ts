@@ -20,7 +20,15 @@ export class Film {
     await page.screencast.start({ size: { width: width * scale, height: height * scale }, quality: 85, onFrame: ({ data, timestamp: at }) => { if (this.#rests) return; const file = join(this.#dir, `${String(this.#frames.length).padStart(6, '0')}.jpg`); writeFileSync(file, data); this.#frames.push({ at, file }); } });
   }
   /** Something that takes minutes, in which nothing is to be seen. */
-  async rest<T>(work: () => Promise<T>): Promise<T> { this.#rests = true; try { return await work(); } finally { this.#rests = false; } }
+  async rest<T>(work: () => Promise<T>): Promise<T> {
+    this.#rests = true;
+    try { return await work(); } finally {
+      this.#rests = false;
+      // The browser paints nothing new for a page that stands still by now.
+      const file = join(this.#dir, `${String(this.#frames.length).padStart(6, '0')}.jpg`);
+      await this.#page?.screenshot({ path: file, type: 'jpeg', quality: 85 }).then(() => { this.#frames.push({ at: Date.now(), file }); }, () => {});
+    }
+  }
   /** Its words stand under what is there already, before anything moves. */
   step(name: string): void {
     const at = Date.now(), last = this.#frames.at(-1);

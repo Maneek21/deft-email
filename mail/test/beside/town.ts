@@ -34,7 +34,7 @@ export async function until<T>(look: () => Promise<T> | T, why: string, ms = 30_
 
 export class Town {
   readonly dir = mkdtempSync(join(tmpdir(), 'deft-beside-')); house!: House; browser!: Browser;
-  readonly #doors: Server[] = [];
+  readonly #doors: Server[] = []; readonly #browsers: Browser[] = []; #names: string[] = [];
   /** So long each answer of the server that sends takes, in milliseconds. */
   slow = 0;
   /** What stands in `.env` beside compose.yml. The first two lines are what a person writes. */
@@ -63,7 +63,7 @@ export class Town {
 
   /** The mail servers, the authority for all made-up names, the proxy and the browser. `sites`: more addresses, each with what the proxy does there. */
   async begin(users: string[] = Object.values(PEOPLE), { sites = {}, slowMo = 120 }: { sites?: Record<string, string>; slowMo?: number } = {}): Promise<void> {
-    const names = [DEFT, EMAIL, ...Object.keys(sites)].map((one) => new URL(one).hostname);
+    const names = this.#names = [DEFT, EMAIL, ...Object.keys(sites)].map((one) => new URL(one).hostname);
     this.house = await House.open(users);
     const paper = certificates();
     copyFileSync(join(paper.dir, 'ca.crt'), join(this.dir, 'ca.crt'));
@@ -104,10 +104,16 @@ ${Object.entries(sites).map(([at, does]) => `${at} {\n  tls /town/site.crt /town
     mkdirSync(join(home, '.pki/nssdb'), { recursive: true });
     run('certutil', ['-N', '--empty-password', '-d', db]);
     run('certutil', ['-A', '-n', 'made up', '-t', 'C,,', '-i', join(this.dir, 'ca.crt'), '-d', db]);
-    const near = [process.env.NO_PROXY, ...names].filter(Boolean).join(',');
-    this.browser = await chromium.launch({ env: { ...process.env as Record<string, string>, HOME: home, NO_PROXY: near, no_proxy: near }, slowMo, args: [`--host-resolver-rules=${names.map((one) => `MAP ${one} 127.0.0.1`).join(',')}`] });
+    this.browser = await this.open(slowMo);
     this.proxy(true);
     for (const end = Date.now() + 20_000; !await fetch('http://127.0.0.1:80', { redirect: 'manual' }).then(() => true, () => false); await sleep(250)) if (Date.now() > end) throw new Error(`the proxy does not answer:\n${spawnSync('docker', ['logs', '--tail', '5', 'deft-beside-proxy'], { encoding: 'utf8' }).stderr}`);
+  }
+  /** One more browser that finds the names of the town and trusts their certificate. */
+  async open(slowMo: number, ...more: string[]): Promise<Browser> {
+    const near = [process.env.NO_PROXY, ...this.#names].filter(Boolean).join(',');
+    const browser = await chromium.launch({ env: { ...process.env as Record<string, string>, HOME: join(this.dir, 'home'), NO_PROXY: near, no_proxy: near }, slowMo, args: [`--host-resolver-rules=${this.#names.map((one) => `MAP ${one} 127.0.0.1`).join(',')}`, ...more] });
+    this.#browsers.push(browser);
+    return browser;
   }
   proxy(on: boolean): void {
     if (on) run('docker', ['run', '-d', '--name', 'deft-beside-proxy', '--network', 'host', '-v', `${this.dir}:/town:ro`, CADDY, 'caddy', 'run', '--config', '/town/Caddyfile']);
@@ -136,7 +142,7 @@ ${Object.entries(sites).map(([at, does]) => `${at} {\n  tls /town/site.crt /town
   /** Takes all of it away, whatever became of it. */
   async end(): Promise<void> {
     const quietly = (work: () => unknown) => { try { work(); } catch (error) { console.error(String(error).slice(0, 500)); } };
-    await this.browser?.close();
+    for (const browser of this.#browsers) await browser.close();
     quietly(() => this.email('--profile', '*', 'down', '-v', '--timeout', '5'));
     quietly(() => this.deft('down', '-v', '--timeout', '5'));
     this.proxy(false);
