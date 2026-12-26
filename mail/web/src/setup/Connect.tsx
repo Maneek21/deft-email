@@ -78,7 +78,7 @@ export function Connect({ again }: { again?: Mailbox }) {
       <div className="card-form"><label>Email address<input className="input big-input" type="email" name="email" autoComplete="email" autoCapitalize="off" spellCheck={false} autoFocus={!again} onFocus={(event) => { if (!again) event.target.select(); }} readOnly={Boolean(again)} value={email} aria-invalid={wrong !== null || undefined} aria-describedby={wrong ? 'connect-wrong' : undefined} onChange={(event) => { setEmail(event.target.value); setWrong(null); cancel(); }} /></label></div>
       <Wrong said={wrong} />
       <button type="submit" className="btn primary wide" disabled={busy !== null} aria-busy={busy !== null}>{busy ? 'Looking up your mail provider' : 'Continue'}</button>
-      {!others && !again && !framed && phone && <p className="center-line signed-in-as">{person}. <button type="button" className="text-link" onClick={() => set({ overlay: { kind: 'sign-out' } })}>Sign out</button></p>}
+      {!others && !again && (framed || phone) && <p className="center-line signed-in-as">{person}. <button type="button" className="text-link" onClick={() => set({ overlay: { kind: 'sign-out' } })}>Sign out</button></p>}
     </form></div>;
   }
   return <How key={known.of} email={known.of} known={known} again={again} busy={busy === 'signing'} wrong={wrong} top={top} onBack={() => { cancel(); setWrong(null); if (again) leave(); else setKnown(null); }} onCancel={cancel} onPassword={signIn} onAway={away} onClear={() => setWrong(null)} />;

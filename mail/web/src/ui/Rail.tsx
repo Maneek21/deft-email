@@ -2,7 +2,7 @@ import '../styles/later.css';
 import { useEffect, useState } from 'react';
 import { BookOpen, CalendarDays, CircleCheck, Circle, CircleDotDashed, CircleSlash, Lock, Mail, Plus, type LucideIcon } from 'lucide-react';
 import type { DeftLink } from '../../../shared/types.ts';
-import { GONE, goneTip, isDone, linkTarget, localDay, useBeside, useWaiting } from '../deft/links.tsx';
+import { GONE, goneTip, isDone, linkTo, localDay, useBeside, useWaiting } from '../deft/links.tsx';
 import { notesOf, waitingNotes } from '../deft/notes.ts';
 import { addNote, show } from '../lib/actions.ts';
 import { mail, set, useApp, useMail } from '../lib/store.ts';
@@ -18,7 +18,7 @@ const NOTHING: DeftLink[] = [];
 /** One thing in Deft. It opens there, unless it is gone. */
 function Thing({ one, icon, end }: { one: DeftLink; icon: React.ReactNode; end?: React.ReactNode }) {
   if (one.gone) return <span className="rail-row" data-gone title={goneTip}>{icon}<span className="grow ellipsis">{one.title}</span><span className="quiet small-text">{GONE}</span></span>;
-  return <a className="rail-row" href={one.url} {...linkTarget} title={`${one.status ? `${one.status}. ` : ''}Seen by: ${one.seenBy}`}>{icon}<span className="grow ellipsis">{one.title}</span>{end}</a>;
+  return <a className="rail-row" {...linkTo(one.url, one.kind, one.ref)} title={`${one.status ? `${one.status}. ` : ''}Seen by: ${one.seenBy}`}>{icon}<span className="grow ellipsis">{one.title}</span>{end}</a>;
 }
 function Section({ title, links, waits, icon, end }: { title: string; links: DeftLink[]; waits: string[]; icon: (name: string) => React.ReactNode; end?: (one: DeftLink) => React.ReactNode }) {
   return links.length + waits.length ? <section aria-label={title}><div className="rail-title"><h3>{title}</h3></div><ul>{waits.map((name, i) => <Waits key={`waits-${i}`} name={name} icon={icon(name)} />)}{links.map((one) => <li key={one.id}><Thing one={one} icon={icon(one.title)} end={end?.(one)} /></li>)}</ul></section> : null;

@@ -470,10 +470,10 @@ export class StandIn {
   private patch<T extends object>(old: T, change: Partial<T>): T { return Object.assign(old, Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined))); }
 
   private readonly routes: { [K in Name]: (at: Record<string, string>, input: In<K>, mine: string, session: string | null) => Out<K> } = {
-    signInStart: (_, { way, browser, alsoFor }, __, asks) => {
+    signInStart: (_, { browser, alsoFor }, __, asks) => {
       const code = `code-${++this.signedIn}`, state = `state-${this.signedIn}`;
       this.codes.set(code, { person: this.deftPerson, browser, state, ...(alsoFor ? { alsoFor, root: this.sessions.get(asks ?? '')?.root ?? '' } : {}) });
-      const url = new URL(way === 'frame' ? `${this.options.deft ?? 'https://deft.example'}/authorize` : this.options.home ?? 'https://email.example/');
+      const url = new URL(this.options.home ?? 'https://email.example/');
       url.searchParams.set('code', code); url.searchParams.set('state', state);
       return { url: url.href };
     },

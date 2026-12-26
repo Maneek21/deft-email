@@ -12,7 +12,7 @@ import { Kbd } from '../ui/bits.tsx';
 import { Dialog } from '../ui/Dialog.tsx';
 import { allow, askPlaces, WHY } from './allow.ts';
 import type { Card, EventDraft, PageDraft, Project, TaskDraft } from './drafts.ts';
-import { became } from './links.tsx';
+import { became, linkTo } from './links.tsx';
 import { useLook } from './look.ts';
 
 const close = closeOverlay;
@@ -26,7 +26,7 @@ function NoDeft() {
   const up = useMail((m) => m.line.up), away = useMail((m) => m.deft?.away ?? true), guest = useMail((m) => m.me?.role === 'guest'), deft = useMail((m) => m.me?.workspace.url), none = up && !away;
   useEffect(() => { const look = () => void askPlaces(); addEventListener('focus', look); return () => removeEventListener('focus', look); }, []);
   return <div className="notice" data-tone="review" role="alert"><p>{!up ? 'You are offline, so the projects are not here yet.' : away ? 'Deft cannot be reached right now.' : guest ? 'A task needs a project, and none is open to you yet. Ask somebody of the team to let you into one.' : 'A task needs a project, and there is none in Deft yet. Make one there, then come back.'}</p>
-    {none && !guest && deft && <a className="btn secondary small" href={new URL('/tasks', deft).href} target="_blank" rel="noopener">Open Deft</a>}
+    {none && !guest && deft && <a className="btn secondary small" {...linkTo(new URL('/tasks', deft).href, 'task')}>Open Deft</a>}
     <button type="button" className="btn secondary small" onClick={() => void askPlaces()}>Ask again</button></div>;
 }
 /** Gives it to Deft and says what became of it. The card opens again with all that was typed when nothing was saved. */
