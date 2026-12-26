@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { make, Part } from '../film.ts';
 import { Hand } from '../hand.ts';
 import { BEA } from '../letters.ts';
-import { DESK, enter, kept, PHONE, until, world } from '../world.ts';
+import { DESK, enter, kept, later, PHONE, until, world } from '../world.ts';
 
 const PAPER = 'Paper samples for the spring book', PARCEL = 'My parcel has not come', REMIND = 'Remind me if nobody answers', DAY = 86_400_000;
 test('reminders and saved replies', ({ browser }) => make(new Part('18-reminders-and-replies', 'Reminders and saved replies, in every state', browser), async (part) => {
@@ -68,6 +68,7 @@ test('reminders and saved replies', ({ browser }) => make(new Part('18-reminders
     }, 'slash-dark');
     await part.step('The bell, dark', async (see) => {
       await dark.keyboard.press('Escape');
+      await dark.keyboard.press('Backspace');
       await late.press(late.button(REMIND, late.composer));
       await see('three days and any other time are offered', async () => { await expect(dark.getByRole('dialog', { name: REMIND }).getByRole('button', { name: /^In three days/ })).toBeVisible(); await expect(dark.locator('#pick-time')).toBeVisible(); });
     }, 'bell-dark');
@@ -117,7 +118,7 @@ test('reminders and saved replies', ({ browser }) => make(new Part('18-reminders
       await see('the thread stands there with its day', () => expect(thumb.row(PAPER)).toContainText('Reminds you'));
     }, 'phone-waiting');
     await part.step('Nobody has answered, on a phone', async (see) => {
-      it.one.clock.ahead += 3 * DAY;
+      await later(it, small, 3 * DAY);
       it.one.deps.inside.emit('check', it.id.studio);
       await thumb.goTo('Inbox');
       await see('it stands at the top of the inbox and says since when', async () => { await expect(thumb.rows.first()).toContainText('Nobody has answered since', { timeout: 30_000 }); await expect(thumb.rows.first()).toContainText(PAPER); });

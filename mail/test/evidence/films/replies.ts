@@ -37,7 +37,9 @@ test('saved replies', ({ browser }) => make(new Film('17-saved-replies', 'Saved 
       await see('it is kept', () => expect(maya.toasts).toContainText('Saved as “We look at it today”.'));
       await maya.press(maya.button('Delete this draft', maya.composer));
       await maya.settings();
-      await maya.press(page.locator('.set-box-head', { hasText: 'Studio' }));
+      // The box of an only mailbox is open already.
+      await expect(page.locator('.set-box-head', { hasText: 'Studio' })).toBeVisible();
+      if (!await others.isVisible()) await maya.press(page.locator('.set-box-head', { hasText: 'Studio' }));
       await maya.press(others.getByRole('radio', { name: 'Whoever sends it' }));
       await see('from now on it is the one of the colleague who sends it', async () => { await expect(others).toContainText('On mail that you send from here they see “Maya Lindqvist”.'); await until(() => it.one.store.mailbox(it.id.hello)!.names === 'writer'); });
     }, 'name-that-others-see');

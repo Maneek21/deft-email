@@ -45,6 +45,8 @@ test('on a phone', ({ browser }) => make(new Film('6-on-a-phone', 'On a phone', 
       await see('it lies in the archive of the mail server', () => until(() => lies('proof-1')?.place === 'archive', 'it is not there', 15_000));
     }, 'phone-swiped-away');
     await film.step('Swipe left: snooze', async (see) => {
+      await see('the answer has gone meanwhile, its thread no longer needs her, and the list stays where it was', async () => { await expect(hand.toasts).toContainText('Sent.', { timeout: 15_000 }); await expect(page.getByRole('button', { name: /^Needs you/ })).toBeInViewport(); await expect(hand.rows.first()).not.toContainText(MOVE); });
+      await page.waitForTimeout(600);
       await hand.swipe(hand.row(LUNCH), -230);
       await expect(page.locator('.menu')).toContainText('Tomorrow morning');
       await page.waitForTimeout(700);

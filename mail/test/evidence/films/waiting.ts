@@ -2,14 +2,14 @@ import { expect, test } from '@playwright/test';
 import { Film, make } from '../film.ts';
 import { Hand } from '../hand.ts';
 import { BEA, MAYA } from '../letters.ts';
-import { enter, kept, until, world } from '../world.ts';
+import { enter, kept, later, until, world } from '../world.ts';
 
 const PAPER = 'Paper samples for the spring book', RUNS = 'SELECT count(*) AS n FROM reminders WHERE since IS NOT NULL AND back_at IS NULL';
 test('waiting for an answer', ({ browser }) => make(new Film('16-if-nobody-answers', 'If nobody answers', browser), async (film) => {
   const it = await world(5916);
   try {
     const page = await enter(browser, it.url, 'Maya'), hand = new Hand(page), chip = page.locator('.wait-chip'), running = () => it.row<{ n: number }>(RUNS)!.n;
-    const bea = (id: string, subject: string, text: string, headers = {}) => it.house.deliver(MAYA.email, [{ id, from: BEA, subject, text, at: Date.now(), answers: ['paper-1', 'paper-2', 'paper-3'], unread: true, headers }]);
+    const bea = (id: string, subject: string, text: string, headers = {}) => it.house.deliver(MAYA.email, [{ id, from: BEA, subject, text, at: Date.now() + it.one.clock.ahead, answers: ['paper-1', 'paper-2', 'paper-3'], unread: true, headers }]);
     film.hear(page);
     await expect(hand.row(PAPER)).toBeVisible();
     await kept(page, 8);
@@ -37,10 +37,10 @@ test('waiting for an answer', ({ browser }) => make(new Film('16-if-nobody-answe
       await hand.goTo('Waiting');
       await see('it stands under Waiting, with its day', () => expect(hand.row(PAPER)).toContainText(/Reminds you/));
     }, 'waiting');
-    await film.step('Three days later (the clock of the server is set ahead)', async (see) => {
+    await film.step('Three days later (the clocks are set ahead)', async (see) => {
       await hand.goTo('Inbox');
       await see('until then it is not in the inbox', () => expect(hand.row(PAPER)).toHaveCount(0));
-      it.one.clock.ahead += 3 * 86_400_000;
+      await later(it, page, 3 * 86_400_000);
       it.one.deps.inside.emit('check', it.id.studio);
       await see('it is back at the top of the inbox, and says why', async () => { await expect(hand.rows.first()).toContainText('Nobody has answered since', { timeout: 30_000 }); await expect(hand.rows.first()).toContainText(PAPER); });
     }, 'back-at-the-top');
@@ -65,7 +65,7 @@ test('waiting for an answer', ({ browser }) => make(new Film('16-if-nobody-answe
       await see('nobody waits any more', async () => { await expect(chip).toHaveCount(0); await until(() => running() === 0); });
     }, 'bea-has-answered');
     await film.step('Another week later nothing comes', async (see) => {
-      it.one.clock.ahead += 8 * 86_400_000;
+      await later(it, page, 8 * 86_400_000);
       it.one.deps.inside.emit('check', it.id.studio);
       await hand.goTo('Waiting');
       await see('nothing waits', () => expect(page.getByText('You are not waiting for an answer')).toBeVisible());

@@ -108,3 +108,8 @@ export async function signIn(page: Page, url: string, name: string): Promise<Pag
   await page.waitForURL((now) => now.origin === new URL(url).origin && !now.search);
   return page;
 }
+/** As if the days had passed: the clock of the server, and that of a page that is open. */
+export async function later(it: { one: { clock: { ahead: number } } }, page: Page, ms: number): Promise<void> {
+  it.one.clock.ahead += ms;
+  await page.evaluate(`(() => { const Real = window.Real ??= Date, ahead = window.ahead = (window.ahead ?? 0) + ${ms}; window.Date = class extends Real { constructor(...all) { if (all.length) super(...all); else super(Real.now() + ahead); } static now() { return Real.now() + ahead; } }; })()`);
+}
