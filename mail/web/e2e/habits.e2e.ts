@@ -191,6 +191,23 @@ test('what is typed in a reply that somebody deletes meanwhile stays where it is
   await colleague(page, 'deletes', id!);
   await form.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.locator('.kept-reply')).toHaveCount(2);
+  await expect(page.getByRole('heading', { name: 'Saved replies' })).toBeFocused();
+});
+test('after a restore an open reply is there as before, and is no deleted one', async ({ page }) => {
+  await open(page); await openSettings(page);
+  const form = page.getByRole('form', { name: 'Change Thank you' });
+  await page.getByRole('button', { name: 'Change Thank you' }).click();
+  await form.getByRole('textbox', { name: 'Text' }).click(); await page.keyboard.type('Mine. ');
+  // The backup still has the one that is deleted now, so its line says when everything was read again. On a phone the settings lie over the notice.
+  await page.locator('.kept-reply [data-do="delete"]').last().click();
+  await expect(page.locator('.kept-reply')).toHaveCount(1);
+  await turn(page, 'restore');
+  await expect(page.locator('.kept-reply')).toHaveCount(2, { timeout: 15_000 });
+  await expect(form.getByRole('textbox', { name: 'Text' })).toContainText('Mine.');
+  await expect(form.getByRole('alert')).toHaveCount(0);
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.kept-reply', { hasText: 'Thank you' })).toContainText('Mine.');
+  await expect(page.locator('.kept-reply')).toHaveCount(3);
 });
 test('a link is put into a reply without saving the reply', async ({ page }) => {
   await open(page); await openSettings(page);
@@ -212,7 +229,8 @@ test('while a reply is being saved nothing more is typed into it, and after a re
   await page.getByRole('button', { name: 'Change Thank you' }).click();
   await name.fill('Thanks');
   await page.evaluate(() => { Object.assign(window.standIn, { slow: 700, refuseNext: { text: 'The server is busy.', fix: null } }); });
-  await name.press('Enter'); await page.keyboard.type(' a lot');
+  // Neither a letter nor Escape does anything meanwhile.
+  await name.press('Enter'); await page.keyboard.type(' a lot'); await page.keyboard.press('Escape');
   await expect(form.getByRole('alert')).toHaveText('The server is busy.');
   await expect(name).toHaveValue('Thanks');
   await expect(name).toBeFocused();
