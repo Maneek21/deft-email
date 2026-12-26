@@ -11,7 +11,8 @@ import { AT_ONCE, isId, marks, MARKS, type Mail } from './mails.ts';
 /** So often a mail is looked at and moved again, when nobody said what became of it. */
 const TRIES = 3;
 
-export async function apply(api: Api, folders: Folders, refs: Ref[], change: Change, signal: AbortSignal): Promise<ChangeResult[]> {
+/** `did`: hears how each mail stands after it. */
+export async function apply(api: Api, folders: Folders, refs: Ref[], change: Change, signal: AbortSignal, did: (mail: Mail) => void = () => {}): Promise<ChangeResult[]> {
   const { place, unread, starred, addLabels = [], removeLabels = [] } = change, all = [...new Set(refs)], done = new Map<Ref, ChangeResult>(), folder = addLabels.at(-1);
   const patch = { ...(unread === undefined ? {} : { isRead: !unread }), ...(starred === undefined ? {} : { flag: { flagStatus: starred ? 'flagged' : 'notFlagged' } }) };
   await folders.known('person', signal);
@@ -46,6 +47,7 @@ export async function apply(api: Api, folders: Folders, refs: Ref[], change: Cha
       try { mail = await api.ask<Mail>({ method: 'POST', path: `${path}/move`, json: { destinationId: there.id }, single: true }, 'person', signal); break; }
       catch (error) { if (tries >= TRIES || !isTrouble(error) || signal.aborted) throw error; mail = null; }
     }
+    if (mail) did(mail);
     done.set(ref, { ref, newRef: mail && mail.id !== ref && isId(mail.id) ? mail.id : null, ok: true, text: null });
   };
   await pool(all, AT_ONCE + 1, async (ref) => {

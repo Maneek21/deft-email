@@ -41,11 +41,8 @@ export function headOf(mail: Mail): Uint8Array {
   const more: [string, string | undefined][] = [['Message-ID', mail.internetMessageId], ['Date', Number.isFinite(at) ? new Date(at).toUTCString().replace('GMT', '+0000') : undefined], ['From', mail.from && people([mail.from])], ['To', people(mail.toRecipients)], ['Cc', people(mail.ccRecipients)], ['Subject', mail.subject]];
   return new TextEncoder().encode(`${all.map((one) => line(one.name, one.value)).join('')}${more.map(([name, value]) => (has.has(name.toLowerCase()) ? '' : line(name, value))).join('')}\r\n`);
 }
-const NOTHING = new Uint8Array(0);
 /** Threads are made from the lines of the mails, as over IMAP: Microsoft does not say how it makes its own numbers of conversations, and people write that one changes when somebody else answers. */
 const remote = (id: string, at: number, state: State, raw: Uint8Array | null, headers: Uint8Array | null, size: number): RemoteMessage => ({ ref: id, threadRef: null, ...state, at, raw, headers, size });
-/** Only how it stands. Whoever has the mail already learns that from it, and whoever has not fetches the rest. */
-export const marksOnly = (mail: Mail, state: State): RemoteMessage => remote(mail.id, timeOf(mail), state, null, NOTHING, 0);
 
 export const marks = (api: Api, id: string, rank: Rank, signal: AbortSignal): Promise<Mail> => api.ask<Mail>({ path: `messages/${part(id)}`, query: { $select: MARKS } }, rank, signal);
 /** The bytes. A mail on its way to us is written anew by Microsoft each time; its head and what it holds stay the same. */
@@ -76,7 +73,7 @@ async function one(api: Api, folders: Folders, id: string, rank: Rank, most: num
     const at = timeOf(mail);
     if (most > 0) try { const raw = await value(api, id, most, rank, signal); return remote(id, at, state, raw, null, raw.length); } catch (error) { if (isGone(error)) return null; if (isFinal(error, signal)) throw error; why = error; }
     // Too large to come along now, or its text does not come. Its head does.
-    if (!isTrouble(why)) try { const head = await headBytes(api, id, rank, signal); return remote(id, at, state, null, head, await sizeOf(api, id, rank, signal, why instanceof TooLong ? most : 0)); } catch (error) { if (isGone(error)) return null; if (isFinal(error, signal)) throw error; why ??= error; }
+    if (!isTrouble(why)) try { const head = await headBytes(api, id, rank, signal); return remote(id, at, state, null, head, why instanceof TooLong ? await sizeOf(api, id, rank, signal, most) : 0); } catch (error) { if (isGone(error)) return null; if (isFinal(error, signal)) throw error; why ??= error; }
     const said = await api.ask<Mail>({ path: `messages/${part(id)}`, query: { $select: HEAD } }, rank, signal);
     // Only its text does not come, and not because of the mail: then it can come in a while.
     return { ...remote(id, at, folders.stateOf(said) ?? state, null, headOf(said), 0), ...(isTrouble(why) ? { notNow: { text: notNow().text, fix: notNow().fix } } : {}) };
@@ -108,7 +105,7 @@ export async function answers(api: Api, not: Iterable<string>, rank: Rank, signa
 /** `later`: Microsoft says nothing about these right now, though it answers about others. `broke`: it answers about no mail any more, and what is behind `done` was not asked for. */
 export type Got = { messages: RemoteMessage[]; done: number; later: string[]; gone: string[]; broke?: unknown };
 /**
- * Several mails at the same time, in their order. `enough`: asked after each few of them whether to stop, with the bytes that are held. Without it all of them come, and when there is no room any more the rest comes with the head.
+ * Several mails at the same time, in their order. `enough`: asked after each few of them whether to stop, with the bytes that are held. Without it all of them come, and when there is no room any more the rest comes with the head. `large`: 0 for the heads alone.
  * What one mail does not give stops no other. When nothing at all is answered it throws, and nobody has got anywhere.
  */
 export async function several(api: Api, folders: Folders, all: { id: string; known?: Mail }[], rank: Rank, signal: AbortSignal, enough?: (done: number, bytes: number) => boolean, large = LARGE): Promise<Got> {

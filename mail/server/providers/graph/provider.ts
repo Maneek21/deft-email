@@ -88,7 +88,7 @@ export class GraphProvider implements MailProvider {
     return raw;
   }
 
-  apply(refs: Ref[], change: Change, signal: AbortSignal): Promise<ChangeResult[]> { return apply(this.#api, this.#folders, refs, change, signal); }
+  apply(refs: Ref[], change: Change, signal: AbortSignal): Promise<ChangeResult[]> { return apply(this.#api, this.#folders, refs, change, signal, (mail) => { this.#reading.did(mail); }); }
   send(mail: FrozenMail, signal: AbortSignal): Promise<SendResult> { return send({ api: this.#api, folders: this.#folders, outbox: this.#outbox, sendAs: (stop) => this.#sendAs(stop), largest: this.largest }, mail, signal); }
   get rests(): number { return this.#api.rests; }
   findSent(what: Wanted, since: number, signal: AbortSignal) { return findSent(this.#api, this.#outbox, what, since, signal); }

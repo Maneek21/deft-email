@@ -4,7 +4,7 @@
  */
 import type { Place } from '../../../shared/types.ts';
 import { Trouble } from '../imap/words.ts';
-import { isGone, No, part, pool, type Api, type Call } from './api.ts';
+import { isGone, No, part, pool, type Api } from './api.ts';
 import type { Rank } from './meter.ts';
 
 /** `folder` is one the person made. `hidden`: nothing in it is mail that has come or gone. */
@@ -14,6 +14,8 @@ type Raw = { id: string; displayName?: string; parentFolderId?: string; childFol
 
 /** `true`: every mailbox has it. */
 const KNOWN: Record<string, { role: Role; always: boolean }> = {
+  // The one above all others. It stands in no list.
+  msgfolderroot: { role: 'hidden', always: true },
   inbox: { role: 'inbox', always: true }, sentitems: { role: 'sent', always: true }, junkemail: { role: 'spam', always: true }, deleteditems: { role: 'bin', always: true }, drafts: { role: 'hidden', always: true },
   archive: { role: 'archive', always: false }, outbox: { role: 'hidden', always: false }, conversationhistory: { role: 'hidden', always: false }, syncissues: { role: 'hidden', always: false },
 };
@@ -32,23 +34,29 @@ export class Folders {
 
   /** The folders as they are now. */
   async now(rank: Rank, signal: AbortSignal): Promise<Folder[]> {
-    const own = this.#own ??= await this.#known(rank, signal), names = new Map([...own].map(([name, id]) => [id, name])), all = new Map<string, Folder>();
-    const list = (path: string) => this.#api.list<Raw>({ path, query: { $select: FIELDS, $top: MANY } } satisfies Call, rank, signal);
+    const own = this.#own ??= await this.#known(rank, signal), names = new Map([...own].map(([name, id]) => [id, name])), all = new Map<string, Folder>(), root = own.get('msgfolderroot')!;
+    const list = (path: string) => this.#api.list<Raw>({ path, query: { $select: FIELDS, $top: MANY } }, rank, signal);
+    const add = (raw: Raw, above: Folder | null): Folder | null => {
+      // A folder that only shows mail from others again would double everything.
+      if (all.has(raw.id) || /mailSearchFolder/i.test(raw['@odata.type'] ?? '')) return null;
+      const known = KNOWN[names.get(raw.id) ?? '']?.role, name = raw.displayName ?? '';
+      // Whatever lies in a folder that was thrown away, or that is hidden, goes with it.
+      const role: Role = known ?? (above && (above.role === 'bin' || above.role === 'spam' || above.role === 'hidden') ? above.role : 'folder');
+      const folder: Folder = { id: raw.id, own: name, name: above ? `${above.name}/${name}` : name, parent: raw.parentFolderId ?? '', role, total: raw.totalItemCount ?? 0, unread: raw.unreadItemCount ?? 0 };
+      all.set(raw.id, folder);
+      return folder;
+    };
     let level: { raw: Raw; above: Folder | null }[] = (await list('mailFolders')).map((raw) => ({ raw, above: null }));
     while (level.length) {
-      const parents: { folder: Folder; raw: Raw }[] = [];
-      for (const { raw, above } of level) {
-        // A folder that only shows mail from others again would double everything.
-        if (all.has(raw.id) || /mailSearchFolder/i.test(raw['@odata.type'] ?? '')) continue;
-        const known = KNOWN[names.get(raw.id) ?? '']?.role, own = raw.displayName ?? '';
-        // Whatever lies in a folder that was thrown away, or that is hidden, goes with it.
-        const role: Role = known ?? (above && (above.role === 'bin' || above.role === 'spam' || above.role === 'hidden') ? above.role : 'folder');
-        const folder: Folder = { id: raw.id, own, name: above ? `${above.name}/${own}` : own, parent: raw.parentFolderId ?? '', role, total: raw.totalItemCount ?? 0, unread: raw.unreadItemCount ?? 0 };
-        all.set(raw.id, folder);
-        if (raw.childFolderCount) parents.push({ folder, raw });
-      }
+      const parents = level.flatMap(({ raw, above }) => { const folder = add(raw, above); return folder && raw.childFolderCount ? [{ folder, raw }] : []; });
       // One that went away in this moment has nothing in it for us.
       level = (await pool(parents, 3, async ({ folder, raw }) => (await list(`mailFolders/${part(raw.id)}/childFolders`).catch((error: unknown) => { if (isGone(error)) return []; throw error; })).map((one) => ({ raw: one, above: folder })))).flat();
+    }
+    // A long list comes in pages, and when a folder goes between two of them, another one can fall between the two. So one that is missing is asked for by its name before anybody believes that it is gone. Those above come first.
+    const missing = [...this.#all.values()].filter((one) => !all.has(one.id)).sort((a, b) => a.name.split('/').length - b.name.split('/').length);
+    for (const { id } of missing) {
+      const raw = await this.#api.ask<Raw>({ path: `mailFolders/${part(id)}`, query: { $select: FIELDS } }, rank, signal).catch((error: unknown) => { if (isGone(error)) return null; throw error; }), above = raw?.parentFolderId === undefined ? undefined : raw.parentFolderId === root ? null : all.get(raw.parentFolderId);
+      if (raw && above !== undefined) add(raw, above);
     }
     // A mailbox in which nobody has pressed Archive yet may have no such folder. Then one of that name is taken for it.
     if (!own.has('archive')) { const one = [...all.values()].find((it) => it.role === 'folder' && !it.name.includes('/') && it.own.toLowerCase() === 'archive'); if (one) one.role = 'archive'; }

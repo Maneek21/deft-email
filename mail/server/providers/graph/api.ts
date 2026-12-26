@@ -103,6 +103,8 @@ export class Api {
       link = this.linkTo(page['@odata.nextLink']);
     }
   }
+  /** The way to an answer, as it is written down. */
+  pathOf(call: Pick<Call, 'path' | 'query'>): string { return address(call); }
   /** What Microsoft gave for the next question, without the name of the server. */
   linkTo(url: string): string { const path = this.#line.pathOf(url); if (path === null) throw odd(); return path; }
 

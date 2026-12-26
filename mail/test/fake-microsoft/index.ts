@@ -63,7 +63,7 @@ export class MicrosoftMailbox {
   readonly calls: { name: string; at: number }[] = [];
   readonly #mails = new Map<string, Kept>(); readonly #log = new Map<string, Note[]>();
   #next = 0; #n = 100; /** Points before this are forgotten. */ #oldest = 0;
-  readonly walks = new Map<string, { folder: string; ids: string[]; n: number }>();
+  readonly walks = new Map<string, { folder: string; ids: string[]; n: number; select: string }>();
   constructor(email: string, name = '', { personal = false, archive = true }: { personal?: boolean; archive?: boolean } = {}) {
     this.email = email; this.name = name; this.tenant = personal ? PERSONAL : randomUUID();
     for (const [known, called] of Object.entries(OWN)) if (known !== 'archive' || archive) this.#folder(called, this.root, known);
@@ -312,14 +312,15 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
       const [n = '', select = ''] = Buffer.from(point, 'base64url').toString().split(' ');
       if (Number(n) < box.oldest || !n) throw lost();
       const notes = box.since(folder, Number(n)), ids = [...new Set(notes.map((one) => one.id))];
-      if (ids.length > size) { const last = notes.findIndex((one) => one.id === ids[size]), key = `c${randomBytes(12).toString('base64url')}`; void key; return { value: tell(box, folder, ids.slice(0, size), notes, select), '@odata.nextLink': `${way}?$deltatoken=${Buffer.from(`${notes[last]!.n - 1} ${select}`).toString('base64url')}` }; }
+      if (ids.length > size) { const last = notes.findIndex((one) => one.id === ids[size]); return { value: tell(box, folder, ids.slice(0, size), notes, select), '@odata.nextLink': `${way}?$deltatoken=${Buffer.from(`${notes[last]!.n - 1} ${select}`).toString('base64url')}` }; }
       return { value: tell(box, folder, ids, notes, select), '@odata.deltaLink': `${way}?$deltatoken=${Buffer.from(`${box.n} ${select}`).toString('base64url')}` };
     }
-    const walk = skip ? box.walks.get(skip) : { folder, ids: box.newest().filter((one) => one.folder === folder).map((one) => one.id), n: box.n };
+    // A token names a place in the list, so the same question has the same answer, however often it is asked.
+    const walk = skip ? box.walks.get(skip) : { folder, ids: box.newest().filter((one) => one.folder === folder).map((one) => one.id), n: box.n, select: shown };
     if (!walk) throw lost();
-    const key = skip ?? `s${randomBytes(12).toString('base64url')}${Buffer.from(shown).toString('base64url')}`, select = shown || Buffer.from(key.slice(17), 'base64url').toString(), some = walk.ids.splice(0, size), value = some.flatMap((id) => { try { const one = box.must(id); return one.folder === folder ? [chosen(one, new URLSearchParams({ $select: select }))] : [{ id, '@removed': { reason: 'deleted' } }]; } catch { return [{ id, '@removed': { reason: 'deleted' } }]; } });
-    if (walk.ids.length) { box.walks.set(key, walk); return { value, '@odata.nextLink': `${way}?$skiptoken=${key}` }; }
-    return { value, '@odata.deltaLink': `${way}?$deltatoken=${Buffer.from(`${walk.n} ${select}`).toString('base64url')}` };
+    const value = walk.ids.slice(0, size).map((id) => { try { const one = box.must(id); if (one.folder === folder) return chosen(one, new URLSearchParams({ $select: walk.select })); } catch { /* Gone. */ } return { id, '@removed': { reason: 'deleted' } }; });
+    if (walk.ids.length > size) { const key = `s${randomBytes(12).toString('base64url')}`; box.walks.set(key, { ...walk, ids: walk.ids.slice(size) }); return { value, '@odata.nextLink': `${way}?$skiptoken=${key}` }; }
+    return { value, '@odata.deltaLink': `${way}?$deltatoken=${Buffer.from(`${walk.n} ${walk.select}`).toString('base64url')}` };
   };
   const tell = (box: MicrosoftMailbox, folder: string, ids: string[], notes: { id: string; onlyRead: boolean }[], select: string) => ids.map((id) => {
     let one: Kept;
@@ -347,7 +348,7 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
       case 'GET ': return { name: 'me', run: () => { const names = query.get('$select')?.split(',') ?? []; if (names.includes('proxyAddresses') && box.tenant === PERSONAL) throw new No(400, 'BadRequest', "Property 'proxyAddresses' is not supported for this account."); const it: Record<string, unknown> = { id: box.oid, displayName: box.name, mail: box.email, userPrincipalName: box.email, proxyAddresses: [...box.aliases.map((one) => `smtp:${one}`), `SMTP:${box.email}`] }; return ok(Object.fromEntries(names.map((name) => [name, it[name]]))); } };
       case 'POST getMailTips': return { name: 'getMailTips', run: () => { if (!box.saysLargest) throw new No(400, 'BadRequest', 'Not here.'); return ok({ value: [{ emailAddress: { address: json().EmailAddresses[0] }, maxMessageSize: box.largest }] }); } };
       case 'GET mailFolders': return { name: 'folders.list', run: () => ok(childrenOf(box.root)) };
-      case 'GET mailFolders/:id': return { name: 'folders.get', run: () => ok(folderSaid(box.folders.get(folderOf(box, id!))!)) };
+      case 'GET mailFolders/:id': return { name: 'folders.get', run: () => { const its = folderOf(box, id!); return ok(folderSaid(box.folders.get(its) ?? { id: its, name: 'Oberste Ebene', parent: '' })); } };
       case 'GET mailFolders/:id/childFolders': return { name: 'folders.children', run: () => ok(childrenOf(folderOf(box, id!))) };
       case 'POST mailFolders': return { name: 'folders.create', run: () => makeIn(box.root) };
       case 'POST mailFolders/:id/childFolders': return { name: 'folders.create', run: () => makeIn(folderOf(box, id!)) };
