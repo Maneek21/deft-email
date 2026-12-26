@@ -138,8 +138,11 @@ describe('the permission', () => {
 
   test('a guest who was a member when they agreed hears that guests can not, and is not sent to Deft', async () => {
     const it = await begin();
+    expect(await it.places()).toMatchObject({ provider: 'Anthropic' });
     one.deft.people.find((person) => person.id === 'u_maya')!.role = 'guest';
     expect((await it.ask()).body.error).toEqual({ code: 'defty-guest', text: 'Guests can not ask Defty.', fix: 'Ask a member of the workspace to do it.' });
+    // From then on nothing of it is offered, without waiting for a minute.
+    expect(await it.places()).toBeNull();
     expect((await it.page.ask('signInStart', { in: { way: 'page', browser: it.page.browser, alsoFor: 'defty' } })).body.error.code).toBe('defty-guest');
     one.clock.ahead += 61_000;
     expect([await it.places(), questions()]).toEqual([null, []]);

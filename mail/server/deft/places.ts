@@ -50,7 +50,8 @@ export async function places(deps: Deps, who: Who, { project: words, person: nam
   return {
     projects: projects.map((one) => ({ ...one, seenBy: seenBy.project(workspace) })), people: colleagues(deps, who).filter((one) => !wanted || (found ? found.has(one.id) : one.name.toLowerCase().includes(wanted.toLowerCase()))),
     pages: [{ audience: 'me', seenBy: seenBy.me }, ...(person.role === 'guest' ? [] : [{ audience: 'team' as const, seenBy: seenBy.team(workspace) }])],
-    defty: defty && { ...defty, ask: !auth.has(person.id, 'defty') }, filesAsk: !auth.has(person.id, 'files'), eventsAsk: !auth.has(person.id, 'events'), away: wanted ? !found : listed.away, moreProjects: listed.all.length >= LISTED, firstFile: firstFile(deps, person),
+    // What was offered to a member is remembered for a while, and is nothing for somebody who is a guest by now.
+    defty: person.role === 'guest' ? null : defty && { ...defty, ask: !auth.has(person.id, 'defty') }, filesAsk: !auth.has(person.id, 'files'), eventsAsk: !auth.has(person.id, 'events'), away: wanted ? !found : listed.away, moreProjects: listed.all.length >= LISTED, firstFile: firstFile(deps, person),
   };
 }
 /** A guest gets the names of those Deft shows them, and no address but their own. */
