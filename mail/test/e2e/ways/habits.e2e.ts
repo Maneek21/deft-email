@@ -18,6 +18,8 @@ const answered = async (way: Way, when = 'In three days') => {
 const theirs = (way: Way, more: Record<string, string> = {}) => way.maya.box.deliver({ from: BEA, subject: `Re: ${PAPER}`, text: 'Number 14.', answers: ['paper-1@made-up.example', outgoingId(way)], headers: more });
 const outgoingId = (way: Way) => (way.one.store.db.prepare('SELECT message_id FROM outgoing ORDER BY rowid DESC LIMIT 1').pluck().get() as string).replace(/[<>]/g, '');
 const time = async (way: Way, ms: number) => { way.later(ms); await way.page.waitForTimeout(50); };
+/** The hour of a mail that waits, whatever time of the day it is now. A whole day later the person would be asked first. */
+const itsHour = (way: Way, subject: string) => time(way, outgoing(way, subject)!.goes_at - way.one.now() + 60_000);
 
 test('nobody answers: the thread comes back to the top of the inbox and says since when. Archived, it is over', async ({ way }) => {
   await answered(way);
@@ -122,7 +124,7 @@ test('a mail that is taken back or waits for its hour has no running reminder. I
   await expect(way.last).toContainText('Goes out tomorrow');
   await until(() => way.one.store.db.prepare('SELECT 1 FROM reminders WHERE since IS NULL').get(), 'the wish did not come');
   expect(running(way)).toBe(0);
-  await time(way, 2 * DAY);
+  await itsHour(way, `Re: ${PAPER}`);
   await until(() => way.went.length === 1, 'the mail did not leave');
   await until(() => running(way) === 1, 'the reminder did not begin');
   const { since, until: then } = way.one.store.db.prepare('SELECT since, until FROM reminders').get() as { since: number; until: number };
@@ -279,8 +281,7 @@ test('in a shared mailbox others see the name that was chosen, and the team sees
   await way.press(page.locator('.set-box-head', { hasText: 'Hello' }));
   await way.press(others.getByRole('radio', { name: 'Hello' }));
   await expect(others).toContainText('they see “Hello”');
-  // At its hour, whatever time of the day it is now: a whole day later the person would be asked first.
-  await time(way, outgoing(way, 'Re: Opening hours in January')!.goes_at - one.now() + 60_000);
+  await itsHour(way, 'Re: Opening hours in January');
   await until(() => way.went.length === 2, 'the mail did not leave');
   expect(from(way)).toBe('Hanne Vik <hello@studio.example>');
   await her.open('A question about your workshop');

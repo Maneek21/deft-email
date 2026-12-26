@@ -167,6 +167,8 @@ test('the last mailbox goes, its notice goes too, and when another one comes thi
   await other.bringToFront();
   way.maya.box.deliver({ from: BEA, subject: 'Before it goes' });
   await told.shows({ title: 'New mail' });
+  // The page may be fetching the text of that mail while its mailbox goes.
+  way.watch.quietly(/^POST \/api\/threads\/read 404$/);
   for (const { id } of ((await way.caller.ask('me')).body as { mailboxes: { id: string }[] }).mailboxes) expect((await way.caller.ask('removeMailbox', { params: { id }, in: { sure: 'yes' } })).status).toBe(200);
   await until(() => devices(way).length === 0, 'the device is still there');
   await expect(page.getByRole('heading', { name: 'Bring in your mail' })).toBeVisible();
