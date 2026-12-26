@@ -142,7 +142,8 @@ const isNothing = (change: Change): boolean => Object.keys(change).length === 0;
 /** What can still be turned around about this mail: what stands as the action left it. The rest somebody has changed since, here or in another program. While the mail is not here nobody can say, and it counts as untouched. */
 function untouched(file: MailFile, mail: StoredMessage | null, { left, ...was }: Before, style: boolean): { was: Stood; stays: boolean } {
   if (!left || !mail) return { was, stays: false };
-  const kept: Stood = { ...was }, now = labelRefs(file, mail), stands = ({ place, labels = [] }: Stood) => mail.remotePlace === place && (style || labels.toSorted().join() === now.toSorted().join());
+  // Our own mail that was archived out of the inbox lies in Sent at Google.
+  const kept: Stood = { ...was }, now = labelRefs(file, mail), stands = ({ place, labels = [] }: Stood) => (mail.remotePlace === place || (style && place === 'archive' && mail.remotePlace === 'sent')) && (style || labels.toSorted().join() === now.toSorted().join());
   if (left.unread !== undefined && mail.unread !== left.unread) delete kept.unread;
   if (left.starred !== undefined && mail.starred !== left.starred) delete kept.starred;
   // A folder is a place too, so there the two belong together.
