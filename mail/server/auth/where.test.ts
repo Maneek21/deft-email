@@ -51,6 +51,17 @@ describe('a Deft on this computer as it is installed, its pages at one address a
     const maya = one.page();
     expect((await maya.ask('signInStart', { in: { way: 'page', browser: maya.browser } })).status).toBe(200);
   });
+  test('another Deft of this computer that its pages name first is not taken for it', async () => {
+    const [other, deft] = [await deftOf(), await deftOf()], url = await site((path) => [path === '/' ? 200 : 404, '', { 'Content-Security-Policy': `connect-src 'self' ${other.url} ${deft.url}` }]);
+    deft.behaviour.pages = url;
+    expect(await said(await start(deft, url))).toBe(`Deft answers at ${url}.`);
+  });
+  test('both addresses are set, and what stands before the API has no answer to what it goes by: signing in goes on', async () => {
+    const deft = await deftOf(), url = await pagesOf(deft.url), one = await start(deft, url, deft.url), maya = one.page();
+    Object.assign(deft.behaviour, { pages: url, saysNothing: true });
+    const consent = new URL((await maya.ask('signInStart', { in: { way: 'page', browser: maya.browser } })).body.url);
+    expect([consent.origin, consent.searchParams.get('resource')]).toEqual([url, `${deft.url}/api/mcp/v1`]);
+  });
   test('the address of its API in place of that of its pages: the log names the right one', async () => {
     const deft = await deftOf(), url = await pagesOf(deft.url);
     deft.behaviour.pages = url;
@@ -106,6 +117,18 @@ describe('beside Deft on the same machine, over a network of Docker', () => {
     address = '93.184.215.14';
     expect((await maya.ask('signInFinish', { in: { code: back.searchParams.get('code'), state: back.searchParams.get('state'), browser: maya.browser } })).body.error.code).toBe('wrong-setting');
     expect(deft.calls).toHaveLength(calls);
+  });
+  test('whether it may still be asked is looked at after the name was, right before the question leaves', async () => {
+    const deft = await deftOf(), url = 'https://team.example', port = new URL(deft.url).port, order: string[] = [];
+    Object.assign(deft.behaviour, { goesBy: url, pages: url });
+    const one = await rig({ deft, config: { deft: { url, api: `http://deft:${port}` }, net: { lookup: async () => { order.push('name'); return [{ address: '127.0.0.1', family: 4 }]; } } } });
+    open.push(one);
+    await one.signIn('u_maya');
+    order.length = 0;
+    const calls = deft.calls.length, person = one.person('u_maya');
+    await expect(one.deps.auth.call(person, 'project_list', {}, () => { order.push('look'); throw new Error('not any more'); })).rejects.toThrow('not any more');
+    expect(order.slice(-2)).toEqual(['name', 'look']);
+    expect(deft.calls.slice(calls).filter((it) => it.what === 'project_list')).toEqual([]);
   });
   test('a proxy that has no answer to what Deft goes by, and passes on the rest, stops nobody', async () => {
     const { deft, one, url } = await beside('127.0.0.1');
