@@ -1,0 +1,122 @@
+name: Email client evidence
+
+# Photos and films that show what the mail client does, with the real page, the real server, Dovecot and Postfix, and a small Deft. How they are made: mail/test/evidence.
+# One artifact holds them, with summary.json that names every check. The run fails when one check failed.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/email-evidence']
+  pull_request:
+    branches: ['claude/email-client', 'email/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: email-client-evidence-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: mail
+    shell: bash
+
+jobs:
+  # Each part of the story alone. A part that failed still hands on what it has, and what went wrong stands in summary.json.
+  part:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    # The browser of the Playwright version in package.json, as in mail.yml.
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --ipc=host --init
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [films/first, films/morning, films/writing, films/team, films/trouble, films/phone, films/back, pictures/desk, pictures/phone, pictures/people, pictures/states]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - name: Install exactly what is in the lock file
+        run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Install the mail servers, and what puts a film together
+        run: apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends dovecot-core dovecot-imapd dovecot-lmtpd postfix openssl ffmpeg zstd
+      - name: Make it
+        run: npx playwright test -c test/evidence/playwright.config.ts ${{ matrix.part }}
+        env:
+          REAL_SERVERS: 1
+      # Handed on in the cache of this run, so that the run has one artifact only.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !cancelled() }}
+        with:
+          path: mail/test-results/evidence
+          key: evidence-${{ github.run_id }}-${{ matrix.part }}-${{ github.run_attempt }}
+  speed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --ipc=host --init
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - name: Install exactly what is in the lock file
+        run: npm ci --no-audit --no-fund
+      - name: Install what packs the cache
+        run: apt-get update -q && apt-get install -yq --no-install-recommends zstd
+      - name: Print how long a person waits, with 100,000 mails on the server, 5,000 threads in the page and 50 ms added to every answer
+        run: mkdir -p test-results/evidence/speed && npx playwright test --project=speed --workers=1 --output test-results/speed | tee speed.txt; status=${PIPESTATUS[0]}; mv speed.txt test-results/evidence/speed/; exit $status
+        env:
+          MAILS: 100000
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !cancelled() }}
+        with:
+          path: mail/test-results/evidence
+          key: evidence-${{ github.run_id }}-speed-${{ github.run_attempt }}
+  evidence:
+    needs: [part, speed]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --init
+    steps:
+      # The whole history, for the newest change of the client.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - name: Install what unpacks the cache
+        run: apt-get update -q && apt-get install -yq --no-install-recommends zstd && git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      # The newest of each, also when only the failed parts are made once more.
+      - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-films/first-' } }
+      - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-films/morning-' } }
+      - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-films/writing-' } }
+      - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-films/team-' } }
+      - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-films/trouble-' } }
+      - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-films/phone-' } }
+      - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-films/back-' } }
+      - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-pictures/desk-' } }
+      - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-pictures/phone-' } }
+      - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-pictures/people-' } }
+      - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-pictures/states-' } }
+      - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-speed-' } }
+      - name: Number the pictures, and write down every check
+        run: node test/evidence/join.ts
+      - name: Keep the photos, the films and summary.json for 14 days
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: email-client-evidence
+          path: mail/test-results/email-client-evidence
+          retention-days: 14
+          if-no-files-found: error
