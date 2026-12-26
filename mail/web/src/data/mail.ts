@@ -709,12 +709,6 @@ export class Mail {
 
   /** Notes that were begun and not said yet, by thread. They go with the session, so the next person never sees them, and come back with the one who wrote them. */
   begun(): Map<string, string> { const now = this.kept(), session = now?.session ?? ''; if (this.begun_.session !== session) this.begun_ = { session, texts: new Map(now?.who ? Object.entries(this.keeper.notes(nameOf(now.who))) : []) }; return this.begun_.texts; }
-  /** A note that was not taken: all of its words stand in the field of its thread again, before what was begun there since. */
-  noteBack({ what }: Pick<Waiting, 'what'>) {
-    if (what.is !== 'ask' || what.ask.name !== 'addNote') return;
-    const all = this.begun(), id = what.thread ?? what.ask.at.id, now = all.get(id);
-    all.set(id, now ? `${what.ask.in.text}\n${now}` : what.ask.in.text);
-  }
 
   // ── Lists ───────────────────────────────────────────────────────
   private wanted = new Map<string, Query>();
