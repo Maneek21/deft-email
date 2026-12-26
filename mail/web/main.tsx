@@ -39,7 +39,7 @@ const openLink = () => { const link = mail.phase === 'in' ? pressedLink() : null
 // What the event says: by now the browser can stand somewhere else again.
 addEventListener('hashchange', (event) => { if (takeLink()) openLink(); else openNamed(new URL(event.newURL)); });
 // Before anybody is signed in the thread waits in the address.
-whenPressed((thread, drafts) => { if (thread || mail.phase === 'in') toNew(thread, drafts); });
+whenPressed((thread, where) => { if (thread || mail.phase === 'in') toNew(thread, where); });
 let phase = mail.phase;
 mail.subscribe(() => { if (phase === mail.phase) return; ({ phase } = mail); if (phase === 'signed-out' && !framed) { kept.over(mail.out.why === 'ended' || mail.out.why === 'new'); void import('./src/hand/index.ts').then(({ lock }) => lock()).catch(() => {}); } });
 // Back from Deft: to the place that was left, with what Deft had to say.

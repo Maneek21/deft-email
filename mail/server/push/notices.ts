@@ -31,8 +31,8 @@ const THREADS = 40, TITLE = 120, BODY = 240;
 /** For whoever runs a push service, when this server has no address of its own on the internet. */
 const HOME = 'https://github.com/Maneek21/deft-email';
 
-/** What goes to the browser. `needs`: how many threads need the person now, for the icon. `back`: those of the threads that came back by themselves. They can have been read long ago. `drafts`: nothing but new mails that an agent asks the person to send. They stand in no thread, but on top of the drafts. */
-export type Notice = { tag: string; title: string; body: string; threads: string[]; back?: string[]; drafts?: true; needs: number } | { clear: string[]; needs: number };
+/** What goes to the browser. `needs`: how many threads need the person now, for the icon. `back`: those of the threads that came back by themselves. They can have been read long ago. `where`: there is nothing but new mails that an agent asks the person to send. They stand in no thread, but on top of the drafts. */
+export type Notice = { tag: string; title: string; body: string; threads: string[]; back?: string[]; where?: 'drafts'; needs: number } | { clear: string[]; needs: number };
 type Row = { device: string; same: string; mail: string; /** Null: its mailbox is not here any more. */ mailbox: string | null; at: number; state: 'waits' | 'going' | 'told'; notice: string | null; back: 'snooze' | 'nobody' | null };
 
 /** Mail that has just come into an inbox. Call it in the step that stores it. */
@@ -159,7 +159,7 @@ export function startNotices(deps: Deps): () => Promise<void> {
     // The newest last, by its own time, and what came back at that of its coming.
     open.sort((a, b) => a.at - b.at || Number(a.row.back === 'nobody') - Number(b.row.back === 'nobody') || a.own - b.own);
     const rows = open.map((it) => it.row), newest = open.at(-1)!, needs = needsNow(deps, who), name = ({ row, from }: { row: Row; from: Address }) => (row.back === 'nobody' ? NOBODY : nameOf(from));
-    const of = (all: (Stands & { row: Row })[]) => { const threads = [...new Set(all.map((it) => it.thread).reverse())].filter(Boolean).slice(0, THREADS), back = threads.filter((thread) => all.every((it) => it.thread !== thread || it.row.back !== null || it.draft)); return { threads, ...(back.length ? { back } : {}), ...(all.every((it) => it.draft && !it.thread) ? { drafts: true as const } : {}), needs }; };
+    const of = (all: (Stands & { row: Row })[]) => { const threads = [...new Set(all.map((it) => it.thread).reverse())].filter(Boolean).slice(0, THREADS), back = threads.filter((thread) => all.every((it) => it.thread !== thread || it.row.back !== null || it.draft)); return { threads, ...(back.length ? { back } : {}), ...(all.every((it) => it.draft && !it.thread) ? { where: 'drafts' as const } : {}), needs }; };
     const { threads, ...more } = of(open), only = open.every((it) => it.row.back !== null), drafts = open.every((it) => it.draft), places = new Set(open.map((it) => it.thread || it.draft)).size;
     let notice: Extract<Notice, { tag: string }>;
     if (one.says === 'that') {

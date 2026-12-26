@@ -134,7 +134,7 @@ describe('a device while no page is open', () => {
     one.deps.inside.emit('said');
     const [first] = await got(browser);
     expect(first!.said).toMatchObject({ tag: 'mail', title: 'A draft waits for you', body: 'Open Email to read it.', threads: [thread] });
-    expect(first!.said).not.toHaveProperty('drafts');
+    expect(first!.said).not.toHaveProperty('where');
     // A new mail stands in no thread.
     const other = await agent.must('write_draft', { key: uuid(), kind: 'new', mailbox, to: ['a@b.example'], subject: 'New', text: 'x' });
     await agent.must('ask_to_send', { draft: other.draft, note: 'x' });
@@ -145,7 +145,7 @@ describe('a device while no page is open', () => {
     const third = await agent.must('write_draft', { key: uuid(), kind: 'new', mailbox, to: ['a@b.example'], subject: 'Newer', text: 'x' });
     await agent.must('ask_to_send', { draft: third.draft, note: 'x' });
     await until(() => browser.got.length === 3);
-    expect(browser.got[2]!.said).toMatchObject({ title: 'A draft waits for you', threads: [], drafts: true });
+    expect(browser.got[2]!.said).toMatchObject({ title: 'A draft waits for you', threads: [], where: 'drafts' });
   });
   test('hears nothing when the person has answered it before it was told, and a colleague hears nothing at all', async () => {
     const { maya, mailbox, agent, draft } = await drafted('x', 'archive', false), browser = service.browser(), his = service.browser(), jonas = await one.signIn('u_jonas');

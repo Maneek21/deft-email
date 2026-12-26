@@ -31,9 +31,9 @@ addEventListener('beforeinstallprompt', (event) => { event.preventDefault(); off
 addEventListener('appinstalled', () => { offer.now = null; offer.changed(); });
 
 /** A notice was pressed: `open` gets its thread, or null for the list, which is that of the drafts when only those wait. The worker waits for a word that somebody is there. */
-export function whenPressed(open: (thread: string | null, drafts: boolean) => void): void {
+export function whenPressed(open: (thread: string | null, where?: 'drafts') => void): void {
   if (window.parent !== window || !('serviceWorker' in navigator)) return;
-  navigator.serviceWorker.addEventListener('message', ({ data, ports }) => { if ((data as { is?: unknown } | null)?.is !== 'open') return; ports[0]?.postMessage(true); const { thread, drafts } = data as { thread: string | null; drafts?: boolean }; open(thread, drafts === true); });
+  navigator.serviceWorker.addEventListener('message', ({ data, ports }) => { if ((data as { is?: unknown } | null)?.is !== 'open') return; ports[0]?.postMessage(true); const { thread, where } = data as { thread: string | null; where?: 'drafts' }; open(thread, where); });
   navigator.serviceWorker.startMessages();
 }
 

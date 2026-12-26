@@ -127,7 +127,7 @@ const cases: { [K in keyof Api]: (it: typeof ids & { mailbox: string }) => Kind 
   events: () => ({ needs: 'anyone', asking: { in: { after: 0 } } }),
 };
 /** What belongs to one person, whoever else may use the mailbox. */
-const OWN = new Set<keyof Api>(['undo', 'saveDraft', 'dropDraft', 'send', 'addFile', 'draftFile', 'dropAgent', 'changeDevice', 'dropDevice']);
+const OWN = new Set<keyof Api>(['undo', 'saveDraft', 'dropDraft', 'notNow', 'send', 'addFile', 'draftFile', 'dropAgent', 'changeDevice', 'dropDevice']);
 /** Not walked with success, because it would end the session of the others. */
 const ENDS = new Set<keyof Api>(['signOut']);
 /** What these take away is truly gone after them. (`dropAgent` belongs here too once somebody builds it.) */

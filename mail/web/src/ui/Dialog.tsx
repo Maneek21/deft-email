@@ -2,7 +2,7 @@
 import { useId, useRef, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { FileArchive, FileSpreadsheet, FileText, Image as ImageIcon, X, type LucideIcon } from 'lucide-react';
-import type { FileKind } from '../lib/text.ts';
+import type { FileKind } from '../lib/files.ts';
 import { IconButton } from './bits.tsx';
 import { useFocusInside } from './Floating.tsx';
 

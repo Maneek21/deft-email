@@ -76,7 +76,7 @@ export function hear(one: Writing | undefined, draft: Draft, server: string): Wr
   const known = one.draft, { revision } = known;
   if (revision > draft.revision) return one;
   // What an agent asks about it changes no word of it, so it has no revision of its own.
-  if (revision === draft.revision && JSON.stringify(known.askedToSend) !== JSON.stringify(draft.askedToSend)) return hear({ ...one, draft: { ...known, askedToSend: draft.askedToSend } }, draft, server);
+  if (revision === draft.revision && known.askedToSend?.at !== draft.askedToSend?.at) return hear({ ...one, draft: { ...known, askedToSend: draft.askedToSend } }, draft, server);
   const mayHaveGone = draft.mayHaveGone ?? one.mayHaveGone;
   if (!one.unsaved) {
     if (revision < draft.revision) return { ...one, draft, body: bodyOf(draft), at: draft.savedAt, mayHaveGone, by: undefined, mark };

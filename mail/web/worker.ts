@@ -83,7 +83,7 @@ self.addEventListener('message', (event) => { if ((event.data as { is?: unknown 
 
 // ── New mail, and threads that are back ─────────────────────────
 /** What the server sends (server/push/notices.ts). */
-type Notice = { tag: string; title: string; body: string; threads: string[]; back?: string[]; drafts?: true; needs: number } | { clear: string[]; needs: number };
+type Notice = { tag: string; title: string; body: string; threads: string[]; back?: string[]; where?: 'drafts'; needs: number } | { clear: string[]; needs: number };
 /** Pages of ours with a window of their own, the one that was looked at last first. */
 const windows = async () => (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter((one) => one.frameType !== 'nested' && isPage(new URL(one.url).pathname));
 /** Safari ends the whole thing when a push shows nothing, also while somebody looks at the page. */
@@ -100,24 +100,24 @@ async function tell(notice: Notice): Promise<void> {
   if ('clear' in notice) { for (const one of await self.registration.getNotifications()) if (notice.clear.includes(one.tag)) one.close(); return; }
   // Whoever looks at the page sees the mail come in.
   if (!mustShow && (await windows()).some((one) => one.focused && one.visibilityState === 'visible')) return;
-  const { title, body, tag, threads, back, drafts } = notice;
-  await self.registration.showNotification(title, { body, tag, renotify: true, icon: '/app/icon-192.png', badge: '/app/badge-96.png', data: { threads, back, drafts } } as NotificationOptions);
+  const { title, body, tag, threads, back, where } = notice;
+  await self.registration.showNotification(title, { body, tag, renotify: true, icon: '/app/icon-192.png', badge: '/app/badge-96.png', data: { threads, back, where } } as NotificationOptions);
 }
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const { threads = [], drafts } = (event.notification.data ?? {}) as { threads?: string[]; drafts?: true };
-  event.waitUntil(go(threads.length === 1 ? threads[0]! : null, drafts === true));
+  const { threads = [], where } = (event.notification.data ?? {}) as { threads?: string[]; where?: 'drafts' };
+  event.waitUntil(go(threads.length === 1 ? threads[0]! : null, where));
 });
 /** Opens the thread, or the list when there are several, or the drafts, in the window that is there, or in a new one. */
-async function go(thread: string | null, drafts: boolean): Promise<void> {
-  for (const one of await windows()) if (await one.focus().then(() => true, () => true) && await heard(one, thread, drafts)) return;
-  await self.clients.openWindow(thread ? `/t/${encodeURIComponent(thread)}` : drafts ? '/#/drafts' : '/');
+async function go(thread: string | null, where?: 'drafts'): Promise<void> {
+  for (const one of await windows()) if (await one.focus().then(() => true, () => true) && await heard(one, thread, where)) return;
+  await self.clients.openWindow(thread ? `/t/${encodeURIComponent(thread)}` : where ? `/#/${where}` : '/');
 }
 /** Whether a page has taken it. One that does not answer is on its way out. */
-const heard = (page: WindowClient, thread: string | null, drafts: boolean) => new Promise<boolean>((done) => {
+const heard = (page: WindowClient, thread: string | null, where?: 'drafts') => new Promise<boolean>((done) => {
   const { port1, port2 } = new MessageChannel();
   port1.onmessage = () => done(true);
   setTimeout(done, 1500, false);
-  page.postMessage({ is: 'open', thread, drafts }, [port2]);
+  page.postMessage({ is: 'open', thread, where }, [port2]);
 });

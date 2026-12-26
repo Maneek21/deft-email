@@ -128,7 +128,7 @@ What a part gives to the others. Call these, do not write them again.
 - The address of a browser is as little trusted as one in a mail. `door.ts` is the only way out to it. `config.push` is for tests alone: it lets one made-up service on this machine through.
 - No answer holds an address or a key of a browser. The routes have no `agent`.
 - The page asks for a device anew by itself only when the sign-in ended by itself or the last mailbox went (`again` in `web/src/hand/early.ts`), when the browser has another address by now, or when the server has thrown the address away; never after a sign-out or after somebody ended it on another device. For that it says the address it had (`before`), and is refused with `ended`. While nobody is signed in here the browser has no address.
-- What the worker beside the page (`web/worker.ts`) gets is `Notice` in `push/notices.ts`: both change together. An older worker can be there for one more visit, so take nothing away from it. `Notice.back` names the threads that came back: they can have been read long ago, so the page takes such a notice away when somebody has the thread open or is done with it. `Notice.drafts` says that there is nothing but new mails an agent wants sent: a press leads to the drafts (`#/drafts`).
+- What the worker beside the page (`web/worker.ts`) gets is `Notice` in `push/notices.ts`: both change together. An older worker can be there for one more visit, so take nothing away from it. `Notice.back` names the threads that came back: they can have been read long ago, so the page takes such a notice away when somebody has the thread open or is done with it. `Notice.where` is `drafts` when there is nothing but new mails an agent wants sent: a press leads there (`#/drafts`).
 
 ### `agents`
 

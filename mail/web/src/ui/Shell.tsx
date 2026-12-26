@@ -11,14 +11,16 @@ export const ICON: Record<Where, LucideIcon> = { inbox: Inbox, starred: Star, sn
 /** The page with names in its menu: by choice, and only when there is room. */
 export function useWideMenu() { const chosen = useApp((s) => s.wide), room = useMedia('(min-width: 62.5625em)'); return { wide: chosen && room, room }; }
 
-/** `asked`: of the drafts, those that an agent asks to be sent. */
-function useCounts(): Partial<Record<Where | 'asked', number>> {
+/** Beside each place stands how much is there, and first how much of it is for the person to do (`NOW`). */
+const NOW: Partial<Record<Where, string>> = { inbox: ' need you', drafts: ' to send' };
+type Counts = Partial<Record<Where, number>>;
+function useCounts(): { now: Counts; rest: Counts } {
   const box = useApp((s) => s.box) ?? undefined;
   const ready = useMail((m) => m.phase === 'in');
   useEffect(() => { if (ready) mail.count([{ where: 'inbox', ...(box ? { mailbox: box } : {}), group: 'needs' }, { where: 'snoozed', ...(box ? { mailbox: box } : {}) }, { where: 'waiting', ...(box ? { mailbox: box } : {}) }]); }, [ready, box]);
   const needs = useMail((m) => m.book.total({ where: 'inbox', ...(box ? { mailbox: box } : {}), group: 'needs' }).count), snoozed = useMail((m) => m.book.total({ where: 'snoozed', ...(box ? { mailbox: box } : {}) }).count), waiting = useMail((m) => m.book.total({ where: 'waiting', ...(box ? { mailbox: box } : {}) }).count);
   const drafts = useMail((m) => draftsOf(m, box ?? null).length), asked = useMail((m) => draftsOf(m, box ?? null).filter(asksToSend).length), scheduled = useMail((m) => outgoing(m, box ?? null).filter((one) => one.state !== 'held' && one.state !== 'sending').length + waitingOf(m, box ?? null).length);
-  return { inbox: needs, snoozed, waiting, drafts, scheduled, asked };
+  return { now: { inbox: needs, drafts: asked }, rest: { snoozed, waiting, drafts: drafts - asked, scheduled } };
 }
 /** The letter of a mailbox, in a tint of its own. */
 export function BoxMark({ id, name }: { id: string; name: string }) {
@@ -29,11 +31,11 @@ export const LabelMark = ({ label, size = 16 }: { label: Label; size?: number })
 
 /** Places first, then mailboxes, then labels and folders. Numbers only where something waits for the person. */
 export function Places({ onGo }: { onGo?: () => void }) {
-  const where = useApp((s) => s.where), box = useApp((s) => s.box), label = useApp((s) => s.label), counts = useCounts(), phone = usePhone();
+  const where = useApp((s) => s.where), box = useApp((s) => s.box), label = useApp((s) => s.label), { now, rest } = useCounts(), phone = usePhone();
   const mailboxes = useMail((m) => m.me?.mailboxes), labels = useMail((m) => m.me?.labels);
   const [more, setMore] = useState(false), open = more || ['archive', 'all', 'spam', 'bin'].includes(where) && !label;
   const go = (to: Where) => { goTo(to); onGo?.(); };
-  const row = (one: (typeof WHERE)[number]) => { const Icon = ICON[one.id], asked = (one.id === 'drafts' && counts.asked) || 0, count = (counts[one.id] ?? 0) - asked; return <button key={one.id} type="button" className="nav-row" aria-current={where === one.id && !label ? 'page' : undefined} onClick={() => go(one.id)}><Icon size={16} strokeWidth={1.5} aria-hidden="true" /><span className="grow">{one.name}</span>{asked > 0 && <span className="count strong">{asked}<span className="sr-only"> to send{count ? ', ' : ''}</span></span>}{count > 0 && (one.id === 'inbox' ? <span className="count strong">{count}<span className="sr-only"> need you</span></span> : <span className="count">{count}</span>)}</button>; };
+  const row = (one: (typeof WHERE)[number]) => { const Icon = ICON[one.id], first = now[one.id], count = rest[one.id]; return <button key={one.id} type="button" className="nav-row" aria-current={where === one.id && !label ? 'page' : undefined} onClick={() => go(one.id)}><Icon size={16} strokeWidth={1.5} aria-hidden="true" /><span className="grow">{one.name}</span>{first ? <span className="count strong">{first}<span className="sr-only">{NOW[one.id]}{count ? ', ' : ''}</span></span> : null}{count ? <span className="count">{count}</span> : null}</button>; };
   const mine = (labels ?? []).filter((one) => !box || one.mailbox === box), several = !box && new Set(mine.map((one) => one.mailbox)).size > 1, sorts = (mailboxes ?? []).some((one) => (!box || one.id === box) && one.may !== 'read');
   return <nav aria-label="Places" className="places">
     {!phone && !onGo && <p className="nav-label">Mail</p>}{WHERE.slice(0, 7).map(row)}
@@ -59,7 +61,7 @@ function PersonRow() {
 }
 /** The menu of the page at its own address. In Deft there is none: Deft has its own beside the frame. */
 export function Sidebar() {
-  const { wide, room } = useWideMenu(), dark = useApp((s) => s.dark), where = useApp((s) => s.where), label = useApp((s) => s.label), me = useMail((m) => m.me), counts = useCounts();
+  const { wide, room } = useWideMenu(), dark = useApp((s) => s.dark), where = useApp((s) => s.where), label = useApp((s) => s.label), me = useMail((m) => m.me), { now, rest } = useCounts();
   // Without a mailbox there is no place to go to yet.
   if (me?.mailboxes.length === 0) return <aside className="sidebar" data-narrow aria-label="Menu"><div className="brand"><img src={LOGO.icon} alt="Deft" height={22} width={27} /></div><div className="side-scroll" /><MenuButton label="More options" className="me-button" aria-label={`${me.person.name}, more options`} data-tip="More options" items={() => personItems(dark)}><Avatar who={me.person} size={32} /></MenuButton></aside>;
   const toggle = <IconButton icon={wide ? PanelLeftClose : PanelLeftOpen} label={wide ? 'Narrow menu' : 'Wide menu'} onClick={() => set({ wide: !wide })} />;
@@ -67,7 +69,7 @@ export function Sidebar() {
     <div className="brand">{wide ? <img src={dark ? LOGO.dark : LOGO.light} alt="Deft" height={28} width={92} /> : <img src={LOGO.icon} alt="Deft" height={22} width={27} />}{room && toggle}</div>
     <button type="button" className={wide ? 'side-search' : 'icon-button'} aria-label={wide ? undefined : 'Commands'} data-tip={wide ? undefined : 'Commands'} data-keys={`${MOD} K`} onClick={() => runCommand('palette')}><Command size={16} strokeWidth={1.5} aria-hidden="true" />{wide && <><span className="grow">Commands</span><Kbd keys={[MOD, 'K']} /></>}</button>
     <div className="side-scroll">{wide ? <Places /> : <nav aria-label="Main places" className="places">
-      {WHERE.slice(0, 8).map((one) => { const Icon = ICON[one.id], asked = (one.id === 'drafts' && counts.asked) || 0, count = asked || (counts[one.id] ?? 0); return <button key={one.id} type="button" className="nav-row" aria-current={where === one.id && !label ? 'page' : undefined} aria-label={count ? `${one.name}, ${count}${one.id === 'inbox' ? ' need you' : asked ? ' to send' : ''}` : one.name} data-tip={one.name} onClick={() => goTo(one.id)}><Icon size={16} strokeWidth={1.5} aria-hidden="true" />{count > 0 && <span className={one.id === 'inbox' || asked ? 'count strong' : 'count'} aria-hidden="true">{count}</span>}</button>; })}
+      {WHERE.slice(0, 8).map((one) => { const Icon = ICON[one.id], first = now[one.id], count = first || rest[one.id]; return <button key={one.id} type="button" className="nav-row" aria-current={where === one.id && !label ? 'page' : undefined} aria-label={count ? `${one.name}, ${count}${first ? NOW[one.id] : ''}` : one.name} data-tip={one.name} onClick={() => goTo(one.id)}><Icon size={16} strokeWidth={1.5} aria-hidden="true" />{count ? <span className={first ? 'count strong' : 'count'} aria-hidden="true">{count}</span> : null}</button>; })}
       <button type="button" className="nav-row" aria-label="All places, mailboxes and labels" data-tip="All places, mailboxes and labels" aria-haspopup="dialog" onClick={() => set({ overlay: { kind: 'menu' } })}><MenuIcon size={16} strokeWidth={1.5} aria-hidden="true" /></button></nav>}</div>
     {wide ? <PersonRow /> : me && <MenuButton label="More options" className="me-button" aria-label={`${me.person.name}, more options`} data-tip="More options" items={() => personItems(dark)}><Avatar who={me.person} size={32} /></MenuButton>}
   </aside>;

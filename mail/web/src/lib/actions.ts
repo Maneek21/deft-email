@@ -78,9 +78,9 @@ export function goTo(where: Where, more: { box?: string | null; label?: string |
   mail.look(queries(get()));
 }
 /** A notice was pressed: one thread, or the list of all when several are new, or the drafts. What the person has begun here is not taken from them: then a message leads there. */
-export function toNew(thread: string | null, drafts = false): void {
-  const { writing, overlay, setup, unsaved } = get(), begun = unsaved > 0 || (thread ? setup !== null && setup !== 'settings' && setup !== 'replies' : writing !== null || overlay !== null || setup !== null), go = () => { if (thread) location.hash = `/t/${encodeURIComponent(thread)}`; else goTo(drafts ? 'drafts' : 'inbox', { box: null }); };
-  if (begun) toast(drafts ? 'A draft waits for you.' : 'Mail waits for you in the inbox.', { action: { label: 'Open', run: go } }); else go();
+export function toNew(thread: string | null, where: 'inbox' | 'drafts' = 'inbox'): void {
+  const { writing, overlay, setup, unsaved } = get(), begun = unsaved > 0 || (thread ? setup !== null && setup !== 'settings' && setup !== 'replies' : writing !== null || overlay !== null || setup !== null), go = () => { if (thread) location.hash = `/t/${encodeURIComponent(thread)}`; else goTo(where, { box: null }); };
+  if (begun) toast(`Mail waits for you in the ${where}.`, { action: { label: 'Open', run: go } }); else go();
 }
 export function toggleSelect(id: string, range = false) {
   set((s) => {
