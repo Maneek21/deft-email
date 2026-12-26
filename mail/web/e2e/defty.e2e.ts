@@ -249,6 +249,21 @@ test('newer mail of our own below the one that is answered is named', async ({ p
   expect((await questions(page))[0]!.answers).not.toBe('ours');
 });
 
+test('the mail that is answered is read also when fifty of our own came after it', async ({ page }) => {
+  await open(page, 'defty');
+  const last = await page.evaluate(() => {
+    const here = window.standIn as unknown as { threads: Map<string, { version: number; messages: { id: string; at: number; mine: boolean }[] }>; changed(all: unknown[]): void }, held = here.threads.get('home')!, last = held.messages.at(-1)!;
+    held.messages.push(...Array.from({ length: 52 }, (_, i) => ({ ...last, id: `ours-${i}`, at: last.at + (i + 1) * 1000, mine: true })));
+    held.version++; here.changed([held]);
+    return last.id;
+  });
+  await ask(page);
+  await button(page, 'Draft a reply').click();
+  await expect(composer(page)).toBeVisible();
+  const { messages, answers } = (await questions(page))[0]!;
+  expect([messages.length, messages[0], answers, messages.at(-1)]).toEqual([50, last, last, 'ours-51']);
+});
+
 test('mail that Defty did not read: the text comes without a draft, and begins one only when it is pressed', async ({ page }) => {
   await open(page, 'defty');
   await say(page, { newer: 'Ana' });
