@@ -2,7 +2,7 @@
 import { expect, type Page } from '@playwright/test';
 import { command, composer, editor, fresh, goTo, html, openSettings, paste, reply, saved, send, toasts } from './hand.ts';
 import { openReplies, pickRemind } from './habit-states.ts';
-import { drafts, isPhone, open, openRow, row, test, turn } from './page.ts';
+import { drafts, isPhone, lines, open, openRow, row, test, turn } from './page.ts';
 
 const REMIND = 'Remind me if nobody answers';
 const list = (page: Page) => page.getByRole('listbox', { name: 'Saved replies' }), option = (page: Page) => page.getByRole('option');
@@ -203,6 +203,8 @@ test('after a restore an open reply is there as before, and is no deleted one', 
   await expect(page.locator('.kept-reply')).toHaveCount(1);
   await turn(page, 'restore');
   await expect(page.locator('.kept-reply')).toHaveCount(2, { timeout: 15_000 });
+  // The deletion that was refused brings it back too, a moment earlier.
+  await expect.poll(async () => (await lines(page)).some((one) => one.line === 'GET /api/replies' && one.server === '2'), { timeout: 15_000 }).toBe(true);
   await expect(form.getByRole('textbox', { name: 'Text' })).toContainText('Mine.');
   await expect(form.getByRole('alert')).toHaveCount(0);
   await form.getByRole('button', { name: 'Save' }).click();
