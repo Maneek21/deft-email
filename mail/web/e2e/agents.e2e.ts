@@ -1,6 +1,6 @@
 /** The agents of a person on the page: what the window of the key does when something is in the way, and what becomes of a question. The whole way through the server is in test/e2e/ways/agents.e2e.ts. */
 import { expect, type Page } from '@playwright/test';
-import { adding, asked } from './agent-states.ts';
+import { adding, asked, atAgents } from './agent-states.ts';
 import { openSettings, toasts } from './hand.ts';
 import { heard, isPhone, open, openRow, put, row, settled, standInOnly, test, turn } from './page.ts';
 
@@ -58,6 +58,65 @@ test('whoever leaves it twice leaves it, and the settings under it stay', async 
   await expect(key).toHaveCount(0);
   await expect(page.getByRole('list', { name: 'Agents with a key' })).toContainText('Claude Code');
 });
+test('an address that was copied is no key, and neither is one that the browser did not copy: the window still asks', async ({ page }) => {
+  const clipboard = (works: boolean) => page.evaluate((works) => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => { if (!works) throw new Error('no'); } } }); }, works);
+  await clipboard(true);
+  const key = await makeKey(page, 'My helper'), slip = key.getByRole('alert');
+  await key.getByText('Another', { exact: true }).click();
+  await button(page, 'Copy: Address').click();
+  await expect(key.getByRole('status').first()).toHaveText('Copied');
+  await button(page, 'Done').click();
+  await expect(slip).toContainText('You have not copied the key.');
+  await clipboard(false);
+  await button(page, 'Copy: Key').click();
+  await expect(key.getByRole('status').last()).toHaveText('It is marked. Copy it with your keyboard.');
+  await expect(slip).toBeVisible();
+  // With the keyboard it is the person who has it.
+  await page.keyboard.press('Control+C');
+  await expect(slip).toHaveCount(0);
+  await button(page, 'Done').click();
+  await expect(key).toHaveCount(0);
+});
+test('while the key is made the window stays, and a key that nobody can see any more ends', async ({ page }) => {
+  await put(page, { slow: 1500 });
+  const form = await adding(page), leave = () => (isPhone(page) ? page.goBack() : page.keyboard.press('Escape'));
+  await expect(form.getByRole('checkbox').first()).toBeVisible();
+  await form.getByLabel('Name').fill('Claude Code'); await box(page, 'Ines').check();
+  await button(page, 'Make a key').click();
+  await leave();
+  await expect(form.getByRole('status')).toHaveText('Your key is being made. It is shown in a moment, and only once.');
+  await expect(form.getByLabel('Name')).toHaveValue('Claude Code');
+  await page.clock.runFor(4000);
+  await expect(page.getByRole('dialog', { name: 'The key of Claude Code' })).toBeVisible();
+  await put(page, { slow: 0 });
+  await button(page, 'Copy: Command').click();
+  await page.keyboard.press('Control+C');
+  await button(page, 'Done').click();
+  // The page goes somewhere else in that moment, as when a notice was pressed.
+  await button(page, 'Add an agent').click();
+  await form.getByLabel('Name').fill('Codex'); await box(page, 'Ines').check();
+  await put(page, { slow: 1500 });
+  await button(page, 'Make a key').click();
+  await page.evaluate(() => { location.hash = '#/t/proof'; });
+  await expect(form).toHaveCount(0);
+  await page.clock.runFor(4000);
+  await expect.poll(async () => (await heard(page)).filter((one) => one.line.startsWith('DELETE /api/agents/')).length).toBe(1);
+  await expect.poll(() => page.evaluate(() => (window.standIn as unknown as { agents: { name: string }[] }).agents.map((one) => one.name))).toEqual(['Claude Code']);
+});
+test('what agents did: a refusal in plain words, the whole number of one press, and an undo that goes with its hour', async ({ page }) => {
+  await turn(page, 'agentsHere');
+  await atAgents(page);
+  const log = page.locator('.agent-log');
+  await expect(log).toContainText('Codex tried to read a thread it may not open.');
+  await expect(log).toContainText('marked as read 4 threads:');
+  await expect(log).toContainText('and 1 more');
+  await expect(log.getByRole('button', { name: 'Undo' })).toHaveCount(2);
+  // Fifty minutes later the one of nine minutes ago still works for a moment, and the one of eleven minutes ago does not.
+  await page.clock.runFor(50 * 60_000);
+  await expect(log.getByRole('button', { name: 'Undo' })).toHaveCount(1);
+  await page.clock.runFor(2 * 60_000);
+  await expect(log.getByRole('button', { name: 'Undo' })).toHaveCount(0);
+});
 test('where the browser lets nobody copy, the text is marked for the keyboard', async ({ page }) => {
   await page.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }); });
   const key = await makeKey(page, 'Codex');
@@ -95,6 +154,20 @@ test('"Not now" in the thread keeps the answer there to go on with', async ({ pa
   await expect(toasts(page)).toContainText('It is not sent. The draft stays.');
   await expect(page.getByRole('group', { name: 'Claude Code asks you' })).toHaveCount(0);
   await expect(button(page, isPhone(page) ? 'Go on' : 'Go on with your reply')).toBeVisible();
+});
+test('"Not now" closes the draft it was pressed for, and no other one that was opened since', async ({ page }) => {
+  await reading(page);
+  await put(page, { slow: 20_000 });
+  await composer(page).getByRole('button', { name: 'Not now' }).click();
+  await turn(page, 'draftBy', null, 'Codex', 'Hello Felix', undefined, 'The other one');
+  // Before the answer is there another draft is open.
+  await page.evaluate(() => { location.hash = '#/drafts'; });
+  await page.locator('.row', { hasText: 'The other one' }).locator('[data-main]').click();
+  await expect(composer(page)).toContainText('Hello Felix');
+  await expect(toasts(page)).not.toContainText('It is not sent.');
+  await page.clock.runFor(21_000);
+  await expect(toasts(page)).toContainText('It is not sent. The draft stays.');
+  await expect(composer(page)).toContainText('Hello Felix');
 });
 
 // ── A draft of an agent, on the way to Send ─────────────────────

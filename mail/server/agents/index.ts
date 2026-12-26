@@ -6,6 +6,8 @@ import { newId } from '../store/cipher.ts';
 import { logOf, tidyLog } from './log.ts';
 
 export { mcp } from './mcp.ts';
+/** What was done with one key and one thing is asked for with every line of the list, and before every line that is written. */
+export const migrations = ['CREATE INDEX agent_log_what ON agent_log (agent, what)'];
 
 type Agent = z.infer<typeof Shape>;
 type Row = { id: string; name: string; may: string; made_at: number; used_at: number | null };
@@ -21,7 +23,7 @@ const shown = ({ store, access }: Pick<Deps, 'store' | 'access'>, person: string
 const agentsOf = (deps: Pick<Deps, 'store' | 'access'>, person: string): Agent[] => (deps.store.db.prepare(`SELECT ${COLUMNS} FROM agents WHERE person = ? AND ended_at IS NULL ORDER BY made_at, id`).all(person) as Row[]).map((row) => shown(deps, person, row));
 
 export const routes = (deps: Deps): Routes<'agents'> => {
-  const { store: { db, now }, auth, config, inside } = deps;
+  const { store: { db, now }, auth, config } = deps;
   return {
     agents: ({ who }) => ({ agents: agentsOf(deps, who.person.id) }),
     newAgent({ who, in: { name, mailboxes, may } }) {
@@ -37,9 +39,9 @@ export const routes = (deps: Deps): Routes<'agents'> => {
       }).immediate();
       return { agent: agentsOf(deps, who.person.id).find((one) => one.id === id)!, key, address: `${config.url}/mcp` };
     },
-    dropAgent({ who, params: { id } }) {
+    dropAgent({ params: { id } }) {
+      // Nobody has to hear of it: a key is looked at with each call, and once more before an answer goes out.
       db.prepare('UPDATE agents SET ended_at = ? WHERE id = ? AND ended_at IS NULL').run(now(), id);
-      inside.emit('session-ended', who.person.id);
       return { ok: true };
     },
     agentLog: ({ who, in: { cursor } }) => logOf(deps, who, cursor),
@@ -53,14 +55,13 @@ const LOST = `NOT EXISTS (SELECT 1 FROM agents a JOIN mailboxes b ON b.id = agen
  * Ends what has no ground any more. A mailbox that its person has lost is gone from the key and does not come back with them, and a key without a mailbox is over.
  * Whoever has signed out everywhere (`out`) has no key left either. That a session ran out says nothing: nobody has pressed anything.
  */
-function sweep({ store: { db, now }, inside }: Pick<Deps, 'store' | 'inside'>, out: string | null = null): void {
+function sweep({ store: { db, now } }: Pick<Deps, 'store'>, out: string | null = null): void {
   if (out === null && !db.prepare(`SELECT 1 FROM agent_mailboxes WHERE ${LOST} UNION ALL SELECT 1 FROM agents WHERE ended_at IS NULL AND NOT EXISTS (SELECT 1 FROM agent_mailboxes WHERE agent = agents.id) LIMIT 1`).get()) return;
-  const ended = db.transaction(() => {
+  db.transaction(() => {
     db.prepare(`DELETE FROM agent_mailboxes WHERE ${LOST}`).run();
-    return db.prepare(`UPDATE agents SET ended_at = @at WHERE ended_at IS NULL AND (NOT EXISTS (SELECT 1 FROM agent_mailboxes WHERE agent = agents.id)
-      OR (person = @out AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.person = agents.person AND s.refused = 0 AND s.until > @at))) RETURNING person`).pluck().all({ at: now(), out }) as string[];
+    db.prepare(`UPDATE agents SET ended_at = @at WHERE ended_at IS NULL AND (NOT EXISTS (SELECT 1 FROM agent_mailboxes WHERE agent = agents.id)
+      OR (person = @out AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.person = agents.person AND s.refused = 0 AND s.until > @at)))`).run({ at: now(), out });
   })();
-  for (const person of new Set(ended)) if (person !== out) inside.emit('session-ended', person);
 }
 
 export function start(deps: Deps): () => void {

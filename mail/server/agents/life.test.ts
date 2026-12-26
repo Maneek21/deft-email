@@ -95,6 +95,16 @@ describe('it ends', () => {
     one.share(shared, 'u_maya', 'manage');
     expect(await sees()).toEqual([mailbox]);
   });
+  test('a key that ends with its mailbox takes no other one along, also when no page of its person was open for a month', async () => {
+    const { box: team, id: shared } = one.connect('u_jonas', 'hello@studio.example');
+    team.deliver({ subject: 'For all', text: 'team words' }); await one.live(shared); one.share(shared, 'u_maya', 'manage');
+    const { agent: only } = await make(maya, ['read'], [shared]), { agent: other } = await make(maya, ['read'], [mailbox]);
+    // It ran out by itself: nobody has signed out.
+    one.store.db.prepare('UPDATE sessions SET until = 1 WHERE person = ?').run(one.person('u_maya'));
+    const { list } = (await jonas.ask('access', { params: { id: shared } })).body;
+    expect((await jonas.ask('setAccess', { params: { id: shared }, in: { people: [], from: list } })).status).toBe(200);
+    expect([await works(only), await works(other)]).toEqual([false, true]);
+  });
   test('when its mailbox is disconnected', async () => {
     const { agent } = await make(maya);
     expect((await maya.ask('removeMailbox', { params: { id: mailbox }, in: { sure: 'yes' } })).status).toBe(200);
@@ -120,7 +130,7 @@ describe('what it did is written down', () => {
     const draft = await agent.must('write_draft', { key: uuid(), kind: 'new', mailbox, to: ['a@b.example'], subject: 'My own secret words', text: 'secret words' });
     await agent.must('change_draft', { draft: draft.draft, revision: draft.revision, text: 'more secret words' });
     await agent.must('ask_to_send', { draft: draft.draft, note: 'secret words' });
-    expect((await log()).did.map((it) => [it.agent, it.what, it.thread])).toEqual([['Codex', 'ask', null], ['Codex', 'change-draft', null], ['Codex', 'draft', null], ['Codex', 'star', thread], ['Codex', 'search', null], ['Codex', 'read', thread], ['Codex', 'list', null]]);
+    expect((await log()).did.map((it) => [it.agent, it.what, it.thread])).toEqual([['Codex', 'ask', null], ['Codex', 'change-draft', null], ['Codex', 'draft', null], ['Codex', 'star', thread], ['Codex', 'search', null], ['Codex', 'list', null], ['Codex', 'read', thread]]);
     expect((await log()).did[3]).toMatchObject({ subject: 'Paper', action: { id: action, undone: false } });
     expect((await log()).did[2]).toMatchObject({ draft: draft.draft, action: null });
     expect(JSON.stringify(one.store.db.prepare('SELECT * FROM agent_log').all())).not.toMatch(/secret|Paper|b\.example/);
@@ -133,12 +143,75 @@ describe('what it did is written down', () => {
     expect((await maya.ask('undo', { params: { id: again.action } })).status).toBe(200);
     expect((await log()).did[0]).toMatchObject({ what: 'archive', action: { id: again.action, undone: true } });
   });
-  test('the same press twice stands there once, and what was refused not at all', async () => {
+  test('the same press twice stands there once', async () => {
     const { agent } = await make(maya, ['read', 'file', 'draft']), [{ thread, version }] = (await agent.must('list_threads')).threads, key = uuid(), draft = uuid();
     for (let i = 0; i < 2; i++) { await agent.must('file_threads', { threads: [{ thread, version }], do: 'archive', key }); await agent.must('write_draft', { key: draft, kind: 'new', mailbox, text: 'x' }); }
-    await agent.does('file_threads', { threads: [{ thread: `${mailbox}.tnowhere`, version }], do: 'archive' });
-    await agent.does('undo', { action: uuid() });
     expect((await log()).did.map((it) => it.what)).toEqual(['draft', 'archive', 'list']);
+  });
+  test('what was refused stands there once for each tool, reason and hour, and says of nothing what it was', async () => {
+    one.clock.ahead += HOUR - one.now() % HOUR + 1000;
+    const { box: his, id: other } = one.connect('u_jonas', 'jonas@studio.example');
+    his.deliver({ subject: 'Only for Jonas', text: 'x' }); await one.live(other);
+    const theirs = one.store.mail(other).list({ list: 'inbox', limit: 1 })[0]!, { agent } = await make(maya, ['read', 'file', 'draft'], [mailbox], 'Codex'), { agent: reader } = await make(maya, ['read'], [mailbox], 'Reader');
+    const said = async () => (await log()).did.map((it) => [it.agent, it.what, it.tried && [it.tried.tool, it.tried.why].join(' ')]);
+    // A thread of somebody else and one that was never there are the same.
+    for (const thread of [theirs.id, `${mailbox}.tnowhere`, theirs.id]) expect((await agent.does('read_thread', { thread })).ok).toBe(false);
+    await agent.does('list_threads', { mailbox: other });
+    await agent.does('undo', { action: uuid() });
+    // A tool that this key has no right to, and one that nobody has.
+    expect((await reader.does('write_draft', { key: uuid(), kind: 'new', mailbox, text: 'x' })).text).toMatch(/There is no tool of this name for this key/);
+    await reader.does('send_mail', { to: 'Only for Jonas' });
+    expect(await said()).toEqual([['Reader', 'refused', 'write_draft right'], ['Codex', 'refused', 'undo closed'], ['Codex', 'refused', 'list_threads closed'], ['Codex', 'refused', 'read_thread closed']]);
+    // A draft that is the person's by now, and threads of which some could not be sorted.
+    const { draft, revision } = await agent.must('write_draft', { key: uuid(), kind: 'new', mailbox, text: 'x' });
+    await maya.ask('saveDraft', { params: { id: draft }, in: { revision, subject: 'Mine' } });
+    await agent.does('change_draft', { draft, revision, text: 'y' });
+    const own = one.store.mail(mailbox).list({ list: 'inbox', limit: 1 })[0]!;
+    expect((await agent.must('file_threads', { threads: [{ thread: own.id, version: own.version }, { thread: theirs.id, version: 1 }], do: 'star' })).threads.map((it: any) => it.done)).toEqual([true, false]);
+    expect((await said()).slice(0, 4)).toEqual([['Codex', 'refused', 'file_threads closed'], ['Codex', 'star', null], ['Codex', 'refused', 'change_draft theirs'], ['Codex', 'draft', null]]);
+    // Nothing else about any of them, for the person and in the file.
+    const { did } = await log(), refused = did.filter((it) => it.what === 'refused');
+    for (const it of refused) expect(it).toMatchObject({ thread: null, subject: null, draft: null, action: null });
+    expect(JSON.stringify(one.store.db.prepare("SELECT * FROM agent_log WHERE what LIKE 'refused%'").all())).not.toMatch(new RegExp(`${other}|tnowhere|${draft}|Jonas`));
+    // What was put wrongly is no refusal, and in the next hour it is said anew.
+    await agent.does('list_threads', { limit: 9999 }); await agent.does('search', {});
+    expect((await log()).did).toHaveLength(did.length);
+    one.clock.ahead += HOUR;
+    await agent.does('read_thread', { thread: theirs.id });
+    expect((await said())[0]).toEqual(['Codex', 'refused', 'read_thread closed']);
+    expect((await log()).did).toHaveLength(did.length + 1);
+  });
+  test('the newest stands first, also when an old line got a new time, over both pages', async () => {
+    one.clock.ahead += HOUR - one.now() % HOUR + 1000;
+    const { agent } = await make(maya, ['read', 'file']), [{ thread }] = (await agent.must('list_threads')).threads;
+    for (let i = 0; i < 55; i++) { one.clock.ahead += 1000; await agent.must('file_threads', { threads: [{ thread, version: 9e15 }], do: i % 2 ? 'star' : 'unstar' }); }
+    one.clock.ahead += 1000;
+    await agent.must('list_threads');
+    const first = await log(), next = await log(maya, first.cursor!), all = [...first.did, ...next.did];
+    expect([first.did.length, first.did[0].what, all.length, new Set(all.map((it) => it.id)).size]).toEqual([50, 'list', 56, 56]);
+    expect(all.map((it) => it.at)).toEqual(all.map((it) => it.at).sort((a, b) => b - a));
+  });
+  test('a draft to open and an undo stand there only while they work', async () => {
+    const { box: team, id: shared } = one.connect('u_jonas', 'hello@studio.example');
+    team.deliver({ subject: 'For all', text: 'team words' }); await one.live(shared); one.share(shared, 'u_maya', 'manage');
+    const { agent } = await make(maya, ['read', 'file', 'draft'], [mailbox, shared]), row = one.store.mail(shared).list({ list: 'inbox', limit: 1 })[0]!, both = async () => { const { did } = await log(); return [did.find((it) => it.what === 'draft').draft, did.find((it) => it.what === 'archive').action?.id ?? null]; };
+    const { draft } = await agent.must('write_draft', { key: uuid(), kind: 'new', mailbox: shared, text: 'x' }), { action } = await agent.must('file_threads', { threads: [{ thread: row.id, version: row.version }], do: 'archive' });
+    expect(await both()).toEqual([draft, action]);
+    // To read is not enough for either.
+    one.share(shared, 'u_maya', 'read');
+    expect(await both()).toEqual([null, null]);
+    expect([(await maya.ask('undo', { params: { id: action } })).status]).toEqual([404]);
+    one.store.db.prepare('DELETE FROM access').run();
+    expect(await both()).toEqual([null, null]);
+  });
+  test('one press on many threads says how many they are, on whichever page a part of it stands', async () => {
+    for (let i = 0; i < 59; i++) box.deliver({ subject: `Letter ${i}`, text: 'x' });
+    one.deps.inside.emit('check', mailbox);
+    await expect.poll(() => one.store.mail(mailbox).list({ list: 'inbox', limit: 100 }).length).toBe(60);
+    const { agent } = await make(maya, ['file']), rows = one.store.mail(mailbox).list({ list: 'inbox', limit: 100 });
+    const { action } = await agent.must('file_threads', { threads: rows.map((it) => ({ thread: it.id, version: it.version })), do: 'archive' }), first = await log(), next = await log(maya, first.cursor!);
+    expect([first.did.length, next.did.length]).toEqual([50, 10]);
+    expect(new Set([...first.did, ...next.did].map((it) => `${it.action.id} ${it.action.threads}`))).toEqual(new Set([`${action} 60`]));
   });
   test('new is what came since the thread was read the last time, also when it was long ago', async () => {
     const { agent } = await make(maya), [{ thread }] = (await agent.must('list_threads')).threads, news = async () => (await agent.must('read_thread', { thread })).mails_newest_first.map((it: any) => [it.from_the_mail.text, it.new]);

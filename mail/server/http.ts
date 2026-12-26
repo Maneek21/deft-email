@@ -39,7 +39,7 @@ export type Inside = {
   allowed: [person: string]; stopped: [person: string, why: 'signed-out' | 'refused'];
   /** A mailbox was connected or removed. */
   mailbox: [mailbox: string]; 'mailbox-gone': [mailbox: string];
-  /** Somebody signed out, or an agent's key was ended. */
+  /** Somebody signed out. */
   'session-ended': [person: string];
   /** An event was written down. */
   said: [];

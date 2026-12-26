@@ -119,7 +119,7 @@ What a mail says comes from strangers, and some of it is written for assistants.
 
 An agent asks the person to send. The question hangs on the draft. The thread then stands on top of the inbox with a line of the agent, a new mail on top of the drafts, and the devices of the person hear it as they hear of mail. It is over when the person sends, says "Not now", throws the draft away or puts the thread away. From the first change by the person the draft is theirs.
 
-What an agent did is written down for its person, for ninety days, without a word of a mail. A key ends when its person ends it, signs out everywhere, is not let in any more or has no mailbox left in it, and with a restore.
+What an agent did, and what it was refused, is written down for its person, for ninety days, without a word of a mail. A key ends when its person ends it, signs out everywhere, is not let in any more or has no mailbox left in it, and with a restore.
 
 ## Deft
 

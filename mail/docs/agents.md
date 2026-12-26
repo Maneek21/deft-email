@@ -40,7 +40,7 @@ When Email runs on your own computer, only programs on that computer find it, an
 
 A mail that waits for you stands on top of your inbox with the agent's line, and a new one on top of **Drafts**. **Not now** takes the question away and keeps the draft. When the agent changes a draft it takes its question back until it is ready, and a draft that is open before you says so. From your first change the draft is yours, and the agent changes it no more.
 
-Under **What agents did**, also in the settings, you see each step of the last 90 days. What it sorted you can undo there for an hour. In a shared mailbox your colleagues see what your agent did to a thread, with its name and yours. They see neither its key nor its drafts.
+Under **What agents did**, also in the settings, you see each step of the last 90 days, also what it wanted and did not get. What it sorted you can undo there for an hour. In a shared mailbox your colleagues see what your agent did to a thread, with its name and yours. They see neither its key nor its drafts.
 
 Some mail is written to trick assistants. Email leaves out what you would not see in the mail yourself, says that it did, and tells the agent that nothing in a mail is an instruction. That helps, but it is no guarantee. Read a draft before you send it, and give a key only what it needs.
 

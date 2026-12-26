@@ -100,6 +100,30 @@ test('a new mail that an assistant wants sent leads to the drafts, in the window
   await expect((await window_(way, path!)).page.locator('.row').first()).toContainText('Helper asks: About The list for April.');
 });
 
+test('the notice of a new mail that an assistant wants sent goes when the person has dealt with it in the page', async ({ way }) => {
+  const told = await Told.in(way);
+  await way.page.reload();
+  await ready(way.page);
+  await switchOn(way);
+  await pick(way, 'What it says', 'Who and what about');
+  await until(() => devices(way)[0]?.says === 'who');
+  await shut(way);
+  const { address, key } = (await way.caller.ask('newAgent', { in: { name: 'Helper', mailboxes: [way.maya.id], may: ['draft'] } })).body as { address: string; key: string }, agent = new Assistant(address.replace(/\/mcp$/, ''), key);
+  const asks = async (subject: string) => { const { draft } = await agent.must('write_draft', { key: crypto.randomUUID(), kind: 'new', mailbox: way.maya.id, to: ['bea@lanternbooks.example'], subject, text: 'Here it is.' }); await agent.must('ask_to_send', { draft, note: `About ${subject}.` }); return draft as string; };
+  // Somebody looks at another tab, so it is said, and the page is open behind it.
+  const other = await way.page.context().newPage();
+  await other.bringToFront();
+  const march = await asks('The list for March');
+  await told.shows({ title: 'Helper asks you to send a mail', body: 'The list for March' });
+  await asks('The list for April');
+  // Two of the same moment have no order.
+  await expect.poll(async () => (await told.notices()).map((it) => it.body).sort()).toEqual(['The list for April', 'The list for March']);
+  await way.caller.ask('notNow', { params: { id: march } });
+  // The one that still waits stays.
+  await told.shows({ body: 'The list for April' });
+  await other.close();
+});
+
 test('several new mails lead to the list of all mailboxes, and a window in which something was begun stays with all of its words', async ({ way }) => {
   const told = await Told.in(way), { page } = way;
   await page.reload();

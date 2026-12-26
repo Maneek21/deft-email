@@ -7,7 +7,7 @@ import pack from '../../package.json' with { type: 'json' };
 import type { Who } from '../auth/access.ts';
 import { readBytes, Refusal, whereItBroke, type Deps } from '../http.ts';
 import { instructionsFor } from './guide.ts';
-import { doTool, schemaOf, toolsFor } from './tools.ts';
+import { doTool, notForIt, schemaOf, toolsFor } from './tools.ts';
 
 /** The newest first. The first one says its version with each message, the others shake hands. */
 const NOW = '2026-07-28', BEFORE = ['2025-11-25', '2025-06-18'];
@@ -123,7 +123,10 @@ async function answerTo(way: 'new' | 'old', { method, params }: Message, who: Wh
   if (way === 'old' && method === 'ping') return {};
   if (method === 'tools/call') {
     const { name, arguments: given = {} } = params;
-    if (typeof name !== 'string' || !toolsFor(who?.may ?? ['read', 'file', 'draft']).some((one) => one.name === name)) throw new NotSo(way === 'new' ? 400 : 200, WRONG.params, `There is no tool of this name for this key${typeof name === 'string' ? `: ${name.slice(0, 100)}` : ''}.`);
+    if (typeof name !== 'string' || !toolsFor(who?.may ?? ['read', 'file', 'draft']).some((one) => one.name === name)) {
+      if (who && typeof name === 'string') notForIt(deps, who, name);
+      throw new NotSo(way === 'new' ? 400 : 200, WRONG.params, `There is no tool of this name for this key${typeof name === 'string' ? `: ${name.slice(0, 100)}` : ''}.`);
+    }
     return doTool(deps, who, held, route, name, given);
   }
   // Without the person nobody knows what this key may do.

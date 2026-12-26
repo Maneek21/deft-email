@@ -1,8 +1,8 @@
 /**
  * What agents did: which one, what, in which thread, and when. No word of a mail stands here. It is in the table `agent_log`, whose `what` holds a short name for what was done and, behind a space, what it was done to:
- * the action that can be undone, the draft, or for a thread that was read the version it had.
+ * the action that can be undone, the draft, or for a thread that was read the version it had. What was refused stands there too, as `refused`, the tool and the reason.
  */
-import type { AgentDid } from '../../shared/api.ts';
+import type { AgentDid, AgentTried } from '../../shared/api.ts';
 import type { Who } from '../auth/access.ts';
 import type { Answer, Deps } from '../http.ts';
 import { mailboxOf } from '../store/names.ts';
@@ -18,33 +18,38 @@ export const wrote = ({ store }: Pick<Deps, 'store'>, who: Agent, did: AgentDid,
   const thread = about.thread ?? null;
   store.db.prepare('INSERT INTO agent_log (agent, what, mailbox, thread, at) VALUES (?, ?, ?, ?, ?)').run(who.agent, about.of === undefined ? did : `${did} ${about.of}`, about.mailbox ?? (thread && mailboxOf(thread)), thread, store.now());
 };
-/**
- * Looking is written down once for each thing and each hour by the clock, with the time of the last look. Gives back what was behind the name at the look before this one, however long ago that was: for a thread its version then.
- */
-export function looked({ store }: Pick<Deps, 'store'>, who: Agent, did: Extract<AgentDid, 'list' | 'search' | 'read' | 'read-file' | 'replies'>, about: { thread?: string; of?: string } = {}): string | null {
-  const { db } = store, at = store.now(), thread = about.thread ?? null, what = about.of === undefined ? did : `${did} ${about.of}`;
+/** Written once for each thing and each hour by the clock, with the time of the last one. `did`: the short name, and what stands behind it is of the last one. Gives back what stood there before. */
+function hourly({ store: { db, now } }: Pick<Deps, 'store'>, who: Agent, did: string, thread: string | null, what: string): string | null {
   return db.transaction(() => {
-    const last = db.prepare("SELECT id, what, at FROM agent_log WHERE agent = ? AND thread IS ? AND (what = ? OR what LIKE ? || ' %') ORDER BY id DESC LIMIT 1").get(who.agent, thread, did, did) as { id: number; what: string; at: number } | undefined;
+    const at = now(), last = db.prepare("SELECT id, what, at FROM agent_log WHERE agent = ? AND thread IS ? AND (what = ? OR what LIKE ? || ' %') ORDER BY id DESC LIMIT 1").get(who.agent, thread, did, did) as { id: number; what: string; at: number } | undefined;
     if (last && Math.floor(last.at / HOUR) === Math.floor(at / HOUR)) db.prepare('UPDATE agent_log SET what = ?, at = ? WHERE id = ?').run(what, at, last.id);
     else db.prepare('INSERT INTO agent_log (agent, what, mailbox, thread, at) VALUES (?, ?, ?, ?, ?)').run(who.agent, what, thread && mailboxOf(thread), thread, at);
-    return last?.what.split(' ')[1] ?? null;
+    return last?.what ?? null;
   }).immediate();
 }
+/** Looking. Gives back what was behind the name at the look before this one, however long ago that was: for a thread its version then. */
+export const looked = (deps: Pick<Deps, 'store'>, who: Agent, did: Extract<AgentDid, 'list' | 'search' | 'read' | 'read-file' | 'replies'>, about: { thread?: string; of?: string } = {}): string | null =>
+  hourly(deps, who, did, about.thread ?? null, about.of === undefined ? did : `${did} ${about.of}`)?.split(' ')[1] ?? null;
+/** Something that was refused. Only which tool it was and why: what was asked for can be the name of something that this person may not see. */
+export const tried = (deps: Pick<Deps, 'store'>, who: Agent, tool: string, why: AgentTried['why']): void => { const what = `refused ${tool} ${why}`; hourly(deps, who, what, null, what); };
 
-type Row = { id: number; agent: string; what: string; thread: string | null; at: number; draft: string | null; undo_until: number | null; undone_at: number | null };
-/** A page of it for the person whose agents they are, the newest first. The subject is the one that the thread has now, and it is there only while they may read it. */
+type Row = { id: number; agent: string; what: string; thread: string | null; at: number; draft: string | null; action: string | null; undo_until: number | null; undone_at: number | null; threads: number };
+/** A page of it for the person whose agents they are, the newest first. An old line gets a new time when its thing is looked at once more, so the time comes before the number. The subject is the one that the thread has now, and it is there only while they may read it. So is a draft to open and an action to take back. */
 export function logOf({ store, access }: Pick<Deps, 'store' | 'access'>, who: Who, cursor: string | undefined): Answer<'agentLog'> {
-  const { db, now } = store, before = Number(cursor ?? NaN);
-  const rows = db.prepare(`SELECT l.id, a.name AS agent, l.what, l.thread, l.at, d.id AS draft, t.undo_until, t.undone_at FROM agent_log l JOIN agents a ON a.id = l.agent
+  const { db, now } = store, [, before, number] = /^(\d{1,15})\.(\d{1,15})$/.exec(cursor ?? '') ?? [];
+  const rows = db.prepare(`SELECT l.id, a.name AS agent, l.what, l.thread, l.at, d.id AS draft, t.id AS action, t.undo_until, t.undone_at, iif(t.id IS NULL, 0, (SELECT count(*) FROM agent_log o WHERE o.agent = l.agent AND o.what = l.what)) AS threads FROM agent_log l JOIN agents a ON a.id = l.agent
     LEFT JOIN actions t ON t.id = substr(l.what, instr(l.what, ' ') + 1) AND t.person = a.person LEFT JOIN drafts d ON d.id = substr(l.what, instr(l.what, ' ') + 1) AND d.person = a.person AND d.sent_at IS NULL
-    WHERE a.person = ? AND l.at >= ? AND l.id < ? ORDER BY l.id DESC LIMIT ?`).all(who.person.id, now() - KEPT, Number.isSafeInteger(before) ? before : Number.MAX_SAFE_INTEGER, PAGE + 1) as Row[];
-  const page = rows.slice(0, PAGE);
+    WHERE a.person = ? AND l.at >= ? AND (l.at, l.id) < (?, ?) ORDER BY l.at DESC, l.id DESC LIMIT ?`).all(who.person.id, now() - KEPT, Number(before ?? Number.MAX_SAFE_INTEGER), Number(number ?? Number.MAX_SAFE_INTEGER), PAGE + 1) as Row[];
+  const page = rows.slice(0, PAGE), last = page.at(-1);
   return {
-    did: page.map(({ id, agent, what, thread, at, draft, undo_until, undone_at }) => {
-      const [did = '', of] = what.split(' '), row = thread && access.may(who, 'read', { thread }) ? store.mail(mailboxOf(thread)).row(thread) : null, action = of !== undefined && undo_until !== null;
-      return { id: String(id), agent, what: did as AgentDid, thread: row ? thread : null, subject: row?.subject ?? null, at, draft, action: action ? { id: of, until: undo_until, undone: undone_at !== null } : null };
+    did: page.map(({ id, agent, what, thread, at, draft, action, undo_until, undone_at, threads }) => {
+      const [did = '', of = '', why] = what.split(' '), row = thread && access.may(who, 'read', { thread }) ? store.mail(mailboxOf(thread)).row(thread) : null;
+      return {
+        id: String(id), agent, what: did as AgentDid, thread: row ? thread : null, subject: row?.subject ?? null, at, draft: draft !== null && access.may(who, 'reply', { draft }) ? draft : null,
+        action: action !== null && undo_until !== null && access.may(who, 'sort', { action }) ? { id: action, until: undo_until, undone: undone_at !== null, threads } : null, tried: did === 'refused' ? { tool: of, why: why as AgentTried['why'] } : null,
+      };
     }),
-    cursor: rows.length > PAGE ? String(page.at(-1)!.id) : null,
+    cursor: rows.length > PAGE && last ? `${last.at}.${last.id}` : null,
   };
 }
 

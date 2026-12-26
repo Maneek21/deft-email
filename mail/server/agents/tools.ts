@@ -19,7 +19,7 @@ import { draftRow, putFile } from '../send/drafts.ts';
 import { mailboxOf } from '../store/names.ts';
 import { found, FoundShape, listed, ListedShape, More, named, OneThread, piece, ROOM, time, wholeOf, words, type Agent, FileShape } from './give.ts';
 import { MAIL, STRANGERS } from './guide.ts';
-import { looked, wrote } from './log.ts';
+import { looked, tried, wrote } from './log.ts';
 import type { Route } from './mcp.ts';
 
 type Call = { deps: Deps; who: Agent; route: Route };
@@ -184,6 +184,8 @@ export const TOOLS: Tool[] = [
       };
       const done = await ask(call, 'act', { in: { id: key, threads: threads.map(({ thread, version }) => ({ id: thread, seen: version })), ...what() } }), { db } = call.deps.store;
       if (!db.prepare('SELECT 1 FROM agent_log WHERE agent = ? AND what = ?').get(call.who.agent, `${DID[does]} ${key}`)) for (const one of done.threads) if (one.ok) wrote(call.deps, call.who, DID[does], { thread: one.id, of: key });
+      // Some of them stay as they are: because they are not there for this agent, or because it could not be done.
+      for (const why of new Set(done.threads.flatMap((one) => (one.ok ? [] : [call.deps.access.may(call.who, 'sort', { thread: one.id }) ? 'stays' as const : 'closed' as const])))) tried(call.deps, call.who, 'file_threads', why);
       return filed(done);
     },
   }),
@@ -297,7 +299,6 @@ function count({ store }: Deps, agent: string): void {
   if (!one || at - one.from >= CALLS.ms || at < one.from) all.set(agent, { from: at, n: 1 }); else if (++one.n > CALLS.most) throw new Refusal(429, 'slow-down', 'These are too many calls for one minute.', 'Go on in a minute, and ask for more at once: "list_threads" takes a limit.');
 }
 
-/** Does what one tool does. Whatever is refused comes back as an answer with words, so that the assistant can go on or tell its person. `held`: why nothing can be done for this person now, while the key itself is right. */
 /** What agents do to the drafts of one person goes one after the other. A look at what is there, and what is written after it, are two steps, and Deft may be asked between them. */
 const turns = new WeakMap<object, Map<string, Promise<unknown>>>();
 async function inTurn<T>({ store }: Pick<Deps, 'store'>, person: string, work: () => Promise<T>): Promise<T> {
@@ -305,6 +306,11 @@ async function inTurn<T>({ store }: Pick<Deps, 'store'>, person: string, work: (
   turns.set(store, all); all.set(person, done);
   try { return await done; } finally { if (all.get(person) === done) all.delete(person); }
 }
+/** Why a "no" is one that the person hears of: the agent wanted something that is not for it. A call that was only put wrongly is none. */
+const whyNot = ({ status, code }: Refusal): 'right' | 'closed' | 'theirs' | null => (code === 'person-has-it' ? 'theirs' : status === 403 ? 'right' : status === 404 ? 'closed' : null);
+/** A tool that is there and that this key has no right to. It counts like any other call. */
+export function notForIt(deps: Deps, who: Agent, name: string): void { if (!TOOLS.some((one) => one.name === name)) return; count(deps, who.agent); tried(deps, who, name, 'right'); }
+/** Does what one tool does. Whatever is refused comes back as an answer with words, so that the assistant can go on or tell its person. `held`: why nothing can be done for this person now, while the key itself is right. */
 export async function doTool(deps: Deps, who: Agent | null, held: Refusal | null, route: Route, name: string, raw: unknown): Promise<object> {
   try {
     if (!who) throw held!;
@@ -318,6 +324,8 @@ export async function doTool(deps: Deps, who: Agent | null, held: Refusal | null
     return { content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value };
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
+    const why = whyNot(error);
+    if (who && why) tried(deps, who, name, why);
     return { content: [{ type: 'text', text: [error.text, error.fix].filter(Boolean).join(' ') }], isError: true };
   }
 }
