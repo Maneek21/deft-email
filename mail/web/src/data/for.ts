@@ -1,9 +1,9 @@
-/** The start in a window that Deft has opened for one person in one workspace (names.ts). Somebody else can be signed in to Email in this browser: nothing of theirs is read or shown, and their sign-in stays as it is, until this person has signed in in its place. */
+/** The start in a window that Deft has opened for one person in one workspace (names.ts). Somebody else can be signed in to Email in this browser: nothing of theirs is read or shown, and their sign-in stays as it is. */
 import { Trouble } from './client.ts';
 import { whoIs, type Who } from './copy.ts';
 import type { Mail } from './mail.ts';
 import { keepNames, same, type For } from './names.ts';
-import { closed, endAtServer, whose } from './signing.ts';
+import { closed, comeBack, endAtServer, whose } from './signing.ts';
 import type { Place } from './start.ts';
 
 type Why = NonNullable<For['why']>;
@@ -15,7 +15,7 @@ const OTHER: Why = { text: 'You are signed in to Deft as somebody else here.', f
 const reason = (error: unknown): Why => { if (!(error instanceof Trouble)) throw error; return { text: error.text, fix: error.fix?.replace(/ ?It tries again by itself\./, '') ?? null }; };
 
 export async function startFor(mail: Mail, names: For, place: Place): Promise<void> {
-  const { search, clean, go, other } = place;
+  const { search, clean, go } = place;
   const fits = (who: Who) => same(who, names), keep = (change: Partial<For>) => { names = { ...names, ...change }; keepNames(names); };
   const stop = (why: Why | null) => { keep({ why }); mail.gate = { is: 'again', said: why, again: () => void toDeft() }; mail.hide(); };
   /** The names count as long as nobody has said that it is this person. */
@@ -27,8 +27,7 @@ export async function startFor(mail: Mail, names: For, place: Place): Promise<vo
     mail.gate = null;
     // Whoever waits for a session that has ended hears nothing more of it but this.
     await Promise.race([mail.enter(fits), new Promise<void>((go) => { mail.onLocked = go; })]);
-    // They can have signed out while it was still opening.
-    if (mail.is('in') || mail.out.why === 'by-hand') { over(); return true; }
+    if (mail.is('in')) { over(); return true; }
     if (mail.out.why !== 'refused') return false;
     stop({ text: 'You cannot use Email here any more.', fix: 'Deft no longer lets you in.' });
     return true;
@@ -42,11 +41,9 @@ export async function startFor(mail: Mail, names: For, place: Place): Promise<vo
   /** Trades the code of Deft for a session, which is kept nowhere until the server has said whose it is. Gives the reason when it is not kept. */
   const take = async (code: string, state: string, browser: string): Promise<Why | null> => {
     try {
-      const { session, until } = await mail.call('signInFinish', { in: { code, state, browser } }).catch(closed), me = await whose(mail, session), who = whoIs(me), before = mail.kept();
+      const { session, until } = await mail.call('signInFinish', { in: { code, state, browser } }).catch(closed), me = await whose(mail, session), who = whoIs(me);
       if (!fits(who)) { void endAtServer(mail, session, me.server).catch(() => {}); return OTHER; }
       mail.keeper.begin(session, until, mail.world.now(), who, me.person.name, state);
-      // A browser keeps one sign-in. Nobody could end the one before from here any more, and notices would come for it.
-      if (before && !(before.who && fits(before.who))) { void endAtServer(mail, before.session).catch(() => {}); other?.(); }
       return null;
     } catch (error) { return reason(error); }
   };
@@ -55,6 +52,8 @@ export async function startFor(mail: Mail, names: For, place: Place): Promise<vo
   const query = new URLSearchParams(search), state = query.get('state'), code = query.get('code');
   if (state !== null) {
     const asked = mail.keeper.asked(mail.world.now(), state);
+    // They were in already when they asked Deft for one more permission.
+    if (asked?.alsoFor && asked.who && fits(asked.who)) { over(); return comeBack(mail, place); }
     clean();
     // It works once, whatever comes of it.
     if (asked) mail.keeper.answered(state);

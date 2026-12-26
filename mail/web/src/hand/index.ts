@@ -2,7 +2,6 @@
  * Email at hand like an app: the worker that opens the page without a line, the number on the icon, the colour of the window, and notices that go when their mail was read.
  * It comes after the first list. Without any of it everything goes on as it is.
  */
-import { nameOf } from '../data/copy.ts';
 import { seen as onScreen } from '../lib/actions.ts';
 import { get, idle, isPhone, mail, PHONE, subscribe } from '../lib/store.ts';
 import { kept } from './early.ts';
@@ -68,11 +67,8 @@ const coming = (at: ServiceWorkerRegistration) => at.installing ?? at.waiting;
 /** Asks the server for a newer one. When none is on its way, the one that is here belongs to the page the server has now. It can have come before anybody here listened. */
 async function check(at: ServiceWorkerRegistration): Promise<void> { await at.update(); follow(coming(at) ?? at.active); }
 
-/** Nobody is signed in here, also when the page has only just been opened: what stands in a notice is locked with the rest, no other one comes, and the icon has no number. When somebody else is signed in by now, the address stays only if it is theirs. */
-export function lock(): Promise<unknown> {
-  const now = mail.kept(), one = kept.get();
-  return Promise.allSettled([takeAway(), !now || (one && now.who && one.who !== nameOf(now.who)) ? silence() : null, number()]);
-}
+/** Nobody is signed in here, also when the page has only just been opened: what stands in a notice is locked with the rest, no other one comes, and the icon has no number. Somebody else can be signed in in another tab by now: the address is theirs. */
+export function lock(): void { quietly(takeAway()); if (!mail.kept()) quietly(silence()); quietly(number()); }
 
 /** Called once, when the first list stands. Never in a frame of Deft. */
 export function begin(): void {

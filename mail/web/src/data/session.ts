@@ -13,7 +13,7 @@ const LASTS = 30 * DAY;
 
 /** A browser can refuse to give a place to keep something. Then there is none, and the page works all the same. */
 export const placeOf = <T>(give: () => T): T | null => { try { return give() ?? null; } catch { return null; } };
-export const SESSION = 'deft-email:session', LOCKED = 'deft-email:locked', ASKED = 'deft-email:asked', LEAVING = 'deft-email:leaving', PLACES = 'deft-email:places', WORDS = 'deft-email:words', NOTES = 'deft-email:notes';
+export const SESSION = 'deft-email:session', LOCKED = 'deft-email:locked', ASKED = 'deft-email:asked', LEAVING = 'deft-email:leaving', PLACES = 'deft-email:places', WORDS = 'deft-email:words';
 
 export class Keeper {
   private readonly storage: Storage | null; private readonly second: Storage | null;
@@ -63,11 +63,7 @@ export class Keeper {
     if (all.length || others.length < were.length) this.write(WORDS, left.length ? Object.fromEntries(left) : null);
   }
   words<T>(who: string): [tab: string, all: T[]][] { return this.words_().flatMap(([tab, one]): [string, T[]][] => (one.who === who ? [[tab, one.all as T[]]] : [])); }
-  /** Notes that somebody was still typing when their sign-in ended, by thread. */
-  leaveNotes(who: string, all: [string, string][]) { const were = this.read<Record<string, typeof all>>(NOTES); if (all.length) this.write(NOTES, { ...were, [who]: [...were?.[who] ?? [], ...all] }); }
-  /** Given back once. */
-  backNotes(who: string): [string, string][] { const { [who]: mine = [], ...others } = this.read<Record<string, [string, string][]>>(NOTES) ?? {}; if (mine.length) this.write(NOTES, Object.keys(others).length ? others : null); return mine; }
-  forgetWords(who: string) { this.backNotes(who); const all = this.words_(), left = all.filter(([, one]) => one.who !== who); if (left.length < all.length) this.write(WORDS, left.length ? Object.fromEntries(left) : null); }
+  forgetWords(who: string) { const all = this.words_(), left = all.filter(([, one]) => one.who !== who); if (left.length < all.length) this.write(WORDS, left.length ? Object.fromEntries(left) : null); }
   /** Where somebody was when they went to Deft, by the state they went with. */
   private places(now: number): Record<string, { at: number; place: unknown }> { return Object.fromEntries(Object.entries(this.read<Record<string, { at: number; place: unknown }>>(PLACES) ?? {}).filter(([, one]) => now - one.at < 3_600_000)); }
   leaveAt(state: string, now: number, place: unknown) { this.write(PLACES, { ...this.places(now), [state]: { at: now, place } }); }
