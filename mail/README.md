@@ -68,6 +68,8 @@ In Email itself you may not find these at once:
 - **A reminder.** The bell beside **Send** reminds you if nobody answers: the mail then comes back to the top of your inbox, and until then it stands under **Waiting**.
 - **Saved replies.** A text you often write can be kept. Type `/` at the beginning of an empty line to call it, and change yours in the settings.
 - **A mailbox you share.** In its settings you choose whose name others see on its mail.
+- **Mail that files itself.** After you have archived or labelled mail of the same sender three times, Email asks whether it should always do so. You can also begin yourself: **Always do this with such mail** in the menu of a thread, or **Rules** in the settings. You see what a rule does before you keep it, and a line in the thread says when one has moved a mail.
+- **Out of office.** Under **Settings** you write once what people are told while you are away. Your provider sends it, also when Email is not running. With an app password the settings lead you to the page of your provider instead.
 - **An assistant.** Claude Code, Codex or another program can read, sort and write drafts for you, with a key that you make under **Agents** in the settings. Only you send. [How it works](docs/agents.md).
 - **This device.** There, also in the settings, you see how Email becomes an app with a window of its own. It can tell you about new mail, and about a mail that comes back, while its page is closed. It can also open the email addresses you press on other pages.
 

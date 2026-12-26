@@ -172,7 +172,7 @@ export function messageFor(deps: Pick<Deps, 'store'>, message: StoredMessage, mo
     html: view?.html ?? '', quoted: view?.quoted ?? null, text: view?.text ?? '', files: message.files,
     // What was answered here counts more than what stood in the mail, and it is still known when the mailbox file was filled again.
     invite: invite && { ...invite, answer: lastAnswerTo(deps.store, message.id) ?? invite.answer }, pictures: view?.pictures ?? 0,
-    unsubscribe: message.mine ? null : view?.unsubscribe ?? null, warning: message.mine ? null : view?.warning ?? null, mine: message.mine, draftedBy, sentBy: sentBy(deps, outgoing?.id, more.person), outgoing,
+    unsubscribe: message.mine ? null : view?.unsubscribe ?? null, warning: message.mine ? null : view?.warning ?? null, ...(view?.list && !message.mine ? { list: true as const } : {}), mine: message.mine, draftedBy, sentBy: sentBy(deps, outgoing?.id, more.person), outgoing,
     ...(view?.original ? { original: view.original } : {}), missing: message.whole ? view?.unread ?? null : 'The text of this mail is not here yet. Open it again in a minute.', copies: file.copies(message.id),
   };
 }
