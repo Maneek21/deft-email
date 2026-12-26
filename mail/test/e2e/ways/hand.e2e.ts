@@ -108,7 +108,7 @@ test('several new mails lead to the list of all mailboxes, and a window in which
   await other.close();
 });
 
-test('a signature that is being written stays when a notice is pressed, and a message leads to the mail', async ({ way }) => {
+for (const what of ['Signature', 'Name in the menu']) test(`what is typed and not saved stays when a notice is pressed, and a message leads to the mail: ${what}`, async ({ way }) => {
   const told = await Told.in(way), { page } = way;
   await page.reload();
   await ready(page);
@@ -116,7 +116,7 @@ test('a signature that is being written stays when a notice is pressed, and a me
   await pick(way, 'What it says', 'Who and what about');
   await pick(way, 'Which mail', 'All in the inbox');
   await until(() => devices(way)[0]?.which === 'all');
-  const box = page.locator('.set-box').first(), words = box.getByRole('textbox', { name: 'Signature' });
+  const box = page.locator('.set-box').first(), words = box.getByRole('textbox', { name: what }), typed = () => words.evaluate((one) => (one as HTMLInputElement).value ?? one.textContent);
   await way.press(box.getByRole('button').first());
   await words.focus();
   await page.keyboard.type('Maya, until five');
@@ -126,7 +126,7 @@ test('a signature that is being written stays when a notice is pressed, and a me
   await told.shows({ title: 'Oscar Lind', body: 'One more proof' });
   expect(await told.press('Oscar Lind')).toBeNull();
   await expect(way.toasts).toContainText('New mail is in the inbox.');
-  await expect(words).toContainText('Maya, until five');
+  expect(await typed()).toContain('Maya, until five');
   await page.bringToFront();
   await way.press(way.button('Open', way.toasts));
   await expect(page.locator('.thread')).toHaveAttribute('aria-label', /One more proof/);
@@ -154,6 +154,8 @@ test('the last mailbox goes, its notice goes too, and when another one comes thi
   const { box, id } = way.one.connect('u_maya', 'maya@papermill.example');
   await way.one.live(id);
   await until(() => devices(way)[0]?.which === 'all', 'the device did not come back');
+  // The server had thrown its address away, so it has asked for another one.
+  expect(await page.evaluate(() => localStorage.getItem('test push let go'))).toBe('yes');
   await leave(way);
   box.deliver({ from: OSCAR, subject: 'To the new address' });
   await told.shows({ title: 'New mail' });
@@ -302,7 +304,7 @@ test('a page that opens when the sign-in is over takes away what still stands on
   await way.page.goto(way.url);
   await expect(way.button('Sign in with Deft')).toBeVisible();
   await told.shows();
-  await expect.poll(() => way.page.evaluate(() => localStorage.getItem('test badge'))).toBe('none');
+  await expect.poll(() => way.page.evaluate(() => [localStorage.getItem('test badge'), localStorage.getItem('test push')])).toEqual(['none', null]);
   await way.press(way.button('Sign in with Deft'));
   await way.allow();
   await expect(way.row('Between us')).toBeVisible();

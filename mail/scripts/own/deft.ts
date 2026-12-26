@@ -102,7 +102,8 @@ export async function look(typed: string, signal: AbortSignal = new AbortControl
     }
     // On this computer a Deft has two addresses, one for its pages and one for its API, and only the API says anything about itself. The pages name it to the browser.
     if (!about.names.length && local(new URL(at).hostname)) for (const one of (await asksAt(at, signal)).slice(0, 3)) {
-      const its = one === at ? null : await askAbout(one, signal);
+      // Not everything that the pages name has to be running.
+      const its = one === at ? null : await askAbout(one, signal).catch((error: unknown) => { if (error instanceof Silent) return null; throw error; });
       if (its?.issuer === one && its.page) { about = its; break; }
     }
     let api = at;
@@ -111,9 +112,9 @@ export async function look(typed: string, signal: AbortSignal = new AbortControl
       const pair = [...new Set(about.names)], other = others[0]!, wrong = no(wrongAddress(at, other));
       if (pair.includes(null) || !mayLead(at, other)) return wrong;
       if (pair.every((one) => local(new URL(one!).hostname)) && about.issuer && about.page && about.issuer !== about.page) {
-        // Both of them must say so: the API about its pages, and the pages about their API.
+        // Both of them must say so: the API about its pages, and the pages about their API. What pages say about themselves counts before what they name to the browser.
         const [its, pages, named] = await Promise.all([askAbout(about.issuer, signal), askAbout(about.page, signal), asksAt(about.page, signal)]), { issuer, page } = about;
-        if (pair.length > 2 || its.issuer !== issuer || its.page !== page || !((pages.issuer === issuer && pages.page === page) || named.includes(issuer))) return wrong;
+        if (pair.length > 2 || its.issuer !== issuer || its.page !== page || !(pages.names.length ? pages.issuer === issuer && pages.page === page : named.includes(issuer))) return wrong;
         api = issuer; at = page;
       } else {
         // It goes by another address. That one is asked anew, and must name itself.
