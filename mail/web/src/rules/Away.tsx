@@ -1,6 +1,6 @@
 /** Out of office: the one window for the automatic reply, and its place in the settings. The provider answers, and what is set there is what stands here. */
 import '../styles/later.css';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import type { Away, Mailbox } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
@@ -33,7 +33,7 @@ export function AwayWindow({ overlay }: { overlay: Extract<Overlay, { kind: 'awa
     mail.call('away', { at: { id }, signal: stop.signal }).then((is) => { if (!stop.signal.aborted) setAnswers({ of: id, is }); }, (error: unknown) => { if (!stop.signal.aborted) setWrong(why(error)); });
     return () => stop.abort();
   }, [id]);
-  return <Dialog title="Out of office" onClose={closeOverlay} width={480} first="textarea, .btn"><div className="away">
+  return <Dialog title="Out of office" onClose={closeOverlay} width={480} first=".btn"><div className="away">
     {boxes.length > 1 && <div className="card-form away-box"><label>Mailbox<select className="input" value={id} onChange={(event) => setId(event.target.value)}>{boxes.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}</select></label></div>}
     {box && its?.at === 'here' ? <Form key={id} box={box} answers={its} kept={overlay.box === id ? overlay.kept ?? null : null} /> : <div className="card-form">
       {its ? <p>The automatic reply of {box!.name} is set at {its.provider || 'your mail provider'}, and not here.</p> : wrong ? <p role="alert">{wrong}</p> : <p className="quiet" role="status">{box ? 'Asking your mail provider' : 'Whoever manages a mailbox sets its automatic reply.'}</p>}
@@ -58,6 +58,8 @@ function Form({ box, answers, kept }: { box: Mailbox; answers: Answers; kept: Aw
     if (framed) window.open(url, '_blank', 'noopener'); else { location.assign(url); await new Promise((go) => setTimeout(go, 1500)); }
   });
   const name = answers.provider;
+  // The words are what one is here for. Whoever is at another field already stays there.
+  useLayoutEffect(() => { if (!document.activeElement?.matches('.dialog select, .dialog input')) words.current!.focus(); }, []);
   return <form className="card-form" onSubmit={save} noValidate>
     <div className="away-days"><label>From<input type="datetime-local" className="input" value={field(it.from)} aria-describedby="away-empty" onChange={(event) => change({ from: typed(event.target.value) })} /></label><label>Until<input type="datetime-local" className="input" value={field(it.until)} aria-describedby="away-empty" onChange={(event) => change({ until: typed(event.target.value) })} /></label></div>
     <p id="away-empty" className="quiet small-text away-empty">{[it.from === null && over && 'It begins at once.', it.until === null && 'It goes on until you switch it off.'].filter(Boolean).join(' ')}</p>
