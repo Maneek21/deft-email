@@ -128,7 +128,7 @@ function Form({ reply, gone, onDone }: { reply: Reply | null; gone: boolean; onD
     } finally { setBusy(false); /* Where the person was, when it did not work. */ requestAnimationFrame(() => { if ([document.body, form.current].includes(document.activeElement as HTMLElement)) at?.focus(); }); }
   };
   return <form ref={form} tabIndex={-1} className="card-form kept-form" aria-label={reply ? `Change ${reply.name}` : 'New saved reply'} onSubmit={(event) => void save(event)}
-    onKeyDown={(event) => { if (busy) return event.stopPropagation(); if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); /* What was typed is not gone with one key. */ if (changed) cancel.current!.focus(); else onDone(); } }}>
+    onKeyDown={(event) => { if (busy) { event.stopPropagation(); /* Outside of the form the next key would close the settings. */ if (event.key === 'Tab') event.preventDefault(); return; } if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); /* What was typed is not gone with one key. */ if (changed) cancel.current!.focus(); else onDone(); } }}>
     {/* While it is being saved nothing more is typed: that would be gone with the form. */}
     <label inert={busy}>Name<input className="input" autoFocus value={name} maxLength={100} autoComplete="off" onChange={(event) => { setName(event.target.value); setWrong(''); }} /></label>
     {!reply && <ForWhom value={who} boxes={boxes} onChange={setWho} />}
