@@ -2,7 +2,7 @@
 import { Trouble } from './client.ts';
 import type { Mail } from './mail.ts';
 import { restored as restored_ } from './saving.ts';
-import { lose } from './out.ts';
+import { lose, noteBack } from './out.ts';
 import { makes, many, sends } from './waiting.ts';
 
 /**
@@ -27,7 +27,7 @@ export async function restored(m: Mail) {
     m.me = null; m.event = null;
     const copy = m.copy;
     void copy?.dropWaiting(...dropped.filter((one) => !makes(one)).map((one) => one.n));
-    for (const one of dropped) if (makes(one)) lose(m, one, { text: 'The server was set back to an earlier copy, so nobody knows whether this was saved in Deft.', fix: null }); else { m.noteBack(one); m.tell_(one.n, null); }
+    for (const one of dropped) if (makes(one)) lose(m, one, { text: 'The server was set back to an earlier copy, so nobody knows whether this was saved in Deft.', fix: null }); else { noteBack(m, one); m.tell_(one.n, null); }
     const forgotten = copy?.forgetMail();
     m.me = me;
     const kept = restored_(m.drafts, new Set(dropped.flatMap((one) => (one.what.is === 'send' ? [one.what.draft] : []))), drafts, open, me.from ?? null);

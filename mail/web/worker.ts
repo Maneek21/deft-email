@@ -84,8 +84,8 @@ self.addEventListener('message', (event) => { if ((event.data as { is?: unknown 
 // ── New mail, and threads that are back ─────────────────────────
 /** What the server sends (server/push/notices.ts). */
 type Notice = { tag: string; title: string; body: string; threads: string[]; back?: string[]; where?: 'drafts'; drafts?: string[]; needs: number } | { clear: string[]; needs: number };
-/** Pages of ours with a window of their own, the one that was looked at last first. At `/for` nobody has their mail before them yet. */
-const windows = async () => (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter((one) => one.frameType !== 'nested' && isPage(new URL(one.url).pathname) && new URL(one.url).pathname !== '/for');
+/** Pages of ours with a window of their own, the one that was looked at last first. */
+const windows = async () => (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter((one) => one.frameType !== 'nested' && isPage(new URL(one.url).pathname));
 /** Safari ends the whole thing when a push shows nothing, also while somebody looks at the page. */
 const mustShow = /Safari/.test(navigator.userAgent) && !/Chrom|Android/.test(navigator.userAgent);
 
@@ -98,8 +98,9 @@ async function tell(notice: Notice): Promise<void> {
   const { needs } = notice, icon = navigator as WorkerNavigator & { setAppBadge?: (n: number) => Promise<void> };
   await icon.setAppBadge?.(needs).catch(() => {});
   if ('clear' in notice) { for (const one of await self.registration.getNotifications()) if (notice.clear.includes(one.tag)) one.close(); return; }
-  // Whoever looks at the page sees the mail come in.
-  if (!mustShow && (await windows()).some((one) => one.focused && one.visibilityState === 'visible')) return;
+  // Whoever looks at the page sees the mail come in, but not where they have to sign in first. The address that a worker is told can be the one a window began with, so the page says it.
+  const seen = mustShow ? undefined : (await windows()).find((one) => one.focused && one.visibilityState === 'visible');
+  if (seen && !(await ask(seen, { is: 'waits' }, 500))) return;
   const { title, body, tag, threads, back, where, drafts } = notice;
   await self.registration.showNotification(title, { body, tag, renotify: true, icon: '/app/icon-192.png', badge: '/app/badge-96.png', data: { threads, back, where, drafts } } as NotificationOptions);
 }
@@ -115,9 +116,11 @@ async function go(thread: string | null, where?: 'drafts'): Promise<void> {
   await self.clients.openWindow(thread ? `/t/${encodeURIComponent(thread)}` : where ? `/#/${where}` : '/');
 }
 /** Whether a page has taken it. One that does not answer is on its way out. */
-const heard = (page: WindowClient, thread: string | null, where?: 'drafts') => new Promise<boolean>((done) => {
+const heard = (page: WindowClient, thread: string | null, where?: 'drafts') => ask(page, { is: 'open', thread, where }, 1500);
+/** Whether a page says yes to it in this time. */
+const ask = (page: WindowClient, what: object, ms: number) => new Promise<boolean>((done) => {
   const { port1, port2 } = new MessageChannel();
-  port1.onmessage = () => done(true);
-  setTimeout(done, 1500, false);
-  page.postMessage({ is: 'open', thread, where }, [port2]);
+  port1.onmessage = ({ data }) => done(data === true);
+  setTimeout(done, ms, false);
+  page.postMessage(what, [port2]);
 });

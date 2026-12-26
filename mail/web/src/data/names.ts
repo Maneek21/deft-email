@@ -10,7 +10,8 @@ export type For = Names & { back: boolean; /** It has been to Deft. From then on
 export const same = (who: Who, names: Names) => who.person === names.person && who.workspace === names.workspace;
 
 const KEY = 'deft-email:for', tab = () => placeOf(() => sessionStorage);
-export const keepNames = (one: For | null): void => { try { if (one) tab()?.setItem(KEY, JSON.stringify(one)); else tab()?.removeItem(KEY); } catch { /* they count until the page is left */ } };
+/** False when this browser did not take them. Then they count until the page is left. */
+export const keepNames = (one: For | null): boolean => { try { const at = tab(); if (one) at!.setItem(KEY, JSON.stringify(one)); else at?.removeItem(KEY); return true; } catch { return false; } };
 /** Called before anything else looks who is signed in. */
 export function takeNames(): For | null {
   const [person, workspace = '', back] = location.hash.slice(1).split('.');

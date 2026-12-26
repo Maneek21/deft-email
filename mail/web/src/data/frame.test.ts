@@ -3,6 +3,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Copy } from './copy.ts';
 import { PACE, startInFrame, type Around } from './framed.ts';
+import { noting } from '../deft/notes.ts';
 import type { Mail } from './mail.ts';
 import { LOCKED, SESSION, type Session } from './session.ts';
 import { Browser, settle, texts, until, write, type Tab } from './stand-in/browser.ts';
@@ -206,9 +207,24 @@ test('"out" ends it like a session that ran out: first the session is forgotten,
   await until(() => texts(tab).includes('Last words.'));
 });
 
-test('the server ends the session after "out", also when it was never asked who this is: Deft, which takes the page away then, hears of the end after that', async () => {
-  const own = await signIn(), { session } = kept()!;
+test('right after a sign-in for the frame, before the server has said anything here, "out" ends it at once: the number of the server is kept with it', async () => {
+  it.kill(await signIn());
+  const { session, server } = kept()!;
+  expect(server).toBeTruthy();
+  it.indexedDB = new IDBFactory();
+  const wait = it.hold(/^GET \/api\/me/), { deft } = open();
+  await until(() => wait.held);
+  deft.say({ is: 'deft', v: 1, say: 'out' });
+  await until(() => deft.said().includes('gone'));
+  await until(() => !(it.server as unknown as { sessions: Map<string, unknown> }).sessions.has(session));
+  expect(wait.held).toBe(1);
+  wait.go();
+});
+
+test('the server ends a session of which not even that is known: Deft, which takes the page away then, hears of the end after that', async () => {
+  const own = await signIn(), { session, server: _, ...less } = kept()!;
   it.kill(own);
+  it.kept.set(SESSION, JSON.stringify({ session, ...less }));
   // Nothing of the mail is here, as right after a sign-in for the frame.
   it.indexedDB = new IDBFactory();
   const wait = it.hold(/^GET \/api\/me/), { deft, mail } = open();
@@ -251,27 +267,46 @@ test('once Deft has answered it is asked no more, also when it says "out" right 
   expect([deft.said(), mail.gate!.said!.text]).toEqual([['ready', 'gone'], 'You are signed out of Deft.']);
 });
 
-test('a note that was being typed when "out" came is there again for the one who typed it, once, and for nobody else', async () => {
-  it.kill(await signIn());
-  const { deft, mail } = open();
+test('notes that were being typed when "out" came are there again for the one who typed them, until they go on with them, and for nobody else', async () => {
+  const own = await signIn(), { deft, mail } = open(), ASK = 'Ask Bea about', BOTH = `${ASK}\nThe other window`;
   await isIn(mail);
-  mail.begun().set('proof', 'Ask Bea about');
+  noting(mail, 'proof', ASK);
+  // Two windows, with words of their own for the same thread.
+  noting(own.mail, 'proof', 'The other window'); noting(own.mail, 'flat', 'Two');
+  // Its last words make the page draw itself anew, and that asks for the notes.
+  own.mail.field(() => { write(own); }); own.mail.subscribe(() => { own.mail.begun(); });
   deft.say({ is: 'deft', v: 1, say: 'out' });
-  await until(() => mail.gate?.is === 'said');
+  await until(() => mail.gate?.is === 'said' && own.mail.phase === 'signed-out');
   expect([...mail.begun()]).toEqual([]);
+  it.kill(own);
   const other = await signIn('tomas');
   expect([...other.mail.begun()]).toEqual([]);
   it.kill(other);
   const back = await signIn();
-  expect([...back.mail.begun()]).toEqual([['proof', 'Ask Bea about']]);
+  expect(Object.fromEntries(back.mail.begun())).toEqual({ proof: BOTH, flat: 'Two' });
+  // One is said, and the window is closed before the other one was seen.
+  noting(back.mail, 'proof', '');
   it.kill(back);
   const next = await it.open();
-  expect([...next.mail.begun()]).toEqual([]);
+  expect([...next.mail.begun()]).toEqual([['flat', 'Two']]);
   // Whoever signs out by hand leaves nothing.
-  next.mail.begun().set('proof', 'Ask Bea about');
   await next.mail.signOut();
   it.kill(next);
   expect([[...(await signIn()).mail.begun()], [...it.kept].filter(([key, value]) => /notes/.test(key) && value !== 'null')]).toEqual([[], []]);
+});
+
+test('a note is still theirs when another person signs in of whom nobody knows at first who it is', async () => {
+  const own = await signIn();
+  noting(own.mail, 'proof', 'Ask Bea about');
+  it.server.turn('signInAs', 'tomas');
+  const other = it.page(), { searchParams } = new URL(await other.mail.signIn());
+  await other.mail.finish(searchParams.get('code')!, searchParams.get('state')!);
+  await until(() => !own.mail.session);
+  void other.mail.enter();
+  await until(() => other.mail.phase === 'in' && own.mail.phase === 'signed-out');
+  expect([...other.mail.begun()]).toEqual([]);
+  it.kill(own); it.kill(other);
+  expect([...(await signIn()).mail.begun()]).toEqual([['proof', 'Ask Bea about']]);
 });
 
 test('"out" as the first word of Deft: it is asked no more, and that stays what the page says', async () => {

@@ -1,7 +1,7 @@
 /** Who is signed in on this device. The session is a secret, so nothing but this file reads or writes it. */
 import type { Who } from './copy.ts';
 
-export type Session = { session: string; until: number; /** How long it lasts from its last use, in milliseconds. */ days?: number; /** Known after the first answer of the server. */ who: Who | null; name: string };
+export type Session = { session: string; until: number; /** How long it lasts from its last use, in milliseconds. */ days?: number; /** Known after the first answer of the server. */ who: Who | null; name: string; /** The number the server goes by. With it a session can be ended in the moment in which the page goes. */ server?: string };
 /** After an ended session: whose copy is locked here, and how much of it was never sent. */
 export type Locked = { who: Who; name: string; unsent: number };
 /** A sign-in that is on its way. `browser` is the secret that only this browser knows. */
@@ -38,7 +38,7 @@ export class Keeper {
   /** `state`: the sign-in it came from. Those that other pages are on their way with stay. */
   keep(session: Session, state: string | null = null) { this.write(SESSION, session); this.write(LOCKED, null); this.answered(state); this.write(LEAVING, null); }
   /** A new one from the server, by the clock of this device. That one can be wrong by weeks, and then what the server says would be over already, or last for years. */
-  begin(session: string, until: number, now: number, who: Who | null, name: string, state: string | null) { const says = until - now, days = says > DAY && says < 400 * DAY ? says : LASTS; this.keep({ session, until: now + days, days, who, name }, state); }
+  begin(session: string, until: number, now: number, who: Who | null, name: string, state: string | null, server?: string) { const says = until - now, days = says > DAY && says < 400 * DAY ? says : LASTS; this.keep({ session, until: now + days, days, who, name, ...(server ? { server } : {}) }, state); }
   /** Whether this is the one that is kept here now. Another page can have begun one for somebody else. */
   has(session: string | undefined): boolean { return session !== undefined && this.read<Session>(SESSION)?.session === session; }
   /** The server took it just now, so it lasts its whole time again. */
@@ -63,11 +63,10 @@ export class Keeper {
     if (all.length || others.length < were.length) this.write(WORDS, left.length ? Object.fromEntries(left) : null);
   }
   words<T>(who: string): [tab: string, all: T[]][] { return this.words_().flatMap(([tab, one]): [string, T[]][] => (one.who === who ? [[tab, one.all as T[]]] : [])); }
-  /** Notes that somebody was still typing when their sign-in ended, by thread. */
-  leaveNotes(who: string, all: [string, string][]) { const were = this.read<Record<string, typeof all>>(NOTES); if (all.length) this.write(NOTES, { ...were, [who]: [...were?.[who] ?? [], ...all] }); }
-  /** Given back once. */
-  backNotes(who: string): [string, string][] { const { [who]: mine = [], ...others } = this.read<Record<string, [string, string][]>>(NOTES) ?? {}; if (mine.length) this.write(NOTES, Object.keys(others).length ? others : null); return mine; }
-  forgetWords(who: string) { this.backNotes(who); const all = this.words_(), left = all.filter(([, one]) => one.who !== who); if (left.length < all.length) this.write(WORDS, left.length ? Object.fromEntries(left) : null); }
+  /** Notes that somebody was still typing when their sign-in ended, by thread. Each stays here until they go on with it (`noting` in deft/notes.ts). */
+  notes(who: string): Record<string, string> { return this.read<Record<string, Record<string, string>>>(NOTES)?.[who] ?? {}; }
+  keepNotes(who: string, all: Record<string, string>) { const { [who]: _, ...others } = this.read<Record<string, typeof all>>(NOTES) ?? {}, next = Object.keys(all).length ? { ...others, [who]: all } : others; this.write(NOTES, Object.keys(next).length ? next : null); }
+  forgetWords(who: string) { this.keepNotes(who, {}); const all = this.words_(), left = all.filter(([, one]) => one.who !== who); if (left.length < all.length) this.write(WORDS, left.length ? Object.fromEntries(left) : null); }
   /** Where somebody was when they went to Deft, by the state they went with. */
   private places(now: number): Record<string, { at: number; place: unknown }> { return Object.fromEntries(Object.entries(this.read<Record<string, { at: number; place: unknown }>>(PLACES) ?? {}).filter(([, one]) => now - one.at < 3_600_000)); }
   leaveAt(state: string, now: number, place: unknown) { this.write(PLACES, { ...this.places(now), [state]: { at: now, place } }); }

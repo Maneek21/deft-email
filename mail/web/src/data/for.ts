@@ -9,6 +9,7 @@ import type { Place } from './start.ts';
 type Why = NonNullable<For['why']>;
 const NO: Why = { text: 'Deft did not sign you in.', fix: 'Try again, or ask an admin of your workspace.' };
 const UNASKED: Why = { text: 'This sign-in was not begun here, or it took too long.', fix: 'Nobody was signed in.' };
+const FULL: Why = { text: 'This browser keeps nothing for Email, so a sign-in would not hold.', fix: 'Allow it to keep data for this address, then try again.' };
 const OTHER: Why = { text: 'You are signed in to Deft as somebody else here.', fix: 'Sign in there as the person who opened Email, then try again.' };
 
 /** The button beside it is how it is tried again. */
@@ -16,7 +17,7 @@ const reason = (error: unknown): Why => { if (!(error instanceof Trouble)) throw
 
 export async function startFor(mail: Mail, names: For, place: Place): Promise<void> {
   const { search, clean, go, other } = place;
-  const fits = (who: Who) => same(who, names), keep = (change: Partial<For>) => { names = { ...names, ...change }; keepNames(names); };
+  const fits = (who: Who) => same(who, names), keep = (change: Partial<For>) => { names = { ...names, ...change }; return keepNames(names); };
   const stop = (why: Why | null) => { keep({ why }); mail.gate = { is: 'again', said: why, again: () => void toDeft() }; mail.hide(); };
   /** The names count as long as nobody has said that it is this person. */
   const over = () => { keepNames(null); mail.gate = null; };
@@ -26,7 +27,10 @@ export async function startFor(mail: Mail, names: For, place: Place): Promise<vo
     if (!kept || (kept.who && !fits(kept.who))) return false;
     mail.gate = null;
     // Whoever waits for a session that has ended hears nothing more of it but this.
+    // Once the mail is on the screen it is theirs, also when the server still has to answer: they may go to Deft for one more permission by then.
+    const heard = mail.subscribe(() => { if (mail.is('in')) { heard(); over(); } });
     await Promise.race([mail.enter(fits), new Promise<void>((go) => { mail.onLocked = go; })]);
+    heard();
     // They can have signed out while it was still opening.
     if (mail.is('in') || mail.out.why === 'by-hand') { over(); return true; }
     if (mail.out.why !== 'refused') return false;
@@ -34,19 +38,23 @@ export async function startFor(mail: Mail, names: For, place: Place): Promise<vo
     return true;
   };
   const toDeft = async (): Promise<void> => {
-    keep({ went: true, why: null });
+    const holds = keep({ went: true, why: null });
     if (await open()) return;
+    // On the way back nobody would know any more whom this window is for.
+    if (!holds) return stop(FULL);
     mail.gate = { is: 'going' }; mail.hide();
     try { go(await mail.signIn()); } catch (error) { stop(reason(error)); }
   };
+  /** What still has to be ended when the sign-in here was somebody else's. */
+  let ending: Promise<unknown> = Promise.resolve();
   /** Trades the code of Deft for a session, which is kept nowhere until the server has said whose it is. Gives the reason when it is not kept. */
   const take = async (code: string, state: string, browser: string): Promise<Why | null> => {
     try {
       const { session, until } = await mail.call('signInFinish', { in: { code, state, browser } }).catch(closed), me = await whose(mail, session), who = whoIs(me), before = mail.kept();
       if (!fits(who)) { void endAtServer(mail, session, me.server).catch(() => {}); return OTHER; }
-      mail.keeper.begin(session, until, mail.world.now(), who, me.person.name, state);
+      mail.keeper.begin(session, until, mail.world.now(), who, me.person.name, state, me.server);
       // A browser keeps one sign-in. Nobody could end the one before from here any more, and notices would come for it.
-      if (before && !(before.who && fits(before.who))) { void endAtServer(mail, before.session).catch(() => {}); other?.(); }
+      if (before && !(before.who && fits(before.who))) ending = Promise.allSettled([endAtServer(mail, before.session, me.server), other?.()]);
       return null;
     } catch (error) { return reason(error); }
   };
@@ -60,7 +68,8 @@ export async function startFor(mail: Mail, names: For, place: Place): Promise<vo
     if (asked) mail.keeper.answered(state);
     const why = !asked || asked.over || asked.alsoFor ? UNASKED : code === null ? NO : await take(code, state, asked.browser);
     if (why) return stop(why);
-    if (names.back) { over(); mail.gate = { is: 'done' }; mail.changed(); } else if (!await open()) stop(null);
+    // It says that this window can be closed, so that is done before, unless it takes too long.
+    if (names.back) { await Promise.race([ending, new Promise((go) => setTimeout(go, 3000))]); over(); mail.gate = { is: 'done' }; mail.changed(); } else if (!await open()) stop(null);
     return;
   }
   clean();
