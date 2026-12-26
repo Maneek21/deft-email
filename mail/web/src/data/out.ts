@@ -182,7 +182,7 @@ function answered(m: Mail, { n, what }: Waiting, answer: unknown) {
     void m.copy?.save({ rows }, m.world.now());
     if (not.length) m.onSay({ text: `${not.length === done.threads.length && not.length === 1 ? 'That did not work.' : `${many(not.length, 'thread')} did not change.`} ${not[0]!.text ?? ''}`.trim() });
     if (what.is === 'undo') m.befores.delete(what.id);
-    if (what.is === 'act' && done.offer) m.onOffer?.(done.offer, what.id);
+    if (what.is === 'act' && done.offer) { if (m.onOffer) m.onOffer(done.offer, what.id); else m.offered = [done.offer, what.id]; }
   } else if (what.is === 'send') {
     const out = answer as Outgoing, now = m.took(out, asked.beat);
     // Taken back or refused by the time the answer is here: the draft is there again, and stays.

@@ -28,7 +28,7 @@ type Shown =
   /** A rule. `of`: for mail like these threads, and with none for what was just done. `rule`: this one is changed. `when` and `then`: what it begins with. */
   | { kind: 'rule'; box?: string; of?: string[]; rule?: string | Rule; when?: RuleWhen; then?: RuleThen }
   /** The automatic reply. `kept`: what stood there before the way to the provider. */
-  | { kind: 'away'; box?: string; kept?: Away };
+  | { kind: 'away'; box?: string; kept?: Partial<Away> };
 export type Toast = { id: number; text: string; fix?: string | null | undefined; undo?: (() => void) | undefined; action?: { label: string; run: () => void } | undefined; /** The actions it speaks of. When one is refused, the message goes. */ acts?: string[]; /** Counts down to this moment behind the text. */ until?: number; /** It asks something, and this is the no. */ no?: true };
 
 export type State = {

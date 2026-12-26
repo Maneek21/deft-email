@@ -15,7 +15,7 @@ import { remindDue } from '../threads/remind.ts';
 import { nextToWake, wakeDue } from '../threads/snooze.ts';
 import { noteAgain, sort } from '../threads/sort.ts';
 import { askLater, compare, fetchAll, insist, look, mustCompare, noteLater, put, step, tellNumbers, tellPages, together, tryLeft, waitsForNamed, type Here } from './changes.ts';
-import { behind, fileOf, isDamaged, isSick, whole } from './file.ts';
+import { behind, fileOf, isDamaged, isSick, LARGE, whole } from './file.ts';
 import { door } from './gate.ts';
 import { lay, PAUSE, struck, tell, type Asked, type Told } from './wishes.ts';
 
@@ -40,8 +40,8 @@ const SAID = 5 * MINUTE;
 const SCREEN = 50, FIRST = 50, PAGE = 100;
 /** Labels and addresses are asked for again after this long, and sooner when a mail shows that they have changed. */
 const MEET = 60 * MINUTE;
-/** So large a mail is fetched whole only when somebody opens it. */
-const LARGE = 25 * 1024 * 1024, ROOM = 12 * 1024 * 1024;
+/** So much of it is fetched at once. */
+const ROOM = 12 * 1024 * 1024;
 type Filled = { cursor: string | null; done: number; over: boolean };
 
 export function keep(deps: Deps, mailbox: string): Keeper {

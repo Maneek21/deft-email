@@ -136,8 +136,9 @@ export function microsoft({ microsoft: client, net }: { microsoft: Client | null
     page: ({ back, state, challenge, email, alsoFor }) => `${client.at ?? PAGE}${COMMON}/authorize?${new URLSearchParams({
       client_id: client.id, redirect_uri: back, response_type: 'code', response_mode: 'query', scope: alsoFor ? WIDE : SCOPE, state, code_challenge: challenge, code_challenge_method: 'S256', ...(email ? { login_hint: email } : { prompt: 'select_account' }),
     }).toString()}`,
-    trade: ({ back, code, verifier }, signal): Promise<Tokens> => once(async (line) => {
-      const { access, refresh, said } = await ask(line, client, { grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: back }, Date.now, signal);
+    // The token has what is asked for here, and not all that they have agreed to: https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow#request-an-access-token-with-a-client_secret
+    trade: ({ back, code, verifier, alsoFor }, signal): Promise<Tokens> => once(async (line) => {
+      const { access, refresh, said } = await ask(line, client, { grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: back, ...(alsoFor ? { scope: WIDE } : {}) }, Date.now, signal);
       const scopes = (text(said.scope) ?? '').split(' ').map(plain);
       return { email: null, account: accountIn(said.id_token, client.id, Date.now()), scopes, signIn: refresh ? { refresh, access, ...(scopes.includes(plain(AWAY)) ? { away: true } : {}) } satisfies SignIn : null, access: access.token };
     }),
