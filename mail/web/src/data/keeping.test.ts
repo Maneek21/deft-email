@@ -404,6 +404,24 @@ test('words of a closed tab that the store still refuses: thrown away they do no
   await open();
   expect(texts(one)).toEqual([]);
 });
+test('a disk that is full between throwing away and undoing: the draft is there again, and goes in as soon as there is room', async () => {
+  const one = await it.open();
+  await it.offline();
+  const id = write(one, { html: '<div>Only here</div>' });
+  await settle();
+  const back = one.mail.drafts.drop(id, 60_000), lies = async () => (await it.store(one)).writing.filter((x) => x.id === id).map((x) => [x.body.html, x.thrown !== undefined]);
+  await until(async () => (await lies())[0]?.[1] === true);
+  const room = full('writing');
+  expect(back()).toBe(true);
+  await until(() => one.mail.atRisk() === 1);
+  await settle();
+  expect([texts(one), await lies()]).toEqual([['Only here'], [['<div>Only here</div>', true]]]);
+  one.mail.leaveWords();
+  expect(it.kept.get(WORDS)).toContain('Only here');
+  room();
+  await until(() => one.mail.atRisk() === 0);
+  expect([texts(one), await lies()]).toEqual([['Only here'], [['<div>Only here</div>', false]]]);
+});
 test('a disk that is full in the middle of a word: the letters that waited for room do not go over the later ones', async () => {
   const one = await it.open();
   await it.offline();
