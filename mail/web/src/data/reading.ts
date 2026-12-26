@@ -109,3 +109,10 @@ export async function draftPicture(m: Mail, draft: string, file: string): Promis
     return life === m.life && m.drafts.all.has(draft) ? urls.get(name) ?? m.uploads.show(draft, name, bytes) : null;
   } catch { return null; }
 }
+/** The saved replies. This device keeps them, so that they can be called without a line. */
+export async function askReplies(m: Mail): Promise<void> {
+  const { life, copy } = m, n = ++m.asksReplies;
+  try { const { replies } = await m.call('replies'); if (life !== m.life || n !== m.asksReplies) return; m.replies = replies; void copy?.keepReplies(replies); }
+  catch (error) { if (!(error instanceof Trouble)) throw error; const kept = await copy?.replies(); if (life !== m.life) return; m.replies ??= kept ?? null; }
+  m.changed();
+}

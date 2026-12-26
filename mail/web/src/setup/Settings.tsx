@@ -3,6 +3,7 @@ import '../styles/later.css';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { ArrowLeft, ChevronDown, ChevronRight, Plus, X } from 'lucide-react';
+import { hasName, nameOutside } from '../../../shared/outside.ts';
 import type { Mailbox } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
 import type { Out } from '../data/routes.ts';
@@ -13,6 +14,7 @@ import { leaveSetup } from '../lib/back.ts';
 import { framed, mail, set, toast, useMail } from '../lib/store.ts';
 import { whenIn } from '../lib/time.ts';
 import { IconButton, usePhone } from '../ui/bits.tsx';
+import { SavedReplies } from '../replies/Kept.tsx';
 import { byHand } from '../team/gone.ts';
 import { Shared } from '../team/People.tsx';
 import { BoxMark } from '../ui/Shell.tsx';
@@ -21,13 +23,15 @@ import { LinkForm, RichText, Tools, type Rich } from '../write/RichText.tsx';
 import '../write/write.css';
 import { Choice } from './Choice.tsx';
 import { ThisDevice } from './ThisDevice.tsx';
+import { useUnsaved } from './unsaved.ts';
 import { FAR } from './words.ts';
 import './setup.css';
 
 type Choices = Out<'me'>['settings'];
-export function Settings() {
+/** `at`: the part that was asked for. */
+export function Settings({ at }: { at: string | null }) {
   const me = useMail((m) => m.me), phone = usePhone(), top = useRef<HTMLHeadingElement>(null);
-  useLayoutEffect(() => { top.current?.focus(); }, []);
+  useLayoutEffect(() => { const part = at ? document.getElementById(at) : null; part?.scrollIntoView({ block: 'start' }); (part ?? top.current)?.focus({ preventScroll: true }); }, [at]);
   if (!me) return null;
   const { settings, mailboxes } = me, put = (change: Partial<Choices>) => void mail.setting(change);
   return <section className="settings" aria-label="Settings">
@@ -40,6 +44,7 @@ export function Settings() {
         <Choice legend="Pictures from outside" note="They tell the sender that you opened the mail." value={settings.pictures} options={[['ask', 'Ask me'], ['show', 'Always show']]} onChange={(pictures) => put({ pictures })} />
         <Choice legend="Colours" value={settings.theme} options={[['system', 'Same as the device'], ['light', 'Light'], ['dark', 'Dark']]} onChange={(theme) => put({ theme })} />
         <Notifications value={settings.notify} onChange={(notify) => put({ notify })} /></section>
+      <SavedReplies />
       {!framed && <ThisDevice />}
       {(me.role === 'owner' || me.role === 'admin') && <Server />}
       <section aria-labelledby="set-you"><h2 id="set-you">You</h2><p>{me.person.name}, {me.person.email}, in {me.workspace.name}.</p>
@@ -72,16 +77,21 @@ function Box({ box, open: first }: { box: Mailbox; open: boolean }) {
       {box.may === 'manage' && box.health.state === 'signed-out' && <div className="notice" data-tone="review"><p>{box.health.text}</p><button type="button" className="btn secondary small" onClick={() => set({ setup: { reconnect: box.id, from: 'settings' } })}>Sign in again</button></div>}
       <Shared box={box} />
       {/* The rest is for whoever manages it. */}
-      {box.may === 'manage' && <><Name box={box} /><Signature box={box} /><Addresses box={box} /><Blocked box={box} />
+      {box.may === 'manage' && <><Name box={box} />{box.shared && <NameOutside box={box} />}<Signature box={box} /><Addresses box={box} /><Blocked box={box} />
       {asking ? <div className="notice" data-tone="blocked" role="alert"><p><strong>{lost ? 'Disconnect it all the same?' : `Disconnect ${box.name}?`}</strong> {lost ?? 'Its mail, drafts and snoozes are deleted here. Nothing changes at your mail provider.'}</p><span className="set-row"><button type="button" className="btn ghost small" autoFocus onClick={() => { setAsking(false); setLost(null); }}>Keep it</button><button type="button" className="btn danger small" onClick={() => void remove()}>Disconnect</button></span></div>
         : <button type="button" className="btn ghost small set-remove tone-blocked" onClick={() => setAsking(true)}>Disconnect this mailbox</button>}</>}</div>}</div></li>;
 }
-/** While something here is typed and not saved, a notice that is pressed does not lead away from it. */
-const useUnsaved = (changed: boolean) => useEffect(() => { if (!changed) return; set((s) => ({ unsaved: s.unsaved + 1 })); return () => set((s) => ({ unsaved: s.unsaved - 1 })); }, [changed]);
 function Name({ box }: { box: Mailbox }) {
   const [name, setName] = useState(box.name), changed = name.trim() !== box.name;
   useUnsaved(changed);
-  return <form className="card-form set-line" onSubmit={(event) => { event.preventDefault(); if (name.trim() && changed) void ask(mail.call('changeMailbox', { at: { id: box.id }, in: { name: name.trim() } })).then((now) => { if (now) { mail.connected(now); toast('Saved.', { ms: 2500 }); } }); }}><label className="grow">Name in the menu<input className="input" value={name} maxLength={200} onChange={(event) => setName(event.target.value)} /></label><button type="submit" className="btn secondary" disabled={!changed || !name.trim()}>Save</button></form>;
+  return <form className="card-form set-line" onSubmit={(event) => { event.preventDefault(); if (name.trim() && changed) void ask(mail.call('changeMailbox', { at: { id: box.id }, in: { name: name.trim() } })).then((now) => { if (now) { mail.connected(now); toast('Saved.', { ms: 2500 }); } }); }}><label className="grow">{box.shared && box.names === 'mailbox' ? 'Name in the menu, and on its mail' : 'Name in the menu'}<input className="input" value={name} maxLength={200} onChange={(event) => setName(event.target.value)} /></label><button type="submit" className="btn secondary" disabled={!changed || !name.trim()}>Save</button></form>;
+}
+/** Whose name stands on mail out of a shared mailbox. As long as nobody has chosen, it is the one beside the address. */
+function NameOutside({ box }: { box: Mailbox }) {
+  const me = useMail((m) => m.me?.person.name ?? ''), now = box.names ?? 'address', address = box.sendAs[0]?.name ?? '', sees = nameOutside(box, address, me);
+  const pick = async (names: 'mailbox' | 'writer' | 'address') => { if (names === 'address' || names === now) return; const one = await ask(mail.call('changeMailbox', { at: { id: box.id }, in: { names } })); if (one) mail.connected(one); };
+  return <Choice legend="Name that others see" note={`On mail that you send from here they see ${sees ? `“${sees}”` : 'the address only'}.${hasName(box) ? '' : ' Give the mailbox a name, and it can stand there too.'}`} value={now} onChange={(names) => void pick(names)}
+    options={[...(now === 'address' ? [['address', address || 'The address only'] as ['address', string]] : []), ...(hasName(box) || now === 'mailbox' ? [['mailbox', box.name] as ['mailbox', string]] : []), ['writer', 'Whoever sends it']]} />;
 }
 /** Written with the same tools as a mail. */
 function Signature({ box }: { box: Mailbox }) {
@@ -95,19 +105,20 @@ function Signature({ box }: { box: Mailbox }) {
       <div className="composer-foot"><Tools marks={marks} run={(tool) => { if (tool === 'link') setLink(link === null ? rich.current!.link() ?? '' : null); else rich.current!.run(tool); }} phone={phone} /><span className="grow" /><button type="button" className="btn secondary small" disabled={!changed} onClick={() => void save()}>Save</button></div></div></div>;
 }
 function Addresses({ box }: { box: Mailbox }) {
-  const [adding, setAdding] = useState(false), [name, setName] = useState(box.sendAs[0]?.name ?? ''), [email, setEmail] = useState(''), [wrong, setWrong] = useState(''), field = useRef<HTMLInputElement>(null), more = useRef<HTMLButtonElement>(null);
-  useUnsaved(adding && email !== '');
+  const first = box.sendAs[0]?.name ?? '', [adding, setAdding] = useState(false), [name, setName] = useState(first), [email, setEmail] = useState(''), [wrong, setWrong] = useState(''), field = useRef<HTMLInputElement>(null), more = useRef<HTMLButtonElement>(null);
+  const close = () => { setAdding(false); setName(first); setEmail(''); setWrong(''); };
+  useUnsaved(adding && (email !== '' || name !== first));
   const add = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!isAddress(email.trim())) { setWrong('That does not look like an email address.'); field.current!.focus(); return; }
-    try { mail.connected(await mail.call('addSendAs', { at: { id: box.id }, in: { address: { name: name.trim(), email: email.trim() } } })); flushSync(() => { setAdding(false); setEmail(''); }); more.current?.focus(); }
+    try { mail.connected(await mail.call('addSendAs', { at: { id: box.id }, in: { address: { name: name.trim(), email: email.trim() } } })); flushSync(close); more.current?.focus(); }
     catch (error) { if (!(error instanceof Trouble)) throw error; setWrong(`${error.text} ${error.fix ?? ''}`.trim()); }
   };
   const drop = async (address: string) => { const now = await ask(mail.call('dropSendAs', { at: { id: box.id, email: address } })); if (now) { mail.connected(now); more.current?.focus(); } };
   return <div role="group" aria-label="Addresses you send from"><p className="set-label">Addresses you send from</p>
     <ul className="set-addresses">{box.sendAs.map((one, i) => <li key={one.email}><span className="grow"><span className="address">{one.email}</span>{one.name && <span className="quiet"> {one.name}</span>}</span>{i === 0 && <span className="quiet small-text">Main address</span>}{one.from === 'person' && <IconButton icon={X} size={13} className="tiny" label={`Remove ${one.email}`} onClick={() => void drop(one.email)} />}</li>)}</ul>
     {adding ? <form className="card-form" onSubmit={(event) => void add(event)} noValidate><div className="set-two"><label>Name<input className="input" value={name} maxLength={300} onChange={(event) => setName(event.target.value)} /></label><label>Email address<input ref={field} className="input" type="email" autoFocus autoCapitalize="off" value={email} aria-invalid={wrong ? true : undefined} aria-describedby={wrong ? 'send-as-wrong' : undefined} onChange={(event) => { setEmail(event.target.value); setWrong(''); }} /></label></div>
-      <p className="quiet small-text">Your mail server decides whether it lets you send from it.</p><p id="send-as-wrong" className="wrong" role="alert">{wrong}</p><div className="card-foot"><button type="button" className="btn ghost small" onClick={() => { setAdding(false); setWrong(''); }}>Cancel</button><button type="submit" className="btn secondary small">Add</button></div></form>
+      <p className="quiet small-text">Your mail server decides whether it lets you send from it.</p><p id="send-as-wrong" className="wrong" role="alert">{wrong}</p><div className="card-foot"><button type="button" className="btn ghost small" onClick={close}>Cancel</button><button type="submit" className="btn secondary small">Add</button></div></form>
       : <button ref={more} type="button" className="btn ghost small set-more" onClick={() => setAdding(true)}><Plus size={13} aria-hidden="true" />Add an address</button>}</div>;
 }
 

@@ -4,7 +4,7 @@
  */
 import type { Group, Label, ThreadRow } from '../../../shared/types.ts';
 import type { Out } from './routes.ts';
-import { belongs, keyOf, newest, pressed, type Before, type Do, type Query, type Seen } from './rows.ts';
+import { belongs, keyOf, newest, pressed, standsAt, type Before, type Do, type Query, type Seen } from './rows.ts';
 
 export type Press = { id: string; do: Do; threads: Seen[] } | { id: string; undo: Record<string, Before> };
 export type List = {
@@ -38,7 +38,7 @@ export class Book {
   private lay() {
     const over = new Map<string, ThreadRow>();
     for (const press of this.presses) {
-      if ('undo' in press) for (const [id, back] of Object.entries(press.undo)) { const row = over.get(id) ?? this.base.get(id); if (row) over.set(id, { ...row, ...back }); }
+      if ('undo' in press) for (const [id, back] of Object.entries(press.undo)) { const row = over.get(id) ?? this.base.get(id); if (row) { const { waits, ...rest } = { ...row, ...back }; over.set(id, waits ? { ...rest, waits } : rest); } }
       else for (const { id, at } of press.threads) { const row = over.get(id) ?? this.base.get(id); if (row) over.set(id, pressed(row, press.do, at, this.labels)); }
     }
     this.over = over;
@@ -50,7 +50,7 @@ export class Book {
 
   /** The server decides what stands in a list. A row that has not moved since stays where the server put it, whatever we would say. */
   private stands(row: ThreadRow, old: ThreadRow | undefined, was: boolean, q: Query): boolean {
-    const moved = !old || String(old.places) !== String(row.places) || (q.label && String(old.labels) !== String(row.labels)) || (q.group && old.group !== row.group) || (q.where === 'starred' && old.starred !== row.starred) || old.draft !== row.draft || old.sending !== row.sending;
+    const moved = !old || String(old.places) !== String(row.places) || (q.label && String(old.labels) !== String(row.labels)) || (q.group && old.group !== row.group) || (q.where === 'starred' && old.starred !== row.starred) || old.draft !== row.draft || old.sending !== row.sending || old.waits?.back !== row.waits?.back;
     return moved || was === belongs(old, q) ? belongs(row, q) : was;
   }
 
@@ -73,7 +73,7 @@ export class Book {
         if (now) list.ids.add(row.id); else list.ids.delete(row.id);
         // One that was not known here is new only when an event says so.
         if (!old && !fresh) continue;
-        if (now !== before) { if (!old && row.at < list.until) unsure = true; else list.total = Math.max(0, list.total + (now ? 1 : -1)); }
+        if (now !== before) { if (!old && standsAt(row, list.q) < list.until) unsure = true; else list.total = Math.max(0, list.total + (now ? 1 : -1)); }
         list.unread = Math.max(0, list.unread + Number(now && row.unread) - Number(before && Boolean(old?.unread)));
       }
       if (!old && fresh) unsure = true;
@@ -121,9 +121,9 @@ export class Book {
       this.base.set(row.id, row);
       list.ids.add(row.id);
     }
-    const last = page.threads.at(-1), from = first ? Infinity : list.until, until = page.cursor && last ? last.at : 0;
+    const last = page.threads.at(-1), from = first ? Infinity : list.until, until = page.cursor && last ? standsAt(last, q) : 0;
     for (const id of list.ids) {
-      const at = this.base.get(id)?.at ?? 0;
+      const row = this.base.get(id), at = row ? standsAt(row, q) : 0;
       if (!here.has(id) && at < from && (at > until || !until) && (this.told.get(id) ?? 0) <= asked) list.ids.delete(id);
     }
     const counted = this.counts(q, page, asked, !list.read);
@@ -149,9 +149,9 @@ export class Book {
     const key = keyOf(q), kept = this.views.get(key);
     if (kept?.rev === this.rev) return kept.rows;
     const list = this.list(q), rows: ThreadRow[] = [];
-    for (const id of list.ids) { const row = this.row(id); if (row && row.at >= list.until && (!this.over.has(id) || this.stands(row, this.base.get(id), true, q))) rows.push(row); }
-    for (const [id, row] of this.over) if (!list.ids.has(id) && row.at >= list.until && belongs(row, q)) rows.push(row);
-    rows.sort(newest);
+    for (const id of list.ids) { const row = this.row(id); if (row && standsAt(row, q) >= list.until && (!this.over.has(id) || this.stands(row, this.base.get(id), true, q))) rows.push(row); }
+    for (const [id, row] of this.over) if (!list.ids.has(id) && standsAt(row, q) >= list.until && belongs(row, q)) rows.push(row);
+    rows.sort(newest(q));
     // The same rows in the same order stay the same array: nothing is drawn again for a change elsewhere.
     const same = kept && kept.rows.length === rows.length && rows.every((row, i) => row === kept.rows[i]);
     this.views.set(key, { rev: this.rev, rows: same ? kept.rows : rows });

@@ -101,6 +101,8 @@ test.describe('later', () => {
     await way.saved();
     await way.list();
     await at.change('a new one');
+    // A line that breaks is made again later and later while the server is off. The clock looks once a minute, and here it does now.
+    way.one.deps.inside.emit('check', box(way)!.id);
     await until(() => box(way)?.health.state === 'signed-out', 'nobody saw that the password is another one', 20_000);
     const notice = page.locator('.notice', { hasText: 'is signed out.' }), tries = at.tries();
     if (way.hand !== 'touch') await page.keyboard.press('Escape');

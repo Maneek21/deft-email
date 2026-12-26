@@ -120,11 +120,14 @@ export class Drafts {
   /** A picture that was taken out of the text again is not part of the mail. */
   tidy(id: string) { const body = this.all.get(id)?.body, files = body?.files?.filter((one) => !one.inline || body.html?.includes(`mail-file:${one.id}`)); if (files && files.length < body!.files!.length) this.write(id, { files }); }
   ofThread(thread: string) { return this.locked ? undefined : [...this.all.values()].find((one) => one.body.thread === thread); }
-  /** The one here that goes by this id or this key. An old name can lead to one that was begun anew, after a restore or because this one had gone out: when the server has a draft for each they are two, and whoever knows the new one by that name stays with it. */
+  /**
+   * The one here that goes by this id or this key. An old name can lead to one that was begun anew, after a restore or because this one had gone out: when the server has a draft for each they are two, and whoever knows the new one by that name stays with it.
+   * That one can also have been thrown away a moment ago. It keeps its seat for when it is back, and this one gets another.
+   */
   private that(id: string, key: string, draft: Draft | null): Writing | undefined {
-    const led = this.all.get(id) ?? this.all.get(key);
-    if (!led?.draft || !draft || led.draft.id === draft.id) return led;
-    this.host.parted(led.id, led.id);
+    const led = this.all.get(id) ?? this.all.get(key), tossed = !led && [id, key].some((name) => { const now = this.all.now(name), other = this.thrown.get(now)?.one; return other !== undefined && now !== id && other.key !== key; });
+    if (!tossed && (!led?.draft || !draft || led.draft.id === draft.id)) return led;
+    if (led) this.host.parted(led.id, led.id);
     this.seats.set(id, crypto.randomUUID());
     return undefined;
   }

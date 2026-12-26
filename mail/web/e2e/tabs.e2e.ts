@@ -274,12 +274,13 @@ test('signing out counts what every tab has left, and a draft on the phone is no
   await open(page);
   await write(page, 'Only here.');
   await saved(page);
-  const two = await tab(page);
+  const two = await tab(page), ask = async () => { await two.getByRole('button', { name: /more options/ }).click(); await two.getByRole('menuitem', { name: 'Sign out' }).click(); };
+  // A page that has just opened gets its menus and windows a moment later, and without a line it can not.
+  await ask(); await two.getByRole('button', { name: 'Stay signed in' }).click();
   await turn(page, 'offline', true);
   await editor(page).click(); await page.keyboard.type('And more. ');
   await expect(page.locator('.saved').first()).toHaveText('Saved on this device');
-  await two.getByRole('button', { name: /more options/ }).click();
-  await two.getByRole('menuitem', { name: 'Sign out' }).click();
+  await ask();
   await expect(two.getByRole('dialog').getByRole('alert')).toContainText('1 draft');
 });
 

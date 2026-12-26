@@ -184,7 +184,7 @@ export class Way {
   }
   /** A place out of the menu. */
   async goTo(place: string): Promise<void> {
-    const { page } = this, letter = { Inbox: 'i', Starred: 's', Snoozed: 'b', Drafts: 'd', Sent: 't', 'All mail': 'a' }[place];
+    const { page } = this, letter = { Inbox: 'i', Starred: 's', Snoozed: 'b', Waiting: 'w', Drafts: 'd', Sent: 't', 'All mail': 'a' }[place];
     if (this.hand === 'keys' && letter) { await page.keyboard.press('g'); await page.keyboard.press(letter); }
     else if (this.hand === 'keys') { await page.keyboard.press('Control+k'); await expect(page.getByRole('combobox', { name: 'Search commands and mail' })).toBeFocused(); await page.keyboard.type(place === 'Archive' ? 'Go to the archive' : place); await page.keyboard.press('Enter'); }
     else {
@@ -211,8 +211,8 @@ export class Way {
     await this.choose({ bin: 'Delete', spam: 'Mark as spam', unread: 'Mark unread', inbox: 'Back to the inbox', 'not spam': 'Not spam' }[what]);
   }
   /** One of the windows over a thread. */
-  async menu(what: 'Snooze' | 'Label' | 'Move to' | 'More'): Promise<void> {
-    if (this.hand === 'keys') return this.page.keyboard.press({ Snooze: 'b', Label: 'l', 'Move to': 'v', More: '.' }[what]);
+  async menu(what: 'Snooze' | 'Label' | 'Move to' | 'More' | 'Remind me if nobody answers'): Promise<void> {
+    if (this.hand === 'keys') return this.page.keyboard.press({ Snooze: 'b', Label: 'l', 'Move to': 'v', More: '.', 'Remind me if nobody answers': 'w' }[what]);
     const place = this.touch ? this.page.getByRole('navigation', { name: 'This thread' }) : this.page.locator('.thread-bar');
     if (what === 'Snooze' || what === 'More') return this.press(this.button(what, place));
     await this.press(this.button('More', place));
@@ -241,6 +241,8 @@ export class Way {
     await this.page.keyboard.press('ControlOrMeta+End');
     await this.page.keyboard.type(text);
   }
+  /** One of the tools under the text. Where there is little room, some of them stand in a menu. */
+  async tool(name: string): Promise<void> { const one = this.button(name, this.composer); if (await one.isVisible()) return this.press(one); await this.press(this.button('More tools', this.composer)); await this.choose(name); }
   async saved(): Promise<void> { await expect(this.page.locator('.saved').first()).toHaveText(/^Saved (?!on this device)/); }
   async send(): Promise<void> { if (this.hand === 'keys') await this.page.keyboard.press('ControlOrMeta+Enter'); else await this.press(this.button('Send', this.composer)); }
 
@@ -248,7 +250,7 @@ export class Way {
   async settings(): Promise<void> {
     const { page } = this;
     await this.list();
-    if (this.hand === 'keys') { await page.keyboard.press('Control+k'); await page.keyboard.type('Settings'); await page.keyboard.press('Enter'); }
+    if (this.hand === 'keys') { await page.keyboard.press('Control+k'); await expect(page.getByRole('combobox', { name: 'Search commands and mail' })).toBeFocused(); await page.keyboard.type('Settings'); await page.keyboard.press('Enter'); }
     else { if (this.touch) { await this.press(this.button('Places')); await this.press(page.getByRole('dialog').getByRole('button', { name: 'More options' })); } else await this.press(this.button(/more options/)); await this.choose('Settings'); }
     await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeFocused();
   }
@@ -290,11 +292,10 @@ export class Way {
       await until(() => !store.db.prepare('SELECT 1 FROM wishes WHERE mailbox = ? LIMIT 1').get(id) && there() === mine(), '').catch(() => { expect(JSON.parse(mine()), `${box.options.email} is not as at its provider`).toEqual(JSON.parse(there())); });
     }
     await page.goto(this.url);
-    const rows = async () => page.$$eval('.row[data-row]', (all) => all.map((one) => (one as HTMLElement).dataset.row!).sort()), { threads } = (await this.caller.ask('threads', { in: { where: 'inbox', limit: 200 } })).body as { threads: { id: string }[] };
-    if (threads.length) await expect(page.locator('.row[data-row]').first()).toBeVisible();
-    const mine = threads.map((row) => row.id).sort();
-    // Of a long list only what is in view is drawn.
-    await expect.poll(async () => { const all = await rows(); return mine.length > 12 ? all.length > 5 && all.every((id) => mine.includes(id)) : String(all) === String(mine) || all; }, 'the inbox on the page is not the one of the server').toEqual(true);
+    const rows = async () => page.$$eval('.row[data-row]', (all) => all.map((one) => (one as HTMLElement).dataset.row!).sort()), inbox = async () => ((await this.caller.ask('threads', { in: { where: 'inbox', limit: 200 } })).body as { threads: { id: string }[] }).threads.map((row) => row.id).sort();
+    if ((await inbox()).length) await expect(page.locator('.row[data-row]').first()).toBeVisible();
+    // The last press can still be on its way to the server, so that is asked anew each time. Of a long list only what is in view is drawn.
+    await expect.poll(async () => { const all = await rows(), mine = await inbox(); return mine.length > 12 ? all.length > 5 && all.every((id) => mine.includes(id)) : String(all) === String(mine) || { page: all, server: mine }; }, 'the inbox on the page is not the one of the server').toEqual(true);
   }
 }
 /** What a mail of ours says on its way, by its subject. */

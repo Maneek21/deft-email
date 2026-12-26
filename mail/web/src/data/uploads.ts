@@ -38,6 +38,8 @@ export class Uploads {
   readonly names = new Map<string, string>();
   /** Pictures that are in the text, by both of their names, to show them without asking for them again. */
   readonly urls = new Map<string, string>();
+  /** What stands behind such an address. */
+  readonly bytes = new Map<string, Blob>();
   /** The draft each picture belongs to. */
   private readonly of_ = new Map<string, string>();
   readonly host: UploadHost;
@@ -82,7 +84,7 @@ export class Uploads {
   }
   changed() { this.host.changed(); const all = this.waiting; this.waiting = []; all.forEach((go) => go()); }
   /** A picture of a draft that is shown from here. Its address is given back when the draft is gone. */
-  show(draft: string, id: string, bytes: Blob, name = id): string { const url = URL.createObjectURL(bytes); this.urls.set(id, url); this.urls.set(name, url); this.of_.set(url, this.host.now(draft)); return url; }
+  show(draft: string, id: string, bytes: Blob, name = id): string { const url = URL.createObjectURL(bytes); this.bytes.set(url, bytes); this.urls.set(id, url); this.urls.set(name, url); this.of_.set(url, this.host.now(draft)); return url; }
 
   /** Gives back a name for each, in order. */
   add(draft: string, files: readonly File[], inline = false): string[] {
@@ -103,7 +105,7 @@ export class Uploads {
   forget(draft: string) {
     const ids = [...this.all.values()].filter((one) => one.draft === draft).map((one) => one.id);
     this.resting.delete(draft);
-    for (const [url, of] of this.of_) if (of === draft) { URL.revokeObjectURL(url); this.of_.delete(url); for (const [name, one] of this.urls) if (one === url) this.urls.delete(name); }
+    for (const [url, of] of this.of_) if (of === draft) { URL.revokeObjectURL(url); this.of_.delete(url); this.bytes.delete(url); for (const [name, one] of this.urls) if (one === url) this.urls.delete(name); }
     if (!ids.length) return;
     for (const id of ids) this.take(id);
     this.host.forget(ids); this.changed();
@@ -159,7 +161,7 @@ export class Uploads {
   clear() {
     clearTimeout(this.again_); this.pauses.forEach((one) => clearTimeout(one)); this.going.forEach((one) => one.abort());
     this.of_.forEach((_, url) => URL.revokeObjectURL(url));
-    for (const one of [this.pauses, this.going, this.all, this.tries, this.cuts, this.names, this.urls, this.of_, this.resting, this.loose, this.safe, this.over]) one.clear();
+    for (const one of [this.pauses, this.going, this.all, this.tries, this.cuts, this.names, this.urls, this.bytes, this.of_, this.resting, this.loose, this.safe, this.over]) one.clear();
     const all = this.waiting; this.waiting = []; all.forEach((go) => go());
   }
 }

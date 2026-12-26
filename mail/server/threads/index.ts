@@ -3,7 +3,7 @@ import type { Message, Thread } from '../../shared/types.ts';
 import { messageFor, wholeMessage, whyMissing } from '../content/index.ts';
 import { notFound, Refusal, type Deps, type Routes } from '../http.ts';
 import { onTheirWay } from '../send/index.ts';
-import { labelList, listName, listPage, rowFor, teamOf } from '../store/lists.ts';
+import { labelList, listName, listPage, overInbox, rowFor, teamOf } from '../store/lists.ts';
 import type { MailFile, StoredMessage } from '../store/mailbox.ts';
 import { mailboxOf, plainName } from '../store/names.ts';
 import { turns } from '../store/turns.ts';
@@ -29,7 +29,7 @@ export const routes = (deps: Deps): Routes<'threads'> => {
   return {
     threads({ who, in: { where, mailbox, label, group, cursor, limit } }) {
       const list = label ? labelList(label) : listName(where, who.person.id), team = teamOf(store, who.person), mailboxes = label ? [mailboxOf(label)] : mailbox ? [mailbox] : access.mailboxes(who);
-      const found = mailboxes.length ? page({ mailboxes, list, group, cursor, limit }) : NO_LIST;
+      const found = mailboxes.length ? page({ mailboxes, list, ...(where === 'inbox' && !label ? { over: overInbox(who.person.id) } : {}), group, cursor, limit }) : NO_LIST;
       return { threads: found.rows.map((row) => rowFor(row, who.person.id, team)), cursor: found.cursor, total: found.total, groups: where === 'inbox' && !label ? found.groups : null };
     },
     async thread({ who, params }) {
@@ -95,6 +95,6 @@ export async function wholeThread(deps: Deps, person: Person, id: string, comple
   const still = file.messages(id).map((one) => one.ref).join() === all.map((one) => one.ref).join();
   if (!still && tries < TRIES) return wholeThread(deps, person, id, complete, tries + 1);
   // Read after the messages: fetching one whole changes the row. What changes while our own are read has a higher number, and the page asks again.
-  const version = file.row(id)?.version, own = await onTheirWay(deps, id), row = file.row(id);
+  const version = file.row(id)?.version, own = await onTheirWay(deps, id, person.id), row = file.row(id);
   return row && { ...rowFor(row, person.id, teamOf(store, person)), version: Math.min(row.version, version ?? row.version) - Number(missing > 0 || !still), messages: [...messages, ...own].sort((a, b) => a.at - b.at) };
 }

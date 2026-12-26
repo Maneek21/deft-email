@@ -108,3 +108,5 @@ export const originalFilesApart = (raw: Uint8Array): Promise<Attachment[]> => or
 export const mailInviteApart = (raw: Uint8Array, options: ReadOptions = {}): Promise<ReadInvite | null> => orSay(threads.own.do('invite', [raw, options]), cannotRead);
 export const mailWayOutApart = (raw: Uint8Array): Promise<WayOut | null> => orSay(threads.own.do('out', [raw]), cannotRead);
 export const readForQuoteApart = (raw: Uint8Array): Promise<QuoteSource> => orSay(threads.own.do('quote', [raw]), cannotRead);
+/** Like `cleanReply`: the words of a saved reply, or nothing when nobody would see any. */
+export const cleanReplyApart = (html: string): Promise<string> => orSay(threads.own.do('reply', [html]), () => new CannotBuild('cannot-read', 'This reply could not be read.', 'Write it once more, with less in it.'));

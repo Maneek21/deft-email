@@ -170,7 +170,9 @@ function readHead(headers: Headers, options: ReadOptions): Head {
     from, to, cc, bcc, replyTo, subject: headers.text('subject').slice(0, LIMITS.subject),
     unsubscribe: out && { way: out.way, to: out.to }, warning: senderWarning({ headers, from, senders: named, replyTo, to, cc }, { receiver: options.receiver }),
     date: readDate(headers, options.now ?? Date.now()), messageId: ids(headers.get('message-id'))[0] ?? null, inReplyTo: ids(headers.get('in-reply-to')), references: ids(headers.all('references').join(' ')),
-    list: headers.get('list-id') !== null || headers.get('list-unsubscribe') !== null || precedence === 'list' || precedence === 'bulk', automatic: !auto.startsWith('no') || headers.get('x-autoreply') !== null || precedence === 'auto_reply',
+    list: headers.get('list-id') !== null || headers.get('list-unsubscribe') !== null || precedence === 'list' || precedence === 'bulk', automatic: !auto.startsWith('no') || headers.get('x-autoreply') !== null || precedence === 'auto_reply'
+      // A bounce or a receipt: a machine reports what became of a mail.
+      || /^multipart\/report\b/i.test((headers.get('content-type') ?? '').trim()),
     operation: mark(headers.get(OPERATION_HEADER)), draft: mark(headers.get(DRAFT_HEADER)),
   };
 }

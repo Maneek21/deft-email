@@ -1,20 +1,22 @@
 /** Every key of the mail screen, in one place. The names, the keyboard map and Ctrl K all come from this list. Their pictures are in ui/icons.ts. */
 import { flushSync } from 'react-dom';
 import { begins, compose } from '../write/index.tsx';
-import { archive, archiveWord, checkMail, chooseBy, goTo, listShown, markRead, moveTo, seen, setTheme, show, step, sortable, targets, toggleSelect, toggleStar, undoLast, visible } from './actions.ts';
-import { closeTop, windowOpen } from './back.ts';
+import { archive, archiveWord, checkMail, chooseBy, goTo, listShown, markRead, moveTo, seen, setTheme, show, step, sortable, targets, toggleSelect, toggleStar, undoLast, visible, waitsFor } from './actions.ts';
+import { closeTop, editor, windowOpen } from './back.ts';
 import { WHERE } from './lists.ts';
 import { get, isPhone, mail, maySend, sends, set, WIDE, type State } from './store.ts';
 
 export const isMac = /mac|iphone|ipad/i.test(navigator.platform);
 export const MOD = isMac ? '⌘' : 'Ctrl';
 export type CommandGroup = 'Move' | 'Choose' | 'Sort' | 'Write' | 'With Deft' | 'Go to';
-export type Command = { id: string; name: string; /** What it will do right now, when that is not always the same. */ says?: () => string; /** What to press: "shift+u", "g i". The first is the one that is shown. */ keys: string[]; group: CommandGroup; run: () => void; ready?: () => boolean; /** Only in the keyboard map. */ hidden?: boolean };
+export type Command = { id: string; name: string; /** What it will do right now, when that is not always the same. */ says?: () => string; /** What to press: "shift+u", "g i". The first is the one that is shown. */ keys: string[]; group: CommandGroup; run: () => void; ready?: () => boolean; /** Only in the keyboard map. */ hidden?: boolean; /** What it is, where the name is a person's own. */ note?: string };
 
 const any = () => targets().length > 0, sorts = () => sortable().length > 0, open = () => seen() !== null, answers = () => open() && maySend(get().current);
 /** Help and the commands come over whatever is there, and what was there comes back as it was. */
 const openOver = (kind: 'palette' | 'help') => set(({ overlay }) => (overlay?.kind === kind ? {} : { overlay: { kind, ...(overlay ? { under: overlay } : {}) } }));
-const over = (kind: 'snooze' | 'move' | 'label' | 'more') => () => { const ids = kind === 'more' ? targets() : sortable(); if (ids.length) set({ overlay: { kind, ids } }); };
+export const openCommands = () => openOver('palette');
+const waiting = () => (get().writing ? [] : targets().filter(waitsFor));
+const over = (kind: 'snooze' | 'move' | 'label' | 'more' | 'remind') => () => { const ids = kind === 'more' ? targets() : kind === 'remind' ? waiting() : sortable(); if (ids.length) set({ overlay: { kind, ids } }); };
 const wide = () => matchMedia(WIDE).matches;
 
 // The field gets the keyboard within the same tap or key: a phone opens its keyboard only then, and no letter is lost.
@@ -54,6 +56,7 @@ export const COMMANDS: Command[] = [
   { id: 'archive-next', name: 'Archive, then the next one', keys: [']'], group: 'Sort', run: () => archive(targets(), 'next'), ready: sorts, hidden: true },
   { id: 'archive-previous', name: 'Archive, then the one before', keys: ['['], group: 'Sort', run: () => archive(targets(), 'previous'), ready: sorts, hidden: true },
   { id: 'snooze', name: 'Snooze', keys: ['b'], group: 'Sort', run: over('snooze'), ready: sorts },
+  { id: 'remind', name: 'Remind me if nobody answers', keys: ['w'], group: 'Sort', run: over('remind'), ready: () => waiting().length > 0 },
   { id: 'star', name: 'Star, or remove the star', keys: ['s'], group: 'Sort', run: () => toggleStar(), ready: sorts },
   { id: 'label', name: 'Label', keys: ['l'], group: 'Sort', run: over('label'), ready: sorts },
   { id: 'move', name: 'Move to', keys: ['v'], group: 'Sort', run: over('move'), ready: sorts },
@@ -81,13 +84,15 @@ export const COMMANDS: Command[] = [
 
   { id: 'search', name: 'Search mail', keys: ['/'], group: 'Go to', run: focusSearch },
   { id: 'palette', name: 'Commands', keys: ['mod+k'], group: 'Go to', run: () => openOver('palette'), hidden: true },
-  place('inbox', 'Inbox', ['g i']), place('starred', 'Starred', ['g s']), place('snoozed', 'Snoozed', ['g b']), place('drafts', 'Drafts', ['g d']), place('sent', 'Sent', ['g t']), place('all', 'All mail', ['g a']),
+  place('inbox', 'Inbox', ['g i']), place('starred', 'Starred', ['g s']), place('snoozed', 'Snoozed', ['g b']), place('waiting', 'Waiting', ['g w']), place('drafts', 'Drafts', ['g d']), place('sent', 'Sent', ['g t']), place('all', 'All mail', ['g a']),
   ...WHERE.filter((one) => ['scheduled', 'archive', 'spam', 'bin'].includes(one.id)).map((one) => place(one.id, one.id === 'archive' ? 'Go to the archive' : one.name)),
   { id: 'check', name: 'Check for new mail', keys: [], group: 'Go to', run: () => void checkMail() },
   { id: 'dark', name: 'Light or dark', keys: [], group: 'Go to', run: setTheme },
   { id: 'settings', name: 'Settings', keys: [], group: 'Go to', run: () => set({ setup: 'settings' }) },
   { id: 'help', name: 'Keyboard shortcuts', keys: ['?'], group: 'Go to', run: () => openOver('help') },
 ];
+/** What the open editor offers. */
+export const writingCommands = (): Command[] => (get().writing ? editor.commands?.() ?? [] : []);
 /** The mailboxes have the number keys, in the order of the menu. */
 export const boxCommands = (): Command[] => [{ id: 'box-all', name: 'All mailboxes', keys: ['1'], group: 'Go to', run: () => goTo(get().where, { box: null }) }, ...(mail.me?.mailboxes ?? []).slice(0, 8).map((one, i): Command => ({ id: `box-${one.id}`, name: `Mailbox: ${one.name}`, keys: [String(i + 2)], group: 'Go to', run: () => goTo(get().where, { box: one.id }) }))];
 export const labelCommands = (): Command[] => (mail.me?.labels ?? []).map((one) => ({ id: `label-${one.id}`, name: `${one.kind === 'folder' ? 'Folder' : 'Label'}: ${one.name}`, keys: [], group: 'Go to', run: () => goTo('all', { box: one.mailbox, label: one.id }) }));
@@ -123,7 +128,7 @@ export function onKey(event: KeyboardEvent) {
   const s = get(), target = event.target as HTMLElement, key = named(event), typing = isTyping(target), begun = first, at = (what: string) => Boolean(target.closest?.(what));
   first = null;
   const take = (one: Command | undefined) => { if (!one) return; event.preventDefault(); if (!one.ready || one.ready()) one.run(); };
-  // In the text of a mail that is written it makes a link.
+  // In the text of a mail the editor decides: marked words become a link, and otherwise it opens the same list.
   if (key === 'mod+k') { if (at('[data-editor]')) return; event.preventDefault(); if (s.overlay?.kind === 'palette') closeTop(); else openOver('palette'); return; }
   if (key === 'Escape') { event.preventDefault(); return back(); }
   if (typing || (!bySecondHand(event) && (event.altKey || (isMac ? event.ctrlKey : event.metaKey)))) return;

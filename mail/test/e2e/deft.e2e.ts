@@ -122,6 +122,11 @@ test('in a new Deft without a project the card says where to make one, and has i
   await expect(card.getByRole('alert')).toContainText('A task needs a project, and there is none in Deft yet. Make one there, then come back.');
   await expect(create).toBeDisabled();
   await noFindings(page);
+  // It is a link and looks like the button beside it.
+  const colours = await page.evaluate("[...document.querySelectorAll('.notice[role=alert] .btn')].map((at) => at.textContent + ' ' + getComputedStyle(at).color)") as string[], [link, button] = colours;
+  expect(colours).toHaveLength(2);
+  expect(link).toMatch(/^Open Deft rgb/);
+  expect(button).toBe(link!.replace('Open Deft', 'Ask again'));
   const there = context.waitForEvent('page');
   await card.getByRole('link', { name: 'Open Deft' }).click();
   const deft = await there;

@@ -4,7 +4,7 @@ import { fetched } from '../data/client.ts';
 import { archive, archiveWord, goTo } from '../lib/actions.ts';
 import { leaveThread } from '../lib/back.ts';
 import { focusSearch, onKey, runCommand } from '../lib/commands.ts';
-import { calledBefore, closeOverlay, framed, get, idle, isPhone, mail, maySend, maySort, set, theme, toast, unsay, useApp, useMail, WIDE } from '../lib/store.ts';
+import { calledBefore, closeOverlay, framed, get, idle, isPhone, mail, maySend, maySort, set, theme, toast, unsay, useApp, useMail, useToday, WIDE } from '../lib/store.ts';
 import { isRead } from '../lib/lists.ts';
 import { many, names } from '../lib/text.ts';
 import { compose, openDraft } from '../write/index.tsx';
@@ -46,6 +46,7 @@ function Announcer() {
 
 export function App() {
   const phase = useMail((m) => m.phase), dark = useApp((s) => s.dark), look = useMail((m) => m.me?.settings.theme);
+  useToday();
   useLayoutEffect(() => { document.documentElement.className = dark ? 'dark' : 'light'; }, [dark]);
   useEffect(() => { if (look) theme(look); }, [look]);
   // The keyboard of a phone takes its part of the screen, and some browsers slide the page under it. The page, its windows and its messages keep to what is left. Somebody who enlarges the page has no keyboard there.

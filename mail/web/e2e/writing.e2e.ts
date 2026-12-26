@@ -1,7 +1,7 @@
 /** Writing and sending, with keys on a computer and a thumb on a phone. */
 import { expect, type Page } from '@playwright/test';
 import { asked, composer, editor, file, fresh, goTo, html, later, paste, reply, saved, send, stop, toasts, twoPlaces } from './hand.ts';
-import { drafts, isPhone, open, openRow, put, row, settled, test, turn } from './page.ts';
+import { drafts, isPhone, open, openRow, put, row, settled, standInOnly, test, turn } from './page.ts';
 
 test('answer, take it back with every word, send it', async ({ page }) => {
   await open(page);
@@ -201,8 +201,13 @@ test('the keys of the editor', async ({ page }) => {
   expect(await html(page)).toBe('<div><b>Bold</b></div><ol><li>one</li><ol><li>inside</li></ol><li>two</li></ol>');
   await keys('Control+z', 'Control+z', 'Control+z', 'Control+z', 'Control+z', 'Control+z');
   expect(await html(page)).not.toContain('two');
-  // Ctrl K is the link here, and the commands everywhere else.
-  await keys('Control+k');
+  // Ctrl K makes a link of marked words. Without any it opens the commands, and a link stands first there.
+  await keys('Shift+Control+ArrowLeft', 'Control+k');
+  await expect(page.getByLabel('Address of the link')).toBeFocused();
+  await keys('Escape', 'Control+End', 'Control+k');
+  await expect(page.getByRole('combobox', { name: 'Search commands and mail' })).toBeFocused();
+  await expect(page.locator('.palette-row').first()).toHaveText('Add a link');
+  await keys('Enter');
   await expect(page.getByLabel('Address of the link')).toBeFocused();
   await keys('Escape');
   await expect(editor(page)).toBeFocused();
@@ -210,8 +215,9 @@ test('the keys of the editor', async ({ page }) => {
   await keys('Control+End');
   await page.getByRole('button', { name: 'Bold', exact: true }).focus();
   await keys('ArrowRight'); await expect(page.getByRole('button', { name: 'Italic', exact: true })).toBeFocused();
-  await keys('End'); await expect(page.getByRole('button', { name: 'Picture in the text' })).toBeFocused();
+  await keys('End'); await expect(page.getByRole('button', { name: 'Saved replies' })).toBeFocused();
   await keys('Tab'); await expect(page.getByRole('button', { name: 'Delete this draft' })).toBeFocused();
+  await keys('Tab'); await expect(page.getByRole('button', { name: 'Remind me if nobody answers' })).toBeFocused();
   await keys('Tab'); await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeFocused();
   await keys('Tab'); await expect(page.getByRole('button', { name: 'Send later' })).toBeFocused();
   await editor(page).focus();
@@ -359,6 +365,49 @@ test('left without a word nothing stays; thrown away it can come back', async ({
   await page.getByRole('button', { name: 'Delete this draft' }).click();
   await later(page, 9000);
   await expect.poll(async () => (await drafts(page)).some((one) => one.thread === 'lead')).toBe(false);
+});
+
+test('a thread needs the person no longer in the moment in which their answer has gone', async ({ page }) => {
+  await open(page);
+  /** Whether it stands under "Needs you", and how many do. */
+  const needs = async () => [await row(page, 'lead').evaluateAll(([one]) => { let at = one?.previousElementSibling; while (at && !at.matches('.group')) at = at.previousElementSibling; return at?.getAttribute('data-at') === 'head-needs'; }), Number(await page.locator('[data-at="head-needs"] .group-count').innerText())];
+  const [, count] = await needs();
+  expect(await needs()).toEqual([true, count]);
+  await reply(page);
+  await page.keyboard.type('Thursday suits me.');
+  await saved(page);
+  await send(page);
+  await expect(toasts(page)).toContainText('Sending in');
+  if (isPhone(page)) await page.getByRole('button', { name: 'Back to the list' }).click();
+  // Until then it can be taken back.
+  expect(await needs()).toEqual([true, count]);
+  await later(page);
+  await expect(toasts(page)).toContainText('Sent.');
+  expect(await needs()).toEqual([false, Number(count) - 1]);
+});
+
+test('Undo opens what was thrown away, also when the draft it was begun from is back by then', async ({ page }) => {
+  await open(page);
+  standInOnly(page, 'another device sends the same draft and takes it back');
+  /** What the same person does on their phone. */
+  const phone = (path: string, body: object) => page.evaluate(async ([path, body]) => (await window.standIn.fetch(path!, { method: 'POST', headers: { authorization: 'Bearer stand-in', 'x-email-server': '1' }, body: body! })).json() as Promise<{ id: string }>, [path, JSON.stringify(body)]);
+  await reply(page);
+  await page.keyboard.type('Thursday suits me');
+  await saved(page);
+  const draft = await page.evaluate(() => { const { id, revision } = window.standIn.draftList().find((one) => one.html.includes('Thursday suits me'))!; return { id, revision }; });
+  await turn(page, 'offline', true);
+  await page.keyboard.type(', and Friday too');
+  await turn(page, 'offline', false);
+  const { id: mail } = await phone(`/api/drafts/${draft.id}/send`, { revision: draft.revision, key: crypto.randomUUID() });
+  await expect.poll(async () => (await drafts(page)).map((one) => one.html.replace(/<[^>]+>/g, '')), { timeout: 15_000 }).toContain('Thursday suits me, and Friday too');
+  await page.getByRole('button', { name: 'Delete this draft' }).click();
+  await expect(toasts(page)).toContainText('Draft deleted.');
+  await phone(`/api/outgoing/${mail}/take-back`, {});
+  await expect(page.getByRole('button', { name: /^Go on/ })).toBeVisible();
+  await toasts(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(editor(page)).toHaveText('Thursday suits me, and Friday too');
+  // Both are there, each with its words.
+  await expect.poll(async () => (await drafts(page)).filter((one) => one.thread === 'lead').map((one) => one.html.replace(/<[^>]+>/g, '')).sort()).toEqual(['Thursday suits me', 'Thursday suits me, and Friday too']);
 });
 
 test('send later: a sensible time, the list, another time, and back to writing', async ({ page }) => {

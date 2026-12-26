@@ -5,7 +5,7 @@ import { isAddress } from './address.ts';
 
 /** As `MANY_PEOPLE` in shared/api.ts, which would bring its schemas into the page. A test holds the two together. */
 export const MANY_PEOPLE = 50;
-export type Stop = { id: 'nobody' | 'wrong' | 'too-big' | 'many' | 'empty' | 'file-failed' | 'may-have-gone' | 'gap' | 'writer' | 'no-file' | 'new-people' | 'no-subject'; text: string; /** The person may send it all the same. */ anyway: boolean };
+export type Stop = { id: 'nobody' | 'wrong' | 'too-big' | 'early' | 'many' | 'empty' | 'file-failed' | 'may-have-gone' | 'gap' | 'writer' | 'no-file' | 'new-people' | 'no-subject'; text: string; /** The person may send it all the same. */ anyway: boolean };
 export type ToCheck = Pick<DraftBody, 'mode' | 'to' | 'cc' | 'bcc' | 'subject'> & {
   /** The words, without the signature and the quoted mail. */
   text: string; files: number;
@@ -14,6 +14,7 @@ export type ToCheck = Pick<DraftBody, 'mode' | 'to' | 'cc' | 'bcc' | 'subject'> 
   writer: string | null; mayHaveGone: string | null; /** A file that could not be brought up. */ failed: string | null;
   /** The size of its files and its words, and the largest mail the mailbox takes, when that is known. */
   bytes: number; largest: number | null; /** How many people the server counted, when it has asked. */ counted: number | null;
+  /** The day on which the person wants to hear that nobody has answered, and when the mail goes. */ remindAt: number | null; goesAt: number;
 };
 /** Files are written in plain letters on their way, and that makes them a third larger. */
 const onTheWay = (bytes: number) => Math.round(bytes * 1.37);
@@ -27,13 +28,14 @@ export const countPeople = ({ to = [], cc = [], bcc = [] }: Partial<Pick<DraftBo
 const FILE = /(?<![\p{L}\p{N}])(attached|attachments?|attaching|enclosed|enclosing|anbei|angeh[äa]ngt\w*|im anhang|pi[èe]ces?[ -]jointes?|ci-joint\w*|adjunt[oa]s?|adjuntamos|in allegato|allegat[oi]|bijlagen?|bijgevoegd\w*|em anexo|em anexos|bifoga[dt]e?|vedh[æe]ft\w*|vedlagt|liitteen[äa])(?![\p{L}\p{N}])/iu;
 const list = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]!);
 
-export function stops({ mode, to, cc, bcc, subject, text, files, thread, mine, writer, mayHaveGone, failed, bytes, largest, counted }: ToCheck): Stop[] {
+export function stops({ mode, to, cc, bcc, subject, text, files, thread, mine, writer, mayHaveGone, failed, bytes, largest, counted, remindAt, goesAt }: ToCheck): Stop[] {
   const out: Stop[] = [], add = (id: Stop['id'], words: string, anyway = true) => out.push({ id, text: words, anyway }), people: Address[] = [...to, ...cc, ...bcc];
   const wrong = people.find((one) => !isAddress(one.email)), big = tooBig(bytes, largest), count = counted ?? countPeople({ to, cc, bcc });
   if (!people.length) add('nobody', 'Add someone to send this to.', false);
   if (wrong) add('wrong', `"${wrong.email || wrong.name}" is not an email address.`, false);
   if (failed) add('file-failed', `${failed} is not uploaded yet. Try again, or take it out.`, false);
   if (big) add('too-big', big, false);
+  if (remindAt !== null && remindAt <= goesAt) add('early', 'The day of your reminder comes before this mail goes.', false);
   if (mayHaveGone) add('may-have-gone', mayHaveGone);
   if (count > MANY_PEOPLE) add('many', `This goes to ${count} people.`);
   if (/\[Your answer\]/i.test(text)) add('gap', 'There is still a gap in the text: [Your answer].');

@@ -2,6 +2,7 @@
  * Email at hand like an app: the worker that opens the page without a line, the number on the icon, the colour of the window, and notices that go when their mail was read.
  * It comes after the first list. Without any of it everything goes on as it is.
  */
+import { seen as onScreen } from '../lib/actions.ts';
 import { get, idle, isPhone, mail, PHONE, subscribe } from '../lib/store.ts';
 import { kept } from './early.ts';
 import { silence, takeAway, upkeep, worker } from './push.ts';
@@ -66,8 +67,8 @@ const coming = (at: ServiceWorkerRegistration) => at.installing ?? at.waiting;
 /** Asks the server for a newer one. When none is on its way, the one that is here belongs to the page the server has now. It can have come before anybody here listened. */
 async function check(at: ServiceWorkerRegistration): Promise<void> { await at.update(); follow(coming(at) ?? at.active); }
 
-/** Nobody is signed in here, also when the page has only just been opened: what stands in a notice is locked with the rest, no other one comes, and the icon has no number. */
-export function lock(): void { quietly(takeAway()); quietly(silence()); quietly(number()); }
+/** Nobody is signed in here, also when the page has only just been opened: what stands in a notice is locked with the rest, no other one comes, and the icon has no number. Somebody else can be signed in in another tab by now: the address is theirs. */
+export function lock(): void { quietly(takeAway()); if (!mail.kept()) quietly(silence()); quietly(number()); }
 
 /** Called once, when the first list stands. Never in a frame of Deft. */
 export function begin(): void {
@@ -78,9 +79,9 @@ export function begin(): void {
 
   const count = later(1000, () => quietly(number()));
   count(); subscribe(count);
-  // A notice goes when all of its mail was read or put away, or is not open to the person any more.
-  const isOver = (id: string) => { const row = mail.book.row(id); return row ? !(row.unread && row.places.includes('inbox')) : mail.me !== null && !mail.me.mailboxes.some((box) => id.startsWith(`${box.id}.`)); };
-  const tidy = later(1000, () => { if (kept.get() && mail.phase === 'in') quietly(takeAway((threads) => threads.length > 0 && threads.every(isOver))); });
+  // A notice goes when all of its mail was read or put away, or is not open to the person any more. A thread that came back was read long ago mostly: it goes when somebody has it before them, or is done with it.
+  const isOver = (id: string, back: boolean) => { const row = mail.book.row(id); return row ? !(row.places.includes('inbox') && (back ? !(onScreen() === id && document.visibilityState === 'visible') : row.unread)) : mail.me !== null && !mail.me.mailboxes.some((box) => id.startsWith(`${box.id}.`)); };
+  const tidy = later(1000, () => { if (kept.get() && mail.phase === 'in') quietly(takeAway(({ threads, back }) => threads.length > 0 && threads.every((id) => isOver(id, back.includes(id))))); });
   let { phase } = mail, some = mailboxes() > 0;
   mail.subscribe(() => {
     count(); tidy();
@@ -89,7 +90,7 @@ export function begin(): void {
     ({ phase } = mail); some = mailboxes() > 0;
     if (phase === 'in' && some) idle(() => quietly(upkeep()));
   });
-  tidy();
+  tidy(); subscribe(tidy);
   // Only a page that was built has a worker.
   if (!('serviceWorker' in navigator) || !/^[0-9a-f]{16}$/.test(mark)) return;
 
@@ -98,6 +99,8 @@ export function begin(): void {
   let seen = Date.now();
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') { look(); renew(); return; }
+    // What came back while nobody looked lies open before them now.
+    tidy();
     // It can have been ended on another device since.
     if (Date.now() - seen > 10 * MINUTE) { seen = Date.now(); quietly(upkeep()); }
   });

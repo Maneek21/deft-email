@@ -7,41 +7,45 @@ import { expect, until, type Way } from './hands.ts';
 GATHER.ms = 150;
 type Shown = { title: string; body: string; tag: string };
 export class Told {
-  readonly service: PushService; readonly browser: MadeUpBrowser; readonly context: BrowserContext; readonly url: string;
+  /** `browsers`: the same browser with each address it can get, one after the other. An address that it has let go does not come back. */
+  readonly service: PushService; readonly browsers: MadeUpBrowser[]; readonly context: BrowserContext; readonly url: string;
   private line!: CDPSession; private id: string | null = null; private sent = 0; private clock: ReturnType<typeof setInterval> | undefined;
-  private constructor(service: PushService, browser: MadeUpBrowser, context: BrowserContext, url: string) { this.service = service; this.browser = browser; this.context = context; this.url = url; }
+  private constructor(service: PushService, browsers: MadeUpBrowser[], context: BrowserContext, url: string) { this.service = service; this.browsers = browsers; this.context = context; this.url = url; }
 
   /** In the browser of this way, or in another one that uses the same push service. */
   static async in(way: Way, context = way.page.context(), service?: PushService): Promise<Told> {
-    const own = service ?? await pushService(), one = new Told(own, own.browser(), context, way.url);
+    const own = service ?? await pushService(), one = new Told(own, Array.from({ length: 9 }, () => own.browser()), context, way.url);
     way.one.config.push = own.config.push;
     if (!service) way.closes.push(() => own.stop());
-    await context.addInitScript(({ endpoint, keys }) => {
+    await context.addInitScript((all) => {
       if (!('PushManager' in window)) return;
       type Kept = { key: number[] } | null;
       const KEY = 'test push', read = () => JSON.parse(localStorage.getItem(KEY) ?? 'null') as Kept;
-      const now = () => localStorage.getItem('test push address') ?? endpoint, made = ({ key }: NonNullable<Kept>, endpoint = now()) => ({ endpoint, options: { applicationServerKey: Uint8Array.from(key).buffer }, toJSON: () => ({ endpoint, keys }), unsubscribe: async () => { localStorage.removeItem(KEY); localStorage.setItem('test push let go', 'yes'); return true; } });
+      const TURN = 'test push turn', turn = () => Number(localStorage.getItem(TURN) ?? 0);
+      const made = ({ key }: NonNullable<Kept>, one = all[turn()]!, endpoint = localStorage.getItem('test push address') ?? one.endpoint) => ({ endpoint, options: { applicationServerKey: Uint8Array.from(key).buffer }, toJSON: () => ({ endpoint, keys: one.keys }), unsubscribe: async () => { localStorage.removeItem(KEY); localStorage.setItem(TURN, String(turn() + 1)); return true; } });
       Object.assign(PushManager.prototype, {
         getSubscription: async () => { const now = read(); return now && made(now); },
         subscribe: async ({ applicationServerKey }: { applicationServerKey: Uint8Array }) => { const now = { key: [...applicationServerKey] }; localStorage.setItem(KEY, JSON.stringify(now)); return made(now); },
       });
-    }, { endpoint: one.browser.endpoint, keys: one.browser.keys });
+    }, one.browsers.map(({ endpoint, keys }) => ({ endpoint, keys })));
     const aside = await context.newPage();
     one.line = await context.newCDPSession(aside);
     one.line.on('ServiceWorker.workerRegistrationUpdated', ({ registrations }) => { for (const it of registrations) if (it.scopeURL.startsWith(way.url)) one.id = it.isDeleted ? null : it.registrationId; });
     await one.line.send('ServiceWorker.enable');
     // A finger is not felt by a page that lies behind another one.
     if (context === way.page.context()) await way.page.bringToFront();
-    one.clock = setInterval(() => { while (one.id !== null && one.sent < one.browser.got.length) void one.line.send('ServiceWorker.deliverPushMessage', { origin: way.url, registrationId: one.id, data: one.browser.got[one.sent++]!.text }).catch(() => {}); }, 30);
+    one.clock = setInterval(() => { while (one.id !== null && one.sent < one.got.length) void one.line.send('ServiceWorker.deliverPushMessage', { origin: way.url, registrationId: one.id, data: one.got[one.sent++]!.text }).catch(() => {}); }, 30);
     way.closes.unshift(async () => clearInterval(one.clock));
     return one;
   }
+  /** All that came to this browser. */
+  get got() { return this.browsers.flatMap(({ got }) => got); }
   worker(): Promise<Worker> { return until(() => this.context.serviceWorkers().find((one) => one.url().startsWith(this.url)), 'there is no worker'); }
   /** What stands on the screen of the device now. */
   async notices(): Promise<Shown[]> { return (await this.worker()).evaluate(async () => { const { registration } = self as unknown as ServiceWorkerGlobalScope; return (await registration.getNotifications()).map(({ title, body, tag }) => ({ title, body, tag })); }); }
   async shows(...all: Partial<Shown>[]): Promise<void> { await expect.poll(async () => (await this.notices()).map((one, i) => Object.fromEntries(Object.keys(all[i] ?? one).map((key) => [key, one[key as keyof Shown]]))), { timeout: 10_000 }).toEqual(all); }
   /** Long enough for one that should not come. */
-  async nothingMore(n: number): Promise<void> { await new Promise((go) => setTimeout(go, 1200)); expect(this.browser.got.filter((one) => one.said.title).length).toBe(n); }
+  async nothingMore(n: number): Promise<void> { await new Promise((go) => setTimeout(go, 1200)); expect(this.got.filter((one) => one.said.title).length).toBe(n); }
   /**
    * Presses a notice. A browser lets a worker come to the front or open a window only for a true press, which no test can make: so the test does those two for it.
    * Gives back the address of a new window, or null when one that was open has taken it.

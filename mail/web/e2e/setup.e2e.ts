@@ -170,12 +170,20 @@ test('what is chosen counts at once, and is still so after a reload', async ({ p
 test('new mail is told outside of the page, when it was allowed and nobody looks', async ({ page, context }) => {
   test.skip(isPhone(page));
   await context.grantPermissions(['notifications']);
-  await page.addInitScript(() => { const told: string[] = []; Object.assign(window, { told, Notification: class { static permission = 'granted'; static requestPermission = async () => 'granted'; onclick = null; constructor(title: string, more: { body: string }) { told.push(`${title}: ${more.body}`); } close() {} } }); document.hasFocus = () => false; });
+  await page.addInitScript(() => { const told: string[] = []; Object.assign(window, { told, Notification: class { static permission = 'granted'; static requestPermission = async () => 'granted'; onclick = null; constructor(title: string, more: { body: string }) { told.push(`${title}: ${more.body}`); Object.assign(window, { last: this }); } close() {} } }); document.hasFocus = () => false; });
   await open(page);
   await openSettings(page);
   await page.getByRole('radio', { name: 'Always', exact: true }).check({ force: true });
   await turn(page, 'arrive');
   await expect.poll(() => page.evaluate(() => (window as unknown as { told: string[] }).told)).toEqual(['Wren Calloway: Re: Agreement for brand and signs']);
+  // It is pressed while a signature is not saved yet.
+  const box = page.locator('.set-box').first(), words = box.getByRole('textbox', { name: 'Signature' });
+  if (!await words.isVisible()) await box.getByRole('button').first().click();
+  await words.click();
+  await page.keyboard.type('Until five');
+  await page.evaluate(() => (window as unknown as { last: { onclick: () => void } }).last.onclick());
+  await expect(page.locator('.toasts')).toContainText('Mail waits for you in the inbox.');
+  await expect(words).toContainText('Until five');
   await page.getByRole('radio', { name: 'Never' }).check({ force: true });
   await turn(page, 'arrive');
   await settled(page);

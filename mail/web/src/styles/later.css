@@ -46,7 +46,7 @@ textarea.input { display: block; padding-block: 7px; resize: none; }
 .thread-head :is(h1, h2) { overflow-wrap: anywhere; text-wrap: balance; }
 .links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
 .links:empty { display: none; }
-.links .chip { max-width: 16.25rem; }
+.links .chip { max-width: 16.25rem; } .links .wait-chip { max-width: 100%; }
 .messages { max-width: 47.5rem; }
 .message { padding: 14px 0 16px; border-top: 1px solid var(--ghost-border); }
 .message-head { display: flex; align-items: flex-start; gap: 11px; }

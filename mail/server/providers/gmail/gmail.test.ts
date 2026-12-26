@@ -53,6 +53,15 @@ describe('places and labels', () => {
     expect(one.box.mails('bin')).toHaveLength(30);
     expect(one.google.most.refused).toBe(0);
   });
+  it.each([['each by itself', 3], ['many in one call', 40]])('our own mail that leaves the inbox lies in Sent, and the answer says so: %s', async (_, count) => {
+    const both = (labels: string[]) => { const ref = one.box.deliver({ place: 'archive', unread: false }); one.box.relabel(one.box.find(ref)!, labels, []); return ref; };
+    const own = Array.from({ length: count }, (_, i) => both(i === 1 ? ['SENT', 'TRASH'] : ['SENT', 'INBOX'])), theirs = both(['INBOX']), all = [...own, theirs];
+    for (const [to, lies] of [['archive', 'sent'], ['inbox', undefined], ['spam', undefined], ['sent', undefined], ['bin', undefined], ['archive', 'sent']] as const) {
+      const answers = await one.provider.apply(all, { place: to }, never), there = new Map((await one.provider.get(all, never, new Set())).map((mail) => [mail.ref, mail.place]));
+      expect([to, new Set(answers.slice(0, count).map((answer) => answer.place)), answers.at(-1)!.place]).toEqual([to, new Set([lies]), to === 'sent' ? 'archive' : undefined]);
+      for (const answer of answers) expect([to, answer.ok, answer.place ?? to]).toEqual([to, true, there.get(answer.ref)]);
+    }
+  });
   it('of several calls in one batch only those are asked again that Google was too busy for', async () => {
     const ids = Array.from({ length: 6 }, () => one.box.deliver()), calls = () => one.box.calls.filter((call) => call.name === 'messages.trash').length;
     one.google.behaviour.say.push({ status: 429, reason: 'rateLimitExceeded', on: /trash/ }, { status: 403, reason: 'userRateLimitExceeded', on: /trash/ }, { status: 500, on: /trash/ });

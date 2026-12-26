@@ -1,4 +1,5 @@
 /** What colleagues share over a mailbox: private notes, who may do what in it, and who is writing right now. */
+import { namesFor } from '../../shared/outside.ts';
 import type { May, Note } from '../../shared/types.ts';
 import type { Who } from '../auth/access.ts';
 import { shownTo } from '../deft/places.ts';
@@ -60,7 +61,7 @@ export const routes = (deps: Deps): Routes<'team'> => {
     setAccess({ who, params: { id }, in: given }) {
       // They would take out everybody they are not told of.
       if (who.person.role === 'guest') throw notAllowed('Guests can not change who sees a mailbox.', 'Ask whoever connected it.');
-      const { person: owner } = store.mailbox(id)!, wanted = new Map<string, May>();
+      const { person: owner, ...box } = store.mailbox(id)!, wanted = new Map<string, May>();
       for (const one of given.people) {
         const colleague = auth.colleague(who.person, one.id) ?? here(deps, id, one.id);
         if (!colleague) throw new Refusal(409, 'not-a-colleague', 'One of these people is not in your workspace.', 'Look at the list again, then save it.');
@@ -72,14 +73,17 @@ export const routes = (deps: Deps): Routes<'team'> => {
         const before = db.prepare('SELECT person FROM access WHERE mailbox = ?').pluck().all(id) as string[];
         db.prepare('DELETE FROM access WHERE mailbox = ?').run(id);
         for (const [person, may] of wanted) db.prepare('INSERT INTO access VALUES (?, ?, ?)').run(id, person, may);
-        store.changeMailbox(id, { shared: wanted.size > 0 });
+        // One that is shared from now on has a name for all, or that of each writer. For one that was shared before nothing changes until somebody chooses.
+        store.changeMailbox(id, { shared: wanted.size > 0, ...(!box.shared && wanted.size && box.names === 'address' ? { names: namesFor(box) } : {}) });
         const gone = before.filter((person) => !wanted.has(person)), ids = JSON.stringify(gone);
         // Whoever comes back later is shown what Deft shows them then.
         const counted = db.prepare('SELECT DISTINCT l.thread FROM link_seen s JOIN links l ON l.id = s.link WHERE l.mailbox = ? AND s.may = 1 AND s.person IN (SELECT value FROM json_each(?))').pluck().all(id, ids) as string[];
         db.prepare('DELETE FROM link_seen WHERE person IN (SELECT value FROM json_each(?)) AND link IN (SELECT id FROM links WHERE mailbox = ?)').run(ids, id);
+        // Whoever may not read here any more waits for nothing here.
+        counted.push(...db.prepare('DELETE FROM reminders WHERE mailbox = ? AND person IN (SELECT value FROM json_each(?)) RETURNING thread').pluck().all(id, ids).filter((thread) => thread !== null) as string[]);
         return { gone, counted };
       }).immediate();
-      if (counted.length) tellPages(deps, id, store.mail(id).refresh(counted));
+      if (counted.length) tellPages(deps, id, store.mail(id).refresh([...new Set(counted)]));
       for (const person of gone) { for (const [key, one] of writersIn(deps)) if (one.person === person && mailboxOf(one.thread) === id) quiet(deps, key); events.say({ is: 'mailbox-gone', id }, { person }); }
       events.say({ is: 'mailbox', mailbox: store.mailboxFor(owner, id)! }, { mailbox: id });
       return { ok: true };

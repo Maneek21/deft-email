@@ -7,6 +7,7 @@ import { needsUtf8 } from '../content/index.ts';
 import { Refusal, type Deps } from '../http.ts';
 import { SignedOut, SlowDown, type FrozenMail, type MailProvider, type SendResult } from '../providers/provider.ts';
 import { readKept, sweepFiles } from '../store/files.ts';
+import { hanging } from '../threads/remind.ts';
 import { wayOf } from '../mailboxes/way.ts';
 import { showAnswer } from './answers.ts';
 import { clearToSend, copyElsewhere, hasCopies, NotAskedThere } from './copies.ts';
@@ -40,6 +41,7 @@ export function start(deps: Deps): () => Promise<void> {
 
   // The server ended while these were leaving. The answer is lost, so nobody can say what became of them.
   for (const id of db.prepare("SELECT id FROM outgoing WHERE state = 'sending' AND closed_at IS NULL").pluck().all() as string[]) unsure(deps, id, 'The server stopped while this was going out.');
+  for (const id of hanging(deps)) tellOutgoing(deps, id);
   tidy(deps);
 
   /** The clock of the machine was set back: what was counted from the old one would wait for as long as the difference. A mail for a later hour keeps its hour. */
@@ -300,7 +302,7 @@ export function tidy(deps: Pick<Deps, 'store' | 'config'>): void {
   const done = (db.prepare(`SELECT * FROM outgoing WHERE mail IS NOT NULL AND copy = 'filed' AND (state = 'accepted' OR closed_at IS NOT NULL)`).all() as OutgoingRow[])
     .filter((row) => (row.closed_at ?? row.settled_at ?? 0) < old || copyInSent(deps, row) !== null);
   db.transaction(() => {
-    const drop = db.prepare('UPDATE outgoing SET mail = NULL WHERE id = ?');
+    const drop = db.prepare('UPDATE outgoing SET mail = NULL, words = CASE WHEN thread IS NULL THEN words END WHERE id = ?');
     for (const { id } of done) drop.run(id);
     // Its draft is back, or it was settled a day ago.
     db.prepare(`UPDATE outgoing SET mail = NULL WHERE mail IS NOT NULL AND ((closed_at IS NOT NULL AND (state NOT IN ('accepted', 'partly') OR (closed_at < @old AND copy = 'filed'))) OR (state = 'refused' AND settled_at < @old))`).run({ old });

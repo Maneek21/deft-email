@@ -3,7 +3,7 @@
  * stream, and sends what the person pressed, in order. The screens only read from here and call its methods.
  */
 import type { Numbered } from '../../../shared/events.ts';
-import type { Address, DeftLink, DeftPerson, Label, Mailbox, Message, Note, Outgoing, PersonPanel, Thread, ThreadRow } from '../../../shared/types.ts';
+import type { Address, DeftLink, DeftPerson, Label, Mailbox, Message, Note, Outgoing, PersonPanel, Reply, Thread, ThreadRow } from '../../../shared/types.ts';
 import { Book, type Press } from './book.ts';
 import { call, load, request, Trouble, type Ask, type Wire } from './client.ts';
 import { Copy, nameOf, whoIs, wipeCopy, type Me, type Who } from './copy.ts';
@@ -67,6 +67,8 @@ export class Mail {
   readonly writers = new Map<string, Set<string>>();
   /** Threads with mail that came in and was not looked at yet. */
   readonly arrived = new Set<string>();
+  /** The saved replies this person can call. Null until somebody asked for them (`askReplies`). */
+  replies: Reply[] | null = null; /** How often they were asked for: an older answer is no news. */ asksReplies = 0;
   readonly defty = new Map<string, Extract<Numbered['event'], { is: 'defty' }>>();
   /** How often mail has come in, also into threads that were here. */
   news = 0;
@@ -392,14 +394,14 @@ export class Mail {
       if (all) { this.event = me.event; this.drafted = false; this.book.forgetLists(); }
       this.take(me);
       void this.run();
-      if (all) { this.countAgain(); await Promise.all([...[...this.wanted.values()].map((q) => this.load(q)), this.others()]); if (this.current) { void this.fetchThread(this.current); void this.beside(this.current); } }
+      if (all) { this.repliesAgain(); this.countAgain(); await Promise.all([...[...this.wanted.values()].map((q) => this.load(q)), this.others()]); if (this.current) { void this.fetchThread(this.current); void this.beside(this.current); } }
     } catch { /* the stream tries again, and then this does too */ }
   }
 
   // ── Going out ───────────────────────────────────────────────────
   /** Everything of the mail that is in memory. What the person wrote and pressed stays. */
   forgetMail() {
-    this.book.clear(); this.came = []; this.deft = null; this.drafted = false; this.drafting = null;
+    this.book.clear(); this.came = []; this.deft = this.replies = null; this.asksReplies = 0; this.drafted = false; this.drafting = null;
     for (const one of [this.threads, this.missing, this.outgoing, this.notes, this.links, this.panels, this.unknown, this.writers, this.defty, this.arrived, this.counted, this.asks, this.unasked, this.outs]) one.clear();
     this.forgets.forEach((run) => run());
   }
@@ -589,8 +591,8 @@ export class Mail {
         void this.fill();
         break;
       }
-      // One that is new here comes with its lists and labels.
-      case 'mailbox': { const known = this.mailbox(event.mailbox.id); this.connected(event.mailbox); this.boxes.set(event.mailbox.id, { n, gone: false }); if (!known) void this.again(true); break; }
+      // One that is new here comes with its lists and labels. Whoever may do something else in it finds other saved replies.
+      case 'mailbox': { const known = this.mailbox(event.mailbox.id); this.connected(event.mailbox); this.boxes.set(event.mailbox.id, { n, gone: false }); if (!known) void this.again(true); else if (known.may !== event.mailbox.may) this.repliesAgain(); break; }
       case 'mailbox-gone': this.disconnected(event.id, true); this.boxes.set(event.id, { n, gone: true }); break;
       case 'labels': this.labelled.set(event.mailbox, n); this.patchMe((me) => ({ labels: [...me.labels.filter((one) => one.mailbox !== event.mailbox), ...event.labels] })); break;
       case 'draft': this.drafts.told(event.draft); break;
@@ -611,6 +613,7 @@ export class Mail {
       case 'defty': this.defty.set(event.thread, event); break;
       case 'refused': this.onSay({ text: event.text, fix: event.fix, ...(event.action ? { not: [event.action] } : {}) }); break;
       case 'searched': this.searched++; break;
+      case 'replies': this.repliesAgain(); break;
       case 'signed-out': if (n < this.began) break; if (event.why === 'refused') void this.wipe('refused'); else this.leave('ended'); return;
     }
     if (event.is !== 'threads') save(this.me && ['mailbox', 'mailbox-gone', 'labels'].includes(event.is) ? { me: this.me } : {});
@@ -629,6 +632,7 @@ export class Mail {
     this.boxes.set(id, { n: (this.event ?? 0) + 1, gone: true });
     for (const all of [this.threads, this.missing, this.notes, this.links, this.panels, this.unknown, this.writers, this.arrived, this.defty, this.asks, this.unasked]) for (const thread of [...all.keys()]) if (is(thread)) all.delete(thread);
     this.came = this.came.filter(({ link, note }) => !is((link ?? note)!.thread));
+    this.replies = this.replies?.filter((one) => one.mailbox !== id) ?? null; this.repliesAgain();
     // Beside mail of other mailboxes too.
     const here = (links: DeftLink[]) => links.filter((one) => !is(one.thread));
     for (const [thread, panel] of this.panels) this.panels.set(thread, { ...panel, threads: panel.threads.filter((one) => one.mailbox !== id), tasks: here(panel.tasks), pages: here(panel.pages), files: here(panel.files) });
@@ -790,6 +794,11 @@ export class Mail {
   /** From now on pictures of this sender are shown without a question, or are asked about again. */
   showFrom(email: string, on: boolean) { const one = email.toLowerCase(), all = new Set(this.shows); if (on) all.add(one); else all.delete(one); this.shows = all; void this.copy?.show(one, on); this.changed(); }
 
+  /** The saved replies as they are now. Without a line those that were here last. */
+  async askReplies(): Promise<void> { await this.reading('askReplies'); }
+  private repliesAgain() { if (this.asksReplies) void this.askReplies(); }
+  /** What the person did with them shows at once. */
+  setReplies(all: Reply[]) { this.replies = all; this.changed(); }
   /** A picture that stands in the text of a draft. */
   async draftPicture(draft: string, file: string): Promise<string | null> { return await this.reading('draftPicture', draft, file) ?? null; }
 
@@ -835,7 +844,7 @@ export class Mail {
   /** One thing done to threads. It shows at once. Gives back the way to undo it, and the ids of the actions. */
   act(ids: string[], what: Do): { undo: () => void; acts: string[] } | null {
     // In a mailbox of others somebody may only read. That a mail was read is not worth a word.
-    const mine = ids.filter((id) => this.mailbox(this.book.row(id)?.mailbox ?? '')?.may !== 'read');
+    const mine = ids.filter((id) => what.do === 'remind' || this.mailbox(this.book.row(id)?.mailbox ?? '')?.may !== 'read');
     if (mine.length < ids.length && what.do !== 'read') this.onSay({ text: 'You may only read this mailbox.', fix: 'Ask whoever shares it with you for more.' });
     ids = mine;
     const threads: Seen[] = [], back: Record<string, Before> = {};
