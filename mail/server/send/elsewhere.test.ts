@@ -215,7 +215,8 @@ describe.each(['folders', 'labels'] as const)('in a mailbox with %s', (style) =>
     sendThere(it.one.now());
     it.go(HOUR);
     await until(async () => (await it.drafts())[0].mayHaveGone === SENT_ELSEWHERE, 'the draft does not warn');
-    expect(asked.filter((since) => since !== last)).toEqual([]);
+    // A look that was still going on can have seen it once more since `last` was read.
+    expect(asked.filter((since) => since < last)).toEqual([]);
     expect(asked.length).toBeGreaterThan(0);
   });
 

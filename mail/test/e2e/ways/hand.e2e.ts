@@ -133,7 +133,8 @@ test('a person sees their devices and can end each one. Signing out ends this on
   way.maya.box.deliver({ from: BEA, subject: 'Before the end', messageId: 'end@made-up.example' });
   await told.shows({ title: 'New mail' });
   await way.page.bringToFront(); await other.close();
-  // Out, through the menu of the person.
+  // Out, through the menu of the person. What the page still asked in that moment is refused, and rightly.
+  way.watch.quietly(/^GET .* 401$/);
   if (way.touch) { await way.press(way.button('Places')); await way.press(way.page.getByRole('dialog').getByRole('button', { name: 'More options' })); } else await way.press(way.button(/more options/));
   await way.choose('Sign out');
   await way.press(way.button('Sign out', way.page.getByRole('dialog')));
