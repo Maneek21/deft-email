@@ -18,8 +18,8 @@ export type Put = { id: string; changeKey: string };
 export class Went extends Error { readonly id: string; constructor(id: string) { super('it went'); this.id = id; } }
 export class Outbox {
   readonly #api: Api;
-  /** Sends that broke off and certainly did not go, whose mail may still lie in Drafts, with its name there when that is known. */
-  readonly #loose = new Map<string, string | null>();
+  /** Sends that broke off and certainly did not go, whose mail may still lie in Drafts: its name there and the version in which we left it, when they are known. */
+  readonly #loose = new Map<string, Put | null>();
   /** A mail that is older than this may have been tried by the server that ran before, and nobody here knows what that one has left there. */
   readonly #since: number;
   constructor(api: Api) { this.#api = api; this.#since = api.time.now(); }
@@ -28,7 +28,7 @@ export class Outbox {
   async put(mail: Uint8Array, marked: Marked, to: readonly string[] | null, signal: AbortSignal): Promise<Put> {
     const parts = partsOf(mail), /** Finished mail gets our marks only after it is there. Until then it is known by its Message-ID, which no copy of a draft has. */ name = parts.calendar ? parts.headers.get('message-id')?.trim() : undefined;
     if (marked.operation && (this.#loose.has(marked.operation) || !(Date.parse(parts.headers.get('date') ?? '') > this.#since))) {
-      const left = this.#loose.get(marked.operation), went = left && (await this.#now(left, signal))?.isDraft === false ? left : await this.#inSent(marked.operation, signal);
+      const left = this.#loose.get(marked.operation), went = left && (await this.#now(left.id, signal))?.isDraft === false ? left.id : await this.#inSent(marked.operation, signal);
       if (went) throw new Went(went);
       await this.sweep(marked.operation, true, signal, name);
     }
@@ -40,7 +40,7 @@ export class Outbox {
     } catch (error) {
       // Its answer was lost when it was made, or some of its files are missing. In both cases nobody wants it any more.
       const over = AbortSignal.timeout(15_000), away = id === null ? isNotDone(error) || (marked.operation !== undefined && await this.sweep(marked.operation, true, over, name).then(() => true, () => false)) : await this.drop(id, over).then(() => true, () => false);
-      if (!away && marked.operation) this.#loose.set(marked.operation, id);
+      if (!away && marked.operation) this.#loose.set(marked.operation, id === null ? null : { id, changeKey: '' });
       if (error instanceof Error) Object.assign(error, { away });
       throw error;
     }
@@ -80,35 +80,40 @@ export class Outbox {
       at = next;
     }
   }
-  /** Takes it out of Drafts. Somebody may send it from there by hand while we wait for our turn, and its name stays the same then. So it is looked at first, and its version goes along with the question: what they have sent is theirs. */
-  async drop(id: string, signal: AbortSignal): Promise<void> {
+  /** Takes it out of Drafts. Somebody may send it from there by hand while we wait for our turn, and its name stays the same then. So it is looked at first, and its version goes along with the question: what they have sent is theirs. `ours`: the version in which we left it. In another one there can be words of theirs, so that one goes into the bin and not for good. */
+  async drop(id: string, signal: AbortSignal, ours?: string): Promise<void> {
     for (let round = 0; ; round++) {
       const now = await this.#now(id, signal);
       if (!now) return;
       if (now.isDraft === false) throw new Went(id);
-      try { await this.#api.ask({ method: 'DELETE', path: `messages/${part(id)}`, ...(now.changeKey ? { only: `W/"${now.changeKey}"` } : {}) }, 'person', signal); return; }
-      catch (error) { if (isGone(error)) return; if (!(error instanceof No && error.code === 'changed') || round === 3) throw error; }
+      try {
+        if (ours !== undefined && now.changeKey !== ours) { await this.#api.ask({ method: 'POST', path: `messages/${part(id)}/move`, json: { destinationId: 'deleteditems' } }, 'person', signal); return; }
+        await this.#api.ask({ method: 'DELETE', path: `messages/${part(id)}`, ...(now.changeKey ? { only: `W/"${now.changeKey}"` } : {}) }, 'person', signal); return;
+      } catch (error) { if (isGone(error)) return; if (!(error instanceof No && error.code === 'changed') || round === 3) throw error; }
     }
   }
   /** A mail that was put there to be sent, and certainly did not go. When it can not be taken away now, or somebody has sent it by hand, the next try finds that out before anything else. */
-  async back(id: string, operation: string): Promise<void> { try { await this.drop(id, AbortSignal.timeout(15_000)); } catch { this.#loose.set(operation, id); } }
+  async back(it: Put, operation: string): Promise<void> { try { await this.drop(it.id, AbortSignal.timeout(15_000), it.changeKey); } catch { this.#loose.set(operation, it); } }
   /** Wherever it lies by now. */
   async #now(id: string, signal: AbortSignal): Promise<Mail | null> {
     try { return await this.#api.ask<Mail>({ path: `messages/${part(id)}`, query: { $select: 'id,isDraft,changeKey' } }, 'person', signal); } catch (error) { if (isGone(error)) return null; throw error; }
   }
-  /** This send, when it lies in Sent. */
+  /** This send, when it went: in Sent, or wherever somebody has put it since. */
   async #inSent(operation: string, signal: AbortSignal): Promise<string | null> {
-    try { return (await this.#api.ask<{ value?: Mail[] }>({ path: 'mailFolders/sentitems/messages', query: { $select: 'id,isDraft', $filter: marked(OPERATION, operation), $top: 5 } }, 'person', signal)).value?.find((one) => one.isDraft !== true)?.id ?? null; }
-    // A search it does not want to do says nothing.
-    catch (error) { if (error instanceof No && error.status < 500) return null; throw error; }
+    for (const path of ['mailFolders/sentitems/messages', 'messages']) {
+      try { const one = (await this.#api.ask<{ value?: Mail[] }>({ path, query: { $select: 'id,isDraft', $filter: marked(OPERATION, operation), $top: 5 } }, 'person', signal)).value?.find((it) => it.isDraft !== true); if (one) return one.id; }
+      // A search it does not want to do says nothing.
+      catch (error) { if (!(error instanceof No) || error.status >= 500) throw error; }
+    }
+    return null;
   }
   /** What earlier sends of the same draft have left there, of which the person said that they did not go. The draft has gone now, and nobody shall send it once more from there. It is only cleaned up, so nobody waits for long, and a no is no matter. */
   async tidy(operations: readonly string[]): Promise<void> { for (const one of operations) await this.sweep(one, true, AbortSignal.timeout(15_000)).catch(() => {}); }
-  /** Takes away what a send that broke off has left in Drafts. `all`: it is known that none of it went. Otherwise only what was never told to go: the server ended before that, and nobody may send it from there by mistake. `name`: a Message-ID that only this send has. */
+  /** Takes away what a send that broke off has left in Drafts. `all`: it is known that none of it went. Otherwise only what was never told to go: the server ended before that, and nobody may send it from there by mistake. `name`: a Message-ID that only this send has. One that was whole can have been changed by a person since. */
   async sweep(operation: string, all: boolean, signal: AbortSignal, name?: string): Promise<void> {
-    const some: Mail[] = [];
+    const some: Mail[] = [], left = this.#loose.get(operation);
     for (const filter of [marked(OPERATION, operation), ...(name ? [`internetMessageId eq ${quoted(name)}`] : [])]) some.push(...(await this.#api.ask<{ value?: Mail[] }>({ path: 'mailFolders/drafts/messages', query: { $select: 'id,isDraft', $expand: `singleValueExtendedProperties($filter=id eq ${quoted(LEAVES)})`, $filter: filter, $top: 20 } }, 'person', signal)).value ?? []);
-    for (const one of some) if (one.isDraft === true && (all || !one.singleValueExtendedProperties?.length)) await this.drop(one.id, signal);
+    for (const one of some) { const whole = Boolean(one.singleValueExtendedProperties?.length); if (one.isDraft === true && (all || !whole)) await this.drop(one.id, signal, whole ? (left?.id === one.id ? left.changeKey : '') : undefined); }
     this.#loose.delete(operation);
   }
 }

@@ -300,6 +300,8 @@ test('Google is offered only when this server has an app there', async () => {
   expect((await ask(maya, 'guess', { in: { email: 'maya@behind-a-filter.example' } })).body, 'one that is here signs in where it came from').toMatchObject({ way: 'google', alsoPassword: false });
   const known = async () => (await ask(maya, 'guess', { in: { email: 'somebody@gmail.com' } })).body;
   expect(await known()).toMatchObject({ way: 'google', alsoPassword: true, steps: expect.any(Array) });
+  one.store.addMailbox({ person: one.person('u_maya'), kind: 'gmail', name: 'Studio', email: 'somebody@gmail.com', signIn: {} });
+  expect((await known()).alsoPassword, 'one that is here can go over to an app password').toBe(true);
   const other = await rig(), page = await other.signIn('u_maya');
   try {
     expect((await page.ask('guess', { in: { email: 'somebody@gmail.com' } })).body).toMatchObject({ way: 'password', alsoPassword: false });
