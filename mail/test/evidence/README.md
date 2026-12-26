@@ -5,7 +5,7 @@ They show what the client does, to somebody who never opens it. Nothing in them 
 ```sh
 npm run build                                                          # the page that is filmed
 npx playwright test -c test/evidence/playwright.config.ts films/first  # one part, as root, with dovecot, postfix and ffmpeg installed
-npx playwright test -c test/evidence/playwright.config.ts              # all fifteen, about 25 minutes
+npx playwright test -c test/evidence/playwright.config.ts              # all eighteen, about 30 minutes
 node test/evidence/join.ts                                             # test-results/email-client-evidence, ends with 1 when a check failed
 ```
 
@@ -20,7 +20,7 @@ node test/evidence/join.ts                                             # test-re
 
 | Here | |
 | --- | --- |
-| `films/`, `pictures/` | The fifteen parts. Each runs alone. `screens.ts` is the main screens, for the desk and the phone. |
+| `films/`, `pictures/` | The eighteen parts. Each runs alone. `screens.ts` is the main screens, for the desk and the phone. |
 | `film.ts` | A step: something is done, what it says is checked, and only then a picture is taken. What fails has no picture, stays in `summary.json`, and the story goes on. A film is made of what the browser paints; bar and mouse are put in afterwards, so the page never has them. |
 | `world.ts`, `letters.ts` | The servers, the mailboxes and the mail. It is always about ten in the morning there. |
 | `hand.ts` | What a person does with the mouse or a finger. |
@@ -30,6 +30,7 @@ node test/evidence/join.ts                                             # test-re
 
 - A step waits for its last state and holds it for 1.5 seconds. A film has 30 to 120 seconds and less than 10 MB; both are checks.
 - A check looks at the page and, where something moves, at the mail server or at Deft as well.
+- Where days pass (a reminder), the clock of the server is set ahead, and the bar says so.
 - What waits for a full minute (snooze, send later) really waits for it. The film begins at a second that leaves little to wait for.
 - Defty is in none of them: the client does not offer it as long as Deft cannot run it (`canAskDefty`).
 - Pictures are twice as sharp as the window, except the main screens: those have exactly 1440x960 and 390x844 points.

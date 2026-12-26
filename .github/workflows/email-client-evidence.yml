@@ -5,7 +5,7 @@ name: Email client evidence
 on:
   workflow_dispatch:
   push:
-    branches: ['claude/email-evidence', 'evidence/at-hand']
+    branches: ['claude/email-evidence', 'evidence/at-hand', 'evidence/habits']
   pull_request:
     branches: ['claude/email-client', 'email/**']
 
@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [films/first, films/morning, films/writing, films/team, films/trouble, films/phone, films/back, films/closed, films/offline, films/hand, pictures/desk, pictures/phone, pictures/people, pictures/states, pictures/device]
+        part: [films/first, films/morning, films/writing, films/team, films/trouble, films/phone, films/back, films/closed, films/offline, films/hand, films/waiting, films/replies, pictures/desk, pictures/phone, pictures/people, pictures/states, pictures/device, pictures/habits]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
@@ -113,6 +113,9 @@ jobs:
       - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-pictures/people-' } }
       - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-pictures/states-' } }
       - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-pictures/device-' } }
+      - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-films/waiting-' } }
+      - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-films/replies-' } }
+      - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-pictures/habits-' } }
       - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-speed-' } }
       - name: Number the pictures, and write down every check
         run: node test/evidence/join.ts
