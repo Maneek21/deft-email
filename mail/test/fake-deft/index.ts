@@ -91,6 +91,8 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
     plainWords: false,
     /** Deft knows itself under another address than the one it is asked at: every token is for somebody else. */
     otherAddress: false,
+    /** Its pages have an address of their own, as on a computer where it was just installed. */
+    pages: null as string | null,
     /** The search of Deft fails for tasks, and its answer looks as if there were none. */
     searchLosesTasks: false,
     /** Every tool says that something went wrong. That is no word about anybody. */
@@ -141,6 +143,9 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
         const body = await answer.json(); if (body.redirect_to) location.href = body.redirect_to; else document.getElementById('say').textContent = body.error_description || 'It did not work.';
       };</script>`);
   });
+
+  /** What the API says about itself. Its pages, where they have an address of their own, say nothing of it. */
+  app.get('/.well-known/oauth-authorization-server', (c) => { const pages = behaviour.pages ?? url; return c.json({ issuer: url, authorization_endpoint: `${pages}/oauth/authorize`, token_endpoint: `${url}/oauth/token`, registration_endpoint: `${url}/oauth/register`, revocation_endpoint: `${url}/oauth/revoke`, scopes_supported: [...KNOWN] }); });
 
   // ── OAuth, as apps/api/src/routes/oauth-mcp.ts ────────────────
   const safeRedirect = (uri: string) => { try { const one = new URL(uri); return !uri.includes('#') && !one.username && (one.protocol === 'https:' || (one.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(one.hostname))); } catch { return false; } };

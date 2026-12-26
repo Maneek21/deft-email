@@ -542,18 +542,19 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
     due,
     settings: (id) => ({ ...DEFAULTS, ...JSON.parse(byId.get(id)?.settings ?? '{}') as Partial<Settings> }),
 
+    look: () => deft.look(),
     signInParts: {
       async start({ browser, alsoFor }, who) {
         if (alsoFor && who?.is !== 'person') throw signIn();
-        const known = store.meta('deft client');
+        const known = store.meta('deft client'), { goesBy } = await deft.where();
         let client = known ? JSON.parse(known) as { api: string; redirect: string; id: string } : null;
-        if (!client || client.api !== config.deft.api || client.redirect !== redirect) {
-          client = { api: config.deft.api, redirect, id: await deft.register(redirect) };
+        if (!client || client.api !== goesBy || client.redirect !== redirect) {
+          client = { api: goesBy, redirect, id: await deft.register(redirect) };
           store.setMeta('deft client', JSON.stringify(client));
         }
         const kind: GrantKind = alsoFor ?? 'basic', verifier = secret();
         const state = auth.begin({ purpose: 'deft', browser, person: alsoFor ? who!.person.id : null, data: { kind, verifier, client: client.id, root: alsoFor && who?.is === 'person' ? rootOf(who.session) ?? null : null } });
-        return { url: deft.consent({ client: client.id, redirect, kind, state, verifier }) };
+        return { url: await deft.consent({ client: client.id, redirect, kind, state, verifier }) };
       },
       async finish({ code, state, browser }) {
         const { person: asked, data: { kind, verifier, client, root = null } } = auth.end<{ kind: GrantKind; verifier: string; client: string; root?: string | null }>({ purpose: 'deft', state, browser });
@@ -575,7 +576,7 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
 }
 
 /** What only this folder uses. */
-type Inner = { signInParts: SignInParts; due(): Promise<string[]> };
+type Inner = { signInParts: SignInParts; due(): Promise<string[]>; look(): Promise<string> };
 type SignInParts = {
   start(it: { browser: string; alsoFor?: 'files' | 'events' }, who: Who | null): Promise<{ url: string }>;
   finish(it: { code: string; state: string; browser: string }): Promise<{ session: string; until: number }>;
@@ -584,8 +585,8 @@ type SignInParts = {
 
 const DEFAULTS: Settings = { undoSeconds: 10, pictures: 'ask', theme: 'system', notify: 'needs' };
 
-/** Once a day, and at the start. */
-export const start = (deps: Deps) => tidying(deps, (deps.auth as Auth & Inner).due);
+/** At the start the log says how it stands with Deft. What is kept for people who are gone is looked at once a day, and at the start. */
+export const start = (deps: Deps) => { const { look, due } = deps.auth as Auth & Inner; void look().then((words) => { if (!deps.stopping.aborted) deps.log(words); }).catch(() => {}); return tidying(deps, due); };
 
 export const routes = (deps: Deps): Routes<'auth'> => {
   const { config, store, access, events, backup } = deps;

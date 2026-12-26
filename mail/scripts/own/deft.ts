@@ -1,6 +1,7 @@
 /** The address of a Deft as a person types it, and a look whether a Deft answers there that lets apps sign in. */
 
 import tls from 'node:tls';
+import { namedBy } from '../../server/auth/named.ts';
 import { Ending } from './places.ts';
 
 /** Every permission the server asks for (SCOPES in server/auth/deft.ts). Written here again, because nothing is installed yet when this runs. A test compares the two. */
@@ -77,7 +78,7 @@ async function askAbout(at: string, signal: AbortSignal): Promise<Told & { to: s
   return { status, to, issuer: originOf(given.issuer), page: originOf(given.authorization_endpoint), names, scopes: Array.isArray(given.scopes_supported) ? given.scopes_supported as string[] : null };
 }
 /** Where the pages of a Deft on this computer let the browser ask: that is its API. Only addresses of this computer count. */
-const asksAt = async (page: string, signal: AbortSignal): Promise<string[]> => [...new Set((/(?:^|;)\s*connect-src ([^;]*)/.exec((await ask(page, signal)).policy ?? '')?.[1] ?? '').split(/\s+/).map((one) => originOf(one)).filter((one) => one !== null && local(new URL(one).hostname)))] as string[];
+const asksAt = async (page: string, signal: AbortSignal): Promise<string[]> => namedBy((await ask(page, signal)).policy).filter((one) => local(new URL(one).hostname));
 const wrongAddress = (at: string, says: string | null) => `For whoever runs this Deft: at ${at} it says that its address is ${says ?? 'one that is none'}, and Email can sign in only when a Deft gives the address it is opened with.`;
 
 /**

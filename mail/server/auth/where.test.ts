@@ -1,0 +1,70 @@
+/** Where Deft is asked: found by its own words, and said to the owner of the server when it cannot be found. */
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterEach, describe, expect, test } from 'vitest';
+import { startFakeDeft, type FakeDeft } from '../../test/fake-deft/index.ts';
+import { rig, until, type Rig } from '../../test/help/server.ts';
+
+const open: { stop(): Promise<unknown> }[] = [];
+afterEach(async () => { for (const one of open.splice(0).reverse()) await one.stop(); });
+/** Something that answers on this machine: for each path a status, a body and headers. */
+const site = async (answer: (path: string) => [number, string, Record<string, string>?]): Promise<string> => {
+  const server: Server = createServer((from, to) => { const [status, body, headers = {}] = answer(from.url!); to.writeHead(status, headers).end(body); });
+  await new Promise<void>((done) => { server.listen(0, '127.0.0.1', done); });
+  open.push({ stop: () => new Promise((done) => { server.close(done); server.closeAllConnections(); }) });
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+};
+const deftOf = async (): Promise<FakeDeft> => { const deft = await startFakeDeft(); open.push(deft); return deft; };
+const start = async (deft: FakeDeft, url: string, api = url): Promise<Rig> => { const one = await rig({ deft, config: { deft: { url, api } } }); open.push(one); return one; };
+const said = (one: Rig) => until(() => one.lines.find((line) => /Deft (at|answers|does)|say that it is Deft/.test(line)), 'nothing was said about Deft');
+/** The pages of a Deft whose API has an address of its own. */
+const pagesOf = (api: string) => site((path) => [path === '/' ? 307 : 404, '', { 'Content-Security-Policy': `default-src 'self'; connect-src 'self' ${api} ${api.replace('http', 'ws')}` }]);
+
+describe('a Deft on this computer as it is installed, its pages at one address and its API at another', () => {
+  test('needs only the address of its pages: signing in, asking and saving a file go to the API', async () => {
+    const deft = await deftOf(), url = await pagesOf(deft.url), one = await start(deft, url);
+    deft.behaviour.pages = url;
+    expect(await said(one)).toBe(`Deft answers at ${url}.`);
+    const maya = one.page(), begun = await maya.ask('signInStart', { in: { way: 'page', browser: maya.browser } }), consent = new URL(begun.body.url);
+    expect([consent.origin, consent.searchParams.get('resource')]).toEqual([url, `${deft.url}/api/mcp/v1`]);
+    const back = await deft.agree(`${deft.url}${consent.pathname}${consent.search}`, 'u_maya');
+    maya.session = (await maya.ask('signInFinish', { in: { code: back.searchParams.get('code'), state: back.searchParams.get('state'), browser: maya.browser } })).body.session;
+    const me = await maya.ask('me');
+    expect([me.status, me.body.workspace.url]).toEqual([200, url]);
+    await one.deps.auth.upload({ upload_url: `${deft.url}/api/mcp-drive-upload/none`, headers: {} }, new Uint8Array(1)).then(() => { throw new Error('it was taken'); }, (error: { code: string }) => expect(error.code).toBe('deft-said-no'));
+    await expect(one.deps.auth.upload({ upload_url: `${url}/api/mcp-drive-upload/none`, headers: {} }, new Uint8Array(1))).rejects.toThrow('not one of this Deft');
+  });
+  test('it may start after Email: the next sign-in finds it', async () => {
+    const deft = await deftOf(), url = await pagesOf(deft.url);
+    deft.behaviour.pages = url;
+    deft.behaviour.status = 503;
+    const one = await start(deft, url), maya = one.page(), begin = () => maya.ask('signInStart', { in: { way: 'page', browser: maya.browser } });
+    expect(await said(one)).toMatch(/^Deft does not answer at http:\/\/127\.0\.0\.1:\d+\. Is it running\? Look at DEFT_URL\./);
+    expect((await begin()).body.error.code).toBe('deft-away');
+    deft.behaviour.status = null;
+    expect((await begin()).status).toBe(200);
+  });
+  test('pages lead nowhere but to an address of this computer that says the same', async () => {
+    const deft = await deftOf(), stranger = await pagesOf(deft.url), one = await start(deft, stranger);
+    expect(await said(one)).toBe(`Deft at ${stranger} says that people open it at ${deft.url}. Set DEFT_URL to that, and start Email again.`);
+    const maya = one.page();
+    expect((await maya.ask('signInStart', { in: { way: 'page', browser: maya.browser } })).body.error.code).toBe('wrong-setting');
+  });
+});
+
+describe('the log says at the start what is wrong with the address', () => {
+  test('nobody is there, or no such name', async () => {
+    const deft = await deftOf();
+    expect(await said(await start(deft, 'http://127.0.0.1:1'))).toBe('Deft does not answer at http://127.0.0.1:1. Is it running? Look at DEFT_URL. Until it answers nobody can sign in.');
+    expect(await said(await start(deft, 'https://no-such-deft.invalid'))).toContain('Deft does not answer at https://no-such-deft.invalid. ');
+    expect(await said(await start(deft, deft.url, 'http://127.0.0.1:1'))).toContain('Look at DEFT_URL and DEFT_API_URL.');
+  });
+  test('something else is there, or a proxy that passes only half of Deft on', async () => {
+    const shop = await site(() => [200, '<h1>A shop</h1>']);
+    expect(await said(await start(await deftOf(), shop))).toBe(`What answers at ${shop} does not say that it is Deft. Look at DEFT_URL. When it is right, the proxy before your Deft must pass /.well-known, /oauth and /api on to its API.`);
+  });
+  test('Deft goes by another address', async () => {
+    const deft = await deftOf(), other: string = await site(() => [200, JSON.stringify({ issuer: 'https://team.example', authorization_endpoint: 'https://team.example/oauth/authorize' }), { 'Content-Type': 'application/json' }]);
+    expect(await said(await start(deft, other))).toBe(`Deft at ${other} says that people open it at https://team.example. Set DEFT_URL to that, and start Email again.`);
+  });
+});
