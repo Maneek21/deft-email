@@ -76,14 +76,18 @@ function Box({ box, open: first }: { box: Mailbox; open: boolean }) {
       {asking ? <div className="notice" data-tone="blocked" role="alert"><p><strong>{lost ? 'Disconnect it all the same?' : `Disconnect ${box.name}?`}</strong> {lost ?? 'Its mail, drafts and snoozes are deleted here. Nothing changes at your mail provider.'}</p><span className="set-row"><button type="button" className="btn ghost small" autoFocus onClick={() => { setAsking(false); setLost(null); }}>Keep it</button><button type="button" className="btn danger small" onClick={() => void remove()}>Disconnect</button></span></div>
         : <button type="button" className="btn ghost small set-remove tone-blocked" onClick={() => setAsking(true)}>Disconnect this mailbox</button>}</>}</div>}</div></li>;
 }
+/** While something here is typed and not saved, a notice that is pressed does not lead away from it. */
+const useUnsaved = (changed: boolean) => useEffect(() => { if (!changed) return; set((s) => ({ unsaved: s.unsaved + 1 })); return () => set((s) => ({ unsaved: s.unsaved - 1 })); }, [changed]);
 function Name({ box }: { box: Mailbox }) {
   const [name, setName] = useState(box.name), changed = name.trim() !== box.name;
+  useUnsaved(changed);
   return <form className="card-form set-line" onSubmit={(event) => { event.preventDefault(); if (name.trim() && changed) void ask(mail.call('changeMailbox', { at: { id: box.id }, in: { name: name.trim() } })).then((now) => { if (now) { mail.connected(now); toast('Saved.', { ms: 2500 }); } }); }}><label className="grow">Name in the menu<input className="input" value={name} maxLength={200} onChange={(event) => setName(event.target.value)} /></label><button type="submit" className="btn secondary" disabled={!changed || !name.trim()}>Save</button></form>;
 }
 /** Written with the same tools as a mail. */
 function Signature({ box }: { box: Mailbox }) {
   const rich = useRef<Rich>(null), phone = usePhone(), start = useRef(/<[a-z][^>]*>/i.test(box.signature) ? box.signature : box.signature.split('\n').map((line) => { const one = document.createElement('div'); one.textContent = line; return one.outerHTML; }).join('')), [marks, setMarks] = useState(''), [changed, setChanged] = useState(false), id = useId();
   const save = async () => { const signature = rich.current!.html(), now = await ask(mail.call('changeMailbox', { at: { id: box.id }, in: { signature } })); if (now) { mail.connected(now); if (rich.current?.html() === signature) setChanged(false); toast('Saved.', { ms: 2500 }); } };
+  useUnsaved(changed);
   const [link, setLink] = useState<string | null>(null);
   return <div className="set-signature" role="group" aria-labelledby={id}><p id={id} className="set-label">Signature</p>
     <div className="signature-field"><RichText start={start.current} label="Signature" placeholder="Your name, and how to reach you" api={rich} onType={() => setChanged(true)} onMarks={setMarks} />
@@ -92,6 +96,7 @@ function Signature({ box }: { box: Mailbox }) {
 }
 function Addresses({ box }: { box: Mailbox }) {
   const [adding, setAdding] = useState(false), [name, setName] = useState(box.sendAs[0]?.name ?? ''), [email, setEmail] = useState(''), [wrong, setWrong] = useState(''), field = useRef<HTMLInputElement>(null), more = useRef<HTMLButtonElement>(null);
+  useUnsaved(adding && email !== '');
   const add = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!isAddress(email.trim())) { setWrong('That does not look like an email address.'); field.current!.focus(); return; }

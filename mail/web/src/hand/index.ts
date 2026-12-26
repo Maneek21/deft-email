@@ -4,7 +4,7 @@
  */
 import { get, idle, isPhone, mail, PHONE, subscribe } from '../lib/store.ts';
 import { kept } from './early.ts';
-import { forget, takeAway, upkeep, worker } from './push.ts';
+import { silence, takeAway, upkeep, worker } from './push.ts';
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE, RENEWED = 'deft-email:renewed';
 const quietly = (work: Promise<unknown>) => void work.catch(() => { /* it is tried again the next time */ });
@@ -41,10 +41,11 @@ async function number(): Promise<void> {
 const mark = document.querySelector<HTMLMetaElement>('meta[name="page-mark"]')?.content ?? '';
 const markOf = (one: ServiceWorker) => new Promise<string | null>((done) => { const { port1, port2 } = new MessageChannel(); port1.onmessage = ({ data }) => done(data as string); setTimeout(done, 5000, null); one.postMessage({ is: 'mark' }, [port2]); });
 let newer: string | null = null;
-/** Nobody looks, nothing is open that somebody would miss, and everything that was written or pressed is with the server. */
+const mailboxes = () => mail.me?.mailboxes.length ?? 0;
+/** Nobody looks, nothing is open that somebody would miss, and everything that was written or pressed is with the server. Without a mailbox the page to connect one is open. */
 function rests(): boolean {
   const s = get(), row = s.current ? mail.book.row(s.current) : undefined;
-  return document.visibilityState === 'hidden' && mail.phase === 'in' && mail.line.up && mail.atRisk() === 0 && mail.unsent() === 0 && mail.begun().size === 0 && s.toasts.length === 0 && s.writing === null && s.overlay === null && s.setup === null && s.search === null && s.asking === null && s.news === null && s.selected.size === 0
+  return document.visibilityState === 'hidden' && mail.phase === 'in' && mailboxes() > 0 && mail.line.up && mail.atRisk() === 0 && mail.unsent() === 0 && mail.begun().size === 0 && s.toasts.length === 0 && s.writing === null && s.overlay === null && s.setup === null && s.search === null && s.asking === null && s.news === null && s.selected.size === 0
     && s.where === 'inbox' && s.box === null && s.label === null && !row?.unread;
 }
 /** The server has another page by now. It is loaded once, while nobody looks. Whatever comes of that, none that was here is loaded a second time by itself, also when two servers answer by turns. */
@@ -60,11 +61,13 @@ function follow(one: ServiceWorker | null): void {
   one?.addEventListener('statechange', ask);
   if (one) ask();
 }
+/** The one that is on its way: it still gets its files, or has them and waits for its turn. */
+const coming = (at: ServiceWorkerRegistration) => at.installing ?? at.waiting;
 /** Asks the server for a newer one. When none is on its way, the one that is here belongs to the page the server has now. It can have come before anybody here listened. */
-async function check(at: ServiceWorkerRegistration): Promise<void> { await at.update(); if (!at.installing && !at.waiting) follow(at.active); }
+async function check(at: ServiceWorkerRegistration): Promise<void> { await at.update(); follow(coming(at) ?? at.active); }
 
-/** Nobody is signed in here, also when the page has only just been opened: what stands in a notice is locked with the rest, and the icon has no number. */
-export function lock(): void { quietly(takeAway()); if (!kept.get()) quietly(forget()); quietly(number()); }
+/** Nobody is signed in here, also when the page has only just been opened: what stands in a notice is locked with the rest, no other one comes, and the icon has no number. */
+export function lock(): void { quietly(takeAway()); quietly(silence()); quietly(number()); }
 
 /** Called once, when the first list stands. Never in a frame of Deft. */
 export function begin(): void {
@@ -75,15 +78,16 @@ export function begin(): void {
 
   const count = later(1000, () => quietly(number()));
   count(); subscribe(count);
-  // A notice goes when all of its mail was read or put away.
-  const tidy = later(1000, () => { if (kept.get() && mail.phase === 'in') quietly(takeAway((threads) => threads.length > 0 && threads.every((id) => { const row = mail.book.row(id); return row !== undefined && !(row.unread && row.places.includes('inbox')); }))); });
-  let { phase } = mail;
+  // A notice goes when all of its mail was read or put away, or is not open to the person any more.
+  const isOver = (id: string) => { const row = mail.book.row(id); return row ? !(row.unread && row.places.includes('inbox')) : mail.me !== null && !mail.me.mailboxes.some((box) => id.startsWith(`${box.id}.`)); };
+  const tidy = later(1000, () => { if (kept.get() && mail.phase === 'in') quietly(takeAway((threads) => threads.length > 0 && threads.every(isOver))); });
+  let { phase } = mail, some = mailboxes() > 0;
   mail.subscribe(() => {
     count(); tidy();
     if (mail.me?.mailboxes.length === 0) kept.over(true);
-    if (mail.phase === phase) return;
-    ({ phase } = mail);
-    if (phase === 'in') idle(() => quietly(upkeep()));
+    if (mail.phase === phase && some === mailboxes() > 0) return;
+    ({ phase } = mail); some = mailboxes() > 0;
+    if (phase === 'in' && some) idle(() => quietly(upkeep()));
   });
   tidy();
   // Only a page that was built has a worker.
@@ -99,7 +103,7 @@ export function begin(): void {
   });
   setInterval(() => { look(); renew(); }, HOUR);
   quietly(navigator.serviceWorker.register('/worker.js', { updateViaCache: 'none' }).then(async (at) => {
-    follow(at.installing);
+    follow(coming(at));
     at.addEventListener('updatefound', () => follow(at.installing));
     await navigator.serviceWorker.ready;
     quietly(check(at));

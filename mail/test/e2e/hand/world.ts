@@ -29,15 +29,15 @@ export const test = base.extend<{ world: World }>({
     rmSync(join(folder, '..'), { recursive: true, force: true });
   },
 });
-/** The first load of a new page. Now and then Firefox does not begin with it: nobody is asked for anything, and it waits for ever. Then it is begun once more. A server that was asked has to answer. */
+/** The first load of a new page. Now and then Firefox does not begin with it: nobody is asked for anything, and it waits for ever. Then it is begun once more. A server that was asked has to answer. Whether the page is there is seen by its list: now and then Firefox does not tell of its `load` either, while all of it stands there. */
 export async function visit(page: Page, url: string, line: Line): Promise<void> {
   // Now and then the empty page of a new tab comes to its end late, and Firefox takes that for a way to another page.
-  const before = line.asked.length, late = (error: Error) => { if (!/interrupted by another navigation to "about:blank"/.test(error.message)) throw error; return page.goto(url); }, load = page.goto(url).catch(late).then(() => true);
+  const before = line.asked.length, late = (error: Error) => { if (!/interrupted by another navigation to "about:blank"/.test(error.message)) throw error; return page.goto(url, { waitUntil: 'domcontentloaded' }); }, load = page.goto(url, { waitUntil: 'domcontentloaded' }).catch(late).then(() => true);
   load.catch(() => {});
   const asked = async () => { for (let n = 0; n < 50 && line.asked.length === before; n++) await new Promise((go) => setTimeout(go, 100)); return line.asked.length > before; };
   if (await Promise.race([load, asked()])) { await load; return; }
   console.log(`Nobody was asked for ${url} in five seconds. It is loaded once more.`);
-  await page.goto(url);
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
 }
 export const row = (page: Page, subject: string) => page.locator('.row[data-row]', { hasText: subject });
 /** The worker has the page with this title, and it is the one that counts. */

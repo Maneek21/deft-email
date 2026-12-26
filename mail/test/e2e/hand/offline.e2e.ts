@@ -129,6 +129,23 @@ test('an open page takes the new version by itself while nobody looks, at the sa
   expect(n()).toBe(2);
 });
 
+test('whoever connects their first mailbox is not disturbed by a new version', async ({ world, context }) => {
+  const page = await world.enter(context), maya = await world.one.signIn('u_maya', world.one.page());
+  await stored(page);
+  expect((await maya.ask('removeMailbox', { params: { id: world.id }, in: { sure: 'yes' } })).status).toBe(200);
+  const address = page.getByRole('textbox', { name: 'Email address' });
+  await address.fill('maya@papermill');
+  // The message about the mailbox would hold a new page back as well.
+  await expect(page.locator('.toast')).toHaveCount(0, { timeout: 20_000 });
+  await world.update('Email 2');
+  const n = loads(page);
+  await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())!.update(); });
+  await stored(page, 'Email 2');
+  await looks(page, false); await page.waitForTimeout(1500); await looks(page, true);
+  expect(n()).toBe(0);
+  await expect(address).toHaveValue('maya@papermill');
+});
+
 test('a server that takes too long, or a proxy that says it is away: the page is there after a moment, and the next load brings the new one', async ({ world, context }) => {
   const page = await world.enter(context);
   await stored(page);
