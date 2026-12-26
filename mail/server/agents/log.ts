@@ -19,19 +19,21 @@ export const wrote = ({ store }: Pick<Deps, 'store'>, who: Agent, did: AgentDid,
   store.db.prepare('INSERT INTO agent_log (agent, what, mailbox, thread, at) VALUES (?, ?, ?, ?, ?)').run(who.agent, about.of === undefined ? did : `${did} ${about.of}`, about.mailbox ?? (thread && mailboxOf(thread)), thread, store.now());
 };
 /** Written once for each thing and each hour by the clock, with the time of the last one. `did`: the short name, and what stands behind it is of the last one. Gives back what stood there before. */
-function hourly({ store: { db, now } }: Pick<Deps, 'store'>, who: Agent, did: string, thread: string | null, what: string): string | null {
+function hourly({ store: { db, now } }: Pick<Deps, 'store'>, who: Agent, did: string, thread: string | null, whatOf: (before: string | null) => string): string | null {
   return db.transaction(() => {
-    const at = now(), last = db.prepare("SELECT id, what, at FROM agent_log WHERE agent = ? AND thread IS ? AND (what = ? OR what LIKE ? || ' %') ORDER BY id DESC LIMIT 1").get(who.agent, thread, did, did) as { id: number; what: string; at: number } | undefined;
+    const at = now(), last = db.prepare("SELECT id, what, at FROM agent_log WHERE agent = ? AND thread IS ? AND (what = ? OR what LIKE ? || ' %') ORDER BY id DESC LIMIT 1").get(who.agent, thread, did, did) as { id: number; what: string; at: number } | undefined, what = whatOf(last?.what ?? null);
     if (last && Math.floor(last.at / HOUR) === Math.floor(at / HOUR)) db.prepare('UPDATE agent_log SET what = ?, at = ? WHERE id = ?').run(what, at, last.id);
     else db.prepare('INSERT INTO agent_log (agent, what, mailbox, thread, at) VALUES (?, ?, ?, ?, ?)').run(who.agent, what, thread && mailboxOf(thread), thread, at);
     return last?.what ?? null;
   }).immediate();
 }
 /** Looking. Gives back what was behind the name at the look before this one, however long ago that was: for a thread its version then. */
-export const looked = (deps: Pick<Deps, 'store'>, who: Agent, did: Extract<AgentDid, 'list' | 'search' | 'read' | 'read-file' | 'replies'>, about: { thread?: string; of?: string } = {}): string | null =>
-  hourly(deps, who, did, about.thread ?? null, about.of === undefined ? did : `${did} ${about.of}`)?.split(' ')[1] ?? null;
+export const looked = (deps: Pick<Deps, 'store'>, who: Agent, did: Extract<AgentDid, 'list' | 'search' | 'read' | 'read-file' | 'replies'>, about: { thread?: string; /** What stands behind the name now. It gets what stood there. */ of?: (before: string | null) => string } = {}): string | null => {
+  const behind = (what: string | null) => what?.split(' ')[1] ?? null;
+  return behind(hourly(deps, who, did, about.thread ?? null, (before) => (about.of === undefined ? did : `${did} ${about.of(behind(before))}`)));
+};
 /** Something that was refused. Only which tool it was and why: what was asked for can be the name of something that this person may not see. */
-export const tried = (deps: Pick<Deps, 'store'>, who: Agent, tool: string, why: AgentTried['why']): void => { const what = `refused ${tool} ${why}`; hourly(deps, who, what, null, what); };
+export const tried = (deps: Pick<Deps, 'store'>, who: Agent, tool: string, why: AgentTried['why']): void => { const what = `refused ${tool} ${why}`; hourly(deps, who, what, null, () => what); };
 
 type Row = { id: number; agent: string; what: string; thread: string | null; at: number; draft: string | null; action: string | null; undo_until: number | null; undone_at: number | null; threads: number };
 /** A page of it for the person whose agents they are, the newest first. An old line gets a new time when its thing is looked at once more, so the time comes before the number. The subject is the one that the thread has now, and it is there only while they may read it. So is a draft to open and an action to take back. */

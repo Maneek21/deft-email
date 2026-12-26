@@ -17,7 +17,7 @@ import { asked as tellDevices } from '../push/index.ts';
 import { askToSend } from '../send/index.ts';
 import { draftRow, putFile } from '../send/drafts.ts';
 import { mailboxOf } from '../store/names.ts';
-import { found, FoundShape, listed, ListedShape, More, named, OneThread, piece, ROOM, time, wholeOf, words, type Agent, FileShape } from './give.ts';
+import { found, FoundShape, listed, ListedShape, More, named, OneThread, piece, pointOf, ROOM, time, wholeOf, words, type Agent, FileShape } from './give.ts';
 import { MAIL, STRANGERS } from './guide.ts';
 import { looked, tried, wrote } from './log.ts';
 import type { Route } from './mcp.ts';
@@ -147,8 +147,10 @@ export const TOOLS: Tool[] = [
     description: `The mails of one thread as plain text, the newest first: who wrote, when, what a person sees of it, and its files. "new" marks what came since you last read it. Reading does not mark anything as read for the person. A long thread comes in parts: go on with "more". ${STRANGERS}`,
     given: z.object({ thread: z.string().max(200), cursor: Cursor }), gives: OneThread,
     async run(call, { thread: id, cursor }) {
-      const thread = await ask(call, 'thread', { params: { id } }), last = looked(call.deps, call.who, 'read', { thread: thread.id, of: String(thread.version) });
-      return wholeOf(call.deps, call.who, thread, cursor, () => last);
+      const thread = await ask(call, 'thread', { params: { id } }), point = pointOf(cursor), version = point ? Math.min(point.version, thread.version) : thread.version;
+      // What came between two parts was given in none of them, so what is written down is the version of the first. A later one that was read whole meanwhile stays.
+      const last = Number(looked(call.deps, call.who, 'read', { thread: thread.id, of: (before) => String(point ? Math.max(version, Number(before ?? 0)) : version) }) ?? 0);
+      return wholeOf(call.deps, call.who, thread, point, point?.before ?? last, version);
     },
   }),
   tool({
@@ -299,12 +301,14 @@ function count({ store }: Deps, agent: string): void {
   if (!one || at - one.from >= CALLS.ms || at < one.from) all.set(agent, { from: at, n: 1 }); else if (++one.n > CALLS.most) throw new Refusal(429, 'slow-down', 'These are too many calls for one minute.', 'Go on in a minute, and ask for more at once: "list_threads" takes a limit.');
 }
 
-/** What agents do to the drafts of one person goes one after the other. A look at what is there, and what is written after it, are two steps, and Deft may be asked between them. */
+/**
+ * What goes one after the other, by its name: what agents do to the drafts of one person, because a look at what is there and what is written after it are two steps, and Deft may be asked between them. And what one key reads: mail is looked through at one place for the whole server, so an assistant that reads without end holds up nobody but itself.
+ */
 const turns = new WeakMap<object, Map<string, Promise<unknown>>>();
-async function inTurn<T>({ store }: Pick<Deps, 'store'>, person: string, work: () => Promise<T>): Promise<T> {
-  const all = turns.get(store) ?? new Map<string, Promise<unknown>>(), done = (all.get(person) ?? Promise.resolve()).then(work, work);
-  turns.set(store, all); all.set(person, done);
-  try { return await done; } finally { if (all.get(person) === done) all.delete(person); }
+async function inTurn<T>({ store }: Pick<Deps, 'store'>, name: string, work: () => Promise<T>): Promise<T> {
+  const all = turns.get(store) ?? new Map<string, Promise<unknown>>(), done = (all.get(name) ?? Promise.resolve()).then(work, work);
+  turns.set(store, all); all.set(name, done);
+  try { return await done; } finally { if (all.get(name) === done) all.delete(name); }
 }
 /** Why a "no" is one that the person hears of: the agent wanted something that is not for it. A call that was only put wrongly is none. */
 const whyNot = ({ status, code }: Refusal): 'right' | 'closed' | 'theirs' | null => (code === 'person-has-it' ? 'theirs' : status === 403 ? 'right' : status === 404 ? 'closed' : null);
@@ -317,10 +321,15 @@ export async function doTool(deps: Deps, who: Agent | null, held: Refusal | null
     count(deps, who.agent);
     const one = TOOLS.find((other) => other.name === name)!, given = one.given.safeParse(raw);
     if (!given.success) throw wrong(`This was not understood: ${given.error.issues.slice(0, 5).map((issue) => `${issue.path.join('.') || 'all of it'}: ${issue.message}`).join('; ')}.`);
-    const open = () => JSON.stringify((['read', 'sort', 'reply'] as const).map((right) => deps.access.mailboxes(who, right))), before = open(), run = () => one.run({ deps, who, route }, given.data as never), value = await (one.needs === 'draft' && !one.hints.readOnlyHint ? inTurn(deps, who.person.id, run) : run());
-    // Reading takes a moment. Whoever has lost a mailbox, or the key, meanwhile gets nothing of it.
-    deps.auth.still(who);
-    if (open() !== before) throw new Refusal(409, 'changed-since', 'What this key may open has changed just now.', 'Ask for "mailboxes", and then once more.');
+    const open = () => JSON.stringify((['read', 'sort', 'reply'] as const).map((right) => deps.access.mailboxes(who, right)));
+    const run = async () => {
+      const before = open(), value = await one.run({ deps, who, route }, given.data as never);
+      // Reading takes a moment. Whoever has lost a mailbox, or the key, meanwhile gets nothing of it.
+      deps.auth.still(who);
+      if (open() !== before) throw new Refusal(409, 'changed-since', 'What this key may open has changed just now.', 'Ask for "mailboxes", and then once more.');
+      return value;
+    };
+    const value = await (one.needs === 'read' ? inTurn(deps, `reads ${who.agent}`, run) : one.needs === 'draft' && !one.hints.readOnlyHint ? inTurn(deps, who.person.id, run) : run());
     return { content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value };
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
