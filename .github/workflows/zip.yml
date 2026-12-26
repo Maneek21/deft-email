@@ -1,0 +1,40 @@
+name: Download
+on:
+  push:
+    branches: ['check/zip']
+permissions:
+  contents: read
+jobs:
+  zip:
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: mail
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 26
+          check-latest: true
+      - run: npm ci --no-audit --no-fund
+      - name: The file behind Code, Download ZIP
+        run: curl -fsSL -o "$RUNNER_TEMP/deft-email-main.zip" https://github.com/Maneek21/deft-email/archive/refs/heads/main.zip
+      - name: Unpacked as Windows does it, in a folder of its name
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Expand-Archive "$env:RUNNER_TEMP/deft-email-main.zip" "$env:RUNNER_TEMP/Documents/deft-email-main"
+      - name: Unpacked
+        if: runner.os != 'Windows'
+        run: mkdir -p "$RUNNER_TEMP/Documents/deft-email-main" && unzip -q "$RUNNER_TEMP/deft-email-main.zip" -d "$RUNNER_TEMP/Documents/deft-email-main"
+      - run: ls "$RUNNER_TEMP/Documents/deft-email-main/deft-email-main/mail"
+      - name: Start it as the guide says, read mail, stop, back up, bring it back, update, remove
+        run: node scripts/try-own.ts "$RUNNER_TEMP/Documents/deft-email-main/deft-email-main/mail"
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
