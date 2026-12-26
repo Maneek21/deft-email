@@ -66,6 +66,8 @@ export async function newDraft(deps: Deps, who: Who, { key, mailbox, thread = nu
   };
   const there = known();
   if (there) return there;
+  // Whom somebody waits for is theirs to say.
+  if (who.is === 'agent') delete given.remind;
   const box = store.mailbox(mailbox)!, own = box.sendAs.length ? box.sendAs : [{ email: box.email }];
   const begun = answers ? await fromAnswered(deps, answers, given, own) : { from: own[0]!.email, thread: null };
   const again = known();
@@ -139,6 +141,7 @@ export function copyDraft({ store }: Pick<Deps, 'store'>, id: string, more: { id
  */
 export function saveDraft(deps: Deps, who: Who, id: string, { revision: named, mailbox, thread, answers, ...change }: Change): { draft: Draft; also: Draft | null } {
   const { store } = deps, { db } = store, before = draftRow(deps, id);
+  if (who.is === 'agent') delete change.remind;
   const also = db.transaction((): string | null | 'same' => {
     const row = draftRow(deps, id);
     if (!row) throw notFound();

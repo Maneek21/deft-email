@@ -1,5 +1,5 @@
 /** The page opens without a line, from a store that holds its files and nothing else. A new version of the server brings its page at once, and where the worker is broken everything is as without it. */
-import type { BrowserContext } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 import { expect, isPhone, loads, looks, row, stored, test, visit, type World } from './world.ts';
 
 test('without a line the page opens with the mail that is kept on this device, at the list and at a thread', async ({ world, context }) => {
@@ -127,6 +127,42 @@ test('an open page takes the new version by itself while nobody looks, at the sa
   // Two servers answer by turns, and one of them is older.
   for (const title of ['Email 2', 'Email 3']) { await world.update(title); await looks(page, true); await check(); await page.waitForTimeout(1500); await looks(page, false); await page.waitForTimeout(1000); }
   expect(n()).toBe(2);
+});
+
+/** What a person can have open and would miss. `over`: how it ends without anything lost. */
+const BUSY: Record<string, { go: (page: Page) => Promise<void>; over: (page: Page) => Promise<void> }> = {
+  'a reminder is being chosen': {
+    go: async (page) => { await row(page, 'Waits for you').locator('[data-main]').click(); await expect(page.locator('.mail-frame').last()).toBeVisible(); await page.getByRole('button', { name: 'More', exact: true }).last().click(); await page.getByRole('menuitem', { name: 'Remind me if nobody answers' }).click(); await expect(page.getByRole('dialog', { name: 'Remind me if nobody answers' })).toBeVisible(); },
+    over: async (page) => { await page.keyboard.press('Escape'); await expect(page.getByRole('dialog')).toHaveCount(0); },
+  },
+  'a saved reply is being written in the settings': {
+    go: async (page) => { await settings(page); await page.getByRole('button', { name: 'New saved reply' }).click(); await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Opening hours'); await page.getByRole('textbox', { name: 'Text' }).click(); await page.keyboard.type('We are open from nine'); },
+    over: async (page) => { await page.getByRole('button', { name: 'Cancel' }).click(); await page.getByRole('button', { name: /^(Close the settings|Back to your mail)$/ }).click(); },
+  },
+  'a saved reply was deleted, and only the message brings it back': {
+    go: async (page) => { await settings(page); await page.getByRole('button', { name: 'Delete Thank you' }).click(); await expect(page.locator('.toast')).toContainText('is deleted'); await page.getByRole('button', { name: /^(Close the settings|Back to your mail)$/ }).click(); },
+    over: async (page) => { await page.locator('.toast').getByRole('button', { name: 'Close this message' }).click(); },
+  },
+};
+const settings = async (page: Page) => { if (isPhone(page)) { await page.getByRole('button', { name: 'Places' }).click(); await page.getByRole('button', { name: 'More options' }).click(); } else await page.getByRole('button', { name: /more options/ }).click(); await page.getByRole('menuitem', { name: 'Settings' }).click(); await expect(page.getByRole('heading', { name: 'Saved replies' })).toBeVisible(); };
+for (const [what, { go, over }] of Object.entries(BUSY)) test(`a new version waits while ${what}`, async ({ world, context }) => {
+  world.deliver({ from: { name: 'Maya', email: 'maya@studio.example' }, to: [{ name: 'Bea Oduya', email: 'bea@lanternbooks.example' }], subject: 'Waits for you', text: 'Would Thursday suit you?', place: 'sent' });
+  world.deliver({ from: { name: 'Maya', email: 'maya@studio.example' }, subject: 'Waits for you', text: 'Would Thursday suit you?', unread: false });
+  await world.one.signIn('u_maya').then((maya) => maya.ask('newReply', { in: { key: crypto.randomUUID(), name: 'Thank you', html: '<div>Thank you.</div>', mailbox: null } }));
+  const page = await world.enter(context), n = loads(page);
+  await stored(page);
+  await go(page);
+  await world.update('Email 2');
+  await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())!.update(); });
+  await stored(page, 'Email 2');
+  await looks(page, false);
+  await page.waitForTimeout(1000);
+  expect(n()).toBe(0);
+  await looks(page, true);
+  await over(page);
+  await looks(page, false);
+  await expect(page).toHaveTitle('Email 2');
+  await expect.poll(n).toBe(1);
 });
 
 test('whoever connects their first mailbox is not disturbed by a new version', async ({ world, context }) => {

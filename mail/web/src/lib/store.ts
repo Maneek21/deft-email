@@ -1,16 +1,17 @@
 /** What the screen shows right now. The mail itself is in `data/`. */
 import { useSyncExternalStore } from 'react';
-import type { Attachment, Group, Invite, Mailbox, Where } from '../../../shared/types.ts';
+import type { Attachment, Group, Invite, Mailbox, Remind, Reply, Where } from '../../../shared/types.ts';
 import { fetched } from '../data/client.ts';
 import { Mail } from '../data/mail.ts';
 import { placeOf } from '../data/session.ts';
+import { day, now } from './time.ts';
 import { tabsOf } from '../data/tabs.ts';
 import type { EventDraft, PageDraft, TaskDraft } from '../deft/drafts.ts';
 
 export type Overlay = Shown & { /** What stood there before this was opened over it. It comes back as it was. */ under?: Overlay };
 type Shown =
   | { kind: 'palette' } | { kind: 'help' } | { kind: 'details' } | { kind: 'menu' } | { kind: 'boxes' } | { kind: 'sign-out' }
-  | { kind: 'snooze' | 'move' | 'label' | 'more'; ids: string[] }
+  | { kind: 'snooze' | 'move' | 'label' | 'more' | 'remind'; ids: string[] }
   /** The labels and folders themselves, of one mailbox or of all. `chosen`: a new one is for these threads. */
   | { kind: 'labels'; box?: string; chosen?: string[] }
   | { kind: 'files'; files: Attachment[]; at: number; message: string; thread: string; /** What Deft had to say, when the person comes back from there. */ told?: string }
@@ -18,7 +19,12 @@ type Shown =
   /** `kept`: what stood in the card before, when it is opened again. */
   | { kind: 'task'; id: string; kept?: TaskDraft } | { kind: 'save'; id: string; picked?: { text: string; message: string | null }; kept?: PageDraft } | { kind: 'event'; id: string; invite?: Invite; kept?: EventDraft; told?: string }
   /** A time for a mail to go out. */
-  | { kind: 'later'; title: string; verb: string; anchor: DOMRect | null; run: (at: number) => void };
+  | { kind: 'later'; title: string; verb: string; anchor: DOMRect | null; run: (at: number) => void }
+  /** When to say that nobody has answered. `on`: what was chosen before, and null takes it away. */
+  | { kind: 'if-nobody'; anchor: DOMRect | null; on: Remind | null; run: (when: Remind | null) => void }
+  /** The saved replies that can be called from this mailbox. */
+  | { kind: 'replies'; anchor: DOMRect | null; box: string; run: (reply: Reply) => void; keep: () => void }
+  | { kind: 'save-reply'; html: string; lost: number; box: string };
 export type Toast = { id: number; text: string; fix?: string | null | undefined; undo?: (() => void) | undefined; action?: { label: string; run: () => void } | undefined; /** The actions it speaks of. When one is refused, the message goes. */ acts?: string[]; /** Counts down to this moment behind the text. */ until?: number };
 
 export type State = {
@@ -30,13 +36,15 @@ export type State = {
   search: string | null; /** The threads a search found and still shows, in their order, each with the message where the words stand. `text` and `box`: what they answer and where it was looked for, which can be an older question than the one in the field. */ found: { text: string; box: string | null; hits: ReadonlyMap<string, string> } | null; overlay: Overlay | null; toasts: Toast[]; asking: string | null;
   rail: boolean; /** The menu with names, not only pictures. */ wide: boolean; dark: boolean;
   /** Settings, or connecting a mailbox. */
-  setup: 'settings' | 'connect' | { reconnect: string; /** Opened from the settings, and goes back to them. */ from?: 'settings' } | null;
-  /** So many signatures in the settings were changed and are not saved. */
+  setup: 'settings' | /** The same, at the saved replies. */ 'replies' | 'connect' | { reconnect: string; /** Opened from the settings, and goes back to them. */ from?: 'settings' } | null;
+  /** So many things in the settings, signatures and saved replies, were changed and are not saved. */
   unsaved: number;
   /** Mail that came in above what is seen. */
   above: number; checking: boolean;
   /** Something the person must know, until they say so. */
   news: { title: string; text: string } | null;
+  /** The day it is here. */
+  day: number;
 };
 
 const KEY = 'deft-email:look';
@@ -48,7 +56,7 @@ const isDark = () => (look.theme === 'system' ? system.matches : look.theme === 
 
 let state: State = {
   where: 'inbox', box: null, label: null, current: null, opened: false, writing: null, alone: false, selected: new Set(), anchor: null, collapsed: look.collapsed,
-  search: null, found: null, overlay: null, toasts: [], asking: null, rail: look.rail, wide: look.wide, dark: isDark(), setup: null, unsaved: 0, above: 0, checking: false, news: null,
+  search: null, found: null, overlay: null, toasts: [], asking: null, rail: look.rail, wide: look.wide, dark: isDark(), setup: null, unsaved: 0, above: 0, checking: false, news: null, day: day(now()),
 };
 const listeners = new Set<() => void>();
 export const get = () => state;
@@ -64,6 +72,9 @@ export function set(patch: Partial<State> | ((s: State) => Partial<State>)) {
 export const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 /** One value out of the state. The selector must give the same thing back while nothing it reads has changed. */
 export const useApp = <T>(select: (s: State) => T): T => useSyncExternalStore(subscribe, () => select(state));
+/** What shows times is drawn anew when another day begins: a page stays open overnight, and then today is yesterday. */
+export const useToday = () => useApp((s) => s.day);
+setInterval(() => { const today = day(now()); if (today !== state.day) set({ day: today }); }, 30_000);
 
 /** The colours at once from this device, then from the person's settings. The page has them before anybody hears of it: a mail that is open takes its own from there. */
 export function theme(next: Look['theme']) { if (look.theme !== next) { look.theme = next; keep(); } if (state.dark !== isDark()) { document.documentElement.className = isDark() ? 'dark' : 'light'; set({ dark: isDark() }); } }

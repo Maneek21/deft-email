@@ -1,13 +1,13 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { AlertCircle, Archive, ArrowUp, ChevronDown, ChevronRight, Clock, Folder, Paperclip, PenLine, RefreshCw, Search, SquareCheck, Star, Tag, WifiOff, X, type LucideIcon } from 'lucide-react';
+import { AlertCircle, Archive, ArrowUp, Bell, ChevronDown, ChevronRight, Clock, Folder, Paperclip, PenLine, RefreshCw, Search, SquareCheck, Star, Tag, WifiOff, X, type LucideIcon } from 'lucide-react';
 import type { Group, Mailbox, ThreadRow } from '../../../shared/types.ts';
 import { archive, archiveWord, checkMail, choose, keepPlace, prune, show, toggleSelect, toInbox, visible } from '../lib/actions.ts';
 import { intoThread } from '../lib/commands.ts';
 import { letters, onLetters } from '../lib/letters.ts';
 import { GROUPS, isRead, itemsOf, placeOf, queries, type Item } from '../lib/lists.ts';
-import { framed, get, mail, maySort, set, useApp, useMail } from '../lib/store.ts';
+import { framed, get, mail, maySort, set, useApp, useMail, useToday } from '../lib/store.ts';
 import { clock, dayDiff, dueWord, when, whenIn } from '../lib/time.ts';
-import { firstName, gist, names, pieces } from '../lib/text.ts';
+import { firstName, gist, names, pieces, unanswered } from '../lib/text.ts';
 import { enter, leave } from '../search/enter.ts';
 import { compose } from '../write/index.tsx';
 import { IconButton, usePhone } from './bits.tsx';
@@ -25,17 +25,19 @@ export const ChosenBar = part(() => import('./Seldom.tsx'), (it) => it.ChosenBar
 const SIZE = { desk: { big: 72, small: 54, head: 38, none: 40 }, phone: { big: 84, small: 64, head: 46, none: 48 } };
 const isBig = (row: ThreadRow, flat: boolean) => !flat && row.group !== 'rest';
 
-type RowProps = { row: ThreadRow; found: string | undefined; marks: RegExp | null | undefined; top: number; height: number; current: boolean; chosen: boolean; choosing: boolean; flat: boolean; box: string | null; label: string | null; draft: boolean; index: number; count: number; phone: boolean; tab: boolean };
-const Row = memo(function Row({ row, found, marks, top, height, current, chosen, choosing, flat, box, label, draft, index, count, phone, tab }: RowProps) {
-  const tall = isBig(row, flat), { id } = row;
+type RowProps = { row: ThreadRow; found: string | undefined; marks: RegExp | null | undefined; top: number; height: number; current: boolean; chosen: boolean; choosing: boolean; flat: boolean; box: string | null; label: string | null; draft: boolean; index: number; count: number; phone: boolean; tab: boolean; tall: boolean; /** In the list of what one waits for. */ waits: boolean };
+const Row = memo(function Row({ row, found, marks, top, height, current, chosen, choosing, flat, box, label, draft, index, count, phone, tab, tall, waits }: RowProps) {
+  const { id } = row;
+  useToday();
   const writer = useMail((m) => { const [who] = m.writers.get(id) ?? []; return who && who !== m.me?.person.id ? m.person(who) : undefined; });
   const mailbox = useMail((m) => (box ? undefined : m.mailbox(row.mailbox))), may = useMail((m) => maySort(id, m)), names_ = names(row);
   const state = row.sending && row.sending !== 'accepted' ? row.sending : null, wrong = state && STATE[state].wrong;
   const line: ReactNode = writer ? <span className="tone-progress"><PenLine size={12} aria-hidden="true" /> {firstName(writer)} is replying</span>
     : wrong ? <span className="tone-blocked"><AlertCircle size={12} aria-hidden="true" /> {state === 'refused' ? 'Your reply was not sent' : STATE[state].row}</span>
       : state ? <span>{STATE[state].row}</span>
-        : row.places.includes('snoozed') && row.snoozedUntil ? <span>Back {whenIn(row.snoozedUntil)}</span> : row.why;
-  const swipe = useSwipe(phone && may, () => archive([id]), () => set({ overlay: { kind: 'snooze', ids: [id] } }), () => choose(id));
+        : row.places.includes('snoozed') && row.snoozedUntil ? <span>Back {whenIn(row.snoozedUntil)}</span> : row.waits?.back ? unanswered(row.waits) : waits && row.waits ? <span>Reminds you {whenIn(row.waits.until)}</span> : row.why;
+  const later = () => set({ overlay: { kind: waits ? 'remind' : 'snooze', ids: [id] } });
+  const swipe = useSwipe(phone && may, () => archive([id]), later, () => choose(id));
   const press = (event: React.MouseEvent) => {
     if (swipe.moved.current) return;
     if (event.shiftKey) return toggleSelect(id, true);
@@ -47,7 +49,7 @@ const Row = memo(function Row({ row, found, marks, top, height, current, chosen,
   const snippet = gist(row.snippet);
   return (
     <div role="listitem" aria-setsize={count} aria-posinset={index} className="row" data-at={id} data-row={id} data-current={current} data-chosen={chosen} data-choosing={choosing || undefined} data-unread={row.unread} data-tall={tall || undefined} style={{ transform: `translateY(${top}px)`, height }}>
-      {phone && <div className="row-under" aria-hidden="true"><span><Archive size={18} strokeWidth={1.5} /> {toInbox([id]) ? 'To the inbox' : 'Archive'}</span><span>Snooze <Clock size={18} strokeWidth={1.5} /></span></div>}
+      {phone && <div className="row-under" aria-hidden="true"><span><Archive size={18} strokeWidth={1.5} /> {toInbox([id]) ? 'To the inbox' : 'Archive'}</span><span>{waits ? <>Remind me <Bell size={18} strokeWidth={1.5} /></> : <>Snooze <Clock size={18} strokeWidth={1.5} /></>}</span></div>}
       <div className="row-slide" ref={swipe.ref} {...swipe.on}>
         <button type="button" data-main className="row-main" tabIndex={tab ? 0 : -1} aria-current={current || undefined} onClick={press}>
           <span className="row-1"><span className="row-names"><span className="sr-only">{row.unread ? 'Unread. ' : ''}</span><bdi><Marked text={names_} marks={marks} /></bdi>{row.count > 1 && <span className="row-count"><span className="sr-only">, </span>{row.count}<span className="sr-only"> messages. </span></span>}</span>
@@ -59,7 +61,8 @@ const Row = memo(function Row({ row, found, marks, top, height, current, chosen,
         <label className="row-check"><input type="checkbox" checked={chosen} tabIndex={tab ? 0 : -1} aria-label={`Choose ${row.subject}`} onChange={() => {}} onClick={(event) => toggleSelect(id, event.shiftKey)} /></label>
         {!phone && !choosing && <div className="row-actions">{may && <>
           <IconButton icon={Archive} label={archiveWord([id])} keys="E" tabIndex={-1} onClick={() => archive([id])} />
-          <IconButton icon={Clock} label="Snooze" keys="B" tabIndex={-1} onClick={() => set({ overlay: { kind: 'snooze', ids: [id] } })} /></>}
+          {!waits && <IconButton icon={Clock} label="Snooze" keys="B" tabIndex={-1} onClick={later} />}</>}
+          {waits && <IconButton icon={Bell} label="Remind me if nobody answers" keys="W" tabIndex={-1} onClick={later} />}
           <IconButton icon={SquareCheck} label="Make a task" keys="T" tabIndex={-1} onClick={() => set({ overlay: { kind: 'task', id } })} />
         </div>}
       </div>
@@ -113,18 +116,23 @@ function Head({ group, count, unread, top, height, float }: { group: Group; coun
 let touchedAt = 0;
 const touch = () => { touchedAt = Date.now(); };
 
+/** The first of the rows in view that did not move by itself. One that did, such as an answered thread that leaves its group, stands on the other side of most of the others now, and the list must not go along with it. */
+const stayed = <T extends { id: string }>(seen: T[], at: (id: string) => number) => seen.find((one, i) => seen.filter((other, n) => n !== i && n > i === at(other.id) > at(one.id)).length * 2 >= seen.length - 1);
+
 /** Draws only the rows in view and a few around them, so 5,000 rows cost the same as 50. */
 export function Rows({ items, flat, marks }: { items: Item[]; flat: boolean; marks?: RegExp | null }) {
   const phone = usePhone(), scroll = useRef<HTMLDivElement>(null), float = useRef<HTMLDivElement>(null);
   const current = useApp((s) => s.current), writing = useApp((s) => s.writing), selected = useApp((s) => s.selected), box = useApp((s) => s.box), label = useApp((s) => s.label), above = useApp((s) => s.above);
+  // Who and until when: that takes a line more.
+  const waits = useApp((s) => s.where === 'waiting' && s.search === null);
   const filling = useMail((m) => fills(m, box)), drafted = useMail((m) => m.drafts.all.size ? m.drafts.list().map((one) => one.body.thread ?? '').join(' ') : '');
   const k = useSyncExternalStore(onLetters, letters), size = useMemo(() => { const { big, small, head, none } = phone ? SIZE.phone : SIZE.desk; return { big: big * k, small: small * k, head: head * k, none: none * k }; }, [phone, k]);
   const { tops, heights, total, index } = useMemo(() => {
     const tops_ = new Float64Array(items.length), heights_ = new Float64Array(items.length), index_ = new Map<string, number>();
     let y = 0;
-    items.forEach((item, i) => { const h = item.kind === 'head' ? size.head : item.kind === 'none' ? size.none : item.kind === 'more' ? item.rows * size.small : item.kind === 'thread' && isBig(item.row, flat) ? size.big : size.small; tops_[i] = y; heights_[i] = h; index_.set(item.id, i); y += h; });
+    items.forEach((item, i) => { const h = item.kind === 'head' ? size.head : item.kind === 'none' ? size.none : item.kind === 'more' ? item.rows * (waits ? size.big : size.small) : item.kind === 'thread' && (waits || isBig(item.row, flat)) ? size.big : size.small; tops_[i] = y; heights_[i] = h; index_.set(item.id, i); y += h; });
     return { tops: tops_, heights: heights_, total: y, index: index_ };
-  }, [items, size, flat]);
+  }, [items, size, flat, waits]);
   const find = useCallback((y: number) => { let low = 0, high = tops.length - 1; while (low < high) { const mid = (low + high + 1) >> 1; if (tops[mid]! <= y) low = mid; else high = mid - 1; } return low; }, [tops]);
   const [range, setRange] = useState({ from: 0, to: 24, first: 0, y: 0 });
   /** The rows in view and where they stand, to hold them there when the list changes around them. */
@@ -146,7 +154,7 @@ export function Rows({ items, flat, marks }: { items: Item[]; flat: boolean; mar
     if (drawn.current !== items) {
       const before = drawn.current, held = el.scrollTop > 2 || Date.now() - touchedAt < 10_000 || el.matches(':hover');
       drawn.current = items;
-      const anchor = held ? seen.current.find((one) => index.has(one.id) && !one.id.startsWith('head-')) : undefined;
+      const anchor = held ? stayed(seen.current.filter((one) => index.has(one.id) && !one.id.startsWith('head-')), (id) => index.get(id)!) : undefined;
       if (anchor) {
         const move = tops[index.get(anchor.id)!]! - anchor.y - el.scrollTop;
         if (Math.abs(move) > 0.5) {
@@ -186,10 +194,10 @@ export function Rows({ items, flat, marks }: { items: Item[]; flat: boolean; mar
     const item = items[i]!, top = tops[i]!, height = heights[i]!;
     if (item.kind === 'head') shown.push(<Head key={item.id} group={item.group} count={item.count} unread={item.unread} top={top} height={height} />);
     else if (item.kind === 'none') shown.push(<p key={item.id} role="listitem" className="group-none" data-at={item.id} style={{ transform: `translateY(${top}px)`, height }}>{item.away ? 'This mail comes when you are back online.' : filling ? 'Nothing here yet.' : GROUPS.find((one) => one.id === item.group)!.none}</p>);
-    else if (item.kind === 'more') shown.push(<More key={item.id} top={top} rows={item.rows} row={size.small} scroll={scroll} />);
+    else if (item.kind === 'more') shown.push(<More key={item.id} top={top} rows={item.rows} row={waits ? size.big : size.small} scroll={scroll} />);
     else if (item.kind === 'draft') shown.push(<DraftRow key={item.id} draft={item.draft} top={top} height={height} current={writing === item.id} />);
     else if (item.kind === 'out') shown.push(<OutRow key={item.id} out={item.out} top={top} height={height} current={(current === item.out.thread && current !== null) || writing === item.id} />);
-    else shown.push(<Row key={item.id} row={item.row} found={item.found} marks={marks} top={top} height={height} current={current === item.id} chosen={selected.has(item.id)} choosing={selected.size > 0} flat={flat} box={box} label={label} draft={drafts.has(item.id)} index={i + 1} count={items.length} phone={phone} tab={tabOn === item.id} />);
+    else shown.push(<Row key={item.id} row={item.row} found={item.found} marks={marks} top={top} height={height} current={current === item.id} chosen={selected.has(item.id)} choosing={selected.size > 0} flat={flat} box={box} label={label} draft={drafts.has(item.id)} index={i + 1} count={items.length} phone={phone} tab={tabOn === item.id} tall={waits || isBig(item.row, flat)} waits={waits} />);
   }
   return (
     <div className="rows-wrap">

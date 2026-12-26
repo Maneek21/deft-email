@@ -4,13 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { BrowserContext, Page } from '@playwright/test';
 import { startFakeDeft } from '../../fake-deft/index.ts';
+import type { FakeMail } from '../../../server/providers/fake/index.ts';
 import { rig, type Rig } from '../../help/server.ts';
 import { line, update, type Line } from './line.ts';
 import { expect, isPhone, test as base } from '../site.ts';
 
 export { expect, isPhone };
 
-export type World = { one: Rig; line: Line; /** Their Deft, which lies on the same site. */ deft: Line; url: string; folder: string; /** Another version of the server, with its page. */ update(title: string): Promise<void>; enter(context: BrowserContext): Promise<Page>; id: string };
+export type World = { one: Rig; line: Line; /** Their Deft, which lies on the same site. */ deft: Line; url: string; folder: string; /** Another version of the server, with its page. */ update(title: string): Promise<void>; enter(context: BrowserContext): Promise<Page>; deliver(mail: FakeMail): void; id: string };
 /** A browser looks for a newer worker a moment after a page was open, also when its test is over. So the next test has another address. */
 let turn = 0;
 export const test = base.extend<{ world: World }>({
@@ -23,20 +24,21 @@ export const test = base.extend<{ world: World }>({
     box.deliver({ from: { name: 'Oscar Lind', email: 'oscar@harbourprint.example' }, subject: 'Proof of the cover', text: 'Here is the proof.', unread: false });
     await one.live(id);
     await context.addInitScript(([kept, port]) => { if (window === top && location.port === port && !localStorage.getItem('deft-email:session')) localStorage.setItem('deft-email:session', kept!); }, [JSON.stringify({ session: maya.session, until: Date.now() + 90 * 86_400_000, who: null, name: '' }), String(port)]);
-    await use({ one, line: between, deft, url, folder, id, update: (title) => one.restart(() => update(folder, title)), enter: async (into) => { const page = await into.newPage(); await visit(page, url, between); await expect(row(page, 'Paper samples')).toBeVisible(); return page; } });
+    await use({ one, line: between, deft, url, folder, id, deliver: (mail) => { box.deliver(mail); }, update: (title) => one.restart(() => update(folder, title)), enter: async (into) => { const page = await into.newPage(); await visit(page, url, between); await expect(row(page, 'Paper samples')).toBeVisible(); return page; } });
     for (const page of context.pages()) await page.goto('about:blank').catch(() => {});
     await between.stop(); await deft.stop(); await one.stop(); await small.stop();
     rmSync(join(folder, '..'), { recursive: true, force: true });
   },
 });
-/** The first load of a new page. Now and then Firefox does not begin with it: nobody is asked for anything, and it waits for ever. Then it is begun once more. A server that was asked has to answer. Whether the page is there is seen by its list: now and then Firefox does not tell of its `load` either, while all of it stands there. */
+/** The first load of a new page. Now and then Playwright does not hear from Firefox that it has come, while all of it stands there, and then waits for ever. So it is begun once more, and what the first one asked for does not count. */
 export async function visit(page: Page, url: string, line: Line): Promise<void> {
-  const before = line.asked.length, load = page.goto(url, { waitUntil: 'domcontentloaded' }).then(() => true);
+  const before = line.asked.length, load = page.goto(url).then(() => true);
   load.catch(() => {});
-  const asked = async () => { for (let n = 0; n < 50 && line.asked.length === before; n++) await new Promise((go) => setTimeout(go, 100)); return line.asked.length > before; };
-  if (await Promise.race([load, asked()])) { await load; return; }
-  console.log(`Nobody was asked for ${url} in five seconds. It is loaded once more.`);
-  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  if (page.context().browser()?.browserType().name() !== 'firefox') { await load; return; }
+  if (await Promise.race([load, new Promise<false>((go) => setTimeout(go, 5000, false))])) return;
+  console.log(`Nothing was heard of ${url} in five seconds. It is loaded once more.`);
+  line.asked.length = before;
+  await page.goto(url);
 }
 export const row = (page: Page, subject: string) => page.locator('.row[data-row]', { hasText: subject });
 /** The worker has the page with this title, and it is the one that counts. */

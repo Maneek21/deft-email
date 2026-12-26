@@ -81,9 +81,9 @@ const file = async (request: Request): Promise<Response> => await caches.match(r
 /** A page asks which one this worker belongs to. */
 self.addEventListener('message', (event) => { if ((event.data as { is?: unknown } | null)?.is === 'mark') event.ports[0]?.postMessage(MARK); });
 
-// ── New mail ────────────────────────────────────────────────────
+// ── New mail, and threads that are back ─────────────────────────
 /** What the server sends (server/push/notices.ts). */
-type Notice = { tag: string; title: string; body: string; threads: string[]; needs: number } | { clear: string[]; needs: number };
+type Notice = { tag: string; title: string; body: string; threads: string[]; back?: string[]; needs: number } | { clear: string[]; needs: number };
 /** Pages of ours with a window of their own, the one that was looked at last first. */
 const windows = async () => (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter((one) => one.frameType !== 'nested' && isPage(new URL(one.url).pathname));
 /** Safari ends the whole thing when a push shows nothing, also while somebody looks at the page. */
@@ -100,8 +100,8 @@ async function tell(notice: Notice): Promise<void> {
   if ('clear' in notice) { for (const one of await self.registration.getNotifications()) if (notice.clear.includes(one.tag)) one.close(); return; }
   // Whoever looks at the page sees the mail come in.
   if (!mustShow && (await windows()).some((one) => one.focused && one.visibilityState === 'visible')) return;
-  const { title, body, tag, threads } = notice;
-  await self.registration.showNotification(title, { body, tag, renotify: true, icon: '/app/icon-192.png', badge: '/app/badge-96.png', data: { threads } } as NotificationOptions);
+  const { title, body, tag, threads, back } = notice;
+  await self.registration.showNotification(title, { body, tag, renotify: true, icon: '/app/icon-192.png', badge: '/app/badge-96.png', data: { threads, back } } as NotificationOptions);
 }
 
 self.addEventListener('notificationclick', (event) => {

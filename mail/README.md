@@ -62,7 +62,12 @@ The window you started stays open while you use Email. It takes one letter at a 
 
 New mail comes only while Email runs, and a mail you planned for later goes out only then. After your computer has slept, new mail is there within a minute.
 
-In the settings of Email, under **This device**, you see how Email becomes an app with a window of its own. There you can also have it tell you about new mail while its page is closed, and open the email addresses you press on other pages.
+In Email itself you may not find these at once:
+
+- **A reminder.** The bell beside **Send** reminds you if nobody answers: the mail then comes back to the top of your inbox, and until then it stands under **Waiting**.
+- **Saved replies.** A text you often write can be kept. Type `/` at the beginning of an empty line to call it, and change yours in the settings.
+- **A mailbox you share.** In its settings you choose whose name others see on its mail.
+- **This device.** There, also in the settings, you see how Email becomes an app with a window of its own. It can tell you about new mail, and about a mail that comes back, while its page is closed. It can also open the email addresses you press on other pages.
 
 ## Your key
 
@@ -70,7 +75,7 @@ What Email keeps on your computer is locked, and one small file opens it: your k
 
 ## Backup
 
-Email makes a backup every five minutes. Fetched mail is not in it, because it is still at your provider. Everything else is: drafts with their files, notes, snoozes, links to Deft, mail that waits, and your mailboxes.
+Email makes a backup every five minutes. Fetched mail is not in it, because it is still at your provider. Everything else is: drafts with their files, saved replies, notes, snoozes, reminders, links to Deft, mail that waits, and your mailboxes.
 
 - **Put it on another disk.** Connect the disk, type `b`, then the place of the disk, for example `E:\`. *Email says where the backup lies now and when the newest was made.* Two computers can use the same disk.
 - **Bring it back on a new computer.** Do steps 1 to 3 from above. When the browser asks for your Deft, go to the window instead and type `r`. Connect the disk, pull its folder into the window, press Enter, and say yes. Do the same with the copy of your key. *Email says that your mail is back, and its page opens.* Sign in again. Mail that was waiting is not sent by itself, because it may have gone out already: you decide.
@@ -132,7 +137,7 @@ email.team.example {
 }
 ```
 
-**On people's devices.** Everybody can install Email from their browser, also on a phone, and choose in the settings whether a device tells them about new mail while Email is closed. For that the server must be able to open https addresses on the internet: it sends each notice, closed for that one browser, to the push service of the browser's maker. Nobody needs an account for it.
+**On people's devices.** Everybody can install Email from their browser, also on a phone, and choose in the settings whether a device tells them about new mail, and about mail that comes back, while Email is closed. For that the server must be able to open https addresses on the internet: it sends each notice, closed for that one browser, to the push service of the browser's maker. Nobody needs an account for it.
 
 **Backup.** Copy the main key once to a place away from the backups. To restore, stop the server, run `npm run restore -- <file>` with the same settings (`node --env-file=… dist/server/store/restore.js <file>`), and start it. Everybody signs in again, and mail that was waiting is on hold.
 

@@ -1,7 +1,7 @@
 /** Tells the person about new mail while they look at something else. Only when this browser was allowed to, and only as much as they chose. */
 import type { ThreadRow } from '../../../shared/types.ts';
 import { kept } from '../hand/early.ts';
-import { show } from './actions.ts';
+import { toNew } from './actions.ts';
 import { framed, mail } from './store.ts';
 import { many, names } from './text.ts';
 
@@ -16,6 +16,6 @@ export function notify(rows: ThreadRow[]): void {
   if (!first || kept.on() || allowed() !== 'granted' || (document.visibilityState === 'visible' && document.hasFocus())) return;
   try {
     const one = new Notification(mine.length === 1 ? names(first) : `${many(mine.length, 'new thread')}`, { body: mine.length === 1 ? first.subject : mine.slice(0, 3).map(names).join(', '), tag: 'deft-email' });
-    one.onclick = () => { window.focus(); one.close(); if (mine.length === 1) show(first.id, true); };
+    one.onclick = () => { window.focus(); one.close(); toNew(mine.length === 1 ? first.id : null); };
   } catch { /* some phones have the word but not the thing */ }
 }

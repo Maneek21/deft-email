@@ -77,6 +77,11 @@ export function goTo(where: Where, more: { box?: string | null; label?: string |
   set({ where, box, label: more.label ?? null, search: null, selected: new Set(), current: null, opened: false, writing: null, overlay: null, asking: null, setup: null, above: 0 });
   mail.look(queries(get()));
 }
+/** A notice was pressed: one thread, or the list of all when several are new. What the person has begun here is not taken from them: then a message leads there. */
+export function toNew(thread: string | null): void {
+  const { writing, overlay, setup, unsaved } = get(), begun = unsaved > 0 || (thread ? setup !== null && setup !== 'settings' && setup !== 'replies' : writing !== null || overlay !== null || setup !== null), go = () => { if (thread) location.hash = `/t/${encodeURIComponent(thread)}`; else goTo('inbox', { box: null }); };
+  if (begun) toast('Mail waits for you in the inbox.', { action: { label: 'Open', run: go } }); else go();
+}
 export function toggleSelect(id: string, range = false) {
   set((s) => {
     const selected = new Set(s.selected);
@@ -92,7 +97,8 @@ export const chooseBy = (is: (row: ThreadRow) => boolean) => set({ selected: new
 
 // ── Changes that can be taken back ──────────────────────────────
 function change(ids: string[], what: Do, text: string | ((n: number) => string), leaves = false, then: 'next' | 'previous' = 'next') {
-  ids = ids.filter((id) => maySort(id));
+  // Whom one waits for touches no mail, so reading is enough for it.
+  if (what.do !== 'remind') ids = ids.filter((id) => maySort(id));
   if (!ids.length) return;
   // What we wrote ourselves lies in Sent and nowhere else. Only the bin takes it from there.
   if ((what.do === 'move' && what.to !== 'bin') || what.do === 'snooze' || (what.do === 'label' && mail.book.labels.get(what.label)?.kind === 'folder')) { ids = ids.filter((id) => !onlySent(id)); if (!ids.length) { closeOverlay(); toast('Your own mail stays in Sent.', { ms: 4000 }); return; } }
@@ -115,13 +121,20 @@ const threads = (n: number) => (n === 1 ? 'Thread' : many(n, 'thread'));
 const DONE = { archive: 'archived', bin: 'moved to the bin', spam: 'marked as spam', inbox: 'back in the inbox' };
 export function moveTo(ids: string[], to: keyof typeof DONE, then?: 'next' | 'previous') { change(ids, { do: 'move', to }, (n) => `${threads(n)} ${DONE[to]}.`, stillHere(to) ? false : true, then); }
 /** In a list that shows mail wherever it is, a moved thread stays on the screen. */
-const stillHere = (to: string) => { const { where, label, search } = get(); return (Boolean(label) || Boolean(search) || ['starred', 'all', 'sent'].includes(where)) && to !== 'bin' && to !== 'spam'; };
+const stillHere = (to: string) => { const { where, label, search } = get(); return (Boolean(label) || Boolean(search) || ['starred', 'all', 'sent', 'waiting'].includes(where)) && to !== 'bin' && to !== 'spam'; };
 const onlySent = (id: string) => mail.book.row(id)?.places.every((one) => one === 'sent') ?? false;
 /** Archiving takes from the inbox. Where none of these is there, the same key and the same button bring them back to it, and say so. */
 export const toInbox = (ids = targets()): boolean => { const some = ids.filter((id) => !onlySent(id)); return some.length > 0 && some.every((id) => !mail.book.row(id)?.places.includes('inbox')); };
 export const archiveWord = (ids?: string[]) => (toInbox(ids) ? 'Back to the inbox' : 'Archive');
 export const archive = (ids = targets(), then?: 'next' | 'previous') => moveTo(ids, toInbox(ids) ? 'inbox' : 'archive', then);
 export const snooze = (ids: string[], until: number) => change(ids, { do: 'snooze', until }, `Snoozed until ${whenIn(until)}.`, !stillHere('snooze'));
+/** Whether one waits for an answer here: the last mail is ours, and it has gone. As long as its copy does not lie in Sent, only the open thread knows of it. */
+export const waitsFor = (id: string): boolean => {
+  const row = mail.book.row(id), last = mail.threads.get(id)?.messages.at(-1), out = last?.outgoing && (mail.outgoing.get(last.outgoing.id) ?? last.outgoing), gone = !out || out.state === 'accepted' || out.state === 'partly';
+  return Boolean(row && gone && (row.waits || row.places.every((one) => one === 'sent') || row.people.at(-1)?.me || (out && last?.mine)));
+};
+/** Says so when nobody has answered by then, or not any more. */
+export const remind = (ids: string[], until: number | null) => change(ids, { do: 'remind', at: until }, until === null ? 'You are not reminded any more.' : `If nobody answers, you are reminded ${whenIn(until)}.`, until === null && get().where === 'waiting' && get().search === null);
 export const regroup = (ids: string[], group: Group) => change(ids, { do: 'group', group }, `Moved to ${GROUPS.find((one) => one.id === group)!.name}.`);
 export function markRead(ids: string[], read: boolean) {
   ids = ids.filter((id) => maySort(id));
