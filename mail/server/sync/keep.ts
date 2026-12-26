@@ -281,6 +281,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     const loud = asked, hand = byHand;
     // Taken back before anything can go wrong, so that a round that breaks off is followed by a pause. What is pressed from now on counts for the next one.
     rung = false; asked = false; byHand = false;
+    console.error('DBG', new Date().toISOString().slice(17), 'round begins', loud, hand, 'watching', watching, 'met', met);
     const row = store.mailbox(mailbox);
     if (!row) return;
     let checked = 0;
@@ -297,6 +298,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     await search(here);
     await begin(here);
     // A large mailbox fills for a long time, and new mail comes in meanwhile.
+    console.error('DBG', new Date().toISOString().slice(17), 'met, heard, begun');
     watch(provider);
     await fill(here);
     const began = store.now(), fresh = await lookNow(here), news = await catchUp(here) || fresh;
@@ -315,6 +317,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     rest(here);
     if (failed) well(news || loud);
     failed = 0; slow = 0;
+    console.error('DBG', new Date().toISOString().slice(17), 'round ends', 'rung', rung, 'news', news);
   };
   /** Until the next look, or sooner when something is to be told once more. */
   const pauseNow = (): number => {
@@ -325,6 +328,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
   };
   /** What went wrong, said once in words, and how long to wait. */
   const wrong = async (error: unknown) => {
+    console.error('DBG', new Date().toISOString().slice(17), 'wrong', (error as Error)?.name, (error as { code?: string })?.code, (error as { text?: string })?.text, (error as Error)?.message, 'failed', failed);
     const row = store.mailbox(mailbox);
     if (!row) return;
     const since = row.health.state === 'signed-out' || row.health.state === 'trouble' ? row.health.since : store.now();

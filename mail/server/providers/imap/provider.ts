@@ -104,6 +104,7 @@ export class ImapProvider implements MailProvider {
       let more = false;
       for (const box of boxes.shown) {
         const old = was[box.path], said = this.#told.has(box.path);
+        if (box.path === 'INBOX') console.error('DBG', new Date().toISOString().slice(17), 'INBOX', JSON.stringify(box.status), JSON.stringify(old), 'said', said);
         if (!said && untouched(box, old)) continue;
         if (!said && looksUntouched(box, old) && Date.now() - (this.#compared.get(box.path) ?? 0) < (this.#is.times?.recheck ?? 5 * MINUTE)) continue;
         if (budget.messages <= 0 || budget.budget <= 0) { more = true; break; }
