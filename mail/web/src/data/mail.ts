@@ -138,7 +138,7 @@ export class Mail {
   /** What else holds something of the mail, and lets go of it with the rest. */
   private readonly forgets = new Set<() => void>();
   befores = new Map<string, Record<string, Before>>();
-  private begun_ = { session: '', texts: new Map<string, string>() };
+  private begun_ = { session: '', left: {} as Record<string, string>, texts: new Map<string, string>() };
   private answers = new Map<number, (one: unknown) => void>();
   /** This page, for the other pages of the same person. */
   readonly name = uuid();
@@ -263,7 +263,7 @@ export class Mail {
         const me = await this.askMe();
         if (life !== this.life) return;
         const who = whoIs(me);
-        this.keeper.longer(this.world.now(), session.session);
+        this.keeper.longer(this.world.now(), session.session, me.server);
         // It is somebody else's, and stays theirs.
         if (this.may && !this.may(who)) return this.hide();
         if (!this.copy || JSON.stringify(who) !== JSON.stringify(session.who)) {
@@ -273,7 +273,7 @@ export class Mail {
           this.copy = copy;
           // Another tab can have begun another session since. That one is not touched, and this page hears of it.
           const mine = this.keeper.has(session.session);
-          this.session = { ...((mine && this.kept()) || session), who, name: me.person.name, server: me.server };
+          this.session = { ...((mine && this.kept()) || session), who, name: me.person.name };
           if (mine) this.keeper.keep(this.session);
           await this.recall(copy, life);
           if (life !== this.life) return;
@@ -459,12 +459,12 @@ export class Mail {
   }
   /** What no other place has yet goes to the one who wrote it, right before nothing of theirs is here any more. */
   private lastWords() {
-    const one = this.session, { session, texts } = this.begun_;
+    const one = this.session, { session, texts, left: found } = this.begun_;
     // The notes first: whoever hears of the other words can ask for them, and by then the sign-in is another one's.
     if (one?.who && session === one.session && texts.size) {
       const name = nameOf(one.who), left = { ...this.keeper.notes(name) };
-      // Another window can have left its own words for the same thread.
-      for (const [id, text] of texts) { const was = left[id]; left[id] = was && was !== text ? `${was}\n${text}` : text; }
+      // One that nobody touched here lies there still, or another window has said it. And that one can have left its own words for the same thread.
+      for (const [id, text] of texts) if (text !== found[id]) { const was = left[id]; left[id] = was && !text.includes(was) ? `${was}\n${text}` : text; }
       this.keeper.keepNotes(name, left);
     }
     this.fields.forEach((take) => take()); this.leaveWords();
@@ -708,7 +708,7 @@ export class Mail {
   onRestored: (what: { lost: string; kept: number; not: string[] }) => void = () => {};
 
   /** Notes that were begun and not said yet, by thread. They go with the session, so the next person never sees them, and come back with the one who wrote them. */
-  begun(): Map<string, string> { const now = this.kept(), session = now?.session ?? ''; if (this.begun_.session !== session) this.begun_ = { session, texts: new Map(now?.who ? Object.entries(this.keeper.notes(nameOf(now.who))) : []) }; return this.begun_.texts; }
+  begun(): Map<string, string> { const now = this.kept(), session = now?.session ?? ''; if (this.begun_.session !== session) { const left = now?.who ? this.keeper.notes(nameOf(now.who)) : {}; this.begun_ = { session, left, texts: new Map(Object.entries(left)) }; } return this.begun_.texts; }
 
   // ── Lists ───────────────────────────────────────────────────────
   private wanted = new Map<string, Query>();

@@ -264,9 +264,15 @@ test('whoever looks at the page gets no notice, and reading a mail anywhere take
   expect(await way.page.evaluate(() => (window as unknown as { own: string[] }).own)).toEqual([]);
   elsewhere(way, 'else@made-up.example');
   await told.shows();
+  // Pressed while only that window is there: it stays where it is, and the mail opens in a new one.
+  await leave(way);
+  way.maya.box.deliver({ from: OSCAR, subject: 'Pressed beside it', messageId: 'beside@made-up.example' });
+  await told.shows({ title: 'New mail' });
+  expect(await told.press('New mail')).toMatch(/^\/t\//);
+  elsewhere(way, 'beside@made-up.example');
+  await until(() => !way.one.store.mail(way.maya.id).list({ list: 'inbox', limit: 9 }).find((row) => row.subject === 'Pressed beside it')?.unread);
   // The same with no page open: then the server says so.
   await other.close();
-  await leave(way);
   way.maya.box.deliver({ from: OSCAR, subject: 'Read on the way', messageId: 'way@made-up.example' });
   await told.shows({ title: 'New mail' });
   const there = await browser.newContext(), page = await there.newPage(), session = (await way.one.signIn('u_maya', way.one.page())).session;

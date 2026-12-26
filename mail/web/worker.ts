@@ -112,7 +112,8 @@ self.addEventListener('notificationclick', (event) => {
 });
 /** Opens the thread, or the list when there are several, or the drafts, in the window that is there, or in a new one. */
 async function go(thread: string | null, where?: 'drafts'): Promise<void> {
-  for (const one of await windows()) if (await one.focus().then(() => true, () => true) && await heard(one, thread, where)) return;
+  // One press brings one window to the front, or opens one. A window where somebody has to sign in first would use that up.
+  for (const one of await windows()) if (!(await ask(one, { is: 'waits' }, 500)) && await one.focus().then(() => true, () => true) && await heard(one, thread, where)) return;
   await self.clients.openWindow(thread ? `/t/${encodeURIComponent(thread)}` : where ? `/#/${where}` : '/');
 }
 /** Whether a page has taken it. One that does not answer is on its way out. */

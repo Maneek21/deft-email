@@ -40,7 +40,7 @@ From Deft to Email:
 A page of Deft where somebody signs in is never in a frame, and nothing of a sign-in goes through a message.
 
 1. The frame has no sign-in for the person that `now` names. It shows "Sign in to Email with your Deft account" and a link to `/for#<person>.<workspace>.back` in a new tab.
-2. That page takes the two names out of the address, which stays `/for` until the mail is open, and keeps them for its tab. As long as they are there, every start in this tab is for that person alone. It compares them with the sign-in of this browser before anything is read, asked or shown:
+2. That page takes the two names out of the address, which stays `/for` until the mail is open, and keeps them for its tab. In a browser that does not keep them they stay in the address. As long as they are there, every start in this tab is for that person alone. It compares them with the sign-in of this browser before anything is read, asked or shown:
    - The same person: the ordinary inbox, and from then on an ordinary window.
    - Nobody, or somebody else: straight on to Deft's page, "Allow access", and back.
 3. The new sign-in is kept in memory until Email's server has said whose it is. When it is the person of the address, it is written down with the name, and the two names are forgotten. A browser keeps one sign-in: that of somebody else ends now, at the server too, and with it their notices on this device. What they wrote is kept for them. With `.back` the page says that the tab can be closed, as soon as that is over or after three seconds. Without it, it is the inbox.
