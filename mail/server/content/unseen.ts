@@ -31,8 +31,8 @@ type Look = {
   line: number; times: boolean; indent: number; letters: number; words: number; nowrap: boolean; rtl: boolean; side: 'start' | 'left' | 'middle' | 'right';
   x: number; end: number; from: number; to: number; clip: number; cut: boolean; tall: number | null; flex: 'start' | 'middle' | 'end' | null; piles: 'wraps' | 'column' | null; squeezed: boolean; pad: number; gap: number; fixed: number | null;
 };
-/** What only counts for the element itself. `top` and `under`: the room it takes above and below what is in it. `high`: how high it is at the least. `keeps`: the height that it keeps, whatever is in it: what goes past that is cut off, lies over something else, or stands under the end of the page. `room`: how high the column around it is, when it stands in one. `gives`: in a column it can become lower than what is in it, and nobody can scroll there. `beside`: it can stand beside another one. `clears`: not beside one that hangs before it. `cell`: it stands in the row of a table. `raised`: how far its line stands from the others. `covers`: it can lie over words that are not in it. */
-type Box = { inline: boolean; top: number; under: number; high: number; keeps: number | null; room: number | null; gives: boolean; scrolls: boolean; cuts: boolean; floats: boolean; holds: boolean; beside: boolean; clears: boolean; cell: boolean; raised: number; covers: boolean };
+/** What only counts for the element itself. `top` and `under`: the room it takes above and below what is in it. `high`: how high it is at the least. `keeps`: the height that it keeps, whatever is in it: what goes past that is cut off, lies over something else, or stands under the end of the page. `gives`: in a column it can become lower than what is in it, and nobody can scroll there. `beside`: it can stand beside another one. `clears`: not beside one that hangs before it. `cell`: it stands in the row of a table. `raised`: how far its line stands from the others. `covers`: it can lie over words that are not in it. */
+type Box = { inline: boolean; top: number; under: number; high: number; keeps: number | null; gives: boolean; scrolls: boolean; cuts: boolean; floats: boolean; holds: boolean; beside: boolean; clears: boolean; cell: boolean; raised: number; covers: boolean };
 const START: Look = {
   colour: INK, ground: [PAPER], on: null, shadow: false, size: 14, root: 16, opacity: 1, gone: false, blind: false, odd: false, signs: false, line: 1.5, times: true, indent: 0, letters: 0, words: 0, nowrap: false, rtl: false, side: 'start',
   x: 0, end: 1200, from: 0, to: Infinity, clip: Infinity, cut: false, tall: null, flex: null, piles: null, squeezed: false, pad: 0, gap: 0, fixed: null,
@@ -159,12 +159,12 @@ function lookOf(was: Look, say: Say, el: El | null, wide: number, blind = false)
   odd ||= part === null;
   const look: Look = {
     colour, ground, on, shadow, size, root: was.root, opacity: was.opacity * Math.max(0, Math.min(1, part ?? 1)), gone: was.gone || display === 'none' || (display === '' && tag === 'rp') || (el !== null && el.attrs.hidden !== undefined), blind, odd: false, signs: family === undefined || AS_AROUND.test(family) ? was.signs : /^["' ]*(wingdings|webdings|symbol|zapf ?dingbats)/.test(family),
-    line, times, indent: kept('text-indent', was.indent), letters: kept('letter-spacing', was.letters), words: kept('word-spacing', was.words), nowrap: white === undefined || AS_AROUND.test(white) ? was.nowrap : /^(nowrap|pre)$/.test(white), rtl, side, x, end, from, to, clip, cut: was.cut || (cuts && !grows),
+    line, times, indent: kept('text-indent', was.indent), letters: kept('letter-spacing', was.letters), words: kept('word-spacing', was.words), nowrap: white === undefined || AS_AROUND.test(white) ? was.nowrap : /(^| )(nowrap|pre)$|^nowrap /.test(white), rtl, side, x, end, from, to, clip, cut: was.cut || (cuts && !grows),
     tall: grows || say('height') === undefined && ratio === undefined && was.flex === null ? null : height, flex, piles, squeezed, pad: tag === 'table' ? Number.parseInt(attr('cellpadding'), 10) || 0 : was.pad, gap: tag === 'table' ? long(say('border-spacing')?.split(' ').at(-1), 0, size) ?? (Number.parseInt(attr('cellspacing'), 10) || 0) : was.gap,
     fixed: tag === 'table' ? (say('table-layout') === 'fixed' && wide > NARROW && own !== null ? own : null) : was.fixed,
   };
   return {
-    ...look, odd, inline, top: inline ? 0 : above + margin('top') + (tag === 'table' ? 2 * look.gap : 0), under: inline ? 0 : below + margin('bottom'), high: Math.max(grows ? height ?? 0 : 0, long(say('min-height'), 0, size) ?? 0, was.piles === 'column' ? asks ?? 0 : 0), keeps: grows ? null : height, room: was.piles === 'column' && !grows ? was.tall : null, gives: cuts && !scrolls && !grows && was.piles === 'column', scrolls, cuts: cuts && !grows,
+    ...look, odd, inline, top: inline ? 0 : above + margin('top') + (tag === 'table' ? 2 * look.gap : 0), under: inline ? 0 : below + margin('bottom'), high: Math.max(grows ? height ?? 0 : 0, long(say('min-height'), 0, size) ?? 0, was.piles === 'column' ? asks ?? 0 : 0), keeps: grows ? null : height, gives: cuts && !scrolls && !grows && was.piles === 'column', scrolls, cuts: cuts && !grows,
     floats, holds: grows || cuts || floats || /^(inline-|flow-root|flex|grid)/.test(display), beside, clears, cell: inRow, raised, covers,
   };
 }
@@ -240,12 +240,13 @@ type Looks = Map<El, Look & Box>;
 /** How high everything is that stands in each box, and which boxes hold more than has room in them, as far as that can be told without a browser. Walks once through all of them. */
 function measure(root: El, looks: Looks): { high: Map<El, number>; full: Set<El> } {
   const highs = new Map<El, number>(), full = new Set<El>();
+  /** For each column how high all of it is, and what stands in it: how high that is with everything in it (`all`), and how much of that counts here (`has`). Those further in come first. */
+  const columns = new Map<El, { high: number; kids: { kid: El; all: number; has: number }[] }>();
   /** `run`: how long the words are that go on in the line around them, and `line` how high that line is. `open`: a picture in it does not say how high it is. */
   const room = (el: El): { high: number; run: number; line: number; open: boolean } => {
     const look = looks.get(el), size = look?.size ?? 14, own = look ? lineOf(look) + 2 * look.raised : 17, wide = Math.max(size, look ? look.end - look.x : 1200);
     let high = 0, run = 0, line = 0, side = 0, row = 0, far = 0, open = false;
-    /** What gives way in this column: how high all of it is, and how much of that counts here. */
-    const giving: { kid: El; all: number; has: number }[] = [];
+    const kids: { kid: El; all: number; has: number }[] = [];
     if (look?.gone) return { high, run, line, open };
     const close = () => { high += row; row = far = 0; if (run) high += (look?.nowrap ? 1 : Math.ceil(run / wide)) * line; run = line = 0; };
     for (const kid of el.kids) {
@@ -260,19 +261,28 @@ function measure(root: El, looks: Looks): { high: Map<El, number>; full: Set<El>
       if (its?.inline ?? true) { high += one.high; run += one.run; if (one.run) line = Math.max(line, one.line); }
       else if (its!.cell) side = Math.max(side, one.high);
       else if (its!.beside) { const long = its!.end - its!.x; if (run) close(); if (row && (its!.clears || far + long > wide * 1.05)) { high += row; row = far = 0; } row = Math.max(row, one.high + 2 * its!.raised); far += long; }
-      else { close(); high += one.high; if (its!.gives) giving.push({ kid, all: Math.max(one.open ? Infinity : 0, (highs.get(kid) ?? 0) + its!.top + its!.under), has: one.high }); }
+      else { close(); high += one.high; if (look?.piles === 'column') kids.push({ kid, all: Math.max(one.open ? Infinity : 0, (highs.get(kid) ?? 0) + its!.top + its!.under), has: one.high }); }
     }
     if (look?.inline ?? true) { high += row; return { high, run, line: line && Math.max(line, own), open }; }
     close();
     high += side;
     highs.set(el, high);
-    const { keeps, scrolls, cuts } = look!, least = Math.min(keeps ?? Infinity, look!.room ?? Infinity);
+    if (kids.length) columns.set(el, { high, kids });
+    const { keeps, scrolls, cuts } = look!;
     if (!scrolls && keeps !== null && (high > keeps + size || (open && cuts))) full.add(el);
-    // What gives way in a column has what the others leave of it.
-    if (look!.piles === 'column' && least < Infinity) for (const { kid, all, has } of giving) if (all > Math.max(0, least - (high - has)) + size) full.add(kid);
     return { high: look!.top + (keeps ?? Math.max(high, look!.high)) + look!.under, run: 0, line: 0, open: open && keeps === null };
   };
   room(root);
+  // What gives way in a column has what the others leave of it, and so has a column that stands in it. The outer ones first.
+  const least = new Map<El, number>();
+  for (const [el, { high, kids }] of [...columns].reverse()) {
+    const limit = Math.min(looks.get(el)!.keeps ?? Infinity, least.get(el) ?? Infinity);
+    if (limit < Infinity) for (const { kid, all, has } of kids) {
+      const its = looks.get(kid)!, left = Math.max(0, limit - (high - has));
+      if (its.gives && all > left + its.size) full.add(kid);
+      least.set(kid, Math.max(0, left - its.top - its.under));
+    }
+  }
   return { high: highs, full };
 }
 /** Whether the box that gives the ground truly lies under these words. `path`: the elements from the words up to the root. */

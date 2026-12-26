@@ -199,9 +199,9 @@ export const TOOLS: Tool[] = [
           case 'group': return { do: 'group', group: need(group, 'group') };
         }
       };
-      const { db } = call.deps.store, asks: Record<string, unknown> = what(), known = db.prepare("SELECT 1 FROM agent_log WHERE agent = ? AND what LIKE '% ' || ?").get(call.who.agent, key), before = db.prepare('SELECT agent, what FROM actions WHERE id = ?').get(key) as { agent: string | null; what: string } | undefined;
+      const { db } = call.deps.store, asks: Record<string, unknown> = what(), known = db.prepare("SELECT 1 FROM agent_log l JOIN agents a ON a.id = l.agent WHERE a.person = ? AND l.what LIKE '% ' || ?").get(call.who.person.id, key), before = db.prepare('SELECT agent, what FROM actions WHERE id = ?').get(key) as { agent: string | null; what: string } | undefined;
       if (before) { const did = JSON.parse(before.what) as Record<string, unknown>; if (before.agent !== call.who.agent || Object.keys(asks).some((name) => did[name] !== asks[name])) throw wrong('Something else was done with this key already.', 'Make a new key for each thing.'); }
-      // What it did is known for a month, and that it was used for longer.
+      // What it did is known for a month, and that somebody's agent has used it for longer.
       else if (known !== undefined) throw wrong('This key was used before.', 'Make a new key for each thing.');
       const done = await ask(call, 'act', { in: { id: key, threads: threads.map(({ thread, version }) => ({ id: thread, seen: version })), ...asks } });
       if (known === undefined) for (const one of done.threads) if (one.ok) wrote(call.deps, call.who, DID[does], { thread: one.id, of: key });
