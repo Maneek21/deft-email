@@ -54,12 +54,16 @@ export async function findDeft(config: Config): Promise<Where> {
   };
   let at = api, its = await says(api);
   // Nobody said where the API is, and the pages are on this computer. They name other things too, and one of those may be away.
-  let away: unknown = null;
+  let away: unknown = null, stranger: { at: string; its: NonNullable<typeof its> } | null = null;
   const names = async () => { const page = await get(url, '/'); await page.body?.cancel(); return namedBy(page.headers.get('content-security-policy')); };
   if (!its && api === url && onThisMachine(url)) for (const one of (await names()).filter((name) => name !== url && onThisMachine(name)).slice(0, 3)) {
     const other = await says(one).catch((error: unknown) => { away ??= error; return null; });
-    if (other?.issuer === one && onThisMachine(other.pages)) { at = one; its = other; break; }
+    if (other?.issuer !== one || !onThisMachine(other.pages)) continue;
+    // Two of them can run here. The one with these pages is ours, and only when there is none the other is named.
+    if (other.pages === url) { at = one; its = other; break; }
+    stranger ??= { at: one, its: other };
   }
+  if (!its && stranger) ({ at, its } = stranger);
   if (!its && away) throw away;
   // A proxy may keep that to itself. Then the address counts that was set.
   if (!its) return asSet(config);
