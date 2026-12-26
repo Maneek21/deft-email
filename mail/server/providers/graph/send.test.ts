@@ -167,19 +167,31 @@ describe('a no is certain', () => {
     expect(await (anew ? it.more() : it.provider).send(mail, never)).toEqual({ is: 'answered', ref: id, people: [] });
     expect(it.box.went).toHaveLength(1);
   });
-  test('one that a person sends out of Drafts right after it was put there has gone, also when we never heard that it was there', async () => {
+  test.each([['a mail', undefined], ['an answer to an invitation', 'BEGIN:VCALENDAR\r\nMETHOD:REPLY\r\nEND:VCALENDAR\r\n']])('%s that a person sends out of Drafts right after it was put there has gone, also when we never heard that it was there', async (_, calendar) => {
     it.microsoft.behaviour.cut.push({ how: 'after', on: /POST .*\/messages$/ });
     it.microsoft.behaviour.meanwhile = async (name, query) => { if (!query.get('$expand')?.includes('DeftMailLeaves')) return; it.microsoft.behaviour.meanwhile = null; await it.box.sendElsewhere(it.box.drafts()[0]!.id); };
-    const result = await it.provider.send(await made({ at: Date.now() + 5000 }), never);
+    const result = await it.provider.send(await made({ at: Date.now() + 5000, ...(calendar ? { calendar } : {}) }), never);
     expect(it.box.went).toHaveLength(1);
     expect(result).toEqual({ is: 'answered', ref: it.box.mails('sent')[0]!.ref, people: [] });
   });
-  test.each([['it gets its last mark, and that fails', /messages\.update/, /messages\.update/], ['the file is put there, and Microsoft does not take it then', /attachments\.create/, /messages\.send/]])('one with a large file in which a person writes while %s, lies in the bin with their words', async (_, during, on) => {
+  test.each([['it gets its last mark, and that fails', /messages\.update/, /messages\.update/], ['the file is put there, and Microsoft does not take it then', /attachments\.create/, /messages\.send/], ['the file is put there, and the answer to that is lost', /attachments\.create/, null]])('one with a large file in which a person writes while %s, lies in the bin with their words', async (_, during, on) => {
     let id = '';
     it.microsoft.behaviour.meanwhile = (name) => { if (!during.test(name)) return; it.microsoft.behaviour.meanwhile = null; ({ id } = it.box.drafts()[0]!); it.box.editDraft(id, (words) => { words.body.content = '<p>Theirs</p>'; }); };
-    it.microsoft.behaviour.say.push({ status: 400, code: 'ErrorInvalidRequest', on });
-    nothingWent(await it.provider.send(await made({ files: [{ name: 'a.pdf', size: 2_900_000 }] }), never), false);
+    if (on) it.microsoft.behaviour.say.push({ status: 400, code: 'ErrorInvalidRequest', on }); else it.microsoft.behaviour.cut.push({ how: 'after', on: /POST .*\/attachments$/ });
+    nothingWent(await it.provider.send(await made({ files: [{ name: 'a.pdf', size: 2_900_000 }] }), never), !on);
     expect([it.box.drafts(), it.box.must(id).folder, it.box.must(id).words!.body.content]).toEqual([[], it.box.known('deleteditems'), '<p>Theirs</p>']);
+  });
+  test('one with a large file that nobody has touched leaves nothing in the bin, however often Microsoft wants a pause', async () => {
+    await it.close();
+    const other = await quick(); it = other;
+    const mail = await made({ at: Date.now() + 5000, files: [{ name: 'a.pdf', size: 2_900_000 }] });
+    for (const wait of ['1', '90', '90']) {
+      it.microsoft.behaviour.say.push({ status: 429, code: 'ApplicationThrottled', headers: { 'Retry-After': wait }, on: /messages\.send/ });
+      await it.provider.send(mail, never).catch(() => {});
+      other.time.at += 100_000;
+    }
+    expect(await it.provider.send(mail, never)).toMatchObject({ is: 'answered', people: [{ is: 'accepted' }, { is: 'accepted' }] });
+    expect([it.box.went.length, it.box.newest().filter((one) => one.folder !== it.box.known('sentitems') && it.box.folders.has(one.folder))]).toEqual([1, []]);
   });
   test('one that a person sends out of Drafts right before we do has gone, whatever Microsoft says to us then', async () => {
     it.microsoft.behaviour.meanwhile = (name) => { if (name !== 'messages.send') return; it.microsoft.behaviour.meanwhile = null; void it.box.sendElsewhere(it.box.drafts()[0]!.id); };

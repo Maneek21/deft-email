@@ -266,7 +266,7 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
     const { words, raw } = one, iso = (at: number) => new Date(at).toISOString().replace(/\.\d+Z$/, 'Z'), line = (name: string) => header(raw!, name);
     return {
       id: one.id, changeKey: `CQAAABYA${one.version}`, parentFolderId: one.folder, isRead: one.read, isDraft: one.draft, flag: { flagStatus: one.flag }, receivedDateTime: iso(one.received), createdDateTime: iso(one.created), lastModifiedDateTime: iso(one.modified), sentDateTime: iso(one.received), internetMessageId: one.messageId,
-      subject: words ? words.subject : line('Subject') ?? '', from: words ? words.from : people(line('From'))[0], toRecipients: words ? words.to : people(line('To')), ccRecipients: words ? words.cc : people(line('Cc')), bccRecipients: words?.bcc ?? [], replyTo: words?.replyTo ?? [], hasAttachments: words ? words.files.some((file) => !file.inline) : /content-disposition:\s*attachment/i.test(Buffer.from(raw!).toString('latin1')),
+      subject: words ? words.subject : line('Subject') ?? '', ...(words ? { body: words.body } : {}), from: words ? words.from : people(line('From'))[0], toRecipients: words ? words.to : people(line('To')), ccRecipients: words ? words.cc : people(line('Cc')), bccRecipients: words?.bcc ?? [], replyTo: words?.replyTo ?? [], hasAttachments: words ? words.files.some((file) => !file.inline) : /content-disposition:\s*attachment/i.test(Buffer.from(raw!).toString('latin1')),
       // Of our own mail there are no lines of its way.
       ...(raw && !one.draft && one.folder !== null ? { internetMessageHeaders: lines(raw) } : {}),
     };
