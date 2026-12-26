@@ -43,7 +43,10 @@ export class Hand {
   /** A place, a mailbox or a label out of the menu. */
   async goTo(name: string): Promise<void> {
     await this.press(this.touch ? this.button('Places') : this.button('All places, mailboxes and labels'));
-    await this.press(this.page.getByRole('dialog', { name: 'Places', exact: true }).getByRole('button', { name: new RegExp(`^${literal(name)}`) }).first());
+    const menu = this.page.getByRole('dialog', { name: 'Places', exact: true }), one = menu.getByRole('button', { name: new RegExp(`^${literal(name)}`) }).first();
+    await expect(menu).toBeVisible();
+    if (!await one.count()) await this.press(this.button('More', menu));
+    await this.press(one);
     await expect(this.title(name)).toBeVisible();
   }
   /** The finger goes along a row, slowly enough to be seen. */

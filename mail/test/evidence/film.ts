@@ -55,7 +55,8 @@ export class Part {
     this.pictures.push({ file, step: name, shows });
   }
   protected begins(_name: string): void {}
-  protected async holds(): Promise<void> {}
+  /** What moves has come to its end. */
+  protected async holds(): Promise<void> { await new Promise((go) => setTimeout(go, 400)); }
   /** Listens to what the page complains about, for `quiet`. */
   hear(page: Page, but?: RegExp): void {
     page.on('pageerror', (error) => this.#wrong.push(String(error.stack ?? error)));

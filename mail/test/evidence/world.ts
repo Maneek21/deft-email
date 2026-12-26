@@ -31,6 +31,8 @@ export async function mailHouse() {
     went: () => house.box(MAYA.email, { sent: true }).went,
     /** What lies in a mailbox, read from the disk as the servers left it. */
     lies: (email: string) => house.box(email).mails(),
+    /** For very many mails at once, straight to the disk of the mail server. */
+    box: (email: string) => house.box(email),
     /** Puts mail into a mailbox, as another mail program does it. */
     async deliver(email: string, letters: Letter[], folders: string[] = []): Promise<void> {
       const line = await otherClient({ imaps: house.servers.imap.port, user: email, password: house.password } as Mail);
