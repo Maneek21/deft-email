@@ -294,6 +294,20 @@ describe('a thread that is here already', () => {
     await maya.ask('undo', { params: { id } });
     expect(kept()).toEqual([]);
   });
+  test('what was pressed before it came back, and arrives after that, does not end it: nobody has seen it yet', async () => {
+    await write(); await gone();
+    const { id, version } = (await rowOf('Plan'))!, late = (what: object) => maya.ask('act', { in: { id: randomUUID(), threads: [{ id, seen: version }], ...what } });
+    pass(4 * DAY);
+    await until(async () => (await rowOf('Plan'))?.waits?.back);
+    for (const what of [{ do: 'move', to: 'archive' }, { do: 'snooze', until: one.now() + DAY }]) {
+      expect((await late(what)).body.rows[0].waits.back).toBeGreaterThan(version);
+      expect((await rowsIn('inbox')).map((row) => row.id)).toEqual([id]);
+    }
+    // Whoever has seen it and puts it away is done with it.
+    const now = (await rowOf('Plan'))!;
+    await maya.ask('act', { in: { id: randomUUID(), threads: [{ id, seen: now.version }], do: 'move', to: 'archive' } });
+    expect(kept()).toEqual([]);
+  });
   test('snoozed after it came back, it comes once more if there still is no answer', async () => {
     await write({ remind: { days: 1 } }); await gone();
     pass(2 * DAY); await until(() => kept()[0]?.back_at);
