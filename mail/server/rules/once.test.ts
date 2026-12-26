@@ -246,6 +246,21 @@ describe('putting back', () => {
     expect((await once()).body.did).toMatchObject({ id: press.now, filed: 1 });
     expect([it.stands('One'), it.stands('Two')]).toEqual(['archive', 'inbox']);
   });
+  test('a press that has come to its end does nothing more when it comes once more, and one that broke off goes on', async () => {
+    await it.comes({ subject: 'One' });
+    const { rule } = await it.make({ from: BEA }, OUT), action = randomUUID(), { db } = it.one.store;
+    await it.comes({ subject: 'Two' });
+    const press = async () => (await it.maya.ask('changeRule', { params: { id: rule.id }, in: { now: action } })).body.did;
+    expect([(await press()).filed, it.stands('One'), it.stands('Two')]).toEqual([1, 'archive', 'archive']);
+    // Its answer was lost. Two is put into the inbox by hand before it comes again.
+    await it.act('Two', { do: 'move', to: 'inbox' });
+    expect([(await press()).filed, it.stands('One'), it.stands('Two')]).toEqual([1, 'archive', 'inbox']);
+    // As if the server had stopped before the turn of Two.
+    db.prepare("UPDATE actions SET what = json_remove(what, '$.ended') WHERE id = ?").run(action);
+    expect([(await press()).filed, it.stands('Two')]).toEqual([2, 'archive']);
+    expect((await it.undo(action)).status).toBe(200);
+    expect([it.stands('One'), it.stands('Two')]).toEqual(['inbox', 'inbox']);
+  });
 
   test('one that somebody takes over while the others are filed stays with them', async () => {
     for (const n of [1, 2, 3]) await it.comes({ subject: `Mail ${n}` });
@@ -307,13 +322,20 @@ describe('putting back', () => {
 
   test('a thread that a rule has only put under a heading, and that was put back, counts no more', async () => {
     await it.make({ from: BEA }, { place: 'rest' });
-    await it.comes({ subject: 'One', messageId: 'one@x.example' }); await it.comes({ subject: 'Re: One', answers: ['one@x.example'] }); await it.comes({ subject: 'Two' });
+    await it.comes({ subject: 'One', messageId: 'one@x.example' }); await it.comes({ subject: 'Re: One', answers: ['one@x.example'] }); await it.comes({ subject: 'Two', messageId: 'two@x.example' });
     const filed = async () => (await it.rules())[0]!.filed, put = randomUUID();
     expect([await filed(), it.here('Re: One')!.thread]).toEqual([3, it.here('One')!.thread]);
     expect((await it.putBack('One', undefined, put)).status).toBe(200);
     expect(await filed()).toBe(1);
     await it.undo(put);
     expect(await filed()).toBe(3);
+    // A heading that was over by then stays in the count of its own rule.
+    await it.make({ from: INES }, { place: 'needs' });
+    await it.comes({ subject: 'Re: Two', from: INES, answers: ['two@x.example'] });
+    const counts = async () => (await it.rules()).map((one) => one.filed).sort();
+    expect(await counts()).toEqual([1, 3]);
+    await it.putBack('Re: Two');
+    expect(await counts()).toEqual([0, 3]);
   });
 
   test('what the provider does not do stands in the inbox again, and the person hears that it was a rule', async () => {

@@ -135,7 +135,7 @@ export async function wholeMessage(deps: Needs & Pick<Deps, 'events' | 'inside' 
   const options = readOptionsFor(deps, mailbox);
   /** One step for both files, as the sync does it. What is known now may move the thread to another group, and a rule may have waited for it. */
   const keep = (work: (file: MailFile) => Changed, marks?: Marks) => {
-    let ruled = 0;
+    let turn = false;
     whole(deps, [mailbox], () => {
       const changed = [work(file)], now = file.byRef(message.ref), late = now?.whole && marks ? lateTurn(deps, mailbox, now) : null, deeds = late ?? [];
       if (now) noteAgain(deps, mailbox, [now.id]);
@@ -144,9 +144,10 @@ export async function wholeMessage(deps: Needs & Pick<Deps, 'events' | 'inside' 
       if (late) changed.push(lateStays(deps, mailbox, message.ref, marks!));
       const all = together(changed);
       tellPages(deps, mailbox, together([all, sort(deps, mailbox, all.threads)]));
-      ruled = deeds.length;
+      turn = late !== null;
     });
-    if (ruled) deps.inside.emit('wishes', mailbox);
+    // The provider hears of what a rule did, and of what this mail woke.
+    if (turn) deps.inside.emit('wishes', mailbox);
   };
   if (!message.whole) {
     const remote = await fromProvider(deps, message), read = await readForStoreApart(remote, options), there = file.message(id);

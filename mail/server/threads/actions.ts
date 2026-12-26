@@ -297,7 +297,7 @@ export type Pressed<A = Action> = A extends unknown ? Omit<A, 'id' | 'threads'> 
 /** What rules want of one mail: things that a person could press, and whose rules they are. Nothing at all is written down too: this mail had its turn. `id`: the action. Several mails can have the same one. */
 export type Deed = { id: string; message: StoredMessage; presses: Pressed[]; rules: string[] };
 /** What stands in `actions.what` for it, and for putting it back. */
-type ByRule = { do: 'rule'; rules: string[] } | { do: 'put-back'; of: string[] };
+type ByRule = { do: 'rule'; rules: string[]; /** A press that has come to its end. */ ended?: 1 } | { do: 'put-back'; of: string[] };
 const BY_RULE = 'A rule moved it here';
 /** The changes to one mail as one, so that the provider hears of them once. */
 const joined = (all: Change[]): Change => { const add = all.flatMap((one) => one.addLabels ?? []); return { ...Object.assign({}, ...all) as Change, ...(add.length ? { addLabels: add } : {}) }; };
@@ -350,8 +350,8 @@ export function putBack(deps: Deps, who: Who, id: string, thread: string): Done 
   whole(deps, [mailbox], () => {
     const file = store.mail(mailbox), { labels } = store.mailbox(mailbox)!.can, all = leftByRules(deps, mailbox, thread), row = rows(deps), shown: Shown = { mailbox, steps: [], threads: new Set() }, note = db.prepare('INSERT OR IGNORE INTO action_messages (action, message, mailbox, thread, before) VALUES (?, ?, ?, ?, ?)');
     if (!all.length) throw new Refusal(409, 'nothing-left', 'Somebody has changed this since, so there is nothing to put back.', 'Move it by hand.');
-    // Of several mails under one heading only the first has put it there. The others had their turn for it too.
-    const same = all.some((one) => one.was.group !== undefined) ? db.prepare("SELECT a.id FROM action_messages n JOIN actions a ON a.id = n.action WHERE n.thread = ? AND n.before = '{}' AND a.what ->> 'do' = 'rule' AND a.undone_at IS NULL").pluck().all(thread) as string[] : [];
+    // Of several mails under one heading only the first has put it there. The others had their turn for it too, since then.
+    const headed = all.filter((one) => one.was.group !== undefined).map((one) => one.action), same = db.prepare("SELECT a.id FROM action_messages n JOIN actions a ON a.id = n.action WHERE n.thread = ? AND n.before = '{}' AND a.what ->> 'do' = 'rule' AND a.undone_at IS NULL AND a.at >= (SELECT min(at) FROM actions WHERE id IN (SELECT value FROM json_each(?)))").pluck().all(thread, JSON.stringify(headed)) as string[];
     const of = [...new Set([...all.map((one) => one.action), ...same])];
     db.prepare('INSERT INTO actions (id, person, what, answer, at, undo_until) VALUES (?, ?, ?, ?, ?, ?)').run(id, who.person.id, JSON.stringify({ do: 'put-back', of } satisfies ByRule), JSON.stringify(done), at, done.undoUntil);
     for (const [, some] of Map.groupBy(all, (one) => one.message)) {

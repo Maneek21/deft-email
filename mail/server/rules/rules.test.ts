@@ -205,7 +205,7 @@ describe('what stays in the inbox although a rule fits', () => {
     expect([it.row('Plan')!.places, told(), pushed.all()]).toEqual([['inbox', 'snoozed'], [], []]);
     gate.held = false;
     const row = it.row('Plan')!;
-    expect((await it.maya.ask('threadsById', { in: { ids: [row.id] } })).body.threads[0].messages).toHaveLength(2);
+    expect((await it.maya.ask('threadsById', { in: { ids: [row.id] } })).body.threads[0].messages.map((one: { place: string }) => one.place)).toEqual(['inbox', 'inbox']);
     expect([it.row('Plan')!.places, it.stands('Re: Plan'), pushed.all()]).toEqual([['inbox'], 'inbox', [it.here('Re: Plan')!.id]]);
     await until(() => told().length > 0, 'the page was not told');
     expect(told()).toEqual([row.id]);
