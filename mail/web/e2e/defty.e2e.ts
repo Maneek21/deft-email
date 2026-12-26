@@ -158,6 +158,18 @@ test('Stop, closing the panel and going to another mail end the question, and no
   expect([await asked(page), await of(page)]).toEqual([3, []]);
 });
 
+test('a page that is loaded anew in the middle asks nothing by itself', async ({ page }) => {
+  await open(page, 'defty');
+  await say(page, { hold: true });
+  await ask(page);
+  await button(page, 'What was agreed?').click();
+  await expect(button(page, 'Stop')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('.row[data-row], .thread').first()).toBeVisible();
+  await page.clock.runFor(10_000);
+  expect([await asked(page), await panel(page).count()]).toEqual([0, 0]);
+});
+
 for (const [name, no] of Object.entries(NOES)) test(`a no in words: ${name}`, async ({ page }) => {
   await open(page, 'defty');
   await say(page, { no: { ...no } });

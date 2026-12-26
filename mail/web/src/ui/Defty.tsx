@@ -33,7 +33,7 @@ function given(messages: Message[]) {
   const here = filed(messages), answered = answeredOf(here), last = here.slice(-MOST);
   return { here, answered, read: answered && !last.includes(answered) ? [answered, ...last.slice(1)] : last };
 }
-/** Whoever sees no line between the page and the answer can not say what became of the question: it may have cost something. */
+/** When the line breaks nobody can say here how far the question got, and it may have cost something. */
 const LOST = 'The answer was lost, and it may have cost something. Ask again?';
 const AGAIN: Record<string, string> = { 'defty-lost': 'Ask again', 'defty-moved': 'Ask again', 'needs-defty': 'Allow in Deft' };
 /** After these Deft offers something else than what stands here. */

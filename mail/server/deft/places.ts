@@ -1,8 +1,8 @@
 /** What a person can choose from when something goes to Deft: the projects, the people, who reads a page, and what must be allowed first. */
 import type { Who } from '../auth/access.ts';
 import type { Answer, Asked, Deps } from '../http.ts';
-import { offerFor } from './defty.ts';
 import { firstFile } from './make.ts';
+import { offerFor } from './offer.ts';
 import { linksWhere, workspaceName, type Asked as Wish } from './rows.ts';
 import { seenBy } from './words.ts';
 
@@ -42,7 +42,7 @@ export async function places(deps: Deps, who: Who, { project: words, person: nam
     person.role === 'guest' ? known<string[]>('deft_shown', 'people', [], async () => (await auth.call(person.id, 'member_list', { include_agents: false, limit: 200 }) as { id: string }[]).map((one) => one.id)) : null,
     // Whoever is found is known from then on, also to the list below.
     wanted ? (auth.call(person.id, 'member_list', { query: wanted, include_agents: false, limit: 20 }) as Promise<{ id: string }[]>).then((all) => new Set(all.map((one) => one.id)), () => null) : null,
-    offered.last === undefined ? offered.offer : soon(offered.offer, offered.last),
+    soon(offered.offer, offered.last ?? null),
   ]);
   // The project of the last task from a mail comes first: it is the one that is chosen when nothing else says which.
   const [last] = linksWhere(deps, "l.person = ? AND l.kind = 'task' AND l.state = 'made' ORDER BY l.at DESC LIMIT 1", person.id), used = last && (JSON.parse(last.asked) as Partial<Wish>).project;

@@ -1,11 +1,12 @@
 /** Asking Defty, through the whole server and a made-up Deft that keeps the rules of the true one. The AI behind it is made up too, on this machine. */
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { OWN_WORDS, wishFor } from '../../shared/defty.ts';
 import { rig, until, type Page, type Rig } from '../../test/help/server.ts';
 import type { FakeMail } from '../providers/fake/index.ts';
+import { SOON } from './places.ts';
 
 let one: Rig;
-afterEach(async () => { await one.stop(); });
+afterEach(async () => { SOON.ms = 2000; vi.restoreAllMocks(); await one.stop(); });
 const ANA = { name: 'Ana Reed', email: 'ana@northwind.example' }, BEN = { name: 'Ben Okoro', email: 'ben@northwind.example' }, MAYA = { name: 'Maya Lindqvist', email: 'u_maya@mail.example' };
 type It = Awaited<ReturnType<typeof begin>>;
 /** A Deft that has Defty for apps (`knows`), and a thread with these mails, the oldest first. `may`: the person has allowed it already. */
@@ -70,6 +71,19 @@ describe('whether Defty is offered', () => {
     // They have never allowed it, and are not told to: it would not help.
     one.share(it.id, 'u_gil', 'reply');
     expect((await it.ask({}, gil)).body.error.code).toBe('defty-guest');
+  });
+  test('a Deft that takes its time does not hold up the projects and the people', async () => {
+    const it = await begin();
+    await it.places();
+    await one.restart();
+    SOON.ms = 30;
+    let go = () => {};
+    const held = new Promise<void>((done) => { go = done; }), real = one.deps.auth.call;
+    one.deps.auth.call = async (...args) => { if (args[1] === 'platform_context') await held; return real(...args); };
+    const page = new (it.page.constructor as typeof Page)(one.running.url, it.page.session), first = (await page.ask('places')).body;
+    expect([first.projects.length, first.defty]).toEqual([2, null]);
+    go();
+    await until(async () => (await page.ask('places')).body.defty, 'Defty was not offered when Deft had answered');
   });
 });
 
@@ -300,7 +314,7 @@ describe('what Defty gets to read', () => {
     expect(body.notes).toEqual(["Some words in Ben's mail may be hidden from you. Defty read them too."]);
   });
   test('somebody whose name is an address has no name there', async () => {
-    const it = await begin([{ from: { name: 'secret@else.example', email: 'secret@else.example' } }, { from: { name: 'Mo\u202e\u200bre  than', email: 'more@else.example' } }]);
+    const it = await begin([{ from: { name: 'boss@other.example', email: 'secret@else.example' } }, { from: { name: 'Mo\u202e\u200bre  than', email: 'more@else.example' } }]);
     await it.ask();
     expect(parts(questions()[0]!.text).map((part) => part.split('\n')[0])).toEqual(['From: More than', 'From: somebody without a name']);
   });
@@ -398,6 +412,16 @@ describe('every no in words, and what helps', () => {
 });
 
 describe('one question, once', () => {
+  test('its answer is waited for longer than any other: Deft gives up before this server does', async () => {
+    const it = await begin(), waits = vi.spyOn(AbortSignal, 'timeout');
+    await it.ask();
+    expect(waits.mock.calls.flat().filter((ms) => ms === 58_000)).toHaveLength(1);
+    waits.mockClear();
+    one.clock.ahead += 61_000;
+    await it.places();
+    expect(waits.mock.calls.flat()).toContain(15_000);
+    expect(waits.mock.calls.flat()).not.toContain(58_000);
+  });
   test('a lost answer is said, is not asked for again, and is told apart from a Deft that was not reached', async () => {
     const it = await begin(), key = crypto.randomUUID();
     one.deft.behaviour.loseToolAnswer = 'defty_write';
