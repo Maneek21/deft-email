@@ -222,6 +222,8 @@ describe('a mail that went', () => {
     pass(10_000); await looked();
     expect(kept()).toHaveLength(1);
     const own = (one.store.db.prepare('SELECT message_id FROM outgoing WHERE id = ?').pluck().get(out) as string).replace(/[<>]/g, '');
+    answer({ answers: ['plan-1@made-up.example', own], at: one.now() - 31 * HOUR, subject: 'Automatic reply: Plan' });
+    await until(() => (one.deps.inside.emit('check', box.id), kept()[0]?.automatic === 1), 'nobody remembers the automatic answer');
     answer({ answers: ['plan-1@made-up.example', own], at: one.now() - 30 * HOUR });
     await until(() => (one.deps.inside.emit('check', box.id), kept().length === 0), 'it does not count');
   });

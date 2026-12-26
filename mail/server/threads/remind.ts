@@ -79,7 +79,12 @@ type Came = { thread: string; name: string; names: string[] };
 /** Mail has come in: whoever waited for an answer in these threads has one, and is not told. Call it inside `whole`. Gives back the threads whose rows are others now. */
 export function answered(deps: Pick<Deps, 'store'>, mailbox: string, came: Came[]): string[] {
   const { db } = deps.store, file = deps.store.mail(mailbox), all = db.prepare(`SELECT ${COLUMNS} FROM reminders WHERE thread = ? AND since IS NOT NULL`), over: string[] = [];
-  for (const thread of new Set(came.map((one) => one.thread))) for (const one of all.all(thread) as Row[]) if (cameSince(deps, file, one, came) === 'answer') { db.prepare('DELETE FROM reminders WHERE id = ?').run(one.id); over.push(thread); }
+  for (const thread of new Set(came.map((one) => one.thread))) for (const one of all.all(thread) as Row[]) {
+    const what = cameSince(deps, file, one, came);
+    if (what === 'answer') { db.prepare('DELETE FROM reminders WHERE id = ?').run(one.id); over.push(thread); }
+    // Kept, because later nobody may know any more that it named our mail.
+    else if (what === 'automatic') db.prepare('UPDATE reminders SET automatic = 1 WHERE id = ?').run(one.id);
+  }
   return over;
 }
 /** The copy of a new mail has come into Sent, so what hangs on it knows its thread now. Call it inside `whole`. */
@@ -108,7 +113,7 @@ export function remindDue(deps: Pick<Deps, 'store' | 'events' | 'access'>, mailb
       const thread = one.thread!, came = cameSince(deps, file, one), hidden = !sql(file, "SELECT 1 FROM messages WHERE thread = ? AND remote_place NOT IN ('spam', 'bin') LIMIT 1").get(thread);
       // Its mail was deleted, or whoever waited may not read it any more: then there is nobody and nothing to come back to.
       if (came === 'answer' || hidden || deps.access.right(one.person, mailbox) === null) drop.run(one.id);
-      else db.prepare('UPDATE reminders SET back_at = ?, automatic = ? WHERE id = ?').run(at, Number(came === 'automatic'), one.id);
+      else db.prepare('UPDATE reminders SET back_at = ?, automatic = ? WHERE id = ?').run(at, Number(came === 'automatic' || one.automatic), one.id);
       if (file.hasThread(thread)) threads.add(thread);
     }
     tellPages(deps, mailbox, threads.size ? file.refresh([...threads]) : NOTHING);
