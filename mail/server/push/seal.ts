@@ -43,7 +43,6 @@ export function makeKeys(): OwnKeys {
   const jwk = generateKeyPairSync('ec', { namedCurve: CURVE }).privateKey.export({ format: 'jwk' });
   return { public: Buffer.concat([Buffer.of(4), bytes(jwk.x!), bytes(jwk.y!)]).toString('base64url'), private: jwk };
 }
-export const pointOf = (keys: OwnKeys): Buffer => bytes(keys.public);
 
 /** Who sends this: signed for the push service at this address alone, and good for half a day. `contact`: where whoever runs the push service finds us. */
 export function signed(keys: OwnKeys, address: string, contact: string, now: number): string {

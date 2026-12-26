@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, ImagePlus, Pencil, Plus, Trash2 } from 'lucide-reac
 import type { Mailbox, Reply } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
 import { closeOverlay, dismiss, mail, sends, toast, useMail } from '../lib/store.ts';
+import { useUnsaved } from '../setup/unsaved.ts';
 import { IconButton, usePhone } from '../ui/bits.tsx';
 import { Dialog } from '../ui/Dialog.tsx';
 import { LinkForm, RichText, Tools, type Rich } from '../write/RichText.tsx';
@@ -88,7 +89,8 @@ function One({ reply, list, at, onOpen, next }: { reply: Reply; list: Reply[]; a
 function Form({ reply, onDone }: { reply: Reply | null; onDone: () => void }) {
   const pictures = useRef(new Map<string, string>()), named = (data: string) => { const id = `picture-${pictures.current.size + 1}`; pictures.current.set(id, data); return id; };
   const [start] = useState(() => { const page = pageOf(reply?.html ?? ''); for (const img of page.querySelectorAll('img')) img.setAttribute('src', `mail-file:${named(img.getAttribute('src') ?? '')}`); return page.innerHTML; });
-  const rich = useRef<Rich>(null), pick = useRef<HTMLInputElement>(null), phone = usePhone(), id = useId(), boxes = useManaged(), [name, setName] = useState(reply?.name ?? ''), [who, setWho] = useState<string | null>(null), [marks, setMarks] = useState(''), [link, setLink] = useState<string | null>(null), [busy, setBusy] = useState(false), [wrong, setWrong] = useState('');
+  const rich = useRef<Rich>(null), pick = useRef<HTMLInputElement>(null), phone = usePhone(), id = useId(), boxes = useManaged(), [name, setName] = useState(reply?.name ?? ''), [who, setWho] = useState<string | null>(null), [marks, setMarks] = useState(''), [link, setLink] = useState<string | null>(null), [busy, setBusy] = useState(false), [wrong, setWrong] = useState(''), [typed, setTyped] = useState(false);
+  useUnsaved(typed || name !== (reply?.name ?? ''));
   const add = async (files: readonly File[]) => {
     const all = await Promise.all(files.map((file) => new Promise<string>((done) => { const read = new FileReader(); read.onload = () => done(read.result as string); read.readAsDataURL(file); })));
     rich.current?.show(all.map((url, i) => ({ id: named(url), name: files[i]!.name, url })));
@@ -112,7 +114,7 @@ function Form({ reply, onDone }: { reply: Reply | null; onDone: () => void }) {
     onKeyDown={(event) => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); onDone(); } }}>
     <label>Name<input className="input" autoFocus value={name} maxLength={100} autoComplete="off" onChange={(event) => { setName(event.target.value); setWrong(''); }} /></label>
     {!reply && <ForWhom value={who} boxes={boxes} onChange={setWho} />}
-    <div role="group" aria-labelledby={id}><p id={id} className="set-label">Text</p><div className="signature-field"><RichText start={start} label="Text" placeholder="Hi {first name}," api={rich} onType={() => setWrong('')} onMarks={setMarks} onPictures={(files) => void add(files)} owns={(file) => pictures.current.has(file)} picture={(file) => Promise.resolve(pictures.current.get(file) ?? null)} />
+    <div role="group" aria-labelledby={id}><p id={id} className="set-label">Text</p><div className="signature-field"><RichText start={start} label="Text" placeholder="Hi {first name}," api={rich} onType={() => { setTyped(true); setWrong(''); }} onMarks={setMarks} onPictures={(files) => void add(files)} owns={(file) => pictures.current.has(file)} picture={(file) => Promise.resolve(pictures.current.get(file) ?? null)} />
       {link !== null && <LinkForm start={link} onDone={(address) => { setLink(null); if (address === null) rich.current!.focus(); else rich.current!.setLink(address); }} />}
       <div className="composer-foot"><Tools marks={marks} run={(tool) => { if (tool === 'link') setLink(link === null ? rich.current!.link() ?? '' : null); else rich.current!.run(tool); }} phone={phone} others={[{ id: 'picture', icon: ImagePlus, label: 'Picture in the text', run: () => pick.current!.click(), wide: true }]} />
         <input ref={pick} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden aria-label="Pictures for the text" onChange={(event) => { void add([...event.target.files ?? []]); event.target.value = ''; }} /></div></div></div>

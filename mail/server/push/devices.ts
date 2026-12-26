@@ -24,20 +24,24 @@ CREATE TABLE push_devices (
   next_at INTEGER, tries INTEGER NOT NULL DEFAULT 0, refusals INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 CREATE INDEX push_devices_of ON push_devices (person);
--- Mail that has come, for each device that may hear of it. The row stays for some days, so that the same mail never makes a second notice.
+-- Mail that has come, for each device that may hear of it, and for each mailbox it has come into. The row stays for some days, so that the same mail never makes a second notice.
 CREATE TABLE push_mail (
   device TEXT NOT NULL REFERENCES push_devices ON DELETE CASCADE,
   -- The same for every copy of a mail, in whichever mailbox it lies. \`mail\` is its plain name in this one.
-  same TEXT NOT NULL, mail TEXT NOT NULL, mailbox TEXT NOT NULL REFERENCES mailboxes ON DELETE CASCADE, at INTEGER NOT NULL,
+  -- When its mailbox goes, the row stays: the same mail can still come into another one.
+  same TEXT NOT NULL, mail TEXT NOT NULL, mailbox TEXT REFERENCES mailboxes ON DELETE SET NULL, at INTEGER NOT NULL,
   -- 'going' is written down before anything leaves. 'over': read, moved, or nothing this device wants to hear of.
   state TEXT NOT NULL DEFAULT 'waits' CHECK (state IN ('waits', 'going', 'told', 'over')),
-  -- The notice it stands in, by the name the browser knows it by.
-  notice TEXT, PRIMARY KEY (device, same)
+  -- The notice it stands in, or stood in, by the name the browser knows it by. A mail of which one copy has this was told.
+  notice TEXT, PRIMARY KEY (device, mail)
 ) WITHOUT ROWID, STRICT;
 CREATE INDEX push_mail_open ON push_mail (state, device) WHERE state <> 'over';
+CREATE INDEX push_mail_same ON push_mail (device, same);
 CREATE INDEX push_mail_in ON push_mail (mailbox);
+-- Browsers that a person has ended, by the mark of their address. One whose address has changed since does not come back by itself.
+CREATE TABLE push_ended (mark TEXT PRIMARY KEY, person TEXT NOT NULL REFERENCES people ON DELETE CASCADE, at INTEGER NOT NULL) WITHOUT ROWID, STRICT;
 `, `
--- A thread that came back by itself, because its snooze was over ('snooze') or because nobody has answered ('nobody'). \`same\` is then a mark of that moment, and \`mail\` the one it is about. Null: mail that has come.
+-- A thread that came back by itself, because its snooze was over ('snooze') or because nobody has answered ('nobody'). \`same\` is then a mark of that moment, and \`mail\` the one it is about, with the moment behind it. Null: mail that has come.
 ALTER TABLE push_mail ADD COLUMN back TEXT CHECK (back IN ('snooze', 'nobody'));
 `];
 
@@ -65,12 +69,24 @@ export const deviceBy = ({ store }: Pick<Deps, 'store'>, id: string): DeviceRow 
 export const wayTo = ({ store }: Pick<Deps, 'store'>, one: DeviceRow): Way => store.vault.open<Way>(one.sealed, `device ${one.id}`);
 export const drop = ({ store }: Pick<Deps, 'store'>, id: string): void => { store.db.prepare('DELETE FROM push_devices WHERE id = ?').run(id); };
 
+/** The person ends it. That is remembered for longer than a browser stays away. */
+export function end({ store }: Pick<Deps, 'store'>, id: string): void {
+  const { db, now } = store;
+  db.transaction(() => {
+    db.prepare('DELETE FROM push_ended WHERE at < ?').run(now() - 400 * 86_400_000);
+    db.prepare('INSERT OR REPLACE INTO push_ended (mark, person, at) SELECT mark, person, ? FROM push_devices WHERE id = ?').run(now(), id);
+    drop({ store }, id);
+  }).immediate();
+}
+export const wasEnded = ({ store }: Pick<Deps, 'store'>, person: string, endpoint: string): boolean => store.db.prepare('SELECT 1 FROM push_ended WHERE mark = ? AND person = ?').get(markOf(endpoint), person) !== undefined;
+
 /** Null when this person has as many as they can have. A browser that is known already, by its address or by its sign-in, stays the same device: so no mail is told to it twice. */
 export function add({ store }: Pick<Deps, 'store'>, person: string, root: string, way: Way, { name, says, which, quiet, clears }: Pick<DeviceRow, 'name' | 'says' | 'which'> & { quiet: Notices['quiet']; clears: boolean }): DeviceRow | null {
   const { db, now, vault } = store, mark = markOf(way.endpoint);
   return db.transaction(() => {
     // Somebody else was signed in here before. A browser speaks to one person.
     db.prepare('DELETE FROM push_devices WHERE mark = ? AND person <> ?').run(mark, person);
+    db.prepare('DELETE FROM push_ended WHERE mark = ?').run(mark);
     const known = db.prepare('SELECT id FROM push_devices WHERE person = ? AND (mark = ? OR root = ?) ORDER BY mark <> ?').pluck().all(person, mark, root, mark) as string[], id = known[0] ?? newId('dv');
     for (const other of known.slice(1)) drop({ store }, other);
     if (!known.length && devicesOf({ store }, person).length >= DEVICES) return null;

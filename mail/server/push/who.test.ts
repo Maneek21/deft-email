@@ -76,6 +76,39 @@ describe('who may hear of it', () => {
     expect(rows()).toBe(0);
   });
 
+  test('a mailbox that was shared and is taken away: the notice goes, and no other one speaks of it', async () => {
+    const { box, id, maya } = await begin(), jonas = await one.signIn('u_jonas'), other = await one.signIn('u_jonas', one.page()), lets = service.browser(), not = service.browser(), own = one.connect('u_jonas', 'jonas@studio.example');
+    await one.live(id); await one.live(own.id);
+    one.share(id, 'u_jonas', 'read');
+    await on(jonas, lets, { says: 'that', clears: true }); await on(other, not, { says: 'that' });
+    box.deliver({ subject: 'For both of us' });
+    await got(lets); await got(not);
+    const { list } = (await maya.ask('access', { params: { id } })).body;
+    expect((await maya.ask('setAccess', { params: { id }, in: { people: [], from: list } })).status).toBe(200);
+    one.deps.inside.emit('said');
+    expect((await got(lets, 2))[1]!.said.clear).toEqual(['mail']);
+    own.box.deliver({ subject: 'For Jonas' });
+    const [thread] = [(await got(not, 2))[1]!.said.threads, (await got(lets, 3))[2]!.said.threads].map((all: string[]) => { expect(all.length).toBe(1); return all[0]; });
+    expect(one.store.mail(own.id).row(thread!)?.subject).toBe('For Jonas');
+  });
+
+  test('somebody whom Deft has taken out hears nothing more, also not that a notice goes', async () => {
+    const { maya, box, id } = await begin('folders'), browser = service.browser();
+    await one.signIn('u_jonas');
+    await one.live(id);
+    await on(maya, browser, { clears: true });
+    const ref = box.deliver({ subject: 'Told' });
+    await got(browser);
+    one.share(id, 'u_jonas', 'read');
+    one.deft.remove('u_maya');
+    one.clock.ahead += 6 * MINUTE;
+    box.elsewhere(ref, { unread: false });
+    one.deps.inside.emit('check', id);
+    await until(() => rows() === 0, 'the address is still here');
+    await quiet();
+    expect(browser.got.length).toBe(1);
+  });
+
   test('it is asked right before it leaves: whoever loses the mailbox or signs out while the name is looked up gets nothing', async () => {
     let wait: (() => void) | null = null, held: (() => void) | null = null;
     const slow = { push: { ...service.config.push, lookup: async (host: string) => { if (held) await new Promise<void>((go) => { wait = go; held!(); }); return service.config.push.lookup(host); } } };

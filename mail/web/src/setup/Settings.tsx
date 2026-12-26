@@ -23,6 +23,7 @@ import { LinkForm, RichText, Tools, type Rich } from '../write/RichText.tsx';
 import '../write/write.css';
 import { Choice } from './Choice.tsx';
 import { ThisDevice } from './ThisDevice.tsx';
+import { useUnsaved } from './unsaved.ts';
 import { FAR } from './words.ts';
 import './setup.css';
 
@@ -95,6 +96,7 @@ function NameOutside({ box }: { box: Mailbox }) {
 function Signature({ box }: { box: Mailbox }) {
   const rich = useRef<Rich>(null), phone = usePhone(), start = useRef(/<[a-z][^>]*>/i.test(box.signature) ? box.signature : box.signature.split('\n').map((line) => { const one = document.createElement('div'); one.textContent = line; return one.outerHTML; }).join('')), [marks, setMarks] = useState(''), [changed, setChanged] = useState(false), id = useId();
   const save = async () => { const signature = rich.current!.html(), now = await ask(mail.call('changeMailbox', { at: { id: box.id }, in: { signature } })); if (now) { mail.connected(now); if (rich.current?.html() === signature) setChanged(false); toast('Saved.', { ms: 2500 }); } };
+  useUnsaved(changed);
   const [link, setLink] = useState<string | null>(null);
   return <div className="set-signature" role="group" aria-labelledby={id}><p id={id} className="set-label">Signature</p>
     <div className="signature-field"><RichText start={start.current} label="Signature" placeholder="Your name, and how to reach you" api={rich} onType={() => setChanged(true)} onMarks={setMarks} />

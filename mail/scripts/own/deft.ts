@@ -35,7 +35,7 @@ export function trustThisComputer(): void {
   tls.setDefaultCACertificates([...new Set([...tls.getCACertificates('default'), ...tls.getCACertificates('system')])]);
 }
 
-type Answer = { status: number; body: Record<string, unknown>; to: string | null };
+type Answer = { status: number; body: Record<string, unknown>; to: string | null; /** What the page tells the browser about itself. */ policy: string | null };
 const causes = (error: unknown): string[] => { const { cause } = error as { cause?: { code?: string; errors?: { code?: string }[] } }; return [cause?.code, ...(cause?.errors ?? []).map((one) => one.code)].filter((code) => code !== undefined); };
 class Silent extends Error { readonly codes: string[]; constructor(codes: string[]) { super('no answer'); this.codes = codes; } }
 /** Nothing a Deft says here is longer. */
@@ -53,7 +53,7 @@ async function ask(address: string, signal: AbortSignal, body?: unknown): Promis
     const text = await textOf(answer);
     let said: unknown = null;
     try { said = JSON.parse(text); } catch { /* It is a page, or nothing. */ }
-    return { status: answer.status, body: typeof said === 'object' && said !== null ? said as Record<string, unknown> : {}, to: answer.headers.get('location') };
+    return { status: answer.status, body: typeof said === 'object' && said !== null ? said as Record<string, unknown> : {}, to: answer.headers.get('location'), policy: answer.headers.get('content-security-policy') };
   } catch (error) { if (signal.aborted) throw new Ending(); throw new Silent(causes(error)); }
 }
 const words = (host: string, codes: string[]): string => {
@@ -76,11 +76,13 @@ async function askAbout(at: string, signal: AbortSignal): Promise<Told & { to: s
   const names = Object.entries(given).filter(([name]) => name === 'issuer' || name.endsWith('_endpoint')).map(([, value]) => originOf(value));
   return { status, to, issuer: originOf(given.issuer), page: originOf(given.authorization_endpoint), names, scopes: Array.isArray(given.scopes_supported) ? given.scopes_supported as string[] : null };
 }
+/** Where the pages of a Deft on this computer let the browser ask: that is its API. Only addresses of this computer count. */
+const asksAt = async (page: string, signal: AbortSignal): Promise<string[]> => [...new Set((/(?:^|;)\s*connect-src ([^;]*)/.exec((await ask(page, signal)).policy ?? '')?.[1] ?? '').split(/\s+/).map((one) => originOf(one)).filter((one) => one !== null && local(new URL(one).hostname)))] as string[];
 const wrongAddress = (at: string, says: string | null) => `For whoever runs this Deft: at ${at} it says that its address is ${says ?? 'one that is none'}, and Email can sign in only when a Deft gives the address it is opened with.`;
 
 /**
  * Looks at the doors that the server uses later (server/auth/deft.ts), without leaving anything behind there: an empty registration is refused, and so is a call without a key.
- * What an answer says about another address is not believed: that one is asked itself, once, and must say the same. Only on this computer may a Deft have two, one for its pages and one for its API.
+ * What an answer says about another address is not believed: that one is asked itself, once, and must say the same. Only on this computer may a Deft have two, one for its pages and one for its API, as it is installed.
  */
 export async function look(typed: string, signal: AbortSignal = new AbortController().signal): Promise<Found> {
   const first = clean(typed);
@@ -98,16 +100,21 @@ export async function look(typed: string, signal: AbortSignal = new AbortControl
       at = sent; ({ host } = new URL(at));
       continue;
     }
+    // On this computer a Deft has two addresses, one for its pages and one for its API, and only the API says anything about itself. The pages name it to the browser.
+    if (!about.names.length && local(new URL(at).hostname)) for (const one of (await asksAt(at, signal)).slice(0, 3)) {
+      const its = one === at ? null : await askAbout(one, signal);
+      if (its?.issuer === one && its.page) { about = its; break; }
+    }
     let api = at;
     const others = about.names.filter((one) => one !== at);
     if (others.length) {
       const pair = [...new Set(about.names)], other = others[0]!, wrong = no(wrongAddress(at, other));
       if (pair.includes(null) || !mayLead(at, other)) return wrong;
       if (pair.every((one) => local(new URL(one!).hostname)) && about.issuer && about.page && about.issuer !== about.page) {
-        // On a developer's machine: the pages at one address, the API at another. Both of them say so.
-        const both = await Promise.all([about.issuer, about.page].map((one) => askAbout(one, signal)));
-        if (pair.length > 2 || both.some((one) => one.issuer !== about.issuer || one.page !== about.page)) return wrong;
-        api = about.issuer; at = about.page;
+        // Both of them must say so: the API about its pages, and the pages about their API.
+        const [its, pages, named] = await Promise.all([askAbout(about.issuer, signal), askAbout(about.page, signal), asksAt(about.page, signal)]), { issuer, page } = about;
+        if (pair.length > 2 || its.issuer !== issuer || its.page !== page || !((pages.issuer === issuer && pages.page === page) || named.includes(issuer))) return wrong;
+        api = issuer; at = page;
       } else {
         // It goes by another address. That one is asked anew, and must name itself.
         if (pair.length > 1) return wrong;
