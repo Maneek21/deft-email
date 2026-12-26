@@ -55,7 +55,7 @@ test('with the team', ({ browser }) => make(new Film('4-with-the-team', 'With th
       await maya.press(list.getByRole('button', { name: /^Hanne/ }));
       await page.getByLabel(/^What Hanne .* may do$/).selectOption({ label: 'Read, sort and send' });
       await maya.press(page.getByRole('button', { name: /^Share it with Hanne/ }));
-      await see('Hanne is in the list, with what she may do', () => expect(list.getByRole('status').filter({ hasText: 'sees this mailbox now.' })).toBeVisible());
+      await see('Hanne is in the list, with what she may do', async () => { await expect(list.getByRole('status').filter({ hasText: 'sees this mailbox now.' })).toBeVisible(); await expect(list.getByLabel(/^What Hanne .* may do$/)).toHaveValue('reply'); });
     }, 'shared');
     await film.step('Hanne has its mail at once', async (see) => {
       await see('the mail of the studio stands beside her own, without a press', async () => { await expect(hanne.row(PARCEL)).toBeVisible(); await expect(hanne.row('The shelves for the shop')).toBeVisible(); });

@@ -54,7 +54,11 @@ test('first run', ({ browser }) => make(new Film('1-first-run', 'First run', bro
     await film.step('Connect: the list fills', async (see) => {
       await hand.press(hand.button('Connect'));
       await see('the newest mail is there, in its groups', async () => { await expect(hand.row(PAPER)).toBeVisible({ timeout: 30_000 }); await expect(page.getByRole('button', { name: /^Needs you/ })).toBeVisible(); });
-      await see('all of it has come', () => expect(page.getByText(/^(All mailboxes|Checked).*/).first()).toBeVisible());
+      await see('as many threads are in it as in the inbox on the mail server', async () => {
+        const there = new Set(studio().filter((one) => one.folder === 'INBOX' || !one.folder).map((one) => one.subject.replace(/^Re: /, ''))).size;
+        await expect(page.getByText(/^Checked \d/)).toBeVisible();
+        await expect.poll(async () => (await page.locator('.group-count').allTextContents()).reduce((sum, one) => sum + Number.parseInt(one, 10), 0)).toBe(there);
+      });
     }, 'the-list-is-filled');
     await film.step('Open the first mail to answer', async (see) => {
       await hand.open(PAPER);
@@ -69,7 +73,7 @@ test('first run', ({ browser }) => make(new Film('1-first-run', 'First run', bro
     await film.step('Send it', async (see) => {
       await hand.send();
       await see('there is time to take it back', () => expect(hand.toasts).toContainText(/Sending in \d+ s/));
-    }, 'sending');
+    });
     await film.step('It has gone', async (see) => {
       await see('Email says that it was sent', () => expect(hand.toasts).toContainText('Sent.', { timeout: 25_000 }));
       await see('the answer stands in the thread', () => expect(hand.messages).toHaveCount(4));

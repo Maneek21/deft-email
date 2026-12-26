@@ -35,6 +35,7 @@ test('a morning of mail', ({ browser }) => make(new Film('2-a-morning', 'A morni
       await page.getByLabel('Another time').fill(it.field(back));
       await hand.press(page.locator('.menu').getByRole('button', { name: 'Snooze', exact: true }));
       await see('it is gone from the inbox until then', async () => { await expect(hand.row(LUNCH)).toHaveCount(0); await expect(hand.toasts).toContainText(/Snoozed until today, \d+:\d\d AM/); });
+      await see('the server knows the minute', () => until(() => it.row<{ until: number }>('SELECT until FROM snoozes')?.until === back, 'it does not', 10_000));
       came = hand.row(LUNCH).waitFor({ timeout: 110_000 }).then(() => Date.now());
       came.catch(() => {});
     }, 'snoozed');
@@ -83,9 +84,8 @@ test('a morning of mail', ({ browser }) => make(new Film('2-a-morning', 'A morni
       await hand.press(hand.button('Close search'));
       await hand.open(PAPER);
       const seen: string[] = [];
-      for (let i = 0; i < 3; i++) { await page.keyboard.press('j'); await page.waitForTimeout(700); seen.push(await hand.thread.getAttribute('aria-label') ?? ''); }
-      await see('each press opens the next mail', () => { expect(new Set(seen).size).toBe(3); expect(seen).not.toContain(PAPER); });
-      await see('the text is there each time', () => expect(page.locator('.mail-frame').first()).toBeVisible());
+      for (let i = 0; i < 3; i++) { await page.keyboard.press('j'); await page.waitForTimeout(700); await expect(page.locator('.mail-frame').first()).toBeVisible(); seen.push(await hand.thread.getAttribute('aria-label') ?? ''); }
+      await see('each press opens the next mail, with its text', () => { expect(new Set(seen).size).toBe(3); expect(seen).not.toContain(PAPER); });
     }, 'next-by-key');
     await film.step('The snoozed mail is back by itself', async (see) => {
       await see('it stands in the inbox again at its minute, and not before', async () => { expect(await came).toBeGreaterThanOrEqual(back); await expect(hand.row(LUNCH)).toBeVisible(); });

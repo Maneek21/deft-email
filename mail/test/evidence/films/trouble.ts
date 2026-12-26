@@ -59,15 +59,16 @@ test('when things go wrong', ({ browser }) => make(new Film('5-when-things-go-wr
       await see('the two others have it once', () => until(() => at(BEA.email, FRIDAY).length === 1 && went(FRIDAY).filter((one) => one.to.includes(OSCAR.email)).length === 1, 'they do not have it', 15_000));
       await see('the answer from the train has come to Bea once', () => at(BEA.email, PAPER).length === 1);
     }, 'one-refused');
+    const inbox = async () => (await it.ask('threads', { in: { where: 'inbox' } })).total as number, before = await inbox();
     await film.step('The mailbox gets another password', async (see) => {
       await it.house.change(MAYA.email, 'a new one');
-      await see('the page says that it must sign in again', () => expect(notice.filter({ hasText: 'is signed out.' })).toBeVisible({ timeout: 30_000 }));
+      await see('the page says that it must sign in again', async () => { await expect(notice.filter({ hasText: 'is signed out.' })).toBeVisible({ timeout: 30_000 }); await expect(notice.getByRole('button', { name: 'Sign in again' })).toBeVisible(); });
     }, 'signed-out');
     await film.step('Sign in again', async (see) => {
       await hand.press(notice.getByRole('button', { name: 'Sign in again' }));
       await hand.fill(password, 'a new one');
       await hand.press(hand.button('Sign in'));
-      await see('it is connected again, and nothing is missing', async () => { await expect(hand.toasts).toContainText('is connected again.', { timeout: 20_000 }); await expect(notice.filter({ hasText: 'is signed out.' })).toHaveCount(0); await expect(hand.row(PAPER)).toBeVisible(); });
+      await see('it is connected again, and nothing is missing', async () => { await expect(hand.toasts).toContainText('is connected again.', { timeout: 20_000 }); await expect(notice.filter({ hasText: 'is signed out.' })).toHaveCount(0); await expect(hand.row(PAPER)).toBeVisible(); expect(await inbox()).toBe(before); });
     }, 'signed-in-again');
     let back = () => {}, started = Promise.resolve();
     await film.step('The server stops in the middle of a sentence', async (see) => {

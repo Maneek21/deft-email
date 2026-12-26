@@ -104,9 +104,9 @@ test('writing', ({ browser }) => make(new Film('3-writing', 'Writing', browser),
     }, 'the-same-mail-at-bea');
     await film.step('The one for later has gone at its minute', async (see) => {
       const [there] = await until(() => { const all = lies(BEA.email, LATER); return all.length && all; }, 'it did not go', Math.max(1000, at - Date.now() + 20_000));
-      expect(Date.now()).toBeGreaterThanOrEqual(at);
       await showMail(other, `The mailbox ${BEA.email}`, there!.raw);
-      await see('it came to Bea, and not before its minute', () => expect(other.getByText('You can fetch them today.')).toBeVisible());
+      await see('it came to Bea', () => expect(other.getByText('You can fetch them today.')).toBeVisible());
+      await see('her mail server took it at its minute, and not before', () => { const took = Date.parse(/^Received:[^;]*;\s*([^\r\n]+)/m.exec(Buffer.from(there!.raw).toString('latin1'))![1]!); return took >= at && took < at + 30_000; });
       await see('it comes from the other address', () => expect(other.getByText(`${PRESS.name} <${PRESS.email}>`)).toBeVisible());
       await see('the mail that was taken back never left', () => !it.house.went().some((one) => one.to.includes('ines@northwind.example')));
     }, 'sent-later-at-bea');

@@ -49,9 +49,11 @@ test('empty, filling, offline and off', ({ browser }) => make(new Part('10-other
       await see('it has not come to its end yet', () => it.row<{ health: string }>('SELECT health FROM mailboxes WHERE email = ?', HELLO.email)!.health.includes('filling'));
     }, 'filling');
     await part.step('An error: the mail server does not answer', async (see) => {
+      await until(() => it.row<{ health: string }>('SELECT health FROM mailboxes WHERE email = ?', HELLO.email)!.health.includes('live'), 'it did not fill', 60_000);
       PAUSE.ms = 50;
       await it.house.close();
-      await see('the page says which mailbox it is, and what happens next', () => expect(notice.first()).toBeVisible({ timeout: 40_000 }));
+      await hand.press(hand.button(/^Check for new mail/));
+      await see('the page says which mailbox it is, what is wrong, and that nothing has to be done', () => expect(notice.filter({ hasText: /^Work: .*mail\.example does not answer\..*It is tried again by itself\./ })).toBeVisible({ timeout: 40_000 }));
       await see('the mail that is here can still be read', () => expect(hand.rows.first()).toBeVisible());
     }, 'mail-server-away');
     let back = () => {}, started = Promise.resolve();
