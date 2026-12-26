@@ -21,7 +21,7 @@ import { outgoingOf, outgoingWhere } from '../store/outgoing.ts';
 import { tellPages, together } from '../sync/changes.ts';
 import { isFilling, whole } from '../sync/file.ts';
 import { sentBy } from '../team/sender.ts';
-import { follow, wishFor } from '../threads/remind.ts';
+import { answered, follow, wishFor } from '../threads/remind.ts';
 import { gone } from '../threads/sort.ts';
 import { showAnswer } from './answers.ts';
 import { copyInSent } from './ours.ts';
@@ -75,7 +75,11 @@ export function tellOutgoing(deps: Pick<Deps, 'store' | 'events'>, id: string): 
   const thread = row.thread ?? on;
   if (!thread || !file.hasThread(thread)) return;
   // Its thread needs the person no longer from the moment in which it has gone, and not only when the copy lies in Sent.
-  whole(deps, [row.mailbox], () => tellPages(deps, row.mailbox, together([row.kind === 'mail' && ['accepted', 'partly'].includes(row.state) ? gone(deps, row.mailbox, thread, row.settled_at ?? 0) : NOTHING, file.refresh([thread])])));
+  whole(deps, [row.mailbox], () => {
+    // Nobody knew that it went, and somebody has answered it already.
+    if (on) answered(deps, row.mailbox, [{ thread: on, name: '', names: [] }]);
+    tellPages(deps, row.mailbox, together([row.kind === 'mail' && ['accepted', 'partly'].includes(row.state) ? gone(deps, row.mailbox, thread, row.settled_at ?? 0) : NOTHING, file.refresh([thread])]));
+  });
 }
 
 /** All that is on its way or wants a word of the person, and the newest of what was sent in the last day. */

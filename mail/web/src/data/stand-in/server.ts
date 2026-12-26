@@ -24,6 +24,7 @@ type Held = { id: string; mailbox: string; subject: string; group: Group; why: s
 type No = { status: number; code: string; text: string; fix: string | null; people?: number };
 class Refuse extends Error { readonly no: No; constructor(status: number, code: string, text: string, fix: string | null = null, people?: number) { super(text); this.no = { status, code, text, fix, ...(people === undefined ? {} : { people }) }; } }
 /** The same words as the real server, for what is not there and for what is somebody else's. */
+const changedSince = (reply: Reply, seen: number | undefined) => { if (seen !== undefined && seen !== reply.version) throw new Refuse(409, 'changed-since', 'Somebody has changed this reply meanwhile.', null); };
 const notHere = () => new Refuse(404, 'not-found', 'This is not here.', 'It may have been moved or deleted. Go back to the list.');
 /** What was done, so that a reload brings the same state back. */
 export type Entry = { at: number } & ({ method: string; url: string; body: string | null; session: string | null } | { turn: Turn; args: unknown[] });
@@ -552,7 +553,7 @@ export class StandIn {
           case 'remind': { const mine = here.waits?.since ?? here.messages.findLast((one) => one.mine)?.at; if (what.at !== null && mine === undefined) throw new Refuse(409, 'not-waiting', 'There is no mail of yours in this thread that still waits for an answer.', 'Write one first.'); here.waits = what.at === null ? null : { since: mine!, until: what.at, back: null, automatic: false }; this.wake(what.at); break; }
         }
         // Whoever deals with what came back is done with it, and what is thrown away needs no answer.
-        if (here.waits && (what.do === 'move' ? what.to === 'bin' || what.to === 'spam' || (what.to === 'archive' && here.waits.back !== null) : what.do === 'label' && what.on && here.waits.back !== null)) here.waits = null;
+        if (here.waits && (what.do === 'move' ? what.to === 'bin' || what.to === 'spam' || (what.to === 'archive' && here.waits.back !== null) : what.do === 'label' && what.on && here.waits.back !== null && this.labels.find((one) => one.id === what.label)?.kind === 'folder')) here.waits = null;
         if (here.waits?.back && what.do === 'snooze') { here.waits = { ...here.waits, until: what.until, back: null, automatic: false }; this.wake(what.until); }
         here.version++;
       }
@@ -761,9 +762,9 @@ export class StandIn {
     writing: () => ({ ok: true }),
 
     replies: () => ({ replies: this.replies.filter((one) => one.mailbox === null || ['reply', 'manage'].includes(this.box(one.mailbox).may)).map((one) => ({ ...one, mayChange: one.mailbox === null || this.box(one.mailbox).may === 'manage' })) }),
-    newReply: (_, { key, before, ...one }) => this.once(`reply ${key}`, () => { const reply: Reply = { ...one, id: this.id('reply'), mayChange: true }; this.putReply(reply, before ?? null); return reply; }),
-    changeReply: ({ id }, { before, ...change }) => { const reply = this.replies.find((one) => one.id === id); if (!reply) throw notHere(); this.patch(reply, change); if (before !== undefined) this.putReply(reply, before); else this.tell({ is: 'replies' }); return { ...reply }; },
-    dropReply: ({ id }) => { this.replies = this.replies.filter((one) => one.id !== id); this.tell({ is: 'replies' }); return { ok: true }; },
+    newReply: (_, { key, before, ...one }) => this.once(`reply ${key}`, () => { const reply: Reply = { ...one, id: this.id('reply'), mayChange: true, version: this.now() }; this.putReply(reply, before ?? null); return reply; }),
+    changeReply: ({ id }, { before, seen, ...change }) => { const reply = this.replies.find((one) => one.id === id); if (!reply) throw notHere(); if (change.name !== undefined || change.html !== undefined) { changedSince(reply, seen); this.patch(reply, { ...change, version: Math.max(reply.version + 1, this.now()) }); } if (before !== undefined) this.putReply(reply, before); else this.tell({ is: 'replies' }); return { ...reply }; },
+    dropReply: ({ id }, given) => { const reply = this.replies.find((one) => one.id === id); if (reply) changedSince(reply, given?.seen as number | undefined); this.replies = this.replies.filter((one) => one.id !== id); this.tell({ is: 'replies' }); return { ok: true }; },
 
     agents: () => ({ agents: this.agents }),
     newAgent: (_, one) => { const agent = { ...one, id: this.id('agent'), madeAt: this.now(), usedAt: null }; this.agents.push(agent); return { agent, key: 'made-up-key', address: 'https://email.example/mcp' }; },

@@ -187,8 +187,9 @@ export function act(deps: Deps, who: Who, action: z.output<typeof Action>, missi
     const mailbox = mailboxOf(thread);
     try {
       // Mail that came after the person looked stays where it is.
-      const planned = plan(action, mailbox, store.mail(mailbox).messages(thread).filter((one) => one.since <= seen), { ...need, labels: store.mailbox(mailbox)!.can.labels }), was = planned.wait ? waits.of(thread, who.person.id) : null;
-      const left = planned.wait ? waitAfter(deps, mailbox, thread, who.person.id, was, planned.wait, action, seen) : null;
+      const planned = plan(action, mailbox, store.mail(mailbox).messages(thread).filter((one) => one.since <= seen), { ...need, labels: store.mailbox(mailbox)!.can.labels });
+      // What a person waits for is theirs to end: an agent that files the thread leaves it.
+      const wait = who.is === 'person' ? planned.wait : undefined, was = wait ? waits.of(thread, who.person.id) : null, left = wait ? waitAfter(deps, mailbox, thread, who.person.id, was, wait, action, seen) : null;
       plans.push({ thread, mailbox, plan: planned, ...(sameWait(was, left) ? {} : { wait: { was, left } }) });
       kept.set(thread, { id: thread, ok: true, text: null });
     } catch (error) { if (!(error instanceof Refusal)) throw error; kept.set(thread, { id: thread, ok: false, text: [error.text, error.fix].filter(Boolean).join(' ') }); }

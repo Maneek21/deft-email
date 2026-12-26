@@ -65,6 +65,29 @@ describe('for everybody in a mailbox', () => {
     expect((await hanne.ask('changeReply', { params: { id }, in: { name: 'New prices' } })).status).toBe(200);
     for (const may of ['read', 'sort'] as const) { one.share(hello, 'u_hanne', may); expect(await names(hanne)).toEqual([]); }
   });
+  test('whoever looks after the mailbox no more gets nothing of it, also not with the key of one they made', async () => {
+    one.share(hello, 'u_hanne', 'manage');
+    const key = randomUUID(), { body } = await add('Prices', { mailbox: hello, key }, hanne);
+    await maya.ask('changeReply', { params: { id: body.id }, in: { html: '<p>New ones.</p>' } });
+    one.share(hello, 'u_hanne', 'read');
+    const again = await add('Prices', { key }, hanne);
+    expect([again.status, JSON.stringify(again.body).includes('New ones')]).toEqual([404, false]);
+  });
+  test('the words of somebody else are not written over and not thrown away by a person who has not seen them', async () => {
+    one.share(hello, 'u_hanne', 'manage');
+    const { body: first } = await add('Prices', { mailbox: hello }), change = (page: Page, more: object) => page.ask('changeReply', { params: { id: first.id }, in: more });
+    const { body: theirs } = await change(hanne, { html: '<p>Theirs.</p>', seen: first.version });
+    expect(theirs.version).toBeGreaterThan(first.version);
+    expect((await change(maya, { html: '<p>Mine.</p>', seen: first.version })).body.error).toMatchObject({ code: 'changed-since', text: 'Somebody has changed this reply meanwhile.' });
+    expect((await maya.ask('dropReply', { params: { id: first.id }, in: { seen: first.version } })).status).toBe(409);
+    expect((await all())[0]!.html).toBe('<p>Theirs.</p>');
+    // The answer was lost, and the same press comes once more. Its place in the list is no word of anybody.
+    expect((await change(hanne, { html: '<p>Theirs.</p>', seen: first.version })).body.version).toBe(theirs.version);
+    expect((await change(maya, { before: null, seen: first.version })).status).toBe(200);
+    expect((await change(maya, { html: '<p>Mine.</p>', seen: theirs.version })).body.html).toBe('<p>Mine.</p>');
+    expect((await maya.ask('dropReply', { params: { id: first.id }, in: { seen: (await all())[0]!.version } })).status).toBe(200);
+    expect(await names()).toEqual([]);
+  });
   test('they go with the mailbox, and one that nobody else uses has none', async () => {
     const alone = one.connect('u_maya', 'maya@studio.example').id;
     expect((await add('Prices', { mailbox: alone })).body.error!.code).toBe('not-shared');
@@ -101,14 +124,15 @@ test('an agent with the right to draft reads them and changes none; without it, 
 
 test('what is kept is clean: words, looks, links and small pictures, and nothing that runs, loads or follows', () => {
   const dot = 'data:image/png;base64,iVBORw0KGgo=';
-  const kept = cleanReply(`<p onclick="x()">Hi {first name}, <b>bold</b> <a href="https://studio.example/way">the way</a></p><script>x()</script><img src="${dot}" alt="Map"><img src="https://tracker.example/1.png"><a href="javascript:x()">no</a><ul><li>one</li></ul>`);
+  const kept = cleanReply(`<p onclick="x()">Hi {first name}, <b>bold</b> <a href="https://studio.example/way">the way</a></p><script>x()</script><img src="${dot}" alt="Map"><img src="https://tracker.example/1.png"><div style="background-image: url(https://tracker.example/2.png); color: #336699">blue</div><table background="https://tracker.example/3.png"><tr><td>cell</td></tr></table><a href="javascript:x()">no</a><ul><li>one</li></ul>`);
   expect(kept).toContain('Hi {first name}, <b>bold</b>');
   expect(kept).toMatch(/<a [^>]*href="https:\/\/studio\.example\/way"/);
   expect(kept).toContain(`src="${dot}"`);
   expect(kept).toContain('<ul><li>one</li></ul>');
+  expect(kept).toContain('color:#336699');
   expect(kept).not.toMatch(/script|onclick|tracker|javascript/i);
   // Cleaned once more it is the same, however often it is changed.
   expect(cleanReply(kept)).toBe(kept);
-  expect([cleanReply('<p><br></p>'), cleanReply('<img src="https://tracker.example/1.png">')]).toEqual(['', '']);
+  expect(['<p><br></p>', '<img src="https://tracker.example/1.png">', '<img src="data:image/svg+xml,<svg/>">'].map(cleanReply)).toEqual(['', '', '']);
   expect(cleanReply(`<img src="${dot}">`)).toContain(dot);
 });
