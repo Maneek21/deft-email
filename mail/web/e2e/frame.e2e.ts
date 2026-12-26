@@ -32,3 +32,20 @@ test('when another person comes in Deft, the mail is gone at once', async ({ pag
   await expect(email.getByText('You are signed out of Deft')).toBeVisible();
   await expect(email.locator('.row')).toHaveCount(0);
 });
+test('what a device can do is set in a tab of its own, not in the frame', async ({ page, site }) => {
+  test.skip(isPhone(page));
+  const email = await openDeft(page, site), settings = email.getByRole('heading', { name: 'Settings', level: 1 }), about = page.getByRole('heading', { name: 'This device' });
+  await expect(email.locator('.row[data-row="proof"]')).toBeVisible();
+  await email.getByRole('button', { name: /places and mailboxes/ }).click();
+  await email.getByRole('dialog').getByRole('button', { name: 'More options' }).click();
+  await email.getByRole('menuitem', { name: 'Settings' }).click();
+  await expect(settings).toBeVisible();
+  await expect(email.getByRole('heading', { level: 2 }).first()).toBeVisible();
+  await expect(email.getByRole('heading', { name: 'This device' })).toHaveCount(0);
+  // The same page, by itself.
+  await page.goto(`${site}/`);
+  await page.locator('.row[data-row="proof"]').waitFor();
+  await page.getByRole('button', { name: 'More options' }).first().click();
+  await page.getByRole('menuitem', { name: 'Settings' }).click();
+  await expect(about).toBeVisible();
+});
