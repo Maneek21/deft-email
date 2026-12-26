@@ -201,6 +201,8 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
     away: false,
     /** Runs before a call is answered: so somebody can change the mailbox between two pages of a list. */
     meanwhile: null as ((name: string, query: URLSearchParams) => void) | null,
+    /** This call is done, and its answer never comes: the line stays open for as long as somebody waits. */
+    hold: null as { on: RegExp; then(): void } | null,
     counts: true,
   };
   /** The most that ran at the same time, and how often it was too much. */
@@ -461,6 +463,7 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
       if (behaviour.slowMs) await new Promise((done) => setTimeout(done, behaviour.slowMs));
       const lose = behaviour.loseSendAnswer && /\/send$/.test(path), answer = piece ? upload(request, piece, body) : await call({ method, path, query: url.searchParams, type: request.headers['content-type'] ?? '', headers: request.headers, body, box: held!.grant.box });
       if (cut === 'after' || lose) { if (lose) behaviour.loseSendAnswer = false; request.socket.destroy(); return; }
+      if (behaviour.hold?.on.test(`${method} ${path}`)) { const { then } = behaviour.hold; behaviour.hold = null; then(); return; }
       const text = answer.raw ? Buffer.from(answer.raw) : Buffer.from(answer.body ? JSON.stringify(answer.body) : ''), type = answer.raw ? 'text/plain' : 'application/json';
       if (cut === 'middle' && text.length) { response.writeHead(answer.status, { 'Content-Type': type, 'Content-Length': String(text.length) }); response.write(text.subarray(0, text.length / 2)); setTimeout(() => request.socket.destroy(), 5); return; }
       // Of a mail Microsoft does not say how long it is.
