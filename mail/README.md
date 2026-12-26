@@ -108,7 +108,7 @@ The window stays open and says what is wrong and which letter helps. If your com
 
 Email stands beside your Deft on a server, and everybody of your workspace opens it in the browser, also on a phone. One Email belongs to one workspace of one Deft.
 
-You need the server of your Deft or another one, with Docker, 2 GB of free room and 1 GB of free memory, and a name for Email, for example `email.team.example`. In all that follows, write your own names in place of `team.example` and `email.team.example`. When Docker says `permission denied`, put `sudo` before the command.
+You need the server of your Deft or another one, with Docker, 1 GB of free memory, 2 GB of free room and about 400 MB more for each 50,000 mails, and a name for Email, for example `email.team.example`. In all that follows, write your own names in place of `team.example` and `email.team.example`. When Docker says `permission denied`, put `sudo` before the command.
 
 ## Start it for the first time
 
@@ -190,9 +190,9 @@ echo DEFT_EMAIL_BACKUPS=/mnt/disk/email >> .env
 docker compose up -d --wait
 ```
 
-*After a minute `sudo ls /mnt/disk/email` shows a file whose name begins with `email-`.*
+*`sudo ls /mnt/disk/email` shows a file whose name begins with `email-`.*
 
-**Bring it back**, also on a new server. There, do steps 1 to 4 from above first, connect the disk, and name its folder in `.env`. Then give Email its key: after the second line paste it, press Enter, and then Ctrl and D together. The third line takes the newest backup.
+**Bring it back**, also on a new server. There, do steps 1 to 4 from above first, connect the disk, and name its folder in `.env`. Then give Email its key: after the second command paste it, press Enter, and then Ctrl and D together. The third command takes the newest backup.
 
 ```sh
 docker compose stop
@@ -201,14 +201,15 @@ docker compose run --rm email node dist/server/store/restore.js
 docker compose up -d --wait
 ```
 
-*The third line says `Restored from` and the name of the backup.* Everybody signs in again, and their mail is fetched anew. Mail that was waiting is not sent by itself, because it may have gone out already: each person decides. For another backup than the newest, write its name behind `restore.js`, for example `/backups/email-2026-01-31T10-00-00-000Z.backup`.
+*The third command says `Restored from` and the name of the backup.* Everybody signs in again, and their mail is fetched anew. Mail that was waiting is not sent by itself, because it may have gone out already: each person decides. For another backup than the newest, write its name behind `restore.js`, for example `/backups/email-2026-01-31T10-00-00-000Z.backup`.
 
 ## Take it away again
 
 `docker compose down` stops Email and keeps everything. This removes Email with its data, its key and the backups that are not on another disk, and nobody can bring them back:
 
 ```sh
-docker compose down -v --rmi local
+docker compose down -v --rmi all
+docker volume rm -f deft-email_backups
 ```
 
 Then take the name out of your proxy and delete the folder `deft-email`. In the settings of Deft each person can also end what Email may do there, under Personal AI connections. Your mail is still at its provider.
