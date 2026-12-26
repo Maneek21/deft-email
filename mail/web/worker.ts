@@ -11,6 +11,7 @@ const MARK = '__PAGE_MARK__', FILES = new Set('__PAGE_FILES__'.split(' '));
 const OURS = 'deft-email page ', MINE = OURS + MARK, PAGE = '/index.html';
 /** So long the server has for its answer before the page opens from here. */
 const PATIENCE = 3000;
+const after = (ms: number) => new Promise<null>((done) => { setTimeout(done, ms, null); });
 
 // ── The page without a line ─────────────────────────────────────
 /** The page and all of its files, or nothing. The browser has most of them from the page that is open. The page comes last: where it lies, everything it needs is there. */
@@ -39,23 +40,25 @@ self.addEventListener('activate', (event) => event.waitUntil(Promise.all([tidy()
 
 /** The inbox and a thread. The way back from Deft, a file of a mail and everything else is for the server alone. */
 const isPage = (path: string) => path === '/' || path === PAGE || path.startsWith('/t/');
+/** Pages of ours in a frame, as long as this worker is awake. After that `file` asks. */
+const framed = new Set<string>();
 self.addEventListener('fetch', (event) => {
   const { request } = event, url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
   // In a frame of Deft the page comes as if this file was not there.
-  if (request.mode === 'navigate') { if (request.destination === 'document' && isPage(url.pathname)) event.respondWith(open(event)); return; }
-  if (url.pathname.startsWith('/assets/') && !url.search) event.respondWith(file(event));
+  if (request.mode === 'navigate') { if (request.destination !== 'document') framed.add(event.resultingClientId); else if (isPage(url.pathname)) event.respondWith(open(event)); return; }
+  if (url.pathname.startsWith('/assets/') && !url.search && !framed.has(event.clientId)) event.respondWith(file(event));
 });
 
 /** The server comes first, so nobody ever sees an old page while it answers. The browser has asked it already, before this file was awake. */
 async function open(event: FetchEvent): Promise<Response> {
   const asked = Promise.resolve(event.preloadResponse as Promise<Response | undefined>).then((answer) => answer ?? fetch(event.request));
-  event.waitUntil(asked.catch(() => {}));
-  let clock: ReturnType<typeof setTimeout> | undefined;
+  // Somebody who never answers does not hold up the next worker.
+  event.waitUntil(Promise.race([asked.catch(() => {}), after(2 * PATIENCE)]));
   try {
-    const answer = await Promise.race([asked, new Promise<null>((late) => { clock = setTimeout(late, PATIENCE, null); })]);
+    const answer = await Promise.race([asked, after(PATIENCE)]);
     if (answer && answer.status < 500) return answer;
-  } catch { /* no line */ } finally { clearTimeout(clock); }
+  } catch { /* no line */ }
   return await caches.match(PAGE, { cacheName: MINE }).catch(() => undefined) ?? asked;
 }
 /** A file has the mark of its content in its name, so the one here is the one that is asked for. */
