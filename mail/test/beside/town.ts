@@ -20,8 +20,10 @@ const CADDY = /caddy:\S+@sha256:\w+/.exec(readFileSync(join(import.meta.dirname,
 export const DEFT = 'https://team.example', EMAIL = 'https://email.team.example', MAIL = join(import.meta.dirname, '../..');
 export const PEOPLE = { hanne: 'hanne@home.example', maya: 'maya@home.example' };
 
+/** What is set where this runs is not meant for the two compose files, and Compose would take it before what stands in ours. */
+const CLEAN = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(DEFT|COMPOSE)_/.test(name)));
 const run = (command: string, args: string[], { cwd, env, input }: { cwd?: string; env?: Record<string, string>; input?: string } = {}): string => {
-  const { status, stdout, stderr } = spawnSync(command, args, { cwd, env: { ...process.env, ...env }, input, encoding: 'utf8', maxBuffer: 50_000_000 });
+  const { status, stdout, stderr } = spawnSync(command, args, { cwd, env: { ...CLEAN, ...env }, input, encoding: 'utf8', maxBuffer: 50_000_000 });
   if (status !== 0) throw new Error(`${command} ${args.join(' ')} ended with ${status}:\n${stdout.slice(-3000)}${stderr.slice(-3000)}`);
   return stdout + stderr;
 };
@@ -47,7 +49,7 @@ export class Town {
   email = (...args: string[]): string => this.#email(args);
   give = (input: string, ...args: string[]): string => this.#email(args, input);
   /** The same while this program goes on: the line to the mail servers runs through it. */
-  beside = async (...args: string[]): Promise<void> => { await promisify(execFile)('docker', ['compose', '-p', 'deft-email', '--env-file', join(this.dir, 'email.env'), ...args], { cwd: MAIL }); };
+  beside = async (...args: string[]): Promise<void> => { await promisify(execFile)('docker', ['compose', '-p', 'deft-email', '--env-file', join(this.dir, 'email.env'), ...args], { cwd: MAIL, env: CLEAN }); };
   #email(args: string[], input?: string): string {
     const file = join(this.dir, 'email.env'), { COMPOSE_FILE, ...others } = this.settings, more = process.env.MORE_COMPOSE;
     writeFileSync(file, Object.entries({ ...others, COMPOSE_FILE: more ? `${COMPOSE_FILE}:${more}` : COMPOSE_FILE!, TEST_CA: join(this.dir, 'ca.crt') }).map(([name, value]) => `${name}=${value}\n`).join(''));

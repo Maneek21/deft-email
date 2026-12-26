@@ -62,6 +62,30 @@ describe('a Deft on this computer as it is installed, its pages at one address a
     const consent = new URL((await maya.ask('signInStart', { in: { way: 'page', browser: maya.browser } })).body.url);
     expect([consent.origin, consent.searchParams.get('resource')]).toEqual([url, `${deft.url}/api/mcp/v1`]);
   });
+  test('the same when both are one address, and when the connection is closed in place of an answer', async () => {
+    const deft = await deftOf(), one = await rig({ deft, config: { deft: { url: deft.url, api: deft.url, named: true } } }), maya = one.page();
+    open.push(one);
+    deft.behaviour.saysNothing = true;
+    const consent = new URL((await maya.ask('signInStart', { in: { way: 'page', browser: maya.browser } })).body.url);
+    expect([consent.origin, consent.searchParams.get('resource')]).toEqual([deft.url, `${deft.url}/api/mcp/v1`]);
+    const door = createServer((from, to) => {
+      if (from.url!.startsWith('/.well-known')) return void from.socket.destroy();
+      const parts: Buffer[] = [];
+      from.on('data', (part: Buffer) => parts.push(part)).on('end', () => { void fetch(`${deft.url}${from.url}`, { method: from.method, headers: { 'Content-Type': 'application/json' }, body: Buffer.concat(parts) }).then(async (its) => { to.writeHead(its.status, { 'Content-Type': 'application/json' }).end(await its.text()); }); });
+    });
+    await new Promise<void>((done) => { door.listen(0, '127.0.0.1', done); });
+    open.push({ stop: () => new Promise((done) => { door.close(done); door.closeAllConnections(); }) });
+    const api = `http://127.0.0.1:${(door.address() as AddressInfo).port}`, url = await pagesOf(api), noah = (await start(deft, url, api)).page();
+    const other = new URL((await noah.ask('signInStart', { in: { way: 'page', browser: noah.browser } })).body.url);
+    expect([other.origin, other.searchParams.get('resource')]).toEqual([url, `${api}/api/mcp/v1`]);
+  });
+  test('while its own API is away, nobody is sent to another Deft of this computer that its pages name', async () => {
+    const [other, deft] = [await deftOf(), await deftOf()], url = await site((path) => [path === '/' ? 200 : 404, '', { 'Content-Security-Policy': `connect-src 'self' ${other.url} ${deft.url}` }]);
+    Object.assign(deft.behaviour, { pages: url, status: 503 });
+    const one = await start(deft, url), maya = one.page();
+    expect(await said(one)).toContain(`Deft does not answer at ${deft.url}. `);
+    expect((await maya.ask('signInStart', { in: { way: 'page', browser: maya.browser } })).body.error.code).toBe('deft-away');
+  });
   test('the address of its API in place of that of its pages: the log names the right one', async () => {
     const deft = await deftOf(), url = await pagesOf(deft.url);
     deft.behaviour.pages = url;
@@ -137,6 +161,12 @@ describe('beside Deft on the same machine, over a network of Docker', () => {
     expect([consent.origin, consent.searchParams.get('resource')]).toEqual([url, `${url}/api/mcp/v1`]);
     const back = await deft.agree(`${deft.url}${consent.pathname}${consent.search}`, 'u_maya');
     expect((await maya.ask('signInFinish', { in: { code: back.searchParams.get('code'), state: back.searchParams.get('state'), browser: maya.browser } })).status).toBe(200);
+  });
+  test('of a Deft on this machine it is not known what it goes by, so nobody is sent to it with a wrong name', async () => {
+    const { deft, one } = await beside('127.0.0.1', { url: 'http://localhost:3000' });
+    deft.behaviour.saysNothing = true;
+    const maya = one.page();
+    expect((await maya.ask('signInStart', { in: { way: 'page', browser: maya.browser } })).body.error.code).toBe('deft-away');
   });
   test('an API that has a name of its own on the internet is named in the log', async () => {
     const deft = await deftOf(), url = 'https://team.example', port = new URL(deft.url).port;
