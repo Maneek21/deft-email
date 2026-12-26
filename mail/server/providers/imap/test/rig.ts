@@ -146,7 +146,7 @@ ${options.less ? `imap_capability = ${all.split(' ').filter((one) => !options.le
 `);
   let dovecot: ChildProcess | undefined;
   const up = async () => {
-    dovecot = spawn('dovecot', ['-F', '-c', conf], { stdio: 'pipe' });
+    dovecot = spawn('dovecot', ['-F', '-c', conf], { stdio: 'pipe', detached: true });
     const words: string[] = [];
     dovecot.stderr!.on('data', (chunk) => words.push(String(chunk)));
     await until(() => answers(imap), 15_000, `Dovecot did not start: ${words.join('')}`);
@@ -156,6 +156,8 @@ ${options.less ? `imap_capability = ${all.split(' ').filter((one) => !options.le
     const gone = new Promise((done) => dovecot!.once('exit', done));
     dovecot.kill('SIGTERM');
     await gone;
+    // Whoever serves a line that is open goes on for some seconds without the others, with the password of before. A server that is off has no lines.
+    try { process.kill(-dovecot.pid!, 'SIGKILL'); } catch { /* nobody is left */ }
   };
   await up();
 
