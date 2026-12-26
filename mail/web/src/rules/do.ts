@@ -7,8 +7,8 @@ import { get, mail, toast } from '../lib/store.ts';
 import { doneWith, type Words } from './words.ts';
 
 export const why = (error: unknown): string => { if (!(error instanceof Trouble)) throw error; return `${error.text} ${error.fix ?? ''}`.trim(); };
-/** A step back that did not work says so. */
-export const back = (what: () => Promise<unknown>) => () => void what().catch((error: unknown) => { toast(why(error)); });
+/** A step back that did not work says so. When only the line was away it can be pressed again: nothing else goes on with it. */
+export const back = (what: () => Promise<unknown>) => () => void what().catch((error: unknown) => { const text = why(error); if ((error as Trouble).passing) toast(`${(error as Trouble).text} Try it again.`, { undo: back(what) }); else toast(text); });
 /** The first moment of this month, here. */
 export const monthBegan = (): number => { const now = new Date(); return new Date(now.getFullYear(), now.getMonth()).getTime(); };
 export const rulesOf = async (box: string): Promise<Rule[]> => (await mail.call('rules', { at: { id: box }, in: { since: monthBegan() } })).rules;

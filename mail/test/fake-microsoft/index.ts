@@ -241,7 +241,8 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
     if (!isPublic && form.get('client_secret') !== CLIENT.secret) throw no(401, 'invalid_client', 7000215);
     // Microsoft names the permissions in capitals of its own, some with the address before them.
     const wants = (form.get('scope') ?? '').split(' ').map((one) => one.replace('https://graph.microsoft.com/', '')).filter(Boolean);
-    const give = (grant: Grant, more: object) => { const one = secret('eyJ0'); access.set(one, { grant, until: now() + 3599_000, scopes: form.get('grant_type') === 'refresh_token' ? grant.scopes.filter((it) => wants.includes(it)) : grant.scopes }); return { token_type: 'Bearer', scope: grant.scopes.filter((it) => it !== 'offline_access').map((it) => (it === 'Mail.Send' ? `https://graph.microsoft.com/${it}` : it)).join(' '), expires_in: 3599, ext_expires_in: 3599, access_token: one, ...(grant.scopes.includes('offline_access') && !behaviour.noRefresh ? { refresh_token: grant.refresh } : {}), ...more }; };
+    // A token has what is asked for here, of what they have agreed to. It says no more than that.
+    const give = (grant: Grant, more: object) => { const one = secret('eyJ0'), scopes = grant.scopes.filter((it) => wants.includes(it)); access.set(one, { grant, until: now() + 3599_000, scopes }); return { token_type: 'Bearer', scope: scopes.filter((it) => it !== 'offline_access').map((it) => (it === 'Mail.Send' ? `https://graph.microsoft.com/${it}` : it)).join(' '), expires_in: 3599, ext_expires_in: 3599, access_token: one, ...(grant.scopes.includes('offline_access') && !behaviour.noRefresh ? { refresh_token: grant.refresh } : {}), ...more }; };
     if (form.get('grant_type') === 'authorization_code') {
       const code = codes.get(form.get('code') ?? '');
       codes.delete(form.get('code') ?? '');

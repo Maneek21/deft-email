@@ -7,14 +7,16 @@ import type { Label, RuleThen, RuleWhen } from '../../shared/types.ts';
 import type { Api } from '../../shared/api.ts';
 import type { Who } from '../auth/access.ts';
 import { notFound, Refusal, stillMay, type Answer, type Deps, type Routes } from '../http.ts';
+import type { StoredMessage } from '../store/mailbox.ts';
 import { mailboxOf } from '../store/names.ts';
 import { tellNumbers, tellPages } from '../sync/changes.ts';
 import { whole } from '../sync/file.ts';
-import { answer, byRules, putBack, UNDO_MS, type Deed } from '../threads/actions.ts';
+import { answer, byRules, putBack, UNDO_MS } from '../threads/actions.ts';
 import { ownOf } from '../threads/sort.ts';
 import { inWords, low } from './fit.ts';
-import { allOf, filedSince, forPage, keepRules, labelFor, MOST, newRuleId, ruleBy, rulesOf, type Kept } from './kept.ts';
+import { allOf, filedSince, forPage, isGone, keepRules, labelFor, MOST, newRuleId, ruleBy, rulesOf, type Kept } from './kept.ts';
 import { inInbox, tried } from './look.ts';
+import { byHand } from './run.ts';
 
 export { migrations } from './kept.ts';
 type Given = Partial<{ when: RuleWhen; then: RuleThen }>;
@@ -33,6 +35,7 @@ export const routes = (deps: Deps): Routes<'rules'> => {
     const { from, to, subject, file, list } = when, words = subject?.replace(/\s+/g, ' ').trim();
     const named: RuleWhen['from'] = from && ('domain' in from ? { domain: low(from.domain).replace(/^@/, '') } : { name: from.name.trim(), email: low(from.email) });
     if (named && !('domain' in named ? /^[^\s@]+\.[^\s@.]+$/u : /^[^\s@]+@[^\s@]+$/u).test('domain' in named ? named.domain : named.email)) throw no('This is no mail address and no domain.', 'Write it like ana@studio.example, or studio.example.');
+    if (named && 'email' in named && own.has(named.email)) throw no('This is your own address, and rules are for the mail of others.', 'Choose another sender.');
     if (words !== undefined && !inWords(words).trim()) throw no('There is no word in the subject to look for.', 'Type one, or leave the subject out.');
     if (to !== undefined && !own.has(low(to))) throw no('This is not an address of this mailbox.', 'Choose one of yours.');
     const clean: RuleWhen = { ...(named ? { from: named } : {}), ...(to === undefined ? {} : { to: low(to) }), ...(words === undefined ? {} : { subject: words }), ...(file ? { file } : {}), ...(list ? { list } : {}) };
@@ -52,34 +55,44 @@ export const routes = (deps: Deps): Routes<'rules'> => {
    * The same with the mail that lies in the inbox now: one action, however much it is, so one press takes all of it back. It is done in pieces. When it breaks off, the same press goes on with what is left.
    */
   const now = async (who: Who, mailbox: string, rule: Kept, id: string): Promise<Did> => {
-    const done = db.prepare('SELECT person FROM actions WHERE id = ?').pluck().get(id) as string | undefined, label = labelFor(labels(mailbox), rule), undoUntil = store.now() + UNDO_MS, some: Deed[] = [], threads = new Set<string>();
-    if (done !== undefined && done !== who.person.id) throw new Refusal(409, 'not-allowed', 'This was done by somebody else.');
-    const put = () => {
+    const begun = () => db.prepare('SELECT person, undo_until AS until, undone_at AS undone FROM actions WHERE id = ?').get(id) as { person: string; until: number; undone: number | null } | undefined, had = db.prepare('SELECT 1 FROM action_messages WHERE action = ? AND message = ?').pluck();
+    const done = begun(), undoUntil = done?.until ?? store.now() + UNDO_MS, some: StoredMessage[] = [], threads = new Set<string>();
+    if (done && done.person !== who.person.id) throw new Refusal(409, 'not-allowed', 'This was done by somebody else.');
+    /** False: this rule is not there any more as it was when somebody pressed, or they have taken it back. What was filed by then stays filed. */
+    const put = (): boolean => {
       stillMay(deps, who, 'manage', { mailbox });
-      // As they are now: somebody can have moved one meanwhile.
-      const file = store.mail(mailbox), still = some.splice(0).flatMap((one) => { const message = file.message(one.message.id); return message?.place === 'inbox' ? [{ ...one, message }] : []; });
-      whole(deps, [mailbox], () => { tellPages(deps, mailbox, byRules(deps, mailbox, who.person.id, still, undoUntil)); tellNumbers(deps, mailbox); });
+      const is = ruleBy(deps, rule.id), all = labels(mailbox), file = store.mail(mailbox);
+      if (!is || is.dropped !== undefined || is.version !== rule.version || isGone(all, rule) || (begun()?.undone ?? null) !== null) return false;
+      // As they are now: somebody can have done something with one meanwhile. One that had its turn in this press was put back since.
+      const deeds = some.splice(0).flatMap(({ id: name }) => { const mail = file.message(name); return mail?.place === 'inbox' && had.get(id, name) === undefined ? byHand(deps, file, mail, { rule, label: labelFor(all, rule) }, id) ?? [] : []; });
+      if (!deeds.length) return true;
+      for (const { message } of deeds) threads.add(message.thread);
+      whole(deps, [mailbox], () => { tellPages(deps, mailbox, byRules(deps, mailbox, who.person.id, deeds, undoUntil)); tellNumbers(deps, mailbox); });
+      return true;
     };
-    for await (const deed of inInbox(deps, mailbox, rule, label, id)) { some.push(deed); threads.add(deed.message.thread); if (some.length === PIECE) put(); }
+    for await (const { message } of inInbox(deps, mailbox, rule, labelFor(labels(mailbox), rule), id)) { some.push(message); if (some.length === PIECE && !put()) break; }
     if (some.length) put();
-    if (!threads.size && done === undefined) return null;
+    if (!threads.size && !done) return null;
     deps.inside.emit('wishes', mailbox);
     // Of very many the page hears by the events.
-    return answer(deps, who, id, { threads: [...threads].slice(0, PIECE).map((one) => ({ id: one, ok: true, text: null })), undoUntil });
+    return { ...answer(deps, who, id, { threads: [...threads].slice(0, PIECE).map((one) => ({ id: one, ok: true, text: null })), undoUntil: done?.undone ? null : undoUntil }), filed: db.prepare('SELECT count(*) FROM action_messages WHERE action = ? AND message <> thread').pluck().get(id) as number };
   };
 
   return {
     rules({ params: { id }, in: { since } }) { const all = labels(id), filed = filedSince(deps, id, since); return { rules: rulesOf(deps, id).map((one) => forPage(id, one, all, filed.get(one.id) ?? 0)) }; },
-    async tryRule({ params: { id }, in: { when, then } }) {
+    async tryRule({ who, params: { id }, in: { when, then } }) {
       const rule = read(id, when, then), { newest, ...rest } = await tried(deps, id, rule, labelFor(labels(id), rule));
+      // Others had their turn meanwhile.
+      stillMay(deps, who, 'manage', { mailbox: id });
       return { ...rest, newest: newest.map(({ thread, from, subject, at }) => ({ thread, from, subject, at })) };
     },
     async newRule({ who, params: { id: mailbox }, in: { key, when, then, before, now: action } }) {
       const words = read(mailbox, when, then), rule = db.transaction(() => {
         const all = allOf(deps, mailbox), known = all.find((one) => one.key === key), at = store.now();
         // The same press once more, or an undo: it stands where it stood.
-        if (known) { if (known.dropped !== undefined) { const { dropped: _, ...back } = known; keepRules(deps, mailbox, all.map((one) => (one === known ? { ...back, since: at } : one))); tell(mailbox); } return ruleBy(deps, known.id)!; }
+        if (known && known.dropped === undefined) return known;
         if (rulesOf(deps, mailbox).length >= MOST) throw new Refusal(409, 'too-many', `There are ${MOST} rules here already.`, 'Remove one that you do not need any more.');
+        if (known) { const { dropped: _, ...back } = known; keepRules(deps, mailbox, all.map((one) => (one === known ? { ...back, since: at } : one))); tell(mailbox); return ruleBy(deps, known.id)!; }
         const made: Kept = { id: newRuleId(mailbox), key, on: true, ...words, since: at, version: at };
         keepRules(deps, mailbox, before === undefined ? [made, ...all] : placed(all, made, before));
         tell(mailbox);
