@@ -302,11 +302,17 @@ test('notes that were being typed when "out" came are there again for the one wh
   it.kill(back); it.kill(second);
   const next = await it.open();
   expect([...next.mail.begun()]).toEqual([['flat', 'Two']]);
-  // Changed and changed back, or said and not taken by the server: it reads as before, and is still theirs.
-  noting(next.mail, 'flat', 'Two!'); noting(next.mail, 'flat', 'Two');
+  // Changed in a window that is closed: the change stays, also when a window that shows it as it was goes later.
+  const changed = await it.open();
+  noting(changed.mail, 'flat', 'Three'); it.kill(changed);
   next.mail.hide(); it.kill(next);
+  const after = await it.open();
+  expect([...after.mail.begun()]).toEqual([['flat', 'Three']]);
+  // Changed and changed back, or said and not taken by the server: it reads as before, and is still theirs.
+  noting(after.mail, 'flat', 'Three!'); noting(after.mail, 'flat', 'Three');
+  after.mail.hide(); it.kill(after);
   const third = await it.open();
-  expect([...third.mail.begun()]).toEqual([['flat', 'Two']]);
+  expect([...third.mail.begun()]).toEqual([['flat', 'Three']]);
   const refused = (tab: Tab, text: string) => noteBack(tab.mail, { what: { is: 'ask', thread: 'flat', ask: { name: 'addNote', in: { text } } } } as never);
   noting(third.mail, 'flat', ''); refused(third, 'Two');
   third.mail.hide(); it.kill(third);
