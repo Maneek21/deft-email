@@ -7,7 +7,8 @@ import { isPhone, open, openRow, test } from './page.ts';
 const under = (page: Page) => page.evaluate(async () => {
   const all = document.querySelector<HTMLElement>('.toasts')!, found = new Set<string>();
   // What gives them room has heard of them by then.
-  for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+  for (let i = 0; i < 300 && document.documentElement.style.getPropertyValue('--toasts') !== `${all.offsetHeight}px`; i++) await new Promise(requestAnimationFrame);
+  await new Promise(requestAnimationFrame);
   for (const toast of all.querySelectorAll('.toast')) {
     const { left, right, top, bottom } = toast.getBoundingClientRect();
     if (left < 0 || right > innerWidth || top < 0 || bottom > innerHeight) found.add('the edge of the page');

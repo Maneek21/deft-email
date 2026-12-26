@@ -58,6 +58,8 @@ test('somebody answers, and nothing happens. An automatic answer is none, and it
   await way.choose('Next week');
   await expect(way.toasts).toContainText('If nobody answers, you are reminded');
   await expect(chip(way)).toContainText('Reminds you');
+  // The page says it at once. The server has to know it before the answer comes.
+  await until(() => running(way) === 1);
   theirs(way);
   await expect(way.page.locator('.message')).toHaveCount(4);
   await expect(chip(way)).toHaveCount(0);
