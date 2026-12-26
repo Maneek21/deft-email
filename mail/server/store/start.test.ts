@@ -181,9 +181,24 @@ describe('the form of the files', () => {
     expect(() => migrate(db, ['CREATE TABLE a (x)'])).toThrow(TooNew);
     db.close();
   });
+  test('what people have allowed at Deft stays through the step that knows one more permission', () => {
+    const db = openFile(join(place.path, 'grants.db'), randomBytes(32)), grants = () => db.prepare('SELECT * FROM grants ORDER BY kind').all(), add = (kind: string) => db.prepare("INSERT INTO grants VALUES ('p_1', ?, ?, x'0102', 'good')").run(kind, `g_${kind}`);
+    migrate(db, workspaceSteps.slice(0, workspaceSteps.findIndex((step) => String(step).includes('grants_now'))));
+    db.exec("INSERT INTO people (id, deft, workspace, person, name, email, role, workspace_name) VALUES ('p_1', 'https://team.example', 'w', 'u_maya', 'Maya Lindqvist', 'maya@studio.example', 'member', 'Studio')");
+    for (const kind of ['basic', 'events', 'files']) add(kind);
+    const before = grants();
+    expect(() => add('defty')).toThrow(/CHECK/);
+    migrate(db, workspaceSteps);
+    expect(grants()).toEqual(before);
+    add('defty');
+    expect(() => add('else')).toThrow(/CHECK/);
+    db.prepare("DELETE FROM people WHERE id = 'p_1'").run();
+    expect(grants()).toEqual([]);
+    db.close();
+  });
   test('a store of the version before keeps everything, and nothing changes for a mailbox that is shared already', () => {
     const db = openFile(join(place.path, 'before.db'), randomBytes(32)), rows = (table: string) => db.prepare(`SELECT * FROM ${table}`).all() as Record<string, unknown>[], TABLES = ['people', 'mailboxes', 'access', 'drafts', 'outgoing', 'outgoing_people', 'snoozes', 'notes', 'pins'];
-    migrate(db, workspaceSteps.slice(0, -1));
+    migrate(db, workspaceSteps.slice(0, workspaceSteps.findIndex((step) => String(step).includes('CREATE TABLE reminders'))));
     db.exec(`INSERT INTO people (id, deft, workspace, person, name, email, role, workspace_name) VALUES ('p_1', 'https://team.example', 'w', 'u_maya', 'Maya Lindqvist', 'maya@studio.example', 'member', 'Studio');
       INSERT INTO mailboxes (id, workspace, person, kind, name, email, shared, health, sign_in, file_key, made_at) VALUES ('mb_1', 'w', 'p_1', 'fake', 'Hello', 'hello@studio.example', 1, '{}', x'00', x'00', 1);
       INSERT INTO access VALUES ('mb_1', 'p_1', 'reply');

@@ -11,7 +11,7 @@ import { Drafts, type DraftHost } from './drafts.ts';
 import type { Names } from './names.ts';
 import type { Name, Out } from './routes.ts';
 import { before, keyOf, type Before, type Do, type Query, type Seen } from './rows.ts';
-import { Keeper, type Locked, type Session } from './session.ts';
+import { Keeper, type Locked, type More, type Session } from './session.ts';
 import { listen, type Listening } from './stream.ts';
 import type { Tabs } from './tabs.ts';
 import type { Card } from '../deft/drafts.ts';
@@ -72,7 +72,6 @@ export class Mail {
   readonly arrived = new Set<string>();
   /** The saved replies this person can call. Null until somebody asked for them (`askReplies`). */
   replies: Reply[] | null = null; /** How often they were asked for: an older answer is no news. */ asksReplies = 0;
-  readonly defty = new Map<string, Extract<Numbered['event'], { is: 'defty' }>>();
   /** How often mail has come in, also into threads that were here. */
   news = 0;
   /** The drafts and the mail on its way are known. Before that nobody can say that there are none. */
@@ -409,7 +408,7 @@ export class Mail {
   /** Everything of the mail that is in memory. What the person wrote and pressed stays. */
   forgetMail() {
     this.book.clear(); this.came = []; this.deft = this.replies = null; this.asksReplies = 0; this.drafted = false; this.drafting = null;
-    for (const one of [this.threads, this.missing, this.outgoing, this.notes, this.links, this.panels, this.unknown, this.writers, this.defty, this.arrived, this.counted, this.asks, this.unasked, this.outs]) one.clear();
+    for (const one of [this.threads, this.missing, this.outgoing, this.notes, this.links, this.panels, this.unknown, this.writers, this.arrived, this.counted, this.asks, this.unasked, this.outs]) one.clear();
     this.forgets.forEach((run) => run());
   }
   private clear() {
@@ -530,7 +529,7 @@ export class Mail {
 
   // ── Signing in ──────────────────────────────────────────────────
   /** Gives the address of Deft's own page. The person says yes there and comes back with a code. */
-  async signIn(alsoFor?: 'files' | 'events'): Promise<string> { return (await load(() => import('./signing.ts'))).signIn(this, alsoFor); }
+  async signIn(alsoFor?: More): Promise<string> { return (await load(() => import('./signing.ts'))).signIn(this, alsoFor); }
   /** True when this browser asked for the code that came back, and nobody has signed out since. */
   asked(state: string) { const one = this.keeper.asked(this.world.now(), state); return one !== null && !one.over; }
   /** Trades the code of Deft for a session. */
@@ -620,7 +619,6 @@ export class Mail {
         break;
       }
       case 'writing': { const who = new Set(this.writers.get(event.thread)); if (event.on) who.add(event.who); else who.delete(event.who); this.writers.set(event.thread, who); break; }
-      case 'defty': this.defty.set(event.thread, event); break;
       case 'refused': this.onSay({ text: event.text, fix: event.fix, ...(event.action ? { not: [event.action] } : {}) }); break;
       case 'searched': this.searched++; break;
       case 'replies': this.repliesAgain(); break;
@@ -641,7 +639,7 @@ export class Mail {
     const box = this.mailbox(id), threads = new Set([...this.book.base.values(), ...this.threads.values()].filter((row) => row.mailbox === id).map((row) => row.id)), is = (thread: string) => threads.has(thread) || thread.startsWith(`${id}.`);
     this.patchMe((me) => ({ mailboxes: me.mailboxes.filter((one) => one.id !== id), labels: me.labels.filter((one) => one.mailbox !== id) }));
     this.boxes.set(id, { n: (this.event ?? 0) + 1, gone: true });
-    for (const all of [this.threads, this.missing, this.notes, this.links, this.panels, this.unknown, this.writers, this.arrived, this.defty, this.asks, this.unasked]) for (const thread of [...all.keys()]) if (is(thread)) all.delete(thread);
+    for (const all of [this.threads, this.missing, this.notes, this.links, this.panels, this.unknown, this.writers, this.arrived, this.asks, this.unasked]) for (const thread of [...all.keys()]) if (is(thread)) all.delete(thread);
     this.came = this.came.filter(({ link, note }) => !is((link ?? note)!.thread));
     this.replies = this.replies?.filter((one) => one.mailbox !== id) ?? null; this.repliesAgain();
     // Beside mail of other mailboxes too.

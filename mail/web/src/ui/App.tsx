@@ -84,7 +84,7 @@ function Home() {
       if (draft && writing && [writing, mail.drafts.all.now(writing), ...mail.drafts.twins(writing).map((one) => one.id)].includes(mail.drafts.all.now(draft))) return;
       toast(text, { fix: fix ?? null, action: needs ? { label: 'Allow in Deft', run: () => void fetched(() => import('../deft/allow.ts')).then(({ allowFor }) => allowFor(needs.for, needs.ask, needs.thread)) } : undefined }); };
     // The thread on the screen is one with another now. It stays open under its new name.
-    mail.onJoined = (from, to) => { if (get().current === from) { calledBefore.set(to, calledBefore.get(from) ?? from); set({ current: to }); } };
+    mail.onJoined = (from, to) => { if (get().current === from) { calledBefore.set(to, calledBefore.get(from) ?? from); set({ current: to, ...(get().asking === from ? { asking: to } : {}) }); } };
     mail.onRestored = ({ lost, kept, not }) => { unsay(not); set({ current: get().current, writing: null, news: { title: 'Email was brought back from a backup.', text: `${lost}${kept ? `${kept === 1 ? 'What you were writing is' : `${kept} things you were writing are`} kept in Drafts. It may have gone out already, so look in Sent before you send it.` : lost ? 'Look at your mail and do it again.' : 'What happened in the last hours before that may be missing.'}` } }); };
   }, []);
 

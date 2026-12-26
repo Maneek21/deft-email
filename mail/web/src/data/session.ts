@@ -5,7 +5,9 @@ export type Session = { session: string; until: number; /** How long it lasts fr
 /** After an ended session: whose copy is locked here, and how much of it was never sent. */
 export type Locked = { who: Who; name: string; unsent: number };
 /** A sign-in that is on its way. `browser` is the secret that only this browser knows. */
-export type Asked = { browser: string; state: string | null; at: number; /** Not a sign-in, but one more permission for somebody who is signed in. */ alsoFor?: 'files' | 'events'; /** And who that is. */ who?: Who | null; /** They have signed out since. Nothing that comes back for it is taken. */ over?: true };
+/** What Deft is asked for one more permission for. */
+export type More = 'files' | 'events' | 'defty';
+export type Asked = { browser: string; state: string | null; at: number; /** Not a sign-in, but one more permission for somebody who is signed in. */ alsoFor?: More; /** And who that is. */ who?: Who | null; /** They have signed out since. Nothing that comes back for it is taken. */ over?: true };
 
 const DAY = 86_400_000;
 /** How long the server keeps a session from its last use. Said here for a device whose clock tells something else than the server's. */

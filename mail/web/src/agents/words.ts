@@ -60,6 +60,3 @@ export function linesOf(did: Did[]): Line[] {
   for (const one of did) { const last = out.at(-1); if (last && one.action && last.action?.id === one.action.id && last.what === one.what) last.all.push(one); else out.push({ ...one, all: [one], n: 1 }); }
   return out.map((one) => ({ ...one, n: Math.max(one.all.length, one.action?.threads ?? 0) }));
 }
-
-/** The terms of Google for programs that an assistant drives. They speak of Google's own API, which a mailbox of this kind uses. */
-export const GOOGLE = 'https://workspace.google.com/terms/ai-tools/';

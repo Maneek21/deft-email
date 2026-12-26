@@ -22,7 +22,7 @@ if (query.has('deft')) document.head.append(Object.assign(document.createElement
 const home = new URL(location.href);
 home.searchParams.delete('state'); home.hash = '';
 export const standIn = new StandIn({
-  rows: Number(query.get('rows') ?? 0), slow: Number(query.get('slow') ?? 0), canAskDefty: query.has('defty'), asks: query.has('asks'), away: query.has('away'), home: home.href, ...(query.has('deft') ? { deft: query.get('deft')! } : {}), ...(theme === 'dark' || theme === 'light' ? { theme } : {}),
+  rows: Number(query.get('rows') ?? 0), slow: Number(query.get('slow') ?? 0), defty: query.has('defty'), asks: query.has('asks'), away: query.has('away'), home: home.href, ...(query.has('deft') ? { deft: query.get('deft')! } : {}), ...(theme === 'dark' || theme === 'light' ? { theme } : {}),
   note: (entry) => { journal.push(entry); sessionStorage.setItem(KEY, JSON.stringify(journal)); },
 });
 standIn.replay(journal);

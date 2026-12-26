@@ -8,7 +8,8 @@ import { mail, toast } from '../lib/store.ts';
 import { Choice } from '../setup/Choice.tsx';
 import { useUnsaved } from '../setup/unsaved.ts';
 import { Dialog } from '../ui/Dialog.tsx';
-import { chosen, GOOGLE, onlyHere, RIGHTS, waysOf, type Agent, type May } from './words.ts';
+import { Terms } from './Terms.tsx';
+import { chosen, onlyHere, RIGHTS, waysOf, type Agent, type May } from './words.ts';
 
 export function Add({ boxes, onMade, onClose }: { boxes: Mailbox[]; onMade: (agent: Agent) => void; onClose: () => void }) {
   const [name, setName] = useState(''), [some, setSome] = useState<ReadonlySet<string>>(() => new Set(boxes.length === 1 ? [boxes[0]!.id] : [])), [may, setMay] = useState<ReadonlySet<May>>(() => new Set<May>(['read'])), [busy, setBusy] = useState(false), [wrong, setWrong] = useState(''), [made, setMade] = useState<Out<'newAgent'> | null>(null), [asked, setAsked] = useState(0), id = useId(), here = useRef(true);
@@ -35,7 +36,7 @@ export function Add({ boxes, onMade, onClose }: { boxes: Mailbox[]; onMade: (age
     <p>An agent never sends. When a mail is ready it asks you, and you press Send.</p>
     <label>Name<input className="input" value={name} maxLength={60} autoComplete="off" placeholder="Claude Code" onChange={(event) => { setName(event.target.value); setWrong(''); }} /></label>
     <fieldset><legend>Mailboxes</legend>{boxes.map((one) => <div key={one.id}><label className="agent-choice"><input type="checkbox" checked={some.has(one.id)} aria-describedby={one.kind === 'gmail' ? `${id}-${one.id}` : undefined} onChange={(event) => { const next = new Set(some); if (event.target.checked) next.add(one.id); else next.delete(one.id); setSome(next); setWrong(''); }} /><span>{one.name}<span className="quiet small-text">{one.email}{one.shared ? ', shared' : ''}</span></span></label>
-      {one.kind === 'gmail' && <p id={`${id}-${one.id}`} className="agent-terms small-text">From 1 February 2027 <a className="text-link" href={GOOGLE} target="_blank" rel="noopener noreferrer">Google’s terms<ExternalLink size={11} aria-hidden="true" /></a> let agents into this mailbox only through Google’s own tools, or when an admin of your Google Workspace has certified this server. Connected with an app password it would not use Google’s API, and Google has not said yet whether its terms cover that.</p>}</div>)}</fieldset>
+      {one.kind === 'gmail' && <Terms id={`${id}-${one.id}`} />}</div>)}</fieldset>
     <fieldset><legend>What it may do</legend>{RIGHTS.map(([one, title, says]) => <label key={one} className="agent-choice"><input type="checkbox" checked={may.has(one)} onChange={(event) => { setMay(chosen(may, one, event.target.checked)); setWrong(''); }} /><span>{title}<span className="quiet small-text">{says}</span></span></label>)}</fieldset>
     {wrong && <p className="wrong" role="alert">{wrong}</p>}{asked > 0 && busy && <p className="quiet small-text" role="status">Your key is being made. It is shown in a moment, and only once.</p>}
     <div className="card-foot"><button type="button" className="btn ghost" disabled={busy} onClick={close}>Cancel</button><button type="submit" className="btn primary" disabled={busy} aria-busy={busy}>Make a key</button></div></form></Dialog>;

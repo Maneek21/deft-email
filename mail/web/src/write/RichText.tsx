@@ -22,6 +22,8 @@ export type Rich = {
   taken: () => string;
   /** Puts words of our own where the cursor is. `slash`: in place of the "/" that called for them. */
   insert: (html: string, slash: boolean) => void;
+  /** Puts plain words there, as when somebody pastes them. */
+  put: (text: string) => void;
 };
 /** What the editor asks of whoever shows it. */
 type Host = {
@@ -204,6 +206,7 @@ export function RichText({ start, label, placeholder, api, ...host }: { start: s
       own(() => one.insertHTML(html, true));
       show(); fill();
     },
+    put(text) { own(() => squire.current.insertPlainText(text, true)); squire.current.focus(); },
     takeOut(picture) { box.current!.querySelectorAll(`img[data-file="${picture}"]`).forEach((img) => img.remove()); },
   }), []); // eslint-disable-line react-hooks/exhaustive-deps
 

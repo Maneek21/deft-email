@@ -1,5 +1,5 @@
 /** What an answer begins with: who gets it, its subject and its files. It comes with the thread. */
-import type { Address, Attachment, Thread } from '../../../shared/types.ts';
+import type { Address, Attachment, Message, Thread } from '../../../shared/types.ts';
 import type { Body } from '../data/versions.ts';
 import { mail, sends, toast } from '../lib/store.ts';
 import { begins, openDraft, type Mode } from './index.tsx';
@@ -8,11 +8,14 @@ import { whoGets } from './who.ts';
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const bare = (subject: string) => subject.replace(/^((re|fwd?|aw|wg|sv|vs|tr|rv|antw)\s*:\s*)+/i, '');
 const subjectFor = (subject: string, mode: Mode) => (mode === 'forward' ? `Fwd: ${bare(subject)}` : /^\s*re\s*:/i.test(subject) ? subject : `Re: ${bare(subject)}`);
+/** The mails of a thread that something can be done with. Our own mail that is still on its way has no place in the mailbox yet, so nothing can answer it. */
+export const filed = (messages: Message[]): Message[] => messages.filter((one) => !one.outgoing || one.outgoing.copy === 'filed');
+/** The one that a reply is for: the last one of somebody else. */
+export const answeredOf = (here: Message[]): Message | undefined => here.findLast((one) => !one.mine) ?? here.at(-1);
 /** What a kind of answer to this thread begins with. */
 function begin(thread: Thread, mode: Exclude<Mode, 'new'>) {
   const box = mail.mailbox(thread.mailbox);
-  // Our own mail that is still on its way has no place in the mailbox yet, so nothing can answer it.
-  const here = thread.messages.filter((one) => !one.outgoing || one.outgoing.copy === 'filed'), answered = mode === 'forward' ? here.at(-1) : here.findLast((one) => !one.mine) ?? here.at(-1);
+  const here = filed(thread.messages), answered = mode === 'forward' ? here.at(-1) : answeredOf(here);
   if (!box || !answered) return null;
   const ours = new Set([...box.sendAs, ...(mail.me?.mailboxes ?? []).filter((one) => one.mine).flatMap((one) => one.sendAs), mail.me!.person].map((one) => one.email.toLowerCase())), mine = (one: Address) => ours.has(one.email.toLowerCase());
   const from = [...answered.to, ...answered.cc, answered.from].find((one) => box.sendAs.some((other) => same(other.email, one.email)))?.email ?? box.sendAs[0]?.email ?? box.email;

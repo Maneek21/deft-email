@@ -12,7 +12,7 @@ import { closeOverlay, get, isPhone, mail, PHONE, set, subscribe, type State } f
 /** The settings, or a mailbox that is being connected. What was opened out of the settings goes back to them. Without any mailbox there is nothing under it. */
 export const leaveSetup = () => set(({ setup }) => ({ setup: (typeof setup === 'object' ? setup?.from : setup === 'connect' && mail.me?.mailboxes.length ? 'settings' : null) ?? null }));
 /** The editor puts itself away when it is there: it takes in what stands in its fields. */
-export const editor: { close: (() => void) | null; /** What can be done with what is written. Ctrl K shows it first. */ commands: (() => Command[]) | null } = { close: null, commands: null };
+export const editor: { close: (() => void) | null; /** What can be done with what is written. Ctrl K shows it first. */ commands: (() => Command[]) | null; /** Puts plain words where the cursor stood last. */ put: ((text: string) => void) | null } = { close: null, commands: null, put: null };
 /** On a phone: back to the list, whatever stands under the thread. */
 export const leaveThread = () => { mail.current = null; set({ opened: false, writing: null, asking: null }); };
 /** From the bottom to the top. The windows come over all of them. */
