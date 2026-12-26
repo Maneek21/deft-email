@@ -136,6 +136,6 @@ export async function findSent(api: Api, outbox: Outbox, what: Wanted, since: nu
     } catch (error) { if (isGone(error)) continue; if (!(error instanceof No)) throw error; unsaid = true; }
   }
   // One that was never told to go still lies in Drafts, and nobody may send it from there by mistake.
-  if (operation) await outbox.sweep(operation, false, signal).catch((error: unknown) => { if (error instanceof SignedOut || error instanceof SlowDown || signal.aborted) throw error; });
+  if (operation) await outbox.sweep(operation, false, signal, id ? `<${id}>` : undefined).catch((error: unknown) => { if (error instanceof SignedOut || error instanceof SlowDown || signal.aborted) throw error; });
   return { is: unsaid || (some.length > LOOKED && timeOf(some[LOOKED - 1]!) >= since - HOUR) ? 'cannot-tell' : 'absent' };
 }

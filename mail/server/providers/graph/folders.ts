@@ -150,12 +150,13 @@ export class Folders {
     if (old.role !== 'folder') return { ok: false, text: 'This folder belongs to the mailbox and cannot be deleted.' };
     if ([...this.#all.values()].some((one) => one.parent === ref)) return { ok: false, text: 'There are other folders in this one. Move or delete them first.' };
     if (old.total) return { ok: false, text: `There ${old.total === 1 ? 'is a mail' : `are ${old.total} mails`} in this folder. Move ${old.total === 1 ? 'it' : 'them'} somewhere else first.` };
-    const path = `mailFolders/${part(ref)}`, unlessGone = (error: unknown) => { if (!isGone(error)) throw error; };
-    await this.#api.ask({ method: 'POST', path: `${path}/move`, json: { destinationId: 'deleteditems' } }, 'person', signal).catch((error: unknown) => {
-      // One of this name lies in the bin already.
-      if (isTaken(error)) return this.#api.ask({ method: 'DELETE', path }, 'person', signal).catch(unlessGone);
-      unlessGone(error);
-    });
+    const path = `mailFolders/${part(ref)}`;
+    // When one of this name lies in the bin already, it gets a number.
+    for (let n = 1; ; n++) try {
+      if (n > 1) await this.#api.ask({ method: 'PATCH', path, json: { displayName: `${old.own} (${n})` } }, 'person', signal);
+      await this.#api.ask({ method: 'POST', path: `${path}/move`, json: { destinationId: 'deleteditems' } }, 'person', signal);
+      break;
+    } catch (error) { if (isGone(error)) break; if (!isTaken(error) || n === 99) throw error; }
     await this.now('person', signal);
     return { ok: true };
   }
