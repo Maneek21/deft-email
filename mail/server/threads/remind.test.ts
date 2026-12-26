@@ -331,13 +331,13 @@ describe('a thread that is here already', () => {
     await maya.ask('act', { in: { id: randomUUID(), threads: [{ id, seen: now.version }], do: 'move', to: 'archive' } });
     expect(kept()).toEqual([]);
   });
-  test('an answer that lay in spam ends it when it is taken out, also after it came back', async () => {
+  test.each(['here', 'in another program'])('an answer that lay in spam ends it when it is taken out %s, also after it came back', async (how) => {
     await write(); await gone();
     const ref = answer({ at: one.now() + 1000, place: 'spam' });
     pass(4 * DAY);
     await until(async () => (await rowOf('Plan'))?.waits?.back, 'spam was an answer');
-    box.box.elsewhere(ref, { place: 'inbox' });
-    await looked();
+    if (how === 'here') expect((await act({ do: 'move', to: 'inbox' }, (await rowOf('Plan'))!.id)).body.rows[0].waits).toBeUndefined();
+    else { box.box.elsewhere(ref, { place: 'inbox' }); await looked(); }
     await until(async () => (await rowOf('Plan'))!.waits === undefined, 'it still says that nobody has answered');
     expect(kept()).toEqual([]);
   });
@@ -483,6 +483,15 @@ describe('in a shared mailbox', () => {
     await until(() => hello.box.went.length === 3 && kept().every((row) => row.since));
     expect(kept().map((row) => row.person)).toEqual([one.person('u_maya')]);
     expect((await rowsIn('waiting', hanne)).length).toBe(0);
+  });
+  test('a colleague who wrote before is no answer, also when the server learns later that their mail went', async () => {
+    await write({ mailbox: hello.id, remind: null }); await gone(1, hello);
+    await write({ page: hanne, mailbox: hello.id }); one.clock.ahead += 31_000; one.deps.inside.emit('outgoing', hello.id);
+    await until(() => hello.box.went.length === 2 && kept()[0]?.thread && kept()[0]?.since);
+    // As after a restore: both went while the copy did not know it, and each was found in Sent at its own time.
+    one.store.db.prepare('UPDATE outgoing SET settled_at = ? WHERE person = ?').run(one.now() + HOUR, one.person('u_maya'));
+    one.clock.ahead += 5 * DAY; one.deps.inside.emit('check', hello.id);
+    await until(async () => (await rowOf('Plan', hanne))?.waits?.back, 'the older mail counts as an answer');
   });
   test('two people can wait for the same answer, each until their own day, and take back what they did', async () => {
     await write({ page: hanne, mailbox: hello.id }); await gone(1, hello);

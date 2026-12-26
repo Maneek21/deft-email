@@ -12,5 +12,5 @@ export function cleanReply(html: string): string {
   only(root);
   // The page around it is no part of it.
   const clean = new Cleaner({ sending: true, alone: true, file: () => null }).clean(root).replace(/^<div>([^]*)<\/div>$/, '$1');
-  return /<img [^>]*src=/.test(clean) || clean.replace(/<[^>]*>|&nbsp;|\s/g, '') ? clean : '';
+  return clean.includes('<img src=') || clean.replace(/<[^>]*>|&nbsp;|\s/g, '') ? clean : '';
 }
