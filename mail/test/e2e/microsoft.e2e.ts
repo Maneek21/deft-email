@@ -122,7 +122,7 @@ test('sign in, read, archive, undo, reply, take back, send, and mail that comes 
   await one.live(hanne.id);
   await journey({ one, page, browser, quiet, outside: {
     // Microsoft tells the time of a mail in whole seconds. An answer never comes in the second of the mail that it answers.
-    deliver: async ({ answers, ...mail }) => { await new Promise((done) => setTimeout(done, 1000 - Date.now() % 1000)); box.deliver({ ...mail, from: bea, ...(answers ? { answers: [answers] } : {}) }); },
+    deliver: async ({ answers, ...mail }) => { const second = () => Math.floor(Date.now() / 1000), now = second(); while (second() === now) await new Promise((done) => setTimeout(done, 20)); box.deliver({ ...mail, from: bea, ...(answers ? { answers: [answers] } : {}) }); },
     places: async (messageId) => box.mails().filter((mail) => mail.messageId === messageId).map((mail) => mail.place),
     went: async () => box.went.map((mail) => ({ to: mail.to, wire: Buffer.from(mail.wire).toString() })),
   } });
