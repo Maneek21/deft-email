@@ -89,7 +89,7 @@ export class Mail {
   onSay: (one: Say) => void = () => {};
   onArrived: (rows: ThreadRow[]) => void = () => {};
   /** The server offers a rule for what this action did. */
-  declare onOffer?: (offer: NonNullable<Out<'act'>['offer']>, action: string) => void; /** One that came before the page could ask. */ declare offered?: Parameters<NonNullable<Mail['onOffer']>>;
+  declare onOffer?: (offer: NonNullable<Out<'act'>['offer']>, action: string) => void;
   /** The session is over. */
   onLocked: () => void = () => {};
   /** A mailbox is not here any more, and neither is anything of it. `told`: somebody else has taken it away. */

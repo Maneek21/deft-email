@@ -49,14 +49,12 @@ export function forPage(mailbox: string, rule: Kept, labels: Label[], filed: num
   const { id, key, on, when, then, version } = rule, label = labelFor(labels, rule);
   return { id, key, mailbox, on, when, then: label ? { ...then, label: label.id } : then, labelName: label?.name ?? rule.labelName, gone: isGone(labels, rule), filed, version };
 }
-/** SQL. `a`: an action of a rule, `n`: what is noted of one mail in it. Nobody has put this mail back since. It is asked of each mail: one action can have taken many of them, and the others stay as they are. */
-export const STANDS = "NOT EXISTS (SELECT 1 FROM action_messages p JOIN actions b ON b.id = p.action WHERE p.message = n.message AND b.what ->> 'do' = 'put-back' AND b.undone_at IS NULL AND EXISTS (SELECT 1 FROM json_each(b.what, '$.of') o WHERE o.value = a.id))";
 /** How many mails each rule has done something with since then. */
 export const filedSince = ({ store }: Has, mailbox: string, since: number): Map<string, number> => new Map((store.db.prepare(`SELECT r.value AS id, count(DISTINCT n.message) AS n FROM actions a INDEXED BY actions_ruled JOIN action_messages n ON n.action = a.id AND n.message <> n.thread, json_each(a.what, '$.rules') r
-  WHERE a.what ->> 'do' = 'rule' AND a.at >= ? AND a.undone_at IS NULL AND n.mailbox = ? AND ${STANDS} GROUP BY r.value`).all(since, mailbox) as { id: string; n: number }[]).map((one) => [one.id, one.n]));
+  WHERE a.what ->> 'do' = 'rule' AND a.at >= ? AND a.undone_at IS NULL AND n.mailbox = ? GROUP BY r.value`).all(since, mailbox) as { id: string; n: number }[]).map((one) => [one.id, one.n]));
 
-/** A folder has another name, or the folder it lies in has, or the mailbox has another way in: rules that put mail there go along. All of them in one step, because one can have the old name of another. Call it in the step that writes the labels down. */
-export function labelsMoved(deps: Has, mailbox: string, moved: Map<string, { id: string; name: string }>): void {
+/** A folder has another name, or the folder it lies in has: rules that put mail there go along. Call it in the step that writes the labels down. */
+export function labelMoved(deps: Has, mailbox: string, from: string, to: { id: string; name: string }): void {
   const all = allOf(deps, mailbox);
-  if (all.some((one) => one.then.label !== undefined && moved.has(one.then.label))) keepRules(deps, mailbox, all.map((one) => { const to = one.then.label === undefined ? undefined : moved.get(one.then.label); return to ? { ...one, then: { ...one.then, label: to.id }, labelName: to.name } : one; }));
+  if (all.some((one) => one.then.label === from)) keepRules(deps, mailbox, all.map((one) => (one.then.label === from ? { ...one, then: { ...one.then, label: to.id }, labelName: to.name } : one)));
 }

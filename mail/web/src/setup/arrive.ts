@@ -3,7 +3,7 @@ import type { Away } from '../../../shared/types.ts';
 
 export const KEY = 'deft-email:connecting';
 const HOUR = 3_600_000;
-export type Gone = { browser: string; state: string; at: number; provider: string; again: string | null; /** The address that was typed before. On their page a person can choose another one. */ typed?: string; /** Their page was asked for one more permission, for the automatic reply of this mailbox. `kept`: what was typed there. */ away?: { box: string; kept: Partial<Away> } };
+export type Gone = { browser: string; state: string; at: number; provider: string; again: string | null; /** The address that was typed before. On their page a person can choose another one. */ typed?: string; /** Their page was asked for one more permission, for the automatic reply of this mailbox. `kept`: what was written there. */ away?: { box: string; kept: Away } };
 const kept = (): Gone | null => { try { const one = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Gone | null; return one && Date.now() - one.at < HOUR ? one : null; } catch { return null; } };
 
 let came: { code: string | null; gone: Gone } | null = null;

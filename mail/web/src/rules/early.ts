@@ -13,6 +13,3 @@ mail.onOffer = ({ mailbox, from, then }, action) => {
   if (!get().toasts.some((one) => one.acts?.includes(action))) toast(question, asks);
   else set((s) => ({ toasts: s.toasts.map((one) => (one.acts?.includes(action) ? { ...one, ...asks, text: `${one.text} ${question}` } : one)) }));
 };
-// The first press can come before this part of the page is here.
-if (mail.offered) mail.onOffer(...mail.offered);
-delete mail.offered;

@@ -61,8 +61,6 @@ export const Guess = z.object({
 const Answers = z.object({ at: z.enum(['here', 'there']), provider: z.string(), url: z.string().nullable(), needs: z.boolean(), two: z.boolean(), away: Away.nullable() });
 const Page = z.object({ threads: z.array(ThreadRow), cursor: Cursor.nullable(), total: z.number().int(), groups: z.record(Group, z.object({ count: z.number().int(), unread: z.number().int() })).nullable() });
 const Done = z.object({ id: z.uuid(), threads: z.array(z.object({ id: Id, ok: z.boolean(), text: z.string().nullable() })), rows: z.array(ThreadRow), undoUntil: Time.nullable(), /** This person has filed mail of this sender in the same way for the third time in two weeks. It is said once for each sender. */ offer: z.object({ mailbox: Id, from: Address, then: RuleThen }).optional() });
-/** `filed`: with so many mails the rule has done something in this press. */
-const Filed = Done.extend({ filed: z.number().int() });
 const Hit = z.object({ thread: ThreadRow, message: Id, /** The found words are between \u0001 and \u0002. */ text: z.string() });
 /** A mail to more people than this is asked about once. */
 export const MANY_PEOPLE = 50;
@@ -148,9 +146,9 @@ export const api = {
   /** What a rule with these words would have done. `count`: the mails since `since` that fit, `more` when there was no time to look at all of them. `newest`: three of them. `inbox`: how many that lie in the inbox now it would do something with. */
   tryRule: route({ method: 'POST', path: '/api/mailboxes/:id/rules/try', by: 'rules', in: z.object({ when: RuleWhen, then: RuleThen }), out: z.object({ count: z.number().int(), since: Time, more: z.boolean(), newest: z.array(z.object({ thread: Id, from: Address, subject: z.string(), at: Time })), inbox: z.number().int() }) }),
   /** A known key gives the rule of that key, also one that was dropped a moment ago: then it is back in its place. `before`: the one it is put in front of. Left out, it stands on top. `now`: does the same with the mail that lies in the inbox, as one action with this id. */
-  newRule: route({ method: 'POST', path: '/api/mailboxes/:id/rules', by: 'rules', in: z.object({ key: z.uuid(), when: RuleWhen, then: RuleThen, before: Id.nullable().optional(), now: z.uuid().optional() }), out: z.object({ rule: Rule, did: Filed.nullable() }) }),
+  newRule: route({ method: 'POST', path: '/api/mailboxes/:id/rules', by: 'rules', in: z.object({ key: z.uuid(), when: RuleWhen, then: RuleThen, before: Id.nullable().optional(), now: z.uuid().optional() }), out: z.object({ rule: Rule, did: Done.nullable() }) }),
   /** `before`: moves it in front of this one, or to the end with null. `seen`: the version the person was looking at. Other words need it, and so does throwing it away: without it, and when its words are others by now, the answer is `changed-since`. */
-  changeRule: route({ method: 'PATCH', path: '/api/rules/:id', by: 'rules', in: z.object({ when: RuleWhen, then: RuleThen, on: z.boolean(), before: Id.nullable(), seen: Time, now: z.uuid() }).partial(), out: z.object({ rule: Rule, did: Filed.nullable() }) }),
+  changeRule: route({ method: 'PATCH', path: '/api/rules/:id', by: 'rules', in: z.object({ when: RuleWhen, then: RuleThen, on: z.boolean(), before: Id.nullable(), seen: Time, now: z.uuid() }).partial(), out: z.object({ rule: Rule, did: Done.nullable() }) }),
   dropRule: route({ method: 'DELETE', path: '/api/rules/:id', by: 'rules', in: z.object({ seen: z.coerce.number().int().optional() }), out: Ok }),
   /** Turns around what rules did with the mail of this thread, where it still stands like that. It is an action like any other: `undo` with this id takes it back. No rule touches this mail again. */
   putBack: route({ method: 'POST', path: '/api/threads/:id/put-back', by: 'rules', in: z.object({ id: z.uuid() }), out: Done }),

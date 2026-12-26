@@ -28,7 +28,7 @@ const MINUTE = 60_000;
 const CERTIFICATE = /^(CERT_|DEPTH_ZERO|SELF_SIGNED|UNABLE_TO|ERR_TLS_CERT|HOSTNAME_MISMATCH|ERR_SSL)/;
 
 /** The line broke while the two were still agreeing on how to keep it secret. That says nothing against the certificate, and nothing has gone out. */
-const CUT = /^(ECONNRESET|EPIPE|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|UPGRADE_TIMEOUT)$/, CUT_SAYS = /\b(ECONNRESET|EPIPE)\b|disconnected before secure TLS|unexpected(ly)? close|closed unexpectedly|socket hang up/;
+const CUT = /^(ECONNRESET|EPIPE)$/, CUT_SAYS = /\b(ECONNRESET|EPIPE)\b|disconnected before secure TLS|unexpected(ly)? close|socket hang up/;
 
 /** Turns whatever a mail library threw into one of ours. */
 export function inWords(error: unknown, side: Side, host: string): Error {

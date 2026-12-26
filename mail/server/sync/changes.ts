@@ -8,7 +8,7 @@ import { total, type Changed, type MailFile, type NewMail, type RemoteState } fr
 import { isHeadless, marksOf, messageName, type Marks } from '../store/names.ts';
 import { answered, found } from '../threads/remind.ts';
 import { wake } from '../threads/snooze.ts';
-import { isNew, keepWaiting, onArrival, waiting } from '../rules/run.ts';
+import { isNew, onArrival } from '../rules/run.ts';
 import { byRules } from '../threads/actions.ts';
 import { calledOf, note, ownOf, saidBy, sort, wentAt } from '../threads/sort.ts';
 import { door, type Which } from './gate.ts';
@@ -211,8 +211,6 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
   const states = some.filter((one) => !one.read).map(({ remote: { ref, place, labels, unread, starred } }) => ({ ref, place, labels, unread, starred }));
   if (states.length) all.push(file.change(states));
 
-  // Mail that rules could not judge without its text.
-  const later = waiting(file), waits = later.size;
   const seen = new Set<string>(), fresh = some.flatMap(({ remote, marks, plain, read, was }) => {
     if (!read) return [];
     const sender = read.from.email.trim().toLowerCase(), mine = remote.place === 'sent' || own.has(sender), id = marks.messageId === null ? plain : `<${marks.messageId}>`;
@@ -222,7 +220,7 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
     const news = !old && !known, just = news && remote.at > now() - DAY, shut = !old && !here && !mine && remote.place === 'inbox' && blocked.has(sender);
     // Without its head there is nothing to say of it, and that comes when somebody opens the thread.
     const tells = just && !shut && !mine && remote.unread && remote.place === 'inbox' && !marks.headless;
-    return [{ remote, read, plain, names: marks.names, mine, news, just, shut, ruled: ((!old && was === null) || later.has(plain)) && !mine && !shut && remote.place === 'inbox' && !marks.headless, told: tells ? marks : null, ends: news && remote.place !== 'spam' && remote.place !== 'bin' && (mine || !blocked.has(sender)) }];
+    return [{ remote, read, names: marks.names, mine, news, just, shut, ruled: !old && was === null && !shut && remote.place === 'inbox' && !marks.headless, told: tells ? marks : null, ends: news && remote.place !== 'spam' && remote.place !== 'bin' && (mine || !blocked.has(sender)) }];
   });
   if (fresh.length) all.push(file.put(fresh.map(({ remote, read, news, just, shut }): NewMail => ({ remote, read, filling: !news, quiet: !just || shut }))));
   if (awake.length) all.push(file.refresh(awake.filter((thread) => file.hasThread(thread))));
@@ -240,9 +238,7 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
   // Our own mail may be the one that somebody waits for an answer to.
   const sent = fresh.length ? found(deps, mailbox) : [];
   // What the rules of the mailbox do, before anybody hears of the mail.
-  const turns = fresh.flatMap(({ ruled, remote, names }) => { const mail = ruled ? isNew(file, remote.ref) : null; return mail ? [{ mail, names }] : []; }), had = fresh.filter((one) => one.remote.raw !== null && later.delete(one.plain)).length;
-  const deeds = onArrival(deps, mailbox, turns, here.ruled ??= new Set(), later);
-  if (had || later.size !== waits) keepWaiting(file, later);
+  const deeds = onArrival(deps, mailbox, fresh.flatMap((one) => (one.ruled ? isNew(file, one.remote.ref) ?? [] : [])), here.ruled ??= new Set());
   if (deeds.length) all.push(byRules(deps, mailbox, deps.store.mailbox(mailbox)!.person, deeds));
   all.push(lay(deps, mailbox));
   // What has left the inbox by then wakes nobody and is told to nobody, and neither is what counts as read.
