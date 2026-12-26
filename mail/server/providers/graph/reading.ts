@@ -258,7 +258,8 @@ export class Reading {
     for (const answer of answers) {
       if (!answer || answer === 'lost') continue;
       const { folder, page } = answer, mails = page.value ?? [], next = page['@odata.nextLink'], end = page['@odata.deltaLink'];
-      if (count && count + mails.length > NEW) { more = true; continue; }
+      // One that moved is told from its beginning the next time again, and its old point is needed until then: a mail of it can be deleted in between.
+      if (count && count + mails.length > NEW) { more = true; const old = kept.points[folder.id]; if (old) points[folder.id] = old; continue; }
       count += mails.length; more ||= next !== undefined;
       entries.push({ folder, mails, next: [api.linkTo((next ?? end)!), folder.role], more: next !== undefined });
     }

@@ -123,7 +123,7 @@ describe('a no is certain', () => {
     expect(it.box.went).toHaveLength(1);
     expect(it.box.drafts(), 'somebody could send it from there').toEqual([]);
   });
-  test.each([['', false], [' when they have put it into the archive since', true]])('one that a person sends out of Drafts while it has to wait does not go once more%s', async (_, archived) => {
+  test.each([['', false, false], [' when they have put it into the archive since', true, false], [' when they have put it into the archive since, and the server has begun anew', true, true]])('one that a person sends out of Drafts while it has to wait does not go once more%s', async (_, archived, anew) => {
     await it.close();
     const other = await quick(); it = other;
     it.microsoft.behaviour.say.push({ status: 429, code: 'ApplicationThrottled', headers: { 'Retry-After': '90' }, on: /messages\.send/ });
@@ -133,9 +133,43 @@ describe('a no is certain', () => {
     await it.box.sendElsewhere(id);
     if (archived) it.box.move(it.box.must(id), it.box.known('archive'));
     other.time.at += 100_000;
-    expect(await it.provider.send(mail, never), 'to whom it went, only the person knows').toEqual({ is: 'answered', ref: id, people: [] });
+    expect(await (anew ? it.more() : it.provider).send(mail, never), 'to whom it went, only the person knows').toEqual({ is: 'answered', ref: id, people: [] });
     expect(it.box.went).toHaveLength(1);
     if (!archived) expect(await it.provider.findSent({ operation: mail.operation, messageId: mail.messageId }, Date.now() - HOUR, never)).toEqual({ is: 'found', ref: id });
+  });
+  test('one that a person sends out of Drafts right before we do has gone, whatever Microsoft says to us then', async () => {
+    it.microsoft.behaviour.meanwhile = (name) => { if (name !== 'messages.send') return; it.microsoft.behaviour.meanwhile = null; void it.box.sendElsewhere(it.box.drafts()[0]!.id); };
+    // The look at it waits for a second, so that it has gone by then.
+    it.microsoft.behaviour.say.push({ status: 400, code: 'ErrorInvalidRequest', on: /messages\.send/ }, { status: 429, code: 'ApplicationThrottled', headers: { 'Retry-After': '1' }, on: /messages\.get/ });
+    const result = await it.provider.send(await made(), never);
+    expect(it.box.went).toHaveLength(1);
+    expect(result).toEqual({ is: 'answered', ref: it.box.mails('sent')[0]!.ref, people: [] });
+  });
+  test.each([['', false], [', also when the server has begun anew', true]])('one in which a person writes in Drafts while it has to wait lies in the bin with their words, and what they pressed Send on goes once%s', async (_, anew) => {
+    await it.close();
+    const other = await quick(); it = other;
+    it.microsoft.behaviour.say.push({ status: 429, code: 'ApplicationThrottled', headers: { 'Retry-After': '90' }, on: /messages\.send/ });
+    const mail = await made({ at: Date.now() + 5000 });
+    await it.provider.send(mail, never).catch(() => {});
+    const { id } = it.box.drafts()[0]!;
+    it.box.editDraft(id, (words) => { words.body.content = '<p>Theirs</p>'; });
+    other.time.at += 100_000;
+    expect(await (anew ? it.more() : it.provider).send(mail, never)).toMatchObject({ is: 'answered', people: [{ is: 'accepted' }, { is: 'accepted' }] });
+    expect([it.box.went.length, it.box.drafts()]).toEqual([1, []]);
+    expect(text()).not.toContain('Theirs');
+    expect([it.box.must(id).draft, it.box.must(id).folder, it.box.must(id).words!.body.content]).toEqual([true, it.box.known('deleteditems'), '<p>Theirs</p>']);
+  });
+  test('one that waited in Drafts and that nobody has touched leaves nothing in the bin', async () => {
+    await it.close();
+    const other = await quick(); it = other;
+    it.microsoft.behaviour.say.push({ status: 429, code: 'ApplicationThrottled', headers: { 'Retry-After': '90' }, on: /messages\.send/ });
+    const mail = await made({ at: Date.now() + 5000 });
+    await it.provider.send(mail, never).catch(() => {});
+    const { id } = it.box.drafts()[0]!;
+    other.time.at += 100_000;
+    await it.provider.send(mail, never);
+    expect(it.box.went).toHaveLength(1);
+    expect(it.box.must(id).folder, 'Microsoft keeps what is deleted for some weeks, but not in the bin').not.toBe(it.box.known('deleteditems'));
   });
   test.each([['', ['messages.send']], [', also when it was about to be taken away', ['messages.send', 'messages.delete']]])('one that a person sends out of Drafts in a pause of a second stays in Sent and does not go once more%s', async (_, busy) => {
     for (const name of busy) it.microsoft.behaviour.say.push({ status: 429, code: 'ApplicationThrottled', headers: { 'Retry-After': '1' }, on: new RegExp(name.replace('.', '\\.')) });
@@ -143,8 +177,7 @@ describe('a no is certain', () => {
     await expect.poll(() => it.box.calls.at(-1)?.name, { timeout: 5000 }).toBe(busy.at(-1));
     const { id } = it.box.drafts()[0]!;
     await it.box.sendElsewhere(id);
-    expect(await first).toBeInstanceOf(SlowDown);
-    expect(await it.provider.send(mail, never)).toEqual({ is: 'answered', ref: id, people: [] });
+    expect(await first).toEqual({ is: 'answered', ref: id, people: [] });
     expect(it.box.went).toHaveLength(1);
     expect(it.box.mails('sent').map((one) => one.ref)).toEqual([id]);
   });
