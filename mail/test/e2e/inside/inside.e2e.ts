@@ -116,6 +116,8 @@ test('another person in the same browser, while the first one is still signed in
   test.setTimeout(60_000);
   const context = await place.browser(), page = await place.deft(context, MAYA), email = inside(page);
   await enter(context, page);
+  // Her own page fetches the texts of its mails a moment after its list. When that has come, it asks for nothing more.
+  await until(() => place.asked.some((it) => it.path === '/api/threads/read'), 'the texts were not fetched');
   const maya = (await kept(email))!, before = place.asked.length;
   await page.close();
   // From here on nothing of hers may come up anywhere.
