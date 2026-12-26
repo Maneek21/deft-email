@@ -9,10 +9,21 @@ const PAPER = 'Paper samples for the spring book';
 test('empty, filling, offline and off', ({ browser }) => make(new Part('10-other-states', 'Empty, filling, offline, off', browser), async (part) => {
   const it = await world(5910);
   try {
+    // A Deft that is quite new has no project yet.
+    const projects = it.one.deft.projects.splice(0);
     const page = part.page = await enter(browser, it.url, 'Maya'), hand = new Hand(page), notice = page.locator('.notice');
     part.hear(page);
     await expect(hand.row(PAPER)).toBeVisible();
     await kept(page, 8);
+    await part.step('A task, and Deft has no project yet', async (see) => {
+      const card = page.getByRole('dialog', { name: 'New task' });
+      await hand.open(PAPER);
+      await page.keyboard.press('t');
+      await see('the card says where to make one', async () => { await expect(card.getByRole('alert')).toContainText('A task needs a project, and there is none in Deft yet. Make one there, then come back.'); await expect(card.getByRole('link', { name: 'Open Deft' })).toBeVisible(); });
+    }, 'no-project');
+    it.one.deft.projects.push(...projects);
+    await page.keyboard.press('Escape');
+    await hand.goTo('Inbox');
     await part.step('No hits', async (see) => {
       await hand.press(page.getByRole('searchbox', { name: 'Search mail' }));
       await hand.type('walrus');
