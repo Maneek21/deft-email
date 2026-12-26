@@ -1,8 +1,8 @@
 /** The sentence of a rule, what it begins with, and what a thread says of it. */
 import { expect, test } from 'vitest';
-import type { Label, RuleThen, RuleWhen, ThreadRow } from '../../../shared/types.ts';
+import type { Label, Mailbox, RuleThen, RuleWhen, ThreadRow } from '../../../shared/types.ts';
 import { before } from '../data/rows.ts';
-import { didWhat, domainOf, doneWith, inOne, isWhole, sentence, typedFrom } from './words.ts';
+import { didWhat, domainOf, doneWith, inOne, isWhole, namedIn, sentence, typedFrom } from './words.ts';
 
 const BEA = { name: 'Bea Oduya', email: 'bea@northwind.example' }, STUDIO: Label = { id: 'm.studio', mailbox: 'm', kind: 'label', name: 'Studio', color: null, unread: 0 }, BILLS: Label = { ...STUDIO, id: 'm.bills', kind: 'folder', name: 'Bills' };
 const says = (when: RuleWhen, then: RuleThen, label: Label | null = null) => inOne(sentence({ when, then }, label));
@@ -15,6 +15,11 @@ test('a rule is one sentence, whatever stands in it', () => {
   expect([says({ subject: 'invoice' }, { place: 'rest' }), says({ list: true }, { read: true })]).toEqual(['Mail with “invoice” in the subject stands under Everything else.', 'Mail that came over a mailing list is marked read.']);
   // What is missing stands there to be pressed.
   expect([says({}, {}), isWhole({ when: {}, then: { star: true } }), isWhole({ when: { file: true }, then: {} }), isWhole({ when: { file: true }, then: { star: true } })]).toEqual(['Mail from whom? does what?', false, false, true]);
+});
+test('what is gone is called by its old name, and what its mailbox has', () => {
+  const rule = { then: { label: 'm.gone' }, labelName: 'Bills' }, can = (labels: boolean) => ({ can: { labels } }) as Mailbox;
+  expect([namedIn([STUDIO], rule, can(true)), namedIn([STUDIO], rule, can(false)), namedIn([{ ...BILLS, id: 'm.gone', name: 'Bills 2' }], rule, can(false)), namedIn([], { then: { star: true }, labelName: null }, can(false))])
+    .toMatchObject([{ name: 'Bills', kind: 'label' }, { name: 'Bills', kind: 'folder' }, { name: 'Bills 2' }, null]);
 });
 test('an address or a domain is known by how it is written, and nobody means everybody at a large provider', () => {
   expect(['Ana@Studio.example', 'Ana Ruiz <ana@studio.example>', '@studio.example', 'studio.example', 'ana', 'ana@studio', 'a b.example'].map(typedFrom)).toEqual([{ name: '', email: 'ana@studio.example' }, { name: '', email: 'ana@studio.example' }, { domain: 'studio.example' }, { domain: 'studio.example' }, null, null, null]);
