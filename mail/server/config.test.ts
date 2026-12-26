@@ -15,7 +15,7 @@ describe('addresses', () => {
     expect(no({ DEFT_EMAIL_URL: 'https://email.team.example/mail' })).toBe('DEFT_EMAIL_URL must be only the address, without a path: https://email.team.example');
   });
   test('an address on the internet has https without exception, and so has every one that people open', () => {
-    expect(read({}).deft).toEqual({ url: 'https://team.example', api: 'https://team.example' });
+    expect(read({}).deft).toEqual({ url: 'https://team.example', api: 'https://team.example', named: false });
     for (const http of ['http://api.team.example', 'http://deft.', 'http://deft.local:3001', 'http://10.0.0.5:3001', 'http://172.18.0.2:3001', 'http://3232235777', 'http://0xC0A80101', 'http://[fd00::1]:3001', 'ftp://deft', 'http://user@deft:3001', 'http://deft:3001/api']) expect(no({ DEFT_EMAIL_IN_DOCKER: 'yes', DEFT_API_URL: http }), http).toMatch(/must begin with https|must be only the address/);
     for (const name of ['DEFT_URL', 'DEFT_EMAIL_URL']) expect(no({ DEFT_EMAIL_IN_DOCKER: 'yes', [name]: 'http://deft:3001' })).toContain('must begin with https://');
   });
