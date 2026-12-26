@@ -44,7 +44,12 @@ const toast = (page: Page) => page.getByRole('region', { name: 'What just happen
 const chips = (page: Page) => page.locator('.links a.chip');
 const openMail = async (page: Page, subject: string) => { await page.goto(EMAIL); await row(page, subject).locator('[data-main]').click(); await expect(page.locator('.mail-frame').first()).toBeAttached(); };
 const signUp = async (page: Page, name: string, email: string, workspace: string) => {
+  const under = new Set<string>(), begun = (one: { url(): string }) => { under.add(one.url()); }, over = (one: { url(): string }) => { under.delete(one.url()); };
+  page.on('request', begun).on('requestfinished', over).on('requestfailed', over);
   await page.goto(`${DEFT}/signup`);
+  // Deft opens this form when it has asked itself whether there is a workspace. Now and then that never ends right after its start, and whoever loads the page again has it.
+  if (!await expect(page.locator('#signup-name')).toBeEnabled().then(() => true, () => false)) { console.log(`     The form of Deft stays closed, and the page still waits for: ${[...under].join(' ') || 'nothing'}. It is loaded once more.`); await page.reload(); }
+  page.off('request', begun).off('requestfinished', over).off('requestfailed', over);
   await page.locator('#signup-name').fill(name); await page.locator('#signup-email').fill(email); await page.locator('#signup-password').fill(PASSWORD); await page.locator('#signup-workspace').fill(workspace);
   await page.locator('button[type=submit]').click();
   await page.waitForURL(/setup-ai|welcome|dashboard/);
@@ -101,7 +106,7 @@ try {
     await until(() => town.email('logs', 'email').includes(`Deft answers at ${DEFT}.`), 'the log does not say that Deft answers');
     if (!address()) throw new Error('there is no address in the log');
   });
-  await step('Hanne signs up in Deft', hanne.page, async () => { await signUp(hanne.page, 'Hanne Vik', 'hanne@studio.example', 'Studio'); await hanne.page.getByText('Skip for now').click(); await hanne.page.waitForURL(/dashboard|welcome/); });
+  if (!await step('Hanne signs up in Deft', hanne.page, async () => { await signUp(hanne.page, 'Hanne Vik', 'hanne@studio.example', 'Studio'); await hanne.page.getByText('Skip for now').click(); await hanne.page.waitForURL(/dashboard|welcome/); })) throw new Error('nobody is there to go on');
   await step('Without the address from the log not even the owner gets in', hanne.page, async () => { await hanne.page.goto(EMAIL); await signIn(hanne.page); await expect(hanne.page.getByRole('alert')).toContainText('This Email does not know yet which workspace it belongs to.'); });
   await step('She opens the address from the log', hanne.page, async () => { await hanne.page.goto(address()!); await expect(hanne.page.getByRole('heading', { name: 'Open Email for your workspace' })).toBeVisible(); expect(hanne.page.url()).toBe(`${EMAIL}/`); });
   await step('Deft asks her whether Email may act for her', hanne.page, async () => { await hanne.page.getByRole('button', { name: 'Sign in with Deft' }).click(); await expect(hanne.page.getByRole('button', { name: 'Allow access' })).toBeVisible(); await expect(hanne.page.getByText('Connect Deft to Email?')).toBeVisible(); });
