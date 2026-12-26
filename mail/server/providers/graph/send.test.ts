@@ -181,6 +181,13 @@ describe('a no is certain', () => {
     nothingWent(await it.provider.send(await made({ files: [{ name: 'a.pdf', size: 2_900_000 }] }), never), !on);
     expect([it.box.drafts(), it.box.must(id).folder, it.box.must(id).words!.body.content]).toEqual([[], it.box.known('deleteditems'), '<p>Theirs</p>']);
   });
+  test('one with a large file to which a person adds a file of their own meanwhile, lies in the bin with it', async () => {
+    let id = '';
+    it.microsoft.behaviour.meanwhile = (name) => { if (name !== 'attachments.create') return; it.microsoft.behaviour.meanwhile = null; ({ id } = it.box.drafts()[0]!); it.box.editDraft(id, (words) => { words.files.push({ name: 'theirs.pdf', type: 'application/pdf', cid: null, inline: false, bytes: Buffer.from('theirs') }); }); };
+    it.microsoft.behaviour.say.push({ status: 400, code: 'ErrorInvalidRequest', on: /messages\.send/ });
+    nothingWent(await it.provider.send(await made({ files: [{ name: 'a.pdf', size: 2_900_000 }] }), never), false);
+    expect([it.box.drafts(), it.box.must(id).folder, it.box.must(id).words!.files.map((one) => one.name).sort()]).toEqual([[], it.box.known('deleteditems'), ['a.pdf', 'theirs.pdf']]);
+  });
   test('one with a large file that nobody has touched leaves nothing in the bin, however often Microsoft wants a pause', async () => {
     await it.close();
     const other = await quick(); it = other;
