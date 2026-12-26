@@ -1,5 +1,5 @@
 /** What a person does with their mail, with keys on a computer and with a thumb on a phone. */
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { agree, current, heard, isPhone, open, openRow, put, row, settled, shown, sideways, small, standInOnly, test, turn } from './page.ts';
 
 const status = (page: Page) => page.locator('.toasts');
@@ -154,6 +154,43 @@ test('signing out by hand warns about what has not gone out, then leaves nothing
   await expect(page.getByRole('heading', { name: 'You are signed out' })).toBeVisible();
   await expect.poll(() => page.evaluate(async () => (await indexedDB.databases()).length)).toBe(0);
   expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => !['deft-email:look', 'deft-email:leaving'].includes(key)))).toEqual([]);
+});
+
+test('a thread that goes to another group by itself does not take the list along', async ({ page }) => {
+  standInOnly(page, 'the group is changed by hand');
+  await open(page);
+  const rows = page.locator('.rows'), first = page.locator('.row').first(), id = (one: Locator) => one.getAttribute('data-row') as Promise<string>, called = (one: string) => page.locator(`.row[data-row="${one}"]`);
+  // As the server says it when an answer has gone.
+  const regroup = (thread: string) => page.evaluate((one) => { const there = window.standIn as unknown as { threads: Map<string, { group: string; version: number }>; changed: (all: object[]) => void }, held = there.threads.get(one)!; held.group = 'rest'; held.version++; there.changed([held]); }, thread);
+  // Somebody's finger or pointer is on the list.
+  await first.hover();
+  const top = await id(first), next = await id(page.locator('.row').nth(1));
+  await regroup(top);
+  await expect.poll(() => id(first)).toBe(next);
+  await expect(called(next)).toBeInViewport();
+  expect(await rows.evaluate((el) => el.scrollTop)).toBe(0);
+  // Further down, what one reads stays where it is.
+  await rows.evaluate((el) => { el.scrollTop = 120; });
+  await settled(page);
+  const [goes, stays] = await rows.evaluate((el) => { const from = el.getBoundingClientRect().top; return [...el.querySelectorAll<HTMLElement>('.row')].map((one) => ({ id: one.dataset.row!, y: one.getBoundingClientRect().top, place: Number(one.ariaPosInSet) })).filter((one) => one.y >= from).slice(0, 2); });
+  await regroup(goes!.id);
+  await expect(called(stays!.id)).toHaveAttribute('aria-posinset', String(stays!.place - 1));
+  expect(Math.abs((await called(stays!.id).boundingBox())!.y - stays!.y)).toBeLessThan(1);
+});
+
+test('on a page that stays open after midnight, today is yesterday', async ({ page }) => {
+  standInOnly(page, 'the server has another hour');
+  await page.clock.install({ time: new Date('2026-12-08T23:59:00+01:00') });
+  await open(page, '', false);
+  const here = page.locator('.message time').last(), there = row(page, 'lead').locator('time');
+  if (!isPhone(page)) await expect(there).toHaveText('8:12 AM');
+  await openRow(page, 'lead');
+  await expect(here).toHaveText('Today, 8:12 AM');
+  // Nobody touches it, and it never slept.
+  await page.clock.runFor(100_000);
+  await expect(here).toHaveText('Yesterday, 8:12 AM');
+  if (isPhone(page)) await page.getByRole('button', { name: 'Back to the list' }).click();
+  await expect(there).toHaveText('Yesterday');
 });
 
 test('new mail comes in without a jump, and is said', async ({ page }) => {

@@ -1,6 +1,7 @@
 /** Times in words, the way the screens say them. */
 export const now = () => Date.now();
-const day = (t: number) => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
+/** The first moment of the day in which this lies, here. */
+export const day = (t: number) => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
 const f = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-US', options);
 const CLOCK = f({ hour: 'numeric', minute: '2-digit' }), SHORT = f({ weekday: 'short' }), LONG = f({ weekday: 'long' }), DATE = f({ month: 'short', day: 'numeric' }), FULL = f({ weekday: 'short', month: 'short', day: 'numeric' }), YEAR = f({ month: 'short', day: 'numeric', year: 'numeric' }), MONTH = f({ month: 'long', year: 'numeric' });
 export const dayDiff = (t: number, from = now()) => Math.round((day(t) - day(from)) / 86_400_000);

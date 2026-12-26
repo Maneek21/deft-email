@@ -136,6 +136,27 @@ test('an older answer does not bring back what was deleted since', async () => {
   held.go(); await first; await settle();
   expect(mail.replies!.map((one) => one.id)).toEqual(['reply-thanks', 'reply-hours']);
 });
+test('the saved replies of a shared mailbox come and go with what the person may do in it', async () => {
+  const { mail } = tab, names = () => mail.replies!.map((one) => one.name).join(', ');
+  await mail.askReplies();
+  browser.server.turn('may', 'hello', 'read');
+  await until(() => names() === 'Thank you, A time to meet');
+  browser.server.turn('may', 'hello', 'reply');
+  await until(() => names() === 'Thank you, A time to meet, Opening hours');
+});
+test('with a mailbox its saved replies leave the page and this device, also when the line is cut just then', async () => {
+  const { mail } = tab;
+  await mail.askReplies();
+  const cut = browser.lose(/GET \/api\/replies/);
+  await mail.call('removeMailbox', { at: { id: 'hello' }, in: { sure: 'yes' } });
+  await until(() => !mail.mailbox('hello') && cut.lost === 1);
+  expect(mail.replies!.map((one) => one.name)).toEqual(['Thank you', 'A time to meet']);
+  await settle();
+  await browser.offline();
+  const next = await browser.reload(tab);
+  await next.mail.askReplies();
+  expect(next.mail.replies!.map((one) => one.name)).toEqual(['Thank you', 'A time to meet']);
+});
 
 test('after a restore the saved replies are those that the backup has', async () => {
   const { mail } = tab;

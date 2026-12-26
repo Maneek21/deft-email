@@ -394,7 +394,7 @@ export class Mail {
       if (all) { this.event = me.event; this.drafted = false; this.book.forgetLists(); }
       this.take(me);
       void this.run();
-      if (all) { this.countAgain(); await Promise.all([...[...this.wanted.values()].map((q) => this.load(q)), this.others()]); if (this.current) { void this.fetchThread(this.current); void this.beside(this.current); } }
+      if (all) { this.repliesAgain(); this.countAgain(); await Promise.all([...[...this.wanted.values()].map((q) => this.load(q)), this.others()]); if (this.current) { void this.fetchThread(this.current); void this.beside(this.current); } }
     } catch { /* the stream tries again, and then this does too */ }
   }
 
@@ -591,8 +591,8 @@ export class Mail {
         void this.fill();
         break;
       }
-      // One that is new here comes with its lists and labels.
-      case 'mailbox': { const known = this.mailbox(event.mailbox.id); this.connected(event.mailbox); this.boxes.set(event.mailbox.id, { n, gone: false }); if (!known) void this.again(true); break; }
+      // One that is new here comes with its lists and labels. Whoever may do something else in it finds other saved replies.
+      case 'mailbox': { const known = this.mailbox(event.mailbox.id); this.connected(event.mailbox); this.boxes.set(event.mailbox.id, { n, gone: false }); if (!known) void this.again(true); else if (known.may !== event.mailbox.may) this.repliesAgain(); break; }
       case 'mailbox-gone': this.disconnected(event.id, true); this.boxes.set(event.id, { n, gone: true }); break;
       case 'labels': this.labelled.set(event.mailbox, n); this.patchMe((me) => ({ labels: [...me.labels.filter((one) => one.mailbox !== event.mailbox), ...event.labels] })); break;
       case 'draft': this.drafts.told(event.draft); break;
@@ -613,7 +613,7 @@ export class Mail {
       case 'defty': this.defty.set(event.thread, event); break;
       case 'refused': this.onSay({ text: event.text, fix: event.fix, ...(event.action ? { not: [event.action] } : {}) }); break;
       case 'searched': this.searched++; break;
-      case 'replies': if (this.asksReplies) void this.askReplies(); break;
+      case 'replies': this.repliesAgain(); break;
       case 'signed-out': if (n < this.began) break; if (event.why === 'refused') void this.wipe('refused'); else this.leave('ended'); return;
     }
     if (event.is !== 'threads') save(this.me && ['mailbox', 'mailbox-gone', 'labels'].includes(event.is) ? { me: this.me } : {});
@@ -632,6 +632,7 @@ export class Mail {
     this.boxes.set(id, { n: (this.event ?? 0) + 1, gone: true });
     for (const all of [this.threads, this.missing, this.notes, this.links, this.panels, this.unknown, this.writers, this.arrived, this.defty, this.asks, this.unasked]) for (const thread of [...all.keys()]) if (is(thread)) all.delete(thread);
     this.came = this.came.filter(({ link, note }) => !is((link ?? note)!.thread));
+    this.replies = this.replies?.filter((one) => one.mailbox !== id) ?? null; this.repliesAgain();
     // Beside mail of other mailboxes too.
     const here = (links: DeftLink[]) => links.filter((one) => !is(one.thread));
     for (const [thread, panel] of this.panels) this.panels.set(thread, { ...panel, threads: panel.threads.filter((one) => one.mailbox !== id), tasks: here(panel.tasks), pages: here(panel.pages), files: here(panel.files) });
@@ -795,6 +796,7 @@ export class Mail {
 
   /** The saved replies as they are now. Without a line those that were here last. */
   async askReplies(): Promise<void> { await this.reading('askReplies'); }
+  private repliesAgain() { if (this.asksReplies) void this.askReplies(); }
   /** What the person did with them shows at once. */
   setReplies(all: Reply[]) { this.replies = all; this.changed(); }
   /** A picture that stands in the text of a draft. */
