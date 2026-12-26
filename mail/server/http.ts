@@ -87,8 +87,8 @@ export type Part = {
 export class Refusal extends Error {
   readonly status: number; readonly code: string; readonly text: string; readonly fix: string | null;
   /** The number of people that is asked about, with `many-people`. */
-  readonly people?: number;
-  constructor(status: number, code: string, text: string, fix: string | null = null, people?: number) { super(code); this.status = status; this.code = code; this.text = text; this.fix = fix; if (people !== undefined) this.people = people; }
+  readonly people?: number; /** The time that the words speak of, with `defty-day`: the page says it as it is where the person is. */ readonly at?: number;
+  constructor(status: number, code: string, text: string, fix: string | null = null, people?: number, at?: number) { super(code); this.status = status; this.code = code; this.text = text; this.fix = fix; if (people !== undefined) this.people = people; if (at !== undefined) this.at = at; }
 }
 /** The same words for a thing that is not there and for a thing that is somebody else's. */
 export const notFound = () => new Refusal(404, 'not-found', 'This is not here.', 'It may have been moved or deleted. Go back to the list.');
@@ -108,7 +108,7 @@ export function whereItBroke({ log }: Pick<Deps, 'log'>, error: unknown): string
   return id;
 }
 
-const problem = (refusal: Refusal) => Response.json({ error: { code: refusal.code, text: refusal.text, fix: refusal.fix, ...(refusal.people === undefined ? {} : { people: refusal.people }) } } satisfies Problem, { status: refusal.status });
+const problem = (refusal: Refusal) => Response.json({ error: { code: refusal.code, text: refusal.text, fix: refusal.fix, ...(refusal.people === undefined ? {} : { people: refusal.people }), ...(refusal.at === undefined ? {} : { at: refusal.at }) } } satisfies Problem, { status: refusal.status });
 
 // ── Headers ─────────────────────────────────────────────────────
 /** What every answer carries. */

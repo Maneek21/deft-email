@@ -1,5 +1,6 @@
-/** Tasks, pages, files and events in Deft that come out of mail, what stands beside a thread, and Defty, who can not read mail yet. */
-import { Refusal, type Deps, type Routes } from '../http.ts';
+/** Tasks, pages, files and events in Deft that come out of mail, what stands beside a thread, and what Defty writes about one. */
+import type { Deps, Routes } from '../http.ts';
+import { askDefty } from './defty.ts';
 import { keepFile, makeEvent, makePage, makeTask } from './make.ts';
 import { panel } from './panel.ts';
 import { places } from './places.ts';
@@ -21,5 +22,5 @@ export const routes = (deps: Deps): Routes<'deft'> => ({
     return { links: all.filter((row) => isFor(row, me)).map((row) => linkOf(row, me)) };
   },
   panel: ({ who, params }) => panel(deps, who, params.id),
-  askDefty() { throw new Refusal(409, 'no-defty', 'Defty can not read mail yet.', 'Open Defty in Deft and tell it what you need.'); },
+  askDefty: ({ who, params, in: given, request }) => askDefty(deps, who, params.id, given, request),
 });

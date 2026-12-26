@@ -757,7 +757,7 @@ describe('what stands beside a thread', () => {
 describe('what a person can choose from', () => {
   test('projects with who sees them, the last used first, also while Deft is away', async () => {
     const it = await begin(), places = async () => (await it.page.ask('places')).body, names = async () => (await places()).projects.map((project: { name: string }) => project.name);
-    expect(await places()).toMatchObject({ canAskDefty: false, away: false, moreProjects: false, firstFile: true, pages: [{ audience: 'me', seenBy: 'Only you' }, { audience: 'team', seenBy: 'Everyone in Studio, but no guests' }], projects: [{ id: 'pr_site', seenBy: 'Everyone in Studio, and guests of the project' }, { id: 'pr_print' }] });
+    expect(await places()).toMatchObject({ defty: null, away: false, moreProjects: false, firstFile: true, pages: [{ audience: 'me', seenBy: 'Only you' }, { audience: 'team', seenBy: 'Everyone in Studio, but no guests' }], projects: [{ id: 'pr_site', seenBy: 'Everyone in Studio, and guests of the project' }, { id: 'pr_print' }] });
     expect((await places()).people.map((person: { id: string }) => person.id)).toEqual(['u_gil', 'u_hanne', 'u_jonas', 'u_maya']);
     await it.task({ project: 'pr_print' });
     expect(await names()).toEqual(['Print room', 'Website']);
@@ -815,10 +815,4 @@ describe('what a person can choose from', () => {
     one.clock.ahead += 6 * 60_000;
     expect(await people()).toEqual([{ id: 'u_gil', name: 'Gil Sousa', email: 'gil@outside.example', picture: null }, { id: 'u_jonas', name: 'Jonas Weber', email: '', picture: null }]);
   });
-});
-
-test('Defty is not asked, and says so plainly', async () => {
-  const it = await begin(), message = one.store.mail(it.id).messages(it.thread)[0]!.id;
-  const answer = await it.page.ask('askDefty', { params: { id: it.thread }, in: { key: crypto.randomUUID(), messages: [message], want: 'summary', text: '' } });
-  expect([answer.status, answer.body.error]).toEqual([409, { code: 'no-defty', text: 'Defty can not read mail yet.', fix: 'Open Defty in Deft and tell it what you need.' }]);
 });

@@ -78,7 +78,7 @@ export async function rig(options: Options & { path?: string; deft?: FakeDeft; c
   const begin = () => { ask = null; return start(config, { now, checkAnswers: true, fake: true, page: null, log: (line) => lines.push(line), ...options, parts: { agents: part, ...options.parts } }); };
   let running: Running = await begin();
   const page = (session: string | null = null) => new Page(running.url, session);
-  const signIn = async (as: string, on = page(), alsoFor?: 'files' | 'events'): Promise<Page> => {
+  const signIn = async (as: string, on = page(), alsoFor?: 'files' | 'events' | 'defty'): Promise<Page> => {
     const begun = await on.ask('signInStart', { in: { way: 'page', browser: on.browser, ...(alsoFor ? { alsoFor } : {}) } });
     if (begun.status !== 200) throw new Error(`sign-in did not begin: ${JSON.stringify(begun.body)}`);
     // The made-up Deft has its page where one agrees at its own address, also where a test gives its pages another one.
