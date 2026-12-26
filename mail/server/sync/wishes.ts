@@ -91,7 +91,7 @@ export async function tell(here: Here, complete: boolean, asked: Asked): Promise
   if (texts.size) {
     const later = new Set<Ref>();
     // One alone comes whole, however large it is.
-    for (const ref of texts) await fetchAll(here, [ref], { old: true }, 'first', undefined, later);
+    for (const ref of texts) await fetchAll(here, [ref], { old: true, withheld: later }, 'first', undefined, later);
     // One whose time has come only meanwhile was not asked for. It has its turn in the next round.
     const [waits, never] = [true, false].map((yes) => doubtful().filter((one) => known.has(one.row.id) && one.refs.some((ref) => later.has(ref)) === yes));
     for (const { row } of waits!) wait(row);

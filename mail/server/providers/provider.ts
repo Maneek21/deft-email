@@ -119,6 +119,7 @@ export interface MailProvider {
    * Looks in Sent for a send of ours. `absent` never proves that nothing went out, and it is only said when the provider showed all that could be the one.
    * `elsewhere`: only a mail that another program sent out of the copy in Drafts. That one has the name of the draft, and no mark of an operation.
    */
+  // `since`: it was not sent before that. Each looks somewhat further back by itself, because the clocks differ.
   findSent(what: { operation: string; messageId: string } | { draft: string; elsewhere?: true }, since: number, signal: AbortSignal): Promise<{ is: 'found'; ref: Ref } | { is: 'absent' } | { is: 'cannot-tell' }>;
   /**
    * Keeps a copy of a draft in the provider's own Drafts. Returns its place. A place of a draft names one version: when somebody goes on with it, that one has another place, also where the provider keeps it under the same name.

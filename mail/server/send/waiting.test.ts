@@ -1,7 +1,7 @@
 /** A mail that waits has no copy in Drafts that somebody could send too, and one that has left from there is never sent again. */
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { until } from '../../test/help/server.ts';
 import { filesIn, folder } from '../../test/help/store.ts';
 import { readMail } from '../content/read.ts';
@@ -225,6 +225,23 @@ test('a mail whose copy lies in another mailbox that is signed out waits until s
   it.one.deps.inside.emit('outgoing', other.id);
   await it.state(outs[0].id, 'on-hold');
   expect(other.box.went).toHaveLength(1);
+});
+
+test('a mail that is sent at once does not go while its copy lies in another mailbox that does not answer', async () => {
+  it = await start('labels');
+  const other = it.one.connect('u_maya', 'maya@second.example', { style: 'labels' }), provider = it.one.deps.providers.of(it.mailbox), silent = (_: string, signal: AbortSignal) => new Promise<never>((_done, fail) => { signal.addEventListener('abort', () => { fail(signal.reason as Error); }, { once: true }); }), broken = async () => { throw new Error('the line was cut'); }, real = AbortSignal.timeout.bind(AbortSignal);
+  await it.one.live(other.id);
+  const all = [await copied({ subject: 'Silent' }), await copied({ subject: 'Broken' })];
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => real(ms === 10_000 ? 50 : ms));
+  for (const [i, draft] of all.entries()) {
+    provider.readDraft = provider.findDraft = provider.dropDraft = i ? broken : silent;
+    const out = (await it.send((await it.save(draft, { mailbox: other.id, from: 'maya@second.example' })).body.draft)).body;
+    it.one.clock.ahead += 11_000;
+    it.one.deps.inside.emit('outgoing', other.id);
+    expect((await it.state(out.id, 'refused')).text).toContain('A copy of this lies in the Drafts of maya@studio.example, which can not be opened now');
+  }
+  expect(other.box.went).toEqual([]);
+  vi.restoreAllMocks();
 });
 
 test('a mailbox is disconnected while nobody can look at the copies in it: what goes on in another one waits for the person, and says why', async () => {

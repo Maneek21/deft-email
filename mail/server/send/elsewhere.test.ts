@@ -7,8 +7,8 @@ import { readMail } from '../content/read.ts';
 import { mime } from '../providers/fake/index.ts';
 import { masterKey, vault } from '../store/cipher.ts';
 import { openWorkspace, workspacePath } from '../store/index.ts';
-import { nothingPut, type MailProvider } from '../providers/provider.ts';
-import { NOBODY_KNOWS, QUIET, SENT_ELSEWHERE } from './copies.ts';
+import { nothingPut, SignedOut, type MailProvider } from '../providers/provider.ts';
+import { clearToSend, NOBODY_KNOWS, QUIET, SENT_ELSEWHERE } from './copies.ts';
 import { BY_WORD } from './look.ts';
 import { quiet, start, type It } from './test/start.ts';
 
@@ -29,7 +29,7 @@ const goesOn = (says: string, place?: string) => {
   if (place) it.box.drafts.delete(ref);
   it.box.drafts.set(place ?? ref, raw);
 };
-const sendThere = () => { const [[ref, raw]] = [...it.box.drafts] as [[string, Uint8Array]]; it.box.drafts.delete(ref); return it.box.deliver({ raw, place: 'sent' }); };
+const sendThere = (at?: number) => { const [[ref, raw]] = [...it.box.drafts] as [[string, Uint8Array]]; it.box.drafts.delete(ref); return it.box.deliver({ raw, place: 'sent', ...(at === undefined ? {} : { at }) }); };
 /** One method of the provider does something first, once, or for as long as `more` says. */
 const before = <K extends 'readDraft' | 'findSent' | 'dropDraft' | 'saveDraft'>(name: K, work: () => Promise<void> | void) => { const one = provider(), real = (one[name] as (...given: unknown[]) => Promise<unknown>).bind(one); let done = false; Object.assign(one, { [name]: async (...given: unknown[]) => { if (!done) { done = true; await work(); } return real(...given); } }); };
 const alone = async (): Promise<Draft> => until(async () => { const all = await it.drafts(); return all.length === 1 && all[0]; }, 'there is not one draft');
@@ -204,6 +204,21 @@ describe.each(['folders', 'labels'] as const)('in a mailbox with %s', (style) =>
     expect(text()).toEqual([]);
   });
 
+  test('a copy that is gone after days is looked for in Sent from when it last lay in Drafts, not from when the draft was begun', async () => {
+    it = await start(style);
+    const one = provider(), find = one.findSent.bind(one), asked: number[] = [];
+    one.findSent = (what, since, signal) => { asked.push(since); return find(what, since, signal); };
+    const draft = await copied(), seen = () => (copy(draft.id) as Row & { seen: number }).seen;
+    for (let day = 0; day < 3; day++) { const last = seen(); it.go(24 * HOUR); await until(() => seen() > last, 'nobody looked at the copy'); }
+    const last = seen();
+    expect(it.one.now() - last).toBeLessThan(HOUR);
+    sendThere(it.one.now());
+    it.go(HOUR);
+    await until(async () => (await it.drafts())[0].mayHaveGone === SENT_ELSEWHERE, 'the draft does not warn');
+    expect(asked.filter((since) => since !== last)).toEqual([]);
+    expect(asked.length).toBeGreaterThan(0);
+  });
+
   test('what can not be taken in stays there, whatever becomes of ours', async () => {
     it = await start(style);
     const draft = await copied(), long = 'Too long for a draft. '.repeat(100_000), there = () => [...it.box.drafts.values()].some((raw) => raw.length > long.length);
@@ -225,7 +240,7 @@ describe.each(['folders', 'labels'] as const)('in a mailbox with %s', (style) =>
     goesOn('Changed there.');
     const { ref } = (await provider().readDraft!(copy(draft.id)!.ref!, new AbortController().signal))!, dispatched = (await it.send(draft)).body;
     // As it stood there before: the place of the last look, and no name.
-    await it.one.restart(() => { const db = openWorkspace(workspacePath(it.one.config.data), vault(masterKey(it.one.config, () => {}))); try { db.prepare('UPDATE draft_copies SET ref = ?').run(ref); db.exec('ALTER TABLE draft_copies DROP COLUMN owners; ALTER TABLE draft_copies DROP COLUMN name; ALTER TABLE draft_copies DROP COLUMN theirs'); db.prepare("UPDATE meta SET value = value - 2 WHERE key = 'form of send'").run(); } finally { db.close(); } });
+    await it.one.restart(() => { const db = openWorkspace(workspacePath(it.one.config.data), vault(masterKey(it.one.config, () => {}))); try { db.prepare('UPDATE draft_copies SET ref = ?').run(ref); db.exec('ALTER TABLE draft_copies DROP COLUMN owners; ALTER TABLE draft_copies DROP COLUMN seen; ALTER TABLE draft_copies DROP COLUMN name; ALTER TABLE draft_copies DROP COLUMN theirs'); db.prepare("UPDATE meta SET value = value - 2 WHERE key = 'form of send'").run(); } finally { db.close(); } });
     const maya = await it.one.signIn('u_maya');
     it.go();
     const own: Draft = await until(async () => { const [one] = (await maya.ask('drafts')).body.drafts; return one; }, 'what they wrote was deleted');
@@ -296,6 +311,24 @@ describe.each(['folders', 'labels'] as const)('in a mailbox with %s', (style) =>
     await until(async () => (await it.drafts())[0].mayHaveGone === SENT_ELSEWHERE, 'the draft does not warn');
   });
 
+  test('a copy whose place has to be looked for first is sent from there right before we take it away: Sent is asked, and the draft warns', async () => {
+    it = await start(style);
+    const draft = await copied();
+    it.one.store.db.prepare('UPDATE draft_copies SET seek = 1 WHERE draft = ?').run(draft.id);
+    before('dropDraft', () => { sendThere(); });
+    await clearToSend(it.one.deps, draft.id, it.mailbox, new AbortController().signal);
+    expect([(await it.drafts())[0].mayHaveGone, copy(draft.id)]).toEqual([SENT_ELSEWHERE, undefined]);
+  });
+
+  test('a mailbox where no copy could be made, or where it was deleted, is not asked when the draft goes from another one', async () => {
+    it = await start(style);
+    const other = it.one.connect('u_maya', 'maya@second.example', { style }), draft = await it.draft({ mailbox: other.id, from: 'maya@second.example' }), { providers, store } = it.one.deps, of = providers.of.bind(providers);
+    store.db.prepare('INSERT OR REPLACE INTO draft_copies (draft, mailbox, revision) VALUES (?, ?, 0)').run(draft.id, it.mailbox);
+    providers.of = (mailbox) => { if (mailbox === it.mailbox) throw new SignedOut('Sign in again.', 'Sign in.'); return of(mailbox); };
+    expect(await clearToSend(it.one.deps, draft.id, other.id, new AbortController().signal)).toBe(true);
+    providers.of = of;
+  });
+
   test('a mail that goes from another mailbox is held back all the same, and has no place in Sent that lies in the first one', async () => {
     it = await start(style);
     const other = it.one.connect('u_maya', 'maya@second.example', { style });
@@ -339,6 +372,19 @@ describe.each(['folders', 'labels'] as const)('in a mailbox with %s', (style) =>
     await until(async () => await state() === 'on-hold', 'it is not held');
     expect(it.box.went).toEqual([]);
   });
+});
+
+test('in a mailbox with folders, what somebody made of the copy is sent from there right before we take it away, because ours lies beside it by now: the draft warns, and the mail that waits is held', async () => {
+  it = await start('folders');
+  const first = await copied();
+  goesOn('Changed there.');
+  const out = (await it.send(first, later())).body, own = await alone();
+  expect(copy(own.id)).toMatchObject({ name: first.id });
+  before('dropDraft', () => { const [ref, raw] = [...it.box.drafts].find(([, one]) => readMail(one).text.includes('Changed there.'))!; it.box.drafts.delete(ref); it.box.deliver({ raw, place: 'sent' }); });
+  await it.save(own, { html: '<p>Changed here.</p>' });
+  await until(async () => (await alone()).mayHaveGone === SENT_ELSEWHERE, 'the draft does not warn');
+  expect(await it.state(out.id, 'on-hold')).toMatchObject({ hold: 'restored' });
+  expect(words(await alone())).toBe('Changed here.');
 });
 
 test('what we put into Sent on the word of the person is no proof, also when the provider files its copies itself', async () => {
