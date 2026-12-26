@@ -182,15 +182,17 @@ test('a draft is changed and sent without a line, and the phone has sent it mean
 
 test('the answer to the very first save is lost and the phone sends the draft: Send stops here too', async ({ page, behind }) => {
   await open(page);
+  const old = new Set((await behind!.drafts()).map((one) => one.id)), begun = async () => (await behind!.drafts()).filter((one) => !old.has(one.id));
   behind!.lost = /^POST \/api\/drafts$/;
-  await write(page, 'We meet at ten.');
-  await expect.poll(async () => (await behind!.drafts()).some((one) => one.html.includes('We meet at ten.')) || behind!.lostNow > 3).toBe(true);
+  // An answer: its people are there from the first save on, however early that comes.
+  await reply(page);
+  await page.keyboard.type('We meet at ten.');
+  await expect.poll(begun).toHaveLength(1);
   await turn(page, 'offline', true);
   behind!.lost = null;
   await editor(page).click(); await page.keyboard.press('ControlOrMeta+End'); await page.keyboard.type(' Bring the plan.');
   await send(page);
-  const [first] = (await behind!.drafts() as unknown as { id: string; subject: string; to: unknown[] }[]).filter((one) => one.to.length && one.subject !== 'Labels for spring');
-  await behind!.send(first!.id);
+  await behind!.send((await begun())[0]!.id);
   behind!.later(11_000);
   await expect.poll(() => behind!.went.length).toBe(1);
   await turn(page, 'offline', false);

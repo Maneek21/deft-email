@@ -13,6 +13,7 @@ The contract is `shared/types.ts`, `shared/api.ts`, `shared/events.ts` and `serv
 | `server/{store,auth,events}` | the files on the disk, who may do what, what the pages hear |
 | `server/providers` | what a provider can do, for each kind: `imap`, `gmail`, `graph`, and `fake` for tests. `gmail` belongs to whoever has `mailboxes`: signing in there and changing the way in are one thing |
 | `server/{deft,team}` | tasks, pages, files, events, the panel, notes, who shares a mailbox |
+| `server/push` | the devices of a person, and telling them that new mail has come while no page is open |
 | `web/` | the page, see [web/README.md](../web/README.md) |
 
 - **Not built:** `server/agents` and `server/providers/graph`. A route without a handler answers 501. The page shows its words and goes on.
@@ -59,6 +60,8 @@ What a part gives to the others. Call these, do not write them again.
 | `send/index.ts` | `onTheirWay(deps, thread)`: our own mail that no copy in Sent stands for yet |
 | `store/outgoing.ts` | `outgoingWhere`, `outgoingOf`: mail on its way, as the page knows it. `bccOf`, `lastAnswerTo`: what only we know of a mail that went, and of an invitation |
 | `content/index.ts` | into and out of the store, building a mail, files, invitations, ways out of a list: the list is at its top |
+| `push/index.ts` | `arrived(deps, mailbox, marks)`: this mail has just come into an inbox. Called in the step that stores it. It is told once to each device of whoever may read the mailbox, a moment later, and only when it still lies there unread. The marks (`store/names.ts`) say which mail it is, also when it comes a second time or lies in two mailboxes |
+| `events/index.ts` | `events.hears(sessions)`: a page of one of these sessions is open and hears what is said |
 | `shared/message-page.ts` | the page of one message: what may be in it, its colours, its waiting places, its measure. The page uses it through `web/src/lib/html.ts` |
 
 ### `core`
@@ -106,6 +109,17 @@ What a part gives to the others. Call these, do not write them again.
 - To keep a file in Deft one more tool is needed, `drive_list`, for the drive it goes to. It is on the list of tools. The list is empty until the person has made a first document in Deft: then only `document_create` can make their drive.
 - Deft lists at most 200 people at once. `auth.colleagues` has those; the others are found by name with `member_list`.
 
+### `push`
+
+- **Whoever adds a way for mail to come in calls `arrived` for it**, with the same conditions as `sync/changes.ts`: new, unread, in the inbox, from somebody else who is not blocked, of the last day, and with its head. Nothing else makes a notice.
+- A device belongs to one person and to the sign-in it was switched on with (`sessions.root`). `sweep` throws its address away with either, and when no mailbox is left that the person may read. It listens to `session-ended`, `stopped` and `mailbox-gone`, and looks again after every event.
+- Nobody uses a session by being told something, so background work asks `auth.alive` and `auth.check`, never `auth.still`: that one makes a session last longer.
+- `going` stands in the row before anything leaves. What became of it nobody knows after a stop or a lost answer, and then it is not said again.
+- The address of a browser is as little trusted as one in a mail. `door.ts` is the only way out to it. `config.push` is for tests alone: it lets one made-up service on this machine through.
+- No answer holds an address or a key of a browser. The routes have no `agent`.
+- The page asks for a device anew by itself only when the sign-in ended by itself (`again` in `web/src/hand/early.ts`), never after a sign-out or after somebody ended it on another device.
+- What the worker beside the page (`web/worker.ts`) gets is `Notice` in `push/notices.ts`: both change together. An older worker can be there for one more visit, so take nothing away from it.
+
 ## The store
 
 - `store.mail(mailbox)` is one mailbox file: `put`, `renew`, `change`, `moved`, `drop`, `list`, `messages`, `message`, `part`, `find`, `state`, `threadRef`, `copies`, `nowThread`. `renew` is for a mail that is read once more by a newer reader. `put` takes the `RemoteMessage` and what the reader of mail made of it; everything in `parts` is kept packed under its name. `change` takes only what changed.
@@ -140,7 +154,7 @@ What a part gives to the others. Call these, do not write them again.
 - Every request with a body in our schema says `Content-Type: application/json`, or it is answered with 415. Raw bytes (`addFile`) say what they are.
 - Every request that is not GET and not `open` needs `X-Email-Server`, also `threadsById`, `addresses` and `guess`, which only read. One rule is easier to keep than a list.
 - The page Deft sends the browser back to is `/signed-in?code=…&state=…`.
-- Codes a page must know: `sign-in`, `sign-in-again` (Deft's grant ended), `refused` (wipe everything), `server-restored`, `deft-away`, `needs-files`, `needs-events`, `not-found`, `not-allowed`, `not-understood`, `not-built`, `newer-draft` and `may-have-gone` (from `send`), `gone-out` (from `newDraft`, `saveDraft` and `addFile`: this draft has gone out), `other-signature` (from `send`: the mailbox has another signature than the one `send` names), `many-people` (with `people`, how many) and `mail-too-big` (from `send`), `too-late` (from `takeBack` and `undo`), `person-has-it` (an agent and a draft the person changed), `not-known`, `cannot-find`, `other-press` and `list-changed` (see `deft`). At the end of a sign-in also `another-workspace` and `workspace-not-set`; and `wrong-setting`, when Deft goes by another address than this server has for it.
+- Codes a page must know: `sign-in`, `sign-in-again` (Deft's grant ended), `refused` (wipe everything), `server-restored`, `deft-away`, `needs-files`, `needs-events`, `not-found`, `not-allowed`, `not-understood`, `not-built`, `newer-draft` and `may-have-gone` (from `send`), `gone-out` (from `newDraft`, `saveDraft` and `addFile`: this draft has gone out), `other-signature` (from `send`: the mailbox has another signature than the one `send` names), `many-people` (with `people`, how many) and `mail-too-big` (from `send`), `too-late` (from `takeBack` and `undo`), `person-has-it` (an agent and a draft the person changed), `not-known`, `cannot-find`, `other-press` and `list-changed` (see `deft`). At the end of a sign-in also `another-workspace` and `workspace-not-set`; and `wrong-setting`, when Deft goes by another address than this server has for it. From the routes of `push`: `no-mailbox`, `bad-address`, `not-now` (the push service was not found), `many-devices` and `no-hours`.
 - `deft-away` as the answer to a press or a save means that nothing was done: the server cannot ask whether this person still may. The page says it once, keeps what was written and pressed, and goes on by itself when Deft is back (`waitsForDeft` in `web/src/data/mail.ts`).
 - Ids of threads, messages and labels begin with the id of their mailbox and a dot.
 - A changed draft is looked at as it will be: mailbox, thread and answered mail belong together. Whether they are there is asked only for what changes, so writing can be saved when the answered mail is gone.
@@ -172,11 +186,14 @@ What a part gives to the others. Call these, do not write them again.
 | `test/provider-suite.ts` | what every provider must pass. Give it a `World` |
 | `test/fake-google` | the Gmail API and the sign-in, over real HTTP. `behaviour` lets it misbehave: `mailsAway` (5xx about every mail, and not about the history), `sick` (one mail), `say` (any answer, also inside a batch), `meanwhile` (something changes between two pages), `oddSendAnswer`. `two-ways.ts` is one mailbox that can be entered by the API and over IMAP |
 | `server/providers/imap/test` | real servers (`rig.ts`), made-up ones that misbehave (`fake-smtp.ts`), another mail program (`other.ts`) |
+| `server/push/test` | `push-service.ts`: a made-up push service with browsers of its own, which opens what was sent. `start.ts`: a server beside it. Set `GATHER` low, so that a test does not wait for more mail |
 | `sync/keep.ts` | set `PAUSE.ms` low, so that a test does not wait after a fault |
 | `test/e2e/journey.ts` | the whole way through page, server, Deft and mailbox. `journey.e2e.ts` walks it with the fake provider, `journey-imap.e2e.ts` with Dovecot and Postfix. **Add your steps here** |
 | `test/e2e/site.ts` | `test` with the built page (`site`) and `quiet(page)`, which fails a test for every error in the console |
 | `test/e2e/connect.e2e.ts` | a mailbox comes in by hand on the page, with small mail servers behind the real one |
 | `test/e2e/ways` | every way a person goes, walked with the mouse at 1440x900, with the keyboard alone and with a finger at 390x844 (projects `mouse`, `keys`, `touch`). A journey is written once with the hands of `hands.ts` (`way.open`, `way.act`, `way.write`, `way.send`), and what each hand does for it stands there. At its end the page, the server and the mailbox must say the same, no mail may have left twice or after it was taken back, and nothing may have gone wrong without words on the screen; what may, a journey names with `way.watch.quietly`. The projects `servers-…` walk the first run, reading and writing on Dovecot and Postfix (`house.ts`). `day.e2e.ts` is a day of work |
+| `test/e2e/ways/told.ts` | the same push service with the true worker of the page: what stands on the screen of the device, and what a press on it does. The big Chromium shows notices, the small one of the other tests does not (`channel: 'chromium'`) |
+| `test/e2e/hand` | the page without a line, on a server that can become another version (`world.update`) behind a line that can be slow, cut or answered by a proxy (`line.ts`). With `ALL_BROWSERS=1` also in Firefox and WebKit |
 | `test/e2e/speed` | what a person waits for, with 100,000 mails on the server and 5,000 threads in the page, in one table: `npx playwright test --project=speed --workers=1` |
 | `web/e2e` | the page alone, with a made-up server inside it (`src/data/stand-in`). It must answer like the real one: change both. The projects `real-desk` and `real-phone` walk the same journeys on the real server (`web/e2e/real.ts`), so write a journey with the helpers of `page.ts` and not with `window.standIn` |
 | `test/speed.test.ts`, `server/sync/speed.test.ts` | how long things take. `MAILS=100000` for the full size |
@@ -199,5 +216,6 @@ What a part gives to the others. Call these, do not write them again.
 - Playwright in `package.json`, the picture of the container in `.github/workflows/mail.yml` and the browser belong together. Raise them in one commit.
 - The MCP SDK is only for tests, as a real client.
 
+- **The built page has a worker beside it** (`web/worker.ts`), two seconds after the first list. From the second load on it stands between the page and the server, so `page.route` does not see what it answers: the page itself and its files, and nothing of `/api`.
 - **One server, one workspace.** In tests the first sign-in decides which. Somebody of another one can not sign in.
 - For an action on mail that lies in the inbox and in Sent there are two mails with one Message-ID. Never take the first of `byMessageId` for the one you mean.

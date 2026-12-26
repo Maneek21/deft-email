@@ -147,6 +147,34 @@ An address with other than plain letters before the @ goes only to a server that
 
 Each event has a number and is written down for two days. A page that was away says its last number and gets the rest, or `start-again`. Access is checked when an event is sent. The server keeps no queue for a slow page.
 
+## New mail while no page is open
+
+Somebody switches it on for one device, in the settings there. The browser then gives an address of its maker's push service and a key, and the server keeps both, sealed. It has a pair of keys of its own, made when the first device needs it and sealed in the workspace file, with which it signs what it sends. What it sends is closed for that one browser, so the push service sees who gets something and when, and nothing of what it says.
+
+Mail that comes is written down for each device in the step that stores it, by a name that is the same for every copy of that mail. So one mail makes one notice, whatever comes in twice. Two seconds after the last one, and at the latest after fifteen, everything that waits goes out as one notice, if it still lies unread in the inbox and is of the kind the person chose. In quiet hours it waits for their end.
+
+Before that Deft is asked whether the person is still let in, as for any work. Then the address is looked up again: only https, only a name, and every address behind it a public one. When the line is there, and before the first byte leaves, the server looks once more whether the sign-in is good and the person may read these mailboxes. That a notice goes is on the disk before it leaves. After a lost answer it is not sent again, and after a clear "later" it is, together with what came since.
+
+| | What becomes of the address |
+| --- | --- |
+| Sign-out, a session that ended, somebody who was taken out, the last mailbox gone | Thrown away at once. |
+| The push service says that it is gone, or it leads into a private network | Thrown away. |
+| Three clear noes in a row | Thrown away. |
+
+A notice goes when its mail was read or moved, anywhere. An open page takes its own away. Where none is open the server sends a word for it, to browsers that let a push do that, and only a few a day, because they show a line of their own when it happens too often. Safari and Firefox do not let it: there a notice stays until the page is opened.
+
+The push service holds a notice for four hours for a device that is off.
+
+## The page without a line
+
+A worker beside the page (`web/worker.ts`) keeps the files of the page, and nothing else: no answer of the server, no mail, no file of a mail. What can be read without a line is the copy that the page itself keeps.
+
+The page is always asked of the server first, so after an update the next load has the new one. Only when nobody answers for three seconds, or a proxy says that the server is away, it comes from the store. Its files have the mark of their content in their names and come from the store right away. Each version of the page has a store and a worker of its own, which counts only when all of its files are there. The version before stays beside it, for a page that is still open.
+
+An open page looks for a newer version when it is put away, and once an hour. It loads itself anew while nobody looks, nothing is open that somebody would miss and everything written is with the server, and never twice for the same version.
+
+In a frame of Deft no worker is made, and the page comes from the server as ever.
+
 ## Backup and restore
 
 Every five minutes a whole, encrypted copy of the workspace file goes to `DEFT_EMAIL_BACKUPS`: all of the last two hours, one an hour for two days, one a day for a month. The files it names go into the folder `files` there, each once, and stay as long as a copy names them. A restore brings them back and names those that are missing. `GET /api/server` tells owners and admins when it fails or lies on the same disk. The master key is not in it. **Keep a copy of the key in another place: without it a backup cannot be opened.**

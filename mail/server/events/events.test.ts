@@ -131,11 +131,15 @@ test('the stream ends with the session and leaves nothing behind', async () => {
   await maya.ask('signOut');
   expect(await stream.next()).toMatchObject({ event: { is: 'signed-out', why: 'ended' } });
   expect(await stream.next()).toBeNull();
+  // The devices are told by a part that listens all the time.
+  const always = one.deps.inside.listenerCount('said'), theirs = one.store.db.prepare("SELECT s.id FROM sessions s JOIN people p ON p.id = s.person WHERE p.person = 'u_jonas'").pluck().all() as string[];
+  expect(one.deps.events.hears(theirs)).toBe(false);
   const other = await jonas.listen(from);
   await new Promise((done) => setTimeout(done, 50));
-  expect(one.deps.inside.listenerCount('said')).toBe(1);
+  expect([one.deps.inside.listenerCount('said'), one.deps.events.hears(theirs)]).toEqual([always + 1, true]);
   await other.stop();
-  await expect.poll(() => one.deps.inside.listenerCount('said')).toBe(0);
+  await expect.poll(() => one.deps.inside.listenerCount('said')).toBe(always);
+  expect(one.deps.events.hears(theirs)).toBe(false);
 });
 
 test('a quiet stream shows that it is alive', async () => {

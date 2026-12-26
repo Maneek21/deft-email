@@ -136,9 +136,9 @@ test('a private note that is refused after the page was loaded anew stands in it
   await expect(field).toHaveValue('');
   await put(page, { refuseNext: { text: 'This note is too much.', fix: null, of: 'addNote' } });
   await turn(page, 'offline', false);
-  await page.clock.runFor(20_000);
+  // In small steps: the message goes again after a while.
+  await expect.poll(async () => { await page.clock.runFor(500); return status(page).innerText(); }).toContain('This note is too much.');
   await expect(field).toHaveValue('He is worth it.\nAsk him first.');
-  await expect(status(page)).toContainText('This note is too much.');
 });
 
 test('signing out by hand warns about what has not gone out, then leaves nothing', async ({ page }) => {

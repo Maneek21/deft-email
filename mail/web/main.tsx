@@ -6,10 +6,11 @@ import './src/styles/mail.css';
 import { fetched, Trouble } from './src/data/client.ts';
 import { SESSION } from './src/data/session.ts';
 import { addressOf, start, startInFrame } from './src/data/start.ts';
+import { kept, pressedLink, takeLink, whenPressed } from './src/hand/early.ts';
 import { goTo, show } from './src/lib/actions.ts';
 import { followHistory } from './src/lib/back.ts';
 import { into } from './src/lib/commands.ts';
-import { framed, get, mail, set } from './src/lib/store.ts';
+import { framed, get, idle, mail, set } from './src/lib/store.ts';
 import { threadIn } from './src/lib/text.ts';
 import { arriving, comesBack } from './src/setup/arrive.ts';
 import { leaveMailbox } from './src/team/gone.ts';
@@ -33,12 +34,18 @@ const openNamed = (at: Pick<URL, 'pathname' | 'hash'> = location) => {
   if (url.href !== location.href) history.replaceState(history.state, '', url);
   if (id !== null) { into.named = id; show(id, true); } else if (lost) goTo('inbox');
 };
+/** An address that was pressed in another program. */
+const openLink = () => { const link = mail.phase === 'in' ? pressedLink() : null; if (link) void fetched(() => import('./src/hand/link.ts')).then((it) => it.openLink(link)).catch(() => {}); };
 // What the event says: by now the browser can stand somewhere else again.
-addEventListener('hashchange', (event) => openNamed(new URL(event.newURL)));
+addEventListener('hashchange', (event) => { if (takeLink()) openLink(); else openNamed(new URL(event.newURL)); });
+// Before anybody is signed in the thread waits in the address.
+whenPressed((thread) => { if (thread) location.hash = `/t/${encodeURIComponent(thread)}`; else if (mail.phase === 'in' && get().writing === null) goTo('inbox'); });
+let phase = mail.phase;
+mail.subscribe(() => { if (phase === mail.phase) return; ({ phase } = mail); if (phase === 'signed-out' && !framed) kept.over(mail.out.why === 'ended'); });
 // Back from Deft: to the place that was left, with what Deft had to say.
 const returned = new URLSearchParams(location.search).get('state');
 let problem: { text: string; fix: string | null } | null = null;
-const stop = mail.subscribe(() => { if (mail.phase === 'in' && mail.me) { stop(); setTimeout(() => { if (returned || problem) void fetched(() => import('./src/deft/allow.ts')).then(({ comeBack }) => comeBack(returned, problem)); if (arriving()) set({ setup: 'connect' }); else openNamed(); followHistory(); }, 0); } });
+const stop = mail.subscribe(() => { if (mail.phase === 'in' && mail.me) { stop(); setTimeout(() => { if (returned || problem) void fetched(() => import('./src/deft/allow.ts')).then(({ comeBack }) => comeBack(returned, problem)); if (arriving()) set({ setup: 'connect' }); else openNamed(); openLink(); followHistory(); if (!framed) setTimeout(() => idle(() => void import('./src/hand/index.ts').then(({ begin }) => begin()).catch(() => {})), 2000); }, 0); } });
 
 if (framed) {
   const written = document.querySelector<HTMLMetaElement>('meta[name="deft-address"]')?.content || null;

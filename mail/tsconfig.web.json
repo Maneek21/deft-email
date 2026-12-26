@@ -1,6 +1,6 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": { "module": "ESNext", "moduleResolution": "bundler", "lib": ["ES2024", "DOM", "DOM.Iterable"], "jsx": "react-jsx", "types": ["vite/client"] },
-  "include": ["web", "shared", "test/e2e/ways", "test/e2e/speed"],
-  "exclude": []
+  "include": ["web", "shared", "test/e2e/ways", "test/e2e/speed", "test/e2e/hand"],
+  "exclude": ["web/worker.ts"]
 }

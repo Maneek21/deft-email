@@ -24,7 +24,9 @@ export function show(id: string | null, open = false) {
   mail.arrived.delete(id);
   // What is on this device is shown at once. The server is asked when the person stays.
   if (open) void mail.open(id); else { void mail.bring(id); openTimer = setTimeout(() => void mail.open(id), 90); }
-  if (mail.book.row(id)?.unread && maySort(id)) readTimer = setTimeout(() => { if (get().current === id && mail.book.row(id)?.unread) mail.act([id], { do: 'read', read: true }); }, open ? 300 : 1000);
+  const reads = () => { if (mail.book.row(id)?.unread && maySort(id)) readTimer = setTimeout(() => { if (get().current === id && mail.book.row(id)?.unread) mail.act([id], { do: 'read', read: true }); }, open ? 300 : 1000); };
+  // One that was opened by its address, out of a notice or a task, can be here before its row is.
+  if (mail.book.row(id)) reads(); else { const stop = mail.subscribe(() => { if (get().current !== id) stop(); else if (mail.book.row(id)) { stop(); reads(); } }); }
   const ids = visible(), i = ids.indexOf(id);
   keepPlace(ids);
   if (i >= 0) idle(() => { for (const next of [ids[i + 1], ids[i - 1], ids[i + 2]]) if (next) void mail.bring(next); });

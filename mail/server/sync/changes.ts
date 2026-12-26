@@ -2,6 +2,7 @@
 import { FORM, readForStoreApart, readOptionsFor } from '../content/index.ts';
 import type { Deps } from '../http.ts';
 import { wayOf } from '../mailboxes/way.ts';
+import { arrived } from '../push/index.ts';
 import { NotNow, type MailProvider, type Ref, type RemoteChange, type RemoteMessage } from '../providers/provider.ts';
 import { total, type Changed, type MailFile, type NewMail, type RemoteState } from '../store/mailbox.ts';
 import { isHeadless, marksOf, messageName, type Marks } from '../store/names.ts';
@@ -202,7 +203,9 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
     seen.add(plain).add(id);
     // The same mail once more, or one that lay somewhere for long, did not arrive just now. A blocked sender is known by the mail itself: a Message-ID is easily written once more.
     const news = !old && !known, just = news && remote.at > now() - DAY, shut = !old && !here && !mine && remote.place === 'inbox' && blocked.has(sender);
-    return [{ remote, read, mine, news, just, shut, ends: news && remote.place !== 'spam' && remote.place !== 'bin' && (mine || !blocked.has(sender)) }];
+    // Without its head there is nothing to say of it, and that comes when somebody opens the thread.
+    const tells = just && !shut && !mine && remote.unread && remote.place === 'inbox' && !marks.headless;
+    return [{ remote, read, mine, news, just, shut, told: tells ? marks : null, ends: news && remote.place !== 'spam' && remote.place !== 'bin' && (mine || !blocked.has(sender)) }];
   });
   if (fresh.length) all.push(file.put(fresh.map(({ remote, read, news, just, shut }): NewMail => ({ remote, read, filling: !news, quiet: !just || shut }))));
   if (awake.length) all.push(file.refresh(awake.filter((thread) => file.hasThread(thread))));
@@ -215,6 +218,7 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
     // What a person chose holds until the other side has moved: "needs you" until we write, the others until a person writes to us. It ends once, and the rules go on from this mail.
     if (ends && (mine || !said.robot) && over.run(now(), at.name, at.thread, Number(mine)).changes) ended.add(at.thread);
   }
+  arrived(deps, mailbox, fresh.flatMap((one) => one.told ?? []));
   // Somebody answered: what sleeps in that thread wakes up. And a mail that should have woken while the mailbox was filled wakes now that it is here.
   if (ended.size) all.push(file.refresh([...ended]));
   if (answers.size) all.push(wake(deps, mailbox, [...answers]));
