@@ -1,6 +1,7 @@
 /** Styles of a mail: only looks stay. Nothing in them can load, cover, move or run anything. */
 import { strip } from './ends.ts';
 import type { El } from './tree.ts';
+import { colourOf } from './worth.ts';
 
 /** Gives back the marker for a picture from outside, or null when it is not wanted. */
 export type Picture = (address: string) => string | null;
@@ -153,19 +154,24 @@ function readerOf(forms: Forms, any: RegExp, picture: Picture): Reader {
 }
 const AS_ALWAYS = 'inherit|initial|unset|revert|revert-layer', ALWAYS = new RegExp(`^(${AS_ALWAYS})$`), OVERFLOW = new RegExp(`^(visible|hidden|clip|scroll|auto|overlay|${AS_ALWAYS})( (visible|hidden|clip|scroll|auto|overlay))?$`);
 /** Of these a browser knows only some words. */
-const VALUES: Record<string, RegExp> = { visibility: new RegExp(`^(visible|hidden|collapse|${AS_ALWAYS})$`), overflow: OVERFLOW, 'overflow-x': OVERFLOW, 'overflow-y': OVERFLOW, opacity: new RegExp(`^([+-]?[\\d.]+(e[+-]?\\d+)?%?|(calc|min|max|clamp)\\(.*\\)|${AS_ALWAYS})$`), direction: new RegExp(`^(ltr|rtl|${AS_ALWAYS})$`) };
+const VALUES: Record<string, RegExp> = { visibility: new RegExp(`^(visible|hidden|collapse|${AS_ALWAYS})$`), overflow: OVERFLOW, 'overflow-x': OVERFLOW, 'overflow-y': OVERFLOW, opacity: new RegExp(`^([+-]?[\\d.]+(e[+-]?\\d+)?%?|(calc|min|max|clamp)\\(.*\\)|${AS_ALWAYS})$`), direction: new RegExp(`^(ltr|rtl|${AS_ALWAYS})$`),
+  'white-space': new RegExp(`^((normal|pre|pre-wrap|pre-line|break-spaces|wrap|nowrap|collapse|preserve|preserve-breaks|preserve-spaces)( (wrap|nowrap|collapse|preserve|preserve-breaks|preserve-spaces|break-spaces))?|${AS_ALWAYS})$`), 'flex-direction': new RegExp(`^((row|column)(-reverse)?|${AS_ALWAYS})$`), 'flex-wrap': new RegExp(`^(nowrap|wrap|wrap-reverse|${AS_ALWAYS})$`),
+  float: new RegExp(`^(left|right|none|inline-start|inline-end|${AS_ALWAYS})$`), 'box-sizing': new RegExp(`^(content-box|border-box|${AS_ALWAYS})$`), 'table-layout': new RegExp(`^(auto|fixed|${AS_ALWAYS})$`) };
 /** What the declarations of one style say about being seen. */
 const seeing = readerOf((look, value) => { const name = SEEING.get(look), is = look === 'font' ? sizeInFont(value) : value; return name && is !== null ? [[name, is]] : []; }, /display|visibility|opacity|font|height|overflow/i, () => null);
 
 /** The parts of a value: what stands between its spaces, and brackets with all that is in them. */
 export const partsOf = (value: string): string[] => value.match(/(?:[^\s()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))+/g) ?? [];
 const SIDES = ['top', 'right', 'bottom', 'left'] as const, GRADIENT = /[a-z-]*gradient\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/g, LENGTH = /^[+-]?[\d.]+(e[+-]?\d+)?([a-z]+|%)?$|^(calc|min|max|clamp)\(/, STYLE = /^(none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset|auto)$/, THICK = /^(thin|medium|thick)$/;
+/** Colours that a computer or a page gives, by their names. What stands in brackets may be one that is not known here. */
+const GIVEN = /^(currentcolor|(accent|button|canvas|field|gray|highlight|link|mark|visited|active|selecteditem|caption|info|menu|window|inactive|threed|three|scrollbar|background|appworkspace)[a-z]*|[a-z-]+\(.*\))$/, isColour = (one: string): boolean => GIVEN.test(one) || colourOf(one) !== null;
 /** One, two, three or four values for the four sides. Any other number is no value. */
 const four = (all: string[], name: (side: string) => string): [string, string][] => (all.length < 1 || all.length > 4 ? [] : SIDES.map((side, i): [string, string] => [name(side), all[i] ?? all[i - 2] ?? all[0]!]));
-/** `1px solid red`, taken apart. What is left out is as in the beginning. */
-function lineOf(value: string): { width: string; style: string; colour: string } {
-  const all = partsOf(value), style = all.find((one) => STYLE.test(one)), width = all.find((one) => LENGTH.test(one) || THICK.test(one));
-  return ALWAYS.test(value) ? { width: value, style: value, colour: value } : { width: width ?? 'medium', style: style ?? 'none', colour: all.find((one) => one !== style && one !== width) ?? 'currentcolor' };
+/** `1px solid red`, taken apart. What is left out is as in the beginning. Null: it is no value, so the one before it stays. */
+function lineOf(value: string): { width: string; style: string; colour: string } | null {
+  const all = partsOf(value), style = all.find((one) => STYLE.test(one)), width = all.find((one) => LENGTH.test(one) || THICK.test(one)), rest = all.filter((one) => one !== style && one !== width);
+  if (!all.length || rest.length > 1 || (!ALWAYS.test(value) && rest.length === 1 && !isColour(rest[0]!)) || all.length !== rest.length + Number(style !== undefined) + Number(width !== undefined)) return null;
+  return ALWAYS.test(value) ? { width: value, style: value, colour: value } : { width: width ?? 'medium', style: style ?? 'none', colour: rest[0] ?? 'currentcolor' };
 }
 /** `#fff linear-gradient(…) no-repeat 0 0 / 10px`, taken apart. Several grounds that lie on each other are read as one: what is said of one of them counts for all. */
 function groundIn(value: string): [string, string][] {
@@ -189,19 +195,19 @@ function groundIn(value: string): [string, string][] {
  */
 function longForms(look: string, value: string): [string, string][] {
   const same = (...names: string[]) => names.map((name): [string, string] => [name, value]), parts = partsOf(value), edge = /^border(?:-(top|right|bottom|left))?$/.exec(look);
-  if (edge) { const { width, style } = lineOf(value); return SIDES.filter((side) => !edge[1] || side === edge[1]).flatMap((side): [string, string][] => [[`border-${side}-width`, width], [`border-${side}-style`, style]]); }
+  if (edge) { const line = lineOf(value); if (!line) return []; const { width, style } = line; return SIDES.filter((side) => !edge[1] || side === edge[1]).flatMap((side): [string, string][] => [[`border-${side}-width`, width], [`border-${side}-style`, style]]); }
   switch (look) {
     case 'padding': case 'margin': return four(parts, (side) => `${look}-${side}`);
     case 'border-width': case 'border-style': return four(parts, (side) => `border-${side}-${look.slice(7)}`);
     case 'overflow': return OVERFLOW.test(value) ? [['overflow-x', parts[0]!], ['overflow-y', parts[1] ?? parts[0]!]] : [];
     case 'font': { const size = sizeInFont(value); return size === null ? [] : ALWAYS.test(value) ? same('font-size', 'line-height', 'font-family') : [['font-size', size], ['line-height', /\/ ?([^\s/]+)/.exec(value.replace(/\([^()]*\)/g, (all) => all.replace(/[\s/]/g, '')))?.[1] ?? 'normal']]; }
     case 'background': return groundIn(value);
-    case 'flex-flow': return ALWAYS.test(value) ? same('flex-direction', 'flex-wrap') : [['flex-direction', parts.find((one) => /^(row|column)/.test(one)) ?? 'row'], ['flex-wrap', parts.find((one) => /wrap/.test(one)) ?? 'nowrap']];
-    case 'gap': return [['row-gap', parts[0] ?? value], ['column-gap', parts[1] ?? parts[0] ?? value]];
+    case 'flex-flow': { const [way, other] = parts.filter((one) => /^(row|column)(-reverse)?$/.test(one)), [wraps, more] = parts.filter((one) => /^(nowrap|wrap|wrap-reverse)$/.test(one)); return ALWAYS.test(value) ? same('flex-direction', 'flex-wrap') : other || more || !parts.length || parts.length !== Number(!!way) + Number(!!wraps) ? [] : [['flex-direction', way ?? 'row'], ['flex-wrap', wraps ?? 'nowrap']]; }
+    case 'gap': return parts.length > 2 ? [] : [['row-gap', parts[0] ?? value], ['column-gap', parts[1] ?? parts[0] ?? value]];
     case 'columns': return [['column-width', value], ['column-count', value]];
     case 'flex': return ALWAYS.test(value) ? same('flex-basis', 'flex-grow', 'flex-shrink') : [['flex-basis', parts.find((one, i) => /[a-z%(]/.test(one) || i === 2) ?? '0%'], ['flex-grow', value === 'none' ? '0' : value === 'auto' ? '1' : /^[\d.]+$/.test(parts[0] ?? '') ? parts[0]! : '1'], ['flex-shrink', value === 'none' ? '0' : /^[\d.]+$/.test(parts[1] ?? '') ? parts[1]! : '1']];
-    case 'outline': { const { width, style, colour } = lineOf(value); return [['outline-width', width], ['outline-style', style], ['outline-color', colour]]; }
-    case 'text-decoration': return ALWAYS.test(value) ? same('text-decoration-line', 'text-decoration-thickness') : [['text-decoration-line', parts.filter((one) => /^(none|underline|overline|line-through)$/.test(one)).join(' ') || 'none'], ['text-decoration-thickness', parts.find((one) => LENGTH.test(one)) ?? 'auto']];
+    case 'outline': { const line = lineOf(value); if (!line) return []; const { width, style, colour } = line; return [['outline-width', width], ['outline-style', style], ['outline-color', colour]]; }
+    case 'text-decoration': return ALWAYS.test(value) ? same('text-decoration-line', 'text-decoration-thickness') : !parts.length || !parts.every((one) => /^(none|underline|overline|line-through|blink|solid|double|dotted|dashed|wavy|auto|from-font)$/.test(one) || LENGTH.test(one) || isColour(one)) ? [] : [['text-decoration-line', parts.filter((one) => /^(none|underline|overline|line-through)$/.test(one)).join(' ') || 'none'], ['text-decoration-thickness', parts.find((one) => LENGTH.test(one)) ?? 'auto']];
     default: return READ.has(look) ? same(look) : [];
   }
 }

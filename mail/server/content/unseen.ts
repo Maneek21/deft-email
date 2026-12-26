@@ -159,7 +159,7 @@ function lookOf(was: Look, say: Say, el: El | null, wide: number, blind = false)
   odd ||= part === null;
   const look: Look = {
     colour, ground, on, shadow, size, root: was.root, opacity: was.opacity * Math.max(0, Math.min(1, part ?? 1)), gone: was.gone || display === 'none' || (display === '' && tag === 'rp') || (el !== null && el.attrs.hidden !== undefined), blind, odd: false, signs: family === undefined || AS_AROUND.test(family) ? was.signs : /^["' ]*(wingdings|webdings|symbol|zapf ?dingbats)/.test(family),
-    line, times, indent: kept('text-indent', was.indent), letters: kept('letter-spacing', was.letters), words: kept('word-spacing', was.words), nowrap: white === undefined || AS_AROUND.test(white) ? was.nowrap : /^(nowrap|pre)$/.test(white), rtl, side, x, end, from, to, clip, cut: was.cut || (cuts && !grows),
+    line, times, indent: kept('text-indent', was.indent), letters: kept('letter-spacing', was.letters), words: kept('word-spacing', was.words), nowrap: white === undefined || AS_AROUND.test(white) ? was.nowrap : /(^| )(nowrap|pre)$|^nowrap /.test(white), rtl, side, x, end, from, to, clip, cut: was.cut || (cuts && !grows),
     tall: grows || say('height') === undefined && ratio === undefined && was.flex === null ? null : height, flex, piles, squeezed, pad: tag === 'table' ? Number.parseInt(attr('cellpadding'), 10) || 0 : was.pad, gap: tag === 'table' ? long(say('border-spacing')?.split(' ').at(-1), 0, size) ?? (Number.parseInt(attr('cellspacing'), 10) || 0) : was.gap,
     fixed: tag === 'table' ? (say('table-layout') === 'fixed' && wide > NARROW && own !== null ? own : null) : was.fixed,
   };
