@@ -141,5 +141,5 @@ function Form({ reply, gone, onDone }: { reply: Reply | null; gone: boolean; onD
     <p className="quiet small-text">{'{first name}'} becomes the first name of the one you write to. When it is not known, it is left out.</p>
     {gone && <p className="wrong" role="alert">Somebody has deleted this reply meanwhile. Save keeps yours as a new one.</p>}
     {wrong && <p className="wrong" role="alert">{wrong}</p>}
-    <div className="card-foot"><button ref={cancel} type="button" className="btn ghost small" onClick={onDone}>Cancel</button><button type="submit" className="btn secondary small" disabled={!name.trim() || busy} aria-busy={busy}>Save</button></div></form>;
+    <div className="card-foot"><button ref={cancel} type="button" className="btn ghost small" aria-disabled={busy} onClick={() => { if (!busy) onDone(); }}>Cancel</button><button type="submit" className="btn secondary small" disabled={!name.trim() || busy} aria-busy={busy}>Save</button></div></form>;
 }
