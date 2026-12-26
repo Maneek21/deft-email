@@ -57,10 +57,10 @@ export function partsOf(mail: Uint8Array): Parts {
 const person = (name: string, address: string): Person => ({ emailAddress: { ...(name ? { name } : {}), address } });
 /** The names that only we write: MARK is a space of names of our own, so nobody else means something by them. */
 const MARK = '{5f1c1c0e-6a0f-4b7e-9d3b-2e8f0c9a7d41}';
-export const OPERATION = `String ${MARK} Name DeftMailOperation`, DRAFT = `String ${MARK} Name DeftMailDraft`, /** Set right before a mail is told to go. One without it was certainly never sent. */ LEAVES = `String ${MARK} Name DeftMailLeaves`;
+export const OPERATION = `String ${MARK} Name DeftMailOperation`, DRAFT = `String ${MARK} Name DeftMailDraft`, /** Set right before a mail is told to go. One without it was certainly never sent. */ LEAVES = `String ${MARK} Name DeftMailLeaves`, /** `1` while files are missing. */ HALF = `String ${MARK} Name DeftMailHalf`;
 const ANSWERS = 'String 0x1042', REFERENCES = 'String 0x1039';
-export type Marked = { operation?: string; draft?: string };
-export const propertiesOf = ({ operation, draft }: Marked) => [...(operation ? [{ id: OPERATION, value: operation }] : []), ...(draft ? [{ id: DRAFT, value: draft }] : [])];
+export type Marked = { operation?: string; draft?: string; /** Some of its files are still to come. */ half?: boolean };
+export const propertiesOf = ({ operation, draft, half }: Marked) => [...(half ? [{ id: HALF, value: '1' }] : []), ...(operation ? [{ id: OPERATION, value: operation }] : []), ...(draft ? [{ id: DRAFT, value: draft }] : [])];
 /** Microsoft takes five lines of our own at the most. */
 const LINES = 5;
 

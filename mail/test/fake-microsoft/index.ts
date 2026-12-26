@@ -189,6 +189,8 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
     ownMessageIds: false as false | 'put' | 'sent',
     /** The lines of our own get lost, as people write of finished mail that is given as it is. */
     losesLines: false,
+    /** It never says that it has all of a large file. */
+    neverWhole: false,
     /** Of a change it tells only what has changed. */
     tellsLittle: false,
     /** So many come together at the most, whatever is asked for. */
@@ -360,7 +362,7 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
       case 'POST mailFolders': return { name: 'folders.create', run: () => makeIn(box.root) };
       case 'POST mailFolders/:id/childFolders': return { name: 'folders.create', run: () => makeIn(folderOf(box, id!)) };
       case 'PATCH mailFolders/:id': return { name: 'folders.update', run: () => { const one = box.folders.get(id!); if (!one) throw missing(); box.renameFolder(one.id, json().displayName); return ok(folderSaid(one)); } };
-      case 'POST mailFolders/:id/move': return { name: 'folders.move', run: () => { const one = box.folders.get(id!); if (!one) throw missing(); box.moveFolder(one.id, folderOf(box, json().destinationId)); return ok(folderSaid(one), 201); } };
+      case 'POST mailFolders/:id/move': return { name: 'folders.move', run: () => { const one = box.folders.get(id!), to = folderOf(box, json().destinationId); if (!one) throw missing(); if ([...box.folders.values()].some((it) => it.parent === to && it.id !== one.id && it.name === one.name)) throw new No(409, 'ErrorFolderExists', 'A folder with the specified name already exists.'); box.moveFolder(one.id, to); return ok(folderSaid(one), 201); } };
       case 'DELETE mailFolders/:id': return { name: 'folders.delete', run: () => { if (!box.folders.has(id!)) throw missing(); box.dropFolder(id!); return { status: 204 }; } };
       case 'GET mailFolders/:id/messages': return { name: 'messages.list', run: () => ok(list(asked, box.newest().filter((one) => one.folder === folderOf(box, id!)))) };
       case 'GET mailFolders/:id/messages/delta': return { name: 'messages.delta', run: () => ok(delta(asked, folderOf(box, id!))) };
@@ -437,6 +439,7 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
     if (!range || Number(range[1]) !== have || Number(range[2]) !== have + body.length - 1 || Number(range[3]) !== one.size || body.length > REQUEST) return wrong(new No(416, 'ErrorInvalidRange', 'The specified byte range is invalid.'));
     one.got.push(body);
     if (have + body.length < one.size) return { status: 200, body: { ExpirationDateTime: '', nextExpectedRanges: [String(have + body.length)] } };
+    if (behaviour.neverWhole) return { status: 200, body: {} };
     uploads.delete(key);
     try { const mail = one.box.must(one.id); mail.words!.files.push({ ...one.file, bytes: Buffer.concat(one.got) }); one.box.change(mail, {}); } catch (error) { if (error instanceof No) return wrong(error); throw error; }
     return { status: 201, headers: { Location: `${at}/api/v2.0/Attachments('x')` } };
