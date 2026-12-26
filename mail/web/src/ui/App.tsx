@@ -15,7 +15,7 @@ import { Broken, BrokenWindow, Fence, part } from './Part.tsx';
 import { Sidebar, Toasts } from './Shell.tsx';
 
 // The list is on the screen first. What a thread needs comes right after it, and then what the settings need.
-const Thread = part(() => import('./Thread.tsx'), (it) => it.Thread, { say: (it) => <Broken {...it} back={isPhone() ? leaveThread : null} /> }), Rail = part(() => import('./Rail.tsx'), (it) => it.Rail, { wait: <span className="skeleton" /> }), SignIn = part(() => import('./SignIn.tsx'), (it) => it.SignIn), Asking = part(() => import('./SignIn.tsx'), (it) => it.Asking);
+const Thread = part(() => import('./Thread.tsx'), (it) => it.Thread, { say: (it) => <Broken {...it} back={isPhone() ? leaveThread : null} /> }), Rail = part(() => import('./Rail.tsx'), (it) => it.Rail, { wait: <span className="skeleton" /> }), SignIn = part(() => import('./SignIn.tsx'), (it) => it.SignIn), Asking = part(() => import('./SignIn.tsx'), (it) => it.Asking), Gate = part(() => import('./SignIn.tsx'), (it) => it.Gate);
 const Overlays = part(() => import('./Overlays.tsx'), (it) => it.Overlays, { say: (it) => <BrokenWindow {...it} onClose={closeOverlay} /> }), Tooltips = part(() => import('./Floating.tsx'), (it) => it.Tooltips, { say: () => null });
 
 function BottomBar({ inThread }: { inThread: boolean }) {
@@ -45,7 +45,7 @@ function Announcer() {
 }
 
 export function App() {
-  const phase = useMail((m) => m.phase), dark = useApp((s) => s.dark), look = useMail((m) => m.me?.settings.theme);
+  const phase = useMail((m) => m.phase), gate = useMail((m) => m.gate !== null), dark = useApp((s) => s.dark), look = useMail((m) => m.me?.settings.theme);
   useToday();
   useLayoutEffect(() => { document.documentElement.className = dark ? 'dark' : 'light'; }, [dark]);
   useEffect(() => { if (look) theme(look); }, [look]);
@@ -63,7 +63,7 @@ export function App() {
   }, []);
   // Whoever comes in next starts at the inbox, without anything of the one before.
   useEffect(() => { if (phase === 'signed-out' || phase === 'asking') set({ where: 'inbox', box: null, label: null, current: null, opened: false, writing: null, selected: new Set(), search: null, overlay: null, toasts: [], asking: null, setup: null, above: 0, news: null }); }, [phase]);
-  if (phase === 'signed-out' || phase === 'asking') return phase === 'asking' ? <Asking /> : <SignIn />;
+  if (phase === 'signed-out' || phase === 'asking') return gate ? <Gate /> : phase === 'asking' ? <Asking /> : <SignIn />;
   return <Home />;
 }
 

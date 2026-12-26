@@ -628,10 +628,7 @@ export const routes = (deps: Deps): Routes<'auth'> => {
   const { signInParts } = deps.auth as Auth & Inner;
   const row = store.db.prepare<[string], { person: string; picture: string | null; workspace_name: string }>('SELECT person, picture, workspace_name FROM people WHERE id = ?');
   return {
-    signInStart({ in: given, who, request }) {
-      if (given.way === 'frame') throw new Refusal(409, 'not-yet', 'Deft can not sign you in inside its own page yet.', 'Open Email in its own tab to sign in.');
-      return signInParts.start(given, who, request.headers.get(DOOR));
-    },
+    signInStart: ({ in: given, who, request }) => signInParts.start(given, who, request.headers.get(DOOR)),
     signInFinish: ({ in: given }) => signInParts.finish(given),
     signOut({ who }) { signInParts.out(who); return { ok: true }; },
     me({ who }) {

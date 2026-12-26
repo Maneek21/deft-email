@@ -55,8 +55,8 @@ async function ahead(): Promise<void> {
 }
 self.addEventListener('activate', (event) => event.waitUntil(Promise.all([tidy(), ahead()]).catch(() => {})));
 
-/** The inbox and a thread. The way back from Deft, a file of a mail and everything else is for the server alone. */
-const isPage = (path: string) => path === '/' || path === PAGE || path.startsWith('/t/');
+/** The inbox, a thread, and the window that Deft has opened. The way back from Deft, a file of a mail and everything else is for the server alone. */
+const isPage = (path: string) => path === '/' || path === PAGE || path === '/for' || path.startsWith('/t/');
 self.addEventListener('fetch', (event) => {
   const { request } = event, url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;

@@ -1,45 +1,38 @@
-/** Inside a frame in Deft. The words between the two pages are written down in `mail/web/FRAME.md`. */
-export type Now = { person: string; workspace: string } | null;
-type Heard = { app?: unknown; is?: unknown; person?: unknown; workspace?: unknown; code?: unknown; state?: unknown; text?: unknown };
-export type Windows = { self: Pick<Window, 'addEventListener' | 'removeEventListener'>; parent: Pick<Window, 'postMessage'> };
+/** What Email and the page of Deft around it say to each other. It is written down in `mail/web/FRAME.md`. */
+import type { Names } from './names.ts';
 
-const APP = 'deft-email', PATIENCE = 10_000, AGAIN = 400;
+export type Now = Names & { look: 'light' | 'dark'; /** False while Deft shows something else and keeps the frame out of sight. */ shown: boolean };
+/** A kind of thing in Deft. Deft makes the address itself. `drive` is the place where all files are. */
+export type What = 'task' | 'page' | 'file' | 'event' | 'drive';
+type Said = { say: 'ready' | 'own' | 'gone' } | { say: 'open'; what: What; id?: string };
+/** `top`: the page of Deft. Between it and this one stands another page, which says nothing. */
+export type Windows = { self: Pick<Window, 'addEventListener' | 'removeEventListener'>; top: Pick<Window, 'postMessage'> };
 
-export class Parent {
-  /** The one address that is asked and listened to. */
-  readonly deft: string;
-  /** Deft says who is there: as an answer, and by itself when it changes. */
+const ID = /^[\w-]{1,200}$/;
+/** Only what has exactly one of the two shapes counts. */
+function read(data: unknown): Now | 'out' | null {
+  if (typeof data !== 'object' || data === null) return null;
+  const { is, v, say, person, workspace, look, shown } = data as Record<string, unknown>, names = Object.keys(data).sort().join(' ');
+  if (is !== 'deft' || v !== 1) return null;
+  if (say === 'out') return names === 'is say v' ? 'out' : null;
+  if (say !== 'now' || names !== 'is look person say shown v workspace') return null;
+  return typeof person === 'string' && ID.test(person) && typeof workspace === 'string' && ID.test(workspace) && (look === 'light' || look === 'dark') && typeof shown === 'boolean' ? { person, workspace, look, shown } : null;
+}
+
+export class Frame {
   onNow: (now: Now) => void = () => {};
-  private readonly windows: Windows;
-  private code: { state: string; done: (code: string | null) => void } | null = null;
-  private heard = false;
-
+  /** The person has pressed "Sign out" in Deft. */
+  onOut: () => void = () => {};
+  /** The one address that is spoken to and listened to. */
+  private readonly deft: string; private readonly windows: Windows;
   constructor(deft: string, windows: Windows) { this.deft = deft; this.windows = windows; windows.self.addEventListener('message', this.hear as EventListener); }
   close() { this.windows.self.removeEventListener('message', this.hear as EventListener); }
-  private say(message: Record<string, unknown>) { this.windows.parent.postMessage({ app: APP, v: 1, ...message }, this.deft); }
+  say(words: Said) { this.windows.top.postMessage({ is: 'deft-app', v: 1, ...words }, this.deft); }
   private hear = (event: MessageEvent) => {
-    if (event.origin !== this.deft || event.source !== (this.windows.parent as unknown)) return;
-    const said = event.data as Heard | null;
-    if (typeof said !== 'object' || said?.app !== APP) return;
-    if (said.is === 'now') {
-      this.heard = true;
-      this.onNow(typeof said.person === 'string' && typeof said.workspace === 'string' ? { person: said.person, workspace: said.workspace } : null);
-    }
-    if (this.code && said.is === 'code' && said.state === this.code.state && typeof said.code === 'string') { this.code.done(said.code); this.code = null; }
-    if (this.code && said.is === 'no-code') { this.code.done(null); this.code = null; }
+    if (event.origin !== this.deft || event.source !== (this.windows.top as unknown)) return;
+    const said = read(event.data);
+    if (said === 'out') this.onOut(); else if (said) this.onNow(said);
   };
-  /** Asks until Deft answers. False when it does not. */
-  async who(patience = PATIENCE): Promise<boolean> {
-    for (let waited = 0; !this.heard && waited < patience; waited += AGAIN) { this.say({ is: 'who' }); await new Promise((go) => setTimeout(go, waited ? AGAIN : 60)); }
-    return this.heard;
-  }
-  /** One code, used once, for the sign-in that `url` begins. */
-  signIn(url: string, state: string, patience = PATIENCE): Promise<string | null> {
-    return new Promise((done) => {
-      this.code?.done(null);
-      this.code = { state, done };
-      this.say({ is: 'sign-in', url });
-      setTimeout(() => { if (this.code?.state === state) { this.code = null; done(null); } }, patience);
-    });
-  }
 }
+/** The one this page stands in, for whoever wants to open something in Deft. */
+export const around: { frame: Frame | null } = { frame: null };

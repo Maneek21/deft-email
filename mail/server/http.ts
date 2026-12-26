@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { extname, join, relative, sep } from 'node:path';
+import { brotliCompressSync } from 'node:zlib';
 import type { EventEmitter } from 'node:events';
 import { Hono } from 'hono';
 import type { z } from 'zod';
@@ -267,7 +268,7 @@ export function createApp(deps: Deps, options: AppOptions): Hono {
   // A program that looks here for another way to sign in must not get the page for an answer.
   app.all('/.well-known/*', () => finish(problem(new Refusal(404, 'not-found', 'There is no such address on this server.')), head.api));
 
-  const page = options.page ? readPage(options.page) : null;
+  const page = options.page ? readPage(options.page, deps.config.deft.url) : null;
   app.get('*', (c) => {
     const index = page?.get('/index.html');
     if (!page || !index) return finish(new Response('The page is not built. Run: npm run build\n', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }), head.api);
@@ -275,13 +276,15 @@ export function createApp(deps: Deps, options: AppOptions): Hono {
     const file = page.get(path);
     // An address inside the page (a thread, the way back from Deft) is the page itself. Ids have a dot in them, so only what looks like a file of ours is missing.
     if (!file && (path.startsWith('/assets/') || extname(path) in TYPES)) return finish(new Response('Not here.\n', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }), head.api);
-    const { bytes, br, type } = file ?? index;
+    // The browser says how a frame came to its page. Another site keeps a sign-in out of it, so the page there says that it needs a window of its own.
+    const isPage = !file || file === index, apart = isPage && c.req.header('sec-fetch-dest') === 'iframe' && c.req.header('sec-fetch-site') === 'cross-site';
+    const { bytes, br, type } = apart ? page.get(APART)! : file ?? index;
     const small = br && /\bbr\b/.test(c.req.header('accept-encoding') ?? '');
     return finish(new Response(small ? br : bytes, {
       headers: {
-        'Content-Type': type, Vary: 'Accept-Encoding', ...(small ? { 'Content-Encoding': 'br' } : {}),
-        // Files in assets/ have the mark of their content in their name.
-        'Cache-Control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+        'Content-Type': type, Vary: isPage ? 'Accept-Encoding, Sec-Fetch-Site, Sec-Fetch-Dest' : 'Accept-Encoding', ...(small ? { 'Content-Encoding': 'br' } : {}),
+        // Files in assets/ have the mark of their content in their name. The page is another one in another place, so no browser keeps it.
+        'Cache-Control': isPage ? 'no-store' : path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
       },
     }), type.startsWith('text/html') ? head.page : {});
   });
@@ -293,8 +296,10 @@ const TYPES: Record<string, string> = {
   '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
 };
 type PageFile = { bytes: Uint8Array<ArrayBuffer>; br: Uint8Array<ArrayBuffer> | null; type: string };
-/** The built page is small and does not change while the server runs: it is read once. The build puts a packed `.br` beside each file. */
-function readPage(folder: string): Map<string, PageFile> {
+/** The page in a frame on another site than its own. No address of a request is like this. */
+const APART = 'apart';
+/** The built page is small and does not change while the server runs: it is read once. The build puts a packed `.br` beside each file. `deft`: its address goes into the page, which speaks to nobody else when it stands in a frame. */
+function readPage(folder: string, deft: string): Map<string, PageFile> {
   const files = new Map<string, PageFile>();
   const names = new Set(readdirSync(folder, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => join(one.parentPath, one.name)));
   for (const path of names) {
@@ -302,6 +307,11 @@ function readPage(folder: string): Map<string, PageFile> {
     files.set(`/${relative(folder, path).split(sep).join('/')}`, {
       bytes: new Uint8Array(readFileSync(path)), br: names.has(`${path}.br`) ? new Uint8Array(readFileSync(`${path}.br`)) : null, type: TYPES[extname(path)] ?? 'application/octet-stream',
     });
+  }
+  const index = files.get('/index.html'), address = deft.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+  if (index) for (const [name, more] of [['/index.html', ''], [APART, 'data-apart ']] as const) {
+    const bytes = Buffer.from(Buffer.from(index.bytes).toString().replace('name="deft-address" content=""', () => `name="deft-address" ${more}content="${address}"`));
+    files.set(name, { ...index, bytes, br: index.br && brotliCompressSync(bytes) });
   }
   return files;
 }

@@ -171,6 +171,8 @@ You need the server of your Deft or another one, with Docker, 1 GB of free memor
 
    *You see one line of letters and signs.* Copy it into your password manager.
 
+You can also show Email inside of your Deft, beside its own menu: see [below](#email-inside-deft).
+
 **When something is not right:** the log says what to do (`docker compose logs email`). When you have changed `.env`, type `docker compose up -d --wait` again.
 
 - **The address with the code has run out:** `docker compose restart email`, and look into the log again.
@@ -179,6 +181,38 @@ You need the server of your Deft or another one, with Docker, 1 GB of free memor
 - **Mail servers in your own network:** Email only goes to public ones. Name yours in `.env`: `DEFT_EMAIL_PRIVATE_HOSTS=mail.team.example`.
 - **"Sign in with Google" in place of app passwords:** [make an app at Google](docs/google.md) and add `DEFT_EMAIL_GOOGLE_ID=` and `DEFT_EMAIL_GOOGLE_SECRET=`.
 - **Mailboxes at Outlook.com, Hotmail or Microsoft 365:** [make an app at Microsoft](docs/microsoft.md) and add `DEFT_EMAIL_MICROSOFT_ID=` and `DEFT_EMAIL_MICROSOFT_SECRET=`.
+
+## Email inside Deft
+
+Email can stand inside of Deft, with Deft's menu beside it. Your Deft has a part for this: **Settings**, then **Apps**, then **Runs on your own server**. When you do not see it there, your Deft is older than this. Then everything goes on as above, and Email has its own window.
+
+1. **Press "Set up" beside Email.** An owner or admin can do it. *Deft asks where Email will be, and proposes a name beside its own, like `email.team.example`.*
+2. **Give Email that name,** as in step 1 above. It leads to your server.
+3. **Type on your server what the window shows.** They are the steps from above, with your addresses filled in:
+
+   ```sh
+   git clone https://github.com/Maneek21/deft-email
+   cd deft-email/mail
+   echo DEFT_URL=https://team.example > .env
+   echo DEFT_EMAIL_URL=https://email.team.example >> .env
+   echo DEFT_EMAIL_WORKSPACE=the-id-of-your-workspace >> .env
+   docker compose up -d --wait
+   ```
+
+   Before the last line let people come in, as in step 4 above: your proxy passes the new name on to Email, and has a certificate for it. Inside of Deft Email works with `https://` only. What that step adds to `.env` stays there, because the lines before have made the file.
+
+   With the third setting Email belongs to your workspace from its first start, so you need no address out of the log. When the API of your Deft has an address of its own, there is a line with `DEFT_API_URL` too.
+4. **Press "Check",** then **"Add it for everybody".** *Everybody of your workspace but guests has Email in the menu of Deft.*
+5. **Keep the key,** as in step 8 above.
+
+The first time each person presses **Sign in**. A new tab opens, Deft shows what Email may do, and after **Allow access** that tab can be closed: the mail stands inside of Deft. This holds for thirty days from the last use. Email is told which member is looking. It gets nothing else from Deft unless that member allows it.
+
+**The name must lie beside that of your Deft.** `team.example` and `email.team.example` are one site to a browser. `team.example` and `mails.example` are two, and then a browser keeps a sign-in out of the frame. So are two names at a free name service: `my-team.duckdns.org` and `my-email.duckdns.org` belong to two people as far as a browser knows. The same goes for a Deft and an Email on your own computer. Then Email opens in its own window out of the menu of Deft, and everything else is the same.
+
+- **"Nothing answers":** look whether `https://email.team.example` opens in a tab of its own. When it does not, the name, the proxy or Email itself is not there yet. When it does, compare `DEFT_URL` in `.env` with the address of your Deft: only that one may show Email.
+- **"This browser keeps Email apart inside of Deft":** the browser, or the app in which you opened Deft, does not let the frame see the sign-in. Use Email in its own window there.
+- **Notices about new mail, and Email as an app,** are set in Email's own window. The way there stands above the frame.
+- **Signing out of Deft** signs you out of Email in this browser too, while Email is open in Deft. You can also sign out of Email alone, in its settings.
 
 ## Update
 
@@ -246,7 +280,7 @@ That file has `DEFT_URL` and `DEFT_EMAIL_URL` as above, and:
 | `DEFT_EMAIL_KEY_FILE` | The file with the main key, outside that folder. It is made at the first start. Keep a copy elsewhere. |
 | `DEFT_EMAIL_BACKUPS` | A folder on another disk, which is there already. |
 | `DEFT_EMAIL_PORT`, `DEFT_EMAIL_HOST` | Where it listens: `8790` and `127.0.0.1`. |
-| `DEFT_EMAIL_WORKSPACE` | The id of your workspace, in place of the address in the log. |
+| `DEFT_EMAIL_WORKSPACE` | The id of your workspace, in place of the address in the log. The window in [Deft](#email-inside-deft) shows it. |
 
 The proxy, the address in the log and the other settings are the same. Let your system start it and keep it running. To update, stop it, take the new version, run the first line again, and start it. To bring back a backup, stop it, put the key into its place, run `node --env-file=/etc/deft-email.env dist/server/store/restore.js`, and start it.
 

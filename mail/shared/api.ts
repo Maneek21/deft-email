@@ -93,7 +93,7 @@ export const Agent = z.object({ id: Id, name: z.string(), mailboxes: z.array(Id)
 
 export const api = {
   // Sign-in with Deft. The page opens `start`, Deft asks the person, and `finish` trades the one-time code for a session.
-  signInStart: route({ method: 'POST', path: '/api/auth/start', by: 'auth', open: true, in: z.object({ /** `frame`: Deft's own page hands the code to the frame. Not before Deft can do that. */ way: z.enum(['page', 'frame']), browser: z.string().min(20).max(200), /** One more permission for someone who is signed in: to save files, or to make events. The answer comes back through `finish` like a sign-in. */ alsoFor: z.enum(['files', 'events']).optional() }), out: z.object({ url: z.string() }) }),
+  signInStart: route({ method: 'POST', path: '/api/auth/start', by: 'auth', open: true, in: z.object({ /** On the page of Deft, which is never in a frame. */ way: z.literal('page'), browser: z.string().min(20).max(200), /** One more permission for someone who is signed in: to save files, or to make events. The answer comes back through `finish` like a sign-in. */ alsoFor: z.enum(['files', 'events']).optional() }), out: z.object({ url: z.string() }) }),
   signInFinish: route({ method: 'POST', path: '/api/auth/finish', by: 'auth', open: true, in: z.object({ code: z.string(), state: z.string(), /** The same secret this browser gave to `start`. */ browser: z.string().min(20).max(200) }), out: z.object({ session: z.string(), until: Time }) }),
   signOut: route({ method: 'POST', path: '/api/auth/out', by: 'auth', out: Ok }),
   me: route({ method: 'GET', path: '/api/me', by: 'auth', agent: 'read', out: Me }),

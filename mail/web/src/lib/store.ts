@@ -56,7 +56,9 @@ type Look = Pick<State, 'rail' | 'wide' | 'collapsed'> & { theme: 'system' | 'li
 const look: Look = { rail: true, wide: false, collapsed: { needs: false, waiting: false, rest: false }, theme: 'system', ...(() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Look>; } catch { return {}; } })() };
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(look)); } catch { /* this browser keeps nothing */ } };
 const system = matchMedia('(prefers-color-scheme: dark)');
-const isDark = () => (look.theme === 'system' ? system.matches : look.theme === 'dark');
+/** The colours of Deft, in a frame there. */
+let around: boolean | null = null;
+const isDark = () => around ?? (look.theme === 'system' ? system.matches : look.theme === 'dark');
 
 let state: State = {
   where: 'inbox', box: null, label: null, current: null, opened: false, writing: null, alone: false, selected: new Set(), anchor: null, collapsed: look.collapsed,
@@ -83,6 +85,7 @@ setInterval(() => { const today = day(now()); if (today !== state.day) set({ day
 /** The colours at once from this device, then from the person's settings. The page has them before anybody hears of it: a mail that is open takes its own from there. */
 export function theme(next: Look['theme']) { if (look.theme !== next) { look.theme = next; keep(); } if (state.dark !== isDark()) { document.documentElement.className = isDark() ? 'dark' : 'light'; set({ dark: isDark() }); } }
 system.addEventListener('change', () => theme(look.theme));
+export const lookLike = (dark: boolean) => { around = dark; theme(look.theme); };
 
 export const mail = new Mail({
   // Looked up at each call: the stand-in puts itself in the way.

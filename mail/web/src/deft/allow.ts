@@ -13,10 +13,10 @@ export const WHY: Record<Need, string> = {
 };
 /** Asks Deft for the permission. Deft shows its own page and sends the person back. `thread`: where it is needed, whatever is open by now. */
 export async function allow(need: Need, over: Over | null, thread: string): Promise<void> {
-  const url = await ask(mail.signIn('page', need));
+  const url = await ask(mail.signIn(need));
   if (!url) return;
   remember(url, over, thread);
-  window.open(url, framed ? '_blank' : '_self');
+  if (framed) window.open(url, '_blank', 'noopener'); else location.assign(url);
 }
 /** Deft took the permission back, or never gave it, and said so after the press: the wish goes along as it was. */
 export function allowFor(need: Need, { name, in: wish }: Making, thread: string): void {

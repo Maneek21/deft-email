@@ -28,6 +28,8 @@ const inDeft = (query: string, then?: (page: Page) => Promise<void>): Pick<State
   ...(then ? { go: then } : {}),
 });
 const frame = (page: Page) => page.frameLocator('iframe[title="Email"]');
+/** The made-up Deft around it says something, or shows somebody else. */
+const deft = (page: Page, what: (it: { say(words: object): void; turn(next: object): void }) => void) => page.evaluate(`(${String(what)})(window)`);
 const LETTER = Array.from({ length: 14 }, (_, i) => `Point ${i + 1}: the paper, the colours and the day it goes to the printer. We said all of this on the phone, and I write it down so that nobody has to look for it later.`).join('\n\n');
 
 export const MORE_STATES: State[] = [
@@ -133,7 +135,9 @@ export const MORE_STATES: State[] = [
   { name: '270-in-deft', size: { width: 1440, height: 900 }, on: 'desk', ...inDeft('', async (page) => { await frame(page).locator('.row[data-row="home"] [data-main]').click(); await expect(frame(page).locator('.message').first()).toBeVisible(); }) },
   { name: '271-in-deft-on-a-phone', on: 'phone', ...inDeft('', async (page) => { await expect(frame(page).locator('.row[data-row="proof"]')).toBeVisible(); }) },
   { name: '272-in-deft-nobody-answers', ...inDeft('silent', async (page) => { await expect(frame(page).getByText('Opening your mail')).toBeVisible(); await page.clock.runFor(12_000); await expect(frame(page).getByRole('heading', { name: 'Deft does not answer' })).toBeVisible({ timeout: 15_000 }); }) },
-  { name: '273-in-deft-signed-out', ...inDeft('', async (page) => { await expect(frame(page).locator('.row[data-row="proof"]')).toBeVisible(); await page.evaluate(() => (window as unknown as { turn: (now: unknown) => void }).turn(null)); await expect(frame(page).getByText('You are signed out of Deft')).toBeVisible(); }) },
+  { name: '273-in-deft-signed-out', ...inDeft('', async (page) => { await expect(frame(page).locator('.row[data-row="proof"]')).toBeVisible(); await deft(page, (it) => it.say({ say: 'out' })); await expect(frame(page).getByText('You are signed out of Deft')).toBeVisible(); }) },
   { name: '274-in-deft-places', on: 'desk', ...inDeft('', async (page) => { await frame(page).getByRole('button', { name: /places and mailboxes/ }).click(); await expect(frame(page).getByRole('dialog')).toBeVisible(); }) },
+  { name: '275-in-deft-sign-in', ...inDeft('', async (page) => { await expect(frame(page).locator('.row[data-row="proof"]')).toBeVisible(); await deft(page, (it) => it.turn({ person: 'tomas' })); await expect(frame(page).getByRole('link', { name: 'Sign in' })).toBeVisible(); }) },
+  { name: '276-in-deft-dark', size: { width: 1440, height: 900 }, on: 'desk', ...inDeft('', async (page) => { await expect(frame(page).locator('.row[data-row="proof"]')).toBeVisible(); await deft(page, (it) => it.turn({ look: 'dark' })); await expect(frame(page).locator('html')).toHaveClass('dark'); }) },
 ];
 
