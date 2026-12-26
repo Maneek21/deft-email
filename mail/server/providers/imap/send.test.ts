@@ -1,3 +1,4 @@
+import { createServer, type AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SlowDown, type FrozenMail, type SendResult } from '../provider.ts';
 import { send, signIn, type Smtp } from './send.ts';
@@ -149,6 +150,22 @@ describe('sending', () => {
     expect(states(await send(letter([ben]), smtp(), done.signal))).toBe('nothing-went stopped later');
   });
 
+  it.each([['tls', 'broken'], ['tls', 'closed'], ['tls', 'gone at once'], ['starttls', 'broken'], ['starttls', 'closed'], ['starttls', 'gone at once']] as const)('tries again when the line is lost before it is secret (%s, %s)', async (tls, how) => {
+    let hello = 0;
+    const server = createServer((socket) => {
+      const cut = () => { hello++; if (how === 'broken') socket.resetAndDestroy(); else socket.end(); };
+      socket.on('error', () => {});
+      if (tls === 'tls') { if (how === 'gone at once') cut(); else socket.once('data', cut); return; }
+      socket.write('220 mail.example ready\r\n');
+      socket.on('data', (chunk) => {
+        if (/^STARTTLS/i.test(chunk.toString())) { socket.removeAllListeners('data').once('data', cut).write('220 2.0.0 go ahead\r\n'); if (how === 'gone at once') cut(); }
+        else socket.write('250-mail.example\r\n250 STARTTLS\r\n');
+      });
+    }).listen(0, '127.0.0.1');
+    await new Promise((done) => server.once('listening', done));
+    try { expect(states(await send(letter([ben]), { ...smtp(), server: { host: HOST, port: (server.address() as AddressInfo).port, tls } }, never))).toBe('nothing-went line later'); } finally { server.close(); }
+    expect(hello).toBeGreaterThan(0);
+  });
   it('never sends a password without TLS', async () => {
     for (const tls of ['starttls-missing', 'starttls-refused'] as const) {
       expect(states(await send(letter([ben]), smtp({ tls }), never))).toBe('nothing-went not-safe');
