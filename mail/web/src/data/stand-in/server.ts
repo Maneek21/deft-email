@@ -29,7 +29,7 @@ const changedSince = (reply: Reply, seen: number | undefined) => { if (seen !== 
 const notHere = () => new Refuse(404, 'not-found', 'This is not here.', 'It may have been moved or deleted. Go back to the list.');
 /** What was done, so that a reload brings the same state back. */
 export type Entry = { at: number } & ({ method: string; url: string; body: string | null; session: string | null } | { turn: Turn; args: unknown[] });
-export type Turn = 'offline' | 'signOutAll' | 'backup' | 'restore' | 'arrive' | 'arriveOn' | 'mailboxOut' | 'mailboxBack' | 'fillStart' | 'fillStep' | 'empty' | 'writingOn' | 'signInAs' | 'changeDraft' | 'nextSend' | 'askProvider' | 'onItsWay' | 'draftBy' | 'agentsHere' | 'noMailboxes' | 'trouble' | 'plant' | 'stands' | 'may' | 'cannotSend' | 'largest' | 'refuse' | 'keepBack' | 'stopReading' | 'long' | 'join' | 'shareWith' | 'waitHere' | 'rulesHere' | 'answers';
+export type Turn = 'offline' | 'signOutAll' | 'backup' | 'restore' | 'arrive' | 'arriveOn' | 'mailboxOut' | 'mailboxBack' | 'fillStart' | 'fillStep' | 'empty' | 'writingOn' | 'signInAs' | 'changeDraft' | 'nextSend' | 'askProvider' | 'onItsWay' | 'draftBy' | 'agentsHere' | 'noMailboxes' | 'trouble' | 'plant' | 'stands' | 'may' | 'cannotSend' | 'largest' | 'refuse' | 'keepBack' | 'stopReading' | 'long' | 'join' | 'shareWith' | 'waitHere' | 'rulesHere' | 'answers' | 'mailFrom';
 export type Options = { now?: () => number; rows?: number; slow?: number; canAskDefty?: boolean; /** Deft must first be asked for the permissions to save files and to make events. */ asks?: boolean; /** Deft can not be reached. */ away?: boolean; theme?: 'light' | 'dark'; /** Deft's address. */ deft?: string; /** Where a sign-in on Deft's page comes back to. */ home?: string; note?: (entry: Entry) => void };
 
 const TYPES = { pdf: 'application/pdf', image: 'image/jpeg', doc: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', sheet: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', zip: 'application/zip' };
@@ -223,7 +223,7 @@ export class StandIn {
     if (!one) throw notHere();
     let unread = 0;
     for (const held of this.threads.values()) if (held.mailbox === id && !held.hidden && held.messages.some((m) => m.unread && m.place === 'inbox')) unread++;
-    return { id, kind: 'fake', name: one.name, email: one.email, sendAs: one.sendAs, signature: one.signature, shared: one.shared, mine: !one.shared, health: this.health.get(id)!, can: { labels: !one.folders, searchAll: true }, unread, may: this.access.get(id)?.get(ME) ?? 'manage', cannotSend: this.cannotSend.get(id) ?? null, largest: this.largest, names: one.names ?? 'address', away: this.away_.get(id)?.on ? { from: this.away_.get(id)!.from, until: this.away_.get(id)!.until } : null };
+    return { id, kind: id === 'accounts' ? 'imap' : 'fake', name: one.name, email: one.email, sendAs: one.sendAs, signature: one.signature, shared: one.shared, mine: !one.shared, health: this.health.get(id)!, can: { labels: !one.folders, searchAll: true }, unread, may: this.access.get(id)?.get(ME) ?? 'manage', cannotSend: this.cannotSend.get(id) ?? null, largest: this.largest, names: one.names ?? 'address', away: this.away_.get(id)?.on ? { from: this.away_.get(id)!.from, until: this.away_.get(id)!.until } : null };
   }
   private label(one: Omit<Label, 'unread'>): Label { return { ...one, unread: [...this.threads.values()].filter((held) => held.labels.includes(one.id) && held.messages.some((m) => m.unread)).length }; }
   private deft(kind: DeftLink['kind'], id: string) { return `${this.options.deft ?? 'https://deft.example'}/${kind}/${id}`; }
@@ -248,6 +248,8 @@ export class StandIn {
       // What is made from now on has ids that were never given before, as on the real server.
       case 'restore': { const { made } = this, copy = this.copies.get(args[0]) ?? { from: '1', drafts: [] }; this.copyOf = copy.from; this.number++; this.n = 400; this.begin(); this.made = Math.max(this.made, made); for (const one of copy.drafts) this.drafts.set(one.id, structuredClone(one)); for (const one of this.drafts.values()) { one.mayHaveGone = 'This may have gone out already. Look in Sent before you send it.'; one.restored = one.revision; } this.cutAll(); return; }
       case 'arrive': { const seed = arrivals(this.at)[this.came++]; if (seed) { const held = this.plant({ ...seed, m: seed.m.map(([from, , text, more]) => [from, this.now(), text, more]) }); this.came_(held); } return; }
+      /** A new mail from somebody, in a thread of its own: `mailFrom('hello-1', 'lena', 'About Friday')`. */
+      case 'mailFrom': { const [id, from, subject, text, more] = args as [string, string, string, string?, Partial<Seed>?], known = seeds(this.at).find((one) => one.m[0]![0] === from); this.came_(this.plant({ id, subject, ...(known?.box ? { box: known.box } : {}), unread: true, m: [[from, this.now(), text ?? 'Hi Ines, more about this tomorrow.']], ...more })); return; }
       case 'arriveOn': {
         const held = this.get(args[0] as string), theirs = held.messages.find((one) => !one.mine) ?? held.messages[0]!, html = md(args[1] as string);
         held.version++;
@@ -592,7 +594,8 @@ export class StandIn {
         if (here.waits?.back && what.do === 'snooze') { here.waits = { ...here.waits, until: what.until, back: null, automatic: false }; this.wake(what.until); }
         // Whoever puts it away is done with what an agent asks about the draft in it.
         if (what.do === 'move' || what.do === 'snooze' ? !('to' in what) || what.to !== 'inbox' : what.do === 'group' ? what.group !== 'needs' : what.do === 'label' && what.on && this.labels.find((one) => one.id === what.label)?.kind === 'folder') for (const draft of this.drafts.values()) if (draft.thread === here.id && draft.askedToSend) { this.askedBefore.set(`${id} ${draft.id}`, draft.askedToSend); draft.askedToSend = null; this.tell({ is: 'draft', draft: { ...draft } }); }
-        here.ruled = null; here.version++;
+        if (!['read', 'own', 'remind'].includes(what.do)) here.ruled = null;
+        here.version++;
       }
       this.changed(held.map((one) => one.here));
       if (what.do === 'label') this.tellLabels(held[0]?.here.mailbox ?? 'ines');

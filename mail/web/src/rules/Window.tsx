@@ -16,19 +16,21 @@ import { back, drop, remove, rulesOf, startOf, why } from './do.ts';
 import { domainOf, isWhole, namedIn, NEEDS, REST, sentence, typedFrom, without, type Part, type Words } from './words.ts';
 
 type Tried = Out<'tryRule'>;
-const NONE: Label[] = [], WHENS = ['from', 'to', 'subject', 'file', 'list'] as const;
+const NONE: Label[] = [], BOXES: Mailbox[] = [], WHENS = ['from', 'to', 'subject', 'file', 'list'] as const;
 /** What each word is, over its choices. */
 const ASKS: Record<Part | 'some' | 'more', string> = { from: 'Whose mail', to: 'To which address', subject: 'Words in the subject', file: 'With a file', list: 'From a mailing list', label: 'Label or folder', place: 'Where it stands', star: 'Star', read: 'Read', some: 'Only some of it', more: 'Do more with it' };
 
 export function RuleWindow({ overlay }: { overlay: Extract<Overlay, { kind: 'rule' }> }) {
   const [start, setStart] = useState(() => (typeof overlay.rule === 'object' ? { box: overlay.rule.mailbox, words: overlay.rule as Words, old: overlay.rule } : overlay.rule ? null : overlay.when ? { box: overlay.box!, words: { when: overlay.when, then: overlay.then ?? {} }, old: null } : { box: '', words: { when: {}, then: {} }, ...startOf(overlay.of, overlay.box), old: null })), [wrong, setWrong] = useState('');
-  const box = useMail((m) => (start ? m.mailbox(start.box) : undefined)), title = overlay.rule ? 'Change the rule' : 'Always do this with such mail';
+  const box = useMail((m) => (start ? m.mailbox(start.box) : undefined)), blank = !overlay.rule && Boolean(start) && !start!.words.when.from, title = overlay.rule ? 'Change the rule' : blank ? 'New rule' : 'Always do this with such mail';
   useEffect(() => { if (typeof overlay.rule !== 'string') return; void rulesOf(overlay.box!).then((all) => { const old = all.find((one) => one.id === overlay.rule); if (old) setStart({ box: old.mailbox, words: old, old }); else setWrong('This rule is not there any more.'); }, (error: unknown) => setWrong(why(error))); }, [overlay]);
-  if (start && box) return <Form title={title} box={box} words={{ when: start.words.when, then: start.words.then }} rule={start.old} />;
+  const boxes = useMail((m) => m.me?.mailboxes) ?? BOXES, managed = boxes.filter((one) => one.may === 'manage');
+  if (start && box) return <Form key={box.id} title={title} box={box} words={{ when: start.words.when, then: start.words.then }} rule={start.old} boxes={blank && managed.length > 1 ? managed : BOXES} onBox={(id) => setStart({ ...start, box: id })} />;
   return <Dialog title={title} onClose={closeOverlay} width={520}><div className="card-form">{wrong || start ? <p role="alert">{wrong || 'Whoever manages a mailbox makes its rules.'}</p> : <p className="quiet" role="status">Looking for the rule</p>}<div className="card-foot"><button type="button" className="btn ghost" onClick={closeOverlay}>Close</button></div></div></Dialog>;
 }
 
-function Form({ title, box, words: first, rule }: { title: string; box: Mailbox; words: Words; rule: Rule | null }) {
+/** `boxes`: where one begins without a mail, the mailbox is chosen too. */
+function Form({ title, box, words: first, rule, boxes, onBox }: { title: string; box: Mailbox; words: Words; rule: Rule | null; boxes: Mailbox[]; onBox: (id: string) => void }) {
   const [words, setWords] = useState(first), [open, setOpen] = useState<{ what: Part | 'some' | 'more'; anchor: DOMRect } | null>(null), [also, setAlso] = useState(false), [busy, setBusy] = useState(false), [wrong, setWrong] = useState(''), [old, setOld] = useState(rule), says = useRef<HTMLParagraphElement>(null);
   const labels = useMail((m) => m.me?.labels ?? NONE).filter((one) => one.mailbox === box.id), { when, then } = words, label = labels.find((one) => one.id === then.label) ?? (old && old.then.label === then.label ? namedIn(labels, old) : null), gone = then.label !== undefined && !labels.some((one) => one.id === then.label);
   const ready = isWhole(words) && !gone, tried = useTried(box.id, words, ready), press = useRef({ of: '', key: '', now: '' });
@@ -94,6 +96,7 @@ function Form({ title, box, words: first, rule }: { title: string; box: Mailbox;
     }
   };
   return <Dialog title={title} onClose={closeOverlay} width={520} first=".btn.primary"><form className="card-form rule-form" onSubmit={(event) => void save(event)}>
+    {boxes.length > 0 && <label>Mailbox<select className="input" value={box.id} onChange={(event) => onBox(event.target.value)}>{boxes.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}</select></label>}
     <p ref={says} className="rule-says" id="rule-says">{sentence(words, label).map((one, i) => (one.part ? <button key={one.part} type="button" className="rule-word" aria-haspopup="menu" aria-label={`${ASKS[one.part]}: ${one.text}`} aria-expanded={open?.what === one.part} data-wrong={(one.part === 'label' && gone) || undefined} onClick={at(one.part)}>{one.text}</button> : <span key={i}>{one.text}</span>))}</p>
     <div className="rule-more">{some.length > 0 && <button type="button" className="btn ghost small" aria-haspopup="menu" onClick={at('some')}><Plus size={13} aria-hidden="true" />Only some of it</button>}{more.length > 0 && <button type="button" className="btn ghost small" aria-haspopup="menu" onClick={at('more')}><Plus size={13} aria-hidden="true" />Do more with it</button>}</div>
     {gone ? <p className="wrong" role="alert">{label ? `${label.name} is not there any more. Choose another one.` : 'This label is not there any more. Choose another one.'}</p> : <Fits tried={tried} words={words} />}

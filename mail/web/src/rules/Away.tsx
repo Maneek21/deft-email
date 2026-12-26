@@ -34,7 +34,7 @@ export function AwayWindow({ overlay }: { overlay: Extract<Overlay, { kind: 'awa
     return () => stop.abort();
   }, [id]);
   return <Dialog title="Out of office" onClose={closeOverlay} width={480} first="textarea, .btn"><div className="away">
-    {boxes.length > 1 && !overlay.box && <div className="card-form away-box"><label>Mailbox<select className="input" value={id} onChange={(event) => setId(event.target.value)}>{boxes.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}</select></label></div>}
+    {boxes.length > 1 && <div className="card-form away-box"><label>Mailbox<select className="input" value={id} onChange={(event) => setId(event.target.value)}>{boxes.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}</select></label></div>}
     {box && its?.at === 'here' ? <Form key={id} box={box} answers={its} kept={overlay.box === id ? overlay.kept ?? null : null} /> : <div className="card-form">
       {its ? <p>The automatic reply of {box!.name} is set at {its.provider || 'your mail provider'}, and not here.</p> : wrong ? <p role="alert">{wrong}</p> : <p className="quiet" role="status">{box ? 'Asking your mail provider' : 'Whoever manages a mailbox sets its automatic reply.'}</p>}
       <div className="card-foot"><button type="button" className="btn ghost" onClick={closeOverlay}>Close</button>{its?.url && <a className="btn primary" href={its.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} aria-hidden="true" />Show me where</a>}</div></div>}</div></Dialog>;
@@ -44,7 +44,7 @@ const WHO: [Away['who'], string][] = [['everybody', 'Everybody'], ['known', 'Onl
 function Form({ box, answers, kept }: { box: Mailbox; answers: Answers; kept: Away | null }) {
   const was = answers.away, over = !was?.on || (was.until !== null && was.until <= Date.now());
   // What was set there last time and is over gives its words, and not its days.
-  const [it, setIt] = useState<Away>(() => kept ?? { ...(was ?? { text: '', outside: null, who: 'everybody' as const }), on: !over, ...(over ? { from: null, until: at(7, 9) } : { from: was!.from, until: was!.until }) }), [busy, setBusy] = useState(false), [wrong, setWrong] = useState(''), [needs, setNeeds] = useState(answers.needs), words = useRef<HTMLTextAreaElement>(null);
+  const [it, setIt] = useState<Away>(() => kept ?? { ...(was ?? { text: '', outside: null, who: 'everybody' as const }), on: !over, ...(over ? { from: fromField(toField(Date.now())), until: at(7, 9) } : { from: was!.from, until: was!.until }) }), [busy, setBusy] = useState(false), [wrong, setWrong] = useState(''), [needs, setNeeds] = useState(answers.needs), words = useRef<HTMLTextAreaElement>(null);
   const change = (more: Partial<Away>) => { setIt((old) => ({ ...old, ...more })); setWrong(''); }, field = (time: number | null) => (time === null ? '' : toField(time)), typed = (text: string) => (text ? fromField(text) : null);
   const run = async (what: () => Promise<unknown>) => { setBusy(true); setWrong(''); try { await what(); closeOverlay(); } catch (error) { setBusy(false); if (error instanceof Trouble && error.code === 'needs-away') setNeeds(true); else setWrong(why(error)); } };
   const save = (event: React.FormEvent) => {
@@ -60,7 +60,7 @@ function Form({ box, answers, kept }: { box: Mailbox; answers: Answers; kept: Aw
   const name = answers.provider;
   return <form className="card-form" onSubmit={save} noValidate>
     <div className="away-days"><label>From<input type="datetime-local" className="input" value={field(it.from)} aria-describedby="away-empty" onChange={(event) => change({ from: typed(event.target.value) })} /></label><label>Until<input type="datetime-local" className="input" value={field(it.until)} aria-describedby="away-empty" onChange={(event) => change({ until: typed(event.target.value) })} /></label></div>
-    <p id="away-empty" className="quiet small-text away-empty">{it.from === null && it.until === null ? 'It begins now, and goes on until you switch it off.' : it.from === null ? 'It begins now.' : it.until === null ? 'It goes on until you switch it off.' : ''}</p>
+    <p id="away-empty" className="quiet small-text away-empty">{[it.from === null && over && 'It begins at once.', it.until === null && 'It goes on until you switch it off.'].filter(Boolean).join(' ')}</p>
     <label>{answers.two ? 'To people in your company' : 'Your words'}<textarea ref={words} className="input" rows={answers.two ? 4 : 6} value={it.text} maxLength={20_000} placeholder="I am away until Monday and answer then." onChange={(event) => change({ text: event.target.value })} /></label>
     {answers.two && <label>To everybody else<textarea className="input" rows={4} value={it.outside ?? ''} maxLength={20_000} placeholder="Empty: the same words" onChange={(event) => change({ outside: event.target.value || null })} /></label>}
     <Choice legend="Who gets it" {...(it.who === 'known' ? { note: `Those are the people in your contacts at ${name}.` } : {})} value={it.who} options={WHO.filter(([one]) => one !== 'team' || was?.who === 'team')} onChange={(who) => change({ who })} />

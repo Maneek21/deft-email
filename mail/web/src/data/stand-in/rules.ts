@@ -15,7 +15,7 @@ export function fits({ from, to, subject, file, list }: RuleWhen, thread: Thread
 }
 /** What it does with the mail of a thread that lies in the inbox. Null: nothing. `did` is written down with the thread. */
 export function file(thread: Thread, rules: Kept[], labels: Labels, hand = false): string[] | null {
-  const mail = thread.messages.findLast((one) => !one.mine)!, stays = !hand && (Boolean(thread.waits) || mail.invite?.answer === null), hit = rules.filter((one) => (hand || one.on) && fits(one.when, thread, mail) && (one.then.label === undefined || labels.some((x) => x.id === one.then.label)));
+  const mail = (hand ? thread.messages.findLast((one) => fits(rules[0]!.when, thread, one)) : undefined) ?? thread.messages.findLast((one) => !one.mine)!, stays = !hand && (Boolean(thread.waits) || mail.invite?.answer === null), hit = rules.filter((one) => (hand || one.on) && fits(one.when, thread, mail) && (one.then.label === undefined || labels.some((x) => x.id === one.then.label)));
   const did: RuleThen = {}, by: string[] = [], was: Ruled['was'] = { places: thread.messages.map((one) => [one.id, one.place]), labels: [...thread.labels], starred: thread.starred, unread: thread.messages.filter((one) => one.unread).map((one) => one.id), group: thread.group, why: thread.why };
   for (const { id, then } of hit) {
     const folder = labels.find((one) => one.id === then.label)?.kind === 'folder', place = folder ? 'out' : then.place;

@@ -19,9 +19,14 @@ export const bringBack = ({ mailbox, key, when, then }: Rule, before: string | n
 export async function remove(rule: Rule, before: string | null): Promise<void> { await drop(rule); toast('The rule is removed.', { undo: back(() => bringBack(rule, before)) }); }
 
 const managed = () => (mail.me?.mailboxes ?? []).filter((one) => one.may === 'manage');
-/** The other person in all of these threads, or null when they are from several. */
+/** Who wrote last in a thread, somebody from outside before a colleague. */
+function writerOf(id: string): Address | null {
+  const people = mail.book.row(id)?.people.filter((one) => !one.me) ?? [], team = new Set(people.flatMap((one) => (one.team ? [one.email] : []))), all = mail.threads.get(id)?.messages.flatMap((one) => (one.mine ? [] : [one.from])) ?? people, last = all.findLast((one) => !team.has(one.email)) ?? all.at(-1);
+  return last?.email ? { name: last.name, email: last.email.toLowerCase() } : null;
+}
+/** The one other person in all of these threads, or null when they are from several. */
 function senderOf(ids: string[]): Address | null {
-  const all = ids.map((id) => { const last = mail.threads.get(id)?.messages.findLast((one) => !one.mine)?.from ?? mail.book.row(id)?.people.findLast((one) => !one.me); return last?.email ? { name: last.name, email: last.email.toLowerCase() } : null; }), [first = null] = all;
+  const all = ids.map(writerOf), [first = null] = all;
   return first && all.every((one) => one?.email === first.email) ? first : null;
 }
 /** The threads of the press that the last message at the foot speaks of. It has often taken them out of sight. */
