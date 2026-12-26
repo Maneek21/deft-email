@@ -297,6 +297,24 @@ test('it has the colours of Deft, also where the person chose others for its own
   await expect(email.locator('html')).toHaveClass('light');
 });
 
+test('new mail does not take the keyboard out of Deft', async ({ place, quiet, browserName }) => {
+  const context = await place.browser(), page = await place.deft(context, MAYA), email = inside(page), look = page.getByRole('button', { name: 'Dark' });
+  test.skip(isPhone(page), 'a phone has the list or the thread, not both');
+  if (browserName === 'chromium') quiet(page);
+  // Enough that the list draws other rows when one more comes.
+  for (let i = 1; i <= 40; i++) place.boxes.maya.box.deliver({ from: { name: 'Lantern Books', email: 'news@lanternbooks.example' }, subject: `Notes from the shop, number ${i}`, text: 'What came in this week.', at: Date.now() - i * 86_400_000, unread: false });
+  await enter(context, page);
+  await expect(row(email, 'number 12')).toBeAttached();
+  await row(email, SUBJECT).locator('[data-main]').click();
+  await expect(row(email, SUBJECT).locator('[data-main]')).toBeFocused();
+  await look.focus();
+  place.boxes.maya.box.deliver({ from: { name: 'Bea Oduya', email: 'bea@lanternbooks.example' }, subject: 'One more thing', text: 'And the envelopes?' });
+  await expect(row(email, 'One more thing')).toBeVisible();
+  // The list has drawn itself anew, and has done what it does after that.
+  await email.locator('html').evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); }));
+  await expect(look).toBeFocused();
+});
+
 test('signing out of Email inside of the frame, with the keyboard alone, and in again', async ({ place }) => {
   const context = await place.browser(), page = await place.deft(context, MAYA), email = inside(page), phone = isPhone(page);
   await expect(title(email, ASK)).toBeVisible();
