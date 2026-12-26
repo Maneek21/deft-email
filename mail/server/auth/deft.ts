@@ -3,7 +3,7 @@
  * The names, permissions and answers are those of Deft's own code: its OAuth server and its tools for people (`/api/mcp/v1`).
  */
 import { createHash } from 'node:crypto';
-import { onThisMachine, type Config } from '../config.ts';
+import { inDocker, onThisMachine, type Config } from '../config.ts';
 import { Refusal } from '../http.ts';
 import { asSet, findDeft, Nowhere, wayTo, type Where } from './where.ts';
 
@@ -61,8 +61,10 @@ export function createDeft(config: Config, now: () => number) {
     try { return found ?? await (looking ??= findDeft(config).then((one) => { if (one.known || !onThisMachine(config.deft.url)) found = one; return one; }).finally(() => { looking = null; })); }
     catch (error) {
       if (!(error instanceof Nowhere)) throw error;
-      // A proxy can have no answer to this one question and pass on all others. Then what was set counts, until the next question. Only of a Deft on this computer nobody may have said where its API is.
-      if (error.busy && (config.deft.api !== config.deft.url || !onThisMachine(config.deft.url))) return asSet(config);
+      // A proxy can have no answer to this one question and pass on all others. Then what was set counts, until the next question.
+      // Only of a Deft on this computer nobody may have said where its API is. And by its name in Docker nobody knows what it goes by there.
+      const { url, api, named } = config.deft, unsure = onThisMachine(url) && (inDocker(api) || (api === url && !named));
+      if (error.busy && !unsure) return asSet(config);
       throw error.wrong ? new WrongAddress() : new DeftAway(false);
     }
   };

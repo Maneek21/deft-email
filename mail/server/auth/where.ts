@@ -44,7 +44,7 @@ export async function findDeft(config: Config): Promise<Where> {
       if (answer.status < 500 && answer.status !== 429) return answer;
       busy = true;
       await answer.body?.cancel();
-    } catch (error) { if (error instanceof Nowhere) throw error; const { code: own, cause } = error as { code?: unknown; cause?: { code?: string } }; code = cause?.code ?? (typeof own === 'string' ? own : ''); }
+    } catch (error) { if (error instanceof Nowhere) throw error; const { code: own, cause } = error as { code?: unknown; cause?: { code?: string } }; code = cause?.code ?? (typeof own === 'string' ? own : ''); busy = /ECONNRESET|EPIPE|UND_ERR_SOCKET/.test(code); }
     throw new Nowhere(`Deft does not answer at ${base}. ${REASON.find(([codes]) => codes.test(code))?.[1] ?? 'Is it running?'} Look at ${api === url ? 'DEFT_URL' : 'DEFT_URL and DEFT_API_URL'}.${busy ? '' : ' Until it answers nobody can sign in.'}`, { busy });
   };
   const says = async (base: string) => {
@@ -63,8 +63,9 @@ export async function findDeft(config: Config): Promise<Where> {
     if (other.pages === url) { at = one; its = other; break; }
     stranger ??= { at: one, its: other };
   }
-  if (!its && stranger) ({ at, its } = stranger);
+  // One that is away may be ours. So nobody is told to take the other one.
   if (!its && away) throw away;
+  if (!its && stranger) ({ at, its } = stranger);
   // A proxy may keep that to itself. Then the address counts that was set.
   if (!its) return asSet(config);
   const { issuer: goesBy, pages } = its, near = inDocker(api);

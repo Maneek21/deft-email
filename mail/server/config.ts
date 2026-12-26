@@ -7,7 +7,7 @@ export type Config = {
   /** Where people open this server, without a slash at the end. */
   url: string;
   /** The one Deft this server belongs to: where its pages are, and where its API is (the same address, except on a developer's machine). */
-  deft: { url: string; api: string };
+  deft: { url: string; api: string; /** Somebody said where the API is, also when it is the same address. */ named?: boolean };
   /** The one workspace of that Deft this server belongs to, by Deft's id. Null: not said. Then a server on this machine takes the first that signs in, and every other lets nobody in. */
   workspace: string | null;
   host: string; port: number;
@@ -67,7 +67,7 @@ export function readConfig(env: Record<string, string | undefined>): Config {
   const id = env.DEFT_EMAIL_MICROSOFT_ID, microsoft = id && !env.DEFT_EMAIL_MICROSOFT_SECRET && onThisMachine(url) ? { id, secret: null } : app('MICROSOFT'), there = made('MICROSOFT', url);
   return {
     url,
-    deft: { url: deft, api: env.DEFT_API_URL ? address('DEFT_API_URL', env.DEFT_API_URL, { docker: env.DEFT_EMAIL_IN_DOCKER === 'yes' }) : deft },
+    deft: { url: deft, named: Boolean(env.DEFT_API_URL), api: env.DEFT_API_URL ? address('DEFT_API_URL', env.DEFT_API_URL, { docker: env.DEFT_EMAIL_IN_DOCKER === 'yes' }) : deft },
     workspace: env.DEFT_EMAIL_WORKSPACE?.trim() || null,
     host: env.DEFT_EMAIL_HOST || '127.0.0.1', port,
     data: resolve(env.DEFT_EMAIL_DATA ?? join(home, 'data')),
