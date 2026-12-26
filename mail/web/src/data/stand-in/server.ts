@@ -170,8 +170,8 @@ export class StandIn {
   row(held: Held): ThreadRow {
     const last = held.messages.at(-1)!, writers = new Map<string, Address>();
     // The latest writer last. A mail that only we wrote shows who it went to.
-    const theirs = held.messages.some((one) => !one.mine);
-    for (const one of held.messages) for (const who of theirs || one.from.email !== person(ME).email ? [one.from] : [one.from, ...one.to]) { writers.delete(who.email); writers.set(who.email, who); }
+    const theirs = held.messages.some((one) => !one.mine), ours = ({ email }: Address) => email === person(ME).email || this.boxes.some((one) => one.email === email);
+    for (const one of held.messages) for (const who of theirs || !ours(one.from) ? [one.from] : [one.from, ...one.to]) { writers.delete(who.email); writers.set(who.email, who); }
     const sending = held.messages.find((one) => one.outgoing && one.outgoing.state !== 'accepted')?.outgoing?.state ?? null, back = held.waits?.back ?? null, places = [...new Set(held.messages.map((one) => one.place))];
     return {
       ...this.plainRow(held, last, writers, sending), places, ...(held.waits ? { waits: { since: held.waits.since, until: held.waits.until, back: back !== null, automatic: held.waits.automatic } } : {}),
@@ -182,7 +182,7 @@ export class StandIn {
   private plainRow(held: Held, last: Mail, writers: Map<string, Address>, sending: ThreadRow['sending']): Omit<ThreadRow, 'places'> {
     return {
       id: held.id, mailbox: held.mailbox, subject: held.subject, snippet: last.text.replace(/\s+/g, ' ').slice(0, 200), at: last.at, count: held.messages.length,
-      people: [...writers.values()].map((who) => { const known = [...PEOPLE.values()].find((one) => one.email === who.email); return { ...who, team: Boolean(known?.team), me: known?.id === ME }; }),
+      people: [...writers.values()].map((who) => { const known = [...PEOPLE.values()].find((one) => one.email === who.email); return { ...who, team: Boolean(known?.team), me: this.boxes.some((one) => one.email === who.email) || known?.id === ME }; }),
       unread: held.messages.some((one) => one.unread), starred: held.starred, files: held.messages.reduce((n, one) => n + one.files.filter((x) => !x.inline).length, 0),
       labels: held.labels, group: held.group, why: sending === 'refused' ? 'Your reply was not sent' : held.why, due: held.due, snoozedUntil: held.snoozedUntil, owner: held.owner, draft: held.draft, sending,
       links: this.links.filter((one) => one.thread === held.id).length, notes: this.notes.filter((one) => one.thread === held.id).length, version: held.version,

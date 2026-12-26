@@ -62,13 +62,15 @@ The window you started stays open while you use Email. It takes one letter at a 
 
 New mail comes only while Email runs, and a mail you planned for later goes out only then. After your computer has slept, new mail is there within a minute.
 
+The bell beside **Send** reminds you if nobody answers: the mail then comes back to the top of your inbox, and until then it stands under **Waiting**. A text you often write can be kept as a saved reply: type `/` at the beginning of an empty line to call it, and change yours in the settings. When you share a mailbox, you choose in its settings whose name others see on its mail.
+
 ## Your key
 
 What Email keeps on your computer is locked, and one small file opens it: your key. Without it nobody can open your data or a backup, and nobody can make a new one for you. Whoever has it and your data can read everything. So keep a copy, but not beside the backup. Type `k` to see where the key lies, and to get a copy of it.
 
 ## Backup
 
-Email makes a backup every five minutes. Fetched mail is not in it, because it is still at your provider. Everything else is: drafts with their files, notes, snoozes, links to Deft, mail that waits, and your mailboxes.
+Email makes a backup every five minutes. Fetched mail is not in it, because it is still at your provider. Everything else is: drafts with their files, saved replies, notes, snoozes, reminders, links to Deft, mail that waits, and your mailboxes.
 
 - **Put it on another disk.** Connect the disk, type `b`, then the place of the disk, for example `E:\`. *Email says where the backup lies now and when the newest was made.* Two computers can use the same disk.
 - **Bring it back on a new computer.** Do steps 1 to 3 from above. When the browser asks for your Deft, go to the window instead and type `r`. Connect the disk, pull its folder into the window, press Enter, and say yes. Do the same with the copy of your key. *Email says that your mail is back, and its page opens.* Sign in again. Mail that was waiting is not sent by itself, because it may have gone out already: you decide.

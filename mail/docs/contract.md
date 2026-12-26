@@ -13,6 +13,7 @@ The contract is `shared/types.ts`, `shared/api.ts`, `shared/events.ts` and `serv
 | `server/{store,auth,events}` | the files on the disk, who may do what, what the pages hear |
 | `server/providers` | what a provider can do, for each kind: `imap`, `gmail`, `graph`, and `fake` for tests. `gmail` belongs to whoever has `mailboxes`: signing in there and changing the way in are one thing |
 | `server/{deft,team}` | tasks, pages, files, events, the panel, notes, who shares a mailbox |
+| `server/replies` | saved replies: a person's own, and those for everybody who sends from a shared mailbox |
 | `web/` | the page, see [web/README.md](../web/README.md) |
 
 - **Not built:** `server/agents` and `server/providers/graph`. A route without a handler answers 501. The page shows its words and goes on.
@@ -55,8 +56,11 @@ What a part gives to the others. Call these, do not write them again.
 | `sync/index.ts` | `wish(deps, mailbox, […])`: something the provider must be told. In the transaction that writes down what the person did, then `inside.emit('wishes', mailbox)` |
 | `threads/actions.ts` | `plan`: one case for each thing a person can do, which says what changes about which mail. Writing it down, showing it, telling the provider and undo are there for all |
 | `sync/file.ts` | `whole(deps, [mailboxes], work)`: one step for the workspace file and the files of mailboxes. Change mail and what people did only in it, and call `tellPages` in it |
+| `threads/remind.ts` | whom somebody waits for, in the table `reminders`. `wishFor` in the step that makes a mail that goes out, `follow` after every change to it, `answered` and `found` when mail comes in, `remindDue` at the end of a look at the provider. The clock is the one of `snooze.ts`. `isAutomatic` says whether a mail was written by nobody |
 | `threads/index.ts` | `wholeThread(deps, person, id)`: a thread as the page gets it. What cannot be fetched now has `missing` and the thread an older version, so the page asks again |
 | `send/index.ts` | `onTheirWay(deps, thread)`: our own mail that no copy in Sent stands for yet |
+| `shared/outside.ts` | `nameOutside(box, address, writer)`: the name that people outside see on a mail. The server writes it into the mail when Send is pressed, and the page shows it under "From" |
+| `team/sender.ts` | `sentBy(deps, outgoing, reader)`: who pressed Send, for `Message.sentBy` |
 | `store/outgoing.ts` | `outgoingWhere`, `outgoingOf`: mail on its way, as the page knows it. `bccOf`, `lastAnswerTo`: what only we know of a mail that went, and of an invitation |
 | `content/index.ts` | into and out of the store, building a mail, files, invitations, ways out of a list: the list is at its top |
 | `shared/message-page.ts` | the page of one message: what may be in it, its colours, its waiting places, its measure. The page uses it through `web/src/lib/html.ts` |
@@ -116,7 +120,7 @@ What a part gives to the others. Call these, do not write them again.
 - When the provider gave a mail a new ref, call `moved` before `change`, so that it stays the same mail. It gives back what changed, like the others: a second copy can go with it. Give that to `tellPages`.
 - **A mail can get another name** when its text comes after its headers (`put` of a ref that is here). Keep the ref over a `put`, and look the mail up with `byRef`.
 - `refresh` also pins mail with a wish that waits. So write the wish first, then change the mail.
-- `people.refused_at` is the time of a refusal. Thirty days later `auth/tidy.ts` throws away what is kept for the person, also in `deft_drives`, `deft_projects`, and links only they could see. A new table that names a `person` needs a line there.
+- `people.refused_at` is the time of a refusal. Thirty days later `auth/tidy.ts` throws away what is kept for the person, also in `deft_drives`, `deft_projects`, and links only they could see. A new table that names a `person` needs a line there. The rows of `reminders` and `replies` go there too, and with their mailbox.
 - `wishes` is what a provider has not been told yet. It outlives a mailbox file.
 
 - Bytes of files and of finished mail are not in the workspace file. `store/files.ts` keeps each sealed in the folder `files`, and a row names it. Write the file first, then the row; `sweepFiles` takes away what no row names.
@@ -151,7 +155,10 @@ What a part gives to the others. Call these, do not write them again.
 - The event `refused` goes to the person whose action the provider did not do, with its words. `searched` says that the provider has looked to the end.
 - `teamOf` gives a guest only themselves.
 - A draft belongs to the one who writes it, also in a shared mailbox. Outgoing mail is seen by all who may read the mailbox; its sender, or somebody who manages the mailbox, may change it.
-- `ThreadRow.draft` differs from person to person in a shared mailbox. The server takes care of it; a page must not share rows between people.
+- `ThreadRow.draft` and `ThreadRow.waits` differ from person to person in a shared mailbox, and with `waits.back` so do `at`, `group` and `places`: the thread stands on top of the inbox of whoever waited, and of nobody else. The server takes care of it; a page must not share rows between people.
+- `remind` in `act` asks only for the right to read, and an agent may not do it. A draft an agent writes has no `remind`.
+- The event `replies` says only that they are others now: ask again. An agent reads them with the right to `draft` and changes none.
+- `Mailbox.names` is `address` for a mailbox that was shared before anybody could choose. Sharing it for the first time sets it. `Message.sentBy` comes for every mail that this server knows of; the page shows it in a shared mailbox.
 - An agent's key: a person needs `manage` to open a mailbox to an agent.
 - A draft that comes back, because its mail was taken back or refused, has a higher `revision`. Send it with that one: an older press gets `newer-draft`.
 - `outgoing.closed_at` is set when the person took a mail back or settled it. The row stays, so its key never sends again. For `send-again` set `again_of`: the database takes a new mail for a draft that has reached somebody only with it, only for the same draft, and never after `accepted`. After `unsure` the person settles it first, and then a new one needs no `again_of`.
