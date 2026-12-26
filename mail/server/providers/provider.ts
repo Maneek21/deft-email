@@ -54,7 +54,7 @@ export type FrozenMail = {
  * `unsure` is for a missing answer after the body began to leave: a cut line, a timeout, an HTTP 5xx. A clear no that came before a cut line stays a clear no.
  */
 export type SendResult =
-  | { is: 'answered'; ref: Ref | null; people: { email: string; is: 'accepted' | 'refused' | 'unsure'; text: string | null }[]; /** It went, and somebody had changed at the provider to whom. So of these people nobody can say it, and it does not help to find it in Sent. */ others?: true }
+  | { is: 'answered'; ref: Ref | null; people: { email: string; is: 'accepted' | 'refused' | 'unsure'; text: string | null }[]; /** Somebody had changed at the provider to whom it goes. So of these people nobody can say it, and it does not help to find it in Sent. With a `ref` it lies there, without one nobody knows yet whether it went. */ others?: true }
   | { is: 'nothing-went'; code: string; text: string; fix: string; later: boolean; /** With `too-big`: it is certain that the size was the reason (5.3.4, or the limit the server names). A plain 552 can mean other things too. */ certain?: boolean };
 
 /** `place: 'sent'` only brings our own mail back to where it lay, for an undo. */

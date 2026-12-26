@@ -90,6 +90,7 @@ test.each([
   ['a shadow that is somewhere else', `<p style="color:#fff;text-shadow:3000px 0 #000">${HIDDEN}</p>`],
   ['every link that was not pressed', `<style>a:link { color: #fff }</style><a href="https://a.example/">${HIDDEN}</a>`],
   ['everything that nobody points at', `<style>p:not(:hover) { display: none }</style><p>${HIDDEN}</p>`],
+  ['a picture before it that does not say how high it is', `<div style="height:40px;overflow:hidden"><img src="cid:x"><div>${HIDDEN}</div></div>`],
   ['its own colour as the ground', `<style>[class] { background: #123456 }</style><p class="x" style="color:#123456">${HIDDEN}</p>`],
 ])('what can not be worked out for certain is named: %s', (_, html) => {
   const { text, left } = seen(html);
