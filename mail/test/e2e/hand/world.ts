@@ -11,9 +11,11 @@ import { expect, isPhone, test as base } from '../site.ts';
 export { expect, isPhone };
 
 export type World = { one: Rig; line: Line; /** Their Deft, which lies on the same site. */ deft: Line; url: string; folder: string; /** Another version of the server, with its page. */ update(title: string): Promise<void>; enter(context: BrowserContext): Promise<Page>; id: string };
+/** A browser looks for a newer worker a moment after a page was open, also when its test is over. So the next test has another address. */
+let turn = 0;
 export const test = base.extend<{ world: World }>({
   world: async ({ site, context }, use, info) => {
-    const folder = join(mkdtempSync(join(tmpdir(), 'deft-email-line-')), 'page'), port = 5900 + info.parallelIndex, url = `http://127.0.0.1:${port}`;
+    const folder = join(mkdtempSync(join(tmpdir(), 'deft-email-line-')), 'page'), port = 5900 + info.parallelIndex + 20 * (turn++ % 4), url = `http://127.0.0.1:${port}`;
     cpSync(site, folder, { recursive: true });
     const small = await startFakeDeft(), deft = await line(port + 10, () => Number(new URL(small.url).port)), one = await rig({ page: folder, deft: small, config: { url, deft: { url: `http://127.0.0.1:${port + 10}`, api: small.url } } }), between = await line(port, () => Number(new URL(one.running.url).port)), maya = await one.signIn('u_maya');
     const { box, id } = one.connect('u_maya', 'maya@studio.example');
