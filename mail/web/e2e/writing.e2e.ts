@@ -367,6 +367,25 @@ test('left without a word nothing stays; thrown away it can come back', async ({
   await expect.poll(async () => (await drafts(page)).some((one) => one.thread === 'lead')).toBe(false);
 });
 
+test('a thread needs the person no longer in the moment in which their answer has gone', async ({ page }) => {
+  await open(page);
+  /** Whether it stands under "Needs you", and how many do. */
+  const needs = async () => [await row(page, 'lead').evaluateAll(([one]) => { let at = one?.previousElementSibling; while (at && !at.matches('.group')) at = at.previousElementSibling; return at?.getAttribute('data-at') === 'head-needs'; }), Number(await page.locator('[data-at="head-needs"] .group-count').innerText())];
+  const [, count] = await needs();
+  expect(await needs()).toEqual([true, count]);
+  await reply(page);
+  await page.keyboard.type('Thursday suits me.');
+  await saved(page);
+  await send(page);
+  await expect(toasts(page)).toContainText('Sending in');
+  if (isPhone(page)) await page.getByRole('button', { name: 'Back to the list' }).click();
+  // Until then it can be taken back.
+  expect(await needs()).toEqual([true, count]);
+  await later(page);
+  await expect(toasts(page)).toContainText('Sent.');
+  expect(await needs()).toEqual([false, Number(count) - 1]);
+});
+
 test('Undo opens what was thrown away, also when the draft it was begun from is back by then', async ({ page }) => {
   await open(page);
   standInOnly(page, 'another device sends the same draft and takes it back');

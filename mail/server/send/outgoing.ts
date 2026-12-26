@@ -18,10 +18,11 @@ import { keepFile, readKept } from '../store/files.ts';
 import type { Store } from '../store/index.ts';
 import { mailboxOf } from '../store/names.ts';
 import { outgoingOf, outgoingWhere } from '../store/outgoing.ts';
-import { tellPages } from '../sync/changes.ts';
-import { isFilling } from '../sync/file.ts';
+import { tellPages, together } from '../sync/changes.ts';
+import { isFilling, whole } from '../sync/file.ts';
 import { sentBy } from '../team/sender.ts';
 import { follow, wishFor } from '../threads/remind.ts';
+import { gone } from '../threads/sort.ts';
 import { showAnswer } from './answers.ts';
 import { copyInSent } from './ours.ts';
 import { bodyOf, bringBack, copyDraft, draftOf, draftRow, filesOf, tellDraft } from './drafts.ts';
@@ -62,6 +63,7 @@ CREATE TABLE too_big (mailbox TEXT PRIMARY KEY REFERENCES mailboxes ON DELETE CA
 export const outgoingRow = ({ store }: Pick<Deps, 'store'>, id: string) => store.db.prepare('SELECT * FROM outgoing WHERE id = ?').get(id) as OutgoingRow | undefined;
 export const peopleOf = ({ store }: Pick<Deps, 'store'>, id: string) => store.db.prepare('SELECT email, name, field, state FROM outgoing_people WHERE outgoing = ? ORDER BY field DESC, email').all(id) as PersonRow[];
 
+const NOTHING = { threads: [], gone: [], arrived: [] };
 /** Tells the pages how it stands: the mail itself and the row of its thread. */
 export function tellOutgoing(deps: Pick<Deps, 'store' | 'events'>, id: string): void {
   const row = outgoingRow(deps, id);
@@ -71,7 +73,9 @@ export function tellOutgoing(deps: Pick<Deps, 'store' | 'events'>, id: string): 
   deps.events.say(row.closed_at === null ? { is: 'outgoing', outgoing: { ...outgoingOf(deps.store, id)!, ...(quiet ? { text: null, fix: null } : {}) } } : { is: 'outgoing-gone', id }, { mailbox: row.mailbox });
   // A new mail has no thread of its own, but its copy can be here already.
   const thread = row.thread ?? on;
-  if (thread && file.hasThread(thread)) tellPages(deps, row.mailbox, file.refresh([thread]));
+  if (!thread || !file.hasThread(thread)) return;
+  // Its thread needs the person no longer from the moment in which it has gone, and not only when the copy lies in Sent.
+  whole(deps, [row.mailbox], () => tellPages(deps, row.mailbox, together([row.kind === 'mail' && ['accepted', 'partly'].includes(row.state) ? gone(deps, row.mailbox, thread, row.settled_at ?? 0) : NOTHING, file.refresh([thread])])));
 }
 
 /** All that is on its way or wants a word of the person, and the newest of what was sent in the last day. */
@@ -101,7 +105,7 @@ export const undoMs = ({ auth }: Pick<Deps, 'auth'>, person: string) => auth.set
 export type One = {
   id: string; person: string; mailbox: string; key: string; kind: Outgoing['kind']; draft: string; revision: number; thread: string | null; answers: string | null; againOf?: string;
   subject: string; /** Left out: the time to take it back begins when it is written down. */ goesAt?: number; state?: 'held' | 'scheduled' | 'on-hold'; hold?: { hold: 'late' | 'newer-mail'; text: string; fix: string } | null;
-  messageId: string; sender: string; bytes: Uint8Array; wireAt: number; /** What was written, for a mail that stands in no thread. */ words: string | null; people: Pick<PersonRow, 'email' | 'name' | 'field'>[];
+  messageId: string; sender: string; bytes: Uint8Array; wireAt: number; /** What was written. */ words: string | null; people: Pick<PersonRow, 'email' | 'name' | 'field'>[];
 };
 /**
  * Writes one operation down: the sender, everybody with Bcc, and the finished bytes, in one transaction. `also` runs in it, before anything else, and can still say no, or name a mail that is there already.
@@ -117,7 +121,7 @@ export async function begin(deps: Deps, given: One, of: For, also: (at: number) 
     const one = { goesAt: at + undoMs(deps, given.person), state: 'held', ...given, ...now };
     db.prepare(`INSERT INTO outgoing (id, person, mailbox, key, draft, revision, thread, answers, again_of, kind, state, hold, subject, goes_at, made_at, message_id, sender, mail, wire_at, text, fix, words)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(one.id, one.person, one.mailbox, one.key, one.draft, one.revision, one.thread, one.answers, one.againOf ?? null, one.kind, one.state, one.hold?.hold ?? null,
-      one.subject, one.goesAt, at, one.messageId, one.sender, mail, one.wireAt, one.hold?.text ?? null, one.hold?.fix ?? null, one.thread === null ? one.words?.slice(0, WORDS) ?? null : null);
+      one.subject, one.goesAt, at, one.messageId, one.sender, mail, one.wireAt, one.hold?.text ?? null, one.hold?.fix ?? null, one.words?.slice(0, WORDS) ?? null);
     const person = db.prepare('INSERT INTO outgoing_people (outgoing, email, name, field) VALUES (?, ?, ?, ?)');
     for (const { email, name, field } of one.people) person.run(one.id, email, name, field);
     return outgoingOf(store, one.id)!;

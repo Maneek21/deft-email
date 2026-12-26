@@ -8,7 +8,7 @@ import { total, type Changed, type MailFile, type NewMail, type RemoteState } fr
 import { isHeadless, marksOf, messageName, type Marks } from '../store/names.ts';
 import { answered, found } from '../threads/remind.ts';
 import { wake } from '../threads/snooze.ts';
-import { calledOf, note, ownOf, saidBy, sort } from '../threads/sort.ts';
+import { calledOf, note, ownOf, saidBy, sort, wentAt } from '../threads/sort.ts';
 import { door, type Which } from './gate.ts';
 import { fileOf, isNoFaultOfMail, keepNames, sql, whole } from './file.ts';
 import { lay, PAUSE, wish } from './wishes.ts';
@@ -212,14 +212,16 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
   });
   if (fresh.length) all.push(file.put(fresh.map(({ remote, read, news, just, shut }): NewMail => ({ remote, read, filling: !news, quiet: !just || shut }))));
   if (awake.length) all.push(file.refresh(awake.filter((thread) => file.hasThread(thread))));
-  const answers = new Set<string>(), ended = new Set<string>(), over = db.prepare("UPDATE groups SET ended_at = ?, ended_by = ? WHERE thread = ? AND ended_at IS NULL AND (grp = 'needs') = ?");
+  const answers = new Set<string>(), ended = new Set<string>(), over = db.prepare("UPDATE groups SET ended_at = ?, ended_by = ? WHERE thread = ? AND ended_at IS NULL AND (grp = 'needs') = ? AND at < ?"), named = db.prepare('UPDATE groups SET ended_by = ? WHERE thread = ? AND ended_at IS NOT NULL AND ended_by IS NULL');
   for (const { remote, read, mine, news, shut, ends } of fresh) {
     const at = row.get(remote.ref) as { id: number; name: string; thread: string; mine: number }, said = saidBy({ from: read.from, at: remote.at, mine: at.mine === 1, whole: remote.raw !== null }, read.parts.view as Parameters<typeof saidBy>[1], called);
     note(file, at.id, said);
     if (shut) wish(deps, mailbox, [{ message: at.name, change: { place: 'bin' }, action: null }]);
     else if (news && !mine && remote.place === 'inbox') answers.add(at.thread);
     // What a person chose holds until the other side has moved: "needs you" until we write, the others until a person writes to us. It ends once, and the rules go on from this mail.
-    if (ends && (mine || !said.robot) && over.run(now(), at.name, at.thread, Number(mine)).changes) ended.add(at.thread);
+    // One that went from here has ended it in that moment (`gone`), and what a person chose since then stays.
+    if (ends && (mine || !said.robot) && over.run(now(), at.name, at.thread, Number(mine), (mine ? wentAt(deps, at.thread, at.name) : null) ?? Number.MAX_SAFE_INTEGER).changes) ended.add(at.thread);
+    if (ends && mine) named.run(at.name, at.thread);
   }
   arrived(deps, mailbox, fresh.flatMap((one) => one.told ?? []));
   // Somebody answered: what sleeps in that thread wakes up. And a mail that should have woken while the mailbox was filled wakes now that it is here.

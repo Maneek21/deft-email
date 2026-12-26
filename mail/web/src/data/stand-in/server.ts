@@ -802,11 +802,13 @@ export class StandIn {
     this.changed(held);
     return held;
   }
-  /** The mail has gone: from now on the person waits for an answer, when they asked for that. */
+  /** The mail has gone: its thread needs the person no longer, and from now on they wait for an answer when they asked for that. */
   private waitFor(held: Held, out: Outgoing) {
     const wish = this.sent.get(out.id)?.remind, since = out.settledAt ?? this.now(), day = new Date(since);
     if (!['accepted', 'partly'].includes(out.state)) return;
     if (held.waits?.back) held.waits = null;
+    // Nobody waits for the person any more: it is somebody else's turn, or nobody's.
+    if (held.group === 'needs' && out.kind === 'mail') Object.assign(held, plain(this.sent.get(out.id)?.html ?? '').includes('?') ? { group: 'waiting', why: `You asked ${(out.to[0]?.name || out.to[0]?.email || 'somebody').split(' ')[0]} a question`, due: null } : { group: 'rest', why: null, due: null });
     if (wish) { held.waits = { since, until: 'at' in wish ? wish.at : new Date(day.getFullYear(), day.getMonth(), day.getDate() + wish.days, 8).getTime(), back: null, automatic: false }; this.wake(held.waits.until); }
   }
   private wake(until: number | null) { if (until !== null && !this.clock) setTimeout(() => this.settleAll(), Math.max(0, Math.min(until - this.now(), 2 ** 31 - 1)) + 5); }

@@ -302,7 +302,7 @@ export function tidy(deps: Pick<Deps, 'store' | 'config'>): void {
   const done = (db.prepare(`SELECT * FROM outgoing WHERE mail IS NOT NULL AND copy = 'filed' AND (state = 'accepted' OR closed_at IS NOT NULL)`).all() as OutgoingRow[])
     .filter((row) => (row.closed_at ?? row.settled_at ?? 0) < old || copyInSent(deps, row) !== null);
   db.transaction(() => {
-    const drop = db.prepare('UPDATE outgoing SET mail = NULL WHERE id = ?');
+    const drop = db.prepare('UPDATE outgoing SET mail = NULL, words = CASE WHEN thread IS NULL THEN words END WHERE id = ?');
     for (const { id } of done) drop.run(id);
     // Its draft is back, or it was settled a day ago.
     db.prepare(`UPDATE outgoing SET mail = NULL WHERE mail IS NOT NULL AND ((closed_at IS NOT NULL AND (state NOT IN ('accepted', 'partly') OR (closed_at < @old AND copy = 'filed'))) OR (state = 'refused' AND settled_at < @old))`).run({ old });
