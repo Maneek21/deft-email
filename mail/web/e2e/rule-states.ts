@@ -44,5 +44,6 @@ export const RULE_STATES: State[] = [
   { name: 'r16-away-ask', query: 'asks', go: async (page) => { await openAway(page); await page.getByRole('textbox', { name: 'Your words' }).fill('I am away.'); await button(page, 'Switch it on').click(); await expect(button(page, 'Go to Google')).toBeVisible(); } },
   { name: 'r17-away-set', go: async (page) => { await away(page, 'ines'); await openSettings(page); await page.locator('#set-away').scrollIntoViewIfNeeded(); await expect(page.locator('.away-boxes')).toContainText('On, until'); } },
   { name: 'r18-away-change', go: async (page) => { await away(page, 'ines'); await openAway(page); await page.getByRole('combobox', { name: 'Mailbox' }).selectOption('ines'); await expect(button(page, 'Switch it off').last()).toBeVisible(); } },
+  { name: 'r20-rule-long-subject', go: async (page) => { await turn(page, 'mailFrom', 'seats', 'lena', 'Your seats to the fair and back on Friday, and where to find them'); await fromThread(page, 'seats'); await expect(page.locator('.rule-fits li').first()).toContainText('Your seats to the fair'); await expect.poll(() => ruleWindow(page).evaluate((box) => [box, ...box.querySelectorAll('form, .rule-fits, ul, li')].filter((el) => el.scrollWidth > el.clientWidth + 1).length)).toBe(0); } },
   { name: 'r19-commands', on: 'desk', go: async (page) => { await command(page, 'always'); } },
 ];
