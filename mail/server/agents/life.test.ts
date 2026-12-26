@@ -148,6 +148,30 @@ describe('what it did is written down', () => {
     for (let i = 0; i < 2; i++) { await agent.must('file_threads', { threads: [{ thread, version }], do: 'archive', key }); await agent.must('write_draft', { key: draft, kind: 'new', mailbox, text: 'x' }); }
     expect((await log()).did.map((it) => it.what)).toEqual(['draft', 'archive', 'list']);
   });
+  test('a key that did one thing does no other, and nothing is written down that was not done', async () => {
+    const { agent } = await make(maya, ['read', 'file']), [{ thread, version }] = (await agent.must('list_threads')).threads, key = uuid(), given = { threads: [{ thread, version }], key };
+    await agent.must('file_threads', { ...given, do: 'archive' });
+    expect(await agent.does('file_threads', { ...given, do: 'star' })).toMatchObject({ ok: false, text: 'Something else was done with this key already. Make a new key for each thing.' });
+    expect([(await log()).did.map((it) => it.what), one.store.mail(mailbox).row(thread)!.starred]).toEqual([['archive', 'list'], false]);
+  });
+  test('an answer beside the one of the person, and an undo that comes too late or finds something else there, stand there too', async () => {
+    const { agent } = await make(maya, ['read', 'file', 'draft']), [{ thread, version }] = (await agent.must('list_threads')).threads, file = one.store.mail(mailbox), mail = file.messages(thread)[0]!.id;
+    const refused = async () => (await log()).did.filter((it) => it.tried).map((it) => `${it.tried.tool} ${it.tried.why}`), files = async (what: object) => (await agent.must('file_threads', { threads: [{ thread, version: file.row(thread)!.version }], ...what })).action as string;
+    // One of its own is nothing that was refused.
+    const reply = () => agent.does('write_draft', { key: uuid(), kind: 'reply', mailbox, mail, text: 'x' }), { draft } = await agent.must('write_draft', { key: uuid(), kind: 'reply', mailbox, mail, text: 'x' });
+    expect([(await reply()).text, await refused()]).toEqual([expect.stringContaining(draft), []]);
+    await maya.ask('dropDraft', { params: { id: draft } });
+    await maya.ask('newDraft', { in: { mode: 'reply', mailbox, key: uuid(), answers: mail } });
+    expect([(await reply()).ok, await refused()]).toEqual([false, ['write_draft theirs']]);
+    const action = await files({ do: 'archive' });
+    await maya.ask('act', { in: { id: uuid(), threads: [{ id: thread, seen: version + 100 }], do: 'move', to: 'bin' } });
+    expect((await agent.must('undo', { action })).threads).toMatchObject([{ done: false }]);
+    expect(await refused()).toEqual(['undo stays', 'write_draft theirs']);
+    const late = await files({ do: 'star' });
+    one.clock.ahead += 2 * HOUR;
+    expect((await agent.does('undo', { action: late })).text).toContain('This can not be undone any more.');
+    expect(await refused()).toEqual(['undo stays', 'undo stays', 'write_draft theirs']);
+  });
   test('what was refused stands there once for each tool, reason and hour, and says of nothing what it was', async () => {
     one.clock.ahead += HOUR - one.now() % HOUR + 1000;
     const { box: his, id: other } = one.connect('u_jonas', 'jonas@studio.example');

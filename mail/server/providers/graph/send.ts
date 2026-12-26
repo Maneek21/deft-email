@@ -46,8 +46,8 @@ export async function send({ api, folders, outbox, sendAs, largest }: { api: Api
   if (wrong || never.size === mail.to.length) return nothing('bad-address', `Mail can not be sent to ${wrong?.email ?? [...never][0]}.`, 'Correct the address, then send it again.');
   const people = (is: 'accepted' | 'unsure') => mail.to.map((email) => (never.has(email) ? { email, is: 'refused' as const, text: 'No mail server can take this address.' } : { email, is, text: null }));
 
-  /** Somebody has sent it from Drafts by hand, and to whom, we have not heard. So nobody is named here. */
-  const byHand = (ref: Ref): SendResult => ({ is: 'answered', ref, people: [] });
+  /** Somebody has sent it from Drafts by hand, or changed there to whom it goes, and that we have not heard. So nobody is named here. */
+  const byHand = (ref: Ref | null): SendResult => ({ is: 'answered', ref, people: [] });
   let there: Put;
   try { there = await outbox.put(mail.copy, { operation: mail.operation, draft: mail.draft }, mail.to.filter((email) => !never.has(email)), signal); } catch (error) {
     if (error instanceof Went) return byHand(error.id);
@@ -65,7 +65,7 @@ export async function send({ api, folders, outbox, sendAs, largest }: { api: Api
     if (await back()) return byHand(id);
     return early(error, signal, largest);
   }
-  if (said.status >= 200 && said.status < 300) { const [ref] = await Promise.all([inSent(api, folders, id, signal), outbox.tidy(mail.over ?? [])]); return { is: 'answered', ref, people: people('accepted') }; }
+  if (said.status >= 200 && said.status < 300) { const [ref] = await Promise.all([inSent(api, folders, id, signal), outbox.tidy(mail.over ?? [])]); return there.others ? byHand(ref) : { is: 'answered', ref, people: people('accepted') }; }
   // The question had been heard, and nobody knows how far it came. People write of a 504 after which the mail went: https://learn.microsoft.com/en-us/answers/questions/2286986/sending-emails-with-the-graph-java-sdk-fails-with
   if (said.status >= 500 || said.status === 408) return unsure;
   if (await back()) return byHand(id);
