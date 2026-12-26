@@ -55,7 +55,7 @@ export function SavedReplies() {
   // The keyboard goes back to where the form was opened.
   useLayoutEffect(() => { if (was.current && !open) (was.current === 'new' ? more.current : section.current?.querySelector<HTMLElement>(`[data-reply="${CSS.escape(was.current)}"] [data-do="change"]`))?.focus(); was.current = open; }, [open]);
   if (!writes && !all?.length) return null;
-  const lists = [{ id: null, name: 'Only you' }, ...boxes.filter((one) => one.shared && sends(one)).map((one) => ({ id: one.id, name: `Everybody who sends from ${one.name}` }))].map((one) => ({ ...one, replies: (all ?? []).filter((reply) => reply.mailbox === one.id) })).filter((one) => one.replies.length);
+  const lists = [{ id: null, name: 'Only you' }, ...boxes.filter(sends).map((one) => ({ id: one.id, name: `Everybody who sends from ${one.name}` }))].map((one) => ({ ...one, replies: (all ?? []).filter((reply) => reply.mailbox === one.id) })).filter((one) => one.replies.length);
   return <section ref={section} aria-labelledby="set-replies"><h2 id="set-replies" tabIndex={-1}>Saved replies</h2><p className="quiet small-text">Texts you often write. Call one while you write: type / at the beginning of an empty line.</p>
     {lists.map((list) => <div key={list.id ?? ''} role="group" aria-label={list.name}>{(lists.length > 1 || list.id) && <p className="set-label">{list.name}</p>}
       <ul className="kept-replies">{list.replies.map((one, i) => <li key={one.id} data-reply={one.id}>{open === one.id ? <Form reply={one} onDone={() => setOpen(null)} /> : <One reply={one} list={list.replies} at={i} onOpen={() => setOpen(one.id)} next={() => section.current?.querySelector<HTMLElement>('#set-replies')?.focus()} />}</li>)}</ul></div>)}

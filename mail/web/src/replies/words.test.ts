@@ -16,6 +16,8 @@ test('{first name} becomes the first name of the one written to', () => {
 });
 test('when the name is not known, it goes with the space before it', () => {
   expect(put('<div>Hi {first name},</div><div>{first name} and all</div>', '')).toBe('<div>Hi,</div><div> and all</div>');
+  expect(put('<div>Hi <b>{first name}</b>, thanks</div>', '')).toBe('Hi<b></b>, thanks');
+  expect(put('<div>Hello </div><div><i>{first name}</i> or not</div>', '')).toBe('<div>Hello</div><div><i></i> or not</div>');
   expect([calledBy(to('')), calledBy(to('tomas@reyes.example')), calledBy(to('Dr. Quist')), calledBy(to('Dr.')), calledBy([])]).toEqual(['', '', '', '', '']);
 });
 test('a name is words, whatever stands in it', () => { expect(put('<div>Hi {first name}</div>', '<img/src=x> Reyes')).toBe('Hi &lt;img/src=x&gt;'); });

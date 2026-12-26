@@ -314,7 +314,7 @@ ALTER TABLE mailboxes ADD COLUMN names TEXT CHECK (names IN ('address', 'mailbox
 CREATE TABLE reminders (
   id INTEGER PRIMARY KEY, person TEXT NOT NULL REFERENCES people ON DELETE CASCADE, mailbox TEXT NOT NULL REFERENCES mailboxes ON DELETE CASCADE,
   -- The mail it hangs on, when that went from here. A new mail has no thread before its copy lies in Sent.
-  outgoing TEXT UNIQUE REFERENCES outgoing ON DELETE CASCADE, thread TEXT,
+  outgoing TEXT REFERENCES outgoing ON DELETE CASCADE, thread TEXT,
   -- What was chosen while writing. It says when, once the mail has gone.
   wish TEXT,
   -- When that mail went, and when the person is told that nobody has answered. Null while it has not gone.
@@ -324,6 +324,7 @@ CREATE TABLE reminders (
   CHECK ((since IS NULL) = (until IS NULL)), CHECK (since IS NOT NULL OR (outgoing IS NOT NULL AND wish IS NOT NULL))
 ) STRICT;
 CREATE UNIQUE INDEX reminders_one ON reminders (thread, person) WHERE since IS NOT NULL AND thread IS NOT NULL;
+CREATE UNIQUE INDEX reminders_hang ON reminders (outgoing, person);
 CREATE INDEX reminders_in ON reminders (thread);
 CREATE INDEX reminders_by_time ON reminders (mailbox, until) WHERE back_at IS NULL AND until IS NOT NULL;
 CREATE INDEX reminders_of ON reminders (person);

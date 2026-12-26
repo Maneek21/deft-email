@@ -128,7 +128,7 @@ export function onKey(event: KeyboardEvent) {
   const s = get(), target = event.target as HTMLElement, key = named(event), typing = isTyping(target), begun = first, at = (what: string) => Boolean(target.closest?.(what));
   first = null;
   const take = (one: Command | undefined) => { if (!one) return; event.preventDefault(); if (!one.ready || one.ready()) one.run(); };
-  // In the text of a mail that is written it makes a link.
+  // In the text of a mail the editor decides: marked words become a link, and otherwise it opens the same list.
   if (key === 'mod+k') { if (at('[data-editor]')) return; event.preventDefault(); if (s.overlay?.kind === 'palette') closeTop(); else openOver('palette'); return; }
   if (key === 'Escape') { event.preventDefault(); return back(); }
   if (typing || (!bySecondHand(event) && (event.altKey || (isMac ? event.ctrlKey : event.metaKey)))) return;

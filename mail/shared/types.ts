@@ -152,9 +152,9 @@ export type Message = z.infer<typeof Message>;
 
 /**
  * This person waits for an answer in this thread. It is theirs alone, also in a shared mailbox. `since`: when their mail went. `until`: when they are told that nobody has answered.
- * `back`: they were told, and the thread stands in their inbox because of it. `automatic`: all that came since is an automatic answer, a bounce or a receipt.
+ * `back`: when they were told. The thread stands in their inbox because of it, and there it stands at that time; `at` is that of its last mail, as in every other list. `automatic`: all that came since is an automatic answer, a bounce or a receipt.
  */
-export const Waits = z.object({ since: Time, until: Time, back: z.boolean(), automatic: z.boolean() });
+export const Waits = z.object({ since: Time, until: Time, back: Time.nullable(), automatic: z.boolean() });
 export type Waits = z.infer<typeof Waits>;
 /** One line of a list. Everything a row shows, and nothing it does not. */
 export const ThreadRow = z.object({

@@ -6,7 +6,7 @@ import type { Deps } from '../http.ts';
 import { SignedOut, SlowDown, type Change, type ChangeResult, type Ref } from '../providers/provider.ts';
 import type { Changed, MailFile, RemoteState, StoredMessage } from '../store/mailbox.ts';
 import { plainName } from '../store/names.ts';
-import { fetchAll, samePlace, step, tellPages, together, told as shown, type Here } from './changes.ts';
+import { fetchAll, samePlace, step, tellPages, together, told as shown, waitsForNamed, type Here } from './changes.ts';
 import { sort } from '../threads/sort.ts';
 import { carry, keepNames, sql, whole } from './file.ts';
 
@@ -84,8 +84,8 @@ export async function tell(here: Here, complete: boolean, asked: Asked): Promise
     if (self) db.transaction(() => carry(db, message, self.name))();
   }
   const wait = ({ id }: { id: number }) => { passed.add(id); db.prepare('UPDATE wishes SET tries = tries + 1, next_at = ? + ? * (1 << min(tries, 8)) WHERE id = ?').run(now(), PAUSE.ms, id); };
-  /** The provider has mail that it can not give now. Nobody knows whether it is the one that is missed, or the one that is meant by a name that another mail has now. One that was asked for all day long is not waited for. */
-  const hidden = sql(file, 'SELECT 1 FROM core_later WHERE tries < 10 AND ref NOT IN (SELECT ref FROM messages) LIMIT 1').get() !== undefined;
+  /** The provider has mail that it can not give now. Nobody knows whether it is the one that is missed, or the one that is meant by a name that another mail has now. */
+  const hidden = waitsForNamed(file);
   const doubtful = () => (complete ? due.all(mailbox, last, now()) as (Row & { at: number })[] : []).flatMap((row) => { const refs = file.unproved(row.message, row.at, hidden); return refs.length ? [{ row, refs }] : []; });
   const before = doubtful(), texts = new Set(before.flatMap((one) => one.refs)), known = new Set(before.map((one) => one.row.id));
   if (texts.size) {

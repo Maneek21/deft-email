@@ -198,7 +198,7 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
     changeMailbox({ who, params: { id }, in: { name, signature, names } }) {
       const box = row(id);
       if (name !== undefined && !name.trim()) throw new Refusal(400, 'no-name', 'A mailbox needs a name.', 'Give it one.');
-      if (names === 'mailbox' && !hasName({ name: name ?? box.name })) throw new Refusal(409, 'no-name', 'This mailbox has no name yet, only its address.', 'Give it a name first.');
+      if ((names ?? (box.shared ? box.names : null)) === 'mailbox' && !hasName({ name: name ?? box.name })) throw new Refusal(409, 'no-name', 'This mailbox has no name yet, only its address.', 'Give it a name first.');
       change(id, { ...(names !== undefined ? { names } : {}), ...(name !== undefined ? { name: name.trim() } : {}), ...(signature !== undefined ? { signature } : {}) });
       return shown(who, id);
     },

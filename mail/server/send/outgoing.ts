@@ -66,10 +66,12 @@ export const peopleOf = ({ store }: Pick<Deps, 'store'>, id: string) => store.db
 export function tellOutgoing(deps: Pick<Deps, 'store' | 'events'>, id: string): void {
   const row = outgoingRow(deps, id);
   if (!row) return;
-  follow(deps, id);
+  const on = follow(deps, id);
   const file = deps.store.mail(row.mailbox), quiet = row.state === 'queued' && deps.store.now() - row.goes_at < QUIETLY;
   deps.events.say(row.closed_at === null ? { is: 'outgoing', outgoing: { ...outgoingOf(deps.store, id)!, ...(quiet ? { text: null, fix: null } : {}) } } : { is: 'outgoing-gone', id }, { mailbox: row.mailbox });
-  if (row.thread && file.hasThread(row.thread)) tellPages(deps, row.mailbox, file.refresh([row.thread]));
+  // A new mail has no thread of its own, but its copy can be here already.
+  const thread = row.thread ?? on;
+  if (thread && file.hasThread(thread)) tellPages(deps, row.mailbox, file.refresh([thread]));
 }
 
 /** All that is on its way or wants a word of the person, and the newest of what was sent in the last day. */

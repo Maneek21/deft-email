@@ -9,6 +9,7 @@ import type { Address, DeftLink, Draft, DraftBody, Group, Label, Mailbox, Mailbo
 import { hasName, nameOutside, namesFor } from '../../../../shared/outside.ts';
 import type { z } from 'zod';
 import type { In, Name, Out } from '../routes.ts';
+import { newest, standsAt } from '../rows.ts';
 import { LABELS, talk, work } from './deft.ts';
 import { many } from './many.ts';
 import { NEWSLETTERS, PICTURES } from './newsletters.ts';
@@ -174,9 +175,9 @@ export class StandIn {
     for (const one of held.messages) for (const who of theirs || !ours(one.from) ? [one.from] : [one.from, ...one.to]) { writers.delete(who.email); writers.set(who.email, who); }
     const sending = held.messages.find((one) => one.outgoing && one.outgoing.state !== 'accepted')?.outgoing?.state ?? null, back = held.waits?.back ?? null, places = [...new Set(held.messages.map((one) => one.place))];
     return {
-      ...this.plainRow(held, last, writers, sending), places, ...(held.waits ? { waits: { since: held.waits.since, until: held.waits.until, back: back !== null, automatic: held.waits.automatic } } : {}),
+      ...this.plainRow(held, last, writers, sending), places, ...(held.waits ? { waits: { since: held.waits.since, until: held.waits.until, back, automatic: held.waits.automatic } } : {}),
       // What came back stands on top, whatever stood there before.
-      ...(back !== null ? { at: Math.max(last.at, back), group: 'needs' as const, why: null, due: null, places: places.includes('inbox') ? places : ['inbox' as const, ...places] } : {}),
+      ...(back !== null ? { group: 'needs' as const, why: null, due: null, places: places.includes('inbox') ? places : ['inbox' as const, ...places] } : {}),
     };
   }
   private plainRow(held: Held, last: Mail, writers: Map<string, Address>, sending: ThreadRow['sending']): Omit<ThreadRow, 'places'> {
@@ -195,7 +196,7 @@ export class StandIn {
   private standsIn(row: ThreadRow, where: string) {
     if (where === 'starred') return row.starred && !row.places.every((one) => one === 'bin' || one === 'spam');
     if (where === 'all') return !row.places.every((one) => one === 'bin' || one === 'spam');
-    if (where === 'waiting') return Boolean(row.waits && !row.waits.back);
+    if (where === 'waiting') return row.waits?.back === null;
     if (where === 'drafts') return row.draft !== null;
     if (where === 'scheduled') return row.sending === 'scheduled';
     return row.places.includes(where as Place) && !(where === 'sent' && row.sending === 'scheduled');
@@ -503,10 +504,10 @@ export class StandIn {
     checkNow: ({ id }) => { const health = this.health.get(id!); if (health?.state === 'live') this.setHealth(id!, { state: 'live', checkedAt: this.now() }); return { ok: true }; },
 
     threads: (_, { where, mailbox, label, group, cursor, limit }) => {
-      const rows = [...this.threads.values()].filter((one) => !one.hidden && (!mailbox || one.mailbox === mailbox) && (!label || one.labels.includes(label))).map((one) => this.row(one)).filter((one) => this.standsIn(one, where)).sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));
-      const mine = group ? rows.filter((one) => one.group === group) : rows, from = cursor ? mine.findIndex((one) => `${one.at}:${one.id}` === cursor) + 1 : 0, threads = mine.slice(from, from + Number(limit)), last = threads.at(-1);
+      const rows = [...this.threads.values()].filter((one) => !one.hidden && (!mailbox || one.mailbox === mailbox) && (!label || one.labels.includes(label))).map((one) => this.row(one)).filter((one) => this.standsIn(one, where)).sort(newest({ where })), at = (one: ThreadRow) => `${standsAt(one, { where })}:${one.id}`;
+      const mine = group ? rows.filter((one) => one.group === group) : rows, from = cursor ? mine.findIndex((one) => at(one) === cursor) + 1 : 0, threads = mine.slice(from, from + Number(limit)), last = threads.at(-1);
       const count = (id: Group) => { const all = rows.filter((one) => one.group === id); return { count: all.length, unread: all.filter((one) => one.unread).length }; };
-      return { threads, cursor: last && from + threads.length < mine.length ? `${last.at}:${last.id}` : null, total: mine.length, groups: where === 'inbox' ? { needs: count('needs'), waiting: count('waiting'), rest: count('rest') } : null };
+      return { threads, cursor: last && from + threads.length < mine.length ? at(last) : null, total: mine.length, groups: where === 'inbox' ? { needs: count('needs'), waiting: count('waiting'), rest: count('rest') } : null };
     },
     thread: ({ id }) => this.whole(this.get(id!)),
     threadsById: (_, { ids }) => ({ threads: [...new Set(ids.map((id) => this.joined.get(id) ?? id))].flatMap((id) => { const held = this.threads.get(id); return held && !held.hidden ? [this.whole(held)] : []; }) }),

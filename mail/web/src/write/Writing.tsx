@@ -186,7 +186,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
     const all = stops({
       mode, to: now.body.to ?? [], cc: now.body.cc ?? [], bcc: now.body.bcc ?? [], subject: now.body.subject ?? '', text: rich.current.words(), files: (now.body.files ?? []).length + uploads.length, thread: thread?.messages ?? [],
       mine: [...(boxes ?? []).flatMap((x) => [x.email, ...x.sendAs.map((y) => y.email)]), mail.me?.person.email ?? ''], writer: known ? firstName(known) : null, mayHaveGone: now.mayHaveGone, failed: uploads.find((x) => x.state === 'failed')?.name ?? null,
-      bytes: weigh(now.body, uploads), largest: mail.mailbox(now.body.mailbox)?.largest ?? null, counted: mail.counted.get(id) ?? null,
+      bytes: weigh(now.body, uploads), largest: mail.mailbox(now.body.mailbox)?.largest ?? null, counted: mail.counted.get(id) ?? null, remindAt: now.body.remind && 'at' in now.body.remind ? now.body.remind.at : null, goesAt: at ?? Date.now(),
     }), count = mail.counted.get(id) ?? countPeople(now.body);
     const first = all.find((x) => !x.anyway || !accepted.current.has(x.id)) ?? null;
     // What the page said under the answer is what goes, also when the text of the answered mail is there again by then.
@@ -264,7 +264,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
         {(one.draft?.lacks ?? []).length > 0 && <p className="quiet" role="note">Changed in another mail program. {one.draft!.lacks.join(', ')} could not be taken over: add {one.draft!.lacks.length === 1 ? 'it' : 'them'} again here.</p>}
       </div>
       {link !== null && <LinkForm start={link} onDone={endLink} />}
-      {stop ? <StopLine key={stop.id} text={stop.text} button={stop.id === 'two' ? 'Look at both' : stop.id === 'many' ? 'Send to all of them' : stop.anyway ? 'Send anyway' : null} press={stop.id === 'two' ? onBoth : anyway} other={stop.id === 'may-have-gone' ? { name: 'Look in Sent', run: () => { keep(); goTo('sent'); } } : null} grab={stop.anyway || stop.id === 'two'} />
+      {stop ? <StopLine key={stop.id} text={stop.text} button={stop.id === 'two' ? 'Look at both' : stop.id === 'many' ? 'Send to all of them' : stop.id === 'early' ? 'Choose another day' : stop.anyway ? 'Send anyway' : null} press={stop.id === 'two' ? onBoth : stop.id === 'early' ? pickRemind : anyway} other={stop.id === 'may-have-gone' ? { name: 'Look in Sent', run: () => { keep(); goTo('sent'); } } : null} grab={stop.anyway || stop.id === 'two' || stop.id === 'early'} />
         : big ? <StopLine text={big} button={null} press={anyway} other={null} grab={false} /> : two ? <StopLine text={NO_STOP.text} button="Look at both" press={onBoth} other={null} grab={false} /> : one.mayHaveGone ? <StopLine text={one.mayHaveGone} button={null} press={onBoth} other={{ name: 'Look in Sent', run: () => { keep(); goTo('sent'); } }} grab={false} /> : null}
       {remind && <p className="remind-line"><Bell size={13} strokeWidth={1.7} aria-hidden="true" /><button type="button" className="plain" aria-label={`${remindWords(remind)} Change`} onClick={pickRemind}>{remindWords(remind)}</button><IconButton icon={X} size={12} className="tiny" label="Do not remind me" onClick={() => leaves(() => write({ remind: null }))} /></p>}
       <div className="composer-foot">

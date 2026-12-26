@@ -188,6 +188,31 @@ test('on a thread the same choice stands in Ctrl K, and only where the last word
   await page.keyboard.press('g'); await page.keyboard.press('w');
   await expect(row(page, 'quote')).toBeVisible();
 });
+test('a day that lies before the mail goes is asked for once more, and the mail waits for that', async ({ page }) => {
+  await open(page); await reply(page); await page.keyboard.type('Would Thursday suit you?');
+  const choose = async (day: string) => { await page.getByRole('dialog', { name: REMIND }).locator('#pick-time').fill(day); await page.getByRole('dialog', { name: REMIND }).getByRole('button', { name: 'Remind me', exact: true }).click(); };
+  await page.getByRole('button', { name: REMIND }).click(); await choose('2026-12-10T09:00');
+  await saved(page);
+  await page.getByRole('button', { name: 'Send later' }).click();
+  await page.locator('#pick-time').fill('2026-12-14T09:00');
+  await page.getByRole('dialog', { name: 'Send later' }).getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.locator('.composer .stop')).toContainText('The day of your reminder comes before this mail goes.');
+  await page.getByRole('button', { name: 'Choose another day' }).click();
+  await choose('2026-12-16T09:00');
+  await expect(page.locator('.composer .stop')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Send later' }).click();
+  await page.locator('#pick-time').fill('2026-12-14T09:00');
+  await page.getByRole('dialog', { name: 'Send later' }).getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.locator('.message').last()).toContainText('Goes out');
+});
+test('what was kept for everybody can still be changed when nobody else uses the mailbox any more', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => { const one = window.standIn as unknown as { turn: (...all: unknown[]) => void; boxes: { id: string; shared: boolean }[] }; one.boxes.find((x) => x.id === 'hello')!.shared = false; one.turn('may', 'hello', 'manage'); });
+  await openSettings(page);
+  await expect(page.locator('.kept-reply', { hasText: 'Opening hours' })).toBeVisible();
+  await page.getByRole('button', { name: 'Delete Opening hours' }).click();
+  await expect(page.locator('.kept-reply', { hasText: 'Opening hours' })).toHaveCount(0);
+});
 test('a thread comes back on top of the inbox by itself, and nothing is said when it was answered', async ({ page }) => {
   await open(page);
   await turn(page, 'waitHere', 'quote', 4, 0);

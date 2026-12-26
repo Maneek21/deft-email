@@ -22,13 +22,13 @@ const COLUMNS = 'id, person, mailbox, outgoing, thread, since, until, back_at, a
 /** In the morning of a day it comes at the same hour as what was snoozed. */
 const MORNING = 8;
 
-/** When it comes, for a mail that went at `since`. A time that has passed by then counts from the going too: as long after it as it was after the press. */
+/** When it comes, for a mail that went at `since`. A time that has passed by then counts from the going too: as long after it as it was after the press. One that lay before the press already says nothing about this mail, and then it is the next morning. */
 export function untilOf(wish: Remind & { zone?: string; pressed: number }, since: number): number {
-  if ('at' in wish) return wish.at > since ? wish.at : since + Math.max(0, wish.at - wish.pressed);
+  if ('at' in wish && wish.at > wish.pressed) return wish.at > since ? wish.at : since + wish.at - wish.pressed;
   const say = (timeZone: string) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(since);
   let zone = wish.zone ?? 'UTC', date: string;
   try { date = say(zone); } catch { date = say(zone = 'UTC'); }
-  const [year = 0, month = 0, day = 0] = date.split('-').map(Number), then = new Date(Date.UTC(year, month - 1, day + wish.days));
+  const [year = 0, month = 0, day = 0] = date.split('-').map(Number), then = new Date(Date.UTC(year, month - 1, day + ('at' in wish ? 1 : wish.days)));
   return momentIn({ year: then.getUTCFullYear(), month: then.getUTCMonth() + 1, day: then.getUTCDate(), hour: MORNING, minute: 0, second: 0 }, zone);
 }
 
@@ -37,21 +37,25 @@ export function untilOf(wish: Remind & { zone?: string; pressed: number }, since
 export function wishFor(db: Db, mail: { outgoing: string; person: string; mailbox: string; thread: string | null }, wish: Remind, zone: string | undefined, pressed: number): void {
   db.prepare('INSERT INTO reminders (person, mailbox, outgoing, thread, wish) VALUES (?, ?, ?, ?, ?)').run(mail.person, mail.mailbox, mail.outgoing, mail.thread, JSON.stringify({ ...wish, ...(zone ? { zone } : {}), pressed }));
 }
-/** After every change to a mail on its way: it runs from when the mail has gone, and ends with one that did not go. Of a mail nobody is sure about it knows nothing. Safe to call again. */
-export function follow(deps: Pick<Deps, 'store'>, outgoing: string): void {
+/** After every change to a mail on its way: it runs from when the mail has gone, and ends with one that did not go. Of a mail nobody is sure about it knows nothing. Safe to call again. Gives back the thread in which it runs or somebody waited: the row there is another one now. */
+export function follow(deps: Pick<Deps, 'store'>, outgoing: string): string | null {
   const { db, now } = deps.store, one = db.prepare('SELECT id, wish FROM reminders WHERE outgoing = ? AND since IS NULL').get(outgoing) as { id: number; wish: string } | undefined;
   const mail = db.prepare(`SELECT *, ${NOT_GONE} AS no FROM outgoing WHERE id = ? AND kind = 'mail'`).get(outgoing) as (OutgoingRow & { no: number }) | undefined, went = mail && (mail.state === 'accepted' || mail.state === 'partly');
   if (one && mail?.no) db.prepare('DELETE FROM reminders WHERE id = ?').run(one.id);
-  if (!went) return;
+  if (!went) return null;
   const since = mail.settled_at ?? now(), thread = mail.thread ?? copyInSent(deps, mail)?.thread ?? null;
   // Whoever writes once more has seen to what came back. A new wish takes the place of the one before.
   if (thread) db.prepare('DELETE FROM reminders WHERE thread = ? AND person = ? AND since IS NOT NULL AND since < ? AND (? OR back_at <= ?)').run(thread, mail.person, since, Number(one !== undefined), since);
-  // Whoever waited here for an answer to an older mail has a colleague who sees to it now.
-  if (thread) db.prepare('DELETE FROM reminders WHERE thread = ? AND person <> ? AND since < ?').run(thread, mail.person, since);
-  if (one) db.prepare('UPDATE OR REPLACE reminders SET thread = ?, since = ?, until = ? WHERE id = ?').run(thread, since, untilOf(JSON.parse(one.wish) as Parameters<typeof untilOf>[0], since), one.id);
+  // Whoever waited here for an answer to an older mail has a colleague who sees to it now. A second try for those who did not get a mail is no new word.
+  if (thread && mail.again_of === null) db.prepare('DELETE FROM reminders WHERE thread = ? AND person <> ? AND since < ?').run(thread, mail.person, since);
+  if (one && newerIn(db, thread, mail.person, since)) db.prepare('DELETE FROM reminders WHERE id = ?').run(one.id);
+  else if (one) db.prepare('UPDATE OR REPLACE reminders SET thread = ?, since = ?, until = ? WHERE id = ?').run(thread, since, untilOf(JSON.parse(one.wish) as Parameters<typeof untilOf>[0], since), one.id);
+  return thread;
 }
-/** At the start: the server may have stopped between what became of a mail and this. */
-export function catchUp(deps: Pick<Deps, 'store'>): void { for (const id of deps.store.db.prepare('SELECT outgoing FROM reminders WHERE since IS NULL').pluck().all() as string[]) follow(deps, id); }
+/** Of two in one thread the one that hangs on the later mail counts. */
+const newerIn = (db: Db, thread: string | null, person: string, since: number): boolean => db.prepare('SELECT 1 FROM reminders WHERE thread = ? AND person = ? AND since > ?').get(thread, person, since) !== undefined;
+/** The mails on which one hangs that does not run yet. At the start each is told once more (`tellOutgoing`): the server may have stopped between what became of a mail and this. */
+export const hanging = ({ store }: Pick<Deps, 'store'>): string[] => store.db.prepare('SELECT outgoing FROM reminders WHERE since IS NULL').pluck().all() as string[];
 
 // ── Who has answered ────────────────────────────────────────────
 /** Written by nobody: out of office, a bounce, a receipt. The words are how some servers begin the subject of one without saying so in its head. */
@@ -59,29 +63,33 @@ const AWAY = /^(?:automatic reply|auto[- ]?reply|autoreply|out of (?:the )?offic
 export const isAutomatic = ({ from, subject }: Pick<StoredMessage, 'from' | 'subject'>, view: Pick<View, 'automatic'> | null): boolean => (view?.automatic ?? false) || !from.email.trim() || MACHINE.test(from.email.trim()) || AWAY.test(subject.trim());
 
 /** A colleague who has written on out of the same mailbox is somebody else too. */
-const BY_OTHERS = "SELECT 1 FROM outgoing WHERE thread = ? AND person <> ? AND kind = 'mail' AND state IN ('accepted', 'partly') AND settled_at > ? LIMIT 1";
-/** What came in this thread since that mail went. A mail that lies in spam answers nothing. The mail server can have another clock than we, so one that names our mail is an answer, whatever its time says. */
-function cameSince(deps: Pick<Deps, 'store'>, file: MailFile, { thread, since, outgoing, person }: Pick<Row, 'thread' | 'since' | 'outgoing' | 'person'>): 'answer' | 'automatic' | null {
+const BY_OTHERS = "SELECT 1 FROM outgoing WHERE thread = ? AND person <> ? AND kind = 'mail' AND again_of IS NULL AND state IN ('accepted', 'partly') AND settled_at > ? LIMIT 1";
+/** What came in this thread since that mail went. A mail that lies in spam answers nothing. What lay there before our mail went answers nothing either, also when that had an earlier hour in its head. The mail server can have another clock than we, so one that names our mail is an answer, whatever its time says. */
+function cameSince(deps: Pick<Deps, 'store'>, file: MailFile, { thread, since, outgoing, person }: Pick<Row, 'thread' | 'since' | 'outgoing' | 'person'>, came: Came[] = []): 'answer' | 'automatic' | null {
   if (deps.store.db.prepare(BY_OTHERS).get(thread, person, since)) return 'answer';
-  const mail = outgoing === null ? undefined : deps.store.db.prepare('SELECT * FROM outgoing WHERE id = ?').get(outgoing) as OutgoingRow | undefined, copy = mail && copyInSent(deps, mail), own = mail?.message_id.replace(/[<>]/g, '') ?? '';
-  const some = sql(file, "SELECT name FROM messages m WHERE thread = ? AND mine = 0 AND remote_place <> 'spam' AND (at > ? OR EXISTS (SELECT 1 FROM names n WHERE n.message = m.id AND n.id = ?)) ORDER BY at DESC LIMIT 200").pluck().all(thread, Math.min(since, copy?.at ?? since), own) as string[];
+  const own = outgoing === null ? '' : (deps.store.db.prepare('SELECT message_id FROM outgoing WHERE id = ?').pluck().get(outgoing) as string | undefined ?? '').replace(/[<>]/g, '');
+  const some = sql(file, "SELECT name FROM messages m WHERE thread = ? AND mine = 0 AND remote_place <> 'spam' AND (at > ? OR name IN (SELECT value FROM json_each(?)) OR EXISTS (SELECT 1 FROM names n WHERE n.message = m.id AND n.id = ?)) ORDER BY at DESC LIMIT 200").pluck().all(thread, since, JSON.stringify(came.filter((one) => one.names.includes(own)).map((one) => one.name)), own) as string[];
   return !some.length ? null : some.every((name) => isAutomatic(file.message(name)!, file.part<View>(name, 'view'))) ? 'automatic' : 'answer';
 }
 /** Whether anybody but this person has written in this thread since then. */
 export const answeredSince = (deps: Pick<Deps, 'store'>, mailbox: string, thread: string, person: string, one: Pick<Running, 'since' | 'outgoing'>): boolean => cameSince(deps, deps.store.mail(mailbox), { ...one, thread, person }) === 'answer';
 
+/** A mail that has just come in, and the Message-IDs that it names. Not every kind of mailbox keeps those. */
+type Came = { thread: string; name: string; names: string[] };
 /** Mail has come in: whoever waited for an answer in these threads has one, and is not told. Call it inside `whole`. Gives back the threads whose rows are others now. */
-export function answered(deps: Pick<Deps, 'store'>, mailbox: string, threads: Iterable<string>): string[] {
+export function answered(deps: Pick<Deps, 'store'>, mailbox: string, came: Came[]): string[] {
   const { db } = deps.store, file = deps.store.mail(mailbox), all = db.prepare(`SELECT ${COLUMNS} FROM reminders WHERE thread = ? AND since IS NOT NULL`), over: string[] = [];
-  for (const thread of threads) for (const one of all.all(thread) as Row[]) if (cameSince(deps, file, one) === 'answer') { db.prepare('DELETE FROM reminders WHERE id = ?').run(one.id); over.push(thread); }
+  for (const thread of new Set(came.map((one) => one.thread))) for (const one of all.all(thread) as Row[]) if (cameSince(deps, file, one, came) === 'answer') { db.prepare('DELETE FROM reminders WHERE id = ?').run(one.id); over.push(thread); }
   return over;
 }
 /** The copy of a new mail has come into Sent, so what hangs on it knows its thread now. Call it inside `whole`. */
 export function found(deps: Pick<Deps, 'store'>, mailbox: string): string[] {
-  const { db } = deps.store, loose = db.prepare('SELECT outgoing FROM reminders WHERE mailbox = ? AND thread IS NULL AND since IS NOT NULL').pluck().all(mailbox) as string[], threads: string[] = [];
-  for (const id of loose) {
-    const mail = db.prepare('SELECT * FROM outgoing WHERE id = ?').get(id) as OutgoingRow | undefined, thread = mail && copyInSent(deps, mail)?.thread;
-    if (thread) { db.prepare('UPDATE OR REPLACE reminders SET thread = ? WHERE outgoing = ?').run(thread, id); threads.push(thread); }
+  const { db } = deps.store, loose = db.prepare('SELECT id, outgoing, person, since FROM reminders WHERE mailbox = ? AND thread IS NULL AND since IS NOT NULL').all(mailbox) as { id: number; outgoing: string; person: string; since: number }[], threads: string[] = [];
+  for (const { id, outgoing, person, since } of loose) {
+    const mail = db.prepare('SELECT * FROM outgoing WHERE id = ?').get(outgoing) as OutgoingRow | undefined, thread = mail && copyInSent(deps, mail)?.thread;
+    if (!thread) continue;
+    if (newerIn(db, thread, person, since)) db.prepare('DELETE FROM reminders WHERE id = ?').run(id); else db.prepare('UPDATE OR REPLACE reminders SET thread = ? WHERE id = ?').run(thread, id);
+    threads.push(thread);
   }
   return threads;
 }

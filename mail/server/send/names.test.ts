@@ -62,6 +62,18 @@ describe('shared from now on', () => {
     expect(Buffer.from(box.box.mails('sent')[0]!.raw).toString()).not.toMatch(/hanne|vik/i);
     for (const page of [maya, hanne]) { const [last] = await until(async () => { const all = await messages(page); return all.length && all; }); expect(last!.sentBy).toEqual({ id: 'u_hanne', name: 'Hanne Vik' }); }
   });
+  test('a name with a sign of an address in it is a name all the same, and as long as others see it nobody can take it away', async () => {
+    await change({ name: 'Studio Lindqvist' });
+    await share(['u_hanne', 'reply']);
+    await change({ name: 'Sales @ Studio' });
+    await send(hanne);
+    expect(await gone(1)).toMatch(/^"?Sales @ Studio"? </);
+    const no = await maya.ask('changeMailbox', { params: { id: box.id }, in: { name: HELLO } });
+    expect([no.status, no.body.error.code, (await mailbox()).name]).toEqual([409, 'no-name', 'Sales @ Studio']);
+    // Whoever chooses the name of the writer can call the mailbox what they like.
+    await change({ names: 'writer', name: HELLO });
+    expect((await mailbox()).name).toBe(HELLO);
+  });
   test('what somebody chose stays when it is shared with others too', async () => {
     await share(['u_hanne', 'reply']);
     await change({ name: 'Studio Lindqvist' });

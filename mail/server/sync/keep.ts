@@ -13,7 +13,7 @@ import { FORM } from '../threads/signs.ts';
 import { remindDue } from '../threads/remind.ts';
 import { nextToWake, wakeDue } from '../threads/snooze.ts';
 import { noteAgain, sort } from '../threads/sort.ts';
-import { askLater, compare, fetchAll, insist, look, mustCompare, noteLater, put, step, tellNumbers, tellPages, together, tryLeft, type Here } from './changes.ts';
+import { askLater, compare, fetchAll, insist, look, mustCompare, noteLater, put, step, tellNumbers, tellPages, together, tryLeft, waitsForNamed, type Here } from './changes.ts';
 import { behind, fileOf, isDamaged, isSick, whole } from './file.ts';
 import { door } from './gate.ts';
 import { lay, PAUSE, struck, tell, type Asked, type Told } from './wishes.ts';
@@ -296,8 +296,8 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     watch(provider);
     await fill(here);
     const began = store.now(), fresh = await lookNow(here), news = await catchUp(here) || fresh;
-    // Only now it can be said that nobody has answered: all that was there is here.
-    if (filled() && !mustCompare(file)) remindDue(deps, mailbox, began);
+    // Only now it can be said that nobody has answered: all that was there is here. A mail that is named and can not be had yet may be the answer.
+    if (filled() && !mustCompare(file) && !waitsForNamed(file)) remindDue(deps, mailbox, began);
     // Everything else was answered, so it is this one thing that does not work.
     if (told.broke) await struck(here, told.broke);
     if (here.relabel) await relabel(here);

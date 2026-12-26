@@ -25,8 +25,14 @@ export function calledBy(to: Address[]): string {
 /** `{first name}` becomes the name. When it is not known it goes, and the space before it goes along. */
 function named(page: HTMLElement, name: string): void {
   page.normalize();
-  const walk = still.createTreeWalker(page, NodeFilter.SHOW_TEXT);
-  while (walk.nextNode()) { const text = walk.currentNode as Text; text.data = text.data.replace(/([ \u00a0]?)\{first[ \u00a0]name\}/gi, (_, space: string) => (name ? `${space}${name}` : '')); }
+  const walk = still.createTreeWalker(page, NodeFilter.SHOW_TEXT), line = (text: Text) => text.parentElement!.closest('div, p, li, td');
+  for (let before: Text | null = null; walk.nextNode();) {
+    const text = walk.currentNode as Text;
+    // The space can stand before a word that is bold.
+    if (!name && before && /^\{first[ \u00a0]name\}/i.test(text.data) && line(before) === line(text)) before.data = before.data.replace(/[ \u00a0]$/, '');
+    text.data = text.data.replace(/([ \u00a0]?)\{first[ \u00a0]name\}/gi, (_, space: string) => (name ? `${space}${name}` : ''));
+    before = text;
+  }
 }
 const toFile = (data: string): File => { const [head = '', body = ''] = data.split(','), type = head.slice(5, head.indexOf(';')); return new File([Uint8Array.from(atob(body), (one) => one.charCodeAt(0))], `picture.${type.split('/')[1] === 'jpeg' ? 'jpg' : type.split('/')[1]}`, { type }); };
 /** A reply as it goes into the text of a mail, cleaned like anything that is pasted. Each picture becomes a file of the draft: `add` takes it and says what it is called there. */

@@ -14,7 +14,7 @@ const row = (id: string, at: number, more: Partial<ThreadRow> = {}): ThreadRow =
 });
 const waiting = { where: 'waiting' } as const, needs = { where: 'inbox', group: 'needs' } as const, page = (threads: ThreadRow[]) => ({ threads, total: threads.length, cursor: null, groups: null });
 const ids = (rows: ThreadRow[]) => rows.map((one) => one.id).join(' '), act = (id: string, what: Do, one: ThreadRow) => ({ id, do: what, threads: [{ id: one.id, seen: one.version, at: one.at }] });
-const running = { since: 3, until: 99, back: false, automatic: false }, back = { ...running, back: true };
+const running = { since: 3, until: 99, back: null, automatic: false }, back = { ...running, back: 99 };
 
 test('who waits sees it in the list at once, with the day of the mail, and an undo takes it away again', () => {
   const book = new Book(), a = row('a', 3);
@@ -40,7 +40,7 @@ test('what came back is no more waited for. Archived it is over, and snoozed it 
   book.setPresses([act('1', { do: 'move', to: 'archive' }, a)]);
   expect(book.row('a')!.waits).toBeUndefined();
   book.setPresses([act('1', { do: 'snooze', until: 200 }, a)]);
-  expect(book.row('a')).toMatchObject({ waits: { until: 200, back: false }, places: ['snoozed', 'sent'] });
+  expect(book.row('a')).toMatchObject({ waits: { until: 200, back: null }, places: ['snoozed', 'sent'] });
 });
 test('archiving what one still waits for changes nothing about it. The bin ends it', () => {
   const book = new Book(), a = row('a', 9, { places: ['inbox', 'sent'], waits: running });
@@ -53,8 +53,19 @@ test('archiving what one still waits for changes nothing about it. The bin ends 
 test('a thread that comes back moves to the top of the inbox when the server says so', () => {
   const book = new Book(), a = row('a', 3, { waits: running }), b = row('b', 50, { places: ['inbox'], group: 'needs' });
   book.page(needs, page([b]), true, book.asking()); book.page(waiting, page([a]), true, book.asking());
-  book.tell([row('a', 99, { version: 2, places: ['inbox', 'sent'], group: 'needs', waits: back })]);
+  book.tell([row('a', 3, { version: 2, places: ['inbox', 'sent'], group: 'needs', waits: back })]);
   expect([ids(book.rows(needs)), ids(book.rows(waiting))]).toEqual(['a b', '']);
+});
+test('in every other list it stands where its last mail says, so a page that ends with it hides nothing', () => {
+  const book = new Book(), all = { where: 'all' } as const, came = row('t', 60, { places: ['inbox', 'sent'], group: 'needs', waits: back });
+  book.page(all, { threads: [row('a', 90), row('b', 80), row('c', 70), came], total: 6, cursor: 'more', groups: null }, true, book.asking());
+  expect(ids(book.rows(all))).toBe('a b c t');
+  book.page(all, page([row('d', 50), row('e', 40)]), false, book.asking());
+  expect(ids(book.rows(all))).toBe('a b c t d e');
+  // And the other way round: the inbox ends with it, and what is older than that is still to come.
+  book.page(needs, { threads: [came], total: 2, cursor: 'more', groups: null }, true, book.asking());
+  book.tell([row('f', 95, { version: 2, places: ['inbox'], group: 'needs' })]);
+  expect(ids(book.rows(needs))).toBe('t');
 });
 test('it says since when, in the words of a person', () => {
   const now = Date.now(), day = 86_400_000, since = (n: number) => sinceDay(now - n * day);
@@ -74,7 +85,7 @@ test('a press goes to the server, its undo too, and a refusal takes the wait awa
   mail.look([waiting, { where: 'sent' }]);
   await until(() => mail.book.list(waiting).read && mail.book.row('quote'));
   const press = mail.act(['quote'], { do: 'remind', at });
-  expect(waits('quote')).toMatchObject({ until: at, back: false });
+  expect(waits('quote')).toMatchObject({ until: at, back: null });
   await until(() => !mail.waiting.length);
   expect(browser.server.row((browser.server as unknown as { threads: Map<string, never> }).threads.get('quote')!).waits).toMatchObject({ until: at });
   press!.undo();

@@ -5,6 +5,7 @@
  */
 import type { Draft, Message, Reply, Thread, ThreadRow } from '../../../shared/types.ts';
 import type { Out } from './routes.ts';
+import { standsAt } from './rows.ts';
 import { pressOf, sends, type SendRequest, type Waiting } from './waiting.ts';
 import { hear, firstOf, meet, type Writing } from './versions.ts';
 import type { Upload } from './uploads.ts';
@@ -12,6 +13,7 @@ import type { Upload } from './uploads.ts';
 export type Me = Out<'me'>;
 export type Who = { deft: string; workspace: string; person: string };
 export const NAME = 'deft-email ';
+const INBOX = { where: 'inbox' } as const;
 export const nameOf = (who: Who) => `${NAME}${JSON.stringify([who.deft, who.workspace, who.person])}`;
 export const whoIs = (me: Me): Who => ({ deft: deftOf(me.workspace.url), workspace: me.workspace.id, person: me.person.id });
 const deftOf = (url: string) => { try { return new URL(url).origin; } catch { return url; } };
@@ -127,7 +129,7 @@ export class Copy {
   /** Too long since the server last answered. */
   tooOld(now: number) { return this.seenAt > 0 && Math.abs(now - this.seenAt) > DAYS; }
 
-  private keeps(row: ThreadRow, now: number) { return (row.places.includes('inbox') && row.at > now - DAYS) || (this.opened.get(row.id) ?? 0) > now - DAYS; }
+  private keeps(row: ThreadRow, now: number) { return (row.places.includes('inbox') && standsAt(row, INBOX) > now - DAYS) || (this.opened.get(row.id) ?? 0) > now - DAYS; }
 
   /** The list of the texts that lie here, for a change to it in the same transaction. Every tab writes into it. */
   async index<T>(stores: readonly Store[], work: (store: (name: Store) => IDBObjectStore, texts: Map<string, number>) => T | Promise<T>): Promise<T | null> {
@@ -178,7 +180,7 @@ export class Copy {
     }
   }
   /** The threads that stay: never more than 1,000, and nothing older than 30 days. The newest first, or what was last opened. */
-  staying(all: { row: ThreadRow; opened: number }[], now: number) { return all.filter((one) => (one.row.places.includes('inbox') && one.row.at > now - DAYS) || one.opened > now - DAYS).sort((a, b) => Math.max(b.row.at, b.opened) - Math.max(a.row.at, a.opened)).slice(0, THREADS); }
+  staying(all: { row: ThreadRow; opened: number }[], now: number) { return all.filter((one) => (one.row.places.includes('inbox') && standsAt(one.row, INBOX) > now - DAYS) || one.opened > now - DAYS).sort((a, b) => Math.max(standsAt(b.row, INBOX), b.opened) - Math.max(standsAt(a.row, INBOX), a.opened)).slice(0, THREADS); }
   // How the copy is kept in order is in tidy.ts, which is loaded right after the first picture.
   async trim(now: number): Promise<void> { await (await tidy())?.trim(this, now); }
   async forgetMailbox(id: string): Promise<void> { await (await tidy())?.forgetMailbox(this, id); }

@@ -155,7 +155,7 @@ What a part gives to the others. Call these, do not write them again.
 - The event `refused` goes to the person whose action the provider did not do, with its words. `searched` says that the provider has looked to the end.
 - `teamOf` gives a guest only themselves.
 - A draft belongs to the one who writes it, also in a shared mailbox. Outgoing mail is seen by all who may read the mailbox; its sender, or somebody who manages the mailbox, may change it.
-- `ThreadRow.draft` and `ThreadRow.waits` differ from person to person in a shared mailbox, and with `waits.back` so do `at`, `group` and `places`: the thread stands on top of the inbox of whoever waited, and of nobody else. The server takes care of it; a page must not share rows between people.
+- `ThreadRow.draft` and `ThreadRow.waits` differ from person to person in a shared mailbox, and with `waits.back` so do `group` and `places`: the thread stands on top of the inbox of whoever waited, and of nobody else. `at` stays that of its last mail: only in the inbox a row stands at `waits.back` (`listPage` in `store/lists.ts`, `standsAt` in `web/src/data/rows.ts`). The server takes care of it; a page must not share rows between people.
 - `remind` in `act` asks only for the right to read, and an agent may not do it. A draft an agent writes has no `remind`.
 - The event `replies` says only that they are others now: ask again. An agent reads them with the right to `draft` and changes none.
 - `Mailbox.names` is `address` for a mailbox that was shared before anybody could choose. Sharing it for the first time sets it. `Message.sentBy` comes for every mail that this server knows of; the page shows it in a shared mailbox.
