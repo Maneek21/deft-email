@@ -46,7 +46,7 @@ Some mail is written to trick assistants. Email leaves out what you would not se
 
 ## When somebody saw a key
 
-Press **End** beside the agent. The key stops at once and its drafts stay. Look at **What agents did**, then make a new key. A key also ends when you sign out everywhere, when you leave the workspace, and after a backup was brought back. A mailbox that is not yours any more is gone from it.
+Press **End** beside the agent. The key stops at once and its drafts stay. Look at **What agents did**, then make a new key. A key also ends when you sign out everywhere or on the last device where you were signed in, when you leave the workspace, and after a backup was brought back. A mailbox that is not yours any more is gone from it.
 
 ---
 
