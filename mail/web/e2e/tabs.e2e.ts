@@ -18,6 +18,8 @@ async function write(page: Page, text: string) {
 }
 const inDrafts = (page: Page) => page.locator('.row', { hasText: 'Plan' });
 const waitsLine = (page: Page) => page.locator('.waits-line');
+/** A second of the page at a time: what is said goes again after eight. */
+const says = (page: Page, words: string) => expect.poll(async () => { await page.clock.runFor(1000); return toasts(page).textContent(); }, { intervals: [100], timeout: 10_000 }).toContain(words);
 /** What lies in the store of the browser. */
 const kept = (page: Page) => page.evaluate(async () => {
   const [{ name }] = (await indexedDB.databases()) as { name: string }[] as [{ name: string }], db = await new Promise<IDBDatabase>((go) => { const ask = indexedDB.open(name); ask.onsuccess = () => go(ask.result); });
@@ -140,8 +142,7 @@ test('Send pressed without a line, and the draft is changed in another tab: noth
   const [draft] = (await behind!.drafts()).filter((one) => one.html.includes('Yes to all'));
   await turn(page, 'changeDraft', draft!.id, '<div>No, not at all.</div>');
   await turn(page, 'offline', false);
-  await page.clock.runFor(20_000);
-  await expect(toasts(page)).toContainText('Not sent. This draft was changed after you pressed Send.');
+  await says(page, 'Not sent. This draft was changed after you pressed Send.');
   expect(await asked(page, /\/send$/)).toHaveLength(0);
 });
 
@@ -164,8 +165,7 @@ test('a draft is changed and sent without a line, and the phone has sent it mean
   behind!.later(11_000);
   await expect.poll(() => behind!.went.length).toBe(1);
   await turn(page, 'offline', false);
-  await page.clock.runFor(20_000);
-  await expect(toasts(page)).toContainText(`Not sent. ${GONE}`);
+  await says(page, `Not sent. ${GONE}`);
   await expect(editor(page)).toHaveText('We meet at ten. Bring the plan.');
   await expect(stop(page)).toContainText(GONE);
   expect(await asked(page, /\/send$/)).toHaveLength(0);
@@ -196,8 +196,7 @@ test('the answer to the very first save is lost and the phone sends the draft: S
   behind!.later(11_000);
   await expect.poll(() => behind!.went.length).toBe(1);
   await turn(page, 'offline', false);
-  await page.clock.runFor(20_000);
-  await expect(toasts(page)).toContainText(`Not sent. ${GONE}`);
+  await says(page, `Not sent. ${GONE}`);
   await expect(editor(page)).toHaveText('We meet at ten. Bring the plan.');
   await later(page, 30_000);
   expect(behind!.went.length).toBe(1);

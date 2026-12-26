@@ -96,6 +96,8 @@ test('a new version of the server: its page is there with the next load, once, a
 });
 
 test('an open page takes the new version by itself while nobody looks, at the same thread, and only once', async ({ world, context }) => {
+  // Most of it is waiting for what must not happen.
+  test.setTimeout(60_000);
   const page = await world.enter(context);
   await row(page, 'Paper samples').locator('[data-main]').click();
   await expect(page.locator('.mail-frame').last().contentFrame().getByText('The three samples')).toBeVisible();

@@ -3,8 +3,9 @@
  * The names, permissions and answers are those of Deft's own code: its OAuth server and its tools for people (`/api/mcp/v1`).
  */
 import { createHash } from 'node:crypto';
-import type { Config } from '../config.ts';
+import { inDocker, onThisMachine, type Config } from '../config.ts';
 import { Refusal } from '../http.ts';
+import { asSet, findDeft, Nowhere, wayTo, type Where } from './where.ts';
 
 /** What a grant is for. The basic one is asked for at sign-in, the others only when they are first needed. */
 export type GrantKind = 'basic' | 'files' | 'events';
@@ -52,13 +53,31 @@ const causes = (error: unknown): string[] => {
 };
 
 export type Deft = ReturnType<typeof createDeft>;
-export function createDeft(config: Config, now: () => number) {
-  const { url, api } = config.deft;
-  const resource = `${api}/api/mcp/v1`;
+/** `before`: what Deft went by when somebody last began to sign in here. */
+export function createDeft(config: Config, now: () => number, before: () => string | null = () => null) {
+  const TOOLS_AT = '/api/mcp/v1';
+  let found: Where | null = null, looking: Promise<Where> | null = null;
+  /** Asked once, and again when Deft calls itself something else than before. */
+  const where = async (): Promise<Where> => {
+    try { return found ?? await (looking ??= findDeft(config).then((one) => { if (one.known || !onThisMachine(config.deft.url)) found = one; return one; }).finally(() => { looking = null; })); }
+    catch (error) {
+      if (!(error instanceof Nowhere)) throw error;
+      // A proxy can have no answer to this one question and pass on all others. Then what was set counts, until the next question.
+      // Only of a Deft on this computer nobody may have said where its API is, unless people signed in with this address before. And by its name in Docker nobody knows what it goes by there.
+      const { url, api, named } = config.deft, unsure = onThisMachine(url) && (inDocker(api) || (api === url && !named && before() !== api));
+      if (error.busy && !unsure) return asSet(config);
+      throw error.wrong ? new WrongAddress() : new DeftAway(false);
+    }
+  };
+  /** The name Deft has for its tools. It stands in every sign-in. */
+  const resource = async () => `${(await where()).goesBy}${TOOLS_AT}`;
 
-  const ask = async (address: string, init: RequestInit, waitMs = 15_000): Promise<{ status: number; body: Record<string, unknown> }> => {
+  /** `last`: may still say no, right before the question leaves. */
+  const ask = async (path: string, init: RequestInit, waitMs = 15_000, last?: () => void): Promise<{ status: number; body: Record<string, unknown> }> => {
+    const base = await where().then(({ api }) => wayTo(config, api)).catch((error: unknown) => { throw error instanceof Refusal ? error : error instanceof Nowhere ? new WrongAddress() : new DeftAway(false); });
+    last?.();
     let answer: Response;
-    try { answer = await fetch(address, { ...init, redirect: 'error', signal: AbortSignal.timeout(waitMs) }); }
+    try { answer = await fetch(`${base}${path}`, { ...init, redirect: 'error', signal: AbortSignal.timeout(waitMs) }); }
     catch (error) {
       const codes = causes(error);
       throw new DeftAway(!(codes.length > 0 && codes.every((code) => NOT_SENT.has(code))));
@@ -75,20 +94,24 @@ export function createDeft(config: Config, now: () => number) {
   const no = (status: number, body: Record<string, unknown>) => {
     const error = body.error as string | { code?: string; message?: string } | undefined;
     const [code, said] = typeof error === 'object' ? [error.code ?? 'unknown', error.message ?? ''] : [error ?? 'unknown', String(body.error_description ?? '')];
-    return code === 'invalid_target' || (status === 403 && /audience/i.test(said)) ? new WrongAddress() : new DeftSaysNo(status, code, said);
+    if (code !== 'invalid_target' && !(status === 403 && /audience/i.test(said))) return new DeftSaysNo(status, code, said);
+    found = null;
+    return new WrongAddress();
   };
   const tokens = async (form: Record<string, string>): Promise<Tokens> => {
-    const { status, body } = await ask(`${api}/oauth/token`, json({ ...form, resource }));
+    const { status, body } = await ask('/oauth/token', json({ ...form, resource: await resource() }));
     if (status !== 200) throw no(status, body);
     if (typeof body.access_token !== 'string' || typeof body.refresh_token !== 'string') throw new DeftAway(true);
     return { access: body.access_token, refresh: body.refresh_token, until: now() + Number(body.expires_in ?? 3600) * 1000, scopes: String(body.scope ?? '').split(' ').filter(Boolean) };
   };
 
   return {
-    resource,
+    where,
+    /** For the owner of the server, at the start: how it stands with Deft. */
+    look: async (): Promise<string> => { try { const { known } = await findDeft(config); return known ? `Deft answers at ${config.deft.url}.` : `What answers at ${config.deft.api} does not say that it is Deft. Look at DEFT_URL. When it is right, the proxy before your Deft must pass /.well-known, /api, /oauth/register, /oauth/token and /oauth/revoke on to its API, and /oauth/authorize to its pages.`; } catch (error) { if (error instanceof Nowhere) return error.message; throw error; } },
     /** Makes this server known to Deft, once. */
     async register(redirect: string): Promise<string> {
-      const { status, body } = await ask(`${api}/oauth/register`, json({
+      const { status, body } = await ask('/oauth/register', json({
         client_name: 'Email', application_type: 'web', redirect_uris: [redirect], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none',
         scope: [...new Set(Object.values(SCOPES).flat())].join(' '), ...(config.url.startsWith('https:') ? { client_uri: config.url } : {}),
       }));
@@ -96,28 +119,28 @@ export function createDeft(config: Config, now: () => number) {
       return body.client_id;
     },
     /** The page of Deft where the person agrees. */
-    consent(it: { client: string; redirect: string; kind: GrantKind; state: string; verifier: string }): string {
-      const page = new URL('/oauth/authorize', url);
+    async consent(it: { client: string; redirect: string; kind: GrantKind; state: string; verifier: string }): Promise<string> {
+      const page = new URL('/oauth/authorize', config.deft.url);
       page.search = new URLSearchParams({
         response_type: 'code', client_id: it.client, redirect_uri: it.redirect, scope: SCOPES[it.kind].join(' '), state: it.state,
-        code_challenge: createHash('sha256').update(it.verifier).digest('base64url'), code_challenge_method: 'S256', resource,
+        code_challenge: createHash('sha256').update(it.verifier).digest('base64url'), code_challenge_method: 'S256', resource: await resource(),
       }).toString();
       return page.href;
     },
     trade: (it: { client: string; redirect: string; code: string; verifier: string }) => tokens({ grant_type: 'authorization_code', client_id: it.client, code: it.code, redirect_uri: it.redirect, code_verifier: it.verifier }),
     refresh: (client: string, refresh: string) => tokens({ grant_type: 'refresh_token', client_id: client, refresh_token: refresh }),
     /** Tells Deft that tokens are no longer used. It does not matter when it fails. */
-    async drop(held: Tokens): Promise<void> { for (const token of [held.access, held.refresh]) await ask(`${api}/oauth/revoke`, json({ token })).catch(() => {}); },
+    async drop(held: Tokens): Promise<void> { for (const token of [held.access, held.refresh]) await ask('/oauth/revoke', json({ token })).catch(() => {}); },
     /** Who a token belongs to, said by Deft itself. */
     async ping(access: string): Promise<{ workspace: string; person: string }> {
-      const { status, body } = await ask(`${resource}/ping`, json({}, access), 6_000);
+      const { status, body } = await ask(`${TOOLS_AT}/ping`, json({}, access), 6_000);
       if (status !== 200) throw no(status, body);
       if (body.ok !== true || body.principal_kind !== 'human' || typeof body.org_id !== 'string' || typeof body.user_id !== 'string') throw new DeftSaysNo(403, 'not-a-person', '');
       return { workspace: body.org_id, person: body.user_id };
     },
-    async call(access: string, tool: Tool, args: Record<string, unknown>): Promise<unknown> {
+    async call(access: string, tool: Tool, args: Record<string, unknown>, last?: () => void): Promise<unknown> {
       if (!Object.hasOwn(TOOLS, tool)) throw new Error('this tool is not on the list');
-      const { status, body } = await ask(`${resource}/tools/call`, json({ name: tool, arguments: args }, access));
+      const { status, body } = await ask(`${TOOLS_AT}/tools/call`, json({ name: tool, arguments: args }, access), undefined, last);
       if (status !== 200) throw no(status, body);
       const text = (body.content as { text?: string }[] | undefined)?.[0]?.text ?? '';
       if (body.isError) {
@@ -129,9 +152,10 @@ export function createDeft(config: Config, now: () => number) {
       try { return JSON.parse(text); } catch { throw new DeftAway(true); }
     },
     /** The bytes of a file, to the address `drive_upload_prepare` gave. Only an address of this Deft is taken. */
-    async upload(prepared: { upload_url: string; headers: Record<string, string> }, bytes: Uint8Array<ArrayBuffer>): Promise<void> {
-      if (!prepared.upload_url.startsWith(`${api}/api/mcp-drive-upload/`)) throw new Error('the address for the file is not one of this Deft');
-      const { status, body } = await ask(prepared.upload_url, { method: 'PUT', headers: { 'X-Deft-Upload-Token': prepared.headers['X-Deft-Upload-Token'] ?? '', 'Content-Type': prepared.headers['Content-Type'] ?? 'application/octet-stream' }, body: bytes }, 120_000);
+    async upload(prepared: { upload_url: string; headers: Record<string, string> }, bytes: Uint8Array<ArrayBuffer>, last?: () => void): Promise<void> {
+      const { goesBy } = await where();
+      if (!prepared.upload_url.startsWith(`${goesBy}/api/mcp-drive-upload/`)) throw new Error('the address for the file is not one of this Deft');
+      const { status, body } = await ask(prepared.upload_url.slice(goesBy.length), { method: 'PUT', headers: { 'X-Deft-Upload-Token': prepared.headers['X-Deft-Upload-Token'] ?? '', 'Content-Type': prepared.headers['Content-Type'] ?? 'application/octet-stream' }, body: bytes }, 120_000, last);
       if (status !== 200) throw new DeftSaysNo(status, String(body.code ?? 'upload'), String(body.error ?? ''));
     },
   };

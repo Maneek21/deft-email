@@ -111,7 +111,7 @@ describe('one server belongs to one workspace', () => {
   });
   test('with a public address it lets nobody in before it is told its workspace, and says which value to set', async () => {
     await again({ url: 'https://email.studio.example' });
-    expect(about('DEFT_EMAIL_WORKSPACE')).toHaveLength(1);
+    expect(about('/#/door/')).toHaveLength(1);
     await expect(one.signIn('u_maya')).rejects.toThrow(/DEFT_EMAIL_WORKSPACE to w_studio/);
     expect([rows('people'), rows('sessions'), rows('grants'), one.store.meta('workspace')]).toEqual([0, 0, 0, null]);
     await until(() => one.deft.living('u_maya') === 0, 'the tokens were not given back');
@@ -129,7 +129,7 @@ describe('one server belongs to one workspace', () => {
   });
   test('with an address of this machine it lets nobody in either while it listens to others too', async () => {
     await again({ host: '0.0.0.0' });
-    expect(about('DEFT_EMAIL_WORKSPACE')).toHaveLength(1);
+    expect(about('/#/door/')).toHaveLength(1);
     await expect(one.signIn('u_maya')).rejects.toThrow(/DEFT_EMAIL_WORKSPACE to w_studio/);
     expect(rows('people')).toBe(0);
   });

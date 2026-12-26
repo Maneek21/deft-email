@@ -10,16 +10,18 @@ One process, one Deft, one workspace. It serves the page, `/api/*` and `/mcp`. A
 | --- | --- |
 | `DEFT_URL` | The address of your Deft. The only one you must set. |
 | `DEFT_EMAIL_URL` | Where people open this server. Default `http://127.0.0.1:8790`. |
-| `DEFT_EMAIL_WORKSPACE` | The one workspace this server belongs to, by the id Deft has for it. You must set it when others can open the server. |
+| `DEFT_EMAIL_WORKSPACE` | The one workspace this server belongs to, by the id Deft has for it. Not needed: without it the log has an address that an owner or admin opens once. |
 | `DEFT_EMAIL_PORT`, `DEFT_EMAIL_HOST` | Default `8790` and `127.0.0.1`. |
 | `DEFT_EMAIL_DATA` | The data folder. Default `.deft-email/data` in your home folder. |
 | `DEFT_EMAIL_KEY_FILE` or `DEFT_EMAIL_KEY` | The master key. Default file `.deft-email/master.key`. |
 | `DEFT_EMAIL_BACKUPS` | The folder for backups, on another disk. |
 | `DEFT_EMAIL_PRIVATE_HOSTS` | Mail servers inside your own network that may be used, by name, with commas between. Others must have a public address. |
-| `DEFT_API_URL` | Only when Deft's API has another address than its pages. |
+| `DEFT_API_URL` | Only when Deft's API has another address than its pages. On the computer of Deft itself it is found without this. With https, or in the image of Email `http://<service>:<port>` over a network of Docker on this machine. |
 | `DEFT_EMAIL_GOOGLE_ID`, `…_SECRET`, `DEFT_EMAIL_MICROSOFT_ID`, `…_SECRET` | Your app at Google or Microsoft. |
 
 `node --env-file=<file> dist/server/main.js` reads them from a file.
+
+**In Docker** (`Dockerfile`, `compose.yml`) these are set already: it listens on every address of its container, of which only `127.0.0.1` of the machine gets a door, and the data, the key and the backups are three volumes at `/data`, `/key` and `/backups`. The server runs as the user 10001, who may write there and nowhere else. A stop ends it as `SIGTERM` does anywhere. `compose.same-machine.yml` puts it into the network of a Deft on the same machine too, and only there `DEFT_API_URL` begins with `http://`.
 
 ## Storage
 
@@ -68,9 +70,19 @@ The address on a mail belongs to the mailbox. The name beside it is chosen for a
 
 ## Sign-in
 
-One server belongs to one workspace. `DEFT_EMAIL_WORKSPACE` names it. Without it, a server that only its own machine can open, by its address and by where it listens (`DEFT_EMAIL_HOST`), takes the workspace of the first sign-in and writes that to its log; every other server lets nobody in, and tells whoever tries which id to set. Once known it stays: another setting stops the start. Somebody of another workspace is refused before anything of them is kept, and Deft gets their tokens back.
+One server belongs to one workspace, and once known it stays. Somebody of another one is refused before anything of them is kept, and Deft gets their tokens back. It is known in one of three ways:
+
+- `DEFT_EMAIL_WORKSPACE` names it. This counts more than the others: another workspace than the one that is kept stops the start.
+- A server that only its own machine can open, by its address and by where it listens (`DEFT_EMAIL_HOST`), takes the workspace of the first sign-in.
+- Every other server lets nobody in until somebody has opened **the address in its log**. Its code is 32 random bytes, made anew at each start, good for one hour and until it was used. The server knows only its hash, which each start forgets. It stands behind `#`, so neither a proxy nor Deft sees it; the page takes it out of the address and gives it to this server in a header (`X-Email-Door`). Whoever comes by it signs in as always, and when Deft says that they are an owner or admin of their workspace, the server is that workspace's, in the step that keeps the person. A member who tries it changes nothing. A code that is wrong, old, used or from before the last start gets one and the same answer.
+
+The mark that the server was opened this way (`opened`) lies beside the workspace, in the backup too. A workspace that only the setting named has none: without the setting that server is closed again, and its log has an address for the owners of that workspace alone.
 
 A person signs in at Deft (OAuth with PKCE). The secret of the sign-in works once and only in the browser that began it. Deft says who the person is; the server keeps them as Deft address, workspace and person. The first grant reads the workspace and writes tasks and pages. Saving files and making events are asked for when they are first needed.
+
+What Deft calls its tools stands in every sign-in, and Deft takes no other name. So the server asks Deft once what it goes by (`auth/where.ts`), and at its start the log says how that went. On one's own computer the pages and the API of a Deft have two addresses, and only the API says anything about itself. The pages name it to the browser, and it counts when it names the pages in turn.
+
+Plain http does not leave this machine. In the image of Email, and nowhere else, `DEFT_API_URL` may have the name of a service in a network of Docker, one word without a dot. Before each question that name is looked up, and only an address that is not public and lies in a network this machine is in itself is asked, and exactly that one. No router passes it on, so nobody between the two hears a token. This holds for the networks that Docker makes inside of one machine, as with our compose files. Whoever puts the container into the network of the machine itself (`host`, `macvlan`) or into one over several machines (`overlay`) takes `https://` there. Deft still has to say that it goes by `DEFT_URL`.
 
 The page gets a session of 32 random bytes. The server keeps only its hash. It lasts 30 days from its last use. There are no cookies.
 
@@ -197,7 +209,7 @@ In a frame of Deft no worker is made, and the page comes from the server as ever
 
 Every five minutes a whole, encrypted copy of the workspace file goes to `DEFT_EMAIL_BACKUPS`: all of the last two hours, one an hour for two days, one a day for a month. The files it names go into the folder `files` there, each once, and stay as long as a copy names them. A restore brings them back and names those that are missing. `GET /api/server` tells owners and admins when it fails or lies on the same disk. The master key is not in it. **Keep a copy of the key in another place: without it a backup cannot be opened.**
 
-To restore, stop the server, run `npm run restore -- <file>` with the same settings, and start it again. A copy says inside that it is one, and no server starts on a copy that was only put in the place of the file. When a restore is stopped in the middle, the server does not start either: run it again. The folder for backups may hold other files. Only our own unfinished copies are cleared away there.
+To restore, stop the server, run `npm run restore -- <file>` with the same settings, and start it again. Without a file it takes the newest one in `DEFT_EMAIL_BACKUPS`. A copy says inside that it is one, and no server starts on a copy that was only put in the place of the file. When a restore is stopped in the middle, the server does not start either: run it again. The folder for backups may hold other files. Only our own unfinished copies are cleared away there.
 
 A backup is a picture of an earlier moment, and nobody knows what went out since. So after a restore:
 

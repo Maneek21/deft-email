@@ -37,7 +37,7 @@ type Making = {
   /** For what comes before the thing itself, and for the one call that makes it: from there on it may be there. */
   write: Write; making: Write;
   /** Who may still read the mail and is still signed in, for what does not go through these two. It throws when they may not. */
-  before(): void; keep(more: Partial<Asked>): void;
+  before: () => void; keep(more: Partial<Asked>): void;
 };
 
 /** Nobody can say whether the thing is there. 503: asking again by itself can help. 409: only the person can. */
@@ -218,9 +218,8 @@ export async function keepFile(deps: Deps, who: Who, thread: string, { key, mess
         mode: 'create', drive_id: drive, name, mime_type: file.type, size_bytes: file.bytes.length, expected_sha256: sha256(file.bytes).toString('hex'),
       });
       it.keep({ upload: ticket.upload_id });
-      it.before();
       // Whether the bytes came through is what the next question answers.
-      await deps.auth.upload(ticket, new Uint8Array(file.bytes)).catch((error: unknown) => { if (!(error instanceof DeftAway && error.sent)) throw error; });
+      await deps.auth.upload(ticket, new Uint8Array(file.bytes), it.before).catch((error: unknown) => { if (!(error instanceof DeftAway && error.sent)) throw error; });
       try { return fileStands(await it.making<Finished>('drive_upload_finalize', { upload_id: ticket.upload_id })); }
       catch (error) { if (error instanceof DeftSaysNo && /not been uploaded|retry shortly/i.test(error.said)) throw new DeftAway(!/not been uploaded/i.test(error.said)); throw error; }
     },

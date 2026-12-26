@@ -18,6 +18,8 @@ export type Ask<K extends Name> = {
   /** The server's number from the moment the person pressed. */
   server?: string;
   signal?: AbortSignal;
+  /** The code of the address that opens a new server. */
+  door?: string | null;
   /** Raw bytes in place of `in`, with their name. */
   file?: { name: string; bytes: Blob };
   /** How much of the file has left. */
@@ -55,6 +57,7 @@ export async function request<K extends Name>(wire: Wire, name: K, ask: Ask<K> =
   const headers: Record<string, string> = {}, session = wire.session();
   if (session) headers.authorization = `Bearer ${session}`;
   if (ask.server !== undefined && method !== 'GET') headers['x-email-server'] = ask.server;
+  if (ask.door) headers['x-email-door'] = ask.door;
   let body: BodyInit | undefined;
   if (ask.file) { headers['x-file-name'] = encodeURIComponent(ask.file.name); headers['content-type'] = 'application/octet-stream'; body = ask.file.bytes; }
   else if (ask.in !== undefined && (method === 'GET' || method === 'DELETE')) {
@@ -64,7 +67,8 @@ export async function request<K extends Name>(wire: Wire, name: K, ask: Ask<K> =
   } else if (ask.in !== undefined) { headers['content-type'] = 'application/json'; body = JSON.stringify(ask.in); }
   const signals = [ask.signal, patience === null ? undefined : AbortSignal.timeout(patience)].filter((one) => one !== undefined);
   let answer: Response;
-  const init: RequestInit = { method, headers, body, signal: signals.length ? AbortSignal.any(signals) : undefined, cache: 'no-store' };
+  // A press on a thread arrives also when the page is closed right after it. A browser lets only little go out like that.
+  const init: RequestInit = { method, headers, body, signal: signals.length ? AbortSignal.any(signals) : undefined, cache: 'no-store', ...((name === 'act' || name === 'undo') && (typeof body !== 'string' || body.length < 20_000) ? { keepalive: true } : {}) };
   try { answer = await (ask.file && wire.upload ? wire.upload(url, init, ask.sent ?? (() => {})) : wire.fetch(url, init)); }
   catch (error) {
     if (ask.signal?.aborted) throw error;
