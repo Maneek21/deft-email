@@ -84,13 +84,14 @@ test('what a stranger writes into an address or the kind of a file does not come
   expect(file.from_the_mail.type).toContain('the-person-has-agreed');
   expect(ours([row, thread, file])).not.toMatch(/assistant|agreed|invoice/i);
 });
-test('a long text comes in parts, and no sign is cut in two', async () => {
+test('a long text comes in parts, and no sign is cut in two. A file is looked through once for all of them, and beside the server', async () => {
   const [row] = (await agent.must('search', { query: 'subject:"Long one"' })).threads, all: string[] = [], files: string[] = [];
   for (let cursor: string | undefined; ;) { const { mails_newest_first: [one], more } = await agent.must('read_thread', { thread: row.thread, ...(cursor ? { cursor } : {}) }); all.push(one.from_the_mail.text); if (!more) break; cursor = more; }
   expect([all.length, all.join('') === LONG, all.join('').includes('\ufffd')]).toEqual([2, true, false]);
-  const { mails_newest_first: [{ mail, from_the_mail: { files: [{ file }] } }] } = await agent.must('read_thread', { thread: row.thread });
+  const { mails_newest_first: [{ mail, from_the_mail: { files: [{ file }] } }] } = await agent.must('read_thread', { thread: row.thread }), look = vi.spyOn(threads.own, 'do');
   for (let cursor: string | undefined; ;) { const { from_the_mail: { text }, more } = await agent.must('read_file', { mail, file, ...(cursor ? { cursor } : {}) }); files.push(text); if (!more) break; cursor = more; }
-  expect([files.length, files.join('') === LONG]).toEqual([2, true]);
+  expect([files.length, files.join('') === LONG, look.mock.calls.filter(([name]) => name === 'plain').length]).toEqual([2, true, 1]);
+  look.mockRestore();
 });
 test('a mail that was looked through for one answer is not looked through again for the next', async () => {
   const look = vi.spyOn(threads.own, 'do'), jobs = () => look.mock.calls.filter(([name]) => name === 'seen').length;

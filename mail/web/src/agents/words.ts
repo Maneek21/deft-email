@@ -50,7 +50,7 @@ const WANTED: Record<string, [what: string, closed: string]> = {
 function wantedOf({ tool, why }: NonNullable<Did['tried']>): string {
   // The server can know a tool that this page does not.
   const [what, closed] = WANTED[tool] ?? ['do something', 'open something it may not open'];
-  return why === 'right' ? `tried to ${what}. Its key does not allow that.` : why === 'closed' ? `tried to ${closed}.` : why === 'theirs' ? `tried to ${what} that is yours by now.` : 'tried to sort threads. Some stayed as they were.';
+  return why === 'right' ? `tried to ${what}. Its key does not allow that.` : why === 'closed' ? `tried to ${closed}.` : why === 'theirs' ? (tool === 'write_draft' ? 'tried to write an answer where there is one already.' : `tried to ${what} that is yours by now.`) : tool === 'undo' ? 'tried to take something back. Not all of it could be.' : 'tried to sort threads. Some stayed as they were.';
 }
 export const saysOf = ({ what, thread, tried = null }: Pick<Did, 'what' | 'thread'> & { tried?: Did['tried'] }): string => (tried ? wantedOf(tried) : `${DID[what]}${DRAFTED.has(what) && thread ? ' in' : ''}`);
 /** What was done in one go is one line, however many threads it touched. `n`: so many they are, also when some stand on a page that is not here yet. */

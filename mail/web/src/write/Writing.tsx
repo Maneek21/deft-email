@@ -111,8 +111,8 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
     timer.current = setTimeout(keep, Math.max(0, Math.min(PAUSE, dirty.current + LONGEST - performance.now())));
   }, [keep]);
   // Only an assistant changes a draft and leaves it its own (`edited`). When it does so before the eyes of the person, they hear it, and what they press in that moment was meant for the words before.
-  const seen = useRef(one.draft), came = useRef(-Infinity), [changed, setChanged] = useState<number | null>(null), isNews = (now: Draft['draft']) => Boolean(now?.writtenBy && !now.edited && seen.current && now.revision > seen.current.revision);
-  useLayoutEffect(() => { if (isNews(one.draft)) { came.current = performance.now(); setChanged(Date.now()); setStop(null); accepted.current.clear(); } seen.current = one.draft; }, [one.draft]); // eslint-disable-line react-hooks/exhaustive-deps
+  const seen = useRef(one.draft), came = useRef(-Infinity), unsaid = useRef(false), [changed, setChanged] = useState<number | null>(null), isNews = (now: Draft['draft']) => Boolean(now?.writtenBy && !now.edited && seen.current && now.revision > seen.current.revision);
+  useLayoutEffect(() => { if (isNews(one.draft)) { came.current = performance.now(); unsaid.current = true; setChanged(Date.now()); setStop(null); accepted.current.clear(); } seen.current = one.draft; }, [one.draft]); // eslint-disable-line react-hooks/exhaustive-deps
   // The same draft was changed in another place, and nothing here waits to be saved.
   useEffect(() => { if (!dirty.current && html !== mail.uploads.named(mine.current)) { mine.current = html; rich.current.set(html); } }, [html]);
   // Together with the page: who types right after the press writes here, and not on the keys of the list.
@@ -193,7 +193,9 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   // ── Going ──
   /** `since`: when the person saw the mail that they send, if that was before this press. */
   const go = (at?: number, since = performance.now() - MOMENT) => {
-    if (came.current > since || isNews(mail.drafts.all.get(id)?.draft ?? null)) return setStop({ id: 'changed', text: `Not sent. ${by} has changed this draft just now. Read it, then press Send again.`, anyway: false });
+    // Later than that they can have been somewhere else all the while. So it is said once in any case.
+    const justNow = came.current > since || isNews(mail.drafts.all.get(id)?.draft ?? null);
+    if (justNow || unsaid.current) { unsaid.current = false; return setStop({ id: 'changed', text: `Not sent. ${by} has changed this draft ${justNow ? 'just now' : 'since you opened it'}. Read it, then press Send again.`, anyway: false }); }
     takeIn(); keep();
     goAt.current = at;
     if (orphan) mail.drafts.write(id, { mode: 'new', thread: null, answers: null, files: files.filter((file) => !one.start?.files?.some((x) => x.id === file.id)) });
