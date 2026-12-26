@@ -125,7 +125,7 @@ test.describe('later', () => {
     await way.press(way.button('Close, keep as draft', way.composer));
 
     // What the page asks about this mailbox in the moment in which it goes finds nothing any more.
-    way.watch.quietly(/^GET \/api\/threads 404$/);
+    way.watch.quietly(/^(GET \/api\/threads|POST \/api\/threads\/read) 404$/);
     // Taken out of Email. It says what is lost with it, and at the provider nothing changes.
     const there = at.mails();
     await way.settings();
