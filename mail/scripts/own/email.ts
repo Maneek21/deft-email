@@ -9,6 +9,7 @@ import { startsAtLogin } from './login.ts';
 import { openInBrowser, servePages, type Pages } from './pages.ts';
 import { Ending, inWords, makeHome, remove, Stop, takeLock, waitForLock, write, type Places } from './places.ts';
 import { restore } from './restore.ts';
+import { microsoftOf } from './server.ts';
 import { Locked, Service, Trouble } from './service.ts';
 import { Memory, newId, openSettings } from './settings.ts';
 import { isReady, isWhole, mend, prepare, versionOf, type Version } from './versions.ts';
@@ -113,6 +114,8 @@ export class Email {
     const { settings, broken } = await openSettings(places), memory = this.#memory = new Memory(places, settings);
     if (broken) this.#say(`The settings of Email could not be read, so it asks again for your Deft. Your mail is still here. If your backups lay on another disk, type b afterwards and name it once more. The old file is kept here:\n  ${broken}`);
     if (!settings.id) await memory.save({ id: newId() });
+    const microsoft = microsoftOf(settings);
+    if (microsoft !== settings.microsoft) await memory.save({ microsoft });
     // A key that was being tried when everything ended.
     await remove(places, places.trying);
     this.#service = new Service(places, this.#root, memory, { say: (text) => this.#say(text), note: (text) => this.#note(text), mailbox: () => this.#firstMailbox(), fell: (version, falls) => this.#fell(version, falls) }, signal);

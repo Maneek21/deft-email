@@ -11,13 +11,13 @@ The contract is `shared/types.ts`, `shared/api.ts`, `shared/events.ts` and `serv
 | `server/{mailboxes,sync,threads,search}` | connecting a mailbox, keeping it like the one at the provider, the threads and their three groups, what a person does with mail, search |
 | `server/{send,content}` | drafts and everything that goes out; what is inside of a mail |
 | `server/{store,auth,events}` | the files on the disk, who may do what, what the pages hear |
-| `server/providers` | what a provider can do, for each kind: `imap`, `gmail`, `graph`, and `fake` for tests. `gmail` belongs to whoever has `mailboxes`: signing in there and changing the way in are one thing |
+| `server/providers` | what a provider can do, for each kind: `imap`, `gmail`, `graph`, and `fake` for tests. `gmail` and `graph` belong to whoever has `mailboxes`: signing in there and changing the way in are one thing |
 | `server/{deft,team}` | tasks, pages, files, events, the panel, notes, who shares a mailbox |
 | `server/replies` | saved replies: a person's own, and those for everybody who sends from a shared mailbox |
 | `server/push` | the devices of a person, and telling them while no page is open that new mail has come or that a thread is back |
 | `web/` | the page, see [web/README.md](../web/README.md) |
 
-- **Not built:** `server/agents` and `server/providers/graph`. A route without a handler answers 501. The page shows its words and goes on.
+- **Not built:** `server/agents`. A route without a handler answers 501. The page shows its words and goes on.
 - When several people or sessions build at the same time, each has its folders. A fault in another one that stops you is corrected small, with a test, in a commit of its own that says so.
 
 ## A part of the server
@@ -196,12 +196,15 @@ What a part gives to the others. Call these, do not write them again.
 | `scripts/try-deft.ts` | the same with a real Deft API that is empty: two people, one is taken out, one only disconnects |
 | `test/provider-suite.ts` | what every provider must pass. Give it a `World` |
 | `test/fake-google` | the Gmail API and the sign-in, over real HTTP. `behaviour` lets it misbehave: `mailsAway` (5xx about every mail, and not about the history), `sick` (one mail), `say` (any answer, also inside a batch), `meanwhile` (something changes between two pages), `oddSendAnswer`. `two-ways.ts` is one mailbox that can be entered by the API and over IMAP |
+| `test/fake-microsoft` | Microsoft Graph and the sign-in, over real HTTP, with its page for a browser. `account` makes a mailbox, personal or of a company. `behaviour` lets it misbehave: `cut` (a line that breaks before, in or after an answer), `say`, `hold` (it is done, and nobody hears of it), `loseSendAnswer`, `away`, `adminFirst`, `ownMessageIds`, `tellsLittle`. `same-microsoft.test.ts` changes a mailbox at random and compares: `CHANGES=20000` for a long story. `child.ts` is a server that gets killed in the middle of a send |
+| `server/providers/graph/test/world.ts` | `hurry(email)` lets the minutes of Microsoft pass in milliseconds, `quick()` is a mailbox on such a clock |
 | `server/providers/imap/test` | real servers (`rig.ts`), made-up ones that misbehave (`fake-smtp.ts`), another mail program (`other.ts`) |
 | `server/push/test` | `push-service.ts`: a made-up push service with browsers of its own, which opens what was sent. `start.ts`: a server beside it. Set `GATHER` low, so that a test does not wait for more mail |
 | `sync/keep.ts` | set `PAUSE.ms` low, so that a test does not wait after a fault |
 | `test/e2e/journey.ts` | the whole way through page, server, Deft and mailbox. `journey.e2e.ts` walks it with the fake provider, `journey-imap.e2e.ts` with Dovecot and Postfix. **Add your steps here** |
 | `test/e2e/site.ts` | `test` with the built page (`site`) and `quiet(page)`, which fails a test for every error in the console |
 | `test/e2e/connect.e2e.ts` | a mailbox comes in by hand on the page, with small mail servers behind the real one |
+| `test/e2e/microsoft.e2e.ts` | one at Microsoft comes in, with every no in words. Then the whole way of `journey.ts` with it |
 | `test/e2e/ways` | every way a person goes, walked with the mouse at 1440x900, with the keyboard alone and with a finger at 390x844 (projects `mouse`, `keys`, `touch`). A journey is written once with the hands of `hands.ts` (`way.open`, `way.act`, `way.write`, `way.send`), and what each hand does for it stands there. At its end the page, the server and the mailbox must say the same, no mail may have left twice or after it was taken back, and nothing may have gone wrong without words on the screen; what may, a journey names with `way.watch.quietly`. The projects `servers-…` walk the first run, reading and writing on Dovecot and Postfix (`house.ts`). `day.e2e.ts` is a day of work |
 | `test/e2e/ways/told.ts` | the same push service with the true worker of the page: what stands on the screen of the device, and what a press on it does. The big Chromium shows notices, the small one of the other tests does not (`channel: 'chromium'`) |
 | `test/e2e/hand` | the page without a line, on a server that can become another version (`world.update`) behind a line that can be slow, cut or answered by a proxy (`line.ts`). With `ALL_BROWSERS=1` also in Firefox and WebKit |
@@ -220,6 +223,9 @@ What a part gives to the others. Call these, do not write them again.
 - With labels, one mail has one ref for life. With folders, every move gives it a new one, and between two looks the old one is gone. Tests with only one style miss half of the faults.
 - That a mail went and that its copy lies in Sent are two things. `accepted` with `copy: 'failed'` is a mail that went.
 - `outgoing.goes_at` may be long ago when the server was off. Look at the clock, not at the state.
+- A mailbox at Microsoft has folders, and its names of mails stay all the same when a mail moves. Do not take `labels: false` for "the ref changes".
+- "Removed" from a folder at Microsoft says nothing about where the mail is now. Ask for the mail.
+- Microsoft tells the time of a mail in whole seconds. A test in which an answer comes right after our mail waits for the next second.
 - An empty thread row, or a mail without a body, is normal while a mailbox fills. `whole` says whether the text is here.
 - nodemailer does not say whether a server knows SMTPUTF8, and gives such an address to one that does not. `providers/imap/send.ts` looks for itself, at something private of the library. A test watches over it.
 - What a page asks for right before its server ends shows as an error in the console. Leave the page first (`page.goto('about:blank')`).

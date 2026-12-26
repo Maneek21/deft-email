@@ -6,7 +6,7 @@ Read and answer your own mail next to your work in Deft. Email runs on your own 
 
 - A computer with Windows 10 or 11, a Mac, or Linux, with about 1 GB of free room.
 - A Deft that you can open in your browser, and its address.
-- A mailbox at Gmail, iCloud, Fastmail, Yahoo, Zoho, or any other provider that lets mail programs in.
+- A mailbox at Gmail, iCloud, Fastmail, Yahoo, Zoho, or any other provider that lets mail programs in. One at Outlook.com, Hotmail or Microsoft 365 works too, after [some work once at Microsoft](docs/microsoft.md).
 - Node.js. Email runs on it. You install it once, in step 1.
 
 ## Start it for the first time
@@ -46,6 +46,7 @@ If Google says that app passwords are not there for your account, then 2-Step Ve
 - **Fastmail:** in Settings, Privacy & Security, choose Manage app passwords and access, then New app password.
 - **Yahoo:** on the page Account Security, under External connections, press Create app password.
 - **Zoho:** in Settings, Mail Accounts, tick IMAP Access. Then in your Zoho account, under Security, make an app password.
+- **Outlook.com, Hotmail, Live and Microsoft 365:** no password works there. You sign in with Microsoft, and somebody makes an app for that at Microsoft first: [how to](docs/microsoft.md).
 - **Another provider:** use the password of your mailbox. If Email does not know the provider, ask it for the names of its IMAP and SMTP servers and type them in.
 
 ## Every day
@@ -102,7 +103,6 @@ The window stays open and says what is wrong and which letter helps. If your com
 
 ## What it does not do yet
 
-- Mailboxes at Outlook.com, Hotmail and Microsoft 365 cannot be connected.
 - On your own computer Gmail works with an app password only, not with "Sign in with Google".
 - It does not run on a phone, and no other device can open it.
 
@@ -127,6 +127,7 @@ node --env-file=/etc/deft-email.env dist/server/main.js
 | `DEFT_EMAIL_BACKUPS` | A folder on another disk. A copy goes there every five minutes. |
 | `DEFT_EMAIL_PORT`, `DEFT_EMAIL_HOST` | Where it listens: `8790` and `127.0.0.1`. |
 | `DEFT_EMAIL_GOOGLE_ID`, `DEFT_EMAIL_GOOGLE_SECRET` | Your app at Google, for "Sign in with Google". [How to make it](docs/google.md). |
+| `DEFT_EMAIL_MICROSOFT_ID`, `DEFT_EMAIL_MICROSOFT_SECRET` | Your app at Microsoft, for Outlook.com and Microsoft 365. [How to make it](docs/microsoft.md). |
 | `DEFT_EMAIL_PRIVATE_HOSTS` | Names of mail servers in your own network that may be used. |
 
 **A proxy with TLS in front.** With Caddy this is all of it. Any other proxy must not hold back what the server sends (`/api/events` stays open), and must let files of 25 MB and more through.

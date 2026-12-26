@@ -23,11 +23,13 @@ export type Settings = {
   fell: string | null;
   /** The person has a copy of the key, or has said that they go on without one. */
   keyShown: boolean;
+  /** The id of the person's app at Microsoft, from the last time it was given (server.ts). It is no secret. */
+  microsoft: string | null;
 };
 /** The name of an installation: short, because people read it on their disk. */
 export const newId = () => Array.from({ length: 6 }, () => randomInt(36).toString(36)).join('');
-const NOTHING: Settings = { deft: null, api: null, port: null, ports: [], signOut: false, signOutOf: [], backups: null, id: null, version: null, replaced: [], before: null, fell: null, keyShown: false };
-const KINDS: Record<keyof Settings, string> = { deft: 'string', api: 'string', port: 'number', ports: 'list', signOut: 'boolean', signOutOf: 'list', backups: 'string', id: 'string', version: 'string', replaced: 'list', before: 'object', fell: 'string', keyShown: 'boolean' };
+const NOTHING: Settings = { deft: null, api: null, port: null, ports: [], signOut: false, signOutOf: [], backups: null, id: null, version: null, replaced: [], before: null, fell: null, keyShown: false, microsoft: null };
+const KINDS: Record<keyof Settings, string> = { deft: 'string', api: 'string', port: 'number', ports: 'list', signOut: 'boolean', signOutOf: 'list', backups: 'string', id: 'string', version: 'string', replaced: 'list', before: 'object', fell: 'string', keyShown: 'boolean', microsoft: 'string' };
 const kindOf = (value: unknown) => (Array.isArray(value) ? 'list' : typeof value);
 
 /** The file is there, and what stands in it are no settings. */

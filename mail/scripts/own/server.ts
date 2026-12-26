@@ -39,6 +39,8 @@ export async function chooseDoor({ port, ports }: Pick<Settings, 'port' | 'ports
 /** Email listens at this number and nowhere else. The name `localhost` can lead to another place, where somebody else may listen. */
 export const addressOf = (port: number) => `http://127.0.0.1:${port}`;
 
+/** A program that starts with the computer is told nothing of what stands in the profile of a terminal. So what was given once is remembered. */
+export const microsoftOf = (settings: Pick<Settings, 'microsoft'>) => process.env.DEFT_EMAIL_MICROSOFT_ID?.trim() || settings.microsoft;
 export const dataOf = (places: Pick<Places, 'data'>, deft: string) => join(places.data, nameOf(deft));
 /** The folder for backups. The one on another disk is only made while that disk is there: otherwise it would silently lie on the wrong one. */
 export function backupsOf(places: Pick<Places, 'backups'>, { backups, deft, id }: Pick<Settings, 'deft' | 'backups' | 'id'>): string {
@@ -82,7 +84,7 @@ const MINUTE = 60_000;
 export function serve(places: Places, version: Version, settings: Readonly<Settings>, port: number, onMailbox: () => void, waitMs = 2 * MINUTE): Serving {
   const url = addressOf(port), child = begin(places, version, 'serve.ts', [], { alone: true, env: {
     DEFT_URL: settings.deft!, DEFT_API_URL: settings.api ?? '', DEFT_EMAIL_URL: url, DEFT_EMAIL_PORT: String(port), DEFT_EMAIL_HOST: '127.0.0.1',
-    DEFT_EMAIL_DATA: dataOf(places, settings.deft!), DEFT_EMAIL_KEY_FILE: places.key, DEFT_EMAIL_KEY: '', DEFT_EMAIL_BACKUPS: backupsOf(places, settings),
+    DEFT_EMAIL_DATA: dataOf(places, settings.deft!), DEFT_EMAIL_KEY_FILE: places.key, DEFT_EMAIL_KEY: '', DEFT_EMAIL_BACKUPS: backupsOf(places, settings), DEFT_EMAIL_MICROSOFT_ID: microsoftOf(settings) ?? '',
   } });
   const over = overWith(child), ended = over.then(() => {}), asked: ((status: Status) => void)[] = [];
   // A disk that comes back gets its folder.

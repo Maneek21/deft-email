@@ -17,7 +17,7 @@ One process, one Deft, one workspace. It serves the page, `/api/*` and `/mcp`. A
 | `DEFT_EMAIL_BACKUPS` | The folder for backups, on another disk. |
 | `DEFT_EMAIL_PRIVATE_HOSTS` | Mail servers inside your own network that may be used, by name, with commas between. Others must have a public address. |
 | `DEFT_API_URL` | Only when Deft's API has another address than its pages. |
-| `DEFT_EMAIL_GOOGLE_ID`, `…_SECRET`, `DEFT_EMAIL_MICROSOFT_ID`, `…_SECRET` | Your app at Google or Microsoft. |
+| `DEFT_EMAIL_GOOGLE_ID`, `…_SECRET`, `DEFT_EMAIL_MICROSOFT_ID`, `…_SECRET` | Your app at Google or Microsoft. On your own computer the one at Microsoft needs no secret. |
 
 `node --env-file=<file> dist/server/main.js` reads them from a file.
 
@@ -141,6 +141,27 @@ Two mails can have the same head. What was done to one of them is told to the pr
 A mail that the provider says nothing about is not gone. It is asked for some more times, then written down in the step in which the rest goes on, and asked for again after a minute, two, four, and once a day at the most. When the provider says nothing about any mail, nothing moves.
 
 A mailbox at Gmail can change its way in, between an app password and Google. Every mail has a name in both, so nothing is fetched again. The work by the old way ends first, and what it still brings is not written: each change has a number, and every step compares it. Labels, places and the point from which changes count move in one step with the sign-in. The mailbox file says which way it belongs to, so a stop between the two files is noticed, and then everything is compared once.
+
+## Mailboxes at Microsoft
+
+Outlook.com, Hotmail, Live and Microsoft 365 are read and sent with Microsoft Graph, and with nothing else. The reasons, from Microsoft's own pages on 26 December 2026 (read in [their](https://github.com/microsoftgraph/microsoft-graph-docs-contrib) [public](https://github.com/MicrosoftDocs/entra-docs) sources and in what a web search shows of them):
+
+1. **Both kinds of mailbox.** Graph with `Mail.ReadWrite` and `Mail.Send` works for personal and for company accounts, and [one agreement](https://learn.microsoft.com/en-us/graph/permissions-reference) covers reading and sending.
+2. **What is switched off.** Sending over SMTP is [off for every company that came after January 2020](https://learn.microsoft.com/en-us/exchange/mail-flow-best-practices/how-to-set-up-a-multifunction-device-or-application-to-send-email-using-microsoft-365-or-office-365) until an admin switches it on. People [write the same](https://learn.microsoft.com/en-us/answers/questions/6058847/new-personal-outlook-com-account-smtp-auth-disable) of new personal mailboxes, where nobody can switch it on. The person could agree to everything and still not send.
+3. **Two ways would mean two agreements**, because IMAP and SMTP want tokens of their own, and two names for each mail.
+4. **Size.** A question to Graph holds [4 MB](https://learn.microsoft.com/en-us/graph/use-the-api). So a mail is put into Drafts, and [files up to 150 MB](https://learn.microsoft.com/en-us/graph/outlook-large-attachments) go after it in pieces. The mailbox says itself how large a mail may be.
+5. **Doubts about a send.** Everything that is large and slow happens while the mail is a draft. Only the last, small question sends it, and the draft and its copy in Sent have [the same name](https://learn.microsoft.com/en-us/graph/outlook-immutable-id). So after a lost answer we know where to look. Over SMTP nobody could say.
+6. **One copy in Sent**, made by Microsoft.
+7. **What we make stays ours, for the most part.** Microsoft writes the mail anew from its parts. Our marks (`X-Deft-Mail-…`), In-Reply-To and References stay. The Message-ID can become another one, so nothing rests on it.
+8. **Changes** come for each folder, with a point in its history, and a mail [keeps its name](https://learn.microsoft.com/en-us/graph/outlook-immutable-id) when it moves. IMAP gives it a new one with each move.
+9. **How quick.** [Four questions at a time and 10,000 in ten minutes](https://learn.microsoft.com/en-us/graph/throttling-limits) for one mailbox. A mail comes whole with one question, so 5,000 take about ten minutes, the newest first.
+10. **What it costs us.** A folder that nobody has touched is asked about all the same, and a word from Microsoft about new mail would need an address on the internet. So each mailbox is asked every 25 seconds.
+
+**Changes.** All folders are listed first, each with its point (`providers/graph/walk.ts`). Then, in every look, the inbox, Sent and the folders whose numbers have changed are asked what is new, and the others in turn, twenty in one look. "Removed from this folder" can mean moved, deleted or hidden. So it is never believed: the mail is asked for by its name, and the answer says where it lies now. When a point has run out, or a folder has gone with all its mail, everything is compared once. What a look has found counts as told only when the next look begins at the point after it.
+
+**Sending.** The mail is put into Drafts with our mark, its files follow, then it gets a second mark that says "told to go from here on", and then it is sent. After a stop in the middle a draft without the second mark was never told to go, and is taken away. One with it stays until somebody knows. Whatever comes back with 5xx, or not at all, after the last question is `unsure`.
+
+**The sign-in.** One app of the person who runs the server, for personal and company accounts (`common`), with PKCE. On one's own computer it needs no secret ([public client](https://learn.microsoft.com/en-us/entra/identity-platform/msal-client-applications)). Each renewal brings a new refresh token, which is written down before the new access is used. When the secret of the app has run out, the mailbox is in trouble and not signed out: nobody has to sign in again after the new secret is there.
 
 ## Sending
 
