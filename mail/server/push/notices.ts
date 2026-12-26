@@ -49,10 +49,11 @@ export type Back = { thread: string; message: string; until: number; person: str
  * `silent`: an answer has woken them, and that is what is told. After a restore nothing is said of what was over before: it was said then.
  */
 export function cameBack({ store, access }: Pick<Deps, 'store' | 'access'>, mailbox: string, why: 'snooze' | 'nobody', all: Back[], silent = false): void {
-  const since = Number(store.meta('restored at') ?? 0), some = all.filter((one) => one.until > since);
+  // One step is one moment, however long the list is: then the newest mail of it is named first.
+  const since = Number(store.meta('restored at') ?? 0), some = all.filter((one) => one.until > since), at = store.now();
   if (!some.length) return;
   const put = store.db.prepare('INSERT OR IGNORE INTO push_mail (device, same, mail, mailbox, at, state, back) VALUES (?, ?, ?, ?, ?, ?, ?)');
-  for (const { id, person } of devicesOf({ store })) if (access.right(person, mailbox)) for (const one of some) if (why === 'snooze' || one.person === person) put.run(id, digest('back', why, one.thread, String(one.until)), `${plainName(one.message)} ${one.until}`, mailbox, store.now(), silent ? 'over' : 'waits', why);
+  for (const { id, person } of devicesOf({ store })) if (access.right(person, mailbox)) for (const one of some) if (why === 'snooze' || one.person === person) put.run(id, digest('back', why, one.thread, String(one.until)), `${plainName(one.message)} ${one.until}`, mailbox, at, silent ? 'over' : 'waits', why);
 }
 
 /** An agent asks this person to send a draft. It is told once for each draft, however often it asks. The row names the draft in place of a mail. */

@@ -8,7 +8,7 @@ import { until, type Page } from '../../test/help/server.ts';
 import { filesIn, folder } from '../../test/help/store.ts';
 import type { FakeMailbox } from '../providers/fake/index.ts';
 import { restore } from '../store/restore.ts';
-import { GATHER } from './notices.ts';
+import { cameBack, GATHER } from './notices.ts';
 import { BEA, begin, got, HOUR, on, one, OSCAR, quiet, second, service, world } from './test/start.ts';
 
 world();
@@ -107,6 +107,14 @@ test('an answer that wakes a thread is told by itself, and so is one that comes 
   expect(said(browser)).toEqual([['Bea Oduya', 'Re: Paper samples'], ['Oscar Lind', 'Re: Cover']]);
 });
 
+test('what comes back in one step has one time, also on a clock that goes on meanwhile', async () => {
+  const { id, maya } = await begin(), browser = service.browser();
+  await on(maya, browser);
+  let now = one.now();
+  const store = Object.create(one.store, { now: { value: () => now++ } }) as typeof one.store, back = (thread: string) => ({ thread, message: `${id}.${thread}`, until: now, person: 'nobody' });
+  cameBack({ store, access: one.deps.access }, id, 'snooze', [back('a'), back('b'), back('c')]);
+  expect(one.store.db.prepare('SELECT count(*) AS n, count(DISTINCT at) AS times FROM push_mail WHERE back IS NOT NULL').get()).toEqual({ n: 3, times: 1 });
+});
 test('what comes back stands in one notice with what else comes in that moment', async () => {
   const { maya, box, id } = await begin(), browser = service.browser(), other = service.browser();
   old(box, 'Paper samples'); old(box, 'Cover', { from: OSCAR });
