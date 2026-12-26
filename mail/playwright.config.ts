@@ -17,7 +17,7 @@ export default defineConfig<{ real: boolean; hand: 'mouse' | 'keys' | 'touch' }>
     { name: 'desk', use: desk, testIgnore: [ways, speed] }, { name: 'phone', use: phone, testIgnore: [ways, speed] },
     { name: 'mouse', use: { ...large, ...quick, hand: 'mouse' }, testMatch: ways }, { name: 'keys', use: { ...large, ...quick, hand: 'keys' }, testMatch: ways }, { name: 'touch', use: { ...phone, ...quick, hand: 'touch' }, testMatch: ways },
     // What everybody does on every day once more, with Dovecot and Postfix.
-    ...(['mouse', 'keys', 'touch'] as const).map((hand) => ({ name: `servers-${hand}`, use: { ...(hand === 'touch' ? phone : large), ...quick, hand, real: true }, testMatch: /test\/e2e\/ways\/(first|read|write)\.e2e\.ts/ })),
+    ...(['mouse', 'keys', 'touch'] as const).map((hand) => ({ name: `servers-${hand}`, use: { ...(hand === 'touch' ? phone : large), ...quick, hand, real: true }, testMatch: /test\/e2e\/ways\/(first|read|write|habits)\.e2e\.ts/ })),
     // Alone: a busy machine would be measured, and not the page.
     { name: 'speed', use: large, testMatch: speed },
     // The journeys of the page once more, on the real server.

@@ -121,8 +121,11 @@ export const toInbox = (ids = targets()): boolean => { const some = ids.filter((
 export const archiveWord = (ids?: string[]) => (toInbox(ids) ? 'Back to the inbox' : 'Archive');
 export const archive = (ids = targets(), then?: 'next' | 'previous') => moveTo(ids, toInbox(ids) ? 'inbox' : 'archive', then);
 export const snooze = (ids: string[], until: number) => change(ids, { do: 'snooze', until }, `Snoozed until ${whenIn(until)}.`, !stillHere('snooze'));
-/** Whether one waits for an answer here: the last mail is ours, and nobody has written since. */
-export const waitsFor = (id: string): boolean => { const row = mail.book.row(id); return Boolean(row && (row.waits || row.places.every((one) => one === 'sent') || row.people.at(-1)?.me)) && !mail.threads.get(id)?.messages.at(-1)?.outgoing?.state.match(/held|scheduled|queued|sending|on-hold|unsure|refused/); };
+/** Whether one waits for an answer here: the last mail is ours, and it has gone. As long as its copy does not lie in Sent, only the open thread knows of it. */
+export const waitsFor = (id: string): boolean => {
+  const row = mail.book.row(id), last = mail.threads.get(id)?.messages.at(-1), out = last?.outgoing && (mail.outgoing.get(last.outgoing.id) ?? last.outgoing), gone = !out || out.state === 'accepted' || out.state === 'partly';
+  return Boolean(row && gone && (row.waits || row.places.every((one) => one === 'sent') || row.people.at(-1)?.me || (out && last?.mine)));
+};
 /** Says so when nobody has answered by then, or not any more. */
 export const remind = (ids: string[], until: number | null) => change(ids, { do: 'remind', at: until }, until === null ? 'You are not reminded any more.' : `If nobody answers, you are reminded ${whenIn(until)}.`, until === null && get().where === 'waiting' && get().search === null);
 export const regroup = (ids: string[], group: Group) => change(ids, { do: 'group', group }, `Moved to ${GROUPS.find((one) => one.id === group)!.name}.`);
