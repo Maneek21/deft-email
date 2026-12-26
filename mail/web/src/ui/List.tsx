@@ -35,7 +35,7 @@ const Row = memo(function Row({ row, found, marks, top, height, current, chosen,
   const line: ReactNode = writer ? <span className="tone-progress"><PenLine size={12} aria-hidden="true" /> {firstName(writer)} is replying</span>
     : wrong ? <span className="tone-blocked"><AlertCircle size={12} aria-hidden="true" /> {state === 'refused' ? 'Your reply was not sent' : STATE[state].row}</span>
       : state ? <span>{STATE[state].row}</span>
-        : row.places.includes('snoozed') && row.snoozedUntil ? <span>Back {whenIn(row.snoozedUntil)}</span> : row.waits?.back ? unanswered(row.waits) : waits && row.waits ? <span>Reminds you {whenIn(row.waits.until)}</span> : row.why;
+        : row.asks ? `${row.asks.by} asks: ${row.asks.note}` : row.places.includes('snoozed') && row.snoozedUntil ? <span>Back {whenIn(row.snoozedUntil)}</span> : row.waits?.back ? unanswered(row.waits) : waits && row.waits ? <span>Reminds you {whenIn(row.waits.until)}</span> : row.why;
   const later = () => set({ overlay: { kind: waits ? 'remind' : 'snooze', ids: [id] } });
   const swipe = useSwipe(phone && may, () => archive([id]), later, () => choose(id));
   const press = (event: React.MouseEvent) => {

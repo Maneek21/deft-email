@@ -18,6 +18,7 @@ import { forBox, kept, ready } from '../replies/words.ts';
 import '../replies/replies.css';
 import { IconButton, MenuButton, usePhone, type MenuItem } from '../ui/bits.tsx';
 import { DeftyMark } from '../ui/Dialog.tsx';
+import { NotNow } from '../agents/asks.tsx';
 import { isAddress } from './address.ts';
 import { Attached } from './Attached.tsx';
 import { countPeople, MANY_PEOPLE, stops, tooBig, type Stop } from './check.ts';
@@ -287,7 +288,7 @@ const weigh = ({ files = [], html = '' }: Partial<Body>, going: { size: number }
 function By({ one: { draft } }: { one: Draft }) {
   if (!draft || (!draft.writtenBy && !draft.askedToSend)) return null;
   const { writtenBy: by, askedToSend: asks, edited } = draft, name = by ?? asks!.by;
-  return <div className="defty-draft">{/^defty$/i.test(name) && <DeftyMark size={20} />}<p className="grow">{by && <><strong>{edited ? `Written by ${by}, changed by you.` : `Written by ${by}.`}</strong> {!edited && 'Read it before you send it. '}</>}{asks && <>{asks.by} asks you to send this.{asks.note && ` “${asks.note}”`}</>}</p></div>;
+  return <div className="defty-draft">{/^defty$/i.test(name) && <DeftyMark size={20} />}<p className="grow">{by && <><strong>{edited ? `Written by ${by}, changed by you.` : `Written by ${by}.`}</strong> {!edited && 'Read it before you send it. '}</>}{asks && <>{asks.by} asks you to send this.{asks.note && ` “${asks.note}”`}</>}</p>{asks && <NotNow draft={draft} />}</div>;
 }
 /** As the mailbox has it. The server puts it under the text. */
 function Signature({ html, onLeave }: { html: string; onLeave: () => void }) {

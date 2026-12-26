@@ -40,7 +40,9 @@ const ORDER: Record<Outgoing['state'], number> = { 'on-hold': 0, unsure: 0, part
 export const outgoing = (mail: Mail, box: string | null) => [...mail.outgoing.values()].filter((one) => one.state !== 'accepted' && (!box || one.mailbox === box)).sort((a, b) => ORDER[a.state] - ORDER[b.state] || a.goesAt - b.goesAt);
 
 /** What is written, and what of it was sent already but still waits on this device. */
-export const draftsOf = (mail: Mail, box: string | null) => mail.drafts.list().filter((one) => !mail.sending(one.id) && (!box || one.body.mailbox === box));
+export const draftsOf = (mail: Mail, box: string | null) => mail.drafts.list().filter((one) => !mail.sending(one.id) && (!box || one.body.mailbox === box)).sort((a, b) => Number(asksToSend(b)) - Number(asksToSend(a)));
+/** An agent asks the person to send it. Those stand on top, and are counted by themselves. */
+export const asksToSend = (one: Writing) => Boolean(one.draft?.askedToSend);
 export const waitingOf = (mail: Mail, box: string | null) => mail.drafts.list().filter((one) => mail.sending(one.id) && (!box || one.body.mailbox === box));
 
 /** Room for rows that are not read yet. Not for all of them: a list of 100,000 would have a scroll bar that says nothing. */

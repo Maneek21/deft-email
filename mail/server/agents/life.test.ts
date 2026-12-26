@@ -98,7 +98,6 @@ describe('it ends', () => {
   });
   test('it waits while its person has to sign in at Deft again, and says so', async () => {
     const { agent } = await make(maya);
-    one.deft.behaviour.down = true as never;
     one.store.db.prepare("UPDATE people SET standing = 'signed-out' WHERE person = 'u_maya'").run();
     const did = await agent.does('list_threads');
     expect([did.ok, did.text]).toEqual([false, 'Your sign-in at Deft has ended. Reading, new mail and scheduled mail wait until you sign in again. Sign in with Deft again. Nothing is lost.']);
