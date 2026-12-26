@@ -101,7 +101,11 @@ function lookOf(was: Look, say: Say, el: El | null, wide: number, blind = false)
   // In a row its basis counts more than its width. One that grows takes what is left, and no more than it may.
   const most = within(long(say('max-width'), whole, size), left + right) ?? Infinity, own = asks === null || was.piles === 'column' ? wants : Number(say('flex-grow') ?? 0) > 0 && asks <= whole ? (most < whole ? most : null) : Math.min(asks, most), shrinks = was.flex !== null && was.piles !== 'column' && say('flex-shrink') !== '0', width = own !== null && (shrinks || grows) ? Math.min(own, Math.max(0, whole - left - right)) : own;
   let height = inline ? null : inner('height', was.tall, above + below);
-  const over_ = `${say('overflow-x') ?? ''} ${say('overflow-y') ?? ''}`, cuts = !inline && /hidden|clip|auto|scroll|overlay/.test(over_), scrolls = cuts && !/hidden|clip/.test(over_), wider = width !== null && width + left + right > whole + 1, place = was.flex ?? (was.rtl || drift === 'right' || (!drift && aligned === 'right') ? 'end' : 'start');
+  const over_ = `${say('overflow-x') ?? ''} ${say('overflow-y') ?? ''}`, cuts = !inline && /hidden|clip|auto|scroll|overlay/.test(over_);
+  // In a column its basis counts more than its height, when it cuts: any other box is as high as what is in it. A part of a height that nobody has said is none.
+  const least = long(say('min-height'), 0, size) ?? 0, stands = was.piles === 'column' && !was.grid && !grows && (was.tall !== null || !say('flex-basis')?.includes('%')) ? asks : null;
+  if (cuts && stands !== null && !(Number(say('flex-grow') ?? 0) > 0)) height = Math.max(Math.min(stands, long(say('max-height'), was.tall ?? 0, size) ?? Infinity), least);
+  const scrolls = cuts && !/hidden|clip/.test(over_), wider = width !== null && width + left + right > whole + 1, place = was.flex ?? (was.rtl || drift === 'right' || (!drift && aligned === 'right') ? 'end' : 'start');
   let x = was.x + (inline ? 0 : margin('left')) + left, end = inline ? was.end : was.end - margin('right') - right;
   // Wider than its room it stands out at the other side, when it is put to the right or into the middle.
   if (inline) { if (rtl) { x = was.x; end = was.end - margin('right') - right; } else x += margin('left'); }
@@ -112,15 +116,15 @@ function lookOf(was: Look, say: Say, el: El | null, wide: number, blind = false)
   if (height === null && was.flex !== null && was.piles !== 'column' && was.tall !== null && !say('align-self')) height = Math.max(0, was.tall - above - below);
   const ratio = cuts && height === null ? say('aspect-ratio') : undefined;
   if (ratio && !USUAL.test(ratio)) { const [a = NaN, b = 1] = ratio.replace(/auto/, '').split('/').map(Number); if (a > 0 && b > 0) height = Math.max(0, (end - x) * b / a); else odd = true; }
-  // In a column one gives way to the others, but for one that says it does not. In a grid none does that has a height.
-  const gives = was.piles === 'column' && !grows && (was.grid ? height === null || long(say('height'), was.tall ?? 0, size) === null : say('flex-shrink') !== '0');
+  // In a column one gives way to the others, but for one that says it does not and is as high as what is in it. In a grid none does that has a height of its own: a part is a part of its place there, and nobody knows that.
+  const gives = was.piles === 'column' && !grows && (was.grid ? height === null || long(say('height'), was.tall ?? 0, size) === null || say('height')!.includes('%') : say('flex-shrink') !== '0' || stands !== null);
   let { from, to, clip, squeezed } = was;
   if (cuts && (!grows || (cell && was.fixed !== null))) {
     from = Math.max(from, x - pad('left'));
     if (grows) to = Math.min(to, x + (own ?? was.fixed!) + pad('right')); else if (!scrolls || end + pad('right') - x + pad('left') < size) to = Math.min(to, end + pad('right'));
     if (height !== null && !grows) clip = Math.min(clip, height + low);
     // How far it gives way nobody can say here (`measure`). More than the column has it does not get, unless it asks for it.
-    if (gives && was.tall !== null) clip = Math.min(clip, Math.max(was.tall, long(say('min-height'), 0, size) ?? 0));
+    if (gives && was.tall !== null) clip = Math.min(clip, Math.max(was.tall, least));
   }
   const container = /flex|grid/.test(display), columns = /column/.test(say('flex-direction') ?? ''), put = say(/grid/.test(display) ? 'justify-items' : columns ? 'align-items' : 'justify-content') ?? say('justify-content') ?? '', flex = !container ? null : /end|right/.test(put) !== rtl && !/center|space/.test(put) ? 'end' : /center|space-(around|evenly)/.test(put) ? 'middle' : 'start';
   const piles = !container ? null : /grid/.test(display) || !/^(row(-reverse)?|initial|unset|revert|revert-layer)?$/.test(say('flex-direction') ?? '') ? 'column' : /^(nowrap|initial|unset|revert|revert-layer)?$/.test(say('flex-wrap') ?? '') ? null : 'wraps';
@@ -166,7 +170,7 @@ function lookOf(was: Look, say: Say, el: El | null, wide: number, blind = false)
     fixed: tag === 'table' ? (say('table-layout') === 'fixed' && wide > NARROW && own !== null ? own : null) : was.fixed,
   };
   return {
-    ...look, odd, inline, top: inline ? 0 : above + margin('top') + (tag === 'table' ? 2 * look.gap : 0), under: inline ? 0 : below + margin('bottom'), high: Math.max(grows ? height ?? 0 : 0, long(say('min-height'), 0, size) ?? 0, was.piles === 'column' ? asks ?? 0 : 0), keeps: grows ? null : height, gives, scrolls, cuts: cuts && !grows,
+    ...look, odd, inline, top: inline ? 0 : above + margin('top') + (tag === 'table' ? 2 * look.gap : 0), under: inline ? 0 : below + margin('bottom'), high: Math.max(grows ? height ?? 0 : 0, least, was.piles === 'column' ? asks ?? 0 : 0), keeps: grows ? null : height, gives, scrolls, cuts: cuts && !grows,
     floats, holds: grows || cuts || floats || /^(inline-|flow-root|flex|grid)/.test(display), beside, clears, cell: inRow, raised, covers,
   };
 }
@@ -282,7 +286,7 @@ function measure(root: El, looks: Looks): { high: Map<El, number>; full: Set<El>
     if (limit < Infinity) for (const { kid, all, has } of kids) {
       const its = looks.get(kid)!, left = Math.max(0, limit - (high - has));
       if (!its.gives) continue;
-      if (its.cuts && !its.scrolls && all > left + its.size) full.add(kid);
+      if (its.cuts && !its.scrolls && all > left + Math.min(its.size, looks.get(el)!.size)) full.add(kid);
       least.set(kid, Math.max(0, left - its.top - its.under));
     }
   }
