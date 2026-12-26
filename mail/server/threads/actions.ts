@@ -10,6 +10,7 @@ import type { Who } from '../auth/access.ts';
 import { notFound, Refusal, type Answer, type Deps } from '../http.ts';
 import type { Change } from '../providers/provider.ts';
 import { tellDraft } from '../send/drafts.ts';
+import { offerFor } from '../rules/offer.ts';
 import { rowFor, teamOf } from '../store/lists.ts';
 import type { Changed, MailFile, StoredMessage } from '../store/mailbox.ts';
 import { mailboxOf } from '../store/names.ts';
@@ -239,7 +240,8 @@ export function act(deps: Deps, who: Who, action: z.output<typeof Action>, missi
   });
   for (const draft of told) tellDraft(deps, draft);
   for (const mailbox of all.keys()) deps.inside.emit('wishes', mailbox);
-  return answer(deps, who, id, done);
+  const offer = offerFor(deps, who, id, what as Pressed);
+  return { ...answer(deps, who, id, done), ...(offer ? { offer } : {}) };
 }
 
 /** Turns around what an action did, where it still stands as the action left it. What somebody changed since stays, and the answer says so for its thread. */
@@ -286,7 +288,7 @@ export function undo(deps: Deps, who: Who, id: string): Done {
 }
 
 // ── What rules do ───────────────────────────────────────────────
-type Pressed<A = Action> = A extends unknown ? Omit<A, 'id' | 'threads'> : never;
+export type Pressed<A = Action> = A extends unknown ? Omit<A, 'id' | 'threads'> : never;
 /** What rules want of one mail: things that a person could press, and whose rules they are. Nothing at all is written down too: this mail had its turn. `id`: the action. Several mails can have the same one. */
 export type Deed = { id: string; message: StoredMessage; presses: Pressed[]; rules: string[] };
 /** What stands in `actions.what` for it, and for putting it back. */

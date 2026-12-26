@@ -10,7 +10,8 @@ export const migrations: Migration[] = [`
 ALTER TABLE mailboxes ADD COLUMN rules TEXT NOT NULL DEFAULT '[]';
 ALTER TABLE mailboxes ADD COLUMN rules_offered TEXT NOT NULL DEFAULT '[]';
 -- What rules did stands beside what people did, and stays there for longer.
-CREATE INDEX actions_ruled ON actions (at) WHERE what ->> 'do' = 'rule';`];
+CREATE INDEX actions_ruled ON actions (at) WHERE what ->> 'do' = 'rule';
+CREATE INDEX actions_of ON actions (person, at);`];
 
 /** So many for one mailbox. */
 export const MOST = 200;
