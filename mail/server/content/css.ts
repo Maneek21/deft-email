@@ -196,6 +196,7 @@ function longForms(look: string, value: string): [string, string][] {
     case 'overflow': return OVERFLOW.test(value) ? [['overflow-x', parts[0]!], ['overflow-y', parts[1] ?? parts[0]!]] : [];
     case 'font': { const size = sizeInFont(value); return size === null ? [] : ALWAYS.test(value) ? same('font-size', 'line-height', 'font-family') : [['font-size', size], ['line-height', /\/ ?([^\s/]+)/.exec(value.replace(/\([^()]*\)/g, (all) => all.replace(/[\s/]/g, '')))?.[1] ?? 'normal']]; }
     case 'background': return groundIn(value);
+    case 'flex-flow': return ALWAYS.test(value) ? same('flex-direction', 'flex-wrap') : [['flex-direction', parts.find((one) => /^(row|column)/.test(one)) ?? 'row'], ['flex-wrap', parts.find((one) => /wrap/.test(one)) ?? 'nowrap']];
     case 'gap': return [['row-gap', parts[0] ?? value], ['column-gap', parts[1] ?? parts[0] ?? value]];
     case 'columns': return [['column-width', value], ['column-count', value]];
     case 'flex': return ALWAYS.test(value) ? same('flex-basis', 'flex-grow', 'flex-shrink') : [['flex-basis', parts.find((one, i) => /[a-z%(]/.test(one) || i === 2) ?? '0%'], ['flex-grow', value === 'none' ? '0' : value === 'auto' ? '1' : /^[\d.]+$/.test(parts[0] ?? '') ? parts[0]! : '1'], ['flex-shrink', value === 'none' ? '0' : /^[\d.]+$/.test(parts[1] ?? '') ? parts[1]! : '1']];
@@ -208,7 +209,7 @@ function longForms(look: string, value: string): [string, string][] {
 const READ = new Set(`display visibility opacity font-size font-family color background-color background-image background-size background-repeat background-position background-position-x background-position-y background-clip text-shadow box-shadow outline-width outline-style outline-color
 text-decoration-line text-decoration-thickness text-indent letter-spacing word-spacing line-height vertical-align white-space direction text-align width max-width min-width height max-height min-height aspect-ratio box-sizing overflow-x overflow-y table-layout
 padding-top padding-right padding-bottom padding-left margin-top margin-right margin-bottom margin-left border-top-width border-right-width border-bottom-width border-left-width border-top-style border-right-style border-bottom-style border-left-style border-spacing
-float justify-content justify-items justify-self align-items align-content align-self flex-basis flex-grow flex-shrink flex-direction row-gap column-gap grid-template-rows grid-template-columns column-count column-width`.split(/\s+/));
+float clear justify-content justify-items justify-self align-items align-content align-self flex-basis flex-grow flex-shrink flex-direction flex-wrap row-gap column-gap grid-template-rows grid-template-columns column-count column-width`.split(/\s+/));
 /** The same as `seeing`, and everything else that can keep somebody from reading. For `unseen.ts`. */
 const reading = readerOf(longForms, /./s, () => 'picture');
 

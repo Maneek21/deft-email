@@ -4,20 +4,19 @@
  */
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { api, type AgentDid, type Api } from '../../shared/api.ts';
+import { api, type AgentDid, type AgentTried, type Api } from '../../shared/api.ts';
 import type { Address, Draft } from '../../shared/types.ts';
 import type { AgentRight } from '../auth/access.ts';
 import { readAddresses } from '../content/addresses.ts';
-import { decodeBytes } from '../content/charset.ts';
 import { withoutTurns } from '../content/ends.ts';
-import { seenWordsApart, typeOf, withoutSigns } from '../content/index.ts';
+import { plainWordsApart, seenWordsApart, typeOf, withoutSigns } from '../content/index.ts';
 import { escapeHtml } from '../content/tree.ts';
 import { Refusal, type Deps } from '../http.ts';
 import { asked as tellDevices } from '../push/index.ts';
 import { askToSend } from '../send/index.ts';
 import { draftRow, putFile } from '../send/drafts.ts';
 import { mailboxOf } from '../store/names.ts';
-import { found, FoundShape, listed, ListedShape, More, named, OneThread, piece, pointOf, ROOM, time, wholeOf, words, type Agent, FileShape } from './give.ts';
+import { found, FoundShape, listed, ListedShape, look, More, named, OneThread, piece, pointOf, ROOM, time, wholeOf, words, type Agent, FileShape } from './give.ts';
 import { MAIL, STRANGERS } from './guide.ts';
 import { looked, tried, wrote } from './log.ts';
 import type { Route } from './mcp.ts';
@@ -56,19 +55,22 @@ function plainly(raw: string, where: string, left: string[]): string {
   return text;
 }
 const people = (all: string[] | undefined, left: string[]): Address[] | undefined => all?.map((one) => {
-  const [address, more] = readAddresses(plainly(one, 'the people', left));
+  const [read, more] = readAddresses(plainly(one, 'the people', left)), clean = (text: string) => plainly(text, 'the people', left);
+  // A name can stand there in the letters of a mail head, =?utf-8?B?…?=, and is a name only now.
+  const address = read && { name: clean(read.name), email: clean(read.email) };
   if (!address?.email.includes('@') || more) throw wrong(`"${one.slice(0, 100)}" is not one mail address.`);
   // "ana@northwind.example" <somebody@else.example>: whoever reads it reads the wrong one.
   if (!/\S@\S/.test(address.name.normalize('NFKC')) || address.name.toLowerCase() === address.email.toLowerCase()) return address;
   left.push(`The name beside ${address.email}, because it looks like another address.`);
   return { ...address, name: '' };
 });
-/** So many empty lines stand in a row. What comes far below them a person can miss. */
-const EMPTY = 5;
+/** So many empty lines stand in a row, and so many blanks in one line. What comes far below or behind them a person can miss. */
+const EMPTY = 5, BLANKS = 100;
 function textFrom(raw: string, left: string[]): string {
-  let empty = 0, n = 0;
-  const lines = plainly(raw.replace(/\r\n?|[\u2028\u2029]/g, '\n'), 'the text', left).trimEnd().split('\n').filter((line) => { empty = /[^\s\u2800]/.test(line) ? 0 : empty + 1; if (empty <= EMPTY) return true; n++; return false; });
+  let empty = 0, n = 0, blanks = 0;
+  const lines = plainly(raw.replace(/\r\n?|[\u2028\u2029]/g, '\n'), 'the text', left).trimEnd().replace(/[^\S\n]+|\u2800+/g, (run) => { if (run.length <= BLANKS) return run; blanks += run.length - 1; return ' '; }).split('\n').filter((line) => { empty = /[^\s\u2800]/.test(line) ? 0 : empty + 1; if (empty <= EMPTY) return true; n++; return false; });
   if (n) left.push(`${n} empty ${n === 1 ? 'line' : 'lines'}: more than ${EMPTY} in a row push the rest out of sight.`);
+  if (blanks) left.push(`${blanks} blanks inside a line: more than ${BLANKS} in a row push the rest out of sight.`);
   return lines.join('\n');
 }
 /** As the editor of the page writes it: each line stands by itself. */
@@ -88,6 +90,18 @@ const own = ({ deps, who }: Call, id: string) => { deps.access.must(who, 'read',
 /** What can be read as it is. A page or a drawing can hide words, so a person opens those. */
 const isText = (type: string): boolean => /^text\/(?!html)/i.test(type) || /^application\/(json|xml|yaml|x-yaml|toml|sql|x-ndjson|rtf-text)$|\+json$/i.test(type);
 const TEXT_MOST = 5_000_000;
+/** The words of the last few files. A long one is asked for in many parts, and all of it has to be looked through for the first. */
+const texts = new WeakMap<object, Map<string, Promise<string>>>(), TEXTS = { most: 4, ms: 10 * 60_000 };
+function textOf({ store }: Deps, name: string, bytes: () => Promise<Uint8Array>): Promise<string> {
+  const all = texts.get(store) ?? new Map<string, Promise<string>>(), known = all.get(name);
+  if (known) return known;
+  const made = bytes().then(plainWordsApart), drop = () => { if (all.get(name) === made) all.delete(name); };
+  texts.set(store, all); all.set(name, made);
+  if (all.size > TEXTS.most) all.delete(all.keys().next().value!);
+  made.catch(drop);
+  setTimeout(drop, TEXTS.ms).unref();
+  return made;
+}
 async function fileOf(call: Call, mail: string, file: string) {
   const { save, until } = await ask(call, 'file', { params: { id: mail, file } }), one = call.deps.store.mail(mailboxOf(mail)).message(mail)?.files.find((other) => other.id === file);
   if (!one) throw new Refusal(404, 'no-file', 'This file is not in the mail.', 'Read the thread again.');
@@ -162,13 +176,13 @@ export const TOOLS: Tool[] = [
       const { one, save, until, bytes } = await fileOf(call, mail, file), thread = call.deps.store.mail(mailboxOf(mail)).message(mail)!.thread;
       looked(call.deps, call.who, 'read-file', { thread });
       if (!isText(one.type) || one.size > TEXT_MOST) return { size: one.size, address: `${call.deps.config.url}${save}`, address_works_until: time(until), [MAIL]: { name: words(one.name), type: one.type, text: null }, more: null } as never;
-      const text = words(decodeBytes(await bytes(), null), Infinity), at = Math.max(0, Math.min(text.length, Number.parseInt(cursor ?? '0', 10) || 0)), part = piece(text, at, ROOM), end = at + part.length;
+      const text = await textOf(call.deps, `${mail} ${file}`, bytes), at = Math.max(0, Math.min(text.length, Number.parseInt(cursor ?? '0', 10) || 0)), part = piece(text, at, ROOM), end = at + part.length;
       return { size: one.size, address: null, address_works_until: null, [MAIL]: { name: words(one.name), type: one.type, text: part }, more: end < text.length ? String(end) : null } as never;
     },
   }),
   tool({
     name: 'file_threads', title: 'Sort and file threads', needs: 'file', hints: FILES,
-    description: 'Does one thing to one or more threads: archive, bring_back (to the inbox), snooze (with "until"), star, unstar, mark_read, mark_unread, add_label and remove_label (with "label" from "mailboxes"; a folder takes the thread out of the inbox), group (with "group"). Name the version of each thread that you have seen: mail that came after it stays where it is. It can not delete, move to spam, or end a reminder of the person. "undo" takes it back for an hour.',
+    description: 'Does one thing to one or more threads: archive, bring_back (to the inbox), snooze (with "until"), star, unstar, mark_read, mark_unread, add_label and remove_label (with "label" from "mailboxes"; a folder takes the thread out of the inbox), group (with "group"). Name the version of each thread that you have seen: mail that came after it stays where it is, and a thread with such mail is not put into another group. It can not delete, move to spam, or end a reminder of the person. "undo" takes it back for an hour.',
     given: z.object({ threads: z.array(z.object({ thread: z.string().max(200), version: z.number().int() })).min(1).max(100), do: z.enum(DOES), until: z.iso.datetime({ offset: true }).optional().describe('For "snooze": 2026-03-02T08:00:00+01:00'), label: z.string().max(200).optional(), group: z.enum(['needs', 'waiting', 'rest']).optional(), key: z.uuid().optional().describe('Made by you. The same key does the same thing only once.') }),
     gives: Filed,
     async run(call, { threads, do: does, until, label, group, key = randomUUID() }) {
@@ -184,8 +198,10 @@ export const TOOLS: Tool[] = [
           case 'group': return { do: 'group', group: need(group, 'group') };
         }
       };
-      const done = await ask(call, 'act', { in: { id: key, threads: threads.map(({ thread, version }) => ({ id: thread, seen: version })), ...what() } }), { db } = call.deps.store;
-      if (!db.prepare('SELECT 1 FROM agent_log WHERE agent = ? AND what = ?').get(call.who.agent, `${DID[does]} ${key}`)) for (const one of done.threads) if (one.ok) wrote(call.deps, call.who, DID[does], { thread: one.id, of: key });
+      const known = call.deps.store.db.prepare("SELECT what FROM agent_log WHERE agent = ? AND what LIKE '% ' || ?").pluck().get(call.who.agent, key) as string | undefined;
+      if (known !== undefined && known !== `${DID[does]} ${key}`) throw wrong('Something else was done with this key already.', 'Make a new key for each thing.');
+      const done = await ask(call, 'act', { in: { id: key, threads: threads.map(({ thread, version }) => ({ id: thread, seen: version })), ...what() } });
+      if (known === undefined) for (const one of done.threads) if (one.ok) wrote(call.deps, call.who, DID[does], { thread: one.id, of: key });
       // Some of them stay as they are: because they are not there for this agent, or because it could not be done.
       for (const why of new Set(done.threads.flatMap((one) => (one.ok ? [] : [call.deps.access.may(call.who, 'sort', { thread: one.id }) ? 'stays' as const : 'closed' as const])))) tried(call.deps, call.who, 'file_threads', why);
       return filed(done);
@@ -198,6 +214,7 @@ export const TOOLS: Tool[] = [
     async run(call, { action }) {
       const again = call.deps.store.db.prepare('SELECT 1 FROM actions WHERE id = ? AND undone_at IS NOT NULL').get(action) !== undefined, done = await ask(call, 'undo', { params: { id: action } });
       if (!again) for (const one of done.threads) if (one.ok) wrote(call.deps, call.who, 'undo', { thread: one.id });
+      if (!again && done.threads.some((one) => !one.ok)) tried(call.deps, call.who, 'undo', 'stays');
       return filed(done);
     },
   }),
@@ -262,9 +279,11 @@ export const TOOLS: Tool[] = [
     description: 'The short texts that the person, or their team for a shared mailbox, keeps for answers. Look here before you write: they say how these people like to put it. {first name} stands for whoever the mail goes to. You can not change them.',
     given: z.object({}), gives: z.object({ replies: z.array(z.object({ name: z.string(), mailbox: z.string().nullable().describe('For everybody who sends from it. Null: the person’s own.'), text: z.string() })) }),
     async run(call) {
-      const { replies } = await ask(call, 'replies');
+      const { replies } = await ask(call, 'replies'), out: { name: string; mailbox: string | null; text: string }[] = [];
       looked(call.deps, call.who, 'replies');
-      return { replies: await Promise.all(replies.map(async (one) => ({ name: one.name, mailbox: one.mailbox, text: (await seenWordsApart(one.html)).text }))) };
+      // One after the other, like the mails of a list (give.ts).
+      for (const { name, mailbox, html } of replies) out.push({ name, mailbox, text: (await look(call.deps, html)).text });
+      return { replies: out };
     },
   }),
   tool({
@@ -311,7 +330,7 @@ async function inTurn<T>({ store }: Pick<Deps, 'store'>, name: string, work: () 
   try { return await done; } finally { if (all.get(name) === done) all.delete(name); }
 }
 /** Why a "no" is one that the person hears of: the agent wanted something that is not for it. A call that was only put wrongly is none. */
-const whyNot = ({ status, code }: Refusal): 'right' | 'closed' | 'theirs' | null => (code === 'person-has-it' ? 'theirs' : status === 403 ? 'right' : status === 404 ? 'closed' : null);
+const whyNot = ({ status, code }: Refusal): AgentTried['why'] | null => (code === 'person-has-it' || code === 'has-draft' ? 'theirs' : code === 'too-late' ? 'stays' : status === 403 ? 'right' : status === 404 ? 'closed' : null);
 /** A tool that is there and that this key has no right to. It counts like any other call. */
 export function notForIt(deps: Deps, who: Agent, name: string): void { if (!TOOLS.some((one) => one.name === name)) return; count(deps, who.agent); tried(deps, who, name, 'right'); }
 /** Does what one tool does. Whatever is refused comes back as an answer with words, so that the assistant can go on or tell its person. `held`: why nothing can be done for this person now, while the key itself is right. */
@@ -329,7 +348,7 @@ export async function doTool(deps: Deps, who: Agent | null, held: Refusal | null
       if (open() !== before) throw new Refusal(409, 'changed-since', 'What this key may open has changed just now.', 'Ask for "mailboxes", and then once more.');
       return value;
     };
-    const value = await (one.needs === 'read' ? inTurn(deps, `reads ${who.agent}`, run) : one.needs === 'draft' && !one.hints.readOnlyHint ? inTurn(deps, who.person.id, run) : run());
+    const value = await (one.needs && one.hints.readOnlyHint ? inTurn(deps, `reads ${who.agent}`, run) : one.needs === 'draft' ? inTurn(deps, who.person.id, run) : run());
     return { content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value };
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;

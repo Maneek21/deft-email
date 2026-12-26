@@ -16,16 +16,16 @@ import './agents.css';
 const NONE: Mailbox[] = [];
 const whenIn = (at: number) => whenIs(at).replace(/^./, (letter) => letter.toUpperCase());
 export function Agents() {
-  const boxes = useMail((m) => m.me?.mailboxes) ?? NONE, managed = boxes.filter((one) => one.may === 'manage'), up = useMail((m) => m.line.up), [all, setAll] = useState<Agent[] | null>(null), [adding, setAdding] = useState(false), [wrong, setWrong] = useState(''), top = useRef<HTMLHeadingElement>(null);
+  const boxes = useMail((m) => m.me?.mailboxes) ?? NONE, managed = boxes.filter((one) => one.may === 'manage'), up = useMail((m) => m.line.up), [all, setAll] = useState<Agent[] | null>(null), [adding, setAdding] = useState(false), [wrong, setWrong] = useState(''), [did, setDid] = useState(false), top = useRef<HTMLHeadingElement>(null);
   useEffect(() => { let mine = true; mail.call('agents').then(({ agents }) => { if (mine) { setAll(agents); setWrong(''); } }, (error: unknown) => { if (!(error instanceof Trouble)) throw error; if (mine) setWrong(error.text); }); return () => { mine = false; }; }, [up]);
   const end = async (one: Agent) => { if (!await ask(mail.call('dropAgent', { at: { id: one.id } }))) return; setAll((now) => now?.filter((other) => other.id !== one.id) ?? null); top.current?.focus(); toast(`The key of ${one.name} has ended.`, { ms: 4000 }); };
-  // Without a mailbox of their own there is nothing to give away.
-  if (!managed.length && !all?.length) return null;
-  return <section aria-labelledby="set-agents"><h2 id="set-agents" ref={top} tabIndex={-1}>Agents</h2><p className="quiet small-text">An assistant such as Claude Code, Codex or Cursor can help with your mail, with a key of its own. It never sends: when a mail is ready it asks you.</p>
+  // Without a mailbox of their own there is nothing to give away. What was done stands there all the same, with its undo.
+  const some = managed.length > 0 || Boolean(all?.length);
+  return <section aria-labelledby="set-agents" hidden={!some && !did}><h2 id="set-agents" ref={top} tabIndex={-1}>Agents</h2>{some && <p className="quiet small-text">An assistant such as Claude Code, Codex or Cursor can help with your mail, with a key of its own. It never sends: when a mail is ready it asks you.</p>}
     {wrong && !all && <p className="quiet" role="status">{wrong}</p>}
     {all && all.length > 0 && <ul className="agent-list" aria-label="Agents with a key">{all.map((one) => <One key={one.id} agent={one} boxes={boxes} onEnd={() => end(one)} />)}</ul>}
     {managed.length > 0 && <button type="button" className="btn secondary" onClick={() => setAdding(true)}><Plus size={14} aria-hidden="true" />Add an agent</button>}
-    <Log />
+    <Log onSome={setDid} />
     {adding && <Add boxes={managed} onMade={(one) => setAll((now) => [...now ?? [], one])} onClose={() => setAdding(false)} />}</section>;
 }
 
@@ -37,9 +37,9 @@ function One({ agent, boxes, onEnd }: { agent: Agent; boxes: Mailbox[]; onEnd: (
 }
 
 /** What they did, the newest first. It is asked for when the settings open, and again after an undo. */
-function Log() {
+function Log({ onSome }: { onSome: (some: boolean) => void }) {
   const [did, setDid] = useState<Did[] | null>(null), [cursor, setCursor] = useState<string | null>(null), [busy, setBusy] = useState(false), [now, setNow] = useState(Date.now), top = useRef<HTMLHeadingElement>(null);
-  const read = async (from: string | null) => { setBusy(true); const page = await mail.call('agentLog', { in: from ? { cursor: from } : {} }).catch((error: unknown) => { if (!(error instanceof Trouble)) throw error; return null; }); setBusy(false); if (!page) return; setDid((all) => (from ? [...all ?? [], ...page.did] : page.did)); setCursor(page.cursor); };
+  const read = async (from: string | null) => { setBusy(true); const page = await mail.call('agentLog', { in: from ? { cursor: from } : {} }).catch((error: unknown) => { if (!(error instanceof Trouble)) throw error; return null; }); setBusy(false); if (!page) return; setDid((all) => (from ? [...all ?? [], ...page.did] : page.did)); setCursor(page.cursor); if (!from) onSome(page.did.length > 0); };
   useEffect(() => { void read(null); }, []);
   // The first hour that ends takes its button along, while somebody looks.
   const next = Math.min(...(did ?? []).flatMap(({ action }) => (action && !action.undone && action.until > now ? [action.until] : [])));
