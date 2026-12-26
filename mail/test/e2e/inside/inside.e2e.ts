@@ -295,6 +295,21 @@ test('asking Defty out of the frame: the permission is given in a tab of its own
   expect(defty.questions).toHaveLength(1);
 });
 
+test('turned on in Deft while Email is out of sight: whoever comes back finds the button, without loading it anew', async ({ place }) => {
+  const { defty } = place.one.deft, context = await place.browser(), page = await place.deft(context, MAYA), email = inside(page), button = email.getByRole('button', { name: 'Ask Defty' });
+  await enter(context, page);
+  await press(page, row(email, SUBJECT).locator('[data-main]'));
+  await expect(email.locator('.mail-frame').first()).toBeVisible();
+  await expect(button).toHaveCount(0);
+  await deft(page, 'Tasks');
+  defty.knows = true;
+  place.one.clock.ahead += 6000;
+  // This Deft leaves the keyboard in its menu.
+  await deft(page, 'Email');
+  await expect(button).toBeVisible();
+  expect((await heard(page)).filter((it) => it.say === 'ready')).toHaveLength(1);
+});
+
 test('only the page of Deft at the top is heard', async ({ place }) => {
   const context = await place.browser(), page = await place.deft(context, MAYA), email = inside(page);
   await enter(context, page);
