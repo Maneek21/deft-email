@@ -699,9 +699,8 @@ test.each([['open', 1], ['open', 2], ['thrown away and taken back', 1], ['thrown
   back?.();
   await until(() => plans().some((x) => x.html.includes('a word more')) && !one.mail.drafts.unsent());
   await settle(100);
-  // Its first words are what the newer ones began with. Of later ones nobody can say whether they were written since, so both are there.
-  const all = [...(times === 2 ? ['Here it is again.'] : []), 'Here it is, with a word more.'];
-  expect([texts(one), plans().map((x) => x.html).sort()]).toEqual([all, all.map((x) => `<div>${x}</div>`)]);
+  // Nobody has touched it there since the backup, so what it has is what these words were written over.
+  expect([texts(one), plans().map((x) => x.html)]).toEqual([['Here it is, with a word more.'], ['<div>Here it is, with a word more.</div>']]);
   expect([one.mail.drafts.list().find((x) => x.body.html?.includes('a word more'))?.mayHaveGone, said]).toEqual([expect.stringContaining('may have gone out'), 1]);
 });
 test('typed without a line in a draft that is in the backup as it was saved: it stays one, with the new words', async () => {
@@ -880,6 +879,22 @@ test.each(['lacks', 'has'])('two more saves on another device, on a server from 
   await settle(200);
   const all = [...(what === 'lacks' ? ['Typed at home'] : []), 'Typed on the train, and in the tunnel'];
   expect([texts(one), plans().map((x) => x.html).sort()]).toEqual([all, all.map((x) => `<div>${x}</div>`)]);
+});
+test('a file that was taken out after the backup does not come back with it', async () => {
+  const one = await it.open(), id = write(one), before = one.mail.me!.server;
+  await until(() => one.mail.drafts.state(id) === 'saved');
+  one.mail.uploads.add(id, [file('plan.pdf')]);
+  await until(() => plans()[0]!.files.length === 1 && one.mail.drafts.state(id) === 'saved');
+  await settle();
+  it.server.turn('backup');
+  const { id: draft, revision } = plans()[0]!;
+  one.mail.drafts.write(draft, { files: [] });
+  await until(() => plans()[0]!.revision > revision && one.mail.drafts.state(draft) === 'saved');
+  await settle();
+  it.server.turn('restore');
+  await until(() => one.mail.me && one.mail.me.server !== before && one.mail.line.up);
+  await settle(200);
+  expect([texts(one), plans().map((x) => x.files.length), one.mail.drafts.unsent()]).toEqual([['Here it is.'], [0], 0]);
 });
 test('thrown away, and taken back when the server has come back from a backup that has it as it is: the warning is there at once', async () => {
   const one = await it.open(), id = write(one), before = one.mail.me!.server;
