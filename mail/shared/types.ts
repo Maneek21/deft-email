@@ -137,6 +137,8 @@ export const Message = z.object({
   unsubscribe: z.object({ way: z.enum(['press', 'mail', 'page']), to: z.string() }).nullable(),
   /** Set when something about the sender does not add up, in words for a person. */
   warning: z.string().nullable(),
+  /** It came over a mailing list. Many lists write themselves into Reply-To, and an answer is still for whoever wrote the mail. */
+  list: z.literal(true).optional(),
   mine: z.boolean(), draftedBy: z.string().nullable(),
   /** Who pressed Send, for a mail that went out of a shared mailbox, as far as this server knows it. A Deft person's id and name. It is for the team only and never in the mail. A guest is told of nobody they do not know from Deft. */
   sentBy: z.object({ id: Id, name: z.string() }).nullable().optional(),

@@ -1,8 +1,9 @@
 /** What an answer begins with: who gets it, its subject and its files. It comes with the thread. */
-import type { Address, Attachment, Message, Thread } from '../../../shared/types.ts';
+import type { Address, Attachment, Thread } from '../../../shared/types.ts';
 import type { Body } from '../data/versions.ts';
 import { mail, sends, toast } from '../lib/store.ts';
 import { begins, openDraft, type Mode } from './index.tsx';
+import { whoGets } from './who.ts';
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const bare = (subject: string) => subject.replace(/^((re|fwd?|aw|wg|sv|vs|tr|rv|antw)\s*:\s*)+/i, '');
@@ -18,13 +19,6 @@ function begin(thread: Thread, mode: Exclude<Mode, 'new'>) {
   const people = mode === 'forward' ? { to: [], cc: [] } : whoGets(answered, mode, mine), files: Attachment[] = mode === 'forward' ? [...answered.files.filter((one) => !one.inline), ...(answered.original ? [answered.original] : [])] : [];
   return { mode, mailbox: thread.mailbox, thread: thread.id, answers: answered.id, from, ...people, bcc: [], subject: subjectFor(thread.subject, mode), files };
 }
-/** The people of an answer, without ourselves and each of them once. */
-function whoGets(one: Message, mode: 'reply' | 'all', mine: (who: Address) => boolean): { to: Address[]; cc: Address[] } {
-  const seen = new Set<string>(), first = (who: Address) => { const email = who.email.toLowerCase(), fresh = !seen.has(email); seen.add(email); return fresh; };
-  const from = (one.mine ? one.to : one.replyTo.length ? one.replyTo : [one.from]).filter(first), others = (people: Address[]) => people.filter((who) => !mine(who) && first(who));
-  return mode === 'reply' ? { to: from, cc: [] } : { to: [...from, ...(one.mine ? [] : others(one.to))], cc: others(one.cc) };
-}
-
 /** Starts an answer to this thread, or goes on with the one that is there. */
 export function answer(id: string, mode: Exclude<Mode, 'new'>): void {
   const thread = mail.threads.get(id), waiting = mail.drafts.ofThread(id);

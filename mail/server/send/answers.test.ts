@@ -13,6 +13,15 @@ afterEach(async () => { doors.pressOut = press; await it.one.stop(); });
 const mail = (name: string) => readFileSync(join(import.meta.dirname, '../content/test/mails', `${name}.eml`));
 const own = [{ name: 'Maya', email: 'maya@studio.example' }, { name: 'Sam', email: 'sam@b.example' }];
 
+test('a mail that came over a list says so to the page: "Reply" is for its writer alone', async () => {
+  it = await start('folders', { mail: { headers: { 'List-Id': '<club.example>' } } });
+  const shown = async () => (await it.maya.ask('message', { params: { id: it.message } })).body.list;
+  expect(await shown()).toBe(true);
+  await it.one.stop();
+  it = await start();
+  expect(await shown()).toBeUndefined();
+});
+
 describe('an invitation', () => {
   const invited = async () => { it = await start('folders', { mail: { raw: mail('invite-request') }, sendAs: own }); return (await it.maya.ask('message', { params: { id: it.message } })).body.invite; };
   const answer = (say: string, key: string = crypto.randomUUID()) => it.maya.ask('answerInvite', { params: { id: it.message }, in: { key, answer: say } });
