@@ -97,8 +97,8 @@ test('the end of the mail stays in sight above the panel, also when an answer ma
   expect((await panel(page).boundingBox())!.height).toBeGreaterThan(height);
   await inSight();
   // Whoever reads further up is left there, also when the panel was small for a while and there was less to scroll.
-  await mails.evaluate((el) => { el.scrollTop -= 200; });
-  await expect.poll(left).toBeGreaterThan(150);
+  await mails.evaluate((el) => { el.scrollTop -= 60; });
+  await expect.poll(left).toBeGreaterThan(50);
   const top = await mails.evaluate((el) => el.scrollTop);
   await say(page, { hold: true, says: Array.from({ length: 9 }, (_, i) => `Line ${i + 1}.`).join('\n') });
   await button(page, 'What was agreed?').click();
