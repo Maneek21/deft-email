@@ -75,7 +75,8 @@ export async function rig(options: Options & { path?: string; deft?: FakeDeft; c
   const signIn = async (as: string, on = page(), alsoFor?: 'files' | 'events'): Promise<Page> => {
     const begun = await on.ask('signInStart', { in: { way: 'page', browser: on.browser, ...(alsoFor ? { alsoFor } : {}) } });
     if (begun.status !== 200) throw new Error(`sign-in did not begin: ${JSON.stringify(begun.body)}`);
-    const back = await deft.agree(begun.body.url, as);
+    // The made-up Deft has its page where one agrees at its own address, also where a test gives its pages another one.
+    const back = await deft.agree(begun.body.url.replace(config.deft.url, deft.url), as);
     const done = await on.ask('signInFinish', { in: { code: back.searchParams.get('code'), state: back.searchParams.get('state'), browser: on.browser } });
     if (done.status !== 200) throw new Error(`sign-in did not finish: ${JSON.stringify(done.body)}`);
     on.session = done.body.session;

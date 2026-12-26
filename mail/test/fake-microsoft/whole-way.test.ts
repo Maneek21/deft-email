@@ -34,7 +34,7 @@ const by = async (where: string, subject: string) => (await list(where)).find((r
 const act = async (where: string, subject: string, what: object) => { const row = (await by(where, subject))!; expect(row, `${subject} in ${where}`).toBeDefined(); await ask('act', { in: { id: crypto.randomUUID(), threads: [{ id: row.id, seen: row.version }], ...what } }); return row.id; };
 const there = (subject: string) => box.mails().find((mail) => mail.subject === subject)!;
 const live = (id: string) => until(() => one.store.mailbox(id)!.health.state === 'live' && one.store.mail(id).state<{ over: boolean }>('fill')?.over, 'it did not fill');
-const send = async (id: string, draft: { id: string; revision: number }) => { await ask('send', { params: { id: draft.id }, in: { revision: draft.revision, key: crypto.randomUUID() } }); one.clock.ahead += MINUTE; one.deps.inside.emit('outgoing', id); };
+const send = async (id: string, draft: { id: string; revision: number }, more: object = {}) => { await ask('send', { params: { id: draft.id }, in: { revision: draft.revision, key: crypto.randomUUID(), ...more } }); one.clock.ahead += MINUTE; one.deps.inside.emit('outgoing', id); };
 const newDraft = (id: string, more: object) => ask('newDraft', { in: { mode: 'new', mailbox: id, key: crypto.randomUUID(), to: [{ name: '', email: INES }], html: '<p>Hello</p>', ...more } });
 const draftNow = async (id: string) => (await ask('drafts')).drafts.find((one: { id: string }) => one.id === id);
 const state = () => one.store.db.prepare('SELECT state FROM outgoing ORDER BY made_at DESC').pluck().get();
@@ -171,6 +171,20 @@ test.each(STEPS)('the server is killed while %s: it never goes twice, and what i
   expect(state()).toBe(goes ? 'accepted' : 'unsure');
   // What was told to go may still go: it stays where it is until somebody has decided.
   expect(box.drafts()).toHaveLength(ready ? 1 : 0);
+});
+
+test('nobody knows whether it went, the person says that it did not and sends it again: it goes once, and nothing is left in Drafts', async () => {
+  const { id } = await signIn();
+  await live(id);
+  QUIET.ms = 60_000;
+  microsoft.behaviour.say.push({ status: 500, on: /messages\.send/ });
+  await send(id, await newDraft(id, { subject: 'Once' }));
+  await until(() => state() === 'unsure', 'it is not unsure');
+  expect(box.drafts()).toHaveLength(1);
+  const { draft } = await ask('settle', { params: { id: one.store.db.prepare('SELECT id FROM outgoing').pluck().get() as string }, in: { say: 'back-to-draft', key: crypto.randomUUID() } });
+  await send(id, draft, { sureItDidNotGo: true });
+  await until(() => box.went.length === 1 && state() === 'accepted', 'it did not go');
+  await until(() => box.drafts().length === 0, 'something is left in Drafts');
 });
 
 test('Microsoft answers with 5xx for ten minutes: nothing is lost, nothing is said to be gone, and it goes on by itself', async () => {

@@ -1,4 +1,6 @@
 /** What an owner may set as an address. */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { CannotStart, readConfig } from './config.ts';
 
@@ -14,11 +16,15 @@ describe('addresses', () => {
   });
   test('an address on the internet has https without exception, and so has every one that people open', () => {
     expect(read({}).deft).toEqual({ url: 'https://team.example', api: 'https://team.example' });
-    for (const http of ['http://api.team.example', 'http://deft.', 'http://deft.local:3001', 'http://10.0.0.5:3001', 'http://172.18.0.2:3001', 'http://3232235777', 'http://0xC0A80101', 'http://[fd00::1]:3001', 'ftp://deft', 'http://user@deft:3001', 'http://deft:3001/api']) expect(no({ DEFT_API_URL: http }), http).toMatch(/must begin with https|must be only the address/);
-    for (const name of ['DEFT_URL', 'DEFT_EMAIL_URL']) expect(no({ [name]: 'http://deft:3001' })).toContain('must begin with https://');
+    for (const http of ['http://api.team.example', 'http://deft.', 'http://deft.local:3001', 'http://10.0.0.5:3001', 'http://172.18.0.2:3001', 'http://3232235777', 'http://0xC0A80101', 'http://[fd00::1]:3001', 'ftp://deft', 'http://user@deft:3001', 'http://deft:3001/api']) expect(no({ DEFT_EMAIL_IN_DOCKER: 'yes', DEFT_API_URL: http }), http).toMatch(/must begin with https|must be only the address/);
+    for (const name of ['DEFT_URL', 'DEFT_EMAIL_URL']) expect(no({ DEFT_EMAIL_IN_DOCKER: 'yes', [name]: 'http://deft:3001' })).toContain('must begin with https://');
   });
   test('the API of a Deft beside this server may have the name of a service in a network of Docker', () => {
-    for (const http of ['http://deft:3001', 'http://deft', 'http://my-deft_1:3001', 'http://localhost:3001', 'http://127.0.0.1:3001', 'https://api.team.example']) expect(read({ DEFT_API_URL: `${http}/` }).deft.api).toBe(http);
+    for (const http of ['http://deft:3001', 'http://deft', 'http://my-deft_1:3001', 'http://localhost:3001', 'http://127.0.0.1:3001', 'https://api.team.example']) expect(read({ DEFT_EMAIL_IN_DOCKER: 'yes', DEFT_API_URL: `${http}/` }).deft.api).toBe(http);
+  });
+  test('and nowhere but in our own image: in an office such a name can be another machine', () => {
+    expect(no({ DEFT_API_URL: 'http://nas:3001' })).toBe('DEFT_API_URL must begin with https:// (http:// works for this machine only).');
+    expect(readFileSync(join(import.meta.dirname, '../Dockerfile'), 'utf8')).toMatch(/^ENV .*\bDEFT_EMAIL_IN_DOCKER=yes\b/m);
   });
   test('a setting that is there and empty is not set', () => {
     expect(read({ DEFT_API_URL: '', DEFT_EMAIL_WORKSPACE: '', DEFT_EMAIL_URL: '', DEFT_EMAIL_PORT: '', DEFT_EMAIL_HOST: '', DEFT_EMAIL_GOOGLE_ID: '', DEFT_EMAIL_GOOGLE_SECRET: '', DEFT_EMAIL_PRIVATE_HOSTS: '' }))

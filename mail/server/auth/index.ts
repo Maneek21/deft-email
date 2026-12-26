@@ -63,7 +63,7 @@ export type Auth = {
   /** Calls one tool of Deft for a person. Throws DeftSaysNo or DeftAway. `needs-files` and `needs-events` mean that the person must be asked for one more permission. */
   call(person: string, tool: Tool, args: Record<string, unknown>, /** Runs when everything else is done and the question leaves next, again before a second try. It may throw. */ last?: () => void): Promise<unknown>;
   has(person: string, kind: GrantKind): boolean;
-  upload(prepared: { upload_url: string; headers: Record<string, string> }, bytes: Uint8Array<ArrayBuffer>): Promise<void>;
+  upload(prepared: { upload_url: string; headers: Record<string, string> }, bytes: Uint8Array<ArrayBuffer>, last?: () => void): Promise<void>;
   /** The first half of a sign-in anywhere: keeps `data` for ten minutes and gives the `state` to send along. */
   begin(it: { purpose: string; browser: string; person: string | null; data: unknown }): string;
   /** The second half: works once, for the same purpose and the same browser. */
@@ -92,7 +92,7 @@ const READS = new Set<keyof Api>(['threadsById', 'addresses']);
 export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'config' | 'store' | 'access' | 'inside' | 'log'>): Auth & Inner {
   const { db, vault, now } = store;
   const deft = createDeft(config, now);
-  const redirect = `${config.url}/signed-in`, faces = createFaces({ config, store });
+  const redirect = `${config.url}/signed-in`, faces = createFaces({ config, store }, async () => (await deft.where()).goesBy);
 
   // ── The one workspace of this server ──────────────────────────
   // `OPENED` is beside it when somebody opened the address in the log for it. A workspace that only the setting named, or the first sign-in on one's own computer, opens nothing to others by itself.
@@ -105,9 +105,11 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
   const noHome = () => home() === null && !mayTake;
   /** The code in the address that stands in the log. Only what it is known by is here, and only in memory: each start makes another one. */
   let door: { mark: string; until: number } | null = null;
+  /** A clock that was set back does not make the hour longer. */
+  const counts = (one: typeof door) => one !== null && one.until > now() && one.until <= now() + HOUR;
   /** What a code is known by, while it counts. Wrong, used, run out or from an earlier start: nobody is told which. */
-  const markOf = (code: string) => { const mark = hash(code); if (!door || door.until <= now() || !timingSafeEqual(Buffer.from(mark), Buffer.from(door.mark))) throw closed(); return mark; };
-  const stillOpen = (mark: string) => door !== null && door.until > now() && door.mark === mark;
+  const markOf = (code: string) => { const mark = hash(code); if (!door || !counts(door) || !timingSafeEqual(Buffer.from(mark), Buffer.from(door.mark))) throw closed(); return mark; };
+  const stillOpen = (mark: string) => counts(door) && door!.mark === mark;
   /** The address that opens the server for the workspace of whoever signs in there. What stands behind # is sent to nobody: the page takes it out of the address and gives it to this server alone. */
   const makeDoor = (): string | null => {
     if (!noHome()) return null;
@@ -529,7 +531,7 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
       await check(person, 'work');
       const had = grantGet.get(person, kind)?.id;
       try {
-        const answer = await withToken(person, kind, (access) => { last?.(); return deft.call(access, tool, args); });
+        const answer = await withToken(person, kind, (access) => deft.call(access, tool, args, last));
         // Deft lists at most 200 people. Somebody found by their name is known from then on.
         if (tool === 'member_list') { const { workspace, workspaceName } = byId.get(person)!; for (const one of answer as Told[]) save({ id: workspace, name: workspaceName }, one, now()); }
         return answer;
@@ -543,7 +545,7 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
       }
     },
     has: (person, kind) => grantGet.get(person, kind) !== undefined,
-    upload: (prepared, bytes) => deft.upload(prepared, bytes),
+    upload: (prepared, bytes, last) => deft.upload(prepared, bytes, last),
     begin({ purpose, browser, person, data }) {
       const state = secret(), at = now();
       db.prepare('DELETE FROM begun WHERE until < ?').run(at);

@@ -195,6 +195,18 @@ test('a mailbox that came in over Microsoft signs in there again, also when noth
   // Of the mailbox of somebody else nothing is said.
   expect((await (await one.signIn('u_jonas')).ask('guess', { in: { email: EMAIL } })).body.way).toBe('servers');
   expect(one.store.mailbox(body.mailbox.id)!.kind).toBe('graph');
+  // Whoever may manage it signs it in as well.
+  one.share(body.mailbox.id, 'u_jonas', 'manage');
+  expect((await (await one.signIn('u_jonas')).ask('guess', { in: { email: EMAIL } })).body.way).toBe('microsoft');
+});
+test('a mailbox that came in with a password signs in with it again, also when its address says Microsoft by now', async () => {
+  one.store.addMailbox({ person: one.person('u_maya'), kind: 'imap', name: 'Old', email: 'maya@outlook.com', signIn: {} });
+  expect((await maya.ask('guess', { in: { email: 'Maya@outlook.com' } })).body).toEqual({ provider: 'outlook.com', way: 'servers', alsoPassword: false, steps: [], servers: null });
+});
+test('the name that Outlook looks for is left over from before: what the domain says about its own servers goes first', async () => {
+  const at = (name: string, port: number) => [{ name, port, priority: 0, weight: 0 }], own: Record<string, ReturnType<typeof at>> = { '_imaps._tcp.studio.example': at('mail.studio.example', 993), '_submissions._tcp.studio.example': at('mail.studio.example', 465) };
+  const out: Outside = { mx: async () => [{ exchange: 'mail.studio.example', priority: 10 }], srv: async (name) => own[name] ?? [], file: async () => null, cname: async () => ['autodiscover.outlook.com'] };
+  expect(await guess(EMAIL, out)).toMatchObject({ way: 'password', servers: { imap: { host: 'mail.studio.example' } } });
 });
 test('a company whose mail goes through a filter first is known by the name that Outlook looks for', async () => {
   const out = (to: string): Outside => ({ mx: async () => [{ exchange: 'mx1.filter.example', priority: 10 }], srv: async () => [], file: async () => null, cname: async (name) => (name === 'autodiscover.studio.example' ? [to] : []) });

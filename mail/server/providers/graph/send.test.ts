@@ -123,6 +123,40 @@ describe('a no is certain', () => {
     expect(it.box.went).toHaveLength(1);
     expect(it.box.drafts(), 'somebody could send it from there').toEqual([]);
   });
+  test('one that a person sends out of Drafts while it has to wait does not go once more', async () => {
+    await it.close();
+    const other = await quick(); it = other;
+    it.microsoft.behaviour.say.push({ status: 429, code: 'ApplicationThrottled', headers: { 'Retry-After': '90' }, on: /messages\.send/ });
+    const mail = await made({ at: Date.now() + 5000 });
+    await it.provider.send(mail, never).catch(() => {});
+    const { id } = it.box.drafts()[0]!;
+    await it.box.sendElsewhere(id);
+    other.time.at += 100_000;
+    expect(await it.provider.send(mail, never)).toMatchObject({ ...unsure, ref: id });
+    expect(it.box.went).toHaveLength(1);
+    expect(await it.provider.findSent({ operation: mail.operation, messageId: mail.messageId }, Date.now() - HOUR, never)).toEqual({ is: 'found', ref: id });
+  });
+  test('it says that it has all of a file, or the mail does not go', async () => {
+    it.microsoft.behaviour.neverWhole = true;
+    nothingWent(await it.provider.send(await made({ files: [{ name: 'a.pdf', size: 4 * MB }] }), never), true);
+  });
+  test('the answer to an invitation is not there twice when Microsoft does not say that it has it', async () => {
+    it.microsoft.behaviour.losesLines = true;
+    it.microsoft.behaviour.cut.push({ how: 'after', on: /POST .*\/messages$/ });
+    const mail = await made({ calendar: 'BEGIN:VCALENDAR\r\nMETHOD:REPLY\r\nEND:VCALENDAR\r\n' });
+    nothingWent(await it.provider.send(mail, never), true);
+    expect(await it.provider.send(mail, never)).toMatchObject({ is: 'answered' });
+    expect([it.box.went.length, it.box.drafts().length]).toEqual([1, 0]);
+  });
+  test('a right that was taken away: it says so, and nobody finds the mail in Drafts', async () => {
+    it.microsoft.behaviour.say.push({ status: 403, code: 'ErrorAccessDenied', on: /messages\.send/ });
+    await expect(it.provider.send(await made(), never)).rejects.toBeInstanceOf(SignedOut);
+    expect([it.box.went.length, it.box.drafts().length]).toEqual([0, 0]);
+  });
+  test('a sign-in that is not taken, though it is new, says nothing about the mail', async () => {
+    for (let i = 0; i < 2; i++) it.microsoft.behaviour.say.push({ status: 401, code: 'InvalidAuthenticationToken', on: /messages\.send/ });
+    nothingWent(await it.provider.send(await made(), never), true);
+  });
   test.each([['the first question', /POST .*\/messages$/, 'before'], ['the answer to it', /POST .*\/messages$/, 'after'], ['a piece of a file', /AttachmentSessions/, 'before'], ['the answer to a piece', /AttachmentSessions/, 'after']] as const)('the line breaks at %s: nothing went, nothing is left, and the next try goes', async (_, on, how) => {
     const mail = await made({ files: [{ name: 'a.pdf', size: 4 * MB }] });
     // The first two are tried again by themselves when nothing had left.
@@ -157,6 +191,24 @@ describe('nobody knows', () => {
     expect((await it.provider.findSent({ operation: mail.operation, messageId: mail.messageId }, Date.now() - HOUR, never)).is).toBe(done ? 'found' : 'absent');
     // What was told to go is never taken away: it may still be on its way.
     expect(it.box.drafts()).toHaveLength(done ? 0 : 1);
+  });
+  test('an answer that can not be read says nothing: it went, and is not sent again', async () => {
+    it.microsoft.behaviour.say.push({ status: 504, message: 'x'.repeat(5 * MB), on: /messages\.send/, done: true });
+    expect(await it.provider.send(await made(), never)).toMatchObject(unsure);
+    expect(it.box.went).toHaveLength(1);
+  });
+  test('a 503 that asks to wait: nobody asks before that is over', async () => {
+    it.microsoft.behaviour.say.push({ status: 503, on: /messages\.send/, headers: { 'Retry-After': '90' } });
+    expect(await it.provider.send(await made(), never)).toMatchObject(unsure);
+    expect(it.provider.rests).toBeGreaterThan(80_000);
+  });
+  test('a person says that it did not go and sends the draft again: the first one goes out of Drafts when the second has gone', async () => {
+    it.microsoft.behaviour.say.push({ status: 500, on: /messages\.send/ });
+    const first = await made();
+    expect(await it.provider.send(first, never)).toMatchObject(unsure);
+    expect(it.box.drafts()).toHaveLength(1);
+    expect(await it.provider.send({ ...await made(), over: [first.operation] }, never)).toMatchObject({ is: 'answered', people: [{ is: 'accepted' }, { is: 'accepted' }] });
+    expect([it.box.went.length, it.box.drafts().length]).toEqual([1, 0]);
   });
   test('Microsoft says yes and takes its time: it is accepted, its place comes later, and nobody takes it out of Drafts meanwhile', async () => {
     it.microsoft.behaviour.slowSendMs = 400;

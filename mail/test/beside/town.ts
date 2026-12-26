@@ -38,17 +38,22 @@ export class Town {
   /** What stands in `.env` beside compose.yml. The first two lines are what a person writes. */
   settings: Record<string, string> = { DEFT_URL: DEFT, DEFT_EMAIL_URL: EMAIL, COMPOSE_FILE: ['compose.yml', 'test/beside/compose.test.yml'].join(':') };
 
-  /** One command with Email's compose file, as the README has it. */
+  constructor() {
+    // At the end all of both goes, with its data. So nobody's own may be here.
+    const there = run('docker', ['volume', 'ls', '-q']).split('\n').filter((name) => /^deft(-email)?_/.test(name));
+    if (there.length) throw new Error(`A Deft or an Email is on this machine already, and this would delete it: ${there.join(', ')}`);
+  }
+  /** One command with Email's compose file, as the README has it. Both have the name that is looked for above, whatever name is set where this runs. */
   email = (...args: string[]): string => this.#email(args);
   give = (input: string, ...args: string[]): string => this.#email(args, input);
   /** The same while this program goes on: the line to the mail servers runs through it. */
-  beside = async (...args: string[]): Promise<void> => { await promisify(execFile)('docker', ['compose', '--env-file', join(this.dir, 'email.env'), ...args], { cwd: MAIL }); };
+  beside = async (...args: string[]): Promise<void> => { await promisify(execFile)('docker', ['compose', '-p', 'deft-email', '--env-file', join(this.dir, 'email.env'), ...args], { cwd: MAIL }); };
   #email(args: string[], input?: string): string {
     const file = join(this.dir, 'email.env'), { COMPOSE_FILE, ...others } = this.settings, more = process.env.MORE_COMPOSE;
     writeFileSync(file, Object.entries({ ...others, COMPOSE_FILE: more ? `${COMPOSE_FILE}:${more}` : COMPOSE_FILE!, TEST_CA: join(this.dir, 'ca.crt') }).map(([name, value]) => `${name}=${value}\n`).join(''));
-    return run('docker', ['compose', '--env-file', file, ...args], { cwd: MAIL, input });
+    return run('docker', ['compose', '-p', 'deft-email', '--env-file', file, ...args], { cwd: MAIL, input });
   }
-  deft = (...args: string[]): string => run('docker', ['compose', ...args], { cwd: join(this.dir, 'deft'), env: { COMPOSE_FILE: ['docker-compose.yml', 'compose.prod.yml', 'compose.release.yml', ...(process.env.DEFT_IMAGE ? ['here.yml'] : [])].join(':') } });
+  deft = (...args: string[]): string => run('docker', ['compose', '-p', 'deft', ...args], { cwd: join(this.dir, 'deft'), env: { COMPOSE_FILE: ['docker-compose.yml', 'compose.prod.yml', 'compose.release.yml', ...(process.env.DEFT_IMAGE ? ['here.yml'] : [])].join(':') } });
   readonly ready = () => until(() => fetch('http://127.0.0.1:3001/health/ready').then((one) => one.ok, () => false), 'Deft does not get ready', 120_000);
 
   /** After a start: Email gives out its page again. */

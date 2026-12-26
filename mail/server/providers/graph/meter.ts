@@ -9,7 +9,7 @@ export { pause, type Clock, type Rank } from '../gmail/meter.ts';
 const SECOND = 1000, MINUTE = 60 * SECOND, DAY = 24 * 60 * MINUTE;
 export const LIMIT = 10_000, WINDOW = 10 * MINUTE, AT_ONCE = 4, UPLOAD = 150_000_000, UPLOAD_WINDOW = 5 * MINUTE;
 /** What is left for a person while a mailbox fills: so many questions, and one of the four places. */
-const KEPT = 1000, FILLING = 3, /** They are counted by the second, so the last of a second is waited for. */ SPAN = WINDOW + SECOND;
+const KEPT = 1000, FILLING = 3, /** So many of them filling uses as fast as it can. Then it goes slower the less is left, so that it never has to stand still until the first ones are forgotten. */ START = 3000, EVENLY = 2 * MINUTE, /** They are counted by the second, so the last of a second is waited for. */ SPAN = WINDOW + SECOND;
 const ORDER: Rank[] = ['person', 'news', 'fill'];
 /** A pause for longer than this is waited for by whoever asked, not in here. */
 export const PATIENCE = 20 * SECOND;
@@ -21,7 +21,7 @@ export class Meter {
   readonly time: Clock; readonly #rows: Record<Rank, Waiting[]> = { person: [], news: [], fill: [] };
   /** How many went in each second, and how many bytes. */
   #spent: { at: number; count: number; bytes: number }[] = [];
-  #running = 0; #filling = 0; #until = 0; #last = 0; #ring: (() => void) | null = null;
+  #running = 0; #filling = 0; #until = 0; #filled = 0; #last = 0; #ring: (() => void) | null = null;
   constructor(time: Clock = clock) { this.time = time; }
 
   /** Waits for a place, and does the work in it. Whoever is asked for by a person goes before everything else. While Microsoft wants a long pause nobody waits in here: whoever asks hears at once how long it still is. */
@@ -44,13 +44,15 @@ export class Meter {
   /** A clock that was set back takes everything that is counted from it along: a pause stays as long as it was. */
   #now(): number {
     const now = this.time.now(), back = this.#last - now;
-    if (back > 0) { for (const one of this.#spent) one.at -= back; this.#until -= back; }
+    if (back > 0) { for (const one of this.#spent) one.at -= back; this.#until -= back; this.#filled -= back; }
     return this.#last = now;
   }
   /** When this one may go, as far as the numbers say. */
   #when({ bytes }: Waiting, rank: Rank, now: number): number {
     let at = Math.max(now, this.#until), over = this.#spent.reduce((sum, one) => sum + one.count, 1) - (rank === 'fill' ? LIMIT - KEPT : LIMIT);
+    const left = 1 - over;
     for (const one of this.#spent) { if (over <= 0) break; over -= one.count; at = Math.max(at, one.at + SPAN); }
+    if (rank === 'fill' && left > 0 && left < LIMIT - KEPT - START) at = Math.max(at, this.#filled + EVENLY / left);
     if (bytes) {
       const recent = this.#spent.filter((one) => one.bytes && one.at + UPLOAD_WINDOW > now);
       let more = recent.reduce((sum, one) => sum + one.bytes, bytes) - UPLOAD;
@@ -74,7 +76,7 @@ export class Meter {
       this.#rows[rank].shift();
       const last = this.#spent.at(-1);
       if (last && now - last.at < SECOND) { last.count++; last.bytes += first.bytes; } else this.#spent.push({ at: now, count: 1, bytes: first.bytes });
-      this.#running++; if (rank !== 'person') this.#filling++;
+      this.#running++; if (rank !== 'person') this.#filling++; if (rank === 'fill') this.#filled = now;
       first.go();
     }
   }
