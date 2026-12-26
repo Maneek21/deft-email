@@ -52,7 +52,7 @@ function furnish(mailbox: string, deftPerson: string): typeof ids {
 
 /** One request for each route, about the things in `it`. `needs` is what a person must have in the mailbox. */
 const cases: { [K in keyof Api]: (it: typeof ids & { mailbox: string }) => Kind } = {
-  signInStart: () => ({ needs: 'open', asking: { in: { way: 'frame', browser: 'b'.repeat(30) } } }),
+  signInStart: () => ({ needs: 'open', asking: { in: { way: 'page', browser: 'b'.repeat(30) } } }),
   signInFinish: () => ({ needs: 'open', asking: { in: { code: 'x', state: 'x', browser: 'b'.repeat(30) } } }),
   signed: () => ({ needs: 'open', asking: { params: { what: 'nonsense' } } }),
   signOut: () => ({ needs: 'anyone', asking: {} }),

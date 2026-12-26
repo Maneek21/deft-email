@@ -1,6 +1,8 @@
 import { afterEach, expect, test } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { request, type IncomingMessage } from 'node:http';
 import { join } from 'node:path';
+import { brotliCompressSync, brotliDecompressSync } from 'node:zlib';
 import { Problem } from '../shared/types.ts';
 import { folder } from '../test/help/store.ts';
 import { rig, type Rig } from '../test/help/server.ts';
@@ -123,13 +125,41 @@ test('the page: a strict policy, one address that may frame it, no cookies, and 
     expect(policy).toMatch(new RegExp(`frame-ancestors ${one.deft.url}$`));
     expect(policy).toContain("default-src 'none'; script-src 'self'; ");
     expect(policy).not.toMatch(/unsafe-eval|\*|script-src[^;]*unsafe/);
-    expect(answer.headers.get('cache-control')).toBe('no-cache');
+    expect(answer.headers.get('cache-control')).toBe('no-store');
     for (const [name, value] of [['x-content-type-options', 'nosniff'], ['referrer-policy', 'no-referrer'], ['set-cookie', null]] as const) expect(answer.headers.get(name)).toBe(value);
   }
   const file = await get('/assets/main-abc.js', { 'Accept-Encoding': 'identity' });
   expect([await file.text(), file.headers.get('content-type'), file.headers.get('cache-control')]).toEqual(['let a', 'text/javascript; charset=utf-8', 'public, max-age=31536000, immutable']);
   expect((await get('/assets/main-abc.js', { 'Accept-Encoding': 'br' }).catch(() => null))?.headers.get('content-encoding') ?? 'br').toBe('br');
   for (const path of ['/assets/none.js', '/assets/none', '/../package.json', '/%2e%2e/package.json', '/..%2f..%2fpackage.json']) expect((await get(path)).status, path).toBe(404);
+  place.remove();
+});
+
+test('the page has the address of its Deft in it, plain and packed, and knows when a frame lies on another site', async () => {
+  const place = folder(), page = join(place.path, 'web'), html = '<!doctype html><meta name="deft-address" content="" /><p>Email</p>';
+  mkdirSync(join(page, 'assets'), { recursive: true });
+  writeFileSync(join(page, 'index.html'), html);
+  writeFileSync(join(page, 'index.html.br'), brotliCompressSync(html));
+  writeFileSync(join(page, 'app.svg'), '<svg/>');
+  // What stands in a setting is no mark-up here, whatever a browser takes for a name.
+  one = await rig({ page, config: { deft: { url: 'https://a"b&c', api: 'https://a"b&c' } } });
+  const get = async (path: string, headers: Record<string, string>) => {
+    // `fetch` says by itself what it takes and unpacks it, so the bytes are asked for as they are.
+    const answer = await new Promise<IncomingMessage>((done, fail) => { request(one.running.url + path, { headers }, done).on('error', fail).end(); }), parts: Buffer[] = [];
+    for await (const part of answer) parts.push(part as Buffer);
+    const bytes = Buffer.concat(parts);
+    return { text: String(answer.headers['content-encoding'] === 'br' ? brotliDecompressSync(bytes) : bytes), packed: answer.headers['content-encoding'] === 'br', vary: answer.headers.vary, kept: answer.headers['cache-control'] };
+  };
+  const plain = html.replace('content=""', 'content="https://a&quot;b&amp;c"'), apart = plain.replace('content=', 'data-apart content='), frame = { 'Sec-Fetch-Dest': 'iframe' };
+  for (const path of ['/', '/index.html', '/for', '/t/mb_1.t2']) for (const packed of [false, true]) {
+    const coding: Record<string, string> = packed ? { 'Accept-Encoding': 'br' } : {}, answer = { packed, vary: 'Accept-Encoding, Sec-Fetch-Site, Sec-Fetch-Dest', kept: 'no-store' };
+    // On its own, in a frame on the same site, in one on another, and in a browser that says nothing of it.
+    expect(await get(path, { ...coding, 'Sec-Fetch-Dest': 'document', 'Sec-Fetch-Site': 'cross-site' })).toEqual({ ...answer, text: plain });
+    expect(await get(path, { ...coding, ...frame, 'Sec-Fetch-Site': 'same-site' })).toEqual({ ...answer, text: plain });
+    expect(await get(path, { ...coding, ...frame, 'Sec-Fetch-Site': 'cross-site' })).toEqual({ ...answer, text: apart });
+    expect(await get(path, coding)).toEqual({ ...answer, text: plain });
+  }
+  expect(await get('/app.svg', frame)).toEqual({ text: '<svg/>', packed: false, vary: 'Accept-Encoding', kept: 'no-cache' });
   place.remove();
 });
 
