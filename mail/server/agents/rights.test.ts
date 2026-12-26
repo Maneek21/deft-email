@@ -73,7 +73,14 @@ describe.each(SETS.map((may) => [may.join(' and '), may] as const))('a key that 
   test('changes no draft of its person, asks for none, and takes back nothing that its person did', async () => {
     const agent = made(may), before = world(), all = asks(mine);
     for (const name of ['change_draft', 'add_file', 'ask_to_send', 'undo']) { const did = await agent.does(name, all[name]); expect([name, did.ok]).toEqual([name, false]); expect(did.text).not.toMatch(/private/); }
-    if (may.includes('draft')) expect((await agent.does('write_draft', { key: uuid(), kind: 'new', mailbox: other, text: 'x' })).ok).toBe(false);
+    if (may.includes('draft')) {
+      expect((await agent.does('write_draft', { key: uuid(), kind: 'new', mailbox: other, text: 'x' })).ok).toBe(false);
+      // What is said of it is what is said of one that was never there, also where something else would be wrong with the call.
+      for (const [name, given] of [['change_draft', { revision: 99, text: 'x' }], ['add_file', { name: 'x.txt', text: '' }], ['ask_to_send', { note: 'x' }]] as const) {
+        const [real, none] = await Promise.all([hers.id, 'd_none'].map((draft) => agent.does(name, { draft, ...given })));
+        expect([name, real!.text]).toEqual([name, none!.text]); expect(none!.text).toMatch(/^This is not here\./);
+      }
+    }
     expect(world()).toBe(before);
   });
 });
@@ -96,6 +103,13 @@ test('there is no tool for the bin, spam, sending, notes, Deft, or managing, and
   expect(world()).toBe(before);
 });
 
+test('from the first change by the person on every tool says that the draft is theirs, whatever else is wrong with it', async () => {
+  const agent = made(['draft']), { draft, revision } = await agent.must('write_draft', { key: uuid(), kind: 'new', mailbox: mine, to: ['ana@northwind.example'], subject: 'Hello', text: 'One' });
+  expect((await maya.ask('saveDraft', { params: { id: draft }, in: { revision, to: [] } })).status).toBe(200);
+  const before = world();
+  for (const [name, given] of [['change_draft', { revision, text: 'Two' }], ['add_file', { name: 'x.txt', text: '' }], ['ask_to_send', { note: 'x' }]] as const) expect([name, (await agent.does(name, { draft, ...given })).text]).toEqual([name, 'The person has changed this draft, so an agent can not change it any more. Write a new draft.']);
+  expect(world()).toBe(before);
+});
 test('an agent of a colleague and another agent of the same person can not touch its draft, and see nothing of what it did', async () => {
   const first = made(['read', 'file', 'draft']), second = made(['read', 'file', 'draft']);
   const draft = await first.must('write_draft', { key: uuid(), kind: 'new', mailbox: mine, to: ['Ana <ana@northwind.example>'], subject: 'Hello', text: 'One' });

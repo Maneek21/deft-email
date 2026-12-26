@@ -12,6 +12,7 @@ const HOUR = 3_600_000, DAY = 24 * HOUR;
 beforeEach(async () => { one = await rig(); maya = await one.signIn('u_maya'); jonas = await one.signIn('u_jonas'); ({ box, id: mailbox } = one.connect('u_maya', 'maya@studio.example')); box.deliver({ subject: 'Paper', text: 'secret words' }); await one.live(mailbox); });
 afterEach(async () => { await one.stop(); });
 const make = async (page: Page, may = ['read'], mailboxes = [mailbox], name = 'Helper') => { const { status, body } = await page.ask('newAgent', { in: { name, mailboxes, may } }); return { status, body, agent: new Assistant(one.running.url, body.key ?? null) }; };
+const log = async (page = maya, cursor?: string) => (await page.ask('agentLog', { in: cursor ? { cursor } : {} })).body as { did: any[]; cursor: string | null };
 const works = async (agent: Assistant) => (await agent.say('tools/list')).status === 200;
 const setAccess = async (id: string, people: { id: string; may: string }[]) => { const { list } = (await maya.ask('access', { params: { id } })).body; expect((await maya.ask('setAccess', { params: { id }, in: { people, from: list } })).status).toBe(200); };
 
@@ -81,15 +82,18 @@ describe('it ends', () => {
     one.share(shared, 'u_maya', 'manage');
     const { agent } = await make(maya, ['read'], [mailbox, shared]), { agent: only } = await make(maya, ['read'], [shared]), sees = async () => (await agent.must('mailboxes')).mailboxes.map((it: any) => it.mailbox).sort();
     expect(await sees()).toEqual([mailbox, shared].sort());
-    const thread = (await agent.must('search', { query: 'team' })).threads[0].thread;
+    const thread = (await agent.must('search', { query: 'team' })).threads[0].thread, read = async () => { const { thread, subject } = (await log()).did.find((it) => it.what === 'read')!; return [thread, subject]; };
+    await agent.must('read_thread', { thread });
+    expect(await read()).toEqual([thread, 'For all']);
     const { list } = (await jonas.ask('access', { params: { id: shared } })).body;
     expect((await jonas.ask('setAccess', { params: { id: shared }, in: { people: [], from: list } })).status).toBe(200);
     expect(await sees()).toEqual([mailbox]);
     expect((await agent.does('read_thread', { thread })).text).toMatch(/^This is not here/);
     expect(await works(only)).toBe(false);
+    // That it read something stays written down. What it was they may not see any more.
+    expect(await read()).toEqual([null, null]);
     one.share(shared, 'u_maya', 'manage');
     expect(await sees()).toEqual([mailbox]);
-    // Its log stays with whoever may read the mailbox. The thread that they may not see is not named.
   });
   test('when its mailbox is disconnected', async () => {
     const { agent } = await make(maya);
@@ -106,7 +110,6 @@ describe('it ends', () => {
 });
 
 describe('what it did is written down', () => {
-  const log = async (page = maya, cursor?: string) => (await page.ask('agentLog', { in: cursor ? { cursor } : {} })).body as { did: any[]; cursor: string | null };
   test('reading once for a thread and an hour, everything else each time, and no word of a mail', async () => {
     const { agent } = await make(maya, ['read', 'file', 'draft'], [mailbox], 'Codex');
     // The start of an hour, so that no hour ends in the middle of this.
