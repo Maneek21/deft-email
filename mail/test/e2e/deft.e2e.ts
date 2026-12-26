@@ -112,6 +112,31 @@ test('a task in two keys, with the words of the card, and back to the mail from 
   await again.close();
 });
 
+test('in a new Deft without a project the card says where to make one, and has it when the person comes back', async ({ page, context, world, quiet }) => {
+  const { one, url } = world, all = one.deft.projects.splice(0);
+  quiet(page);
+  await signIn(page, url, 'Maya');
+  await open(page, SUBJECT);
+  if (isPhone(page)) await page.getByRole('navigation', { name: 'This thread' }).getByRole('button', { name: 'Task' }).click(); else await page.keyboard.press('t');
+  const card = page.getByRole('dialog', { name: 'New task' }), create = card.getByRole('button', { name: 'Create task' });
+  await expect(card.getByRole('alert')).toContainText('A task needs a project, and there is none in Deft yet. Make one there, then come back.');
+  await expect(create).toBeDisabled();
+  await noFindings(page);
+  const there = context.waitForEvent('page');
+  await card.getByRole('link', { name: 'Open Deft' }).click();
+  const deft = await there;
+  expect(deft.url()).toBe(`${one.deft.url}/tasks`);
+  one.deft.projects.push(...all);
+  await deft.close();
+  // Nothing is pressed for it: the page looks when it is in front again.
+  await page.evaluate("dispatchEvent(new Event('focus'))");
+  await expect(create).toBeEnabled();
+  await expect(card.getByRole('alert')).toHaveCount(0);
+  await create.click();
+  await expect(toasts(page)).toContainText('The task is in Deft.');
+  await leave(page);
+});
+
 test('a page for oneself, then one for the team, and neither writes over anything', async ({ page, world, quiet }) => {
   const { one, url } = world, call = one.deps.auth.call;
   quiet(page);
