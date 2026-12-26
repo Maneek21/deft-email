@@ -306,6 +306,29 @@ test('a hit that is deleted and taken back is in its place also when more pages 
   await expect.poll(top).toEqual(before);
 });
 
+test('an undo while the pages of the hits are being read anew: the hit stays in its place', async ({ page }) => {
+  await open(page, 'rows=400');
+  standInOnly(page, 'an answer that is older than the undo');
+  test.skip(!isPhone(page), 'Beside a thread the hits are not asked for anew.');
+  await begin(page);
+  await page.keyboard.type('the');
+  await expect(line(page)).toContainText('More than 50 threads found');
+  const rows = page.locator('.rows'), top = async () => { await rows.evaluate((el) => { el.scrollTop = 0; }); await settled(page); return (await shown(page)).slice(0, 5); };
+  await rows.evaluate((el) => { el.scrollTop = 1e6; });
+  await expect(line(page)).toContainText('More than 100 threads found');
+  const before = await top();
+  await rows.locator('.row[data-row]').nth(1).locator('[data-main]').click();
+  await expect(page.locator('.thread')).toBeVisible();
+  // The first page is made without the hit, and the undo is through before it comes.
+  await slow(page, 300, 1500);
+  await away(page);
+  await page.waitForTimeout(700);
+  await toasts(page).getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(() => answers(page), { timeout: 10_000 }).toBeGreaterThan(1);
+  await page.waitForTimeout(200);
+  expect(await top()).toEqual(before);
+});
+
 test('a thread that goes while its hit is on the way does not come back with the answer', async ({ page }) => {
   await open(page);
   standInOnly(page, 'an answer that is older than what was told');

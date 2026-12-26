@@ -24,7 +24,7 @@ class Refuse extends Error { readonly no: No; constructor(status: number, code: 
 const notHere = () => new Refuse(404, 'not-found', 'This is not here.', 'It may have been moved or deleted. Go back to the list.');
 /** What was done, so that a reload brings the same state back. */
 export type Entry = { at: number } & ({ method: string; url: string; body: string | null; session: string | null } | { turn: Turn; args: unknown[] });
-export type Turn = 'offline' | 'signOutAll' | 'restore' | 'arrive' | 'arriveOn' | 'mailboxOut' | 'mailboxBack' | 'fillStart' | 'fillStep' | 'empty' | 'writingOn' | 'signInAs' | 'changeDraft' | 'nextSend' | 'askProvider' | 'onItsWay' | 'draftBy' | 'noMailboxes' | 'trouble' | 'plant' | 'stands' | 'may' | 'cannotSend' | 'largest' | 'refuse' | 'keepBack' | 'stopReading' | 'long' | 'join' | 'shareWith';
+export type Turn = 'offline' | 'signOutAll' | 'backup' | 'restore' | 'arrive' | 'arriveOn' | 'mailboxOut' | 'mailboxBack' | 'fillStart' | 'fillStep' | 'empty' | 'writingOn' | 'signInAs' | 'changeDraft' | 'nextSend' | 'askProvider' | 'onItsWay' | 'draftBy' | 'noMailboxes' | 'trouble' | 'plant' | 'stands' | 'may' | 'cannotSend' | 'largest' | 'refuse' | 'keepBack' | 'stopReading' | 'long' | 'join' | 'shareWith';
 export type Options = { now?: () => number; rows?: number; slow?: number; canAskDefty?: boolean; /** Deft must first be asked for the permissions to save files and to make events. */ asks?: boolean; /** Deft can not be reached. */ away?: boolean; theme?: 'light' | 'dark'; /** Deft's address. */ deft?: string; /** Where a sign-in on Deft's page comes back to. */ home?: string; note?: (entry: Entry) => void };
 
 const TYPES = { pdf: 'application/pdf', image: 'image/jpeg', doc: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', sheet: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', zip: 'application/zip' };
@@ -179,6 +179,7 @@ export class StandIn {
     };
   }
   /** For tests: what the server holds, without asking it over the line. */
+  private copied: Draft[] = [];
   draftList(): Draft[] { return [...this.drafts.values()]; }
   messageOf(out: string): Message | undefined { for (const held of [...this.fresh.values(), ...this.threads.values()]) { const one = held.messages.find((x) => x.outgoing?.id === out); if (one) return one; } return undefined; }
   private whole(held: Held): Thread { return { ...this.row(held), messages: held.messages.map(({ since: _, ...one }) => one) }; }
@@ -218,8 +219,10 @@ export class StandIn {
     switch (turn) {
       case 'offline': this.offline = Boolean(args[0]); if (this.offline) this.cutAll(); return;
       case 'signOutAll': { const why = args[0] as 'ended' | 'grant' | 'refused'; for (const one of this.sessions.values()) one.over = why; this.streams.forEach((one) => one.send({ n: this.n, event: { is: 'signed-out', why: why === 'refused' ? why : 'ended' } })); this.cutAll(); return; }
+      // The drafts as they are now are in the backup that the next restore brings. Without it that is how everything began.
+      case 'backup': this.copied = structuredClone([...this.drafts.values()]); return;
       // What is made from now on has ids that were never given before, as on the real server.
-      case 'restore': { const { made } = this; this.number++; this.n = 400; this.begin(); this.made = Math.max(this.made, made); for (const one of this.drafts.values()) one.mayHaveGone = 'This may have gone out already. Look in Sent before you send it.'; this.cutAll(); return; }
+      case 'restore': { const { made } = this; this.number++; this.n = 400; this.begin(); this.made = Math.max(this.made, made); for (const one of this.copied) this.drafts.set(one.id, structuredClone(one)); for (const one of this.drafts.values()) one.mayHaveGone = 'This may have gone out already. Look in Sent before you send it.'; this.cutAll(); return; }
       case 'arrive': { const seed = arrivals(this.at)[this.came++]; if (seed) { const held = this.plant({ ...seed, m: seed.m.map(([from, , text, more]) => [from, this.now(), text, more]) }); this.changed([held], [held.id]); } return; }
       case 'arriveOn': {
         const held = this.get(args[0] as string), theirs = held.messages.find((one) => !one.mine) ?? held.messages[0]!, html = md(args[1] as string);

@@ -281,7 +281,7 @@ export class Copy {
       if (from !== one.id && !one.draft) {
         const old = await get(from);
         if (old?.thrown !== undefined && old.mark === one.mark) return { is: 'gone' };
-        if (old && !(old.unsaved && old.by !== tab && old.mark !== saw)) { await this.rename(store, from, one.id); moved = true; }
+        if (old && !(old.unsaved && old.by !== tab && old.mark !== saw && old.mark !== one.mark)) { await this.rename(store, from, one.id); moved = true; }
         from = one.id;
       }
       const there = [from === one.id ? undefined : await get(from), await get(one.id) ?? byKey].filter((x, i, some) => x !== undefined && some.findIndex((y) => y?.id === x.id) === i) as Writing[];

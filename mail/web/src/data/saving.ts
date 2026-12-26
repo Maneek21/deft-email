@@ -5,7 +5,7 @@
 import type { Draft } from '../../../shared/types.ts';
 import { Trouble } from './client.ts';
 import { HAS_GONE, MAY_HAVE_GONE, type Drafts } from './drafts.ts';
-import { filesNow, hear, plain, same, type Writing } from './versions.ts';
+import { bodyOf, filesNow, hear, plain, same, type Writing } from './versions.ts';
 
 /** Always the same key out of the same text, so that two tabs that begin the same draft anew begin one. */
 function keyFrom(text: string): string {
@@ -83,13 +83,19 @@ export async function saveNow(d: Drafts, id: string): Promise<'saved' | 'two' | 
     }
   }
 }
-/** Goes on as a draft of its own, with a new key. Every tab makes the same one out of it. Of one that no server ever had there can be other words in every tab, and each of them goes on by itself. */
+/** Goes on as a draft of its own, with a new key. Every page makes the same one out of the same revision. Of one that no server ever had there can be other words in every tab, and each of them goes on by itself. */
+function fresh(d: Drafts, one: Writing, mayHaveGone: string | null): Writing {
+  const key = keyFrom(`${one.key} ${one.draft ? `${one.draft.id} ${one.draft.revision}` : plain(one.mark ?? '')} ${d.host.server()}`);
+  // The words that every page knows under this key go there first, and what is typed on after them. So the server sees it when two have typed in the same draft, and keeps both.
+  const going = { body: one.draft ? bodyOf(one.draft) : one.body, revision: 0, at: one.unsaved && one.draft ? 0 : one.at };
+  return { ...one, id: key, key, asked: true, draft: null, going, unsaved: true, by: one.unsaved ? one.by : undefined, server: d.host.server(), mayHaveGone };
+}
 function anew(d: Drafts, one: Writing, mayHaveGone: string | null): string {
-  const key = keyFrom(`${one.key} ${one.draft?.id ?? plain(one.mark ?? '')} ${d.host.server()}`);
+  const now = fresh(d, one, mayHaveGone);
   // Nobody wrote it just now, so it takes no place that was seen before.
   if (!one.unsaved) d.saw.delete(one.id);
-  void d.put({ ...one, id: key, key, asked: false, draft: null, going: undefined, unsaved: true, by: one.unsaved ? one.by : undefined, server: d.host.server(), mayHaveGone }, one.id);
-  return key;
+  void d.put(now, one.id);
+  return now.id;
 }
 /** The same words lie in another draft too. */
 export async function remove(d: Drafts, one: Writing) { d.leaving.add(one.draft!.id); d.forget(one.id); try { await d.host.call('dropDraft', { at: { id: one.draft!.id }, server: d.host.server() }); } catch { /* it is shown again with the next list */ } d.leaving.delete(one.draft!.id); }
@@ -123,24 +129,35 @@ export async function end(d: Drafts, id: string): Promise<void> {
   d.leaving.delete(draft); d.leaving.delete(one.key);
 }
 /**
- * The server came back from a backup, with these drafts, asked for at `asked`. What is written here and is not in them is kept as a new draft that warns.
+ * The server came back from a backup, with these drafts, asked for at `asked`. What is written here and is not in them is kept as a new draft that warns, also when they have the same draft with the words it had before.
  * `waited`: drafts whose sending was still waiting here. `open`: the tabs that are open; each sees to its own words. Gives back how many were kept.
  */
 export function restored(d: Drafts, waited: ReadonlySet<string>, drafts: Draft[], open: ReadonlySet<string> | null, asked: number): number {
-  const there = new Set(drafts.map((one) => one.id)), names = new Set([...waited].map((id) => d.all.now(id)));
+  const there = new Map(drafts.map((one) => [one.id, one])), names = new Set([...waited].map((id) => d.all.now(id)));
+  /** This server has these words, or newer ones. */
+  const has = (mine: Draft, theirs = there.get(mine.id)) => theirs !== undefined && (theirs.revision > mine.revision || same(mine, theirs));
   let kept = 0;
   // A save that is still on its way was meant for the server as it was. Nothing waits for it.
   d.saving.clear(); d.news.clear();
   for (const one of [...d.all.values()]) {
-    // Of the server as it is now: begun anew here or in another tab, or told since the list was asked for.
-    if (one.server === d.host.server() || (!one.unsaved && one.draft && d.isBack(one.draft.id, asked))) continue;
+    // Begun anew here or in another tab.
+    if (one.server === d.host.server()) continue;
+    // Told by the server as it is now, after the list was asked for.
+    const heard = !one.unsaved && one.draft ? d.heard(one.draft.id, asked) : undefined;
+    if (heard && has(one.draft!, heard)) continue;
     if (one.unsaved && one.by !== undefined && one.by !== d.host.tab && open?.has(one.by)) { d.leave(one.id); continue; }
-    if (!one.unsaved && !names.has(one.id) && one.draft && there.has(one.draft.id)) { d.forget(one.id); continue; }
+    if (!one.unsaved && !names.has(one.id) && one.draft && has(one.draft)) { d.forget(one.id); continue; }
     kept++;
     anew(d, one, MAY_HAVE_GONE);
   }
   // Thrown away a moment ago: when it is undone it goes to this server anew, too.
-  for (const thrown of d.thrown.values()) if (thrown.one.draft && !there.has(thrown.one.draft.id) && thrown.one.server !== d.host.server()) thrown.one = { ...thrown.one, unsaved: true };
+  for (const thrown of d.thrown.values()) {
+    const { one } = thrown;
+    if (one.server === d.host.server() || (!one.unsaved && (!one.draft || has(one.draft)))) continue;
+    const now = fresh(d, one, MAY_HAVE_GONE), theirs = one.draft ? there.get(one.draft.id) : undefined;
+    thrown.one = theirs ? hear(now, theirs, d.host.server()) : now;
+    d.leaving.delete(one.key); d.leaving.add(now.key);
+  }
   drafts.forEach((one) => d.told(one));
   return kept;
 }
