@@ -120,8 +120,8 @@ export class StandIn {
   private done = new Map<string, unknown>();
   private undos = new Map<string, { id: string; back: Omit<Held, 'version'> }[]>();
   private sessions = new Map<string, { person: string; over: 'ended' | 'grant' | 'refused' | null; /** The sign-in it came from. */ root: string }>();
-  /** Defty in the made-up Deft: whose AI writes, what (null: something that fits), how long it takes, and `hold` keeps it writing. `no`: the next question is refused. `asked`: how many there were, and `cut` how many of them were stopped. */
-  defty = { place: { provider: 'Anthropic', to: 'place-1' }, says: null as string | null, notes: [] as string[], no: null as No | null, hold: false, ms: 250, asked: 0, cut: 0 };
+  /** Defty in the made-up Deft: whose AI writes, what (null: something that fits), how long it takes, and `hold` keeps it writing. `no`: the next question is refused. `newer`: somebody of this name has written since, and Defty has not read it. `asked`: how many there were, and `cut` how many of them were stopped. */
+  defty = { place: { provider: 'Anthropic', to: 'place-1' }, says: null as string | null, notes: [] as string[], no: null as No | null, newer: null as string | null, hold: false, ms: 250, asked: 0, cut: 0 };
   private codes = new Map<string, { person: string; browser: string; state: string; alsoFor?: string; root?: string }>();
   private deftPerson = ME;
   /** The permissions that were given on top of the first. */
@@ -381,14 +381,18 @@ export class StandIn {
     const headers = new Headers(init.headers), session = headers.get('authorization')?.replace('Bearer ', '') ?? null, server = headers.get('x-email-server'), method = init.method ?? 'GET';
     const file = init.body instanceof Blob ? init.body : null, body = typeof init.body === 'string' ? init.body : file ? JSON.stringify({ size: file.size, type: file.type, name: decodeURIComponent(headers.get('x-file-name') ?? 'file'), ...(file.type.startsWith('image/') && file.size < 400_000 ? { data: `data:${file.type};base64,${btoa(Array.from(new Uint8Array(await file.arrayBuffer()), (byte) => String.fromCharCode(byte)).join(''))}` } : {}) }) : null;
     this.heard.push({ line: `${method} ${url}`, server, body: body && JSON.parse(body) as unknown });
+    // Defty takes its time, and whoever hangs up hears nothing more.
+    if (method === 'POST' && /\/defty$/.test(url)) {
+      this.defty.asked++;
+      for (const until = Date.now() + this.defty.ms; this.defty.hold || Date.now() < until;) { await new Promise((go) => setTimeout(go, 20)); if (signal?.aborted) this.defty.cut++; aborted(); }
+      if (this.offline) throw new TypeError('Failed to fetch');
+    }
     try {
       const name = this.check(method, url, session, server);
       if (name === 'events') return this.open(Number(new URL(url, 'http://x').searchParams.get('after')), signal);
       const kept = name === 'signed' && this.pictures.get(url.split('/').at(-1)!);
       if (kept) return new Response(Uint8Array.from(atob(kept.split(',')[1]!), (one) => one.charCodeAt(0)), { headers: { 'content-type': kept.slice(5, kept.indexOf(';')) } });
       if (name === 'signed') return new Response(drawn(decodeURIComponent(url.split('/').at(-1)!)), { headers: { 'content-type': 'image/svg+xml' } });
-      // Defty takes its time, and whoever hangs up hears nothing more.
-      if (name === 'askDefty') { this.defty.asked++; for (const until = Date.now() + this.defty.ms; this.defty.hold || Date.now() < until;) { await new Promise((go) => setTimeout(go, 20)); if (signal?.aborted) this.defty.cut++; aborted(); } if (this.offline) throw new TypeError('Failed to fetch'); }
       const answer = this.answer(method, url, body, session);
       if (method !== 'GET') this.options.note?.({ at: this.now(), method, url, body, session });
       return Response.json(answer);
@@ -804,12 +808,12 @@ export class StandIn {
     },
     askDefty: ({ id }, { key, want, answers, to, begun }) => {
       this.need('defty');
-      const { no, place, notes } = this.defty, held = this.get(id!), answered = held.messages.find((one) => one.id === answers);
+      const { no, place, newer } = this.defty, notes = [...this.defty.notes, ...(newer ? [`Defty did not read ${newer}'s latest mail. Look at it before you use this.`] : [])], held = this.get(id!), answered = held.messages.find((one) => one.id === answers);
       this.defty.no = null;
       if (no) throw new Refuse(no.status, no.code, no.text, no.fix, undefined, no.at);
       if (to !== place.to) throw new Refuse(409, 'defty-moved', 'Your workspace has changed its AI provider, so nothing was sent to it.', 'Look where the text goes now, then ask again.');
       const text = this.defty.says ?? (want === 'reply' ? 'Yes, that works for us. Shall we say Thursday at 10?' : 'They agreed on Thursday at 10. The price is still open.');
-      const draft = answered && !begun && ![...this.drafts.values()].some((one) => one.thread === id) ? this.addDraft({ mode: 'reply', mailbox: held.mailbox, thread: held.id, answers: answered.id, to: [answered.from], subject: `Re: ${held.subject}`, html: text.split('\n').map((line) => `<div>${line || '<br>'}</div>`).join('') }) : null;
+      const draft = answered && !begun && !newer && ![...this.drafts.values()].some((one) => one.thread === id) ? this.addDraft({ mode: 'reply', mailbox: held.mailbox, thread: held.id, answers: answered.id, to: [answered.from], subject: `Re: ${held.subject}`, html: text.split('\n').map((line) => `<div>${line || '<br>'}</div>`).join('') }) : null;
       if (draft) { draft.writtenBy = 'Defty'; draft.key = key; this.noteDraft(draft, draft.id); this.tell({ is: 'draft', draft: { ...draft } }); }
       return { text, draft: draft && { ...draft }, notes };
     },

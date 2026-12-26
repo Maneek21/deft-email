@@ -1,0 +1,300 @@
+/** Asking Defty: nothing is asked without a press, one press is one question, and what a person has written stays as it is. */
+import { expect, type Page } from '@playwright/test';
+import { ask, asked, NOES, panel, say } from './defty-states.ts';
+import { composer, editor, reply, saved, toasts } from './hand.ts';
+import { drafts, heard, isPhone, open, openRow, put, row, test, turn } from './page.ts';
+
+const field = (page: Page) => panel(page).getByLabel('What should Defty do?'), button = (page: Page, name: string) => panel(page).getByRole('button', { name, exact: true });
+/** What went to the server with each question. */
+const questions = async (page: Page) => (await heard(page)).filter((one) => one.line.endsWith('/defty')).map((one) => one.body as { key: string; messages: string[]; want: string; answers: string | null; text: string; to: string; begun: boolean });
+const of = async (page: Page, thread = 'home') => (await drafts(page)).filter((one) => one.thread === thread).map((one) => one.html);
+/** The editor covers a phone. It is put away to get to what is under it. */
+const uncover = async (page: Page) => { if (isPhone(page)) await page.getByRole('button', { name: 'Close, keep as draft' }).click(); };
+
+test('nothing is asked before a press, and the press names what is read and where it goes', async ({ page }) => {
+  await open(page, 'defty');
+  const before = await drafts(page), box = await ask(page);
+  await expect(box).toContainText('Defty reads these 12 messages. Their text goes to Anthropic, the AI provider of your workspace.');
+  if (!isPhone(page)) await expect(field(page)).toBeFocused();
+  await expect(button(page, 'Ask')).toBeDisabled();
+  await field(page).fill('What does it cost?');
+  // Enter begins a new line. Only a button asks.
+  await field(page).press('Enter');
+  expect(await asked(page)).toBe(0);
+  await button(page, 'Ask').click();
+  await expect(box).toContainText('Written by Defty. Check it in the mail.');
+  const [one] = await questions(page);
+  expect(one).toMatchObject({ want: 'ask', text: 'What does it cost?', to: 'place-1', answers: null, begun: false });
+  expect(one!.messages).toHaveLength(12);
+  // The answer goes with the panel.
+  await button(page, 'Close Defty').click();
+  await expect(box).toHaveCount(0);
+  await page.getByRole('button', { name: 'Ask Defty' }).click();
+  await expect(box).toContainText('text goes to');
+  await expect(box).not.toContainText('Thursday at 10');
+  await expect(field(page)).toHaveValue('');
+  expect([await asked(page), await drafts(page)]).toEqual([1, before]);
+});
+
+test('one message is called one, and of more than fifty the newest are read', async ({ page }) => {
+  await open(page, 'defty');
+  await expect(await ask(page, 'lead')).toContainText('Defty reads this message. Its text goes to Anthropic');
+  await button(page, 'Close Defty').click();
+  if (isPhone(page)) await page.getByRole('button', { name: 'Back to the list' }).click();
+  await page.evaluate(() => {
+    const here = window.standIn as unknown as { threads: Map<string, { version: number; messages: { id: string; at: number }[] }>; changed(all: unknown[]): void }, held = here.threads.get('home')!, [first] = held.messages;
+    held.messages.unshift(...Array.from({ length: 48 }, (_, i) => ({ ...first!, id: `older-${i}`, at: first!.at - (48 - i) * 60_000 })));
+    held.version++; here.changed([held]);
+  });
+  const box = await ask(page);
+  await expect(box).toContainText('Defty reads the newest 50 of these 60 messages.');
+  await button(page, 'What was agreed?').click();
+  await expect(box).toContainText('Check it in the mail.');
+  const { messages } = (await questions(page))[0]!;
+  expect([messages.length, messages[0]]).toEqual([50, 'older-10']);
+});
+
+test('a draft stands in the editor and says who wrote it, and nothing is sent', async ({ page }) => {
+  await open(page, 'defty');
+  await ask(page);
+  await field(page).fill('say yes');
+  await button(page, 'Draft a reply').click();
+  await expect(composer(page)).toContainText('Written by Defty. Read it before you send it.');
+  await expect(editor(page)).toHaveText('Yes, that works for us. Shall we say Thursday at 10?');
+  await expect(editor(page)).toBeFocused();
+  // Whoever gets it stands there with the whole address, as with any draft of an assistant.
+  await expect(composer(page)).toContainText('amara@brightwell.example');
+  // Nothing more is to be said, so the panel makes room.
+  await expect(panel(page)).toHaveCount(0);
+  expect((await heard(page)).filter((one) => /send$/.test(one.line))).toEqual([]);
+  await page.keyboard.press('End'); await page.keyboard.type(' Best,');
+  await expect(composer(page)).toContainText('Written by Defty, changed by you.');
+  await saved(page);
+  expect(await of(page)).toHaveLength(1);
+});
+
+test('what Defty did not read is said above the draft', async ({ page }) => {
+  await open(page, 'defty');
+  await say(page, { notes: ['Read 12 of 40 messages.', "Only the first part of Ana's mail was read."] });
+  await ask(page);
+  await button(page, 'Draft a reply').click();
+  await expect(panel(page)).toContainText('Your draft is below. Nothing was sent.');
+  await expect(panel(page)).toContainText("Read 12 of 40 messages.Only the first part of Ana's mail was read.");
+  await expect(editor(page)).toBeVisible();
+  // Both are seen at once, the panel above.
+  const [above, below] = [(await panel(page).boundingBox())!, (await composer(page).boundingBox())!];
+  expect(above.y + above.height).toBeLessThanOrEqual(below.y + 1);
+  await button(page, 'Close Defty').click();
+  await expect(panel(page)).toHaveCount(0);
+  await expect(editor(page)).toBeFocused();
+});
+
+test('a reply that is begun and not saved stays as it is, and the text goes in where the cursor stood', async ({ page }) => {
+  await open(page, 'defty');
+  await put(page, { slow: 400 });
+  await reply(page, 'home');
+  await page.keyboard.type('Dear Amara, Ines');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowLeft');
+  if (isPhone(page)) await uncover(page);
+  await page.getByRole('button', { name: 'Ask Defty' }).click();
+  // Opening it closes nothing.
+  if (!isPhone(page)) await expect(editor(page)).toHaveText('Dear Amara, Ines');
+  await button(page, 'Draft a reply').click();
+  await expect(panel(page)).toContainText('Yes, that works for us. Shall we say Thursday at 10?');
+  await expect(panel(page)).toContainText('You have a reply here already, and it stays as it is.');
+  expect((await questions(page))[0]).toMatchObject({ begun: true });
+  await button(page, 'Put it into my reply').click();
+  await expect(panel(page)).toHaveCount(0);
+  await expect(editor(page)).toBeFocused();
+  // On a phone the editor was opened anew, and there the cursor stands at the end.
+  await expect(editor(page)).toHaveText(isPhone(page) ? 'Dear Amara, InesYes, that works for us. Shall we say Thursday at 10?' : 'Dear Amara, Yes, that works for us. Shall we say Thursday at 10?Ines');
+  await expect(composer(page)).not.toContainText('Written by Defty');
+  await put(page, { slow: 0 });
+  await saved(page);
+  expect(await of(page)).toHaveLength(1);
+});
+
+test('a reply that is begun while Defty writes stays, and the draft of Defty goes', async ({ page }) => {
+  await open(page, 'defty');
+  await say(page, { hold: true });
+  await ask(page);
+  await button(page, 'Draft a reply').click();
+  await expect(button(page, 'Stop')).toBeVisible();
+  // Not a letter is written yet, so the server knows nothing of it.
+  await page.getByRole('button', { name: 'Reply', exact: true }).click();
+  await expect(editor(page)).toBeFocused();
+  await expect(button(page, 'Stop')).toBeVisible();
+  await say(page, { hold: false });
+  await expect(panel(page)).toContainText('You have a reply here already');
+  await expect(editor(page)).toHaveText('');
+  await expect(composer(page)).not.toContainText('Written by Defty');
+  await expect.poll(() => of(page)).toEqual([]);
+});
+
+test('Stop, closing the panel and going to another mail end the question, and nothing comes of it', async ({ page }) => {
+  await open(page, 'defty');
+  await say(page, { hold: true });
+  const cut = () => page.evaluate(() => window.standIn.defty.cut);
+  await ask(page);
+  await field(page).fill('say yes');
+  await button(page, 'Draft a reply').click();
+  await button(page, 'Stop').click();
+  await expect(button(page, 'Draft a reply')).toBeEnabled();
+  await expect(field(page)).toHaveValue('say yes');
+  await expect(field(page)).toBeFocused();
+  await expect.poll(cut).toBe(1);
+  await button(page, 'Draft a reply').click();
+  await button(page, 'Close Defty').click();
+  await expect.poll(cut).toBe(2);
+  await page.getByRole('button', { name: 'Ask Defty' }).click();
+  await button(page, 'What was agreed?').click();
+  await expect.poll(() => asked(page)).toBe(3);
+  if (isPhone(page)) await page.getByRole('button', { name: 'Next thread' }).click(); else await row(page, 'lead').locator('[data-main]').click();
+  await expect(panel(page)).toHaveCount(0);
+  await expect.poll(cut).toBe(3);
+  await say(page, { hold: false });
+  // Three presses were three questions, and each had a key of its own.
+  expect(new Set((await questions(page)).map((one) => one.key)).size).toBe(3);
+  expect([await asked(page), await of(page)]).toEqual([3, []]);
+});
+
+for (const [name, no] of Object.entries(NOES)) test(`a no in words: ${name}`, async ({ page }) => {
+  await open(page, 'defty');
+  await say(page, { no: { ...no } });
+  await ask(page);
+  await button(page, 'What was agreed?').click();
+  const said = panel(page).getByRole('alert');
+  await expect(said).toContainText(`${no.text} ${name === 'day' ? 'You can ask again tomorrow, 12:00 AM.' : no.fix}`);
+  // Nobody but the person asks again.
+  await page.clock.runFor(5000);
+  expect(await asked(page)).toBe(1);
+  if (name !== 'lost') { await expect(said.getByRole('button')).toHaveCount(name === 'needs' ? 1 : 0); return; }
+  await said.getByRole('button', { name: 'Ask again' }).click();
+  await expect(panel(page)).toContainText('Check it in the mail.');
+  const [first, second] = await questions(page);
+  expect([first!.want, first!.key === second!.key]).toEqual([second!.want, false]);
+});
+
+test('a line that breaks while Defty writes is a lost answer, and without one nothing can be pressed', async ({ page, quiet }) => {
+  await open(page, 'defty');
+  await say(page, { hold: true });
+  await ask(page);
+  await button(page, 'What was agreed?').click();
+  await expect(button(page, 'Stop')).toBeVisible();
+  await turn(page, 'offline', true);
+  await say(page, { hold: false });
+  await expect(panel(page).getByRole('alert')).toContainText('The answer was lost, and it may have cost something. Ask again?');
+  await expect(panel(page)).toContainText('You are offline. Defty needs a connection.');
+  for (const name of ['Draft a reply', 'What was agreed?', 'Ask again']) await expect(button(page, name)).toBeDisabled();
+  await turn(page, 'offline', false);
+  await page.clock.runFor(20_000);
+  await expect(button(page, 'Ask again')).toBeEnabled();
+  // The line is back, and still nobody has asked.
+  expect(await asked(page)).toBe(1);
+  quiet.length = 0;
+});
+
+test('another provider than the one that stood there: the new name is shown, and only a press asks again', async ({ page }) => {
+  await open(page, 'defty');
+  await ask(page);
+  await say(page, { place: { provider: 'OpenAI', to: 'place-2' } });
+  await button(page, 'What was agreed?').click();
+  await expect(panel(page).getByRole('alert')).toContainText('Your workspace has changed its AI provider, so nothing was sent to it.');
+  await expect(panel(page)).toContainText('Their text goes to OpenAI, the AI provider of your workspace.');
+  expect(await asked(page)).toBe(1);
+  await button(page, 'Ask again').click();
+  await expect(panel(page)).toContainText('Check it in the mail.');
+  expect((await questions(page)).map((one) => one.to)).toEqual(['place-1', 'place-2']);
+});
+
+test('the first press goes to Deft for the permission, and back into the same mail with the panel open', async ({ page }) => {
+  await open(page, 'defty&asks');
+  await ask(page);
+  await expect(panel(page)).toContainText('To ask Defty, Email needs one more permission from Deft.');
+  await field(page).fill('say yes');
+  await button(page, 'Draft a reply').click();
+  // The made-up Deft sends back at once.
+  await expect(page.getByRole('heading', { name: 'Homepage, round 3' })).toBeVisible();
+  await expect(field(page)).toHaveValue('say yes');
+  await expect(panel(page)).not.toContainText('one more permission');
+  // Nothing was asked by coming back.
+  expect(await questions(page)).toEqual([]);
+  await button(page, 'Draft a reply').click();
+  await expect(composer(page)).toContainText('Written by Defty.');
+});
+
+test('newer mail of our own below the one that is answered is named', async ({ page }) => {
+  await open(page, 'defty');
+  await page.evaluate(() => {
+    const here = window.standIn as unknown as { threads: Map<string, { version: number; messages: { id: string; at: number; mine: boolean; from: object }[] }>; changed(all: unknown[]): void }, held = here.threads.get('home')!, last = held.messages.at(-1)!;
+    held.messages.push({ ...last, id: 'ours', at: last.at + 60_000, mine: true, from: { name: 'Ines Marlow', email: 'ines@saltmarsh.example' } });
+    held.version++; here.changed([held]);
+  });
+  await ask(page);
+  await expect(panel(page)).toContainText("A reply answers Amara's mail of yesterday, 4:42 PM. Newer mail stands below that one.");
+  await button(page, 'Draft a reply').click();
+  await expect(panel(page)).toContainText("It answers Amara's mail of yesterday, 4:42 PM. Newer mail stands below that one.");
+  expect((await questions(page))[0]!.answers).not.toBe('ours');
+});
+
+test('mail that Defty did not read: the text comes without a draft, and begins one only when it is pressed', async ({ page }) => {
+  await open(page, 'defty');
+  await say(page, { newer: 'Ana' });
+  await ask(page);
+  await button(page, 'Draft a reply').click();
+  await expect(panel(page)).toContainText("Defty did not read Ana's latest mail. Look at it before you use this.");
+  await expect(composer(page)).toHaveCount(0);
+  expect(await of(page)).toEqual([]);
+  await button(page, 'Put it into my reply').click();
+  await expect(editor(page)).toHaveText('Yes, that works for us. Shall we say Thursday at 10?');
+  await expect(composer(page)).not.toContainText('Written by Defty');
+});
+
+test('the text can be copied', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await open(page, 'defty');
+  await say(page, { newer: 'Ana', says: 'One line.\n\nAnother.' });
+  await ask(page);
+  await button(page, 'Draft a reply').click();
+  await button(page, 'Copy').click();
+  await expect(button(page, 'Copied')).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('One line.\n\nAnother.');
+  await expect(toasts(page)).toBeEmpty();
+});
+
+test('who may only read a mailbox asks what was agreed, and is offered no reply', async ({ page }) => {
+  await open(page, 'defty');
+  await turn(page, 'may', 'ines', 'read');
+  await ask(page);
+  await expect(button(page, 'What was agreed?')).toBeEnabled();
+  await expect(button(page, 'Draft a reply')).toHaveCount(0);
+});
+
+test('D opens it, Escape closes it, and Tab and Enter ask', async ({ page }) => {
+  test.skip(isPhone(page), 'Keys are for a computer.');
+  await open(page, 'defty');
+  await openRow(page, 'home');
+  await page.keyboard.press('d');
+  await expect(field(page)).toBeFocused();
+  await page.keyboard.type('What is open?');
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Tab');
+  await expect(button(page, 'Ask')).toBeFocused();
+  await say(page, { hold: true });
+  await page.keyboard.press('Enter');
+  await expect(button(page, 'Stop')).toBeFocused();
+  await say(page, { hold: false });
+  await expect(panel(page)).toContainText('Check it in the mail.');
+  await expect(panel(page).locator('.defty-text')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(panel(page)).toHaveCount(0);
+  await page.keyboard.press('r');
+  await expect(editor(page)).toBeFocused();
+  // With a reply open it opens over the commands, and Escape in it leaves the reply alone.
+  await page.keyboard.press('Control+k');
+  await page.keyboard.type('Ask Defty');
+  await page.keyboard.press('Enter');
+  await expect(field(page)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(panel(page)).toHaveCount(0);
+  await expect(editor(page)).toBeFocused();
+});
