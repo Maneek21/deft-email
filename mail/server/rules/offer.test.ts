@@ -29,10 +29,12 @@ test('what was taken back, was long ago, was of several senders or was something
 });
 test('not where there is a rule for this sender, not by an agent, and not to somebody who may not make one', async () => {
   await it.one.signIn('u_hanne'); it.one.share(it.id, 'u_hanne', 'reply');
-  const hanne = await it.one.signIn('u_hanne'), agent = it.one.agent('u_maya', ['read', 'file'], [it.id]), helper = it.one.page(agent.key);
+  const hanne = await it.one.signIn('u_hanne'), agent = it.one.agent('u_maya', ['read', 'file'], [it.id]), helper = it.one.inside(agent.key);
   helper.server = it.maya.server;
   await mail(7); await mail(3, INES, 'Plan');
   for (const as of [hanne, helper]) for (const n of as === hanne ? [1, 2, 3] : [4, 5, 6]) expect(await press(`Mail ${n}`, OUT, as)).toBeUndefined();
+  // They have been filed all the same.
+  for (const n of [1, 2, 3, 4, 5, 6]) expect(it.stands(`Mail ${n}`)).toBe('archive');
   await it.make({ from: { domain: 'harbour.example' }, list: true }, { star: true });
   for (const n of [1, 2, 3]) expect(await press(`Plan ${n}`)).toBeUndefined();
 });

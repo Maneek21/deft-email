@@ -240,10 +240,14 @@ describe('who may', () => {
       const no = async (name: 'newRule' | 'changeRule' | 'dropRule' | 'tryRule', id: string, more: object = {}) => (await pages[may].ask(name, { params: { id }, in: { key: randomUUID(), when: { from: BEA }, then: OUT, ...more } })).status;
       expect([await no('newRule', it.id), await no('tryRule', it.id), await no('changeRule', rule.id, { on: false }), await no('dropRule', rule.id, { seen: rule.version })]).toEqual([404, 404, 404, 404]);
     }
-    const agent = it.one.agent('u_maya', ['read', 'file', 'draft'], [it.id]), helper = it.one.page(agent.key);
-    helper.server = it.maya.server;
+    const agent = it.one.agent('u_maya', ['read', 'file', 'draft'], [it.id]), helper = it.one.inside(agent.key), outside = it.one.page(agent.key);
+    helper.server = outside.server = it.maya.server;
     await it.comes({ subject: 'Plan' });
-    for (const [name, id] of [['rules', it.id], ['newRule', it.id], ['tryRule', it.id], ['changeRule', rule.id], ['dropRule', rule.id], ['putBack', it.here('Plan')!.thread]] as const) expect((await helper.ask(name, { params: { id }, in: { key: randomUUID(), id: randomUUID(), when: { from: BEA }, then: OUT, since: 0, seen: rule.version } })).status).toBe(403);
+    for (const [name, id] of [['rules', it.id], ['newRule', it.id], ['tryRule', it.id], ['changeRule', rule.id], ['dropRule', rule.id], ['putBack', it.here('Plan')!.thread]] as const) {
+      const given = { params: { id }, in: { key: randomUUID(), id: randomUUID(), when: { from: BEA }, then: OUT, since: 0, seen: rule.version } };
+      // Neither from inside, where its tools ask, nor from outside, where its key opens nothing.
+      expect([(await helper.ask(name, given)).status, (await outside.ask(name, given)).status]).toEqual([403, 401]);
+    }
     // Whoever may sort puts a mail back, and takes that back. Whoever only reads does not.
     expect((await it.putBack('Plan', pages.read)).status).toBe(404);
     const action = randomUUID();
