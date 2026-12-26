@@ -44,7 +44,7 @@ function noOf({ code, text, fix, at }: Trouble): { text: string; again: string |
 }
 
 export function Defty({ id }: { id: string }) {
-  const offer = useMail((m) => (m.deft ? m.deft.defty : undefined)), messages = useMail((m) => m.threads.get(id)?.messages), up = useMail((m) => m.line.up), sends = useMail((m) => maySend(id, m)), gmail = useMail((m) => m.mailbox(m.book.row(id)?.mailbox ?? '')?.kind === 'gmail'), theirs = useMail((m) => m.drafts.ofThread(id) !== undefined);
+  const offer = useMail((m) => (m.deft ? m.deft.defty : undefined)), messages = useMail((m) => m.threads.get(id)?.messages), up = useMail((m) => m.line.up), away = useMail((m) => m.line.why === 'server'), sends = useMail((m) => maySend(id, m)), gmail = useMail((m) => m.mailbox(m.book.row(id)?.mailbox ?? '')?.kind === 'gmail'), theirs = useMail((m) => m.drafts.ofThread(id) !== undefined);
   const [back] = useState(() => (brought.defty?.thread === id ? brought.defty : null)), [text, setText] = useState(back?.text ?? ''), [now, setNow] = useState<Now>(back?.told ? { is: 'no', want: 'reply', words: '', text: back.told, again: null } : null), [copied, setCopied] = useState(false);
   const box = useRef<HTMLElement>(null), field = useRef<HTMLTextAreaElement>(null), says = useRef<HTMLParagraphElement>(null), running = useRef<AbortController>(null), name = useId();
   usePlaces();
@@ -127,7 +127,7 @@ export function Defty({ id }: { id: string }) {
       <textarea ref={field} id={`${name}-field`} className="input" rows={2} maxLength={OWN_WORDS} placeholder="Say yes, and propose Friday" value={text} readOnly={busy} onChange={(event) => setText(event.target.value)} />
       {busy ? <div className="defty-asks"><p className="grow defty-busy" role="status"><span className="ring" aria-hidden="true" />Defty is reading and writing. This can take a minute.</p><button type="button" data-stop className="btn secondary small" onClick={stop}><Square size={12} aria-hidden="true" />Stop</button></div>
         : <div className="defty-asks">{(['reply', 'agreed', 'ask'] as const).filter((want) => want !== 'reply' || sends).map((want) => <button key={want} type="button" className={`btn small ${want === 'reply' ? 'primary' : 'secondary'}`} disabled={!up || !offer || !answered || (want === 'ask' && !words)} onClick={() => void ask(want, words)}>{NAMES[want]}</button>)}</div>}
-      {!up && !busy && <p className="quiet" role="status">You are offline. Defty needs a connection.</p>}
+      {!up && !busy && <p className="quiet" role="status">{away ? 'Email does not answer right now. Defty can be asked when it does.' : 'You are offline. Defty needs a connection.'}</p>}
       {up && offer?.ask && <p className="quiet">{WHY.defty}</p>}
     </div>
   </section>;

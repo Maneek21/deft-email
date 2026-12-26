@@ -275,13 +275,25 @@ test('a line that breaks while Defty writes is a lost answer, and without one no
   await turn(page, 'offline', true);
   await say(page, { hold: false });
   await expect(panel(page).getByRole('alert')).toContainText('The answer was lost, and it may have cost something. Ask again?');
-  await expect(panel(page)).toContainText('You are offline. Defty needs a connection.');
+  // The browser has a line, so it is the server that is away. The list says the same.
+  if (!isPhone(page)) await expect(page.locator('.notice', { hasText: 'Email does not answer.' })).toBeVisible();
+  await expect(panel(page)).toContainText('Email does not answer right now. Defty can be asked when it does.');
   for (const name of ['Draft a reply', 'What was agreed?', 'Ask again']) await expect(button(page, name)).toBeDisabled();
   await turn(page, 'offline', false);
   await page.clock.runFor(20_000);
   await expect(button(page, 'Ask again')).toBeEnabled();
   // The line is back, and still nobody has asked.
   expect(await asked(page)).toBe(1);
+  quiet.length = 0;
+});
+
+test('a device without a line says so in the panel', async ({ page, quiet }) => {
+  await open(page, 'defty');
+  await ask(page);
+  await page.context().setOffline(true);
+  await turn(page, 'offline', true);
+  await expect(panel(page)).toContainText('You are offline. Defty needs a connection.');
+  await expect(button(page, 'Draft a reply')).toBeDisabled();
   quiet.length = 0;
 });
 
