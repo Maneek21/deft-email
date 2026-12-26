@@ -1,7 +1,7 @@
 /** Writing and sending, with keys on a computer and a thumb on a phone. */
 import { expect, type Page } from '@playwright/test';
 import { asked, composer, editor, file, fresh, goTo, html, later, paste, reply, saved, send, stop, toasts, twoPlaces } from './hand.ts';
-import { drafts, isPhone, open, openRow, put, row, settled, test, turn } from './page.ts';
+import { drafts, isPhone, open, openRow, put, row, settled, standInOnly, test, turn } from './page.ts';
 
 test('answer, take it back with every word, send it', async ({ page }) => {
   await open(page);
@@ -365,6 +365,30 @@ test('left without a word nothing stays; thrown away it can come back', async ({
   await page.getByRole('button', { name: 'Delete this draft' }).click();
   await later(page, 9000);
   await expect.poll(async () => (await drafts(page)).some((one) => one.thread === 'lead')).toBe(false);
+});
+
+test('Undo opens what was thrown away, also when the draft it was begun from is back by then', async ({ page }) => {
+  await open(page);
+  standInOnly(page, 'another device sends the same draft and takes it back');
+  /** What the same person does on their phone. */
+  const phone = (path: string, body: object) => page.evaluate(async ([path, body]) => (await window.standIn.fetch(path!, { method: 'POST', headers: { authorization: 'Bearer stand-in', 'x-email-server': '1' }, body: body! })).json() as Promise<{ id: string }>, [path, JSON.stringify(body)]);
+  await reply(page);
+  await page.keyboard.type('Thursday suits me');
+  await saved(page);
+  const draft = await page.evaluate(() => { const { id, revision } = window.standIn.draftList().find((one) => one.html.includes('Thursday suits me'))!; return { id, revision }; });
+  await turn(page, 'offline', true);
+  await page.keyboard.type(', and Friday too');
+  await turn(page, 'offline', false);
+  const { id: mail } = await phone(`/api/drafts/${draft.id}/send`, { revision: draft.revision, key: crypto.randomUUID() });
+  await expect.poll(async () => (await drafts(page)).map((one) => one.html.replace(/<[^>]+>/g, '')), { timeout: 15_000 }).toContain('Thursday suits me, and Friday too');
+  await page.getByRole('button', { name: 'Delete this draft' }).click();
+  await expect(toasts(page)).toContainText('Draft deleted.');
+  await phone(`/api/outgoing/${mail}/take-back`, {});
+  await expect(page.getByRole('button', { name: /^Go on/ })).toBeVisible();
+  await toasts(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(editor(page)).toHaveText('Thursday suits me, and Friday too');
+  // Both are there, each with its words.
+  await expect.poll(async () => (await drafts(page)).filter((one) => one.thread === 'lead').map((one) => one.html.replace(/<[^>]+>/g, '')).sort()).toEqual(['Thursday suits me', 'Thursday suits me, and Friday too']);
 });
 
 test('send later: a sensible time, the list, another time, and back to writing', async ({ page }) => {

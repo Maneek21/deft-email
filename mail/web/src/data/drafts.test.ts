@@ -456,6 +456,35 @@ test('its sending is taken back afterwards: both are there, each for itself, and
   }
 });
 
+test('it comes back while the one that was begun anew is thrown away: undone, that one is there under its own name, and each has a seat of its own', async () => {
+  for (const first of ['the server', 'the other page']) {
+    let cut = false;
+    const one = await it.open({ fetch: async (url, init) => { if (cut) throw new TypeError('no line'); return it.server.fetch(url, init); } }), id = write(one), had = plans().map((x) => x.id);
+    await saved(one, id);
+    await it.offline();
+    one.mail.drafts.write(id, { html: '<div>Written on.</div>' });
+    it.server.turn('offline', false);
+    const draft = plans().find((x) => !had.includes(x.id))!, ask = { method: 'POST', headers: { authorization: 'Bearer stand-in', 'x-email-server': '1' } };
+    const { id: mail } = await (await it.server.fetch(`/api/drafts/${draft.id}/send`, { ...ask, body: JSON.stringify({ revision: draft.revision, key: crypto.randomUUID() }) })).json() as { id: string };
+    await until(() => one.mail.line.up && !one.mail.drafts.unsent());
+    // The editor still knows it by the name it had when it was opened.
+    const anew = one.mail.drafts.all.get(id)!, seat = one.mail.drafts.seat(id), two = await it.open(), back = one.mail.drafts.drop(id, 60_000);
+    expect(anew.body.html).toBe('<div>Written on.</div>');
+    await settle();
+    if (first === 'the other page') { cut = true; it.server.turn('offline', true); await settle(); it.server.turn('offline', false); await until(() => two.mail.line.up); }
+    await two.mail.call('takeBack', { at: { id: mail } });
+    await until(() => two.mail.drafts.byDraft(draft.id));
+    await settle(60);
+    await one.mail.catchUp();
+    await until(() => one.mail.drafts.byDraft(draft.id), first);
+    expect(back()).toBe(true);
+    expect([first, one.mail.drafts.all.get(id)?.body.html, one.mail.drafts.all.get(anew.id)?.body.html]).toEqual([first, '<div>Here it is.</div>', '<div>Written on.</div>']);
+    expect([one.mail.drafts.seat(anew.id), one.mail.drafts.seat(draft.id) === seat]).toEqual([seat, false]);
+    for (const tab of [one, two]) it.kill(tab);
+    for (const x of [draft.id, anew.id]) await it.server.fetch(`/api/drafts/${x}`, { ...ask, method: 'DELETE' });
+  }
+});
+
 test('a list that was asked for before the line was cut comes last or first: what the newer one says stands', async () => {
   for (const order of [[0, 1], [1, 0]]) {
     const one = await it.open(), id = write(one);
