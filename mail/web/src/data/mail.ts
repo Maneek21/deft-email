@@ -670,6 +670,8 @@ export class Mail {
   async restored() {
     if (this.restoring) return;
     this.restoring = true;
+    // From here on nobody but the restored server is believed. What it says until then comes with the lists after that.
+    this.stream?.stop(); this.drafting = null;
     const { life } = this, how = await load(() => import('./restored.ts')).catch(() => null);
     if (life !== this.life) return;
     if (how) await how.restored(this); else { this.restoring = false; setTimeout(() => { if (life === this.life) void this.restored(); }, this.wait(3)); }

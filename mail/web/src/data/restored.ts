@@ -12,11 +12,11 @@ import { makes, many, sends } from './waiting.ts';
 export async function restored(m: Mail) {
   let { life } = m;
   try {
-    const asked = m.drafts.asking(), [me, { drafts }, open] = await Promise.all([m.askMe(), m.call('drafts'), m.open_()]);
+    const [me, { drafts }, open] = await Promise.all([m.askMe(), m.call('drafts'), m.open_()]);
     // Only what was pressed for the server as it was. A second answer that says the same comes too late to matter.
     const old = (one: { server: string }) => one.server !== me.server, dropped = m.waiting.filter(old), left = m.waiting.filter((one) => !old(one));
     if (life !== m.life) return;
-    if (m.me?.server === me.server && !dropped.length && ![...m.drafts.all.values()].some((one) => one.unsaved && old(one))) { setTimeout(() => void m.run(), m.wait(0)); return; }
+    if (m.me?.server === me.server && !dropped.length && ![...m.drafts.all.values()].some((one) => one.unsaved && old(one))) { setTimeout(() => { if (life === m.life) void m.follow().catch(() => {}); }, m.wait(0)); return; }
     // What was for Deft may be there all the same: this server does not know of it any more, and nobody else says so.
     const things = dropped.filter(makes), mails = dropped.filter(sends).length, others = dropped.length - mails - things.length;
     m.stream?.stop();
@@ -31,7 +31,7 @@ export async function restored(m: Mail) {
     for (const one of dropped) if (makes(one)) lose(m, one, { text: 'The server was set back to an earlier copy, so nobody knows whether this was saved in Deft.', fix: null }); else { m.noteBack(one); m.tell_(one.n, null); }
     const forgotten = copy?.forgetMail();
     m.me = me;
-    const kept = restored_(m.drafts, new Set(dropped.flatMap((one) => (one.what.is === 'send' ? [one.what.draft] : []))), drafts, open, asked);
+    const kept = restored_(m.drafts, new Set(dropped.flatMap((one) => (one.what.is === 'send' ? [one.what.draft] : []))), drafts, open);
     await forgotten;
     if (life !== m.life) return;
     m.take(me);

@@ -39,6 +39,7 @@ export function settleAfterRestore(db: Db, now: number): { waiting: number; draf
     // What was done with a sleeping mail since then is seen at the provider.
     db.exec('UPDATE snoozes SET restored = 1');
     const drafts = db.prepare('UPDATE drafts SET may_have_gone = ? WHERE sent_at IS NULL').run(MAY_HAVE_GONE).changes;
+    db.exec('UPDATE drafts SET restored = revision WHERE restored IS NULL');
     // What the provider was still to be told is old by now. The mailbox is read again as it is.
     db.exec('DELETE FROM wishes');
     db.exec('UPDATE actions SET undo_until = NULL');
