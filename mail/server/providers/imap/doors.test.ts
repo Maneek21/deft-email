@@ -42,11 +42,37 @@ describe('before a password leaves', () => {
     await expect(one.page(null, 1, never)).rejects.toMatchObject({ code: 'not-safe', text: expect.stringContaining('not safe') });
     expect(server.heard.join('\n')).not.toMatch(secret);
   });
-  it('turns away from a certificate of a stranger, or with another name', async () => {
+  it('turns away from a certificate of a stranger', async () => {
     const server = await fake();
     await expect(open(server.port, { net: { ...testNet(), ca: undefined } }).page(null, 1, never)).rejects.toMatchObject({ code: 'not-safe' });
-    await expect(open(server.port, { imap: { host: 'other.example', port: server.port, tls: 'tls' }, net: { ...testNet(), allowPrivate: ['other.example'] } }).page(null, 1, never)).rejects.toMatchObject({ code: 'not-safe' });
     expect(server.heard).toEqual([]);
+  });
+  // Letters of a name that look like a word for a broken line say nothing.
+  it.each(['other.example', 'stovepipe.example'])('turns away from a certificate with another name than %s', async (host) => {
+    const server = await fake();
+    await expect(open(server.port, { imap: { host, port: server.port, tls: 'tls' }, net: { ...testNet(), allowPrivate: [host] } }).page(null, 1, never)).rejects.toMatchObject({ code: 'not-safe' });
+    expect(server.heard).toEqual([]);
+  });
+  it.each(['tls', 'starttls'] as const)('a line that breaks before it is secret (%s) is a broken line, and no bad certificate', async (tls) => {
+    let hello = 0;
+    const server: Server = createServer((socket) => {
+      const cut = () => { hello++; socket.resetAndDestroy(); };
+      socket.on('error', () => {});
+      if (tls === 'tls') { socket.once('data', cut); return; }
+      socket.write('* OK ready\r\n');
+      socket.on('data', (chunk) => {
+        for (const line of chunk.toString('latin1').split('\r\n').filter(Boolean)) {
+          const tag = line.split(' ')[0];
+          if (/ STARTTLS$/.test(line)) { socket.removeAllListeners('data').once('data', cut).write(`${tag} OK go\r\n`); return; }
+          socket.write(/ CAPABILITY$/i.test(line) ? `* CAPABILITY IMAP4rev1 STARTTLS AUTH=PLAIN\r\n${tag} OK done\r\n` : `${tag} OK done\r\n`);
+        }
+      });
+    }).listen(0, '127.0.0.1');
+    await new Promise((done) => server.once('listening', done));
+    closing.push(() => server.close());
+    const { port } = server.address() as AddressInfo;
+    await expect(open(port, { imap: { host: HOST, port, tls } }).page(null, 1, never)).rejects.toMatchObject({ code: 'line' });
+    expect(hello).toBeGreaterThan(0);
   });
   it('goes to no private address unless its name is allowed, and does not even knock', async () => {
     const server = await fake();

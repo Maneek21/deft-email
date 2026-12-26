@@ -39,6 +39,7 @@ export function settleAfterRestore(db: Db, now: number): { waiting: number; draf
     // What was done with a sleeping mail since then is seen at the provider.
     db.exec('UPDATE snoozes SET restored = 1');
     const drafts = db.prepare('UPDATE drafts SET may_have_gone = ? WHERE sent_at IS NULL').run(MAY_HAVE_GONE).changes;
+    db.exec('UPDATE drafts SET restored = revision');
     // What the provider was still to be told is old by now. The mailbox is read again as it is.
     db.exec('DELETE FROM wishes');
     db.exec('UPDATE actions SET undo_until = NULL');
@@ -50,8 +51,10 @@ export function settleAfterRestore(db: Db, now: number): { waiting: number; draf
     // Somebody who was refused then may have been let in again since: their thirty days begin again.
     db.prepare('UPDATE people SET refused_at = ? WHERE refused_at IS NOT NULL').run(now);
     db.prepare('DELETE FROM meta WHERE key = ?').run(COPY);
+    const set = db.prepare('INSERT INTO meta VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value');
+    set.run('restored from', db.prepare("SELECT value FROM meta WHERE key = 'server'").pluck().get());
     newServer(db, now);
-    db.prepare('INSERT INTO meta VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value').run('restored at', String(now));
+    set.run('restored at', String(now));
     return { waiting, drafts };
   }).immediate();
 }

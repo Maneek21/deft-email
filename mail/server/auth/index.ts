@@ -604,7 +604,7 @@ export const routes = (deps: Deps): Routes<'auth'> => {
       return {
         person: { id: person, name: who.person.name, email: who.person.email, picture: deps.auth.face(who, picture) }, workspace: { id: who.person.workspace, name: workspace_name, url: config.deft.url }, role: who.person.role,
         // Read before the rest: what changes meanwhile comes again over the stream.
-        event: events.newest(), server: store.server(), settings: deps.auth.settings(who.person.id),
+        event: events.newest(), server: store.server(), from: store.meta('restored from'), settings: deps.auth.settings(who.person.id),
         mailboxes: mailboxes.map((id) => store.mailboxFor(who.person.id, id)!), labels: mailboxes.flatMap((id) => store.labels(id)),
       };
     },

@@ -238,6 +238,97 @@ test('a hit that is deleted while one searches goes from the hits, and comes bac
   await expect(row(page, 'po')).toBeVisible();
 });
 
+/** Deletes the thread that is open. On a phone the hits are asked for anew then, with the way back to them. Beside a thread they are when they are asked for again. */
+const away = async (page: Page) => { if (isPhone(page)) { await page.getByRole('button', { name: 'More', exact: true }).click(); await page.getByRole('menuitem', { name: 'Delete' }).click(); } else await page.keyboard.press('#'); await expect(toasts(page)).toContainText('moved to the bin'); };
+/** From now on the answer to a search is made after `before` ms and comes `after` ms later. */
+const slow = (page: Page, before: number, after = 0) => page.evaluate(([before, after]) => { const real = window.standIn.fetch, wait = (ms: number) => new Promise((go) => setTimeout(go, ms)); window.standIn.fetch = async (url, init) => { if (!/api\/search/.test(String(url))) return real(url, init); await wait(before!); const answer = await real(url, init); await wait(after!); Object.assign(window, { answers: ((window as unknown as { answers?: number }).answers ?? 0) + 1 }); return answer; }; }, [before, after]);
+/** So many of those have come. */
+const answers = (page: Page) => page.evaluate(() => (window as unknown as { answers?: number }).answers ?? 0);
+for (const [words, id] of [['invoice', 'po'], ['in:inbox invoice', 'po'], ['in:spam trophy', 'spam1']] as const) test(`a hit that is deleted goes at once, and an undo shows it in its place, also when the hits came without it meanwhile (${words})`, async ({ page }) => {
+  await open(page);
+  standInOnly(page, 'an answer that is given when the delete is through');
+  await begin(page);
+  await page.keyboard.type(words);
+  await expect(row(page, id)).toBeVisible();
+  await expect(line(page)).toHaveAttribute('aria-busy', 'false');
+  const before = await shown(page);
+  await row(page, id).locator('[data-main]').click();
+  await expect(page.locator('.thread')).toBeVisible();
+  await slow(page, 700);
+  await away(page);
+  await expect(row(page, id)).toHaveCount(0);
+  if (isPhone(page)) { await expect.poll(() => answers(page)).toBeGreaterThan(0); await expect(line(page)).toHaveAttribute('aria-busy', 'false'); await expect(row(page, id)).toHaveCount(0); }
+  await toasts(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(row(page, id)).toBeVisible();
+  expect(await shown(page)).toEqual(before);
+});
+
+test('an undo while an answer without the hit is on its way: it stays', async ({ page }) => {
+  await open(page);
+  standInOnly(page, 'an answer that is older than the undo');
+  test.skip(!isPhone(page), 'Beside a thread the hits are not asked for anew.');
+  await begin(page);
+  await page.keyboard.type('invoice');
+  await expect(row(page, 'po')).toBeVisible();
+  const before = await shown(page);
+  await row(page, 'po').locator('[data-main]').click();
+  await expect(page.locator('.thread')).toBeVisible();
+  await slow(page, 300, 1500);
+  await away(page);
+  await page.waitForTimeout(700);
+  await toasts(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(row(page, 'po')).toBeVisible();
+  await expect.poll(() => answers(page)).toBeGreaterThan(0);
+  await page.waitForTimeout(200);
+  expect(await shown(page)).toEqual(before);
+});
+
+test('a hit that is deleted and taken back is in its place also when more pages were read on', async ({ page }) => {
+  await open(page, 'rows=400');
+  standInOnly(page, 'an answer that is given when the delete is through');
+  test.skip(!isPhone(page), 'Beside a thread the hits are not asked for anew.');
+  await begin(page);
+  await page.keyboard.type('the');
+  await expect(line(page)).toContainText('More than 50 threads found');
+  const rows = page.locator('.rows'), top = async () => { await rows.evaluate((el) => { el.scrollTop = 0; }); await settled(page); return (await shown(page)).slice(0, 5); };
+  await rows.evaluate((el) => { el.scrollTop = 1e6; });
+  await expect(line(page)).toContainText('More than 100 threads found');
+  const before = await top();
+  await rows.locator('.row[data-row]').nth(1).locator('[data-main]').click();
+  await expect(page.locator('.thread')).toBeVisible();
+  await slow(page, 300);
+  await away(page);
+  // The first page, and then both of them once more.
+  await expect.poll(() => answers(page)).toBeGreaterThan(1);
+  await page.waitForTimeout(200);
+  expect(await top()).not.toContain(before[1]);
+  await toasts(page).getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(top).toEqual(before);
+});
+
+test('an undo while the pages of the hits are being read anew: the hit stays in its place', async ({ page }) => {
+  await open(page, 'rows=400');
+  standInOnly(page, 'an answer that is older than the undo');
+  test.skip(!isPhone(page), 'Beside a thread the hits are not asked for anew.');
+  await begin(page);
+  await page.keyboard.type('the');
+  await expect(line(page)).toContainText('More than 50 threads found');
+  const rows = page.locator('.rows'), top = async () => { await rows.evaluate((el) => { el.scrollTop = 0; }); await settled(page); return (await shown(page)).slice(0, 5); };
+  await rows.evaluate((el) => { el.scrollTop = 1e6; });
+  await expect(line(page)).toContainText('More than 100 threads found');
+  const before = await top();
+  await rows.locator('.row[data-row]').nth(1).locator('[data-main]').click();
+  await expect(page.locator('.thread')).toBeVisible();
+  // The first page is made without the hit, and the undo is through before it comes.
+  await slow(page, 300, 1500);
+  await away(page);
+  await page.waitForTimeout(700);
+  await toasts(page).getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(() => answers(page), { timeout: 10_000 }).toBeGreaterThan(1);
+  await page.waitForTimeout(200);
+  expect(await top()).toEqual(before);
+});
+
 test('a thread that goes while its hit is on the way does not come back with the answer', async ({ page }) => {
   await open(page);
   standInOnly(page, 'an answer that is older than what was told');

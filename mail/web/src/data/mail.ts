@@ -158,7 +158,7 @@ export class Mail {
       keep: async (one, saw, aside, from, own) => await this.copy?.keepWriting(one, this.name, saw, aside, from, own) ?? { is: 'not' },
       forget: (id, mark) => { void this.copy?.dropWriting(id, mark); this.uploads.forget(id); },
       hear: async (draft) => await this.copy?.hearWriting(draft, this.me?.server ?? '') ?? null,
-      throw: async (one, until) => { await this.copy?.throwWriting(one, until); }, bring: async (one) => { await this.copy?.bringWriting(one); },
+      throw: async (one, until) => { await this.copy?.throwWriting(one, until); }, bring: async (one, from) => { await this.copy?.bringWriting(one, from); },
       end: async (id, draft, other) => await this.copy?.endWriting(id, draft, other) ?? null, look: () => void this.catchUp(), rest: (id, on) => this.uploads.rest(id, on),
       renamed: (from, to) => { this.uploads.move(from, to); this.waiting = this.waiting.map((one) => (one.what.is === 'send' && one.what.draft === from ? { ...one, what: { ...one.what, draft: to } } : one)); const n = this.counted.get(from); if (n !== undefined) { this.counted.delete(from); this.counted.set(to, n); } },
       parted: (from, to) => {
@@ -370,8 +370,10 @@ export class Mail {
     if (life === this.life && !this.written) { this.written = true; this.changed(); }
   }
   private readDrafts(): Promise<void> {
-    const { life } = this, asked = this.drafts.asking(), run: Promise<void> = this.call('drafts').then(({ drafts }) => {
+    const { life } = this, asked = this.drafts.asking(), run: Promise<void> = this.call('drafts').then(({ drafts, server }) => {
       if (life !== this.life) return;
+      // One that came back from a backup lacks what was written since, and that is not to be forgotten here.
+      if (this.me && server !== this.me.server) return void this.restored();
       // The line was cut since. This says nothing about what came meanwhile, and whoever waits for it waits for the newer one.
       if (this.drafting !== run) return this.drafted ? undefined : this.drafting ?? this.readDrafts();
       this.drafts.toldAll(drafts, asked); this.drafted = true; this.changed();
@@ -668,6 +670,8 @@ export class Mail {
   async restored() {
     if (this.restoring) return;
     this.restoring = true;
+    // From here on nobody but the restored server is believed. What it says until then comes with the lists after that.
+    this.stream?.stop(); this.drafting = null;
     const { life } = this, how = await load(() => import('./restored.ts')).catch(() => null);
     if (life !== this.life) return;
     if (how) await how.restored(this); else { this.restoring = false; setTimeout(() => { if (life === this.life) void this.restored(); }, this.wait(3)); }

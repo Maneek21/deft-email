@@ -32,6 +32,8 @@ export const Me = z.object({
   settings: z.object({ undoSeconds: z.number().int().min(5).max(30), pictures: z.enum(['ask', 'show']), theme: z.enum(['system', 'light', 'dark']), notify: z.enum(['all', 'needs', 'none']) }),
   /** See `X-Email-Server` above. */
   server: z.string(),
+  /** The number of the server that the backup was made on, when this one was set back to a backup. What a page knows from any other server can not be told older or newer than what is here. */
+  from: z.string().nullish(),
   /** The number of the newest event at the moment this was read. The event stream starts from it. */
   event: z.number().int(),
 });
@@ -103,7 +105,7 @@ export const api = {
   search: route({ method: 'GET', path: '/api/search', by: 'search', agent: 'read', in: z.object({ q: z.string().max(1000), mailbox: Id.optional(), cursor: Cursor.optional() }), out: z.object({ hits: z.array(Hit), cursor: Cursor.nullable(), /** `provider-away`: the mailbox still fills, and its provider could not be asked, so there may be more. */ more: z.enum(['no', 'asking-provider', 'provider-away']) }) }),
   people: route({ method: 'GET', path: '/api/people', by: 'search', in: z.object({ q: z.string().max(200) }), out: z.object({ people: z.array(Address.extend({ team: z.boolean(), count: z.number().int() })) }) }),
 
-  drafts: route({ method: 'GET', path: '/api/drafts', by: 'send', out: z.object({ drafts: z.array(Draft) }) }),
+  drafts: route({ method: 'GET', path: '/api/drafts', by: 'send', out: z.object({ drafts: z.array(Draft), /** The server that these are from, as in `me`. One that came back from a backup lacks what was written since. */ server: z.string() }) }),
   /** An agent's draft says who wrote it. An agent can change only its own drafts, and only until the person has touched them. It names a thread or a mail only with the right `read`: with `draft` alone it writes new mail. A key that is known gets its draft as it is now; when that has gone out, the answer is `gone-out`. */
   newDraft: route({ method: 'POST', path: '/api/drafts', by: 'send', agent: 'draft', in: DraftBody.partial().extend({ mode: DraftBody.shape.mode, mailbox: Id, key: z.uuid(), /** Written in another tab at the same time as this draft: the other version of it. Left out of account when that draft is not there. */ versionOf: Id.optional() }), out: Draft }),
   saveDraft: route({ method: 'PUT', path: '/api/drafts/:id', by: 'send', agent: 'draft', in: DraftBody.partial().extend({ revision: z.number().int() }), out: z.object({ draft: Draft, /** Set when someone else had saved: both are kept, this is the other one. */ also: Draft.nullable() }) }),
