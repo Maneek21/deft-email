@@ -190,7 +190,7 @@ describe('a no is certain', () => {
   });
   test('one with a large file, from which a person takes somebody out in Drafts meanwhile, goes to the others, and nobody is said to have it', async () => {
     it.microsoft.behaviour.meanwhile = (name) => { if (name !== 'attachments.create') return; it.microsoft.behaviour.meanwhile = null; it.box.editDraft(it.box.drafts()[0]!.id, (words) => { words.cc = []; }); };
-    expect(await it.provider.send(await made({ files: [{ name: 'a.pdf', size: 2_900_000 }] }), never)).toEqual({ is: 'answered', ref: it.box.mails('sent')[0]!.ref, people: [] });
+    expect(await it.provider.send(await made({ files: [{ name: 'a.pdf', size: 2_900_000 }] }), never)).toEqual({ is: 'answered', ref: it.box.mails('sent')[0]!.ref, people: [], others: true });
     expect(it.box.went.map((one) => one.to)).toEqual([[INES]]);
   });
   test('the files are counted to the last page before a copy is taken for ours', async () => {

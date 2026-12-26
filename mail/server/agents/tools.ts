@@ -68,7 +68,7 @@ const people = (all: string[] | undefined, left: string[]): Address[] | undefine
 const EMPTY = 5, BLANKS = 100;
 function textFrom(raw: string, left: string[]): string {
   let empty = 0, n = 0, blanks = 0;
-  const lines = plainly(raw.replace(/\r\n?|[\u2028\u2029]/g, '\n'), 'the text', left).trimEnd().replace(/[^\S\n]+|\u2800+/g, (run) => { if (run.length <= BLANKS) return run; blanks += run.length - 1; return ' '; }).split('\n').filter((line) => { empty = /[^\s\u2800]/.test(line) ? 0 : empty + 1; if (empty <= EMPTY) return true; n++; return false; });
+  const lines = plainly(raw.replace(/\r\n?|[\u2028\u2029]/g, '\n'), 'the text', left).trimEnd().replace(/(?:[^\S\n]|\u2800)+/g, (run) => { if (run.length <= BLANKS) return run; blanks += run.length - 1; return ' '; }).split('\n').filter((line) => { empty = /[^\s\u2800]/.test(line) ? 0 : empty + 1; if (empty <= EMPTY) return true; n++; return false; });
   if (n) left.push(`${n} empty ${n === 1 ? 'line' : 'lines'}: more than ${EMPTY} in a row push the rest out of sight.`);
   if (blanks) left.push(`${blanks} blanks inside a line: more than ${BLANKS} in a row push the rest out of sight.`);
   return lines.join('\n');
@@ -91,16 +91,17 @@ const own = ({ deps, who }: Call, id: string) => { deps.access.must(who, 'read',
 const isText = (type: string): boolean => /^text\/(?!html)/i.test(type) || /^application\/(json|xml|yaml|x-yaml|toml|sql|x-ndjson|rtf-text)$|\+json$/i.test(type);
 const TEXT_MOST = 5_000_000;
 /** The words of the last few files. A long one is asked for in many parts, and all of it has to be looked through for the first. */
-const texts = new WeakMap<object, Map<string, Promise<string>>>(), TEXTS = { most: 4, ms: 10 * 60_000 };
+const texts = new WeakMap<object, Map<string, { made: Promise<string>; clock: NodeJS.Timeout }>>(), TEXTS = { most: 4, ms: 10 * 60_000 };
 function textOf({ store }: Deps, name: string, bytes: () => Promise<Uint8Array>): Promise<string> {
-  const all = texts.get(store) ?? new Map<string, Promise<string>>(), known = all.get(name);
-  if (known) return known;
-  const made = bytes().then(plainWordsApart), drop = () => { if (all.get(name) === made) all.delete(name); };
-  texts.set(store, all); all.set(name, made);
-  if (all.size > TEXTS.most) all.delete(all.keys().next().value!);
-  made.catch(drop);
-  setTimeout(drop, TEXTS.ms).unref();
-  return made;
+  const all = texts.get(store) ?? new Map<string, { made: Promise<string>; clock: NodeJS.Timeout }>(), known = all.get(name);
+  if (known) return known.made;
+  // The clock of one that goes earlier is stopped: it would hold on to all its words until it rings.
+  const drop = (name: string, which = all.get(name)) => { if (!which || all.get(name) !== which) return; clearTimeout(which.clock); all.delete(name); };
+  const one = { made: bytes().then(plainWordsApart), clock: setTimeout(() => drop(name, one), TEXTS.ms).unref() };
+  texts.set(store, all); all.set(name, one);
+  if (all.size > TEXTS.most) drop(all.keys().next().value!);
+  one.made.catch(() => drop(name, one));
+  return one.made;
 }
 async function fileOf(call: Call, mail: string, file: string) {
   const { save, until } = await ask(call, 'file', { params: { id: mail, file } }), one = call.deps.store.mail(mailboxOf(mail)).message(mail)?.files.find((other) => other.id === file);
@@ -198,9 +199,9 @@ export const TOOLS: Tool[] = [
           case 'group': return { do: 'group', group: need(group, 'group') };
         }
       };
-      const known = call.deps.store.db.prepare("SELECT what FROM agent_log WHERE agent = ? AND what LIKE '% ' || ?").pluck().get(call.who.agent, key) as string | undefined;
-      if (known !== undefined && known !== `${DID[does]} ${key}`) throw wrong('Something else was done with this key already.', 'Make a new key for each thing.');
-      const done = await ask(call, 'act', { in: { id: key, threads: threads.map(({ thread, version }) => ({ id: thread, seen: version })), ...what() } });
+      const { db } = call.deps.store, asks: Record<string, unknown> = what(), known = db.prepare("SELECT 1 FROM agent_log WHERE agent = ? AND what LIKE '% ' || ?").get(call.who.agent, key), before = db.prepare('SELECT agent, what FROM actions WHERE id = ?').get(key) as { agent: string | null; what: string } | undefined;
+      if (before) { const did = JSON.parse(before.what) as Record<string, unknown>; if (before.agent !== call.who.agent || Object.keys(asks).some((name) => did[name] !== asks[name])) throw wrong('Something else was done with this key already.', 'Make a new key for each thing.'); }
+      const done = await ask(call, 'act', { in: { id: key, threads: threads.map(({ thread, version }) => ({ id: thread, seen: version })), ...asks } });
       if (known === undefined) for (const one of done.threads) if (one.ok) wrote(call.deps, call.who, DID[does], { thread: one.id, of: key });
       // Some of them stay as they are: because they are not there for this agent, or because it could not be done.
       for (const why of new Set(done.threads.flatMap((one) => (one.ok ? [] : [call.deps.access.may(call.who, 'sort', { thread: one.id }) ? 'stays' as const : 'closed' as const])))) tried(call.deps, call.who, 'file_threads', why);

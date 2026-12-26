@@ -153,6 +153,11 @@ describe('what it did is written down', () => {
     await agent.must('file_threads', { ...given, do: 'archive' });
     expect(await agent.does('file_threads', { ...given, do: 'star' })).toMatchObject({ ok: false, text: 'Something else was done with this key already. Make a new key for each thing.' });
     expect([(await log()).did.map((it) => it.what), one.store.mail(mailbox).row(thread)!.starred]).toEqual([['archive', 'list'], false]);
+    // Nor for another one of the same person.
+    const { agent: other } = await make(maya, ['read', 'file']);
+    for (const does of ['archive', 'star']) expect((await other.does('file_threads', { ...given, do: does })).text).toContain('Something else was done with this key already.');
+    // The same thing once more is answered as before.
+    expect((await agent.must('file_threads', { ...given, do: 'archive' })).action).toBe(key);
   });
   test('an answer beside the one of the person, and an undo that comes too late or finds something else there, stand there too', async () => {
     const { agent } = await make(maya, ['read', 'file', 'draft']), [{ thread, version }] = (await agent.must('list_threads')).threads, file = one.store.mail(mailbox), mail = file.messages(thread)[0]!.id;
@@ -160,6 +165,9 @@ describe('what it did is written down', () => {
     // One of its own is nothing that was refused.
     const reply = () => agent.does('write_draft', { key: uuid(), kind: 'reply', mailbox, mail, text: 'x' }), { draft } = await agent.must('write_draft', { key: uuid(), kind: 'reply', mailbox, mail, text: 'x' });
     expect([(await reply()).text, await refused()]).toEqual([expect.stringContaining(draft), []]);
+    // As soon as the person has changed it, it is theirs.
+    await maya.ask('saveDraft', { params: { id: draft }, in: { revision: 1, html: '<div>Mine</div>' } });
+    expect([(await reply()).text, await refused()]).toEqual([expect.not.stringContaining(draft), ['write_draft theirs']]);
     await maya.ask('dropDraft', { params: { id: draft } });
     await maya.ask('newDraft', { in: { mode: 'reply', mailbox, key: uuid(), answers: mail } });
     expect([(await reply()).ok, await refused()]).toEqual([false, ['write_draft theirs']]);
