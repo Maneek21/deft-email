@@ -41,8 +41,8 @@ export class Keeper {
   begin(session: string, until: number, now: number, who: Who | null, name: string, state: string | null, server?: string) { const says = until - now, days = says > DAY && says < 400 * DAY ? says : LASTS; this.keep({ session, until: now + days, days, who, name, ...(server ? { server } : {}) }, state); }
   /** Whether this is the one that is kept here now. Another page can have begun one for somebody else. */
   has(session: string | undefined): boolean { return session !== undefined && this.read<Session>(SESSION)?.session === session; }
-  /** The server took it just now, so it lasts its whole time again. `server`: the number it goes by now. */
-  longer(now: number, session: string, server: string) { const one = this.session(now); if (one?.days && one.session === session) this.write(SESSION, { ...one, until: now + one.days, server }); }
+  /** The server took it just now, so it lasts its whole time again. */
+  longer(now: number, session: string) { const one = this.session(now); if (one?.days && one.session === session) this.write(SESSION, { ...one, until: now + one.days }); }
   forget() { this.write(SESSION, null); }
   /** The person signs out by hand, in one of the pages of this browser. */
   leaving() { this.write(LEAVING, true); }

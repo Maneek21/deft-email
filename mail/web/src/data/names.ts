@@ -1,6 +1,6 @@
 /**
  * Whose mail may be seen, by the ids that Deft has for them. In a frame Deft says it. A window that Deft opens has it in its address: `/for#<person>.<workspace>`, with `.back` behind it when the person goes back to Deft afterwards.
- * The names open nothing. They are taken out of the address at once, if this browser keeps them. It stays `/for` until the mail is open. They are kept for this tab, over a reload and the way to Deft and back: as long as they are there, every start in it is for that person alone (for.ts).
+ * The names open nothing. They are taken out of the address at once, which stays `/for` until the mail is open, and kept for this tab, over a reload and the way to Deft and back: as long as they are there, every start in it is for that person alone (for.ts).
  */
 import type { Who } from './copy.ts';
 import { placeOf } from './session.ts';
@@ -17,8 +17,8 @@ export function takeNames(): For | null {
   const [person, workspace = '', back] = location.hash.slice(1).split('.');
   if (location.pathname === '/for' && person) {
     const one = { person, workspace, back: back === 'back' };
-    // Where they are not kept they stay in the address, so that a reload is for this person too.
-    if (keepNames(one)) history.replaceState(null, '', '/for');
+    keepNames(one);
+    history.replaceState(null, '', '/for');
     return one;
   }
   try { return JSON.parse(tab()?.getItem(KEY) ?? 'null') as For | null; } catch { return null; }
