@@ -244,6 +244,8 @@ export class Mail {
     this.visit++; this.may = may; this.was = null;
     if (!session) return this.leave('new');
     this.session = session;
+    // Nobody is signed out any more, and it is not known yet whether this one is let in.
+    if (this.phase === 'signed-out') { this.phase = 'asking'; this.out = { why: 'new', locked: null, problem: null }; this.changed(); }
     if (session.who && may && !may(session.who)) return this.hide();
     if (session.who) {
       const copy = await Copy.open(session.who, this.world.indexedDB);
@@ -283,7 +285,8 @@ export class Mail {
         return;
       } catch (error) {
         if (life !== this.life || !(error instanceof Trouble) || !error.passing) { if (life === this.life && this.phase !== 'signed-out') this.leave('ended', error instanceof Trouble ? error : null); return; }
-        // Not reached: what is here can be read and changed, and the server is asked again.
+        // Not reached: what is here can be read and changed, and the server is asked again. With nothing here it is said.
+        if (this.phase === 'asking' && !this.tooOld) { this.out = { ...this.out, problem: error }; this.changed(); }
         await new Promise<void>((go) => { const timer = setTimeout(go, this.wait(n)); this.nudge = () => { clearTimeout(timer); go(); }; });
         this.nudge = null;
         if (life !== this.life) return;
@@ -426,7 +429,11 @@ export class Mail {
   leave(why: Out_['why'], problem: Out_['problem'] = null) {
     // Signed out by hand in another tab: nothing of this person stays here, and nothing is put here any more.
     if (why === 'ended' && this.keeper.isLeaving()) why = 'by-hand';
-    if (why === 'ended') this.lastWords();
+    // `new`: somebody else has signed in, in another page. What was written here is still the one's who wrote it.
+    if (why === 'ended' || (why === 'new' && this.session)) {
+      this.lastWords();
+      if (this.session?.who && this.begun_.session === this.session.session) this.keeper.leaveNotes(nameOf(this.session.who), [...this.begun_.texts]);
+    }
     const { session, copy } = this, who = session?.who ?? null, theirs = this.foreign();
     const locked = why === 'ended' && who ? { who, name: session!.name, unsent: this.unsent() } : this.keeper.locked();
     // What other tabs wrote is locked with it, and lies in the store.
@@ -693,8 +700,8 @@ export class Mail {
   }
   onRestored: (what: { lost: string; kept: number; not: string[] }) => void = () => {};
 
-  /** Notes that were begun and not said yet, by thread. They end with the session, so the next person never sees them. */
-  begun(): Map<string, string> { const session = this.kept()?.session ?? ''; if (this.begun_.session !== session) this.begun_ = { session, texts: new Map() }; return this.begun_.texts; }
+  /** Notes that were begun and not said yet, by thread. They go with the session, so the next person never sees them, and come back with the one who wrote them. */
+  begun(): Map<string, string> { const now = this.kept(), session = now?.session ?? ''; if (this.begun_.session !== session) this.begun_ = { session, texts: new Map(now?.who ? this.keeper.backNotes(nameOf(now.who)) : []) }; return this.begun_.texts; }
   /** A note that was not taken: all of its words stand in the field of its thread again, before what was begun there since. */
   noteBack({ what }: Pick<Waiting, 'what'>) {
     if (what.is !== 'ask' || what.ask.name !== 'addNote') return;

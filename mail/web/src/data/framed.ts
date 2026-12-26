@@ -7,18 +7,24 @@ import { endAtServer } from './signing.ts';
 
 /** In milliseconds. `patience`: so long Deft is asked who is there. `every`, `atMost`: how often, and for how long, the sign-in is looked for. `back`: so long after the person is back it may still come. */
 export const PACE = { ask: 400, patience: 10_000, every: 2000, atMost: 600_000, back: 5000 };
-export type Around = { /** The address of Deft, as the server has written it into the page. */ deft: string; /** The browser says that Deft lies on another site. */ apart: boolean; windows: Windows; lookLike: (dark: boolean) => void; visible: () => boolean; pace?: Partial<typeof PACE> };
+export type Around = { /** The address of Deft, as the server has written it into the page. */ deft: string; /** The browser says that Deft lies on another site. */ apart: boolean; windows: Windows; lookLike: (dark: boolean) => void; visible: () => boolean; /** The notices of this person end on this device, until they are back. */ silent: () => Promise<unknown>; pace?: Partial<typeof PACE> };
 
 /** Nothing of the mail is shown until Deft has said who is there and the sign-in that is kept here is that person's, in that workspace. The one of somebody else is left alone. */
-export function startInFrame(mail: Mail, { deft, apart, windows, lookLike, visible, pace }: Around): Frame | null {
+export function startInFrame(mail: Mail, { deft, apart, windows, lookLike, visible, silent, pace }: Around): Frame | null {
   const { ask, patience, every, atMost, back } = { ...PACE, ...pace }, words = (text: string, fix: string) => { mail.gate = { is: 'said', said: { text, fix } }; mail.hide(); };
   mail.hide();
   if (!deft) { words('Deft does not answer.', 'Open Email from the menu in Deft.'); return null; }
   const frame = around.frame = new Frame(deft, windows);
+  let answered = false;
+  /** Deft may begin to listen after this page is there, so it is said until there is an answer. `not`: when none has come. */
+  const call = (say: 'ready' | 'own', not?: () => void) => {
+    const begun = Date.now(), again = setInterval(() => { if (!answered && Date.now() - begun < patience) { frame.say({ say }); return; } clearInterval(again); if (!answered) not?.(); }, ask);
+    frame.say({ say });
+  };
   // A sign-in would not hold here.
-  if (apart) { frame.say({ say: 'own' }); words('Email opens in its own window.', 'Deft and Email have addresses that a browser takes for two sites.'); return frame; }
+  if (apart) { words('Email opens in its own window.', 'Deft and Email have addresses that a browser takes for two sites.'); call('own'); return frame; }
 
-  let now: Now | null = null, answered = false, /** Goes up with everybody who comes and goes. */ turn = 0, entering = false, /** A sign-in that turned out to be somebody else's. */ stranger = '', pressed = false;
+  let now: Now | null = null, /** Goes up with everybody who comes and goes. */ turn = 0, entering = false, /** A sign-in that turned out to be somebody else's. */ stranger = '', pressed = false;
   let clock: ReturnType<typeof setInterval> | undefined, until = 0, soon: ReturnType<typeof setTimeout> | undefined;
   const fits = (who: Who) => now !== null && same(who, now);
   const rest = () => { clearInterval(clock); clearTimeout(soon); clock = undefined; pressed = false; };
@@ -26,7 +32,7 @@ export function startInFrame(mail: Mail, { deft, apart, windows, lookLike, visib
   /** The way to sign in, or the way out of a browser that keeps this page apart. */
   const show = (is: 'sign-in' | 'apart') => {
     if (!now || mail.gate?.is === is) return;
-    mail.gate = { is, names: now, said: mail.out.why === 'refused' ? { text: 'You cannot use Email here any more.', fix: 'Deft no longer lets you in.' } : null, pressed: () => { pressed = true; wait(); }, again: () => { pressed = false; show('sign-in'); void look(); } };
+    mail.gate = { is, names: now, said: is === 'sign-in' && mail.out.why === 'refused' ? { text: 'You cannot use Email here any more.', fix: 'Deft no longer lets you in.' } : null, pressed: () => { pressed = true; wait(); }, again: () => { pressed = false; show('sign-in'); void look(); } };
     if (mail.is('signed-out')) mail.changed(); else mail.hide();
     wait();
   };
@@ -62,23 +68,26 @@ export function startInFrame(mail: Mail, { deft, apart, windows, lookLike, visib
     if (next.shown) returned();
   };
   frame.onOut = () => {
-    const kept = mail.kept();
+    answered = true;
+    const kept = mail.kept(), first: Promise<unknown>[] = [];
     // It ends like a session that ran out: what is not with the server yet stays here, locked.
-    if (kept?.who && fits(kept.who)) { void endAtServer(mail, kept.session, mail.me?.server).catch(() => {}); if (mail.session) mail.leave('ended'); else { mail.keeper.lock({ who: kept.who, name: kept.name, unsent: 0 }); mail.keeper.forget(); } }
+    if (kept?.who && fits(kept.who)) {
+      const ending = endAtServer(mail, kept.session, mail.me?.server);
+      // A server whose number is not known yet is asked for it before.
+      if (!mail.me) first.push(ending); else void ending.catch(() => {});
+      if (mail.session) mail.leave('ended'); else { mail.keeper.lock({ who: kept.who, name: kept.name, unsent: 0 }); mail.keeper.forget(); }
+      first.push(silent());
+    }
     another(null);
     mail.gate = { is: 'said', said: { text: 'You are signed out of Deft.', fix: 'Sign in there, and your mail comes back.' } };
     if (mail.is('signed-out')) mail.changed(); else mail.hide();
-    frame.say({ say: 'gone' });
+    // Deft takes this page away at that word, or after a second.
+    void Promise.allSettled(first).then(() => frame.say({ say: 'gone' }));
   };
   mail.onLocked = () => { turn++; entering = false; mail.gate = null; show('sign-in'); };
   for (const what of ['storage', 'focus'] as const) windows.self.addEventListener(what, () => { if (what === 'focus') returned(); else void look(); });
   windows.self.addEventListener('visibilitychange', () => { if (visible()) returned(); });
 
-  // Deft may have begun to listen after this page was there.
-  const begun = Date.now(), again = setInterval(() => {
-    if (answered || Date.now() - begun >= patience) { clearInterval(again); if (!answered) words('Deft does not answer.', 'Open Email from the menu in Deft.'); return; }
-    frame.say({ say: 'ready' });
-  }, ask);
-  frame.say({ say: 'ready' });
+  call('ready', () => words('Deft does not answer.', 'Open Email from the menu in Deft.'));
   return frame;
 }

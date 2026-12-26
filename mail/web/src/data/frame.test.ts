@@ -1,4 +1,5 @@
 /** Email in a frame of Deft: who may speak, whose mail is shown, and how a sign-in out of another tab comes in. */
+import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Copy } from './copy.ts';
 import { PACE, startInFrame, type Around } from './framed.ts';
@@ -12,14 +13,14 @@ let it: Browser;
 beforeEach(() => { it = new Browser(); });
 afterEach(() => { vi.restoreAllMocks(); it.close(); });
 
-type Deft = { answers: object | null; visible: boolean; heard: { to: string; words: unknown }[]; looks: boolean[]; say: (data: unknown, origin?: string, source?: unknown) => void; fire: (what: string, event?: unknown) => void; said: () => string[]; place: Around };
+type Deft = { answers: object | null; visible: boolean; /** So often the notices of the person were ended. */ silent: number; heard: { to: string; words: unknown }[]; looks: boolean[]; say: (data: unknown, origin?: string, source?: unknown) => void; fire: (what: string, event?: unknown) => void; said: () => string[]; place: Around };
 /** The page of Deft around the frame, and the browser. Nothing but what a test does happens by itself: the clock stands still where `pace` says nothing else. */
 function around({ answers = now() as object | null, ...more }: Partial<Around> & { answers?: object | null } = {}) {
   const heard: { to: string; words: unknown }[] = [], listeners = new Map<string, Set<(event: unknown) => void>>(), looks: boolean[] = [];
   const top = { postMessage: (words: { say: string }, to: string) => { heard.push({ to, words }); if (words.say === 'ready' && deft.answers) say(deft.answers); } }, still = 1e9;
   const say = (data: unknown, origin = DEFT, source: unknown = top) => queueMicrotask(() => fire('message', { data, origin, source })), fire = (what: string, event: unknown = {}) => listeners.get(what)?.forEach((one) => one(event));
   const self = { addEventListener: (what: string, one: (event: unknown) => void) => { if (!listeners.has(what)) listeners.set(what, new Set()); listeners.get(what)!.add(one); }, removeEventListener: (what: string, one: (event: unknown) => void) => void listeners.get(what)?.delete(one) };
-  const deft: Deft = { answers, visible: true, heard, looks, say, fire, said: () => heard.map(({ words }) => (words as { say: string }).say), place: { deft: DEFT, apart: false, windows: { self, top } as unknown as Around['windows'], lookLike: (dark: boolean) => void looks.push(dark), visible: (): boolean => deft.visible, ...more, pace: { ask: 5, patience: 60, every: still, atMost: still, back: still, ...more.pace } } };
+  const deft: Deft = { answers, visible: true, silent: 0, heard, looks, say, fire, said: () => heard.map(({ words }) => (words as { say: string }).say), place: { deft: DEFT, apart: false, windows: { self, top } as unknown as Around['windows'], lookLike: (dark: boolean) => void looks.push(dark), visible: (): boolean => deft.visible, silent: async () => { deft.silent++; }, ...more, pace: { ask: 5, patience: 60, every: still, atMost: still, back: still, ...more.pace } } };
   return deft;
 }
 const open = (deft = around()): { deft: typeof deft; mail: Mail; tab: Tab } => { const tab = it.page(); startInFrame(tab.mail, deft.place); return { deft, tab, mail: tab.mail }; };
@@ -169,7 +170,8 @@ test('a session that ran out locks what was written, and the same person has it 
 
 test('"out" ends it like a session that ran out: first the session is forgotten, then Deft hears of it, and the server is told by a request that outlives the page', async () => {
   const own = await signIn();
-  const { deft, mail, tab } = open(), gone: (string | null)[] = [], real = it.server.fetch, told: (RequestInit | undefined)[] = [];
+  let quiet = () => {};
+  const silent = () => new Promise<void>((done) => { quiet = done; }), { deft, mail, tab } = open(around({ silent })), gone: (string | null)[] = [], real = it.server.fetch, told: (RequestInit | undefined)[] = [];
   await isIn(mail);
   await it.offline();
   write(tab);
@@ -181,8 +183,13 @@ test('"out" ends it like a session that ran out: first the session is forgotten,
   const late = it.hold(/^(POST|PATCH) \/api\/drafts/);
   tab.mail.drafts.write(null, { mode: 'new', mailbox: 'ines', subject: 'Plan', html: '<div>Last words.</div>' });
   deft.say({ is: 'deft', v: 1, say: 'out' });
-  await until(() => gone.length);
+  await until(() => mail.gate?.is === 'said');
   nothing(mail);
+  // Their notices on this device end first: with that word Deft takes the page away.
+  await settle();
+  expect(gone).toEqual([]);
+  quiet();
+  await until(() => gone.length);
   expect([gone, mail.gate!.said!.text, JSON.parse(it.kept.get(LOCKED)!).name]).toEqual([[null], 'You are signed out of Deft.', 'Ines Marlow']);
   expect([told.length, told[0]!.keepalive]).toEqual([1, true]);
   late.go();
@@ -199,19 +206,41 @@ test('"out" ends it like a session that ran out: first the session is forgotten,
   await until(() => texts(tab).includes('Last words.'));
 });
 
-test('the server has ended the session after "out", also when it was never asked who this is', async () => {
+test('the server ends the session after "out", also when it was never asked who this is: Deft, which takes the page away then, hears of the end after that', async () => {
   const own = await signIn(), { session } = kept()!;
   it.kill(own);
-  const wait = it.hold(/^GET \/api\/me/), { deft } = open();
+  // Nothing of the mail is here, as right after a sign-in for the frame.
+  it.indexedDB = new IDBFactory();
+  const wait = it.hold(/^GET \/api\/me/), { deft, mail } = open();
   await until(() => wait.held);
   deft.say({ is: 'deft', v: 1, say: 'out' });
-  await until(() => deft.said().includes('gone'));
-  expect(kept()).toBeNull();
-  wait.go();
-  await until(() => asked(/^POST \/api\/auth\/out/));
+  await until(() => mail.gate?.is === 'said');
   await settle();
+  nothing(mail);
+  expect([kept(), deft.said().includes('gone')]).toEqual([null, false]);
+  wait.go();
+  await until(() => deft.said().includes('gone'));
   const answer = await it.server.fetch('/api/me', { headers: { authorization: `Bearer ${session}` } });
   expect(answer.status).toBe(401);
+});
+
+test('signed out of Email by hand and in again: until the server answers the frame says that it opens, and has no sign-in of its own', async () => {
+  it.kill(await signIn());
+  const { deft, mail } = open(), phases = new Set<string>();
+  await isIn(mail);
+  await mail.signOut();
+  await until(() => mail.gate?.is === 'sign-in');
+  const own = it.page(), { searchParams } = new URL(await own.mail.signIn());
+  await own.mail.finish(searchParams.get('code')!, searchParams.get('state')!);
+  it.kill(own);
+  const wait = it.hold(/^GET \/api\/me/);
+  mail.subscribe(() => { if (!mail.gate) phases.add(mail.phase); });
+  deft.fire('storage');
+  await until(() => wait.held);
+  expect([...phases]).toEqual(['asking']);
+  wait.go();
+  await isIn(mail);
+  expect([...phases]).toEqual(['asking', 'in']);
 });
 
 test('once Deft has answered it is asked no more, also when it says "out" right after that', async () => {
@@ -222,6 +251,37 @@ test('once Deft has answered it is asked no more, also when it says "out" right 
   expect([deft.said(), mail.gate!.said!.text]).toEqual([['ready', 'gone'], 'You are signed out of Deft.']);
 });
 
+test('a note that was being typed when "out" came is there again for the one who typed it, once, and for nobody else', async () => {
+  it.kill(await signIn());
+  const { deft, mail } = open();
+  await isIn(mail);
+  mail.begun().set('proof', 'Ask Bea about');
+  deft.say({ is: 'deft', v: 1, say: 'out' });
+  await until(() => mail.gate?.is === 'said');
+  expect([...mail.begun()]).toEqual([]);
+  const other = await signIn('tomas');
+  expect([...other.mail.begun()]).toEqual([]);
+  it.kill(other);
+  const back = await signIn();
+  expect([...back.mail.begun()]).toEqual([['proof', 'Ask Bea about']]);
+  it.kill(back);
+  const next = await it.open();
+  expect([...next.mail.begun()]).toEqual([]);
+  // Whoever signs out by hand leaves nothing.
+  next.mail.begun().set('proof', 'Ask Bea about');
+  await next.mail.signOut();
+  it.kill(next);
+  expect([[...(await signIn()).mail.begun()], [...it.kept].filter(([key, value]) => /notes/.test(key) && value !== 'null')]).toEqual([[], []]);
+});
+
+test('"out" as the first word of Deft: it is asked no more, and that stays what the page says', async () => {
+  const { deft, mail } = open(around({ answers: null }));
+  deft.say({ is: 'deft', v: 1, say: 'out' });
+  await until(() => deft.said().includes('gone'));
+  await settle(100);
+  expect([deft.said().at(-1), mail.gate!.said!.text]).toEqual(['gone', 'You are signed out of Deft.']);
+});
+
 test('"out" leaves the sign-in of somebody else alone', async () => {
   it.kill(await signIn('tomas'));
   const { deft, mail } = open(), before = kept(), heard = asked();
@@ -229,7 +289,7 @@ test('"out" leaves the sign-in of somebody else alone', async () => {
   deft.say({ is: 'deft', v: 1, say: 'out' });
   await until(() => deft.said().includes('gone'));
   await settle();
-  expect([kept(), asked() - heard]).toEqual([before, 0]);
+  expect([kept(), asked() - heard, deft.silent]).toEqual([before, 0, 0]);
 });
 
 test('the person is back from the other tab and there is still nothing: the way out, "Look again", and the sign-in that comes after all', async () => {
@@ -281,7 +341,8 @@ test('on another site than Deft it says that it needs its own window, and nothin
   deft.say(now());
   await settle();
   nothing(mail);
-  expect([deft.said(), asked() - before, mail.gate!.said!.text]).toEqual([['own'], 0, 'Email opens in its own window.']);
+  // It is said more than once: Deft may begin to listen late.
+  expect([[...new Set(deft.said())], deft.said().length > 1, asked() - before, mail.gate!.said!.text]).toEqual([['own'], true, 0, 'Email opens in its own window.']);
 });
 
 test('it has the colours of Deft, and knows when Deft shows it', async () => {

@@ -254,6 +254,10 @@ test('whoever looks at the page gets no notice, and reading a mail anywhere take
   // Not looked at: it stands there until it is read in another mail program. The page says nothing beside it, although its own choice is to tell of everything.
   await way.page.evaluate(() => { const own: string[] = []; Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' }); Object.assign(window, { own, Notification: new Proxy(Notification, { construct: (_, [title]) => { own.push(title as string); return {}; } }) }); });
   const other = await way.page.context().newPage();
+  // A window of ours where somebody has to sign in first shows no mail, so it does not count.
+  await other.addInitScript(() => { sessionStorage.setItem('deft-email:for', JSON.stringify({ person: 'somebody', workspace: 'else', back: false, went: true })); });
+  await other.goto(`${way.url}/for`);
+  await expect(other.getByRole('heading', { name: 'Sign in to Email' })).toBeVisible();
   await other.bringToFront();
   way.maya.box.deliver({ from: OSCAR, subject: 'Read elsewhere', messageId: 'else@made-up.example' });
   await told.shows({ title: 'New mail', body: 'Open Email to read it.' });

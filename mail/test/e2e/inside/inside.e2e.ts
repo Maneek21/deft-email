@@ -43,7 +43,7 @@ test('the whole way: sign in in the new tab, answer, begin another mail, go to T
   await allow(tab, 'Maya');
   await expect(title(tab, 'You are signed in')).toBeVisible();
   await expect(tab.getByText('Go back to Deft; this tab can be closed.')).toBeVisible();
-  await expect(tab).toHaveURL(`${EMAIL}/`);
+  await expect(tab).toHaveURL(`${EMAIL}/for`);
   await expect(row(email, SUBJECT)).toBeVisible();
   await tab.close();
 
@@ -76,8 +76,15 @@ test('the whole way: sign in in the new tab, answer, begin another mail, go to T
   await email.locator('.links a.chip', { hasText: 'Look at the samples' }).click();
   await expect(page).toHaveURL(`${DEFT}/tasks?task=${one.deft.tasks[0]!.id as string}`);
   await deft(page, 'Email');
-  // With a key that means a new tab the browser opens it in one.
-  if (!phone) { const beside = await opens(context, () => email.locator('.links a.chip').click({ modifiers: ['ControlOrMeta'] })); await expect(beside).toHaveURL(/\/tasks\?task=/); await beside.close(); }
+  // With a key that means a new tab the press is left to the browser, and Deft stays where it is. The tab itself is not waited for: now and then the browser of the tests opens it and never shows the page that has come.
+  if (!phone) {
+    const chip = email.locator('.links a.chip');
+    await expect(chip).toHaveAttribute('href', `${DEFT}/tasks?task=${one.deft.tasks[0]!.id as string}`);
+    await chip.evaluate(() => { addEventListener('click', (event) => { (window as unknown as { left: boolean }).left = !event.defaultPrevented; event.preventDefault(); }, { once: true }); });
+    await chip.click({ modifiers: ['ControlOrMeta'] });
+    expect(await chip.evaluate(() => (window as unknown as { left?: boolean }).left)).toBe(true);
+    await expect(page).toHaveURL(`${DEFT}/apps/at/email`);
+  }
 
   const { session } = (await kept(email))!;
   expect(await lives(place, session)).toBe(true);
@@ -116,8 +123,11 @@ test('another person in the same browser, while the first one is still signed in
   test.setTimeout(60_000);
   const context = await place.browser(), page = await place.deft(context, MAYA), email = inside(page);
   await enter(context, page);
-  const maya = (await kept(email))!, before = place.asked.length;
+  const maya = (await kept(email))!;
   await page.close();
+  // What her page had still sent when it was closed has to have come before the counting begins.
+  let before = -1;
+  while (before !== place.asked.length) { before = place.asked.length; await new Promise((done) => { setTimeout(done, 500); }); }
   // From here on nothing of hers may come up anywhere.
   const seen = await watch(context, /Maya|Lindqvist|maya@|Paper samples|Bea Oduya/), hers = async (at: Page | FrameLocator) => { expect(await kept(at)).toEqual(maya); expect(await lives(place, maya.session)).toBe(true); };
   const deftPage = await place.deft(context, HANNE), frame = inside(deftPage);
@@ -140,7 +150,7 @@ test('another person in the same browser, while the first one is still signed in
     for (const to of [`/signed-in?code=made-up&state=${no}`, '/signed-in?code=made-up&state=made-up', '/signed-in']) {
       await visit(tab, EMAIL + to);
       await expect(title(tab, AGAIN)).toBeVisible();
-      await expect(tab).toHaveURL(`${EMAIL}/`);
+      await expect(tab).toHaveURL(`${EMAIL}/for`);
       await hers(tab);
     }
     // A thread in the address changes nothing about that.

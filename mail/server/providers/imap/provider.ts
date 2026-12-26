@@ -129,7 +129,7 @@ export class ImapProvider implements MailProvider {
   async watch(wake: () => void, signal: AbortSignal): Promise<void> {
     const stop = AbortSignal.any([signal, this.#lines.closed]), { renew = 9 * MINUTE, clock = 3 * MINUTE, look = 25_000, back = 1000 } = this.#is.times ?? {};
     const ticking = setInterval(wake, clock).unref();
-    let wait = back, first = true;
+    let wait = back;
     try {
       while (!stop.aborted) {
         let line: ImapFlow | undefined;
@@ -142,9 +142,8 @@ export class ImapProvider implements MailProvider {
           try {
             await openBox(line, 'INBOX');
             for (const news of ['exists', 'expunge', 'flags'] as const) line.on(news, wake);
-            // Whatever happened while nobody was listening.
-            if (!first) wake();
-            first = false;
+            // Whatever happened while nobody was listening. That is so for the first line too: Dovecot can give old numbers for a folder that nobody has opened since a mail came, and the look before this one believed them.
+            wake();
             while (line.usable && !stop.aborted) { const began = Date.now(); await line.idle(); if (Date.now() - began > 1000) wait = back; else await pause(back, stop); }
           } finally { clearInterval(looking); stop.removeEventListener('abort', end); }
         } catch (error) {
@@ -152,7 +151,6 @@ export class ImapProvider implements MailProvider {
           if (words instanceof SignedOut) throw words;
           if (words instanceof SlowDown) wait = Math.max(wait, words.waitMs);
         } finally { line?.close(); }
-        first = false;
         if (stop.aborted) break;
         await pause(wait * (0.8 + Math.random() * 0.4), stop);
         wait = Math.min(wait * 2, 5 * MINUTE);

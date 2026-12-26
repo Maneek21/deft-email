@@ -71,6 +71,8 @@ export async function town(browser: Browser, page: string, look: Parameters<Brow
     const on = request({ host: '127.0.0.1', port: new URL(host === deft ? small.url : one.running.url).port, path, method: ask.method, headers: ask.headers }, (answer) => { say.writeHead(answer.statusCode!, answer.headers); answer.pipe(say); });
     on.on('error', () => say.destroy()); say.on('close', () => on.destroy()); ask.pipe(on);
   }, front = own ? createPlain(answer) : createServer(certificate(), answer);
+  // It never closes a line that nobody uses. WebKit now and then sends the next page's request into one that is being closed in that moment, and waits for ever.
+  front.keepAliveTimeout = 0;
   await new Promise<void>((done) => front.listen(own ? Number(new URL(deft).port) : 0, own ? 'localhost' : '127.0.0.1', done));
   const { port } = front.address() as AddressInfo;
   // The browser finds the names here and nowhere else. So it is the same in every browser.
