@@ -199,6 +199,16 @@ describe('a no is certain', () => {
     expect(await it.provider.send(await made({ files: [{ name: 'a.pdf', size: 2_900_000 }] }), never)).toEqual({ is: 'answered', ref: null, people: [], others: true });
     await expect.poll(() => it.box.went.map((one) => one.to), { timeout: 5000 }).toEqual([[INES]]);
   });
+  test('nor when the person then sends it from there, right before us', async () => {
+    it.microsoft.behaviour.meanwhile = async (name) => {
+      const { id } = it.box.drafts()[0] ?? {};
+      if (name === 'attachments.create') it.box.editDraft(id!, (words) => { words.cc = []; });
+      if (name === 'messages.send') { it.microsoft.behaviour.meanwhile = null; await it.box.sendElsewhere(id!); }
+    };
+    it.microsoft.behaviour.say.push({ status: 400, code: 'ErrorInvalidRequest', on: /messages\.send/ });
+    expect(await it.provider.send(await made({ files: [{ name: 'a.pdf', size: 2_900_000 }] }), never)).toEqual({ is: 'answered', ref: null, people: [], others: true });
+    expect(it.box.went.map((one) => one.to)).toEqual([[INES]]);
+  });
   test('the files are counted to the last page before a copy is taken for ours', async () => {
     let id = '';
     it.microsoft.behaviour.page = 2;
