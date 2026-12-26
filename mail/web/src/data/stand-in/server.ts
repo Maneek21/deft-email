@@ -28,7 +28,7 @@ const changedSince = (reply: Reply, seen: number | undefined) => { if (seen !== 
 const notHere = () => new Refuse(404, 'not-found', 'This is not here.', 'It may have been moved or deleted. Go back to the list.');
 /** What was done, so that a reload brings the same state back. */
 export type Entry = { at: number } & ({ method: string; url: string; body: string | null; session: string | null } | { turn: Turn; args: unknown[] });
-export type Turn = 'offline' | 'signOutAll' | 'backup' | 'restore' | 'arrive' | 'arriveOn' | 'mailboxOut' | 'mailboxBack' | 'fillStart' | 'fillStep' | 'empty' | 'writingOn' | 'signInAs' | 'changeDraft' | 'nextSend' | 'askProvider' | 'onItsWay' | 'draftBy' | 'agentsHere' | 'noMailboxes' | 'trouble' | 'plant' | 'stands' | 'may' | 'cannotSend' | 'largest' | 'refuse' | 'keepBack' | 'stopReading' | 'long' | 'join' | 'shareWith' | 'waitHere';
+export type Turn = 'offline' | 'signOutAll' | 'backup' | 'restore' | 'arrive' | 'arriveOn' | 'mailboxOut' | 'mailboxBack' | 'fillStart' | 'fillStep' | 'empty' | 'writingOn' | 'signInAs' | 'changeDraft' | 'nextSend' | 'askProvider' | 'onItsWay' | 'draftBy' | 'agentChanges' | 'agentsHere' | 'noMailboxes' | 'trouble' | 'plant' | 'stands' | 'may' | 'cannotSend' | 'largest' | 'refuse' | 'keepBack' | 'stopReading' | 'long' | 'join' | 'shareWith' | 'waitHere';
 export type Options = { now?: () => number; rows?: number; slow?: number; canAskDefty?: boolean; /** Deft must first be asked for the permissions to save files and to make events. */ asks?: boolean; /** Deft can not be reached. */ away?: boolean; theme?: 'light' | 'dark'; /** Deft's address. */ deft?: string; /** Where a sign-in on Deft's page comes back to. */ home?: string; note?: (entry: Entry) => void };
 
 const TYPES = { pdf: 'application/pdf', image: 'image/jpeg', doc: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', sheet: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', zip: 'application/zip' };
@@ -317,6 +317,12 @@ export class StandIn {
         const [thread, by, words, note, subject] = args as (string | null | undefined)[], held = thread ? this.threads.get(thread)! : null, last = held?.messages.findLast((one) => !one.mine);
         const draft = this.addDraft(held ? { mode: 'reply', mailbox: held.mailbox, thread: held.id, answers: last!.id, to: [last!.from], subject: `Re: ${held.subject}`, html: md(words!) } : { mode: 'new', mailbox: 'ines', to: [address('felix')], subject: subject ?? 'Hello', html: md(words!) });
         draft.writtenBy = by!; draft.askedToSend = note ? { by: by!, at: this.now(), note } : null; this.noteDraft(draft, draft.id); this.tell({ is: 'draft', draft: { ...draft } });
+        return;
+      }
+      /** The agent that wrote this draft changes it, as `changeDraft` lets it: what it asked is over with that. `'agentChanges', 'proof', { html: '…' }`. */
+      case 'agentChanges': {
+        const draft = [...this.drafts.values()].find((one) => one.thread === args[0] || one.id === args[0] || one.subject === args[0])!;
+        Object.assign(draft, args[1] as Partial<Draft>); draft.revision++; draft.savedAt = this.now(); draft.askedToSend = null; this.noteDraft(draft, draft.id); this.tell({ is: 'draft', draft: { ...draft } });
         return;
       }
       /** Two agents have a key, and have done something. */

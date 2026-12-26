@@ -65,3 +65,14 @@ test('a question that comes or goes while the person writes takes no word from t
   expect(browser.server.draftList().find((one) => one.id === id)!.html).toBe('<div>Mine.</div>');
   expect(texts(tab)).not.toContain('Here is the list.');
 });
+test('a draft of an agent that is begun anew, because it was deleted elsewhere, is still known as one of an agent', async () => {
+  browser.server.turn('draftBy', null, 'Codex', 'Here is the list.', 'The list for Friday.', 'The list');
+  await until(() => byAgent());
+  const { id } = byAgent()!, held = browser.hold(new RegExp(`PUT /api/drafts/${id}`));
+  tab.mail.drafts.write(id, { html: '<div>Mine.</div>' });
+  (browser.server as unknown as { drafts: Map<string, unknown> }).drafts.delete(id);
+  held.go();
+  await until(() => tab.mail.drafts.list().some((one) => one.body.html === '<div>Mine.</div>' && !one.unsaved));
+  const [now] = tab.mail.drafts.list();
+  expect([now!.id === id, now!.draft?.writtenBy, now!.author]).toEqual([false, null, 'Codex']);
+});

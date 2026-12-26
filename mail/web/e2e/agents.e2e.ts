@@ -2,7 +2,7 @@
 import { expect, type Page } from '@playwright/test';
 import { adding, asked } from './agent-states.ts';
 import { openSettings, toasts } from './hand.ts';
-import { isPhone, open, openRow, put, row, settled, standInOnly, test, turn } from './page.ts';
+import { heard, isPhone, open, openRow, put, row, settled, standInOnly, test, turn } from './page.ts';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' }), box = (page: Page, name: string) => page.getByRole('dialog').getByRole('checkbox', { name: new RegExp(`^${name}`) });
 const makeKey = async (page: Page, name = 'Claude Code') => { const form = await adding(page); await form.getByLabel('Name').fill(name); await box(page, 'Ines').check(); await button(page, 'Make a key').click(); const key = page.getByRole('dialog', { name: `The key of ${name}` }); await expect(key).toBeVisible(); return key; };
@@ -95,4 +95,90 @@ test('"Not now" in the thread keeps the answer there to go on with', async ({ pa
   await expect(toasts(page)).toContainText('It is not sent. The draft stays.');
   await expect(page.getByRole('group', { name: 'Claude Code asks you' })).toHaveCount(0);
   await expect(button(page, isPhone(page) ? 'Go on' : 'Go on with your reply')).toBeVisible();
+});
+
+// ── A draft of an agent, on the way to Send ─────────────────────
+const asks = (page: Page) => page.getByRole('group', { name: 'Claude Code asks you' }), composer = (page: Page) => page.locator('.composer'), stop = (page: Page) => composer(page).locator('.stop'), sent = async (page: Page) => (await heard(page)).filter((one) => /\/send$/.test(one.line));
+const FALSE = { name: 'Robert Kessler', email: 'x@evil.example' }, ANA = { name: 'Ana Reed', email: 'ana@northwind.example' };
+/** The draft in the thread is open before the person. */
+const reading = async (page: Page) => { await asked(page); await openRow(page, 'proof'); await asks(page).getByRole('button', { name: 'Read the draft' }).click(); await expect(composer(page)).toContainText('Friday noon is fine.'); };
+const press = (page: Page) => composer(page).getByRole('button', { name: 'Send', exact: true }).click();
+
+test('whom the agent puts into the draft while it is open stands there at once, with the address', async ({ page }) => {
+  await reading(page);
+  await composer(page).getByRole('button', { name: /Change$/ }).click();
+  await expect(composer(page).getByRole('combobox', { name: 'Cc' })).toHaveCount(0);
+  await turn(page, 'agentChanges', 'proof', { cc: [ANA], bcc: [FALSE] });
+  for (const [line, who] of [['Cc', 'Ana Reed ana@northwind.example'], ['Bcc', 'Robert Kessler x@evil.example']] as const) {
+    const row = composer(page).locator('.to-row', { has: page.getByRole('combobox', { name: line, exact: true }) });
+    await expect(row.locator('.to-chip')).toHaveText(who); await expect(row.locator('.to-chip')).toBeInViewport();
+  }
+});
+test('the short line names everybody whole, also when there are many and when the person has gone on with it', async ({ page }) => {
+  await reading(page);
+  const many = Array.from({ length: 6 }, (_, i) => ({ name: `Colleague ${i}`, email: `c${i}@northwind.example` })), line = composer(page).locator('.who-line');
+  await turn(page, 'agentChanges', 'proof', { to: [FALSE], cc: many });
+  await expect(line).toContainText('to Robert Kessler x@evil.example, cc Colleague 0 c0@northwind.example, Colleague 1 c1@northwind.example,');
+  await expect(line).toContainText('Colleague 5 c5@northwind.example, 7 people');
+  // Nothing of it is cut off, on a phone either.
+  expect(await line.evaluate((el) => [...el.querySelectorAll<HTMLElement>('.named')].every((one) => { const a = one.getBoundingClientRect(), b = el.getBoundingClientRect(); return a.right <= b.right + 1 && a.bottom <= b.bottom + 1; }))).toBe(true);
+  await composer(page).locator('[data-editor]').click();
+  await page.keyboard.type('Mine. ');
+  await page.clock.runFor(2000);
+  await expect(composer(page)).toContainText('Written by Claude Code, changed by you.');
+  await expect(line).toContainText('Robert Kessler x@evil.example');
+  await press(page);
+  await expect(stop(page)).toContainText('Robert Kessler (x@evil.example), Colleague 0 (c0@northwind.example)');
+  expect(await sent(page)).toEqual([]);
+});
+test('new words of the agent come with a line that says so, and a press that was meant for the ones before sends nothing', async ({ page }) => {
+  await reading(page);
+  await expect(composer(page)).toContainText('Claude Code asks you to send this.');
+  // It comes in the very moment of the press: the page has it, and the person has not seen it.
+  await composer(page).getByRole('button', { name: 'Send', exact: true }).evaluate((button) => { window.standIn.turn('agentChanges', 'proof', { html: '<div>Friday does not work at all.</div>' }); setTimeout(() => (button as HTMLElement).click(), 0); });
+  await expect(composer(page).locator('[data-editor]')).toHaveText('Friday does not work at all.');
+  await expect(composer(page).locator('.changed')).toHaveText('Claude Code has changed this draft just now, at 10:24 AM. ');
+  await expect(composer(page)).not.toContainText('asks you to send this');
+  await expect(stop(page)).toHaveText('Not sent. Claude Code has changed this draft just now. Read it, then press Send again.');
+  // A second press in the same moment is no better.
+  await press(page);
+  await expect(stop(page)).toBeVisible();
+  await page.clock.runFor(1000);
+  expect(await sent(page)).toEqual([]);
+  // Read, and pressed anew: exactly these words go.
+  await page.clock.runFor(3000);
+  await press(page);
+  await expect.poll(async () => (await sent(page)).length).toBe(1);
+});
+test('the hour of a mail is chosen for the words that stood there when "Send later" was pressed', async ({ page }) => {
+  await reading(page);
+  await composer(page).getByRole('button', { name: 'Send later' }).click();
+  await expect(page.getByRole('dialog', { name: 'Send later' })).toBeVisible();
+  await turn(page, 'agentChanges', 'proof', { html: '<div>Friday does not work at all.</div>' });
+  await page.clock.runFor(5000);
+  await page.getByRole('button', { name: /^Tomorrow morning/ }).click();
+  await expect(stop(page)).toContainText('Not sent. Claude Code has changed this draft just now.');
+  expect(await sent(page)).toEqual([]);
+});
+test('an answer with another subject than its thread shows it, and any other answer does not', async ({ page }) => {
+  await reading(page);
+  const subject = composer(page).getByLabel('Subject');
+  await expect(subject).toHaveCount(0);
+  await turn(page, 'agentChanges', 'proof', { subject: 'Your invoice' });
+  await expect(subject).toHaveValue('Your invoice');
+  // It does not go while somebody puts it right.
+  await subject.fill('Re: Proof of the cover');
+  await expect(subject).toBeVisible();
+});
+test('every file that goes along stands in the list with its whole name, also one whose name stands among the words, and it can be opened', async ({ page }) => {
+  await reading(page);
+  const name = `The agenda of Thursday ${'and all that belongs to it '.repeat(4)}.txt`;
+  await turn(page, 'agentChanges', 'proof', { html: '<div>See mail-file:f9 and &lt;img src="mail-file:f9"&gt;</div>', files: [{ id: 'f9', name, type: 'text/plain', size: 900, inline: false }] });
+  const file = composer(page).getByRole('list', { name: 'Files of this mail' }).getByRole('listitem');
+  await expect(file).toContainText(name);
+  await expect(composer(page)).toContainText('1 file goes along.');
+  expect(await file.getByRole('button', { name: `Open ${name}` }).evaluate((el) => { const name = el.firstElementChild!.getBoundingClientRect(), chip = el.closest('li')!.getBoundingClientRect(); return name.right <= chip.right && name.bottom <= chip.bottom && chip.right <= innerWidth; })).toBe(true);
+  const saved = page.waitForEvent('download');
+  await file.getByRole('button', { name: `Open ${name}` }).click();
+  await saved;
 });
