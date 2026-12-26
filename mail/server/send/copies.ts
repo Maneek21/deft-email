@@ -309,7 +309,8 @@ async function put(at: At, id: string): Promise<void> {
   // A provider knows the one before by its name. One that goes by another name is taken away by us, before ours is there: as long as it is not known what became of it, its place and whose it was stay written down. When it went by itself in this moment, somebody may have sent it.
   if (old?.name && old.ref !== null) {
     const is = await provider.dropDraft?.(old.ref, signal);
-    if (is === 'changed') throw new Error('somebody changes the copy of a draft right now');
+    // Whoever goes on with it can have put it at another place in this moment. It is taken in first then.
+    if (is === 'changed' || (is === 'gone' && await there(at, old))) throw new Error('somebody changes the copy of a draft right now');
     isAway(at, old, is === 'gone' ? await whereItWent(at, old) : null, 'stays');
     if (!here()) return;
   }

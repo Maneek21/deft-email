@@ -252,8 +252,8 @@ test('a mail that is sent at once waits when its provider asks for a pause, also
     if (quietly) await it.one.stop();
     it = await start('labels');
     const draft = await copied(), provider = it.one.deps.providers.of(it.mailbox), { dropDraft } = provider;
-    provider.dropDraft = quietly ? (_ref, signal) => new Promise<never>((_done, fail) => { signal.addEventListener('abort', () => { fail(signal.reason as Error); }, { once: true }); }) : async () => { throw new SlowDown(15_000); };
-    if (quietly) Object.assign(provider, { rests: 15_000 });
+    provider.dropDraft = quietly ? (_ref, signal) => new Promise<never>((_done, fail) => { signal.addEventListener('abort', () => { fail(signal.reason as Error); }, { once: true }); }) : async () => { throw new SlowDown(15_000.4); };
+    Object.assign(provider, { rests: 15_000 });
     const out = (await it.send(draft)).body;
     it.go();
     expect(await it.state(out.id, 'queued')).toMatchObject({ text: expect.stringContaining('Drafts') });
@@ -267,11 +267,24 @@ test('a mail that is sent at once waits when its provider asks for a pause, also
   vi.restoreAllMocks();
 });
 
+test('a mail that is sent at once goes although its provider asks for a pause with reading alone, as with IMAP beside SMTP', async () => {
+  it = await start('folders');
+  const draft = await copied(), provider = it.one.deps.providers.of(it.mailbox);
+  provider.dropDraft = provider.readDraft = async () => { throw new SlowDown(10 * 60_000); };
+  const out = (await it.send(draft)).body;
+  it.go();
+  await it.state(out.id, 'accepted');
+  expect(it.box.went).toHaveLength(1);
+});
+
 test('a mail whose hour has come waits for its provider, and the person gives it another hour meanwhile: it stands there with that hour', async () => {
   it = await start('labels');
   const draft = await copied(), provider = it.one.deps.providers.of(it.mailbox);
   provider.dropDraft = provider.readDraft = async () => { throw new Error('the line was cut'); };
   const out = (await it.send(draft, later())).body, at = it.one.now() + 24 * HOUR;
+  const { db } = it.one.store, said: string[] = [];
+  db.function('said', (state) => { said.push(String(state)); return null; });
+  db.exec('CREATE TEMP TRIGGER hears AFTER UPDATE OF state ON main.outgoing BEGIN SELECT said(NEW.state); END');
   let asked = false;
   provider.dropDraft = provider.readDraft = async () => { if (!asked) { asked = true; await it.maya.ask('hour', { params: { id: out.id }, in: { at } }); } throw new Error('the line was cut'); };
   it.one.clock.ahead += 3 * HOUR;
@@ -279,6 +292,7 @@ test('a mail whose hour has come waits for its provider, and the person gives it
   await until(() => asked, 'nobody looked at the copy');
   await quiet();
   expect(await it.out(out.id)).toMatchObject({ state: 'scheduled', goesAt: at });
+  expect(said).not.toContain('queued');
 });
 
 test('a mailbox is disconnected while nobody can look at the copies in it: what goes on in another one waits for the person, and says why', async () => {

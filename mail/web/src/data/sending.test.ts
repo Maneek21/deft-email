@@ -489,7 +489,28 @@ test('a send that waited since the last visit goes out only after the first list
   await settle(80);
   expect(sent()).toEqual([]);
   answers[1]!();
-  await until(() => out(slow.one).length === 1);
+  await until(() => { answers.forEach((go) => go()); return out(slow.one).length === 1; });
+  // Also for a mail that waits for that very list already.
+  it.close(); it = new Browser();
+  const before = await written();
+  await it.offline();
+  void before.one.mail.send(before.id);
+  await settle();
+  it.kill(before.one);
+  it.server.offline = false;
+  const all = it.server.fetch, lists: (() => void)[] = [];
+  it.server.fetch = async (url, init) => { const answer = await all(url, init); if (/drafts$/.test(String(url)) && (init?.method ?? 'GET') === 'GET') await new Promise<void>((go) => { lists.push(go); }); return answer; };
+  const there = it.page();
+  void there.mail.enter();
+  await until(() => lists.length === 1 && there.mail.line.up);
+  await settle();
+  await it.offline();
+  await it.offline(false);
+  lists[0]!();
+  await until(() => lists.length > 1);
+  await settle(80);
+  expect(sent()).toEqual([]);
+  await until(() => { lists.forEach((go) => go()); return out(there).length === 1; });
   // When that list can not be had it is asked for again, and the mail goes then.
   it.close(); it = new Browser();
   const next = await written();

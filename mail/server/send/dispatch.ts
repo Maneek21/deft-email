@@ -185,10 +185,10 @@ async function cleared(deps: Deps, row: OutgoingRow, signal: AbortSignal, wait: 
       refuse(deps, row.id, `A copy of this lies in the Drafts of ${email}, which can not be opened now, and nobody can say whether it was sent from there. So this did not go.`, 'Look in Sent of that mailbox. If it was not sent, send it again.', ['held'], () => { warn.run(MAY_HAVE_GONE, row.draft); });
       return false;
     }
-    // Who asks us to wait would not take this mail now either, so its copy is looked at first after all.
-    const rests = why instanceof SlowDown ? why.waitMs : stop.aborted ? restsOf(deps, row.mailbox) : 0;
+    // Where one brake is for reading and sending, this mail would not be taken now either, so its copy is looked at first after all.
+    const rests = just ? restsOf(deps, row.mailbox) : 0;
     if ((just && !rests) || error instanceof Refusal || error instanceof DeftAway || error instanceof SignedOut) return true;
-    wait(rests ? rests : closed ? 5 * MINUTE : MINUTE / 2, closed ? COPY_SHUT : COPY_WAITS, closed ? `It lies in ${email}. Sign in there again. Or look in Sent of that mailbox, press “Stop and edit” and send it once more.` : 'It goes out by itself when your mail provider answers.');
+    wait(rests || (why instanceof SlowDown ? why.waitMs : closed ? 5 * MINUTE : MINUTE / 2), closed ? COPY_SHUT : COPY_WAITS, closed ? `It lies in ${email}. Sign in there again. Or look in Sent of that mailbox, press “Stop and edit” and send it once more.` : 'It goes out by itself when your mail provider answers.');
     return false;
   }
 }

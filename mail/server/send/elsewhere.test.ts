@@ -401,6 +401,18 @@ test.each(['folders', 'labels'] as const)('in a mailbox with %s, what somebody m
   expect([words(await alone()), text()]).toEqual(['Changed here.', []]);
 });
 
+test('in a mailbox with folders, somebody goes on with the copy right before we take the old one away, and it lies at another place then: their words come in beside ours', async () => {
+  it = await start('folders');
+  const first = await copied();
+  goesOn('Changed there.');
+  await it.send(first, later());
+  const own = await alone();
+  before('dropDraft', () => { goesOn('Changed there again.', 'draft/new'); });
+  await it.save(own, { html: '<p>Changed here.</p>' });
+  await until(async () => { it.go(1000); return (await it.drafts()).length === 2; }, 'their words did not come in');
+  expect((await it.drafts()).map(words).sort()).toEqual(['Changed here.', 'Changed there again.']);
+});
+
 test('what we put into Sent on the word of the person is no proof, also when the provider files its copies itself', async () => {
   it = await start('labels');
   Object.assign(it.box.behaviour, { loseSendAnswer: true, noSentCopy: true });

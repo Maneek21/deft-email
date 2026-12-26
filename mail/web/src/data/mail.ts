@@ -368,10 +368,15 @@ export class Mail {
     if (life === this.life && !this.written) { this.written = true; this.changed(); }
   }
   private readDrafts(): Promise<void> {
-    const { life } = this, asked = this.drafts.asking(), run = this.call('drafts').then(({ drafts }) => { if (life !== this.life) return; this.drafts.toldAll(drafts, asked); if (this.drafting === run) this.drafted = true; this.changed(); }).finally(() => { if (this.drafting === run) this.drafting = null; });
+    const { life } = this, asked = this.drafts.asking(), run: Promise<void> = this.call('drafts').then(({ drafts }) => {
+      if (life !== this.life) return;
+      // The line was cut since. This says nothing about what came meanwhile, and whoever waits for it waits for the newer one.
+      if (this.drafting !== run) return this.drafted ? undefined : this.drafting ?? this.readDrafts();
+      this.drafts.toldAll(drafts, asked); this.drafted = true; this.changed();
+    }).finally(() => { if (this.drafting === run) this.drafting = null; });
     return this.drafting = run;
   }
-  /** Waits for the first list of drafts. */
+  /** Waits for the first list of drafts, or for the first one after a cut. */
   async draftsHere(): Promise<void> { if (!this.drafted) await (this.drafting ?? this.readDrafts()); }
   /** After a cut line, or when the server lost the thread of the events. */
   private async again(all: boolean) {
@@ -536,7 +541,7 @@ export class Mail {
     if (down) { this.stale = true; this.beat_(); }
     // The thread on the screen was opened without a line: what stands beside it is asked for now.
     // Meanwhile somebody can have made another version of a draft that waits to be sent: the list is read anew before it goes.
-    else { this.drafted = false; this.drafting = null; clearTimeout(this.pulse); this.pulses = 0; this.stream?.now(); const { life } = this; queueMicrotask(() => { if (life !== this.life) return; void this.run(); this.drafts.saveAll(); this.uploads.run(); if (this.current && this.unasked.has(this.current)) void this.beside(this.current); if (this.current && this.missing.get(this.current)?.silent) this.tryAgain(this.current); }); }
+    else { this.drafted = false; this.drafting = null; clearTimeout(this.pulse); this.pulses = 0; this.stream?.now(); const { life } = this; queueMicrotask(() => { if (life !== this.life) return; void this.readDrafts().catch(() => {}); void this.run(); this.drafts.saveAll(); this.uploads.run(); if (this.current && this.unasked.has(this.current)) void this.beside(this.current); if (this.current && this.missing.get(this.current)?.silent) this.tryAgain(this.current); }); }
     this.changed();
   }
   /** One request that was slow or failed says little. So the page asks by itself until there is an answer. */
