@@ -891,13 +891,59 @@ test('thrown away in one page and taken back, while the other one goes on with i
   one.mail.drafts.write(id, { html: '<div>Here it is, with a word more.</div>' });
   const back = two.mail.drafts.drop(id, 60_000);
   go();
-  await until(() => texts(two).includes('Here it is, with a word more.'));
+  await until(() => plans().length === 1);
+  await settle(100);
   expect(back()).toBe(true);
   await until(() => plans().length === 2);
   await settle(200);
   // Nobody can say which of the two were written later, so both are there.
   const both = ['Here it is, with a word more.', 'Here it is.'];
   expect([texts(one), texts(two), plans().map((x) => x.html).sort()]).toEqual([both, both, both.map((x) => `<div>${x}</div>`)]);
+});
+test.each(['first', 'second'])('begun without a line and typed on in a second page: the newer words stay, also when the %s page is the later one to have a line again', async (late) => {
+  let cut = false;
+  const page = (name: string) => it.open({ fetch: async (url, init) => { if (cut && name === late) throw new TypeError('no line'); return it.server.fetch(url, init); } });
+  const one = await page('first'), two = await page('second');
+  cut = true;
+  await it.offline();
+  const id = write(one);
+  await settle();
+  await two.mail.catchUp();
+  expect(texts(two)).toEqual(['Here it is.']);
+  two.mail.drafts.write(id, { html: '<div>Here it is, with a word more.</div>' });
+  await settle();
+  it.server.turn('offline', false);
+  await until(() => plans().length === 1);
+  await settle(100);
+  cut = false;
+  await until(() => [one, two].every((x) => x.mail.line.up && !x.mail.drafts.unsent()));
+  await settle(200);
+  // The second page had seen the older words, so nobody needs them any more.
+  const now = ['Here it is, with a word more.'];
+  expect([texts(one), texts(two), plans().map((x) => x.html)]).toEqual([now, now, now.map((x) => `<div>${x}</div>`)]);
+});
+test('begun without a line, typed on in a second page and saved there, while the first page throws its older words away and takes them back: the newer ones stay', async () => {
+  let cut = true, go = () => {};
+  const line = new Promise<void>((done) => { go = done; });
+  const one = await it.open({ fetch: async (url, init) => { if (!cut) await line; return it.server.fetch(url, init); } }), two = await it.open();
+  await it.offline();
+  const id = write(one);
+  await settle();
+  await two.mail.catchUp();
+  cut = false;
+  two.mail.drafts.write(id, { html: '<div>Here it is, with a word more.</div>' });
+  await settle();
+  const back = one.mail.drafts.drop(id, 60_000);
+  it.server.turn('offline', false);
+  await until(() => plans().length === 1);
+  go();
+  await until(() => one.mail.line.up);
+  await settle(100);
+  expect(back()).toBe(true);
+  await until(() => !one.mail.drafts.unsent() && !two.mail.drafts.unsent());
+  await settle(200);
+  expect(plans().map((x) => x.html)).toContain('<div>Here it is, with a word more.</div>');
+  expect([texts(one), texts(two)].every((x) => x.includes('Here it is, with a word more.'))).toBe(true);
 });
 test('typed on in a second page that is closed, thrown away in the next one and taken back, while the first page saves its older words for the first time: no word is lost', async () => {
   const one = await it.open(), id = write(one);
@@ -918,7 +964,7 @@ test('typed on in a second page that is closed, thrown away in the next one and 
   await until(() => texts(two).length === 1);
   const now = two.mail.drafts.list().find((x) => x.body.html?.includes('train'))!, back = two.mail.drafts.drop(now.id, 60_000);
   void one.mail.drafts.save(id);
-  await until(() => plans().length === 1);
+  await settle(200);
   go();
   await until(() => two.mail.phase === 'in' && two.mail.line.up);
   await settle(100);

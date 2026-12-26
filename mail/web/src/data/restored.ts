@@ -19,7 +19,6 @@ export async function restored(m: Mail) {
     if (m.me?.server === me.server && !dropped.length && ![...m.drafts.all.values()].some((one) => one.unsaved && old(one))) { setTimeout(() => { if (life === m.life) void m.follow().catch(() => {}); }, m.wait(0)); return; }
     // What was for Deft may be there all the same: this server does not know of it any more, and nobody else says so.
     const things = dropped.filter(makes), mails = dropped.filter(sends).length, others = dropped.length - mails - things.length;
-    m.stream?.stop();
     // Answers that are still under way were given by the server as it was. Nobody waits for them any more.
     life = ++m.life; m.loading.clear(); m.running = new Set(); m.tries = { mail: 0, deft: 0 }; m.filling = false;
     clearTimeout(m.retry.mail); clearTimeout(m.retry.deft);
