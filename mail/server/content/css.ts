@@ -164,7 +164,7 @@ const seeing = readerOf((look, value) => { const name = SEEING.get(look), is = l
 export const partsOf = (value: string): string[] => value.match(/(?:[^\s()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))+/g) ?? [];
 const SIDES = ['top', 'right', 'bottom', 'left'] as const, GRADIENT = /[a-z-]*gradient\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/g, LENGTH = /^[+-]?[\d.]+(e[+-]?\d+)?([a-z]+|%)?$|^(calc|min|max|clamp)\(/, STYLE = /^(none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset|auto)$/, THICK = /^(thin|medium|thick)$/;
 /** Colours that a computer or a page gives, by their names. What stands in brackets may be one that is not known here. */
-const GIVEN = /^(currentcolor|(accent|button|canvas|field|gray|highlight|link|mark|visited|active|selecteditem|caption|info|menu|window|inactive|threed|three|scrollbar|background|appworkspace)[a-z]*|[a-z-]+\(.*\))$/, isColour = (one: string): boolean => GIVEN.test(one) || colourOf(one) !== null;
+const GIVEN = /^(currentcolor|(accent|button|canvas|field|gray|highlight|link|mark|visited|active|selecteditem|caption|info|menu|window|inactive|threed|three|scrollbar|background|appworkspace)[a-z]*|-(webkit|moz|internal)-[a-z-]+|[a-z-]+\(.*\))$/, isColour = (one: string): boolean => GIVEN.test(one) || colourOf(one) !== null;
 /** One, two, three or four values for the four sides. Any other number is no value. */
 const four = (all: string[], name: (side: string) => string): [string, string][] => (all.length < 1 || all.length > 4 ? [] : SIDES.map((side, i): [string, string] => [name(side), all[i] ?? all[i - 2] ?? all[0]!]));
 /** `1px solid red`, taken apart. What is left out is as in the beginning. Null: it is no value, so the one before it stays. */
@@ -205,7 +205,13 @@ function longForms(look: string, value: string): [string, string][] {
     case 'flex-flow': { const [way, other] = parts.filter((one) => /^(row|column)(-reverse)?$/.test(one)), [wraps, more] = parts.filter((one) => /^(nowrap|wrap|wrap-reverse)$/.test(one)); return ALWAYS.test(value) ? same('flex-direction', 'flex-wrap') : other || more || !parts.length || parts.length !== Number(!!way) + Number(!!wraps) ? [] : [['flex-direction', way ?? 'row'], ['flex-wrap', wraps ?? 'nowrap']]; }
     case 'gap': return parts.length > 2 ? [] : [['row-gap', parts[0] ?? value], ['column-gap', parts[1] ?? parts[0] ?? value]];
     case 'columns': return [['column-width', value], ['column-count', value]];
-    case 'flex': return ALWAYS.test(value) ? same('flex-basis', 'flex-grow', 'flex-shrink') : [['flex-basis', parts.find((one, i) => /[a-z%(]/.test(one) || i === 2) ?? '0%'], ['flex-grow', value === 'none' ? '0' : value === 'auto' ? '1' : /^[\d.]+$/.test(parts[0] ?? '') ? parts[0]! : '1'], ['flex-shrink', value === 'none' ? '0' : /^[\d.]+$/.test(parts[1] ?? '') ? parts[1]! : '1']];
+    // Up to two numbers and a length. Only a nought needs no unit, and only behind two others.
+    case 'flex': {
+      if (ALWAYS.test(value)) return same('flex-basis', 'flex-grow', 'flex-shrink');
+      if (value === 'none') return [['flex-basis', 'auto'], ['flex-grow', '0'], ['flex-shrink', '0']];
+      const numbers = parts.filter((one) => /^\+?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/.test(one)), [grow = '1', shrink = '1', nought] = numbers, [basis = nought ?? '0%', more] = parts.filter((one) => !numbers.includes(one));
+      return more || !parts.length || parts.length > 3 || (nought !== undefined && Number(nought) !== 0) || !(numbers.includes(basis) || LENGTH.test(basis) || /^(auto|content|(min|max|fit)-content)$/.test(basis)) ? [] : [['flex-basis', basis], ['flex-grow', String(Number(grow))], ['flex-shrink', String(Number(shrink))]];
+    }
     case 'outline': { const line = lineOf(value); if (!line) return []; const { width, style, colour } = line; return [['outline-width', width], ['outline-style', style], ['outline-color', colour]]; }
     case 'text-decoration': return ALWAYS.test(value) ? same('text-decoration-line', 'text-decoration-thickness') : !parts.length || !parts.every((one) => /^(none|underline|overline|line-through|blink|solid|double|dotted|dashed|wavy|auto|from-font)$/.test(one) || LENGTH.test(one) || isColour(one)) ? [] : [['text-decoration-line', parts.filter((one) => /^(none|underline|overline|line-through)$/.test(one)).join(' ') || 'none'], ['text-decoration-thickness', parts.find((one) => LENGTH.test(one)) ?? 'auto']];
     default: return READ.has(look) ? same(look) : [];
