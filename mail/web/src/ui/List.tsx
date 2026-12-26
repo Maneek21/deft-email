@@ -5,7 +5,7 @@ import { archive, archiveWord, checkMail, choose, keepPlace, prune, show, toggle
 import { intoThread } from '../lib/commands.ts';
 import { letters, onLetters } from '../lib/letters.ts';
 import { GROUPS, isRead, itemsOf, placeOf, queries, type Item } from '../lib/lists.ts';
-import { framed, get, mail, maySort, set, useApp, useMail } from '../lib/store.ts';
+import { framed, get, mail, maySort, set, useApp, useMail, useToday } from '../lib/store.ts';
 import { clock, dayDiff, dueWord, when, whenIn } from '../lib/time.ts';
 import { firstName, gist, names, pieces, unanswered } from '../lib/text.ts';
 import { enter, leave } from '../search/enter.ts';
@@ -28,6 +28,7 @@ const isBig = (row: ThreadRow, flat: boolean) => !flat && row.group !== 'rest';
 type RowProps = { row: ThreadRow; found: string | undefined; marks: RegExp | null | undefined; top: number; height: number; current: boolean; chosen: boolean; choosing: boolean; flat: boolean; box: string | null; label: string | null; draft: boolean; index: number; count: number; phone: boolean; tab: boolean; tall: boolean; /** In the list of what one waits for. */ waits: boolean };
 const Row = memo(function Row({ row, found, marks, top, height, current, chosen, choosing, flat, box, label, draft, index, count, phone, tab, tall, waits }: RowProps) {
   const { id } = row;
+  useToday();
   const writer = useMail((m) => { const [who] = m.writers.get(id) ?? []; return who && who !== m.me?.person.id ? m.person(who) : undefined; });
   const mailbox = useMail((m) => (box ? undefined : m.mailbox(row.mailbox))), may = useMail((m) => maySort(id, m)), names_ = names(row);
   const state = row.sending && row.sending !== 'accepted' ? row.sending : null, wrong = state && STATE[state].wrong;
@@ -115,6 +116,9 @@ function Head({ group, count, unread, top, height, float }: { group: Group; coun
 let touchedAt = 0;
 const touch = () => { touchedAt = Date.now(); };
 
+/** The first of the rows in view that did not move by itself. One that did, such as an answered thread that leaves its group, stands on the other side of most of the others now, and the list must not go along with it. */
+const stayed = <T extends { id: string }>(seen: T[], at: (id: string) => number) => seen.find((one, i) => seen.filter((other, n) => n !== i && n > i === at(other.id) > at(one.id)).length * 2 >= seen.length - 1);
+
 /** Draws only the rows in view and a few around them, so 5,000 rows cost the same as 50. */
 export function Rows({ items, flat, marks }: { items: Item[]; flat: boolean; marks?: RegExp | null }) {
   const phone = usePhone(), scroll = useRef<HTMLDivElement>(null), float = useRef<HTMLDivElement>(null);
@@ -150,7 +154,7 @@ export function Rows({ items, flat, marks }: { items: Item[]; flat: boolean; mar
     if (drawn.current !== items) {
       const before = drawn.current, held = el.scrollTop > 2 || Date.now() - touchedAt < 10_000 || el.matches(':hover');
       drawn.current = items;
-      const anchor = held ? seen.current.find((one) => index.has(one.id) && !one.id.startsWith('head-')) : undefined;
+      const anchor = held ? stayed(seen.current.filter((one) => index.has(one.id) && !one.id.startsWith('head-')), (id) => index.get(id)!) : undefined;
       if (anchor) {
         const move = tops[index.get(anchor.id)!]! - anchor.y - el.scrollTop;
         if (Math.abs(move) > 0.5) {
