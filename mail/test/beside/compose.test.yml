@@ -1,0 +1,8 @@
+# For test/beside: the made-up names lead to this machine, and the made-up authority behind them is trusted. Everything else is compose.yml as it is.
+services:
+  email:
+    extra_hosts: ['team.example:host-gateway', 'mail.example:host-gateway']
+    environment:
+      NODE_EXTRA_CA_CERTS: /ca.crt
+      DEFT_EMAIL_PRIVATE_HOSTS: mail.example
+    volumes: ['${TEST_CA}:/ca.crt:ro']

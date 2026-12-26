@@ -1,0 +1,4 @@
+# For test/beside: nobody gives a certificate for a made-up name, so the proxy of compose.yml makes its own. Everything else about it stays.
+services:
+  caddy:
+    command: [caddy, reverse-proxy, --internal-certs, --from, '${DEFT_EMAIL_URL}', --to, 'email:8790']

@@ -1,0 +1,123 @@
+/**
+ * A small server as somebody has it at home or in an office: a whole Deft out of its own compose files, Email from ours beside it, one proxy with TLS in front of both, and mail servers.
+ * Only names and people are made up. Everything stands on this machine and is taken away again.
+ */
+import { execFileSync, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { connect, createServer, type Server } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium, type Browser } from '@playwright/test';
+import { certificates } from '../../server/providers/imap/test/rig.ts';
+import { House } from '../e2e/ways/house.ts';
+
+/** The Deft this is tried with: the image of its release, by its digest, and its compose files of the same tag in the folder DEFT_FOLDER. */
+const IMAGE = process.env.DEFT_IMAGE ?? 'ghcr.io/maneek21/deft@sha256:549ceed61abf4c694bd9f520c3d7be021ec949ff5a313223a959b49d314b2c7d', FOLDER = process.env.DEFT_FOLDER ?? '';
+const CADDY = /caddy:\S+@sha256:\w+/.exec(readFileSync(join(import.meta.dirname, '../../compose.yml'), 'utf8'))![0];
+export const DEFT = 'https://team.example', EMAIL = 'https://email.team.example', MAIL = join(import.meta.dirname, '../..');
+export const PEOPLE = { hanne: 'hanne@home.example', maya: 'maya@home.example' };
+
+const run = (command: string, args: string[], { cwd, env, input }: { cwd?: string; env?: Record<string, string>; input?: string } = {}): string => {
+  const { status, stdout, stderr } = spawnSync(command, args, { cwd, env: { ...process.env, ...env }, input, encoding: 'utf8', maxBuffer: 50_000_000 });
+  if (status !== 0) throw new Error(`${command} ${args.join(' ')} ended with ${status}:\n${stdout.slice(-3000)}${stderr.slice(-3000)}`);
+  return stdout + stderr;
+};
+export const sleep = (ms: number) => new Promise<void>((done) => { setTimeout(done, ms); });
+export async function until<T>(look: () => Promise<T> | T, why: string, ms = 30_000): Promise<NonNullable<T>> {
+  for (const end = Date.now() + ms; ; await sleep(250)) { const found = await look(); if (found) return found; if (Date.now() > end) throw new Error(why); }
+}
+
+export class Town {
+  readonly dir = mkdtempSync(join(tmpdir(), 'deft-beside-')); house!: House; browser!: Browser;
+  readonly #doors: Server[] = [];
+  /** What stands in `.env` beside compose.yml. The first two lines are what a person writes. */
+  settings: Record<string, string> = { DEFT_URL: DEFT, DEFT_EMAIL_URL: EMAIL, COMPOSE_FILE: ['compose.yml', 'test/beside/compose.test.yml'].join(':') };
+
+  /** One command with Email's compose file, as the README has it. */
+  email = (...args: string[]): string => this.#email(args);
+  give = (input: string, ...args: string[]): string => this.#email(args, input);
+  #email(args: string[], input?: string): string {
+    const file = join(this.dir, 'email.env'), { COMPOSE_FILE, ...others } = this.settings, more = process.env.MORE_COMPOSE;
+    writeFileSync(file, Object.entries({ ...others, COMPOSE_FILE: more ? `${COMPOSE_FILE}:${more}` : COMPOSE_FILE!, TEST_CA: join(this.dir, 'ca.crt') }).map(([name, value]) => `${name}=${value}\n`).join(''));
+    return run('docker', ['compose', '--env-file', file, ...args], { cwd: MAIL, input });
+  }
+  deft = (...args: string[]): string => run('docker', ['compose', ...args], { cwd: join(this.dir, 'deft'), env: { COMPOSE_FILE: ['docker-compose.yml', 'compose.prod.yml', 'compose.release.yml', ...(process.env.DEFT_IMAGE ? ['here.yml'] : [])].join(':') } });
+  readonly ready = () => until(() => fetch('http://127.0.0.1:3001/health/ready').then((one) => one.ok, () => false), 'Deft does not get ready', 120_000);
+
+  /** The mail servers, the authority for all made-up names, the proxy and the browser. */
+  async begin(): Promise<void> {
+    this.house = await House.open(Object.values(PEOPLE));
+    const paper = certificates();
+    copyFileSync(join(paper.dir, 'ca.crt'), join(this.dir, 'ca.crt'));
+    const openssl = (...args: string[]) => run('openssl', args, { cwd: this.dir });
+    writeFileSync(join(this.dir, 'site.ext'), 'subjectAltName=DNS:team.example,DNS:email.team.example\n');
+    openssl('req', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-subj', '/CN=team.example', '-keyout', 'site.key', '-out', 'site.csr');
+    openssl('x509', '-req', '-in', 'site.csr', '-CA', join(paper.dir, 'ca.crt'), '-CAkey', join(paper.dir, 'ca.key'), '-CAcreateserial', '-days', '2', '-extfile', 'site.ext', '-out', 'site.crt');
+    // From a container the mail servers are reached at the doors every provider has.
+    for (const [port, { port: to }] of [[993, this.house.servers.imap], [465, this.house.servers.smtp]] as const) {
+      const door = createServer((near) => { const far = connect(to, '127.0.0.1'); near.pipe(far).pipe(near); for (const one of [near, far]) one.on('error', () => { near.destroy(); far.destroy(); }); });
+      await new Promise<void>((done, fail) => { door.once('error', fail).listen(port, '0.0.0.0', done); });
+      this.#doors.push(door);
+    }
+    // Deft as its own guide says for one address, and Email as ours does.
+    writeFileSync(join(this.dir, 'Caddyfile'), `{
+  admin off
+}
+${DEFT} {
+  tls /town/site.crt /town/site.key
+  @api path /api/* /.well-known/* /socket.io/* /oauth/register /oauth/token /oauth/revoke
+  reverse_proxy @api 127.0.0.1:3001
+  reverse_proxy 127.0.0.1:3000
+}
+${EMAIL} {
+  tls /town/site.crt /town/site.key
+  reverse_proxy 127.0.0.1:8790
+}
+`);
+    // A person's browser trusts a real certificate. This one is told to trust ours, in a home of its own.
+    const home = join(this.dir, 'home'), db = `sql:${join(home, '.pki/nssdb')}`;
+    mkdirSync(join(home, '.pki/nssdb'), { recursive: true });
+    run('certutil', ['-N', '--empty-password', '-d', db]);
+    run('certutil', ['-A', '-n', 'made up', '-t', 'C,,', '-i', join(this.dir, 'ca.crt'), '-d', db]);
+    const names = [DEFT, EMAIL].map((one) => new URL(one).hostname), near = [process.env.NO_PROXY, ...names].filter(Boolean).join(',');
+    this.browser = await chromium.launch({ env: { ...process.env as Record<string, string>, HOME: home, NO_PROXY: near, no_proxy: near }, slowMo: 120, args: [`--host-resolver-rules=${names.map((one) => `MAP ${one} 127.0.0.1`).join(',')}`] });
+    this.proxy(true);
+  }
+  proxy(on: boolean): void {
+    if (on) run('docker', ['run', '-d', '--name', 'deft-beside-proxy', '--network', 'host', '-v', `${this.dir}:/town:ro`, CADDY, 'caddy', 'run', '--config', '/town/Caddyfile']);
+    else spawnSync('docker', ['rm', '-f', 'deft-beside-proxy']);
+  }
+  /** Deft by its own guide: its compose files, its settings with secrets made here, the database, then the server. */
+  async startDeft(): Promise<void> {
+    const to = join(this.dir, 'deft'), secret = () => randomBytes(32).toString('hex');
+    mkdirSync(to);
+    for (const file of ['docker-compose.yml', 'compose.prod.yml', 'compose.release.yml']) copyFileSync(join(FOLDER, file), join(to, file));
+    // An image that was built on this machine is not fetched.
+    writeFileSync(join(to, 'here.yml'), 'services: { deft: { pull_policy: never }, init: { pull_policy: never } }\n');
+    const set: Record<string, string> = {
+      POSTGRES_PASSWORD: secret(), JWT_SECRET: secret(), JWT_REFRESH_SECRET: secret(), ENCRYPTION_KEY: secret(), NEXT_PUBLIC_APP_URL: DEFT, NEXT_PUBLIC_API_URL: DEFT, NEXT_PUBLIC_WS_URL: DEFT,
+      DEFT_IMAGE: IMAGE, DEFT_TELEMETRY: 'off',
+      // All people of this town sit behind one address.
+      DEFT_AUTH_RATE_LIMIT_PER_MINUTE: '100',
+    };
+    const kept = readFileSync(join(FOLDER, '.env.example'), 'utf8').split('\n').filter((line) => !Object.hasOwn(set, line.split('=')[0]!));
+    writeFileSync(join(to, '.env'), [...kept, ...Object.entries(set).map(([name, value]) => `${name}=${value}`)].join('\n'));
+    this.deft('up', '-d', '--wait', 'postgres');
+    this.deft('run', '--rm', 'init');
+    this.deft('up', '-d', 'deft');
+    await this.ready();
+  }
+  /** Takes all of it away, whatever became of it. */
+  async end(): Promise<void> {
+    const quietly = (work: () => unknown) => { try { work(); } catch (error) { console.error(String(error).slice(0, 500)); } };
+    await this.browser?.close();
+    quietly(() => this.email('--profile', '*', 'down', '-v', '--timeout', '5'));
+    quietly(() => this.deft('down', '-v', '--timeout', '5'));
+    this.proxy(false);
+    for (const door of this.#doors) door.close();
+    await this.house?.close();
+    rmSync(this.dir, { recursive: true, force: true });
+  }
+}
+export const size = (image: string) => Number(execFileSync('docker', ['image', 'inspect', image, '--format', '{{.Size}}'], { encoding: 'utf8' }));

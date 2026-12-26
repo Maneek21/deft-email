@@ -1,0 +1,54 @@
+name: Mail client beside a whole Deft
+
+# Email from mail/compose.yml beside a Deft from its published image, walked in a browser by three people from the first sign-up to a backup that is brought back. The pictures and the film are kept.
+on:
+  push:
+    branches: ['claude/email-*']
+    paths: ['mail/**', '.github/workflows/mail-beside.yml']
+  pull_request:
+    paths: ['mail/**', '.github/workflows/mail-beside.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mail-beside-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  beside:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # Only its compose files and its example of the settings are used, as a person has them from the release. The server comes from the image.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: Maneek21/Deft
+          ref: 2f7f7b812466374f90623f453384aa87d01a7a71 # v0.3.0-preview.171.6
+          path: deft
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - name: Install exactly what is in the lock file
+        working-directory: mail
+        run: npm ci --no-audit --no-fund
+      - name: Install the mail servers of the tests, and what the browser and the film need
+        run: sudo apt-get update -q && sudo DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends dovecot-core dovecot-imapd dovecot-lmtpd postfix openssl libnss3-tools ffmpeg fonts-dejavu-core
+      # Ours run in folders of their own. Those of the system would stand in their way.
+      - run: sudo systemctl stop postfix dovecot || true
+      - name: Install the browser
+        working-directory: mail
+        run: sudo env "PATH=$PATH" npx playwright install --with-deps chromium
+      - name: Walk the whole way
+        working-directory: mail
+        run: sudo env "PATH=$PATH" REAL_SERVERS=1 DEFT_FOLDER="$GITHUB_WORKSPACE/deft" node test/beside/walk.ts
+      - name: Keep the pictures, the film and what was found for 14 days
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: beside
+          path: mail/test-results/beside
+          retention-days: 14
+          if-no-files-found: error
