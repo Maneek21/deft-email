@@ -15,7 +15,7 @@ export type Who =
   /** An agent works for one person and never may more than that person. */
   | { is: 'agent'; person: Person; agent: string; name: string; may: AgentRight[] };
 export type Right = May;
-export type Thing = { mailbox: string } | { thread: string } | { message: string } | { label: string } | { draft: string } | { outgoing: string } | { action: string } | { agent: string }
+export type Thing = { mailbox: string } | { thread: string } | { message: string } | { label: string } | { draft: string } | { outgoing: string } | { action: string } | { agent: string } | { device: string }
   /** The mail that one press of Send made, by the key of that press and the draft it was for. */
   | { pressed: string; of: string };
 /** What a draft names: where it is written, and the thread and the mail it answers. */
@@ -50,6 +50,10 @@ const nothing = () => {};
 export const guards: { [K in keyof Api]: 'open' | Check<K> } = {
   signInStart: 'open', signInFinish: 'open', signOut: nothing, me: nothing, settings: nothing,
   server: (_, __, who) => { if (who.person.role !== 'owner' && who.person.role !== 'admin') throw notAllowed('Only the owner and the admins of the workspace can see this.'); },
+
+  devices: nothing, deviceKey: nothing, addDevice: nothing,
+  changeDevice: ({ params }, access, who) => access.must(who, 'manage', { device: params.id }),
+  dropDevice: ({ params }, access, who) => access.must(who, 'manage', { device: params.id }),
 
   guess: nothing, connect: nothing, connectFinish: nothing,
   reconnect: ({ params }, access, who) => access.must(who, 'manage', { mailbox: params.id }),
@@ -225,6 +229,8 @@ export function createAccess(store: Store): Access {
         if (!action || action.person !== who.person.id || (who.is === 'agent' && action.agent !== who.agent)) return false;
         return actionMailboxes.all(thing.action).every((one) => mailbox(who, 'sort', one.mailbox));
       }
+      // Asked for when it is needed: the table belongs to a part of its own.
+      if ('device' in thing) return who.is === 'person' && db.prepare('SELECT person FROM push_devices WHERE id = ?').pluck().get(thing.device) === who.person.id;
       return who.is === 'person' && agentRow.get(thing.agent)?.person === who.person.id;
     },
     must(who, right, thing) { if (!access.may(who, right, thing)) throw notFound(); },

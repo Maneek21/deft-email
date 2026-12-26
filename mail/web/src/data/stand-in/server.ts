@@ -103,6 +103,9 @@ export class StandIn {
   private access = new Map<string, Map<string, May>>();
   private agents: Out<'agents'>['agents'] = [];
   private settings: z.infer<typeof MeSchema>['settings'] = { undoSeconds: 10, pictures: 'ask', theme: 'system', notify: 'needs' };
+  /** The browsers that are told of new mail, each with the sign-in it belongs to. A test puts others beside this one. */
+  devices: (Omit<Out<'addDevice'>, 'here'> & { root: string })[] = [];
+  private device({ root, ...one }: StandIn['devices'][number], session: string | null): Out<'addDevice'> { return { ...one, here: root === this.sessions.get(session!)?.root }; }
   private done = new Map<string, unknown>();
   private undos = new Map<string, { id: string; back: Omit<Held, 'version'> }[]>();
   private sessions = new Map<string, { person: string; over: 'ended' | 'grant' | 'refused' | null; /** The sign-in it came from. */ root: string }>();
@@ -436,12 +439,23 @@ export class StandIn {
       this.sessions.set(session, { person: one.person, over: null, root: one.root ?? session });
       return { session, until: this.now() + 90 * 86_400_000 };
     },
-    signOut: (_, __, ___, session) => { const root = this.sessions.get(session!)?.root; for (const [name, one] of this.sessions) if (one.root === root) this.sessions.delete(name); this.streams.forEach((one) => { one.send({ n: this.n, event: { is: 'signed-out', why: 'ended' } }); one.cut(); }); this.streams.clear(); return { ok: true }; },
+    signOut: (_, __, ___, session) => { const root = this.sessions.get(session!)?.root; for (const [name, one] of this.sessions) if (one.root === root) this.sessions.delete(name); this.devices = this.devices.filter((one) => one.root !== root); this.streams.forEach((one) => { one.send({ n: this.n, event: { is: 'signed-out', why: 'ended' } }); one.cut(); }); this.streams.clear(); return { ok: true }; },
     me: (_, __, mine) => ({
       person: { id: mine, name: person(mine).name, email: person(mine).email, picture: faces[`./faces/${mine}.webp`] ?? null }, workspace: { id: 'saltmarsh', name: 'Saltmarsh Studio', url: `${this.options.deft ?? 'https://deft.example'}/saltmarsh` }, role: 'owner',
       mailboxes: this.boxes.map((one) => this.box(one.id)), labels: this.labels.filter((one) => this.boxes.some((box) => box.id === one.mailbox)).map((one) => this.label(one)), settings: this.settings, server: String(this.number), event: this.n,
     }),
     settings: (_, change) => { this.settings = { ...this.settings, ...change }; return this.settings; },
+    devices: (_, __, ___, session) => ({ devices: this.devices.map((one) => this.device(one, session)) }),
+    deviceKey: () => ({ key: 'BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8' }),
+    addDevice: (_, { name, says, which, quiet }, __, session) => {
+      const root = this.sessions.get(session!)!.root, old = this.devices.find((one) => one.root === root);
+      if (!old && this.devices.length >= 10) throw new Refuse(409, 'many-devices', 'You have 10 devices already.', 'End one that you do not use any more, then switch it on here.');
+      const one = { id: old?.id ?? this.id('device'), root, name, says, which, quiet, madeAt: this.now(), saidAt: null };
+      this.devices = [...this.devices.filter((it) => it !== old), one];
+      return this.device(one, session);
+    },
+    changeDevice: ({ id }, change, _, session) => { const one = this.devices.find((it) => it.id === id); if (!one) throw new Refuse(404, 'not-found', 'This is not here.', 'It may have been moved or deleted. Go back to the list.'); return this.device(this.patch(one, change), session); },
+    dropDevice: ({ id }) => { this.devices = this.devices.filter((one) => one.id !== id); return { ok: true }; },
     server: () => ({ version: '0.1.0', backup: { to: '/backups/email', lastAt: this.at(0, '10:20'), sameDisk: false, problem: null, missing: 0, ...this.backup }, restoredAt: null }),
 
     guess: (_, { email }) => {

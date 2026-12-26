@@ -12,7 +12,7 @@ let one: Rig;
 let pages: Record<'maya' | 'jonas' | 'reader' | 'sorter' | 'replier' | 'manager' | 'hanne' | 'priya', Page>;
 let personal: string, shared: string, elsewhere: string;
 const uuid = () => crypto.randomUUID();
-const ids = { thread: '', message: '', label: '', draft: '', outgoing: '', action: '', agent: '' };
+const ids = { thread: '', message: '', label: '', draft: '', outgoing: '', action: '', agent: '', device: '' };
 
 /** Things of the mailbox `personal`, which is Maya's alone. */
 beforeAll(async () => {
@@ -43,7 +43,9 @@ function furnish(mailbox: string, deftPerson: string): typeof ids {
   db.prepare("INSERT INTO outgoing (id, person, mailbox, key, draft, revision, kind, state, subject, goes_at, made_at, message_id, sender) VALUES (?, ?, ?, ?, ?, 1, 'mail', 'held', 'Hi', 1, 1, 'x', 'x')").run(outgoing, person, mailbox, uuid(), draft);
   db.prepare("INSERT INTO actions (id, person, what, answer, at) VALUES (?, ?, '{}', '{}', 1)").run(action, person);
   db.prepare("INSERT INTO action_messages (action, message, mailbox, thread, before) VALUES (?, ?, ?, ?, '{}')").run(action, message, mailbox, thread);
-  return { thread, message, label: file.labels()[0]!.id, draft, outgoing, action, agent: one.agent(deftPerson, ['read'], [mailbox]).id };
+  const device = `dv_${uuid()}`, root = db.prepare('SELECT id FROM sessions WHERE person = ? ORDER BY made_at LIMIT 1').pluck().get(person) ?? '';
+  db.prepare("INSERT INTO push_devices (id, person, root, mark, sealed, name, says, which, clears, made_at) VALUES (?, ?, ?, ?, x'00', 'x', 'that', 'needs', 0, 1)").run(device, person, root, device);
+  return { thread, message, label: file.labels()[0]!.id, draft, outgoing, action, agent: one.agent(deftPerson, ['read'], [mailbox]).id, device };
 }
 
 /** One request for each route, about the things in `it`. `needs` is what a person must have in the mailbox. */
@@ -55,6 +57,11 @@ const cases: { [K in keyof Api]: (it: typeof ids & { mailbox: string }) => Kind 
   me: () => ({ needs: 'anyone', asking: {} }),
   settings: () => ({ needs: 'anyone', asking: { in: {} } }),
   server: () => ({ needs: 'admin', asking: {} }),
+  devices: () => ({ needs: 'anyone', asking: {} }),
+  deviceKey: () => ({ needs: 'anyone', asking: {} }),
+  addDevice: () => ({ needs: 'anyone', asking: { in: { name: 'x', says: 'that', which: 'needs', quiet: null, clears: false, endpoint: 'https://localhost/', keys: { p256dh: '', auth: '' } } } }),
+  changeDevice: ({ device }) => ({ needs: 'manage', asking: { params: { id: device }, in: { says: 'who' } } }),
+  dropDevice: ({ device }) => ({ needs: 'manage', asking: { params: { id: device } } }),
   guess: () => ({ needs: 'anyone', asking: { in: { email: 'a@b.example' } } }),
   connect: () => ({ needs: 'anyone', asking: { in: { kind: 'password', email: 'a@b.example', password: 'x' } } }),
   connectFinish: () => ({ needs: 'anyone', asking: { in: { code: 'x', state: 'x', browser: 'b'.repeat(30) } } }),
@@ -113,11 +120,11 @@ const cases: { [K in keyof Api]: (it: typeof ids & { mailbox: string }) => Kind 
   events: () => ({ needs: 'anyone', asking: { in: { after: 0 } } }),
 };
 /** What belongs to one person, whoever else may use the mailbox. */
-const OWN = new Set<keyof Api>(['undo', 'saveDraft', 'dropDraft', 'send', 'addFile', 'draftFile', 'dropAgent']);
+const OWN = new Set<keyof Api>(['undo', 'saveDraft', 'dropDraft', 'send', 'addFile', 'draftFile', 'dropAgent', 'changeDevice', 'dropDevice']);
 /** Not walked with success, because it would end the session of the others. */
 const ENDS = new Set<keyof Api>(['signOut']);
 /** What these take away is truly gone after them. (`dropAgent` belongs here too once somebody builds it.) */
-const REMOVES = new Set<keyof Api>(['removeMailbox', 'dropSendAs', 'dropLabel', 'dropDraft', 'setAccess']);
+const REMOVES = new Set<keyof Api>(['removeMailbox', 'dropSendAs', 'dropLabel', 'dropDraft', 'setAccess', 'dropDevice']);
 /** These change the mailbox itself, so each request gets one that nobody else needs. */
 const WHOLE = new Set<keyof Api>(['removeMailbox', 'setAccess']);
 let mailboxes = 0;
@@ -142,7 +149,7 @@ const stranger = (name: keyof Api, asking: Asking) => {
   catch (error) { return `not here: ${(error as Refusal).text}`; }
 };
 /** An id that has never been, in the form of a real one. */
-const nowhere = () => ({ mailbox: 'mb_nowhere', thread: `${personal}.tnowhere`, message: `${personal}.mnowhere`, label: `${personal}.lnowhere`, draft: 'd_nowhere', outgoing: 'o_nowhere', action: uuid(), agent: 'a_nowhere' });
+const nowhere = () => ({ mailbox: 'mb_nowhere', thread: `${personal}.tnowhere`, message: `${personal}.mnowhere`, label: `${personal}.lnowhere`, draft: 'd_nowhere', outgoing: 'o_nowhere', action: uuid(), agent: 'a_nowhere', device: 'dv_nowhere' });
 
 test('every route of the contract has its guard and its case', () => {
   expect(Object.keys(guards).sort()).toEqual([...names].sort());

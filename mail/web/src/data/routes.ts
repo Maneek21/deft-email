@@ -15,6 +15,7 @@ export type Places<K extends Name> = Record<Names<Api[K]['path']>, string>;
 export const routes = {
   signInStart: 'POST /api/auth/start', signInFinish: 'POST /api/auth/finish', signOut: 'POST /api/auth/out',
   me: 'GET /api/me', settings: 'PATCH /api/me/settings', server: 'GET /api/server',
+  devices: 'GET /api/me/devices', deviceKey: 'GET /api/me/devices/key', addDevice: 'POST /api/me/devices', changeDevice: 'PATCH /api/me/devices/:id', dropDevice: 'DELETE /api/me/devices/:id',
 
   guess: 'POST /api/mailboxes/guess', connect: 'POST /api/mailboxes', connectFinish: 'POST /api/mailboxes/finish', reconnect: 'POST /api/mailboxes/:id/reconnect',
   changeMailbox: 'PATCH /api/mailboxes/:id', removeMailbox: 'DELETE /api/mailboxes/:id', addSendAs: 'POST /api/mailboxes/:id/send-as', dropSendAs: 'DELETE /api/mailboxes/:id/send-as/:email',

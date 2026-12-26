@@ -15,7 +15,12 @@ export type Events = {
   say(event: Said, to: { mailbox: string; person?: string } | { person: string }): void;
   /** The number of the newest event. */
   newest(): number;
+  /** Whether a page of one of these sessions is open and hears what is said. */
+  hears(sessions: string[]): boolean;
 };
+/** The open streams of each session. */
+const open = new WeakMap<object, Map<string, number>>();
+const openIn = (store: Deps['store']) => { let all = open.get(store); if (!all) open.set(store, all = new Map()); return all; };
 
 const BATCH = 100;
 /** A line without an event, so that nobody between the page and the server thinks the stream is dead. */
@@ -44,6 +49,7 @@ export function createEvents({ store, inside }: Pick<Deps, 'store' | 'inside'>):
       inside.emit('said');
     },
     newest: () => (newest.get() as { seq: number }).seq,
+    hears: (sessions) => sessions.some((one) => openIn(store).has(one)),
   };
 }
 
@@ -51,7 +57,7 @@ export const routes = (deps: Deps): Routes<'events'> => ({
   events({ in: { after }, who, request }) {
     const encoder = new TextEncoder();
     const stop = AbortSignal.any([request.signal, deps.stopping]);
-    const talk = conversation(deps, who, after, stop);
+    const talk = heardBy(deps, who, conversation(deps, who, after, stop));
     return new Response(new ReadableStream<Uint8Array>({
       // Asked for only when the page has taken what it was given.
       async pull(controller) {
@@ -66,6 +72,11 @@ export const routes = (deps: Deps): Routes<'events'> => ({
 
 const line = (one: Numbered) => `id: ${one.n}\ndata: ${JSON.stringify(one)}\n\n`;
 
+async function* heardBy(deps: Deps, who: Who, talk: ReturnType<typeof conversation>): ReturnType<typeof conversation> {
+  const all = openIn(deps.store), one = who.is === 'person' ? who.session : who.agent;
+  all.set(one, (all.get(one) ?? 0) + 1);
+  try { yield* talk; } finally { const now = all.get(one)! - 1; if (now) all.set(one, now); else all.delete(one); }
+}
 async function* conversation(deps: Deps, who: Who, after: number, stop: AbortSignal): AsyncGenerator<string, void, void> {
   const { store, auth, events, inside } = deps;
   const next = store.db.prepare<[string, number], Row>(`SELECT n, mailbox, person, event FROM events WHERE workspace = ? AND n > ? ORDER BY n LIMIT ${BATCH}`);

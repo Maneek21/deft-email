@@ -18,6 +18,8 @@ export type Config = {
   microsoft: { id: string; secret: string } | null;
   /** Mail servers in a private network that may be used, by name. Every other one must have a public address. Tests also bring their own names and authority here. */
   net: Net;
+  /** A made-up push service on this machine, for tests only. Nothing that the owner sets leads here. */
+  push?: Net & { ports: string[] };
 };
 
 /** The start stops with these words. They are for the owner of the server. */
