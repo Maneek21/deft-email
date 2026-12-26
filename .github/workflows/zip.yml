@@ -33,6 +33,11 @@ jobs:
         if: runner.os != 'Windows'
         run: mkdir -p "$RUNNER_TEMP/Documents/deft-email-main" && unzip -q "$RUNNER_TEMP/deft-email-main.zip" -d "$RUNNER_TEMP/Documents/deft-email-main"
       - run: ls "$RUNNER_TEMP/Documents/deft-email-main/deft-email-main/mail"
+      - name: The first start out of the folder as it was downloaded, with no git in it
+        run: test ! -e "$RUNNER_TEMP/Documents/deft-email-main/deft-email-main/.git"
+      - name: The journey asks git whether the folder stays as it was, so its files are written down first
+        working-directory: ${{ runner.temp }}/Documents/deft-email-main/deft-email-main
+        run: git init -q && git config core.autocrlf false && git config user.name Test && git config user.email test@home.example && git add -A && git commit -qm 'as it was downloaded' && git status --short | head
       - name: Start it as the guide says, read mail, stop, back up, bring it back, update, remove
         run: node scripts/try-own.ts "$RUNNER_TEMP/Documents/deft-email-main/deft-email-main/mail"
         env:
