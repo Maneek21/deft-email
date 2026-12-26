@@ -418,6 +418,37 @@ test('a draft that has gone out from another place is not saved over, and what i
   expect([kept!.body.html, kept!.mayHaveGone]).toEqual(['<div>Written on.</div>', 'This has gone out already, from another place. Look in Sent before you send it.']);
 });
 
+test('its sending is taken back afterwards: both are there, each for itself, and thrown away and undone each comes back', async () => {
+  for (const first of ['the server', 'the other page']) {
+    let cut = false;
+    const one = await it.open({ fetch: async (url, init) => { if (cut) throw new TypeError('no line'); return it.server.fetch(url, init); } }), id = write(one), had = plans().map((x) => x.id);
+    await saved(one, id);
+    await it.offline();
+    one.mail.drafts.write(id, { html: '<div>Written on.</div>' });
+    it.server.turn('offline', false);
+    const draft = plans().find((x) => !had.includes(x.id))!, ask = { method: 'POST', headers: { authorization: 'Bearer stand-in', 'x-email-server': '1' } };
+    const { id: mail } = await (await it.server.fetch(`/api/drafts/${draft.id}/send`, { ...ask, body: JSON.stringify({ revision: draft.revision, key: crypto.randomUUID() }) })).json() as { id: string };
+    await until(() => one.mail.line.up && !one.mail.drafts.unsent());
+    const anew = one.mail.drafts.list().find((x) => x.body.html === '<div>Written on.</div>')!.id, two = await it.open();
+    await settle();
+    if (first === 'the other page') { cut = true; it.server.turn('offline', true); await settle(); it.server.turn('offline', false); await until(() => two.mail.line.up); }
+    await two.mail.call('takeBack', { at: { id: mail } });
+    await until(() => two.mail.drafts.byDraft(draft.id));
+    await settle(60);
+    await one.mail.catchUp();
+    expect([first, one.mail.drafts.byDraft(anew)?.body.html, one.mail.drafts.byDraft(draft.id)?.body.html, one.mail.drafts.seat(anew) === one.mail.drafts.seat(draft.id)]).toEqual([first, '<div>Written on.</div>', '<div>Here it is.</div>', false]);
+    cut = false;
+    await until(() => one.mail.line.up);
+    for (const which of [draft.id, anew]) {
+      expect(one.mail.drafts.drop(which, 1000)()).toBe(true);
+      await settle();
+      expect([first, texts(one).sort()]).toEqual([first, ['Here it is.', 'Written on.']]);
+    }
+    for (const tab of [one, two]) it.kill(tab);
+    for (const x of [draft.id, anew]) await it.server.fetch(`/api/drafts/${x}`, { ...ask, method: 'DELETE' });
+  }
+});
+
 test('a list that was asked for before the line was cut comes last or first: what the newer one says stands', async () => {
   for (const order of [[0, 1], [1, 0]]) {
     const one = await it.open(), id = write(one);
