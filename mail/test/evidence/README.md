@@ -30,4 +30,5 @@ node test/evidence/join.ts                                             # test-re
 - A step waits for its last state and holds it for 1.5 seconds. A film has 30 to 120 seconds and less than 10 MB; both are checks.
 - A check looks at the page and, where something moves, at the mail server or at Deft as well.
 - What waits for a full minute (snooze, send later) really waits for it. The film begins at a second that leaves little to wait for.
+- Defty is in none of them: the client does not offer it as long as Deft cannot run it (`canAskDefty`).
 - Pictures are twice as sharp as the window, except the main screens: those have exactly 1440x960 and 390x844 points.

@@ -35,6 +35,9 @@ test('first run', ({ browser }) => make(new Film('1-first-run', 'First run', bro
     }, 'sign-in');
     await film.step('Sign in with Deft', async (see) => {
       await hand.press(hand.button('Sign in with Deft'));
+      await expect(hand.button(/Allow as Maya/)).toBeVisible();
+      // Long enough to see that Deft asks, and for what.
+      await page.waitForTimeout(1500);
       await hand.press(hand.button(/Allow as Maya/));
       await see('she is let in, and asked for her mailbox', () => expect(page.getByRole('heading', { name: 'Bring in your mail' })).toBeVisible());
     }, 'bring-in-your-mail');
