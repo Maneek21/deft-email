@@ -128,6 +128,46 @@ test('a refusal says why, and what was typed stays', async ({ page }) => {
   await page.keyboard.press('Escape');
   await expect(page.locator('.kept-form')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
+  // What was typed is not gone with one key.
+  await page.keyboard.press('Enter'); await page.getByRole('textbox', { name: 'Text' }).click(); await page.keyboard.type('More. ');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.kept-form').getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expect(page.getByRole('textbox', { name: 'Text' })).toContainText('More.');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.kept-form')).toHaveCount(0);
+});
+test('changing one more reply takes nothing from the one that is changed already', async ({ page }) => {
+  await open(page); await openSettings(page);
+  await page.getByRole('button', { name: 'Change Thank you' }).click();
+  const form = (name: string) => page.getByRole('form', { name }), text = (name: string) => form(name).getByRole('textbox', { name: 'Text' });
+  await text('Change Thank you').click(); await page.keyboard.type('First. ');
+  await page.getByRole('button', { name: 'Change A time to meet' }).click();
+  await page.getByRole('button', { name: 'New saved reply' }).click();
+  await expect(page.locator('.kept-form')).toHaveCount(3);
+  await expect(text('Change Thank you')).toContainText('First.');
+  await form('Change A time to meet').getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('button', { name: 'Change A time to meet' })).toBeFocused();
+  await form('Change Thank you').getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.kept-reply').first()).toContainText('First.');
+  await expect(page.locator('.kept-form')).toHaveCount(1);
+});
+test('what a colleague has changed meanwhile is not written over without a word, and an undo leaves it', async ({ page }) => {
+  const theirs = (html: string) => page.evaluate((words) => { const one = window.standIn as unknown as { replies: { id: string; html: string; version: number }[]; tell: (event: object) => void }, reply = one.replies.find((x) => x.id === 'reply-hours')!; Object.assign(reply, { html: words, version: reply.version + 1 }); one.tell({ is: 'replies' }); }, html);
+  await open(page); await openSettings(page);
+  const form = page.getByRole('form', { name: 'Change Opening hours' }), line = page.locator('.kept-reply', { hasText: 'Opening hours' });
+  await page.getByRole('button', { name: 'Change Opening hours' }).click();
+  await form.getByRole('textbox', { name: 'Text' }).click(); await page.keyboard.type('Mine. ');
+  await theirs('<div>Theirs.</div>');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(form.getByRole('alert')).toHaveText('Somebody has changed this reply meanwhile. Save again to put yours in its place, or cancel to see theirs.');
+  await expect(form.getByRole('textbox', { name: 'Text' })).toContainText('Mine.');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(line).toContainText('Mine.');
+  await theirs('<div>Theirs once more.</div>');
+  await expect(line).toContainText('Theirs once more.');
+  await toasts(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(toasts(page).filter({ hasText: 'Somebody has changed this reply meanwhile.' })).toBeVisible();
+  await expect(line).toContainText('Theirs once more.');
 });
 test('without a line the replies are here, and what can not be saved says so', async ({ page }) => {
   await open(page); await reply(page);
@@ -153,6 +193,13 @@ test('whoever may only read sees no saved replies, and can still wait for an ans
   if (isPhone(page)) { await page.getByRole('button', { name: 'More', exact: true }).last().click(); await page.getByRole('menuitem', { name: REMIND }).click(); } else await page.keyboard.press('w');
   await page.getByRole('dialog', { name: REMIND }).getByRole('button', { name: /Next week/ }).click();
   await expect(page.locator('.wait-chip')).toContainText('Reminds you');
+  await expect.poll(() => page.evaluate(() => (window.standIn as unknown as { threads: Map<string, { waits: object | null }> }).threads.get('quote')!.waits)).toBeTruthy();
+  // They can not archive what has come back, so they end it here.
+  await turn(page, 'waitHere', 'quote', 4, 0);
+  await expect(page.locator('.wait-chip')).toContainText('Nobody has answered since');
+  await page.locator('.wait-chip').click();
+  await page.getByRole('dialog', { name: REMIND }).getByRole('button', { name: 'Do not remind me' }).click();
+  await expect(page.locator('.wait-chip')).toHaveCount(0);
 });
 
 test('the wish stands over Send, is changed there, and goes with one press', async ({ page }) => {

@@ -233,6 +233,7 @@ test('a thread that comes back by itself is told too, and its notice stands unti
   await shut(way);
   // It was read long ago, and it needs nobody.
   await way.open(subject);
+  const at = `${way.url}/t/${await way.row(subject).getAttribute('data-row')}`;
   await way.menu('Snooze');
   await way.choose(/^Tomorrow/);
   await expect(way.toasts).toContainText('Undo');
@@ -242,19 +243,17 @@ test('a thread that comes back by itself is told too, and its notice stands unti
   way.later(2 * DAY);
   await told.shows({ title: 'Bea Oduya', body: subject });
   await told.nothingMore(1);
-  // A page that is open and that nobody looks at leaves it where it is.
-  const other = await way.page.context().newPage();
-  await way.page.goto(way.url);
+  // A page that has it open and that nobody looks at leaves it where it is. The browser of the tests shows every page, so the page is told that nobody sees it.
+  await way.page.addInitScript(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' }); });
+  await way.page.goto(at);
+  await expect(way.page.locator('.mail-frame').first()).toBeAttached();
   await expect(way.row(subject)).toBeVisible();
-  await other.bringToFront();
   // Longer than it takes until the page looks at what stands there.
   await ready(way.page);
   await way.page.waitForTimeout(4000);
   await told.shows({ title: 'Bea Oduya' });
-  await way.page.bringToFront();
-  await way.open(subject);
+  await way.page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' }); document.dispatchEvent(new Event('visibilitychange')); });
   await told.shows();
-  await other.close();
 });
 
 test('a person sees their devices and can end each one. Signing out ends this one, and takes away what stands on its screen', async ({ way }) => {
@@ -352,6 +351,8 @@ test('a page that opens when the sign-in is over takes away what still stands on
   await pick(way, 'What it says', 'Who and what about');
   await pick(way, 'Which mail', 'All in the inbox');
   await until(() => devices(way)[0]?.which === 'all');
+  // The page knows it too: it hears of it a moment after the server.
+  await expect.poll(() => way.page.evaluate(() => (JSON.parse(localStorage.getItem('deft-email:notices') ?? '{}') as { which?: string }).which)).toBe('all');
   await leave(way);
   way.maya.box.deliver({ from: BEA, subject: 'Between us', messageId: 'between@made-up.example' });
   await told.shows({ title: 'Bea Oduya', body: 'Between us' });

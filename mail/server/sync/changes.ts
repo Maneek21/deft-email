@@ -237,7 +237,10 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
 
 /** Groups what was touched, and tells the pages. */
 export function told({ deps, mailbox }: Here, all: Changed[]): Changed {
-  const changed = together(all), file = deps.store.mail(mailbox), done = together([changed, sort(deps, mailbox, changed.threads.filter((thread) => file.hasThread(thread)))]);
+  const file = deps.store.mail(mailbox), some = together(all);
+  // An answer can have lain in spam until now.
+  const over = answered(deps, mailbox, some.threads.map((thread) => ({ thread, name: '', names: [] }))), changed = over.length ? together([some, file.refresh(over.filter((thread) => file.hasThread(thread)))]) : some;
+  const done = together([changed, sort(deps, mailbox, changed.threads.filter((thread) => file.hasThread(thread)))]);
   tellPages(deps, mailbox, done);
   return done;
 }

@@ -44,7 +44,8 @@ export function follow(deps: Pick<Deps, 'store'>, outgoing: string): string | nu
   const mail = db.prepare(`SELECT *, ${NOT_GONE} AS no FROM outgoing WHERE id = ? AND kind = 'mail'`).get(outgoing) as (OutgoingRow & { no: number }) | undefined, went = mail && (mail.state === 'accepted' || mail.state === 'partly');
   if (one && mail?.no) db.prepare('DELETE FROM reminders WHERE id = ?').run(one.id);
   if (!went) return null;
-  const since = mail.settled_at ?? now(), thread = mail.thread ?? copyInSent(deps, mail)?.thread ?? null;
+  // After a stop, or set back to a copy, the server learns late that it went, and there can be an answer since. So it counts from when it began to go, or was to go.
+  const since = Math.min(mail.settled_at ?? now(), mail.started_at ?? mail.goes_at), thread = mail.thread ?? copyInSent(deps, mail)?.thread ?? null;
   // Whoever writes once more has seen to what came back. A new wish takes the place of the one before.
   if (thread) db.prepare('DELETE FROM reminders WHERE thread = ? AND person = ? AND since IS NOT NULL AND since < ? AND (? OR back_at <= ?)').run(thread, mail.person, since, Number(one !== undefined), since);
   // Whoever waited here for an answer to an older mail has a colleague who sees to it now. A second try for those who did not get a mail is no new word.
@@ -84,7 +85,7 @@ export function answered(deps: Pick<Deps, 'store'>, mailbox: string, came: Came[
     const what = cameSince(deps, file, one, came);
     if (what === 'answer') { db.prepare('DELETE FROM reminders WHERE id = ?').run(one.id); over.push(thread); }
     // Kept, because later nobody may know any more that it named our mail.
-    else if (what === 'automatic') db.prepare('UPDATE reminders SET automatic = 1 WHERE id = ?').run(one.id);
+    else if (what === 'automatic' && !one.automatic) { db.prepare('UPDATE reminders SET automatic = 1 WHERE id = ?').run(one.id); over.push(thread); }
   }
   return over;
 }

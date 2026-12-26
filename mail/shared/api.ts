@@ -159,9 +159,9 @@ export const api = {
   replies: route({ method: 'GET', path: '/api/replies', by: 'replies', agent: 'draft', out: z.object({ replies: z.array(Reply) }) }),
   /** `mailbox`: for everybody who sends from it, by somebody who manages it. `before`: the one it is put in front of. Left out, it stands last. What is not words, looks, links or a small picture is left out of `html`. */
   newReply: route({ method: 'POST', path: '/api/replies', by: 'replies', in: z.object({ key: z.uuid(), name: z.string().trim().min(1).max(100), html: z.string().max(REPLY_SIZE), mailbox: Id.nullable(), before: Id.optional() }), out: Reply }),
-  /** `before`: moves it in front of this one, or to the end with null. */
-  changeReply: route({ method: 'PATCH', path: '/api/replies/:id', by: 'replies', in: z.object({ name: z.string().trim().min(1).max(100), html: z.string().max(REPLY_SIZE), before: Id.nullable() }).partial(), out: Reply }),
-  dropReply: route({ method: 'DELETE', path: '/api/replies/:id', by: 'replies', out: Ok }),
+  /** `before`: moves it in front of this one, or to the end with null. `seen`: the version the person was looking at. When its words are others by now, the answer is `changed-since` and nothing is done. */
+  changeReply: route({ method: 'PATCH', path: '/api/replies/:id', by: 'replies', in: z.object({ name: z.string().trim().min(1).max(100), html: z.string().max(REPLY_SIZE), before: Id.nullable(), seen: Time }).partial(), out: Reply }),
+  dropReply: route({ method: 'DELETE', path: '/api/replies/:id', by: 'replies', in: z.object({ seen: z.coerce.number().int().optional() }), out: Ok }),
 
   /** A file for one draft: raw bytes, its name in `X-File-Name`. */
   addFile: route({ method: 'POST', path: '/api/drafts/:id/files', by: 'send', out: Attachment }),
