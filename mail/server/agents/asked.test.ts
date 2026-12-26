@@ -124,7 +124,7 @@ describe('a device while no page is open', () => {
     expect(browser.got.filter((it) => 'title' in it.said)).toHaveLength(1);
   });
   test('says nothing of it when nothing may be said, and in quiet hours it waits', async () => {
-    const { maya, mailbox, agent, draft } = await drafted('x', 'archive', false), browser = service.browser(), zone = 'UTC', hour = (ms: number) => new Date(one.now() + ms).toISOString().slice(11, 16);
+    const { maya, mailbox, thread, agent, draft } = await drafted('x', 'archive', false), browser = service.browser(), zone = 'UTC', hour = (ms: number) => new Date(one.now() + ms).toISOString().slice(11, 16);
     await on(maya, browser, { says: 'that', quiet: { from: hour(-3_600_000), to: hour(3_600_000), zone } } as never);
     await agent.must('ask_to_send', { draft, note: 'x' });
     await quiet();
@@ -133,12 +133,19 @@ describe('a device while no page is open', () => {
     await maya.ask('changeDevice', { params: { id: device.id }, in: { quiet: null } });
     one.deps.inside.emit('said');
     const [first] = await got(browser);
-    expect(first!.said).toMatchObject({ tag: 'mail', title: 'A draft waits for you', body: 'Open Email to read it.' });
+    expect(first!.said).toMatchObject({ tag: 'mail', title: 'A draft waits for you', body: 'Open Email to read it.', threads: [thread] });
+    expect(first!.said).not.toHaveProperty('drafts');
     // A new mail stands in no thread.
     const other = await agent.must('write_draft', { key: uuid(), kind: 'new', mailbox, to: ['a@b.example'], subject: 'New', text: 'x' });
     await agent.must('ask_to_send', { draft: other.draft, note: 'x' });
     await until(() => browser.got.length === 2);
-    expect(browser.got[1]!.said).toMatchObject({ title: 'A draft waits for you' });
+    expect(browser.got[1]!.said).toMatchObject({ title: 'A draft waits for you', threads: [thread] });
+    // When that is all there is, the notice leads to the drafts.
+    await maya.ask('notNow', { params: { id: draft } });
+    const third = await agent.must('write_draft', { key: uuid(), kind: 'new', mailbox, to: ['a@b.example'], subject: 'Newer', text: 'x' });
+    await agent.must('ask_to_send', { draft: third.draft, note: 'x' });
+    await until(() => browser.got.length === 3);
+    expect(browser.got[2]!.said).toMatchObject({ title: 'A draft waits for you', threads: [], drafts: true });
   });
   test('hears nothing when the person has answered it before it was told, and a colleague hears nothing at all', async () => {
     const { maya, mailbox, agent, draft } = await drafted('x', 'archive', false), browser = service.browser(), his = service.browser(), jonas = await one.signIn('u_jonas');

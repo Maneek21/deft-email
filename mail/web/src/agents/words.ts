@@ -32,7 +32,7 @@ export function waysOf(address: string, key: string): Way[] {
   ];
 }
 /** Whether only programs on this computer can find the server. */
-export const onlyHere = (address: string): boolean => /^https?:\/\/(localhost|127\.|\[::1\])/.test(address);
+export const onlyHere = (address: string): boolean => /^https?:\/\/(localhost|127(\.\d+){3}|\[::1\])(:\d+)?(\/|$)/.test(address);
 
 // ── What they did ───────────────────────────────────────────────
 /** `what` it did, and to how many threads at once. The names of the threads stand behind it. */

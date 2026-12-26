@@ -26,20 +26,20 @@ addEventListener('storage', (event) => { if (event.key === SESSION || event.key 
 document.addEventListener('visibilitychange', () => mail.seen(document.visibilityState === 'visible'));
 setInterval(() => mail.checkAge(), 3_600_000);
 
-/** `/t/<id>` and `#/t/<id>` open one thread: a link from a task, or from Deft. Any other address means nothing, and there the inbox is. */
+/** `/t/<id>` and `#/t/<id>` open one thread: a link from a task, or from Deft. `#/drafts` opens the drafts: a notice about them. Any other address means nothing, and there the inbox is. */
 const openNamed = (at: Pick<URL, 'pathname' | 'hash'> = location) => {
   if (mail.phase !== 'in') return;
-  const id = threadIn(at), url = new URL(location.href), lost = Boolean(at.hash) && id === null;
+  const id = threadIn(at), url = new URL(location.href), lost = Boolean(at.hash) && id === null, where = at.hash === '#/drafts' ? 'drafts' : 'inbox';
   url.hash = ''; if (!/\.html$/.test(url.pathname)) url.pathname = '/'; url.searchParams.delete('press');
   if (url.href !== location.href) history.replaceState(history.state, '', url);
-  if (id !== null) { into.named = id; show(id, true); } else if (lost) goTo('inbox');
+  if (id !== null) { into.named = id; show(id, true); } else if (lost) goTo(where);
 };
 /** An address that was pressed in another program. */
 const openLink = () => { const link = mail.phase === 'in' ? pressedLink() : null; if (link) void fetched(() => import('./src/hand/link.ts')).then((it) => it.openLink(link)).catch(() => {}); };
 // What the event says: by now the browser can stand somewhere else again.
 addEventListener('hashchange', (event) => { if (takeLink()) openLink(); else openNamed(new URL(event.newURL)); });
 // Before anybody is signed in the thread waits in the address.
-whenPressed((thread) => { if (thread || mail.phase === 'in') toNew(thread); });
+whenPressed((thread, drafts) => { if (thread || mail.phase === 'in') toNew(thread, drafts); });
 let phase = mail.phase;
 mail.subscribe(() => { if (phase === mail.phase) return; ({ phase } = mail); if (phase === 'signed-out' && !framed) { kept.over(mail.out.why === 'ended' || mail.out.why === 'new'); void import('./src/hand/index.ts').then(({ lock }) => lock()).catch(() => {}); } });
 // Back from Deft: to the place that was left, with what Deft had to say.

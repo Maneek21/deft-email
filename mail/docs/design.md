@@ -97,6 +97,18 @@ Everything that takes time can outlive a session. So it is looked at once more a
 
 Who shares a mailbox says who sees it (`team`). The whole list is saved at once, and only by somebody who began from the list as it is, so nobody who was taken out comes back by accident. A note that was written while the mailbox was one person's alone stays theirs. Whoever is taken out gets `mailbox-gone` over the open stream.
 
+## Agents
+
+A person can give a program a key of its own, for mailboxes that they manage, with the right to read, to sort and file, or to write drafts. The key is 32 random bytes, and the server keeps its hash. With each call it asks the same as for a page: whether Deft still lets the person in, and whether person and agent may do this here. Wrong keys are slowed down as sign-ins are, and no key, a wrong one and an ended one get the same answer.
+
+`/mcp` speaks the Model Context Protocol over HTTP without sessions: one message, one answer. A tool is a few requests to the routes of the page, made with the key. So an agent never gets further than a route lets it, and there is no route on which one can send, delete, put something into Deft or write a note. A page of another place on the web is refused by its `Origin`.
+
+What a mail says comes from strangers, and some of it is written for assistants. It stands in one field with a name that says so. Out come the words that a person would see in the page: not what a style, a size, a colour like its paper or a place outside of the mail takes away, no comments, and none of the letters that have no shape. The answer names what was left out, and says when the plain text of a mail is another one than what the page shows.
+
+An agent asks the person to send. The question hangs on the draft. The thread then stands on top of the inbox with a line of the agent, a new mail on top of the drafts, and the devices of the person hear it as they hear of mail. It is over when the person sends, says "Not now", throws the draft away or puts the thread away. From the first change by the person the draft is theirs.
+
+What an agent did is written down for its person, for ninety days, without a word of a mail. A key ends when its person ends it, signs out everywhere, is not let in any more or has no mailbox left in it, and with a restore.
+
 ## Deft
 
 **One press, one thing.** A press has a key. It is written down with everything the person wants before Deft is asked, and right before each call that changes something the server asks again whether the person is still signed in and may still read the mail. Deft answers a key that it knows with what it made then. So the same wish always goes with the same key, and another wish under the same press goes with another one, made from both.
