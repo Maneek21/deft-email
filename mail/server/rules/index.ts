@@ -52,10 +52,10 @@ export const routes = (deps: Deps): Routes<'rules'> => {
   };
   const changed = () => new Refusal(409, 'changed-since', 'Somebody has changed this rule meanwhile.', 'Look at it as it is now.');
   /**
-   * The same with the mail that lies in the inbox now: one action, however much it is, so one press takes all of it back. It is done in pieces. When it breaks off, the same press goes on with what is left. `rule` null: nothing more is done, and this only says what was.
+   * The same with the mail that lies in the inbox now: one action, however much it is, so one press takes all of it back. It is done in pieces. When it breaks off, the same press goes on with what is left. When it has come to its end (`ended` in `actions.what`), the same press only says once more what was done. `rule` null: nothing more is done, and this only says what was.
    */
   const now = async (who: Who, mailbox: string, rule: Kept | null, id: string): Promise<Did> => {
-    const begun = () => db.prepare('SELECT person, at, undo_until AS until, undone_at AS undone FROM actions WHERE id = ?').get(id) as { person: string; at: number; until: number; undone: number | null } | undefined;
+    const begun = () => db.prepare("SELECT person, at, undo_until AS until, undone_at AS undone, what ->> 'ended' AS ended FROM actions WHERE id = ?").get(id) as { person: string; at: number; until: number; undone: number | null; ended: number | null } | undefined;
     const done = begun(), since = done?.at ?? store.now(), undoUntil = done?.until ?? store.now() + UNDO_MS, some: StoredMessage[] = [], threads = new Set<string>();
     if (done && done.person !== who.person.id) throw new Refusal(409, 'not-allowed', 'This was done by somebody else.');
     /** It had its turn in this press, or a rule or a "Put it back" had it since: it came after the press, or it stands as somebody wants it. */
@@ -72,7 +72,11 @@ export const routes = (deps: Deps): Routes<'rules'> => {
       whole(deps, [mailbox], () => { tellPages(deps, mailbox, byRules(deps, mailbox, who.person.id, deeds, undoUntil)); tellNumbers(deps, mailbox); });
       return true;
     };
-    if (rule) { for await (const { message } of inInbox(deps, mailbox, rule, labelFor(labels(mailbox), rule), id)) { some.push(message); if (some.length === PIECE && !put(rule)) break; } if (some.length) put(rule); }
+    if (rule && !done?.ended) {
+      for await (const { message } of inInbox(deps, mailbox, rule, labelFor(labels(mailbox), rule), id)) { some.push(message); if (some.length === PIECE && !put(rule)) break; }
+      if (some.length) put(rule);
+      db.prepare("UPDATE actions SET what = json_set(what, '$.ended', 1) WHERE id = ?").run(id);
+    }
     if (!threads.size && !done) return null;
     deps.inside.emit('wishes', mailbox);
     // Of very many the page hears by the events.
