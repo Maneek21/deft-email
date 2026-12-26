@@ -183,6 +183,7 @@ What a part gives to the others. Call these, do not write them again.
 | `test/fake-deft/try-real.ts` | the link with a real Deft API that is empty, over a line that is cut: what the small Deft does is held to it |
 | `test/help/disk.ts` | `withDisk`: a disk that breaks, or that is watched |
 | `scripts/try-deft.ts` | the same with a real Deft API that is empty: two people, one is taken out, one only disconnects |
+| `test/beside` | a whole Deft from its image, Email from `compose.yml` beside it, a proxy, real mail servers and three people in a browser (`walk.ts`, in the workflow `mail-beside.yml`), and what the server takes (`measure.ts`). It needs root and Docker. `DEFT_IMAGE` takes an image that was built here, `MORE_COMPOSE` one more compose file |
 | `test/provider-suite.ts` | what every provider must pass. Give it a `World` |
 | `test/fake-google` | the Gmail API and the sign-in, over real HTTP. `behaviour` lets it misbehave: `mailsAway` (5xx about every mail, and not about the history), `sick` (one mail), `say` (any answer, also inside a batch), `meanwhile` (something changes between two pages), `oddSendAnswer`. `two-ways.ts` is one mailbox that can be entered by the API and over IMAP |
 | `server/providers/imap/test` | real servers (`rig.ts`), made-up ones that misbehave (`fake-smtp.ts`), another mail program (`other.ts`) |

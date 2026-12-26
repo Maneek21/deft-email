@@ -20,7 +20,7 @@ Read and answer your own mail next to your work in Deft. Email runs on your own 
 
    *A window with some words opens. The first time Email fetches its parts, which takes a few minutes.*
 4. **Say where your Deft is.** *Your browser asks for the address.* Type the one you see at the top when Deft is open, for example `team.example`, and press Continue.
-5. **Sign in.** *Your browser goes on to Email by itself.* Press **Sign in with Deft**, and allow it in Deft.
+5. **Sign in.** *Your browser goes on to Email by itself.* Press **Sign in with Deft**. *Deft shows what Email may do.* Go to the end of that page and press **Allow access**.
 6. **Connect your mailbox.** *Email asks for your email address.* Type it, press Continue, and follow the steps it shows. They are also here, below. *Your newest mail is there in seconds, the older mail follows.*
 7. **Keep your key.** *A page about your key opens.* Press **Save a copy of the key**. *The page says where the copy lies.* Move it to a USB stick or into your password manager, then press **Go to my mail**.
 
@@ -93,6 +93,7 @@ The window stays open and says what is wrong and which letter helps. If your com
 - **Your mail provider does not take the password:** make a new app password, and copy it once more.
 - **The window says that your key is missing, or that it does not open your mail:** pull your copy of it into the window and press Enter.
 - **You have to sign in again, and the address is another one:** another program uses the one Email had. Email takes it again as soon as it can.
+- **A task cannot be made:** it needs a project, and a new Deft has none. The card says where to make one.
 - **Anything else:** close the window and start again. If that does not help, [tell us](https://github.com/Maneek21/deft-email/issues) what the window said. It also names a file with more. Nothing you wrote stands in it, but look before you send it.
 
 ## What it does not do yet
@@ -103,39 +104,135 @@ The window stays open and says what is wrong and which letter helps. If your com
 
 ---
 
-# For whoever runs it on a server for a team
+# For whoever runs it for a team
 
-One server belongs to one workspace of one Deft. It needs Node.js 22.22.2 or newer.
+Email stands beside your Deft on a server, and everybody of your workspace opens it in the browser, also on a phone. One Email belongs to one workspace of one Deft.
+
+You need the server of your Deft or another one, with Docker, 2 GB of free room and 1 GB of free memory, and a name for Email, for example `email.team.example`. In all that follows, write your own names in place of `team.example` and `email.team.example`.
+
+## Start it for the first time
+
+1. **Give Email its name.** Where you manage your names, add one for Email that leads to this server, just as the one of your Deft does. *After some minutes `ping email.team.example` shows the number of your server.*
+2. **Get Email.** On the server type:
+
+   ```sh
+   git clone https://github.com/Maneek21/deft-email
+   cd deft-email/mail
+   ```
+
+   *There is a folder `deft-email` now, and you are in `mail` in it. All commands below are for this folder.*
+3. **Say where your Deft is, and where Email will be.** Make a file `.env` with these two lines, for example with `nano .env`:
+
+   ```
+   DEFT_URL=https://team.example
+   DEFT_EMAIL_URL=https://email.team.example
+   ```
+
+4. **Let people come in.** Something on your server already brings people to your Deft: a proxy such as Caddy or nginx. Look which of these it is.
+   - *Caddy, or another proxy on the server itself:* give it the second name too. With Caddy, add this to its file and type `sudo systemctl reload caddy`. Any other proxy must get a certificate for the name, not hold back what the server sends (`/api/events` stays open), and let files of 25 MB and more through.
+
+     ```
+     email.team.example {
+       reverse_proxy 127.0.0.1:8790
+     }
+     ```
+
+   - *Caddy in a container beside Deft:* the same, but with `reverse_proxy email:8790`. Then add this line to `.env`: `COMPOSE_FILE=compose.yml:compose.same-machine.yml`
+   - *No proxy on this server:* add this line to `.env`: `COMPOSE_PROFILES=caddy`. Email brings its own. The ports 80 and 443 must be open and free.
+5. **Start it.** The first time this takes a few minutes.
+
+   ```sh
+   docker compose up -d --wait
+   ```
+
+   *At the end it says `Healthy`.*
+6. **Open it for your workspace.** Type:
+
+   ```sh
+   docker compose logs email
+   ```
+
+   *One line says that this Email does not belong to a workspace yet, and ends with a long address.* Copy that address into your browser within an hour, press **Sign in with Deft**, go to the end of the page that Deft shows, and press **Allow access**. You must be an owner or admin of your workspace. *Email asks for your email address.*
+7. **Tell the others.** From now on everybody of your workspace can open `https://email.team.example` and sign in. How each connects a mailbox stands [above](#your-password-for-mail-programs).
+8. **Keep the key.** What Email keeps is locked, and one key opens it. Without it nobody can open your data or a backup. This shows it:
+
+   ```sh
+   docker compose exec email cat /key/master.key
+   ```
+
+   *You see one line of letters and signs.* Copy it into your password manager.
+
+**When something is not right:** the log says it in words (`docker compose logs email`). Change `.env`, then type `docker compose up -d --wait` again.
+
+- **The address with the code has run out:** `docker compose restart email`, and look into the log again.
+- **It says that Deft does not answer, but you can open it in your browser:** some servers cannot reach themselves by their own name. When Deft runs in Docker on the same server, add `COMPOSE_FILE=compose.yml:compose.same-machine.yml` to `.env`. Email then asks it inside of Docker.
+- **It says that it cannot find the network `deft_default`:** `docker network ls` shows how the network of your Deft is called. Add `DEFT_NETWORK=` and that name to `.env`.
+- **Mail servers in your own network:** Email only goes to public ones. Name yours in `.env`: `DEFT_EMAIL_PRIVATE_HOSTS=mail.team.example`.
+- **"Sign in with Google" in place of app passwords:** [make an app at Google](docs/google.md) and add `DEFT_EMAIL_GOOGLE_ID=` and `DEFT_EMAIL_GOOGLE_SECRET=`.
+
+## Update
+
+```sh
+git pull
+docker compose up -d --build --wait
+```
+
+*It says `Healthy` again, and everybody goes on where they were.* Email brings its data to the new form by itself. An older version cannot read that form, so going back means bringing back a backup from before.
+
+## Backup
+
+Email makes a backup every five minutes. Fetched mail is not in it, because it is still at the provider. At first the backups lie on the same disk as the data. Put them on another one: make a folder there that Email may write to, name it in `.env`, and start Email again.
+
+```sh
+sudo install -d -m 700 -o 10001 -g 10001 /mnt/disk/email
+echo DEFT_EMAIL_BACKUPS=/mnt/disk/email >> .env
+docker compose up -d --wait
+```
+
+*After a minute `sudo ls /mnt/disk/email` shows a file whose name begins with `email-`.*
+
+**Bring it back**, also on a new server. There, do steps 1 to 4 from above first, connect the disk, and name its folder in `.env`. Then give Email its key: after the second line paste it, press Enter, and then Ctrl and D together. The third line takes the newest backup.
+
+```sh
+docker compose stop
+docker compose run --rm -T email sh -c 'cat > /key/master.key'
+docker compose run --rm email node dist/server/store/restore.js
+docker compose up -d --wait
+```
+
+*The third line says `Restored from` and the name of the backup.* Everybody signs in again, and their mail is fetched anew. Mail that was waiting is not sent by itself, because it may have gone out already: each person decides. For another backup than the newest, write its name behind `restore.js`, for example `/backups/email-2026-01-31T10-00-00-000Z.backup`.
+
+## Take it away again
+
+`docker compose down` stops Email and keeps everything. This removes Email with its data, its key and the backups that are not on another disk, and nobody can bring them back:
+
+```sh
+docker compose down -v --rmi local
+```
+
+Then take the name out of your proxy and delete the folder `deft-email`. In the settings of Deft each person can also end what Email may do there, under Personal AI connections. Your mail is still at its provider.
+
+## Without Docker
+
+You need Node.js 22.22.2 or newer. In `mail`:
 
 ```sh
 npm ci && npm run build
 node --env-file=/etc/deft-email.env dist/server/main.js
 ```
 
+That file has `DEFT_URL` and `DEFT_EMAIL_URL` as above, and:
+
 | Setting | |
 | --- | --- |
-| `DEFT_URL` | The address of your Deft. |
-| `DEFT_EMAIL_URL` | The address people open, with https. |
-| `DEFT_EMAIL_WORKSPACE` | The id of your workspace. Without it nobody gets in, and whoever tries is told the id. |
 | `DEFT_EMAIL_DATA` | The folder for the data, on a disk of this machine. |
 | `DEFT_EMAIL_KEY_FILE` | The file with the main key, outside that folder. It is made at the first start. Keep a copy elsewhere. |
-| `DEFT_EMAIL_BACKUPS` | A folder on another disk. A copy goes there every five minutes. |
+| `DEFT_EMAIL_BACKUPS` | A folder on another disk, which is there already. |
 | `DEFT_EMAIL_PORT`, `DEFT_EMAIL_HOST` | Where it listens: `8790` and `127.0.0.1`. |
-| `DEFT_EMAIL_GOOGLE_ID`, `DEFT_EMAIL_GOOGLE_SECRET` | Your app at Google, for "Sign in with Google". [How to make it](docs/google.md). |
-| `DEFT_EMAIL_PRIVATE_HOSTS` | Names of mail servers in your own network that may be used. |
+| `DEFT_EMAIL_WORKSPACE` | The id of your workspace, in place of the address in the log. |
 
-**A proxy with TLS in front.** With Caddy this is all of it. Any other proxy must not hold back what the server sends (`/api/events` stays open), and must let files of 25 MB and more through.
-
-```
-email.team.example {
-  reverse_proxy 127.0.0.1:8790
-}
-```
+The proxy, the address in the log and the other settings are the same. Let your system start it and keep it running. To update, stop it, take the new version, run the first line again, and start it. To bring back a backup, stop it, put the key into its place, run `node --env-file=/etc/deft-email.env dist/server/store/restore.js`, and start it.
 
 **On people's devices.** Everybody can install Email from their browser, also on a phone, and choose in the settings whether a device tells them about new mail while Email is closed. For that the server must be able to open https addresses on the internet: it sends each notice, closed for that one browser, to the push service of the browser's maker. Nobody needs an account for it.
-
-**Backup.** Copy the main key once to a place away from the backups. To restore, stop the server, run `npm run restore -- <file>` with the same settings (`node --env-file=… dist/server/store/restore.js <file>`), and start it. Everybody signs in again, and mail that was waiting is on hold.
-
-**Updating.** Stop the server, take the new version, run `npm ci && npm run build`, and start it. It brings the data to its new form by itself. An older version cannot read that form, so keep the last backup from before.
 
 More: [how the server works](docs/design.md), [how its parts fit together](docs/contract.md), [the page](web/README.md).

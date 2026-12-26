@@ -21,6 +21,8 @@ One process, one Deft, one workspace. It serves the page, `/api/*` and `/mcp`. A
 
 `node --env-file=<file> dist/server/main.js` reads them from a file.
 
+**In Docker** (`Dockerfile`, `compose.yml`) these are set already: it listens on every address of its container, of which only `127.0.0.1` of the machine gets a door, and the data, the key and the backups are three volumes at `/data`, `/key` and `/backups`. The server runs as the user 10001, who may write there and nowhere else. A stop ends it as `SIGTERM` does anywhere. `compose.same-machine.yml` puts it into the network of a Deft on the same machine too, and only there `DEFT_API_URL` begins with `http://`.
+
 ## Storage
 
 - **One file for the workspace**: people, sign-ins, access, drafts, outgoing mail, notes, links. It cannot be fetched again, so it is backed up.
@@ -189,7 +191,7 @@ In a frame of Deft no worker is made, and the page comes from the server as ever
 
 Every five minutes a whole, encrypted copy of the workspace file goes to `DEFT_EMAIL_BACKUPS`: all of the last two hours, one an hour for two days, one a day for a month. The files it names go into the folder `files` there, each once, and stay as long as a copy names them. A restore brings them back and names those that are missing. `GET /api/server` tells owners and admins when it fails or lies on the same disk. The master key is not in it. **Keep a copy of the key in another place: without it a backup cannot be opened.**
 
-To restore, stop the server, run `npm run restore -- <file>` with the same settings, and start it again. A copy says inside that it is one, and no server starts on a copy that was only put in the place of the file. When a restore is stopped in the middle, the server does not start either: run it again. The folder for backups may hold other files. Only our own unfinished copies are cleared away there.
+To restore, stop the server, run `npm run restore -- <file>` with the same settings, and start it again. Without a file it takes the newest one in `DEFT_EMAIL_BACKUPS`. A copy says inside that it is one, and no server starts on a copy that was only put in the place of the file. When a restore is stopped in the middle, the server does not start either: run it again. The folder for backups may hold other files. Only our own unfinished copies are cleared away there.
 
 A backup is a picture of an earlier moment, and nobody knows what went out since. So after a restore:
 
