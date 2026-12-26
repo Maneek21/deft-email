@@ -143,7 +143,7 @@ You need the server of your Deft or another one, with Docker, 1 GB of free memor
      }
      ```
 
-   - *Caddy in a container beside Deft:* the same, but with `reverse_proxy email:8790`. Then type `echo COMPOSE_FILE=compose.yml:compose.same-machine.yml >> .env`
+   - *Caddy in a container beside Deft:* add the same to its file, but with `reverse_proxy email:8790`, and start that container again: `docker restart` and its name, as `docker ps` shows it. Then type here `echo COMPOSE_FILE=compose.yml:compose.same-machine.yml >> .env`
    - *No proxy on this server:* type `echo COMPOSE_PROFILES=caddy >> .env`. Email brings its own. The ports 80 and 443 must be open and free.
 5. **Start it.** The first time this takes a few minutes.
 
@@ -158,7 +158,7 @@ You need the server of your Deft or another one, with Docker, 1 GB of free memor
    docker compose logs email
    ```
 
-   *One line says that this Email does not belong to a workspace yet, and ends with a long address.* Copy that address into your browser within an hour, press **Sign in with Deft**, go to the end of the page that Deft shows, and press **Allow access**. You must be an owner or admin of your workspace. *Email asks for your email address.*
+   *One line says that this Email does not belong to a workspace yet, and ends with a long address.* When there are several, the last one counts. Copy that address into your browser within an hour, press **Sign in with Deft**, go to the end of the page that Deft shows, and press **Allow access**. You must be an owner or admin of your workspace. *Email asks for your email address.*
 7. **Tell the others.** From now on everybody of your workspace can open `https://email.team.example` and sign in. How each connects a mailbox stands [above](#your-password-for-mail-programs).
 8. **Keep the key.** What Email keeps is locked, and one key opens it. Without it nobody can open your data or a backup. This shows it:
 
@@ -197,16 +197,22 @@ docker compose up -d --wait
 
 *`sudo ls /mnt/disk/email` shows a file whose name begins with `email-`.*
 
-**Bring it back**, also on a new server. There, do steps 1 to 4 from above first, connect the disk, and name its folder in `.env`. Then give Email its key: after the second command paste it, press Enter, and then Ctrl and D together. The third command takes the newest backup.
+**Bring it back.** The second command takes the newest backup.
 
 ```sh
 docker compose stop
-docker compose run --rm -T email sh -c 'cat > /key/master.key'
 docker compose run --rm email node dist/server/store/restore.js
 docker compose up -d --wait
 ```
 
-*The third command says `Restored from` and the name of the backup.* Everybody signs in again, and their mail is fetched anew. Mail that was waiting is not sent by itself, because it may have gone out already: each person decides. For another backup than the newest, write its name behind `restore.js`, for example `/backups/email-2026-01-31T10-00-00-000Z.backup`.
+*The second command says `Restored from` and the name of the backup.* Everybody signs in again, and their mail is fetched anew. Mail that was waiting is not sent by itself, because it may have gone out already: each person decides. For another backup than the newest, write its name behind `restore.js`, for example `/backups/email-2026-01-31T10-00-00-000Z.backup`.
+
+**On a new server** do steps 1 to 4 from above first, connect the disk, and name its folder in `.env`. Then give Email the key that you copied, before you bring the backup back as above. The first command takes a few minutes. After the second one paste the key, press Enter, and then Ctrl and D together:
+
+```sh
+docker compose build
+docker compose run --rm -T email sh -c 'umask 077; cat > /key/new && test -s /key/new && mv /key/new /key/master.key'
+```
 
 ## Take it away again
 

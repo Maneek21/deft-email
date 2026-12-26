@@ -23,8 +23,8 @@ WORKDIR /app
 COPY --from=build /mail/package.json ./
 COPY --from=build /mail/node_modules node_modules
 COPY --from=build /mail/dist dist
-# The key never lies with the data or the backups, so each has a volume of its own.
-ENV NODE_ENV=production HOME=/data DEFT_EMAIL_HOST=0.0.0.0 DEFT_EMAIL_PORT=8790 DEFT_EMAIL_DATA=/data DEFT_EMAIL_KEY_FILE=/key/master.key DEFT_EMAIL_BACKUPS=/backups
+# The key never lies with the data or the backups, so each has a volume of its own. Only in here may Deft be asked at the name of a service.
+ENV NODE_ENV=production DEFT_EMAIL_IN_DOCKER=yes HOME=/data DEFT_EMAIL_HOST=0.0.0.0 DEFT_EMAIL_PORT=8790 DEFT_EMAIL_DATA=/data DEFT_EMAIL_KEY_FILE=/key/master.key DEFT_EMAIL_BACKUPS=/backups
 VOLUME ["/data", "/key", "/backups"]
 EXPOSE 8790
 USER 10001:10001

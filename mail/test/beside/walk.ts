@@ -21,6 +21,9 @@ let here: Page;
 const person = async (name: string): Promise<Person> => {
   const context = await town.browser.newContext({ viewport: { width: 1440, height: 960 }, serviceWorkers: 'block' }), page = await context.newPage();
   context.setDefaultTimeout(15_000);
+  // A container that starts gives this machine one more network, and the browser breaks off what it is loading just then.
+  const go = page.goto.bind(page);
+  page.goto = (to, how) => go(to, how).catch((error: unknown) => { if (!/ERR_NETWORK_CHANGED/.test(String(error))) throw error; return go(to, how); });
   page.on('pageerror', (error) => console.log(`     the page of ${name}: ${String(error).slice(0, 300)}`));
   page.on('response', (answer) => { if (answer.url().startsWith(`${EMAIL}/api`) && answer.status() >= 400) void answer.text().then((text) => console.log(`     ${name} got ${answer.status()} from ${new URL(answer.url()).pathname}: ${text.slice(0, 200)}`), () => {}); });
   return { name, context, page };
@@ -321,7 +324,7 @@ try {
     town.email('down', '-v');
     execFileSync('chown', ['-R', '10001:10001', all]);
     town.settings.DEFT_EMAIL_BACKUPS = all;
-    town.give(`${key}\n`, 'run', '--rm', '-T', 'email', 'sh', '-c', 'cat > /key/master.key');
+    town.give(`${key}\n`, 'run', '--rm', '-T', 'email', 'sh', '-c', 'umask 077; cat > /key/new && test -s /key/new && mv /key/new /key/master.key');
     const said = town.email('run', '--rm', '-T', 'email', 'node', 'dist/server/store/restore.js');
     if (!/Restored from \/backups\/email-/.test(said)) throw new Error(`the restore says: ${said}`);
     town.email('up', '-d', '--no-build', '--wait');

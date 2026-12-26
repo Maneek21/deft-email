@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import { onThisMachine, type Config } from '../config.ts';
 import { Refusal } from '../http.ts';
-import { findDeft, Nowhere, wayTo, type Where } from './where.ts';
+import { asSet, findDeft, Nowhere, wayTo, type Where } from './where.ts';
 
 /** What a grant is for. The basic one is asked for at sign-in, the others only when they are first needed. */
 export type GrantKind = 'basic' | 'files' | 'events';
@@ -59,7 +59,12 @@ export function createDeft(config: Config, now: () => number) {
   /** Asked once, and again when Deft calls itself something else than before. */
   const where = async (): Promise<Where> => {
     try { return found ?? await (looking ??= findDeft(config).then((one) => { if (one.known || !onThisMachine(config.deft.url)) found = one; return one; }).finally(() => { looking = null; })); }
-    catch (error) { if (!(error instanceof Nowhere)) throw error; throw error.wrong ? new WrongAddress() : new DeftAway(false); }
+    catch (error) {
+      if (!(error instanceof Nowhere)) throw error;
+      // A proxy can have no answer to this one question and pass on all others. Then what was set counts, until the next question.
+      if (error.busy && !onThisMachine(config.deft.url)) return asSet(config);
+      throw error.wrong ? new WrongAddress() : new DeftAway(false);
+    }
   };
   /** The name Deft has for its tools. It stands in every sign-in. */
   const resource = async () => `${(await where()).goesBy}${TOOLS_AT}`;
@@ -98,7 +103,7 @@ export function createDeft(config: Config, now: () => number) {
   return {
     where,
     /** For the owner of the server, at the start: how it stands with Deft. */
-    look: async (): Promise<string> => { try { const { known } = await findDeft(config); return known ? `Deft answers at ${config.deft.url}.` : `What answers at ${config.deft.api} does not say that it is Deft. Look at DEFT_URL. When it is right, the proxy before your Deft must pass /.well-known, /oauth and /api on to its API.`; } catch (error) { if (error instanceof Nowhere) return error.message; throw error; } },
+    look: async (): Promise<string> => { try { const { known } = await findDeft(config); return known ? `Deft answers at ${config.deft.url}.` : `What answers at ${config.deft.api} does not say that it is Deft. Look at DEFT_URL. When it is right, the proxy before your Deft must pass /.well-known, /api, /oauth/register, /oauth/token and /oauth/revoke on to its API, and /oauth/authorize to its pages.`; } catch (error) { if (error instanceof Nowhere) return error.message; throw error; } },
     /** Makes this server known to Deft, once. */
     async register(redirect: string): Promise<string> {
       const { status, body } = await ask('/oauth/register', json({

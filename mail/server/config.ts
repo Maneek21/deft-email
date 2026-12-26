@@ -30,7 +30,7 @@ const local = new Set(['localhost', '127.0.0.1', '[::1]']);
 /** An address that nobody else can open. */
 export const onThisMachine = (url: string) => local.has(new URL(url).hostname);
 
-/** The name of a service in a network of Docker, over plain http: one word, which no address on the internet is. Where it leads is looked at before each question (auth/where.ts). */
+/** The name of a service in a network of Docker, over plain http: one word, which no address on the internet is. It counts only in our own image, whose networks lie inside of the machine: in an office such a word can be another machine. Where it leads is looked at before each question (auth/where.ts). */
 export const inDocker = (url: string) => { const { protocol, hostname } = new URL(url); return protocol === 'http:' && !local.has(hostname) && /^[a-z0-9]([a-z0-9_-]*[a-z0-9])?$/.test(hostname); };
 
 /** https, or plain http on this machine only. Nothing but the address itself. `docker`: also plain http to a service in a network of Docker on this machine. */
@@ -59,7 +59,7 @@ export function readConfig(env: Record<string, string | undefined>): Config {
   if (at && (!onThisMachine(at) || !onThisMachine(url) || env.NODE_ENV === 'production')) throw new CannotStart('DEFT_EMAIL_GOOGLE_AT is only for tests on this machine. Take it away.');
   return {
     url,
-    deft: { url: deft, api: env.DEFT_API_URL ? address('DEFT_API_URL', env.DEFT_API_URL, { docker: true }) : deft },
+    deft: { url: deft, api: env.DEFT_API_URL ? address('DEFT_API_URL', env.DEFT_API_URL, { docker: env.DEFT_EMAIL_IN_DOCKER === 'yes' }) : deft },
     workspace: env.DEFT_EMAIL_WORKSPACE?.trim() || null,
     host: env.DEFT_EMAIL_HOST || '127.0.0.1', port,
     data: resolve(env.DEFT_EMAIL_DATA ?? join(home, 'data')),
