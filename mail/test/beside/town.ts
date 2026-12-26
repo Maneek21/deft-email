@@ -61,13 +61,14 @@ export class Town {
   /** After a start: Email gives out its page again. */
   readonly answers = () => until(() => fetch('http://127.0.0.1:8790/').then((one) => one.ok, () => false), 'Email does not answer', 60_000);
 
-  /** The mail servers, the authority for all made-up names, the proxy and the browser. */
-  async begin(users: string[] = Object.values(PEOPLE)): Promise<void> {
+  /** The mail servers, the authority for all made-up names, the proxy and the browser. `sites`: more addresses, each with what the proxy does there. */
+  async begin(users: string[] = Object.values(PEOPLE), { sites = {}, slowMo = 120 }: { sites?: Record<string, string>; slowMo?: number } = {}): Promise<void> {
+    const names = [DEFT, EMAIL, ...Object.keys(sites)].map((one) => new URL(one).hostname);
     this.house = await House.open(users);
     const paper = certificates();
     copyFileSync(join(paper.dir, 'ca.crt'), join(this.dir, 'ca.crt'));
     const openssl = (...args: string[]) => run('openssl', args, { cwd: this.dir });
-    writeFileSync(join(this.dir, 'site.ext'), 'subjectAltName=DNS:team.example,DNS:email.team.example\n');
+    writeFileSync(join(this.dir, 'site.ext'), `subjectAltName=${names.map((one) => `DNS:${one}`).join(',')}\n`);
     openssl('req', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-subj', '/CN=team.example', '-keyout', 'site.key', '-out', 'site.csr');
     openssl('x509', '-req', '-in', 'site.csr', '-CA', join(paper.dir, 'ca.crt'), '-CAkey', join(paper.dir, 'ca.key'), '-CAcreateserial', '-days', '2', '-extfile', 'site.ext', '-out', 'site.crt');
     // From a container the mail servers are reached at the doors every provider has.
@@ -97,14 +98,14 @@ ${EMAIL} {
   tls /town/site.crt /town/site.key
   reverse_proxy 127.0.0.1:8790
 }
-`);
+${Object.entries(sites).map(([at, does]) => `${at} {\n  tls /town/site.crt /town/site.key\n  ${does}\n}\n`).join('')}`);
     // A person's browser trusts a real certificate. This one is told to trust ours, in a home of its own.
     const home = join(this.dir, 'home'), db = `sql:${join(home, '.pki/nssdb')}`;
     mkdirSync(join(home, '.pki/nssdb'), { recursive: true });
     run('certutil', ['-N', '--empty-password', '-d', db]);
     run('certutil', ['-A', '-n', 'made up', '-t', 'C,,', '-i', join(this.dir, 'ca.crt'), '-d', db]);
-    const names = [DEFT, EMAIL].map((one) => new URL(one).hostname), near = [process.env.NO_PROXY, ...names].filter(Boolean).join(',');
-    this.browser = await chromium.launch({ env: { ...process.env as Record<string, string>, HOME: home, NO_PROXY: near, no_proxy: near }, slowMo: 120, args: [`--host-resolver-rules=${names.map((one) => `MAP ${one} 127.0.0.1`).join(',')}`] });
+    const near = [process.env.NO_PROXY, ...names].filter(Boolean).join(',');
+    this.browser = await chromium.launch({ env: { ...process.env as Record<string, string>, HOME: home, NO_PROXY: near, no_proxy: near }, slowMo, args: [`--host-resolver-rules=${names.map((one) => `MAP ${one} 127.0.0.1`).join(',')}`] });
     this.proxy(true);
     for (const end = Date.now() + 20_000; !await fetch('http://127.0.0.1:80', { redirect: 'manual' }).then(() => true, () => false); await sleep(250)) if (Date.now() > end) throw new Error(`the proxy does not answer:\n${spawnSync('docker', ['logs', '--tail', '5', 'deft-beside-proxy'], { encoding: 'utf8' }).stderr}`);
   }
