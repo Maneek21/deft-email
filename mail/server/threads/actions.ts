@@ -1,0 +1,255 @@
+/**
+ * What a person does to threads. It is written down first, with how each mail stood before and with what the provider must be told. The mailbox file shows it in the same step, the pages
+ * hear of it, and the sync tells the provider.
+ * A new thing to do needs a line in `plan`: which mails it touches and what changes about each. The rest is the same for all of them.
+ */
+import type { z } from 'zod';
+import type { Action, Group, Place } from '../../shared/types.ts';
+import type { Api } from '../../shared/api.ts';
+import type { Who } from '../auth/access.ts';
+import { notFound, Refusal, type Answer, type Deps } from '../http.ts';
+import type { Change } from '../providers/provider.ts';
+import { rowFor, teamOf } from '../store/lists.ts';
+import type { MailFile, StoredMessage } from '../store/mailbox.ts';
+import { mailboxOf } from '../store/names.ts';
+import { tellNumbers, tellPages, together } from '../sync/changes.ts';
+import { isFilling, whole } from '../sync/file.ts';
+import { wish } from '../sync/index.ts';
+import { after, labelRefs } from '../sync/wishes.ts';
+import { sort } from './sort.ts';
+
+type Done = Answer<Extract<keyof Api, 'act'>>;
+type Kept = Pick<Done, 'threads' | 'undoUntil'>;
+/** How long something can be taken back. The page may have been away for a while. */
+export const UNDO_MS = 60 * 60_000;
+
+/** One mail and what changes about it. `sleep`: until when it sleeps, or null when it does not sleep any more. */
+type Step = { message: StoredMessage; change: Change; sleep?: number | null };
+type Plan = { steps: Step[]; group?: Group; owner?: string | null };
+/** What a plan may need to know: the label that is meant, and the person who takes a thread. */
+type Known = { label: { ref: string; mailbox: string } | null; labels: boolean; own: { person: string; can: (mailbox: string) => boolean } | null };
+
+/** What changes about each mail of a thread. A mail that is not named stays as it is. Throws a refusal for a thread it cannot do; the others go on. */
+function plan(action: Action, mailbox: string, messages: StoredMessage[], known: Known): Plan {
+  const of = (...places: Place[]) => messages.filter((one) => places.includes(one.place));
+  /** Its place at the provider may be the right one already: then only its sleep ends. */
+  const to = (some: StoredMessage[], place: Exclude<Place, 'snoozed'>): Step[] => some.map((message) => ({ message, change: message.remotePlace === place ? {} : { place }, ...(message.place === 'snoozed' ? { sleep: null } : {}) }));
+  switch (action.do) {
+    case 'move': {
+      // Our own mail stays in Sent, except when the whole thread goes to the bin. Archiving takes from the inbox and from nowhere else.
+      const from: Record<typeof action.to, Place[]> = { archive: ['inbox', 'snoozed'], inbox: ['archive', 'snoozed', 'spam', 'bin'], spam: ['inbox', 'snoozed', 'archive'], bin: ['inbox', 'snoozed', 'archive', 'spam', 'sent'] };
+      return { steps: to(of(...from[action.to]), action.to) };
+    }
+    case 'snooze': {
+      const here = of('inbox', 'snoozed'), some = here.length ? here : of('archive');
+      return { steps: some.map((message) => ({ message, change: {}, sleep: action.until })) };
+    }
+    case 'read': {
+      if (action.read) return { steps: messages.filter((one) => one.unread).map((message) => ({ message, change: { unread: false } })) };
+      const last = messages.findLast((one) => !one.mine) ?? messages.at(-1);
+      return { steps: last && !last.unread ? [{ message: last, change: { unread: true } }] : [] };
+    }
+    case 'star': {
+      const last = messages.at(-1);
+      return { steps: action.star ? (last && !messages.some((one) => one.starred) ? [{ message: last, change: { starred: true } }] : []) : messages.filter((one) => one.starred).map((message) => ({ message, change: { starred: false } })) };
+    }
+    case 'label': {
+      if (known.label?.mailbox !== mailbox) throw new Refusal(409, 'other-mailbox', 'This label belongs to another mailbox.');
+      const { ref } = known.label, has = (one: StoredMessage) => one.labels.includes(action.label);
+      // A label lies on every mail of the thread. A folder holds the mail in place of the inbox, and our own stays in Sent.
+      if (known.labels) return { steps: messages.filter((one) => has(one) !== action.on && one.place !== 'spam' && one.place !== 'bin').map((message) => ({ message, change: action.on ? { addLabels: [ref] } : { removeLabels: [ref] } })) };
+      const here = of('inbox', 'snoozed', 'archive'), some = action.on ? (here.length ? here : of('spam', 'bin')).filter((one) => !has(one)) : messages.filter(has);
+      return { steps: some.map((message) => ({ message, change: action.on ? { addLabels: [ref] } : { removeLabels: [ref] }, ...(message.place === 'snoozed' ? { sleep: null } : {}) })) };
+    }
+    case 'group': return { steps: [], group: action.group };
+    case 'own':
+      if (known.own && !known.own.can(mailbox)) throw new Refusal(409, 'not-allowed', 'This person can not open this mailbox.', 'Share it with them first.');
+      return { steps: [], owner: known.own?.person ?? null };
+  }
+}
+
+// ── What an undo needs ──────────────────────────────────────────
+type SnoozeRow = { person: string; until: number; back_at: number | null };
+type GroupRow = { grp: Group; why: string | null; due: number | null; person: string | null; at: number; /** It is over since then, by this mail. */ ended_at?: number | null; ended_by?: string | null };
+type OwnerRow = { person: string; at: number };
+/** How something stood before. Only what the action changed is in it. `left`: how the action left the same. An undo turns around only what still stands like that. */
+type Stood = Change & { labels?: string[]; sleep?: SnoozeRow | null; group?: GroupRow | null; owner?: OwnerRow | null };
+type Before = Stood & { left?: Stood };
+/** The same words as on the page, where the person sees it before the server has answered. */
+const WHY: Record<Group, string | null> = { needs: 'You moved it here', waiting: 'You are waiting for an answer', rest: null };
+
+const rows = ({ store }: Deps) => {
+  const { db } = store;
+  return {
+    sleep: (message: string) => (db.prepare('SELECT person, until, back_at FROM snoozes WHERE message = ?').get(message) as SnoozeRow | undefined) ?? null,
+    putSleep(mailbox: string, message: string, thread: string, row: SnoozeRow | null) {
+      if (row) db.prepare('INSERT INTO snoozes (message, mailbox, thread, person, until, back_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET thread = excluded.thread, person = excluded.person, until = excluded.until, back_at = excluded.back_at, restored = 0').run(message, mailbox, thread, row.person, row.until, row.back_at);
+      else db.prepare('DELETE FROM snoozes WHERE message = ?').run(message);
+    },
+    group: (thread: string) => (db.prepare('SELECT grp, why, due, person, at, ended_at, ended_by FROM groups WHERE thread = ?').get(thread) as GroupRow | undefined) ?? null,
+    putGroup(mailbox: string, thread: string, row: GroupRow | null) {
+      if (row) db.prepare('INSERT INTO groups (thread, mailbox, grp, why, due, person, at, ended_at, ended_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET grp = excluded.grp, why = excluded.why, due = excluded.due, person = excluded.person, at = excluded.at, ended_at = excluded.ended_at, ended_by = excluded.ended_by').run(thread, mailbox, row.grp, row.why, row.due, row.person, row.at, row.ended_at ?? null, row.ended_by ?? null);
+      else db.prepare('DELETE FROM groups WHERE thread = ?').run(thread);
+    },
+    owner: (thread: string) => (db.prepare('SELECT person, at FROM owners WHERE thread = ?').get(thread) as OwnerRow | undefined) ?? null,
+    putOwner(mailbox: string, thread: string, row: OwnerRow | null) {
+      if (row) db.prepare('INSERT INTO owners (thread, mailbox, person, at) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET person = excluded.person, at = excluded.at').run(thread, mailbox, row.person, row.at);
+      else db.prepare('DELETE FROM owners WHERE thread = ?').run(thread);
+    },
+  };
+};
+const before = (file: MailFile, step: Step, style: boolean): Before => {
+  const { message, change } = step, now = { place: message.remotePlace, labels: labelRefs(file, message), unread: message.unread, starred: message.starred }, next = after(now, change, style), was = stood(file, step, style);
+  return { ...was, left: { ...(change.unread !== undefined ? { unread: next.unread } : {}), ...(change.starred !== undefined ? { starred: next.starred } : {}), ...(was.place !== undefined || step.sleep !== undefined ? { place: next.place as Exclude<Place, 'snoozed'>, ...(style ? {} : { labels: next.labels }) } : {}) } };
+};
+const stood = (file: MailFile, { message, change }: Step, style: boolean): Stood => {
+  const was: Before = { ...(change.unread !== undefined ? { unread: message.unread } : {}), ...(change.starred !== undefined ? { starred: message.starred } : {}) }, now = labelRefs(file, message);
+  // Where labels lie on a mail, its place and each label are things of their own: only what this action put on or took off is turned around.
+  if (style) {
+    const on = change.addLabels?.filter((one) => !now.includes(one)) ?? [], off = change.removeLabels?.filter((one) => now.includes(one)) ?? [];
+    return { ...was, ...(change.place !== undefined ? { place: message.remotePlace as Exclude<Place, 'snoozed'> } : {}), ...(on.length ? { removeLabels: on } : {}), ...(off.length ? { addLabels: off } : {}) };
+  }
+  // A folder is a place too, so the two belong together.
+  return change.place !== undefined || change.addLabels || change.removeLabels ? { ...was, place: message.remotePlace as Exclude<Place, 'snoozed'>, labels: now } : was;
+};
+/** What the provider must be told so that a mail stands as it did. `mail` is null while it is not here: then all of it is told, and it counts when the mail comes. */
+function backTo(file: MailFile, mail: StoredMessage | null, { place, labels, unread, starred, addLabels = [], removeLabels = [] }: Stood, style: boolean): Change {
+  const change: Change = { ...(unread !== undefined ? { unread } : {}), ...(starred !== undefined ? { starred } : {}) }, there = (ref: string) => file.db.prepare('SELECT 1 FROM labels WHERE ref = ?').get(ref) !== undefined, now = mail ? labelRefs(file, mail) : null;
+  if (style) {
+    const on = addLabels.filter((one) => !mail || (!now?.includes(one) && there(one))), off = removeLabels.filter((one) => now?.includes(one) ?? true);
+    return { ...change, ...(place !== undefined && place !== mail?.remotePlace ? { place } : {}), ...(on.length ? { addLabels: on } : {}), ...(off.length ? { removeLabels: off } : {}) };
+  }
+  if (place === undefined || !labels) return change;
+  // Going back into a folder is the same as being put there. When the folder is gone, the mail goes to the place it had with it.
+  const folder = labels.find((one) => !mail || there(one)), off = now ?? [];
+  if (folder !== undefined) return off.includes(folder) ? change : { ...change, addLabels: [folder] };
+  return place === mail?.remotePlace && !off.length ? change : { ...change, place, ...(off.length ? { removeLabels: off } : {}) };
+}
+const isNothing = (change: Change): boolean => Object.keys(change).length === 0;
+/** What can still be turned around about this mail: what stands as the action left it. The rest somebody has changed since, here or in another program. While the mail is not here nobody can say, and it counts as untouched. */
+function untouched(file: MailFile, mail: StoredMessage | null, { left, ...was }: Before, style: boolean): { was: Stood; stays: boolean } {
+  if (!left || !mail) return { was, stays: false };
+  const kept: Stood = { ...was }, now = labelRefs(file, mail), stands = ({ place, labels = [] }: Stood) => mail.remotePlace === place && (style || labels.toSorted().join() === now.toSorted().join());
+  if (left.unread !== undefined && mail.unread !== left.unread) delete kept.unread;
+  if (left.starred !== undefined && mail.starred !== left.starred) delete kept.starred;
+  // A folder is a place too, so there the two belong together.
+  if (left.place === undefined || stands(left)) return { was: kept, stays: false };
+  delete kept.place; delete kept.labels;
+  // What stands as it did before needs nothing: the provider may have refused the move.
+  if (was.place !== undefined && stands(was)) return { was: kept, stays: false };
+  // Whoever put it somewhere else is done with it. It does not sleep there, and does not come back from there.
+  delete kept.sleep;
+  return { was: kept, stays: true };
+}
+
+// ── Doing it ────────────────────────────────────────────────────
+type Shown = { mailbox: string; steps: Step[]; threads: Set<string> };
+/** Shows it here at once and leaves word for the provider. Called inside `whole`, after the rows of the workspace were written. */
+function show(deps: Deps, action: string, { mailbox, steps, threads }: Shown): void {
+  const file = deps.store.mail(mailbox), { labels } = deps.store.mailbox(mailbox)!.can, told = steps.filter((one) => !isNothing(one.change));
+  wish(deps, mailbox, told.map(({ message, change }) => ({ message: message.id, change, action })));
+  const all = [file.change(told.map(({ message, change }) => {
+    const now = { place: message.remotePlace, labels: labelRefs(file, message), unread: message.unread, starred: message.starred }, next = after(now, change, labels);
+    return { ref: message.ref, place: next.place, unread: next.unread, starred: next.starred, ...(JSON.stringify(next.labels) === JSON.stringify(now.labels) ? {} : { labels: next.labels }) };
+  }))];
+  // `change` brings up to date only the threads whose mail is different now. Sleep, group and owner lie beside the mail.
+  const rest = [...threads].filter((thread) => !all[0]!.threads.includes(thread));
+  if (rest.length) all.push(file.refresh(rest));
+  // Mail in the bin or in spam asks for nothing any more, and does again when it is taken out.
+  const hidden = told.filter(({ message, change }) => [message.remotePlace, after({ place: message.remotePlace, labels: [], unread: false, starred: false }, change, labels).place].some((place) => place === 'spam' || place === 'bin')).map((one) => file.message(one.message.id)?.thread ?? one.message.thread);
+  if (hidden.length) all.push(sort(deps, mailbox, hidden));
+  tellPages(deps, mailbox, together(all));
+  tellNumbers(deps, mailbox);
+}
+
+export function act(deps: Deps, who: Who, action: z.output<typeof Action>, missing: string[]): Done {
+  const { store } = deps, { db } = store, known = db.prepare('SELECT person, answer FROM actions WHERE id = ?').get(action.id) as { person: string; answer: string } | undefined;
+  // The same press once more, because the answer to the first was lost.
+  if (known) { if (known.person !== who.person.id) throw new Refusal(409, 'not-allowed', 'This was done by somebody else.'); return answer(deps, who, action.id, JSON.parse(known.answer) as Kept); }
+  const { id, threads, ...what } = action, at = store.now(), all = new Map<string, Shown>(), kept = new Map<string, Kept['threads'][number]>(), plans: { thread: string; mailbox: string; plan: Plan }[] = [];
+  const need = what.do === 'label' ? { label: labelOf(deps, what.label), own: null } : { label: null, own: what.do === 'own' && what.person !== null ? taker(deps, who, what.person) : null };
+  for (const { id: thread, seen } of threads) {
+    if (kept.has(thread)) continue;
+    const mailbox = mailboxOf(thread);
+    try {
+      // Mail that came after the person looked stays where it is.
+      plans.push({ thread, mailbox, plan: plan(action, mailbox, store.mail(mailbox).messages(thread).filter((one) => one.since <= seen), { ...need, labels: store.mailbox(mailbox)!.can.labels }) });
+      kept.set(thread, { id: thread, ok: true, text: null });
+    } catch (error) { if (!(error instanceof Refusal)) throw error; kept.set(thread, { id: thread, ok: false, text: [error.text, error.fix].filter(Boolean).join(' ') }); }
+  }
+  // While a mailbox is filled again, a thread that is not here is still on its way. Whoever may not read the mailbox is told nothing about it.
+  const gone = (thread: string) => (deps.access.may(who, 'read', { mailbox: mailboxOf(thread) }) && isFilling(store, mailboxOf(thread)) ? 'It is still being fetched. Do it again in a few minutes.' : 'It is not here any more.');
+  const done: Kept = { threads: [...kept.values(), ...missing.map((one) => ({ id: one, ok: false, text: gone(one) }))], undoUntil: at + UNDO_MS }, row = rows(deps);
+  whole(deps, plans.map((one) => one.mailbox), () => {
+    db.prepare('INSERT INTO actions (id, person, agent, what, answer, at, undo_until) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, who.person.id, who.is === 'agent' ? who.agent : null, JSON.stringify(what), JSON.stringify(done), at, done.undoUntil);
+    const note = db.prepare('INSERT OR IGNORE INTO action_messages (action, message, mailbox, thread, before) VALUES (?, ?, ?, ?, ?)');
+    for (const { thread, mailbox, plan: { steps, group, owner } } of plans) {
+      const file = store.mail(mailbox), { labels } = store.mailbox(mailbox)!.can, shown = all.get(mailbox) ?? all.set(mailbox, { mailbox, steps: [], threads: new Set() }).get(mailbox)!;
+      for (const step of steps) {
+        const was: Before = before(file, step, labels);
+        if (step.sleep !== undefined) { was.sleep = row.sleep(step.message.id); was.left!.sleep = step.sleep === null ? null : { person: who.person.id, until: step.sleep, back_at: null }; row.putSleep(mailbox, step.message.id, thread, was.left!.sleep); shown.threads.add(thread); }
+        note.run(id, step.message.id, mailbox, thread, JSON.stringify(was));
+        shown.steps.push(step);
+      }
+      // What is about the thread itself stands under the name of the thread.
+      if (group !== undefined) {
+        const was = row.group(thread), now = file.row(thread), left = { grp: group, why: now?.group === group ? now.why : WHY[group], due: now?.group === group ? now.due : null, person: who.person.id, at };
+        note.run(id, thread, mailbox, thread, JSON.stringify({ group: was, left: { group: left } } satisfies Before));
+        row.putGroup(mailbox, thread, left);
+        shown.threads.add(thread);
+      }
+      if (owner !== undefined) { const left = owner === null ? null : { person: owner, at }; note.run(id, thread, mailbox, thread, JSON.stringify({ owner: row.owner(thread), left: { owner: left } } satisfies Before)); row.putOwner(mailbox, thread, left); shown.threads.add(thread); }
+    }
+    for (const one of all.values()) show(deps, id, one);
+  });
+  for (const mailbox of all.keys()) deps.inside.emit('wishes', mailbox);
+  return answer(deps, who, id, done);
+}
+
+/** Turns around what an action did, where it still stands as the action left it. What somebody changed since stays, and the answer says so for its thread. */
+export function undo(deps: Deps, who: Who, id: string): Done {
+  const { store } = deps, { db } = store, row = db.prepare('SELECT answer, undo_until, undone_at FROM actions WHERE id = ?').get(id) as { answer: string; undo_until: number | null; undone_at: number | null };
+  let kept: Kept = { ...JSON.parse(row.answer) as Kept, undoUntil: null };
+  if (row.undone_at !== null) return answer(deps, who, id, kept);
+  if (row.undo_until === null || row.undo_until < store.now()) throw new Refusal(409, 'too-late', 'This can not be undone any more.', 'Move the mail back by hand.');
+  const noted = db.prepare('SELECT message, mailbox, thread, before FROM action_messages WHERE action = ?').all(id) as { message: string; mailbox: string; thread: string; before: string }[], put = rows(deps), stays = new Set<string>();
+  whole(deps, noted.map((one) => one.mailbox), () => {
+    db.prepare('UPDATE actions SET undone_at = ? WHERE id = ?').run(store.now(), id);
+    for (const [mailbox, some] of Map.groupBy(noted, (one) => one.mailbox)) {
+      const file = store.mail(mailbox), { labels } = store.mailbox(mailbox)!.can, shown: Shown = { mailbox, steps: [], threads: new Set() };
+      for (const { message, thread, before: json } of some) {
+        const noted_ = JSON.parse(json) as Before, { left } = noted_, mail = file.message(message), { was, stays: some } = untouched(file, mail, noted_, labels), other = (now: object | null, then: object | null | undefined, ...names: string[]) => then !== undefined && names.some((name) => (now as Record<string, unknown> | null)?.[name] !== (then as Record<string, unknown> | null)?.[name]);
+        if (some) stays.add(thread);
+        if (was.group !== undefined) { const now = put.group(thread); if (other(now, left?.group, 'grp', 'at') || (left && now?.ended_at)) stays.add(thread); else put.putGroup(mailbox, thread, was.group); if (file.hasThread(thread)) shown.threads.add(thread); }
+        if (was.owner !== undefined) { if (other(put.owner(thread), left?.owner, 'person', 'at')) stays.add(thread); else put.putOwner(mailbox, thread, was.owner); if (file.hasThread(thread)) shown.threads.add(thread); }
+        if (was.sleep !== undefined) { if (other(put.sleep(message), left?.sleep, 'person', 'until')) stays.add(thread); else put.putSleep(mailbox, message, mail?.thread ?? thread, was.sleep); if (mail) shown.threads.add(mail.thread); }
+        const change = backTo(file, mail, was, labels);
+        if (mail) shown.steps.push({ message: mail, change });
+        // The mailbox is being filled again and this mail is not here yet. The word waits for it.
+        else if (!isNothing(change)) wish(deps, mailbox, [{ message, change, action: id }]);
+      }
+      show(deps, id, shown);
+    }
+    if (stays.size) {
+      kept = { ...kept, threads: kept.threads.map((one) => (stays.has(one.id) ? { ...one, ok: false, text: 'Somebody has changed this since, so that stays as it is now.' } : one)) };
+      db.prepare('UPDATE actions SET answer = ? WHERE id = ?').run(JSON.stringify(kept), id);
+    }
+  });
+  for (const mailbox of new Set(noted.map((one) => one.mailbox))) deps.inside.emit('wishes', mailbox);
+  return answer(deps, who, id, kept);
+}
+
+const labelOf = ({ store }: Deps, label: string): Known['label'] => { const mailbox = mailboxOf(label), ref = store.mail(mailbox).labelRef(label); if (!ref) throw notFound(); return { ref, mailbox }; };
+/** Whoever takes a thread must be a colleague, and must be able to open its mailbox. */
+function taker({ auth, access }: Deps, who: Who, deftPerson: string): Known['own'] {
+  const person = auth.colleague(who.person, deftPerson);
+  if (!person) throw new Refusal(404, 'not-found', 'This person is not in your workspace.', 'Choose somebody else.');
+  return { person: person.id, can: (mailbox) => access.may({ is: 'person', person, session: '' }, 'read', { mailbox }) };
+}
+
+/** The answer is kept, the rows in it are always as they are now. */
+function answer({ store, access }: Deps, who: Who, id: string, kept: Kept): Done {
+  const team = teamOf(store, who.person);
+  // Asked for each one, also when this is an old answer once more: somebody may not open the mailbox any more.
+  return { id, ...kept, rows: kept.threads.flatMap((one) => { const row = access.may(who, 'read', { thread: one.id }) ? store.mail(mailboxOf(one.id)).row(one.id) : null; return row ? [rowFor(row, who.person.id, team)] : []; }) };
+}
