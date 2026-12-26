@@ -273,6 +273,8 @@ test('notes that were being typed when "out" came are there again for the one wh
   noting(mail, 'proof', ASK);
   // Two windows, with words of their own for the same thread.
   noting(own.mail, 'proof', 'The other window'); noting(own.mail, 'flat', 'Two');
+  // Its last words make the page draw itself anew, and that asks for the notes.
+  own.mail.field(() => { write(own); }); own.mail.subscribe(() => { own.mail.begun(); });
   deft.say({ is: 'deft', v: 1, say: 'out' });
   await until(() => mail.gate?.is === 'said' && own.mail.phase === 'signed-out');
   expect([...mail.begun()]).toEqual([]);

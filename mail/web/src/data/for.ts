@@ -27,7 +27,10 @@ export async function startFor(mail: Mail, names: For, place: Place): Promise<vo
     if (!kept || (kept.who && !fits(kept.who))) return false;
     mail.gate = null;
     // Whoever waits for a session that has ended hears nothing more of it but this.
+    // Once the mail is on the screen it is theirs, also when the server still has to answer: they may go to Deft for one more permission by then.
+    const heard = mail.subscribe(() => { if (mail.is('in')) { heard(); over(); } });
     await Promise.race([mail.enter(fits), new Promise<void>((go) => { mail.onLocked = go; })]);
+    heard();
     // They can have signed out while it was still opening.
     if (mail.is('in') || mail.out.why === 'by-hand') { over(); return true; }
     if (mail.out.why !== 'refused') return false;

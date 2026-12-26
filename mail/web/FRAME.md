@@ -6,7 +6,7 @@ The code on Email's side is `src/data/frame.ts` (the words), `src/data/framed.ts
 ## The rules
 
 - Email shows nothing of the mail until Deft has said who is there, and the sign-in that Email keeps in this browser is that person's in that workspace.
-- Two people can use one browser. The sign-in of the other one is not read, not named and not ended.
+- Two people can use one browser. The sign-in of the other one is not read and not named, and ends only when this person has signed in in its place.
 - What Deft says opens nothing. It only decides whether the sign-in that is there may be used.
 
 ## Between the two

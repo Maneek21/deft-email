@@ -431,7 +431,7 @@ export class Mail {
     if (why === 'ended' && this.keeper.isLeaving()) why = 'by-hand';
     // `new`: somebody else has signed in, in another page. What was written here is still the one's who wrote it.
     if (why === 'ended' || (why === 'new' && this.session)) {
-      this.lastWords();
+      // Before the last words: whoever hears of those can ask for the notes, and by then the sign-in is another one's.
       const one = this.session, { session, texts } = this.begun_;
       if (one?.who && session === one.session) {
         // Another window can have left its own words for the same thread.
@@ -439,6 +439,7 @@ export class Mail {
         for (const [id, text] of texts) { const was = left[id]; left[id] = was && was !== text ? `${was}\n${text}` : text; }
         this.keeper.keepNotes(name, left);
       }
+      this.lastWords();
     }
     const { session, copy } = this, who = session?.who ?? null, theirs = this.foreign();
     const locked = why === 'ended' && who ? { who, name: session!.name, unsent: this.unsent() } : this.keeper.locked();

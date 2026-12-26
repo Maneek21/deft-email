@@ -258,6 +258,16 @@ test('Email can not be reached on the way to Deft: it says so, and is tried agai
   await until(() => tab.went.length);
 });
 
+test('the mail is on the screen and the server has not answered yet: the names are gone by then, so that the way to Deft for one more permission is an ordinary one', async () => {
+  await signedIn('ines');
+  const wait = it.hold(/^GET \/api\/me/), tab = load(MINE);
+  await until(() => wait.held && tab.mail.phase === 'in');
+  expect([tabStore.size, tab.mail.gate]).toEqual([0, null]);
+  wait.go();
+  await tab.done;
+  expect(tab.mail.phase).toBe('in');
+});
+
 test('that person is signed in, nothing of their mail is here, and Email is not reached: it says so, and opens by itself', async () => {
   await signedIn('ines');
   it.indexedDB = new IDBFactory();
