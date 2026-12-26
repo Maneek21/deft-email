@@ -1,5 +1,5 @@
 /** A rule in words, and what a new one begins with. The words are all there is of a rule on the screen: what stands in the settings is what one presses in the window. No state here. */
-import type { Address, Label, Rule, RuleThen, RuleWhen, Ruled, ThreadRow } from '../../../shared/types.ts';
+import type { Address, Label, Mailbox, Rule, RuleThen, RuleWhen, Ruled, ThreadRow } from '../../../shared/types.ts';
 import type { Before } from '../data/rows.ts';
 import { GROUPS } from '../lib/lists.ts';
 import { nameOf } from '../lib/text.ts';
@@ -30,7 +30,8 @@ export function sentence({ when, then }: Words, label: Named): Piece[] {
   return [...all, { text: ' ' }, ...(does.length ? [...and(does), { text: '.' }] : [{ text: 'does what?', part: 'place' as const }])];
 }
 export const inOne = (all: Piece[]): string => all.map((one) => one.text).join('');
-export const namedIn = (labels: Label[], rule: Rule): Named => labels.find((one) => one.id === rule.then.label) ?? (rule.labelName === null ? null : { name: rule.labelName, kind: 'label' });
+/** `box`: its mailbox. One that is gone is called what that mailbox has. */
+export const namedIn = (labels: Label[], rule: Pick<Rule, 'then' | 'labelName'>, box: Pick<Mailbox, 'can'> | undefined): Named => labels.find((one) => one.id === rule.then.label) ?? (rule.labelName === null ? null : { name: rule.labelName, kind: box && !box.can.labels ? 'folder' : 'label' });
 /** With something to go by and something to do. */
 export const isWhole = ({ when, then }: Words): boolean => Object.keys(when).length > 0 && Object.keys(then).length > 0;
 /** Without one of its parts. */
