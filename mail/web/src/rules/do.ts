@@ -6,6 +6,9 @@ import { targets } from '../lib/actions.ts';
 import { get, mail, toast } from '../lib/store.ts';
 import { doneWith, type Words } from './words.ts';
 
+/** The addresses that the settings and the windows ask come along with them, so that no first press waits for a file. */
+void import('../data/seldom.ts').catch(() => { /* it is asked for again when it is needed */ });
+
 export const why = (error: unknown): string => { if (!(error instanceof Trouble)) throw error; return `${error.text} ${error.fix ?? ''}`.trim(); };
 /** A step back that did not work says so. */
 export const back = (what: () => Promise<unknown>) => () => void what().catch((error: unknown) => { toast(why(error)); });
