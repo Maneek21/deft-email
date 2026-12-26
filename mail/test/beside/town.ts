@@ -2,13 +2,14 @@
  * A small server as somebody has it at home or in an office: a whole Deft out of its own compose files, Email from ours beside it, one proxy with TLS in front of both, and mail servers.
  * Only names and people are made up. Everything stands on this machine and is taken away again.
  */
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { connect, createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Transform } from 'node:stream';
+import { promisify } from 'node:util';
 import { chromium, type Browser } from '@playwright/test';
 import { certificates } from '../../server/providers/imap/test/rig.ts';
 import { House } from '../e2e/ways/house.ts';
@@ -40,6 +41,8 @@ export class Town {
   /** One command with Email's compose file, as the README has it. */
   email = (...args: string[]): string => this.#email(args);
   give = (input: string, ...args: string[]): string => this.#email(args, input);
+  /** The same while this program goes on: the line to the mail servers runs through it. */
+  beside = async (...args: string[]): Promise<void> => { await promisify(execFile)('docker', ['compose', '--env-file', join(this.dir, 'email.env'), ...args], { cwd: MAIL }); };
   #email(args: string[], input?: string): string {
     const file = join(this.dir, 'email.env'), { COMPOSE_FILE, ...others } = this.settings, more = process.env.MORE_COMPOSE;
     writeFileSync(file, Object.entries({ ...others, COMPOSE_FILE: more ? `${COMPOSE_FILE}:${more}` : COMPOSE_FILE!, TEST_CA: join(this.dir, 'ca.crt') }).map(([name, value]) => `${name}=${value}\n`).join(''));

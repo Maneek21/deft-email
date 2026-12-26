@@ -108,7 +108,7 @@ The window stays open and says what is wrong and which letter helps. If your com
 
 Email stands beside your Deft on a server, and everybody of your workspace opens it in the browser, also on a phone. One Email belongs to one workspace of one Deft.
 
-You need the server of your Deft or another one, with Docker, 2 GB of free room and 1 GB of free memory, and a name for Email, for example `email.team.example`. In all that follows, write your own names in place of `team.example` and `email.team.example`.
+You need the server of your Deft or another one, with Docker, 2 GB of free room and 1 GB of free memory, and a name for Email, for example `email.team.example`. In all that follows, write your own names in place of `team.example` and `email.team.example`. When Docker says `permission denied`, put `sudo` before the command.
 
 ## Start it for the first time
 
@@ -121,13 +121,14 @@ You need the server of your Deft or another one, with Docker, 2 GB of free room 
    ```
 
    *There is a folder `deft-email` now, and you are in `mail` in it. All commands below are for this folder.*
-3. **Say where your Deft is, and where Email will be.** Make a file `.env` with these two lines, for example with `nano .env`:
+3. **Say where your Deft is, and where Email will be.** This writes both into a file `.env`:
 
-   ```
-   DEFT_URL=https://team.example
-   DEFT_EMAIL_URL=https://email.team.example
+   ```sh
+   echo DEFT_URL=https://team.example > .env
+   echo DEFT_EMAIL_URL=https://email.team.example >> .env
    ```
 
+   *`cat .env` shows your two addresses.*
 4. **Let people come in.** Something on your server already brings people to your Deft: a proxy such as Caddy or nginx. Look which of these it is.
    - *Caddy, or another proxy on the server itself:* give it the second name too. With Caddy, add this to its file and type `sudo systemctl reload caddy`. Any other proxy must get a certificate for the name, not hold back what the server sends (`/api/events` stays open), and let files of 25 MB and more through.
 
@@ -137,8 +138,8 @@ You need the server of your Deft or another one, with Docker, 2 GB of free room 
      }
      ```
 
-   - *Caddy in a container beside Deft:* the same, but with `reverse_proxy email:8790`. Then add this line to `.env`: `COMPOSE_FILE=compose.yml:compose.same-machine.yml`
-   - *No proxy on this server:* add this line to `.env`: `COMPOSE_PROFILES=caddy`. Email brings its own. The ports 80 and 443 must be open and free.
+   - *Caddy in a container beside Deft:* the same, but with `reverse_proxy email:8790`. Then type `echo COMPOSE_FILE=compose.yml:compose.same-machine.yml >> .env`
+   - *No proxy on this server:* type `echo COMPOSE_PROFILES=caddy >> .env`. Email brings its own. The ports 80 and 443 must be open and free.
 5. **Start it.** The first time this takes a few minutes.
 
    ```sh
@@ -162,7 +163,7 @@ You need the server of your Deft or another one, with Docker, 2 GB of free room 
 
    *You see one line of letters and signs.* Copy it into your password manager.
 
-**When something is not right:** the log says it in words (`docker compose logs email`). Change `.env`, then type `docker compose up -d --wait` again.
+**When something is not right:** the log says what to do (`docker compose logs email`). When you have changed `.env`, type `docker compose up -d --wait` again.
 
 - **The address with the code has run out:** `docker compose restart email`, and look into the log again.
 - **It says that Deft does not answer, but you can open it in your browser:** some servers cannot reach themselves by their own name. When Deft runs in Docker on the same server, add `COMPOSE_FILE=compose.yml:compose.same-machine.yml` to `.env`. Email then asks it inside of Docker.

@@ -254,7 +254,7 @@ try {
     await expect(hanne.page.locator('.delivery .ring')).toBeVisible({ timeout: 40_000 });
     if (box.went.length > before) throw new Error('it had left before the stop, so this shows nothing');
     const at = Date.now();
-    town.email('stop');
+    await town.beside('stop');
     console.log(`       Email stopped in ${seconds(at)} seconds`);
     town.slow = 0;
     town.email('start');

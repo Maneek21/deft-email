@@ -35,7 +35,7 @@ try {
   say(`${count} mailboxes with ${mails} mails each lie at the provider`, `${Math.round(raw / 1e6 / count)} MB each`);
   await town.startDeft();
   town.email('up', '-d', ...(process.env.MORE_COMPOSE ? ['--no-build'] : ['--build']), '--wait');
-  say('The image, unpacked', `${/^(\d+)/m.exec(inside('du', '-xsm', '/'))![1]} MB`);
+  say('The image, unpacked', `${/^(\d+)/m.exec(inside('sh', '-c', 'du -xsm / 2>/dev/null; true'))![1]} MB`);
   await calm('Memory, when nobody has come yet');
 
   const owner = await ask('/api/auth/signup', { name: 'Person 1', email: 'person1@studio.example', password, org_name: 'Studio' }), tokens: string[] = [owner.accessToken];
