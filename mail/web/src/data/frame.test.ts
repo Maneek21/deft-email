@@ -246,6 +246,29 @@ test('once Deft has answered it is asked no more, also when it says "out" right 
   expect([deft.said(), mail.gate!.said!.text]).toEqual([['ready', 'gone'], 'You are signed out of Deft.']);
 });
 
+test('a note that was being typed when "out" came is there again for the one who typed it, once, and for nobody else', async () => {
+  it.kill(await signIn());
+  const { deft, mail } = open();
+  await isIn(mail);
+  mail.begun().set('proof', 'Ask Bea about');
+  deft.say({ is: 'deft', v: 1, say: 'out' });
+  await until(() => mail.gate?.is === 'said');
+  expect([...mail.begun()]).toEqual([]);
+  const other = await signIn('tomas');
+  expect([...other.mail.begun()]).toEqual([]);
+  it.kill(other);
+  const back = await signIn();
+  expect([...back.mail.begun()]).toEqual([['proof', 'Ask Bea about']]);
+  it.kill(back);
+  const next = await it.open();
+  expect([...next.mail.begun()]).toEqual([]);
+  // Whoever signs out by hand leaves nothing.
+  next.mail.begun().set('proof', 'Ask Bea about');
+  await next.mail.signOut();
+  it.kill(next);
+  expect([[...(await signIn()).mail.begun()], [...it.kept].filter(([key, value]) => /notes/.test(key) && value !== 'null')]).toEqual([[], []]);
+});
+
 test('"out" leaves the sign-in of somebody else alone', async () => {
   it.kill(await signIn('tomas'));
   const { deft, mail } = open(), before = kept(), heard = asked();
