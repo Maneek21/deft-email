@@ -73,7 +73,7 @@ What a part gives to the others. Call these, do not write them again.
 
 ### `send`
 
-- One press is one row in `outgoing`, and it never becomes another. `takeBack` and `dispatch` both ask that row, in one `UPDATE … WHERE state IN …`, and only one of them gets it. Do it like that for whatever you add.
+- One press is one row in `outgoing`, and it never becomes another. `takeBack`, `hour` and `dispatch` all ask that row, in one `UPDATE … WHERE state IN …`, and only one of them gets it. Do it like that for whatever you add.
 - `dispatch.ts` is the only file that calls `provider.send`. `sending` is on the disk before.
 - Our own mail in Sent is found with `copyInSent` (`send/ours.ts`): by the place the provider named, by the mark of the operation or by our Message-ID, and by the last two only in Sent. Never compare the Message-ID alone: Google can write one of its own.
 - A mail that waits (`scheduled`, `queued`, `on-hold`) has no copy in the provider's Drafts. `clearToSend` in `send/copies.ts` is asked before a mail leaves.

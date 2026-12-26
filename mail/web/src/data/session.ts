@@ -58,7 +58,10 @@ export class Keeper {
   answered(state: string | null) { const all = this.read<Asked[] | Asked>(ASKED), left = (Array.isArray(all) ? all : []).filter((one) => one.state !== null && one.state !== state); this.write(ASKED, left.length ? left : null); }
   /** What each tab was still bringing into the store of the browser when it was closed. This place takes it at once, and the next page brings it in. `who`: whose it is. */
   private words_() { return Object.entries(this.read<Record<string, { who: string; all: unknown[] }>>(WORDS) ?? {}); }
-  leaveWords(who: string, tab: string, all: unknown[]) { this.write(WORDS, { ...Object.fromEntries(this.words_()), [tab]: { who, all } }); }
+  leaveWords(who: string, tab: string, all: unknown[]) {
+    const { [tab]: before, ...others } = Object.fromEntries(this.words_()), left = all.length ? { ...others, [tab]: { who, all } } : others;
+    if (before || all.length) this.write(WORDS, Object.keys(left).length ? left : null);
+  }
   words<T>(who: string): T[] { return this.words_().filter(([, one]) => one.who === who).flatMap(([, one]) => one.all as T[]); }
   forgetWords(who: string) { const all = this.words_(), left = all.filter(([, one]) => one.who !== who); if (left.length < all.length) this.write(WORDS, left.length ? Object.fromEntries(left) : null); }
   /** Where somebody was when they went to Deft, by the state they went with. */

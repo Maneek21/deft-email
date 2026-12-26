@@ -617,6 +617,16 @@ export class StandIn {
       if (!out || !['held', 'scheduled', 'queued', 'on-hold', 'refused'].includes(out.state)) throw new Refuse(409, 'too-late', 'It is too late, this mail is on its way.', 'Write to the person if something was wrong.');
       return { draft: this.toDraft(out, null) };
     },
+    hour: ({ id }, { at }) => {
+      const out = this.outgoing.get(id!), held = out?.thread ? this.threads.get(out.thread) : undefined, message = held?.messages.find((one) => one.outgoing?.id === id);
+      if (out?.state !== 'scheduled') throw new Refuse(409, 'too-late', 'This mail does not wait for its hour any more.', 'Look at how it stands now.');
+      const next: Outgoing = { ...out, state: at === undefined ? 'held' : 'scheduled', goesAt: at ?? this.now() + this.settings.undoSeconds * 1000 };
+      this.outgoing.set(next.id, next);
+      if (held && message) { message.outgoing = next; held.version++; this.changed([held]); }
+      this.tell({ is: 'outgoing', outgoing: next });
+      if (!this.clock) setTimeout(() => this.settleAll(), Math.max(0, Math.min(next.goesAt - this.now(), 2 ** 31 - 1)) + 5);
+      return next;
+    },
     settle: ({ id }, { key, say }) => this.once(`settle ${key}`, () => {
       const out = this.outgoing.get(id!)!;
       if (say === 'back-to-draft') return { draft: this.toDraft(out, out.state === 'unsure' || out.hold === 'restored' ? 'This may have gone out already. Look in Sent before you send it.' : null) };

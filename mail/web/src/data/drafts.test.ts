@@ -418,6 +418,19 @@ test('a draft that has gone out from another place is not saved over, and what i
   expect([kept!.body.html, kept!.mayHaveGone]).toEqual(['<div>Written on.</div>', 'This has gone out already, from another place. Look in Sent before you send it.']);
 });
 
+test('a draft that has gone is kept for a file that was added in this tab, and not for one of another tab', async () => {
+  const one = await it.open(), id = write(one);
+  await saved(one, id);
+  const two = await it.open(), draft = plans()[0]!.id, slow = it.hold(/\/files$/);
+  one.mail.uploads.add(id, [file('one.pdf')]);
+  await until(() => slow.held);
+  await two.mail.catchUp();
+  expect(two.mail.uploads.of(draft)).toHaveLength(1);
+  for (const { mail } of [one, two]) mail.drafts.gone(draft);
+  expect([texts(one).length, texts(two).length]).toEqual([1, 0]);
+  slow.go();
+});
+
 test('a file that waits belongs to the tab it was added in: the other one brings it up only when that tab is closed, and never again', async () => {
   const one = await it.open(), id = write(one);
   await saved(one, id);

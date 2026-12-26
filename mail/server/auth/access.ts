@@ -99,6 +99,7 @@ export const guards: { [K in keyof Api]: 'open' | Check<K> } = {
   send: ({ params, in: { key } }, access, who) => { if (!access.may(who, 'reply', { pressed: key, of: params.id })) access.must(who, 'reply', { draft: params.id }); },
   outgoing: nothing,
   takeBack: ({ params }, access, who) => access.must(who, 'reply', { outgoing: params.id }),
+  hour: ({ params }, access, who) => access.must(who, 'reply', { outgoing: params.id }),
   settle: ({ params }, access, who) => access.must(who, 'reply', { outgoing: params.id }),
   addFile: ({ params }, access, who) => { if (access.went(who, params.id)) throw goneOut(); access.must(who, 'reply', { draft: params.id }); },
   draftFile: ({ params }, access, who) => access.must(who, 'read', { draft: params.id }),

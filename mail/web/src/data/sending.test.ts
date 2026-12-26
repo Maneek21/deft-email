@@ -461,6 +461,19 @@ test('a send that waited since the last visit goes out only after the first list
   list.go();
   await until(() => out(two).length === 1);
   expect(sent()).toHaveLength(1);
+  // The same in a page that was open all the time, once its line is back.
+  it.close(); it = new Browser();
+  const open = await written();
+  await it.offline();
+  void open.one.mail.send(open.id);
+  await settle();
+  const again = it.hold(/^GET \/api\/drafts$/);
+  await it.offline(false);
+  await until(() => again.held);
+  await settle(80);
+  expect(sent()).toEqual([]);
+  again.go();
+  await until(() => out(open.one).length === 1);
   // When that list can not be had it is asked for again, and the mail goes then.
   it.close(); it = new Browser();
   const next = await written();

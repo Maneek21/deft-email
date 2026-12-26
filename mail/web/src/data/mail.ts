@@ -154,7 +154,7 @@ export class Mail {
     this.line = { up: world.online(), since: world.now(), why: 'device' };
     this.wire = { fetch: (...args) => world.fetch(...args), ...(world.upload ? { upload: world.upload } : {}), session: () => this.session?.session ?? null, heard: (trouble, session) => { if (session === (this.session?.session ?? null)) this.heard(trouble); } };
     const host: DraftHost = {
-      call: (name, ask) => this.call(name, ask), busy: (id) => this.uploads.of(id).length > 0, tab: this.name, open: () => this.open_(),
+      call: (name, ask) => this.call(name, ask), busy: (id, own = false) => this.uploads.of(id).some((one) => !own || one.by === undefined || one.by === this.name), tab: this.name, open: () => this.open_(),
       keep: async (one, saw, aside, from) => await this.copy?.keepWriting(one, this.name, saw, aside, from) ?? { is: 'not' },
       forget: (id, mark) => { void this.copy?.dropWriting(id, mark); this.uploads.forget(id); },
       hear: async (draft) => await this.copy?.hearWriting(draft, this.me?.server ?? '') ?? null,
@@ -214,7 +214,15 @@ export class Mail {
   /** A field whose words nobody has yet. It is asked for them right before the sign-in ends. */
   field(take: () => void): () => void { this.fields.add(take); return () => { this.fields.delete(take); }; }
   /** The page goes in this moment, and with it what the store has not taken yet. */
-  leaveWords() { const who = this.session?.who, all = who ? this.drafts.pending() : []; if (who && all.length) this.keeper.leaveWords(nameOf(who), this.name, all); }
+  leaveWords() {
+    const who = this.session?.who, all = who ? this.drafts.pending() : [], mine = this.left = {};
+    if (!who) return;
+    this.keeper.leaveWords(nameOf(who), this.name, all);
+    // It was only put away and lives on. As soon as the store has them nothing of them stays here: at the next start they would be older than what was written since.
+    if (all.length) void this.drafts.kept_(all).then((kept) => { if (kept && this.left === mine) this.keeper.leaveWords(nameOf(who), this.name, []); });
+  }
+  /** Names what was left last. */
+  private left: object = {};
 
   // ── Coming in ───────────────────────────────────────────────────
   /** Who is signed in on this device, before anything is asked. */
@@ -370,7 +378,7 @@ export class Mail {
       const me = await this.askMe();
       if (life !== this.life) return;
       if (this.me && me.server !== this.me.server) return await this.restored();
-      if (all) { this.event = me.event; this.book.forgetLists(); }
+      if (all) { this.event = me.event; this.drafted = false; this.book.forgetLists(); }
       this.take(me);
       void this.run();
       if (all) { this.countAgain(); await Promise.all([...[...this.wanted.values()].map((q) => this.load(q)), this.others()]); if (this.current) { void this.fetchThread(this.current); void this.beside(this.current); } }
@@ -396,9 +404,10 @@ export class Mail {
   unsent() { return this.drafts.unsent() + this.waiting.length; }
   /** The session is over. The copy stays on this device, locked: nothing shows it until the same person signs in again. */
   leave(why: Out_['why'], problem: Out_['problem'] = null) {
+    // Signed out by hand in another tab: nothing of this person stays here, and nothing is put here any more.
+    if (why === 'ended' && this.keeper.isLeaving()) why = 'by-hand';
     if (why === 'ended') { this.fields.forEach((take) => take()); this.leaveWords(); }
     const { session, copy } = this, who = session?.who ?? null, theirs = this.foreign();
-    if (why === 'ended' && this.keeper.isLeaving()) why = 'by-hand';
     const locked = why === 'ended' && who ? { who, name: session!.name, unsent: this.unsent() } : this.keeper.locked();
     // What other tabs wrote is locked with it, and lies in the store.
     const mine = locked && who ? new Set([...this.drafts.unsaved(), ...this.waiting.map((one) => String(one.n))]) : null, kept = mine ? copy?.unsent() : undefined;
@@ -524,7 +533,8 @@ export class Mail {
     this.line = { up: !down, since: this.world.now(), why: down && this.world.online() ? 'server' : 'device' };
     if (down) { this.stale = true; this.beat_(); }
     // The thread on the screen was opened without a line: what stands beside it is asked for now.
-    else { clearTimeout(this.pulse); this.pulses = 0; this.stream?.now(); const { life } = this; queueMicrotask(() => { if (life !== this.life) return; void this.run(); this.drafts.saveAll(); this.uploads.run(); if (this.current && this.unasked.has(this.current)) void this.beside(this.current); if (this.current && this.missing.get(this.current)?.silent) this.tryAgain(this.current); }); }
+    // Meanwhile somebody can have made another version of a draft that waits to be sent: the list is read anew before it goes.
+    else { this.drafted = false; clearTimeout(this.pulse); this.pulses = 0; this.stream?.now(); const { life } = this; queueMicrotask(() => { if (life !== this.life) return; void this.run(); this.drafts.saveAll(); this.uploads.run(); if (this.current && this.unasked.has(this.current)) void this.beside(this.current); if (this.current && this.missing.get(this.current)?.silent) this.tryAgain(this.current); }); }
     this.changed();
   }
   /** One request that was slow or failed says little. So the page asks by itself until there is an answer. */

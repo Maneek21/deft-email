@@ -83,6 +83,7 @@ const cases: { [K in keyof Api]: (it: typeof ids & { mailbox: string }) => Kind 
   send: ({ draft }) => ({ needs: 'reply', asking: { params: { id: draft }, in: { revision: 1, key: uuid() } } }),
   outgoing: () => ({ needs: 'anyone', asking: {} }),
   takeBack: ({ outgoing }) => ({ needs: 'reply', asking: { params: { id: outgoing } } }),
+  hour: ({ outgoing }) => ({ needs: 'reply', asking: { params: { id: outgoing }, in: {} } }),
   settle: ({ outgoing }) => ({ needs: 'reply', asking: { params: { id: outgoing }, in: { key: uuid(), say: 'it-went' } } }),
   addFile: ({ draft }) => ({ needs: 'reply', asking: { params: { id: draft }, body: 'bytes' } }),
   draftFile: ({ draft }) => ({ needs: 'read', asking: { params: { id: draft, file: '1' } } }),
@@ -196,7 +197,7 @@ describe.each(names)('%s', (name) => {
     const rank = { read: 1, sort: 2, reply: 3, manage: 4 }, theirs = () => about(shared, 'u_jonas'), { needs } = theirs();
     expect(await said(pages.jonas, name, theirs().asking)).toBe('in');
     for (const [page, has] of [[pages.reader, 'read'], [pages.sorter, 'sort'], [pages.replier, 'reply'], [pages.manager, 'manage']] as const) {
-      const ownOnly = OWN.has(name) || ((name === 'takeBack' || name === 'settle') && has !== 'manage'), may = !ownOnly && rank[has] >= rank[needs as Right];
+      const ownOnly = OWN.has(name) || (['takeBack', 'hour', 'settle'].includes(name) && has !== 'manage'), may = !ownOnly && rank[has] >= rank[needs as Right];
       expect(await said(page, name, theirs().asking), `${has} for ${name}`).toBe(may ? 'in' : HIDDEN);
       if (may && REMOVES.has(name)) expect(await removed(page, theirs()), `${has} for ${name}`).toBe(200);
     }

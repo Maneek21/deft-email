@@ -6,7 +6,7 @@ One promise: nobody ever gets the same mail twice because of us, and we never sa
 | --- | --- |
 | `drafts.ts` | New, save, list, drop, files, and what an agent may do |
 | `people.ts` | Who an answer goes to, and from which of our addresses |
-| `outgoing.ts` | One press of Send is one operation: `send`, `takeBack`, `settle`, `send-again` |
+| `outgoing.ts` | One press of Send is one operation: `send`, `hour`, `takeBack`, `settle`, `send-again` |
 | `dispatch.ts` | The only way out, the copy in Sent, and what is thrown away when |
 | `look.ts` | Looks in Sent for mail nobody is sure about |
 | `answers.ts` | Answers to invitations, and leaving a list |

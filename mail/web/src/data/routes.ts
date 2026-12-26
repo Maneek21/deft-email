@@ -24,7 +24,7 @@ export const routes = {
   block: 'POST /api/mailboxes/:id/blocked', blocked: 'GET /api/mailboxes/:id/blocked', search: 'GET /api/search', people: 'GET /api/people',
 
   drafts: 'GET /api/drafts', newDraft: 'POST /api/drafts', saveDraft: 'PUT /api/drafts/:id', dropDraft: 'DELETE /api/drafts/:id', send: 'POST /api/drafts/:id/send',
-  outgoing: 'GET /api/outgoing', takeBack: 'POST /api/outgoing/:id/take-back', settle: 'POST /api/outgoing/:id/settle', addFile: 'POST /api/drafts/:id/files', draftFile: 'GET /api/drafts/:id/files/:file',
+  outgoing: 'GET /api/outgoing', takeBack: 'POST /api/outgoing/:id/take-back', hour: 'POST /api/outgoing/:id/hour', settle: 'POST /api/outgoing/:id/settle', addFile: 'POST /api/drafts/:id/files', draftFile: 'GET /api/drafts/:id/files/:file',
 
   file: 'GET /api/messages/:id/files/:file', message: 'GET /api/messages/:id', addresses: 'POST /api/messages/:id/addresses', source: 'GET /api/messages/:id/source', signed: 'GET /api/signed/:what',
   unsubscribe: 'POST /api/messages/:id/unsubscribe', answerInvite: 'POST /api/messages/:id/invite',

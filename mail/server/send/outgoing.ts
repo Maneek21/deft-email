@@ -232,6 +232,36 @@ function without(draft: Parameters<typeof bodyOf>[0], some: string[]) {
   return { ...body, to: rest(body.to), cc: rest(body.cc), bcc: rest(body.bcc) };
 }
 
+/**
+ * Another hour for a mail that waits for one. Without `at` it goes now, with the time to take it back, and saying so twice does no harm.
+ * It stays the mail that was frozen, and only its date is another one: nothing that anybody has written since goes along, and whoever may send for this mailbox can do it for a mail somebody else wrote.
+ */
+export async function setHour(deps: Deps, who: Who, id: string, at?: number): Promise<Outgoing> {
+  const { db, now } = deps.store, row = outgoingRow(deps, id)!, undo = undoMs(deps, who.person.id);
+  if (at === undefined && row.closed_at === null && ['held', 'queued', 'sending', 'accepted'].includes(row.state)) return outgoingOf(deps.store, id)!;
+  const no = () => (outgoingRow(deps, id)!.closed_at === null ? new Refusal(409, 'too-late', 'This mail does not wait for its hour any more.', 'Look at how it stands now.') : new Refusal(409, 'taken-back', 'This was taken back, so it does not go out.', 'Look in Drafts.'));
+  if (row.state !== 'scheduled' || row.closed_at !== null) throw no();
+  const bytes = row.mail === null ? null : await readKept(deps, row.mail);
+  if (!bytes) throw new Refusal(409, 'file-gone', 'This mail can not be read any more, so its hour stays.', 'Stop it, and send it again from Drafts.');
+  await keepFile(deps, dated(bytes, Math.max(at ?? 0, now() + undo)), (mail) => {
+    stillMay(deps, who, 'reply', { outgoing: id });
+    const soonest = now() + undo, later = at !== undefined && at > soonest;
+    // The same row is what the dispatch claims, and what a press of "Stop" closes: only one of them gets it.
+    if (db.prepare("UPDATE outgoing SET state = ?, goes_at = ?, mail = ? WHERE id = ? AND closed_at IS NULL AND state = 'scheduled'").run(later ? 'scheduled' : 'held', later ? at : soonest, mail, id).changes === 0) throw no();
+  });
+  tellOutgoing(deps, id);
+  deps.inside.emit('outgoing', row.mailbox);
+  return outgoingOf(deps.store, id)!;
+}
+/** The same mail with another date. That line is always as long as before, so nothing else moves. */
+function dated(mail: Buffer, at: number): Buffer {
+  const head = mail.toString('latin1', 0, mail.indexOf('\r\n\r\n') + 2), line = /^Date: (.*)\r$/m.exec(head), date = new Date(at).toUTCString().replace('GMT', '+0000');
+  if (line?.[1]!.length !== date.length) throw new Error('a mail of ours has no date of the usual length');
+  const other = Buffer.from(mail);
+  other.write(date, line.index + 'Date: '.length, 'latin1');
+  return other;
+}
+
 export function takeBack(deps: Deps, who: Who, id: string): Back {
   const row = outgoingRow(deps, id)!, back = close(deps, who, id, ['held', 'scheduled', 'queued', 'on-hold', 'refused'], row.hold === 'restored' || row.text === COPY_SHUT ? warning(row) : null);
   if (!back) throw new Refusal(409, 'too-late', 'It is too late, this mail is on its way.', 'Write to the person if something was wrong.');

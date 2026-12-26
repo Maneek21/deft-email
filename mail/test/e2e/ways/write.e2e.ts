@@ -161,7 +161,7 @@ test('sent later: it stands in Scheduled, its hour is changed, and it goes then 
   const time = page.getByLabel('Another time'), day = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10), at = Date.parse(`${day}T09:30:00+01:00`) + (new Date(`${day}T12:00:00Z`).toLocaleString('en-GB', { timeZone: 'Europe/Berlin', hour: '2-digit' }) === '14' ? -3_600_000 : 0);
   await time.fill(`${day}T09:30`);
   await way.press(page.locator('.menu').getByRole('button', { name: 'Change', exact: true }));
-  await until(() => { const now = outgoing(way, `Re: ${PAPER}`)!; return now.id !== first.id && now.state === 'scheduled' && now.goes_at === at; }, 'the hour was not changed');
+  await until(() => { const now = outgoing(way, `Re: ${PAPER}`)!; return now.id === first.id && now.state === 'scheduled' && now.goes_at === at; }, 'the hour was not changed');
   const { goes_at: hour } = outgoing(way, `Re: ${PAPER}`)!;
   way.later(first.goes_at - way.one.now() + 60_000);
   await page.waitForTimeout(400);

@@ -54,7 +54,7 @@ export function sayOut(out: Outgoing, words = 'Sending'): void {
 /** Somebody else wrote it, so the draft is theirs again. */
 export const backWith = (writer: string) => `Not sent. ${writer} wrote it and has the draft again.`;
 /** Back to a draft. An answer to an invitation and a mail to a list are only stopped: there is nothing to write on. */
-export async function takeBack(out: Outgoing, then: 'open' | 'quiet' = 'open') {
+export async function takeBack(out: Outgoing) {
   const done = await ask(mail.call('takeBack', { at: { id: out.id } }));
   if (!done) return null;
   const { draft, writer } = done;
@@ -64,7 +64,7 @@ export async function takeBack(out: Outgoing, then: 'open' | 'quiet' = 'open') {
   if (!draft) { mail.changed(); if (get().writing === out.id) set({ writing: null }); toast(writer ? backWith(writer) : 'Not sent.', { ms: writer ? 6000 : 3000 }); return null; }
   mail.drafts.told(draft); mail.changed();
   const { id } = mail.drafts.list().find((one) => one.draft?.id === draft.id)!;
-  if (then === 'open') { openDraft(id); toast('Not sent. It is a draft again.', { ms: 4000 }); }
+  openDraft(id); toast('Not sent. It is a draft again.', { ms: 4000 });
   return id;
 }
 /** A mail made by one press: the answer to an invitation, or the one that leaves a list. The page showed who it goes to. */
@@ -96,10 +96,10 @@ export async function leaveList(message: string, thread: string, to: string) {
   else if ('goTo' in done) toast('You can only leave this list on its own page.', { action: { label: 'Open page', run: () => window.open(done.goTo, '_blank', 'noopener,noreferrer') } });
   else toast('You have left this list. Mail can still come for a few days.');
 }
-/** A mail that waits for its hour goes now, with the time to take it back. */
-export const sendNow = async (out: Outgoing): Promise<void> => { const id = await takeBack(out, 'quiet'); if (id) await sendDraft(id, { ...(mail.drafts.all.get(id)?.mayHaveGone ? { sure: true } : {}), people: out.people.length }); };
-/** Another time for a mail that waits for its hour. It is taken back and pressed once more, so it never goes twice. */
-export async function changeTime(out: Outgoing, goAt: number): Promise<void> {
-  const id = await takeBack(out, 'quiet');
-  if (id) await sendDraft(id, { goAt, ...(mail.drafts.all.get(id)?.mayHaveGone ? { sure: true } : {}), people: out.people.length });
+/** Another time for a mail that waits for its hour. Without one it goes now, with the time to take it back. It stays the same mail, also when somebody else wrote it. */
+export async function changeTime(out: Outgoing, at?: number): Promise<void> {
+  const asked = mail.beat, done = await ask(mail.call('hour', { at: { id: out.id }, in: at === undefined ? {} : { at } })), now = done && mail.took(done, asked);
+  mail.changed();
+  if (now) sayOut(now);
 }
+export const sendNow = (out: Outgoing): Promise<void> => changeTime(out);
