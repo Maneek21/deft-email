@@ -6,7 +6,7 @@ Read and answer your own mail next to your work in Deft. Email runs on your own 
 
 - A computer with Windows 10 or 11, a Mac, or Linux, with about 1 GB of free room.
 - A Deft that you can open in your browser, and its address.
-- A mailbox at Gmail, iCloud, Fastmail, Yahoo, Zoho, or any other provider that lets mail programs in.
+- A mailbox at Gmail, iCloud, Fastmail, Yahoo, Zoho, or any other provider that lets mail programs in. One at Outlook.com, Hotmail or Microsoft 365 works too, after [some work once at Microsoft](docs/microsoft.md).
 - Node.js. Email runs on it. You install it once, in step 1.
 
 ## Start it for the first time
@@ -46,6 +46,7 @@ If Google says that app passwords are not there for your account, then 2-Step Ve
 - **Fastmail:** in Settings, Privacy & Security, choose Manage app passwords and access, then New app password.
 - **Yahoo:** on the page Account Security, under External connections, press Create app password.
 - **Zoho:** in Settings, Mail Accounts, tick IMAP Access. Then in your Zoho account, under Security, make an app password.
+- **Outlook.com, Hotmail, Live and Microsoft 365:** no password works there. You sign in with Microsoft, and somebody makes an app for that at Microsoft first: [how to](docs/microsoft.md).
 - **Another provider:** use the password of your mailbox. If Email does not know the provider, ask it for the names of its IMAP and SMTP servers and type them in.
 
 ## Every day
@@ -103,7 +104,6 @@ The window stays open and says what is wrong and which letter helps. If your com
 
 ## What it does not do yet
 
-- Mailboxes at Outlook.com, Hotmail and Microsoft 365 cannot be connected.
 - On your own computer Gmail works with an app password only, not with "Sign in with Google".
 - It does not run on a phone, and no other device can open it.
 
@@ -175,6 +175,7 @@ You need the server of your Deft or another one, with Docker, 1 GB of free memor
 - **It says that it cannot find the network `deft_default`:** `docker network ls` shows how the network of your Deft is called. Add `DEFT_NETWORK=` and that name to `.env`.
 - **Mail servers in your own network:** Email only goes to public ones. Name yours in `.env`: `DEFT_EMAIL_PRIVATE_HOSTS=mail.team.example`.
 - **"Sign in with Google" in place of app passwords:** [make an app at Google](docs/google.md) and add `DEFT_EMAIL_GOOGLE_ID=` and `DEFT_EMAIL_GOOGLE_SECRET=`.
+- **Mailboxes at Outlook.com, Hotmail or Microsoft 365:** [make an app at Microsoft](docs/microsoft.md) and add `DEFT_EMAIL_MICROSOFT_ID=` and `DEFT_EMAIL_MICROSOFT_SECRET=`.
 
 ## Update
 

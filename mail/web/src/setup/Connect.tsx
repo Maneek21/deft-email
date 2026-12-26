@@ -7,7 +7,7 @@ import { Trouble } from '../data/client.ts';
 import type { In, Out } from '../data/routes.ts';
 import { goTo } from '../lib/actions.ts';
 import { leaveSetup } from '../lib/back.ts';
-import { framed, mail, set, toast, useMail } from '../lib/store.ts';
+import { framed, get, mail, set, toast, useMail } from '../lib/store.ts';
 import { usePhone } from '../ui/bits.tsx';
 import { isAddress } from '../write/address.ts';
 import { arriving } from './arrive.ts';
@@ -24,14 +24,15 @@ const said = (error: unknown): Said => { if (!(error instanceof Trouble)) throw 
 export function Connect({ again }: { again?: Mailbox }) {
   // The address that Deft knows is mostly the one of the mailbox. It stands there marked, and the first letter takes its place.
   const [email, setEmail] = useState(() => again?.email ?? (mail.me?.mailboxes.length ? '' : mail.me?.person.email ?? '')), /** What was found, and for which address. */ [known, setKnown] = useState<(Guess & { of: string }) | null>(null), [busy, setBusy] = useState<'asking' | 'signing' | 'arriving' | null>(() => (arriving() ? 'arriving' : again ? 'asking' : null)), [wrong, setWrong] = useState<Said | null>(null);
-  const phone = usePhone(), person = useMail((m) => m.me?.person.name ?? ''), others = useMail((m) => (m.me?.mailboxes.length ?? 0) > 0), stop = useRef<AbortController | null>(null), here = useRef(true), signing = useRef(false), top = useRef<HTMLHeadingElement>(null), provider = useRef(arriving()?.provider ?? ''), typed = useRef(arriving()?.typed);
+  const phone = usePhone(), person = useMail((m) => m.me?.person.name ?? ''), others = useMail((m) => (m.me?.mailboxes.length ?? 0) > 0), stop = useRef<AbortController | null>(null), here = useRef(true), /** What was open when this began. */ began = useRef(get().setup), signing = useRef(false), top = useRef<HTMLHeadingElement>(null), provider = useRef(arriving()?.provider ?? ''), typed = useRef(arriving()?.typed);
   const leave = () => { stop.current?.abort(); leaveSetup(); };
   const cancel = () => { stop.current?.abort(); setBusy(null); };
   /** The mailbox is there, and its mail comes in while one looks. */
   const done = (box: Mailbox) => {
     const first = !others && !again;
     mail.connected(box);
-    if (here.current) goTo('inbox', { box: first ? null : box.id });
+    // When the stream was first, this form stands beside the list by now, as another one. It is closed too, as long as the person has gone nowhere else.
+    if (here.current || (began.current !== null && get().setup === began.current)) goTo('inbox', { box: first ? null : box.id });
     const other = again ? null : notTheOneTyped(typed.current, box.email);
     if (other) toast(`${box.email} is connected, not ${other}.`, { fix: `You chose that account at ${provider.current}. The other one can be connected in Settings.`, ms: 15_000 });
     // The first mailbox needs no message: its mail comes in before one's eyes, and the message would lie on it.
@@ -83,7 +84,7 @@ export function Connect({ again }: { again?: Mailbox }) {
   return <How key={known.of} email={known.of} known={known} again={again} busy={busy === 'signing'} wrong={wrong} top={top} onBack={() => { cancel(); setWrong(null); if (again) leave(); else setKnown(null); }} onCancel={cancel} onPassword={signIn} onAway={away} onClear={() => setWrong(null)} />;
 }
 
-const Wrong = ({ said: one }: { said: Said | null }) => <p id="connect-wrong" className="wrong" role="alert">{one && <>{one.text} {one.fix}</>}</p>;
+const Wrong = ({ said: one }: { said: Said | null }) => <p id="connect-wrong" className="wrong" role="alert">{one && <>{one.text} {one.fix?.split(/(https:\/\/\S+)/).map((part, i) => (i % 2 ? <a key={i} className="text-link" href={part} target="_blank" rel="noopener noreferrer">{part}</a> : part))}</>}</p>;
 const BRAND = { google: 'Google', microsoft: 'Microsoft' };
 /** How one signs in there, with the steps of that provider. */
 function How({ email, known, again, busy, wrong, top, onBack, onCancel, onPassword, onAway, onClear }: { email: string; known: Guess; again: Mailbox | undefined; busy: boolean; wrong: Said | null; top: React.RefObject<HTMLHeadingElement | null>; onBack: () => void; onCancel: () => void; onPassword: (given: Extract<In<'connect'>, { kind: 'password' }>) => void; onAway: (kind: 'google' | 'microsoft') => void; onClear: () => void }) {

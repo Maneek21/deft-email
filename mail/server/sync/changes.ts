@@ -297,6 +297,7 @@ export async function look(here: Here): Promise<boolean> {
     const later = await insist(here, next.later ?? [], here.gone ? { gone: here.gone } : {}, all);
     // Written down last: when the server stops before this, the same is read once more and changes nothing.
     step(here, () => { noteLater(here, later, false); if (next.lost) file.setState('compare', (file.state<number>('compare') ?? 0) + 1); file.setState('changes', next.state); });
+    if (next.labels) here.relabel = true;
     if (!next.more) break;
   }
   here.looks++;

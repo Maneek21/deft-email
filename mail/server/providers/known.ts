@@ -4,7 +4,7 @@
  * Every fact below was looked up with a web search on 2026-12-24; the source stands beside it. The pages themselves could not be opened from
  * the machine this was written on, so "seen" means: seen in what the search returned. What could not be seen at all is marked NOT CONFIRMED.
  */
-import { resolveMx, resolveSrv } from 'node:dns/promises';
+import { resolveCname, resolveMx, resolveSrv } from 'node:dns/promises';
 import { request } from 'node:https';
 import { isIP } from 'node:net';
 import { domainToASCII } from 'node:url';
@@ -57,6 +57,8 @@ const google = (company: boolean): Known => ({
  * The same for personal addresses (outlook.com, hotmail.com, live.com, msn.com) since 16 September 2024: https://support.microsoft.com/office/c5d65390-9676-4763-b41f-d7986499a90d (seen)
  * That their MX lies under olc.protection.outlook.com: NOT CONFIRMED.
  */
+/** How the app is made that Microsoft wants to know first. */
+export const MICROSOFT_GUIDE = 'https://github.com/Maneek21/deft-email/blob/main/mail/docs/microsoft.md';
 const microsoft: Known = { ...base, provider: 'Microsoft', way: 'microsoft', appPassword: false, servers: null, steps: [] };
 
 /**
@@ -159,12 +161,14 @@ function byServer(host: string): Known | null {
 export type Outside = {
   mx(domain: string): Promise<{ exchange: string; priority: number }[]>;
   srv(name: string): Promise<{ name: string; port: number; priority: number; weight: number }[]>;
+  /** The names that this name stands for. */
+  cname?(name: string): Promise<string[]>;
   /** A file over https, or null. */
   file(url: string, signal: AbortSignal): Promise<string | null>;
 };
 const LIMIT = 64 * 1024;
 export const outside = (net: Net = {}): Outside => ({
-  mx: (domain) => resolveMx(domain), srv: (name) => resolveSrv(name),
+  mx: (domain) => resolveMx(domain), srv: (name) => resolveSrv(name), cname: (name) => resolveCname(name),
   async file(address, signal) {
     let url = new URL(address);
     for (let hop = 0; hop < 4; hop++) {
@@ -261,11 +265,14 @@ export async function guess(email: string, out: Outside = outside(), signal: Abo
   const behind = mx[0]?.split('.').slice(-2).join('.');
   const files = [`https://autoconfig.${domain}/mail/config-v1.1.xml`, `https://${domain}/.well-known/autoconfig/mail/config-v1.1.xml`, `https://autoconfig.thunderbird.net/v1.1/${domain}`,
     ...(behind && behind !== domain && HOST.test(behind) ? [`https://autoconfig.thunderbird.net/v1.1/${behind}`] : [])];
-  const [srv, ...texts] = await Promise.all([bySrv(domain, out), ...files.map((url) => quiet(out.file(url, signal)))]);
+  const [srv, names, ...texts] = await Promise.all([bySrv(domain, out), quiet(out.cname?.(`autodiscover.${domain}`) ?? Promise.resolve([])), ...files.map((url) => quiet(out.file(url, signal)))]);
   for (const text of texts) { const it = text && readConfig(text, address); if (it) return found(it, domain); }
   // Nobody signs what DNS says. So it is believed only about servers of the domain itself, and about those we know: then we use our own names. Others are shown to the person first.
   const own = ({ host }: Server) => host === domain || host.endsWith(`.${domain}`);
   if (srv && ((own(srv.imap) && own(srv.smtp)) || byServer(srv.imap.host))) return found(srv, domain);
+  // A company can let its mail go through a filter first. Outlook finds the mailbox by this name, which Microsoft asks every company for: https://learn.microsoft.com/en-us/microsoft-365/domains/create-dns-records-at-any-dns-hosting-provider
+  // It comes last: the name can be left over from before, when the mail lies elsewhere by now.
+  if (names?.some((name) => name.toLowerCase().replace(/\.$/, '') === 'autodiscover.outlook.com')) return microsoft;
   return {
     ...base, provider: domain, way: 'servers', appPassword: false, servers: srv, filesSent: 'maybe',
     steps: [{ text: srv ? 'We found these servers, but cannot be sure that they belong to your mail provider. Compare them with what it says, and correct them here.' : 'We do not know this mail provider. Ask it for the names of its IMAP and SMTP servers and type them here.', url: null }],

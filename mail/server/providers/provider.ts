@@ -43,6 +43,8 @@ export type FrozenMail = {
    */
   utf8: boolean;
   thread: { threadRef: string | null; answers: Ref | null };
+  /** Earlier sends of the same draft of which nobody was sure, until a person said that they did not go. A provider that puts a mail into Drafts before it sends it can still have them there. */
+  over?: string[];
 };
 /**
  * `nothing-went` only when it is certain that the mail went to nobody. `later` says that trying again can help. It is also the word when the mail server took nobody and every no
@@ -57,8 +59,8 @@ export type SendResult =
 
 /** `place: 'sent'` only brings our own mail back to where it lay, for an undo. */
 export type Change = { place?: Exclude<Place, 'snoozed'>; unread?: boolean; starred?: boolean; addLabels?: string[]; removeLabels?: string[] };
-/** `place`: where it lies now, when that is another place than the one that was asked for. At Google our own mail that leaves the inbox lies in Sent. */
-export type ChangeResult = { ref: Ref; newRef: Ref | null; ok: boolean; text: string | null; place?: Exclude<Place, 'snoozed'> };
+/** `place`: where it lies now, when that is another place than the one that was asked for. At Google our own mail that leaves the inbox lies in Sent. `labels` goes with it where a folder holds the mail. */
+export type ChangeResult = { ref: Ref; newRef: Ref | null; ok: boolean; text: string | null; place?: Exclude<Place, 'snoozed'>; labels?: string[] };
 
 /** The person has to sign in again. Every other error may pass by itself. */
 export class SignedOut extends Error {
@@ -97,8 +99,8 @@ export interface MailProvider {
    * When the provider answers about no mail at all, nothing is given and it throws.
    */
   page(cursor: string | null, limit: number, signal: AbortSignal): Promise<{ messages: RemoteMessage[]; cursor: string | null; total: number | null; later?: Ref[] }>;
-  /** Everything that changed since `state`, in its order: the last word about a ref is how it is now, so a place that is filled again is not `gone`. The same can be told twice. `lost` means the provider no longer knows that point: compare with `all` again, drop nothing before that is done. */
-  changes(state: string | null, signal: AbortSignal): Promise<{ changes: RemoteChange[]; state: string; more: boolean; lost: boolean; later?: Ref[] }>;
+  /** Everything that changed since `state`, in its order: the last word about a ref is how it is now, so a place that is filled again is not `gone`. The same can be told twice. `lost` means the provider no longer knows that point: compare with `all` again, drop nothing before that is done. `labels`: the folders are others than those that `check` or `labels` gave last, so they are asked for again. */
+  changes(state: string | null, signal: AbortSignal): Promise<{ changes: RemoteChange[]; state: string; more: boolean; lost: boolean; later?: Ref[]; labels?: true }>;
   /** Calls back when something may have changed. Without it the server asks on a clock. */
   watch?(wake: () => void, signal: AbortSignal): Promise<void>;
   /** Everything that exists now with its state but without its text, for finding what a gap has hidden. The newest come first; where mail lies in folders, one folder after the other, the inbox before the others, and the newest first in each. */
