@@ -324,6 +324,17 @@ test('what stands in place of the mail has the ground of the mail, so that nothi
   expect(before).toEqual(await both('main.panel'));
 });
 
+test('a screen reader tells the main parts and the regions of Deft and of Email apart', async ({ place, browserName }) => {
+  test.skip(browserName !== 'chromium', 'the rules are the same in every browser');
+  const context = await place.browser(), page = await place.deft(context, MAYA), email = inside(page), same = async () => (await new AxeBuilder({ page: page as never }).withRules(['landmark-unique']).analyze()).violations.flatMap((one) => one.nodes.map((node) => node.target.join(' ')));
+  await expect(title(email, ASK)).toBeVisible();
+  expect(await same()).toEqual([]);
+  await enter(context, page);
+  await row(email, SUBJECT).locator('[data-main]').click();
+  await expect(email.getByRole('region', { name: 'Messages' })).toBeVisible();
+  expect(await same()).toEqual([]);
+});
+
 test('signing out of Email inside of the frame, with the keyboard alone, and in again', async ({ place }) => {
   const context = await place.browser(), page = await place.deft(context, MAYA), email = inside(page), phone = isPhone(page);
   await expect(title(email, ASK)).toBeVisible();

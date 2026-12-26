@@ -4,7 +4,7 @@ import { Trouble } from '../data/client.ts';
 import { door } from '../data/door.ts';
 import type { Names } from '../data/names.ts';
 import { remember } from '../deft/place.ts';
-import { mail, useApp, useMail } from '../lib/store.ts';
+import { mail, mainName, useApp, useMail } from '../lib/store.ts';
 import { many, threadIn } from '../lib/text.ts';
 import { LOGO } from './bits.tsx';
 
@@ -46,7 +46,7 @@ export function Gate() {
     : is === 'apart' ? ['This browser keeps Email apart inside of Deft', 'If you have signed in just now, only Email’s own window knows it.']
       : is === 'done' ? ['You are signed in', 'Go back to Deft; this tab can be closed.']
         : is === 'sign-in' ? ['Sign in to Email with your Deft account', 'Once in 30 days.'] : ['Sign in to Email', why ? '' : 'With your Deft account. Once in 30 days.'];
-  return <main className="sign-in"><div className="first-box" role={is === 'sign-in' || is === 'again' ? undefined : 'status'}>
+  return <main className="sign-in" aria-label={mainName}><div className="first-box" role={is === 'sign-in' || is === 'again' ? undefined : 'status'}>
     <img src={dark ? LOGO.dark : LOGO.light} alt="Deft" height={30} width={99} />
     <h1 className="page-title">{title}</h1>{text && <p className="lede">{text}</p>}
     {is !== 'said' && why}
@@ -59,6 +59,6 @@ export function Gate() {
 /** The same place while it is not known yet whose mail may be shown. */
 export function Asking() {
   const problem = useMail((m) => m.out.problem);
-  return problem ? <main className="sign-in"><div className="first-box center" role="status"><h1 className="place-title">{problem.text.replace(/\.$/, '')}</h1><p className="lede">{problem.fix}</p></div></main> : <Center words="Opening your mail" />;
+  return problem ? <main className="sign-in" aria-label={mainName}><div className="first-box center" role="status"><h1 className="place-title">{problem.text.replace(/\.$/, '')}</h1><p className="lede">{problem.fix}</p></div></main> : <Center words="Opening your mail" />;
 }
-const Center = ({ words }: { words: string }) => <main className="sign-in"><div className="first-box center" role="status"><span className="ring big" aria-hidden="true" /><h1 className="sr-only">Email</h1><p className="lede">{words}</p></div></main>;
+const Center = ({ words }: { words: string }) => <main className="sign-in" aria-label={mainName}><div className="first-box center" role="status"><span className="ring big" aria-hidden="true" /><h1 className="sr-only">Email</h1><p className="lede">{words}</p></div></main>;
