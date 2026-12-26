@@ -1,0 +1,108 @@
+/**
+ * Works beside the page, also when none is open: it opens the page without a line, and shows that new mail has come.
+ * Its store holds the files of the page and nothing else. No mail, no answer of the server and no file of a mail goes in or out here: what a person reads without a line the page itself keeps (src/data/copy.ts).
+ * Whatever goes wrong here, the browser asks the server as if this file was not there.
+ */
+export type {};
+declare const self: ServiceWorkerGlobalScope;
+
+/** Both are written by the build (files.ts): the mark of the page this worker belongs to, and its files. */
+const MARK = '__PAGE_MARK__', FILES = new Set('__PAGE_FILES__'.split(' '));
+const OURS = 'deft-email page ', MINE = OURS + MARK, PAGE = '/index.html';
+/** So long the server has for its answer before the page opens from here. */
+const PATIENCE = 3000;
+
+// ── The page without a line ─────────────────────────────────────
+/** The page and all of its files, or nothing. The browser has most of them from the page that is open. The page comes last: where it lies, everything it needs is there. */
+async function fill(): Promise<void> {
+  const page = await fetch(PAGE, { cache: 'no-cache' });
+  // The server got a newer page in this very moment: then its worker comes next.
+  if (!page.ok || !(await page.clone().text()).includes(MARK)) throw new Error('this is another page');
+  const store = await caches.open(MINE);
+  await Promise.all([...FILES].map(async (file) => { const answer = await fetch(file); if (!answer.ok) throw new Error('a file is not there'); await store.put(file, answer); }));
+  await store.put(PAGE, page);
+}
+/** The files of the page before stay as well: one that is still open asks for its parts when it needs them. */
+async function tidy(): Promise<void> {
+  const others = (await caches.keys()).filter((name) => name.startsWith(OURS) && name !== MINE);
+  await Promise.all(others.slice(0, -1).map((name) => caches.delete(name)));
+}
+
+self.addEventListener('install', (event) => {
+  // Where the browser can do that it goes past this file for everything of the server, and does not have to wake it.
+  const past = ['/api/*', '/mcp', '/signed-in'].map((pathname) => ({ condition: { urlPattern: { pathname } }, source: 'network' }));
+  try { void (event as unknown as { addRoutes?: (rules: unknown) => Promise<void> }).addRoutes?.(past)?.catch(() => {}); } catch { /* another way of saying it: the rules below hold all the same */ }
+  event.waitUntil(fill());
+  void self.skipWaiting();
+});
+self.addEventListener('activate', (event) => event.waitUntil(Promise.all([tidy(), self.registration.navigationPreload?.enable()]).catch(() => {})));
+
+/** The inbox and a thread. The way back from Deft, a file of a mail and everything else is for the server alone. */
+const isPage = (path: string) => path === '/' || path === PAGE || path.startsWith('/t/');
+self.addEventListener('fetch', (event) => {
+  const { request } = event, url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  // In a frame of Deft the page comes as if this file was not there.
+  if (request.mode === 'navigate') { if (request.destination === 'document' && isPage(url.pathname)) event.respondWith(open(event)); return; }
+  if (url.pathname.startsWith('/assets/') && !url.search) event.respondWith(file(event));
+});
+
+/** The server comes first, so nobody ever sees an old page while it answers. The browser has asked it already, before this file was awake. */
+async function open(event: FetchEvent): Promise<Response> {
+  const asked = Promise.resolve(event.preloadResponse as Promise<Response | undefined>).then((answer) => answer ?? fetch(event.request));
+  event.waitUntil(asked.catch(() => {}));
+  let clock: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const answer = await Promise.race([asked, new Promise<null>((late) => { clock = setTimeout(late, PATIENCE, null); })]);
+    if (answer && answer.status < 500) return answer;
+  } catch { /* no line */ } finally { clearTimeout(clock); }
+  return await caches.match(PAGE, { cacheName: MINE }).catch(() => undefined) ?? asked;
+}
+/** A file has the mark of its content in its name, so the one here is the one that is asked for. */
+async function file({ request, clientId }: FetchEvent): Promise<Response> {
+  const [here, client] = await Promise.all([caches.match(request, { ignoreVary: true }), self.clients.get(clientId)]).catch(() => []);
+  return here && client?.frameType !== 'nested' ? here : fetch(request);
+}
+/** A page asks which one this worker belongs to. */
+self.addEventListener('message', (event) => { if ((event.data as { is?: unknown } | null)?.is === 'mark') event.ports[0]?.postMessage(MARK); });
+
+// ── New mail ────────────────────────────────────────────────────
+/** What the server sends (server/push/notices.ts). */
+type Notice = { tag: string; title: string; body: string; threads: string[]; needs: number } | { clear: string[]; needs: number };
+/** Pages of ours with a window of their own, the one that was looked at last first. */
+const windows = async () => (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter((one) => one.frameType !== 'nested' && isPage(new URL(one.url).pathname));
+/** Safari ends the whole thing when a push shows nothing, also while somebody looks at the page. */
+const mustShow = /Safari/.test(navigator.userAgent) && !/Chrom|Android/.test(navigator.userAgent);
+
+self.addEventListener('push', (event) => {
+  let notice: Notice;
+  try { notice = event.data!.json() as Notice; } catch { return; }
+  event.waitUntil(tell(notice));
+});
+async function tell(notice: Notice): Promise<void> {
+  const { needs } = notice, icon = navigator as WorkerNavigator & { setAppBadge?: (n: number) => Promise<void> };
+  await icon.setAppBadge?.(needs).catch(() => {});
+  if ('clear' in notice) { for (const one of await self.registration.getNotifications()) if (notice.clear.includes(one.tag)) one.close(); return; }
+  // Whoever looks at the page sees the mail come in.
+  if (!mustShow && (await windows()).some((one) => one.focused && one.visibilityState === 'visible')) return;
+  const { title, body, tag, threads } = notice;
+  await self.registration.showNotification(title, { body, tag, renotify: true, icon: '/app/icon-192.png', badge: '/app/badge-96.png', data: { threads } } as NotificationOptions);
+}
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(go((event.notification.data as { threads?: string[] } | null)?.threads ?? []));
+});
+/** Opens the thread, or the list when there are several, in the window that is there, or in a new one. */
+async function go(threads: string[]): Promise<void> {
+  const thread = threads.length === 1 ? threads[0]! : null;
+  for (const one of await windows()) if (await one.focus().then(() => true, () => true) && await heard(one, thread)) return;
+  await self.clients.openWindow(thread ? `/t/${encodeURIComponent(thread)}` : '/');
+}
+/** Whether a page has taken it. One that does not answer is on its way out. */
+const heard = (page: WindowClient, thread: string | null) => new Promise<boolean>((done) => {
+  const { port1, port2 } = new MessageChannel();
+  port1.onmessage = () => done(true);
+  setTimeout(done, 1500, false);
+  page.postMessage({ is: 'open', thread }, [port2]);
+});
