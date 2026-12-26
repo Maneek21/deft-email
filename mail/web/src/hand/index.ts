@@ -4,7 +4,7 @@
  */
 import { get, idle, isPhone, mail, PHONE, subscribe } from '../lib/store.ts';
 import { kept } from './early.ts';
-import { forget, takeAway, upkeep, worker } from './push.ts';
+import { silence, takeAway, upkeep, worker } from './push.ts';
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE, RENEWED = 'deft-email:renewed';
 const quietly = (work: Promise<unknown>) => void work.catch(() => { /* it is tried again the next time */ });
@@ -61,11 +61,13 @@ function follow(one: ServiceWorker | null): void {
   one?.addEventListener('statechange', ask);
   if (one) ask();
 }
+/** The one that is on its way: it still gets its files, or has them and waits for its turn. */
+const coming = (at: ServiceWorkerRegistration) => at.installing ?? at.waiting;
 /** Asks the server for a newer one. When none is on its way, the one that is here belongs to the page the server has now. It can have come before anybody here listened. */
-async function check(at: ServiceWorkerRegistration): Promise<void> { await at.update(); if (!at.installing && !at.waiting) follow(at.active); }
+async function check(at: ServiceWorkerRegistration): Promise<void> { await at.update(); follow(coming(at) ?? at.active); }
 
-/** Nobody is signed in here, also when the page has only just been opened: what stands in a notice is locked with the rest, and the icon has no number. */
-export function lock(): void { quietly(takeAway()); if (!kept.get()) quietly(forget()); quietly(number()); }
+/** Nobody is signed in here, also when the page has only just been opened: what stands in a notice is locked with the rest, no other one comes, and the icon has no number. */
+export function lock(): void { quietly(takeAway()); quietly(silence()); quietly(number()); }
 
 /** Called once, when the first list stands. Never in a frame of Deft. */
 export function begin(): void {
@@ -101,7 +103,7 @@ export function begin(): void {
   });
   setInterval(() => { look(); renew(); }, HOUR);
   quietly(navigator.serviceWorker.register('/worker.js', { updateViaCache: 'none' }).then(async (at) => {
-    follow(at.installing);
+    follow(coming(at));
     at.addEventListener('updatefound', () => follow(at.installing));
     await navigator.serviceWorker.ready;
     quietly(check(at));

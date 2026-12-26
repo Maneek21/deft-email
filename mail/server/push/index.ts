@@ -29,7 +29,7 @@ export const routes = (deps: Deps): Routes<'push'> => ({
     // While the name was looked up they may have signed out, or ended it on another device.
     who = deps.auth.still(who);
     if (before !== undefined && wasEnded(deps, who.person.id, before)) throw new Refusal(409, 'ended', 'New mail is not told on this device any more.', 'Switch it on again in the settings.');
-    const here = rootOf(deps, who), one = add(deps, who.person.id, here, { endpoint, keys }, given);
+    const here = rootOf(deps, who), one = add(deps, who.person.id, here, { endpoint, keys }, given, before);
     if (!one) throw new Refusal(409, 'many-devices', `You have ${DEVICES} devices already.`, 'End one that you do not use any more, then switch it on here.');
     return deviceFor(one, here);
   },

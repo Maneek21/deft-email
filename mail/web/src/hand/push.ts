@@ -40,10 +40,12 @@ export async function switchOn({ says, which, quiet }: Notices, before?: string)
   if (who && visit === mail.visit) { kept.set({ who: nameOf(who), endpoint, says, which, quiet }); mail.changed(); }
   return device;
 }
-/** Nothing is told here any more. The browser forgets its address, also when the server cannot be asked now. */
+/** The browser forgets its address, also when the server cannot be asked now: nothing comes here until it has another one. */
+export async function silence(): Promise<void> { await (await mine())?.unsubscribe().catch(() => {}); }
+/** Nothing is told here any more. */
 export async function forget(): Promise<void> {
   if (kept.get()) { kept.set(null); mail.changed(); }
-  await (await mine())?.unsubscribe().catch(() => {});
+  await silence();
 }
 /** Notices of ours that still stand on this device go away. `these`: only those it says yes to. */
 export async function takeAway(these: (threads: string[]) => boolean = () => true): Promise<void> {
@@ -64,6 +66,8 @@ export async function upkeep(): Promise<void> {
   const { devices } = await mail.call('devices'), here = devices.find((it) => it.here), now = await mine();
   // The sign-in was another one, the push service has given the browser another address, or the server has thrown the old one away. What was ended on another device stays so: the server knows it. And the quiet hours go by the clock of the place the device is in now.
   if (one.again || !here || now?.endpoint !== one.endpoint || (here.quiet && here.quiet.zone !== zone())) {
+    // An address that the server has thrown away can be one that its push service does not know any more.
+    if (!here) await silence();
     try { await switchOn(one, one.endpoint); } catch (error) { if (!(error instanceof Trouble) || error.code !== 'ended') throw error; await forget(); }
     return;
   }

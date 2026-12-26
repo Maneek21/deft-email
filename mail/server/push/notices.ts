@@ -144,7 +144,7 @@ export function startNotices(deps: Deps): () => Promise<void> {
   const takeAway = async (one: DeviceRow): Promise<void> => {
     const who = personOf(deps, one);
     if (!one.clears || !who || notBefore(one) > now()) return;
-    const told = rowsOf.all('told', one.id).slice(-200), all = Map.groupBy(told, (row) => row.notice), done = [...all].filter(([, rows]) => rows.every((row) => standsFor(who, row)?.open === false)).slice(0, THREADS), rows = done.flatMap(([, its]) => its);
+    const all = Map.groupBy(rowsOf.all('told', one.id), (row) => row.notice), done = [...all].slice(-200).filter(([, rows]) => rows.every((row) => standsFor(who, row)?.open === false)).slice(0, THREADS), rows = done.flatMap(([, its]) => its);
     if (!done.length) return;
     // While another notice stands there, the browser has something to show. Without one it lets this happen only now and then.
     const lately = (JSON.parse(one.cleared) as number[]).filter((at) => at <= now() && now() - at < DAY), last = all.size === done.length;

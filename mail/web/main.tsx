@@ -40,8 +40,8 @@ const openLink = () => { const link = mail.phase === 'in' ? pressedLink() : null
 addEventListener('hashchange', (event) => { if (takeLink()) openLink(); else openNamed(new URL(event.newURL)); });
 /** One thread, or the list of all when several are new. What the person has begun here is not taken from them: then a message leads there. */
 const toNew = (thread: string | null) => {
-  const { writing, overlay, setup, unsaved } = get(), typed = unsaved > 0 || (setup !== null && setup !== 'settings'), go = () => { if (thread) location.hash = `/t/${encodeURIComponent(thread)}`; else goTo('inbox', { box: null }); };
-  if (typed || (!thread && (writing !== null || overlay !== null))) toast('New mail is in the inbox.', { action: { label: 'Open', run: go } }); else go();
+  const { writing, overlay, setup, unsaved } = get(), begun = unsaved > 0 || (thread ? setup !== null && setup !== 'settings' : writing !== null || overlay !== null || setup !== null), go = () => { if (thread) location.hash = `/t/${encodeURIComponent(thread)}`; else goTo('inbox', { box: null }); };
+  if (begun) toast('New mail is in the inbox.', { action: { label: 'Open', run: go } }); else go();
 };
 // Before anybody is signed in the thread waits in the address.
 whenPressed((thread) => { if (thread || mail.phase === 'in') toNew(thread); });

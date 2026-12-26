@@ -139,7 +139,7 @@ describe('what an answer says about another address is not believed', () => {
   });
   test('a Deft on this computer as it is installed: only its API says anything about it, and its pages name the API to the browser', async () => {
     const policy = (...names: string[]) => ({ 'Content-Security-Policy': `default-src 'self'; connect-src 'self' ${names.join(' ')}; frame-ancestors 'none'` });
-    const pages: string = await site((path, say) => (path === '/' ? say(307, '', { Location: '/dashboard', ...policy(api, api.replace('http', 'ws')) }) : say(404, 'Not here')));
+    const pages: string = await site((path, say) => (path === '/' ? say(307, '', { Location: '/dashboard', ...policy('http://127.0.0.1:1', api, api.replace('http', 'ws')) }) : say(404, 'Not here')));
     const api: string = await site(answers(() => api, { get [ABOUT](): [number, unknown] { return [200, about(api, { authorization_endpoint: `${pages}/oauth/authorize` })]; } }));
     for (const typed of [pages, api, `${pages}/inbox`, pages.replace('127.0.0.1', 'localhost')]) expect(await look(typed)).toEqual({ ok: true, deft: pages, api });
     // Pages that name an API that belongs to other pages, and an API whose pages name another one.
@@ -147,6 +147,9 @@ describe('what an answer says about another address is not believed', () => {
     expect(await look(stranger)).toEqual({ ok: true, deft: pages, api });
     const alone: string = await site(answers(() => alone, { get [ABOUT](): [number, unknown] { return [200, about(alone, { authorization_endpoint: `${left}/oauth/authorize` })]; } }));
     expect(await no(alone)).toContain('For whoever runs this Deft');
+    // Pages that say that they belong to another Deft are believed, also when they name this API to the browser.
+    const torn: string = await site((path, say) => (path === '/' ? say(200, '', policy(own)) : path === ABOUT ? say(200, about(torn)) : say(404, ''))), own: string = await site(answers(() => own, { get [ABOUT](): [number, unknown] { return [200, about(own, { authorization_endpoint: `${torn}/oauth/authorize` })]; } }));
+    expect(await no(own)).toContain('For whoever runs this Deft');
     // Nobody is sent from this computer to the internet by that.
     const asked = internet({ 'http://localhost:3000': (_, say) => say(404, '', policy('https://evil.example')), 'https://evil.example': answers(() => 'https://evil.example') });
     expect(await no('localhost:3000')).toContain('is not Deft');
