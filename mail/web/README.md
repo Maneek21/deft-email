@@ -27,6 +27,9 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 | `src/team/` | Who may do what in a mailbox |
 | `src/search/` | Looking for mail. `here.ts` answers from this device without a line |
 | `src/setup/` | The first run, connecting and signing in again, the settings |
+| `src/hand/` | Email at hand like an app. `early.ts` hears from the first moment on what comes from outside (a pressed address, a pressed notice), `index.ts` comes two seconds after the first list (the worker, the number on the icon, a newer version), `push.ts` switches the notices of this device on and off, `device.ts` knows its name and how Email is installed on it |
+| `worker.ts`, `files.ts` | The worker beside the page: it opens the page without a line and shows notices. The build gives it the list of the files |
+| `public/` | The manifest and the icons |
 | `e2e/` | Tests in a browser. `states.ts` lists every state (`write-states.ts` those of writing, search and setup, `deft-states.ts` those of Deft and of sharing, `more-states.ts` waiting, broken, empty and very full ones with the mail in `odd-mail.ts`), `hand.ts` what a hand does when it writes, `real.ts` the real server, `tabs.e2e.ts` two tabs, closed tabs and lost answers on it. `keys`, `touch`, `focus` what the hands expect, `ends` parts and mail that are not there, `words` that the sentences are true, `motion` what moves and for how long, `large` letters twice as large and a page enlarged four times, `heard` what a screen reader is told. `axe.ts` runs the rules of axe |
 
 ## How the data works
@@ -88,9 +91,18 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 - `<Results text />` stands in place of the list while `search` in the store is not null. `found` in the store maps each hit to the message where the words stand. While the server answers `more: 'asking'` it is asked again by itself.
 - `<Setup what />` is for `'settings'`, `'connect'` (also shown by itself when there is no mailbox) and `{ reconnect: id }`. A sign-in at Google or Microsoft comes back with a `code` and a `state` that this browser did not ask Deft for: `going.ts` keeps the other half for an hour, `arrive.ts` sees who comes back, and both halves are handed in.
 
+## This device
+
+- **Nothing comes up by itself.** That the browser could install Email is kept until somebody presses "Install Email" in the settings, and it is asked for notices only after a press.
+- **`worker.ts` keeps the files of the page and nothing else.** Where a browser can go past a worker (`addRoutes`) it does so for everything but the page, and only there the browser may ask for the page ahead: otherwise it would ask for every other address twice.
+- **`kept` in `hand/early.ts`** is what was chosen for this device: for whom, and at which address of the push service. `upkeep` compares it with the server once for each visit. While it is on, the page shows no notices of its own (`lib/notify.ts`).
+- **A new version**: the worker of the new page is there as soon as it has all of its files, and `renew` loads the page anew when nobody looks and nothing can be lost. Whatever a person can have open belongs into `rests`.
+- An address of another program comes as `#mailto=…`, so no server ever sees it. It waits for this tab over the way to Deft and back.
+- The dev server and the stand-in have no worker. `e2e/device-states.ts` has made-up browsers for the settings.
+
 ## The stand-in
 
-`standIn.turn(name, …)` in the console of `stand-in.html` changes the made-up world: `offline`, `arrive`, `restore`, `nextSend` (how the next mail ends), `onItsWay` (a mail in any state), `draftBy` (a draft of an agent), `changeDraft` (the same draft from another device), `askProvider` (the provider is still looking), `refuse` (it does not do the last thing that was done to a thread), `keepBack` (it does not hand over the text of a mail), `stopReading` (a mail could not be read in time), `long` (a mail is too long to stand whole in one that passes it on), `join` (two threads become one), `may` (what the person may do in a mailbox), `cannotSend`, `largest`, `shareWith` (somebody changes who sees a mailbox), `stands` (how a thing stands in Deft, or `gone`). Fields: `refuseNext`, `refuseFile`, `fileMs`, `backup`, `loseDeft` (the next answer of Deft is lost), `moreProjects`. Addresses at `gmail.example`, `outlook.example`, `own.example` and `found.example` show the other ways to connect; the password `wrong` is refused.
+`standIn.turn(name, …)` in the console of `stand-in.html` changes the made-up world: `offline`, `arrive`, `restore`, `nextSend` (how the next mail ends), `onItsWay` (a mail in any state), `draftBy` (a draft of an agent), `changeDraft` (the same draft from another device), `askProvider` (the provider is still looking), `refuse` (it does not do the last thing that was done to a thread), `keepBack` (it does not hand over the text of a mail), `stopReading` (a mail could not be read in time), `long` (a mail is too long to stand whole in one that passes it on), `join` (two threads become one), `may` (what the person may do in a mailbox), `cannotSend`, `largest`, `shareWith` (somebody changes who sees a mailbox), `stands` (how a thing stands in Deft, or `gone`). Fields: `refuseNext`, `refuseFile`, `fileMs`, `backup`, `devices` (the browsers that are told of new mail), `loseDeft` (the next answer of Deft is lost), `moreProjects`. Addresses at `gmail.example`, `outlook.example`, `own.example` and `found.example` show the other ways to connect; the password `wrong` is refused.
 
 `stand-in/browser.ts` is for tests without a browser: several tabs over one store, a clock, tabs that die (`kill`, `reload`), answers that get lost (`lose`) or come late (`hold`).
 
@@ -101,6 +113,7 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 - The page policy must allow styles in tags and pictures from `blob:` and `data:`; the frames of the mails inherit it.
 - The pictures of people come from the server itself, under signed addresses. It fetches them from Deft (`server/auth/faces.ts`).
 - Deft sends the browser back to `/signed-in?code=…&state=…`.
+- `/worker.js` comes with `Cache-Control: no-cache`, or a new version is not seen. The page is the same at `/`, at `/index.html` and at `/t/…`.
 - `/t/<thread id>` and `/#/t/<thread id>` open one thread. `?press=` behind it is for the server alone, and goes from the address.
 
 ## How it looks

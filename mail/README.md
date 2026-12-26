@@ -62,6 +62,8 @@ The window you started stays open while you use Email. It takes one letter at a 
 
 New mail comes only while Email runs, and a mail you planned for later goes out only then. After your computer has slept, new mail is there within a minute.
 
+In the settings of Email, under **This device**, you see how Email becomes an app with a window of its own. There you can also have it tell you about new mail while its page is closed, and open the email addresses you press on other pages.
+
 ## Your key
 
 What Email keeps on your computer is locked, and one small file opens it: your key. Without it nobody can open your data or a backup, and nobody can make a new one for you. Whoever has it and your data can read everything. So keep a copy, but not beside the backup. Type `k` to see where the key lies, and to get a copy of it.
@@ -129,6 +131,8 @@ email.team.example {
   reverse_proxy 127.0.0.1:8790
 }
 ```
+
+**On people's devices.** Everybody can install Email from their browser, also on a phone, and choose in the settings whether a device tells them about new mail while Email is closed. For that the server must be able to open https addresses on the internet: it sends each notice, closed for that one browser, to the push service of the browser's maker. Nobody needs an account for it.
 
 **Backup.** Copy the main key once to a place away from the backups. To restore, stop the server, run `npm run restore -- <file>` with the same settings (`node --env-file=… dist/server/store/restore.js <file>`), and start it. Everybody signs in again, and mail that was waiting is on hold.
 

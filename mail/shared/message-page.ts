@@ -148,7 +148,7 @@ export function fit(doc: Doc | null, anew = true): number {
  * What a `mailto:` address says: everyone in it, the subject and the text. It is read by hand, because a plus is a plus here, and because nothing
  * that is written badly may stop anything: it stays as it is.
  */
-export function mailtoOf(address: string): { to: string[]; subject: string; text: string } | null {
+export function mailtoOf(address: string): { to: string[]; cc: string[]; bcc: string[]; subject: string; text: string } | null {
   if (!/^mailto:/i.test(address)) return null;
   const read = (text: string) => text.replace(/(?:%[0-9a-f]{2})+/gi, (coded) => { try { return decodeURIComponent(coded); } catch { return coded; } });
   const [people = '', ...rest] = address.slice(7, 20_000).split('?'), fields = new Map<string, string>();
@@ -156,6 +156,6 @@ export function mailtoOf(address: string): { to: string[]; subject: string; text
     const at = field.indexOf('='), name = read(field.slice(0, Math.max(at, 0))).trim().toLowerCase();
     if (name && !fields.has(name)) fields.set(name, field.slice(at + 1));
   }
-  const to = [people, fields.get('to') ?? ''].flatMap((list) => list.split(',')).map((one) => read(one).trim()).filter(Boolean).slice(0, 100);
-  return { to, subject: read(fields.get('subject') ?? ''), text: read(fields.get('body') ?? '').replace(/\r\n?/g, '\n') };
+  const all = (...lists: string[]) => lists.flatMap((list) => list.split(',')).map((one) => read(one).trim()).filter(Boolean).slice(0, 100);
+  return { to: all(people, fields.get('to') ?? ''), cc: all(fields.get('cc') ?? ''), bcc: all(fields.get('bcc') ?? ''), subject: read(fields.get('subject') ?? ''), text: read(fields.get('body') ?? '').replace(/\r\n?/g, '\n') };
 }

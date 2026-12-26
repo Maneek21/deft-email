@@ -27,6 +27,7 @@ import * as gmail from './providers/gmail/index.ts';
 import * as graph from './providers/graph/index.ts';
 import * as imap from './providers/imap/index.ts';
 import { SignedOut, type MailProvider } from './providers/provider.ts';
+import * as push from './push/index.ts';
 import * as search from './search/index.ts';
 import * as send from './send/index.ts';
 import { createBackup } from './store/backup.ts';
@@ -36,7 +37,7 @@ import * as sync from './sync/index.ts';
 import * as team from './team/index.ts';
 import * as threads from './threads/index.ts';
 
-const PARTS: Record<Folder | 'sync', Part> = { auth, mailboxes, threads, send, content, search, deft, agents, team, events, sync };
+const PARTS: Record<Folder | 'sync', Part> = { auth, mailboxes, threads, send, content, search, deft, agents, team, events, sync, push };
 const PROVIDERS: Record<ProviderKind, OpenProvider | null> = { imap: imap.open, gmail: gmail.open, graph: graph.open, fake: fake.open };
 
 export type Running = { deps: Deps; url: string; stop(): Promise<void> };

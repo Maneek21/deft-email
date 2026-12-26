@@ -119,8 +119,8 @@ test('mailto: a plus is a plus, and nothing in it makes trouble', () => {
   expect(readMailto('MAILTO:out@club.example?SUBJECT=x&&=&subject=second')).toEqual({ to: 'out@club.example', subject: 'x', text: '' });
   expect(readMailto('mailto:%zz')).toBeNull();
   expect(mail('List-Unsubscribe: <mailto:out+1@club.example?subject=a+b>').unsubscribe).toEqual({ way: 'mail', to: 'out+1@club.example' });
-  expect(mailtoOf('mailto:Pat%20Doe%3Cpat@a.example%3E,sam+x@b.example?to=kim@c.example&cc=lee@d.example&subject=Hi%20there&body=1%0D%0A2')).toEqual({ to: ['Pat Doe<pat@a.example>', 'sam+x@b.example', 'kim@c.example'], subject: 'Hi there', text: '1\n2' });
-  expect(mailtoOf('mailto:')).toEqual({ to: [], subject: '', text: '' });
+  expect(mailtoOf('mailto:Pat%20Doe%3Cpat@a.example%3E,sam+x@b.example?to=kim@c.example&cc=lee@d.example&subject=Hi%20there&body=1%0D%0A2')).toEqual({ to: ['Pat Doe<pat@a.example>', 'sam+x@b.example', 'kim@c.example'], cc: ['lee@d.example'], bcc: [], subject: 'Hi there', text: '1\n2' });
+  expect(mailtoOf('mailto:')).toEqual({ to: [], cc: [], bcc: [], subject: '', text: '' });
   expect(mailtoOf('https://a.example')).toBeNull();
 });
 

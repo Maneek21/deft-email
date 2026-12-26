@@ -20,7 +20,7 @@ type Route = {
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path: string; by: Folder;
   agent?: 'read' | 'file' | 'draft'; open?: boolean; in?: z.ZodType; out: z.ZodType | 'stream' | 'bytes';
 };
-export type Folder = 'auth' | 'mailboxes' | 'threads' | 'send' | 'content' | 'search' | 'deft' | 'agents' | 'team' | 'events';
+export type Folder = 'auth' | 'mailboxes' | 'threads' | 'send' | 'content' | 'search' | 'deft' | 'agents' | 'team' | 'events' | 'push';
 const route = <const R extends Route>(one: R) => one;
 const Ok = z.object({ ok: z.literal(true) });
 const Cursor = z.string().max(500);
@@ -59,6 +59,20 @@ const Done = z.object({ id: z.uuid(), threads: z.array(z.object({ id: Id, ok: z.
 const Hit = z.object({ thread: ThreadRow, message: Id, /** The found words are between \u0001 and \u0002. */ text: z.string() });
 /** A mail to more people than this is asked about once. */
 export const MANY_PEOPLE = 50;
+
+// ── What a device says of new mail while no page is open ────────
+const Hour = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+export const Notices = z.object({
+  /** `that`: only that there is mail. `who`: who wrote, and what about. */
+  says: z.enum(['that', 'who']), which: z.enum(['needs', 'all']),
+  /** Nothing is said between these two, by the clock of the zone the device is in. Mail that came meanwhile and is still unread is told in one notice afterwards. */
+  quiet: z.object({ from: Hour, to: Hour, zone: z.string().max(100) }).nullable(),
+});
+export type Notices = z.infer<typeof Notices>;
+/** A browser of this person that is told. Its address and its keys go in and never come out. `here`: the one that asks. */
+export const Device = Notices.extend({ id: Id, name: z.string(), here: z.boolean(), madeAt: Time, saidAt: Time.nullable() });
+export type Device = z.infer<typeof Device>;
+
 export const Agent = z.object({ id: Id, name: z.string(), mailboxes: z.array(Id), may: z.array(z.enum(['read', 'file', 'draft'])), madeAt: Time, usedAt: Time.nullable() });
 
 export const api = {
@@ -68,6 +82,15 @@ export const api = {
   signOut: route({ method: 'POST', path: '/api/auth/out', by: 'auth', out: Ok }),
   me: route({ method: 'GET', path: '/api/me', by: 'auth', agent: 'read', out: Me }),
   settings: route({ method: 'PATCH', path: '/api/me/settings', by: 'auth', in: Me.shape.settings.partial(), out: Me.shape.settings }),
+
+  /** The browsers of this person that are told of new mail while no page is open. Each person sees only their own, and an agent none. */
+  devices: route({ method: 'GET', path: '/api/me/devices', by: 'push', out: z.object({ devices: z.array(Device) }) }),
+  /** What a browser asks its push service with. The server makes its pair of keys when somebody first asks for this. */
+  deviceKey: route({ method: 'GET', path: '/api/me/devices/key', by: 'push', out: z.object({ key: z.string() }) }),
+  /** The browser that asks is told from now on, until it is ended, or its sign-in is over. Asked for again it stays the same device, with what is chosen now. */
+  addDevice: route({ method: 'POST', path: '/api/me/devices', by: 'push', in: Notices.extend({ name: z.string().max(100), /** What the browser got from its push service. */ endpoint: z.string().max(2000), keys: z.object({ p256dh: z.string().max(200), auth: z.string().max(100) }), /** This browser lets a push take a notice away without showing another one. */ clears: z.boolean() }), out: Device }),
+  changeDevice: route({ method: 'PATCH', path: '/api/me/devices/:id', by: 'push', in: Notices.partial(), out: Device }),
+  dropDevice: route({ method: 'DELETE', path: '/api/me/devices/:id', by: 'push', out: Ok }),
 
   /** For the workspace's owner and admins: is the backup running, where to, and is anything wrong. No mail and no names of mailboxes. */
   server: route({ method: 'GET', path: '/api/server', by: 'auth', out: z.object({ version: z.string(), backup: z.object({ to: z.string().nullable(), lastAt: Time.nullable(), sameDisk: z.boolean(), problem: z.string().nullable(), /** Files that a copy names and that are neither in it nor in the data folder. */ missing: z.number().int() }), restoredAt: Time.nullable() }) }),
