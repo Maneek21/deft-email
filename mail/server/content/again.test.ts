@@ -70,7 +70,7 @@ test('it rests twice as long after each time, up to an hour', async () => {
 
 test('a person who asks for it has it read at once, an agent does not', async () => {
   threads.own = sick();
-  const id = await arrive(mail('This never ends')), { key } = one.agent('u_maya', ['read'], [box.id]), helper = one.page(key);
+  const id = await arrive(mail('This never ends')), { key } = one.agent('u_maya', ['read'], [box.id]), helper = one.inside(key);
   threads.own = healthy;
   const read = readings();
   expect([(await helper.ask('message', { params: { id } })).body.text, read()]).toEqual(['', 0]);

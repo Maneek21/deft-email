@@ -34,8 +34,8 @@ type PersonRow = Person & { deftPerson: string; workspaceName: string; picture: 
 export type SignedThing = ({ message: string } | { draft: string }) & { part: string } | { /** The picture of a person, by its name in faces.ts. */ face: string };
 
 export type Auth = {
-  /** Used by http.ts: who sends this request, and is it still allowed. */
-  who(request: Request, route: keyof Api, params: Record<string, string>): Promise<Who | null>;
+  /** Used by http.ts: who sends this request, and is it still allowed. `ours`: `/mcp` asks this for an agent. Without it the key of an agent is no key at all: what it does past `/mcp` would be counted, marked and written down by nobody. */
+  who(request: Request, route: keyof Api, params: Record<string, string>, ours?: boolean): Promise<Who | null>;
   /**
    * May the server do this for this person now? Asks Deft when the last yes is older than five minutes, and always before a send. Throws a refusal with words for a person.
    * Work in the background calls it with 'work' before each round, and again when a round takes longer than five minutes.
@@ -484,7 +484,7 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
 
   const auth: Auth & Inner = {
     check,
-    async who(request, name, params) {
+    async who(request, name, params, ours = false) {
       if (name === 'signed') {
         const { t, w: [kind, id], u } = readSigned(params.what ?? '');
         if (u <= now()) throw gone();
@@ -503,6 +503,8 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
       // What only an owner or admin may see is not shown on the role of yesterday.
       const need: Need = name !== 'server' && (route.method === 'GET' || READS.has(name)) ? 'read' : 'work';
       if (token.startsWith('ea_')) {
+        // Not looked up, so nobody can try out here which keys there are.
+        if (!ours) throw signIn();
         const who = byKey(token);
         await check(who.person.id, need);
         const now = still(who);

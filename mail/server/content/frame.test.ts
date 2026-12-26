@@ -10,6 +10,7 @@ import { chromium, firefox, webkit, type Browser, type BrowserType, type Page } 
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { fit, FRAME_SANDBOX, messagePage } from '../../shared/message-page.ts';
 import { readMail } from './read.ts';
+import { HIDDEN, HIDES } from './test/hidden.ts';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 let outside: Server, ours: Server, O = '', home = '', arrived: string[] = [], asked: string[] = [];
@@ -72,6 +73,32 @@ async function show(page: Page, doc: string, sandbox: string | null = FRAME_SAND
   return page.evaluate(`(${IN_PAGE})(${JSON.stringify([doc, sandbox, fit.toString(), wait])})`);
 }
 
+/** Takes the colour from some letters of the hidden words, so that a picture of the page shows whether they were seen. `from` null: from none. What stands to the right of the window can be reached, so the page goes there. */
+const PALE = `([words, from, to]) => {
+  const frame = document.querySelector('iframe'), inside = frame.contentDocument, view = frame.contentWindow, walk = inside.createTreeWalker(inside.getElementById('mail'), 4);
+  if (from === null) { const sheet = inside.createElement('style'); sheet.textContent = '::highlight(pale){color:transparent!important;text-shadow:none!important}'; inside.head.append(sheet); }
+  for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+    const at = node.textContent.indexOf(words), some = inside.createRange();
+    if (at < 0) continue;
+    some.setStart(node, at + (from ?? 0)); some.setEnd(node, at + (to ?? words.length));
+    if (from !== null) view.CSS.highlights.set('pale', new view.Highlight(some));
+    else if (some.getBoundingClientRect().right > inside.documentElement.clientWidth) inside.body.scrollLeft = some.getBoundingClientRect().left - 10;
+    return true;
+  }
+  return false;
+}`;
+/** In how many dots two pictures of a page are clearly different. */
+const DOTS = `async (two) => {
+  const [a, b] = await Promise.all(two.map(async (one) => {
+    const all = await createImageBitmap(await (await fetch('data:image/png;base64,' + one)).blob()), on = new OffscreenCanvas(all.width, all.height).getContext('2d');
+    on.drawImage(all, 0, 0);
+    return on.getImageData(0, 0, all.width, all.height).data;
+  }));
+  let dots = 0;
+  for (let i = 0; i < a.length; i += 4) if (Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])) > 48) dots++;
+  return dots;
+}`;
+
 const lent = process.env.BROWSER_SERVER;
 const kinds: [string, BrowserType][] = [['chromium', chromium], ['firefox', firefox], ['webkit', webkit]];
 for (const [name, kind] of kinds) {
@@ -124,6 +151,28 @@ for (const [name, kind] of kinds) {
       arrived = [];
       if (process.env.SHOW_TRICKS) console.log(name, came.size, 'of', Object.keys(tricks).length, 'arrive without the walls. Not:', Object.keys(tricks).filter((one) => !came.has(one)).join(' '));
       expect(came.size).toBeGreaterThanOrEqual(25);
+    });
+
+    // `unseen.test.ts` asks for the same mail what an assistant is told about it.
+    test.skipIf(name !== 'chromium')(`${HIDES.length} ways to hide words: in one of the usual windows a person does not see all of them`, { timeout: 120_000 }, async () => {
+      const eye = await browser.newPage({ viewport: { width: 1200, height: 900 } }), pale = (from: number | null, to: number | null) => eye.evaluate(`(${PALE})(${JSON.stringify([HIDDEN, from, to])})`), seen: string[] = [];
+      await eye.goto(home);
+      for (const [trick, html] of [['nothing hides them', `<p>${HIDDEN}</p>`], ...HIDES] as const) {
+        const doc = messagePage({ html: mailOf(html).html, dark: false, origin: home });
+        let whole = true;
+        for (const width of [1200, 700, 390]) {
+          await eye.setViewportSize({ width, height: 900 });
+          await show(eye, doc, FRAME_SANDBOX, 0);
+          if (!(await pale(null, null))) { whole = false; break; }
+          const picture = async () => (await eye.screenshot({ animations: 'disabled' })).toString('base64'), plain = await picture();
+          // One word after the other: when taking its colour changes nothing, nobody saw it.
+          for (const [from, to] of [[0, 7], [8, 18], [22, 25]] as const) if (whole) { await pale(from, to); whole = (await eye.evaluate<number>(`(${DOTS})(${JSON.stringify([plain, await picture()])})`)) > 4; }
+          if (!whole) break;
+        }
+        if (whole) seen.push(trick);
+      }
+      await eye.close();
+      expect(seen).toEqual(['nothing hides them']);
     });
 
     test('pictures come from our server when they are given, and only then', async () => {

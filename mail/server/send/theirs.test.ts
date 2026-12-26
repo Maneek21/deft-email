@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import type { Draft } from '../../shared/types.ts';
+import { Assistant } from '../../test/help/agent.ts';
 import { until } from '../../test/help/server.ts';
 import { filesIn, folder } from '../../test/help/store.ts';
 import type { Who } from '../auth/access.ts';
@@ -56,6 +57,20 @@ test('a file that can not be taken in is named, does not stop the rest, and make
   // Added again here, it is not missing any more.
   await it.addFile(now, 'empty.txt', 'not empty now');
   expect((await it.drafts())[0].lacks).toEqual([]);
+});
+
+test.each([['a person', 1], ['an assistant', 2]] as const)('a file that %s adds here, while somebody changes the copy there', async (who, drafts) => {
+  it = await start();
+  const agent = new Assistant(it.one.running.url, it.one.agent('u_maya', ['read', 'draft'], [it.mailbox]).key), { draft } = await agent.must('write_draft', { key: crypto.randomUUID(), kind: 'new', mailbox: it.mailbox, to: [it.ines.email], subject: 'Samples', text: 'The grey one.' });
+  await until(() => mark(draft));
+  // Ours is not written there before theirs has been read.
+  QUIET.ms = 500;
+  if (who === 'a person') await it.addFile({ id: draft }, 'prices.txt', 'x'); else await agent.must('add_file', { draft, name: 'prices.txt', text: 'x' });
+  theirs([]);
+  const all: Draft[] = await until(async () => { const now = await it.drafts(); return now.some((one: Draft) => words(one) === 'Changed there.') && now; });
+  await quiet(200);
+  // One of an assistant goes along with the words of the person only when they have chosen it.
+  expect([(await it.drafts()).length, all.find((one) => words(one) === 'Changed there.')!.files.map((one) => one.name)]).toEqual([drafts, who === 'a person' ? ['prices.txt'] : []]);
 });
 
 test('a file with the same name and size and other bytes is another file', async () => {

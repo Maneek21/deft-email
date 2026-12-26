@@ -37,8 +37,8 @@ a.btn { color: inherit; text-decoration: none; }
 .btn.secondary { background: var(--surface-container); border-color: var(--outline-variant); }
 .btn.secondary:hover:not(:disabled) { background: var(--surface-container-low); border-color: var(--input-border); }
 .btn.ghost { color: var(--on-surface-variant); }
-.btn.ghost:hover:not(:disabled) { background: var(--surface-container-high); color: var(--on-surface); }
-.btn:active:not(:disabled):not(.primary) { background: var(--surface-container-highest); }
+.btn.ghost:hover:not(:disabled, [aria-disabled="true"]) { background: var(--surface-container-high); color: var(--on-surface); }
+.btn:active:not(:disabled, [aria-disabled="true"]):not(.primary) { background: var(--surface-container-highest); }
 .btn:disabled { cursor: not-allowed; } .btn:disabled:not([aria-busy="true"]) { background: var(--surface-container-high); border-color: transparent; color: var(--outline); box-shadow: none; }
 .btn .keys kbd { background: transparent; color: inherit; border-color: color-mix(in srgb, currentColor 40%, transparent); }
 .btn[aria-busy="true"]::before, .ring { content: ""; flex: none; display: inline-block; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 999px; animation: turn 800ms linear infinite; }

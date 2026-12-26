@@ -47,11 +47,11 @@ export async function forget(): Promise<void> {
   if (kept.get()) { kept.set(null); mail.changed(); }
   await silence();
 }
-/** What a notice speaks of. `back`: those of the threads that came back by themselves, and can have been read long ago. */
-export type Told = { threads: string[]; back: string[] };
+/** What a notice speaks of. `back`: those of the threads that came back by themselves, and can have been read long ago. `drafts`: new mails that an agent asks to have sent, which stand in no thread. */
+export type Told = { threads: string[]; back: string[]; drafts: string[] };
 /** Notices of ours that still stand on this device go away. `these`: only those it says yes to. */
 export async function takeAway(these: (told: Told) => boolean = () => true): Promise<void> {
-  for (const one of await (await worker())?.getNotifications().catch(() => []) ?? []) { const { threads = [], back = [] } = one.data as Partial<Told> | null ?? {}; if (these({ threads, back })) one.close(); }
+  for (const one of await (await worker())?.getNotifications().catch(() => []) ?? []) { const { threads = [], back = [], drafts = [] } = one.data as Partial<Told> | null ?? {}; if (these({ threads, back, drafts })) one.close(); }
 }
 
 /** Once for each visit: is it still as it was chosen here? */

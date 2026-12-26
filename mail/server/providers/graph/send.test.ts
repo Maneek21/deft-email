@@ -188,6 +188,35 @@ describe('a no is certain', () => {
     nothingWent(await it.provider.send(await made({ files: [{ name: 'a.pdf', size: 2_900_000 }] }), never), false);
     expect([it.box.drafts(), it.box.must(id).folder, it.box.must(id).words!.files.map((one) => one.name).sort()]).toEqual([[], it.box.known('deleteditems'), ['a.pdf', 'theirs.pdf']]);
   });
+  test('one with a large file, from which a person takes somebody out in Drafts meanwhile, goes to the others, and nobody is said to have it', async () => {
+    it.microsoft.behaviour.meanwhile = (name) => { if (name !== 'attachments.create') return; it.microsoft.behaviour.meanwhile = null; it.box.editDraft(it.box.drafts()[0]!.id, (words) => { words.cc = []; }); };
+    expect(await it.provider.send(await made({ files: [{ name: 'a.pdf', size: 2_900_000 }] }), never)).toEqual({ is: 'answered', ref: it.box.mails('sent')[0]!.ref, people: [], others: true });
+    expect(it.box.went.map((one) => one.to)).toEqual([[INES]]);
+  });
+  test.each([['the answer is lost', () => { it.microsoft.behaviour.loseSendAnswer = true; }], ['Microsoft answers with a 504', () => { it.microsoft.behaviour.say.push({ status: 504, on: /messages\.send/, done: true }); }], ['it is not in Sent yet', () => { it.microsoft.behaviour.slowSendMs = 400; }]])('nor when %s after that', async (_, then) => {
+    it.microsoft.behaviour.meanwhile = (name) => { if (name !== 'attachments.create') return; it.microsoft.behaviour.meanwhile = null; it.box.editDraft(it.box.drafts()[0]!.id, (words) => { words.cc = []; }); };
+    then();
+    expect(await it.provider.send(await made({ files: [{ name: 'a.pdf', size: 2_900_000 }] }), never)).toEqual({ is: 'answered', ref: null, people: [], others: true });
+    await expect.poll(() => it.box.went.map((one) => one.to), { timeout: 5000 }).toEqual([[INES]]);
+  });
+  test('nor when the person then sends it from there, right before us', async () => {
+    it.microsoft.behaviour.meanwhile = async (name) => {
+      const { id } = it.box.drafts()[0] ?? {};
+      if (name === 'attachments.create') it.box.editDraft(id!, (words) => { words.cc = []; });
+      if (name === 'messages.send') { it.microsoft.behaviour.meanwhile = null; await it.box.sendElsewhere(id!); }
+    };
+    it.microsoft.behaviour.say.push({ status: 400, code: 'ErrorInvalidRequest', on: /messages\.send/ });
+    expect(await it.provider.send(await made({ files: [{ name: 'a.pdf', size: 2_900_000 }] }), never)).toEqual({ is: 'answered', ref: null, people: [], others: true });
+    expect(it.box.went.map((one) => one.to)).toEqual([[INES]]);
+  });
+  test('the files are counted to the last page before a copy is taken for ours', async () => {
+    let id = '';
+    it.microsoft.behaviour.page = 2;
+    it.microsoft.behaviour.meanwhile = (name) => { if (name !== 'messages.update') return; it.microsoft.behaviour.meanwhile = null; ({ id } = it.box.drafts()[0]!); it.box.editDraft(id, (words) => { words.files.push({ name: 'theirs.pdf', type: 'application/pdf', cid: null, inline: false, bytes: Buffer.from('theirs') }); }); };
+    it.microsoft.behaviour.say.push({ status: 400, code: 'ErrorInvalidRequest', on: /messages\.send/ });
+    nothingWent(await it.provider.send(await made({ files: [{ name: 'a.pdf', size: 2_900_000 }, { name: 'b.pdf', size: 1000 }] }), never), false);
+    expect(it.box.must(id).folder).toBe(it.box.known('deleteditems'));
+  });
   test('one with a large file that nobody has touched leaves nothing in the bin, however often Microsoft wants a pause', async () => {
     await it.close();
     const other = await quick(); it = other;

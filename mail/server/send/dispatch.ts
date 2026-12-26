@@ -14,7 +14,7 @@ import { clearToSend, copyElsewhere, hasCopies, NotAskedThere } from './copies.t
 import { bringBack, tellDraft } from './drafts.ts';
 import { BY_WORD, startLooking } from './look.ts';
 import { copyInSent } from './ours.ts';
-import { COPY_SHUT, MAY_HAVE_GONE, outgoingRow, peopleOf, QUIETLY, tellOutgoing, UNDO, type OutgoingRow } from './outgoing.ts';
+import { ASK_THEM, COPY_SHUT, MAY_HAVE_GONE, NOT_TO_WHOM, outgoingRow, peopleOf, QUIETLY, tellOutgoing, UNDO, WHOM_CHANGED, type OutgoingRow } from './outgoing.ts';
 
 const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 /** A mail that could not leave is tried again by itself for this long. Then it is a draft again. */
@@ -231,7 +231,7 @@ function write(deps: Deps, id: string, provider: MailProvider, result: SendResul
     if (!heard || people.some((one) => !answers.has(one.email))) db.prepare('INSERT OR IGNORE INTO unheard VALUES (?)').run(id);
     // A provider that files by itself says where. When it does not, it is looked for (`file`).
     db.prepare("UPDATE outgoing SET state = ?, settled_at = ?, tries = 0, copy = ?, copy_ref = ?, text = ?, fix = ? WHERE id = ? AND state = 'sending'").run(state, now(), state !== 'unsure' && provider.filesSent && ref !== null ? 'filed' : 'waiting', ref,
-      state === 'unsure' ? 'The line was cut while it went out.' : null, state === 'unsure' ? SAY : null, id);
+      state !== 'unsure' ? null : !result.others ? 'The line was cut while it went out.' : ref === null ? WHOM_CHANGED : NOT_TO_WHOM, state !== 'unsure' ? null : result.others && ref !== null ? ASK_THEM : SAY, id);
   }).immediate();
   tellOutgoing(deps, id);
   // The copy in Sent takes the place of ours in the thread as soon as it is here. An unsure one may lie there too.

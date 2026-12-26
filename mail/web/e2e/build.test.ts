@@ -30,6 +30,6 @@ test('the first load is small', () => {
 });
 test('what is not needed for the first list comes after it, in files of its own', () => {
   const html = text(/index\.html$/), first = files.filter((one) => /\.(js|css)$/.test(one.name) && html.includes(one.name)).map((one) => one.bytes.toString()).join('\n'), all = text(/\.(js|css)$/);
-  // The thread, menus, the names of buttons, the bar over chosen rows, a row of a draft, and their looks.
-  for (const one of ['Fold this message', 'menuitemcheckbox', 'Stop choosing', 'To no one yet', '.message-head', '.menu-heading', '.settings-top']) expect([one, all.includes(one), first.includes(one)]).toEqual([one, true, false]);
+  // The thread, menus, the names of buttons, the bar over chosen rows, a row of a draft, the menu behind one's own picture, and their looks.
+  for (const one of ['Fold this message', 'menuitemcheckbox', 'Stop choosing', 'To no one yet', 'Light mode', '.message-head', '.menu-heading', '.settings-top']) expect([one, all.includes(one), first.includes(one)]).toEqual([one, true, false]);
 });

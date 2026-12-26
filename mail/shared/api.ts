@@ -3,7 +3,7 @@
  * A route here is served by exactly one folder under `server/` (its `by`), and that folder is the only one that changes it.
  * All routes want `Authorization: Bearer <session>`, except where `open` is true. There are no cookies.
  * What a browser fetches by itself (a picture, a download) has a signed address: made for one thing and one session, valid for minutes.
- * Every route is for signed-in people only, unless `agent` names the right that an agent's key needs for it. Then it works only for the mailboxes of that key.
+ * Every route is for signed-in people only, unless `agent` names the right that an agent's key needs for it. Then `/mcp` can ask it for that agent, and it works only for the mailboxes of that key. Sent to a route itself, the key opens nothing.
  * No route that sends, that puts something in Deft, or that writes a note has `agent`. With `file`, an agent can archive, bring back, snooze,
  * star, label, group and mark as read. It cannot use the bin, spam, `own`, `remind` or `block`, and it sees and changes only drafts it made itself.
  * Every request that changes something carries `X-Email-Server: <number>`: the number the page had from `me` WHEN THE PERSON PRESSED. Waiting work keeps
@@ -75,6 +75,13 @@ export type Notices = z.infer<typeof Notices>;
 export const Device = Notices.extend({ id: Id, name: z.string(), here: z.boolean(), madeAt: Time, saidAt: Time.nullable() });
 export type Device = z.infer<typeof Device>;
 
+/** What an agent did, in one word. `read` and `read-file`: once for a thread and an hour. `list`, `search` and `replies`: once for an hour. `refused`: it wanted something and did not get it, once for each tool, each reason and each hour. */
+export const AgentDid = z.enum(['list', 'search', 'read', 'read-file', 'replies', 'archive', 'bring-back', 'snooze', 'star', 'unstar', 'mark-read', 'mark-unread', 'label', 'unlabel', 'group', 'undo', 'draft', 'change-draft', 'add-file', 'ask', 'refused']);
+export type AgentDid = z.infer<typeof AgentDid>;
+/** What was refused: the tool by its name, and why. `right`: the key does not have the right. `closed`: it is not there for this agent, because it belongs to somebody else or is gone. `theirs`: the person has the draft by now. `stays`: some threads stay as they are. What was asked for is not said, because the person may not see it either. */
+export const AgentTried = z.object({ tool: z.string(), why: z.enum(['right', 'closed', 'theirs', 'stays']) });
+export type AgentTried = z.infer<typeof AgentTried>;
+/** The key of an assistant that a person has let in. It never may more than the person, and it never sends. */
 export const Agent = z.object({ id: Id, name: z.string(), mailboxes: z.array(Id), may: z.array(z.enum(['read', 'file', 'draft'])), madeAt: Time, usedAt: Time.nullable() });
 
 export const api = {
@@ -134,6 +141,8 @@ export const api = {
   /** An agent's draft says who wrote it. An agent can change only its own drafts, and only until the person has touched them. It names a thread or a mail only with the right `read`: with `draft` alone it writes new mail. A key that is known gets its draft as it is now; when that has gone out, the answer is `gone-out`. */
   newDraft: route({ method: 'POST', path: '/api/drafts', by: 'send', agent: 'draft', in: DraftBody.partial().extend({ mode: DraftBody.shape.mode, mailbox: Id, key: z.uuid(), /** Written in another tab at the same time as this draft: the other version of it. Left out of account when that draft is not there. */ versionOf: Id.optional() }), out: Draft }),
   saveDraft: route({ method: 'PUT', path: '/api/drafts/:id', by: 'send', agent: 'draft', in: DraftBody.partial().extend({ revision: z.number().int() }), out: z.object({ draft: Draft, /** Set when someone else had saved: both are kept, this is the other one. */ also: Draft.nullable() }) }),
+  /** The person does not send what an agent asks them to send, at least not now. The question goes, and the draft stays as it is. */
+  notNow: route({ method: 'POST', path: '/api/drafts/:id/not-now', by: 'send', out: Draft }),
   dropDraft: route({ method: 'DELETE', path: '/api/drafts/:id', by: 'send', out: Ok }),
   /**
    * Freezes exactly this revision. A different newest revision is refused, so what goes out is what the person saw.
@@ -206,7 +215,8 @@ export const api = {
   agents: route({ method: 'GET', path: '/api/agents', by: 'agents', out: z.object({ agents: z.array(Agent) }) }),
   newAgent: route({ method: 'POST', path: '/api/agents', by: 'agents', in: Agent.pick({ name: true, mailboxes: true, may: true }), out: z.object({ agent: Agent, key: z.string(), address: z.string() }) }),
   dropAgent: route({ method: 'DELETE', path: '/api/agents/:id', by: 'agents', out: Ok }),
-  agentLog: route({ method: 'GET', path: '/api/agents/log', by: 'agents', in: z.object({ cursor: Cursor.optional() }), out: z.object({ did: z.array(z.object({ agent: z.string(), what: z.string(), thread: Id.nullable(), at: Time })), cursor: Cursor.nullable() }) }),
+/** What the agents of this person did, the newest first. No word of a mail is written down in it: `subject` is the one that the thread has now, for those that this person may read. `draft`: the draft, while it has not gone and the person can open it. `action`: what `undo` can turn around until then, for whoever may, and how many threads it was in all: they can stand on two pages. `tried`: with `refused`. */
+  agentLog: route({ method: 'GET', path: '/api/agents/log', by: 'agents', in: z.object({ cursor: Cursor.optional() }), out: z.object({ did: z.array(z.object({ id: Id, agent: z.string(), what: AgentDid, thread: Id.nullable(), subject: z.string().nullable(), at: Time, draft: Id.nullable(), action: z.object({ id: Id, until: Time, undone: z.boolean(), threads: z.number().int() }).nullable(), tried: AgentTried.nullable() })), cursor: Cursor.nullable() }) }),
 
   events: route({ method: 'GET', path: '/api/events', by: 'events', in: z.object({ after: z.coerce.number().int().nonnegative() }), out: 'stream' }),
 } as const;

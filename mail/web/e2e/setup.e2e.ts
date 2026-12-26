@@ -67,7 +67,7 @@ test('back from the page of Google, and the stream brings the mailbox before the
   await page.getByLabel('Email address').fill('ines@gmail.example');
   await page.keyboard.press('Enter');
   await page.getByRole('button', { name: 'Continue with Google' }).click();
-  await expect.poll(() => page.evaluate(() => window.standIn.heard.some((one) => one.line.endsWith('/mailboxes/finish')))).toBe(true);
+  await page.waitForFunction(() => (window as { standIn?: typeof window.standIn }).standIn?.heard.some((one) => one.line.endsWith('/mailboxes/finish')));
   await page.clock.runFor(2000);
   await expect(page.getByRole('heading', { name: /Coming back|Connect another mailbox/ })).toHaveCount(0);
   await expect(page.locator('.row[data-row]').first()).toBeVisible();
@@ -85,10 +85,10 @@ test('another account was chosen on the page of Google: it says which one is con
 
 test('somebody said no on the page of Google', async ({ page }) => {
   await open(page);
-  await page.evaluate(() => localStorage.setItem('deft-email:connecting', JSON.stringify({ browser: 'x'.repeat(30), state: 'abc', at: Date.now(), provider: 'Gmail', again: null })));
+  await page.evaluate(() => localStorage.setItem('deft-email:connecting', JSON.stringify({ browser: 'x'.repeat(30), state: 'abc', at: Date.now(), provider: 'Gmail', again: null, typed: 'office@gmail.example' })));
   await page.goto(isReal(page) ? `${new URL(page.url()).origin}/?error=access_denied&state=abc` : '/stand-in.html?error=access_denied&state=abc');
   await expect(page.getByRole('alert')).toContainText('Gmail did not let us in. Try again, or use another way to sign in.');
-  await expect(page.getByLabel('Email address')).toBeVisible();
+  await expect(page.getByLabel('Email address')).toHaveValue('office@gmail.example');
 });
 
 test('servers of one\'s own, typed by hand', async ({ page }) => {

@@ -22,8 +22,8 @@ const said = (error: unknown): Said => { if (!(error instanceof Trouble)) throw 
 
 /** `again`: a mailbox that was signed out. Its address is known. */
 export function Connect({ again }: { again?: Mailbox }) {
-  // The address that Deft knows is mostly the one of the mailbox. It stands there marked, and the first letter takes its place.
-  const [email, setEmail] = useState(() => again?.email ?? (mail.me?.mailboxes.length ? '' : mail.me?.person.email ?? '')), /** What was found, and for which address. */ [known, setKnown] = useState<(Guess & { of: string }) | null>(null), [busy, setBusy] = useState<'asking' | 'signing' | 'arriving' | null>(() => (arriving() ? 'arriving' : again ? 'asking' : null)), [wrong, setWrong] = useState<Said | null>(null);
+  // The address that Deft knows is mostly the one of the mailbox. It stands there marked, and the first letter takes its place. Back from a page that said no, the one that was typed stands there again.
+  const [email, setEmail] = useState(() => again?.email ?? arriving()?.typed ?? (mail.me?.mailboxes.length ? '' : mail.me?.person.email ?? '')), /** What was found, and for which address. */ [known, setKnown] = useState<(Guess & { of: string }) | null>(null), [busy, setBusy] = useState<'asking' | 'signing' | 'arriving' | null>(() => (arriving() ? 'arriving' : again ? 'asking' : null)), [wrong, setWrong] = useState<Said | null>(null);
   const phone = usePhone(), person = useMail((m) => m.me?.person.name ?? ''), others = useMail((m) => (m.me?.mailboxes.length ?? 0) > 0), stop = useRef<AbortController | null>(null), here = useRef(true), /** What was open when this began. */ began = useRef(get().setup), signing = useRef(false), top = useRef<HTMLHeadingElement>(null), provider = useRef(arriving()?.provider ?? ''), typed = useRef(arriving()?.typed);
   const leave = () => { stop.current?.abort(); leaveSetup(); };
   const cancel = () => { stop.current?.abort(); setBusy(null); };

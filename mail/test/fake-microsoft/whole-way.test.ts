@@ -131,8 +131,8 @@ test('a folder that gets another name in Outlook has it here with the next look'
 // Microsoft does what it is asked, and the server never hears of it.
 const STEPS = [['the mail is put into Drafts', /POST .*\/messages$/], ['it is made ready to go', /PATCH .*\/messages\//], ['it is told to go', /POST .*\/send$/]] as const;
 const held = (on: RegExp) => new Promise<void>((then) => { microsoft.behaviour.hold = { on, then }; });
-/** The first look in Sent can fall together with the start of the mailbox. Then it is looked for again five minutes later. */
-const lookAgain = async (id: string) => { await live(id); await new Promise((done) => setTimeout(done, 200)); one.clock.ahead += 6 * MINUTE; one.deps.inside.emit('check', id); };
+/** The first look in Sent can fall together with the start of the mailbox. Then it is looked for again five minutes later. And what is tried again by itself waits for some seconds of the real clock, which the jump does not shorten. */
+const lookAgain = async (id: string) => { await live(id); await new Promise((done) => setTimeout(done, 200)); one.clock.ahead += 6 * MINUTE; one.deps.inside.emit('check', id); one.deps.inside.emit('outgoing', id); };
 
 test.each(STEPS)('the server is stopped while %s: the mail goes once, and the page says so', async (_, on) => {
   GRACE.ms = 50;

@@ -88,6 +88,7 @@ const cases: { [K in keyof Api]: (it: typeof ids & { mailbox: string }) => Kind 
   drafts: () => ({ needs: 'anyone', asking: {} }),
   newDraft: ({ mailbox, thread, message }) => ({ needs: 'reply', asking: { in: { mode: 'reply', mailbox, thread, answers: message, key: uuid() } } }),
   saveDraft: ({ draft }) => ({ needs: 'reply', asking: { params: { id: draft }, in: { revision: 1 } } }),
+  notNow: ({ draft }) => ({ needs: 'reply', asking: { params: { id: draft } } }),
   dropDraft: ({ draft }) => ({ needs: 'reply', asking: { params: { id: draft } } }),
   send: ({ draft }) => ({ needs: 'reply', asking: { params: { id: draft }, in: { revision: 1, key: uuid() } } }),
   outgoing: () => ({ needs: 'anyone', asking: {} }),
@@ -126,7 +127,7 @@ const cases: { [K in keyof Api]: (it: typeof ids & { mailbox: string }) => Kind 
   events: () => ({ needs: 'anyone', asking: { in: { after: 0 } } }),
 };
 /** What belongs to one person, whoever else may use the mailbox. */
-const OWN = new Set<keyof Api>(['undo', 'saveDraft', 'dropDraft', 'send', 'addFile', 'draftFile', 'dropAgent', 'changeDevice', 'dropDevice']);
+const OWN = new Set<keyof Api>(['undo', 'saveDraft', 'dropDraft', 'notNow', 'send', 'addFile', 'draftFile', 'dropAgent', 'changeDevice', 'dropDevice']);
 /** Not walked with success, because it would end the session of the others. */
 const ENDS = new Set<keyof Api>(['signOut']);
 /** What these take away is truly gone after them. (`dropAgent` belongs here too once somebody builds it.) */
@@ -222,12 +223,12 @@ describe.each(names)('%s', (name) => {
     const { needs, asking } = about(personal, 'u_maya');
     if (needs === 'open') return;
     const all: AgentRight[] = ['read', 'file', 'draft'], server = pages.maya.server;
-    const say = (may: AgentRight[], mailbox: string, more: Asking = asking) => said(one.page(one.agent('u_maya', may, [mailbox]).key), name, { ...more, server });
+    const say = (may: AgentRight[], mailbox: string, more: Asking = asking) => said(one.inside(one.agent('u_maya', may, [mailbox]).key), name, { ...more, server });
     if (!route.agent) { expect(await say(all, personal)).toBe('not allowed'); return; }
     expect(await say(all.filter((right) => right !== route.agent), personal)).toBe('not allowed');
     if (name === 'saveDraft' || name === 'undo') {
       // It reaches only what it made itself, and a draft only until the person has touched it.
-      const things = furnish(personal, 'u_maya'), { id, key } = one.agent('u_maya', [route.agent], [personal]), page = one.page(key), own = { ...cases[name]({ mailbox: personal, ...things }).asking, server };
+      const things = furnish(personal, 'u_maya'), { id, key } = one.agent('u_maya', [route.agent], [personal]), page = one.inside(key), own = { ...cases[name]({ mailbox: personal, ...things }).asking, server };
       expect(await said(page, name, own)).toBe(HIDDEN);
       one.store.db.prepare(`UPDATE ${name === 'undo' ? 'actions' : 'drafts'} SET agent = ? WHERE id = ?`).run(id, name === 'undo' ? things.action : things.draft);
       expect(await said(page, name, own)).toBe('in');
@@ -251,12 +252,12 @@ describe.each(names)('%s', (name) => {
 describe('what the walk does not show', () => {
   const page = () => pages.maya;
   test('an agent can not use the bin, spam or `own`', async () => {
-    const { thread } = furnish(personal, 'u_maya'), key = one.page(one.agent('u_maya', ['file'], [personal]).key);
+    const { thread } = furnish(personal, 'u_maya'), key = one.inside(one.agent('u_maya', ['file'], [personal]).key);
     const act = (what: object) => said(key, 'act', { server: page().server, in: { id: uuid(), threads: [{ id: thread, seen: 1 }], ...what } });
     expect([await act({ do: 'move', to: 'bin' }), await act({ do: 'move', to: 'spam' }), await act({ do: 'own', person: null }), await act({ do: 'move', to: 'archive' }), await act({ do: 'star', star: true })]).toEqual(['not allowed', 'not allowed', 'not allowed', 'in', 'in']);
   });
   test('an agent never may more than its person, also when the person loses access later', async () => {
-    const { thread } = furnish(shared, 'u_jonas'), { key } = one.agent('u_replier', ['read', 'file'], [shared]), agent = one.page(key), { server } = page();
+    const { thread } = furnish(shared, 'u_jonas'), { key } = one.agent('u_replier', ['read', 'file'], [shared]), agent = one.inside(key), { server } = page();
     const act = () => said(agent, 'act', { server, in: { id: uuid(), threads: [{ id: thread, seen: 1 }], do: 'star', star: true } });
     expect(await act()).toBe('in');
     one.share(shared, 'u_replier', 'read');

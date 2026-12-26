@@ -2,7 +2,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { boxes, closeTop, useWindow } from '../lib/back.ts';
+import { useApp } from '../lib/store.ts';
 import { Kbd, usePhone, type MenuItem } from './bits.tsx';
+import { personItems } from './person.ts';
 
 /** Focus goes in when it opens, stays in, and goes back where it was. */
 export function useFocusInside(ref: RefObject<HTMLElement | null>, onClose: () => void, first?: string) {
@@ -26,8 +28,8 @@ export function useFocusInside(ref: RefObject<HTMLElement | null>, onClose: () =
 }
 
 /** A list of things to do, beside what opened it. On a phone it comes from below. */
-export function Menu({ items, onClose, anchor, label, align = 'start' }: { items: MenuItem[]; onClose: () => void; anchor?: DOMRect | null; label: string; align?: 'start' | 'end' }) {
-  const box = useRef<HTMLDivElement>(null), phone = usePhone(), form = items.some((one) => 'custom' in one), marked = items.some((one) => 'label' in one && (one.mark || one.icon)), over = Boolean(document.querySelector('.dialog'));
+export function Menu({ items: given, onClose, anchor, label, align = 'start' }: { items: MenuItem[] | 'person'; onClose: () => void; anchor?: DOMRect | null; label: string; align?: 'start' | 'end' }) {
+  const dark = useApp((s) => s.dark), items = given === 'person' ? personItems(dark) : given, box = useRef<HTMLDivElement>(null), phone = usePhone(), form = items.some((one) => 'custom' in one), marked = items.some((one) => 'label' in one && (one.mark || one.icon)), over = Boolean(document.querySelector('.dialog'));
   const [place, setPlace] = useState<CSSProperties>({ opacity: 0 });
   useFocusInside(box, onClose);
   useLayoutEffect(() => {

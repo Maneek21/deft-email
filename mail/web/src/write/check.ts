@@ -1,7 +1,7 @@
 /** What stands in the way of sending. Each is said once, beside Send. */
 import type { Address, DraftBody, Message } from '../../../shared/types.ts';
 import { nameOf } from '../lib/text.ts';
-import { isAddress } from './address.ts';
+import { isAddress, withAddress } from './address.ts';
 
 /** As `MANY_PEOPLE` in shared/api.ts, which would bring its schemas into the page. A test holds the two together. */
 export const MANY_PEOPLE = 50;
@@ -10,6 +10,8 @@ export type ToCheck = Pick<DraftBody, 'mode' | 'to' | 'cc' | 'bcc' | 'subject'> 
   /** The words, without the signature and the quoted mail. */
   text: string; files: number;
   thread: Pick<Message, 'from' | 'to' | 'cc' | 'bcc' | 'replyTo'>[]; /** Our own addresses. */ mine: string[];
+  /** An assistant wrote it, and chose the names: people are named with their address. */
+  whole?: boolean;
   /** A colleague who writes an answer right now. */
   writer: string | null; mayHaveGone: string | null; /** A file that could not be brought up. */ failed: string | null;
   /** The size of its files and its words, and the largest mail the mailbox takes, when that is known. */
@@ -28,7 +30,7 @@ export const countPeople = ({ to = [], cc = [], bcc = [] }: Partial<Pick<DraftBo
 const FILE = /(?<![\p{L}\p{N}])(attached|attachments?|attaching|enclosed|enclosing|anbei|angeh[äa]ngt\w*|im anhang|pi[èe]ces?[ -]jointes?|ci-joint\w*|adjunt[oa]s?|adjuntamos|in allegato|allegat[oi]|bijlagen?|bijgevoegd\w*|em anexo|em anexos|bifoga[dt]e?|vedh[æe]ft\w*|vedlagt|liitteen[äa])(?![\p{L}\p{N}])/iu;
 const list = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]!);
 
-export function stops({ mode, to, cc, bcc, subject, text, files, thread, mine, writer, mayHaveGone, failed, bytes, largest, counted, remindAt, goesAt }: ToCheck): Stop[] {
+export function stops({ mode, to, cc, bcc, subject, text, files, thread, mine, whole, writer, mayHaveGone, failed, bytes, largest, counted, remindAt, goesAt }: ToCheck): Stop[] {
   const out: Stop[] = [], add = (id: Stop['id'], words: string, anyway = true) => out.push({ id, text: words, anyway }), people: Address[] = [...to, ...cc, ...bcc];
   const wrong = people.find((one) => !isAddress(one.email)), big = tooBig(bytes, largest), count = counted ?? countPeople({ to, cc, bcc });
   if (!people.length) add('nobody', 'Add someone to send this to.', false);
@@ -44,7 +46,7 @@ export function stops({ mode, to, cc, bcc, subject, text, files, thread, mine, w
   if ((mode === 'reply' || mode === 'all') && thread.length) {
     const known = new Set([...mine, ...thread.flatMap((one) => [one.from, ...one.to, ...one.cc, ...one.bcc, ...one.replyTo].map((who) => who.email))].map((email) => email.toLowerCase()));
     const fresh = people.filter((one) => !known.has(one.email.toLowerCase()));
-    if (fresh.length) add('new-people', `${list(fresh.map(nameOf))} ${fresh.length === 1 ? 'was' : 'were'} not in this thread, and ${fresh.length === 1 ? 'gets' : 'get'} the mail quoted below too.`);
+    if (fresh.length) add('new-people', `${list(fresh.map(whole ? withAddress : nameOf))} ${fresh.length === 1 ? 'was' : 'were'} not in this thread, and ${fresh.length === 1 ? 'gets' : 'get'} the mail quoted below too.`);
   }
   if (mode !== 'forward' && !files && !text.trim()) add('empty', 'Nothing is written yet.');
   if (mode === 'new' && !subject.trim()) add('no-subject', 'There is no subject.');

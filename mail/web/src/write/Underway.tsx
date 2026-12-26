@@ -9,12 +9,14 @@ import { nameOf } from '../lib/text.ts';
 import { whenFull, whenIn } from '../lib/time.ts';
 import { IconButton, usePhone } from '../ui/bits.tsx';
 import { Sending } from '../ui/Sending.tsx';
+import { withAddress } from './address.ts';
 import { forEditor } from './clean.ts';
 import { stopSending } from './going.ts';
 import { closeWriting, openDraft } from './index.tsx';
 
-const names = (people: Address[] = []) => people.map(nameOf).join(', ');
-const toWhom = ({ to = [], cc = [], bcc = [] }: Draft['body']) => names([...to, ...cc, ...bcc]) || 'No one yet';
+const names = (people: Address[] = [], say = nameOf) => people.map(say).join(', ');
+/** With their addresses when an assistant wrote it, as in the editor. */
+const toWhom = ({ body: { to = [], cc = [], bcc = [] }, draft, author }: Draft) => names([...to, ...cc, ...bcc], draft?.writtenBy ?? author ? withAddress : nameOf) || 'No one yet';
 
 /** The words of a draft to read, not to write. */
 function Words({ one }: { one: Draft }) {
@@ -41,7 +43,7 @@ export function Waits({ one, waits }: { one: Draft; waits: Waiting }) {
   const up = useMail((m) => m.line.up), deft = useMail((m) => m.deftAway), files = useMail((m) => m.uploads.of(one.id).length), goAt = waits.what.is === 'send' ? waits.what.goAt : null, left = waits.left, doubt = useMail((m) => { const now = m.sending(one.id); return Boolean(now && m.inDoubt(now)); });
   return <Pane title="Waits to go out" fresh={!one.body.thread}><div className="underway-body">
     <p className="delivery" role="status"><Clock size={13} aria-hidden="true" />{doubt ? 'Nobody knows yet whether this has gone out. Email asks again until there is an answer, and it never goes twice.' : left ? 'It is on its way to Email.' : files && up ? 'It goes out when its files are uploaded.' : `${goAt ? `It is planned for ${whenIn(goAt)}. ` : ''}${!up ? 'It goes out when you are back online.' : deft ? 'It goes out when Deft can be reached again.' : 'It goes out in a moment.'}`}</p>
-    <dl className="who"><dt>To</dt><dd>{toWhom(one.body)}</dd><dt>Subject</dt><dd>{one.body.subject || '(no subject)'}</dd></dl>
+    <dl className="who"><dt>To</dt><dd>{toWhom(one)}</dd><dt>Subject</dt><dd>{one.body.subject || '(no subject)'}</dd></dl>
     <Words one={one} /></div>
     <div className="composer-foot"><span className="grow" />{!left && <button type="button" className="btn secondary" onClick={() => stopSending(one.id)}>Stop and edit</button>}</div></Pane>;
 }
@@ -73,10 +75,10 @@ export function Choose({ id }: { id: string }) {
     toast('The other version is deleted.', { ms: 8000, undo: () => { backs.forEach((back) => back()); set({ writing: null }); openDraft(one.id); } });
   };
   const files = (one: Draft) => [...one.body.files ?? [], ...mail.uploads.of(one.id)].map((x) => x.name).join(', ');
-  const differs = (what: 'subject' | 'files' | 'from') => new Set(all.map((one) => (what === 'files' ? files(one) : one.body[what] ?? ''))).size > 1, people = new Set(all.map(({ body }) => toWhom(body))).size > 1;
+  const differs = (what: 'subject' | 'files' | 'from') => new Set(all.map((one) => (what === 'files' ? files(one) : one.body[what] ?? ''))).size > 1, people = new Set(all.map(toWhom)).size > 1;
   return <Pane title={`${all.length === 2 ? 'Two' : all.length} versions of this draft`} fresh={!first.body.thread}><div className="underway-body"><p>It was changed in more than one place. Keep the one that is right.</p>
     <ul className="versions">{all.map((one, i) => <li key={one.id}><p className="version-head"><strong>{i === 0 ? 'The newest' : 'Before it'}</strong> <span className="quiet">{whenFull(one.at)}</span></p>
-      {(people || differs('from') || differs('subject') || differs('files')) && <dl className="who">{differs('from') && <><dt>From</dt><dd>{one.body.from}</dd></>}{people && <><dt>To</dt><dd>{toWhom(one.body)}</dd></>}{differs('subject') && <><dt>Subject</dt><dd>{one.body.subject || '(no subject)'}</dd></>}{differs('files') && <><dt>Files</dt><dd>{files(one) || 'None'}</dd></>}</dl>}
+      {(people || differs('from') || differs('subject') || differs('files')) && <dl className="who">{differs('from') && <><dt>From</dt><dd>{one.body.from}</dd></>}{people && <><dt>To</dt><dd>{toWhom(one)}</dd></>}{differs('subject') && <><dt>Subject</dt><dd>{one.body.subject || '(no subject)'}</dd></>}{differs('files') && <><dt>Files</dt><dd>{files(one) || 'None'}</dd></>}</dl>}
       <div className="version-text" tabIndex={0} role="region" aria-label={`Text of version ${i + 1}`}><Words one={one} /></div>
       <button type="button" className="btn secondary small" onClick={() => take(one)}>Keep this one<span className="sr-only">, version {i + 1}</span></button></li>)}</ul></div></Pane>;
 }

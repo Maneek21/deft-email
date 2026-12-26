@@ -35,8 +35,8 @@ export const Kbd = ({ keys }: { keys: string[] }) => <span className="keys">{key
 export type MenuItem = { label: string; note?: string; icon?: LucideIcon; keys?: string[]; run: () => void; danger?: boolean; on?: boolean; /** Can be on together with others: the menu stays open. */ many?: boolean; mark?: ReactNode } | { heading: string } | { custom: ReactNode };
 const Menu = part(() => import('./Floating.tsx'), (it) => it.Menu, { say: (it, { onClose }) => <BrokenWindow {...it} onClose={onClose} /> });
 export const bringMenus = Menu.ahead;
-/** A button that opens a Menu. */
-export function MenuButton({ items, label, children, align, ...rest }: { items: () => MenuItem[]; label: string; children: ReactNode; align?: 'start' | 'end' } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & { 'data-tip'?: string; 'data-keys'?: string }) {
+/** A button that opens a Menu. `person`: the one behind one's own picture (person.ts). */
+export function MenuButton({ items, label, children, align, ...rest }: { items: (() => MenuItem[]) | 'person'; label: string; children: ReactNode; align?: 'start' | 'end' } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & { 'data-tip'?: string; 'data-keys'?: string }) {
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
-  return <><button type="button" aria-haspopup="menu" aria-expanded={Boolean(anchor)} {...rest} onClick={(event) => setAnchor(event.currentTarget.getBoundingClientRect())}>{children}</button>{anchor && <Menu label={label} items={items()} anchor={anchor} align={align} onClose={() => setAnchor(null)} />}</>;
+  return <><button type="button" aria-haspopup="menu" aria-expanded={Boolean(anchor)} {...rest} onClick={(event) => setAnchor(event.currentTarget.getBoundingClientRect())}>{children}</button>{anchor && <Menu label={label} items={items === 'person' ? items : items()} anchor={anchor} align={align} onClose={() => setAnchor(null)} />}</>;
 }

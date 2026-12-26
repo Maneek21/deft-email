@@ -124,8 +124,7 @@ test('an answer wakes a thread, archiving it elsewhere ends its sleep, and an un
   expect(one.store.db.prepare('SELECT count(*) FROM snoozes WHERE thread = ? AND back_at IS NULL').pluck().get(id)).toBe(0);
 
   // From the archive it sleeps too, and comes back to the inbox, at the provider as well.
-  await act([seen(id)], { do: 'snooze', until: one.now() + 200 });
-  expect(file().row(id)!.places).toEqual(['snoozed']);
+  expect((await act([seen(id)], { do: 'snooze', until: one.now() + 200 })).body.rows[0].places).toEqual(['snoozed']);
   await until(() => String(file().row(id)!.places) === 'inbox' && box.box.mails('inbox').filter((mail) => /^t[12]@/.test(mail.messageId ?? '')).length === 2, 'it did not come back to the inbox');
 });
 
@@ -181,6 +180,15 @@ test('a person’s own group wins over the rules until the other side writes, an
   await until(() => file().row(id)!.count === 2);
   expect(file().row(id)).toMatchObject({ group: 'needs', why: 'Ines asks you a question' });
   expect((await act([seen(id)], { do: 'group', group: 'waiting' })).body.rows[0]).toMatchObject({ group: 'waiting', why: 'You are waiting for an answer' });
+});
+
+test('a person who chose the group before a newer mail came gets it: the press may have waited for the network', async () => {
+  const id = await arrive({ subject: 'Which paper?', messageId: 'h1@x.example', text: 'Hi Maya, which paper do you want?' }), before = seen(id);
+  await arrive({ subject: 'Re: Which paper?', messageId: 'h2@x.example', answers: ['h1@x.example'], text: 'Maya? Which one is it?' });
+  await until(() => file().row(id)!.count === 2);
+  const { body } = await act([before], { do: 'group', group: 'rest' });
+  expect(body.threads).toEqual([{ id, ok: true, text: null }]);
+  expect(body.rows[0]).toMatchObject({ group: 'rest' });
 });
 
 test('somebody who can open the mailbox takes a thread, and nobody else', async () => {

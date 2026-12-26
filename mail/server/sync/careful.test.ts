@@ -272,7 +272,7 @@ test('an agent that only files gets no rows and no words back', async () => {
   const it = mailbox();
   it.box.deliver({ subject: 'Secret plan', text: 'Between us.' });
   await one.live(it.id);
-  const { id } = it.row('Secret plan')!, agent = one.page(one.agent('u_maya', ['file'], [it.id]).key), both = one.page(one.agent('u_maya', ['file', 'read'], [it.id]).key);
+  const { id } = it.row('Secret plan')!, agent = one.inside(one.agent('u_maya', ['file'], [it.id]).key), both = one.inside(one.agent('u_maya', ['file', 'read'], [it.id]).key);
   agent.server = both.server = maya.server;
   const done = await it.act(id, { do: 'move', to: 'archive' }, agent), undone = await agent.ask('undo', { params: { id: done.body.id } });
   expect([done.body, undone.body]).toEqual([{ id: done.body.id, threads: [{ id, ok: true, text: null }], rows: [], undoUntil: expect.any(Number) }, { id: done.body.id, threads: [{ id, ok: true, text: null }], rows: [], undoUntil: null }]);

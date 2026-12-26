@@ -75,7 +75,8 @@ export class Mail {
   /** The drafts and the mail on its way are known. Before that nobody can say that there are none. */
   written = false;
   /** The first list of drafts is here. Before that nobody can say what became of one in another place, and no mail goes. */
-  private drafted = false; private drafting: Promise<void> | null = null;
+  /** The list of drafts is here. */
+  drafted = false; private drafting: Promise<void> | null = null;
   /** How often a search at a provider came to its end. */
   searched = 0;
   /** How many people the server counts for a draft it asked about. */

@@ -2,12 +2,14 @@ import PostalMime from 'postal-mime';
 import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { picturesIn } from '../../shared/pictures.ts';
 import type { Attachment } from '../../shared/types.ts';
 import { buildMail, CannotBuild, messageIdFor, plainDraft, referencesFor, type MailToBuild } from './build.ts';
 import { safeName } from './files.ts';
 import { withoutLines } from './headers.ts';
 import { filesToPassOn, ORIGINAL, originalFiles, readFile, readForQuote, readMail } from './read.ts';
 import { subjectFor, tidySubject } from './subject.ts';
+import { escapeHtml } from './tree.ts';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const pdf = Buffer.from('%PDF-1.4\nmade up\n%%EOF\n');
@@ -279,6 +281,13 @@ describe('the text part', () => {
   });
 });
 
+test('what stands in the list of files goes along as a file, and what is seen in the text does not go twice: the page and the mail decide it alike', async () => {
+  const words = 'mail-file:words <img src="mail-file:words">', html = `<div>${escapeHtml(words)}</div><div title='<img src="mail-file:words">'><img src="mail-file:shown" alt=""></div><div style="background-image:url(mail-file:under)">x</div>`;
+  const files = ['words', 'shown', 'under'].map((id) => ({ id, name: `${id}.png`, type: 'image/png', bytes: png, size: png.length, inline: false }));
+  expect([...picturesIn(html)]).toEqual(['shown']);
+  const { wire } = await buildMail(mail({ html, files }, { files })), text = wire.toString();
+  expect([...text.matchAll(/Content-Disposition: (\w+); filename=(\w+)/g)].map(([, how, name]) => `${how} ${name}`).sort()).toEqual(['attachment under', 'attachment words', 'inline shown', 'inline under']);
+});
 test('only files that stand in an address go along, not ones that are named in words', async () => {
   const files = ['a', 'b', 'c', 'd'].map((id) => ({ id, name: `${id}.png`, type: 'image/png', bytes: png })), html = '<p title="url(mail-file:a)">See url(mail-file:b) and src="mail-file:b"</p><img alt="mail-file:a" src="mail-file:c"><div style="background-image:url(mail-file:d)">x</div>';
   const built = await buildMail(mail({ html }, { files })), back = readMail(built.wire);

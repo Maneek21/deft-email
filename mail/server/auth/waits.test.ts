@@ -138,7 +138,7 @@ test('the one press that leaves a list is not made', async () => {
 
 test('an agent names a thread or a mail in a draft only with the right to read. With `draft` alone it writes new mail', async () => {
   it = await start();
-  const agent = (...may: ('read' | 'draft')[]) => { const page = it.one.page(it.one.agent('u_maya', may, [it.mailbox]).key); page.server = it.maya.server; return page; }, writer = agent('draft'), reader = agent('read', 'draft');
+  const agent = (...may: ('read' | 'draft')[]) => { const page = it.one.inside(it.one.agent('u_maya', may, [it.mailbox]).key); page.server = it.maya.server; return page; }, writer = agent('draft'), reader = agent('read', 'draft');
   const make = (page: Page, more: object) => page.ask('newDraft', { in: { mode: 'reply', mailbox: it.mailbox, key: crypto.randomUUID(), ...more } });
   for (const more of [{ answers: it.message }, { thread: it.thread }]) expect(await code(make(writer, more))).toEqual([403, 'not-allowed']);
   // Whether there is such a mail is not said either.
