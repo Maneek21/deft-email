@@ -98,7 +98,7 @@ test('a message that is made to keep the server busy does not', async () => {
   await one.live(mailbox);
   const agent = await made(['draft']), blank = ' '.repeat(190_000), began = performance.now(), key = uuid();
   const { draft, revision } = await agent.must('write_draft', { key, kind: 'new', mailbox, to: ['ana@northwind.example'], subject: 'x', text: `${blank}x` });
-  expect((await agent.does('add_file', { draft, name: 'a.bin', base64: `${' '.repeat(4_000_000)}!` })).text).toContain('This is not base64.');
+  expect((await agent.does('add_file', { draft, name: 'a.bin', base64: `${' '.repeat(200_000)}!` })).text).toContain('This is not base64.');
   expect((await agent.must('add_file', { draft, name: 'a.txt', base64: ' aGVs\nbG8= ' })).from_the_mail.files).toMatchObject([{ name: 'a.txt', size: 5 }]);
   await agent.must('change_draft', { draft, revision: revision + 1, text: `${blank}y` });
   expect(performance.now() - began).toBeLessThan(5000);

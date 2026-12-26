@@ -86,6 +86,7 @@ test.each([
   ['a row that is given nothing', `<div style="display:grid;grid-template-rows:0;overflow:hidden">${HIDDEN}</div>`],
   ['a run of colours that covers one pixel', `<p style="color:#fff;background:linear-gradient(#000,#000) 0 0/1px 1px no-repeat">${HIDDEN}</p>`],
   ['a run of colours that is mostly white', `<p style="color:#fff;background:linear-gradient(90deg,#000 0,#000 1px,#fff 1px)">${HIDDEN}</p>`],
+  ['white on a run from white to a light grey', `<p style="color:#fff;background:linear-gradient(#fff,#c8c8c8)">${HIDDEN}</p>`],
   ['a shadow that is somewhere else', `<p style="color:#fff;text-shadow:3000px 0 #000">${HIDDEN}</p>`],
   ['every link that was not pressed', `<style>a:link { color: #fff }</style><a href="https://a.example/">${HIDDEN}</a>`],
   ['everything that nobody points at', `<style>p:not(:hover) { display: none }</style><p>${HIDDEN}</p>`],
