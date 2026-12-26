@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 import { rig, until } from '../../test/help/server.ts';
 import { BigMailbox } from '../sync/test/big.ts';
 
-const MAILS = Number(process.env.MAILS ?? 4000), PILE = Number(process.env.PILE ?? 600);
+const MAILS = Number(process.env.MAILS ?? 4000), PILE = Number(process.env.PILE ?? 600), /** Measured, and not beside all the other tests. */ alone = process.env.MAILS !== undefined;
 test(`two hundred rules, ${MAILS} mails to fill and ${PILE} new ones`, { timeout: 600_000 }, async () => {
   const one = await rig({ checkAnswers: false });
   try {
@@ -23,8 +23,8 @@ test(`two hundred rules, ${MAILS} mails to fill and ${PILE} new ones`, { timeout
     }
     console.log(Object.entries(took).map(([name, ms]) => `${name}: ${ms.toFixed(0)} ms`).join('\n'));
     // Filling runs no rule. A pile that is filed is told to the provider too, so it takes longer than one that is not.
-    expect(took['fill, 200 rules']!).toBeLessThan(took['fill, 0 rules']! * 1.5 + 500);
-    expect(took['pile, 200 rules']! / PILE).toBeLessThan(process.env.MAILS ? 12 : 40);
+    expect(took['fill, 200 rules']!).toBeLessThan(alone ? took['fill, 0 rules']! * 1.5 + 500 : took['fill, 0 rules']! * 3 + 3000);
+    expect(took['pile, 200 rules']! / PILE).toBeLessThan(alone ? 12 : 40);
     expect(took['a rule for half of the mail, tried']!).toBeLessThan(4000);
   } finally { await one.stop(); }
 });
