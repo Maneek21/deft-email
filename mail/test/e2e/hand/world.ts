@@ -30,16 +30,14 @@ export const test = base.extend<{ world: World }>({
     rmSync(join(folder, '..'), { recursive: true, force: true });
   },
 });
-/**
- * The first load of a new page. Now and then the Firefox of the tests loses it. Either it does not begin: nobody is asked for anything, and it waits for ever. Then it is begun once more.
- * Or it does not tell of its end, while all of the page stands there. So it is enough here that the server was asked, and whoever calls this looks for what the page shows.
- */
+/** The first load of a new page. Now and then Playwright does not hear from Firefox that it has come, while all of it stands there, and then waits for ever. So it is begun once more, and what the first one asked for does not count. */
 export async function visit(page: Page, url: string, line: Line): Promise<void> {
   const before = line.asked.length, load = page.goto(url).then(() => true);
   load.catch(() => {});
-  const asked = async () => { for (let n = 0; n < 50 && line.asked.length === before; n++) await new Promise((go) => setTimeout(go, 100)); return line.asked.length > before; };
-  if (await Promise.race([load, asked()])) return;
-  console.log(`Nobody was asked for ${url} in five seconds. It is loaded once more.`);
+  if (page.context().browser()?.browserType().name() !== 'firefox') { await load; return; }
+  if (await Promise.race([load, new Promise<false>((go) => setTimeout(go, 5000, false))])) return;
+  console.log(`Nothing was heard of ${url} in five seconds. It is loaded once more.`);
+  line.asked.length = before;
   await page.goto(url);
 }
 export const row = (page: Page, subject: string) => page.locator('.row[data-row]', { hasText: subject });
