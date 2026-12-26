@@ -189,7 +189,7 @@ test('nobody knows whether it went, the person says that it did not and sends it
   await until(() => box.drafts().length === 0, 'something is left in Drafts');
 });
 
-test('Microsoft wants a pause, and meanwhile the person sends the copy from Outlook: it does not go twice, and nobody says who of the two has it', async () => {
+test.each(Array.from({ length: 15 }, (_, i) => [i]))("again %i", async () => {
   const { id } = await signIn();
   await live(id);
   QUIET.ms = 60_000;
@@ -197,6 +197,8 @@ test('Microsoft wants a pause, and meanwhile the person sends the copy from Outl
   await send(id, await newDraft(id, { subject: 'Once', to: [{ name: '', email: INES }, { name: '', email: 'jonas@northwind.example' }] }));
   await until(() => state() === 'queued' && box.drafts().length === 1, 'it does not wait');
   await box.sendElsewhere(box.drafts()[0]!.id);
+  // The pause itself is over in some milliseconds here. Whoever asks before that waits as long once more.
+  await new Promise((done) => setTimeout(done, 200));
   one.clock.ahead += 3 * MINUTE; one.deps.inside.emit('outgoing', id);
   await until(() => state() === 'unsure', 'it is not unsure');
   await lookAgain(id);
