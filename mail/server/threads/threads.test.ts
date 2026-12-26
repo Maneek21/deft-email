@@ -183,6 +183,15 @@ test('a person’s own group wins over the rules until the other side writes, an
   expect((await act([seen(id)], { do: 'group', group: 'waiting' })).body.rows[0]).toMatchObject({ group: 'waiting', why: 'You are waiting for an answer' });
 });
 
+test('a person who chose the group before a newer mail came gets it: the press may have waited for the network', async () => {
+  const id = await arrive({ subject: 'Which one?', messageId: 'g1@x.example', text: 'Hi Maya, which one do you want?' }), before = seen(id);
+  await arrive({ subject: 'Re: Which one?', messageId: 'g2@x.example', answers: ['g1@x.example'], text: 'Maya? Which one is it?' });
+  await until(() => file().row(id)!.count === 2);
+  const { body } = await act([before], { do: 'group', group: 'rest' });
+  expect(body.threads).toEqual([{ id, ok: true, text: null }]);
+  expect(body.rows[0]).toMatchObject({ group: 'rest' });
+});
+
 test('somebody who can open the mailbox takes a thread, and nobody else', async () => {
   const id = await arrive({ subject: 'Who does it' });
   await one.signIn('u_jonas');

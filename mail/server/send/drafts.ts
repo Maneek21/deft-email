@@ -16,7 +16,7 @@ import { tellOutgoing } from './outgoing.ts';
 import { startOf } from './people.ts';
 
 /** Without the mailbox, the thread and the message it answers: those have columns of their own. */
-export type Body = Omit<DraftBody, 'mailbox' | 'thread' | 'answers'> & Partial<Pick<Draft, 'lacks'>>;
+export type Body = Omit<DraftBody, 'mailbox' | 'thread' | 'answers'> & Partial<Pick<Draft, 'lacks'>> & { /** The files that an agent added. No page is told. */ byAgent?: string[] };
 export type DraftRow = {
   id: string; person: string; mailbox: string; key: string; thread: string | null; answers: string | null; body: string; revision: number; saved_at: number; started_at: number;
   agent: string | null; written_by: string | null; edited: number; may_have_gone: string | null; asked_to_send: string | null; sent_at: number | null; version_of: string | null; back: number | null; restored: number | null;
@@ -28,8 +28,9 @@ export const draftRow = ({ store }: Pick<Deps, 'store'>, id: string) => store.db
 export const bodyOf = (row: Pick<DraftRow, 'body'>): Body => ({ mode: 'new', from: '', to: [], cc: [], bcc: [], subject: '', html: '', files: [], signature: true, quote: true, ...JSON.parse(row.body) as Partial<Body> });
 export const filesOf = ({ store }: Pick<Deps, 'store'>, draft: string) => store.db.prepare('SELECT * FROM draft_files WHERE draft = ?').all(draft) as FileRow[];
 export function draftOf(row: DraftRow): Draft {
+  const { byAgent: _, ...body } = bodyOf(row);
   return {
-    lacks: [], ...bodyOf(row), id: row.id, mailbox: row.mailbox, thread: row.thread, answers: row.answers, revision: row.revision, savedAt: row.saved_at, startedAt: row.started_at,
+    lacks: [], ...body, id: row.id, mailbox: row.mailbox, thread: row.thread, answers: row.answers, revision: row.revision, savedAt: row.saved_at, startedAt: row.started_at,
     writtenBy: row.written_by, edited: row.edited === 1, mayHaveGone: row.may_have_gone, askedToSend: row.asked_to_send === null ? null : JSON.parse(row.asked_to_send), versionOf: row.version_of, restored: row.restored, key: row.key,
   };
 }
@@ -92,9 +93,10 @@ export async function newDraft(deps: Deps, who: Who, { key, mailbox, thread = nu
 }
 /** One answer of an agent for each thread, and none beside that of its person: the page shows one, and another would stand in front of what they have begun. */
 function alone({ store }: Pick<Deps, 'store'>, who: Who, thread: string): void {
-  const there = who.is === 'agent' ? store.db.prepare('SELECT agent, id FROM drafts WHERE thread = ? AND person = ? AND sent_at IS NULL').get(thread, who.person.id) as { agent: string | null; id: string } | undefined : undefined;
+  const there = who.is === 'agent' ? store.db.prepare('SELECT agent, edited, id FROM drafts WHERE thread = ? AND person = ? AND sent_at IS NULL').get(thread, who.person.id) as { agent: string | null; edited: number; id: string } | undefined : undefined;
   if (!there || who.is !== 'agent') return;
-  throw there.agent === who.agent ? new Refusal(409, 'own-draft', `You have a draft in this thread already: ${there.id}.`, 'Change that one.') : new Refusal(409, 'has-draft', 'There is an answer in this thread already that is not yours.', 'Leave it to the person, and tell them what you would have written.');
+  // One that the person has changed is theirs.
+  throw there.agent === who.agent && !there.edited ? new Refusal(409, 'own-draft', `You have a draft in this thread already: ${there.id}.`, 'Change that one.') : new Refusal(409, 'has-draft', 'There is an answer in this thread already that is not yours.', 'Leave it to the person, and tell them what you would have written.');
 }
 async function fromAnswered(deps: Deps, answers: string, { mode, files }: Pick<New, 'mode' | 'files'>, own: { email: string }[]) {
   const file = deps.store.mail(mailboxOf(answers)), message = file.message(answers)!, view = file.part<View>(answers, 'view');
@@ -158,9 +160,8 @@ export function saveDraft(deps: Deps, who: Who, id: string, { revision: named, m
     if (row.sent_at !== null) throw goneOut();
     // Whoever has not heard yet that it came back has the same words. A file that was added since is no other version of them either, and this save could not know of it. It stays.
     const revision = row.back === named + 1 ? row.back : named;
-    // One that an agent added is: the person whose save this is has not seen it.
-    const agents = who.is === 'person' && row.written_by !== null && row.edited === 0;
-    const old = bodyOf(row), added = new Set(agents ? [] : filesOf(deps, id).filter((one) => one.revision > revision).map((one) => one.id)), two = row.revision - revision !== added.size;
+    // One that an agent added is: whoever saves this has not seen it.
+    const old = bodyOf(row), added = new Set(filesOf(deps, id).filter((one) => one.revision > revision && !old.byAgent?.includes(one.id)).map((one) => one.id)), two = row.revision - revision !== added.size;
     const all = change.files ? [...change.files, ...(two ? [] : old.files.filter((one) => added.has(one.id) && !change.files!.some((other) => other.id === one.id)))] : old.files;
     const place = [mailbox ?? row.mailbox, thread === undefined ? row.thread : thread, answers === undefined ? row.answers : answers] as const, files = withoutTaken(deps, place[2], all, place[2] === row.answers ? { id, files: old.files } : null), next: Body = { ...old, ...change, files };
     // The same words once more, because the answer to the first save was lost.
@@ -242,7 +243,7 @@ export async function putFile(deps: Deps, who: Who, id: string, given: { name: s
     if ('id' in one) return one;
     const draft = row(), body = bodyOf(draft), added: Attachment = { id: newId('f'), name: one.name, type: one.type, size: one.size, inline: given.inline ?? false };
     db.prepare('INSERT INTO draft_files VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, added.id, added.name, added.type, added.size, file, mark, draft.revision + 1);
-    db.prepare('UPDATE drafts SET body = ?, revision = revision + 1, saved_at = ?, edited = ? WHERE id = ?').run(JSON.stringify({ ...body, files: [...body.files, added], ...(body.lacks ? { lacks: body.lacks.filter((name) => name !== added.name) } : {}) }), now(), touched(draft, who), id);
+    db.prepare('UPDATE drafts SET body = ?, revision = revision + 1, saved_at = ?, edited = ? WHERE id = ?').run(JSON.stringify({ ...body, files: [...body.files, added], ...(who.is === 'agent' ? { byAgent: [...body.byAgent ?? [], added.id] } : {}), ...(body.lacks ? { lacks: body.lacks.filter((name) => name !== added.name) } : {}) }), now(), touched(draft, who), id);
     otherNow(deps, who, id);
     return added;
   });

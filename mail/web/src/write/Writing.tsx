@@ -113,6 +113,8 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   // Only an assistant changes a draft and leaves it its own (`edited`). When it does so before the eyes of the person, they hear it, and what they press in that moment was meant for the words before.
   const seen = useRef(one.draft), came = useRef(-Infinity), unsaid = useRef(false), [changed, setChanged] = useState<number | null>(null), isNews = (now: Draft['draft']) => Boolean(now?.writtenBy && !now.edited && seen.current && now.revision > seen.current.revision);
   useLayoutEffect(() => { if (isNews(one.draft)) { came.current = performance.now(); unsaid.current = true; setChanged(Date.now()); setStop(null); accepted.current.clear(); } seen.current = one.draft; }, [one.draft]); // eslint-disable-line react-hooks/exhaustive-deps
+  // In a long draft of an assistant all of it moves (`data-whole`), and what stops the mail can stand far below what is read.
+  useLayoutEffect(() => { if (stop) section.current?.querySelector('.stop')?.scrollIntoView({ block: 'nearest' }); }, [stop]);
   // The same draft was changed in another place, and nothing here waits to be saved.
   useEffect(() => { if (!dirty.current && html !== mail.uploads.named(mine.current)) { mine.current = html; rich.current.set(html); } }, [html]);
   // Together with the page: who types right after the press writes here, and not on the keys of the list.

@@ -8,6 +8,7 @@ import { filesIn, folder } from '../../test/help/store.ts';
 import type { FakeOptions } from '../providers/fake/index.ts';
 import { restore } from '../store/restore.ts';
 import { tidy } from './dispatch.ts';
+import { NOT_TO_WHOM } from './outgoing.ts';
 import { newest, quiet, start, type It } from './test/start.ts';
 
 let it: It;
@@ -177,6 +178,17 @@ describe('what is said about people', () => {
     await until(() => it.row(id).copy === 'filed', 'it was not found in Sent');
     expect((await it.out(id)).people.map((one: { email: string; is: string }) => [one.email, one.is]).sort()).toEqual([[at('bea'), 'unsure'], [at('ines'), 'accepted']]);
     expect(it.row(id).state).toBe('unsure');
+  });
+  test('when somebody has changed at the provider to whom it goes, nobody is said to have it, also when it was written to one alone and lies in Sent', async () => {
+    it = await start('labels');
+    const provider = it.one.deps.providers.of(it.mailbox), real = provider.send.bind(provider);
+    provider.send = async (mail, signal) => { const said = await real(mail, signal); return said.is === 'answered' ? { ...said, people: [], others: true } : said; };
+    const { id } = (await it.send(await it.draft({ to: people('ines') }))).body;
+    it.go();
+    await it.state(id, 'unsure');
+    it.one.deps.inside.emit('check', it.mailbox);
+    await quiet();
+    expect([it.row(id).state, it.row(id).text, (await it.out(id)).people.map((one: { is: string }) => one.is)]).toEqual(['unsure', NOT_TO_WHOM, ['unsure']]);
   });
 });
 
