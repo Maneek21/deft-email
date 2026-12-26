@@ -120,8 +120,6 @@ export class Book {
       if (!old && (this.told.get(row.id) ?? 0) > asked) continue;
       this.base.set(row.id, row);
       list.ids.add(row.id);
-      // The groups are asked for side by side. A thread that went from one to another meanwhile stands only where the newer answer has it.
-      if (q.group) for (const [key, other] of this.lists) if (other.q.group && key !== keyOf(q) && keyOf({ ...q, group: other.q.group }) === key) other.ids.delete(row.id);
     }
     const last = page.threads.at(-1), from = first ? Infinity : list.until, until = page.cursor && last ? standsAt(last, q) : 0;
     for (const id of list.ids) {
