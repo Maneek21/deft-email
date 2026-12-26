@@ -105,19 +105,20 @@ function Signature({ box }: { box: Mailbox }) {
       <div className="composer-foot"><Tools marks={marks} run={(tool) => { if (tool === 'link') setLink(link === null ? rich.current!.link() ?? '' : null); else rich.current!.run(tool); }} phone={phone} /><span className="grow" /><button type="button" className="btn secondary small" disabled={!changed} onClick={() => void save()}>Save</button></div></div></div>;
 }
 function Addresses({ box }: { box: Mailbox }) {
-  const [adding, setAdding] = useState(false), [name, setName] = useState(box.sendAs[0]?.name ?? ''), [email, setEmail] = useState(''), [wrong, setWrong] = useState(''), field = useRef<HTMLInputElement>(null), more = useRef<HTMLButtonElement>(null);
-  useUnsaved(adding && email !== '');
+  const first = box.sendAs[0]?.name ?? '', [adding, setAdding] = useState(false), [name, setName] = useState(first), [email, setEmail] = useState(''), [wrong, setWrong] = useState(''), field = useRef<HTMLInputElement>(null), more = useRef<HTMLButtonElement>(null);
+  const close = () => { setAdding(false); setName(first); setEmail(''); setWrong(''); };
+  useUnsaved(adding && (email !== '' || name !== first));
   const add = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!isAddress(email.trim())) { setWrong('That does not look like an email address.'); field.current!.focus(); return; }
-    try { mail.connected(await mail.call('addSendAs', { at: { id: box.id }, in: { address: { name: name.trim(), email: email.trim() } } })); flushSync(() => { setAdding(false); setEmail(''); }); more.current?.focus(); }
+    try { mail.connected(await mail.call('addSendAs', { at: { id: box.id }, in: { address: { name: name.trim(), email: email.trim() } } })); flushSync(close); more.current?.focus(); }
     catch (error) { if (!(error instanceof Trouble)) throw error; setWrong(`${error.text} ${error.fix ?? ''}`.trim()); }
   };
   const drop = async (address: string) => { const now = await ask(mail.call('dropSendAs', { at: { id: box.id, email: address } })); if (now) { mail.connected(now); more.current?.focus(); } };
   return <div role="group" aria-label="Addresses you send from"><p className="set-label">Addresses you send from</p>
     <ul className="set-addresses">{box.sendAs.map((one, i) => <li key={one.email}><span className="grow"><span className="address">{one.email}</span>{one.name && <span className="quiet"> {one.name}</span>}</span>{i === 0 && <span className="quiet small-text">Main address</span>}{one.from === 'person' && <IconButton icon={X} size={13} className="tiny" label={`Remove ${one.email}`} onClick={() => void drop(one.email)} />}</li>)}</ul>
     {adding ? <form className="card-form" onSubmit={(event) => void add(event)} noValidate><div className="set-two"><label>Name<input className="input" value={name} maxLength={300} onChange={(event) => setName(event.target.value)} /></label><label>Email address<input ref={field} className="input" type="email" autoFocus autoCapitalize="off" value={email} aria-invalid={wrong ? true : undefined} aria-describedby={wrong ? 'send-as-wrong' : undefined} onChange={(event) => { setEmail(event.target.value); setWrong(''); }} /></label></div>
-      <p className="quiet small-text">Your mail server decides whether it lets you send from it.</p><p id="send-as-wrong" className="wrong" role="alert">{wrong}</p><div className="card-foot"><button type="button" className="btn ghost small" onClick={() => { setAdding(false); setWrong(''); }}>Cancel</button><button type="submit" className="btn secondary small">Add</button></div></form>
+      <p className="quiet small-text">Your mail server decides whether it lets you send from it.</p><p id="send-as-wrong" className="wrong" role="alert">{wrong}</p><div className="card-foot"><button type="button" className="btn ghost small" onClick={close}>Cancel</button><button type="submit" className="btn secondary small">Add</button></div></form>
       : <button ref={more} type="button" className="btn ghost small set-more" onClick={() => setAdding(true)}><Plus size={13} aria-hidden="true" />Add an address</button>}</div>;
 }
 

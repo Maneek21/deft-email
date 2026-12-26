@@ -77,6 +77,11 @@ export function goTo(where: Where, more: { box?: string | null; label?: string |
   set({ where, box, label: more.label ?? null, search: null, selected: new Set(), current: null, opened: false, writing: null, overlay: null, asking: null, setup: null, above: 0 });
   mail.look(queries(get()));
 }
+/** A notice was pressed: one thread, or the list of all when several are new. What the person has begun here is not taken from them: then a message leads there. */
+export function toNew(thread: string | null): void {
+  const { writing, overlay, setup, unsaved } = get(), begun = unsaved > 0 || (thread ? setup !== null && setup !== 'settings' && setup !== 'replies' : writing !== null || overlay !== null || setup !== null), go = () => { if (thread) location.hash = `/t/${encodeURIComponent(thread)}`; else goTo('inbox', { box: null }); };
+  if (begun) toast('Mail waits for you in the inbox.', { action: { label: 'Open', run: go } }); else go();
+}
 export function toggleSelect(id: string, range = false) {
   set((s) => {
     const selected = new Set(s.selected);

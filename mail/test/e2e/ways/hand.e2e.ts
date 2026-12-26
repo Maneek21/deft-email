@@ -177,11 +177,11 @@ test('the last mailbox goes, its notice goes too, and when another one comes thi
   const { box, id } = way.one.connect('u_maya', 'maya@papermill.example');
   await way.one.live(id);
   await until(() => devices(way)[0]?.which === 'all', 'the device did not come back');
-  // The server had thrown its address away, so it has asked for another one.
-  expect(await page.evaluate(() => localStorage.getItem('test push let go'))).toBe('yes');
   await leave(way);
   box.deliver({ from: OSCAR, subject: 'To the new address' });
   await told.shows({ title: 'New mail' });
+  // The server had thrown its address away, so it has asked for another one.
+  expect(told.browsers.slice(0, 2).map(({ got }) => got.length)).toEqual([1, 1]);
 });
 
 test('whoever looks at the page gets no notice, and reading a mail anywhere takes its notice away', async ({ way, browser }) => {
@@ -196,7 +196,7 @@ test('whoever looks at the page gets no notice, and reading a mail anywhere take
   await way.page.bringToFront();
   way.maya.box.deliver({ from: OSCAR, subject: 'Seen at once', messageId: 'seen@made-up.example' });
   await expect(way.row('Seen at once')).toBeVisible();
-  await until(() => told.browser.got.length === 1);
+  await until(() => told.got.length === 1);
   await told.nothingMore(1);
   await told.shows();
   elsewhere(way, 'seen@made-up.example');
@@ -332,7 +332,7 @@ test('a sign-in that ran out and is made again brings it back as it was. One tha
   way.watch.quietly(/POST .*devices 409$/);
   await way.page.reload();
   await expect.poll(() => way.page.evaluate(() => localStorage.getItem('deft-email:notices')), { timeout: 15_000 }).toBeNull();
-  expect([devices(way), told.browser.got]).toEqual([[], []]);
+  expect([devices(way), told.got]).toEqual([[], []]);
   // The same, and its browser has got another address before the page was open again.
   await switchOn(way);
   const { devices: now } = (await far.ask('devices')).body;
@@ -352,6 +352,8 @@ test('a page that opens when the sign-in is over takes away what still stands on
   await pick(way, 'What it says', 'Who and what about');
   await pick(way, 'Which mail', 'All in the inbox');
   await until(() => devices(way)[0]?.which === 'all');
+  // The page keeps the choice too, as soon as it has the answer.
+  await expect.poll(() => way.page.evaluate(() => localStorage.getItem('deft-email:notices'))).toContain('"which":"all"');
   await leave(way);
   way.maya.box.deliver({ from: BEA, subject: 'Between us', messageId: 'between@made-up.example' });
   await told.shows({ title: 'Bea Oduya', body: 'Between us' });
