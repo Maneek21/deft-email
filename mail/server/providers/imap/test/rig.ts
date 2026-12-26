@@ -45,12 +45,12 @@ export async function until(what: () => boolean | Promise<boolean>, ms = 10_000,
   for (const end = Date.now() + ms; Date.now() < end; await sleep(20)) if (await what()) return;
   throw new Error(why);
 }
+/** A port nobody has, below those that a system gives to the lines it opens: one of the many lines of other tests could take it before the server is there. */
 export async function freePort(): Promise<number> {
-  const server = createServer().listen(0, '127.0.0.1');
-  await new Promise((done) => server.once('listening', done));
-  const { port } = server.address() as AddressInfo;
-  await new Promise((done) => server.close(done));
-  return port;
+  for (;;) {
+    const port = 20_000 + Math.floor(Math.random() * 12_000), server = createServer();
+    if (await new Promise((done) => server.once('error', () => done(false)).listen(port, '127.0.0.1', () => server.close(() => done(true))))) return port;
+  }
 }
 const answers = (port: number) => new Promise<boolean>((done) => {
   const socket = connectTcp(port, '127.0.0.1');
