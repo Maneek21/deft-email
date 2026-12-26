@@ -34,10 +34,10 @@ addEventListener('appinstalled', () => { offer.now = null; offer.changed(); });
 export function whenPressed(open: (thread: string | null, where?: 'drafts') => void): void {
   if (window.parent !== window || !('serviceWorker' in navigator)) return;
   navigator.serviceWorker.addEventListener('message', ({ data, ports }) => {
-    const { is, thread = null, where } = (data ?? {}) as { is?: string; thread?: string | null; where?: 'drafts' }, waits = location.pathname === '/for';
-    if (is === 'waits') ports[0]?.postMessage(waits);
-    if (is !== 'open' || waits) return;
-    ports[0]?.postMessage(true); open(thread, where);
+    const { is, thread = null, where } = (data ?? {}) as { is?: string; thread?: string | null; where?: 'drafts' }, waits = location.pathname === '/for', opens = is === 'open';
+    if (!opens && is !== 'waits') return;
+    ports[0]?.postMessage(opens !== waits);
+    if (opens && !waits) open(thread, where);
   });
   navigator.serviceWorker.startMessages();
 }
