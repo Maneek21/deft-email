@@ -202,7 +202,7 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
     /** Everything gets a 5xx. */
     away: false,
     /** Runs before a call is answered: so somebody can change the mailbox between two pages of a list. */
-    meanwhile: null as ((name: string, query: URLSearchParams) => void) | null,
+    meanwhile: null as ((name: string, query: URLSearchParams) => void | Promise<void>) | null,
     /** This call is done, and its answer never comes: the line stays open for as long as somebody waits. */
     hold: null as { on: RegExp; then(): void } | null,
     counts: true,
@@ -419,7 +419,7 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
   const call = async (asked: Asked): Promise<Answer> => {
     try {
       const { name, run } = route(asked), at = now();
-      behaviour.meanwhile?.(name, asked.query);
+      await behaviour.meanwhile?.(name, asked.query);
       if (!/IdType="ImmutableId"/.test(String(asked.headers.prefer ?? '')) && name !== 'me') throw new Error(`${name} was asked without names that stay`);
       if (behaviour.away) throw new No(503, 'ServiceUnavailable', 'The service is not available.');
       if (!asked.box.hasMailbox && name !== 'me') throw new No(404, 'MailboxNotEnabledForRESTAPI', 'The mailbox is either inactive, soft-deleted, or is hosted on-premise.');

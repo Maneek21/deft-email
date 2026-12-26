@@ -123,6 +123,8 @@ export async function findSent(api: Api, outbox: Outbox, what: Wanted, since: nu
   const fits = (mail: Mail) => (operation !== '' && markOf(mail, OPERATION) === operation) || (id !== '' && bare(mail.internetMessageId) === id) || (draft !== '' && markOf(mail, DRAFT) === draft && !(elsewhere && markOf(mail, OPERATION)));
   const ask = async (filter: string, $top: number, $orderby?: string) => (await api.ask<{ value?: Mail[] }>({ path: 'mailFolders/sentitems/messages', query: { $select: LOOK, $expand: WITH_MARKS, $filter: filter, $orderby, $top } }, 'person', signal)).value ?? [];
   let unsaid = false;
+  // One that was never told to go still lies in Drafts, and nobody may send it from there by mistake. It is taken away before we look for it, so nobody can send it in between.
+  if (operation) try { await outbox.sweep(operation, false, signal, id ? `<${id}>` : undefined); } catch (error) { if (error instanceof Went) return { is: 'found', ref: error.id }; if (error instanceof SignedOut || error instanceof SlowDown || signal.aborted) throw error; }
   for (const filter of [...(operation ? [marked(OPERATION, operation)] : []), ...(draft ? [marked(DRAFT, draft)] : []), ...(id ? [`internetMessageId eq ${quoted(`<${id}>`)}`] : [])]) {
     try { const one = (await ask(filter, 20)).find((mail) => mail.isDraft !== true && fits(mail)); if (one) return { is: 'found', ref: one.id }; }
     // A search it does not want to do says nothing. What follows looks at each of them.
@@ -137,7 +139,5 @@ export async function findSent(api: Api, outbox: Outbox, what: Wanted, since: nu
       if ((operation && its('x-deft-mail-operation') === operation) || (id && bare(its('message-id')) === id) || (draft && its('x-deft-mail-draft') === draft && !(elsewhere && its('x-deft-mail-operation')))) return { is: 'found', ref: mail.id };
     } catch (error) { if (isGone(error)) continue; if (!(error instanceof No)) throw error; unsaid = true; }
   }
-  // One that was never told to go still lies in Drafts, and nobody may send it from there by mistake.
-  if (operation) await outbox.sweep(operation, false, signal, id ? `<${id}>` : undefined).catch((error: unknown) => { if (error instanceof SignedOut || error instanceof SlowDown || signal.aborted) throw error; });
   return { is: unsaid || (some.length > LOOKED && timeOf(some[LOOKED - 1]!) >= since - HOUR) ? 'cannot-tell' : 'absent' };
 }
