@@ -193,6 +193,12 @@ describe('a no is certain', () => {
     expect(await it.provider.send(await made({ files: [{ name: 'a.pdf', size: 2_900_000 }] }), never)).toEqual({ is: 'answered', ref: it.box.mails('sent')[0]!.ref, people: [], others: true });
     expect(it.box.went.map((one) => one.to)).toEqual([[INES]]);
   });
+  test.each([['the answer is lost', () => { it.microsoft.behaviour.loseSendAnswer = true; }], ['Microsoft answers with a 504', () => { it.microsoft.behaviour.say.push({ status: 504, on: /messages\.send/, done: true }); }], ['it is not in Sent yet', () => { it.microsoft.behaviour.slowSendMs = 400; }]])('nor when %s after that', async (_, then) => {
+    it.microsoft.behaviour.meanwhile = (name) => { if (name !== 'attachments.create') return; it.microsoft.behaviour.meanwhile = null; it.box.editDraft(it.box.drafts()[0]!.id, (words) => { words.cc = []; }); };
+    then();
+    expect(await it.provider.send(await made({ files: [{ name: 'a.pdf', size: 2_900_000 }] }), never)).toEqual({ is: 'answered', ref: null, people: [], others: true });
+    await expect.poll(() => it.box.went.map((one) => one.to), { timeout: 5000 }).toEqual([[INES]]);
+  });
   test('the files are counted to the last page before a copy is taken for ours', async () => {
     let id = '';
     it.microsoft.behaviour.page = 2;

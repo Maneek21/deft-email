@@ -57,7 +57,7 @@ export async function send({ api, folders, outbox, sendAs, largest }: { api: Api
   /** Certainly nothing went. The mail in Drafts goes away again, so that nobody sends it from there. */
   const back = () => outbox.back(there, mail.operation);
   /** Its place is known all the same. As long as it is a draft nobody here takes it for a mail, and once it lies in Sent it has gone. */
-  const unsure: SendResult = { is: 'answered', ref: id, people: people('unsure') };
+  const unsure: SendResult = there.others ? { is: 'answered', ref: null, people: [], others: true } : { is: 'answered', ref: id, people: people('unsure') };
   let said: Said;
   try { said = await api.once(`messages/${part(id)}/send`, signal); }
   catch (error) {
