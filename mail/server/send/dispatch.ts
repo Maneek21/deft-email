@@ -7,6 +7,7 @@ import { needsUtf8 } from '../content/index.ts';
 import { Refusal, type Deps } from '../http.ts';
 import { SignedOut, SlowDown, type FrozenMail, type MailProvider, type SendResult } from '../providers/provider.ts';
 import { readKept, sweepFiles } from '../store/files.ts';
+import { catchUp } from '../threads/remind.ts';
 import { wayOf } from '../mailboxes/way.ts';
 import { showAnswer } from './answers.ts';
 import { clearToSend, copyElsewhere, hasCopies, NotAskedThere } from './copies.ts';
@@ -40,6 +41,7 @@ export function start(deps: Deps): () => Promise<void> {
 
   // The server ended while these were leaving. The answer is lost, so nobody can say what became of them.
   for (const id of db.prepare("SELECT id FROM outgoing WHERE state = 'sending' AND closed_at IS NULL").pluck().all() as string[]) unsure(deps, id, 'The server stopped while this was going out.');
+  catchUp(deps);
   tidy(deps);
 
   /** The clock of the machine was set back: what was counted from the old one would wait for as long as the difference. A mail for a later hour keeps its hour. */

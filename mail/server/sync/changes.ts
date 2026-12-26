@@ -5,6 +5,7 @@ import { wayOf } from '../mailboxes/way.ts';
 import { NotNow, type MailProvider, type Ref, type RemoteChange, type RemoteMessage } from '../providers/provider.ts';
 import { total, type Changed, type MailFile, type NewMail, type RemoteState } from '../store/mailbox.ts';
 import { isHeadless, marksOf, messageName, type Marks } from '../store/names.ts';
+import { answered, found } from '../threads/remind.ts';
 import { wake } from '../threads/snooze.ts';
 import { calledOf, note, ownOf, saidBy, sort } from '../threads/sort.ts';
 import { door, type Which } from './gate.ts';
@@ -218,6 +219,9 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
   // Somebody answered: what sleeps in that thread wakes up. And a mail that should have woken while the mailbox was filled wakes now that it is here.
   if (ended.size) all.push(file.refresh([...ended]));
   if (answers.size) all.push(wake(deps, mailbox, [...answers]));
+  // Our own mail may be the one that somebody waits for an answer to, and theirs may be the answer. Where the mailbox fills nothing is said of who has not answered.
+  const waited = fresh.length ? [...found(deps, mailbox), ...answered(deps, mailbox, new Set(fresh.flatMap(({ remote, mine }) => (mine ? [] : [(row.get(remote.ref) as { thread: string }).thread]))))] : [];
+  if (waited.length) all.push(file.refresh(waited));
   if (old) all.push(wake(deps, mailbox));
   all.push(lay(deps, mailbox));
   return told(here, all);

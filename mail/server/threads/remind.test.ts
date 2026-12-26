@@ -1,0 +1,358 @@
+/** "Tell me if nobody answers": on a whole server, with a made-up mailbox behind it. */
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import type { Remind, ThreadRow } from '../../shared/types.ts';
+import type { FakeMail } from '../providers/fake/index.ts';
+import { timeOf } from '../store/backup.ts';
+import { restore } from '../store/restore.ts';
+import { PAUSE } from '../sync/keep.ts';
+import { rig, until, type Page, type Rig } from '../../test/help/server.ts';
+import { untilOf } from './remind.ts';
+
+const DAY = 86_400_000, HOUR = 3_600_000, INES = { name: 'Ines Duarte', email: 'ines@northwind.example' }, ZONE = 'Europe/Berlin';
+let one: Rig, maya: Page, box: ReturnType<Rig['connect']>, backups: string;
+const soon = PAUSE.ms;
+beforeEach(async () => {
+  PAUSE.ms = 20;
+  backups = mkdtempSync(join(tmpdir(), 'email-backups-'));
+  one = await rig({ config: { backups } });
+  maya = await one.signIn('u_maya');
+  box = one.connect('u_maya', 'maya@studio.example', { now: one.now });
+  box.box.deliver({ from: INES, subject: 'Plan', text: 'Here is the plan.', messageId: 'plan-1@made-up.example', at: one.now() - 3 * HOUR });
+  await one.live(box.id);
+});
+afterEach(async () => { await one.stop(); rmSync(backups, { recursive: true, force: true }); PAUSE.ms = soon; });
+
+const rowsIn = async (where: string, page = maya, more: object = {}): Promise<ThreadRow[]> => (await page.ask('threads', { in: { where, ...more } })).body.threads;
+const rowOf = async (subject: string, page = maya): Promise<ThreadRow | undefined> => (await rowsIn('all', page)).find((row) => row.subject.includes(subject));
+const kept = () => one.store.db.prepare('SELECT * FROM reminders ORDER BY id').all() as { person: string; thread: string | null; since: number | null; until: number | null; back_at: number | null; automatic: number }[];
+/** Time goes on, and the server does what is due. */
+const pass = (ms: number) => { one.clock.ahead += ms; one.deps.inside.emit('outgoing', box.id); one.deps.inside.emit('check', box.id); };
+/** The keeper has looked at the provider once more, after everything that is said now. */
+async function looked(mailbox = box) { const n = mailbox.box.calls.changes ?? 0; one.deps.inside.emit('check', mailbox.id); await until(() => (mailbox.box.calls.changes ?? 0) >= n + 2 || (one.deps.inside.emit('check', mailbox.id), false), 'nobody looked'); }
+type How = { remind?: Remind | null; at?: number; to?: { name: string; email: string }[]; page?: Page; mailbox?: string; thread?: boolean };
+async function write({ remind = { days: 3 }, at, to = [INES], page = maya, mailbox = box.id, thread = true }: How = {}) {
+  const answered = thread ? (await rowsIn('all', page, { mailbox })).find((row) => row.subject.includes('Plan'))! : null, message = answered && (await page.ask('thread', { params: { id: answered.id } })).body.messages[0].id;
+  const draft = (await page.ask('newDraft', { in: { key: randomUUID(), mode: thread ? 'reply' : 'new', mailbox, to, subject: thread ? 'Re: Plan' : 'Something new', html: '<p>Shall we?</p>', remind, ...(answered ? { thread: answered.id, answers: message } : {}) } })).body;
+  const out = await page.ask('send', { params: { id: draft.id }, in: { revision: draft.revision, key: randomUUID(), zone: ZONE, ...(at ? { at } : {}) } });
+  expect(out.status).toBe(200);
+  return { draft: draft.id as string, out: out.body.id as string };
+}
+/** The server ends and begins again, at another address. */
+const restart = async (between = () => {}) => { await one.restart(between); const { session, server } = maya; maya = one.page(session); maya.server = server; };
+const gone = async (n = 1, mailbox = box) => { pass(31_000); await until(() => mailbox.box.went.length === n && !one.store.db.prepare("SELECT 1 FROM outgoing WHERE state IN ('held', 'queued', 'sending') AND closed_at IS NULL").get(), 'the mail did not go'); };
+const answer = (more: FakeMail = {}, mailbox = box) => mailbox.box.deliver({ from: INES, subject: 'Re: Plan', text: 'Yes.', answers: ['plan-1@made-up.example'], ...more });
+const act = (what: object, thread: string, page = maya, id = randomUUID()) => page.ask('act', { in: { id, threads: [{ id: thread, seen: Number.MAX_SAFE_INTEGER }], ...what } });
+
+test('a day counts in the zone of the person, and comes in the morning; a time that has passed counts from the going', () => {
+  const at = (text: string) => Date.parse(text);
+  expect(untilOf({ days: 1, zone: ZONE, pressed: 0 }, at('2026-12-08T10:24:00+01:00'))).toBe(at('2026-12-09T08:00:00+01:00'));
+  // Late in the evening it is tomorrow already elsewhere, and in March the clocks change.
+  expect(untilOf({ days: 3, zone: 'America/New_York', pressed: 0 }, at('2026-03-06T23:30:00-05:00'))).toBe(at('2026-03-09T08:00:00-04:00'));
+  expect(untilOf({ days: 1, zone: 'Nowhere/Land', pressed: 0 }, at('2026-12-08T10:24:00Z'))).toBe(at('2026-12-09T08:00:00Z'));
+  expect(untilOf({ at: 5000, pressed: 1000 }, 2000)).toBe(5000);
+  expect(untilOf({ at: 5000, pressed: 1000 }, 6000)).toBe(10_000);
+});
+
+describe('a mail that went', () => {
+  test('nobody answers: the thread comes back to the top of what needs me, once, and says since when', async () => {
+    await write();
+    expect(kept()).toMatchObject([{ since: null, until: null }]);
+    await gone();
+    const [{ since, until: when }] = kept() as unknown as [{ since: number; until: number }];
+    expect(when).toBe(untilOf({ days: 3, zone: ZONE, pressed: 0 }, since));
+    const thread = (await rowOf('Plan'))!;
+    expect(thread.waits).toEqual({ since, until: when, back: false, automatic: false });
+    expect((await rowsIn('waiting')).map((row) => row.id)).toEqual([thread.id]);
+    // It was put away meanwhile, and waits all the same.
+    expect((await act({ do: 'move', to: 'archive' }, thread.id)).body.rows[0].waits).toMatchObject({ back: false });
+    expect(await rowsIn('inbox')).toEqual([]);
+    box.box.deliver({ from: { name: 'Oscar', email: 'oscar@harbour.example' }, subject: 'Newer', at: one.now() + 1000 });
+    pass(when - one.now() - 60_000);
+    await looked();
+    expect((await rowOf('Plan'))!.waits!.back).toBe(false);
+    pass(61_000);
+    await until(async () => (await rowOf('Plan'))!.waits!.back, 'it did not come back');
+    const all = (await maya.ask('threads', { in: { where: 'inbox' } })).body, [first] = all.threads as ThreadRow[];
+    expect([first!.id, first!.group, first!.waits, first!.places.includes('inbox')]).toEqual([thread.id, 'needs', { since, until: when, back: true, automatic: false }, true]);
+    expect([all.total, all.groups.needs.count]).toEqual([2, 1]);
+    expect((await rowsIn('inbox', maya, { group: 'needs' })).map((row) => row.id)).toEqual([thread.id]);
+    expect(await rowsIn('waiting')).toEqual([]);
+    // Archived, it stays away, and an undo brings it back.
+    const id = randomUUID();
+    await act({ do: 'move', to: 'archive' }, thread.id, maya, id);
+    expect((await rowsIn('inbox')).map((row) => row.subject)).toEqual(['Newer']);
+    pass(5 * DAY); await looked();
+    expect((await rowsIn('inbox')).map((row) => row.subject)).toEqual(['Newer']);
+    one.clock.ahead -= 5 * DAY;
+    await maya.ask('undo', { params: { id } });
+    expect((await rowsIn('inbox'))[0]!.waits).toMatchObject({ back: true });
+  });
+
+  test('somebody answers in time: nothing happens, and the reminder is gone', async () => {
+    await write(); await gone();
+    answer({ at: one.now() + 1000 });
+    await until(() => kept().length === 0, 'the answer did not end it');
+    expect((await rowOf('Plan'))!.waits).toBeUndefined();
+    expect(await rowsIn('waiting')).toEqual([]);
+    pass(4 * DAY); await looked();
+    expect((await rowsIn('inbox')).filter((row) => row.waits)).toEqual([]);
+  });
+
+  test.each([
+    ['out of office', { headers: { 'Auto-Submitted': 'auto-replied' }, subject: 'Away: Re: Plan' }],
+    ['a bounce', { from: { name: 'Mail Delivery', email: 'mailer-daemon@northwind.example' }, subject: 'Undelivered' }],
+    ['a receipt', { headers: { 'X-Kind': 'x' }, subject: 'Read: Re: Plan', raw: Buffer.from(['Message-ID: <receipt@northwind.example>', 'From: Ines Duarte <ines@northwind.example>', 'To: maya@studio.example', 'Subject: Read: Re: Plan', 'References: <plan-1@made-up.example>', 'Content-Type: multipart/report; report-type=disposition-notification; boundary="r"', '', '--r', 'Content-Type: text/plain', '', 'Your message was read.', '--r', 'Content-Type: message/disposition-notification', '', 'Disposition: manual-action/MDN-sent-manually; displayed', '', '--r--', ''].join('\r\n')) }],
+    ['one that says it only in its subject', { subject: 'Automatic reply: Plan' }],
+  ] as [string, FakeMail][])('%s is no answer, and it says that this is all that came', async (_, mail) => {
+    await write(); await gone();
+    answer({ at: one.now() + 1000, ...mail });
+    await looked();
+    expect(kept()).toHaveLength(1);
+    pass(4 * DAY);
+    await until(() => kept()[0]?.back_at, 'it did not come back');
+    expect((await rowsIn('inbox'))[0]!.waits).toMatchObject({ back: true, automatic: true });
+    // A person answers after all: then there is nothing to say any more, and the mail stands there itself.
+    answer({ at: one.now() + 1000 });
+    await until(() => kept().length === 0);
+    expect((await rowsIn('inbox'))[0]!.waits).toBeUndefined();
+  });
+
+  test('a mail for a later hour counts from when it has gone, also when its hour is changed', async () => {
+    const at = one.now() + 2 * DAY, { out } = await write({ remind: { days: 1 }, at });
+    pass(26 * HOUR); await looked();
+    expect([kept()[0]!.since, (await rowsIn('waiting')).length]).toEqual([null, 0]);
+    await maya.ask('hour', { params: { id: out }, in: { at: at + DAY } });
+    pass(2 * DAY);
+    await until(() => box.box.went.length === 1 && kept()[0]?.since);
+    expect(kept()[0]!.until).toBe(untilOf({ days: 1, zone: ZONE, pressed: 0 }, kept()[0]!.since!));
+    expect(kept()[0]!.since).toBeGreaterThan(at + 20 * HOUR);
+  });
+
+  test('taken back, it has none; the draft still has the wish, and the next press begins anew', async () => {
+    const { draft, out } = await write();
+    const back = (await maya.ask('takeBack', { params: { id: out } })).body.draft;
+    expect([kept(), back.id, back.remind]).toEqual([[], draft, { days: 3 }]);
+    pass(4 * DAY); await looked();
+    expect((await rowsIn('inbox')).some((row) => row.waits)).toBe(false);
+    await maya.ask('send', { params: { id: draft }, in: { revision: back.revision, key: randomUUID(), zone: ZONE } });
+    await gone();
+    expect(kept()).toHaveLength(1);
+  });
+
+  test('refused by everybody, it has none', async () => {
+    box.box.behaviour.people[INES.email] = 'refused';
+    const { draft } = await write();
+    pass(31_000);
+    await until(() => kept().length === 0, 'it was kept');
+    expect((await maya.ask('drafts')).body.drafts).toMatchObject([{ id: draft, remind: { days: 3 } }]);
+  });
+
+  test('a mail nobody is sure about does not count as gone until the person says so', async () => {
+    box.box.behaviour.loseSendAnswer = true; box.box.behaviour.noSentCopy = true;
+    const { out } = await write();
+    pass(31_000);
+    await until(() => one.store.db.prepare("SELECT 1 FROM outgoing WHERE state = 'unsure'").get());
+    pass(5 * DAY); await looked();
+    expect([kept()[0]!.since, await rowsIn('waiting')]).toEqual([null, []]);
+    await maya.ask('settle', { params: { id: out }, in: { key: randomUUID(), say: 'it-went' } });
+    // It went days ago, and nobody has answered since.
+    pass(0);
+    await until(() => kept()[0]?.back_at, 'it does not run');
+  });
+  test('and when the person says that it did not go, there is none', async () => {
+    box.box.behaviour.loseSendAnswer = true; box.box.behaviour.noSentCopy = true;
+    const { out } = await write();
+    pass(31_000);
+    await until(() => one.store.db.prepare("SELECT 1 FROM outgoing WHERE state = 'unsure'").get());
+    await maya.ask('settle', { params: { id: out }, in: { key: randomUUID(), say: 'back-to-draft' } });
+    expect(kept()).toEqual([]);
+  });
+
+  test('a new mail has no thread before its copy lies in Sent, and comes back out of it', async () => {
+    await write({ thread: false }); await gone();
+    const row = await until(async () => (await rowsIn('waiting'))[0], 'it does not stand among what I wait for');
+    expect([row.subject, row.places]).toEqual(['Something new', ['sent']]);
+    pass(4 * DAY);
+    await until(() => kept()[0]?.back_at);
+    expect((await rowsIn('inbox'))[0]).toMatchObject({ id: row.id, group: 'needs', places: ['inbox', 'sent'], waits: { back: true } });
+    // Nothing was done to the mail itself: it lies where it was.
+    expect(box.box.mails('sent')).toHaveLength(1);
+    await act({ do: 'move', to: 'archive' }, row.id);
+    expect((await rowsIn('inbox')).map((one_) => one_.subject)).toEqual(['Plan']);
+    expect([kept(), box.box.mails('sent').length]).toEqual([[], 1]);
+  });
+
+  test('whoever writes once more has seen to what came back, and a new wish takes the place of the one before', async () => {
+    await write({ remind: { days: 1 } }); await gone();
+    pass(2 * DAY); await until(() => kept()[0]?.back_at);
+    await write({ remind: null }); await gone(2);
+    expect(kept()).toEqual([]);
+    await write({ remind: { days: 1 } }); await gone(3);
+    await write({ remind: { days: 5 } }); await gone(4);
+    expect(kept()).toHaveLength(1);
+    expect(kept()[0]!.until! - kept()[0]!.since!).toBeGreaterThan(4 * DAY);
+  });
+});
+
+describe('a thread that is here already', () => {
+  test('it is set, changed and ended by hand, each with a way back', async () => {
+    await write({ remind: null }); await gone(); await looked();
+    const thread = (await rowOf('Plan'))!.id, at = one.now() + 2 * DAY, [first, second, third] = [randomUUID(), randomUUID(), randomUUID()];
+    expect((await act({ do: 'remind', at }, thread, maya, first)).body).toMatchObject({ threads: [{ ok: true }], rows: [{ waits: { until: at, back: false } }] });
+    await act({ do: 'remind', at: at + DAY }, thread, maya, second);
+    expect((await rowsIn('waiting'))[0]!.waits!.until).toBe(at + DAY);
+    await act({ do: 'remind', at: null }, thread, maya, third);
+    expect(await rowsIn('waiting')).toEqual([]);
+    await maya.ask('undo', { params: { id: third } });
+    expect((await rowsIn('waiting'))[0]!.waits!.until).toBe(at + DAY);
+    await maya.ask('undo', { params: { id: second } });
+    expect((await rowsIn('waiting'))[0]!.waits!.until).toBe(at);
+    await maya.ask('undo', { params: { id: first } });
+    expect(await rowsIn('waiting')).toEqual([]);
+  });
+  test('where somebody else wrote last there is nothing to wait for, and an undo does not bring back what was answered', async () => {
+    const thread = (await rowOf('Plan'))!.id;
+    const no = (await act({ do: 'remind', at: one.now() + DAY }, thread)).body;
+    expect([no.threads[0].ok, no.threads[0].text]).toEqual([false, 'There is no mail of yours in this thread that still waits for an answer. Write one first.']);
+    await write(); await gone(); await looked();
+    const id = randomUUID();
+    await act({ do: 'remind', at: null }, thread, maya, id);
+    answer({ at: one.now() + 1000 });
+    await looked(); await until(async () => (await rowOf('Plan'))!.count === 3);
+    await maya.ask('undo', { params: { id } });
+    expect(kept()).toEqual([]);
+  });
+  test('snoozed after it came back, it comes once more if there still is no answer', async () => {
+    await write({ remind: { days: 1 } }); await gone();
+    pass(2 * DAY); await until(() => kept()[0]?.back_at);
+    const thread = (await rowOf('Plan'))!.id, at = one.now() + DAY;
+    await act({ do: 'snooze', until: at }, thread);
+    expect((await rowOf('Plan'))!.waits).toMatchObject({ until: at, back: false });
+    expect(await rowsIn('inbox')).toEqual([]);
+    pass(DAY + 1000);
+    await until(() => kept()[0]?.back_at);
+    expect((await rowsIn('inbox'))[0]!.waits!.back).toBe(true);
+  });
+  test('thrown away, nobody waits for anything there', async () => {
+    await write({ thread: false }); await gone();
+    const [row] = await until(async () => { const all = await rowsIn('waiting'); return all.length && all; });
+    await act({ do: 'move', to: 'bin' }, row!.id);
+    expect(kept()).toEqual([]);
+  });
+});
+
+describe('it holds', () => {
+  test('the server was off when the time came: it comes when the server is back, once, and never when the answer came meanwhile', async () => {
+    await write(); await gone();
+    await restart(() => { one.clock.ahead += 10 * DAY; });
+    await until(() => kept()[0]?.back_at, 'it did not come after the start');
+    const back = kept()[0]!.back_at;
+    await restart();
+    await one.live(box.id); await looked();
+    expect(kept()).toMatchObject([{ back_at: back }]);
+
+    await write({ remind: { days: 1 } }); await gone(2); await looked();
+    // The answer lies at the provider before the server is there again, so nobody is told that there is none.
+    await restart(() => { one.clock.ahead += 10 * DAY; answer({ at: one.now() - DAY }); });
+    const seen: unknown[] = [], watch = setInterval(() => { try { seen.push(kept()[0]?.back_at ?? null); } catch { /* The server is not there. */ } }, 5);
+    await until(() => kept().length === 0, 'the answer was not seen');
+    clearInterval(watch);
+    expect(seen.filter(Boolean)).toEqual([]);
+  });
+  test('while the provider can not be asked nobody can say it', async () => {
+    await write(); await gone();
+    box.box.behaviour.signedOut = true;
+    pass(5 * DAY);
+    await until(() => one.store.mailbox(box.id)!.health.state === 'signed-out');
+    await new Promise((done) => setTimeout(done, 100));
+    expect(kept()[0]!.back_at).toBeNull();
+    box.box.behaviour.signedOut = false;
+    await maya.ask('reconnect', { params: { id: box.id }, in: { kind: 'password', email: 'maya@studio.example', password: 'x' } });
+    await until(() => kept()[0]?.back_at, 'it did not come after the new sign-in');
+  });
+  test('the mailbox is filled anew, and the server is set back to a copy', async () => {
+    await write(); await gone(); await looked();
+    const thread = kept()[0]!.thread;
+    one.store.emptyMailbox(box.id);
+    await one.live(box.id); await looked();
+    expect((await rowsIn('waiting'))[0]).toMatchObject({ id: thread, waits: { back: false } });
+
+    await one.deps.backup.run();
+    const newest = readdirSync(backups).filter((name) => timeOf(name) !== null).sort().at(-1)!, { data, key, keyFile } = one.config;
+    await one.restart(() => { restore({ data, key, keyFile }, join(backups, newest), () => {}, one.now()); one.clock.ahead += 5 * DAY; });
+    maya = await one.signIn('u_maya', one.page());
+    await until(() => kept()[0]?.back_at, 'it did not outlive the copy');
+    expect((await rowsIn('inbox'))[0]).toMatchObject({ id: thread, waits: { back: true } });
+  });
+  test('after a stop between what became of the mail and this, the next start sees to it', async () => {
+    await write(); await gone();
+    await restart();
+    one.store.db.prepare('UPDATE reminders SET since = NULL, until = NULL, wish = ?').run(JSON.stringify({ days: 3, zone: ZONE, pressed: 0 }));
+    await restart();
+    expect(kept()[0]!.since).not.toBeNull();
+  });
+  test('two threads become one: the later mail counts', async () => {
+    await write({ remind: { days: 1 } }); await gone(); await looked();
+    const { db } = one.store, [{ thread, since }] = kept() as unknown as [{ thread: string; since: number }], other = `${box.id}.other`;
+    db.prepare('INSERT INTO reminders (person, mailbox, thread, since, until) SELECT person, mailbox, ?, since + 5, until + 5 FROM reminders').run(other);
+    const { moveThread } = await import('../store/mailbox.ts');
+    moveThread(db, other, thread);
+    expect(kept()).toMatchObject([{ thread, since: since + 5 }]);
+  });
+});
+
+describe('in a shared mailbox', () => {
+  let hanne: Page, hello: ReturnType<Rig['connect']>;
+  beforeEach(async () => {
+    hanne = await one.signIn('u_hanne');
+    hello = one.connect('u_maya', 'hello@studio.example', { now: one.now });
+    one.share(hello.id, 'u_hanne', 'reply');
+    hello.box.deliver({ from: INES, to: [{ name: '', email: 'hello@studio.example' }], subject: 'Plan', text: 'Here is the plan.', messageId: 'plan-1@made-up.example', at: one.now() - HOUR });
+    await one.live(hello.id);
+  });
+  test('it is mine alone: a colleague sees nothing of it, and what I do with it moves nothing for them', async () => {
+    await write({ page: hanne, mailbox: hello.id }); pass(31_000); one.deps.inside.emit('outgoing', hello.id);
+    await until(() => kept()[0]?.since);
+    const of = async (page: Page) => (await rowsIn('all', page, { mailbox: hello.id }))[0]!;
+    expect([(await of(maya)).waits, (await of(hanne)).waits?.back]).toEqual([undefined, false]);
+    await act({ do: 'move', to: 'archive' }, (await of(maya)).id);
+    one.clock.ahead += 5 * DAY; one.deps.inside.emit('check', hello.id);
+    await until(() => kept()[0]?.back_at);
+    expect([(await rowsIn('inbox', maya, { mailbox: hello.id })).length, (await rowsIn('inbox', hanne)).map((row) => row.waits?.back)]).toEqual([0, [true]]);
+    // What Maya does ends nothing of Hanne's.
+    await act({ do: 'move', to: 'archive' }, (await of(maya)).id);
+    expect((await rowsIn('inbox', hanne)).length).toBe(1);
+    const counts = (await hanne.ask('threads', { in: { where: 'inbox' } })).body;
+    expect([counts.total, counts.groups.needs.count]).toEqual([1, 1]);
+  });
+  test('it ends when I may not read the mailbox any more, or when it goes', async () => {
+    await write({ page: hanne, mailbox: hello.id }); one.clock.ahead += 31_000; one.deps.inside.emit('outgoing', hello.id);
+    await until(() => kept()[0]?.since);
+    const { list } = (await maya.ask('access', { params: { id: hello.id } })).body;
+    await maya.ask('setAccess', { params: { id: hello.id }, in: { people: [], from: list } });
+    expect(kept()).toEqual([]);
+    await write({ mailbox: hello.id }); one.clock.ahead += 31_000; one.deps.inside.emit('outgoing', hello.id);
+    await until(() => kept()[0]?.since);
+    expect((await maya.ask('removeMailbox', { params: { id: hello.id }, in: { sure: 'yes' } })).status).toBe(200);
+    expect(kept()).toEqual([]);
+  });
+  test('whoever may only read can still end theirs, and take that back; an agent can not touch it', async () => {
+    await write({ page: hanne, mailbox: hello.id }); one.clock.ahead += 31_000; one.deps.inside.emit('outgoing', hello.id);
+    await until(() => kept()[0]?.thread && kept()[0]?.since);
+    one.share(hello.id, 'u_hanne', 'read');
+    const id = randomUUID(), thread = kept()[0]!.thread!;
+    expect((await act({ do: 'remind', at: null }, thread, hanne, id)).status).toBe(200);
+    expect(kept()).toEqual([]);
+    expect((await hanne.ask('undo', { params: { id } })).status).toBe(200);
+    expect(kept()).toHaveLength(1);
+    const helper = one.page(one.agent('u_maya', ['read', 'file', 'draft'], [hello.id]).key);
+    helper.server = maya.server;
+    expect((await act({ do: 'remind', at: one.now() + DAY }, thread, helper)).status).toBe(403);
+    const draft = (await helper.ask('newDraft', { in: { key: randomUUID(), mode: 'new', mailbox: hello.id, to: [INES], remind: { days: 1 } } })).body;
+    expect(draft.remind).toBeUndefined();
+  });
+});

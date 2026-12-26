@@ -10,6 +10,7 @@ import { wayOf } from '../mailboxes/way.ts';
 import { NotNow, SignedOut, SlowDown, type MailProvider, type Ref } from '../providers/provider.ts';
 import type { MailboxRow } from '../store/index.ts';
 import { FORM } from '../threads/signs.ts';
+import { remindDue } from '../threads/remind.ts';
 import { nextToWake, wakeDue } from '../threads/snooze.ts';
 import { noteAgain, sort } from '../threads/sort.ts';
 import { askLater, compare, fetchAll, insist, look, mustCompare, noteLater, put, step, tellNumbers, tellPages, together, tryLeft, type Here } from './changes.ts';
@@ -73,22 +74,27 @@ export function keep(deps: Deps, mailbox: string): Keeper {
   const filled = () => fileOf(deps, mailbox).state<Filled>('fill')?.over === true;
 
   // ── What sleeps ───────────────────────────────────────────────
+  /** Until then the round was asked to see to whoever waits for an answer: it looks at the provider first. */
+  let seen = 0;
   /** Looks at least once a minute, so that a clock that was set or a machine that slept does no harm. */
   const sleepers = () => {
     clearTimeout(alarm);
     if (signal.aborted) return;
     let wait: number | null = MINUTE;
     // Whatever is wrong with the files now, it is looked at again.
-    try { const next = store.mailbox(mailbox) ? nextToWake(deps, mailbox) : null; wait = next === null ? null : Math.min(MINUTE, Math.max(0, next - store.now())); } catch { /* see above */ }
+    try { const next = store.mailbox(mailbox) ? nextToWake(deps, mailbox, seen = Math.min(seen, store.now())) : null; wait = next === null ? null : Math.min(MINUTE, Math.max(0, next - store.now())); } catch { /* see above */ }
     if (wait !== null) alarm = setTimeout(() => void wakeUp(), wait);
   };
   const wakeUp = async () => {
     let retry = 0;
     try {
-      const row = store.mailbox(mailbox), next = nextToWake(deps, mailbox);
-      if (!row || signal.aborted || next === null || next > store.now()) return;
+      const row = store.mailbox(mailbox), next = nextToWake(deps, mailbox, seen), at = store.now();
+      if (!row || signal.aborted || next === null || next > at) return;
       await deps.auth.check(row.person, 'work');
-      if (!signal.aborted && wakeDue(deps, mailbox)) ring();
+      if (signal.aborted) return;
+      seen = at;
+      wakeDue(deps, mailbox);
+      ring();
     } catch { retry = 15 * SECOND; /* Deft does not say yes right now, or the file is broken: the round deals with it */ }
     finally { if (retry && !signal.aborted) alarm = setTimeout(() => void wakeUp(), retry); else sleepers(); }
   };
@@ -289,7 +295,9 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     // A large mailbox fills for a long time, and new mail comes in meanwhile.
     watch(provider);
     await fill(here);
-    const fresh = await lookNow(here), news = await catchUp(here) || fresh;
+    const began = store.now(), fresh = await lookNow(here), news = await catchUp(here) || fresh;
+    // Only now it can be said that nobody has answered: all that was there is here.
+    if (filled() && !mustCompare(file)) remindDue(deps, mailbox, began);
     // Everything else was answered, so it is this one thing that does not work.
     if (told.broke) await struck(here, told.broke);
     if (here.relabel) await relabel(here);

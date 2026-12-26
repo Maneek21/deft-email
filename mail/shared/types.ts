@@ -46,6 +46,8 @@ export const Mailbox = z.object({
   cannotSend: z.object({ text: z.string(), fix: z.string() }).nullable(),
   /** The largest finished mail its provider takes, in bytes. Files grow by a third on the way. Null: not known. */
   largest: z.number().int().nullable(),
+  /** Whose name others see on mail out of a shared mailbox: `mailbox` its own, `writer` that of the one who pressed Send, `address` the one that stands beside the address. The rule is in shared/outside.ts. A mailbox of one person always uses the last. */
+  names: z.enum(['address', 'mailbox', 'writer']).optional(),
 });
 export type Mailbox = z.infer<typeof Mailbox>;
 
@@ -134,6 +136,8 @@ export const Message = z.object({
   /** Set when something about the sender does not add up, in words for a person. */
   warning: z.string().nullable(),
   mine: z.boolean(), draftedBy: z.string().nullable(),
+  /** Who pressed Send, for a mail that went out of a shared mailbox, as far as this server knows it. A Deft person's id and name. It is for the team only and never in the mail. A guest is told of nobody they do not know from Deft. */
+  sentBy: z.object({ id: Id, name: z.string() }).nullable().optional(),
   /**
    * Set on a mail of ours that this server sent or is about to send. An answer that is still on its way stands in its thread too, with place `sent`, before the mailbox has it.
    * When its copy in Sent comes in, that one takes its place, under another id. Until then its files, pictures and source cannot be asked for by the message.
@@ -146,6 +150,12 @@ export const Message = z.object({
 });
 export type Message = z.infer<typeof Message>;
 
+/**
+ * This person waits for an answer in this thread. It is theirs alone, also in a shared mailbox. `since`: when their mail went. `until`: when they are told that nobody has answered.
+ * `back`: they were told, and the thread stands in their inbox because of it. `automatic`: all that came since is an automatic answer, a bounce or a receipt.
+ */
+export const Waits = z.object({ since: Time, until: Time, back: z.boolean(), automatic: z.boolean() });
+export type Waits = z.infer<typeof Waits>;
 /** One line of a list. Everything a row shows, and nothing it does not. */
 export const ThreadRow = z.object({
   id: Id, mailbox: Id, subject: z.string(), snippet: z.string(), at: Time,
@@ -159,6 +169,7 @@ export const ThreadRow = z.object({
   owner: Id.nullable(), draft: Id.nullable(), sending: SendState.nullable(),
   /** How many tasks, pages, files and events came out of it that Deft shows to this person, and how many notes they may read. */
   links: z.number().int(), notes: z.number().int(),
+  waits: Waits.optional(),
   /** Goes up with every change, also when mail comes in. A row with a lower number is old. */
   version: z.number().int(),
 });
@@ -166,7 +177,7 @@ export type ThreadRow = z.infer<typeof ThreadRow>;
 export const Thread = ThreadRow.extend({ messages: z.array(Message) });
 export type Thread = z.infer<typeof Thread>;
 
-export const Where = z.enum(['inbox', 'snoozed', 'archive', 'spam', 'bin', 'sent', 'starred', 'all', 'drafts', 'scheduled']);
+export const Where = z.enum(['inbox', 'snoozed', 'archive', 'spam', 'bin', 'sent', 'starred', 'all', 'drafts', 'scheduled', /** Where this person waits for an answer. */ 'waiting']);
 export type Where = z.infer<typeof Where>;
 
 // ── Changes to threads ──────────────────────────────────────────
@@ -182,10 +193,15 @@ export const Action = z.object({ id: z.uuid(), threads: z.array(z.object({ id: I
   z.object({ do: z.literal('label'), label: Id, on: z.boolean() }),
   z.object({ do: z.literal('group'), group: Group }),
   z.object({ do: z.literal('own'), person: Id.nullable() }),
+  /** Tells this person at that time that nobody has answered their last mail in the thread, or null: not any more. Reading the thread is enough for it. */
+  z.object({ do: z.literal('remind'), at: Time.nullable() }),
 ]));
 export type Action = z.infer<typeof Action>;
 
 // ── Writing ─────────────────────────────────────────────────────
+/** When to say that nobody has answered: so many days after the mail went, in the morning, or at this time. */
+export const Remind = z.union([z.object({ days: z.number().int().min(1).max(365) }), z.object({ at: Time })]);
+export type Remind = z.infer<typeof Remind>;
 export const DraftMode = z.enum(['new', 'reply', 'all', 'forward']);
 export const DraftBody = z.object({
   mode: DraftMode, mailbox: Id, from: z.string(), thread: Id.nullable(), answers: Id.nullable(),
@@ -193,6 +209,8 @@ export const DraftBody = z.object({
   files: z.array(Attachment), signature: z.boolean(),
   /** False: the answered mail is not quoted under an answer. A mail that is passed on always goes along. */
   quote: z.boolean(),
+  /** A wish for the mail that comes out of it. Nothing runs before that mail has gone, and its time counts from then. */
+  remind: Remind.nullable().optional(),
 });
 export const Draft = DraftBody.extend({
   id: Id,
@@ -214,6 +232,10 @@ export const Draft = DraftBody.extend({
 });
 export type DraftBody = z.infer<typeof DraftBody>;
 export type Draft = z.infer<typeof Draft>;
+
+/** A short text a person keeps and calls while writing. `mailbox`: it is kept for everybody who sends from this mailbox. Null: it is theirs alone. Its pictures stand in it as data. `{first name}` stands for whoever it goes to. */
+export const Reply = z.object({ id: Id, name: z.string().min(1).max(100), html: z.string(), mailbox: Id.nullable(), /** This person may change it, and nobody who only sends from the mailbox may. */ mayChange: z.boolean() });
+export type Reply = z.infer<typeof Reply>;
 
 // ── Work in Deft ────────────────────────────────────────────────
 export const DeftPerson = z.object({ id: Id, name: z.string(), email: z.string(), picture: z.string().nullable() });

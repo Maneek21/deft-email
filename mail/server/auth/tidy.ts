@@ -40,11 +40,12 @@ function throwAway(deps: Deps, person: string): void {
   // Of what they made in Deft the others keep what they could see (`SHOWN` in deft/rows.ts). What only the one who is gone could see goes, and what was asked for and never made.
   const threads = db.transaction(() => {
     const named = db.prepare(`SELECT DISTINCT thread FROM (SELECT thread FROM drafts WHERE person = @person UNION ALL SELECT thread FROM outgoing WHERE person = @person AND state IN ${NEVER_WENT}
-      UNION ALL SELECT thread FROM notes WHERE person = @person AND own = 1 UNION ALL SELECT thread FROM links WHERE ${UNSEEN}) WHERE thread IS NOT NULL`).pluck().all({ person }) as string[];
+      UNION ALL SELECT thread FROM notes WHERE person = @person AND own = 1 UNION ALL SELECT thread FROM reminders WHERE person = @person UNION ALL SELECT thread FROM links WHERE ${UNSEEN}) WHERE thread IS NOT NULL`).pluck().all({ person }) as string[];
     db.prepare(`DELETE FROM outgoing WHERE person = ? AND state IN ${NEVER_WENT}`).run(person);
     db.prepare(`DELETE FROM links WHERE ${UNSEEN}`).run({ person });
     db.prepare('DELETE FROM notes WHERE person = ? AND own = 1').run(person);
-    for (const table of ['drafts', 'actions', 'agents', 'access', 'sessions', 'begun', 'events', 'deft_drives', 'deft_projects', 'deft_shown', 'link_seen']) db.prepare(`DELETE FROM ${table} WHERE person = ?`).run(person);
+    db.prepare('DELETE FROM replies WHERE person = ? AND mailbox IS NULL').run(person);
+    for (const table of ['drafts', 'actions', 'agents', 'access', 'sessions', 'begun', 'events', 'deft_drives', 'deft_projects', 'deft_shown', 'link_seen', 'reminders']) db.prepare(`DELETE FROM ${table} WHERE person = ?`).run(person);
     // The row stays, because others may point at it, and so does the name as long as something of theirs is shown to them. Then the next tidy looks again.
     const shown = ['mailboxes', 'notes', 'links', 'outgoing'].some((table) => db.prepare(`SELECT 1 FROM ${table} WHERE person = ? LIMIT 1`).get(person));
     db.prepare(`UPDATE people SET email = '', picture = NULL, settings = '{}' ${shown ? '' : ", name = 'Somebody', refused_at = NULL"} WHERE id = ?`).run(person);
