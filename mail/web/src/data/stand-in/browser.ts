@@ -53,7 +53,7 @@ export class Browser {
     return tab;
   }
   /** Closed, or killed in the middle of something: it does nothing any more. */
-  kill(tab: Tab): void { const one = inside(tab.mail); one.life++; one.visit++; (tab.mail.drafts as unknown as { life: number }).life++; tab.mail.uploads.clear(); one.stream?.stop(); tab.mail.phase = 'signed-out'; tab.words.clear(); this.tabs.splice(this.tabs.indexOf(tab), 1); }
+  kill(tab: Tab): void { const one = inside(tab.mail); one.life++; one.visit++; const drafts = tab.mail.drafts as unknown as { life: number; again?: ReturnType<typeof setTimeout> }; drafts.life++; clearTimeout(drafts.again); tab.mail.uploads.clear(); one.stream?.stop(); tab.mail.phase = 'signed-out'; tab.words.clear(); this.tabs.splice(this.tabs.indexOf(tab), 1); }
   /** From now on it can be cut off: `cut` kills it, and what it has not written to the end in the store is not there. */
   cuts(tab: Tab): { cut: () => void } {
     const { db } = inside(tab.mail).copy as unknown as { db: IDBDatabase }, real = db.transaction.bind(db), all = new Set<IDBTransaction>();

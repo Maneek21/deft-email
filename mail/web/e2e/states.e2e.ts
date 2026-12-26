@@ -23,7 +23,7 @@ test('the colours change while a mail is open, and its words change with them', 
 test('while the first mail comes in nobody is told that nothing needs them', async ({ page }) => {
   test.skip(isPhone(page));
   standInOnly(page, 'a mailbox that stops in the middle of its first fill');
-  await open(page, 'state=filling&steps=2');
+  await open(page, 'state=filling&steps=1');
   const title = page.locator('.nothing .place-title');
   await expect(title).toHaveText(/threads? needs? you/);
   // What came until now is nothing for this person to do. More can come any moment.

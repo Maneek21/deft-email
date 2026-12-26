@@ -271,9 +271,9 @@ export class Copy {
   }
   /**
    * Writes down what this tab holds of a draft. `from`: its name until now, when it has got another one. `saw`: what this tab last saw there.
-   * `aside`: the name of a second version, for when somebody else's words lie there that this tab has never seen.
+   * `own`: these are its words, or those of a closed tab that nobody else has. `aside`: the name of a second version, for when somebody else's words lie there that this tab has never seen.
    */
-  async keepWriting(one: Writing, tab: string, saw: string | undefined, aside: string, from = one.id): Promise<Put> {
+  async keepWriting(one: Writing, tab: string, saw: string | undefined, aside: string, from = one.id, own = one.unsaved && one.by === tab): Promise<Put> {
     const put = await this.words<Put>(['writing', 'waiting', 'files'], async (store) => {
       const all = store('writing'), get = (id: string) => answer(all.get(id)) as Promise<Writing | undefined>, byKey = await answer(all.index('key').get(one.key)) as Writing | undefined;
       // A draft of its own from now on: its old name goes, unless somebody has written there what this tab has never seen.
@@ -283,10 +283,10 @@ export class Copy {
         from = one.id;
       }
       const there = [from === one.id ? undefined : await get(from), await get(one.id) ?? byKey].filter((x, i, some) => x !== undefined && some.findIndex((y) => y?.id === x.id) === i) as Writing[];
-      if (!there.length && one.unsaved && one.by !== tab && saw !== undefined) return { is: 'gone' };
+      if (!there.length && one.unsaved && !own && saw !== undefined) return { is: 'gone' };
       let mine = one, taken = false, other: Writing | null = null;
       for (const row of there) {
-        const is = meet(row, mine, tab, saw);
+        const is = meet(row, mine, tab, saw, own && !taken && mine.unsaved);
         if ('put' in is) { mine = is.put; continue; }
         // A thing that another tab throws away goes on its own way.
         if (row.thrown !== undefined) return { is: 'gone' };

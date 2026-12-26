@@ -78,19 +78,20 @@ export function hear(one: Writing | undefined, draft: Draft, server: string): Wr
 
 /**
  * This tab wants to write down what it holds, and something lies there. `saw`: the mark of what this tab last saw there.
- * `take`: what lies there is newer, and nothing of this tab is lost by it. `two`: both are words that somebody wrote.
+ * `own`: nobody else has what it holds. `take`: what lies there is newer, and nothing of this tab is lost by it. `two`: both are words that somebody wrote.
  */
-export function meet(there: Writing, mine: Writing, tab: string, saw: string | undefined): { put: Writing } | { take: true } | { two: true } {
-  const own = mine.unsaved && mine.by === tab;
+export function meet(there: Writing, mine: Writing, tab: string, saw: string | undefined, own: boolean): { put: Writing } | { take: true } | { two: true } {
   // Thrown away by somebody who had seen these very words. Only what was written since brings it back.
   if (there.thrown !== undefined) return own && there.mark !== mine.mark ? { put: mine } : { take: true };
+  // Of two things that the same tab wrote the later one counts. The earlier one can have waited until there was room.
+  if (there.unsaved && there.by !== undefined && there.by === mine.by && there.at > mine.at) return { take: true };
   if ((there.by === tab && there.by !== undefined) || (there.mark !== undefined && there.mark === saw)) return { put: { ...mine, draft: newer(mine.draft, there.draft) } };
   if (!there.unsaved) {
     if ((there.draft?.revision ?? 0) <= (mine.draft?.revision ?? 0)) return { put: mine };
     const now = hear(mine, there.draft!, mine.server);
     return now.draft!.revision === there.draft!.revision ? { put: now } : { two: true };
   }
-  if (same(there.body, mine.body)) return own ? { put: { ...mine, draft: newer(mine.draft, there.draft) } } : { take: true };
+  if (same(there.body, mine.body) || (own && there.by === mine.by)) return own ? { put: { ...mine, draft: newer(mine.draft, there.draft) } } : { take: true };
   return own ? { two: true } : { take: true };
 }
 /** The names files have now in place of those they had while they went up. */

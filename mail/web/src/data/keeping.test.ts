@@ -302,6 +302,25 @@ test('a file that was not up yet when the tab was closed is with its draft in th
   await until(() => plans()[0]!.files.some((x) => x.name === 'plan.pdf') && plans()[0]!.html === '<div>Here it is, with the plan.</div>');
   expect(plans().length).toBe(1);
 });
+test('a file that was just up when the tab was closed does not go up a second time', async () => {
+  const one = await it.open(), copy = inside(one.mail).copy!, real = copy.keepWriting.bind(copy), id = write(one);
+  await until(() => one.mail.drafts.state(id) === 'saved');
+  await settle();
+  // The store hears of nothing after the answer.
+  copy.keepWriting = (words, ...more) => (words.names ? new Promise(() => {}) : real(words, ...more));
+  copy.dropFiles = async () => {};
+  one.mail.uploads.add(id, [file('plan.pdf')]);
+  await until(() => one.mail.drafts.pending().some((x) => x.names));
+  one.mail.leaveWords();
+  it.kill(one);
+  expect((await it.store(one)).files.length).toBe(1);
+  const again = it.hold(/\/files$/), two = await it.open();
+  await settle();
+  expect(again.held).toBe(0);
+  await until(() => plans()[0]!.files.length > 0 && two.mail.drafts.state(plans()[0]!.id) === 'saved');
+  await settle();
+  expect(plans().map((x) => x.files.map((y) => y.name))).toEqual([['plan.pdf']]);
+});
 test('words that another tab leaves while a new page takes up those of a closed one stay until somebody has them', async () => {
   const one = await it.open(), two = await it.open(), left = () => Object.values(JSON.parse(it.kept.get(WORDS) ?? '{}') as Record<string, { all: { body: { subject: string } }[] }>).flatMap((x) => x.all.map((y) => y.body.subject));
   await it.offline();
@@ -359,6 +378,99 @@ test('words of a closed tab that the store still refuses are not taken for old w
   expect((await two.mail.unsentAll()).drafts).toBe(2);
   two.mail.leaveWords();
   expect(it.kept.get(WORDS)).toContain('First words, and more');
+});
+test('words of a closed tab that the store still refuses: thrown away they do not come back with the next page, and undone they do', async () => {
+  let one = await it.open();
+  await it.offline();
+  full('writing');
+  write(one, { html: '<div>Only here</div>' });
+  await until(() => one.mail.atRisk() === 1);
+  const open = async () => {
+    one.mail.leaveWords();
+    it.kill(one);
+    one = await it.open();
+    await settle();
+  };
+  await open();
+  const back = one.mail.drafts.drop(one.mail.drafts.list().find((x) => x.body.subject === 'Plan')!.id, 60_000);
+  await settle();
+  expect(it.kept.has(WORDS)).toBe(false);
+  expect(back()).toBe(true);
+  await settle();
+  await open();
+  expect(texts(one)).toEqual(['Only here']);
+  one.mail.drafts.drop(one.mail.drafts.list().find((x) => x.body.subject === 'Plan')!.id, 60_000);
+  await settle();
+  await open();
+  expect(texts(one)).toEqual([]);
+});
+test('a disk that is full in the middle of a word: the letters that waited for room do not go over the later ones', async () => {
+  const one = await it.open();
+  await it.offline();
+  const id = write(one, { html: '<div>o</div>' });
+  await settle();
+  // No room for the next write. When some was made the one after it is there already.
+  const real = IDBObjectStore.prototype.put;
+  let no = true;
+  vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...args) {
+    if (this.name === 'writing' && no) { no = false; throw new DOMException('no room', 'QuotaExceededError'); }
+    return real.apply(this, args);
+  });
+  one.mail.drafts.write(id, { html: '<div>on</div>' });
+  one.mail.drafts.write(id, { html: '<div>one</div>' });
+  await until(() => !one.mail.drafts.pending().length);
+  expect([no, (await it.store(one)).writing.filter((x) => x.body.subject === 'Plan').map((x) => x.body.html)]).toEqual([false, ['<div>one</div>']]);
+});
+test('words of a closed tab that the store still refuses are not replaced by its older ones when the list of drafts comes', async () => {
+  const one = await it.open(), id = write(one, { html: '<div>First words</div>' });
+  await until(() => one.mail.drafts.state(id) === 'saved');
+  await settle();
+  const room = full('writing');
+  await it.offline();
+  one.mail.drafts.write(id, { html: '<div>First words, and more</div>' });
+  await until(() => one.mail.atRisk() === 1);
+  one.mail.leaveWords();
+  it.kill(one);
+  const two = await it.open();
+  await until(() => two.mail.atRisk() === 1);
+  const [draft] = plans();
+  // The server says how it knows the draft, and only then the words go there.
+  two.mail.drafts.told(draft!);
+  await settle();
+  expect(texts(two)).toEqual(['First words, and more']);
+  two.mail.leaveWords();
+  expect(it.kept.get(WORDS)).toContain('First words, and more');
+  room();
+  await it.offline(false);
+  await until(() => plans()[0]!.html === '<div>First words, and more</div>' && !it.kept.has(WORDS));
+  expect(plans().length).toBe(1);
+});
+test('another tab writes in the same draft before the store takes the words of a closed one: both are kept', async () => {
+  const one = await it.open(), four = await it.open(), id = write(one, { html: '<div>First words</div>' });
+  await until(() => one.mail.drafts.state(id) === 'saved' && texts(four).length === 1);
+  await settle();
+  const draft = plans()[0]!.id;
+  await it.offline();
+  const room = full('writing');
+  one.mail.drafts.write(draft, { html: '<div>From the closed one</div>' });
+  await until(() => one.mail.atRisk() === 1);
+  one.mail.leaveWords();
+  it.kill(one);
+  const two = await it.open(), copy = inside(two.mail).copy!, real = copy.keepWriting.bind(copy);
+  await until(() => two.mail.atRisk() === 1);
+  copy.keepWriting = async () => ({ is: 'not' });
+  room();
+  four.mail.drafts.write(draft, { html: '<div>From another one</div>' });
+  await until(async () => (await it.store(four)).writing.some((x) => x.body.html === '<div>From another one</div>'));
+  copy.keepWriting = real;
+  const both = ['From another one', 'From the closed one'];
+  await until(() => texts(two).length === 2);
+  await settle();
+  expect([texts(two), (await it.store(two)).writing.map((x) => x.body.html!.replace(/<[^>]+>/g, '')).filter((x) => both.includes(x)).sort()]).toEqual([both, both]);
+  await it.offline(false);
+  await until(() => plans().length === 2);
+  await settle();
+  expect(plans().map((x) => x.html.replace(/<[^>]+>/g, '')).sort()).toEqual(both);
 });
 test('words of a closed tab do not go over what was saved in the same draft since: they are the other version', async () => {
   const one = await it.open(), two = await it.open(), id = write(one);
