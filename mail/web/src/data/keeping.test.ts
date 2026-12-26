@@ -956,6 +956,65 @@ test('begun without a line, typed on in a second page and saved there, while the
   expect(plans().map((x) => x.html)).toContain('<div>Here it is, with a word more.</div>');
   expect([texts(one), texts(two)].every((x) => x.includes('Here it is, with a word more.'))).toBe(true);
 });
+test('the server came back from a backup in the very moment when a new page asks for the drafts: what the backup lacks goes there anew', async () => {
+  const one = await it.open(), id = write(one);
+  await until(() => one.mail.drafts.state(id) === 'saved');
+  await settle();
+  it.kill(one);
+  let back = false;
+  const two = await it.open({ fetch: async (url, init) => { if (!back && String(url).endsWith('/api/drafts')) { back = true; it.server.turn('restore'); } return it.server.fetch(url, init); } });
+  await until(() => two.mail.me?.server === '2' && plans().length === 1 && !two.mail.drafts.unsent());
+  await settle(100);
+  expect([texts(two), plans().map((x) => x.html)]).toEqual([['Here it is.'], ['<div>Here it is.</div>']]);
+});
+test('typed in two pages, and the server came back from a backup without this draft: both are there, also when one page has begun it anew before the other one knows', async () => {
+  let held = false, go = () => {};
+  const line = new Promise<void>((done) => { go = done; }), one = await it.open(), id = write(one);
+  await until(() => one.mail.drafts.state(id) === 'saved');
+  await settle();
+  const two = await it.open({ fetch: async (url, init) => { const answer = await it.server.fetch(url, init); if (held && String(url).endsWith('/api/drafts')) await line; return answer; } }), draft = plans()[0]!.id;
+  two.mail.drafts.write(draft, { html: '<div>Typed in the second page</div>' });
+  two.mail.drafts.notSoon(draft);
+  await until(async () => (await it.store(two)).writing.some((x) => x.body.html?.includes('second page')));
+  held = true;
+  it.server.turn('restore');
+  await until(() => one.mail.me?.server === '2' && plans().length === 1);
+  await until(() => !one.mail.drafts.unsent());
+  one.mail.drafts.write(plans()[0]!.id, { html: '<div>Typed in the first page</div>' });
+  one.mail.drafts.notSoon(plans()[0]!.id);
+  await until(async () => (await it.store(two)).writing.some((x) => x.body.html?.includes('first page')));
+  go();
+  await until(() => two.mail.me?.server === '2');
+  await settle(100);
+  one.mail.drafts.saveAll();
+  await until(() => !one.mail.drafts.unsent() && !two.mail.drafts.unsent());
+  await settle(200);
+  const both = ['Typed in the first page', 'Typed in the second page'];
+  expect([texts(one).sort(), texts(two).sort(), plans().map((x) => x.html).sort()]).toEqual([both, both, both.map((x) => `<div>${x}</div>`)]);
+});
+test('typed on in a second page and thrown away there while both pages save it for the first time: taken back, its words are there', async () => {
+  const sends: (() => void)[] = [], page = () => it.open({ fetch: async (url, init) => { if (init?.method === 'POST' && String(url).endsWith('/api/drafts')) await new Promise<void>((done) => sends.push(done)); return it.server.fetch(url, init); } });
+  const one = await page(), id = write(one);
+  one.mail.drafts.notSoon(id);
+  await settle();
+  const two = await page();
+  void one.mail.drafts.save(id);
+  await until(() => sends.length === 1);
+  two.mail.drafts.write(id, { html: '<div>Here it is, with a word more.</div>' });
+  void two.mail.drafts.save(id);
+  await until(() => sends.length === 2);
+  const back = two.mail.drafts.drop(id, 60_000);
+  // The older words are there first, so both answers have those.
+  sends[0]!();
+  sends[1]!();
+  await until(() => plans().length === 1);
+  await settle(20);
+  expect(back()).toBe(true);
+  await until(() => !two.mail.drafts.unsent() && !one.mail.drafts.unsent());
+  await settle(200);
+  expect(texts(two)).toContain('Here it is, with a word more.');
+  expect(plans().map((x) => x.html)).toContain('<div>Here it is, with a word more.</div>');
+});
 test('typed on in a second page that is closed, thrown away in the next one and taken back, while the first page saves its older words for the first time: no word is lost', async () => {
   const one = await it.open(), id = write(one);
   // Neither of the two has begun to save.

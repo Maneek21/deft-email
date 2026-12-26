@@ -48,24 +48,24 @@ export async function saveNow(d: Drafts, id: string): Promise<'saved' | 'two' | 
       throw error;
     }
     d.host.away(false);
+    const saved = (now: Writing): Writing => {
+      if (going.revision || (draft.revision === 1 && same(going.body, draft, false))) return { ...now, id: draft.id, asked: true, draft, going: undefined, unsaved: now.at !== going.at, body: { ...now.body, files: filesNow(going.body.files ?? [], draft.files, now.body.files ?? []) } };
+      // The answer to the first save was lost, and the draft has gone on since. The words here began with its first revision.
+      // Or another tab was quicker to save the same draft for the first time.
+      const next = { ...hear({ ...now, draft: null, going, unsaved: true }, draft, server), going: undefined };
+      return next.draft!.revision === draft.revision && now.at === going.at ? { ...next, unsaved: !same(next.body, draft) } : next;
+    };
     const now = here();
     if (!now) {
       // Thrown away meanwhile. It can still come back, and then it knows its draft.
       const thrown = [...d.thrown.values()].find((x) => x.one.key === key);
-      if (thrown) { thrown.one = { ...thrown.one, asked: true, draft, going: undefined, unsaved: thrown.one.at !== going.at }; d.leaving.add(draft.id); }
+      if (thrown) { thrown.one = saved(thrown.one); d.leaving.add(draft.id); }
       return 'gone';
     }
     // The server came back from a backup meanwhile. The writing has a new key now and is saved again under it.
     if (now.key !== key) return two ? 'two' : 'saved';
     d.troubled.delete(now.id);
-    let next: Writing;
-    if (!going.revision && (draft.revision > 1 || !same(going.body, draft, false))) {
-      // The answer to the first save was lost, and the draft has gone on since. The words here began with its first revision.
-      // Or another tab was quicker to begin the same draft, after a restore.
-      const base: Writing = { ...now, draft: null, going, unsaved: true };
-      next = { ...hear(base, draft, server), going: undefined };
-      if (next.draft!.revision === draft.revision && now.at === going.at) next = { ...next, unsaved: !same(next.body, draft) };
-    } else next = { ...now, id: draft.id, draft, going: undefined, unsaved: now.at !== going.at, body: { ...now.body, files: filesNow(going.body.files ?? [], draft.files, now.body.files ?? []) } };
+    const next = saved(now);
     if (draft.versionOf) next.of = undefined;
     // Its thread may have become one with another meanwhile. The server knows its name.
     if (now.body.thread && now.body.thread === going.body.thread) next.body = { ...next.body, thread: draft.thread };

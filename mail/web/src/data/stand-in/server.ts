@@ -555,7 +555,7 @@ export class StandIn {
     },
     people: (_, { q }) => ({ people: [...PEOPLE.values()].filter((one) => `${one.name} ${one.email} ${one.org ?? ''}`.toLowerCase().split(/[\s@.]+/).some((part) => part.startsWith(q.toLowerCase()))).slice(0, 8).map((one) => ({ name: one.name, email: one.email, team: Boolean(one.team), count: 1 })) }),
 
-    drafts: () => ({ drafts: [...this.drafts.values()] }),
+    drafts: () => ({ drafts: [...this.drafts.values()], server: String(this.number) }),
     // A key that is known gets its draft as it is now, whoever has changed it since.
     newDraft: (_, { key, versionOf, ...body }) => {
       const known = [...this.drafts.values()].find((one) => one.key === key), first = versionOf ? this.drafts.get(versionOf) : undefined;
