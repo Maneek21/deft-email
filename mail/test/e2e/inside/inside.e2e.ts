@@ -116,8 +116,11 @@ test('another person in the same browser, while the first one is still signed in
   test.setTimeout(60_000);
   const context = await place.browser(), page = await place.deft(context, MAYA), email = inside(page);
   await enter(context, page);
-  const maya = (await kept(email))!, before = place.asked.length;
+  const maya = (await kept(email))!;
   await page.close();
+  // What her page had still sent when it was closed has to have come before the counting begins.
+  let before = -1;
+  while (before !== place.asked.length) { before = place.asked.length; await new Promise((done) => { setTimeout(done, 500); }); }
   // From here on nothing of hers may come up anywhere.
   const seen = await watch(context, /Maya|Lindqvist|maya@|Paper samples|Bea Oduya/), hers = async (at: Page | FrameLocator) => { expect(await kept(at)).toEqual(maya); expect(await lives(place, maya.session)).toBe(true); };
   const deftPage = await place.deft(context, HANNE), frame = inside(deftPage);
