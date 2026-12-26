@@ -278,7 +278,8 @@ test('a reply that is begun while Defty writes stays, and so does a draft of Def
   await say(page, { hold: false });
   await expect(panel(page)).toContainText('You have a reply here already');
   await page.clock.runFor(5000);
-  expect(await of(page)).toEqual(['<div>Thursday at 11, please.</div>']);
+  // Beside their own, which is saved by now.
+  expect(await of(page)).toContain('<div>Thursday at 11, please.</div>');
 });
 
 test('the permission comes first: Deft is asked for it before anything can be typed, and the panel is there again after it', async ({ page }) => {
