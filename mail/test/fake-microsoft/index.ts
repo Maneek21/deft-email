@@ -395,6 +395,7 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
         try { fits(box, one); } catch (error) { box.destroy(one.id); throw error; }
         return ok(chosen(one, query), 201);
       } };
+      case 'GET messages/:id/attachments': return { name: 'attachments.list', run: () => ok({ value: (mail().words?.files ?? []).map(({ name }) => ({ id: randomUUID(), name })) }) };
       case 'POST messages/:id/attachments': return { name: 'attachments.create', run: () => { const one = draft(); one.words!.files.push(fileOf(json())); try { fits(box, one); } catch (error) { one.words!.files.pop(); throw error; } box.change(one, {}); return ok({ id: randomUUID() }, 201); } };
       case 'POST messages/:id/attachments/createUploadSession': return { name: 'attachments.session', run: () => {
         const one = draft(), { AttachmentItem: it } = json(), key = secret('upload');
