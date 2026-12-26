@@ -67,7 +67,7 @@ test('back from the page of Google, and the stream brings the mailbox before the
   await page.getByLabel('Email address').fill('ines@gmail.example');
   await page.keyboard.press('Enter');
   await page.getByRole('button', { name: 'Continue with Google' }).click();
-  await expect.poll(() => page.evaluate(() => window.standIn.heard.some((one) => one.line.endsWith('/mailboxes/finish')))).toBe(true);
+  await page.waitForFunction(() => (window as { standIn?: typeof window.standIn }).standIn?.heard.some((one) => one.line.endsWith('/mailboxes/finish')));
   await page.clock.runFor(2000);
   await expect(page.getByRole('heading', { name: /Coming back|Connect another mailbox/ })).toHaveCount(0);
   await expect(page.locator('.row[data-row]').first()).toBeVisible();
