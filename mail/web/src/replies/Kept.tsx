@@ -1,0 +1,122 @@
+/** The saved replies as a person keeps them: a new one out of what they wrote, and the place in the settings where each is changed, sorted and deleted. */
+import '../styles/later.css';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, ImagePlus, Pencil, Plus, Trash2 } from 'lucide-react';
+import type { Mailbox, Reply } from '../../../shared/types.ts';
+import { Trouble } from '../data/client.ts';
+import { closeOverlay, dismiss, mail, sends, toast, useMail } from '../lib/store.ts';
+import { IconButton, usePhone } from '../ui/bits.tsx';
+import { Dialog } from '../ui/Dialog.tsx';
+import { LinkForm, RichText, Tools, type Rich } from '../write/RichText.tsx';
+import '../write/write.css';
+import { glance, pageOf, tooMuch } from './words.ts';
+import './replies.css';
+
+const why = (error: unknown): string => { if (!(error instanceof Trouble)) throw error; return `${error.text} ${error.fix ?? ''}`.trim(); };
+const NONE: Mailbox[] = [];
+/** The mailboxes in which this person can keep some for everybody. */
+const useManaged = () => { const boxes = useMail((m) => m.me?.mailboxes) ?? NONE; return boxes.filter((one) => one.shared && one.may === 'manage'); };
+/** What was done stands there at once. The stream says the same a moment later. */
+const show = (change: (all: Reply[]) => Reply[]) => mail.setReplies(change(mail.replies ?? []));
+/** Behind the last one of its list, or in front of `before`. */
+const placed = (all: Reply[], one: Reply, before: string | null) => { const rest = all.filter((x) => x.id !== one.id), at = before === null ? -1 : rest.findIndex((x) => x.id === before), last = rest.findLastIndex((x) => x.mailbox === one.mailbox); return rest.toSpliced(at >= 0 ? at : last >= 0 ? last + 1 : one.mailbox === null ? 0 : rest.length, 0, one); };
+const make = async (one: { name: string; html: string; mailbox: string | null }, before: string | null = null) => { const made = await mail.call('newReply', { in: { key: crypto.randomUUID(), ...one, ...(before === null ? {} : { before }) } }); show((all) => placed(all, made, before)); return made; };
+const drop = async (id: string) => { await mail.call('dropReply', { at: { id } }); show((all) => all.filter((one) => one.id !== id)); };
+/** A step back that did not work says so. */
+const back = (what: () => Promise<unknown>) => () => void what().catch((error: unknown) => { toast(why(error)); });
+
+/** For whom: the person alone, or everybody who sends from a mailbox they manage. */
+function ForWhom({ value, boxes, onChange }: { value: string | null; boxes: Mailbox[]; onChange: (box: string | null) => void }) {
+  return boxes.length ? <label>Who can use it<select className="input" value={value ?? ''} onChange={(event) => onChange(event.target.value || null)}><option value="">Only you</option>{boxes.map((one) => <option key={one.id} value={one.id}>Everybody who sends from {one.name}</option>)}</select></label> : null;
+}
+
+/** "Save as reply": it only asks for a name. `box`: the mailbox one writes from. */
+export function SaveReply({ html, lost, box }: { html: string; lost: number; box: string }) {
+  const [name, setName] = useState(''), [who, setWho] = useState<string | null>(null), [busy, setBusy] = useState(false), [wrong, setWrong] = useState(() => tooMuch(html)), boxes = useManaged().filter((one) => one.id === box);
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!name.trim() || busy || tooMuch(html)) return;
+    setBusy(true); setWrong('');
+    try { const made = await make({ name: name.trim(), html, mailbox: who }); closeOverlay(); toast(`Saved as “${made.name}”.`, { undo: back(() => drop(made.id)) }); } catch (error) { setWrong(why(error)); } finally { setBusy(false); }
+  };
+  return <Dialog title="Save as reply" onClose={closeOverlay} width={440} first="input"><form className="card-form" onSubmit={(event) => void save(event)}>
+    <label>Name<input className="input" value={name} maxLength={100} autoComplete="off" onChange={(event) => { setName(event.target.value); setWrong(tooMuch(html)); }} /></label>
+    <ForWhom value={who} boxes={boxes} onChange={setWho} />
+    <p className="quiet small-text reply-glance">{glance({ html } as Reply)}</p>
+    {lost > 0 && <p className="quiet small-text">{lost === 1 ? 'A picture stays out: it is' : `${lost} pictures stay out: they are`} not in this mail itself.</p>}
+    {wrong && <p className="wrong" role="alert">{wrong}</p>}
+    <div className="card-foot"><button type="button" className="btn ghost" onClick={closeOverlay}>Cancel</button><button type="submit" className="btn primary" disabled={!name.trim() || busy || Boolean(tooMuch(html))} aria-busy={busy}>Save</button></div></form></Dialog>;
+}
+
+/** In the settings. Those who can not send from any mailbox have nothing to call them for. */
+export function SavedReplies() {
+  const all = useMail((m) => m.replies), boxes = useMail((m) => m.me?.mailboxes) ?? NONE, writes = boxes.some(sends), [open, setOpen] = useState<string | null>(null), more = useRef<HTMLButtonElement>(null), was = useRef(open), section = useRef<HTMLElement>(null);
+  useEffect(() => { void mail.askReplies(); }, []);
+  // The keyboard goes back to where the form was opened.
+  useLayoutEffect(() => { if (was.current && !open) (was.current === 'new' ? more.current : section.current?.querySelector<HTMLElement>(`[data-reply="${CSS.escape(was.current)}"] [data-do="change"]`))?.focus(); was.current = open; }, [open]);
+  if (!writes && !all?.length) return null;
+  const lists = [{ id: null, name: 'Only you' }, ...boxes.filter((one) => one.shared && sends(one)).map((one) => ({ id: one.id, name: `Everybody who sends from ${one.name}` }))].map((one) => ({ ...one, replies: (all ?? []).filter((reply) => reply.mailbox === one.id) })).filter((one) => one.replies.length);
+  return <section ref={section} aria-labelledby="set-replies"><h2 id="set-replies" tabIndex={-1}>Saved replies</h2><p className="quiet small-text">Texts you often write. Call one while you write: type / at the beginning of an empty line.</p>
+    {lists.map((list) => <div key={list.id ?? ''} role="group" aria-label={list.name}>{(lists.length > 1 || list.id) && <p className="set-label">{list.name}</p>}
+      <ul className="kept-replies">{list.replies.map((one, i) => <li key={one.id} data-reply={one.id}>{open === one.id ? <Form reply={one} onDone={() => setOpen(null)} /> : <One reply={one} list={list.replies} at={i} onOpen={() => setOpen(one.id)} next={() => section.current?.querySelector<HTMLElement>('#set-replies')?.focus()} />}</li>)}</ul></div>)}
+    {open === 'new' ? <div className="kept-new"><Form reply={null} onDone={() => setOpen(null)} /></div> : <button ref={more} type="button" className="btn secondary" onClick={() => setOpen('new')}><Plus size={14} aria-hidden="true" />New saved reply</button>}</section>;
+}
+let moved = 0;
+function One({ reply, list, at, onOpen, next }: { reply: Reply; list: Reply[]; at: number; onOpen: () => void; /** Its line is gone: the keyboard goes on from there. */ next: () => void }) {
+  const line = useRef<HTMLDivElement>(null), after = (one: Reply) => list[list.indexOf(one) + 1]?.id ?? null;
+  const put = async (before: string | null) => { const now = await mail.call('changeReply', { at: { id: reply.id }, in: { before } }); show((all) => placed(all, now, before)); };
+  const move = async (by: -1 | 1) => {
+    const was = after(reply), before = by === -1 ? list[at - 1]!.id : list[at + 2]?.id ?? null;
+    try { await put(before); } catch (error) { toast(why(error)); return; }
+    dismiss(moved);
+    moved = toast(`“${reply.name}” moved ${by === -1 ? 'up' : 'down'}.`, { ms: 4000, undo: back(() => put(was)) });
+    // At the end of the list the button that was pressed rests.
+    requestAnimationFrame(() => { const [up, down] = line.current?.querySelectorAll<HTMLButtonElement>('[data-do="up"], [data-do="down"]') ?? []; if (document.activeElement === document.body || (document.activeElement as HTMLButtonElement).disabled) (up?.disabled ? down : up)?.focus(); });
+  };
+  const away = async () => {
+    const before = after(reply);
+    try { await drop(reply.id); } catch (error) { toast(why(error)); return; }
+    next();
+    toast(`“${reply.name}” is deleted.`, { ms: 8000, undo: back(() => make({ name: reply.name, html: reply.html, mailbox: reply.mailbox }, before)) });
+  };
+  return <div ref={line} className="kept-reply"><span className="grow"><strong className="ellipsis">{reply.name}</strong><span className="quiet ellipsis">{glance(reply)}</span></span>
+    {reply.mayChange && <><IconButton icon={ArrowUp} size={14} data-do="up" label={`Move ${reply.name} up`} tip="Up" disabled={at === 0} onClick={() => void move(-1)} /><IconButton icon={ArrowDown} size={14} data-do="down" label={`Move ${reply.name} down`} tip="Down" disabled={at === list.length - 1} onClick={() => void move(1)} />
+      <IconButton icon={Pencil} size={14} data-do="change" label={`Change ${reply.name}`} tip="Change" onClick={onOpen} /><IconButton icon={Trash2} size={14} data-do="delete" label={`Delete ${reply.name}`} tip="Delete" onClick={() => void away()} /></>}</div>;
+}
+
+/** Written with the same tools as a mail. A picture stands in the reply itself, and has a name only while it is changed here. */
+function Form({ reply, onDone }: { reply: Reply | null; onDone: () => void }) {
+  const pictures = useRef(new Map<string, string>()), named = (data: string) => { const id = `picture-${pictures.current.size + 1}`; pictures.current.set(id, data); return id; };
+  const [start] = useState(() => { const page = pageOf(reply?.html ?? ''); for (const img of page.querySelectorAll('img')) img.setAttribute('src', `mail-file:${named(img.getAttribute('src') ?? '')}`); return page.innerHTML; });
+  const rich = useRef<Rich>(null), pick = useRef<HTMLInputElement>(null), phone = usePhone(), id = useId(), boxes = useManaged(), [name, setName] = useState(reply?.name ?? ''), [who, setWho] = useState<string | null>(null), [marks, setMarks] = useState(''), [link, setLink] = useState<string | null>(null), [busy, setBusy] = useState(false), [wrong, setWrong] = useState('');
+  const add = async (files: readonly File[]) => {
+    const all = await Promise.all(files.map((file) => new Promise<string>((done) => { const read = new FileReader(); read.onload = () => done(read.result as string); read.readAsDataURL(file); })));
+    rich.current?.show(all.map((url, i) => ({ id: named(url), name: files[i]!.name, url })));
+  };
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const page = pageOf(rich.current!.html());
+    for (const img of page.querySelectorAll('img')) img.setAttribute('src', pictures.current.get((img.getAttribute('src') ?? '').replace('mail-file:', '')) ?? '');
+    const html = page.innerHTML, words = name.trim(), bad = !html ? 'Write something first.' : tooMuch(html);
+    if (bad) return setWrong(bad);
+    if (!words || busy) return;
+    setBusy(true); setWrong('');
+    try {
+      if (!reply) { const made = await make({ name: words, html, mailbox: who }); onDone(); toast(`Saved as “${made.name}”.`, { undo: back(() => drop(made.id)) }); return; }
+      const change = async (to: { name: string; html: string }) => { const now = await mail.call('changeReply', { at: { id: reply.id }, in: to }); show((all) => all.map((one) => (one.id === now.id ? now : one))); };
+      await change({ name: words, html });
+      onDone(); toast('Saved.', { undo: back(() => change({ name: reply.name, html: reply.html })) });
+    } catch (error) { setWrong(why(error)); } finally { setBusy(false); }
+  };
+  return <form className="card-form kept-form" aria-label={reply ? `Change ${reply.name}` : 'New saved reply'} onSubmit={(event) => void save(event)}
+    onKeyDown={(event) => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); onDone(); } }}>
+    <label>Name<input className="input" autoFocus value={name} maxLength={100} autoComplete="off" onChange={(event) => { setName(event.target.value); setWrong(''); }} /></label>
+    {!reply && <ForWhom value={who} boxes={boxes} onChange={setWho} />}
+    <div role="group" aria-labelledby={id}><p id={id} className="set-label">Text</p><div className="signature-field"><RichText start={start} label="Text" placeholder="Hi {first name}," api={rich} onType={() => setWrong('')} onMarks={setMarks} onPictures={(files) => void add(files)} owns={(file) => pictures.current.has(file)} picture={(file) => Promise.resolve(pictures.current.get(file) ?? null)} />
+      {link !== null && <LinkForm start={link} onDone={(address) => { setLink(null); if (address === null) rich.current!.focus(); else rich.current!.setLink(address); }} />}
+      <div className="composer-foot"><Tools marks={marks} run={(tool) => { if (tool === 'link') setLink(link === null ? rich.current!.link() ?? '' : null); else rich.current!.run(tool); }} phone={phone} others={[{ id: 'picture', icon: ImagePlus, label: 'Picture in the text', run: () => pick.current!.click(), wide: true }]} />
+        <input ref={pick} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden aria-label="Pictures for the text" onChange={(event) => { void add([...event.target.files ?? []]); event.target.value = ''; }} /></div></div></div>
+    <p className="quiet small-text">{'{first name}'} becomes the first name of the one you write to. When it is not known, it is left out.</p>
+    {wrong && <p className="wrong" role="alert">{wrong}</p>}
+    <div className="card-foot"><button type="button" className="btn ghost small" onClick={onDone}>Cancel</button><button type="submit" className="btn secondary small" disabled={!name.trim() || busy} aria-busy={busy}>Save</button></div></form>;
+}

@@ -10,14 +10,18 @@ export type Do = Strip<Whole>;
 export type Seen = { id: string; seen: number; at: number };
 export type Query = { where: Where; mailbox?: string; label?: string; group?: Group };
 
+/** Whoever is done with a thread that came back because nobody has answered is done with that too. `until`: not yet, it comes once more. */
+const seen = ({ waits, ...row }: ThreadRow, until?: number): ThreadRow => (!waits?.back ? { ...row, ...(waits ? { waits } : {}) } : until === undefined ? row : { ...row, waits: { ...waits, until, back: false } });
+const over = ({ waits: _, ...row }: ThreadRow): ThreadRow => row;
 const withSent = (row: ThreadRow, place: Place): Place[] => (row.places.includes('sent') ? [place, 'sent'] : [place]);
 
 /** The row as it will look. Mail that came after the press stays where it is, so a move then changes nothing here. */
 export function pressed(row: ThreadRow, one: Do, sawAt: number, labels: ReadonlyMap<string, Label>): ThreadRow {
   const newer = row.at > sawAt;
   switch (one.do) {
-    case 'move': return newer ? row : { ...row, places: one.to === 'bin' ? ['bin'] : withSent(row, one.to), snoozedUntil: null };
-    case 'snooze': return newer ? row : { ...row, places: withSent(row, 'snoozed'), snoozedUntil: one.until };
+    case 'move': return newer ? row : { ...(one.to === 'inbox' ? row : one.to === 'archive' ? seen(row) : over(row)), places: one.to === 'bin' ? ['bin'] : withSent(row, one.to), snoozedUntil: null };
+    case 'remind': return one.at === null ? over(row) : { ...row, waits: { since: row.waits?.since ?? sawAt, until: one.at, back: false, automatic: false } };
+    case 'snooze': return newer ? row : { ...seen(row, one.until), places: withSent(row, 'snoozed'), snoozedUntil: one.until };
     case 'read': return !one.read || !newer ? { ...row, unread: !one.read } : row;
     case 'star': return { ...row, starred: one.star };
     case 'group': return { ...row, group: one.group, why: one.group === 'rest' ? null : one.group === row.group ? row.why : one.group === 'needs' ? 'You moved it here' : 'You are waiting for an answer' };
@@ -27,7 +31,7 @@ export function pressed(row: ThreadRow, one: Do, sawAt: number, labels: Readonly
       if (newer) return row;
       // A thread is in one folder at a time, and not in the inbox with it.
       const others = row.labels.filter((id) => labels.get(id)?.kind !== 'folder');
-      return { ...row, labels: one.on ? [...others, one.label] : others, places: withSent(row, one.on ? 'archive' : 'inbox'), snoozedUntil: null };
+      return { ...(one.on ? seen(row) : row), labels: one.on ? [...others, one.label] : others, places: withSent(row, one.on ? 'archive' : 'inbox'), snoozedUntil: null };
     }
   }
 }
@@ -42,6 +46,7 @@ export function belongs(row: ThreadRow, q: Query): boolean {
     case 'all': return row.places.some((one) => !HIDDEN.has(one));
     case 'drafts': return row.draft !== null;
     case 'scheduled': return row.sending === 'scheduled';
+    case 'waiting': return row.waits?.back === false;
     default: return row.places.includes(q.where);
   }
 }
@@ -50,5 +55,5 @@ export const keyOf = (q: Query) => [q.where, q.mailbox ?? '', q.label ?? '', q.g
 export const newest = (a: ThreadRow, b: ThreadRow) => b.at - a.at || (a.id < b.id ? 1 : -1);
 
 /** What an undo puts back: only what an action can change. */
-export type Before = Pick<ThreadRow, 'places' | 'group' | 'why' | 'unread' | 'starred' | 'labels' | 'owner' | 'snoozedUntil'>;
-export const before = ({ places, group, why, unread, starred, labels, owner, snoozedUntil }: ThreadRow): Before => ({ places, group, why, unread, starred, labels, owner, snoozedUntil });
+export type Before = Pick<ThreadRow, 'places' | 'group' | 'why' | 'unread' | 'starred' | 'labels' | 'owner' | 'snoozedUntil'> & { waits: ThreadRow['waits'] | undefined };
+export const before = ({ places, group, why, unread, starred, labels, owner, snoozedUntil, waits }: ThreadRow): Before => ({ places, group, why, unread, starred, labels, owner, snoozedUntil, waits });

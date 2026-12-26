@@ -7,5 +7,5 @@ const Settings = part(() => import('./Settings.tsx'), (it) => it.Settings, { wai
 export const bringSetup = () => { Settings.ahead(); Connect.ahead(); };
 export function Setup({ what }: { what: Exclude<State['setup'], null> }) {
   const box = useMail((m) => (typeof what === 'object' ? m.mailbox(what.reconnect) : undefined));
-  return what === 'connect' ? <Connect key="new" /> : typeof what === 'object' && box ? <Connect key={box.id} again={box} /> : <Settings />;
+  return what === 'connect' ? <Connect key="new" /> : typeof what === 'object' && box ? <Connect key={box.id} again={box} /> : <Settings at={what === 'replies' ? 'set-replies' : null} />;
 }

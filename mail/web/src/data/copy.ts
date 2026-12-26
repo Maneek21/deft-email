@@ -3,7 +3,7 @@
  * One database for each Deft address, workspace and person, and every tab of this browser writes into it. So whatever rests on what lies there is one transaction with a look at it.
  * A browser can refuse to give one, close it, or have no room: every write says whether it was kept.
  */
-import type { Draft, Message, Thread, ThreadRow } from '../../../shared/types.ts';
+import type { Draft, Message, Reply, Thread, ThreadRow } from '../../../shared/types.ts';
 import type { Out } from './routes.ts';
 import { pressOf, sends, type SendRequest, type Waiting } from './waiting.ts';
 import { hear, firstOf, meet, type Writing } from './versions.ts';
@@ -355,6 +355,8 @@ export class Copy {
   async hasFile(id: string): Promise<boolean | null> { return this.in(['files'], 'readonly', async (store) => await answer(store('files').getKey(id)) !== undefined); }
   async dropFiles(ids: string[]) { await this.in(['files'], 'readwrite', (store) => { for (const id of ids) store('files').delete(id); }); }
   /** A sender whose pictures are shown without a question from now on, or not any more. */
+  async keepReplies(all: Reply[]) { await this.in(['about'], 'readwrite', async (store) => { store('about').put(all, 'replies'); }); }
+  async replies(): Promise<Reply[] | null> { return await this.in(['about'], 'readonly', async (store) => await answer(store('about').get('replies')) as Reply[] | undefined) ?? null; }
   async show(email: string, on: boolean) { await this.in(['about'], 'readwrite', async (store) => { const all = new Set(await answer(store('about').get('shows')) as string[] | undefined); if (on) all.add(email); else all.delete(email); store('about').put([...all], 'shows'); }); }
   /** The mail goes, what the person wrote, pressed and chose stays. */
   async forgetMail() {

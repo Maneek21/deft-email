@@ -1,17 +1,21 @@
 /** The editor and what can stand in its place: two versions to choose from, or a mail that is on its way. In a thread it stands at its foot, for a new message in place of the thread. */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { AlertCircle, ChevronDown, Clock, ImagePlus, Paperclip, Send, Trash2, X } from 'lucide-react';
-import type { Address, Attachment, Thread } from '../../../shared/types.ts';
+import { AlertCircle, Bell, ChevronDown, Clock, ImagePlus, MessageSquareText, Paperclip, Send, Trash2, X } from 'lucide-react';
+import { nameOutside } from '../../../shared/outside.ts';
+import type { Address, Attachment, Remind, Reply, Thread } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
 import type { Body, Writing as Draft } from '../data/versions.ts';
 import type { Upload } from '../data/uploads.ts';
 import { goTo } from '../lib/actions.ts';
 import { editor } from '../lib/back.ts';
-import { MOD } from '../lib/commands.ts';
+import { MOD, openCommands, type Command } from '../lib/commands.ts';
 import { get, mail, sends, set, toast, useApp, useMail } from '../lib/store.ts';
 import { firstName, nameOf } from '../lib/text.ts';
-import { clock, dayDiff, when } from '../lib/time.ts';
+import { clock, dayDiff, when, whenIn } from '../lib/time.ts';
+import { Slash, type Typed } from '../replies/Slash.tsx';
+import { forBox, kept, ready } from '../replies/words.ts';
+import '../replies/replies.css';
 import { IconButton, MenuButton, usePhone, type MenuItem } from '../ui/bits.tsx';
 import { DeftyMark } from '../ui/Dialog.tsx';
 import { isAddress } from './address.ts';
@@ -57,10 +61,10 @@ const LINES: Line[] = ['to', 'cc', 'bcc'];
 const NO_STOP = { id: 'two', text: 'This draft was also changed somewhere else.', anyway: false } as const;
 function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: Thread | null; onBoth: () => void }) {
   const phone = usePhone(), state = useMail((m) => m.drafts.state(id)), two = useMail((m) => m.drafts.twins(id).length > 0), box = useMail((m) => m.mailbox(one.body.mailbox)), boxes = useMail((m) => m.me?.mailboxes);
-  const { to = [], cc = [], bcc = [], files = [], subject = '', signature = true, quote = true, mode, html = '', from = '', answers = null } = one.body, fresh = useApp((s) => s.alone) || !one.body.thread;
+  const { to = [], cc = [], bcc = [], files = [], subject = '', signature = true, quote = true, mode, html = '', from = '', answers = null, remind = null } = one.body, fresh = useApp((s) => s.alone) || !one.body.thread;
   /** The server has no such thread any more, and takes no answer to a mail that is not there. The words can still go. */
   const orphan = useMail((m) => { const its = one.body.thread; return Boolean(its && !m.book.row(its) && m.missing.get(its)?.status === 404); });
-  const section = useRef<HTMLElement>(null), rich = useRef<Rich>(null!), pick = useRef<HTMLInputElement>(null), pickPicture = useRef<HTMLInputElement>(null), later = useRef<HTMLButtonElement>(null);
+  const section = useRef<HTMLElement>(null), rich = useRef<Rich>(null!), pick = useRef<HTMLInputElement>(null), pickPicture = useRef<HTMLInputElement>(null), later = useRef<HTMLButtonElement>(null), bell = useRef<HTMLSpanElement>(null);
   const [typing, setTyping] = useState(false), [marks, setMarks] = useState(''), [link, setLink] = useState<string | null>(null), [drop, setDrop] = useState(false), [stop, setStop] = useState<Stop | typeof NO_STOP | null>(null);
   const [full, setFull] = useState(fresh || mode === 'forward' || !to.length), [copies, setCopies] = useState(cc.length + bcc.length > 0), [blind, setBlind] = useState(bcc.length > 0), [focus, setFocus] = useState<{ line: Line; n: number }>({ line: 'to', n: to.length ? 0 : 1 }), focusOn = (line: Line) => setFocus(({ n }) => ({ line, n: n + 1 })), [bad, setBad] = useState<{ line: Line; text: string } | null>(null);
 
@@ -150,6 +154,26 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   };
   const run = (tool: Tool) => { if (tool === 'link') startLink(); else rich.current.run(tool); };
 
+  // ── Saved replies ──
+  const all = useMail((m) => m.replies), replies = useMemo(() => forBox(all, one.body.mailbox), [all, one.body.mailbox]), [typed_, setTyped] = useState<Typed | null>(null), [shut, setShut] = useState(false), slashKeys = useRef<((key: string) => boolean) | null>(null);
+  useEffect(() => { void mail.askReplies(); }, []);
+  // Put away with Escape, it stays away until the next "/".
+  const onSlash = useCallback((typed: Typed | null) => { setTyped(typed); if (!typed) setShut(false); }, []), field = useCallback(() => section.current?.querySelector<HTMLElement>('[data-editor]') ?? null, []);
+  const call = (reply: Reply, slash = false) => {
+    // Who it goes to may still stand there as letters.
+    takeIn(); setTyped(null);
+    rich.current.insert(ready(reply.html, mail.drafts.all.get(here.current)?.body.to ?? [], (picture) => mail.uploads.add(here.current, [picture], true)[0]!), slash);
+  };
+  const saveReply = async () => {
+    const { html: words, lost } = await kept(rich.current.taken(), async (file) => mail.uploads.bytes.get(await mail.draftPicture(here.current, file) ?? '') ?? null);
+    if (words) set({ overlay: { kind: 'save-reply', html: words, lost, box: one.body.mailbox } }); else toast('There is nothing to save yet.', { fix: 'Write something first.' });
+  };
+  const beside = (...tools: string[]) => tools.map((tool) => section.current?.querySelector(`[data-tool="${tool}"]`)).find((el) => el?.getClientRects().length)?.getBoundingClientRect() ?? null;
+  const openReplies = () => set({ overlay: { kind: 'replies', anchor: beside('replies', 'more'), box: one.body.mailbox, run: call, keep: () => void saveReply() } });
+
+  // ── Nobody answers ──
+  const pickRemind = () => set({ overlay: { kind: 'if-nobody', anchor: bell.current?.getBoundingClientRect() ?? null, on: remind, run: (when) => write({ remind: when }) } });
+
   // ── Going ──
   const go = (at?: number) => {
     takeIn(); keep();
@@ -182,12 +206,17 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   // Escape and the way back of a phone come here too, wherever the keyboard is.
   const leave = useRef(close);
   leave.current = close;
-  useLayoutEffect(() => { editor.close = () => leave.current(); return () => { editor.close = null; }; }, []);
+  const offers = useRef<() => Command[]>(() => []);
+  offers.current = () => [
+    { id: 'write-link', name: 'Add a link', keys: [], group: 'Write', run: startLink }, { id: 'write-remind', name: 'Remind me if nobody answers', keys: [], group: 'Write', run: pickRemind },
+    ...replies.map((reply): Command => ({ id: `reply-${reply.id}`, name: reply.name, note: 'Saved reply', keys: [], group: 'Write', run: () => call(reply) })), { id: 'save-reply', name: 'Save as reply', keys: [], group: 'Write', run: () => void saveReply() },
+  ];
+  useLayoutEffect(() => { editor.close = () => leave.current(); editor.commands = () => offers.current(); return () => { editor.close = editor.commands = null; }; }, []);
   const keys = (event: React.KeyboardEvent) => {
     const mod = event.metaKey || event.ctrlKey, on = (what: () => void) => { event.preventDefault(); event.stopPropagation(); what(); };
     if (event.nativeEvent.isComposing) return;
     if (mod && event.key === 'Enter') on(event.shiftKey ? pickTime : () => go());
-    else if (mod && event.key.toLowerCase() === 'k' && (event.target as HTMLElement).closest('[data-editor]')) on(startLink);
+    else if (mod && event.key.toLowerCase() === 'k' && (event.target as HTMLElement).closest('[data-editor]')) on(rich.current.marked() ? startLink : openCommands);
     else if (event.key === 'Escape' && !event.defaultPrevented) on(stop && (event.target as HTMLElement).closest('.stop') ? () => { setStop(null); rich.current.focus(); } : close);
   };
 
@@ -200,31 +229,35 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   const senders = (fresh ? (boxes ?? []).filter(sends) : box ? [box] : []).flatMap((x) => x.sendAs.map((address) => ({ mailbox: x.id, name: address.name, email: address.email }))), sender = `${one.body.mailbox} ${from}`;
   const saved = one.draft?.savedAt, words = typing || state === 'saving' ? (isBlank(one) && !typing ? '' : 'Saving') : state === 'saved' ? (saved && !isBlank(one) ? `Saved ${dayDiff(saved) === 0 ? clock(saved) : when(saved)}` : '') : state === 'here' ? 'Saved on this device' : 'Not saved', wrong = state === 'not' && !typing;
   const savedLine = <span className="saved" data-wrong={wrong || undefined}>{words}</span>;
-  const names = (all: Address[]) => (all.length > 3 ? `${all.slice(0, 2).map(firstName).join(', ')} and ${all.length - 2} more` : all.map(nameOf).join(', ')), short = box && (box.shared || box.sendAs.length > 1) ? `, from ${box.shared ? `${from.split('@')[0]}@` : from}` : '';
+  const names = (all: Address[]) => (all.length > 3 ? `${all.slice(0, 2).map(firstName).join(', ')} and ${all.length - 2} more` : all.map(nameOf).join(', ')), as = box?.shared && box.names && box.names !== 'address' ? ` as ${nameOutside(box, '', mail.me?.person.name ?? '')}` : '', short = box && (box.shared || box.sendAs.length > 1) ? `, from ${box.shared ? `${from.split('@')[0]}@${as}` : from}` : '';
   const who = <button type="button" className="who-line" data-tip="Change who gets this" onClick={() => { setCopies(cc.length + bcc.length > 0); setBlind(bcc.length > 0); focusOn('to'); setFull(true); }}><span className="quiet">to</span> {names(to)}{cc.length > 0 && <><span className="quiet">, cc</span> {names(cc)}</>}{bcc.length > 0 && <><span className="quiet">, bcc</span> {names(bcc)}</>}{short && <span className="quiet">{short}</span>}<span className="sr-only">. Change</span></button>;
   const kinds = (): MenuItem[] => (['reply', 'all', 'forward'] as const).map((kind) => ({ label: TITLES[kind], on: mode === kind, run: () => { if (kind === mode || !thread) return; takeIn(); keep(); turnInto(id, kind, thread); const next = mail.drafts.all.get(id)!.body; setFull(kind === 'forward'); if (kind === 'forward') focusOn('to'); setCopies((next.cc ?? []).length > 0); setBlind((next.bcc ?? []).length > 0); setStop(null); } }));
   const kind = thread && mode !== 'new' ? <MenuButton label="Kind of answer" items={kinds} className="mode-button">{TITLES[mode]}<ChevronDown size={12} aria-hidden="true" /></MenuButton> : TITLES[mode];
   const sendButton = <span className="split"><button type="button" className="btn primary" data-tip="Send" data-keys={`${MOD} Enter`} onClick={() => go()}><Send size={14} aria-hidden="true" />Send</button><button type="button" ref={later} className="btn primary split-more" aria-label="Send later" aria-haspopup="dialog" data-tip="Send later" data-keys={`${MOD} Shift Enter`} onClick={pickTime}>{phone ? <Clock size={16} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}</button></span>;
+  // Of a shared mailbox others see a name that does not stand beside the address here.
+  const outside = box?.shared ? nameOutside(box, senders.find((x) => `${x.mailbox} ${x.email}` === sender)?.name ?? box.sendAs.find((x) => x.email === from)?.name ?? '', mail.me?.person.name ?? '') : null;
+  const bellButton = <span ref={bell} className="bell"><IconButton icon={Bell} size={phone ? 20 : 15} label="Remind me if nobody answers" aria-haspopup="dialog" aria-pressed={remind !== null} onClick={pickRemind} /></span>;
   const own = box?.signature.trim() ? box.signature : '';
   const people = (line: Line, label: string, value: Address[]) => <People label={label} value={value} others={[...to, ...cc, ...bcc].filter((x) => !value.includes(x))} focus={line === focus.line ? focus.n : 0} wrong={bad?.line === line ? bad.text : null} typed={typed} onChange={(next) => write({ [line]: next })} />;
 
   return (
     <section ref={leaving} className={`composer${fresh ? ' fresh' : ''}`} aria-label={TITLES[mode]} onKeyDown={keys}
       onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); setDrop(true); } }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDrop(false); }} onDrop={take}>
-      {(phone || fresh) && <div className="composer-top"><IconButton icon={X} size={phone ? 20 : 16} label="Close, keep as draft" keys={phone ? undefined : 'Esc'} onClick={close} /><h2>{kind}</h2>{phone ? sendButton : savedLine}</div>}
+      {(phone || fresh) && <div className="composer-top"><IconButton icon={X} size={phone ? 20 : 16} label="Close, keep as draft" keys={phone ? undefined : 'Esc'} onClick={close} /><h2>{kind}</h2>{phone ? <>{bellButton}{sendButton}</> : savedLine}</div>}
       <By one={one} />
       <div className="composer-fields">
         {!fresh && !phone && <div className="mode">{kind}{full ? <span className="grow" /> : who}{savedLine}<IconButton icon={X} size={14} className="tiny" label="Close, keep as draft" keys="Esc" onClick={close} /></div>}
         {phone && !full && who}
         {full && <>
-          {senders.length > 1 && <div className="to-row"><label htmlFor={`${id}-from`}>From</label><select id={`${id}-from`} className="from" value={sender} onChange={(event) => { const [mailbox = '', email = ''] = event.target.value.split(' '); write({ mailbox, from: email }); }}>{!senders.some((x) => `${x.mailbox} ${x.email}` === sender) && <option value={sender}>{from}</option>}{senders.map((x) => <option key={`${x.mailbox} ${x.email}`} value={`${x.mailbox} ${x.email}`}>{x.email}{senders.some((y) => y !== x && y.email === x.email) ? ` (${mail.mailbox(x.mailbox)?.name})` : ''}</option>)}</select></div>}
+          {(senders.length > 1 || outside !== null) && <div className="to-row from-row"><label htmlFor={`${id}-from`}>From</label><div className="from-field">{senders.length < 2 ? <output id={`${id}-from`} className="from-only">{from}</output> : <select id={`${id}-from`} className="from" value={sender} onChange={(event) => { const [mailbox = '', email = ''] = event.target.value.split(' '); write({ mailbox, from: email }); }}>{!senders.some((x) => `${x.mailbox} ${x.email}` === sender) && <option value={sender}>{from}</option>}{senders.map((x) => <option key={`${x.mailbox} ${x.email}`} value={`${x.mailbox} ${x.email}`}>{x.email}{senders.some((y) => y !== x && y.email === x.email) ? ` (${mail.mailbox(x.mailbox)?.name})` : ''}</option>)}</select>}{outside !== null && <p className="from-name">{outside ? <>Others see <strong>{outside}</strong></> : 'Others see the address only'}</p>}</div></div>}
           <div className="to-line">{people('to', 'To', to)}{!copies && <button type="button" className="btn ghost small" onClick={() => { setCopies(true); focusOn('cc'); }}>Cc</button>}{!blind && <button type="button" className="btn ghost small" onClick={() => { setBlind(true); focusOn('bcc'); }}>Bcc</button>}</div>
           {copies && people('cc', 'Cc', cc)}{blind && people('bcc', 'Bcc', bcc)}
         </>}
         {(fresh || mode === 'forward') && <div className="to-row"><label htmlFor={`${id}-subject`}>Subject</label><input id={`${id}-subject`} className="subject" autoComplete="off" value={subject} maxLength={2000} onChange={(event) => write({ subject: event.target.value })} /></div>}
       </div>
       <div className="writing" onClick={(event) => { if (event.target === event.currentTarget) rich.current.focus('end'); }}>
-        <RichText start={html} label="Message" placeholder={fresh || mode === 'forward' ? 'Write your message' : to.length + cc.length === 1 ? `Write to ${firstName(to[0] ?? cc[0]!)}` : 'Write your reply'} api={rich} onType={onType} onMarks={setMarks} onPictures={picture} onFiles={attach} owns={(file) => (mail.drafts.all.get(id)?.body.files ?? []).some((x) => x.id === (mail.uploads.names.get(file) ?? file)) || mail.uploads.of(id).some((x) => x.id === file)} picture={(file) => mail.draftPicture(id, file)} />
+        <RichText start={html} label="Message" placeholder={fresh || mode === 'forward' ? 'Write your message' : to.length + cc.length === 1 ? `Write to ${firstName(to[0] ?? cc[0]!)}` : 'Write your reply'} api={rich} onType={onType} onMarks={setMarks} onPictures={picture} onFiles={attach} owns={(file) => (mail.drafts.all.get(id)?.body.files ?? []).some((x) => x.id === (mail.uploads.names.get(file) ?? file)) || mail.uploads.of(id).some((x) => x.id === file)} picture={(file) => mail.draftPicture(id, file)} onSlash={onSlash} keys={slashKeys} />
+        {typed_ && !shut && replies.length > 0 && <Slash typed={typed_} replies={replies} keys={slashKeys} field={field} onPick={(reply) => call(reply, true)} onLeave={() => setShut(true)} />}
         {own && (signature ? <Signature html={own} onLeave={() => leaves(() => write({ signature: false }))} /> : <button type="button" className="add-signature" onClick={() => leaves(() => write({ signature: true }))}>Add your signature</button>)}
         {answers && <Quoted key={`${mode}${answers}`} mode={mode} answers={answers} thread={thread} files={files} on={quote} gone={orphan} onTurn={(on) => leaves(() => write({ quote: on }))} />}
         <Attached id={id} files={files} html={html} onRemove={(file: Attachment) => leaves(() => write({ files: without(file) }))} onCancel={(up_) => leaves(() => cancel(up_))} />
@@ -233,11 +266,12 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
       {link !== null && <LinkForm start={link} onDone={endLink} />}
       {stop ? <StopLine key={stop.id} text={stop.text} button={stop.id === 'two' ? 'Look at both' : stop.id === 'many' ? 'Send to all of them' : stop.anyway ? 'Send anyway' : null} press={stop.id === 'two' ? onBoth : anyway} other={stop.id === 'may-have-gone' ? { name: 'Look in Sent', run: () => { keep(); goTo('sent'); } } : null} grab={stop.anyway || stop.id === 'two'} />
         : big ? <StopLine text={big} button={null} press={anyway} other={null} grab={false} /> : two ? <StopLine text={NO_STOP.text} button="Look at both" press={onBoth} other={null} grab={false} /> : one.mayHaveGone ? <StopLine text={one.mayHaveGone} button={null} press={onBoth} other={{ name: 'Look in Sent', run: () => { keep(); goTo('sent'); } }} grab={false} /> : null}
+      {remind && <p className="remind-line"><Bell size={13} strokeWidth={1.7} aria-hidden="true" /><button type="button" className="plain" aria-label={`${remindWords(remind)} Change`} onClick={pickRemind}>{remindWords(remind)}</button><IconButton icon={X} size={12} className="tiny" label="Do not remind me" onClick={() => leaves(() => write({ remind: null }))} /></p>}
       <div className="composer-foot">
-        <Tools marks={marks} run={run} phone={phone} others={[{ id: 'attach', icon: Paperclip, label: 'Attach files', run: () => pick.current!.click() }, { id: 'picture', icon: ImagePlus, label: 'Picture in the text', run: () => pickPicture.current!.click(), wide: true }]} />
+        <Tools marks={marks} run={run} phone={phone} others={[{ id: 'attach', icon: Paperclip, label: 'Attach files', run: () => pick.current!.click() }, { id: 'picture', icon: ImagePlus, label: 'Picture in the text', run: () => pickPicture.current!.click(), wide: true }, { id: 'replies', icon: MessageSquareText, label: 'Saved replies', run: openReplies, wide: true }]} />
         <input ref={pick} type="file" multiple hidden aria-label="Files to attach" onChange={(event) => { attach(event.target.files); event.target.value = ''; }} /><input ref={pickPicture} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden aria-label="Pictures for the text" onChange={(event) => { picture(event.target.files); event.target.value = ''; }} />
         {phone ? <span className="grow saved-foot">{savedLine}</span> : <span className="grow" />}
-        <IconButton icon={Trash2} size={phone ? 20 : 15} label="Delete this draft" onClick={() => { keep(); discard(id); }} />{!phone && sendButton}
+        <IconButton icon={Trash2} size={phone ? 20 : 15} label="Delete this draft" onClick={() => { keep(); discard(id); }} />{!phone && <>{bellButton}{sendButton}</>}
       </div>
       {drop && <p className="drop">Let go to attach</p>}
       <span className="sr-only" role="status">{state === 'here' || wrong ? words : ''}</span>
@@ -245,6 +279,8 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   );
 }
 
+/** Said while it is written: the days count from when the mail has gone. */
+const remindWords = (when: Remind) => ('at' in when ? `Reminds you ${whenIn(when.at)}, if nobody answers.` : `Reminds you ${when.days === 1 ? 'the day' : when.days === 7 ? 'a week' : `${when.days === 3 ? 'three' : when.days} days`} after it goes, if nobody answers.`);
 /** What a mail weighs before it is made ready: its files, also those that still go up, and its words. */
 const weigh = ({ files = [], html = '' }: Partial<Body>, going: { size: number }[]) => [...files, ...going].reduce((sum, file) => sum + file.size, 0) + html.length;
 /** Who wrote it, when it was not the person, and what they ask. */
