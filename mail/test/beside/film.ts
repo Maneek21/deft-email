@@ -23,6 +23,7 @@ export class Film {
     await this.#stop();
     const frames = this.#frames.sort((a, b) => a.at - b.at), lines: string[] = [], began: number[] = [];
     let time = 0;
+    if (!frames.length) return;
     for (const [i, { at, file }] of frames.entries()) {
       while (began.length < this.#steps.length && this.#steps[began.length]!.at <= at) began.push(time);
       const lasts = Math.min(LONGEST, Math.max(1, (frames[i + 1]?.at ?? at + LONGEST) - at)) / 1000;

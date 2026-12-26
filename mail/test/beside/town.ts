@@ -46,8 +46,8 @@ export class Town {
   readonly ready = () => until(() => fetch('http://127.0.0.1:3001/health/ready').then((one) => one.ok, () => false), 'Deft does not get ready', 120_000);
 
   /** The mail servers, the authority for all made-up names, the proxy and the browser. */
-  async begin(): Promise<void> {
-    this.house = await House.open(Object.values(PEOPLE));
+  async begin(users: string[] = Object.values(PEOPLE)): Promise<void> {
+    this.house = await House.open(users);
     const paper = certificates();
     copyFileSync(join(paper.dir, 'ca.crt'), join(this.dir, 'ca.crt'));
     const openssl = (...args: string[]) => run('openssl', args, { cwd: this.dir });
