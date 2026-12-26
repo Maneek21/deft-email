@@ -5,15 +5,16 @@ import { Hand } from '../hand.ts';
 import { FAIR, HOME, INES, MAYA, pdf, raw, studio, type Letter } from '../letters.ts';
 import { enter, LOOKS, until, world } from '../world.ts';
 
-const HOUR = 3_600_000, DAY = 24 * HOUR, ALWAYS = 'Always do this with such mail', BILL = 'Your bill for November', NEXT = 'Your bill for December', HALLS = 'Your table and the plan of the halls', ROSA = { name: 'Rosa Bell', email: 'rosa@rosabell.example' }, THANKS = 'Pictures of the notebooks';
-const ENERGY = { name: 'Northlight Energy', email: 'billing@northlight.example' }, WORDS = 'I am away until Monday and answer then.\n\nMaya', INSIDE = 'I am back on Monday. Ruben has the plan of the halls.', OUTSIDE = 'I am away. Please write to office@bookfair.example.';
+const HOUR = 3_600_000, DAY = 24 * HOUR, ALWAYS = 'Always do this with such mail', BILL = 'Your bill for November', NEXT = 'Your bill for December', HALLS = 'Plan of the halls', LONG = 'Your seats to the fair and back on Friday', ROSA = { name: 'Rosa Bell', email: 'rosa@rosabell.example' }, THANKS = 'Pictures of the notebooks';
+const ENERGY = { name: 'Northlight Energy', email: 'billing@northlight.example' }, WORDS = 'I am away for a few days, and answer when I am back.\n\nMaya', INSIDE = 'I am away for a few days. Ruben has the plan of the halls.', OUTSIDE = 'I am away. Please write to office@bookfair.example.';
 /** It comes over a list, and with a file. */
 const LIST: Letter = { id: 'halls-2', from: { name: 'Book Fair Office', email: 'office@bookfair.example' }, subject: HALLS, text: 'Dear all,\n\nthe plan of the halls is attached. You find your table on page two.\n\nBook Fair Office', at: Date.now() - 20 * HOUR, files: [{ name: 'Plan of the halls.pdf', type: 'application/pdf', bytes: pdf('Book Fair Office', 'Plan of the halls') }], headers: { 'List-Id': '<exhibitors.bookfair.example>', 'List-Unsubscribe': '<mailto:leave@bookfair.example>' } };
+const TRAIN: Letter = { id: 'trip-2', from: { name: 'Harbour Trains', email: 'service@harbourtrains.example' }, subject: LONG, text: 'Your two seats are 31 and 32, by the window.\n\nHave a good trip.', at: Date.now() - 6 * HOUR, headers: { 'Auto-Submitted': 'auto-generated' } };
 /** Four who write each week: one for each way of looking at the page, because Email asks once about each. */
 const WEEKLY = [['Harbour Reads', 'letter@harbourreads.example', 'Books for a dark evening'], ['Ink and Thread', 'post@inkandthread.example', 'How a book is sewn'], ['The Paper Post', 'hello@paperpost.example', 'Blue paper is back'], ['Fair Notes', 'notes@fairnotes.example', 'Who comes to the fair']].map(([name = '', email = '', subject = ''], n) => ({ name, all: ['', ', part two', ', part three'].map((more, i): Letter => ({ id: `weekly-${n}-${i}`, from: { name, email }, subject: `${subject}${more}`, text: `${subject}.\n\nYou get this letter because you asked for it.`, at: Date.now() - (n + 1) * HOUR - (2 - i) * 60_000 })) }));
 
 test('rules and out of office, in every state', ({ browser }) => make(new Part('29-rules-in-every-state', 'Rules and out of office, in every state', browser), async (part) => {
-  const it = await world(5926, { boxes: ['home', 'studio', 'hello', 'fair', 'shop'], letters: [...studio().filter((one) => !/^(sheet-2|type|library|fair|bags|off)-?/.test(one.id)), LIST] });
+  const it = await world(5926, { boxes: ['home', 'studio', 'hello', 'fair', 'shop'], letters: [...studio().filter((one) => !/^(sheet-2|type|library|fair|bags|off|trip)-?/.test(one.id)), LIST, TRAIN] });
   try {
     const four = async (name: string) => Promise.all(LOOKS.map(async (look) => { const page = await enter(browser, it.url, name, look.options); part.hear(page); await expect(page.locator('.row[data-row]').first()).toBeVisible(); return { look, page, hand: new Hand(page, look.size === 'phone') }; }));
     type Four = Awaited<ReturnType<typeof four>>;
@@ -28,11 +29,12 @@ test('rules and out of office, in every state', ({ browser }) => make(new Part('
     };
     /** The page as somebody finds it who opens it now, and the settings as far down as one part of them. */
     const home = async ({ page }: Hand) => { await page.goto(it.url); await expect(page.locator('.row[data-row]').first()).toBeVisible(); };
-    const settings = (name: string) => async (hand: Hand) => { await home(hand); await hand.settings(); await expect(part_(hand, name)).toBeVisible(); await expect(hand.page.getByText('There are none yet.').or(hand.page.locator('.kept-rule')).first()).toBeVisible(); await hand.down(name); };
+    const settings = (name: string) => async (hand: Hand) => { await home(hand); await hand.settings(); await expect(part_(hand, name)).toBeVisible(); await expect(hand.page.getByText('There are none yet.').or(hand.page.locator('.kept-rule')).first()).toBeVisible(); await hand.down(name, 12); };
     const part_ = ({ page }: Hand, name: string) => page.getByRole('region', { name, exact: true });
     const says = ({ page }: Hand) => page.locator('.rule-says'), fits = ({ page }: Hand) => page.locator('.rule-fits [role="status"]'), word = (hand: Hand, what: string) => says(hand).getByRole('button', { name: new RegExp(`^${what}: `) }), kept = ({ page }: Hand) => page.locator('.kept-rule'), away = ({ page }: Hand) => page.getByRole('dialog', { name: 'Out of office' });
-    /** Out of the list of its own mailbox, which is short. */
-    const rule = async (hand: Hand, box: string, subject: string) => { await home(hand); await hand.goTo(box); await hand.open(subject); await hand.more(ALWAYS); await expect(says(hand)).toBeVisible(); };
+    /** Only this mailbox in the list, which is short then. */
+    const only = async (hand: Hand, box: string) => { const menu = hand.page.getByRole('dialog', { name: 'Places', exact: true }); await home(hand); await hand.press(hand.button(hand.touch ? 'Places' : 'All places, mailboxes and labels')); await hand.press(menu.getByRole('button', { name: new RegExp(`^${box}`) }).first()); await expect(menu).toHaveCount(0); };
+    const rule = async (hand: Hand, box: string, subject: string) => { await only(hand, box); await hand.open(subject); await hand.more(ALWAYS); await expect(says(hand)).toBeVisible(); };
     const maya = await four('Maya');
 
     // ── No rule yet ───────────────────────────────────────────────
@@ -46,6 +48,7 @@ test('rules and out of office, in every state', ({ browser }) => make(new Part('
       await hand.choose('Suppliers');
       await hand.press(hand.button('Only some of it')); await hand.choose('With words in the subject'); await hand.page.getByRole('textbox', { name: 'Words in the subject' }).fill('plan of the halls'); await hand.page.keyboard.press('Enter');
     }, 'all of it stands there, and one mail fits', async (hand) => { await expect(says(hand)).toHaveText('Mail from Book Fair Office with a file and “plan of the halls” in the subject that came over a mailing list goes to the folder Suppliers, leaves the inbox, gets a star and is marked read.'); await expect(fits(hand)).toHaveText('1 mail of the last three months fits:'); });
+    await each(maya, 'The window for a mail with a long subject', 'rule-long-subject', (hand) => rule(hand, 'Work', LONG), 'it stands under the sentence, and the button beside Cancel', async (hand) => { await expect(hand.page.locator('.rule-fits li')).toContainText(LONG); await expect(hand.button('Always do this')).toBeVisible(); });
     await each(maya, 'A new rule from the settings, still empty', 'rule-empty', async (hand) => { await settings('Rules')(hand); await hand.press(hand.button('New rule')); }, 'it asks whose mail it is for, and cannot be kept so', async (hand) => { await expect(says(hand)).toHaveText('Mail from whom? leaves the inbox.'); await expect(hand.page.getByText('Choose which mail it is for.')).toBeVisible(); await expect(hand.button('Always do this')).toBeDisabled(); });
     await each(maya.filter(({ hand }) => !hand.touch), 'Among the commands', 'rule-commands', async (hand) => { await home(hand); await hand.page.keyboard.press('Control+k'); await expect(hand.page.getByRole('combobox', { name: 'Search commands and mail' })).toBeFocused(); await hand.type('always'); }, 'it is found by its name', ({ page }) => expect(page.getByRole('option', { name: ALWAYS })).toBeVisible());
 
@@ -55,7 +58,7 @@ test('rules and out of office, in every state', ({ browser }) => make(new Part('
     await until(async () => (await known()).length === 12, 'the weekly letters did not come', 20_000);
     // Two of each are archived before, each by itself.
     for (const { id, version, subject } of await known()) if (!subject.endsWith('three')) await it.ask('act', { in: { id: crypto.randomUUID(), do: 'move', to: 'archive', threads: [{ id, seen: version }] } });
-    await each(maya, 'After the third time a rule is offered', 'rule-offer', async (hand, n) => { const { subject } = WEEKLY[n]!.all[2]!; await home(hand); await hand.goTo('Work'); await hand.open(subject); await hand.press(hand.button('Archive', hand.bar)); }, 'it asks in the line that says what was done, and Undo is still there', async (hand) => { const line = hand.toasts.locator('.toast').last(); await expect(line).toContainText(/Thread archived\. Always do this with mail from (Harbour Reads|Ink and Thread|The Paper Post|Fair Notes)\?/); for (const name of ['Always', 'No', /^Undo/]) await expect(line.getByRole('button', { name })).toBeVisible(); });
+    await each(maya, 'After the third time a rule is offered', 'rule-offer', async (hand, n) => { const { subject } = WEEKLY[n]!.all[2]!; await only(hand, 'Work'); await hand.open(subject); await hand.press(hand.button('Archive', hand.bar)); }, 'it asks in the line that says what was done, and Undo is still there', async (hand) => { const line = hand.toasts.locator('.toast').last(); await expect(line).toContainText(/Thread archived\. Always do this with mail from (Harbour Reads|Ink and Thread|The Paper Post|Fair Notes)\?/); for (const name of ['Always', 'No', /^Undo/]) await expect(line.getByRole('button', { name })).toBeVisible(); });
 
     // ── Several rules ─────────────────────────────────────────────
     const make_ = (box: string, when: object, then: object) => it.ask('newRule', { params: { id: box }, in: { key: crypto.randomUUID(), when, then } }), label = async (box: string, name: string) => ((await it.ask('me')).labels as { id: string; name: string; mailbox: string }[]).find((one) => one.mailbox === box && one.name === name)!.id;
@@ -105,7 +108,7 @@ test('rules and out of office, in every state', ({ browser }) => make(new Part('
       const { goTo } = await it.ask('reconnect', { params: { id: it.id[box] }, in: { kind, browser: it.maya.browser, alsoFor: 'away' } }), back = await agree(goTo);
       await it.ask('connectFinish', { in: { code: back.searchParams.get('code'), state: back.searchParams.get('state'), browser: it.maya.browser } });
     }
-    const set = (box: 'home' | 'fair', more: object = {}) => it.ask('setAway', { params: { id: it.id[box] }, in: { on: true, from: null, until: Date.parse(`${new Date(Date.now() + 5 * DAY).toISOString().slice(0, 10)}T09:00:00Z`) - it.ahead, text: WORDS, outside: null, who: 'everybody', ...more } });
+    const set = (box: 'home' | 'fair', more: object = {}) => it.ask('setAway', { params: { id: it.id[box] }, in: { on: true, from: Date.now(), until: Date.parse(`${new Date(Date.now() + 5 * DAY).toISOString().slice(0, 10)}T09:00:00Z`) - it.ahead, text: WORDS, outside: null, who: 'everybody', ...more } });
     const line = ({ page }: Hand) => page.locator('.away-line'), set_ = (hand: Hand, box: string) => part_(hand, 'Out of office').getByRole('listitem').filter({ hasText: box });
     await set('home');
     await each(maya, 'Out of office is on', 'away-on', home, 'the line over the list says which mailbox, and until when', async (hand) => { await expect(line(hand)).toHaveCount(1); await expect(line(hand)).toContainText(/Home answers by itself until .+, 9:00 AM\./); await expect(line(hand).getByRole('button')).toBeVisible(); });
