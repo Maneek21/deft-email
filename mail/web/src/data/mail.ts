@@ -158,7 +158,7 @@ export class Mail {
       keep: async (one, saw, aside, from, own) => await this.copy?.keepWriting(one, this.name, saw, aside, from, own) ?? { is: 'not' },
       forget: (id, mark) => { void this.copy?.dropWriting(id, mark); this.uploads.forget(id); },
       hear: async (draft) => await this.copy?.hearWriting(draft, this.me?.server ?? '') ?? null,
-      throw: async (one, until) => { await this.copy?.throwWriting(one, until); }, bring: async (one) => { await this.copy?.bringWriting(one); },
+      throw: async (one, until) => { await this.copy?.throwWriting(one, until); }, bring: async (one, from) => { await this.copy?.bringWriting(one, from); },
       end: async (id, draft, other) => await this.copy?.endWriting(id, draft, other) ?? null, look: () => void this.catchUp(), rest: (id, on) => this.uploads.rest(id, on),
       renamed: (from, to) => { this.uploads.move(from, to); this.waiting = this.waiting.map((one) => (one.what.is === 'send' && one.what.draft === from ? { ...one, what: { ...one.what, draft: to } } : one)); const n = this.counted.get(from); if (n !== undefined) { this.counted.delete(from); this.counted.set(to, n); } },
       parted: (from, to) => {
@@ -359,7 +359,7 @@ export class Mail {
     const life = this.life, was = new Map(this.outgoing);
     const quiet = async <T>(ask: Promise<T>, take: (one: T) => void) => { try { const one = await ask; if (life === this.life) { take(one); this.changed(); } } catch { /* the screen says when there is no line */ } };
     await Promise.all([
-      this.readDrafts().catch(() => {}),
+      this.readDrafts(true).catch(() => {}),
       quiet(this.call('outgoing'), ({ outgoing }) => {
         const same = (id: string) => this.outgoing.get(id) === was.get(id);
         for (const id of was.keys()) if (same(id) && !outgoing.some((one) => one.id === id)) this.outgoing.delete(id);
@@ -369,9 +369,11 @@ export class Mail {
     ]);
     if (life === this.life && !this.written) { this.written = true; this.changed(); }
   }
-  private readDrafts(): Promise<void> {
-    const { life } = this, asked = this.drafts.asking(), run: Promise<void> = this.call('drafts').then(({ drafts }) => {
+  /** `proved`: it was asked a moment ago whether this is the server that the page knows. One that came back from a backup lacks what was written since, and that is not to be forgotten here. */
+  private readDrafts(proved = false): Promise<void> {
+    const { life } = this, asked = this.drafts.asking(), run: Promise<void> = Promise.all([this.call('drafts'), proved ? null : this.askMe()]).then(([{ drafts }, me]) => {
       if (life !== this.life) return;
+      if (me && this.me && me.server !== this.me.server) return void this.restored();
       // The line was cut since. This says nothing about what came meanwhile, and whoever waits for it waits for the newer one.
       if (this.drafting !== run) return this.drafted ? undefined : this.drafting ?? this.readDrafts();
       this.drafts.toldAll(drafts, asked); this.drafted = true; this.changed();

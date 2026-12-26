@@ -82,10 +82,10 @@ export async function saveNow(d: Drafts, id: string): Promise<'saved' | 'two' | 
     }
   }
 }
-/** Goes on as a draft of its own, with a new key. Every tab makes the same one out of it. */
+/** Goes on as a draft of its own, with a new key, and as words of this tab: nobody else sees to them. Every tab makes the same one out of it. */
 function anew(d: Drafts, one: Writing, mayHaveGone: string | null): string {
   const key = keyFrom(`${one.key} ${one.draft?.id ?? ''} ${d.host.server()}`);
-  void d.put({ ...one, id: key, key, asked: false, draft: null, going: undefined, unsaved: true, server: d.host.server(), mayHaveGone }, one.id);
+  void d.put({ ...one, id: key, key, asked: false, draft: null, going: undefined, unsaved: true, by: d.host.tab, server: d.host.server(), mayHaveGone }, one.id);
   return key;
 }
 /** The same words lie in another draft too. */

@@ -238,6 +238,27 @@ test('a hit that is deleted while one searches goes from the hits, and comes bac
   await expect(row(page, 'po')).toBeVisible();
 });
 
+for (const words of ['invoice', 'in:inbox invoice']) test(`deleted in a thread, and the hits are asked for once more when it is gone at the server: an undo shows it in its place (${words})`, async ({ page }) => {
+  await open(page);
+  standInOnly(page, 'an answer that is given when the delete is through');
+  test.skip(!isPhone(page) && words.startsWith('in:'), 'The hits are not asked for anew here, and in a place that was named a deleted one stays until they are.');
+  await begin(page);
+  await page.keyboard.type(words);
+  await expect(row(page, 'po')).toBeVisible();
+  const before = await shown(page);
+  await row(page, 'po').locator('[data-main]').click();
+  await expect(page.locator('.thread')).toBeVisible();
+  await page.evaluate(() => { const real = window.standIn.fetch; window.standIn.fetch = async (url, init) => { if (/api\/search/.test(String(url))) await new Promise((go) => setTimeout(go, 700)); return real(url, init); }; });
+  if (isPhone(page)) { await page.getByRole('button', { name: 'More', exact: true }).click(); await page.getByRole('menuitem', { name: 'Delete' }).click(); } else await page.keyboard.press('#');
+  await expect(toasts(page)).toContainText('moved to the bin');
+  // On a phone the hits come anew with the way back to them. Beside a thread they do when they are asked for again.
+  await page.waitForTimeout(1500);
+  await expect(row(page, 'po')).toHaveCount(0);
+  await toasts(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(row(page, 'po')).toBeVisible();
+  expect(await shown(page)).toEqual(before);
+});
+
 test('a thread that goes while its hit is on the way does not come back with the answer', async ({ page }) => {
   await open(page);
   standInOnly(page, 'an answer that is older than what was told');

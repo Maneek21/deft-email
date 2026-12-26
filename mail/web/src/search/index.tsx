@@ -27,7 +27,7 @@ export function Results({ text }: { text: string }) {
   const items = useMemo<Item[]>(() => {
     if (!found) return [];
     // What was deleted while one looks at the hits goes from them, unless one searches just there.
-    const open = /(^|\s)in:/i.test(found.text), all: Item[] = found.hits.flatMap(({ thread, text: words }): Item[] => { const row = mail.book.row(thread.id); return row && (open || !row.places.every((one) => one === 'bin' || one === 'spam')) ? [{ kind: 'thread', id: thread.id, row, found: words }] : []; });
+    const open = /(^|\s)in:/i.test(found.text), all: Item[] = found.hits.flatMap(({ thread, text: words, binned }): Item[] => { const row = mail.book.row(thread.id); return row && ((open && !binned) || !row.places.every((one) => one === 'bin' || one === 'spam')) ? [{ kind: 'thread', id: thread.id, row, found: words }] : []; });
     if (found.cursor) all.push({ kind: 'more', id: 'more-search', q: { where: 'all' }, rows: 3, run: next });
     return all;
   }, [found, rev]); // eslint-disable-line react-hooks/exhaustive-deps

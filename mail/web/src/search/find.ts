@@ -8,7 +8,8 @@ import { mail, useMail } from '../lib/store.ts';
 import { pieceOf, readTerms, searchHere } from './here.ts';
 import { marksOf } from './words.ts';
 
-type Hit = Out<'search'>['hits'][number];
+/** `binned`: it was deleted while one looks, and is not in the answer any more. */
+type Hit = Out<'search'>['hits'][number] & { binned?: true };
 export type Found = {
   /** What these hits answer. While the next question is on its way they stay on the screen. */
   text: string; box: string | null; hits: Hit[]; cursor: string | null; /** So many were read on while scrolling. */ pages: number;
@@ -26,11 +27,24 @@ const textsHere = () => (texts ??= (async () => new Map((await mail.copy?.in(['t
 /** One row for each thread, with the first place where the words were found. */
 const once = (hits: Hit[]) => { const seen = new Set<string>(); return hits.filter((one) => !seen.has(one.thread.id) && seen.add(one.thread.id)); };
 
+/** What was deleted while one looks at the hits is not in a newer answer. It stays among them, unseen, so that taking it back shows it in its place. */
+function binned({ text, box, hits }: Found): Hit[] {
+  const before = last?.who === whose() && last.found.text === text && last.found.box === box ? last.found.hits : [], all = [...hits];
+  before.forEach((hit, n) => { if (!hits.some((one) => one.thread.id === hit.thread.id) && mail.book.row(hit.thread.id)?.places.every((one) => one === 'bin' || one === 'spam')) all.splice(n, 0, { ...hit, binned: true }); });
+  return all;
+}
+
 export function useSearch(typed: string, box: string | null): { found: Found | null; busy: boolean; next: () => void; again: () => void } {
   const text = typed.trim(), up = useMail((m) => m.line.up), over = useMail((m) => m.searched), hurry = useRef<(() => void) | null>(null), same = (one: Found | undefined) => one?.text === text && one.box === box && !one.here;
   const [found, setFound] = useState<Found | null>(() => (last?.who === whose() && same(last.found) ? last.found : null)), [busy, setBusy] = useState(false), [turn, setTurn] = useState(0), reading = useRef(false);
   /** `asked`: what was said to be gone since then does not come back with an older answer. */
-  const tell = (one: Found, asked: number) => { mail.book.show(one.hits.map((hit) => hit.thread), asked); const now = { ...one, hits: one.hits.filter((hit) => mail.book.base.has(hit.thread.id)) }; last = { who: whose(), found: now }; mail.changed(); setFound(now); };
+  const tell = (one: Found, asked: number) => {
+    mail.book.show(one.hits.map((hit) => hit.thread), asked);
+    const now = { ...one, hits: binned(one).filter((hit) => mail.book.base.has(hit.thread.id)) };
+    last = { who: whose(), found: now };
+    mail.changed();
+    setFound(now);
+  };
   useEffect(() => {
     if (!text) { setFound(null); setBusy(false); return; }
     const stop = new AbortController(), who = whose();

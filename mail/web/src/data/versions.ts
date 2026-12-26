@@ -85,7 +85,8 @@ export function meet(there: Writing, mine: Writing, tab: string, saw: string | u
   if (there.thrown !== undefined) return own && there.mark !== mine.mark ? { put: mine } : { take: true };
   // Of two things that the same tab wrote the later one counts. The earlier one can have waited until there was room.
   if (there.unsaved && there.by !== undefined && there.by === mine.by && there.at > mine.at) return { take: true };
-  if ((there.by === tab && there.by !== undefined) || (there.mark !== undefined && there.mark === saw)) return { put: { ...mine, draft: newer(mine.draft, there.draft) } };
+  // Thrown away in another tab and taken back there, they are the words that this one has seen.
+  if ((there.by === tab && there.by !== undefined) || (there.mark !== undefined && (there.mark === saw || there.mark === `${saw} back`))) return { put: { ...mine, draft: newer(mine.draft, there.draft) } };
   if (!there.unsaved) {
     if ((there.draft?.revision ?? 0) <= (mine.draft?.revision ?? 0)) return { put: mine };
     const now = hear(mine, there.draft!, mine.server);

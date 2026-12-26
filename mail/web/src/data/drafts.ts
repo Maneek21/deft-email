@@ -21,7 +21,7 @@ export type DraftHost = {
   forget: (id: string, mark: string | undefined) => void;
   /** Lays what the server says under what lies in the store. */
   hear: (draft: Draft) => Promise<Writing | null>;
-  throw: (one: Writing, until: number) => Promise<void>; bring: (one: Writing) => Promise<void>;
+  throw: (one: Writing, until: number) => Promise<void>; bring: (one: Writing, from: string) => Promise<void>;
   /** The time to undo is over. False: somebody goes on with it, or needs this draft of the server. */
   end: (id: string, draft: string | null, other: boolean) => Promise<boolean | null>;
   /** Shows what other tabs have written since. */
@@ -225,7 +225,7 @@ export class Drafts {
     for (const one of there) {
       const here = this.all.get(one.id) ?? this.all.get(one.key);
       if (this.thrown.has(one.id) || (one.draft && this.leaving.has(one.draft.id)) || (here && this.own(here))) continue;
-      if (one.thrown !== undefined) { if (here) this.leave(here.id); continue; }
+      if (one.thrown !== undefined) { if (here && !this.back.has(here.id)) this.leave(here.id); continue; }
       if (here && here.mark === one.mark && here.unsaved === one.unsaved && (here.draft?.revision ?? 0) >= (one.draft?.revision ?? 0)) continue;
       if (here && (here.draft?.revision ?? 0) > (one.draft?.revision ?? 0) && !one.unsaved) continue;
       if (here && here.id !== one.id) this.rename(here.id, one.id);
@@ -294,6 +294,8 @@ export class Drafts {
   }
   // ── Throwing away ───────────────────────────────────────────────
   thrown = new Map<string, Thrown>();
+  /** Taken back a moment ago. In the store they can still lie as thrown away. */
+  private back = new Set<string>();
   /** Drafts that were thrown away and that the server may still name, by id and by key. */
   readonly leaving = new Set<string>();
   /** The person throws it away. After `wait` the server hears of it; until then what is given back brings it here again, with its files. */
@@ -318,19 +320,21 @@ export class Drafts {
   bring(id: string) {
     const { one: was, timer } = this.thrown.get(id)!;
     // Words that nobody has saved come back under a new name: those with the old one are thrown away, in the store too when it refuses everything.
-    // It lies there under the name it was thrown away with, also when the server has given it another one since.
-    const one = { ...was, id, ...(was.unsaved ? { by: this.host.tab, mark: `${was.mark} back` } : {}) };
+    // The server can have given it an id while it was gone.
+    const one: Writing = { ...was, id: was.draft?.id ?? id, ...(was.unsaved ? { by: this.host.tab, mark: `${was.mark} back` } : {}) };
     clearTimeout(timer);
     this.thrown.delete(id); this.leaving.delete(one.key); if (one.draft) this.leaving.delete(one.draft.id);
     this.host.rest(id, false);
-    if (this.all.has(id)) return;
-    this.all.set(id, one); this.saw.set(id, was.mark);
+    if (this.all.has(one.id)) return;
+    if (one.id !== id) this.rename(id, one.id);
+    this.all.set(one.id, one); this.saw.set(one.id, was.mark);
+    if (one.key !== one.id) this.all.names.set(one.key, one.id);
     if (one.draft) this.last.set(one.draft.id, { at: ++this.clock, here: true });
-    void this.host.bring(one);
-    // The server gave it an id while it was gone.
-    if (one.draft && one.draft.id !== id) void this.put({ ...one, id: one.draft.id }, id); else if (one.unsaved) void this.keep(one);
+    this.back.add(one.id);
+    void this.host.bring(one, id).finally(() => this.back.delete(one.id));
+    if (one.unsaved) void this.keep(one);
     this.host.changed();
-    if (one.unsaved) this.soon(this.all.now(id));
+    if (one.unsaved) this.soon(one.id);
   }
   private async end(id: string): Promise<void> {
     const { life } = this, how = await load(() => import('./saving.ts')).catch(() => null);
