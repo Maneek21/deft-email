@@ -38,14 +38,18 @@ const calm = (page: Page): Promise<unknown> => until(async () => (await Promise.
   for (let one = frame; one.parentFrame(); one = one.parentFrame()!) if (!await one.frameElement().then((el) => el.isVisible(), () => false)) return true;
   return frame.evaluate(() => ![...document.querySelectorAll('[aria-busy="true"], .animate-spin, .ring')].some((el) => el.checkVisibility({ visibilityProperty: true })) && !document.getAnimations().some((one) => one.playState === 'running' && one.effect?.getComputedTiming().iterations !== Infinity)).catch(() => false);
 }))).every(Boolean), 'something still turns or moves');
-const step = async (name: string, page: Page, work: () => Promise<void>): Promise<void> => {
+const step = async (name: string, page: Page | undefined, work: () => Promise<void>): Promise<void> => {
   const at = Date.now();
   now = { step: name, part, ok: true, seconds: 0, pictures: [], checks: [] };
   film?.step(name);
-  await show(page);
-  // Time to read the words, before anything moves.
-  if (film) await sleep(HOLD / 3);
-  try { await work(); await calm(here); } catch (error) { now.ok = false; now.why = said(error); }
+  try {
+    if (!page) throw new Error('the page that this step begins with was never opened');
+    await show(page);
+    // Time to read the words, before anything moves.
+    if (film) await sleep(HOLD / 3);
+    await work();
+    await calm(here);
+  } catch (error) { now.ok = false; now.why = said(error); }
   if (film) await sleep(HOLD);
   await picture(now.ok ? name : `FAILED ${name}`);
   now.seconds = seconds(at);
@@ -538,6 +542,7 @@ try {
     await page.goto(`${DEFT}/settings/apps`);
     await card(page).getByRole('button', { name: 'Change the address of Email' }).click();
     await dialog.getByLabel('Where will Email be?').fill(SHOP);
+    await see('for another address there are lines of their own, which leave the other settings as they are', async () => expect(await typed()).toEqual(['cd deft-email/mail', `echo DEFT_EMAIL_URL=${SHOP} >> .env`, 'docker compose up -d --wait']));
     await dialog.getByRole('button', { name: 'Check' }).click();
     await seeInDeft('one ring turns while it looks', 'apps/web/src/components/apps/address-app-setup.tsx: the button has a ring of its own beside the one that every busy button gets', () => expect(dialog.getByRole('button', { name: 'Checking…' }).locator('svg')).toHaveCount(0, { timeout: 1000 }));
     await see('it says so after ten seconds', () => expect(dialog.getByText(`Nothing answers at ${new URL(SHOP).host}. Either it is not running, or it belongs to another Deft.`)).toBeVisible({ timeout: 20_000 }));

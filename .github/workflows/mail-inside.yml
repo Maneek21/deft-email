@@ -12,7 +12,7 @@ permissions:
 
 env:
   # The one place where the commit of Deft stands (branch claude/apps-at-their-own-address).
-  DEFT_COMMIT: dca3fa74cdfe13aa6b8a6333ec46e4938ffd6501
+  DEFT_COMMIT: 25661eb7dd767094168d3d9b795fdc4bba1087fc
 
 concurrency:
   group: mail-inside-${{ github.ref }}

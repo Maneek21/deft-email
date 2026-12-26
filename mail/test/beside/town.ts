@@ -32,6 +32,13 @@ export async function until<T>(look: () => Promise<T> | T, why: string, ms = 30_
   for (const end = Date.now() + ms; ; await sleep(250)) { const found = await look(); if (found) return found; if (Date.now() > end) throw new Error(why); }
 }
 
+/** A container that starts gives this machine one more address. For a second or two the machine tries whether somebody else has it, and when it is taken the browser breaks off what it is loading just then. So nothing is opened before all of them stand. */
+async function networksRest(): Promise<void> {
+  const read = () => { try { return readFileSync('/proc/net/if_inet6', 'utf8'); } catch { return ''; } }, tried = (all: string) => all.split('\n').some((line) => Number.parseInt(line.split(/\s+/)[4] ?? '0', 16) & 0x40);
+  let before: string | null = null;
+  await until(() => { const now = read(), rests = now === before && !tried(now); before = now; return rests; }, 'the networks of this machine do not come to rest');
+}
+
 export class Town {
   readonly dir = mkdtempSync(join(tmpdir(), 'deft-beside-')); house!: House; browser!: Browser;
   readonly #doors: Server[] = []; readonly #browsers: Browser[] = []; #names: string[] = [];
@@ -56,10 +63,10 @@ export class Town {
     return run('docker', ['compose', '-p', 'deft-email', '--env-file', file, ...args], { cwd: MAIL, input });
   }
   deft = (...args: string[]): string => run('docker', ['compose', '-p', 'deft', ...args], { cwd: join(this.dir, 'deft'), env: { COMPOSE_FILE: ['docker-compose.yml', 'compose.prod.yml', 'compose.release.yml', ...(process.env.DEFT_IMAGE ? ['here.yml'] : [])].join(':') } });
-  readonly ready = () => until(() => fetch('http://127.0.0.1:3001/health/ready').then((one) => one.ok, () => false), 'Deft does not get ready', 120_000);
+  readonly ready = () => until(() => fetch('http://127.0.0.1:3001/health/ready').then((one) => one.ok, () => false), 'Deft does not get ready', 120_000).then(networksRest);
 
   /** After a start: Email gives out its page again. */
-  readonly answers = () => until(() => fetch('http://127.0.0.1:8790/').then((one) => one.ok, () => false), 'Email does not answer', 60_000);
+  readonly answers = () => until(() => fetch('http://127.0.0.1:8790/').then((one) => one.ok, () => false), 'Email does not answer', 60_000).then(networksRest);
 
   /** The mail servers, the authority for all made-up names, the proxy and the browser. `sites`: more addresses, each with what the proxy does there. */
   async begin(users: string[] = Object.values(PEOPLE), { sites = {}, slowMo = 120 }: { sites?: Record<string, string>; slowMo?: number } = {}): Promise<void> {
