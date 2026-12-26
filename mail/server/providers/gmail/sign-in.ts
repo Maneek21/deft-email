@@ -11,6 +11,8 @@ import { Line, PAGE, type Heard } from './line.ts';
 
 /** Reads, sends, files, and knows the labels and the addresses to send from. It can not delete for good. `gmail.settings.basic` is not needed: `sendAs.list` takes this one too, says Google's description of the API. */
 const MAIL = 'https://www.googleapis.com/auth/gmail.modify';
+/** Changes the automatic reply. It is asked for when a person first wants that, and not before: https://developers.google.com/identity/protocols/oauth2/web-server#incrementalAuth */
+const AWAY = 'https://www.googleapis.com/auth/gmail.settings.basic';
 /** What is kept to get in again. It is only ever stored sealed. */
 export type SignIn = { refresh: string; /** Only right after the sign-in, for the first try. Never stored. */ access?: Access };
 export type Access = { token: string; until: number };
@@ -96,8 +98,8 @@ export function google({ google: client, net }: { google: Client | null; net: Ne
   const once = async <T>(work: (line: Line) => Promise<T>): Promise<T> => { const line = new Line(net, client.at); try { return await work(line); } finally { line.close(); } };
   return {
     name: 'Google', kind: 'gmail', needs: [MAIL],
-    page: ({ back, state, challenge, email }) => `${client.at ?? PAGE}/o/oauth2/v2/auth?${new URLSearchParams({
-      client_id: client.id, redirect_uri: back, response_type: 'code', scope: `openid email ${MAIL}`, state, code_challenge: challenge, code_challenge_method: 'S256', access_type: 'offline', prompt: 'consent', ...(email ? { login_hint: email } : {}),
+    page: ({ back, state, challenge, email, alsoFor }) => `${client.at ?? PAGE}/o/oauth2/v2/auth?${new URLSearchParams({
+      client_id: client.id, redirect_uri: back, response_type: 'code', scope: `openid email ${MAIL}${alsoFor ? ` ${AWAY}` : ''}`, state, code_challenge: challenge, code_challenge_method: 'S256', access_type: 'offline', prompt: 'consent', ...(email ? { login_hint: email } : {}),
     }).toString()}`,
     trade: ({ back, code, verifier }, signal): Promise<Tokens> => once(async (line) => {
       const { access, refresh, said } = await ask(line, client, { grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: back }, Date.now, signal);

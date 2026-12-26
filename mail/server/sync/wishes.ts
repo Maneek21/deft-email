@@ -158,7 +158,7 @@ export async function tell(here: Here, complete: boolean, asked: Asked): Promise
 
 /** Puts back what the provider does not do, and says so: to whoever did it, and in the answer that is kept for this press. The groups are worked out anew: what is back asks for something again. */
 export function refuse(here: Pick<Here, 'deps' | 'mailbox' | 'file'> & { way?: number }, no: (Row & { mail: StoredMessage; text: string })[], there: Map<Ref, RemoteState>): void {
-  const { deps, mailbox, file } = here, { db } = deps.store, doer = db.prepare('SELECT person FROM actions WHERE id = ?').pluck();
+  const { deps, mailbox, file } = here, { db } = deps.store, doer = db.prepare("SELECT person, what ->> 'do' = 'rule' AND undo_until IS NULL AS ruled FROM actions WHERE id = ?");
   if (!no.length) return;
   whole(deps, [mailbox], () => {
     samePlace(here);
@@ -170,15 +170,17 @@ export function refuse(here: Pick<Here, 'deps' | 'mailbox' | 'file'> & { way?: n
     }));
     for (const [action, some] of Map.groupBy(no, (one) => one.action)) {
       // That a mail was deleted elsewhere is no news for the screen: it goes from there by itself.
-      const told = some.filter((one) => there.has(one.mail.ref)), [first] = told, person = (action && doer.get(action) as string | undefined) || deps.store.mailbox(mailbox)!.person;
+      const told = some.filter((one) => there.has(one.mail.ref)), [first] = told, by = action === null ? undefined : doer.get(action) as { person: string; ruled: number } | undefined, person = by?.person ?? deps.store.mailbox(mailbox)!.person;
       if (first) deps.events.say({
         is: 'refused', mailbox, action, threads: [...new Set(told.map((one) => one.mail.thread))], fix: 'It is shown as it is there. Try it again, or do it on the site of your mail provider.',
-        text: `Your mail provider did not do ${told.length === 1 ? `what you did with “${first.mail.subject || '(no subject)'}”` : `${told.length} of your changes`}. ${first.text}`,
+        text: `Your mail provider did not do ${by?.ruled ? `what a rule did with “${first.mail.subject || '(no subject)'}”` : told.length === 1 ? `what you did with “${first.mail.subject || '(no subject)'}”` : `${told.length} of your changes`}. ${first.text}`,
       }, { mailbox, person });
       const kept = action && read.get(action) as string | undefined;
       if (!kept) continue;
       const answer = JSON.parse(kept) as { threads: { id: string; ok: boolean; text: string | null }[] }, texts = new Map(some.map((one) => [(noted.get(action, one.message) as string | undefined) ?? one.mail.thread, one.text]));
       write.run(JSON.stringify({ ...answer, threads: answer.threads.map((one) => (texts.has(one.id) ? { ...one, ok: false, text: texts.get(one.id)! } : one)) }), action);
+      // What was not put back stands there because of a rule as before, and can be put back once more.
+      for (const one of some) db.prepare("DELETE FROM action_messages WHERE action = ? AND message = ? AND EXISTS (SELECT 1 FROM actions WHERE id = action AND what ->> 'do' = 'put-back')").run(action, one.message);
     }
     const threads = no.map((one) => one.mail.thread).filter((thread) => file.hasThread(thread));
     const now = together([first, lay(deps, mailbox)]);

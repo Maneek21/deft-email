@@ -5,6 +5,7 @@
  */
 import type { MailboxHealth } from '../../shared/types.ts';
 import { DeftAway } from '../auth/deft.ts';
+import { lookAway } from '../away/index.ts';
 import { Refusal, type Deps } from '../http.ts';
 import { wayOf } from '../mailboxes/way.ts';
 import { NotNow, SignedOut, SlowDown, type MailProvider, type Ref } from '../providers/provider.ts';
@@ -14,7 +15,7 @@ import { remindDue } from '../threads/remind.ts';
 import { nextToWake, wakeDue } from '../threads/snooze.ts';
 import { noteAgain, sort } from '../threads/sort.ts';
 import { askLater, compare, fetchAll, insist, look, mustCompare, noteLater, put, step, tellNumbers, tellPages, together, tryLeft, waitsForNamed, type Here } from './changes.ts';
-import { behind, fileOf, isDamaged, isSick, whole } from './file.ts';
+import { behind, fileOf, isDamaged, isSick, LARGE, whole } from './file.ts';
 import { door } from './gate.ts';
 import { lay, PAUSE, struck, tell, type Asked, type Told } from './wishes.ts';
 
@@ -39,8 +40,8 @@ const SAID = 5 * MINUTE;
 const SCREEN = 50, FIRST = 50, PAGE = 100;
 /** Labels and addresses are asked for again after this long, and sooner when a mail shows that they have changed. */
 const MEET = 60 * MINUTE;
-/** So large a mail is fetched whole only when somebody opens it. */
-const LARGE = 25 * 1024 * 1024, ROOM = 12 * 1024 * 1024;
+/** So much of it is fetched at once. */
+const ROOM = 12 * 1024 * 1024;
 type Filled = { cursor: string | null; done: number; over: boolean };
 
 export function keep(deps: Deps, mailbox: string): Keeper {
@@ -132,7 +133,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
   /** Who is this, and what can it do. This signs in anew, so it is done now and then only. While the server that sends refuses us it is not asked again by itself. */
   const meet = async (here: Here, hand = false): Promise<void> => {
     const { file, provider } = here, known = file.state<boolean>('met') === true, low = (email: string) => email.toLowerCase();
-    if (store.mailbox(mailbox)!.cannotSend && !hand) { if (provider.labels) await relabel(here); met = store.now(); return; }
+    if (store.mailbox(mailbox)!.cannotSend && !hand) { if (provider.labels) await relabel(here); await lookAway(deps, mailbox, provider, signal); met = store.now(); return; }
     await here.may();
     try {
       await labelsBy(here, () => provider.check(signal), (it) => {
@@ -147,6 +148,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
       // The server for sending can be away while mail still comes in.
       else if (error instanceof SignedOut || error instanceof SlowDown || signal.aborted || isDamaged(error) || !known) throw error;
     }
+    await lookAway(deps, mailbox, provider, signal);
     met = store.now();
   };
   const hear = async (here: Here): Promise<Told> => {
@@ -286,6 +288,8 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     const may = async () => { signal.throwIfAborted(); if (Date.now() - checked < SECOND) return; await deps.auth.check(row.person, 'work'); checked = Date.now(); signal.throwIfAborted(); };
     await may();
     const file = fileOf(deps, mailbox), provider = deps.providers.of(mailbox, hand), here: Here = { deps, mailbox, provider, signal, file, way: wayOf(store, mailbox), may, relabel: false, strangers, failed: notStored, looks };
+    // When that does not work now, it waits for the next round like everything else.
+    here.hear = async () => { if ((await hear(here)).broke) delete here.hear; };
     sameWay(here);
     if (loud) for (const [query, state] of queries) if (state !== 'asking') queries.delete(query);
     if (!met || store.now() - met > MEET || (hand && (store.mailbox(mailbox)!.cannotSend || store.now() - met > MINUTE))) await meet(here, hand);

@@ -35,6 +35,8 @@ export const Event = z.discriminatedUnion('is', [
   z.object({ is: z.literal('searched'), mailbox: Id }),
   /** The saved replies are others now. The page asks for them again when it has shown them. */
   z.object({ is: z.literal('replies') }),
+  /** The rules of this mailbox are others now. The page asks for them again when it has shown them. */
+  z.object({ is: z.literal('rules'), mailbox: Id }),
   /** Something in Deft that belongs to this thread is new or stands otherwise. The page asks for its links, notes and panel again, and gets what this person may see. */
   z.object({ is: z.literal('look-again'), thread: Id }),
 ]);

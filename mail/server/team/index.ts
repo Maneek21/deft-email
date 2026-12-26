@@ -22,7 +22,9 @@ const noteFor = (deps: Pick<Deps, 'store'>, person: Parameters<typeof shownTo>[1
 export const WRITING = { ms: 12_000 };
 type Writer = { thread: string; who: string; person: string; clock: ReturnType<typeof setTimeout> };
 const writers = new WeakMap<object, Map<string, Writer>>();
-const writersIn = (deps: Deps) => { let all = writers.get(deps.store); if (!all) writers.set(deps.store, all = new Map()); return all; };
+const writersIn = (deps: Pick<Deps, 'store'>) => { let all = writers.get(deps.store); if (!all) writers.set(deps.store, all = new Map()); return all; };
+/** Whether somebody has an answer to this thread open right now. */
+export const isWriting = (deps: Pick<Deps, 'store'>, thread: string): boolean => [...writersIn(deps).values()].some((one) => one.thread === thread);
 function quiet(deps: Deps, key: string): void {
   const all = writersIn(deps), one = all.get(key);
   if (!one) return;

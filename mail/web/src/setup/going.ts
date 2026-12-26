@@ -4,11 +4,11 @@ import { secret } from '../data/session.ts';
 import { mail } from '../lib/store.ts';
 import { KEY, taken, type Gone } from './arrive.ts';
 
-/** Asks for the address of their page. `again`: the mailbox that is signed in anew. */
-export async function goThere(kind: 'google' | 'microsoft', provider: string, again: string | null, typed: string, signal: AbortSignal): Promise<string> {
-  const browser = secret(), given = { kind, browser }, answer = again ? await mail.call('reconnect', { at: { id: again }, in: given, signal }) : await mail.call('connect', { in: given, signal });
+/** Asks for the address of their page. `again`: the mailbox that is signed in anew. `away`: they are asked for one more permission, and the window of the automatic reply opens again as it was. */
+export async function goThere(kind: 'google' | 'microsoft', provider: string, again: string | null, typed: string, signal: AbortSignal, away?: Gone['away']): Promise<string> {
+  const browser = secret(), given = { kind, browser, ...(away ? { alsoFor: 'away' as const } : {}) }, answer = again ? await mail.call('reconnect', { at: { id: again }, in: given, signal }) : await mail.call('connect', { in: given, signal });
   if (!('goTo' in answer)) throw new Error('the server did not say where to go');
-  localStorage.setItem(KEY, JSON.stringify({ browser, state: new URL(answer.goTo).searchParams.get('state') ?? '', at: Date.now(), provider, again, typed } satisfies Gone));
+  localStorage.setItem(KEY, JSON.stringify({ browser, state: new URL(answer.goTo).searchParams.get('state') ?? '', at: Date.now(), provider, again, typed, ...(away ? { away } : {}) } satisfies Gone));
   return answer.goTo;
 }
 

@@ -2,7 +2,7 @@
  * One way in to a mailbox. IMAP, Gmail, Microsoft and the fake one for tests all look like this to the rest of the server.
  * A provider never touches storage and never decides: it reads, it changes what it is told to, and it reports honestly.
  */
-import type { Address, Place, ProviderKind } from '../../shared/types.ts';
+import type { Address, Away, Place, ProviderKind } from '../../shared/types.ts';
 
 /**
  * Where the provider keeps a message right now. Only the provider reads what is inside, and it holds everything that makes it certain:
@@ -82,6 +82,11 @@ export class NotNow extends Error {
   readonly code = 'not-now'; readonly text: string; readonly fix: string;
   constructor(text: string, fix: string) { super(text); this.text = text; this.fix = fix; }
 }
+/** The person has to allow this one thing at the provider first. Everything else goes on as before. */
+export class NotAllowed extends Error {
+  readonly code = 'needs-away'; readonly text: string; readonly fix: string;
+  constructor(text: string, fix: string) { super(text); this.text = text; this.fix = fix; }
+}
 /** Whether this says something clear about what was asked for. Any other error says only that no answer came. A mailbox that was closed meanwhile did not answer either. */
 export const isNo = (error: unknown): boolean => { const { code, text } = (error ?? {}) as { code?: unknown; text?: unknown }; return error instanceof SignedOut || error instanceof SlowDown || (error instanceof Error && typeof text === 'string' && code !== 'closed'); };
 /** Says of an error of `saveDraft` that surely nothing of ours was put there. */
@@ -148,6 +153,11 @@ export interface MailProvider {
   /** Searches the whole mailbox at the provider, for mail that is not here yet. `get` brings what is found. */
   search?(query: string, limit: number, signal: AbortSignal): Promise<Ref[]>;
   close(): Promise<void>;
+  /**
+   * The automatic reply, where the provider answers by itself. Left out where there is no common way to set it. `read` and `set` throw `NotAllowed` when the person has to allow it first. `set` gives back what the provider has after it.
+   * Words that somebody wrote there with looks stay as they are for as long as they say the same.
+   */
+  away?: { read(signal: AbortSignal, two?: boolean): Promise<Away>; set(away: Away, signal: AbortSignal, two?: boolean): Promise<Away> };
   /** The labels or folders as they are now, over a line that is open. Without a new sign-in, unlike `check`. */
   labels?(signal: AbortSignal): Promise<{ ref: string; name: string; color: string | null }[]>;
   /** How long this provider still wants to be left alone with everything, also with sending, in whole milliseconds. Left out where reading and sending go by two ways. */

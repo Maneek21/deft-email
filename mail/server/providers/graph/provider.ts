@@ -5,6 +5,7 @@ import { Gone } from '../imap/words.ts';
 import type { Change, ChangeResult, FrozenMail, MailProvider, Ref, RemoteMessage, SendResult } from '../provider.ts';
 import { Api, No } from './api.ts';
 import { apply } from './apply.ts';
+import * as away from './away.ts';
 import { Drafts } from './drafts.ts';
 import { Folders } from './folders.ts';
 import { Line } from './line.ts';
@@ -23,6 +24,7 @@ export class GraphProvider implements MailProvider {
   readonly kind = 'graph' as const;
   readonly can = { labels: false, searchAll: true };
   readonly filesSent = true;
+  readonly away: MailProvider['away'] = { read: (signal, two) => away.read(this.#api, signal, two), set: (one, signal, two) => away.set(this.#api, one, signal, two) };
   /** Known after `check`, when Microsoft says it. */
   largest: number | null = null;
   readonly #email: string; readonly #line: Line; readonly #key: Key; readonly #api: Api; readonly #folders: Folders; readonly #reading: Reading; readonly #outbox: Outbox; readonly #drafts: Drafts;

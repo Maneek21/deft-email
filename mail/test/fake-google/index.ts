@@ -11,13 +11,13 @@ import { mime, type FakeMail } from '../../server/providers/fake/index.ts';
 import type { Change } from '../../server/providers/provider.ts';
 
 export const CLIENT = { id: 'made-up-client.apps.googleusercontent.example', secret: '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' };
-export const MODIFY = 'https://www.googleapis.com/auth/gmail.modify', EMAIL = 'https://www.googleapis.com/auth/userinfo.email';
+export const MODIFY = 'https://www.googleapis.com/auth/gmail.modify', EMAIL = 'https://www.googleapis.com/auth/userinfo.email', SETTINGS = 'https://www.googleapis.com/auth/gmail.settings.basic';
 const MINUTE = 60_000;
 
 /** What each call costs, and how much one person may use in a minute. */
 const COST: Record<string, number> = {
   profile: 1, 'history.list': 2, 'messages.list': 5, 'messages.get': 20, 'messages.modify': 5, 'messages.batchModify': 50, 'messages.trash': 20, 'messages.untrash': 5, 'messages.send': 100,
-  'drafts.list': 5, 'drafts.get': 20, 'drafts.create': 10, 'drafts.update': 15, 'drafts.delete': 10, 'labels.list': 1, 'labels.get': 1, 'labels.create': 5, 'labels.patch': 5, 'labels.delete': 5, 'sendAs.list': 1,
+  'drafts.list': 5, 'drafts.get': 20, 'drafts.create': 10, 'drafts.update': 15, 'drafts.delete': 10, 'labels.list': 1, 'labels.get': 1, 'labels.create': 5, 'labels.patch': 5, 'labels.delete': 5, 'sendAs.list': 1, 'vacation.get': 1, 'vacation.update': 5,
 };
 export const LIMIT = 6000;
 
@@ -52,6 +52,8 @@ export class GoogleMailbox {
   /** Every mail that truly left, with the people it reached. */
   readonly went: { operation: string | null; draft: string | null; messageId: string | null; to: string[]; wire: Uint8Array }[] = [];
   readonly drafts = new Map<string, string>();
+  /** The vacation responder, as Google gives it back: what is not set is left out. */
+  vacation: { enableAutoReply?: boolean; responseSubject?: string; responseBodyPlainText?: string; responseBodyHtml?: string; restrictToContacts?: boolean; restrictToDomain?: boolean; startTime?: string; endTime?: string } = {};
   /** What was called, and how much it cost. */
   readonly calls: { name: string; at: number; units: number }[] = [];
   #mails = new Map<string, Kept>(); #log: Record_[] = [];
@@ -121,7 +123,7 @@ export class GoogleMailbox {
 }
 
 type Grant = { box: GoogleMailbox; scopes: string[]; refresh: string; /** The one it took the place of, until it is used for the first time. */ before?: string | undefined; over: 'invalid_grant' | null };
-type Asked = { method: string; path: string; query: URLSearchParams; type: string; body: Buffer; box: GoogleMailbox };
+type Asked = { method: string; path: string; query: URLSearchParams; type: string; body: Buffer; box: GoogleMailbox; scopes?: string[] };
 export type FakeGoogle = Awaited<ReturnType<typeof startFakeGoogle>>;
 
 export async function startFakeGoogle(options: { now?: () => number; back?: string } = {}) {
@@ -302,7 +304,19 @@ export async function startFakeGoogle(options: { now?: () => number; back?: stri
       case 'POST labels': return { name: 'labels.create', run: () => { const { name } = json() as unknown as { name: string }; named(box, name); return label(box, box.makeLabel(name)); } };
       case 'PATCH labels/:id': return { name: 'labels.patch', run: () => { const one = label(box, id!), { name } = json() as unknown as { name: string }; named(box, name, id!); one.name = name; return one; } };
       case 'DELETE labels/:id': return { name: 'labels.delete', run: () => { label(box, id!); box.dropLabel(id!); return null; } };
-      case 'GET settings/:id': if (id === 'sendAs') return { name: 'sendAs.list', run: () => ({ sendAs: box.sendAs.map((one) => ({ replyToAddress: '', signature: '', ...one })) }) };
+      case 'GET settings/:id':
+        if (id === 'vacation') return { name: 'vacation.get', run: () => ({ ...box.vacation }) };
+        if (id === 'sendAs') return { name: 'sendAs.list', run: () => ({ sendAs: box.sendAs.map((one) => ({ replyToAddress: '', signature: '', ...one })) }) };
+        break;
+      case 'PUT settings/:id': if (id === 'vacation') return { name: 'vacation.update', run: () => {
+        if (!asked.scopes?.includes(SETTINGS)) throw new No(403, 'insufficientPermissions', 'Request had insufficient authentication scopes.');
+        const next = json() as unknown as GoogleMailbox['vacation'], start = Number(next.startTime ?? 0), end = Number(next.endTime ?? 0);
+        if (next.enableAutoReply && !next.responseSubject && !next.responseBodyPlainText && !next.responseBodyHtml) throw new No(400, 'invalidArgument', 'Either the response subject or the response body must be nonempty');
+        if (start && end && start >= end) throw new No(400, 'invalidArgument', 'startTime must precede endTime');
+        // Of the two texts the one in HTML counts, and what is empty is not there.
+        box.vacation = Object.fromEntries(Object.entries({ ...next, ...(next.responseBodyHtml ? { responseBodyPlainText: undefined } : {}) }).filter(([, value]) => value));
+        return { ...box.vacation };
+      } };
     }
     throw new Error(`the made-up Google does not know ${on}`);
   };
@@ -364,7 +378,7 @@ export async function startFakeGoogle(options: { now?: () => number; back?: stri
     if (++running > behaviour.atOnce) { running--; most.refused++; return json(429, { error: { code: 429, message: 'Too many concurrent requests for user', errors: [{ message: 'Too many concurrent requests for user', domain: 'global', reason: 'rateLimitExceeded' }], status: 'RESOURCE_EXHAUSTED' } }); }
     most.atOnce = Math.max(most.atOnce, running);
     try {
-      const asked: Asked = { method, path, query: url.searchParams, type: request.headers['content-type'] ?? '', body, box: held.grant.box };
+      const asked: Asked = { method, path, query: url.searchParams, type: request.headers['content-type'] ?? '', body, box: held.grant.box, scopes: held.grant.scopes };
       if (path === '/batch') { const { type, text } = batch(asked); if (cut === 'after') { request.socket.destroy(); return; } response.writeHead(200, { 'Content-Type': type }); if (cut === 'middle') { response.write(text.slice(0, text.length / 2)); setTimeout(() => request.socket.destroy(), 5); return; } response.end(text); return; }
       const answer = call(asked);
       if (answer === 'cut' || cut === 'after') { request.socket.destroy(); return; }

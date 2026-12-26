@@ -5,14 +5,16 @@ import { DeftAway } from '../auth/deft.ts';
 import { notFound, Refusal, type Deps } from '../http.ts';
 import { NotNow, SignedOut, SlowDown, type RemoteMessage } from '../providers/provider.ts';
 import type { Changed, MailFile, StoredMessage } from '../store/mailbox.ts';
-import { headerPart, mailboxOf } from '../store/names.ts';
+import { headerPart, mailboxOf, marksOf, type Marks } from '../store/names.ts';
 import { bccOf, lastAnswerTo, outgoingWhere, senderOf } from '../store/outgoing.ts';
 import { copyInSent } from '../send/ours.ts';
 import { sentBy } from '../team/sender.ts';
 import type { OutgoingRow } from '../send/outgoing.ts';
-import { tellPages, together } from '../sync/changes.ts';
+import { lateTurn } from '../rules/run.ts';
+import { lateStays, tellPages, together } from '../sync/changes.ts';
 import { whole } from '../sync/file.ts';
 import { lay } from '../sync/wishes.ts';
+import { byRules } from '../threads/actions.ts';
 import { noteAgain, sort } from '../threads/sort.ts';
 import { readAnewApart, readForStoreApart } from './apart.ts';
 import { FORM, type View } from './kept.ts';
@@ -125,21 +127,35 @@ const running = new WeakMap<object, Map<string, Promise<void>>>();
  * One message as the contract has it. When only its head is here, or it was read by an older reader, or its last reading was stopped and it has rested, it is read (again) first.
  * `person`: who looks. What only the sender may know is shown to nobody else. `now`: the person asks for this one mail, so it does not rest.
  */
-export async function wholeMessage(deps: Needs & Pick<Deps, 'events'>, id: string, person?: string, now = false): Promise<Message> {
+export async function wholeMessage(deps: Needs & Pick<Deps, 'events' | 'inside' | 'access'>, id: string, person?: string, now = false): Promise<Message> {
   const mailbox = mailboxOf(id), file = deps.store.mail(mailbox), message = file.message(id);
   if (!message) throw notFound();
   const view = file.part<View>(id, 'view');
   if (message.whole && view && (view.stopped ? !now && rests(view.stopped, deps.store.now()) : view.form === FORM)) return messageFor(deps, message, { view, person });
   const options = readOptionsFor(deps, mailbox);
-  /** One step for both files, as the sync does it. What is known now may move the thread to another group. */
-  const keep = (work: (file: MailFile) => Changed) => whole(deps, [mailbox], () => { const changed = work(file), now = file.byRef(message.ref); if (now) noteAgain(deps, mailbox, [now.id]); tellPages(deps, mailbox, together([changed, lay(deps, mailbox), sort(deps, mailbox, changed.threads)])); });
+  /** One step for both files, as the sync does it. What is known now may move the thread to another group, and a rule may have waited for it. */
+  const keep = (work: (file: MailFile) => Changed, marks?: Marks) => {
+    let turn = false;
+    whole(deps, [mailbox], () => {
+      const changed = [work(file)], now = file.byRef(message.ref), late = now?.whole && marks ? lateTurn(deps, mailbox, now) : null, deeds = late ?? [];
+      if (now) noteAgain(deps, mailbox, [now.id]);
+      if (deeds.length) changed.push(byRules(deps, mailbox, deps.store.mailbox(mailbox)!.person, deeds));
+      changed.push(lay(deps, mailbox));
+      if (late) changed.push(lateStays(deps, mailbox, message.ref, marks!));
+      const all = together(changed);
+      tellPages(deps, mailbox, together([all, sort(deps, mailbox, all.threads)]));
+      turn = late !== null;
+    });
+    // The provider hears of what a rule did, and of what this mail woke.
+    if (turn) deps.inside.emit('wishes', mailbox);
+  };
   if (!message.whole) {
     const remote = await fromProvider(deps, message), read = await readForStoreApart(remote, options), there = file.message(id);
     if (!there) throw notFound();
     // Moved in the meantime: what was fetched lies in its old place.
     if (there.ref !== remote.ref) return wholeMessage(deps, id, person);
     // Without its text there may still be a head that was not here before.
-    if (remote.raw || remote.headers?.length) keep(() => file.put([{ remote, read }], { filling: true, text: true }));
+    if (remote.raw || remote.headers?.length) keep(() => file.put([{ remote, read }], { filling: true, text: true }), marksOf(remote));
     if (!remote.raw) return { ...messageFor(deps, file.byRef(message.ref) ?? message, { person }), missing: inFull(new NoText(new Uint8Array(), remote.notNow)) };
   } else {
     const anew = async () => {
@@ -172,7 +188,7 @@ export function messageFor(deps: Pick<Deps, 'store'>, message: StoredMessage, mo
     html: view?.html ?? '', quoted: view?.quoted ?? null, text: view?.text ?? '', files: message.files,
     // What was answered here counts more than what stood in the mail, and it is still known when the mailbox file was filled again.
     invite: invite && { ...invite, answer: lastAnswerTo(deps.store, message.id) ?? invite.answer }, pictures: view?.pictures ?? 0,
-    unsubscribe: message.mine ? null : view?.unsubscribe ?? null, warning: message.mine ? null : view?.warning ?? null, mine: message.mine, draftedBy, sentBy: sentBy(deps, outgoing?.id, more.person), outgoing,
+    unsubscribe: message.mine ? null : view?.unsubscribe ?? null, warning: message.mine ? null : view?.warning ?? null, ...(view?.list && !message.mine ? { list: true as const } : {}), mine: message.mine, draftedBy, sentBy: sentBy(deps, outgoing?.id, more.person), outgoing,
     ...(view?.original ? { original: view.original } : {}), missing: message.whole ? view?.unread ?? null : 'The text of this mail is not here yet. Open it again in a minute.', copies: file.copies(message.id),
   };
 }

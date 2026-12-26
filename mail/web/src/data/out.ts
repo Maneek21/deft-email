@@ -176,12 +176,13 @@ async function leaves(m: Mail, n: number, request?: SendRequest) {
 function answered(m: Mail, { n, what }: Waiting, answer: unknown) {
   const asked = m.asked_.get(n) ?? { beat: m.beat, drafts: m.drafts.asking(), rows: m.book.asking() };
   m.asked_.delete(n);
-  if (what.is === 'act' || what.is === 'undo') {
+  if (what.is === 'act' || what.is === 'undo' || (what.is === 'ask' && what.ask.name === 'putBack')) {
     const done = answer as Out<'act'>, rows = m.book.still(m.stay(done.rows), asked.rows), not = done.threads.filter((one) => !one.ok);
     if (m.book.tell(rows)) m.countAgain();
     void m.copy?.save({ rows }, m.world.now());
     if (not.length) m.onSay({ text: `${not.length === done.threads.length && not.length === 1 ? 'That did not work.' : `${many(not.length, 'thread')} did not change.`} ${not[0]!.text ?? ''}`.trim() });
     if (what.is === 'undo') m.befores.delete(what.id);
+    if (what.is === 'act' && done.offer) { if (m.onOffer) m.onOffer(done.offer, what.id); else m.offered = [done.offer, what.id]; }
   } else if (what.is === 'send') {
     const out = answer as Outgoing, now = m.took(out, asked.beat);
     // Taken back or refused by the time the answer is here: the draft is there again, and stays.

@@ -103,8 +103,11 @@ function lookOf(was: Look, say: Say, el: El | null, wide: number, blind = false)
   let height = inline ? null : inner('height', was.tall, above + below);
   const over_ = `${say('overflow-x') ?? ''} ${say('overflow-y') ?? ''}`, cuts = !inline && /hidden|clip|auto|scroll|overlay/.test(over_);
   // In a column its basis counts more than its height, when it cuts or says how low it may be: any other box is as high as what is in it. A part of a height that nobody has said is none.
-  const least = long(say('min-height'), 0, size) ?? 0, spreads = Number(say('flex-grow') ?? 0) > 0, floor = say('min-height'), stands = was.columns && was.piles === 'column' && !was.grid && !grows && asks !== null && (was.tall !== null || !say('flex-basis')!.includes('%')) ? inner('height', was.tall, above + below, say('flex-basis')) : null;
-  if ((cuts || (floor !== undefined && !USUAL.test(floor))) && stands !== null && !spreads) height = stands;
+  const least = long(say('min-height'), 0, size) ?? 0, spreads = Number(say('flex-grow') ?? 0) > 0, floor = say('min-height'), stands = !inline && was.columns && was.piles === 'column' && !was.grid && !grows && asks !== null && (was.tall !== null || !say('flex-basis')!.includes('%')) ? inner('height', was.tall, above + below, say('flex-basis')) : null;
+  if ((cuts || (floor !== undefined && !USUAL.test(floor))) && stands !== null && !spreads) {
+    // One that may shrink gets no more than the column has, when it does not say that it may not be so low.
+    height = was.tall !== null && Number(say('flex-shrink') ?? 1) >= 1 ? Math.min(stands, Math.max(was.tall - above - below, within(long(floor, was.tall, size), above + below) ?? 0)) : stands;
+  }
   const scrolls = cuts && !/hidden|clip/.test(over_), wider = width !== null && width + left + right > whole + 1, place = was.flex ?? (was.rtl || drift === 'right' || (!drift && aligned === 'right') ? 'end' : 'start');
   let x = was.x + (inline ? 0 : margin('left')) + left, end = inline ? was.end : was.end - margin('right') - right;
   // Wider than its room it stands out at the other side, when it is put to the right or into the middle.
@@ -130,7 +133,7 @@ function lookOf(was: Look, say: Say, el: El | null, wide: number, blind = false)
   const piles = !container ? null : /grid/.test(display) || columns || way === 'inherit' ? 'column' : /^(nowrap|initial|unset|revert|revert-layer)?$/.test(say('flex-wrap') ?? '') ? null : 'wraps';
   // Room that a row or a column gives, less than a word needs.
   const basis = say('flex-basis'), tracks = `${say('grid-template-rows') ?? ''} ${say('grid-template-columns') ?? ''}`, spare = [say('row-gap'), say('column-gap')].some((one) => (long(one, 0, size) ?? 0) > 4 * size);
-  squeezed ||= (basis !== undefined && !(Number(say('flex-grow') ?? 0) > 0) && (long(basis, 0, size) ?? Infinity) < 3 * size) || partsOf(tracks.replace(/[(),]/g, ' ')).some((one) => /^[\d.]/.test(one) && !/fr$/.test(one) ? (pixels(one, size, 0, wide, was.root) ?? 0) < 2 * size : one === '0fr') || (container && spare);
+  squeezed ||= (basis !== undefined && !none && !(Number(say('flex-grow') ?? 0) > 0) && (long(basis, 0, size) ?? Infinity) < 3 * size) || partsOf(tracks).flatMap((one) => (/^(repeat|minmax)\(/.test(one) ? partsOf(one.replace(/[(),]/g, ' ')) : one)).some((one) => /^([\d.]|(calc|min|max|clamp)\()/.test(one) && !/fr$/.test(one) ? (pixels(one, size, 0, wide, was.root) ?? 0) < 2 * size : one === '0fr') || (container && spare);
   const some = ['column-count', 'column-width'].some((name) => { const value = say(name); return value !== undefined && !USUAL.test(value) && value !== '1'; });
   // Such a cell is as wide as the others leave it, and without a width of its own that can be nothing. And what stands in columns goes to the side when it is not high enough.
   if ((cuts && ((grows && own !== null && own < size && !say('width')) || squeezed)) || (squeezed && was.cut) || (some && (height !== null || clip < Infinity))) odd = true;
@@ -276,7 +279,7 @@ function measure(root: El, looks: Looks): { high: Map<El, number>; full: Set<El>
     if (kids.length) columns.set(el, { high, kids });
     const { keeps, scrolls, cuts } = look!;
     if (!scrolls && keeps !== null && (high > keeps + size || (open && cuts))) full.add(el);
-    return { high: look!.top + (keeps ?? Math.max(high, look!.high)) + look!.under, run: 0, line: 0, open: open && keeps === null };
+    return { high: look!.top + (keeps ?? Math.max(high, look!.high)) + look!.under, run: 0, line: 0, open: open && !(cuts && keeps !== null) };
   };
   room(root);
   // What gives way in a column has what the others leave of it, and so has a column that stands in it. The outer ones first.

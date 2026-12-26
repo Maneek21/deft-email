@@ -8,6 +8,7 @@ import { labelName, mailboxOf } from '../store/names.ts';
 import { tellPages } from '../sync/changes.ts';
 import { fileOf, whole } from '../sync/file.ts';
 import type { Change, RemoteMessage } from '../providers/provider.ts';
+import { labelsMoved } from '../rules/kept.ts';
 import { labelRefs, refuse, type Row } from '../sync/wishes.ts';
 import { inWords } from './words.ts';
 
@@ -51,7 +52,7 @@ function carry({ store, events }: Deps, mailbox: string, label: string, to: stri
 function carryWaiting({ store: { db } }: Pick<Deps, 'store'>, mailbox: string, from: string, to: string): void {
   const swap = (one: unknown): unknown => (Array.isArray(one) ? one.map((it: unknown) => (it === from ? to : it)) : one && typeof one === 'object' ? Object.fromEntries(Object.entries(one).map(([name, it]) => [name, name === 'left' || /labels$/i.test(name) ? swap(it) : it])) : one);
   for (const { id, change } of db.prepare('SELECT id, change FROM wishes WHERE mailbox = ?').all(mailbox) as { id: number; change: string }[]) if (change.includes(JSON.stringify(from))) db.prepare('UPDATE wishes SET change = ? WHERE id = ?').run(JSON.stringify(swap(JSON.parse(change))), id);
-  const noted = db.prepare('SELECT n.action, n.message, n.before FROM action_messages n JOIN actions a ON a.id = n.action WHERE n.mailbox = ? AND a.undone_at IS NULL AND a.undo_until IS NOT NULL').all(mailbox) as { action: string; message: string; before: string }[];
+  const noted = db.prepare('SELECT n.action, n.message, n.before FROM action_messages n JOIN actions a ON a.id = n.action WHERE n.mailbox = ? AND a.undone_at IS NULL AND (a.undo_until IS NOT NULL OR a.what ->> \'do\' = \'rule\')').all(mailbox) as { action: string; message: string; before: string }[];
   for (const { action, message, before } of noted) if (before.includes(JSON.stringify(from))) db.prepare('UPDATE action_messages SET before = ? WHERE action = ? AND message = ?').run(JSON.stringify(swap(JSON.parse(before))), action, message);
 }
 /** What still waited for a label that is gone now. Mail that was to be put on it goes back to how the provider has it, with the reason. */
@@ -84,12 +85,15 @@ export async function changeLabel(deps: Deps, who: Who, id: string, { name, colo
   // Where the name is the address of a folder, it is another one for us, and so are the folders in it. Their colours and their mail go along.
   const inside = deps.store.labels(mailbox.id).filter((one) => one.name.startsWith(`${old.name}/`)).flatMap((one) => { const there = list.find((it) => it.name === `${now.name}${one.name.slice(old.name.length)}`); return there ? [{ from: one, to: there.ref }] : []; }), refs = new Map([old, ...inside.map((one) => one.from)].map((one) => [one.id, fileOf(deps, mailbox.id).labelRef(one.id)!]));
   keep(deps, mailbox, list, () => {
+    const moved = new Map<string, { id: string; name: string }>();
     for (const { from, to } of [{ from: { ...old, color: color === undefined ? old.color : color }, to: now.ref }, ...inside]) {
-      const there = labelName(mailbox.id, to);
+      const there = labelName(mailbox.id, to), named = list.find((one) => one.ref === to);
       colour(deps, mailbox.id, from.id, null);
-      if (from.color !== null && from.color !== list.find((one) => one.ref === to)?.color) colour(deps, mailbox.id, there, from.color);
+      if (from.color !== null && from.color !== named?.color) colour(deps, mailbox.id, there, from.color);
+      moved.set(from.id, { id: there, name: named?.name ?? now.name });
       if (there !== from.id) { carryWaiting(deps, mailbox.id, refs.get(from.id)!, to); carry(deps, mailbox.id, from.id, to); }
     }
+    labelsMoved(deps, mailbox.id, moved);
   });
   deps.inside.emit('check', mailbox.id);
   return labelOf(deps, next);

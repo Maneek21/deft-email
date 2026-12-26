@@ -48,6 +48,8 @@ export const Mailbox = z.object({
   largest: z.number().int().nullable(),
   /** Whose name others see on mail out of a shared mailbox: `mailbox` its own, `writer` that of the one who pressed Send, `address` the one that stands beside the address. The rule is in shared/outside.ts. A mailbox of one person always uses the last. */
   names: z.enum(['address', 'mailbox', 'writer']).optional(),
+  /** Its provider answers by itself from then until then, as it said last. Null in `until`: until somebody switches it off. A time that is over says that it answers no more. */
+  away: z.object({ from: Time.nullable(), until: Time.nullable() }).nullable().optional(),
 });
 export type Mailbox = z.infer<typeof Mailbox>;
 
@@ -135,6 +137,8 @@ export const Message = z.object({
   unsubscribe: z.object({ way: z.enum(['press', 'mail', 'page']), to: z.string() }).nullable(),
   /** Set when something about the sender does not add up, in words for a person. */
   warning: z.string().nullable(),
+  /** It came over a mailing list. Many lists write themselves into Reply-To, and an answer is still for whoever wrote the mail. */
+  list: z.literal(true).optional(),
   mine: z.boolean(), draftedBy: z.string().nullable(),
   /** Who pressed Send, for a mail that went out of a shared mailbox, as far as this server knows it. A Deft person's id and name. It is for the team only and never in the mail. A guest is told of nobody they do not know from Deft. */
   sentBy: z.object({ id: Id, name: z.string() }).nullable().optional(),
@@ -176,7 +180,46 @@ export const ThreadRow = z.object({
   version: z.number().int(),
 });
 export type ThreadRow = z.infer<typeof ThreadRow>;
-export const Thread = ThreadRow.extend({ messages: z.array(Message) });
+
+// ── Out of office ───────────────────────────────────────────────
+/**
+ * What the provider answers by itself. `from` null: from now on. `until` null: until somebody switches it off. `outside`: other words for people outside of the company, where the provider has two texts.
+ * `who`: everybody, only people the person knows, or only the people of their company. The last one can only have been chosen at the provider.
+ */
+export const Away = z.object({ on: z.boolean(), from: Time.nullable(), until: Time.nullable(), text: z.string().max(20_000), outside: z.string().max(20_000).nullable(), who: z.enum(['everybody', 'known', 'team']) });
+export type Away = z.infer<typeof Away>;
+
+// ── Rules ───────────────────────────────────────────────────────
+/**
+ * When a rule fits: all that is named here must be so. `from`: one address, or everything of a domain and what lies under it. `to`: one of the addresses of the mailbox. `subject`: these words stand in it, one after the other,
+ * the last one perhaps as the beginning of a longer one. `file`: with a file. `list`: from a mailing list.
+ */
+export const RuleWhen = z.object({
+  from: z.union([Address, z.object({ domain: z.string().min(1).max(255) })]).optional(),
+  to: z.string().max(320).optional(), subject: z.string().max(200).optional(), file: z.literal(true).optional(), list: z.literal(true).optional(),
+});
+export type RuleWhen = z.infer<typeof RuleWhen>;
+/** What it does. `place`: where the mail stands, out of the inbox, or in it under "Needs you" or not. `label`: a label is put on, a folder takes the mail out of the inbox. */
+export const RuleThen = z.object({ place: z.enum(['out', 'needs', 'rest']).optional(), label: Id.optional(), star: z.literal(true).optional(), read: z.literal(true).optional() });
+export type RuleThen = z.infer<typeof RuleThen>;
+/** One sentence that new mail in the inbox is held against. Of two that want different things the upper one wins. */
+export const Rule = z.object({
+  id: Id, mailbox: Id, on: z.boolean(), when: RuleWhen, then: RuleThen,
+  /** The press that made it. Sent once more after the rule was removed, it brings it back to its place. */
+  key: z.string(),
+  /** The name of its label or folder. `gone`: that is not there any more, and until it is changed the rule does nothing. */
+  labelName: z.string().nullable(), gone: z.boolean(),
+  /** How many mails it has filed since the time that was asked for. */
+  filed: z.number().int(),
+  /** Whoever changes its words names the one they were looking at. */
+  version: Time,
+});
+export type Rule = z.infer<typeof Rule>;
+/** What rules did with the mail of a thread, as far as it still stands like that. `rules`: those of them that are still there. */
+export const Ruled = z.object({ rules: z.array(Id), did: RuleThen });
+export type Ruled = z.infer<typeof Ruled>;
+
+export const Thread = ThreadRow.extend({ messages: z.array(Message), ruled: Ruled.optional() });
 export type Thread = z.infer<typeof Thread>;
 
 export const Where = z.enum(['inbox', 'snoozed', 'archive', 'spam', 'bin', 'sent', 'starred', 'all', 'drafts', 'scheduled', /** Where this person waits for an answer. */ 'waiting']);
