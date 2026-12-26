@@ -13,7 +13,8 @@ async function begin(page: Page, site: string, port: number, there: There): Prom
   const one = await rig({ page: site, config: { port, url: `http://localhost:${port}`, [there.way]: there.config } }), maya = await one.signIn('u_maya'), back = await there.agree((await maya.ask('connect', { in: { kind: there.way, browser: maya.browser } })).body.goTo);
   const { id } = (await maya.ask('connectFinish', { in: { code: back.searchParams.get('code'), state: back.searchParams.get('state'), browser: maya.browser } })).body.mailbox;
   await until(() => one.store.mailbox(id)!.health.state === 'live', 'it did not fill');
-  await page.addInitScript((kept) => { if (window !== top || location.protocol === 'about:' || sessionStorage.getItem('begun')) return; sessionStorage.setItem('begun', 'yes'); localStorage.setItem('deft-email:session', JSON.stringify(kept)); }, { session: maya.session, until: Date.now() + 90 * 86_400_000, who: null, name: '' });
+  const kept = { session: maya.session, until: Date.now() + 90 * 86_400_000, who: null, name: '' };
+  await page.addInitScript({ content: `if (window === top && location.protocol !== 'about:' && !sessionStorage.getItem('begun')) { sessionStorage.setItem('begun', 'yes'); localStorage.setItem('deft-email:session', ${JSON.stringify(JSON.stringify(kept))}); }` });
   await page.goto(one.config.url);
   await expect(page.locator('.row[data-row]').first()).toBeVisible();
   return { one, id };
