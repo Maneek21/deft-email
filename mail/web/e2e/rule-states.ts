@@ -18,7 +18,7 @@ const hour = 3_600_000, away = (page: Page, box: string, days = 5) => page.evalu
 /** Files a mail like one does: from the menu on a phone, with the key beside it. */
 export const archive = async (page: Page, id: string) => { await openRow(page, id); if (isPhone(page)) await button(page, 'Archive').click(); else await page.keyboard.press('e'); await expect(row(page, id)).toHaveCount(0); };
 /** Three mails of one sender, one after the other. */
-export const thrice = async (page: Page) => { for (const id of ['cloudinv', 'more-1', 'more-2']) { if (id !== 'cloudinv') { await turn(page, 'mailFrom', id, 'cloudbarn', `Your invoice, ${id.at(-1)}`, undefined, { group: 'needs' }); } await archive(page, id); } };
+export const thrice = async (page: Page, times = 3) => { for (const id of ['cloudinv', 'more-1', 'more-2'].slice(0, times)) { if (id !== 'cloudinv') { await turn(page, 'mailFrom', id, 'cloudbarn', `Your invoice, ${id.at(-1)}`, undefined, { group: 'needs' }); } await archive(page, id); } };
 
 export const RULE_STATES: State[] = [
   { name: 'r01-rule', go: async (page) => { await fromThread(page, 'lena'); await tried(page); } },

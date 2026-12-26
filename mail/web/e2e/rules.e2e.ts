@@ -169,6 +169,18 @@ test('after the third time it is offered once, and a no counts for good', async 
   await expect(page.locator('.toast').last()).toContainText('Thread archived.');
   await expect(question).toHaveCount(0);
 });
+test('a question that comes late stays where its message stood, so that Undo is still for what was done last', async ({ page }) => {
+  standInOnly(page, 'an answer that takes its time');
+  await open(page); await thrice(page, 2);
+  await turn(page, 'mailFrom', 'more-2', 'cloudbarn', 'Your invoice, 2', undefined, { group: 'needs' }); await openRow(page, 'more-2');
+  await page.evaluate(() => { window.standIn.slow = 900; });
+  if (isPhone(page)) await button(page, 'Archive').click(); else await page.keyboard.press('e');
+  await expect(row(page, 'more-2')).toHaveCount(0);
+  await openRow(page, 'lena'); await button(page, 'Star').first().click();
+  await expect(page.locator('.toast').last()).toContainText('Thread starred.');
+  await expect(page.locator('.toast').first()).toContainText('Always do this with mail from Cloudbarn?');
+  await expect(page.locator('.toast').last()).toContainText('Thread starred.');
+});
 test('a yes opens the window with what was done, and its Undo is still that of the mail', async ({ page }) => {
   await open(page); await thrice(page);
   const question = page.locator('.toast', { hasText: 'Always do this with mail from Cloudbarn?' });

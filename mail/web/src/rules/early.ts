@@ -9,7 +9,9 @@ before('settings', { id: 'away', name: 'Out of office', keys: [], group: 'Go to'
 
 /** After the third mail of one sender that was filed in the same way by hand the server offers a rule, once. The message at the foot that says what was done asks it. */
 mail.onOffer = ({ mailbox, from, then }, action) => {
-  const said = get().toasts.find((one) => one.acts?.includes(action)), question = `Always do this with mail from ${nameOf(from)}?`;
+  const { toasts } = get(), said = toasts.find((one) => one.acts?.includes(action)), newer = said ? toasts.slice(toasts.indexOf(said) + 1).map((one) => one.id) : [], question = `Always do this with mail from ${nameOf(from)}?`;
   if (said) dismiss(said.id);
   toast(said ? `${said.text} ${question}` : question, { ...(said?.undo ? { undo: said.undo } : {}), acts: [action], no: true, ms: 20_000, action: { label: 'Always', run: () => set({ overlay: { kind: 'rule', box: mailbox, when: { from }, then } }) } });
+  // It stands where that message stood: whatever was done since comes after it, and Undo is for that.
+  set((s) => ({ toasts: [...s.toasts.filter((one) => !newer.includes(one.id)), ...s.toasts.filter((one) => newer.includes(one.id))] }));
 };
