@@ -25,10 +25,22 @@ export async function showLog(page: Page, where: string, lines: string[], mark: 
   await page.setContent(`${LOOKS}<style>body{background:#c9d1da}main{max-width:1100px;border:0;border-radius:10px;background:#17181c;color:#e8e6df}header{background:#33353c;color:#c9c7c0}section{border-color:#33353c;font:18px/1.6 'Liberation Mono',monospace;overflow-wrap:anywhere}mark{background:#4d4420;color:#ffe9a3}</style><main><header><b>${safe(where)}</b>Its log, word for word</header>${lines.map((one) => `<section>${marked(one, [mark])}</section>`).join('')}</main>`);
 }
 type Lies = { from: string; subject: string; unread: boolean };
+/** What lies in some places of a mailbox, side by side. `mark`: the subjects that this is about. `after`: what else is to be shown of it. */
+export async function showBox(page: Page, { title, about, places, mark = [], after = '' }: { title: string; about: string; places: { name: string; mails: Lies[] }[]; mark?: string[]; after?: string }): Promise<void> {
+  await page.setContent(`${LOOKS}<style>main{max-width:1240px}.in{display:grid;grid-template-columns:repeat(${places.length},1fr);gap:28px;font-size:15px}.in div div{margin-top:10px}.in span{color:#5b6675}mark{background:#ffd7a8}</style><main><header><b>${safe(title)}</b>${safe(about)}</header>
+    <section class="in">${places.map(({ name, mails }) => `<div><b>${safe(name)} · ${mails.length}</b>${mails.map((one) => `<div>${mark.includes(one.subject) ? `<mark>${safe(one.subject)}</mark>` : safe(one.subject)}<br><span>${safe(one.from)}${one.unread ? ' · unread' : ''}</span></div>`).join('') || '<div><span>Nothing</span></div>'}</div>`).join('')}</section>${after}</main>`);
+}
+/** The inbox and one folder, read from the disk of the mail server, the newest first. */
+export async function showLies(page: Page, email: string, lies: { raw: Uint8Array; place: string; labels: string[]; unread: boolean }[], folder: string, mark: string[]): Promise<void> {
+  const mails = await Promise.all(lies.map(async (one) => { const mail = await PostalMime.parse(one.raw); return { where: one.labels[0] ?? one.place, at: Date.parse(mail.date ?? ''), from: mail.from?.name ?? '', subject: mail.subject ?? '', unread: one.unread }; })), of = (where: string) => mails.filter((one) => one.where === where).sort((a, b) => b.at - a.at);
+  await showBox(page, { title: `The mailbox ${email}`, about: 'Read from the disk of the mail server, without Email', mark, places: [{ name: 'Inbox', mails: of('inbox') }, { name: `Folder ${folder}`, mails: of(folder) }] });
+}
 /** A mailbox at the made-up Microsoft, as Microsoft has it. */
-export async function showMicrosoft(page: Page, email: string, folders: { name: string; mails: Lies[] }[], sent: { to: string; text: string } | null): Promise<void> {
-  await page.setContent(`${LOOKS}<style>main{max-width:1240px}.in{display:grid;grid-template-columns:repeat(${folders.length},1fr);gap:28px;font-size:15px}.in div div{margin-top:10px}.in span{color:#5b6675}</style><main><header><b>The mailbox ${safe(email)} at Microsoft</b>A made-up Microsoft on this machine, asked without Email</header>
-    <section class="in">${folders.map(({ name, mails }) => `<div><b>${safe(name)} · ${mails.length}</b>${mails.map((one) => `<div>${safe(one.subject)}<br><span>${safe(one.from)}${one.unread ? ' · unread' : ''}</span></div>`).join('') || '<div><span>Nothing</span></div>'}</div>`).join('')}</section>${sent ? `<section><b>What it has sent, to ${safe(sent.to)}</b><div class="body" style="margin-top:8px">${safe(sent.text)}</div></section>` : ''}</main>`);
+export const showMicrosoft = (page: Page, email: string, places: { name: string; mails: Lies[] }[], sent: { to: string; text: string } | null): Promise<void> =>
+  showBox(page, { title: `The mailbox ${email} at Microsoft`, about: 'A made-up Microsoft on this machine, asked without Email', places, after: sent ? `<section><b>What it has sent, to ${safe(sent.to)}</b><div class="body" style="margin-top:8px">${safe(sent.text)}</div></section>` : '' });
+/** What a provider has set for the automatic reply of a mailbox. */
+export async function showReply(page: Page, { title, about, rows, words }: { title: string; about: string; rows: [name: string, value: string][]; words: [name: string, text: string][] }): Promise<void> {
+  await page.setContent(`${LOOKS}<style>dl{grid-template-columns:200px 1fr}</style><main><header><b>${safe(title)}</b>${safe(about)}</header><section><dl>${rows.map(([name, value]) => `<dt>${safe(name)}</dt><dd><b>${safe(value)}</b></dd>`).join('')}</dl></section>${words.map(([name, text]) => `<section><div style="color:#5b6675">${safe(name)}</div><div class="body" style="margin-top:8px">${safe(text) || '(empty)'}</div></section>`).join('')}</main>`);
 }
 /** Several mails of a mailbox, as they lie on the mail server. */
 export async function showMails(page: Page, where: string, raws: Uint8Array[]): Promise<void> {

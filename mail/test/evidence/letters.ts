@@ -7,6 +7,8 @@ const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 export const MAYA = { name: 'Maya Lindqvist', email: 'maya@studio.example' }, HANNE = { name: 'Hanne Vik', email: 'hanne@studio.example' }, JONAS = { name: 'Jonas Weber', email: 'jonas@studio.example' };
 /** The mailbox of the whole studio, and Maya's own one at a provider with labels. */
 export const HELLO = { name: 'Studio', email: 'hello@studio.example' }, HOME = { name: 'Maya Lindqvist', email: 'maya.lindqvist@post.example' };
+/** Her mailbox at the book fair, whose mail is at Microsoft, and the one of the shop, which is at Google and opened with an app password. */
+export const FAIR = { name: 'Maya Lindqvist', email: 'maya@bookfair.example' }, SHOP = { name: 'Studio shop', email: 'shop@studio.example' };
 /** Bea and Ivo have mailboxes on the same mail server, so what is sent to them can be looked at there. */
 export const BEA = { name: 'Bea Oduya', email: 'bea@home.example' }, IVO = { name: 'Ivo Marsh', email: 'ivo@home.example' };
 export const OSCAR = { name: 'Oscar Lind', email: 'oscar@harbourprint.example' }, INES = { name: 'Ines Duarte', email: 'ines@northwind.example' }, TOMAS = { name: 'Tomás Reyes', email: 'tomas@papermill.example' }, SOFIA = { name: 'Sofia Lindgren', email: 'sofia@tidewatermuseum.example' };
@@ -146,5 +148,21 @@ export function home(now = Date.now()): Letter[] {
     { id: 'boat-1', from: { name: 'Nils Berg', email: 'nils@boatclub.example' }, to, subject: 'The boat needs paint', text: 'Hi Maya,\n\nThe boat needs paint before the season. Shall we do it together one weekend in March?\n\nNils', at: now - 2 * DAY },
     { id: 'energy-1', from: { name: 'Northlight Energy', email: 'billing@northlight.example' }, to, subject: 'Your bill for November', text: 'Dear Maya Lindqvist,\n\nyour bill for November is 64.20. We take it from your account on the 5th.\n\nNorthlight Energy', at: now - 2.2 * HOUR, unread: true },
     { id: 'choir-1', from: { name: 'Greta Holst', email: 'greta@holst.example' }, to, subject: 'Choir on Sunday', text: 'Hi all,\n\nwe start at five and not at four. Bring something to eat.\n\nGreta', at: now - 3 * DAY },
+  ].sort((a, b) => a.at - b.at);
+}
+/** Maya's mailbox at the book fair. */
+export function fair(now = Date.now()): Letter[] {
+  const to = [FAIR];
+  return [
+    { id: 'halls-1', from: { name: 'Ruben Falk', email: 'ruben@bookfair.example' }, to, subject: 'The plan of the halls', text: 'Hi Maya,\n\nthe plan of the halls is done. Your table is by the east door.\n\nRuben', at: now - 28 * HOUR },
+    { id: 'badges-1', from: { name: 'Lotte Hein', email: 'lotte@heinandhart.example' }, to, subject: 'Badges for two people', text: 'Hello Maya,\n\ncan you send us two badges for the first day?\n\nLotte Hein', at: now - 5 * HOUR, unread: true },
+  ].sort((a, b) => a.at - b.at);
+}
+/** The mailbox of the shop. */
+export function shop(now = Date.now()): Letter[] {
+  const to = [SHOP];
+  return [
+    { id: 'pens-1', from: { name: 'Finn Aas', email: 'finn@aas.example' }, to, subject: 'Do you have the red pens again?', text: 'Hello,\n\ndo you have the red pens again? I would take three.\n\nFinn', at: now - 7 * HOUR, unread: true },
+    { id: 'till-2', from: { name: 'Till Service', email: 'service@tillworks.example' }, to, subject: 'Your numbers of last week', text: 'The numbers of last week are ready on your till.', at: now - 40 * HOUR },
   ].sort((a, b) => a.at - b.at);
 }

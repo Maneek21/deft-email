@@ -6,8 +6,10 @@ import { otherClient } from '../../server/providers/imap/test/other.ts';
 import { testNet, type Mail } from '../../server/providers/imap/test/rig.ts';
 import { House } from '../e2e/ways/house.ts';
 import { startFakeGoogle } from '../fake-google/index.ts';
+import { startFakeMicrosoft } from '../fake-microsoft/index.ts';
 import { rig, until, type Page as Caller } from '../help/server.ts';
-import { BEA, HANNE, hannes, hello, HELLO, HOME, home, IVO, MAYA, raw, studio, type Letter } from './letters.ts';
+import { asGmail } from './google.ts';
+import { BEA, FAIR, fair, HANNE, hannes, hello, HELLO, HOME, home, IVO, MAYA, raw, SHOP, shop, studio, type Letter } from './letters.ts';
 
 export { until };
 export const PAGE = join(import.meta.dirname, '../../dist/web');
@@ -26,7 +28,7 @@ export const beforeMinute = (seconds: number) => new Promise<void>((go) => setTi
 
 /** The mail servers with a mailbox for everyone who has one there. */
 export async function mailHouse() {
-  const house = await House.open([MAYA, HELLO, HANNE, BEA, IVO].map((one) => one.email));
+  const house = await House.open([MAYA, HELLO, HANNE, BEA, IVO, SHOP].map((one) => one.email));
   return {
     servers: house.servers, password: house.password, change: (email: string, password: string) => house.change(email, password), close: () => house.close(),
     /** What another firm's mail server took from ours. */
@@ -36,8 +38,8 @@ export async function mailHouse() {
     /** For very many mails at once, straight to the disk of the mail server. */
     box: (email: string) => house.box(email),
     /** Puts mail into a mailbox, as another mail program does it. */
-    async deliver(email: string, letters: Letter[], folders: string[] = []): Promise<void> {
-      const line = await otherClient({ imaps: house.servers.imap.port, user: email, password: house.password } as Mail);
+    async deliver(email: string, letters: Letter[], folders: string[] = [], password = house.password): Promise<void> {
+      const line = await otherClient({ imaps: house.servers.imap.port, user: email, password } as Mail);
       try {
         for (const folder of [...new Set([...folders, ...letters.map((one) => one.folder ?? 'INBOX')])]) if (folder !== 'INBOX' && !(await line.list()).some((one) => one.path === folder && !one.flags.has('\\NonExistent'))) await line.mailboxCreate(folder);
         for (const one of letters) await line.append(one.folder ?? 'INBOX', await raw(one), [...(one.unread ? [] : ['\\Seen']), ...(one.starred ? ['\\Flagged'] : [])], new Date(one.at));
@@ -47,30 +49,34 @@ export async function mailHouse() {
 }
 export type MailHouse = Awaited<ReturnType<typeof mailHouse>>;
 
-type Box = 'studio' | 'hello' | 'home';
+type Box = 'studio' | 'hello' | 'home' | 'fair' | 'shop';
+/** Made up, like all others here. */
+const APP_PASSWORD = 'abcd efgh ijkl mnop';
 export type World = Awaited<ReturnType<typeof world>>;
-/** `boxes`: which of her mailboxes Maya has connected already. `backups`: the folder for copies of the server. */
+/** `boxes`: which of her mailboxes Maya has connected already. The one of the fair is at a made-up Microsoft, and the one of the shop on a mail server that goes by the name of Gmail's. `backups`: the folder for copies of the server. */
 export async function world(port: number, { boxes = ['studio'], letters = studio(), backups = null }: { boxes?: Box[]; letters?: Letter[]; backups?: string | null } = {}) {
   const url = `http://localhost:${port}`, house = await mailHouse(), google = await startFakeGoogle({ back: `${url}/signed-in` }), account = google.account(HOME.email, HOME.name);
   google.behaviour.counts = false;
+  const microsoft = boxes.includes('fair') ? await startFakeMicrosoft({ back: `${url}/signed-in` }) : null, office = microsoft?.account(FAIR.email, FAIR.name), gmail = boxes.includes('shop') ? await asGmail(house.servers) : null;
+  for (const one of fair()) office?.deliver({ raw: await raw(one), at: one.at, unread: one.unread ?? false });
+  if (gmail) { await house.change(SHOP.email, APP_PASSWORD.replaceAll(' ', '')); await house.deliver(SHOP.email, shop(), ['Archive', 'Sent'], APP_PASSWORD.replaceAll(' ', '')); }
   for (const [name, color] of [['House', { backgroundColor: '#16a765', textColor: '#ffffff' }], ['Money', { backgroundColor: '#ffad47', textColor: '#ffffff' }]] as const) account.makeLabel(name, color);
   await house.deliver(MAYA.email, letters, ['Archive', 'Sent', 'Clients', 'Suppliers']);
   await house.deliver(HELLO.email, hello(), ['Archive', 'Sent']);
   for (const one of home()) account.deliver({ raw: await raw(one), at: one.at, unread: one.unread ?? false });
-  const one = await rig({ page: PAGE, config: { port, url, net: testNet(), google: google.config, backups } });
-  const maya = await one.signIn('u_maya'), id: Record<Box, string> = { studio: '', hello: '', home: '' };
+  const one = await rig({ page: PAGE, config: { port, url, net: gmail?.net ?? testNet(), google: google.config, microsoft: microsoft?.config ?? null, backups } });
+  const maya = await one.signIn('u_maya'), id: Record<Box, string> = { studio: '', hello: '', home: '', fair: '', shop: '' };
   const ask = async (...it: Parameters<Caller['ask']>) => { const { status, body } = await maya.ask(...it); if (status !== 200) throw new Error(`${it[0]} was answered with ${status}: ${JSON.stringify(body)}`); return body; };
   await ask('settings', { in: { undoSeconds: 5 } });
   for (const box of boxes) {
-    if (box === 'home') {
-      const { goTo } = await ask('connect', { in: { kind: 'google', browser: maya.browser } }), back = await google.agree(goTo, HOME.email);
-      id.home = (await ask('connectFinish', { in: { code: back.searchParams.get('code'), state: back.searchParams.get('state'), browser: maya.browser } })).mailbox.id;
-      await ask('changeMailbox', { params: { id: id.home }, in: { name: 'Home' } });
+    if (box === 'home' || box === 'fair') {
+      const { goTo } = await ask('connect', { in: { kind: box === 'home' ? 'google' : 'microsoft', browser: maya.browser } }), back = await (box === 'home' ? google.agree(goTo, HOME.email) : microsoft!.agree(goTo, FAIR.email));
+      id[box] = (await ask('connectFinish', { in: { code: back.searchParams.get('code'), state: back.searchParams.get('state'), browser: maya.browser } })).mailbox.id;
     } else {
-      const { name, email } = box === 'hello' ? HELLO : MAYA;
-      id[box] = (await ask('connect', { in: { kind: 'password', email, password: house.password, servers: house.servers, name } })).mailbox.id;
-      await ask('changeMailbox', { params: { id: id[box] }, in: { name: box === 'hello' ? 'Studio' : 'Work' } });
+      const { name, email } = { studio: MAYA, hello: HELLO, shop: SHOP }[box];
+      id[box] = (await ask('connect', { in: { kind: 'password', email, password: box === 'shop' ? APP_PASSWORD : house.password, servers: box === 'shop' ? gmail!.servers : house.servers, name } })).mailbox.id;
     }
+    await ask('changeMailbox', { params: { id: id[box] }, in: { name: { studio: 'Work', hello: 'Studio', home: 'Home', fair: 'Fair', shop: 'Shop' }[box] } });
     await one.live(id[box], 60_000);
   }
   return {
@@ -83,12 +89,14 @@ export async function world(port: number, { boxes = ['studio'], letters = studio
       await one.live(body.mailbox.id, 60_000);
       return her;
     },
+    /** How far her clock on the wall is before UTC. */
+    ahead: ahead * 3_600_000,
     /** A time as a field for date and hour wants it, where Maya is. */
     field: (at: number) => new Date(at + ahead * 3_600_000).toISOString().slice(0, 16),
-    url, one, house, google, account, maya, id, ask,
+    url, one, house, google, account, microsoft, office, maya, id, ask,
     /** A row of the workspace file, for what the page cannot know. */
     row: <T>(sql: string, ...values: unknown[]) => one.store.db.prepare(sql).get(...values) as T | undefined,
-    async close() { await one.stop(); await google.stop(); await house.close(); },
+    async close() { await one.stop(); await google.stop(); await microsoft?.stop(); await gmail?.close(); await house.close(); },
   };
 }
 

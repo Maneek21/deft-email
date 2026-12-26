@@ -16,6 +16,8 @@ export class Hand {
     if (this.touch && !how.delay) await what.tap(); else await what.click(how);
     if (this.touch) this.screen?.up();
   }
+  /** The mouse goes there and rests. */
+  async over(what: Locator): Promise<void> { const { x, y, width, height } = (await what.boundingBox())!; await this.screen?.point(x + width / 2, y + height / 2); await this.page.mouse.move(x + width / 2, y + height / 2); }
   button(name: string | RegExp, within: Page | Locator = this.page): Locator { return within.getByRole('button', { name, ...(typeof name === 'string' ? { exact: true } : {}) }); }
   async type(text: string): Promise<void> { await this.page.keyboard.type(text, { delay: 22 }); }
   /** Writes into a field, in place of what stands there. */

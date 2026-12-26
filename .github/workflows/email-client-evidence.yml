@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [films/first, films/morning, films/writing, films/team, films/trouble, films/phone, films/back, films/closed, films/offline, films/hand, films/waiting, films/replies, pictures/desk, pictures/phone, pictures/people, pictures/states, pictures/device, pictures/habits, films/agents, films/did, films/microsoft, films/door, pictures/agents, pictures/microsoft, pictures/door]
+        part: [films/first, films/morning, films/writing, films/team, films/trouble, films/phone, films/back, films/closed, films/offline, films/hand, films/waiting, films/replies, pictures/desk, pictures/phone, pictures/people, pictures/states, pictures/device, pictures/habits, films/agents, films/did, films/microsoft, films/door, pictures/agents, pictures/microsoft, pictures/door, films/files, films/rule, films/away, pictures/rules]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
@@ -123,6 +123,10 @@ jobs:
       - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-pictures/agents-' } }
       - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-pictures/microsoft-' } }
       - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-pictures/door-' } }
+      - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-films/files-' } }
+      - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-films/rule-' } }
+      - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-films/away-' } }
+      - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-pictures/rules-' } }
       - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-speed-' } }
       - name: Number the pictures, and write down every check
         run: node test/evidence/join.ts
