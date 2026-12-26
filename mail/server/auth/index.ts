@@ -92,7 +92,7 @@ const READS = new Set<keyof Api>(['threadsById', 'addresses']);
 export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'config' | 'store' | 'access' | 'inside' | 'log'>): Auth & Inner {
   const { db, vault, now } = store;
   const deft = createDeft(config, now);
-  const redirect = `${config.url}/signed-in`, faces = createFaces({ config, store });
+  const redirect = `${config.url}/signed-in`, faces = createFaces({ config, store }, async () => (await deft.where()).goesBy);
 
   // ── The one workspace of this server ──────────────────────────
   // `OPENED` is beside it when somebody opened the address in the log for it. A workspace that only the setting named, or the first sign-in on one's own computer, opens nothing to others by itself.
@@ -105,9 +105,11 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
   const noHome = () => home() === null && !mayTake;
   /** The code in the address that stands in the log. Only what it is known by is here, and only in memory: each start makes another one. */
   let door: { mark: string; until: number } | null = null;
+  /** A clock that was set back does not make the hour longer. */
+  const counts = (one: typeof door) => one !== null && one.until > now() && one.until <= now() + HOUR;
   /** What a code is known by, while it counts. Wrong, used, run out or from an earlier start: nobody is told which. */
-  const markOf = (code: string) => { const mark = hash(code); if (!door || door.until <= now() || !timingSafeEqual(Buffer.from(mark), Buffer.from(door.mark))) throw closed(); return mark; };
-  const stillOpen = (mark: string) => door !== null && door.until > now() && door.mark === mark;
+  const markOf = (code: string) => { const mark = hash(code); if (!door || !counts(door) || !timingSafeEqual(Buffer.from(mark), Buffer.from(door.mark))) throw closed(); return mark; };
+  const stillOpen = (mark: string) => counts(door) && door!.mark === mark;
   /** The address that opens the server for the workspace of whoever signs in there. What stands behind # is sent to nobody: the page takes it out of the address and gives it to this server alone. */
   const makeDoor = (): string | null => {
     if (!noHome()) return null;

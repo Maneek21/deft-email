@@ -229,8 +229,8 @@ test('while a reply is being saved nothing more is typed into it, and after a re
   await page.getByRole('button', { name: 'Change Thank you' }).click();
   await name.fill('Thanks');
   await page.evaluate(() => { Object.assign(window.standIn, { slow: 700, refuseNext: { text: 'The server is busy.', fix: null } }); });
-  // Neither a letter nor Escape does anything meanwhile.
-  await name.press('Enter'); await page.keyboard.type(' a lot'); await page.keyboard.press('Escape');
+  // Neither a letter nor Escape does anything meanwhile, and Tab does not lead out to where they would.
+  await name.press('Enter'); await page.keyboard.type(' a lot'); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Escape');
   await expect(form.getByRole('alert')).toHaveText('The server is busy.');
   await expect(name).toHaveValue('Thanks');
   await expect(name).toBeFocused();

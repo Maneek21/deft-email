@@ -71,6 +71,21 @@ test('nothing foreign is asked, not even by a detour, and only a small real pict
   expect((await get(maya, (await mine(maya))!)).status).toBe(200);
 });
 
+test('on one\u2019s own computer the pages and the API of Deft have two addresses, and a picture may lie at either', async () => {
+  const pages = createServer((_, say) => { say.writeHead(404, { 'Content-Security-Policy': `connect-src 'self' ${one.deft.url}` }).end(); });
+  await new Promise<void>((go) => pages.listen(0, '127.0.0.1', go));
+  const url = `http://127.0.0.1:${(pages.address() as AddressInfo).port}`, two = await rig({ deft: one.deft, config: { deft: { url, api: url } } });
+  try {
+    one.deft.behaviour.pages = url;
+    named('u_maya', `${one.deft.url}/avatars/maya.png`);
+    expect(await mine(await two.signIn('u_maya'))).not.toBe(null);
+    named('u_maya', away);
+    two.clock.ahead += DAY + 1000;
+    expect(await mine(await two.signIn('u_maya'))).toBe(null);
+    expect(asked).toBe(0);
+  } finally { await two.stop(); pages.closeAllConnections(); pages.close(); }
+});
+
 test('a new picture takes the place of the old one, and one that was taken away is thrown away', async () => {
   named('u_maya', '/avatars/maya.png');
   const first = await mine(await one.signIn('u_maya'));

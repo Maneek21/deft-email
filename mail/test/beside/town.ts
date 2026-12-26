@@ -38,6 +38,11 @@ export class Town {
   /** What stands in `.env` beside compose.yml. The first two lines are what a person writes. */
   settings: Record<string, string> = { DEFT_URL: DEFT, DEFT_EMAIL_URL: EMAIL, COMPOSE_FILE: ['compose.yml', 'test/beside/compose.test.yml'].join(':') };
 
+  constructor() {
+    // At the end all of both goes, with its data. So nobody's own may be here.
+    const there = run('docker', ['volume', 'ls', '-q']).split('\n').filter((name) => /^deft(-email)?_/.test(name));
+    if (there.length) throw new Error(`A Deft or an Email is on this machine already, and this would delete it: ${there.join(', ')}`);
+  }
   /** One command with Email's compose file, as the README has it. */
   email = (...args: string[]): string => this.#email(args);
   give = (input: string, ...args: string[]): string => this.#email(args, input);
