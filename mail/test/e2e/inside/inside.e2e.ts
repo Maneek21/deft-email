@@ -93,8 +93,7 @@ test('the whole way: sign in in the new tab, answer, begin another mail, go to T
 
 test('the page as it arrives: its Deft stands in it, nobody keeps it, and it says by what it differs', async ({ place }) => {
   const context = await place.browser(), page = await context.newPage(), came = page.waitForResponse((answer) => answer.url() === `${EMAIL}/`);
-  await visit(page, DEFT);
-  await page.evaluate((as) => (window as unknown as { signIn(...as: string[]): void }).signIn(as, 'w_studio'), MAYA);
+  await visit(page, `${DEFT}/apps/at/email?as=${MAYA}`);
   const answer = await came, headers = await answer.allHeaders();
   expect([headers['cache-control'], headers.vary, headers['content-security-policy']!.split('; ').at(-1)]).toEqual(['no-store', 'Accept-Encoding, Sec-Fetch-Site, Sec-Fetch-Dest', `frame-ancestors ${DEFT}`]);
   await expect(inside(page).locator('meta[name="deft-address"]')).toHaveAttribute('content', DEFT);
@@ -359,9 +358,7 @@ test('what stands in place of the mail reads well, light and dark, and has room 
 test.describe('two names that are two sites', () => {
   test.use({ names: { email: ELSEWHERE } });
   test('Email says that it needs a window of its own, and works there from the first moment', async ({ place }) => {
-    const context = await place.browser(), page = await context.newPage();
-    await visit(page, DEFT);
-    await page.evaluate((as) => (window as unknown as { signIn(...as: string[]): void }).signIn(as, 'w_studio'), MAYA);
+    const context = await place.browser(), page = await place.deft(context, MAYA);
     await expect(title(page, 'Email opens in its own window.')).toBeVisible();
     expect(await heard(page)).toEqual([{ is: 'deft-app', v: 1, say: 'own' }]);
     const tab = await opens(context, () => page.getByRole('link', { name: 'Open Email' }).click());
@@ -374,9 +371,7 @@ test.describe('two names that are two sites', () => {
 test.describe('both on one computer', () => {
   test.use({ names: async ({}, use, { parallelIndex }) => { await use({ deft: `http://localhost:${5760 + parallelIndex}`, email: `http://127.0.0.1:${5770 + parallelIndex}` }); } }); // eslint-disable-line no-empty-pattern
   test('they are two sites to a browser: a window of its own, which begins empty and ends in the inbox', async ({ place }) => {
-    const context = await place.browser(), page = await context.newPage();
-    await visit(page, place.names.deft!);
-    await page.evaluate((as) => (window as unknown as { signIn(...as: string[]): void }).signIn(as, 'w_studio'), MAYA);
+    const context = await place.browser(), page = await place.deft(context, MAYA);
     await expect(title(page, 'Email opens in its own window.')).toBeVisible();
     const tab = await opens(context, () => page.getByRole('link', { name: 'Open Email' }).click());
     await allow(tab, 'Maya');

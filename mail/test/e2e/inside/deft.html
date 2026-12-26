@@ -16,6 +16,9 @@
 const EMAIL = '__EMAIL__', by = (id) => document.getElementById(id), HOME = '/apps/at/email', FRAME = '/app-holder?at=' + encodeURIComponent(EMAIL);
 const PATHS = { task: ['/tasks', '?task='], page: ['/knowledge', '?slug='], event: ['/calendar', '?event='] };
 window.heard = [];
+// Somebody comes in with the address, as after a sign-in.
+const as = new URLSearchParams(location.search).get('as');
+if (as) localStorage.setItem('as', JSON.stringify({ person: as, workspace: 'w_studio' }));
 let me = JSON.parse(localStorage.getItem('as') || 'null'), look = 'light', ready = false, told = '', clock, gone = () => {};
 /** The window of Email is looked up each time. */
 const inside = () => by('around').querySelector('iframe')?.contentWindow?.frames[0];

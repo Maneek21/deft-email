@@ -71,20 +71,21 @@ export async function town(browser: Browser, page: string, look: Parameters<Brow
     const on = request({ host: '127.0.0.1', port: new URL(host === deft ? small.url : one.running.url).port, path, method: ask.method, headers: ask.headers }, (answer) => { say.writeHead(answer.statusCode!, answer.headers); answer.pipe(say); });
     on.on('error', () => say.destroy()); say.on('close', () => on.destroy()); ask.pipe(on);
   }, front = own ? createPlain(answer) : createServer(certificate(), answer);
+  await new Promise<void>((done) => front.listen(own ? Number(new URL(deft).port) : 0, own ? 'localhost' : '127.0.0.1', done));
+  const { port } = front.address() as AddressInfo;
   // The browser finds the names here and nowhere else. So it is the same in every browser.
   const door = createPlain((_, say) => say.writeHead(404).end()).on('connect', (ask: IncomingMessage, near: Socket) => {
     near.on('error', () => {});
     if (![deft, email].includes(`https://${ask.url!.replace(/:443$/, '')}`)) { near.end('HTTP/1.1 404 Not Found\r\n\r\n'); return; }
-    const far = connect((front.address() as AddressInfo).port, '127.0.0.1', () => { near.write('HTTP/1.1 200 OK\r\n\r\n'); near.pipe(far).pipe(near); });
+    const far = connect(port, '127.0.0.1', () => { near.write('HTTP/1.1 200 OK\r\n\r\n'); near.pipe(far).pipe(near); });
     for (const line of [near, far]) { lines.add(line); line.on('close', () => { lines.delete(line); near.destroy(); far.destroy(); }); }
     far.on('error', () => {});
   });
-  await new Promise<void>((done) => front.listen(own ? Number(new URL(deft).port) : 0, own ? 'localhost' : '127.0.0.1', done));
   await new Promise<void>((done) => door.listen(0, '127.0.0.1', done));
   return {
     one, names: { deft, email }, email, boxes: { maya, hanne }, asked,
     async browser(options = {}) { const context = await browser.newContext({ ...look, ...options, ignoreHTTPSErrors: true, ...(own ? {} : { proxy: { server: `http://127.0.0.1:${(door.address() as AddressInfo).port}` } }) }); open.push(context); return context; },
-    async deft(context, person) { const it = await context.newPage(); await visit(it, deft); await it.evaluate((as) => (window as unknown as { signIn(...as: string[]): void }).signIn(as, 'w_studio'), person); return it; },
+    async deft(context, person) { const it = await context.newPage(); await visit(it, `${deft}/apps/at/email?as=${person}`); return it; },
     async stop() { for (const context of open) await context.close(); for (const line of lines) line.destroy(); front.closeAllConnections(); front.close(); door.close(); await one.stop(); await small.stop(); },
   };
 }
