@@ -185,7 +185,7 @@ You can also show Email inside of your Deft, beside its own menu: see [below](#e
 Email can stand inside of Deft, with Deft's menu beside it. Your Deft has a part for this: **Settings**, then **Apps**, then **Runs on your own server**. When you do not see it there, your Deft is older than this. Then everything goes on as above, and Email has its own window.
 
 1. **Press "Set up" beside Email.** An owner or admin can do it. *Deft asks where Email will be, and proposes a name beside its own, like `email.team.example`.*
-2. **Give Email that name, and let people come in,** as in steps 1 and 4 above. The name leads to your server, and your proxy passes it on to Email. The proxy must have a certificate for it: inside of Deft Email works with `https://` only.
+2. **Give Email that name,** as in step 1 above. It leads to your server.
 3. **Type on your server what the window shows.** They are the steps from above, with your addresses filled in:
 
    ```sh
@@ -197,11 +197,13 @@ Email can stand inside of Deft, with Deft's menu beside it. Your Deft has a part
    docker compose up -d --wait
    ```
 
+   Before the last line let people come in, as in step 4 above: your proxy passes the new name on to Email, and has a certificate for it. Inside of Deft Email works with `https://` only. What that step adds to `.env` stays there, because the lines before have made the file.
+
    With the third setting Email belongs to your workspace from its first start, so you need no address out of the log. When the API of your Deft has an address of its own, there is a line with `DEFT_API_URL` too.
 4. **Press "Check",** then **"Add it for everybody".** *Everybody of your workspace but guests has Email in the menu of Deft.*
 5. **Keep the key,** as in step 8 above.
 
-The first time each person presses **Sign in**. A new tab opens, Deft shows what Email may do, and after **Allow access** that tab can be closed: the mail stands inside of Deft. This holds for thirty days from the last use. Deft tells Email which member is looking, and nothing else.
+The first time each person presses **Sign in**. A new tab opens, Deft shows what Email may do, and after **Allow access** that tab can be closed: the mail stands inside of Deft. This holds for thirty days from the last use. Email is told which member is looking. It gets nothing else from Deft unless that member allows it.
 
 **The name must lie beside that of your Deft.** `team.example` and `email.team.example` are one site to a browser. `team.example` and `mails.example` are two, and then a browser keeps a sign-in out of the frame. So are two names at a free name service: `my-team.duckdns.org` and `my-email.duckdns.org` belong to two people as far as a browser knows. The same goes for a Deft and an Email on your own computer. Then Email opens in its own window out of the menu of Deft, and everything else is the same.
 

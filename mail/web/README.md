@@ -119,7 +119,8 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 - The page policy must allow styles in tags and pictures from `blob:` and `data:`; the frames of the mails inherit it.
 - The pictures of people come from the server itself, under signed addresses. It fetches them from Deft (`server/auth/faces.ts`).
 - Deft sends the browser back to `/signed-in?code=…&state=…`.
-- `/worker.js` comes with `Cache-Control: no-cache`, or a new version is not seen. The page is the same at `/`, at `/index.html` and at `/t/…`.
+- The address of its Deft stands in the page (`deft-address`), and the page itself is kept by no browser: in a frame on another site it is another one ([FRAME.md](FRAME.md)).
+- `/worker.js` comes with `Cache-Control: no-cache`, or a new version is not seen. The page is the same at `/`, at `/index.html`, at `/for` and at `/t/…`.
 - `/t/<thread id>` and `/#/t/<thread id>` open one thread, `/#/drafts` the drafts. `?press=` behind it is for the server alone, and goes from the address.
 
 ## How it looks
