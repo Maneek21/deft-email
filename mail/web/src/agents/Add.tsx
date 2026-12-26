@@ -31,12 +31,12 @@ export function Add({ boxes, onMade, onClose }: { boxes: Mailbox[]; onMade: (age
     <div className="card-foot"><button type="button" className="btn ghost" onClick={onClose}>Cancel</button><button type="submit" className="btn primary" disabled={busy} aria-busy={busy}>Make a key</button></div></form></Dialog>;
 }
 
-/** Nobody can see it again, so the window does not close by a slip before something was copied. */
+/** Nobody can see it again, so the window does not close by a slip before something was copied. When it asks back it is drawn anew (`asked`): a window that was told to close is not on top any more, and the next Escape would be for the settings under it. */
 function Key({ made: { agent, key, address }, onClose }: { made: Out<'newAgent'>; onClose: () => void }) {
-  const ways = waysOf(address, key), [way, setWay] = useState(() => ways.find((one) => agent.name.toLowerCase().includes(one.name.toLowerCase()))?.id ?? ways[0]!.id), [copied, setCopied] = useState(false), [leaving, setLeaving] = useState(false), one = ways.find((other) => other.id === way)!;
+  const ways = waysOf(address, key), [way, setWay] = useState(() => ways.find((one) => agent.name.toLowerCase().includes(one.name.toLowerCase()))?.id ?? ways[0]!.id), [copied, setCopied] = useState(false), [leaving, setLeaving] = useState(false), [asked, setAsked] = useState(0), one = ways.find((other) => other.id === way)!;
   useUnsaved(!copied);
-  const close = () => { if (copied || leaving) onClose(); else setLeaving(true); };
-  return <Dialog title={`The key of ${agent.name}`} onClose={close} width={560} first="input"><div className="card-form agent-form">
+  const close = () => { if (copied || leaving) onClose(); else { setLeaving(true); setAsked(asked + 1); } };
+  return <Dialog key={asked} title={`The key of ${agent.name}`} onClose={close} width={560} first="input" className={asked ? 'agent-asked' : ''}><div className="card-form agent-form">
     <p><strong>It is shown only now.</strong> {agent.may.includes('read') ? 'Whoever has it can read that mail' : 'Whoever has it can work in that mailbox'}, so keep it like a password.</p>
     <Choice legend="Where do you use it?" value={way} options={ways.map((other): [string, string] => [other.id, other.name])} onChange={setWay} />
     <p>{one.where}</p>
