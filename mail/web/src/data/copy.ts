@@ -327,8 +327,11 @@ export class Copy {
   }
   /** Thrown away, until this moment not for good. Words that this tab has never seen are not its to throw away. */
   async throwWriting(one: Writing, until: number) { await this.words(['writing'], async (store) => { const old = await answer(store('writing').get(one.id)) as Writing | undefined; if (!old?.unsaved || old.mark === one.mark) store('writing').put({ ...one, thrown: until }); return true; }); }
-  /** Taken back in time. */
-  async bringWriting(one: Writing) { await this.words(['writing'], async (store) => { const old = await answer(store('writing').get(one.id)) as Writing | undefined; if (!old || old.thrown !== undefined) store('writing').put(one); return true; }); }
+  /** Taken back in time. First what lies there goes, which needs no room: the next page would throw it away for good. Then it is written down again. */
+  async bringWriting(one: Writing) {
+    await this.words(['writing'], async (store) => { if ((await answer(store('writing').get(one.id)) as Writing | undefined)?.thrown !== undefined) store('writing').delete(one.id); return true; });
+    await this.words(['writing'], async (store) => { if (!await answer(store('writing').get(one.id))) store('writing').put(one); return true; });
+  }
   /** The time is over. False: somebody goes on with it, or another version still needs this draft of the server. */
   async endWriting(id: string, draft: string | null): Promise<boolean | null> {
     return this.in(['writing', 'files'], 'readwrite', async (store) => {

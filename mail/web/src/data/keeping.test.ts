@@ -415,12 +415,27 @@ test('a disk that is full between throwing away and undoing: the draft is there 
   expect(back()).toBe(true);
   await until(() => one.mail.atRisk() === 1);
   await settle();
-  expect([texts(one), await lies()]).toEqual([['Only here'], [['<div>Only here</div>', true]]]);
+  expect([texts(one), await lies()]).toEqual([['Only here'], []]);
   one.mail.leaveWords();
   expect(it.kept.get(WORDS)).toContain('Only here');
   room();
   await until(() => one.mail.atRisk() === 0);
   expect([texts(one), await lies()]).toEqual([['Only here'], [['<div>Only here</div>', false]]]);
+});
+test('a saved draft that was thrown away and undone while the disk was full is not thrown away by the next page', async () => {
+  const one = await it.open(), id = write(one, { html: '<div>Saved long ago</div>' });
+  await until(() => one.mail.drafts.state(id) === 'saved');
+  await settle();
+  const draft = plans()[0]!.id, back = one.mail.drafts.drop(draft, 100);
+  await until(async () => (await it.store(one)).writing.some((x) => x.id === draft && x.thrown !== undefined));
+  full('writing');
+  expect(back()).toBe(true);
+  await settle();
+  one.mail.leaveWords();
+  it.kill(one);
+  const two = await it.open();
+  await settle(150);
+  expect([plans().map((x) => x.id), texts(two)]).toEqual([[draft], ['Saved long ago']]);
 });
 test('a disk that is full in the middle of a word: the letters that waited for room do not go over the later ones', async () => {
   const one = await it.open();

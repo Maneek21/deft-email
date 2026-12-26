@@ -316,7 +316,7 @@ export class Drafts {
   }
   bring(id: string) {
     const { one: was, timer } = this.thrown.get(id)!;
-    // Words that nobody has saved come back under a new name: what lies under the old one in the store is thrown away, and stays so when the store refuses.
+    // Words that nobody has saved come back under a new name: those with the old one are thrown away, in the store too when it refuses everything.
     const one = was.unsaved ? { ...was, by: this.host.tab, mark: `${was.mark} back` } : was;
     clearTimeout(timer);
     this.thrown.delete(id); this.leaving.delete(one.key); if (one.draft) this.leaving.delete(one.draft.id);
@@ -324,7 +324,7 @@ export class Drafts {
     if (this.all.has(id)) return;
     this.all.set(id, one); this.saw.set(id, was.mark);
     if (one.draft) this.last.set(one.draft.id, { at: ++this.clock, here: true });
-    if (!one.unsaved) void this.host.bring(one);
+    void this.host.bring(one);
     // The server gave it an id while it was gone.
     if (one.draft && one.draft.id !== id) void this.put({ ...one, id: one.draft.id }, id); else if (one.unsaved) void this.keep(one);
     this.host.changed();
