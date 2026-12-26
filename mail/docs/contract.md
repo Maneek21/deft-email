@@ -13,7 +13,8 @@ The contract is `shared/types.ts`, `shared/api.ts`, `shared/events.ts` and `serv
 | `server/{store,auth,events}` | the files on the disk, who may do what, what the pages hear |
 | `server/providers` | what a provider can do, for each kind: `imap`, `gmail`, `graph`, and `fake` for tests. `gmail` belongs to whoever has `mailboxes`: signing in there and changing the way in are one thing |
 | `server/{deft,team}` | tasks, pages, files, events, the panel, notes, who shares a mailbox |
-| `server/push` | the devices of a person, and telling them that new mail has come while no page is open |
+| `server/replies` | saved replies: a person's own, and those for everybody who sends from a shared mailbox |
+| `server/push` | the devices of a person, and telling them while no page is open that new mail has come or that a thread is back |
 | `web/` | the page, see [web/README.md](../web/README.md) |
 
 - **Not built:** `server/agents` and `server/providers/graph`. A route without a handler answers 501. The page shows its words and goes on.
@@ -55,12 +56,16 @@ What a part gives to the others. Call these, do not write them again.
 | `sync/changes.ts` | `tellPages(deps, mailbox, changed)`: tells the pages about rows. `changed` is what `put`, `change`, `drop` and `refresh` of a mailbox file give back; `together` joins several |
 | `sync/index.ts` | `wish(deps, mailbox, […])`: something the provider must be told. In the transaction that writes down what the person did, then `inside.emit('wishes', mailbox)` |
 | `threads/actions.ts` | `plan`: one case for each thing a person can do, which says what changes about which mail. Writing it down, showing it, telling the provider and undo are there for all |
+| `threads/sort.ts` | `sort`: the groups of these threads, by their mail and by what has gone from here and has no copy yet. `gone`: a mail of ours has gone, so its thread needs the person no longer |
 | `sync/file.ts` | `whole(deps, [mailboxes], work)`: one step for the workspace file and the files of mailboxes. Change mail and what people did only in it, and call `tellPages` in it |
+| `threads/remind.ts` | whom somebody waits for, in the table `reminders`. `wishFor` in the step that makes a mail that goes out, `follow` after every change to it, `answered` and `found` when mail comes in, `remindDue` at the end of a look at the provider. The clock is the one of `snooze.ts`, and both tell the devices with `cameBack`. `isAutomatic` says whether a mail was written by nobody |
 | `threads/index.ts` | `wholeThread(deps, person, id)`: a thread as the page gets it. What cannot be fetched now has `missing` and the thread an older version, so the page asks again |
 | `send/index.ts` | `onTheirWay(deps, thread)`: our own mail that no copy in Sent stands for yet |
+| `shared/outside.ts` | `nameOutside(box, address, writer)`: the name that people outside see on a mail. The server writes it into the mail when Send is pressed, and the page shows it under "From" |
+| `team/sender.ts` | `sentBy(deps, outgoing, reader)`: who pressed Send, for `Message.sentBy` |
 | `store/outgoing.ts` | `outgoingWhere`, `outgoingOf`: mail on its way, as the page knows it. `bccOf`, `lastAnswerTo`: what only we know of a mail that went, and of an invitation |
 | `content/index.ts` | into and out of the store, building a mail, files, invitations, ways out of a list: the list is at its top |
-| `push/index.ts` | `arrived(deps, mailbox, marks)`: this mail has just come into an inbox. Called in the step that stores it. It is told once to each device of whoever may read the mailbox, a moment later, and only when it still lies there unread. The marks (`store/names.ts`) say which mail it is, also when it comes a second time or lies in two mailboxes |
+| `push/index.ts` | `arrived(deps, mailbox, marks)`: this mail has just come into an inbox. Called in the step that stores it. It is told once to each device of whoever may read the mailbox, a moment later, and only when it still lies there unread. The marks (`store/names.ts`) say which mail it is, also when it comes a second time or lies in two mailboxes. `cameBack(deps, mailbox, why, all)`: the same for threads that come back by themselves, once for each time |
 | `events/index.ts` | `events.hears(sessions)`: a page of one of these sessions is open and hears what is said |
 | `shared/message-page.ts` | the page of one message: what may be in it, its colours, its waiting places, its measure. The page uses it through `web/src/lib/html.ts` |
 
@@ -69,6 +74,7 @@ What a part gives to the others. Call these, do not write them again.
 - **A change of the way in has a number** (`mailboxes/way.ts`). A ref, a point in the history and the place of a draft mean something only in the way they came by. Whoever waits for an answer of a provider takes `wayOf` before and compares it in the step that writes: `step` in `sync/changes.ts` does it for the keeper, `write` in `send/copies.ts` for the copies of drafts. The state `way` in the mailbox file says which number its refs belong to. When the two files differ, everything is compared once.
 - One keeper for each mailbox (`sync/keep.ts`) does everything in rounds, one thing after the other: `meet` or `relabel`, `tell`, `fill`, `look`, `tryLeft`. Put new work for a mailbox into the round, not beside it.
 - `meet` signs in anew and so runs seldom. A label nobody knows is asked for once, with `provider.labels` over the line that is open.
+- `apply` says in `place` where a mail lies when that is another place than the one that was asked for: at Google our own mail that is archived lies in Sent. The keeper writes that down in the step in which the wish is done, because the history may have told of it before.
 - After `SignedOut` the keeper is shut: no clock, no ring and no `watch` opens it. `SignedOut.only === 'sending'` does not shut it: `mailboxes.cannot_send` says why sending waits.
 - A mail that cannot be stored twice in a row, while no file and no disk is at fault, goes into `core_left` with a line in the log. It is tried again after a day and by every new `FORM` of the reader.
 - The tables `core_*` in a mailbox file are made again when they are missing. New rules for the groups: raise `FORM` in `threads/signs.ts`.
@@ -83,6 +89,7 @@ What a part gives to the others. Call these, do not write them again.
 - After a stop in the middle, or a lost answer, a mail is `unsure`. `look.ts` asks `provider.findSent` for it, which mostly spares the person the question.
 - `send` with `people` is the yes to so many: it counts only while the mail goes to exactly that number.
 - `send` names the signature that stood under the words (`signature`). The mail is made with that one or not at all.
+- `outgoing.words` has what was written until the copy lies in Sent: what we asked in it says in which group the thread stands.
 - `settle` closes a mail for the person, and `Outgoing.closed` tells the page to ask nothing more.
 - The largest mail stands in `mailboxes.largest`: from the provider when it says it, or learned from its no.
 - `unsubscribe` and `answerInvite` are operations too (`kind`), with the same key, hold and states.
@@ -111,14 +118,15 @@ What a part gives to the others. Call these, do not write them again.
 
 ### `push`
 
-- **Whoever adds a way for mail to come in calls `arrived` for it**, with the same conditions as `sync/changes.ts`: new, unread, in the inbox, from somebody else who is not blocked, of the last day, and with its head. Nothing else makes a notice.
+- **Whoever adds a way for mail to come in calls `arrived` for it**, with the same conditions as `sync/changes.ts`: new, unread, in the inbox, from somebody else who is not blocked, of the last day, and with its head. Whoever adds a way for a thread to come back by itself calls `cameBack`. Nothing else makes a notice.
+- A row of `push_mail` is one mail, or one time at which a thread came back (`back`). A snooze is told to whoever may read the mailbox, a reminder to the one who waited, and the one who asked for either hears of it also where only what needs them is told. An answer that wakes a thread writes the row down as `over`: that mail is what is told.
 - A device belongs to one person and to the sign-in it was switched on with (`sessions.root`). `sweep` throws its address away with either, and when no mailbox is left that the person may read. It listens to `session-ended`, `stopped` and `mailbox-gone`, and looks again after every event.
 - Nobody uses a session by being told something, so background work asks `auth.alive` and `auth.check`, never `auth.still`: that one makes a session last longer.
 - `going` stands in the row before anything leaves. What became of it nobody knows after a stop or a lost answer, and then it is not said again.
 - The address of a browser is as little trusted as one in a mail. `door.ts` is the only way out to it. `config.push` is for tests alone: it lets one made-up service on this machine through.
 - No answer holds an address or a key of a browser. The routes have no `agent`.
 - The page asks for a device anew by itself only when the sign-in ended by itself or the last mailbox went (`again` in `web/src/hand/early.ts`), when the browser has another address by now, or when the server has thrown the address away; never after a sign-out or after somebody ended it on another device. For that it says the address it had (`before`), and is refused with `ended`. While nobody is signed in here the browser has no address.
-- What the worker beside the page (`web/worker.ts`) gets is `Notice` in `push/notices.ts`: both change together. An older worker can be there for one more visit, so take nothing away from it.
+- What the worker beside the page (`web/worker.ts`) gets is `Notice` in `push/notices.ts`: both change together. An older worker can be there for one more visit, so take nothing away from it. `Notice.back` names the threads that came back: they can have been read long ago, so the page takes such a notice away when somebody has the thread open or is done with it.
 
 ## The store
 
@@ -130,7 +138,7 @@ What a part gives to the others. Call these, do not write them again.
 - When the provider gave a mail a new ref, call `moved` before `change`, so that it stays the same mail. It gives back what changed, like the others: a second copy can go with it. Give that to `tellPages`.
 - **A mail can get another name** when its text comes after its headers (`put` of a ref that is here). Keep the ref over a `put`, and look the mail up with `byRef`.
 - `refresh` also pins mail with a wish that waits. So write the wish first, then change the mail.
-- `people.refused_at` is the time of a refusal. Thirty days later `auth/tidy.ts` throws away what is kept for the person, also in `deft_drives`, `deft_projects`, and links only they could see. A new table that names a `person` needs a line there.
+- `people.refused_at` is the time of a refusal. Thirty days later `auth/tidy.ts` throws away what is kept for the person, also in `deft_drives`, `deft_projects`, and links only they could see. A new table that names a `person` needs a line there. The rows of `reminders` and `replies` go there too, and with their mailbox.
 - `wishes` is what a provider has not been told yet. It outlives a mailbox file.
 
 - Bytes of files and of finished mail are not in the workspace file. `store/files.ts` keeps each sealed in the folder `files`, and a row names it. Write the file first, then the row; `sweepFiles` takes away what no row names.
@@ -165,7 +173,10 @@ What a part gives to the others. Call these, do not write them again.
 - The event `refused` goes to the person whose action the provider did not do, with its words. `searched` says that the provider has looked to the end.
 - `teamOf` gives a guest only themselves.
 - A draft belongs to the one who writes it, also in a shared mailbox. Outgoing mail is seen by all who may read the mailbox; its sender, or somebody who manages the mailbox, may change it.
-- `ThreadRow.draft` differs from person to person in a shared mailbox. The server takes care of it; a page must not share rows between people.
+- `ThreadRow.draft` and `ThreadRow.waits` differ from person to person in a shared mailbox, and with `waits.back` so do `group` and `places`: the thread stands on top of the inbox of whoever waited, and of nobody else. `at` stays that of its last mail: only in the inbox a row stands at `waits.back` (`listPage` in `store/lists.ts`, `standsAt` in `web/src/data/rows.ts`). The server takes care of it; a page must not share rows between people.
+- `remind` in `act` asks only for the right to read, and an agent may not do it. An agent with the right to read sees what its person waits for, and nothing it files ends that. A draft an agent writes has no `remind`.
+- The event `replies` says only that they are others now: ask again. An agent reads them with the right to `draft` and changes none. Whoever changes or drops one names the `version` they were looking at in `seen`: with `changed-since` nothing is done, and the page asks again.
+- `Mailbox.names` is `address` for a mailbox that was shared before anybody could choose. Sharing it for the first time sets it. `Message.sentBy` comes for every mail that this server knows of; the page shows it in a shared mailbox.
 - An agent's key: a person needs `manage` to open a mailbox to an agent.
 - A draft that comes back, because its mail was taken back or refused, has a higher `revision`. Send it with that one: an older press gets `newer-draft`.
 - `outgoing.closed_at` is set when the person took a mail back or settled it. The row stays, so its key never sends again. For `send-again` set `again_of`: the database takes a new mail for a draft that has reached somebody only with it, only for the same draft, and never after `accepted`. After `unsure` the person settles it first, and then a new one needs no `again_of`.

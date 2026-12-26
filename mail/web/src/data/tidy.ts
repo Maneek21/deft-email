@@ -1,5 +1,5 @@
 /** Keeping the copy on this device in order. It belongs to `Copy` and works on its fields; none of it is needed for the first picture. */
-import type { ThreadRow } from '../../../shared/types.ts';
+import type { Reply, ThreadRow } from '../../../shared/types.ts';
 import { answer, Copy, DAYS, NAME, nameOf, type RowKept, type TextKept, type Who } from './copy.ts';
 import type { Upload } from './uploads.ts';
 import type { Writing } from './versions.ts';
@@ -11,6 +11,7 @@ export async function forgetMailbox(c: Copy, id: string) {
     const [rows, threads] = await Promise.all([answer(store('rows').getAll()) as Promise<RowKept[]>, answer(store('threads').getAll()) as Promise<TextKept[]>]);
     c.drop(store, texts, [...new Set([...rows.filter((one) => one.row.mailbox === id), ...threads.filter((one) => one.thread.mailbox === id)].map((one) => one.id))]);
   });
+  await c.in(['about'], 'readwrite', async (store) => { const all = await answer(store('about').get('replies')) as Reply[] | undefined; if (all) store('about').put(all.filter((one) => one.mailbox !== id), 'replies'); });
 }
 export async function trim(c: Copy, now: number) {
   await c.index(['rows'], async (store, texts) => {

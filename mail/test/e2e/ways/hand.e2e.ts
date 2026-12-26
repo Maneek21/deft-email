@@ -100,11 +100,32 @@ test('several new mails lead to the list of all mailboxes, and a window in which
   await other.bringToFront();
   await both('Third', 'Fourth');
   expect(await told.press('2 new threads')).toBeNull();
-  await expect(way.toasts).toContainText('New mail is in the inbox.');
+  await expect(way.toasts).toContainText('Mail waits for you in the inbox.');
   await expect(page.locator('#task-title')).toHaveValue('Ask Ivo for the plan');
   await page.bringToFront();
   // The keyboard stays in a window until that is closed.
   if (way.hand !== 'keys') { await way.press(way.button('Open', way.toasts)); await expect(page.locator('#task-title')).toHaveCount(0); await expect(way.row('Fourth')).toBeVisible(); }
+  await other.close();
+});
+
+test('a saved reply that is being written stays when a notice is pressed', async ({ way }) => {
+  const told = await Told.in(way), { page } = way, text = page.getByRole('textbox', { name: 'Text', exact: true });
+  await page.reload();
+  await ready(page);
+  await switchOn(way);
+  await pick(way, 'What it says', 'Who and what about');
+  await pick(way, 'Which mail', 'All in the inbox');
+  await until(() => devices(way)[0]?.which === 'all');
+  await way.press(way.button('New saved reply'));
+  if (way.hand === 'keys') await way.reach(text); else await way.press(text);
+  await page.keyboard.type('We are open from nine');
+  const other = await page.context().newPage();
+  await other.bringToFront();
+  way.maya.box.deliver({ from: OSCAR, subject: 'One more proof', text: 'With the new blue.' });
+  await told.shows({ title: 'Oscar Lind', body: 'One more proof' });
+  expect(await told.press('Oscar Lind')).toBeNull();
+  await expect(way.toasts).toContainText('Mail waits for you in the inbox.');
+  await expect(text).toContainText('We are open from nine');
   await other.close();
 });
 
@@ -125,7 +146,7 @@ for (const what of ['Signature', 'Name in the menu']) test(`what is typed and no
   way.maya.box.deliver({ from: OSCAR, subject: 'One more proof', text: 'With the new blue.' });
   await told.shows({ title: 'Oscar Lind', body: 'One more proof' });
   expect(await told.press('Oscar Lind')).toBeNull();
-  await expect(way.toasts).toContainText('New mail is in the inbox.');
+  await expect(way.toasts).toContainText('Mail waits for you in the inbox.');
   expect(await typed()).toContain('Maya, until five');
   await page.bringToFront();
   await way.press(way.button('Open', way.toasts));
@@ -146,6 +167,8 @@ test('the last mailbox goes, its notice goes too, and when another one comes thi
   await other.bringToFront();
   way.maya.box.deliver({ from: BEA, subject: 'Before it goes' });
   await told.shows({ title: 'New mail' });
+  // The page may be fetching the text of that mail while its mailbox goes.
+  way.watch.quietly(/^POST \/api\/threads\/read 404$/);
   for (const { id } of ((await way.caller.ask('me')).body as { mailboxes: { id: string }[] }).mailboxes) expect((await way.caller.ask('removeMailbox', { params: { id }, in: { sure: 'yes' } })).status).toBe(200);
   await until(() => devices(way).length === 0, 'the device is still there');
   await expect(page.getByRole('heading', { name: 'Bring in your mail' })).toBeVisible();
@@ -198,6 +221,39 @@ test('whoever looks at the page gets no notice, and reading a mail anywhere take
   await page.locator('.row[data-row]', { hasText: 'Read on the way' }).locator('[data-main]').click();
   await told.shows();
   await page.goto('about:blank'); await there.close();
+});
+
+test('a thread that comes back by itself is told too, and its notice stands until somebody has it before them', async ({ way }) => {
+  const told = await Told.in(way), DAY = 86_400_000, subject = 'Colours of the walls';
+  await way.page.reload();
+  await ready(way.page);
+  await switchOn(way);
+  await pick(way, 'What it says', 'Who and what about');
+  await until(() => devices(way)[0]?.says === 'who');
+  await shut(way);
+  // It was read long ago, and it needs nobody.
+  await way.open(subject);
+  const at = `${way.url}/t/${await way.row(subject).getAttribute('data-row')}`;
+  await way.menu('Snooze');
+  await way.choose(/^Tomorrow/);
+  await expect(way.toasts).toContainText('Undo');
+  await expect(way.row(subject)).toHaveCount(0);
+  await leave(way);
+  await told.nothingMore(0);
+  way.later(2 * DAY);
+  await told.shows({ title: 'Bea Oduya', body: subject });
+  await told.nothingMore(1);
+  // A page that has it open and that nobody looks at leaves it where it is. The browser of the tests shows every page, so the page is told that nobody sees it.
+  await way.page.addInitScript(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' }); });
+  await way.page.goto(at);
+  await expect(way.page.locator('.mail-frame').first()).toBeAttached();
+  await expect(way.row(subject)).toBeVisible();
+  // Longer than it takes until the page looks at what stands there.
+  await ready(way.page);
+  await way.page.waitForTimeout(4000);
+  await told.shows({ title: 'Bea Oduya' });
+  await way.page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' }); document.dispatchEvent(new Event('visibilitychange')); });
+  await told.shows();
 });
 
 test('a person sees their devices and can end each one. Signing out ends this one, and takes away what stands on its screen', async ({ way }) => {
@@ -295,6 +351,8 @@ test('a page that opens when the sign-in is over takes away what still stands on
   await pick(way, 'What it says', 'Who and what about');
   await pick(way, 'Which mail', 'All in the inbox');
   await until(() => devices(way)[0]?.which === 'all');
+  // The page knows it too: it hears of it a moment after the server.
+  await expect.poll(() => way.page.evaluate(() => (JSON.parse(localStorage.getItem('deft-email:notices') ?? '{}') as { which?: string }).which)).toBe('all');
   await leave(way);
   way.maya.box.deliver({ from: BEA, subject: 'Between us', messageId: 'between@made-up.example' });
   await told.shows({ title: 'Bea Oduya', body: 'Between us' });

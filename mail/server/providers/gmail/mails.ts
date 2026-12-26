@@ -6,7 +6,7 @@ import { Broken, TooLong } from './line.ts';
 import type { Rank } from './meter.ts';
 
 export type Mail = { id: string; threadId: string; labelIds?: string[]; internalDate?: string; sizeEstimate?: number; raw?: string; payload?: { headers?: { name: string; value: string }[] } };
-export type State = { place: Place; labels: string[]; unread: boolean; starred: boolean };
+export type State = { place: Exclude<Place, 'snoozed'>; labels: string[]; unread: boolean; starred: boolean };
 
 const MB = 1024 * 1024;
 /** Of several mails, one that is larger than this comes with its head, and all of them together hold about so much memory. */

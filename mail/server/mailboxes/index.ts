@@ -1,4 +1,5 @@
 /** Connecting mailboxes, their settings, their addresses and their labels. What is missing here answers 501. */
+import { hasName } from '../../shared/outside.ts';
 import { notFound, Refusal, stillMay, type Asked, type Deps, type Routes } from '../http.ts';
 import { bothNames } from '../providers/gmail/both.ts';
 import { google } from '../providers/gmail/index.ts';
@@ -201,10 +202,11 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
       return letBack(who, id, from, signIn, await attempt('imap', mailbox.email, signIn, signal, (provider, it) => look(provider, it.labels, async (stop) => new Map([...await bothNames(signIn, deps.config.net, stop)].map(([a, b]) => [b, a])), signal)));
     },
 
-    changeMailbox({ who, params: { id }, in: { name, signature } }) {
-      row(id);
+    changeMailbox({ who, params: { id }, in: { name, signature, names } }) {
+      const box = row(id);
       if (name !== undefined && !name.trim()) throw new Refusal(400, 'no-name', 'A mailbox needs a name.', 'Give it one.');
-      change(id, { ...(name !== undefined ? { name: name.trim() } : {}), ...(signature !== undefined ? { signature } : {}) });
+      if ((names ?? (box.shared ? box.names : null)) === 'mailbox' && !hasName({ name: name ?? box.name })) throw new Refusal(409, 'no-name', 'This mailbox has no name yet, only its address.', 'Give it a name first.');
+      change(id, { ...(names !== undefined ? { names } : {}), ...(name !== undefined ? { name: name.trim() } : {}), ...(signature !== undefined ? { signature } : {}) });
       return shown(who, id);
     },
 

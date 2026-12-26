@@ -5,6 +5,7 @@
 import { setTimeout as pause } from 'node:timers/promises';
 import type { z } from 'zod';
 import { MANY_PEOPLE, type api } from '../../shared/api.ts';
+import { nameOutside } from '../../shared/outside.ts';
 import type { Address, Draft, Message, Outgoing } from '../../shared/types.ts';
 import type { Who } from '../auth/access.ts';
 import { emailKey } from '../content/addresses.ts';
@@ -17,8 +18,11 @@ import { keepFile, readKept } from '../store/files.ts';
 import type { Store } from '../store/index.ts';
 import { mailboxOf } from '../store/names.ts';
 import { outgoingOf, outgoingWhere } from '../store/outgoing.ts';
-import { tellPages } from '../sync/changes.ts';
-import { isFilling } from '../sync/file.ts';
+import { tellPages, together } from '../sync/changes.ts';
+import { isFilling, whole } from '../sync/file.ts';
+import { sentBy } from '../team/sender.ts';
+import { answered, follow, wishFor } from '../threads/remind.ts';
+import { gone } from '../threads/sort.ts';
 import { showAnswer } from './answers.ts';
 import { copyInSent } from './ours.ts';
 import { bodyOf, bringBack, copyDraft, draftOf, draftRow, filesOf, tellDraft } from './drafts.ts';
@@ -59,13 +63,23 @@ CREATE TABLE too_big (mailbox TEXT PRIMARY KEY REFERENCES mailboxes ON DELETE CA
 export const outgoingRow = ({ store }: Pick<Deps, 'store'>, id: string) => store.db.prepare('SELECT * FROM outgoing WHERE id = ?').get(id) as OutgoingRow | undefined;
 export const peopleOf = ({ store }: Pick<Deps, 'store'>, id: string) => store.db.prepare('SELECT email, name, field, state FROM outgoing_people WHERE outgoing = ? ORDER BY field DESC, email').all(id) as PersonRow[];
 
+const NOTHING = { threads: [], gone: [], arrived: [] };
 /** Tells the pages how it stands: the mail itself and the row of its thread. */
 export function tellOutgoing(deps: Pick<Deps, 'store' | 'events'>, id: string): void {
   const row = outgoingRow(deps, id);
   if (!row) return;
+  const on = follow(deps, id);
   const file = deps.store.mail(row.mailbox), quiet = row.state === 'queued' && deps.store.now() - row.goes_at < QUIETLY;
   deps.events.say(row.closed_at === null ? { is: 'outgoing', outgoing: { ...outgoingOf(deps.store, id)!, ...(quiet ? { text: null, fix: null } : {}) } } : { is: 'outgoing-gone', id }, { mailbox: row.mailbox });
-  if (row.thread && file.hasThread(row.thread)) tellPages(deps, row.mailbox, file.refresh([row.thread]));
+  // A new mail has no thread of its own, but its copy can be here already.
+  const thread = row.thread ?? on;
+  if (!thread || !file.hasThread(thread)) return;
+  // Its thread needs the person no longer from the moment in which it has gone, and not only when the copy lies in Sent.
+  whole(deps, [row.mailbox], () => {
+    // Nobody knew that it went, and somebody has answered it already.
+    if (on) answered(deps, row.mailbox, [{ thread: on, name: '', names: [] }]);
+    tellPages(deps, row.mailbox, together([row.kind === 'mail' && ['accepted', 'partly'].includes(row.state) ? gone(deps, row.mailbox, thread, row.settled_at ?? 0) : NOTHING, file.refresh([thread])]));
+  });
 }
 
 /** All that is on its way or wants a word of the person, and the newest of what was sent in the last day. */
@@ -95,7 +109,7 @@ export const undoMs = ({ auth }: Pick<Deps, 'auth'>, person: string) => auth.set
 export type One = {
   id: string; person: string; mailbox: string; key: string; kind: Outgoing['kind']; draft: string; revision: number; thread: string | null; answers: string | null; againOf?: string;
   subject: string; /** Left out: the time to take it back begins when it is written down. */ goesAt?: number; state?: 'held' | 'scheduled' | 'on-hold'; hold?: { hold: 'late' | 'newer-mail'; text: string; fix: string } | null;
-  messageId: string; sender: string; bytes: Uint8Array; wireAt: number; /** What was written, for a mail that stands in no thread. */ words: string | null; people: Pick<PersonRow, 'email' | 'name' | 'field'>[];
+  messageId: string; sender: string; bytes: Uint8Array; wireAt: number; /** What was written. */ words: string | null; people: Pick<PersonRow, 'email' | 'name' | 'field'>[];
 };
 /**
  * Writes one operation down: the sender, everybody with Bcc, and the finished bytes, in one transaction. `also` runs in it, before anything else, and can still say no, or name a mail that is there already.
@@ -111,7 +125,7 @@ export async function begin(deps: Deps, given: One, of: For, also: (at: number) 
     const one = { goesAt: at + undoMs(deps, given.person), state: 'held', ...given, ...now };
     db.prepare(`INSERT INTO outgoing (id, person, mailbox, key, draft, revision, thread, answers, again_of, kind, state, hold, subject, goes_at, made_at, message_id, sender, mail, wire_at, text, fix, words)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(one.id, one.person, one.mailbox, one.key, one.draft, one.revision, one.thread, one.answers, one.againOf ?? null, one.kind, one.state, one.hold?.hold ?? null,
-      one.subject, one.goesAt, at, one.messageId, one.sender, mail, one.wireAt, one.hold?.text ?? null, one.hold?.fix ?? null, one.thread === null ? one.words?.slice(0, WORDS) ?? null : null);
+      one.subject, one.goesAt, at, one.messageId, one.sender, mail, one.wireAt, one.hold?.text ?? null, one.hold?.fix ?? null, one.words?.slice(0, WORDS) ?? null);
     const person = db.prepare('INSERT INTO outgoing_people (outgoing, email, name, field) VALUES (?, ?, ?, ?)');
     for (const { email, name, field } of one.people) person.run(one.id, email, name, field);
     return outgoingOf(store, one.id)!;
@@ -134,7 +148,7 @@ export async function send(deps: Deps, who: Who, id: string, pressed: Pressed): 
     return row;
   };
   const row = check(), draft = draftOf(row), at = store.now(), operation = newId('o'), undo = undoMs(deps, who.person.id);
-  const { built, sender } = await freeze(deps, draft, { operation, date: Math.max(pressed.at ?? 0, at + undo), zone: pressed.zone, signature: pressed.signature });
+  const { built, sender } = await freeze(deps, draft, { writer: who.person.name, operation, date: Math.max(pressed.at ?? 0, at + undo), zone: pressed.zone, signature: pressed.signature });
   tooBig(deps, row.mailbox, built.wire.length);
   const count = built.people.length;
   if (count > MANY_PEOPLE && pressed.people !== count) throw new Refusal(409, 'many-people', `Not sent yet. This mail goes to ${count} people.`, 'If that is right, send it to all of them.', count);
@@ -148,6 +162,8 @@ export async function send(deps: Deps, who: Who, id: string, pressed: Pressed): 
     // An older try that the server refused has said all it had to say.
     db.prepare("UPDATE outgoing SET closed_at = ? WHERE draft = ? AND state = 'refused' AND closed_at IS NULL").run(now, id);
     db.prepare('UPDATE drafts SET sent_at = ?, asked_to_send = NULL WHERE id = ?').run(now, id);
+    // The row of the mail comes right after this, in the same transaction.
+    if (draft.remind) { db.pragma('defer_foreign_keys = ON'); wishFor(db, { outgoing: operation, person: who.person.id, mailbox: row.mailbox, thread }, draft.remind, pressed.zone, Math.max(later ? pressed.at! : 0, pressed.pressedAt ?? now)); }
     // One that waits for a word of the person has no hour of its own, if they chose none.
     return { thread, answers, hold, state: hold ? 'on-hold' : later ? 'scheduled' : 'held', goesAt: later ? pressed.at! : hold ? now : now + undo };
   });
@@ -169,7 +185,7 @@ function tooBig({ store }: Pick<Deps, 'store'>, mailbox: string, size: number): 
   if (largest !== null && size > largest) throw new Refusal(409, 'mail-too-big', `This mail is ${mb(size)} MB. Your mail server takes ${mb(largest)} MB at the most.`, 'Take a file out, or put it online and send a link.');
 }
 
-async function freeze(deps: Deps, draft: Draft, more: { operation: string; date: number; zone?: string; /** The one that the person saw. */ signature?: string }): Promise<{ built: BuiltMail; sender: string }> {
+async function freeze(deps: Deps, draft: Draft, more: { /** The name of the one who presses Send. */ writer: string; operation: string; date: number; zone?: string; /** The one that the person saw. */ signature?: string }): Promise<{ built: BuiltMail; sender: string }> {
   const { store } = deps, mailbox = store.mailbox(draft.mailbox)!, from = mailbox.sendAs.find((one) => one.email.toLowerCase() === draft.from.toLowerCase());
   if (!from) throw new Refusal(409, 'not-yours', `You can not send as ${draft.from} from this mailbox.`, 'Choose another address to send from.');
   if (draft.signature && more.signature !== undefined && more.signature !== mailbox.signature) throw new Refusal(409, 'other-signature', 'Not sent. The signature of this mailbox was changed after you pressed Send.', 'Look at it, then send it.');
@@ -180,7 +196,7 @@ async function freeze(deps: Deps, draft: Draft, more: { operation: string; date:
   try {
     const old = answered && draft.mode !== 'new' ? await toAnswer(deps, answered, draft.mode === 'forward') : null;
     const built = await buildMailApart({
-      draft: { ...draft, quote: draft.quote && (old?.quote ?? true) }, from: { name: from.name, email: from.email }, messageId: messageIdFor(more.operation, from.email), operation: more.operation, draftId: draft.id, date: more.date, signature: mailbox.signature, answers: old?.raw ?? null, ...(more.zone ? { zone: more.zone } : {}), files,
+      draft: { ...draft, quote: draft.quote && (old?.quote ?? true) }, from: { name: nameOutside(mailbox, from.name, more.writer), email: from.email }, messageId: messageIdFor(more.operation, from.email), operation: more.operation, draftId: draft.id, date: more.date, signature: mailbox.signature, answers: old?.raw ?? null, ...(more.zone ? { zone: more.zone } : {}), files,
     });
     return { built, sender: from.email };
   } catch (error) { throw inWords(error); }
@@ -341,7 +357,7 @@ type Read = { shown: Pick<Message, 'from' | 'to' | 'cc' | 'bcc' | 'replyTo' | 'h
 /** What stands in the finished bytes, read once: a page asks for the thread at every change. And what is read once more right now, because the last reading was stopped. */
 const read = new WeakMap<Store, { known: Map<string, Read>; again: Map<string, Promise<void>> }>();
 /** Our own mail to this thread that no copy in Sent stands for yet, read from the frozen bytes like any other mail. */
-export async function onTheirWay(deps: Pick<Deps, 'store' | 'config' | 'events'>, thread: string): Promise<Message[]> {
+export async function onTheirWay(deps: Pick<Deps, 'store' | 'config' | 'events'>, thread: string, /** Who reads it. */ reader?: string): Promise<Message[]> {
   const { store } = deps, mailbox = mailboxOf(thread), { known, again } = read.get(store) ?? { known: new Map<string, Read>(), again: new Map<string, Promise<void>>() };
   read.set(store, { known, again });
   // One that went stays here until its copy lies in Sent, also when the person has said all there was to say about it. What we wrote to ourselves is in the inbox too, and that is no copy in Sent.
@@ -367,7 +383,7 @@ export async function onTheirWay(deps: Pick<Deps, 'store' | 'config' | 'events'>
   return rows().flatMap((row): Message[] => {
     const one = known.get(row.id);
     return !one ? [] : [{
-      ...one.shown, id: `${mailbox}.${row.id}`, thread, place: 'sent', unread: false, at: row.goes_at, invite: null, unsubscribe: null, warning: null, mine: true, draftedBy: draftRow(deps, row.draft)?.written_by ?? null, outgoing: outgoingOf(store, row.id), copies: 1,
+      ...one.shown, id: `${mailbox}.${row.id}`, thread, place: 'sent', unread: false, at: row.goes_at, invite: null, unsubscribe: null, warning: null, mine: true, draftedBy: draftRow(deps, row.draft)?.written_by ?? null, outgoing: outgoingOf(store, row.id), sentBy: sentBy(deps, row.id, reader), copies: 1,
     }];
   });
 }

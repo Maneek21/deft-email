@@ -5,7 +5,7 @@
  * What a browser fetches by itself (a picture, a download) has a signed address: made for one thing and one session, valid for minutes.
  * Every route is for signed-in people only, unless `agent` names the right that an agent's key needs for it. Then it works only for the mailboxes of that key.
  * No route that sends, that puts something in Deft, or that writes a note has `agent`. With `file`, an agent can archive, bring back, snooze,
- * star, label, group and mark as read. It cannot use the bin, spam, `own` or `block`, and it sees and changes only drafts it made itself.
+ * star, label, group and mark as read. It cannot use the bin, spam, `own`, `remind` or `block`, and it sees and changes only drafts it made itself.
  * Every request that changes something carries `X-Email-Server: <number>`: the number the page had from `me` WHEN THE PERSON PRESSED. Waiting work keeps
  * that number, also over a new sign-in. The number is new after a restore from a backup: an older one is answered with code `server-restored` and
  * nothing is done. The page then drops waiting sends and actions, says so, keeps writing that was not saved as a new draft with `mayHaveGone`,
@@ -13,14 +13,14 @@
  */
 import { z } from 'zod';
 import {
-  Action, Address, Attachment, DeftLink, DeftPerson, Draft, DraftBody, Id, Label, Mailbox, May, Message, Note, Outgoing, PersonPanel, Thread, ThreadRow, Time, Where, Group,
+  Action, Address, Attachment, DeftLink, DeftPerson, Draft, DraftBody, Id, Label, Mailbox, May, Message, Note, Outgoing, PersonPanel, Reply, Thread, ThreadRow, Time, Where, Group,
 } from './types.ts';
 
 type Route = {
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path: string; by: Folder;
   agent?: 'read' | 'file' | 'draft'; open?: boolean; in?: z.ZodType; out: z.ZodType | 'stream' | 'bytes';
 };
-export type Folder = 'auth' | 'mailboxes' | 'threads' | 'send' | 'content' | 'search' | 'deft' | 'agents' | 'team' | 'events' | 'push';
+export type Folder = 'auth' | 'mailboxes' | 'threads' | 'send' | 'content' | 'search' | 'deft' | 'agents' | 'team' | 'events' | 'push' | 'replies';
 const route = <const R extends Route>(one: R) => one;
 const Ok = z.object({ ok: z.literal(true) });
 const Cursor = z.string().max(500);
@@ -59,6 +59,8 @@ const Done = z.object({ id: z.uuid(), threads: z.array(z.object({ id: Id, ok: z.
 const Hit = z.object({ thread: ThreadRow, message: Id, /** The found words are between \u0001 and \u0002. */ text: z.string() });
 /** A mail to more people than this is asked about once. */
 export const MANY_PEOPLE = 50;
+/** A saved reply is short: this many letters, with its pictures. */
+export const REPLY_SIZE = 500_000;
 
 // ── What a device says of new mail while no page is open ────────
 const Hour = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
@@ -101,7 +103,7 @@ export const api = {
   connectFinish: route({ method: 'POST', path: '/api/mailboxes/finish', by: 'mailboxes', in: z.object({ code: z.string(), state: z.string(), browser: z.string().min(20).max(200) }), out: z.object({ mailbox: Mailbox }) }),
   /** The same choices again, for a mailbox that was signed out. Nothing kept is lost. */
   reconnect: route({ method: 'POST', path: '/api/mailboxes/:id/reconnect', by: 'mailboxes', in: Connect, out: z.union([z.object({ mailbox: Mailbox }), z.object({ goTo: z.string() })]) }),
-  changeMailbox: route({ method: 'PATCH', path: '/api/mailboxes/:id', by: 'mailboxes', in: z.object({ name: z.string().max(200), signature: z.string().max(50_000) }).partial(), out: Mailbox }),
+  changeMailbox: route({ method: 'PATCH', path: '/api/mailboxes/:id', by: 'mailboxes', in: z.object({ name: z.string().max(200), signature: z.string().max(50_000), /** Whose name others see: see `Mailbox.names`. */ names: z.enum(['mailbox', 'writer']) }).partial(), out: Mailbox }),
   /** Forgets the mailbox here. Nothing at the provider changes. Refused while something is on its way out. With drafts in it, or mail that nobody is sure about, the first answer is `has-writing` and says how many; `sure` is the yes. */
   removeMailbox: route({ method: 'DELETE', path: '/api/mailboxes/:id', by: 'mailboxes', in: z.object({ sure: z.enum(['yes']).optional() }), out: Ok }),
   /** Adds an address by hand for a mailbox whose provider has no list of them. Refused when the provider has one. Only who may manage the mailbox. */
@@ -152,6 +154,14 @@ export const api = {
    * and even when Sent is empty: there the person says it went, or takes it back as a draft that warns.
    */
   settle: route({ method: 'POST', path: '/api/outgoing/:id/settle', by: 'send', in: z.object({ key: z.uuid(), say: z.enum(['it-went', 'send-again', 'back-to-draft', 'release']) }), out: z.union([z.object({ outgoing: Outgoing }), z.object({ draft: Draft.nullable(), writer: z.string().optional() })]) }),
+
+  /** The saved replies this person can call: their own first, then those of each mailbox they may send from, in the order they were put in. An agent with the right to draft reads those of its person and of its mailboxes, and changes none. */
+  replies: route({ method: 'GET', path: '/api/replies', by: 'replies', agent: 'draft', out: z.object({ replies: z.array(Reply) }) }),
+  /** `mailbox`: for everybody who sends from it, by somebody who manages it. `before`: the one it is put in front of. Left out, it stands last. What is not words, looks, links or a small picture is left out of `html`. */
+  newReply: route({ method: 'POST', path: '/api/replies', by: 'replies', in: z.object({ key: z.uuid(), name: z.string().trim().min(1).max(100), html: z.string().max(REPLY_SIZE), mailbox: Id.nullable(), before: Id.optional() }), out: Reply }),
+  /** `before`: moves it in front of this one, or to the end with null. `seen`: the version the person was looking at. When its words are others by now, the answer is `changed-since` and nothing is done. */
+  changeReply: route({ method: 'PATCH', path: '/api/replies/:id', by: 'replies', in: z.object({ name: z.string().trim().min(1).max(100), html: z.string().max(REPLY_SIZE), before: Id.nullable(), seen: Time }).partial(), out: Reply }),
+  dropReply: route({ method: 'DELETE', path: '/api/replies/:id', by: 'replies', in: z.object({ seen: z.coerce.number().int().optional() }), out: Ok }),
 
   /** A file for one draft: raw bytes, its name in `X-File-Name`. */
   addFile: route({ method: 'POST', path: '/api/drafts/:id/files', by: 'send', out: Attachment }),

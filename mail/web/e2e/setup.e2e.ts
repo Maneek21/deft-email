@@ -182,7 +182,7 @@ test('new mail is told outside of the page, when it was allowed and nobody looks
   await words.click();
   await page.keyboard.type('Until five');
   await page.evaluate(() => (window as unknown as { last: { onclick: () => void } }).last.onclick());
-  await expect(page.locator('.toasts')).toContainText('New mail is in the inbox.');
+  await expect(page.locator('.toasts')).toContainText('Mail waits for you in the inbox.');
   await expect(words).toContainText('Until five');
   await page.getByRole('radio', { name: 'Never' }).check({ force: true });
   await turn(page, 'arrive');

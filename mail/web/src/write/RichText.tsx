@@ -1,5 +1,5 @@
 /** The field a mail is written in, on Squire, and the tools beside it. It keeps its own text; whoever shows it asks for the HTML when something was typed. */
-import { useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
 import { Bold, Ellipsis, Italic, Link, List, ListOrdered, RemoveFormatting, TextQuote, type LucideIcon } from 'lucide-react';
 import Squire from 'squire-rte';
 import { isMac, MOD } from '../lib/commands.ts';
@@ -16,6 +16,12 @@ export type Rich = {
   link: () => string | null; setLink: (address: string) => void;
   /** Puts pictures where the cursor is. */
   show: (pictures: { id: string; name: string; url: string }[]) => void; takeOut: (picture: string) => void;
+  /** Whether words are marked, or the cursor is in a link. */
+  marked: () => boolean;
+  /** What is marked, or all of it, as it would go to the server. */
+  taken: () => string;
+  /** Puts words of our own where the cursor is. `slash`: in place of the "/" that called for them. */
+  insert: (html: string, slash: boolean) => void;
 };
 /** What the editor asks of whoever shows it. */
 type Host = {
@@ -26,12 +32,23 @@ type Host = {
   owns?: (file: string) => boolean;
   /** Where the picture of a file can be seen. */
   picture?: (file: string) => Promise<string | null>;
+  /** "/" stands at the beginning of an empty line, with these letters after it, or not any more. */
+  onSlash?: (typed: { word: string; at: DOMRect } | null) => void;
+  /** Asked for each key before the text has it. True: it was taken. */
+  keys?: RefObject<((key: string) => boolean) | null>;
 };
 const KEY = isMac ? 'Meta-' : 'Ctrl-';
 const fragment = (html: string) => { const box = document.createElement('template'); box.innerHTML = html; return document.importNode(box.content, true); };
 /** A page of its own that shows and loads nothing. */
 const still = document.implementation.createHTMLDocument('');
 const inside = (squire: Squire, what: string) => { const node = squire.getSelection().commonAncestorContainer, el = (node instanceof Element ? node : node.parentElement)?.closest(what); return el && squire.getRoot().contains(el) ? el : null; };
+/** Marks that a word keeps when only a part of it is taken. */
+const MARKS = 'a, b, strong, i, em, u, s, sub, sup, code';
+/** Nothing but this stands in the line, seen from here in one direction. */
+const alone = (from: Node, line: Element, way: 'previousSibling' | 'nextSibling'): boolean => {
+  for (let at = from; at !== line; at = at.parentNode!) for (let by = at[way]; by; by = by[way]) { if (by.nodeName === 'BR') return true; if (by.textContent!.replace(/[\s\u200b]/g, '') || by.nodeName === 'IMG' || (by instanceof Element && by.querySelector('img'))) return false; }
+  return true;
+};
 const toBlob = (data: string) => { const [head = '', body = ''] = data.split(','), bytes = Uint8Array.from(atob(body), (one) => one.charCodeAt(0)), type = head.slice(5, head.indexOf(';')); return new File([bytes], `picture.${type.split('/')[1] === 'jpeg' ? 'jpg' : type.split('/')[1]}`, { type }); };
 
 export function RichText({ start, label, placeholder, api, ...host }: { start: string; label: string; placeholder: string; api: Ref<Rich> } & Host) {
@@ -60,6 +77,16 @@ export function RichText({ start, label, placeholder, api, ...host }: { start: s
       if (box.current) fill();
     }, 0);
     return words.innerHTML;
+  };
+
+  /** The "/" and the letters after it, when nothing else stands in their line and the cursor is behind them. */
+  const slash = (): Range | null => {
+    // A copy: Squire goes back to its own one when the text gets the keyboard again.
+    const range = squire.current.getSelection().cloneRange(), node = range.startContainer, line = node.parentElement?.closest('div, p, li, td, h1, h2, h3, h4, h5, h6');
+    if (!range.collapsed || !(node instanceof Text) || !line || !box.current!.contains(line) || line === box.current || node.data.slice(range.startOffset).replace(/\u200b/g, '')) return null;
+    if (!/^\u200b*\/(?:[^\s/][^/]{0,39})?$/.test(node.data.slice(0, range.startOffset)) || !alone(node, line, 'previousSibling') || !alone(node, line, 'nextSibling')) return null;
+    range.setStart(node, 0);
+    return range;
   };
 
   useLayoutEffect(() => {
@@ -97,9 +124,13 @@ export function RichText({ start, label, placeholder, api, ...host }: { start: s
       const now = [['bold', one.hasFormat('B')], ['italic', one.hasFormat('I')], ['ul', inside(one, 'ul, ol')?.tagName === 'UL'], ['ol', inside(one, 'ul, ol')?.tagName === 'OL'], ['quote', Boolean(inside(one, 'blockquote'))], ['link', Boolean(inside(one, 'a'))]].filter(([, on]) => on).map(([name]) => name).join(' ');
       if (now !== marks) { marks = now; asked.current.onMarks(now); }
     };
+    let called = false;
+    const ask = () => { if (!asked.current.onSlash) return; const range = slash(); if (range || called) asked.current.onSlash(range && { word: range.toString().replace(/\u200b/g, '').slice(1), at: range.getBoundingClientRect() }); called = range !== null; };
     one.addEventListener('beforeinput', () => { for (const tag of off) if (one.getSelection().collapsed && one.hasFormat(tag)) one.changeFormat(null, { tag }); off = []; });
-    one.addEventListener('pathChange', look); one.addEventListener('select', look);
-    one.addEventListener('input', () => { show(); asked.current.onType(); });
+    one.addEventListener('pathChange', look); one.addEventListener('select', look); one.addEventListener('pathChange', ask); one.addEventListener('select', ask); one.addEventListener('cursor', ask); one.addEventListener('focus', ask);
+    // Whoever writes somewhere else now calls for nothing here.
+    one.addEventListener('blur', () => { if (called) asked.current.onSlash?.(null); called = false; });
+    one.addEventListener('input', () => { show(); asked.current.onType(); ask(); });
     show(); fill();
     return () => one.destroy();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -120,13 +151,14 @@ export function RichText({ start, label, placeholder, api, ...host }: { start: s
     one.focus();
   };
 
+  /** As it goes to the server, out of a copy of what stands here. */
+  const written = (copy: HTMLElement): string => {
+    for (const img of copy.querySelectorAll('img')) { if (img.dataset.file) { img.setAttribute('src', `mail-file:${img.dataset.file}`); img.removeAttribute('data-file'); } else if (img.dataset.away) { img.setAttribute('src', img.dataset.away); img.removeAttribute('data-away'); } }
+    const html = copy.innerHTML.replace(/\u200b/g, '');
+    return copy.textContent!.replace(/[\s\u200b]/g, '') || copy.querySelector('img') ? html : '';
+  };
   useImperativeHandle(api, (): Rich => ({
-    html() {
-      const copy = still.importNode(box.current!, true);
-      for (const img of copy.querySelectorAll('img')) { if (img.dataset.file) { img.setAttribute('src', `mail-file:${img.dataset.file}`); img.removeAttribute('data-file'); } else if (img.dataset.away) { img.setAttribute('src', img.dataset.away); img.removeAttribute('data-away'); } }
-      const html = copy.innerHTML.replace(/\u200b/g, '');
-      return copy.textContent!.replace(/[\s\u200b]/g, '') || copy.querySelector('img') ? html : '';
-    },
+    html: () => written(still.importNode(box.current!, true)),
     words: () => box.current!.innerHTML.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&'),
     set(html) { own(() => squire.current.setHTML(html)); show(); fill(); },
     focus(where) { if (where) squire.current.moveCursorToEnd(); squire.current.focus(); },
@@ -154,6 +186,24 @@ export function RichText({ start, label, placeholder, api, ...host }: { start: s
       for (const { id, name, url } of pictures) one.insertImage(url, { 'data-file': id, alt: /^(image|picture)\.\w+$/i.test(name) ? '' : name, style: 'max-width:100%' });
       one.focus();
     },
+    marked: () => !squire.current.getSelection().collapsed || Boolean(inside(squire.current, 'a')),
+    taken() {
+      const range = squire.current.getSelection(), root = box.current!;
+      if (range.collapsed) return written(still.importNode(root, true));
+      let words: Node = still.importNode(range.cloneContents(), true), node = range.commonAncestorContainer, at = node instanceof Element ? node : node.parentElement!;
+      const wrap = (el: Element) => { const around = still.importNode(el, false); around.append(words); words = around; };
+      // Some items of a list are a list, and some words of one item are words.
+      for (let el: Element = at; el !== root; el = el.parentElement!) if (el.matches(MARKS) || (el.matches('ul, ol, blockquote, table, tbody, tr') && (el === at || (at.matches('tbody, tr') && el.matches('tbody, table'))))) wrap(el);
+      const copy = still.createElement('div');
+      copy.append(words);
+      return written(copy);
+    },
+    insert(html, slashed) {
+      const one = squire.current, word = slashed ? slash() : null;
+      if (word) one.setSelection(word);
+      own(() => one.insertHTML(html, true));
+      show(); fill();
+    },
     takeOut(picture) { box.current!.querySelectorAll(`img[data-file="${picture}"]`).forEach((img) => img.remove()); },
   }), []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -166,7 +216,8 @@ export function RichText({ start, label, placeholder, api, ...host }: { start: s
     else if (html && text !== '') { const words = foreign(html); if (words) own(() => squire.current.insertHTML(words, true)); }
     else if (text) own(() => squire.current.insertPlainText(text, true));
   };
-  return <div className="rich" data-placeholder={placeholder}><div ref={box} className="editor" data-editor role="textbox" aria-multiline="true" aria-label={label} spellCheck onPasteCapture={onPaste} /></div>;
+  const onKey = (event: React.KeyboardEvent) => { if (!event.nativeEvent.isComposing && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && asked.current.keys?.current?.(event.key)) { event.preventDefault(); event.stopPropagation(); } };
+  return <div className="rich" data-placeholder={placeholder} onKeyDownCapture={onKey}><div ref={box} className="editor" data-editor role="textbox" aria-multiline="true" aria-label={label} spellCheck onPasteCapture={onPaste} /></div>;
 }
 
 const TOOLS: { id: Tool; icon: LucideIcon; label: string; keys: string; /** Not where there is little room: then it stands in the menu. */ wide?: boolean }[] = [

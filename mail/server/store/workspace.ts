@@ -310,4 +310,28 @@ CREATE TRIGGER outgoing_again BEFORE INSERT ON outgoing
 `, `
 -- The revision a draft had in the backup that the server was set back to. A page that saved a later one before that has words that are not here.
 ALTER TABLE drafts ADD COLUMN restored INTEGER;
+`, `
+-- Whose name others see on mail out of a shared mailbox. Null: the one beside the address, as long as nobody has chosen.
+ALTER TABLE mailboxes ADD COLUMN names TEXT CHECK (names IN ('address', 'mailbox', 'writer'));
+-- A person waits for an answer to a mail of theirs (threads/remind.ts). It is theirs alone, also in a shared mailbox.
+CREATE TABLE reminders (
+  id INTEGER PRIMARY KEY, person TEXT NOT NULL REFERENCES people ON DELETE CASCADE, mailbox TEXT NOT NULL REFERENCES mailboxes ON DELETE CASCADE,
+  -- The mail it hangs on, when that went from here. A new mail has no thread before its copy lies in Sent.
+  outgoing TEXT REFERENCES outgoing ON DELETE CASCADE, thread TEXT,
+  -- What was chosen while writing. It says when, once the mail has gone.
+  wish TEXT,
+  -- When that mail went, and when the person is told that nobody has answered. Null while it has not gone.
+  since INTEGER, until INTEGER,
+  -- When they were told. The thread then stands at that time in their inbox. 1: an automatic answer is all that came.
+  back_at INTEGER, automatic INTEGER NOT NULL DEFAULT 0 CHECK (automatic IN (0, 1)),
+  CHECK ((since IS NULL) = (until IS NULL)), CHECK (since IS NOT NULL OR (outgoing IS NOT NULL AND wish IS NOT NULL))
+) STRICT;
+CREATE UNIQUE INDEX reminders_one ON reminders (thread, person) WHERE since IS NOT NULL AND thread IS NOT NULL;
+CREATE UNIQUE INDEX reminders_hang ON reminders (outgoing, person);
+CREATE INDEX reminders_in ON reminders (thread);
+CREATE INDEX reminders_by_time ON reminders (mailbox, until) WHERE back_at IS NULL AND until IS NOT NULL;
+CREATE INDEX reminders_of ON reminders (person);
+-- A mail of ours says to the team who sent it. Pages read their threads again.
+DELETE FROM events;
+DELETE FROM meta WHERE key = 'closed well';
 `];

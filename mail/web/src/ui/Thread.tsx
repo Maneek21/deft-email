@@ -1,15 +1,15 @@
 import '../styles/later.css';
 import { Fragment, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Archive, ArrowLeft, BookOpen, CalendarDays, ChevronDown, ChevronUp, Clock, CornerUpLeft, EllipsisVertical, Forward, Lock, MapPin, PanelRight, PenLine, Repeat, ReplyAll, ShieldAlert, SquareCheck, Star, Trash2 } from 'lucide-react';
+import { Archive, ArrowLeft, Bell, BookOpen, CalendarDays, ChevronDown, ChevronUp, Clock, CornerUpLeft, EllipsisVertical, Forward, Lock, MapPin, PanelRight, PenLine, Repeat, ReplyAll, ShieldAlert, SquareCheck, Star, Trash2 } from 'lucide-react';
 import type { Address, Attachment, Invite, Message, Thread as ThreadType, ThreadRow } from '../../../shared/types.ts';
 import { archive, archiveWord, goTo, hasStep, moveTo, step, toggleStar } from '../lib/actions.ts';
 import { leaveThread } from '../lib/back.ts';
 import { askDefty, caps, command, into, runCommand, showDetails } from '../lib/commands.ts';
 import { clean } from '../lib/html.ts';
-import { calledBefore, get, mail, maySend, maySort, set, toast, useApp, useMail } from '../lib/store.ts';
-import { clock, dateHere, dayDiff, dayName, monthShort, when, whenFull } from '../lib/time.ts';
+import { calledBefore, get, mail, maySend, maySort, set, toast, useApp, useMail, useToday } from '../lib/store.ts';
+import { clock, dateHere, dayDiff, dayName, monthShort, when, whenFull, whenIn } from '../lib/time.ts';
 import { onScreen } from '../lib/lists.ts';
-import { fileKind, firstName, gist, many, nameOf, size } from '../lib/text.ts';
+import { fileKind, firstName, gist, many, nameOf, size, unanswered } from '../lib/text.ts';
 import { answerInvite, compose, openDraft, stopPress } from '../write/index.tsx';
 import { LinkChips } from '../deft/links.tsx';
 import { Writing } from '../write/Writing.tsx';
@@ -62,13 +62,16 @@ function InviteCard({ invite, message }: { invite: Invite; message: Message }) {
 
 const MessageView = memo(function MessageView({ message, index, open, only, phone, onToggle }: { message: Message; index: number; open: boolean; only: boolean; phone: boolean; onToggle: (id: string) => void }) {
   const [quoted, setQuoted] = useState(false), [who, setWho] = useState(false), short = useShort(), leaving = useMail((m) => m.waitingFor(message.thread, 'unsubscribe').length > 0), may = useMail((m) => maySend(message.thread, m));
+  useToday();
   // Newer than what this message was fetched with.
   const out = useMail((m) => (message.outgoing ? m.outgoing.get(message.outgoing.id) ?? message.outgoing : null));
   const shows = useMail((m) => showsFrom(m, message));
+  // In a mailbox of several people the address does not say who it was.
+  const sentBy = useMail((m) => (message.sentBy && m.mailbox(m.book.row(message.thread)?.mailbox ?? '')?.shared ? message.sentBy : null)), colleague = useMail((m) => (sentBy && sentBy.id !== m.me?.person.id ? sentBy : null));
   const { from } = message, name = nameOf(from), Name = phone ? 'h2' : 'h3';
   // Cleaned once for as long as it is open, however often it is drawn.
   const files = useMemo(() => { if (!open || !message.files.length) return []; const shown = clean(message.html).files; return message.files.filter((one) => !shown.includes(one.id)); }, [open, message.html, message.files]);
-  if (!open) return <li className="message folded" data-message={index}><button type="button" onClick={() => onToggle(message.id)} aria-expanded={false}><Avatar who={from} size={24} /><span className="folded-name">{message.unread && <span className="sr-only">Unread. </span>}{message.mine ? 'Me' : firstName(from)}</span><span className="folded-text" dir="auto">{message.missing ?? gist(message.text)}</span><time dateTime={new Date(message.at).toISOString()}>{when(message.at)}</time></button></li>;
+  if (!open) return <li className="message folded" data-message={index}><button type="button" onClick={() => onToggle(message.id)} aria-expanded={false}><Avatar who={from} size={24} /><span className="folded-name">{message.unread && <span className="sr-only">Unread. </span>}{message.mine ? colleague ? firstName({ name: colleague.name, email: '' }) : 'Me' : firstName(from)}</span><span className="folded-text" dir="auto">{message.missing ?? gist(message.text)}</span><time dateTime={new Date(message.at).toISOString()}>{when(message.at)}</time></button></li>;
   const list = (all: Address[]) => (all.length > 5 ? `${all.slice(0, 3).map(short).join(', ')} and ${all.length - 3} more` : all.map(short).join(', '));
   // One line for each, so that a name is found. Many of them scroll in their own place.
   const full = (all: Address[], of: string) => <dd><div {...(all.length > 8 ? { className: 'who-many', tabIndex: 0, role: 'group', 'aria-label': of } : {})}>{all.map((one, i) => <span key={i}>{one.name && <>{one.name} </>}<span className={one.name ? 'quiet' : undefined}>{one.email}</span></span>)}</div></dd>;
@@ -76,7 +79,7 @@ const MessageView = memo(function MessageView({ message, index, open, only, phon
     <div className="message-head">
       {only ? <Avatar who={from} size={32} /> : <button type="button" className="face" aria-label={`Fold the message from ${name}`} data-tip="Fold this message" aria-expanded onClick={() => onToggle(message.id)}><Avatar who={from} size={32} /></button>}
       <div className="grow message-who"><Name className="message-from">{name}</Name>{from.name && <span className="message-org">{from.email}</span>}
-        <p className="message-to"><button type="button" className="plain" aria-expanded={who} onClick={() => setWho(!who)}>to {list([...message.to, ...message.bcc].filter((one, i, all) => all.findIndex((x) => x.email === one.email) === i)) || 'nobody'}{message.cc.length ? `, cc ${list(message.cc)}` : ''}<span className="sr-only">. All addresses</span></button>{message.draftedBy && <span> · Written by {message.draftedBy}</span>}</p></div>
+        <p className="message-to"><button type="button" className="plain" aria-expanded={who} onClick={() => setWho(!who)}>to {list([...message.to, ...message.bcc].filter((one, i, all) => all.findIndex((x) => x.email === one.email) === i)) || 'nobody'}{message.cc.length ? `, cc ${list(message.cc)}` : ''}<span className="sr-only">. All addresses</span></button>{message.draftedBy && <span> · Written by {message.draftedBy}</span>}{sentBy && <span> · Sent by {colleague ? firstName({ name: sentBy.name, email: '' }) : 'you'}</span>}</p></div>
       {message.unsubscribe && may && <button type="button" className="btn ghost small leave-list" disabled={leaving} onClick={() => set({ overlay: { kind: 'leave-list', message: message.id, thread: message.thread, ...message.unsubscribe!, from: name } })}>{leaving ? 'Leaving the list' : 'Unsubscribe'}</button>}
       <time dateTime={new Date(message.at).toISOString()}>{whenFull(message.at)}</time>
     </div>
@@ -211,6 +214,7 @@ function Links({ row }: { row: ThreadRow }) {
   const mine = row.labels.flatMap((id) => labels.get(id) ?? []);
   return <div className="links">
     {mailbox?.shared && <span className="chip">{mailbox.email}</span>}
+    {row.waits && <button type="button" className="chip wait-chip" data-tip="Change or end it" onClick={() => set({ overlay: { kind: 'remind', ids: [row.id] } })}><Bell size={12} aria-hidden="true" /><span className="ellipsis">{row.waits.back ? unanswered(row.waits) : `Reminds you ${whenIn(row.waits.until)}, if nobody answers`}</span></button>}
     {mine.map((one) => <button key={one.id} type="button" className="chip" disabled={mailbox?.may === 'read'} aria-label={`${one.kind === 'folder' ? 'Folder' : 'Label'} ${one.name}, change`} onClick={() => set({ overlay: { kind: 'label', ids: [row.id] } })}><LabelMark label={one} size={12} />{one.name}</button>)}
     <LinkChips id={row.id} />
     {notes > 0 && <button type="button" className="chip note-chip" onClick={() => runCommand('note')}><Lock size={12} aria-hidden="true" />{many(notes, 'private note')}</button>}
