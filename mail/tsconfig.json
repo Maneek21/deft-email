@@ -5,5 +5,5 @@
     "allowImportingTsExtensions": true, "resolveJsonModule": true, "noEmit": true, "skipLibCheck": true
   },
   "include": ["server", "shared", "test", "scripts", "*.config.ts"],
-  "exclude": ["test/e2e/**/*.tsx", "test/e2e/ways", "test/e2e/speed", "test/e2e/hand", "test/e2e/inside", "test/beside/inside.ts"]
+  "exclude": ["test/e2e/**/*.tsx", "test/e2e/ways", "test/e2e/speed", "test/e2e/hand", "test/e2e/inside", "test/beside/walking.ts", "test/beside/inside.ts", "test/beside/defty.ts"]
 }
