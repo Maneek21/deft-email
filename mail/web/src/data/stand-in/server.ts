@@ -231,6 +231,8 @@ export class StandIn {
   private deft(kind: DeftLink['kind'], id: string) { return `${this.options.deft ?? 'https://deft.example'}/${kind}/${id}`; }
 
   // ── Telling the page ────────────────────────────────────────────
+  /** A page listens. What is said before is not heard by one that has only begun. */
+  get listening(): boolean { return this.streams.size > 0; }
   tell(event: Event) { const one = { n: ++this.n, event }; this.log.push(one); this.streams.forEach((stream) => stream.send(one)); }
   private changed(held: Held[], arrived: string[] = []) {
     if (!held.length) return;
