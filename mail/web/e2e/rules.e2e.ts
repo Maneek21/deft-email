@@ -60,31 +60,31 @@ test('after a mail was archived the commands speak of that one, and not of the n
 
 test('each word is changed where it stands, with keys alone, and Escape closes one thing at a time', async ({ page }) => {
   test.skip(isPhone(page));
-  await open(page); await openRow(page, 'proof');
+  await open(page); await openRow(page, 'board');
   await page.keyboard.press('.'); await item(page, ALWAYS).focus(); await page.keyboard.press('Enter');
   await expect(ruleWindow(page)).toBeVisible();
-  // It has labels already, so this is what such mail gets. The first word is one step back from the first button.
-  await says(page, 'Mail from Marcus Hale goes to the label Print.');
+  // It has a label already, so this is what such mail gets. The first word is one step back from the first button.
+  await says(page, 'Mail from Ruth Adeyemi goes to the label Clients.');
   await word(page, 'Whose mail').focus(); await page.keyboard.press('Enter');
   const menu = page.getByRole('dialog', { name: 'Whose mail' });
   await expect(menu).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0); await expect(ruleWindow(page)).toBeVisible(); await expect(word(page, 'Whose mail')).toBeFocused();
   await page.keyboard.press('Enter'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
-  await says(page, 'Mail from everybody at kestrelhousing.example goes to the label Print.');
+  await says(page, 'Mail from everybody at kestrelhousing.example goes to the label Clients.');
   await expect(word(page, 'Whose mail')).toBeFocused();
   // Something typed that is neither an address nor a domain is said there.
-  await page.keyboard.press('Enter'); await page.getByRole('textbox', { name: 'An address, or a domain' }).fill('marcus'); await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter'); await page.getByRole('textbox', { name: 'An address, or a domain' }).fill('ruth'); await page.keyboard.press('Enter');
   await expect(menu).toContainText('Write it like ana@studio.example, or studio.example.');
   await page.getByRole('textbox', { name: 'An address, or a domain' }).fill('Ruth.Adeyemi@kestrelhousing.example'); await page.keyboard.press('Enter');
-  await says(page, 'Mail from ruth.adeyemi@kestrelhousing.example goes to the label Print.');
+  await says(page, 'Mail from ruth.adeyemi@kestrelhousing.example goes to the label Clients.');
   await button(page, 'Only some of it').press('Enter'); await item(page, 'With words in the subject').press('Enter');
   await page.getByRole('textbox', { name: 'Words in the subject' }).fill('from the  board'); await page.keyboard.press('Enter');
-  await says(page, 'Mail from ruth.adeyemi@kestrelhousing.example with “from the board” in the subject goes to the label Print.');
+  await says(page, 'Mail from ruth.adeyemi@kestrelhousing.example with “from the board” in the subject goes to the label Clients.');
   await expect(page.locator('.rule-fits')).toContainText('1 mail of the last three months fits');
   // One part can go when another is left to go by. What had the keyboard is gone, and the keyboard is still in the window.
   await word(page, 'Whose mail').press('Enter'); await item(page, 'Anybody').press('Enter');
-  await says(page, 'Mail with “from the board” in the subject goes to the label Print.');
+  await says(page, 'Mail with “from the board” in the subject goes to the label Clients.');
   expect(await page.evaluate(() => document.querySelector('.dialog')!.contains(document.activeElement))).toBe(true);
   await page.keyboard.press('Escape');
   await expect(ruleWindow(page)).toHaveCount(0);
