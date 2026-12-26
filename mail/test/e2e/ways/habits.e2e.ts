@@ -43,6 +43,7 @@ test('nobody answers: the thread comes back to the top of the inbox and says sin
   await way.open(PAPER);
   await way.act('archive');
   await expect(way.row(PAPER)).toHaveCount(0);
+  await way.lies('paper-1@made-up.example', 'archive');
 });
 
 test('somebody answers, and nothing happens. An automatic answer is none, and it says so', async ({ way }) => {

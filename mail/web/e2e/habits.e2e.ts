@@ -54,9 +54,10 @@ test('a slash that was put away stays away, and Escape after it closes the edito
   await page.getByRole('button', { name: 'Bold', exact: true }).focus();
   await expect(list(page)).toHaveCount(0);
   await editor(page).focus();
-  await page.keyboard.press('End');
   await expect(option(page)).toHaveCount(1);
-  await page.keyboard.press('Escape');
+  // The cursor is where it was, and nothing is marked.
+  await page.keyboard.press('Escape'); await page.keyboard.type('x');
+  await expect(editor(page)).toHaveText('/thx');
   await page.keyboard.press('Escape');
   await expect(composer(page)).toHaveCount(0);
 });

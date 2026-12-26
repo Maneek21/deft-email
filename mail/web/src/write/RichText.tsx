@@ -81,7 +81,8 @@ export function RichText({ start, label, placeholder, api, ...host }: { start: s
 
   /** The "/" and the letters after it, when nothing else stands in their line and the cursor is behind them. */
   const slash = (): Range | null => {
-    const range = squire.current.getSelection(), node = range.startContainer, line = node.parentElement?.closest('div, p, li, td, h1, h2, h3, h4, h5, h6');
+    // A copy: Squire goes back to its own one when the text gets the keyboard again.
+    const range = squire.current.getSelection().cloneRange(), node = range.startContainer, line = node.parentElement?.closest('div, p, li, td, h1, h2, h3, h4, h5, h6');
     if (!range.collapsed || !(node instanceof Text) || !line || !box.current!.contains(line) || line === box.current || node.data.slice(range.startOffset).replace(/\u200b/g, '')) return null;
     if (!/^\u200b*\/(?:[^\s/][^/]{0,39})?$/.test(node.data.slice(0, range.startOffset)) || !alone(node, line, 'previousSibling') || !alone(node, line, 'nextSibling')) return null;
     range.setStart(node, 0);
