@@ -51,6 +51,9 @@ export class Town {
   deft = (...args: string[]): string => run('docker', ['compose', ...args], { cwd: join(this.dir, 'deft'), env: { COMPOSE_FILE: ['docker-compose.yml', 'compose.prod.yml', 'compose.release.yml', ...(process.env.DEFT_IMAGE ? ['here.yml'] : [])].join(':') } });
   readonly ready = () => until(() => fetch('http://127.0.0.1:3001/health/ready').then((one) => one.ok, () => false), 'Deft does not get ready', 120_000);
 
+  /** After a start: Email gives out its page again. */
+  readonly answers = () => until(() => fetch('http://127.0.0.1:8790/').then((one) => one.ok, () => false), 'Email does not answer', 60_000);
+
   /** The mail servers, the authority for all made-up names, the proxy and the browser. */
   async begin(users: string[] = Object.values(PEOPLE)): Promise<void> {
     this.house = await House.open(users);

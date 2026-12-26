@@ -239,6 +239,7 @@ try {
     town.deft('start');
     town.email('start');
     await town.ready();
+    await town.answers();
     await goesOn();
     await arrives('After the night');
   });
@@ -258,6 +259,7 @@ try {
     console.log(`       Email stopped in ${seconds(at)} seconds`);
     town.slow = 0;
     town.email('start');
+    await town.answers();
     if (box.went.length !== before + 1) throw new Error('the stop did not wait for the mail');
     await hanne.page.goto('about:blank');
     await openMail(hanne.page, 'After the night');
