@@ -221,6 +221,15 @@ test('right after a sign-in for the frame, before the server has said anything h
   wait.go();
 });
 
+test('a session that was written down without the number of the server gets it with the next answer', async () => {
+  it.kill(await signIn());
+  const { server, ...less } = kept()!;
+  it.kept.set(SESSION, JSON.stringify(less));
+  await it.open();
+  await until(() => Boolean(kept()!.server));
+  expect(kept()).toMatchObject({ session: less.session, who: less.who, server });
+});
+
 test('the server ends a session of which not even that is known: Deft, which takes the page away then, hears of the end after that', async () => {
   const own = await signIn(), { session, server: _, ...less } = kept()!;
   it.kill(own);
@@ -284,9 +293,12 @@ test('notes that were being typed when "out" came are there again for the one wh
   it.kill(other);
   const back = await signIn();
   expect(Object.fromEntries(back.mail.begun())).toEqual({ proof: BOTH, flat: 'Two' });
-  // One is said, and the window is closed before the other one was seen.
+  // One is said, and the window is closed before the other one was seen. It does not come back from a second window, which had it too.
+  const second = await it.open();
+  expect(second.mail.begun().size).toBe(2);
   noting(back.mail, 'proof', '');
-  it.kill(back);
+  second.mail.hide();
+  it.kill(back); it.kill(second);
   const next = await it.open();
   expect([...next.mail.begun()]).toEqual([['flat', 'Two']]);
   // Whoever signs out by hand leaves nothing.

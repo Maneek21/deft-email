@@ -30,7 +30,7 @@ export const offer: { now: Offer | null; changed: () => void } = { now: null, ch
 addEventListener('beforeinstallprompt', (event) => { event.preventDefault(); offer.now = event as Offer; offer.changed(); });
 addEventListener('appinstalled', () => { offer.now = null; offer.changed(); });
 
-/** A notice was pressed: `open` gets its thread, or null for the list, which is that of the drafts when only those wait. The worker waits for a word that somebody is there. A window at `/for`, where somebody has to sign in first, takes none, and says so when it is asked. */
+/** A notice was pressed: `open` gets its thread, or null for the list, which is that of the drafts when only those wait. The worker waits for a word that somebody is there. A window at `/for`, where somebody has to sign in first, takes none, and says so when it is asked before. */
 export function whenPressed(open: (thread: string | null, where?: 'drafts') => void): void {
   if (window.parent !== window || !('serviceWorker' in navigator)) return;
   navigator.serviceWorker.addEventListener('message', ({ data, ports }) => {

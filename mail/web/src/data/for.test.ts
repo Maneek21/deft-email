@@ -202,6 +202,8 @@ test('a browser that keeps nothing for this window: it says so, and nobody goes 
   const tab = load(MINE);
   await is(tab, 'again');
   expect([tab.mail.gate!.said!.text, tab.went]).toEqual(['This browser keeps nothing for Email, so a sign-in would not hold.', []]);
+  // Loaded once more, it is for the same person, and not the inbox of whoever is signed in here.
+  expect(takeNames()).toEqual({ person: 'ines', workspace: 'saltmarsh', back: false });
 });
 
 test('Deft names somebody else than the address: nothing is written down, the new session ends, and the old one goes on', async () => {
