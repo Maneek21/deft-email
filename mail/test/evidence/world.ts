@@ -7,7 +7,7 @@ import { testNet, type Mail } from '../../server/providers/imap/test/rig.ts';
 import { House } from '../e2e/ways/house.ts';
 import { startFakeGoogle } from '../fake-google/index.ts';
 import { rig, until, type Page as Caller } from '../help/server.ts';
-import { BEA, HANNE, hello, HELLO, HOME, home, IVO, MAYA, raw, studio, type Letter } from './letters.ts';
+import { BEA, HANNE, hannes, hello, HELLO, HOME, home, IVO, MAYA, raw, studio, type Letter } from './letters.ts';
 
 export { until };
 export const PAGE = join(import.meta.dirname, '../../dist/web');
@@ -18,6 +18,9 @@ const ahead = ((10 - new Date().getUTCHours() + 36) % 24) - 12;
 export const ZONE = `Etc/GMT${ahead > 0 ? '-' : '+'}${Math.abs(ahead)}`;
 export const DESK: BrowserContextOptions = { viewport: { width: 1440, height: 960 }, deviceScaleFactor: 2, timezoneId: ZONE, locale: 'en-US', colorScheme: 'light' };
 export const PHONE: BrowserContextOptions = { ...DESK, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+
+/** Waits until a full minute is so many seconds away. */
+export const beforeMinute = (seconds: number) => new Promise<void>((go) => setTimeout(go, ((60 - seconds) * 1000 - Date.now() % 60_000 + 60_000) % 60_000));
 
 /** The mail servers with a mailbox for everyone who has one there. */
 export async function mailHouse() {
@@ -67,6 +70,17 @@ export async function world(port: number, { boxes = ['studio'], letters = studio
     await one.live(id[box], 60_000);
   }
   return {
+    /** Hanne signs in and connects her own mailbox. */
+    async hanne(): Promise<Caller> {
+      await house.deliver(HANNE.email, hannes());
+      const her = await one.signIn('u_hanne'), { status, body } = await her.ask('connect', { in: { kind: 'password', email: HANNE.email, password: house.password, servers: house.servers, name: HANNE.name } });
+      if (status !== 200) throw new Error(`${HANNE.email} was not connected: ${JSON.stringify(body)}`);
+      await her.ask('settings', { in: { undoSeconds: 5 } });
+      await one.live(body.mailbox.id, 60_000);
+      return her;
+    },
+    /** A time as a field for date and hour wants it, where Maya is. */
+    field: (at: number) => new Date(at + ahead * 3_600_000).toISOString().slice(0, 16),
     url, one, house, google, account, maya, id, ask,
     /** A row of the workspace file, for what the page cannot know. */
     row: <T>(sql: string, ...values: unknown[]) => one.store.db.prepare(sql).get(...values) as T | undefined,
@@ -74,6 +88,15 @@ export async function world(port: number, { boxes = ['studio'], letters = studio
   };
 }
 
+/** Waits until the texts of so many threads lie on the device of this person. The page fetches them by itself. */
+export async function kept(page: Page, threads: number): Promise<void> {
+  await until(async () => await page.evaluate(`(async () => {
+    const [one] = await indexedDB.databases(), db = await new Promise((go) => { const ask = indexedDB.open(one.name); ask.onsuccess = () => go(ask.result); });
+    const n = await new Promise((go) => { const ask = db.transaction('threads').objectStore('threads').count(); ask.onsuccess = () => go(ask.result); });
+    db.close();
+    return n;
+  })()`) as number >= threads, 'the texts did not come to this device', 20_000);
+}
 /** A browser of its own for one person, who signs in as a person does. */
 export async function enter(browser: Browser, url: string, name: string, options: BrowserContextOptions = DESK): Promise<Page> {
   const page = await (await browser.newContext(options)).newPage();

@@ -122,9 +122,23 @@ export function hello(now = Date.now()): Letter[] {
     { id: 'thanks-1', from: { name: 'Rosa Bell', email: 'rosa@rosabell.example' }, to, subject: 'Thank you', text: 'The notebooks are lovely. Thank you for the quick answer!\n\nRosa', at: now - 4 * DAY },
     { id: 'calendar-1', from: { name: 'Ana Prado', email: 'ana@bookcorner.example' }, to, subject: 'Do you still sell the calendar?', text: 'Hello,\n\nI would like two of last year\'s calendars for our shop. Do you have any left?\n\nAna Prado\nBook Corner', at: now - 5 * HOUR, unread: true },
     { id: 'lost-1', from: IVO, to, subject: 'My parcel has not come', text: 'Hi,\n\nI ordered two notebooks on the 3rd, and nothing has come yet. My name is on the order as I. Marsh. Could you look where it is?\n\nIvo Marsh', at: now - 1.2 * HOUR, unread: true },
+    { id: 'order-1', from: { name: 'Paul Winter', email: 'paul@winterandsons.example' }, to, subject: 'Order for twenty notebooks', text: 'Hello,\n\nplease send us twenty of the small notebooks, ten with lines and ten without.\n\nPaul Winter', at: now - 8 * HOUR, unread: true },
+    { id: 'visit-1', from: { name: 'Mina Sol', email: 'mina@townschool.example' }, to, subject: 'A visit with my class', text: 'Dear studio,\n\nI would like to visit you with eighteen children in February. Is that possible?\n\nMina Sol\nTown School', at: now - 30 * HOUR },
+    { id: 'press-1', from: { name: 'Lea Strand', email: 'lea@coastpaper.example' }, to, subject: 'A few lines about you in our paper', text: 'Hello,\n\nthe story about your shop is in the paper of Saturday, on page twelve.\n\nLea', at: now - 3 * DAY },
     { id: 'hours-1', from: { name: 'Ada Lowe', email: 'ada@lowe.example' }, to, subject: 'Are you open on the second?', text: 'Hello,\n\nare you open on the second of January? I would come by for the big calendar.\n\nAda', at: now - 26 * HOUR },
   ].sort((a, b) => a.at - b.at);
 }
+/** The mailbox of Hanne, which nobody else sees. */
+export function hannes(now = Date.now()): Letter[] {
+  const to = [HANNE];
+  return [
+    { id: 'till-1', from: { name: 'Till Service', email: 'service@tillworks.example' }, to, subject: 'Your till is checked on Tuesday', text: 'We come on Tuesday between nine and ten to look after your till.', at: now - 20 * HOUR },
+    { id: 'shelf-1', from: { name: 'Karl Moss', email: 'karl@mossandoak.example' }, to, subject: 'The shelves for the shop', text: 'Hello Hanne,\n\nthe shelves are ready. When can I bring them?\n\nKarl', at: now - 3 * HOUR, unread: true },
+    { id: 'tea-1', from: JONAS, to, subject: 'Tea is empty', text: 'Hi Hanne,\n\nthe tea is empty again. I bring some tomorrow.\n\nJonas', at: now - 27 * HOUR },
+  ].sort((a, b) => a.at - b.at);
+}
+/** What Maya can answer to three people, and the mail server knows only two of them. */
+export const friday = (now = Date.now()): Letter => ({ id: 'friday-1', from: BEA, to: [MAYA], cc: [OSCAR, NOBODY], subject: 'Who comes on Friday?', text: 'Hi all,\n\nwe look at the first sheets on Friday at ten. Who comes?\n\nBea', at: now - 0.9 * HOUR, unread: true });
 /** Maya's own mailbox, at a provider that has labels. */
 export function home(now = Date.now()): Letter[] {
   const to = [HOME];

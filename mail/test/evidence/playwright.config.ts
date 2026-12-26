@@ -4,5 +4,5 @@ import { defineConfig } from '@playwright/test';
 export default defineConfig({
   testDir: '.', testMatch: /(films|pictures)\/.*\.ts$/, forbidOnly: !!process.env.CI, workers: 1, timeout: 10 * 60_000, expect: { timeout: 15_000 },
   outputDir: '../../test-results/evidence-failures', reporter: 'list',
-  use: { browserName: 'chromium', launchOptions: { slowMo: 300, ...(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}) } },
+  use: { browserName: 'chromium', actionTimeout: 15_000, navigationTimeout: 30_000, launchOptions: { slowMo: 300, ...(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}) } },
 });

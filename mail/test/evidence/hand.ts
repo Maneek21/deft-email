@@ -37,7 +37,7 @@ export class Hand {
   }
   get bar(): Locator { return this.touch ? this.page.getByRole('navigation', { name: 'This thread' }) : this.page.locator('.thread-bar'); }
   /** Something out of a menu that is open. */
-  async choose(name: string | RegExp): Promise<void> { await this.press(this.page.getByRole('menuitem', { name }).or(this.page.getByRole('menuitemcheckbox', { name })).first()); }
+  async choose(name: string | RegExp): Promise<void> { await this.press(this.page.getByRole('menuitem', { name }).or(this.page.getByRole('menuitemcheckbox', { name })).or(this.page.locator('.menu').getByRole('button', { name })).first()); }
   /** Something out of "More" of the open thread. */
   async more(name: string | RegExp): Promise<void> { await this.press(this.button('More', this.bar)); await this.choose(name); }
   /** A place, a mailbox or a label out of the menu. */
@@ -45,6 +45,25 @@ export class Hand {
     await this.press(this.touch ? this.button('Places') : this.button('All places, mailboxes and labels'));
     await this.press(this.page.getByRole('dialog', { name: 'Places', exact: true }).getByRole('button', { name: new RegExp(`^${literal(name)}`) }).first());
     await expect(this.title(name)).toBeVisible();
+  }
+  /** The finger goes along a row, slowly enough to be seen. */
+  async swipe(row: Locator, by: number): Promise<void> { const box = (await row.boundingBox())!; await this.drag(box.x + (by > 0 ? 60 : box.width - 60), box.y + box.height / 2, by, 0); }
+  async drag(fromX: number, fromY: number, byX: number, byY: number): Promise<void> {
+    const line = await this.page.context().newCDPSession(this.page), steps = 24;
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x?: number, y?: number) => line.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined || y === undefined ? [] : [{ x, y }] });
+    await this.screen?.down(fromX, fromY);
+    await touch('touchStart', fromX, fromY);
+    for (let i = 1; i <= steps; i++) { const x = fromX + byX * i / steps, y = fromY + byY * i / steps; await Promise.all([touch('touchMove', x, y), this.screen?.point(x, y, 25)]); }
+    await this.page.waitForTimeout(350);
+    await touch('touchEnd');
+    this.screen?.up();
+    await line.detach();
+  }
+  /** The settings, out of the menu of the person. */
+  async settings(): Promise<void> {
+    if (this.touch) { await this.press(this.button('Places')); await this.press(this.page.getByRole('dialog').getByRole('button', { name: 'More options' })); } else await this.press(this.button(/more options/));
+    await this.choose('Settings');
+    await expect(this.title('Settings')).toBeVisible();
   }
   async undo(): Promise<void> { await this.press(this.toasts.getByRole('button', { name: 'Undo' }).last()); }
 
