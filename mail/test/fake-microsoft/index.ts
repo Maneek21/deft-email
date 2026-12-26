@@ -452,13 +452,13 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
       catch (error) { if (error === 'cut') { request.socket.destroy(); return; } if (!(error instanceof No)) throw error; const codes = (error as { codes?: number[] }).codes ?? []; return json(error.status, { error: error.code, error_description: `AADSTS${codes[0] ?? 0}: No. ${form.get('refresh_token') ?? ''}`, error_codes: codes, timestamp: '', trace_id: randomUUID(), correlation_id: randomUUID() }); }
     }
     heard.push({ method, path });
-    if (behaviour.slowMs) await new Promise((done) => setTimeout(done, behaviour.slowMs));
     const piece = /^\/api\/v2\.0\/AttachmentSessions\('([^']+)'\)$/.exec(path)?.[1], held = access.get(/^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1] ?? '');
     if (!piece && (!held || held.until < now() || held.grant.over !== null)) return json(401, { error: { code: 'InvalidAuthenticationToken', message: 'Lifetime validation failed, the token is expired.', innerError: {} } });
     if (!piece && !SCOPES.every((one) => held!.grant.scopes.includes(one))) return json(403, { error: { code: 'ErrorAccessDenied', message: 'Access is denied. Check credentials and try again.' } });
     if (++running > AT_ONCE && behaviour.counts) { running--; most.refused++; return json(429, { error: { code: 'ApplicationThrottled', message: 'Application is over its MailboxConcurrency limit.' } }, { 'Retry-After': '1' }); }
     most.atOnce = Math.max(most.atOnce, running);
     try {
+      if (behaviour.slowMs) await new Promise((done) => setTimeout(done, behaviour.slowMs));
       const lose = behaviour.loseSendAnswer && /\/send$/.test(path), answer = piece ? upload(request, piece, body) : await call({ method, path, query: url.searchParams, type: request.headers['content-type'] ?? '', headers: request.headers, body, box: held!.grant.box });
       if (cut === 'after' || lose) { if (lose) behaviour.loseSendAnswer = false; request.socket.destroy(); return; }
       const text = answer.raw ? Buffer.from(answer.raw) : Buffer.from(answer.body ? JSON.stringify(answer.body) : ''), type = answer.raw ? 'text/plain' : 'application/json';

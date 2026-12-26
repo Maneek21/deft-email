@@ -1,0 +1,178 @@
+/** Sending: what is certain and what is not, one copy in Sent, large files, and who sees whom. */
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { buildMail } from '../../content/build.ts';
+import { frozen } from '../../../test/provider-suite.ts';
+import type { FrozenMail, SendResult } from '../provider.ts';
+import { SignedOut, SlowDown } from '../provider.ts';
+import { desk, never, REFUSED, type Desk } from './test/world.ts';
+
+const INES = 'ines@northwind.example', JONAS = 'jonas@northwind.example', HIDDEN = 'hidden@northwind.example', MB = 1024 * 1024, HOUR = 3_600_000;
+let it: Desk;
+beforeEach(async () => { it = await desk(); });
+afterEach(async () => { await it.close(); });
+
+/** A mail as the server makes it. */
+async function made(more: { bcc?: string[]; files?: { name: string; size: number; picture?: boolean }[]; answers?: Uint8Array; calendar?: string; from?: string; operation?: string } = {}): Promise<FrozenMail> {
+  const operation = more.operation ?? crypto.randomUUID(), files = (more.files ?? []).map((one, i) => ({ id: `f${i}`, name: one.name, type: one.picture ? 'image/png' : 'application/pdf', bytes: Buffer.alloc(one.size, i + 1), picture: one.picture })), from = { name: 'Maya Lindqvist', email: more.from ?? it.email };
+  const built = await buildMail({
+    draft: { mode: more.answers ? 'reply' : 'new', to: [{ name: 'Inés Duarte, Paper', email: INES }], cc: [{ name: '', email: JONAS }], bcc: (more.bcc ?? []).map((email) => ({ name: '', email })), subject: 'Größe & “paper” 紙', html: `<p>The grey one – <b>please</b> 紙.</p>${files.filter((one) => one.picture).map((one) => `<img src="mail-file:${one.id}">`).join('')}`, files: files.map(({ id, name, type, bytes, picture }) => ({ id, name, type, size: bytes.length, inline: picture ?? false })), signature: false },
+    from, messageId: `<${operation}@studio.example>`, operation, draftId: `d-${operation}`, date: Date.now(), files, answers: more.answers ?? null, ...(more.calendar ? { calendar: more.calendar } : {}),
+  });
+  return { operation, draft: `d-${operation}`, messageId: built.messageId, from, to: built.to, wire: built.wire, copy: built.copy, utf8: built.utf8, thread: { threadRef: null, answers: null } };
+}
+const text = (index = 0) => Buffer.from(it.box.went[index]!.wire).toString('utf8');
+const nothingWent = (result: SendResult, later: boolean) => { expect(result).toMatchObject({ is: 'nothing-went', later }); expect(it.box.went).toEqual([]); expect(it.box.drafts(), 'something lies in Drafts still').toEqual([]); };
+const unsure = { is: 'answered', people: [{ is: 'unsure' }, { is: 'unsure' }] };
+
+describe('what goes out', () => {
+  test('the words, the people with their names, the subject and our own marks', async () => {
+    const mail = await made({ bcc: [HIDDEN] }), result = await it.provider.send(mail, never), [went] = it.box.went;
+    expect(result).toMatchObject({ is: 'answered', people: [{ email: INES, is: 'accepted' }, { email: JONAS, is: 'accepted' }, { email: HIDDEN, is: 'accepted' }] });
+    expect(went).toMatchObject({ to: [INES, JONAS, HIDDEN], operation: mail.operation, draft: mail.draft, messageId: mail.messageId });
+    expect(text()).not.toContain('hidden@');
+    const { words } = it.box.must(went!.id);
+    expect(words).toMatchObject({ subject: 'Größe & “paper” 紙', body: { contentType: 'html', content: expect.stringContaining('The grey one – <b>please</b> 紙.') }, to: [{ emailAddress: { name: 'Inés Duarte, Paper', address: INES } }], cc: [{ emailAddress: { address: JONAS } }], bcc: [{ emailAddress: { address: HIDDEN } }], from: { emailAddress: { name: 'Maya Lindqvist', address: it.email } } });
+    expect(words!.headers.map((one) => one.name.toLowerCase()).sort()).toEqual(['x-deft-mail-draft', 'x-deft-mail-operation']);
+  });
+  test('its place in Sent is known, there is one copy, and nothing is left in Drafts', async () => {
+    const mail = await made(), result = await it.provider.send(mail, never), sent = it.box.mails('sent');
+    expect(sent.map((one) => one.ref)).toEqual([(result as { ref: string }).ref]);
+    expect(it.box.drafts()).toEqual([]);
+    expect(await it.provider.findSent({ operation: mail.operation, messageId: mail.messageId }, Date.now() - HOUR, never)).toEqual({ is: 'found', ref: sent[0]!.ref });
+  });
+  test('an answer says what it answers', async () => {
+    const old = Buffer.from(`Message-ID: <first@northwind.example>\r\nReferences: <root@northwind.example>\r\nFrom: ${INES}\r\nTo: ${it.email}\r\nSubject: Paper\r\nDate: Fri, 25 Dec 2026 10:00:00 +0000\r\n\r\nWhich one?\r\n`);
+    await it.provider.send(await made({ answers: old }), never);
+    expect(text()).toMatch(/^In-Reply-To: <first@northwind\.example>\r$/m);
+    expect(text().replace(/\r\n[ \t]+/g, ' ')).toMatch(/^References: <root@northwind\.example> <first@northwind\.example>\r$/m);
+  });
+  test('an answer to an invitation goes as it is, with the part that calendars read, and is ours all the same', async () => {
+    it.microsoft.behaviour.losesLines = true;
+    const calendar = 'BEGIN:VCALENDAR\r\nMETHOD:REPLY\r\nBEGIN:VEVENT\r\nUID:1\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n', mail = await made({ calendar });
+    expect(await it.provider.send(mail, never)).toMatchObject({ is: 'answered', people: [{ is: 'accepted' }, { is: 'accepted' }] });
+    expect(text()).toMatch(/content-type: text\/calendar;[^\r]*method=REPLY/i);
+    expect(it.box.went[0]!.operation).toBe(mail.operation);
+  });
+  test('large files go piece by piece, small ones with the words, and each arrives as it was', async () => {
+    const mail = await made({ files: [{ name: 'Muster größe.pdf', size: 9 * MB + 5 }, { name: 'small.pdf', size: 1000 }, { name: 'middle.pdf', size: 2_900_000 }, { name: 'view.png', size: 2000, picture: true }] });
+    expect(await it.provider.send(mail, never)).toMatchObject({ is: 'answered', people: [{ is: 'accepted' }, { is: 'accepted' }] });
+    const files = Object.fromEntries(it.box.went[0]!.files.map((file) => [file.name, file]));
+    expect(Object.keys(files).sort()).toEqual(['Muster größe.pdf', 'middle.pdf', 'small.pdf', 'view.png']);
+    expect(files['Muster größe.pdf']!.bytes.equals(Buffer.alloc(9 * MB + 5, 1))).toBe(true);
+    expect(files['middle.pdf']!.bytes.length).toBe(2_900_000);
+    expect(files['view.png']).toMatchObject({ inline: true });
+    expect(it.box.must(it.box.went[0]!.id).words!.body.content).toContain(`src="cid:${files['view.png']!.cid}"`);
+    expect(it.box.calls.filter((one) => one.name === 'attachments.session')).toHaveLength(1);
+    expect(it.box.mails('sent')).toHaveLength(1);
+  });
+  test('another address of the mailbox can be the sender, and no other', async () => {
+    it.box.aliases = ['hello@studio.example', `maya@studio.onmicrosoft.com`];
+    expect((await it.provider.check(never)).sendAs.map((one) => one.email)).toEqual([it.email, 'hello@studio.example']);
+    expect(await it.provider.send(await made({ from: 'hello@studio.example' }), never)).toMatchObject({ is: 'answered' });
+    expect(await it.provider.send(await made({ from: 'other@studio.example' }), never)).toMatchObject({ is: 'nothing-went', code: 'not-ours', later: false });
+    expect(it.box.went).toHaveLength(1);
+  });
+});
+
+describe('a no is certain', () => {
+  test('too large: the limit is known before, and said', async () => {
+    it.box.largest = 5 * MB;
+    await it.provider.check(never);
+    expect(it.provider.largest).toBe(5 * MB);
+    const result = await it.provider.send(await made({ files: [{ name: 'a.pdf', size: 5 * MB }] }), never);
+    nothingWent(result, false);
+    expect(result).toMatchObject({ code: 'too-big', certain: true, text: expect.stringContaining('5 MB at the most') });
+  });
+  test('too large, and Microsoft says so only when the file comes', async () => {
+    it.box.saysLargest = false; it.box.largest = 5 * MB;
+    await it.provider.check(never);
+    expect(it.provider.largest).toBeNull();
+    const result = await it.provider.send(await made({ files: [{ name: 'a.pdf', size: 5 * MB }] }), never);
+    nothingWent(result, false);
+    expect(result).toMatchObject({ code: 'too-big', certain: true, text: expect.stringContaining('35 MB') });
+  });
+  test('an address that can not be: To and Cc are for the person to correct, a hidden one is left out and said', async () => {
+    const mail = await made(), wrong = { ...mail, to: [REFUSED], copy: Buffer.from(Buffer.from(mail.copy).toString('latin1').replace(/^To: .*$/m, `To: ${REFUSED}`).replace(/^Cc: .*\r\n/m, ''), 'latin1') };
+    nothingWent(await it.provider.send(wrong, never), false);
+    expect(await it.provider.send(frozen({ email: it.email }, [INES, REFUSED]), never)).toMatchObject({ is: 'answered', people: [{ is: 'accepted' }, { is: 'refused' }] });
+  });
+  test('a mail that names others too is not sent to them again', async () => { nothingWent(await it.provider.send({ ...await made(), to: [JONAS] }, never), false); });
+  test.each([['a no in words', { status: 400, code: 'ErrorInvalidRecipients' }, 'bad-address'], ['the limit of the day', { status: 403, code: 'ErrorSubmissionQuotaExceeded' }, 'limit'], ['not from this address', { status: 403, code: 'ErrorSendAsDenied' }, 'not-ours']])('%s', async (_, say, code) => {
+    it.microsoft.behaviour.say.push({ ...say, on: /messages\.send/ });
+    const result = await it.provider.send(await made(), never);
+    nothingWent(result, false);
+    expect(result).toMatchObject({ code });
+  });
+  test('asked to wait, with its time', async () => {
+    it.microsoft.behaviour.say.push({ status: 429, code: 'ApplicationThrottled', headers: { 'Retry-After': '90' }, on: /messages\.send/ });
+    const error = await it.provider.send(await made(), never).catch((one: unknown) => one);
+    expect(error).toBeInstanceOf(SlowDown);
+    expect((error as SlowDown).waitMs).toBe(90_000);
+    expect(it.box.went).toEqual([]);
+  });
+  test.each([['the first question', /POST .*\/messages$/, 'before'], ['the answer to it', /POST .*\/messages$/, 'after'], ['a piece of a file', /AttachmentSessions/, 'before'], ['the answer to a piece', /AttachmentSessions/, 'after']] as const)('the line breaks at %s: nothing went, nothing is left, and the next try goes', async (_, on, how) => {
+    const mail = await made({ files: [{ name: 'a.pdf', size: 4 * MB }] });
+    // The first two are tried again by themselves when nothing had left.
+    for (let i = 0; i < 3; i++) it.microsoft.behaviour.cut.push({ how, on });
+    nothingWent(await it.provider.send(mail, never), true);
+    it.microsoft.behaviour.cut.length = 0;
+    expect(await it.provider.send(mail, never)).toMatchObject({ is: 'answered' });
+    expect(it.box.went).toHaveLength(1);
+    expect(it.box.drafts()).toEqual([]);
+  });
+  test('signed out before it went', async () => {
+    const mail = await made();
+    it.microsoft.takeAway(it.email);
+    await expect(it.provider.send(mail, never)).rejects.toBeInstanceOf(SignedOut);
+    expect(it.box.went).toEqual([]);
+  });
+});
+
+describe('nobody knows', () => {
+  test('the answer is lost: unsure, never sent again, and found', async () => {
+    it.microsoft.behaviour.loseSendAnswer = true;
+    const mail = await made(), result = await it.provider.send(mail, never);
+    expect(result).toMatchObject(unsure);
+    expect(it.box.calls.filter((one) => one.name === 'messages.send')).toHaveLength(1);
+    expect(await it.provider.findSent({ operation: mail.operation, messageId: mail.messageId }, Date.now() - HOUR, never)).toEqual({ is: 'found', ref: it.box.went[0]!.id });
+  });
+  test.each([[504, true], [500, false], [503, true]])('a %i after the question, whether it was done or not', async (status, done) => {
+    it.microsoft.behaviour.say.push({ status, on: /messages\.send/, done, headers: { 'Retry-After': '5' } });
+    const mail = await made(), result = await it.provider.send(mail, never);
+    expect(result).toMatchObject(unsure);
+    expect(it.box.calls.filter((one) => one.name === 'messages.send')).toHaveLength(1);
+    expect((await it.provider.findSent({ operation: mail.operation, messageId: mail.messageId }, Date.now() - HOUR, never)).is).toBe(done ? 'found' : 'absent');
+    // What was told to go is never taken away: it may still be on its way.
+    expect(it.box.drafts()).toHaveLength(done ? 0 : 1);
+  });
+  test('Microsoft says yes and takes its time: it is accepted, its place comes later, and nobody takes it out of Drafts meanwhile', async () => {
+    it.microsoft.behaviour.slowSendMs = 400;
+    const mail = await made(), what = { operation: mail.operation, messageId: mail.messageId };
+    expect(await it.provider.send(mail, never)).toMatchObject({ is: 'answered', ref: null, people: [{ is: 'accepted' }, { is: 'accepted' }] });
+    expect(await it.provider.findSent(what, Date.now() - HOUR, never)).toEqual({ is: 'absent' });
+    await new Promise((over) => setTimeout(over, 500));
+    expect(await it.provider.findSent(what, Date.now() - HOUR, never)).toMatchObject({ is: 'found' });
+    expect(it.box.went).toHaveLength(1);
+  });
+  test.each(['put', 'sent'] as const)('another Message-ID, given when it is %s: ours is found by its mark', async (when) => {
+    it.microsoft.behaviour.ownMessageIds = when;
+    const mail = await made();
+    await it.provider.send(mail, never);
+    if (when === 'sent') expect(it.box.went[0]!.messageId).not.toBe(mail.messageId); else expect(it.box.went[0]!.messageId).toBe(mail.messageId);
+    const found = { is: 'found', ref: it.box.went[0]!.id };
+    expect(await it.provider.findSent({ operation: mail.operation, messageId: mail.messageId }, Date.now() - HOUR, never)).toEqual(found);
+    expect(await it.provider.findSent({ draft: mail.draft }, Date.now() - HOUR, never)).toEqual(found);
+    expect(await it.provider.findSent({ draft: mail.draft, elsewhere: true }, Date.now() - HOUR, never)).toEqual({ is: 'absent' });
+  });
+  test('the server ended before it was told to go: it lies in Drafts, and goes away when it is looked for', async () => {
+    const operation = crypto.randomUUID(), id = it.box.put({ folder: it.box.known('drafts'), draft: true, read: true, words: { subject: 'x', body: { contentType: 'text', content: '' }, to: [], cc: [], bcc: [], from: null, replyTo: [], headers: [], files: [] } });
+    it.box.must(id).marks.set('String {5f1c1c0e-6a0f-4b7e-9d3b-2e8f0c9a7d41} Name DeftMailOperation', operation);
+    expect(await it.provider.findSent({ operation, messageId: `<${operation}@studio.example>` }, Date.now() - HOUR, never)).toEqual({ is: 'absent' });
+    expect(it.box.drafts()).toEqual([]);
+  });
+  test('Microsoft says nothing about a mail in Sent that could be the one', async () => {
+    const other = it.box.deliver({ place: 'sent', subject: 'Another program' });
+    it.microsoft.behaviour.sick.set(other, 'raw');
+    expect(await it.provider.findSent({ operation: 'op', messageId: '<op@studio.example>' }, Date.now() - HOUR, never)).toEqual({ is: 'cannot-tell' });
+  });
+});

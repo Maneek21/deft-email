@@ -17,7 +17,7 @@ import { deltaOf, FIRST, isBefore, Walk, type Delta, type Place, type Point } fr
 
 const SECOND = 1000, MINUTE = 60 * SECOND;
 /** So long the first screen waits for the list of everything. After that it comes without it. */
-export const PATIENCE = { ms: 1500 };
+export const PATIENCE = { ms: 1500 }, SCREEN = 3 * SECOND;
 /** An answer ends after so long, so that what people do gets its turn. */
 const LONG = 8 * SECOND;
 /** So many folders are asked in one look, and so many changes of each. After so many new mails an answer ends. */
@@ -137,7 +137,7 @@ export class Reading {
   /** The first page of a large mailbox, out of one short question. */
   async #newest(most: number, signal: AbortSignal): Promise<Page> {
     const { value: all = [] } = await this.#api.ask<{ value?: Mail[] }>({ path: 'messages', query: { $select: MARKS, $orderby: 'receivedDateTime desc', $top: most } }, 'person', signal);
-    const some = all.filter((mail) => this.#folders.stateOf(mail)).sort((a, b) => (isBefore({ at: timeOf(a), id: a.id }, { at: timeOf(b), id: b.id }) ? -1 : 1)), until = this.#until(PATIENCE.ms * 2), got = await several(this.#api, this.#folders, some.map((known) => ({ id: known.id, known })), 'person', signal, (_, bytes) => isFull(bytes) || until());
+    const some = all.filter((mail) => this.#folders.stateOf(mail)).sort((a, b) => (isBefore({ at: timeOf(a), id: a.id }, { at: timeOf(b), id: b.id }) ? -1 : 1)), until = this.#until(SCREEN), got = await several(this.#api, this.#folders, some.map((known) => ({ id: known.id, known })), 'person', signal, (_, bytes) => isFull(bytes) || until());
     for (const mail of some.slice(0, got.done)) { this.#give(mail.id, look(this.#folders.stateOf(mail)!)); this.#learn(mail.id); }
     const last = some[got.done - 1];
     this.#reached = last ? { at: timeOf(last), id: last.id } : { at: Number.MAX_SAFE_INTEGER, id: '-' };
@@ -273,7 +273,7 @@ export class Reading {
     for (const { folder, mails, next, more: goesOn } of entries) {
       const counted = `${folder.total}/${folder.unread}`, old = points[folder.id];
       // The numbers have changed and the changes do not say why yet: it is asked again the next time.
-      const empty = !mails.length && this.#counts.get(folder.id) !== counted ? (this.#quiet.get(folder.id) ?? 0) + 1 : 0;
+      const was = this.#counts.get(folder.id), empty = !mails.length && was !== undefined && was !== counted ? (this.#quiet.get(folder.id) ?? 0) + 1 : 0;
       if (empty) this.#quiet.set(folder.id, empty); else this.#quiet.delete(folder.id);
       if (!goesOn && (!empty || empty > 3)) this.#counts.set(folder.id, counted);
       // Where nothing has happened the old point says the same, and nothing has to be written.
@@ -284,11 +284,13 @@ export class Reading {
     const same = JSON.stringify(points) === JSON.stringify(kept.points);
     return { changes, state: this.#write(points, same && began - kept.at < FRESH ? kept.at : began), more, lost: false, later: [...later, ...got.later, ...told.later] };
   }
-  /** Which folders are asked this time. */
+  /** Which folders are asked this time. After a start all of them are, because nobody knows what their numbers were. */
   #due(shown: Folder[], points: Record<string, Point>): Folder[] {
     if (shown.length <= FOLDERS) return shown;
-    const first = shown.filter((one) => one.role === 'inbox' || one.role === 'sent' || !points[one.id] || this.#counts.get(one.id) !== `${one.total}/${one.unread}`).slice(0, FOLDERS - 5), others = shown.filter((one) => !first.includes(one)), some: Folder[] = [];
-    for (let i = 0; i < others.length && first.length + some.length < FOLDERS; i++) some.push(others[this.#turn++ % others.length]!);
-    return [...first, ...some];
+    const some = shown.filter((one) => !this.#counts.has(one.id)), changed = shown.filter((one) => !some.includes(one) && (one.role === 'inbox' || one.role === 'sent' || !points[one.id] || this.#counts.get(one.id) !== `${one.total}/${one.unread}`)).slice(0, FOLDERS - 5);
+    some.push(...changed);
+    const others = shown.filter((one) => !some.includes(one));
+    for (let i = 0; i < others.length && some.length < FOLDERS; i++) some.push(others[this.#turn++ % others.length]!);
+    return some;
   }
 }
