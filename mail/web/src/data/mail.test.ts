@@ -75,6 +75,19 @@ test('a press shows at once, carries the server number, and stays after a reload
   expect(ids(await reload(mail), NEEDS)).not.toContain('proof');
 });
 
+test('an offer of a rule that comes before the page can ask is kept for it', async () => {
+  const mail = await start();
+  await read(mail);
+  for (const [n, id] of ['cloudinv', 'more-1', 'more-2'].entries()) {
+    if (n) server.turn('mailFrom', id, 'cloudbarn', `Your invoice, ${n}`, undefined, { group: 'needs' });
+    await until(() => mail.book.row(id));
+    mail.act([id], { do: 'move', to: 'archive' });
+    await until(() => !mail.waiting.length);
+  }
+  await until(() => mail.offered);
+  expect(mail.offered).toEqual([{ mailbox: 'ines', from: { name: 'Cloudbarn', email: expect.stringContaining('@') }, then: { place: 'out' } }, expect.any(String)]);
+});
+
 test('offline presses wait in order, survive a reload, and go out when the line is back', async () => {
   let mail = await start();
   await read(mail);
