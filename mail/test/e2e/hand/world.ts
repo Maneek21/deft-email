@@ -33,7 +33,7 @@ export const test = base.extend<{ world: World }>({
 /** The first load of a new page. Now and then Playwright does not hear from Firefox that it has come, while all of it stands there, and then waits for ever. So it is begun once more, and what the first one asked for does not count. */
 export async function visit(page: Page, url: string, line: Line): Promise<void> {
   // Now and then the empty page of a new tab comes to its end late, and Firefox takes that for a way to another page.
-  const before = line.asked.length, late = (error: Error) => { if (!/interrupted by another navigation to "about:blank"/.test(error.message)) throw error; return page.goto(url); }, load = page.goto(url).catch(late).then(() => true);
+  const before = line.asked.length, late = (error: Error) => { if (!/interrupted by another navigation to "about:blank"/.test(error.message)) throw error; line.asked.length = before; return page.goto(url); }, load = page.goto(url).catch(late).then(() => true);
   load.catch(() => {});
   if (page.context().browser()?.browserType().name() !== 'firefox') { await load; return; }
   if (await Promise.race([load, new Promise<false>((go) => setTimeout(go, 5000, false))])) return;

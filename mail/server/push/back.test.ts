@@ -128,7 +128,8 @@ test('what comes back stands in one notice with what else comes in that moment',
   const then = { do: 'snooze', until: one.now() + HOUR };
   await act(maya, 'Brand new', then); await act(maya, 'Paper samples', then);
   pass(id, 1);
-  expect((await got(browser, 2))[1]!.said).toMatchObject({ title: '2 threads are back', body: 'Oscar Lind, Bea Oduya' });
+  // Both came back in the same moment, so either name can stand first.
+  expect((await got(browser, 2))[1]!.said).toMatchObject({ title: '2 threads are back', body: expect.stringMatching(/^(Oscar Lind, Bea Oduya|Bea Oduya, Oscar Lind)$/) });
 });
 
 test('only that there is mail: neither who nor what, and not that it is new', async () => {
