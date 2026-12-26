@@ -17,6 +17,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The other kind of machine: the image is built on it and says that it is well. There is no Deft beside it.
+  arm:
+    name: the image on arm64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: mail
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - run: printf 'DEFT_URL=https://team.example\nDEFT_EMAIL_URL=https://email.team.example\n' > .env && docker compose up -d --build --wait --wait-timeout 60
+      - name: It runs without rights, on a file system that is only read, and gives out the page
+        run: |
+          docker compose logs email
+          [ "$(docker compose exec -T email id -u)" = 10001 ]
+          ! docker compose exec -T email touch /app/x
+          [ "$(docker compose exec -T email grep CapEff /proc/1/status | tr -d '[:space:]')" = CapEff:0000000000000000 ]
+          curl -sf http://127.0.0.1:8790/ | grep -q 'id="root"'
+          docker compose stop && [ "$(docker inspect deft-email-email-1 --format '{{.State.ExitCode}}')" = 0 ]
   beside:
     # The test servers are written for the Dovecot of this one, as in the container of mail.yml.
     runs-on: ubuntu-24.04

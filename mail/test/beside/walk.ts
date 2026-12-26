@@ -93,8 +93,10 @@ try {
   const hanne = await person('Hanne'), maya = await person('Maya'), jonas = await person('Jonas');
 
   // ── Deft, then Email beside it ────────────────────────────────
-  await step('Deft starts from its published image', null, () => town.startDeft());
-  await step('Email starts beside it with one file and two addresses', null, async () => {
+  /** Without these there is no way to walk. */
+  const first = async (name: string, work: () => Promise<void>) => { if (!await step(name, null, work)) throw new Error(`the way ends here: ${name}`); };
+  await first('Deft starts from its published image', () => town.startDeft());
+  await first('Email starts beside it with one file and two addresses', async () => {
     town.email('up', '-d', ...(process.env.MORE_COMPOSE ? ['--no-build'] : ['--build']), '--wait');
     await until(() => town.email('logs', 'email').includes(`Deft answers at ${DEFT}.`), 'the log does not say that Deft answers');
     if (!address()) throw new Error('there is no address in the log');
@@ -219,7 +221,8 @@ try {
     await hanne.page.getByRole('button', { name: 'Remove', exact: true }).last().click();
     await hanne.page.getByTestId('remove-question').getByRole('button', { name: 'Confirm remove' }).click();
     const at = Date.now();
-    await expect(maya.page.getByRole('heading', { name: 'You cannot use Email here any more' })).toBeVisible({ timeout: 5 * MINUTE + 10_000 });
+    const over = maya.page.getByRole('heading', { name: 'You cannot use Email here any more' });
+    await film.rest(() => expect(over).toBeVisible({ timeout: 5 * MINUTE + 10_000 }));
     console.log(`       it took ${seconds(at)} seconds`);
     await expect(row(maya.page, 'A word for Maya')).toHaveCount(0);
   });
@@ -239,6 +242,30 @@ try {
     await goesOn();
     await arrives('After the night');
   });
+  await step('Email is stopped while a mail is just leaving: it goes, once, and she sees that it went', hanne.page, async () => {
+    const before = box.went.length;
+    await openMail(hanne.page, 'After the night');
+    await hanne.page.getByRole('button', { name: 'Reply', exact: true }).click();
+    await hanne.page.keyboard.type('This one is on its way.');
+    await expect(hanne.page.getByText(/^Saved \d/)).toBeVisible();
+    town.slow = 700;
+    await hanne.page.getByRole('button', { name: 'Send', exact: true }).click();
+    await until(() => town.sending > 0, 'it did not begin to leave', 40_000);
+    await sleep(1500);
+    if (box.went.length > before) throw new Error('it had left before the stop, so this shows nothing');
+    const at = Date.now();
+    town.email('stop');
+    console.log(`       Email stopped in ${seconds(at)} seconds`);
+    town.slow = 0;
+    await until(() => box.went.length > before, 'the mail did not leave');
+    town.email('start');
+    await hanne.page.goto('about:blank');
+    await openMail(hanne.page, 'After the night');
+    await expect(hanne.page.locator('.thread')).toContainText('This one is on its way.');
+    await expect(hanne.page.locator('.thread')).not.toContainText(/Nobody knows|Waits to go out|not know/i);
+    await film.rest(() => sleep(20_000));
+    expect(box.went.slice(before).map((one) => one.to)).toEqual([[bea.email]]);
+  });
   await step(`Deft alone is away for ${AWAY / MINUTE} minutes: her mail can be read, and what she sends waits`, hanne.page, async () => {
     town.deft('stop', 'deft');
     await openMail(hanne.page, SUBJECT);
@@ -248,7 +275,7 @@ try {
     await hanne.page.screenshot({ path: join(OUT, 'deft-away-writing.png') });
     const before = box.went.length;
     await hanne.page.getByRole('button', { name: 'Send', exact: true }).click();
-    await sleep(AWAY);
+    await film.rest(() => sleep(AWAY));
     await hanne.page.screenshot({ path: join(OUT, 'deft-away-waiting.png') });
     expect(box.went.length).toBe(before);
     await expect(row(hanne.page, SUBJECT)).toBeVisible();
@@ -272,7 +299,7 @@ try {
     await hanne.page.keyboard.press('Enter');
     await expect(hanne.page.locator('.rail')).toContainText('This note is only in the backup.');
     const key = town.email('exec', '-T', 'email', 'cat', '/key/master.key').split('\n').find((line) => /^[A-Za-z0-9+/]{43}=$/.test(line))!, list = () => town.email('exec', '-T', 'email', 'ls', '/backups').split('\n').filter((name) => name.endsWith('.backup')), had = list().at(-1);
-    await until(() => list().at(-1) !== had, 'no new backup within six minutes', 6 * MINUTE);
+    await film.rest(() => until(() => list().at(-1) !== had, 'no new backup within six minutes', 6 * MINUTE));
     await hanne.page.goto('about:blank');
     // The backups lie on another disk. Here they are carried over to a new volume.
     const all = join(town.dir, 'backups');

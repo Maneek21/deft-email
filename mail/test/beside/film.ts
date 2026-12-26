@@ -1,4 +1,4 @@
-/** One film of the way, with a bar under it that names each step. It is made of what the browser paints, so nothing of it stands in the page. A picture that stays longer than a moment is cut short: nobody watches a page wait for five minutes. */
+/** One film of the way, with a bar under it that names each step. It is made of what the browser paints, so nothing of it stands in the page. A picture that stays longer than a moment is cut short, and while the way only waits nothing is filmed. */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -6,7 +6,7 @@ import type { Page } from '@playwright/test';
 
 const SIZE = { width: 1440, height: 960 }, BAR = 56, LONGEST = 1800;
 export class Film {
-  readonly #dir: string; #page: Page | null = null; readonly #frames: { at: number; file: string }[] = []; readonly #steps: { name: string; at: number }[] = [];
+  readonly #dir: string; #page: Page | null = null; readonly #frames: { at: number; file: string }[] = []; readonly #steps: { name: string; at: number }[] = []; #rests = false;
   constructor(dir: string) { this.#dir = join(dir, 'frames'); rmSync(this.#dir, { recursive: true, force: true }); mkdirSync(this.#dir, { recursive: true }); }
   /** From now on this page is in the film. */
   async show(page: Page): Promise<void> {
@@ -14,8 +14,10 @@ export class Film {
     await this.#stop();
     this.#page = page;
     await page.bringToFront();
-    await page.screencast.start({ size: SIZE, quality: 85, onFrame: ({ data, timestamp: at }) => { const file = join(this.#dir, `${String(this.#frames.length).padStart(6, '0')}.jpg`); writeFileSync(file, data); this.#frames.push({ at, file }); } });
+    await page.screencast.start({ size: SIZE, quality: 85, onFrame: ({ data, timestamp: at }) => { if (this.#rests) return; const file = join(this.#dir, `${String(this.#frames.length).padStart(6, '0')}.jpg`); writeFileSync(file, data); this.#frames.push({ at, file }); } });
   }
+  /** Something that takes minutes, in which nothing is to be seen. */
+  async rest<T>(work: () => Promise<T>): Promise<T> { this.#rests = true; try { return await work(); } finally { this.#rests = false; } }
   step(name: string): void { this.#steps.push({ name, at: Date.now() }); }
   /** A page that was closed meanwhile has stopped already. */
   async #stop(): Promise<void> { await this.#page?.screencast.stop().catch(() => {}); }

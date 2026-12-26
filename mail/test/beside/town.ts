@@ -8,6 +8,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { connect, createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Transform } from 'node:stream';
 import { chromium, type Browser } from '@playwright/test';
 import { certificates } from '../../server/providers/imap/test/rig.ts';
 import { House } from '../e2e/ways/house.ts';
@@ -31,6 +32,8 @@ export async function until<T>(look: () => Promise<T> | T, why: string, ms = 30_
 export class Town {
   readonly dir = mkdtempSync(join(tmpdir(), 'deft-beside-')); house!: House; browser!: Browser;
   readonly #doors: Server[] = [];
+  /** So long each answer of the server that sends takes, in milliseconds, and how many lines to it are open. */
+  slow = 0; sending = 0;
   /** What stands in `.env` beside compose.yml. The first two lines are what a person writes. */
   settings: Record<string, string> = { DEFT_URL: DEFT, DEFT_EMAIL_URL: EMAIL, COMPOSE_FILE: ['compose.yml', 'test/beside/compose.test.yml'].join(':') };
 
@@ -56,7 +59,12 @@ export class Town {
     openssl('x509', '-req', '-in', 'site.csr', '-CA', join(paper.dir, 'ca.crt'), '-CAkey', join(paper.dir, 'ca.key'), '-CAcreateserial', '-days', '2', '-extfile', 'site.ext', '-out', 'site.crt');
     // From a container the mail servers are reached at the doors every provider has.
     for (const [port, { port: to }] of [[993, this.house.servers.imap], [465, this.house.servers.smtp]] as const) {
-      const door = createServer((near) => { const far = connect(to, '127.0.0.1'); near.pipe(far).pipe(near); for (const one of [near, far]) one.on('error', () => { near.destroy(); far.destroy(); }); });
+      const door = createServer((near) => {
+        const far = connect(to, '127.0.0.1'), late = new Transform({ transform: (part, _, done) => { setTimeout(() => done(null, part), port === 465 ? this.slow : 0); } });
+        near.pipe(far).pipe(late).pipe(near);
+        for (const one of [near, far]) one.on('error', () => { near.destroy(); far.destroy(); });
+        if (port === 465) { this.sending++; near.once('close', () => { this.sending--; }); }
+      });
       await new Promise<void>((done, fail) => { door.once('error', fail).listen(port, '0.0.0.0', done); });
       this.#doors.push(door);
     }
@@ -82,7 +90,9 @@ ${EMAIL} {
     run('certutil', ['-A', '-n', 'made up', '-t', 'C,,', '-i', join(this.dir, 'ca.crt'), '-d', db]);
     const names = [DEFT, EMAIL].map((one) => new URL(one).hostname), near = [process.env.NO_PROXY, ...names].filter(Boolean).join(',');
     this.browser = await chromium.launch({ env: { ...process.env as Record<string, string>, HOME: home, NO_PROXY: near, no_proxy: near }, slowMo: 120, args: [`--host-resolver-rules=${names.map((one) => `MAP ${one} 127.0.0.1`).join(',')}`] });
+    for (const port of [80, 443]) if (await new Promise<boolean>((done) => { const one = createServer().once('error', () => done(true)).listen(port, '0.0.0.0', () => one.close(() => done(false))); })) throw new Error(`port ${port} is taken on this machine:\n${run('ss', ['-ltnp'])}`);
     this.proxy(true);
+    await until(() => fetch('http://127.0.0.1:80', { redirect: 'manual' }).then(() => true, () => false), `the proxy does not answer:\n${spawnSync('docker', ['logs', 'deft-beside-proxy'], { encoding: 'utf8' }).stderr}`);
   }
   proxy(on: boolean): void {
     if (on) run('docker', ['run', '-d', '--name', 'deft-beside-proxy', '--network', 'host', '-v', `${this.dir}:/town:ro`, CADDY, 'caddy', 'run', '--config', '/town/Caddyfile']);
