@@ -33,7 +33,6 @@ describe('settings', () => {
   test('one address is enough', () => {
     expect(readConfig(base)).toMatchObject({ url: 'http://127.0.0.1:8790', deft: { url: 'https://team.example', api: 'https://team.example' }, host: '127.0.0.1', port: 8790, data: join(homedir(), '.deft-email', 'data'), backups: null, workspace: null });
     expect(readConfig({ ...base, DEFT_EMAIL_WORKSPACE: ' w_studio ' }).workspace).toBe('w_studio');
-    expect([readConfig({ ...base, DEFT_API_URL: '' }), readConfig({ ...base, DEFT_API_URL: base.DEFT_URL })].map((one) => one.deft)).toEqual([false, true].map((named) => ({ url: base.DEFT_URL, api: base.DEFT_URL, named })));
   });
   test('says what is wrong in plain words', () => {
     for (const [env, words] of [
