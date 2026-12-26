@@ -76,6 +76,7 @@ test('in the window that is open already the thread opens beside what was there,
 
 test('whoever looks at the page gets no notice, and reading a mail anywhere takes its notice away', async ({ way, browser }) => {
   const told = await Told.in(way);
+  await way.caller.ask('settings', { in: { notify: 'all' } });
   await way.page.reload();
   await ready(way.page);
   await switchOn(way);
@@ -90,9 +91,8 @@ test('whoever looks at the page gets no notice, and reading a mail anywhere take
   await told.shows();
   elsewhere(way, 'seen@made-up.example');
   await until(() => way.one.store.mail(way.maya.id).counts('inbox') && !way.one.store.mail(way.maya.id).list({ list: 'inbox', limit: 9 }).find((row) => row.subject === 'Seen at once')?.unread);
-  // Not looked at: it stands there until it is read in another mail program. The page says nothing beside it, although it is told to do that on other devices.
-  await way.caller.ask('settings', { in: { notify: 'all' } });
-  await way.page.evaluate(() => { const own: string[] = []; Object.assign(window, { own, Notification: new Proxy(Notification, { construct: (_, [title]) => { own.push(title as string); return {}; } }) }); });
+  // Not looked at: it stands there until it is read in another mail program. The page says nothing beside it, although its own choice is to tell of everything.
+  await way.page.evaluate(() => { const own: string[] = []; Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' }); Object.assign(window, { own, Notification: new Proxy(Notification, { construct: (_, [title]) => { own.push(title as string); return {}; } }) }); });
   const other = await way.page.context().newPage();
   await other.bringToFront();
   way.maya.box.deliver({ from: OSCAR, subject: 'Read elsewhere', messageId: 'else@made-up.example' });
