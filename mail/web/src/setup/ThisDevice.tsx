@@ -6,7 +6,6 @@ import { howTo, onHome } from '../hand/device.ts';
 import { kept, offer } from '../hand/early.ts';
 import { canOpen, openHere } from '../hand/link.ts';
 import { can, forget, switchOn, takeAway, type Can } from '../hand/push.ts';
-import { ask } from '../lib/actions.ts';
 import { askToNotify } from '../lib/notify.ts';
 import { mail, toast, useMail } from '../lib/store.ts';
 import { clock } from '../lib/time.ts';

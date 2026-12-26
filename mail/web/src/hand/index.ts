@@ -41,10 +41,11 @@ async function number(): Promise<void> {
 const mark = document.querySelector<HTMLMetaElement>('meta[name="page-mark"]')?.content ?? '';
 const markOf = (one: ServiceWorker) => new Promise<string | null>((done) => { const { port1, port2 } = new MessageChannel(); port1.onmessage = ({ data }) => done(data as string); setTimeout(done, 5000, null); one.postMessage({ is: 'mark' }, [port2]); });
 let newer: string | null = null;
-/** Nobody looks, nothing is open that somebody would miss, and everything that was written or pressed is with the server. */
+const mailboxes = () => mail.me?.mailboxes.length ?? 0;
+/** Nobody looks, nothing is open that somebody would miss, and everything that was written or pressed is with the server. Without a mailbox the page to connect one is open. */
 function rests(): boolean {
   const s = get(), row = s.current ? mail.book.row(s.current) : undefined;
-  return document.visibilityState === 'hidden' && mail.phase === 'in' && mail.line.up && mail.atRisk() === 0 && mail.unsent() === 0 && mail.begun().size === 0 && s.toasts.length === 0 && s.writing === null && s.overlay === null && s.setup === null && s.search === null && s.asking === null && s.news === null && s.selected.size === 0
+  return document.visibilityState === 'hidden' && mail.phase === 'in' && mailboxes() > 0 && mail.line.up && mail.atRisk() === 0 && mail.unsent() === 0 && mail.begun().size === 0 && s.toasts.length === 0 && s.writing === null && s.overlay === null && s.setup === null && s.search === null && s.asking === null && s.news === null && s.selected.size === 0
     && s.where === 'inbox' && s.box === null && s.label === null && !row?.unread;
 }
 /** The server has another page by now. It is loaded once, while nobody looks. Whatever comes of that, none that was here is loaded a second time by itself, also when two servers answer by turns. */
@@ -75,15 +76,16 @@ export function begin(): void {
 
   const count = later(1000, () => quietly(number()));
   count(); subscribe(count);
-  // A notice goes when all of its mail was read or put away.
-  const tidy = later(1000, () => { if (kept.get() && mail.phase === 'in') quietly(takeAway((threads) => threads.length > 0 && threads.every((id) => { const row = mail.book.row(id); return row !== undefined && !(row.unread && row.places.includes('inbox')); }))); });
-  let { phase } = mail;
+  // A notice goes when all of its mail was read or put away, or is not open to the person any more.
+  const isOver = (id: string) => { const row = mail.book.row(id); return row ? !(row.unread && row.places.includes('inbox')) : mail.me !== null && !mail.me.mailboxes.some((box) => id.startsWith(`${box.id}.`)); };
+  const tidy = later(1000, () => { if (kept.get() && mail.phase === 'in') quietly(takeAway((threads) => threads.length > 0 && threads.every(isOver))); });
+  let { phase } = mail, some = mailboxes() > 0;
   mail.subscribe(() => {
     count(); tidy();
     if (mail.me?.mailboxes.length === 0) kept.over(true);
-    if (mail.phase === phase) return;
-    ({ phase } = mail);
-    if (phase === 'in') idle(() => quietly(upkeep()));
+    if (mail.phase === phase && some === mailboxes() > 0) return;
+    ({ phase } = mail); some = mailboxes() > 0;
+    if (phase === 'in' && some) idle(() => quietly(upkeep()));
   });
   tidy();
   // Only a page that was built has a worker.

@@ -43,6 +43,7 @@ const mailboxes = () => one.store.db.prepare('SELECT id FROM mailboxes ORDER BY 
 const nothingLost = () => { expect([mailboxes(), count('drafts'), count('outgoing'), count('notes'), count("people WHERE email = 'maya@studio.example'")]).toEqual([[own, shared, theirs], 1, 2, 1, 1]); };
 
 test('thirty days after the refusal all of it goes, but not what others use too', async () => {
+  insert('push_ended', { mark: 'hers', person: one.person('u_maya'), at: 1 });
   one.deft.remove('u_maya');
   expect(await send('u_maya')).toBe('refused');
   await after(29);
@@ -54,7 +55,7 @@ test('thirty days after the refusal all of it goes, but not what others use too'
   const maya = one.person('u_maya'), jonas = await one.signIn('u_jonas');
   expect((await jonas.ask('me')).body.mailboxes.map((box: { id: string }) => box.id).sort()).toEqual([shared, theirs].sort());
   // Her writing, keys and settings are gone. What the others see in their mailbox stays: the mail that went, and her note.
-  for (const table of ['drafts', 'sessions', 'agents', 'actions', 'access', 'grants']) expect(count(`${table} WHERE person = ?`, maya), table).toBe(0);
+  for (const table of ['drafts', 'sessions', 'agents', 'actions', 'access', 'grants', 'push_ended']) expect(count(`${table} WHERE person = ?`, maya), table).toBe(0);
   expect(one.store.db.prepare('SELECT id FROM outgoing').pluck().all()).toEqual(['o_went']);
   expect(one.store.mail(theirs).row(thread)).toMatchObject({ drafts: [], notes: { '': 1 } });
   expect(one.store.db.prepare('SELECT name, email, settings FROM people WHERE id = ?').get(maya)).toEqual({ name: 'Maya Lindqvist', email: '', settings: '{}' });

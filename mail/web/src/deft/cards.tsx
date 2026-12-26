@@ -21,10 +21,13 @@ const uuid = () => crypto.randomUUID();
 const DATE = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 /** The last line of everything that goes to Deft. It opens the thread for whoever may read the mail, and for nobody else, and it carries the mark of this press. */
 const lastLine = (thread: string, key: string) => `Mail: ${backTo(location.origin, thread, key)}`;
-/** Why nothing can be chosen: there is no line, Deft is away, or it has no project for this person. */
+/** Why nothing can be chosen: there is no line, Deft is away, or it has no project for this person. Whoever goes to Deft for one finds it here when they come back. */
 function NoDeft() {
-  const up = useMail((m) => m.line.up), away = useMail((m) => m.deft?.away ?? true);
-  return <div className="notice" data-tone="review" role="alert"><p>{!up ? 'You are offline, so the projects are not here yet.' : away ? 'Deft cannot be reached right now.' : 'Deft shows no project, and a task needs one.'}</p><button type="button" className="btn secondary small" onClick={() => void askPlaces()}>Ask again</button></div>;
+  const up = useMail((m) => m.line.up), away = useMail((m) => m.deft?.away ?? true), guest = useMail((m) => m.me?.role === 'guest'), deft = useMail((m) => m.me?.workspace.url), none = up && !away;
+  useEffect(() => { const look = () => void askPlaces(); addEventListener('focus', look); return () => removeEventListener('focus', look); }, []);
+  return <div className="notice" data-tone="review" role="alert"><p>{!up ? 'You are offline, so the projects are not here yet.' : away ? 'Deft cannot be reached right now.' : guest ? 'A task needs a project, and none is open to you yet. Ask somebody of the team to let you into one.' : 'A task needs a project, and there is none in Deft yet. Make one there, then come back.'}</p>
+    {none && !guest && deft && <a className="btn secondary small" href={new URL('/tasks', deft).href} target="_blank" rel="noopener">Open Deft</a>}
+    <button type="button" className="btn secondary small" onClick={() => void askPlaces()}>Ask again</button></div>;
 }
 /** Gives it to Deft and says what became of it. The card opens again with all that was typed when nothing was saved. */
 const give = (ask: Making, id: string, title: string, done: string, open: string, card: Card) => {

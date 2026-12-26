@@ -62,12 +62,10 @@ export async function upkeep(): Promise<void> {
     return forget();
   }
   const { devices } = await mail.call('devices'), here = devices.find((it) => it.here), now = await mine();
-  // The sign-in was another one, or the push service has given the browser another address.
-  if (one.again || now?.endpoint !== one.endpoint) {
+  // The sign-in was another one, the push service has given the browser another address, or the server has thrown the old one away. What was ended on another device stays so: the server knows it. And the quiet hours go by the clock of the place the device is in now.
+  if (one.again || !here || now?.endpoint !== one.endpoint || (here.quiet && here.quiet.zone !== zone())) {
     try { await switchOn(one, one.endpoint); } catch (error) { if (!(error instanceof Trouble) || error.code !== 'ended') throw error; await forget(); }
     return;
   }
-  // It was ended on another device.
-  if (!here) return forget();
   kept.set({ ...one, says: here.says, which: here.which, quiet: here.quiet });
 }
