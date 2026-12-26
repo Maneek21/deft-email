@@ -9,6 +9,7 @@ import { withDisk } from '../../test/help/disk.ts';
 import { addMailbox, addPerson, filesIn, folder, newMail, storeIn } from '../../test/help/store.ts';
 import { CannotStart, readConfig } from '../config.ts';
 import { vault } from './cipher.ts';
+import { migrations as push } from '../push/index.ts';
 import { migrations as send } from '../send/index.ts';
 import { migrate, openFile, TooNew, type Db, type Migration } from './file.ts';
 import { openStore, openWorkspace, workspacePath, type Store } from './index.ts';
@@ -186,7 +187,7 @@ describe('the form of the files', () => {
     db.exec(`INSERT INTO people (id, deft, workspace, person, name, email, role, workspace_name) VALUES ('p_1', 'https://team.example', 'w', 'u_maya', 'Maya Lindqvist', 'maya@studio.example', 'member', 'Studio');
       INSERT INTO mailboxes (id, workspace, person, kind, name, email, shared, health, sign_in, file_key, made_at) VALUES ('mb_1', 'w', 'p_1', 'fake', 'Hello', 'hello@studio.example', 1, '{}', x'00', x'00', 1);
       INSERT INTO access VALUES ('mb_1', 'p_1', 'reply');
-      INSERT INTO drafts (id, person, mailbox, key, body, revision, saved_at, started_at, sent_at) VALUES ('d_1', 'p_1', 'mb_1', 'k', '{}', 1, 1, 1, 1);
+      INSERT INTO drafts (id, person, mailbox, key, body, revision, saved_at, started_at, sent_at, restored) VALUES ('d_1', 'p_1', 'mb_1', 'k', '{}', 1, 1, 1, 1, 7);
       INSERT INTO outgoing (id, person, mailbox, key, draft, revision, thread, kind, state, subject, goes_at, made_at, message_id, sender) VALUES ('o_1', 'p_1', 'mb_1', 'k', 'd_1', 1, 'mb_1.t', 'mail', 'accepted', 'Hi', 1, 1, 'x', 'x');
       INSERT INTO outgoing_people (outgoing, email, field) VALUES ('o_1', 'ana@studio.example', 'to');
       INSERT INTO snoozes (message, mailbox, thread, person, until) VALUES ('mb_1.m', 'mb_1', 'mb_1.t', 'p_1', 5);
@@ -196,6 +197,17 @@ describe('the form of the files', () => {
     migrate(db, workspaceSteps);
     expect(TABLES.map((table) => rows(table).map(({ names: _, ...row }) => row))).toEqual(before);
     expect([rows('mailboxes')[0]!.names, rows('reminders')]).toEqual([null, []]);
+    db.close();
+  });
+  test('the devices of the version before stay, with what each was told', () => {
+    const db = openFile(join(place.path, 'before.db'), randomBytes(32)), rows = (table: string) => db.prepare(`SELECT * FROM ${table}`).all() as Record<string, unknown>[];
+    migrate(db, [...workspaceSteps, push[0]!]);
+    db.exec(`INSERT INTO people (id, deft, workspace, person, name, email, role, workspace_name) VALUES ('p_1', 'https://team.example', 'w', 'u_maya', 'Maya Lindqvist', 'maya@studio.example', 'member', 'Studio');
+      INSERT INTO push_devices (id, person, root, mark, sealed, name, says, which, clears, made_at) VALUES ('v_1', 'p_1', 'r', 'm', x'00', 'Phone', 'who', 'needs', 0, 1);
+      INSERT INTO push_mail (device, same, mail, at, state, notice) VALUES ('v_1', 's', 'mb_1.m', 1, 'told', 'n_1');`);
+    const devices = rows('push_devices'), mail = rows('push_mail');
+    migrate(db, [...workspaceSteps, ...push]);
+    expect([rows('push_devices'), rows('push_mail')]).toEqual([devices, mail.map((row) => ({ ...row, back: null }))]);
     db.close();
   });
   test('a file that had a later step under the number of an earlier one gets the one it missed', () => {
