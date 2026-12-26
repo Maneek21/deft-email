@@ -57,9 +57,11 @@ export const firstOf = (one: Writing): string => one.of ?? one.draft?.versionOf 
 export function hear(one: Writing | undefined, draft: Draft, server: string): Writing {
   const mark = `${draft.id} ${draft.revision}`;
   if (!one) return { id: draft.id, key: draft.key ?? draft.id, asked: true, draft, body: bodyOf(draft), unsaved: false, server, at: draft.savedAt, mayHaveGone: draft.mayHaveGone, mark };
-  if (!one.draft && nobodys(one)) return { ...hear(undefined, draft, server), mayHaveGone: draft.mayHaveGone ?? one.mayHaveGone };
+  // Another key: the page has begun it anew after a restore, and this is what the backup has of it. The words here go on from that.
+  const other = !one.draft && draft.key !== one.key;
+  if (!one.draft && nobodys(one) && !other) return { ...hear(undefined, draft, server), mayHaveGone: draft.mayHaveGone ?? one.mayHaveGone };
   // Begun here, and the answer to its first save is not here: its words were the first revision, whoever has changed them since.
-  if (!one.draft) return hear({ ...one, id: draft.id, asked: true, draft: draft.revision === 1 ? draft : { ...draft, ...(one.going?.body ?? one.body), revision: 1 } }, draft, server);
+  if (!one.draft) return hear({ ...one, id: draft.id, asked: true, going: other ? undefined : one.going, draft: draft.revision === 1 ? draft : { ...draft, ...(one.going?.body ?? one.body), revision: 1 } }, draft, server);
   const known = one.draft, { revision } = known;
   if (revision > draft.revision) return one;
   const mayHaveGone = draft.mayHaveGone ?? one.mayHaveGone;
