@@ -238,7 +238,7 @@ test('new words of the agent come with a line that says so, and a press that was
 });
 test('a change that came while nobody looked is said at the first press, however long ago it was', async ({ page }) => {
   await reading(page);
-  await turn(page, 'agentChanges', 'proof', { bcc: [FALSE] });
+  await turn(page, 'agentChanges', 'proof', { html: '<div>Friday does not work at all.</div>' });
   await page.clock.runFor(60_000);
   await press(page);
   await expect(stop(page)).toHaveText('Not sent. Claude Code has changed this draft since you opened it. Read it, then press Send again.');
