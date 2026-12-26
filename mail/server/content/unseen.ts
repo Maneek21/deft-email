@@ -24,18 +24,18 @@ type Ground = { el: El; under: Colour[]; before: Ground | null; inline: boolean;
 /**
  * How the words that stand right in an element look, and where they stand. `ground`: the colours that can lie under them, and `on` the box that gave the last one. `odd`: something of it can not be worked out.
  * All lengths are pixels. `x` and `end`: where its room begins and ends, from the left edge of the page. `from` and `to`: what the boxes around it let through. `tall`: how high it is, when that is said. `line`: how high a line is, `times` the size of the letters or not. `side`: where its lines stand.
- * `flex`: how it places the boxes in it. `piles`: one under the other, or perhaps: only a row that does not wrap puts them side by side for certain. `grid`: it is a grid. `cut`: a box around it cuts off what does not fit, and `clip` is the lowest of them. `squeezed`: a box around it gives its boxes less room than they need. `pad`, `gap`: of the cells of its table, and `fixed`: how wide that is, when its cells do not grow with what is in them.
+ * `flex`: how it places the boxes in it. `piles`: one under the other, or perhaps: only a row that does not wrap puts them side by side for certain. `down`: it is a column for certain. `grid`: it is a grid. `cut`: a box around it cuts off what does not fit, and `clip` is the lowest of them. `squeezed`: a box around it gives its boxes less room than they need. `pad`, `gap`: of the cells of its table, and `fixed`: how wide that is, when its cells do not grow with what is in them.
  */
 type Look = {
   colour: Colour; ground: Colour[]; on: Ground | null; shadow: boolean; size: number; root: number; opacity: number; gone: boolean; blind: boolean; odd: boolean; signs: boolean;
   line: number; times: boolean; indent: number; letters: number; words: number; nowrap: boolean; rtl: boolean; side: 'start' | 'left' | 'middle' | 'right';
-  x: number; end: number; from: number; to: number; clip: number; cut: boolean; tall: number | null; flex: 'start' | 'middle' | 'end' | null; piles: 'wraps' | 'column' | null; grid: boolean; squeezed: boolean; pad: number; gap: number; fixed: number | null;
+  x: number; end: number; from: number; to: number; clip: number; cut: boolean; tall: number | null; flex: 'start' | 'middle' | 'end' | null; piles: 'wraps' | 'column' | null; down: boolean; grid: boolean; squeezed: boolean; pad: number; gap: number; fixed: number | null;
 };
 /** What only counts for the element itself. `top` and `under`: the room it takes above and below what is in it. `high`: how high it is at the least. `keeps`: the height that it keeps, whatever is in it: what goes past that is cut off, lies over something else, or stands under the end of the page. `gives`: in a column it can become lower than what is in it. `beside`: it can stand beside another one. `clears`: not beside one that hangs before it. `cell`: it stands in the row of a table. `raised`: how far its line stands from the others. `covers`: it can lie over words that are not in it. */
 type Box = { inline: boolean; top: number; under: number; high: number; keeps: number | null; gives: boolean; scrolls: boolean; cuts: boolean; floats: boolean; holds: boolean; beside: boolean; clears: boolean; cell: boolean; raised: number; covers: boolean };
 const START: Look = {
   colour: INK, ground: [PAPER], on: null, shadow: false, size: 14, root: 16, opacity: 1, gone: false, blind: false, odd: false, signs: false, line: 1.5, times: true, indent: 0, letters: 0, words: 0, nowrap: false, rtl: false, side: 'start',
-  x: 0, end: 1200, from: 0, to: Infinity, clip: Infinity, cut: false, tall: null, flex: null, piles: null, grid: false, squeezed: false, pad: 0, gap: 0, fixed: null,
+  x: 0, end: 1200, from: 0, to: Infinity, clip: Infinity, cut: false, tall: null, flex: null, piles: null, down: false, grid: false, squeezed: false, pad: 0, gap: 0, fixed: null,
 };
 
 const USUAL = /^(auto|none|normal|inherit|initial|unset|revert|revert-layer|(min|max|fit)-content)$/, AS_AROUND = /^(inherit|unset|revert|revert-layer|currentcolor|math)$/;
@@ -86,9 +86,9 @@ function lookOf(was: Look, say: Say, el: El | null, wide: number, blind = false)
   const edge = (of: string): number => (/^(none|hidden|initial)?$/.test(say(`border-${of}-style`) ?? '') ? (tag === 'table' ? Number.parseInt(attr('border'), 10) || 0 : 0) : ((width = say(`border-${of}-width`) ?? 'medium') => THICK[width] ?? Math.max(0, long(width, around, size) ?? 0))());
   const pad = (of: string): number => Math.max(0, long(say(`padding-${of}`), around, size) ?? (cell ? was.pad : 0)), margin = (of: string): number => Math.max(0, long(say(`margin-${of}`), around, size) ?? 0);
   const left = pad('left') + edge('left'), right = pad('right') + edge('right'), low = pad('bottom'), whole = around - margin('left') - margin('right');
-  const inner = (own: 'width' | 'height', of: number | null, more: number): number | null => {
+  const inner = (own: 'width' | 'height', of: number | null, more: number, basis?: string): number | null => {
     const least = loose && own === 'width' ? say('min-width', true) : say(`min-${own}`), most = loose && own === 'width' ? say('max-width', true) ?? '100%' : say(`max-${own}`), style = el?.attrs.style ?? '';
-    const said = say(own) ?? (GROWS.has(tag) || tag === 'img' || tag === 'hr' ? attr(own) || undefined : undefined), free = loose && !small || cell ? own === 'width' && wide <= NARROW && (attr('width') !== '' || /width:/.test(style)) && !attr('width').endsWith('%') && !style.includes('%') : false;
+    const said = basis ?? say(own) ?? (GROWS.has(tag) || tag === 'img' || tag === 'hr' ? attr(own) || undefined : undefined), free = loose && !small || cell ? own === 'width' && wide <= NARROW && (attr('width') !== '' || /width:/.test(style)) && !attr('width').endsWith('%') && !style.includes('%') : false;
     // A part of a height that nobody has said is no height.
     const get = (value: string | undefined): number | null => (value?.includes('%') && of === null ? null : long(value, of ?? 0, size)), given = [free ? say(own, true) : said, most].flatMap((value) => get(value) ?? []);
     if (!given.length) return null;
@@ -103,8 +103,8 @@ function lookOf(was: Look, say: Say, el: El | null, wide: number, blind = false)
   let height = inline ? null : inner('height', was.tall, above + below);
   const over_ = `${say('overflow-x') ?? ''} ${say('overflow-y') ?? ''}`, cuts = !inline && /hidden|clip|auto|scroll|overlay/.test(over_);
   // In a column its basis counts more than its height, when it cuts: any other box is as high as what is in it. A part of a height that nobody has said is none.
-  const least = long(say('min-height'), 0, size) ?? 0, stands = was.piles === 'column' && !was.grid && !grows && (was.tall !== null || !say('flex-basis')?.includes('%')) ? asks : null;
-  if (cuts && stands !== null && !(Number(say('flex-grow') ?? 0) > 0)) height = Math.max(Math.min(stands, long(say('max-height'), was.tall ?? 0, size) ?? Infinity), least);
+  const least = long(say('min-height'), 0, size) ?? 0, spreads = Number(say('flex-grow') ?? 0) > 0, stands = was.down && !grows && asks !== null && (was.tall !== null || !say('flex-basis')!.includes('%')) ? inner('height', was.tall, above + below, say('flex-basis')) : null;
+  if (cuts && stands !== null && !spreads) height = stands;
   const scrolls = cuts && !/hidden|clip/.test(over_), wider = width !== null && width + left + right > whole + 1, place = was.flex ?? (was.rtl || drift === 'right' || (!drift && aligned === 'right') ? 'end' : 'start');
   let x = was.x + (inline ? 0 : margin('left')) + left, end = inline ? was.end : was.end - margin('right') - right;
   // Wider than its room it stands out at the other side, when it is put to the right or into the middle.
@@ -116,15 +116,15 @@ function lookOf(was: Look, say: Say, el: El | null, wide: number, blind = false)
   if (height === null && was.flex !== null && was.piles !== 'column' && was.tall !== null && !say('align-self')) height = Math.max(0, was.tall - above - below);
   const ratio = cuts && height === null ? say('aspect-ratio') : undefined;
   if (ratio && !USUAL.test(ratio)) { const [a = NaN, b = 1] = ratio.replace(/auto/, '').split('/').map(Number); if (a > 0 && b > 0) height = Math.max(0, (end - x) * b / a); else odd = true; }
-  // In a column one that cuts gives way to the others, and any other one only when it says how low it may be. One that says it does not shrink is as high as what is in it, or as its basis. In a grid none gives way that has a height of its own: a part is a part of its place there, and nobody knows that.
-  const gives = was.piles === 'column' && !grows && (cuts || say('min-height') !== undefined) && (was.grid ? height === null || long(say('height'), was.tall ?? 0, size) === null || say('height')!.includes('%') : say('flex-shrink') !== '0' || stands !== null);
+  // In a column one that cuts gives way to the others, and any other one only when it says how low it may be. One that says it does not shrink is as high as what is in it, or as its basis when it does not grow. In a grid none gives way that has a height of its own: a part is a part of its place there, and nobody knows that.
+  const gives = was.piles === 'column' && !grows && (was.grid ? height === null || long(say('height'), was.tall ?? 0, size) === null || say('height')!.includes('%') : (cuts || say('min-height') !== undefined) && (say('flex-shrink') !== '0' || (stands !== null && spreads)));
   let { from, to, clip, squeezed } = was;
   if (cuts && (!grows || (cell && was.fixed !== null))) {
     from = Math.max(from, x - pad('left'));
     if (grows) to = Math.min(to, x + (own ?? was.fixed!) + pad('right')); else if (!scrolls || end + pad('right') - x + pad('left') < size) to = Math.min(to, end + pad('right'));
     if (height !== null && !grows) clip = Math.min(clip, height + low);
     // How far it gives way nobody can say here (`measure`). More than the column has it does not get, unless it asks for it.
-    if (gives && was.tall !== null) clip = Math.min(clip, Math.max(was.tall, least));
+    if (gives && was.tall !== null) clip = Math.min(clip, Math.max(was.tall, least, say('flex-shrink') === '0' ? stands ?? 0 : 0));
   }
   const container = /flex|grid/.test(display), columns = /column/.test(say('flex-direction') ?? ''), put = say(/grid/.test(display) ? 'justify-items' : columns ? 'align-items' : 'justify-content') ?? say('justify-content') ?? '', flex = !container ? null : /end|right/.test(put) !== rtl && !/center|space/.test(put) ? 'end' : /center|space-(around|evenly)/.test(put) ? 'middle' : 'start';
   const piles = !container ? null : /grid/.test(display) || !/^(row(-reverse)?|initial|unset|revert|revert-layer)?$/.test(say('flex-direction') ?? '') ? 'column' : /^(nowrap|initial|unset|revert|revert-layer)?$/.test(say('flex-wrap') ?? '') ? null : 'wraps';
@@ -166,7 +166,7 @@ function lookOf(was: Look, say: Say, el: El | null, wide: number, blind = false)
   const look: Look = {
     colour, ground, on, shadow, size, root: was.root, opacity: was.opacity * Math.max(0, Math.min(1, part ?? 1)), gone: was.gone || display === 'none' || (display === '' && tag === 'rp') || (el !== null && el.attrs.hidden !== undefined), blind, odd: false, signs: family === undefined || AS_AROUND.test(family) ? was.signs : /^["' ]*(wingdings|webdings|symbol|zapf ?dingbats)/.test(family),
     line, times, indent: kept('text-indent', was.indent), letters: kept('letter-spacing', was.letters), words: kept('word-spacing', was.words), nowrap: white === undefined || AS_AROUND.test(white) ? was.nowrap : /(^| )(nowrap|pre)$|^nowrap /.test(white), rtl, side, x, end, from, to, clip, cut: was.cut || (cuts && !grows),
-    tall: grows || say('height') === undefined && ratio === undefined && was.flex === null ? null : height, flex, piles, grid: /grid/.test(display), squeezed, pad: tag === 'table' ? Number.parseInt(attr('cellpadding'), 10) || 0 : was.pad, gap: tag === 'table' ? long(say('border-spacing')?.split(' ').at(-1), 0, size) ?? (Number.parseInt(attr('cellspacing'), 10) || 0) : was.gap,
+    tall: grows || say('height') === undefined && ratio === undefined && was.flex === null ? null : height, flex, piles, down: columns && piles === 'column' && !/grid/.test(display), grid: /grid/.test(display), squeezed, pad: tag === 'table' ? Number.parseInt(attr('cellpadding'), 10) || 0 : was.pad, gap: tag === 'table' ? long(say('border-spacing')?.split(' ').at(-1), 0, size) ?? (Number.parseInt(attr('cellspacing'), 10) || 0) : was.gap,
     fixed: tag === 'table' ? (say('table-layout') === 'fixed' && wide > NARROW && own !== null ? own : null) : was.fixed,
   };
   return {
