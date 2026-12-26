@@ -135,6 +135,8 @@ test('whoever connects their first mailbox is not disturbed by a new version', a
   expect((await maya.ask('removeMailbox', { params: { id: world.id }, in: { sure: 'yes' } })).status).toBe(200);
   const address = page.getByRole('textbox', { name: 'Email address' });
   await address.fill('maya@papermill');
+  // The message about the mailbox would hold a new page back as well.
+  await expect(page.locator('.toast')).toHaveCount(0, { timeout: 20_000 });
   await world.update('Email 2');
   const n = loads(page);
   await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())!.update(); });

@@ -306,7 +306,8 @@ test('a page that opens when the sign-in is over takes away what still stands on
   await way.press(way.button('Sign in with Deft'));
   await way.allow();
   await expect(way.row('Between us')).toBeVisible();
-  await until(() => devices(way)[0]?.which === 'all', 'the choice did not come back');
+  await expect.poll(() => way.page.evaluate(() => { const one = JSON.parse(localStorage.getItem('deft-email:notices') ?? '{}') as { which?: string; again?: true }; return [one.which, one.again]; }), { timeout: 15_000 }).toEqual(['all', undefined]);
+  expect(devices(way)).toMatchObject([{ which: 'all' }]);
   way.caller.session = (await way.one.signIn('u_maya', way.one.page())).session;
 });
 
