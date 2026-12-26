@@ -1,6 +1,6 @@
 /** Email inside of Deft, on the whole server and at two names with certificates: signing in out of the frame, what stays when somebody goes to another place in Deft, and more than one person in one browser. */
 import { AxeBuilder } from '@axe-core/playwright';
-import type { BrowserContext, FrameLocator, Page } from '@playwright/test';
+import type { BrowserContext, FrameLocator, Locator, Page } from '@playwright/test';
 import { until } from '../../help/server.ts';
 import { DEFT, ELSEWHERE, EMAIL, expect, HANNE, HERS, inside, isPhone, MAYA, row, SUBJECT, test, visit, type Town } from './town.ts';
 
@@ -8,10 +8,12 @@ const signIn = (email: FrameLocator) => email.getByRole('link', { name: 'Sign in
 const ASK = 'Sign in to Email with your Deft account', AGAIN = 'Sign in to Email', APART = 'This browser keeps Email apart inside of Deft';
 /** What a press on something opens in a tab of its own. */
 const opens = async (context: BrowserContext, press: () => Promise<unknown>): Promise<Page> => (await Promise.all([context.waitForEvent('page'), press()]))[0];
+/** With the mouse, or with a finger. */
+const press = (page: Page, one: Locator) => (isPhone(page) ? one.tap() : one.click());
 const allow = (tab: Page, name: string) => tab.getByRole('button', { name: new RegExp(`Allow as ${name}`) }).click();
 /** Signs in out of the frame, as a person does it the first time. */
 async function enter(context: BrowserContext, page: Page, name = 'Maya', subject = SUBJECT): Promise<void> {
-  const tab = await opens(context, () => signIn(inside(page)).click());
+  const tab = await opens(context, () => press(page, signIn(inside(page))));
   await allow(tab, name);
   await expect(title(tab, 'You are signed in')).toBeVisible();
   await tab.close();
@@ -35,7 +37,7 @@ test('the whole way: sign in in the new tab, answer, begin another mail, go to T
   // Before that nobody asks the server for anything but the page.
   expect(asked.filter((it) => it.path.startsWith('/api'))).toEqual([]);
   await expect(signIn(email)).toHaveAttribute('href', `/for#${MAYA}.w_studio.back`);
-  const tab = await opens(context, () => signIn(email).click());
+  const tab = await opens(context, () => press(page, signIn(email)));
   await tab.waitForURL(/\/oauth\/authorize/);
   expect(new URL(tab.url()).origin).toBe(DEFT);
   await allow(tab, 'Maya');
@@ -124,7 +126,7 @@ test('another person in the same browser, while the first one is still signed in
   await hers(frame);
 
   for (const back of ['.back', '']) {
-    const tab = back ? await opens(context, () => signIn(frame).click()) : await opens(context, () => deftPage.getByRole('link', { name: 'Open in its own window' }).click());
+    const tab = back ? await opens(context, () => press(deftPage, signIn(frame))) : await opens(context, () => deftPage.getByRole('link', { name: 'Open in its own window' }).click());
     // Straight on to Deft, which says no.
     await tab.waitForURL(/\/oauth\/authorize/);
     const state = () => new URL(tab.url()).searchParams.get('state')!, no = state();
@@ -146,13 +148,13 @@ test('another person in the same browser, while the first one is still signed in
     await visit(tab, `${EMAIL}/t/mb_1.t1`);
     await expect(title(tab, AGAIN)).toBeVisible();
     // Back from Deft by the button of the browser.
-    await tab.getByRole('button', { name: /Try again|Sign in with Deft/ }).click();
+    await press(tab, tab.getByRole('button', { name: /Try again|Sign in with Deft/ }));
     await tab.waitForURL(/\/oauth\/authorize/);
     await tab.goBack();
     await expect(title(tab, AGAIN)).toBeVisible();
     await hers(tab);
     // In this browser it is the first one who is signed in to Deft.
-    await tab.getByRole('button', { name: /Try again|Sign in with Deft/ }).click();
+    await press(tab, tab.getByRole('button', { name: /Try again|Sign in with Deft/ }));
     await allow(tab, 'Maya');
     await expect(tab.getByRole('alert')).toContainText('You are signed in to Deft as somebody else here. Sign in there as the person who opened Email, then try again.');
     await hers(tab);
@@ -164,7 +166,7 @@ test('another person in the same browser, while the first one is still signed in
   expect(seen).toEqual([]);
 
   // Now the second one signs in, and only her own mail comes.
-  const tab = await opens(context, () => signIn(frame).click());
+  const tab = await opens(context, () => press(deftPage, signIn(frame)));
   await allow(tab, 'Hanne');
   await expect(title(tab, 'You are signed in')).toBeVisible();
   await expect(row(frame, HERS)).toBeVisible();
@@ -196,7 +198,7 @@ test('"Open in its own window" with an empty browser ends in the inbox, and is a
 test('a new tab that opens in another browser, as out of an app on a phone: the person comes back, and the way out shows', async ({ place }) => {
   test.setTimeout(60_000);
   const app = await place.browser(), phone = await place.browser(), page = await place.deft(app, MAYA), email = inside(page), back = () => email.locator('html').evaluate(() => { dispatchEvent(new Event('focus')); });
-  const tab = await opens(app, () => signIn(email).click());
+  const tab = await opens(app, () => press(page, signIn(email)));
   await tab.close();
   const own = await phone.newPage();
   await visit(own, `${EMAIL}/for#${MAYA}.w_studio.back`);
@@ -206,7 +208,7 @@ test('a new tab that opens in another browser, as out of an app on a phone: the 
   await back();
   await expect(title(email, APART)).toBeVisible({ timeout: 10_000 });
   await expect(email.getByRole('link', { name: 'Open Email in its own window' })).toHaveAttribute('href', `/for#${MAYA}.w_studio`);
-  await email.getByRole('button', { name: 'Look again' }).click();
+  await press(page, email.getByRole('button', { name: 'Look again' }));
   await expect(title(email, ASK)).toBeVisible();
   // There the page is signed in, and opens the inbox.
   await visit(own, `${EMAIL}/for#${MAYA}.w_studio`);
@@ -338,7 +340,7 @@ test('what stands in place of the mail reads well, light and dark, and has room 
   await deft(page, 'Dark');
   await expect(email.locator('html')).toHaveClass('dark');
   await look('sign-in-dark');
-  const tab = await opens(context, () => signIn(email).click());
+  const tab = await opens(context, () => press(page, signIn(email)));
   await tab.waitForURL(/\/oauth\/authorize/);
   await email.locator('html').evaluate(() => { dispatchEvent(new Event('focus')); });
   await expect(title(email, APART)).toBeVisible({ timeout: 10_000 });
@@ -346,7 +348,7 @@ test('what stands in place of the mail reads well, light and dark, and has room 
   await visit(tab, `${EMAIL}/signed-in?error=access_denied&state=${new URL(tab.url()).searchParams.get('state')!}`);
   await expect(title(tab, AGAIN)).toBeVisible();
   await look('again-light', tab);
-  await tab.getByRole('button', { name: 'Try again' }).click();
+  await press(tab, tab.getByRole('button', { name: 'Try again' }));
   await allow(tab, 'Maya');
   await expect(title(tab, 'You are signed in')).toBeVisible();
   await look('done-light', tab);
