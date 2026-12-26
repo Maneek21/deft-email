@@ -2,8 +2,8 @@ import '../styles/later.css';
 import { useEffect, useState } from 'react';
 import { BookOpen, CalendarDays, CircleCheck, Circle, CircleDotDashed, CircleSlash, Lock, Mail, Plus, type LucideIcon } from 'lucide-react';
 import type { DeftLink } from '../../../shared/types.ts';
-import { GONE, goneTip, isDone, linkTarget, localDay, useBeside, useWaiting } from '../deft/links.tsx';
-import { notesOf, waitingNotes } from '../deft/notes.ts';
+import { GONE, goneTip, isDone, linkTo, localDay, useBeside, useWaiting } from '../deft/links.tsx';
+import { notesOf, noting, waitingNotes } from '../deft/notes.ts';
 import { addNote, show } from '../lib/actions.ts';
 import { mail, set, useApp, useMail } from '../lib/store.ts';
 import { dayDiff, dueWord, monthName, when, whenFull } from '../lib/time.ts';
@@ -18,7 +18,7 @@ const NOTHING: DeftLink[] = [];
 /** One thing in Deft. It opens there, unless it is gone. */
 function Thing({ one, icon, end }: { one: DeftLink; icon: React.ReactNode; end?: React.ReactNode }) {
   if (one.gone) return <span className="rail-row" data-gone title={goneTip}>{icon}<span className="grow ellipsis">{one.title}</span><span className="quiet small-text">{GONE}</span></span>;
-  return <a className="rail-row" href={one.url} {...linkTarget} title={`${one.status ? `${one.status}. ` : ''}Seen by: ${one.seenBy}`}>{icon}<span className="grow ellipsis">{one.title}</span>{end}</a>;
+  return <a className="rail-row" {...linkTo(one.url, one.kind, one.ref)} title={`${one.status ? `${one.status}. ` : ''}Seen by: ${one.seenBy}`}>{icon}<span className="grow ellipsis">{one.title}</span>{end}</a>;
 }
 function Section({ title, links, waits, icon, end }: { title: string; links: DeftLink[]; waits: string[]; icon: (name: string) => React.ReactNode; end?: (one: DeftLink) => React.ReactNode }) {
   return links.length + waits.length ? <section aria-label={title}><div className="rail-title"><h3>{title}</h3></div><ul>{waits.map((name, i) => <Waits key={`waits-${i}`} name={name} icon={icon(name)} />)}{links.map((one) => <li key={one.id}><Thing one={one} icon={icon(one.title)} end={end?.(one)} /></li>)}</ul></section> : null;
@@ -60,7 +60,7 @@ export function Rail() {
 function Notes({ id, shared }: { id: string; shared: boolean }) {
   useMail((m) => m.notes.get(id)); useMail((m) => m.came);
   const notes = notesOf(mail, id), waiting = JSON.parse(useMail((m) => JSON.stringify(waitingNotes(m, id)))) as ReturnType<typeof waitingNotes>, me = useMail((m) => m.me?.person), [text, setText] = useState(() => mail.begun().get(id) ?? ''), back = useMail((m) => m.begun().get(id) ?? '');
-  const write = (next: string) => { setText(next); if (next.trim()) mail.begun().set(id, next); else mail.begun().delete(id); };
+  const write = (next: string) => { setText(next); noting(mail, id, next); };
   // A note that was not taken comes back into the field.
   useEffect(() => { if (back.trim()) setText(back); }, [back]);
   const say = () => { const words = text.trim(); if (!words) return; write(''); void addNote(id, words, shared); };

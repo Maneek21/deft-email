@@ -1,7 +1,7 @@
 /** Who is signed in on this device. The session is a secret, so nothing but this file reads or writes it. */
 import type { Who } from './copy.ts';
 
-export type Session = { session: string; until: number; /** How long it lasts from its last use, in milliseconds. */ days?: number; /** Known after the first answer of the server. */ who: Who | null; name: string };
+export type Session = { session: string; until: number; /** How long it lasts from its last use, in milliseconds. */ days?: number; /** Known after the first answer of the server. */ who: Who | null; name: string; /** The number the server goes by. With it a session can be ended in the moment in which the page goes. */ server?: string };
 /** After an ended session: whose copy is locked here, and how much of it was never sent. */
 export type Locked = { who: Who; name: string; unsent: number };
 /** A sign-in that is on its way. `browser` is the secret that only this browser knows. */
@@ -13,7 +13,7 @@ const LASTS = 30 * DAY;
 
 /** A browser can refuse to give a place to keep something. Then there is none, and the page works all the same. */
 export const placeOf = <T>(give: () => T): T | null => { try { return give() ?? null; } catch { return null; } };
-export const SESSION = 'deft-email:session', LOCKED = 'deft-email:locked', ASKED = 'deft-email:asked', LEAVING = 'deft-email:leaving', PLACES = 'deft-email:places', WORDS = 'deft-email:words';
+export const SESSION = 'deft-email:session', LOCKED = 'deft-email:locked', ASKED = 'deft-email:asked', LEAVING = 'deft-email:leaving', PLACES = 'deft-email:places', WORDS = 'deft-email:words', NOTES = 'deft-email:notes';
 
 export class Keeper {
   private readonly storage: Storage | null; private readonly second: Storage | null;
@@ -38,11 +38,11 @@ export class Keeper {
   /** `state`: the sign-in it came from. Those that other pages are on their way with stay. */
   keep(session: Session, state: string | null = null) { this.write(SESSION, session); this.write(LOCKED, null); this.answered(state); this.write(LEAVING, null); }
   /** A new one from the server, by the clock of this device. That one can be wrong by weeks, and then what the server says would be over already, or last for years. */
-  begin(session: string, until: number, now: number, who: Who | null, name: string, state: string | null) { const says = until - now, days = says > DAY && says < 400 * DAY ? says : LASTS; this.keep({ session, until: now + days, days, who, name }, state); }
+  begin(session: string, until: number, now: number, who: Who | null, name: string, state: string | null, server?: string) { const says = until - now, days = says > DAY && says < 400 * DAY ? says : LASTS; this.keep({ session, until: now + days, days, who, name, ...(server ? { server } : {}) }, state); }
   /** Whether this is the one that is kept here now. Another page can have begun one for somebody else. */
   has(session: string | undefined): boolean { return session !== undefined && this.read<Session>(SESSION)?.session === session; }
-  /** The server took it just now, so it lasts its whole time again. */
-  longer(now: number, session: string) { const one = this.session(now); if (one?.days && one.session === session) this.write(SESSION, { ...one, until: now + one.days }); }
+  /** The server took it just now, so it lasts its whole time again. `server`: the number it goes by now. */
+  longer(now: number, session: string, server: string) { const one = this.session(now); if (one?.days && one.session === session) this.write(SESSION, { ...one, until: now + one.days, server }); }
   forget() { this.write(SESSION, null); }
   /** The person signs out by hand, in one of the pages of this browser. */
   leaving() { this.write(LEAVING, true); }
@@ -63,7 +63,10 @@ export class Keeper {
     if (all.length || others.length < were.length) this.write(WORDS, left.length ? Object.fromEntries(left) : null);
   }
   words<T>(who: string): [tab: string, all: T[]][] { return this.words_().flatMap(([tab, one]): [string, T[]][] => (one.who === who ? [[tab, one.all as T[]]] : [])); }
-  forgetWords(who: string) { const all = this.words_(), left = all.filter(([, one]) => one.who !== who); if (left.length < all.length) this.write(WORDS, left.length ? Object.fromEntries(left) : null); }
+  /** Notes that somebody was still typing when their sign-in ended, by thread. Each stays here until they say it or throw it away (`noting` in deft/notes.ts). */
+  notes(who: string): Record<string, string> { return this.read<Record<string, Record<string, string>>>(NOTES)?.[who] ?? {}; }
+  keepNotes(who: string, all: Record<string, string>) { const { [who]: _, ...others } = this.read<Record<string, typeof all>>(NOTES) ?? {}, next = Object.keys(all).length ? { ...others, [who]: all } : others; this.write(NOTES, Object.keys(next).length ? next : null); }
+  forgetWords(who: string) { this.keepNotes(who, {}); const all = this.words_(), left = all.filter(([, one]) => one.who !== who); if (left.length < all.length) this.write(WORDS, left.length ? Object.fromEntries(left) : null); }
   /** Where somebody was when they went to Deft, by the state they went with. */
   private places(now: number): Record<string, { at: number; place: unknown }> { return Object.fromEntries(Object.entries(this.read<Record<string, { at: number; place: unknown }>>(PLACES) ?? {}).filter(([, one]) => now - one.at < 3_600_000)); }
   leaveAt(state: string, now: number, place: unknown) { this.write(PLACES, { ...this.places(now), [state]: { at: now, place } }); }

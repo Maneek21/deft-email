@@ -198,6 +198,12 @@ function answered(m: Mail, { n, what }: Waiting, answer: unknown) {
   m.changed();
   m.tell_(n, answer);
 }
+/** A note that was not taken: all of its words stand in the field of its thread again, before what was begun there since. */
+export function noteBack(m: Mail, { what }: Pick<Waiting, 'what'>) {
+  if (what.is !== 'ask' || what.ask.name !== 'addNote') return;
+  const all = m.begun(), id = what.thread ?? what.ask.at.id, now = all.get(id);
+  all.set(id, now ? `${what.ask.in.text}\n${now}` : what.ask.in.text);
+}
 /** The server said no: what was shown goes back, and the person hears why. */
 function refused(m: Mail, { n, what }: Waiting, trouble: Trouble, tried = false) {
   m.asked_.delete(n);
@@ -205,7 +211,7 @@ function refused(m: Mail, { n, what }: Waiting, trouble: Trouble, tried = false)
   if (what.is === 'act' && !(tried && trouble.passing)) { m.waiting.filter((one) => one.what.is === 'undo' && one.what.id === what.id).forEach((one) => m.finish_(one)); m.befores.delete(what.id); }
   if (what.is === 'send' && trouble.people !== null) m.counted.set(what.draft, trouble.people);
   if (what.is === 'send') m.drafts.known(what.draft);
-  m.noteBack({ what });
+  noteBack(m, { what });
   m.lay(); m.changed();
   // The action was never done there, so there is nothing to take back.
   if (what.is === 'undo' && trouble.status === 404) { m.tell_(n, null); return; }

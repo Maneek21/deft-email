@@ -241,7 +241,11 @@ try {
   });
 
   // ── Stops, starts and a new image ─────────────────────────────
-  const goesOn = async (page = hanne.page) => { await page.goto(EMAIL); await expect(row(page, SUBJECT)).toBeVisible({ timeout: 30_000 }); };
+  // Chrome breaks off what it is loading when Docker makes or removes a network at that moment.
+  const goesOn = async (page = hanne.page) => {
+    await page.goto(EMAIL).catch((error: Error) => { if (!error.message.includes('ERR_NETWORK_CHANGED')) throw error; return page.goto(EMAIL); });
+    await expect(row(page, SUBJECT)).toBeVisible({ timeout: 30_000 });
+  };
   const arrives = async (subject: string, page = hanne.page) => { box.deliver({ from: bea, subject, text: 'Just to see.' }); await expect(row(page, subject)).toBeVisible({ timeout: 90_000 }); };
   await step('Both are stopped and started again, and she goes on where she was', hanne.page, async () => {
     await hanne.page.goto('about:blank');

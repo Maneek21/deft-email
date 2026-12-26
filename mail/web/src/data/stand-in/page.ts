@@ -17,6 +17,8 @@ if (!entries) {
   if (theme) localStorage.setItem('deft-email:look', JSON.stringify({ theme }));
   if (query.get('state') !== 'signed-out') localStorage.setItem(SESSION, JSON.stringify({ session: 'stand-in', until: Date.now() + 90 * 86_400_000, who: null, name: '' }));
 }
+// What the server writes into the page.
+if (query.has('deft')) document.head.append(Object.assign(document.createElement('meta'), { name: 'deft-address', content: query.get('deft')! }));
 const home = new URL(location.href);
 home.searchParams.delete('state'); home.hash = '';
 export const standIn = new StandIn({

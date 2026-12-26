@@ -55,8 +55,8 @@ async function ahead(): Promise<void> {
 }
 self.addEventListener('activate', (event) => event.waitUntil(Promise.all([tidy(), ahead()]).catch(() => {})));
 
-/** The inbox and a thread. The way back from Deft, a file of a mail and everything else is for the server alone. */
-const isPage = (path: string) => path === '/' || path === PAGE || path.startsWith('/t/');
+/** The inbox, a thread, and the window that Deft has opened. The way back from Deft, a file of a mail and everything else is for the server alone. */
+const isPage = (path: string) => path === '/' || path === PAGE || path === '/for' || path.startsWith('/t/');
 self.addEventListener('fetch', (event) => {
   const { request } = event, url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
@@ -98,8 +98,9 @@ async function tell(notice: Notice): Promise<void> {
   const { needs } = notice, icon = navigator as WorkerNavigator & { setAppBadge?: (n: number) => Promise<void> };
   await icon.setAppBadge?.(needs).catch(() => {});
   if ('clear' in notice) { for (const one of await self.registration.getNotifications()) if (notice.clear.includes(one.tag)) one.close(); return; }
-  // Whoever looks at the page sees the mail come in.
-  if (!mustShow && (await windows()).some((one) => one.focused && one.visibilityState === 'visible')) return;
+  // Whoever looks at the page sees the mail come in, but not where they have to sign in first. The address that a worker is told can be the one a window began with, so the page says it.
+  const seen = mustShow ? undefined : (await windows()).find((one) => one.focused && one.visibilityState === 'visible');
+  if (seen && !(await ask(seen, { is: 'waits' }, 500))) return;
   const { title, body, tag, threads, back, where, drafts } = notice;
   await self.registration.showNotification(title, { body, tag, renotify: true, icon: '/app/icon-192.png', badge: '/app/badge-96.png', data: { threads, back, where, drafts } } as NotificationOptions);
 }
@@ -111,13 +112,17 @@ self.addEventListener('notificationclick', (event) => {
 });
 /** Opens the thread, or the list when there are several, or the drafts, in the window that is there, or in a new one. */
 async function go(thread: string | null, where?: 'drafts'): Promise<void> {
-  for (const one of await windows()) if (await one.focus().then(() => true, () => true) && await heard(one, thread, where)) return;
+  // One press brings one window to the front, or opens one. A window where somebody has to sign in first would use that up.
+  // One that sleeps says nothing, and then its address counts.
+  for (const one of await windows()) if (!(await ask(one, { is: 'waits' }, 500, new URL(one.url).pathname === '/for')) && await one.focus().then(() => true, () => true) && await heard(one, thread, where)) return;
   await self.clients.openWindow(thread ? `/t/${encodeURIComponent(thread)}` : where ? `/#/${where}` : '/');
 }
 /** Whether a page has taken it. One that does not answer is on its way out. */
-const heard = (page: WindowClient, thread: string | null, where?: 'drafts') => new Promise<boolean>((done) => {
+const heard = (page: WindowClient, thread: string | null, where?: 'drafts') => ask(page, { is: 'open', thread, where }, 1500);
+/** Whether a page says yes to it in this time. `silent`: what it means when it says nothing. */
+const ask = (page: WindowClient, what: object, ms: number, silent = false) => new Promise<boolean>((done) => {
   const { port1, port2 } = new MessageChannel();
-  port1.onmessage = () => done(true);
-  setTimeout(done, 1500, false);
-  page.postMessage({ is: 'open', thread, where }, [port2]);
+  port1.onmessage = ({ data }) => done(data === true);
+  setTimeout(done, ms, silent);
+  page.postMessage(what, [port2]);
 });

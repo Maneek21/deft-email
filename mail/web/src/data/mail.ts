@@ -8,6 +8,7 @@ import { Book, type Press } from './book.ts';
 import { call, load, request, Trouble, type Ask, type Wire } from './client.ts';
 import { Copy, nameOf, whoIs, wipeCopy, type Me, type Who } from './copy.ts';
 import { Drafts, type DraftHost } from './drafts.ts';
+import type { Names } from './names.ts';
 import type { Name, Out } from './routes.ts';
 import { before, keyOf, type Before, type Do, type Query, type Seen } from './rows.ts';
 import { Keeper, type Locked, type Session } from './session.ts';
@@ -18,9 +19,11 @@ import { Uploads, type UploadHost } from './uploads.ts';
 import type { Writing } from './versions.ts';
 import { ELSEWHERE, laneOf, makes, OPEN, pressOf, sends, type Lane, type LaterAsk, type Making, type Pressed, type Saw, type Waiting } from './waiting.ts';
 
-/** `asking`: in a frame, before Deft has said who is there. Nothing of the mail is shown in any phase but `in`. */
+/** `asking`: before it is known whose mail may be shown. Nothing of the mail is shown in any phase but `in`. */
 export type Phase = 'starting' | 'asking' | 'signed-out' | 'in';
 export type Out_ = { why: 'ended' | 'refused' | 'by-hand' | 'new'; locked: Locked | null; problem: { text: string; fix: string | null } | null };
+/** `sign-in`: the way to sign in out of a frame. `apart`: this browser keeps the frame apart. `going`, `again` and `done`: a window that Deft has opened, on its way to Deft, back without a sign-in, and back with one. */
+export type Gate = { is: 'said' | 'sign-in' | 'apart' | 'going' | 'again' | 'done'; names?: Names; said?: { text: string; fix: string | null } | null; /** The link was pressed. */ pressed?: () => void; again?: () => void };
 export type Line = { up: boolean; since: number; /** The device has no network, or the server does not answer. */ why: 'device' | 'server' };
 export type Say = { text: string; fix?: string | null; /** Deft must give one more permission first, for this. */ needs?: { for: 'files' | 'events'; ask: Making; thread: string }; /** Set for what the person can take back. */ undo?: () => void; action?: { label: string; run: () => void }; /** Actions that did not happen: what was said about them is not true any more. */ not?: string[]; /** About this draft: its editor says the same when it is open. */ draft?: string };
 export type World = { fetch: typeof fetch; /** Sends a file and says how far it is. Without it `fetch` does. */ upload?: Wire['upload']; /** Null: this browser keeps nothing. `second`: for this tab alone. */ storage: Storage | null; second?: Storage | null; indexedDB: IDBFactory | null; /** The other tabs of this browser, where it can say which are open. */ tabs?: Tabs | null; now: () => number; /** What the browser itself knows about its network. */ online: () => boolean; /** Shorter waits, for tests. */ hurry?: boolean };
@@ -135,7 +138,8 @@ export class Mail {
   /** What else holds something of the mail, and lets go of it with the rest. */
   private readonly forgets = new Set<() => void>();
   befores = new Map<string, Record<string, Before>>();
-  private begun_ = { session: '', texts: new Map<string, string>() };
+  /** `left`: those that were found in the store and that nobody has touched here since. They lie there still, or another window has said them. */
+  begun_ = { session: '', left: {} as Record<string, string>, texts: new Map<string, string>() };
   private answers = new Map<number, (one: unknown) => void>();
   /** This page, for the other pages of the same person. */
   readonly name = uuid();
@@ -235,13 +239,15 @@ export class Mail {
   /** Who is signed in on this device, before anything is asked. */
   kept(): Session | null { return this.keeper.session(this.world.now()); }
 
-  /** Shows what is here, then asks the server. `may`: in a frame, only this person in this workspace. */
+  /** Shows what is here, then asks the server. `may`: only this person in this workspace, for whoever has to look first whose it is. */
   async enter(may?: (who: Who) => boolean): Promise<void> {
     const session = this.kept(), life = ++this.life;
     this.visit++; this.may = may; this.was = null;
     if (!session) return this.leave('new');
     this.session = session;
-    if (session.who && may && !may(session.who)) return this.leave('ended');
+    // Nobody is signed out any more, and it is not known yet whether this one is let in.
+    if (this.phase === 'signed-out') { this.phase = 'asking'; this.out = { why: 'new', locked: null, problem: null }; this.changed(); }
+    if (session.who && may && !may(session.who)) return this.hide();
     if (session.who) {
       const copy = await Copy.open(session.who, this.world.indexedDB);
       if (life !== this.life) return copy.close();
@@ -258,8 +264,9 @@ export class Mail {
         const me = await this.askMe();
         if (life !== this.life) return;
         const who = whoIs(me);
-        this.keeper.longer(this.world.now(), session.session);
-        if (this.may && !this.may(who)) return this.leave('ended');
+        this.keeper.longer(this.world.now(), session.session, me.server);
+        // It is somebody else's, and stays theirs.
+        if (this.may && !this.may(who)) return this.hide();
         if (!this.copy || JSON.stringify(who) !== JSON.stringify(session.who)) {
           this.copy?.close(); this.clear();
           const copy = await Copy.open(who, this.world.indexedDB);
@@ -279,7 +286,8 @@ export class Mail {
         return;
       } catch (error) {
         if (life !== this.life || !(error instanceof Trouble) || !error.passing) { if (life === this.life && this.phase !== 'signed-out') this.leave('ended', error instanceof Trouble ? error : null); return; }
-        // Not reached: what is here can be read and changed, and the server is asked again.
+        // Not reached: what is here can be read and changed, and the server is asked again. With nothing here it is said.
+        if (this.phase === 'asking' && !this.out.problem) { this.out = { ...this.out, problem: error }; this.changed(); }
         await new Promise<void>((go) => { const timer = setTimeout(go, this.wait(n)); this.nudge = () => { clearTimeout(timer); go(); }; });
         this.nudge = null;
         if (life !== this.life) return;
@@ -422,7 +430,8 @@ export class Mail {
   leave(why: Out_['why'], problem: Out_['problem'] = null) {
     // Signed out by hand in another tab: nothing of this person stays here, and nothing is put here any more.
     if (why === 'ended' && this.keeper.isLeaving()) why = 'by-hand';
-    if (why === 'ended') { this.fields.forEach((take) => take()); this.leaveWords(); }
+    // `new`: somebody else has signed in, in another page. What was written here is still the one's who wrote it.
+    if (why === 'ended' || (why === 'new' && this.session)) this.lastWords();
     const { session, copy } = this, who = session?.who ?? null, theirs = this.foreign();
     const locked = why === 'ended' && who ? { who, name: session!.name, unsent: this.unsent() } : this.keeper.locked();
     // What other tabs wrote is locked with it, and lies in the store.
@@ -449,8 +458,21 @@ export class Mail {
     this.changed();
     this.onLocked();
   }
-  /** In a frame: nothing of the mail on the screen while it is not clear who is there. The session stays. */
+  /** What no other place has yet goes to the one who wrote it, right before nothing of theirs is here any more. */
+  private lastWords() {
+    const one = this.session, { session, texts, left: found } = this.begun_;
+    // The notes first: whoever hears of the other words can ask for them, and by then the sign-in is another one's.
+    if (one?.who && session === one.session && texts.size) {
+      const name = nameOf(one.who), left = { ...this.keeper.notes(name) };
+      // Another window can have left its own words for the same thread.
+      for (const [id, text] of texts) if (text !== found[id]) { const was = left[id]; left[id] = was && !text.includes(was) ? `${was}\n${text}` : text; }
+      this.keeper.keepNotes(name, left);
+    }
+    this.fields.forEach((take) => take()); this.leaveWords();
+  }
+  /** Nothing of the mail on the screen while it is not clear who is there. The session stays. */
   hide(text = '', fix: string | null = null) {
+    this.lastWords();
     this.life++; this.visit++;
     this.copy?.close(); this.copy = null;
     this.clear();
@@ -461,8 +483,8 @@ export class Mail {
   /** Whether the session that is kept in this browser now is another person's. */
   foreign(): boolean { const kept = this.kept(), mine = this.session; return Boolean(kept && mine && kept.session !== mine.session && !(kept.who && mine.who && nameOf(kept.who) === nameOf(mine.who))); }
   is(phase: Phase) { return this.phase === phase; }
-  /** Set in a frame, where Deft hands over the code. */
-  signInAgain: (() => void) | null = null;
+  /** Stands in place of the mail: in a frame of Deft, and in a window that Deft has opened for somebody. */
+  gate: Gate | null = null;
   /** Everything of this person goes from this device, at once. */
   async wipe(why: 'refused' | 'by-hand', problem: Out_['problem'] = null, who = this.session?.who ?? null) {
     const { copy } = this;
@@ -523,7 +545,7 @@ export class Mail {
 
   // ── Signing in ──────────────────────────────────────────────────
   /** Gives the address of Deft's own page. The person says yes there and comes back with a code. */
-  async signIn(way: 'page' | 'frame', alsoFor?: 'files' | 'events'): Promise<string> { return (await load(() => import('./signing.ts'))).signIn(this, way, alsoFor); }
+  async signIn(alsoFor?: 'files' | 'events'): Promise<string> { return (await load(() => import('./signing.ts'))).signIn(this, alsoFor); }
   /** True when this browser asked for the code that came back, and nobody has signed out since. */
   asked(state: string) { const one = this.keeper.asked(this.world.now(), state); return one !== null && !one.over; }
   /** Trades the code of Deft for a session. */
@@ -686,14 +708,8 @@ export class Mail {
   }
   onRestored: (what: { lost: string; kept: number; not: string[] }) => void = () => {};
 
-  /** Notes that were begun and not said yet, by thread. They end with the session, so the next person never sees them. */
-  begun(): Map<string, string> { const session = this.kept()?.session ?? ''; if (this.begun_.session !== session) this.begun_ = { session, texts: new Map() }; return this.begun_.texts; }
-  /** A note that was not taken: all of its words stand in the field of its thread again, before what was begun there since. */
-  noteBack({ what }: Pick<Waiting, 'what'>) {
-    if (what.is !== 'ask' || what.ask.name !== 'addNote') return;
-    const all = this.begun(), id = what.thread ?? what.ask.at.id, now = all.get(id);
-    all.set(id, now ? `${what.ask.in.text}\n${now}` : what.ask.in.text);
-  }
+  /** Notes that were begun and not said yet, by thread. They go with the session, so the next person never sees them, and come back with the one who wrote them. */
+  begun(): Map<string, string> { const now = this.kept(), session = now?.session ?? ''; if (this.begun_.session !== session) { const left = now?.who ? this.keeper.notes(nameOf(now.who)) : {}; this.begun_ = { session, left, texts: new Map(Object.entries(left)) }; } return this.begun_.texts; }
 
   // ── Lists ───────────────────────────────────────────────────────
   private wanted = new Map<string, Query>();

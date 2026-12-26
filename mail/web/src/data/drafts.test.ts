@@ -396,7 +396,7 @@ test('the answer to a save that comes when somebody else is signed in deletes no
   it.server.turn('signOutAll', 'ended');
   await until(() => one.mail.phase === 'signed-out');
   it.server.turn('signInAs', 'tomas');
-  const url = new URL(await one.mail.signIn('page'));
+  const url = new URL(await one.mail.signIn());
   await one.mail.finish(url.searchParams.get('code')!, url.searchParams.get('state')!);
   void one.mail.enter();
   await until(() => one.mail.phase === 'in');

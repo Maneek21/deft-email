@@ -188,7 +188,7 @@ test('an ended session locks the copy; the same person gets unsent writing and p
   expect(mail.book.base.size + mail.threads.size + mail.drafts.all.size + mail.waiting.length).toBe(0);
   expect(mail.kept()).toBeNull();
   // The same person, a new session.
-  const url = new URL(await mail.signIn('page'));
+  const url = new URL(await mail.signIn());
   expect(await mail.finish(url.searchParams.get('code')!, url.searchParams.get('state')!)).toBe(true);
   server.heard.length = 0;
   void mail.enter();
@@ -207,7 +207,7 @@ function hold(what: RegExp) {
   return { go: () => { server.fetch = real; go(); }, get held() { return held; } };
 }
 async function signInAgain(mail: Mail) {
-  const url = new URL(await mail.signIn('page'));
+  const url = new URL(await mail.signIn());
   expect(await mail.finish(url.searchParams.get('code')!, url.searchParams.get('state')!)).toBe(true);
   void mail.enter();
   mail.look([NEEDS, REST]);
@@ -273,7 +273,7 @@ test('another person never sees the locked copy', async () => {
   server.turn('signOutAll', 'ended');
   await until(() => mail.phase === 'signed-out');
   server.turn('signInAs', 'tomas');
-  const url = new URL(await mail.signIn('page'));
+  const url = new URL(await mail.signIn());
   await mail.finish(url.searchParams.get('code')!, url.searchParams.get('state')!);
   server.offline = true;
   void mail.enter();
@@ -610,7 +610,7 @@ test('one more permission: whatever Deft says, the person stays signed in and no
   await read(mail);
   const session = storage.getItem('deft-email:session'), heard: (string | null)[] = [], place = (search: string) => ({ search, clean: () => {}, go: () => {}, said: (one: { text: string }) => heard.push(one.text) });
   const back = async (change: (query: URLSearchParams) => void) => {
-    const query = new URL(await mail.signIn('page', 'files')).searchParams;
+    const query = new URL(await mail.signIn('files')).searchParams;
     change(query);
     await settle(mail); open = open.filter((one) => one !== mail); stop(mail);
     mail = page();
@@ -634,7 +634,7 @@ test('one more permission that comes back after a sign-out signs nobody in, and 
     storage = store(); indexedDB = new IDBFactory(); make();
     const mail = await start(), other = await start();
     await read(mail); await read(other);
-    const { searchParams } = new URL(await mail.signIn('page', 'files'));
+    const { searchParams } = new URL(await mail.signIn('files'));
     await settle(mail); open = open.filter((one) => one !== mail); stop(mail);
     if (!more.late) await meanwhile(other);
     const next = page(), { fetch } = server, finish = () => server.heard.filter((one) => /auth\/finish$/.test(one.line)).length, before = finish();
@@ -650,7 +650,7 @@ test('one more permission that comes back after a sign-out signs nobody in, and 
   const late = await back((other) => other.signOut(), { late: true });
   expect([late.next.phase, late.next.out.problem?.text, late.asked, wasIn()]).toEqual(['signed-out', OUT, 1, null]);
   // And when somebody has signed in anew since, they stay in and are told of it.
-  const signedIn = async () => { const mail = page(); await mail.enter(); const { searchParams } = new URL(await mail.signIn('page')); expect(await mail.finish(searchParams.get('code')!, searchParams.get('state')!)).toBe(true); };
+  const signedIn = async () => { const mail = page(); await mail.enter(); const { searchParams } = new URL(await mail.signIn()); expect(await mail.finish(searchParams.get('code')!, searchParams.get('state')!)).toBe(true); };
   const heard: string[] = [], anew = await back(async (other) => { await other.signOut(); await signedIn(); }, { heard });
   await until(() => anew.next.phase === 'in' && anew.next.me);
   expect([heard, anew.asked]).toEqual([['This permission was asked for before the last sign-out, so it was not kept.'], 0]);
@@ -715,7 +715,7 @@ test('a code is taken only by the browser that asked for it', async () => {
   const mail = page();
   await mail.enter();
   expect(mail.phase).toBe('signed-out');
-  const url = new URL(await mail.signIn('page')), code = url.searchParams.get('code')!, state = url.searchParams.get('state')!;
+  const url = new URL(await mail.signIn()), code = url.searchParams.get('code')!, state = url.searchParams.get('state')!;
   expect(await mail.finish(code, 'another')).toBe(false);
   storage.removeItem('deft-email:asked');
   expect(await mail.finish(code, state)).toBe(false);
@@ -1082,7 +1082,7 @@ test('somebody who may only read is told so, and nothing is sent', async () => {
 test('two pages are on their way to Deft at once, and each comes back with its own answer', async () => {
   const one = await start(), two = await start();
   await read(one); await read(two);
-  const [a, b] = [new URL(await one.signIn('page', 'files')).searchParams, new URL(await two.signIn('page', 'events')).searchParams];
+  const [a, b] = [new URL(await one.signIn('files')).searchParams, new URL(await two.signIn('events')).searchParams];
   one.keeper.leaveAt(a.get('state')!, clock, 'files'); two.keeper.leaveAt(b.get('state')!, clock, 'events');
   const name = one.kept()!.name;
   expect(name).not.toBe('');
@@ -1092,7 +1092,7 @@ test('two pages are on their way to Deft at once, and each comes back with its o
   expect(await two.finish(b.get('code')!, b.get('state')!)).toBe(true);
   expect([two.keeper.backAt(b.get('state')!, clock), one.keeper.backAt(a.get('state')!, clock), one.keeper.backAt(a.get('state')!, clock)]).toEqual(['events', 'files', null]);
   // Signing out takes away where they were, and the way back in that a page was on.
-  const c = new URL(await two.signIn('page', 'files')).searchParams;
+  const c = new URL(await two.signIn('files')).searchParams;
   two.keeper.leaveAt(c.get('state')!, clock, 'files');
   await one.signOut();
   expect([two.keeper.backAt(c.get('state')!, clock), two.asked(c.get('state')!)]).toEqual([null, false]);

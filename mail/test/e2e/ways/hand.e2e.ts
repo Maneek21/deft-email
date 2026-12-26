@@ -254,15 +254,25 @@ test('whoever looks at the page gets no notice, and reading a mail anywhere take
   // Not looked at: it stands there until it is read in another mail program. The page says nothing beside it, although its own choice is to tell of everything.
   await way.page.evaluate(() => { const own: string[] = []; Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' }); Object.assign(window, { own, Notification: new Proxy(Notification, { construct: (_, [title]) => { own.push(title as string); return {}; } }) }); });
   const other = await way.page.context().newPage();
+  // A window of ours where somebody has to sign in first shows no mail, so it does not count.
+  await other.addInitScript(() => { sessionStorage.setItem('deft-email:for', JSON.stringify({ person: 'somebody', workspace: 'else', back: false, went: true })); });
+  await other.goto(`${way.url}/for`);
+  await expect(other.getByRole('heading', { name: 'Sign in to Email' })).toBeVisible();
   await other.bringToFront();
   way.maya.box.deliver({ from: OSCAR, subject: 'Read elsewhere', messageId: 'else@made-up.example' });
   await told.shows({ title: 'New mail', body: 'Open Email to read it.' });
   expect(await way.page.evaluate(() => (window as unknown as { own: string[] }).own)).toEqual([]);
   elsewhere(way, 'else@made-up.example');
   await told.shows();
+  // Pressed while only that window is there: it stays where it is, and the mail opens in a new one.
+  await leave(way);
+  way.maya.box.deliver({ from: OSCAR, subject: 'Pressed beside it', messageId: 'beside@made-up.example' });
+  await told.shows({ title: 'New mail' });
+  expect(await told.press('New mail')).toMatch(/^\/t\//);
+  elsewhere(way, 'beside@made-up.example');
+  await until(() => !way.one.store.mail(way.maya.id).list({ list: 'inbox', limit: 9 }).find((row) => row.subject === 'Pressed beside it')?.unread);
   // The same with no page open: then the server says so.
   await other.close();
-  await leave(way);
   way.maya.box.deliver({ from: OSCAR, subject: 'Read on the way', messageId: 'way@made-up.example' });
   await told.shows({ title: 'New mail' });
   const there = await browser.newContext(), page = await there.newPage(), session = (await way.one.signIn('u_maya', way.one.page())).session;

@@ -234,7 +234,8 @@ test('Microsoft answers with 5xx for ten minutes: nothing is lost, nothing is sa
   await until(() => one.store.mailbox(id)!.health.state === 'trouble', 'nobody hears of it');
   expect(one.store.mailbox(id)!.health).toMatchObject({ text: 'Microsoft could not do this right now.' });
   expect(one.store.mail(id).refs().length).toBe(refs);
-  expect(state()).toBe('queued');
+  // The step that looks for mail can have heard it before the one that sends.
+  await until(() => state() === 'queued', 'the mail does not wait');
   microsoft.behaviour.away = false;
   one.clock.ahead += 11 * MINUTE;
   one.deps.inside.emit('outgoing', id); one.deps.inside.emit('check', id);

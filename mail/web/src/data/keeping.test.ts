@@ -22,7 +22,7 @@ function full(...stores: string[]): () => void {
   return () => one.mockRestore();
 }
 async function signIn({ mail }: Tab): Promise<void> {
-  const url = new URL(await mail.signIn('page'));
+  const url = new URL(await mail.signIn());
   expect(await mail.finish(url.searchParams.get('code')!, url.searchParams.get('state')!)).toBe(true);
   void mail.enter();
 }

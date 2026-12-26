@@ -18,7 +18,7 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 
 | Folder | What is in it |
 | --- | --- |
-| `src/data/` | The mail as the page knows it. `mail.ts` holds it together, `book.ts` rows and lists, `rows.ts` what a press does to a row, `drafts.ts` what is written, `versions.ts` when two versions of a draft are one, `uploads.ts` the files that go up, `waiting.ts` what waits, `copy.ts` the local copy, `stream.ts` the events, `session.ts` who is signed in, `tabs.ts` which tabs are open, `start.ts` and `frame.ts` the two homes. Loaded right after the first picture: `out.ts` what was pressed goes out, `saving.ts`, `upload.ts`, `reading.ts`, `signing.ts`, `tidy.ts`, `restored.ts`, `framed.ts` |
+| `src/data/` | The mail as the page knows it. `mail.ts` holds it together, `book.ts` rows and lists, `rows.ts` what a press does to a row, `drafts.ts` what is written, `versions.ts` when two versions of a draft are one, `uploads.ts` the files that go up, `waiting.ts` what waits, `copy.ts` the local copy, `stream.ts` the events, `session.ts` who is signed in, `tabs.ts` which tabs are open, `start.ts` the start at its own address, `names.ts` whose mail a window is for that Deft has opened. Loaded right after the first picture: `out.ts` what was pressed goes out, `saving.ts`, `upload.ts`, `reading.ts`, `signing.ts`, `tidy.ts`, `restored.ts`. Loaded where they are needed: `framed.ts` with `frame.ts` in a frame of Deft, `for.ts` in that window ([FRAME.md](FRAME.md)) |
 | `src/data/stand-in/` | A made-up server inside the page that answers the whole contract. Not in the built client |
 | `src/lib/` | State of the screen, keys (`commands.ts`), what lies over the list and how it goes away (`back.ts`), words, times, the page of one message |
 | `src/ui/` | The screens. `Part.tsx` loads what comes after the first list, and says so when a part fails |
@@ -46,7 +46,8 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 - **Each record says which tab wrote it (`by`) and which words these are (`mark`).** A tab writes over words it has seen, and over its own. Words of another tab that it has not seen stay, and its own are kept beside them with a key and files of their own (`of`). `onParted` tells the editor which of the two it goes on with.
 - **A save or a send that left and has no answer is repeated word for word** (`Writing.going`, `Waiting.what.request`) before anything newer is said.
 - **What the browser does not keep** stays in memory and is tried again. `mail.atRisk()` counts it, for the one warning before the page is left. The other tabs hear of it through a lock of the browser with the number in its name.
-- **A session of somebody else** in the store ends this tab, and this tab never ends that session (`mail.foreign`). `mail.call` gives no answer any more when the session it was asked with is over; whoever waits for something else looks at `mail.life` afterwards.
+- **A session of somebody else** in the store ends this tab, and this tab never ends that session (`mail.foreign`). Whoever has to look first whose it is calls `mail.enter(may)`: when it is not theirs, nothing is shown, and it stays as it is.
+- **`mail.gate`** is what stands in place of the mail in a frame of Deft and in a window that Deft has opened (`Gate` in `ui/SignIn.tsx`). It calls nobody by name. `mail.call` gives no answer any more when the session it was asked with is over; whoever waits for something else looks at `mail.life` afterwards.
 - **While there is no line** the page asks by itself with growing pauses, and begins the stream again after a sleep or a minute out of sight (`mail.seen`).
 - **Rows that the page fetched by itself** go in with `book.show`, which changes no number. `book.tell` is for what the server tells of its own accord.
 - **`mail.unsure`** holds what was meant for Deft and of which nobody knows whether it was made. It goes out no more by itself: `mail.tryAgainFor(one)` or `mail.settled(one)`. Where `open.anew` stands, trying again never helps: the person looks in Deft, and the card that went along with the press opens again with another key.
@@ -127,7 +128,8 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 - The page policy must allow styles in tags and pictures from `blob:` and `data:`; the frames of the mails inherit it.
 - The pictures of people come from the server itself, under signed addresses. It fetches them from Deft (`server/auth/faces.ts`).
 - Deft sends the browser back to `/signed-in?code=…&state=…`.
-- `/worker.js` comes with `Cache-Control: no-cache`, or a new version is not seen. The page is the same at `/`, at `/index.html` and at `/t/…`.
+- The address of its Deft stands in the page (`deft-address`), and the page itself is kept by no browser: in a frame on another site it is another one ([FRAME.md](FRAME.md)).
+- `/worker.js` comes with `Cache-Control: no-cache`, or a new version is not seen. The page is the same at `/`, at `/index.html`, at `/for` and at `/t/…`.
 - `/t/<thread id>` and `/#/t/<thread id>` open one thread, `/#/drafts` the drafts. `?press=` behind it is for the server alone, and goes from the address.
 
 ## How it looks
