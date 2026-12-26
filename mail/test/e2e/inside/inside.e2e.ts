@@ -315,6 +315,15 @@ test('new mail does not take the keyboard out of Deft', async ({ place, quiet, b
   await expect(look).toBeFocused();
 });
 
+test('what stands in place of the mail has the ground of the mail, so that nothing flashes when it opens', async ({ place }) => {
+  const context = await place.browser(), page = await place.deft(context, MAYA), email = inside(page), ground = (what: string) => email.locator(what).evaluate((el) => getComputedStyle(el).backgroundColor);
+  const both = async (what: string) => { const light = await ground(what); await deft(page, 'Dark'); await expect(email.locator('html')).toHaveClass('dark'); const dark = await ground(what); await deft(page, 'Light'); await expect(email.locator('html')).toHaveClass('light'); return [light, dark]; };
+  await expect(title(email, ASK)).toBeVisible();
+  const before = await both('body');
+  await enter(context, page);
+  expect(before).toEqual(await both('main.panel'));
+});
+
 test('signing out of Email inside of the frame, with the keyboard alone, and in again', async ({ place }) => {
   const context = await place.browser(), page = await place.deft(context, MAYA), email = inside(page), phone = isPhone(page);
   await expect(title(email, ASK)).toBeVisible();

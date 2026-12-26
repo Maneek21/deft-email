@@ -20,6 +20,7 @@ import { App } from './src/ui/App.tsx';
 
 takeDoor();
 document.documentElement.className = get().dark ? 'dark' : 'light';
+document.documentElement.toggleAttribute('data-framed', framed);
 createRoot(document.getElementById('root')!).render(<App />);
 
 mail.onGone = leaveMailbox;
