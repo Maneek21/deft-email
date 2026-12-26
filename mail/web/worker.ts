@@ -113,15 +113,16 @@ self.addEventListener('notificationclick', (event) => {
 /** Opens the thread, or the list when there are several, or the drafts, in the window that is there, or in a new one. */
 async function go(thread: string | null, where?: 'drafts'): Promise<void> {
   // One press brings one window to the front, or opens one. A window where somebody has to sign in first would use that up.
-  for (const one of await windows()) if (!(await ask(one, { is: 'waits' }, 500)) && await one.focus().then(() => true, () => true) && await heard(one, thread, where)) return;
+  // One that sleeps says nothing, and then its address counts.
+  for (const one of await windows()) if (!(await ask(one, { is: 'waits' }, 500, new URL(one.url).pathname === '/for')) && await one.focus().then(() => true, () => true) && await heard(one, thread, where)) return;
   await self.clients.openWindow(thread ? `/t/${encodeURIComponent(thread)}` : where ? `/#/${where}` : '/');
 }
 /** Whether a page has taken it. One that does not answer is on its way out. */
 const heard = (page: WindowClient, thread: string | null, where?: 'drafts') => ask(page, { is: 'open', thread, where }, 1500);
-/** Whether a page says yes to it in this time. */
-const ask = (page: WindowClient, what: object, ms: number) => new Promise<boolean>((done) => {
+/** Whether a page says yes to it in this time. `silent`: what it means when it says nothing. */
+const ask = (page: WindowClient, what: object, ms: number, silent = false) => new Promise<boolean>((done) => {
   const { port1, port2 } = new MessageChannel();
   port1.onmessage = ({ data }) => done(data === true);
-  setTimeout(done, ms, false);
+  setTimeout(done, ms, silent);
   page.postMessage(what, [port2]);
 });

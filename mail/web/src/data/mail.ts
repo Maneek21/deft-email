@@ -138,7 +138,8 @@ export class Mail {
   /** What else holds something of the mail, and lets go of it with the rest. */
   private readonly forgets = new Set<() => void>();
   befores = new Map<string, Record<string, Before>>();
-  private begun_ = { session: '', left: {} as Record<string, string>, texts: new Map<string, string>() };
+  /** `left`: those that were found in the store and that nobody has touched here since. They lie there still, or another window has said them. */
+  begun_ = { session: '', left: {} as Record<string, string>, texts: new Map<string, string>() };
   private answers = new Map<number, (one: unknown) => void>();
   /** This page, for the other pages of the same person. */
   readonly name = uuid();
@@ -463,7 +464,7 @@ export class Mail {
     // The notes first: whoever hears of the other words can ask for them, and by then the sign-in is another one's.
     if (one?.who && session === one.session && texts.size) {
       const name = nameOf(one.who), left = { ...this.keeper.notes(name) };
-      // One that nobody touched here lies there still, or another window has said it. And that one can have left its own words for the same thread.
+      // Another window can have left its own words for the same thread.
       for (const [id, text] of texts) if (text !== found[id]) { const was = left[id]; left[id] = was && !text.includes(was) ? `${was}\n${text}` : text; }
       this.keeper.keepNotes(name, left);
     }
