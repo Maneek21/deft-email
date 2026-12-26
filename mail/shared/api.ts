@@ -13,14 +13,14 @@
  */
 import { z } from 'zod';
 import {
-  Action, Address, Attachment, DeftLink, DeftPerson, Draft, DraftBody, Id, Label, Mailbox, May, Message, Note, Outgoing, PersonPanel, Reply, Thread, ThreadRow, Time, Where, Group,
+  Action, Address, Attachment, Away, DeftLink, DeftPerson, Draft, DraftBody, Id, Label, Mailbox, May, Message, Note, Outgoing, PersonPanel, Reply, Rule, RuleThen, RuleWhen, Thread, ThreadRow, Time, Where, Group,
 } from './types.ts';
 
 type Route = {
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path: string; by: Folder;
   agent?: 'read' | 'file' | 'draft'; open?: boolean; in?: z.ZodType; out: z.ZodType | 'stream' | 'bytes';
 };
-export type Folder = 'auth' | 'mailboxes' | 'threads' | 'send' | 'content' | 'search' | 'deft' | 'agents' | 'team' | 'events' | 'push' | 'replies';
+export type Folder = 'auth' | 'mailboxes' | 'threads' | 'send' | 'content' | 'search' | 'deft' | 'agents' | 'team' | 'events' | 'push' | 'replies' | 'rules' | 'away';
 const route = <const R extends Route>(one: R) => one;
 const Ok = z.object({ ok: z.literal(true) });
 const Cursor = z.string().max(500);
@@ -46,7 +46,7 @@ export const Connect = z.discriminatedUnion('kind', [
     /** Left out for the providers we know: found from the address. */
     servers: z.object({ imap: Door, smtp: Door, user: z.string().optional() }).optional() }),
   /** `browser`: a secret this browser made and keeps. `connectFinish` takes the answer only with the same one. */
-  z.object({ kind: z.literal('google'), browser: z.string().min(20).max(200) }), z.object({ kind: z.literal('microsoft'), browser: z.string().min(20).max(200) }),
+  z.object({ kind: z.literal('google'), browser: z.string().min(20).max(200), alsoFor: z.literal('away').optional() }), z.object({ kind: z.literal('microsoft'), browser: z.string().min(20).max(200), /** One more permission for a mailbox that is here: to change the automatic reply. */ alsoFor: z.literal('away').optional() }),
 ]);
 /** What the setup screen shows once an address is typed: whose mail it is, how to sign in, and the steps to get an app password. */
 export const Guess = z.object({
@@ -54,8 +54,13 @@ export const Guess = z.object({
   steps: z.array(z.object({ text: z.string(), url: z.string().nullable() })), /** Found from the address. With `servers` they are a proposal: the page fills them in and the person looks at them. */ servers: z.object({ imap: Door, smtp: Door }).nullable(),
 });
 
+/**
+ * The automatic reply of a mailbox. `at`: `here` when it is set from this page, `there` when only on the page of the provider (`url`, where the setup knows it). `away` null: nobody knows what is set there.
+ * `needs`: the provider wants the person to allow it first (`reconnect` with `alsoFor`). `two`: it has other words for people outside of the company.
+ */
+const Answers = z.object({ at: z.enum(['here', 'there']), provider: z.string(), url: z.string().nullable(), needs: z.boolean(), two: z.boolean(), away: Away.nullable() });
 const Page = z.object({ threads: z.array(ThreadRow), cursor: Cursor.nullable(), total: z.number().int(), groups: z.record(Group, z.object({ count: z.number().int(), unread: z.number().int() })).nullable() });
-const Done = z.object({ id: z.uuid(), threads: z.array(z.object({ id: Id, ok: z.boolean(), text: z.string().nullable() })), rows: z.array(ThreadRow), undoUntil: Time.nullable() });
+const Done = z.object({ id: z.uuid(), threads: z.array(z.object({ id: Id, ok: z.boolean(), text: z.string().nullable() })), rows: z.array(ThreadRow), undoUntil: Time.nullable(), /** This person has filed mail of this sender in the same way for the third time in two weeks. It is said once for each sender. */ offer: z.object({ mailbox: Id, from: Address, then: RuleThen }).optional() });
 const Hit = z.object({ thread: ThreadRow, message: Id, /** The found words are between \u0001 and \u0002. */ text: z.string() });
 /** A mail to more people than this is asked about once. */
 export const MANY_PEOPLE = 50;
@@ -133,6 +138,25 @@ export const api = {
   block: route({ method: 'POST', path: '/api/mailboxes/:id/blocked', by: 'threads', in: z.object({ email: z.string().max(320), on: z.boolean() }), out: z.object({ blocked: z.array(z.string()) }) }),
   /** Who is blocked in this mailbox, the newest first. */
   blocked: route({ method: 'GET', path: '/api/mailboxes/:id/blocked', by: 'threads', out: z.object({ blocked: z.array(z.string()) }) }),
+
+  /**
+   * The rules of a mailbox in their order, for everybody who may read it. `filed` counts since `since`. Whoever manages the mailbox makes and changes them. No agent sees one or has a hand in one.
+   */
+  rules: route({ method: 'GET', path: '/api/mailboxes/:id/rules', by: 'rules', in: z.object({ since: z.coerce.number().int().nonnegative() }), out: z.object({ rules: z.array(Rule) }) }),
+  /** What a rule with these words would have done. `count`: the mails since `since` that fit, `more` when there was no time to look at all of them. `newest`: three of them. `inbox`: how many that lie in the inbox now it would do something with. */
+  tryRule: route({ method: 'POST', path: '/api/mailboxes/:id/rules/try', by: 'rules', in: z.object({ when: RuleWhen, then: RuleThen }), out: z.object({ count: z.number().int(), since: Time, more: z.boolean(), newest: z.array(z.object({ thread: Id, from: Address, subject: z.string(), at: Time })), inbox: z.number().int() }) }),
+  /** A known key gives the rule of that key, also one that was dropped a moment ago: then it is back in its place. `before`: the one it is put in front of. Left out, it stands on top. `now`: does the same with the mail that lies in the inbox, as one action with this id. */
+  newRule: route({ method: 'POST', path: '/api/mailboxes/:id/rules', by: 'rules', in: z.object({ key: z.uuid(), when: RuleWhen, then: RuleThen, before: Id.nullable().optional(), now: z.uuid().optional() }), out: z.object({ rule: Rule, did: Done.nullable() }) }),
+  /** `before`: moves it in front of this one, or to the end with null. `seen`: the version the person was looking at. Other words need it, and so does throwing it away: without it, and when its words are others by now, the answer is `changed-since`. */
+  changeRule: route({ method: 'PATCH', path: '/api/rules/:id', by: 'rules', in: z.object({ when: RuleWhen, then: RuleThen, on: z.boolean(), before: Id.nullable(), seen: Time, now: z.uuid() }).partial(), out: z.object({ rule: Rule, did: Done.nullable() }) }),
+  dropRule: route({ method: 'DELETE', path: '/api/rules/:id', by: 'rules', in: z.object({ seen: z.coerce.number().int().optional() }), out: Ok }),
+  /** Turns around what rules did with the mail of this thread, where it still stands like that. It is an action like any other: `undo` with this id takes it back. No rule touches this mail again. */
+  putBack: route({ method: 'POST', path: '/api/threads/:id/put-back', by: 'rules', in: z.object({ id: z.uuid() }), out: Done }),
+
+  /** Asked of the provider at once: what is set there is what the page shows, also when it was set somewhere else. For whoever manages the mailbox; everybody else has `Mailbox.away`. */
+  away: route({ method: 'GET', path: '/api/mailboxes/:id/away', by: 'away', out: Answers }),
+  /** Refused with `needs-away` when the provider wants the person to allow it first. */
+  setAway: route({ method: 'PUT', path: '/api/mailboxes/:id/away', by: 'away', in: Away, out: Answers }),
 
   search: route({ method: 'GET', path: '/api/search', by: 'search', agent: 'read', in: z.object({ q: z.string().max(1000), mailbox: Id.optional(), cursor: Cursor.optional() }), out: z.object({ hits: z.array(Hit), cursor: Cursor.nullable(), /** `provider-away`: the mailbox still fills, and its provider could not be asked, so there may be more. */ more: z.enum(['no', 'asking-provider', 'provider-away']) }) }),
   people: route({ method: 'GET', path: '/api/people', by: 'search', in: z.object({ q: z.string().max(200) }), out: z.object({ people: z.array(Address.extend({ team: z.boolean(), count: z.number().int() })) }) }),

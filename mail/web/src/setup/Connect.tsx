@@ -49,7 +49,12 @@ export function Connect({ again }: { again?: Mailbox }) {
     catch (error) { if (!(error instanceof Trouble) || error.status !== 501) throw error; setKnown({ of: address, provider: address.split('@')[1] ?? '', way: 'password', alsoPassword: false, steps: [], servers: null }); }
   });
   useEffect(() => {
-    if (arriving()) void run('arriving', async () => { const box = await handIn(); if (box) done(box); else setWrong({ text: `${provider.current} did not let us in.`, fix: 'Try again, or use another way to sign in.' }); });
+    const reply = arriving()?.away;
+    if (reply) void run('arriving', async () => {
+      const box = await handIn().catch((error: unknown) => { toast(said(error).text, { fix: said(error).fix }); });
+      if (box) mail.connected(box); else if (box === null) toast(`${provider.current} did not allow it.`, { fix: 'What you wrote is still here.' });
+      set({ setup: null, overlay: { kind: 'away', box: reply.box, kept: reply.kept } });
+    }); else if (arriving()) void run('arriving', async () => { const box = await handIn(); if (box) done(box); else setWrong({ text: `${provider.current} did not let us in.`, fix: 'Try again, or use another way to sign in.' }); });
     else if (again) void ask(again.email);
     here.current = true;
     // The stream can bring the new mailbox before the answer is here, and then the list stands in this place already. What was asked for is still said.

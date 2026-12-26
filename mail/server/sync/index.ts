@@ -1,5 +1,6 @@
 /** Keeps the mailbox files like the mailboxes at the providers: one keeper for each mailbox, for as long as its person is let in. */
 import type { Deps } from '../http.ts';
+import { REMEMBERED } from '../rules/kept.ts';
 import { isDamaged, isSick } from './file.ts';
 import { keep, type Keeper, type Search } from './keep.ts';
 
@@ -30,7 +31,7 @@ export function start(deps: Deps): () => Promise<void> {
     check: (mailbox: string, asked?: boolean) => keepers.get(mailbox)?.wake(true, asked),
     wishes: (mailbox: string) => keepers.get(mailbox)?.wake(),
   };
-  const tidy = () => { store.db.prepare('DELETE FROM actions WHERE at < ? AND NOT EXISTS (SELECT 1 FROM wishes WHERE action = actions.id)').run(store.now() - KEPT); }, tidying = setInterval(tidy, DAY);
+  const tidy = () => { store.db.prepare("DELETE FROM actions WHERE at < iif(what ->> 'do' = 'rule', ?, ?) AND NOT EXISTS (SELECT 1 FROM wishes WHERE action = actions.id)").run(store.now() - REMEMBERED - DAY, store.now() - KEPT); }, tidying = setInterval(tidy, DAY);
   tidy();
   for (const [name, one] of Object.entries(heard)) inside.on(name as 'check', one);
   for (const mailbox of store.db.prepare("SELECT m.id FROM mailboxes m JOIN people p ON p.id = m.person WHERE p.standing = 'in' ORDER BY m.made_at").pluck().all() as string[]) alone(begin(mailbox));

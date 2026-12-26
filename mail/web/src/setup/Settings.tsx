@@ -15,6 +15,8 @@ import { framed, mail, set, toast, useMail } from '../lib/store.ts';
 import { whenIn } from '../lib/time.ts';
 import { IconButton, usePhone } from '../ui/bits.tsx';
 import { Agents } from '../agents/index.tsx';
+import { AwaySet } from '../rules/Away.tsx';
+import { Rules } from '../rules/Kept.tsx';
 import { SavedReplies } from '../replies/Kept.tsx';
 import { byHand } from '../team/gone.ts';
 import { Shared } from '../team/People.tsx';
@@ -45,6 +47,8 @@ export function Settings({ at }: { at: string | null }) {
         <Choice legend="Pictures from outside" note="They tell the sender that you opened the mail." value={settings.pictures} options={[['ask', 'Ask me'], ['show', 'Always show']]} onChange={(pictures) => put({ pictures })} />
         <Choice legend="Colours" value={settings.theme} options={[['system', 'Same as the device'], ['light', 'Light'], ['dark', 'Dark']]} onChange={(theme) => put({ theme })} />
         <Notifications value={settings.notify} onChange={(notify) => put({ notify })} /></section>
+      <AwaySet />
+      <Rules />
       <SavedReplies />
       <Agents />
       {!framed && <ThisDevice />}

@@ -27,6 +27,9 @@ export const routes = {
   drafts: 'GET /api/drafts', newDraft: 'POST /api/drafts', saveDraft: 'PUT /api/drafts/:id', dropDraft: 'DELETE /api/drafts/:id', notNow: 'POST /api/drafts/:id/not-now', send: 'POST /api/drafts/:id/send',
   outgoing: 'GET /api/outgoing', takeBack: 'POST /api/outgoing/:id/take-back', hour: 'POST /api/outgoing/:id/hour', settle: 'POST /api/outgoing/:id/settle', addFile: 'POST /api/drafts/:id/files', draftFile: 'GET /api/drafts/:id/files/:file',
 
+  rules: 'GET /api/mailboxes/:id/rules', tryRule: 'POST /api/mailboxes/:id/rules/try', newRule: 'POST /api/mailboxes/:id/rules', changeRule: 'PATCH /api/rules/:id', dropRule: 'DELETE /api/rules/:id', putBack: 'POST /api/threads/:id/put-back',
+  away: 'GET /api/mailboxes/:id/away', setAway: 'PUT /api/mailboxes/:id/away',
+
   replies: 'GET /api/replies', newReply: 'POST /api/replies', changeReply: 'PATCH /api/replies/:id', dropReply: 'DELETE /api/replies/:id',
 
   file: 'GET /api/messages/:id/files/:file', message: 'GET /api/messages/:id', addresses: 'POST /api/messages/:id/addresses', source: 'GET /api/messages/:id/source', signed: 'GET /api/signed/:what',

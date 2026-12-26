@@ -11,6 +11,8 @@ import { when, whenFull } from '../lib/time.ts';
 import { openDraft, openOut } from '../write/index.tsx';
 import { IconButton, usePhone } from './bits.tsx';
 
+export { AwayLine } from '../rules/AwayLine.tsx';
+
 export function DraftRow({ draft, top, height, current }: { draft: Writing; top: number; height: number; current: boolean }) {
   const { to = [], cc = [], subject, html = '' } = draft.body, waits = useMail((m) => Boolean(m.sending(draft.id))), two = useMail((m) => m.drafts.twins(draft.id).length > 0), asks = draft.draft?.askedToSend, text = useMemo(() => new DOMParser().parseFromString(html.replace(/<\/(p|div|li)>|<br\s*\/?>/gi, ' $&'), 'text/html').body.textContent ?? '', [html]);
   return (

@@ -23,7 +23,8 @@ export type House = {
   name: string; kind: ProviderKind;
   /** Without one of these the mailbox can not be used. `lacks`: what to do then, where it is not a box to tick. */
   needs: string[]; lacks?: string;
-  page(it: { back: string; state: string; challenge: string; email: string | null }): string;
+  /** `alsoFor`: one more permission, for the automatic reply. Without a yes to that one the mailbox works as before. */
+  page(it: { back: string; state: string; challenge: string; email: string | null; alsoFor?: 'away' }): string;
   trade(it: { back: string; code: string; verifier: string }, signal: AbortSignal): Promise<Tokens>;
   /** What it means when the house sends the person back with a no: its word, and what it says about it. */
   refused?(error: string, said: string): Refusal;
@@ -42,10 +43,10 @@ export const NO = 'error=';
 export const backTo = (url: string): string => `${url}/signed-in`;
 
 /** The address of the page where the person signs in. `mailbox`: one that is here already and gets a new way in. */
-export async function goThere({ auth, config, store }: Pick<Deps, 'auth' | 'config' | 'store'>, key: string, house: House, it: { browser: string; person: string; mailbox: string | null; email: string | null }): Promise<{ goTo: string }> {
+export async function goThere({ auth, config, store }: Pick<Deps, 'auth' | 'config' | 'store'>, key: string, house: House, it: { browser: string; person: string; mailbox: string | null; email: string | null; alsoFor?: 'away' }): Promise<{ goTo: string }> {
   await given(store);
   const verifier = secret(), state = auth.begin({ purpose: PURPOSE, browser: it.browser, person: it.person, data: { house: key, verifier, mailbox: it.mailbox, way: it.mailbox === null ? 0 : wayOf(store, it.mailbox) } satisfies Begun });
-  return { goTo: house.page({ back: backTo(config.url), state, challenge: createHash('sha256').update(verifier).digest('base64url'), email: it.email }) };
+  return { goTo: house.page({ back: backTo(config.url), state, challenge: createHash('sha256').update(verifier).digest('base64url'), email: it.email, ...(it.alsoFor ? { alsoFor: it.alsoFor } : {}) }) };
 }
 
 /** Only the browser and the person that began it, and once. What comes out is a sign-in that has all it needs, or a no in words. */

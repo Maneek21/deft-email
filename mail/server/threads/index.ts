@@ -2,6 +2,7 @@
 import type { Message, Thread } from '../../shared/types.ts';
 import { messageFor, wholeMessage, whyMissing } from '../content/index.ts';
 import { notFound, Refusal, type Deps, type Routes } from '../http.ts';
+import { ruledIn } from '../rules/said.ts';
 import { onTheirWay } from '../send/index.ts';
 import { labelList, listName, listPage, overInbox, rowFor, teamOf } from '../store/lists.ts';
 import type { MailFile, StoredMessage } from '../store/mailbox.ts';
@@ -95,6 +96,6 @@ export async function wholeThread(deps: Deps, person: Person, id: string, comple
   const still = file.messages(id).map((one) => one.ref).join() === all.map((one) => one.ref).join();
   if (!still && tries < TRIES) return wholeThread(deps, person, id, complete, tries + 1);
   // Read after the messages: fetching one whole changes the row. What changes while our own are read has a higher number, and the page asks again.
-  const version = file.row(id)?.version, own = await onTheirWay(deps, id, person.id), row = file.row(id);
-  return row && { ...rowFor(row, person.id, teamOf(store, person)), version: Math.min(row.version, version ?? row.version) - Number(missing > 0 || !still), messages: [...messages, ...own].sort((a, b) => a.at - b.at) };
+  const version = file.row(id)?.version, own = await onTheirWay(deps, id, person.id), row = file.row(id), ruled = row && ruledIn(deps, mailbox, id);
+  return row && { ...(ruled ? { ruled } : {}), ...rowFor(row, person.id, teamOf(store, person)), version: Math.min(row.version, version ?? row.version) - Number(missing > 0 || !still), messages: [...messages, ...own].sort((a, b) => a.at - b.at) };
 }

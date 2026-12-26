@@ -3,9 +3,9 @@
  * `FakeMailbox` is the world outside: it delivers mail, changes mail from another program, and misbehaves when it is told to.
  */
 import { randomUUID } from 'node:crypto';
-import type { Address, Place } from '../../../shared/types.ts';
+import type { Address, Away, Place } from '../../../shared/types.ts';
 import type { OpenProvider } from '../../http.ts';
-import { SignedOut, SlowDown, type Change, type ChangeResult, type FrozenMail, type MailProvider, type Ref, type RemoteChange, type RemoteMessage, type SendResult } from '../provider.ts';
+import { NotAllowed, SignedOut, SlowDown, type Change, type ChangeResult, type FrozenMail, type MailProvider, type Ref, type RemoteChange, type RemoteMessage, type SendResult } from '../provider.ts';
 
 export type FakeMail = {
   from?: Address; to?: Address[]; cc?: Address[]; subject?: string; text?: string; html?: string; at?: number;
@@ -76,6 +76,8 @@ export class FakeMailbox {
     plainLettersOnly: false,
     /** Reading works, and the server that sends refuses the sign-in. */
     sendingOut: false,
+    /** The person has not allowed us to change the automatic reply. */
+    awayAsks: false,
     /** The largest mail it says it takes. */
     largest: null as number | null,
     /** Its own copy in Sent leaves the Bcc people out. */
@@ -83,6 +85,8 @@ export class FakeMailbox {
     /** Of mails with these words in their head it gives nothing but the head, however often it is asked. With `marks` not even that. */
     keepsBack: null as { words: string; marks?: boolean } | null,
   };
+  /** Its automatic reply, as somebody has set it. */
+  away: Away = { on: false, from: null, until: null, text: '', outside: null, who: 'everybody' };
   readonly #mails = new Map<number, Kept>();
   #log: { seq: number; key: number; change: RemoteChange['is']; ref: Ref }[] = [];
   #next = 1; #seq = 0; #life = 1;
@@ -249,6 +253,10 @@ export class FakeMailbox {
         return { ok: true };
       }),
       search: (query, limit, signal) => call('search', signal, () => this.#newest().filter((one) => words(one.raw).includes(query.toLowerCase())).slice(0, limit).map((one) => one.ref)),
+      away: {
+        read: (signal) => call('readAway', signal, () => structuredClone(this.away)),
+        set: (away, signal) => call('setAway', signal, () => { if (behaviour.awayAsks) throw new NotAllowed('Your provider has to allow this first.', 'Allow it there.'); this.away = structuredClone(away); return structuredClone(away); }),
+      },
       close: async () => {},
     };
   }
