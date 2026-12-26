@@ -92,6 +92,13 @@ test('a long text comes in parts, and no sign is cut in two', async () => {
   for (let cursor: string | undefined; ;) { const { from_the_mail: { text }, more } = await agent.must('read_file', { mail, file, ...(cursor ? { cursor } : {}) }); files.push(text); if (!more) break; cursor = more; }
   expect([files.length, files.join('') === LONG]).toEqual([2, true]);
 });
+test('a long file is looked through once for all of its parts, and beside the server', async () => {
+  const [row] = (await agent.must('search', { query: 'subject:"Long one"' })).threads, { mails_newest_first: [{ mail, from_the_mail: { files: [{ file }] } }] } = await agent.must('read_thread', { thread: row.thread }), look = vi.spyOn(threads.own, 'do');
+  const parts: string[] = [];
+  for (let cursor: string | undefined, n = 0; n < 9; n++) { const { from_the_mail: { text }, more } = await agent.must('read_file', { mail, file, ...(cursor ? { cursor } : {}) }); parts.push(text); if (!more) break; cursor = more; }
+  expect([parts.length, look.mock.calls.filter(([name]) => name === 'plain').length]).toEqual([2, 1]);
+  look.mockRestore();
+});
 test('a mail that was looked through for one answer is not looked through again for the next', async () => {
   const look = vi.spyOn(threads.own, 'do'), jobs = () => look.mock.calls.filter(([name]) => name === 'seen').length;
   await agent.must('search', { query: 'hello maya' });

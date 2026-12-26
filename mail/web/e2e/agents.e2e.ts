@@ -134,6 +134,16 @@ test('whoever manages no mailbox can give nothing away, and is offered nothing',
   await expect(page.getByRole('heading', { name: 'Saved replies' })).toBeVisible();
   await expect(button(page, 'Add an agent')).toHaveCount(0);
 });
+test('what was done stays there with its undo, also when the last key has ended and nobody can make one', async ({ page }) => {
+  await turn(page, 'agentsHere');
+  await page.evaluate(() => { (window.standIn as unknown as { agents: unknown[] }).agents = []; });
+  for (const one of ['ines', 'hello', 'accounts']) await turn(page, 'may', one, 'reply');
+  await settled(page);
+  await atAgents(page);
+  await expect(page.locator('.agent-log').getByRole('button', { name: 'Undo' })).toHaveCount(2);
+  await expect(button(page, 'Add an agent')).toHaveCount(0);
+  await expect(page.getByText('An assistant such as Claude Code')).toHaveCount(0);
+});
 test('a thread that is put away takes the question with it, and an undo brings both back', async ({ page }) => {
   await asked(page);
   const line = 'Claude Code asks: Says yes to Friday';
@@ -243,6 +253,20 @@ test('an answer with another subject than its thread shows it, and any other ans
   // It does not go while somebody puts it right.
   await subject.fill('Re: Proof of the cover');
   await expect(subject).toBeVisible();
+});
+test('under a subject without end the words can still be reached, and the tools stay where they are', async ({ page }) => {
+  await reading(page);
+  await turn(page, 'agentChanges', 'proof', { subject: 'Your invoice of last week '.repeat(76), cc: Array.from({ length: 30 }, (_, i) => ({ name: `Colleague ${i}`, email: `c${i}@northwind.example` })) });
+  const editor = composer(page).locator('[data-editor]'), send = composer(page).getByRole('button', { name: 'Send', exact: true });
+  await expect(send).toBeInViewport();
+  await composer(page).hover();
+  await page.mouse.wheel(0, 9000);
+  await expect(editor).toBeInViewport();
+  await expect(send).toBeInViewport();
+  // Neither the head nor the tools lie over the words.
+  await editor.click({ position: { x: 5, y: 5 } });
+  await page.keyboard.type('Mine. ');
+  await expect(editor).toContainText('Mine. ');
 });
 test('every file that goes along stands in the list with its whole name, also one whose name stands among the words, and it can be opened', async ({ page }) => {
   await reading(page);

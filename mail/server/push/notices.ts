@@ -13,7 +13,7 @@ import { messageName, plainName, type Marks } from '../store/names.ts';
 import { isFilling, sql } from '../sync/file.ts';
 import { deviceBy, devicesOf, drop, ownKeys, personOf, sweep, wayTo, type DeviceRow } from './devices.ts';
 import { push } from './door.ts';
-import { seal, signed } from './seal.ts';
+import { MOST, seal, signed } from './seal.ts';
 
 const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 /** So long nothing more must have come before it is said, and so long it waits at the most. */
@@ -82,6 +82,16 @@ export function isQuiet(quiet: Notices['quiet'], at: number): boolean {
   return from < to ? now >= from && now < to : now >= from || now < to;
 }
 
+/** As much of it as one push holds. What is named the longest goes first: from `threads` at the end, from `drafts` at the beginning. */
+function fitting<T extends Extract<Notice, { tag: string }>>(notice: T): T {
+  const { threads, back = [], drafts = [] } = notice;
+  while (Buffer.byteLength(JSON.stringify(notice)) > MOST && threads.length + drafts.length) {
+    if (threads.length < drafts.length) { drafts.shift(); continue; }
+    const gone = threads.pop()!, at = back.indexOf(gone);
+    if (at !== -1) back.splice(at, 1);
+  }
+  return notice;
+}
 const line = (text: string, most: number): string => { const all = [...text.replace(/\s+/g, ' ').trim()]; return all.length > most ? `${all.slice(0, most - 1).join('')}…` : all.join(''); };
 const nameOf = ({ name, email }: Address): string => name || email;
 
@@ -175,7 +185,7 @@ export function startNotices(deps: Deps): () => Promise<void> {
     // Written down before it leaves. When the server stops in between, nobody knows, and it is not said again.
     turn(rows, 'going', notice.tag);
     let state: 'told' | 'waits' | 'over' = 'waits';
-    try { state = await send(one, notice, [...new Set(rows.map((row) => row.mailbox!))]); } finally { turn(rows, state, state === 'waits' ? null : notice.tag); if (state === 'waits') ring(); }
+    try { state = await send(one, fitting(notice), [...new Set(rows.map((row) => row.mailbox!))]); } finally { turn(rows, state, state === 'waits' ? null : notice.tag); if (state === 'waits') ring(); }
   };
 
   /** Notices whose mail was read or moved since, on any device, go from this one too, where its browser lets a push do that. */

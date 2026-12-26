@@ -67,6 +67,13 @@ describe('the thread', () => {
     expect((await maya.ask('undo', { params: { id: again.id } })).status).toBe(200);
     expect((await rowOf(maya, thread)).asks).toBeUndefined();
   });
+  test('an undo does not bring back a question that was asked anew since, also when the person has said "Not now" to that one', async () => {
+    const { maya, thread, draft, agent } = await drafted('First', 'inbox'), done = await act(maya, thread, { do: 'move', to: 'archive' });
+    await agent.must('ask_to_send', { draft, note: 'Second' });
+    await maya.ask('notNow', { params: { id: draft } });
+    expect((await maya.ask('undo', { params: { id: done.id } })).status).toBe(200);
+    expect([(await rowOf(maya, thread)).asks, (await rowOf(maya, thread)).places]).toEqual([undefined, ['inbox']]);
+  });
   test('it is told to the open pages of that person, row and draft', async () => {
     const { maya, thread, draft, agent } = await drafted('x', 'inbox', false), after = (await maya.ask('me')).body.event, stream = await maya.listen(after);
     await agent.must('ask_to_send', { draft, note: 'Ready' });
@@ -178,6 +185,21 @@ describe('a device while no page is open', () => {
     await until(() => browser.got.length === 3);
     expect(browser.got[2]!.said).toMatchObject({ title: 'A draft waits for you', threads: [], where: 'drafts' });
   });
+  test('is told of eighty questions in one notice that names as many as it can hold, the newest of them', async () => {
+    const { maya, box, mailbox, agent } = await drafted('x', 'archive', false), browser = service.browser(), hour = (ms: number) => new Date(one.now() + ms).toISOString().slice(11, 16);
+    for (let i = 0; i < 40; i++) box.deliver({ from: ANA, subject: `Paper ${i}`, text: 'Good day', at: Date.now() - 1000 * (100 - i) });
+    await one.live(mailbox);
+    await on(maya, browser, { quiet: { from: hour(-3_600_000), to: hour(3_600_000), zone: 'UTC' } });
+    const file = one.store.mail(mailbox), ids: string[] = [], asks = async (more: object) => { const { draft, thread } = await agent.must('write_draft', { key: uuid(), mailbox, text: 'Yes', ...more }); await agent.must('ask_to_send', { draft, note: 'x' }); one.clock.ahead += 1000; ids.push(thread ?? draft); };
+    for (let i = 0; i < 40; i++) { const thread = file.list({ list: 'all', limit: 99 }).find((row) => row.subject === `Paper ${i}`)!.id; await asks({ kind: 'reply', mail: file.messages(thread)[0]!.id }); await asks({ kind: 'new', to: ['a@b.example'], subject: `New ${i}` }); }
+    await maya.ask('changeDevice', { params: { id: (await maya.ask('devices')).body.devices[0].id }, in: { quiet: null } });
+    one.deps.inside.emit('said');
+    const { threads, back, drafts, title } = (await got(browser))[0]!.said as { threads: string[]; back: string[]; drafts: string[]; title: string };
+    expect([title, threads[0], drafts.at(-1), back]).toEqual(['80 drafts wait for you to send them', ids.at(-2), ids.at(-1), threads]);
+    expect(Math.min(threads.length, drafts.length)).toBeGreaterThan(10);
+    await quiet();
+    expect(browser.got).toHaveLength(1);
+  }, 60_000);
   test('hears nothing when the person has answered it before it was told, and a colleague hears nothing at all', async () => {
     const { maya, mailbox, agent, draft } = await drafted('x', 'archive', false), browser = service.browser(), his = service.browser(), jonas = await one.signIn('u_jonas');
     one.share(mailbox, 'u_jonas', 'manage');

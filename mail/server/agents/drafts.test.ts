@@ -97,6 +97,12 @@ describe('signs that nobody sees do not go along', () => {
     await until(() => box.went.length === 1);
     expect(Buffer.from(box.went[0]!.wire).toString()).not.toMatch(/=E2=80=8B|=E2=80=AE|=F3=A0/);
   });
+  test('nor when a name or an address comes in the letters of a mail head', async () => {
+    const coded = (text: string) => `=?utf-8?B?${Buffer.from(text).toString('base64')}?=`;
+    const draft = await fresh({ to: [`${coded(`Ana${tags} Reed`)} <${ANA}>`], cc: [`<${coded(`bo${tags}`)}@northwind.example>`], bcc: [`${coded('cy\u00ad@\u3164evil.example')} <cy@northwind.example>`] }), { to, cc, bcc } = await theDraft(draft.draft);
+    expect([to, cc, bcc]).toEqual([[{ name: 'Ana Reed', email: ANA }], [{ name: '', email: 'bo@northwind.example' }], [{ name: '', email: 'cy@northwind.example' }]]);
+    expect(draft.left_out).toEqual(['4 signs in the people that nobody sees.', '4 signs in the people that nobody sees.', '2 signs in the people that nobody sees.', 'The name beside cy@northwind.example, because it looks like another address.']);
+  });
   test('faces, flags and the scripts that need joiners stay whole, and nothing is said', async () => {
     const text = 'क्‍ष 👩‍👧 ❤️‍🔥 می‌خواهم 🏳️‍🌈 1️⃣\n\nMärta';
     expect(await fresh({ text, subject: '👩‍👧 می‌خواهم', to: [`मा‌या <${ANA}>`] })).toMatchObject({ text, left_out: [], from_the_mail: { subject: '👩‍👧 می‌خواهم', to: [`मा‌या <${ANA}>`] } });
@@ -106,6 +112,11 @@ describe('signs that nobody sees do not go along', () => {
     expect(draft.text).toMatch(/^Yes\.\n+The key lies under the mat\.\n+Maya$/);
     expect((await theDraft(draft.draft)).html.split('<div><br></div>').length - 1).toBeLessThan(10);
     expect(draft.left_out).toEqual(['294 empty lines: more than 5 in a row push the rest out of sight.']);
+  });
+  test('words far behind the rest of their line stand right behind it, and a table stays as it is', async () => {
+    const draft = await fresh({ text: `Yes.${'\u00a0'.repeat(9000)}The key lies under the mat.\nPaper${' '.repeat(40)}120` });
+    expect(draft.text.replaceAll('\u00a0', ' ')).toBe(`Yes. The key lies under the mat.\nPaper${' '.repeat(40)}120`);
+    expect(draft.left_out).toEqual(['8999 blanks inside a line: more than 100 in a row push the rest out of sight.']);
   });
   test('a name that is another address does not stand beside the one that gets the mail', async () => {
     const draft = await fresh({ to: [`"${ANA}" <x@evil.example>`, `"Ana Reed <${ANA}>" <y@evil.example>`, `${ANA} <${ANA}>`] });
