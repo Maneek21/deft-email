@@ -126,14 +126,19 @@ test('whoever wanted it for what lies here meant those mails: with other words t
 });
 
 test('an undo without a line can be pressed again, and then the rule and the mail are as before', async ({ page }) => {
+  page.on('console', (m) => { if (m.text().startsWith('DBG')) console.log(m.text()); });
+  page.on('response', (r) => { if (/api\/(threads|mailboxes|rules|lists)/.test(r.url())) void r.text().then((t) => console.log('DBG answer ' + r.request().method() + ' ' + r.url().slice(20, 160) + ' ' + r.status() + ' ' + t.slice(0, 700))).catch(() => {}); });
+  await page.addInitScript(`{ const real = window.fetch; window.fetch = async (what, how) => { const got = await real(what, how); if (!String(what).includes('/api/events') || !got.body) return got; const [a, b] = got.body.tee(); (async () => { const r = b.pipeThrough(new TextDecoderStream()).getReader(); for (;;) { const { value, done } = await r.read(); if (done) return; console.log('DBG event ' + Math.round(performance.now()) + ' ' + value.slice(0, 1500)); } })().catch(() => {}); return new Response(a, { status: got.status, headers: got.headers }); }; }`);
+  const dbg = async (where: string) => console.log('DBG ' + where + ' ' + await page.evaluate("JSON.stringify([...document.querySelectorAll('.list [data-at]')].map((el) => el.dataset.at.slice(-6) + ' ' + el.textContent.slice(0, 24)))") + ' crumb ' + await row(page, 'crumb').count() + ' ' + await row(page, 'crumb').evaluateAll((all) => all.map((el) => (el as unknown as { outerHTML: string }).outerHTML.slice(0, 500)).join('|')));
   await open(page); await fromThread(page, 'crumb'); await tried(page);
   await page.getByRole('checkbox', { name: /in the inbox now/ }).check(); await always(page);
   await expect(toasts(page)).toContainText('filed, and new mail like this from now on.');
-  await settled(page); await inbox(page);
-  await turn(page, 'offline', true);
+  await dbg('filed'); await settled(page); await dbg('settled'); await inbox(page); await dbg('inbox');
+  await turn(page, 'offline', true); await dbg('offline');
   const undo = page.locator('.toast').last().getByRole('button', { name: /^Undo/ });
   await press(page, undo);
   await expect(page.locator('.toast').last()).toContainText('Try it again.');
+  await dbg('undone');
   // Neither of the two is half taken back.
   await expect(row(page, 'crumb')).toHaveCount(0);
   await turn(page, 'offline', false);

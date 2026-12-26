@@ -217,6 +217,20 @@ describe('putting back', () => {
     await it.putBack('Mail 2'); await it.act('Mail 1', { do: 'move', to: 'bin' });
     const { body } = await it.undo(action);
     expect([stands(), body.threads.filter((one: { ok: boolean }) => !one.ok).map((one: { id: string }) => one.id)]).toEqual([[expect.stringContaining('bin'), 'inbox', 'inbox'], [it.row('Mail 1')!.id]]);
+    // Its answer was lost, and the press comes once more after all that: nothing is filed again.
+    await it.maya.ask('newRule', { params: { id: it.id }, in: { key: rule.key, when: rule.when, then: rule.then, now: action } });
+    expect(stands()).toEqual([expect.stringContaining('bin'), 'inbox', 'inbox']);
+  });
+
+  test('one that somebody takes over while the others are filed stays with them', async () => {
+    for (const n of [1, 2, 3]) await it.comes({ subject: `Mail ${n}` });
+    const file = it.file(), real = file.message.bind(file), first = it.here('Mail 1')!, last = it.here('Mail 3')!;
+    let taken = false;
+    // It has been looked at already, and is not filed yet.
+    file.message = (name) => { if (name === first.id && !taken) { taken = true; it.one.store.db.prepare('INSERT INTO owners VALUES (?, ?, ?, ?)').run(last.thread, it.id, it.one.person('u_maya'), it.one.now()); } return real(name); };
+    const { did } = await it.make({ from: BEA }, OUT, { now: randomUUID() });
+    file.message = real;
+    expect([taken, did!.filed, it.stands('Mail 1'), it.stands('Mail 2'), it.stands('Mail 3')]).toEqual([true, 2, 'archive', 'archive', 'inbox']);
   });
 
   test('two mails of one thread that a rule has put under "Needs you" are put back with one press, and a label that somebody has touched since stays', async () => {
@@ -246,7 +260,7 @@ describe('putting back', () => {
   test('a label that gets another id takes its rules along, also when its old name goes to another one, and with another way into the mailbox', async () => {
     const [studio, clients] = [it.label('Studio'), it.label('Clients')], { deps } = it.one;
     await it.make({ from: BEA }, { label: studio.id }); await it.make({ from: INES }, { label: clients.id });
-    const all = async () => (await it.rules()).map((one) => [one.then.label, one.labelName, one.gone]).sort();
+    const all = async () => (await it.rules()).map((one) => [one.then.label, one.labelName, one.gone]);
     labelsMoved(deps, it.id, new Map([[studio.id, { id: clients.id, name: 'Clients' }], [clients.id, { id: studio.id, name: 'Studio' }]]));
     expect((allOf(deps, it.id)).map((one) => [one.when.from, one.then.label])).toEqual([[INES, studio.id], [BEA, clients.id]]);
     moveOver(deps, it.id, { kind: 'fake', point: '', refs: new Map(), labels: [{ ref: 'one', name: 'studio', color: null }, { ref: 'two', name: 'CLIENTS', color: null }] });
@@ -276,6 +290,23 @@ describe('putting back', () => {
     const no = await until(() => events.heard.map((one) => one.event).find((event) => event.is === 'refused'), 'nobody heard of it');
     expect(no).toMatchObject({ text: 'Your mail provider did not do what a rule did with “Plan”. There is no room.' });
     expect([it.stands('Plan'), (await it.thread('Plan')).ruled]).toEqual(['inbox', undefined]);
+    await events.stop();
+  });
+
+  test('when the provider does not put a mail back it stands where the rule put it, says so, and can be put back once more', async () => {
+    let full = false;
+    const open = it.box.open.bind(it.box);
+    it.box.open = () => { const real = open(); return { ...real, apply: async (refs, ...all) => (full ? refs.map((ref) => ({ ref, newRef: null, ok: false, text: 'There is no room.' })) : real.apply(refs, ...all)) }; };
+    await it.restart(); await it.live();
+    await it.make({ from: BEA }, OUT); await it.comes({ subject: 'Plan' }); await it.settled();
+    full = true;
+    const events = await it.maya.listen(it.one.deps.events.newest()), { rules } = (await it.thread('Plan')).ruled!;
+    await it.putBack('Plan');
+    await until(() => events.heard.some(({ event }) => event.is === 'refused'), 'nobody heard of it');
+    expect([it.stands('Plan'), (await it.thread('Plan')).ruled?.rules]).toEqual(['archive', rules]);
+    full = false;
+    await it.putBack('Plan'); await it.settled();
+    expect([it.stands('Plan'), it.there('Plan'), (await it.thread('Plan')).ruled]).toEqual(['inbox', 'inbox', undefined]);
     await events.stop();
   });
 });

@@ -32,7 +32,7 @@ export function RuleWindow({ overlay }: { overlay: Extract<Overlay, { kind: 'rul
 /** `boxes`: where one begins without a mail, the mailbox is chosen too. */
 function Form({ title, box, words: first, rule, boxes, onBox }: { title: string; box: Mailbox; words: Words; rule: Rule | null; boxes: Mailbox[]; onBox: (id: string) => void }) {
   const [words, setWords] = useState(first), [open, setOpen] = useState<{ what: Part | 'some' | 'more'; anchor: DOMRect } | null>(null), [also, setAlso] = useState(false), [busy, setBusy] = useState(false), [wrong, setWrong] = useState(''), [old, setOld] = useState(rule), says = useRef<HTMLParagraphElement>(null);
-  const labels = useMail((m) => m.me?.labels ?? NONE).filter((one) => one.mailbox === box.id), { when, then } = words, label = labels.find((one) => one.id === then.label) ?? (old && old.then.label === then.label ? namedIn(labels, old) : null), gone = then.label !== undefined && !labels.some((one) => one.id === then.label);
+  const labels = useMail((m) => m.me?.labels ?? NONE).filter((one) => one.mailbox === box.id), { when, then } = words, label = labels.find((one) => one.id === then.label) ?? (old && old.then.label === then.label ? namedIn(labels, old, box) : null), gone = then.label !== undefined && !labels.some((one) => one.id === then.label);
   const ready = isWhole(words) && !gone, asked = useTried(box.id, words, ready), tried = asked?.is ?? null, press = useRef({ of: '', key: '', now: '' });
   // The word that had the keyboard can be gone with what was chosen.
   useLayoutEffect(() => { if (document.activeElement === document.body) says.current?.querySelector<HTMLElement>('button')?.focus(); });
