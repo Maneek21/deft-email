@@ -977,6 +977,36 @@ test('begun without a line, typed on in a second page and saved there, and the s
   expect(plans().map((x) => x.html)).toContain('<div>Here it is, with a word more.</div>');
   expect([texts(one), texts(two)].every((x) => x.includes('Here it is, with a word more.'))).toBe(true);
 });
+test('typed without a line, while a phone saves over the same draft and a second page goes on with the copy that the server makes: the words of all three are there', async () => {
+  let cut = false;
+  const one = await it.open({ fetch: async (url, init) => { if (cut) throw new TypeError('no line'); return it.server.fetch(url, init); } }), id = write(one);
+  await until(() => one.mail.drafts.state(id) === 'saved');
+  const draft = plans()[0]!.id;
+  one.mail.drafts.write(draft, { html: '<div>Here it is, once more.</div>' });
+  await until(() => plans()[0]!.revision === 2 && !one.mail.drafts.unsent());
+  await settle();
+  const two = await it.open();
+  cut = true;
+  it.server.turn('offline', true);
+  one.mail.drafts.write(draft, { html: '<div>Typed on the laptop</div>' });
+  await settle();
+  it.server.turn('offline', false);
+  await until(() => two.mail.line.up);
+  await two.mail.call('saveDraft', { at: { id: draft }, in: { html: '<div>Typed on the phone</div>', revision: 1 }, server: '1' });
+  const copy = plans().find((x) => x.id !== draft)!.id;
+  await until(() => two.mail.drafts.byDraft(copy));
+  two.mail.drafts.write(copy, { html: '<div>Typed in the second page</div>' });
+  two.mail.drafts.notSoon(copy);
+  await until(async () => (await it.store(two)).writing.some((x) => x.body.html?.includes('second page')));
+  cut = false;
+  await until(() => one.mail.line.up);
+  await settle(100);
+  two.mail.drafts.saveAll();
+  await until(() => !one.mail.drafts.unsent() && !two.mail.drafts.unsent());
+  await settle(200);
+  const all = ['Typed in the second page', 'Typed on the laptop', 'Typed on the phone'];
+  expect([plans().map((x) => x.html).sort(), all.filter((x) => !texts(one).includes(x) || !texts(two).includes(x))]).toEqual([all.map((x) => `<div>${x}</div>`), []]);
+});
 test('the server came back from a backup in the very moment when a new page asks for the drafts: what the backup lacks goes there anew', async () => {
   const one = await it.open(), id = write(one);
   await until(() => one.mail.drafts.state(id) === 'saved');

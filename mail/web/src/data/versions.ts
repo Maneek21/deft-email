@@ -51,6 +51,8 @@ export const nobodys = (one: Writing): boolean => one.unsaved && one.by === unde
 const newer = (a: Draft | null, b: Draft | null) => (a && b ? (b.revision > a.revision ? b : a) : a ?? b);
 /** The number of a revision that nobody here has seen. The server keeps both when a save names it. */
 const UNSEEN = -1_000_000;
+/** Which revision of the server these words go on from. Less than any other: the server has given them no draft yet. */
+export const rev = (one: Writing | null | undefined): number => one?.draft?.revision ?? -Infinity;
 /** The first of all versions of a draft, by its id. */
 export const firstOf = (one: Writing): string => one.of ?? one.draft?.versionOf ?? one.draft?.id ?? one.id;
 
@@ -106,7 +108,7 @@ export function meet(there: Writing, mine: Writing, tab: string, saw: string | u
   // Thrown away in another tab and taken back there, once or more, they are the words that this one has seen.
   if ((there.by === tab && there.by !== undefined) || (there.mark !== undefined && saw !== undefined && plain(there.mark) === plain(saw))) return { put: { ...mine, draft: newer(mine.draft, there.draft) } };
   if (!there.unsaved) {
-    if ((there.draft?.revision ?? 0) <= (mine.draft?.revision ?? 0)) return { put: mine };
+    if (rev(there) <= rev(mine)) return { put: mine };
     const now = hear(mine, there.draft!, mine.server);
     return now.draft!.revision === there.draft!.revision ? { put: now } : own ? { two: true } : { take: true };
   }
