@@ -74,6 +74,16 @@ test('the first page takes away what is no longer there, but only as far as it r
   expect(ids(book.rows(inbox))).toBe('a c d old');
 });
 
+test('a thread that goes to another group while the groups are asked for side by side stands in one of them', () => {
+  const needs = { where: 'inbox', group: 'needs' } as const, rest = { where: 'inbox', group: 'rest' } as const, before = row('a', 5, { group: 'needs', version: 1 }), after = row('a', 5, { group: 'rest', version: 2 });
+  for (const turns of [[[needs, before], [rest, after]], [[rest, after], [needs, before]]] as const) {
+    const book = new Book(), asked = book.asking();
+    for (const [q, one] of turns) book.page(q, page([one]), true, asked);
+    // The event that tells of it comes last, and says nothing new.
+    book.tell([after]);
+    expect([book.rows(needs), book.rows(rest)].map((some) => some.map(({ id }) => id))).toEqual([[], ['a']]);
+  }
+});
 test('counts follow what is told and what is pressed', () => {
   const groups = { needs: { count: 1, unread: 1 }, waiting: { count: 0, unread: 0 }, rest: { count: 300, unread: 20 } };
   const a = row('a', 9, { group: 'needs', unread: true });
