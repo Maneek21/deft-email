@@ -58,13 +58,12 @@ export class Keeper {
   answered(state: string | null) { const all = this.read<Asked[] | Asked>(ASKED), left = (Array.isArray(all) ? all : []).filter((one) => one.state !== null && one.state !== state); this.write(ASKED, left.length ? left : null); }
   /** What each tab was still bringing into the store of the browser when it was closed. This place takes it at once, and the next page brings it in. `who`: whose it is. */
   private words_() { return Object.entries(this.read<Record<string, { who: string; all: unknown[] }>>(WORDS) ?? {}); }
-  leaveWords(who: string, tab: string, all: unknown[]) {
-    const { [tab]: before, ...others } = Object.fromEntries(this.words_()), left = all.length ? { ...others, [tab]: { who, all } } : others;
-    if (before || all.length) this.write(WORDS, Object.keys(left).length ? left : null);
+  leaveWords(who: string, tab: string, all: unknown[], /** Tabs that were closed. This one looks after their words now. */ from: string[] = []) {
+    const were = this.words_(), others = were.filter(([name]) => name !== tab && !from.includes(name)), left = all.length ? [...others, [tab, { who, all }]] : others;
+    if (all.length || others.length < were.length) this.write(WORDS, left.length ? Object.fromEntries(left) : null);
   }
   words<T>(who: string): [tab: string, all: T[]][] { return this.words_().flatMap(([tab, one]): [string, T[]][] => (one.who === who ? [[tab, one.all as T[]]] : [])); }
-  /** `read`: only these, and only as they were read. What a tab has left since stays. */
-  forgetWords(who: string, read?: [tab: string, all: unknown[]][]) { const all = this.words_(), were = read && new Map(read.map(([tab, some]) => [tab, JSON.stringify(some)])), left = all.filter(([tab, one]) => one.who !== who || (were && were.get(tab) !== JSON.stringify(one.all))); if (left.length < all.length) this.write(WORDS, left.length ? Object.fromEntries(left) : null); }
+  forgetWords(who: string) { const all = this.words_(), left = all.filter(([, one]) => one.who !== who); if (left.length < all.length) this.write(WORDS, left.length ? Object.fromEntries(left) : null); }
   /** Where somebody was when they went to Deft, by the state they went with. */
   private places(now: number): Record<string, { at: number; place: unknown }> { return Object.fromEntries(Object.entries(this.read<Record<string, { at: number; place: unknown }>>(PLACES) ?? {}).filter(([, one]) => now - one.at < 3_600_000)); }
   leaveAt(state: string, now: number, place: unknown) { this.write(PLACES, { ...this.places(now), [state]: { at: now, place } }); }

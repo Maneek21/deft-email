@@ -18,6 +18,7 @@ import { Avatar, IconButton, Kbd, usePhone } from './bits.tsx';
 import { DeftyMark, KindIcon } from './Dialog.tsx';
 import { Defty } from './Defty.tsx';
 import { iconOf } from './icons.ts';
+import { fills } from './List.tsx';
 import { MessageFrame, showsFrom } from './MessageFrame.tsx';
 import { Broken, Fence } from './Part.tsx';
 import { Sending } from './Sending.tsx';
@@ -219,11 +220,11 @@ function Links({ row }: { row: ThreadRow }) {
 const Hint = ({ id, name }: { id: string; name?: string }) => { const one = command(id), Icon = iconOf(id); return <li><button type="button" onClick={() => runCommand(id)}><Icon size={16} strokeWidth={1.5} aria-hidden="true" /><span className="grow">{name ?? one.says?.() ?? one.name}</span><Kbd keys={caps(one.keys[0]!)} /></button></li>; };
 function Nothing({ id }: { id: string | null }) {
   const box = useApp((s) => s.box), inbox = useApp((s) => s.where === 'inbox' && s.search === null), view = { where: 'inbox', ...(box ? { mailbox: box } : {}) } as const;
-  const needs = useMail((m) => m.book.total({ ...view, group: 'needs' }).count), some = useMail((m) => (['waiting', 'rest'] as const).some((group) => m.book.total({ ...view, group }).count > 0)), known = useMail((m) => m.book.list({ ...view, group: 'needs' }).read), hits = useApp((s) => (s.search === null ? null : Boolean(s.search.trim() && s.found?.hits.size))), rows = useMail((m) => onScreen(m, get()).length > 0 || (inbox && known)), listed = hits ?? rows;
+  const needs = useMail((m) => m.book.total({ ...view, group: 'needs' }).count), some = useMail((m) => (['waiting', 'rest'] as const).some((group) => m.book.total({ ...view, group }).count > 0)), known = useMail((m) => m.book.list({ ...view, group: 'needs' }).read), hits = useApp((s) => (s.search === null ? null : Boolean(s.search.trim() && s.found?.hits.size))), rows = useMail((m) => onScreen(m, get()).length > 0 || (inbox && known)), listed = hits ?? rows, filling = useMail((m) => fills(m, box));
   if (id) return <Missing id={id} />;
   // Where the list says that there is nothing, or is still on its way, there is nothing to choose.
   if (!listed) return <div className="nothing" />;
-  const [title, text] = !inbox || !known ? ['Nothing open', 'Choose one from the list.'] : needs ? [`${many(needs, 'thread needs', 'threads need')} you`, 'Choose one from the list, or start with the first.'] : some ? ['Nothing needs you', 'Everything else can wait.'] : ['All done', ''];
+  const [title, text] = !inbox || !known ? ['Nothing open', 'Choose one from the list.'] : needs ? [`${many(needs, 'thread needs', 'threads need')} you`, 'Choose one from the list, or start with the first.'] : filling ? ['Your mail is coming in', 'The newest is here first.'] : some ? ['Nothing needs you', 'Everything else can wait.'] : ['All done', ''];
   return <div className="nothing"><div><h2 className="place-title">{title}</h2>{text && <p>{text}</p>}<ul className="hints">{inbox && needs > 0 && <Hint id="next" name="Open the first" />}<Hint id="new" /><Hint id="search" /><Hint id="help" /></ul></div></div>;
 }
 /** A thread named in the address that is not in any list here. */

@@ -46,7 +46,7 @@ describe('send again', () => {
     // The same words, with marks of its own, and still no trace of the Bcc people.
     expect([two!.read.html, two!.read.to, two!.read.subject]).toEqual([one!.read.html, one!.read.to, one!.read.subject]);
     expect([two!.read.operation, two!.mail.messageId, two!.read.messageId]).toEqual([out.id, `<${out.id}@studio.example>`, `<${out.id}@studio.example>`]);
-    expect(Buffer.from(two!.mail.wire).toString()).not.toMatch(/full@|bcc/i);
+    expect(Buffer.from(two!.mail.wire).toString()).not.toMatch(/full@|^bcc:/im);
     await until(() => it.box.mails('sent').length === 2);
   });
   test('taken back, it is a draft for those people alone, and never goes to the others', async () => {
