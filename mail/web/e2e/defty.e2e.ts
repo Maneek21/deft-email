@@ -83,6 +83,29 @@ test('one message is called one, and of more than fifty the newest are read', as
   expect([messages.length, messages[0]]).toEqual([50, 'older-10']);
 });
 
+test('the end of the mail stays in sight above the panel, also when an answer makes it higher', async ({ page }) => {
+  await open(page, 'defty');
+  await page.evaluate(() => { window.standIn.turn('plant', 'home', `<p>${'One more line of the mail.<br>'.repeat(40)}The very last line.</p>`); });
+  await ask(page);
+  const mails = page.locator('[data-thread-scroll]'), last = page.locator('.mail-frame').last().contentFrame().getByText('The very last line.'), left = () => mails.evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight));
+  const inSight = async () => { await expect.poll(left).toBeLessThan(8); const [line, box] = [(await last.boundingBox())!, (await panel(page).boundingBox())!]; expect(line.y + line.height).toBeLessThanOrEqual(box.y); };
+  await inSight();
+  const { height } = (await panel(page).boundingBox())!;
+  await say(page, { says: 'One line.\nTwo lines.\nThree lines.\nFour lines.' });
+  await button(page, 'What was agreed?').click();
+  await expect(panel(page)).toContainText('Four lines.');
+  expect((await panel(page).boundingBox())!.height).toBeGreaterThan(height);
+  await inSight();
+  // Whoever reads further up is left there.
+  await mails.evaluate((el) => { el.scrollTop -= 200; });
+  await expect.poll(left).toBeGreaterThan(150);
+  const top = await mails.evaluate((el) => el.scrollTop);
+  await say(page, { says: Array.from({ length: 9 }, (_, i) => `Line ${i + 1}.`).join('\n') });
+  await button(page, 'What was agreed?').click();
+  await expect(panel(page)).toContainText('Line 9.');
+  expect(await mails.evaluate((el) => el.scrollTop)).toBe(top);
+});
+
 test('a draft stands in the editor and says who wrote it, and nothing is sent', async ({ page }) => {
   await open(page, 'defty');
   await ask(page);

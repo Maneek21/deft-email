@@ -122,7 +122,6 @@ function OneThread({ row, thread }: { row: ThreadRow; thread: ThreadType | undef
   // On a phone the list is not beside it, so the way to the next one stands here.
   const before = useMail(() => phone && hasStep(-1)), after = useMail(() => phone && hasStep(1));
   const last = thread?.messages.at(-1), everyone = last ? new Set([...last.to, ...last.cc, last.from].map((one) => one.email)).size > 2 : false;
-  useEffect(() => { if (asking) scroll.current?.scrollTo({ top: 1e6 }); }, [asking]);
   // As long as there is no button it is looked whether there can be one by now. Once it is there, its panel looks for whatever else has changed.
   useEffect(() => {
     if (canAsk) return;

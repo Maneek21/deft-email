@@ -52,6 +52,14 @@ export function Defty({ id }: { id: string }) {
   useEffect(() => { brought.defty = null; return () => running.current?.abort(); }, []);
   // On a phone the keyboard would cover what stands here. The field has it as soon as it is pressed.
   useEffect(() => { if (isPhone()) box.current!.focus(); else field.current!.focus(); }, []);
+  // The panel takes its room from the end of the mail, when it opens and again when an answer makes it higher. What stood there moves up with it. Whoever has scrolled up to read stays where they are.
+  useEffect(() => {
+    const mails = box.current!.closest('.thread')!.querySelector<HTMLElement>('[data-thread-scroll]')!;
+    let low = true;
+    const look = () => { low = mails.scrollHeight - mails.scrollTop - mails.clientHeight < 8; }, room = new ResizeObserver(() => { if (low) mails.scrollTop = mails.scrollHeight; });
+    mails.addEventListener('scroll', look); room.observe(mails);
+    return () => { mails.removeEventListener('scroll', look); room.disconnect(); };
+  }, []);
   // A button that goes with its own press leaves the keyboard on what has come in its place. Whoever writes a reply below stays there.
   const is = now?.is ?? null, before = useRef(is);
   useEffect(() => {
