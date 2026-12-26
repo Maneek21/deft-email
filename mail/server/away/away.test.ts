@@ -178,6 +178,7 @@ describe('at Microsoft', () => {
     await begin('maya.private@outlook.example', true);
     await allow('maya.private@outlook.example');
     expect((await set({ text: 'Away' })).body).toMatchObject({ two: false, away: { text: 'Away', outside: null } });
+    expect((await set({ text: ' ', outside: 'Away' })).body.error.code).toBe('no-text');
     expect([wordsIn(box.replies.internalReplyMessage), wordsIn(box.replies.externalReplyMessage)]).toEqual(['Away', 'Away']);
     // Outlook has written only the one that goes out.
     Object.assign(box.replies, { internalReplyMessage: '', externalReplyMessage: 'Back soon' });
