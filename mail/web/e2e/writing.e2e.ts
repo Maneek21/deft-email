@@ -201,8 +201,13 @@ test('the keys of the editor', async ({ page }) => {
   expect(await html(page)).toBe('<div><b>Bold</b></div><ol><li>one</li><ol><li>inside</li></ol><li>two</li></ol>');
   await keys('Control+z', 'Control+z', 'Control+z', 'Control+z', 'Control+z', 'Control+z');
   expect(await html(page)).not.toContain('two');
-  // Ctrl K is the link here, and the commands everywhere else.
-  await keys('Control+k');
+  // Ctrl K makes a link of marked words. Without any it opens the commands, and a link stands first there.
+  await keys('Shift+Control+ArrowLeft', 'Control+k');
+  await expect(page.getByLabel('Address of the link')).toBeFocused();
+  await keys('Escape', 'Control+End', 'Control+k');
+  await expect(page.getByRole('combobox', { name: 'Search commands and mail' })).toBeFocused();
+  await expect(page.locator('.palette-row').first()).toHaveText('Add a link');
+  await keys('Enter');
   await expect(page.getByLabel('Address of the link')).toBeFocused();
   await keys('Escape');
   await expect(editor(page)).toBeFocused();
@@ -210,8 +215,9 @@ test('the keys of the editor', async ({ page }) => {
   await keys('Control+End');
   await page.getByRole('button', { name: 'Bold', exact: true }).focus();
   await keys('ArrowRight'); await expect(page.getByRole('button', { name: 'Italic', exact: true })).toBeFocused();
-  await keys('End'); await expect(page.getByRole('button', { name: 'Picture in the text' })).toBeFocused();
+  await keys('End'); await expect(page.getByRole('button', { name: 'Saved replies' })).toBeFocused();
   await keys('Tab'); await expect(page.getByRole('button', { name: 'Delete this draft' })).toBeFocused();
+  await keys('Tab'); await expect(page.getByRole('button', { name: 'Remind me if nobody answers' })).toBeFocused();
   await keys('Tab'); await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeFocused();
   await keys('Tab'); await expect(page.getByRole('button', { name: 'Send later' })).toBeFocused();
   await editor(page).focus();

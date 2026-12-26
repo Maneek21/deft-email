@@ -1,6 +1,6 @@
 /** What the screen shows right now. The mail itself is in `data/`. */
 import { useSyncExternalStore } from 'react';
-import type { Attachment, Group, Invite, Mailbox, Where } from '../../../shared/types.ts';
+import type { Attachment, Group, Invite, Mailbox, Remind, Reply, Where } from '../../../shared/types.ts';
 import { fetched } from '../data/client.ts';
 import { Mail } from '../data/mail.ts';
 import { placeOf } from '../data/session.ts';
@@ -10,7 +10,7 @@ import type { EventDraft, PageDraft, TaskDraft } from '../deft/drafts.ts';
 export type Overlay = Shown & { /** What stood there before this was opened over it. It comes back as it was. */ under?: Overlay };
 type Shown =
   | { kind: 'palette' } | { kind: 'help' } | { kind: 'details' } | { kind: 'menu' } | { kind: 'boxes' } | { kind: 'sign-out' }
-  | { kind: 'snooze' | 'move' | 'label' | 'more'; ids: string[] }
+  | { kind: 'snooze' | 'move' | 'label' | 'more' | 'remind'; ids: string[] }
   /** The labels and folders themselves, of one mailbox or of all. `chosen`: a new one is for these threads. */
   | { kind: 'labels'; box?: string; chosen?: string[] }
   | { kind: 'files'; files: Attachment[]; at: number; message: string; thread: string; /** What Deft had to say, when the person comes back from there. */ told?: string }
@@ -18,7 +18,12 @@ type Shown =
   /** `kept`: what stood in the card before, when it is opened again. */
   | { kind: 'task'; id: string; kept?: TaskDraft } | { kind: 'save'; id: string; picked?: { text: string; message: string | null }; kept?: PageDraft } | { kind: 'event'; id: string; invite?: Invite; kept?: EventDraft; told?: string }
   /** A time for a mail to go out. */
-  | { kind: 'later'; title: string; verb: string; anchor: DOMRect | null; run: (at: number) => void };
+  | { kind: 'later'; title: string; verb: string; anchor: DOMRect | null; run: (at: number) => void }
+  /** When to say that nobody has answered. `on`: what was chosen before, and null takes it away. */
+  | { kind: 'if-nobody'; anchor: DOMRect | null; on: Remind | null; run: (when: Remind | null) => void }
+  /** The saved replies that can be called from this mailbox. */
+  | { kind: 'replies'; anchor: DOMRect | null; box: string; run: (reply: Reply) => void; keep: () => void }
+  | { kind: 'save-reply'; html: string; lost: number; box: string };
 export type Toast = { id: number; text: string; fix?: string | null | undefined; undo?: (() => void) | undefined; action?: { label: string; run: () => void } | undefined; /** The actions it speaks of. When one is refused, the message goes. */ acts?: string[]; /** Counts down to this moment behind the text. */ until?: number };
 
 export type State = {
@@ -30,7 +35,7 @@ export type State = {
   search: string | null; /** The threads a search found and still shows, in their order, each with the message where the words stand. `text` and `box`: what they answer and where it was looked for, which can be an older question than the one in the field. */ found: { text: string; box: string | null; hits: ReadonlyMap<string, string> } | null; overlay: Overlay | null; toasts: Toast[]; asking: string | null;
   rail: boolean; /** The menu with names, not only pictures. */ wide: boolean; dark: boolean;
   /** Settings, or connecting a mailbox. */
-  setup: 'settings' | 'connect' | { reconnect: string; /** Opened from the settings, and goes back to them. */ from?: 'settings' } | null;
+  setup: 'settings' | /** The same, at the saved replies. */ 'replies' | 'connect' | { reconnect: string; /** Opened from the settings, and goes back to them. */ from?: 'settings' } | null;
   /** Mail that came in above what is seen. */
   above: number; checking: boolean;
   /** Something the person must know, until they say so. */

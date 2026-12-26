@@ -35,11 +35,11 @@ export type Writing = {
 const NONE = { from: '', to: [], cc: [], bcc: [], subject: '', html: '', files: [], signature: true, quote: true };
 const people = (some: readonly { name: string; email: string }[]) => JSON.stringify(some.map((one) => [one.name, one.email]));
 const ids = (files: readonly Attachment[]) => files.map((one) => one.id).sort().join();
-export const bodyOf = ({ mode, mailbox, from, thread, answers, to, cc, bcc, subject, html, files, signature, quote }: Draft | DraftBody): DraftBody => ({ mode, mailbox, from, thread, answers, to, cc, bcc, subject, html, files, signature, quote });
-/** The same mail: what it answers, sender, people, subject and words, and the files too unless they are left out of account. */
+export const bodyOf = ({ mode, mailbox, from, thread, answers, to, cc, bcc, subject, html, files, signature, quote, remind }: Draft | DraftBody): DraftBody => ({ mode, mailbox, from, thread, answers, to, cc, bcc, subject, html, files, signature, quote, ...(remind === undefined ? {} : { remind }) });
+/** The same mail: what it answers, sender, people, subject and words, when to say that nobody has answered, and the files too unless they are left out of account. */
 export function same(one: Body, other: Body, files = true): boolean {
   const a = { ...NONE, ...one }, b = { ...NONE, ...other };
-  return (a.answers ?? null) === (b.answers ?? null) && (['mode', 'mailbox', 'from', 'subject', 'html', 'signature', 'quote'] as const).every((x) => a[x] === b[x]) && (['to', 'cc', 'bcc'] as const).every((x) => people(a[x]) === people(b[x])) && (!files || ids(a.files) === ids(b.files));
+  return (a.answers ?? null) === (b.answers ?? null) && JSON.stringify(a.remind ?? null) === JSON.stringify(b.remind ?? null) && (['mode', 'mailbox', 'from', 'subject', 'html', 'signature', 'quote'] as const).every((x) => a[x] === b[x]) && (['to', 'cc', 'bcc'] as const).every((x) => people(a[x]) === people(b[x])) && (!files || ids(a.files) === ids(b.files));
 }
 /** Files as they are now: what was taken out or added there since these words began is out or in here too. */
 export function filesNow(began: readonly Attachment[], there: readonly Attachment[], here: readonly Attachment[]): Attachment[] {

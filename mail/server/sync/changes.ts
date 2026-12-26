@@ -6,6 +6,7 @@ import { arrived } from '../push/index.ts';
 import { NotNow, type MailProvider, type Ref, type RemoteChange, type RemoteMessage } from '../providers/provider.ts';
 import { total, type Changed, type MailFile, type NewMail, type RemoteState } from '../store/mailbox.ts';
 import { isHeadless, marksOf, messageName, type Marks } from '../store/names.ts';
+import { answered, found } from '../threads/remind.ts';
 import { wake } from '../threads/snooze.ts';
 import { calledOf, note, ownOf, saidBy, sort } from '../threads/sort.ts';
 import { door, type Which } from './gate.ts';
@@ -135,6 +136,8 @@ export async function tryLeft(here: Here): Promise<void> {
 /** So often it is asked for before the rest goes on without it. After that a minute later, then two, four, and once a day at the most. */
 const ROUNDS = 3;
 const waitFor = (tries: number): number => Math.min(DAY, MINUTE * 2 ** Math.min(tries, 11));
+/** The provider has mail that it can not give now. One that was asked for all day long is not waited for. */
+export const waitsForNamed = (file: MailFile): boolean => sql(file, 'SELECT 1 FROM core_later WHERE tries < 10 AND ref NOT IN (SELECT ref FROM messages) LIMIT 1').get() !== undefined;
 const isNoted = (file: MailFile, ref: Ref): boolean => sql(file, 'SELECT 1 FROM core_later WHERE ref = ?').get(ref) !== undefined;
 /** Asks some more times for what did not come. What is still missing then is given back: write it down (`noteLater`) in the same step that goes on without it. Until that step everything stands where it was, and all of it is asked for again after a stop. */
 export async function insist(here: Here, refs: Iterable<Ref>, coming: Coming, all: Changed[] = []): Promise<Ref[]> {
@@ -205,7 +208,7 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
     const news = !old && !known, just = news && remote.at > now() - DAY, shut = !old && !here && !mine && remote.place === 'inbox' && blocked.has(sender);
     // Without its head there is nothing to say of it, and that comes when somebody opens the thread.
     const tells = just && !shut && !mine && remote.unread && remote.place === 'inbox' && !marks.headless;
-    return [{ remote, read, mine, news, just, shut, told: tells ? marks : null, ends: news && remote.place !== 'spam' && remote.place !== 'bin' && (mine || !blocked.has(sender)) }];
+    return [{ remote, read, names: marks.names, mine, news, just, shut, told: tells ? marks : null, ends: news && remote.place !== 'spam' && remote.place !== 'bin' && (mine || !blocked.has(sender)) }];
   });
   if (fresh.length) all.push(file.put(fresh.map(({ remote, read, news, just, shut }): NewMail => ({ remote, read, filling: !news, quiet: !just || shut }))));
   if (awake.length) all.push(file.refresh(awake.filter((thread) => file.hasThread(thread))));
@@ -222,6 +225,9 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
   // Somebody answered: what sleeps in that thread wakes up. And a mail that should have woken while the mailbox was filled wakes now that it is here.
   if (ended.size) all.push(file.refresh([...ended]));
   if (answers.size) all.push(wake(deps, mailbox, [...answers]));
+  // Our own mail may be the one that somebody waits for an answer to, and theirs may be the answer. Where the mailbox fills nothing is said of who has not answered.
+  const waited = fresh.length ? [...found(deps, mailbox), ...answered(deps, mailbox, fresh.flatMap(({ remote, names, mine }) => (mine ? [] : [{ ...row.get(remote.ref) as { thread: string; name: string }, names }])))] : [];
+  if (waited.length) all.push(file.refresh(waited));
   if (old) all.push(wake(deps, mailbox));
   all.push(lay(deps, mailbox));
   return told(here, all);

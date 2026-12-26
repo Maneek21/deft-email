@@ -4,14 +4,18 @@ import type { Changed } from '../store/mailbox.ts';
 import { tellPages, together } from '../sync/changes.ts';
 import { fileOf, whole } from '../sync/file.ts';
 import { lay, wish } from '../sync/wishes.ts';
+import { nextToRemind } from './remind.ts';
 
 const NOTHING: Changed = { threads: [], gone: [], arrived: [] };
 
-/** When the next mail of this mailbox wakes up, or null. One that is not here, because the mailbox is being filled, wakes when it comes. */
-export function nextToWake({ store }: Pick<Deps, 'store'>, mailbox: string): number | null {
-  const file = store.mail(mailbox);
-  for (const { message, until } of store.db.prepare('SELECT message, until FROM snoozes WHERE mailbox = ? AND back_at IS NULL ORDER BY until').all(mailbox) as { message: string; until: number }[]) if (file.hasMessage(message)) return until;
-  return null;
+/**
+ * When the next mail of this mailbox wakes up, or the next person is told that nobody has answered (remind.ts), or null. A mail that is not here, because the mailbox is being filled, wakes when it comes.
+ * `rung`: until then whoever waits for an answer is seen to already. The look at the provider that has to come first can take a while.
+ */
+export function nextToWake({ store }: Pick<Deps, 'store'>, mailbox: string, rung = 0): number | null {
+  const file = store.mail(mailbox), told = nextToRemind({ store }, mailbox, rung);
+  for (const { message, until } of store.db.prepare('SELECT message, until FROM snoozes WHERE mailbox = ? AND back_at IS NULL ORDER BY until').all(mailbox) as { message: string; until: number }[]) if (file.hasMessage(message)) return Math.min(until, told ?? until);
+  return told;
 }
 
 /** Brings back what is due, or with `threads` everything that sleeps in them, because an answer came. Call it inside `whole`. */
@@ -33,10 +37,7 @@ export function wake(deps: Pick<Deps, 'store' | 'events'>, mailbox: string, thre
   return together([file.refresh([...new Set(due.map((one) => one.thread))].filter((thread) => file.hasThread(thread))), lay(deps, mailbox)]);
 }
 
-/** The same with its own transaction, and told to the pages. True when something woke up. */
-export function wakeDue(deps: Pick<Deps, 'store' | 'events' | 'inside'>, mailbox: string): boolean {
-  const next = nextToWake(deps, mailbox);
-  if (next === null || next > deps.store.now()) return false;
+/** The same with its own transaction, and told to the pages. */
+export function wakeDue(deps: Pick<Deps, 'store' | 'events' | 'inside'>, mailbox: string): void {
   whole(deps, [mailbox], () => tellPages(deps, mailbox, wake(deps, mailbox)));
-  return true;
 }

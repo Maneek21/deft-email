@@ -50,6 +50,20 @@ A reading can also be stopped because the computer slept or had too much to do. 
 
 A mail says what a person sees of it, and only that goes into the list, the search, a quote and a mail that is passed on. Words without size or sight are not seen, and neither is what a style or the sheet of the mail takes away. The sheet counts as a browser counts it, for rules made of names, tags, spaces and `>`.
 
+## Waiting for an answer
+
+"Remind me if nobody answers" hangs on the mail that went. The wish is saved with the draft and written down beside the mail when Send is pressed, in the same step. It begins to run when the provider has taken the mail, and goes with a mail that is taken back or refused; the draft that comes back has the wish again. Of a mail nobody is sure about it knows nothing until the person says that it went.
+
+There is one clock, the one that wakes what was snoozed. But only a look at the provider can say that nobody has answered. So when the time has come the provider is asked first, and at the end of that look each reminder is settled: somebody has written since, and it is gone, or nobody has, and the thread stands on top of the inbox of whoever waited. A server that was off, a computer that slept and a mailbox that is filled anew all begin with such a look, so it comes once and never too early. A provider that cannot be asked keeps it waiting, and so does a mail that it names and does not hand over yet.
+
+An answer is any mail in the thread that is not ours, does not lie in spam and was written by somebody. So is one that a colleague sent out of the same shared mailbox since then (`outgoing.person`): they have seen to it. What lay in the thread before the mail had gone is none. Out of office, a bounce and a receipt are none (`isAutomatic`): the reader of mail knows them by their headers, and the few servers that say it only in the subject are known by that.
+
+It is one row for each person and thread, in the workspace file, so it is in the backup. The row of the thread knows all who wait there, and `rowFor` shows each only their own.
+
+## Whose name others see
+
+The address on a mail belongs to the mailbox. The name beside it is chosen for a shared one: one name for the mailbox, or that of whoever presses Send (`shared/outside.ts`). It is written into the mail when Send is pressed, so a mail that waits for its hour keeps it. An answer to an invitation has the name and address that were invited. Who pressed Send is known from the row of the mail (`outgoing.person`) and is shown to the team only (`Message.sentBy`). It is in no header and no text.
+
 ## Sign-in
 
 One server belongs to one workspace. `DEFT_EMAIL_WORKSPACE` names it. Without it, a server that only its own machine can open, by its address and by where it listens (`DEFT_EMAIL_HOST`), takes the workspace of the first sign-in and writes that to its log; every other server lets nobody in, and tells whoever tries which id to set. Once known it stays: another setting stops the start. Somebody of another workspace is refused before anything of them is kept, and Deft gets their tokens back.
