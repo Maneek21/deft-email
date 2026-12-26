@@ -28,6 +28,8 @@ describe('a save', () => {
     const [newest] = await it.drafts(), saved = (await it.save(newest, { html: '<p>From the phone.</p>' })).body.draft, { draft: mine, also } = (await it.save(newest, { html: '<p>From the desk.</p>', files: [] })).body;
     expect([saved.revision, mine.revision, mine.html, mine.files, also.html, also.files.map((one: { name: string }) => one.name)]).toEqual([4, 5, '<p>From the desk.</p>', [], '<p>From the phone.</p>', ['plan.pdf']]);
     expect((await (await fetch(it.maya.base + (await it.maya.ask('draftFile', { params: { id: also.id, file: also.files[0].id } })).body.save)).text())).toBe('%PDF-1.4 the plan');
+    // A page that has seen nothing of what is there names a revision that never was.
+    expect((await it.save({ ...mine, revision: -1_000_000 }, { html: '<p>From the train.</p>' })).body).toMatchObject({ draft: { id: mine.id, revision: 6, html: '<p>From the train.</p>' }, also: { html: '<p>From the desk.</p>' } });
   });
   test('is on the disk when it is answered', async () => {
     it = await start();

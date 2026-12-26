@@ -233,9 +233,9 @@ export class Drafts {
       this.all.set(one.id, one); this.saw.set(one.id, one.mark);
       if (one.key !== one.id) this.all.names.set(one.key, one.id);
     }
-    const names = new Set(there.map((one) => one.id));
-    // Written in another tab, and gone from there: it was sent or thrown away.
-    for (const one of [...this.all.values()]) if (one.unsaved && !this.own(one) && !names.has(one.id) && !this.loose.has(one.id) && !this.keeping.has(one.id)) this.leave(one.id);
+    const names = new Set(there.flatMap((one) => [one.id, one.key]));
+    // Written in another tab, and gone from there: it was sent or thrown away. The server can have told its id here before that tab has written it down.
+    for (const one of [...this.all.values()]) if (one.unsaved && !this.own(one) && !names.has(one.id) && !names.has(one.key) && !this.loose.has(one.id) && !this.keeping.has(one.id)) this.leave(one.id);
     this.host.changed();
   }
 
@@ -354,12 +354,7 @@ export class Drafts {
   /** The server says how a draft is now. What is written here and not saved yet is never replaced. */
   told(draft: Draft) {
     const server = this.host.server(), key = draft.key ?? draft.id, thrown = [...this.thrown.values()].find((x) => x.one.draft?.id === draft.id || x.one.key === key);
-    if (thrown) {
-      const { one } = thrown;
-      // Another page wrote it, and has gone on with it before it was saved for the first time. The words here are its older ones.
-      if (!one.draft) { thrown.one = hear(one.by === this.host.tab || one.going || same(one.body, draft, false) ? one : undefined, draft, server); this.leaving.add(draft.id); }
-      return;
-    }
+    if (thrown) { if (!thrown.one.draft) { thrown.one = hear(thrown.one, draft, server); this.leaving.add(draft.id); } return; }
     if (this.leaving.has(draft.id)) return;
     // It was thrown away before its first save had an answer, so nobody could say which one it is.
     if (this.leaving.has(key)) { this.leaving.add(draft.id); void this.host.call('dropDraft', { at: { id: draft.id }, server }).catch(() => {}); return; }

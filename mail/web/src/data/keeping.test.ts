@@ -891,10 +891,98 @@ test('thrown away in one page and taken back, while the other one goes on with i
   one.mail.drafts.write(id, { html: '<div>Here it is, with a word more.</div>' });
   const back = two.mail.drafts.drop(id, 60_000);
   go();
-  await until(() => [...two.mail.drafts.thrown.values()][0]?.one.draft);
+  await until(() => plans().length === 1);
+  await settle(100);
   expect(back()).toBe(true);
+  await until(() => plans().length === 2);
   await settle(200);
-  expect([texts(one), texts(two), plans().map((x) => x.html)]).toEqual([['Here it is, with a word more.'], ['Here it is, with a word more.'], ['<div>Here it is, with a word more.</div>']]);
+  // Nobody can say which of the two were written later, so both are there.
+  const both = ['Here it is, with a word more.', 'Here it is.'];
+  expect([texts(one), texts(two), plans().map((x) => x.html).sort()]).toEqual([both, both, both.map((x) => `<div>${x}</div>`)]);
+});
+test('a second page that hears of the first save before the first page has written it down goes on showing the draft', async () => {
+  const one = await it.open(), id = write(one);
+  one.mail.drafts.notSoon(id);
+  await settle();
+  const two = await it.open(), { writing } = await it.store(two);
+  void one.mail.drafts.save(id);
+  await until(() => two.mail.drafts.byDraft(plans()[0]?.id ?? ''));
+  // It began to read before that, and has the answer now.
+  two.mail.drafts.look(writing);
+  expect(texts(two)).toEqual(['Here it is.']);
+});
+test.each(['first', 'second'])('begun without a line and typed on in a second page: the newer words stay, also when the %s page is the later one to have a line again', async (late) => {
+  let cut = false;
+  const page = (name: string) => it.open({ fetch: async (url, init) => { if (cut && name === late) throw new TypeError('no line'); return it.server.fetch(url, init); } });
+  const one = await page('first'), two = await page('second');
+  cut = true;
+  await it.offline();
+  const id = write(one);
+  await settle();
+  await two.mail.catchUp();
+  expect(texts(two)).toEqual(['Here it is.']);
+  two.mail.drafts.write(id, { html: '<div>Here it is, with a word more.</div>' });
+  await settle();
+  it.server.turn('offline', false);
+  await until(() => plans().length === 1);
+  await settle(100);
+  cut = false;
+  await until(() => [one, two].every((x) => x.mail.line.up && !x.mail.drafts.unsent()));
+  await settle(200);
+  // The second page had seen the older words, so nobody needs them any more.
+  const now = ['Here it is, with a word more.'];
+  expect([texts(one), texts(two), plans().map((x) => x.html)]).toEqual([now, now, now.map((x) => `<div>${x}</div>`)]);
+});
+test('begun without a line, typed on in a second page and saved there, while the first page throws its older words away and takes them back: the newer ones stay', async () => {
+  let cut = true, go = () => {};
+  const line = new Promise<void>((done) => { go = done; });
+  const one = await it.open({ fetch: async (url, init) => { if (!cut) await line; return it.server.fetch(url, init); } }), two = await it.open();
+  await it.offline();
+  const id = write(one);
+  await settle();
+  await two.mail.catchUp();
+  cut = false;
+  two.mail.drafts.write(id, { html: '<div>Here it is, with a word more.</div>' });
+  await settle();
+  const back = one.mail.drafts.drop(id, 60_000);
+  it.server.turn('offline', false);
+  await until(() => plans().length === 1);
+  go();
+  await until(() => one.mail.line.up);
+  await settle(100);
+  expect(back()).toBe(true);
+  await until(() => !one.mail.drafts.unsent() && !two.mail.drafts.unsent());
+  await settle(200);
+  expect(plans().map((x) => x.html)).toContain('<div>Here it is, with a word more.</div>');
+  expect([texts(one), texts(two)].every((x) => x.includes('Here it is, with a word more.'))).toBe(true);
+});
+test('typed on in a second page that is closed, thrown away in the next one and taken back, while the first page saves its older words for the first time: no word is lost', async () => {
+  const one = await it.open(), id = write(one);
+  // Neither of the two has begun to save.
+  one.mail.drafts.notSoon(id);
+  await settle();
+  let two = await it.open();
+  two.mail.drafts.notSoon(id);
+  two.mail.drafts.write(id, { html: '<div>Typed on the train</div>' });
+  two.mail.drafts.notSoon(id);
+  await until(async () => (await it.store(two)).writing.some((x) => x.body.html?.includes('train')));
+  it.kill(two);
+  // The next page has shown it before the server has answered anything.
+  let go = () => {};
+  const line = new Promise<void>((done) => { go = done; });
+  two = it.page({ fetch: async (...args) => { await line; return it.server.fetch(...args); } });
+  void two.mail.enter();
+  await until(() => texts(two).length === 1);
+  const now = two.mail.drafts.list().find((x) => x.body.html?.includes('train'))!, back = two.mail.drafts.drop(now.id, 60_000);
+  void one.mail.drafts.save(id);
+  await settle(200);
+  go();
+  await until(() => two.mail.phase === 'in' && two.mail.line.up);
+  await settle(100);
+  expect(back()).toBe(true);
+  await until(() => plans().some((x) => x.html.includes('train')) && !two.mail.drafts.unsent());
+  await settle(100);
+  expect(texts(two)).toContain('Typed on the train');
 });
 test('a file that was taken out after the backup does not come back with it', async () => {
   const one = await it.open(), id = write(one), before = one.mail.me!.server;
@@ -925,6 +1013,39 @@ test('thrown away, and taken back when the server has come back from a backup th
   expect(one.mail.drafts.all.get(draft)).toMatchObject({ mayHaveGone: expect.stringContaining('may have gone out'), server: '2', unsaved: false });
   await settle(100);
   expect([texts(one), plans().length]).toEqual([['Here it is.'], 1]);
+});
+test('and also when it was changed since the backup, and changed back', async () => {
+  const one = await it.open(), id = write(one), before = one.mail.me!.server, saved = async (html: string) => { const { id: draft, revision } = plans()[0]!; one.mail.drafts.write(draft, { html }); await until(() => plans()[0]!.revision === revision + 1 && one.mail.drafts.state(draft) === 'saved'); await settle(); };
+  await until(() => one.mail.drafts.state(id) === 'saved');
+  await settle();
+  const { id: draft, html } = plans()[0]!;
+  it.server.turn('backup');
+  await saved('<div>Something else</div>');
+  await saved(html);
+  const back = one.mail.drafts.drop(draft, 60_000);
+  it.server.turn('restore');
+  await until(() => one.mail.me && one.mail.me.server !== before && one.mail.line.up);
+  await settle(100);
+  expect(back()).toBe(true);
+  expect(one.mail.drafts.all.get(draft)).toMatchObject({ mayHaveGone: expect.stringContaining('may have gone out'), draft: { revision: 1 }, unsaved: false });
+});
+test.each([2, 3])('set back to one backup, and then to another one that was made before that too: what was saved in between is there beside revision %i of that', async (revision) => {
+  const one = await it.open(), id = write(one), saved = async (tab: Tab, html: string) => { const { id: draft, revision } = plans()[0]!; tab.mail.drafts.write(draft, { html: `<div>${html}</div>` }); await until(() => plans().some((x) => x.id === draft && x.revision === revision + 1) && tab.mail.drafts.state(draft) === 'saved'); await settle(); };
+  await until(() => one.mail.drafts.state(id) === 'saved');
+  await settle();
+  it.server.turn('backup', 1);
+  for (const n of [2, 3]) { await saved(one, `Revision ${n}`); it.server.turn('backup', n); }
+  it.kill(one);
+  it.server.turn('restore', 1);
+  const far = it.page(elsewhere());
+  void far.mail.enter();
+  await until(() => texts(far).length === 1);
+  await settle(100);
+  await saved(far, 'Typed on the train');
+  it.server.turn('restore', revision);
+  await until(() => far.mail.me?.server === '3' && !far.mail.drafts.unsent() && plans().length === 2);
+  await settle(100);
+  expect(plans().map((x) => x.html).sort()).toEqual([`<div>Revision ${revision}</div>`, '<div>Typed on the train</div>']);
 });
 test.each(['deleted', 'sent'])('typed without a line, the page loaded anew, and the draft was %s on the phone meanwhile: the words are there as a draft of their own', async (how) => {
   let one = await it.open();

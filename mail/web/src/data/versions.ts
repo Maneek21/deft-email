@@ -20,7 +20,7 @@ export type Writing = {
   mark?: string | undefined;
   /** The draft that this one is another version of, while the server does not know it. */
   of?: string | undefined;
-  /** Begun anew after a restore: the revision that it had on the server as it was. */
+  /** Begun anew after a restore: the revision that it had on the server that the backup was made on. */
   before?: number | undefined;
   /** How an answer or a passed-on mail began, before anybody wrote in it. */
   start?: Body | undefined;
@@ -49,6 +49,8 @@ export function filesNow(began: readonly Attachment[], there: readonly Attachmen
 /** Not saved, and nobody wrote it: what a page still had of a draft that the server does not have any more. */
 export const nobodys = (one: Writing): boolean => one.unsaved && one.by === undefined;
 const newer = (a: Draft | null, b: Draft | null) => (a && b ? (b.revision > a.revision ? b : a) : a ?? b);
+/** The number of a revision that nobody here has seen. The server keeps both when a save names it. */
+const UNSEEN = -1_000_000;
 /** The first of all versions of a draft, by its id. */
 export const firstOf = (one: Writing): string => one.of ?? one.draft?.versionOf ?? one.draft?.id ?? one.id;
 
@@ -64,8 +66,11 @@ export function hear(one: Writing | undefined, draft: Draft, server: string): Wr
   // Nobody has touched it there since the backup, and what is here was saved after that: then it is what these words were written over.
   const under = other && draft.revision === draft.restored && draft.revision <= (one.before ?? 0);
   if (!one.draft && nobodys(one) && !other) return { ...hear(undefined, draft, server), mayHaveGone: draft.mayHaveGone ?? one.mayHaveGone };
-  // Begun here, and the answer to its first save is not here: its words were the first revision, whoever has changed them since.
-  if (!one.draft) return hear({ ...one, id: draft.id, asked: true, going: other ? undefined : one.going, draft: draft.revision === 1 || under ? draft : { ...draft, ...(one.going?.body ?? one.body), revision: 1 } }, draft, server);
+  if (!one.draft) {
+    // Begun here, and the answer to its first save is not here: its words were the first revision, whoever has changed them since. If that has other words, another page was quicker and has not seen these.
+    const first = one.going?.body ?? one.body, seen = under || (draft.revision === 1 && (other || same(first, draft, false)));
+    return hear({ ...one, id: draft.id, asked: true, going: other ? undefined : one.going, draft: seen ? draft : { ...draft, ...first, revision: other ? 1 : UNSEEN } }, draft, server);
+  }
   const known = one.draft, { revision } = known;
   if (revision > draft.revision) return one;
   const mayHaveGone = draft.mayHaveGone ?? one.mayHaveGone;
@@ -103,7 +108,7 @@ export function meet(there: Writing, mine: Writing, tab: string, saw: string | u
   if (!there.unsaved) {
     if ((there.draft?.revision ?? 0) <= (mine.draft?.revision ?? 0)) return { put: mine };
     const now = hear(mine, there.draft!, mine.server);
-    return now.draft!.revision === there.draft!.revision ? { put: now } : { two: true };
+    return now.draft!.revision === there.draft!.revision ? { put: now } : own ? { two: true } : { take: true };
   }
   if (same(there.body, mine.body) || (own && there.by === mine.by)) return own ? { put: { ...mine, draft: newer(mine.draft, there.draft) } } : { take: true };
   return own ? { two: true } : { take: true };

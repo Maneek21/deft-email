@@ -286,9 +286,11 @@ export class Copy {
       }
       const there = [from === one.id ? undefined : await get(from), await get(one.id) ?? byKey].filter((x, i, some) => x !== undefined && some.findIndex((y) => y?.id === x.id) === i) as Writing[];
       if (!there.length && !moved && one.unsaved && !own && saw !== undefined) return { is: 'gone' };
+      // Words that lay there already are not lost when something else lies there now: whoever wrote over them had seen them.
+      const fresh = own && (one.mark === undefined || one.mark !== saw);
       let mine = one, taken = false, other: Writing | null = null;
       for (const row of there) {
-        const is = meet(row, mine, tab, saw, own && !taken && mine.unsaved);
+        const is = meet(row, mine, tab, saw, fresh && !taken && mine.unsaved);
         if ('put' in is) { mine = is.put; continue; }
         // A thing that another tab throws away goes on its own way.
         if (row.thrown !== undefined) return { is: 'gone' };

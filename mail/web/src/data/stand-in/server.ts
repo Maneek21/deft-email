@@ -179,7 +179,8 @@ export class StandIn {
     };
   }
   /** For tests: what the server holds, without asking it over the line. */
-  private copied: Draft[] = [];
+  private copies = new Map<unknown, { from: string; drafts: Draft[] }>();
+  private from: string | null = null;
   draftList(): Draft[] { return [...this.drafts.values()]; }
   messageOf(out: string): Message | undefined { for (const held of [...this.fresh.values(), ...this.threads.values()]) { const one = held.messages.find((x) => x.outgoing?.id === out); if (one) return one; } return undefined; }
   private whole(held: Held): Thread { return { ...this.row(held), messages: held.messages.map(({ since: _, ...one }) => one) }; }
@@ -219,10 +220,10 @@ export class StandIn {
     switch (turn) {
       case 'offline': this.offline = Boolean(args[0]); if (this.offline) this.cutAll(); return;
       case 'signOutAll': { const why = args[0] as 'ended' | 'grant' | 'refused'; for (const one of this.sessions.values()) one.over = why; this.streams.forEach((one) => one.send({ n: this.n, event: { is: 'signed-out', why: why === 'refused' ? why : 'ended' } })); this.cutAll(); return; }
-      // The drafts as they are now are in the backup that the next restore brings. Without it that is how everything began.
-      case 'backup': this.copied = structuredClone([...this.drafts.values()]); return;
+      // The drafts as they are now are in the backup that the next restore brings, or the one with this name. Without it that is how everything began.
+      case 'backup': this.copies.set(args[0], { from: String(this.number), drafts: structuredClone([...this.drafts.values()]) }); return;
       // What is made from now on has ids that were never given before, as on the real server.
-      case 'restore': { const { made } = this; this.number++; this.n = 400; this.begin(); this.made = Math.max(this.made, made); for (const one of this.copied) this.drafts.set(one.id, structuredClone(one)); for (const one of this.drafts.values()) { one.mayHaveGone = 'This may have gone out already. Look in Sent before you send it.'; one.restored ??= one.revision; } this.cutAll(); return; }
+      case 'restore': { const { made } = this, copy = this.copies.get(args[0]) ?? { from: '1', drafts: [] }; this.from = copy.from; this.number++; this.n = 400; this.begin(); this.made = Math.max(this.made, made); for (const one of copy.drafts) this.drafts.set(one.id, structuredClone(one)); for (const one of this.drafts.values()) { one.mayHaveGone = 'This may have gone out already. Look in Sent before you send it.'; one.restored = one.revision; } this.cutAll(); return; }
       case 'arrive': { const seed = arrivals(this.at)[this.came++]; if (seed) { const held = this.plant({ ...seed, m: seed.m.map(([from, , text, more]) => [from, this.now(), text, more]) }); this.changed([held], [held.id]); } return; }
       case 'arriveOn': {
         const held = this.get(args[0] as string), theirs = held.messages.find((one) => !one.mine) ?? held.messages[0]!, html = md(args[1] as string);
@@ -443,7 +444,7 @@ export class StandIn {
     signOut: (_, __, ___, session) => { const root = this.sessions.get(session!)?.root; for (const [name, one] of this.sessions) if (one.root === root) this.sessions.delete(name); this.streams.forEach((one) => { one.send({ n: this.n, event: { is: 'signed-out', why: 'ended' } }); one.cut(); }); this.streams.clear(); return { ok: true }; },
     me: (_, __, mine) => ({
       person: { id: mine, name: person(mine).name, email: person(mine).email, picture: faces[`./faces/${mine}.webp`] ?? null }, workspace: { id: 'saltmarsh', name: 'Saltmarsh Studio', url: `${this.options.deft ?? 'https://deft.example'}/saltmarsh` }, role: 'owner',
-      mailboxes: this.boxes.map((one) => this.box(one.id)), labels: this.labels.filter((one) => this.boxes.some((box) => box.id === one.mailbox)).map((one) => this.label(one)), settings: this.settings, server: String(this.number), event: this.n,
+      mailboxes: this.boxes.map((one) => this.box(one.id)), labels: this.labels.filter((one) => this.boxes.some((box) => box.id === one.mailbox)).map((one) => this.label(one)), settings: this.settings, server: String(this.number), from: this.from, event: this.n,
     }),
     settings: (_, change) => { this.settings = { ...this.settings, ...change }; return this.settings; },
     server: () => ({ version: '0.1.0', backup: { to: '/backups/email', lastAt: this.at(0, '10:20'), sameDisk: false, problem: null, missing: 0, ...this.backup }, restoredAt: null }),
