@@ -58,8 +58,8 @@ export const routes = (deps: Deps): Routes<'rules'> => {
     const begun = () => db.prepare("SELECT person, at, undo_until AS until, undone_at AS undone, what ->> 'ended' AS ended FROM actions WHERE id = ?").get(id) as { person: string; at: number; until: number; undone: number | null; ended: number | null } | undefined;
     const done = begun(), since = done?.at ?? store.now(), undoUntil = done?.until ?? store.now() + UNDO_MS, some: StoredMessage[] = [], threads = new Set<string>();
     if (done && done.person !== who.person.id) throw new Refusal(409, 'not-allowed', 'This was done by somebody else.');
-    /** It had its turn in this press, or a rule or a "Put it back" had it since: it came after the press, or it stands as somebody wants it. */
-    const had = db.prepare("SELECT 1 FROM action_messages n JOIN actions a ON a.id = n.action WHERE n.message = ? AND (a.id = ? OR (a.at > ? AND a.what ->> 'do' IN ('rule', 'put-back')))").pluck();
+    /** It had its turn in this press, or a rule, a "Put it back" or somebody by hand has moved it since: it came after the press, or it stands as somebody wants it. */
+    const had = db.prepare("SELECT 1 FROM action_messages n JOIN actions a ON a.id = n.action WHERE n.message = ? AND (a.id = ? OR (a.at > ? AND (a.what ->> 'do' IN ('rule', 'put-back') OR n.before ->> 'place' IS NOT NULL)))").pluck();
     /** False: this rule is not there any more as it was when somebody pressed, or they have taken it back. What was filed by then stays filed. */
     const put = (rule: Kept): boolean => {
       stillMay(deps, who, 'manage', { mailbox });
@@ -75,12 +75,15 @@ export const routes = (deps: Deps): Routes<'rules'> => {
     if (rule && !done?.ended) {
       for await (const { message } of inInbox(deps, mailbox, rule, labelFor(labels(mailbox), rule), id)) { some.push(message); if (some.length === PIECE && !put(rule)) break; }
       if (some.length) put(rule);
-      db.prepare("UPDATE actions SET what = json_set(what, '$.ended', 1) WHERE id = ?").run(id);
+      // Also when there was nothing to do: then this is all that is kept of it.
+      db.prepare("INSERT INTO actions (id, person, what, answer, at, undo_until) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET what = json_set(what, '$.ended', 1)")
+        .run(id, who.person.id, JSON.stringify({ do: 'rule', rules: [rule.id], ended: 1 }), JSON.stringify({ threads: [], undoUntil }), since, undoUntil);
     }
-    if (!threads.size && !done) return null;
+    const filed = db.prepare('SELECT count(*) FROM action_messages WHERE action = ? AND message <> thread').pluck().get(id) as number;
+    if (!filed) return null;
     deps.inside.emit('wishes', mailbox);
     // Of very many the page hears by the events.
-    return { ...answer(deps, who, id, { threads: [...threads].slice(0, PIECE).map((one) => ({ id: one, ok: true, text: null })), undoUntil: done?.undone ? null : undoUntil }), filed: db.prepare('SELECT count(*) FROM action_messages WHERE action = ? AND message <> thread').pluck().get(id) as number };
+    return { ...answer(deps, who, id, { threads: [...threads].slice(0, PIECE).map((one) => ({ id: one, ok: true, text: null })), undoUntil: done?.undone ? null : undoUntil }), filed };
   };
 
   return {
