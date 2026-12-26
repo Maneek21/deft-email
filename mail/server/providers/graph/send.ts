@@ -14,7 +14,7 @@ import type { Folders } from './folders.ts';
 import { Broken } from './line.ts';
 import { marks, MARKS, headBytes, timeOf, type Mail } from './mails.ts';
 import { pause } from './meter.ts';
-import { marked, Went, type Outbox } from './outbox.ts';
+import { marked, type Outbox } from './outbox.ts';
 
 type Nothing = Extract<SendResult, { is: 'nothing-went' }>;
 const nothing = (code: string, text: string, fix: string, later = false): Nothing => ({ is: 'nothing-went', code, text, fix, later });
@@ -47,29 +47,23 @@ export async function send({ api, folders, outbox, sendAs, largest }: { api: Api
   const people = (is: 'accepted' | 'unsure') => mail.to.map((email) => (never.has(email) ? { email, is: 'refused' as const, text: 'No mail server can take this address.' } : { email, is, text: null }));
 
   let id: Ref;
-  try { ({ id } = await outbox.put(mail.copy, { operation: mail.operation, draft: mail.draft }, mail.to.filter((email) => !never.has(email)), signal)); } catch (error) {
-    // It lies in Sent, and to whom somebody has sent it from there, we do not know. So it is looked at like any other that nobody is sure about.
-    if (error instanceof Went) return { is: 'answered', ref: error.id, people: people('unsure') };
-    return early(error, signal, largest);
-  }
+  try { ({ id } = await outbox.put(mail.copy, { operation: mail.operation, draft: mail.draft }, mail.to.filter((email) => !never.has(email)), signal)); } catch (error) { return early(error, signal, largest); }
   /** Certainly nothing went. The mail in Drafts goes away again, so that nobody sends it from there. */
-  const back = () => outbox.back(id, mail.operation);
+  const back = async <T>(answer: T): Promise<T> => { await outbox.back(id, mail.operation); return answer; };
   /** Its place is known all the same. As long as it is a draft nobody here takes it for a mail, and once it lies in Sent it has gone. */
   const unsure: SendResult = { is: 'answered', ref: id, people: people('unsure') };
   let said: Said;
   try { said = await api.once(`messages/${part(id)}/send`, signal); }
   catch (error) {
-    if (error instanceof Broken && error.left) return unsure;
-    await back();
-    return early(error, signal, largest);
+    if (!(error instanceof Broken && error.left)) return early(await back(error), signal, largest);
+    return unsure;
   }
-  if (said.status >= 200 && said.status < 300) { const [ref] = await Promise.all([inSent(api, folders, id, signal), outbox.tidy(mail.over ?? [])]); return { is: 'answered', ref, people: people('accepted') }; }
+  if (said.status >= 200 && said.status < 300) return { is: 'answered', ref: await inSent(api, folders, id, signal), people: people('accepted') };
   // The question had been heard, and nobody knows how far it came. People write of a 504 after which the mail went: https://learn.microsoft.com/en-us/answers/questions/2286986/sending-emails-with-the-graph-java-sdk-fails-with
   if (said.status >= 500 || said.status === 408) return unsure;
-  await back();
   const busy = api.busy(said);
-  if (busy) throw busy;
-  return refusal(said, largest);
+  if (busy) throw await back(busy);
+  return back(refusal(said, largest));
 }
 
 /** Its place in Sent, when it is there by now. Microsoft puts it there after its yes, and that can take a while. Then it is looked for later. */
@@ -93,8 +87,6 @@ function early(error: unknown, signal: AbortSignal, largest: number | null): Not
 function refusal(said: Said, largest: number | null): Nothing {
   const has = (what: RegExp) => said.reasons.some((one) => what.test(one)), error = inWords(said);
   if (error instanceof SignedOut) throw error;
-  // It does not take our sign-in, although that is new. Of the mail this says nothing.
-  if (said.status === 401 && error instanceof Trouble) return nothing(error.code, error.text, error.fix, true);
   if (has(/^(ErrorSendAsDenied|ErrorSubmissionQuotaExceeded|ErrorExceededMessageLimit|ErrorMessageSubmissionBlocked|ErrorAccountSuspend.*)$/i)) {
     if (has(/^ErrorSendAsDenied$/i)) return nothing('not-ours', 'Microsoft does not let you send from this address.', 'Choose another address.');
     return nothing('limit', 'Microsoft takes no more mail from this mailbox for now.', 'Its limit of a day is reached, or it wants to know that it is you. Look into Outlook, then send it again.');

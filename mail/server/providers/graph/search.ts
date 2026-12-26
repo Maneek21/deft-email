@@ -57,7 +57,7 @@ export async function search(api: Api, folders: Folders, me: string, query: stri
   if (words.length) { if (from !== null) words.push(`received>=${day(from - DAY)}`); if (until !== null) words.push(`received<=${day(until + DAY)}`); }
   // A filter begins with what the list is sorted by: https://learn.microsoft.com/en-us/graph/api/user-list-messages#using-filter-and-orderby-in-the-same-query
   const time = [`receivedDateTime ge ${new Date(from ?? 0).toISOString()}`, ...(until === null ? [] : [`receivedDateTime lt ${new Date(until).toISOString()}`])];
-  const call = words.length ? { path, query: { $select: MARKS, $search: `"${words.map((one, i) => (!i ? one : one.startsWith('NOT ') ? ` ${one}` : ` AND ${one}`)).join('')}"`, $top: PAGE } } : { path, query: { $select: MARKS, $filter: [...time, ...filters].join(' and '), $orderby: 'receivedDateTime desc', $top: PAGE } };
+  const call = words.length ? { path, query: { $select: MARKS, $search: `"${words.join(' AND ').replace(/ AND NOT /g, ' NOT ')}"`, $top: PAGE } } : { path, query: { $select: MARKS, $filter: [...time, ...filters].join(' and '), $orderby: 'receivedDateTime desc', $top: PAGE } };
   const fits = (mail: Mail) => folders.stateOf(mail) !== null && tests.every((test) => test(mail));
   const found = await api.list<Mail>(call, 'person', signal, (all) => all.length >= LOOKED || all.filter(fits).length >= limit);
   return [...new Map(found.filter(fits).sort((a, b) => timeOf(b) - timeOf(a)).map((one) => [one.id, one.id])).keys()].slice(0, limit);

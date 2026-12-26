@@ -24,8 +24,7 @@ export async function apply(api: Api, folders: Folders, refs: Ref[], change: Cha
     if (folder !== undefined) {
       if (!folders.of(folder)) await folders.now('person', signal);
       const there = folders.of(folder);
-      // One that was thrown away takes no mail with it.
-      if (there?.role !== 'folder') throw new Trouble('no-folder', 'This folder is not there any more.', 'Choose another folder.');
+      if (!there || there.role === 'hidden') throw new Trouble('no-folder', 'This folder is not there any more.', 'Choose another folder.');
       return there.id === now?.id ? null : there;
     }
     if (place === 'inbox' || place === 'sent') return to(place);

@@ -44,7 +44,7 @@ const CONSENT = new Set([65001, 65004, 90008, 90094, 90095, 90099]);
 /** Whatever Microsoft says here is not repeated: it is answered to a request that holds secrets. `began`: a person comes back with a code, and this is no mailbox that was open before. */
 function no({ status, headers, ...rest }: Heard, client: Client, began: boolean): Error {
   const { error, error_codes: codes } = read({ status, headers, ...rest }), numbers = new Set((Array.isArray(codes) ? codes : []).map(Number)), has = (some: Set<number>) => [...numbers].some((one) => some.has(one));
-  if (status === 429 || has(TOO_MANY)) return new TooMuch(Math.min(24 * 60 * 60_000, Math.max(Number(headers['retry-after']) * 1000 || 0, 60_000)), 'Microsoft asks us to wait before we sign in again.', 'Nothing to do. It is tried again by itself.');
+  if (status === 429 || has(TOO_MANY)) return new TooMuch(Math.min(60 * 60_000, Math.max(Number(headers['retry-after']) * 1000 || 0, 60_000)), 'Microsoft asks us to wait before we sign in again.', 'Nothing to do. It is tried again by itself.');
   if (status >= 500 || error === 'temporarily_unavailable' || error === 'server_error' || has(PASSES)) return away();
   // The app of this server, not the person. Nobody is signed out for it.
   if (numbers.has(7000222)) return app('The secret of this server’s app at Microsoft has run out.', 'You are not signed out. Ask the person who runs this server to make a new secret at Microsoft and put it into the settings.');

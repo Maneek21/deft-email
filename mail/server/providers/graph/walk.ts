@@ -17,8 +17,8 @@ export const FIRST = { $select: MARKS, $orderby: 'receivedDateTime desc' };
 /** From where the changes of a folder count, and what the folder was when that was said. */
 export type Point = [path: string, role: Role];
 
-/** `folder`: where it was said to lie, as far as that was said: more than one folder can mean the same place. `told`: whoever asks for the mailbox has it already. */
-export type Item = { id: string; at: number; state: State; told: boolean; folder?: string };
+/** `told`: whoever asks for the mailbox has it already. */
+export type Item = { id: string; at: number; state: State; told: boolean };
 export type Place = { at: number; id: string };
 /** The newest first, and of the same time by name. It never changes for a mail, so a place in this order stays one whatever comes and goes. */
 export const isBefore = (a: Place, b: Place): boolean => (a.at !== b.at ? a.at > b.at : a.id < b.id);
@@ -61,12 +61,12 @@ export class Walk {
     return this.done;
   }
   /** What was listed of a folder does not count. When it went somewhere else, that one says so, or the changes do. */
-  #empty(folder: string, folders: Folders): void { const its = folders.stateOf({ parentFolderId: folder }) ?? { place: 'archive', labels: [folder] }; for (const [id, item] of this.items) if (item.folder === undefined ? isSame(item.state, its) : item.folder === folder) this.items.delete(id); }
+  #empty(folder: string, folders: Folders): void { const its = folders.stateOf({ parentFolderId: folder }) ?? { place: 'archive', labels: [folder] }; for (const [id, { state }] of this.items) if (isSame(state, its)) this.items.delete(id); }
   /** A mail that went away while its folder was listed may lie in another one by now. That one says so, or the changes do. */
   #take(mail: Mail, folder: string, folders: Folders): void {
     const state = mail['@removed'] ? null : folders.stateOf(mail), there = this.items.get(mail.id);
-    if (state) this.items.set(mail.id, { id: mail.id, at: timeOf(mail), state, told: false, folder: mail.parentFolderId });
-    else if (there && (there.folder === undefined ? isSame(there.state, folders.stateOf({ parentFolderId: folder })) : there.folder === folder)) this.items.delete(mail.id);
+    if (state) this.items.set(mail.id, { id: mail.id, at: timeOf(mail), state, told: false });
+    else if (there && isSame(there.state, folders.stateOf({ parentFolderId: folder }))) this.items.delete(mail.id);
   }
 
   /** What was told of a mail since then. So the list says the same as whoever has heard all of it. Gives back what takes that away again. */
@@ -76,7 +76,7 @@ export class Walk {
     return () => { if (item) this.items.set(id, item); else this.items.delete(id); };
   }
   /** What we did to a mail ourselves, when it is in the list already. */
-  correct(id: string, state: State | null, folder?: string): void { const item = this.items.get(id); if (item && state) Object.assign(item, { state, folder }); }
+  correct(id: string, state: State | null): void { const item = this.items.get(id); if (item && state) item.state = state; }
   /** All of it, the newest first. What came to it later was told already, and does not stand in here. */
   get order(): readonly string[] { return this.#order ??= [...this.items.values()].sort((a, b) => (isBefore(a, b) ? -1 : 1)).map((one) => one.id); }
 }
