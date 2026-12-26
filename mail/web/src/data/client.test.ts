@@ -16,6 +16,8 @@ test('fills in the path, the query, the session and the server number', async ()
   expect(asked.map((x) => `${x.init.method} ${x.url}`)).toEqual(['GET /api/threads?where=inbox&group=needs&limit=50', 'DELETE /api/mailboxes/a%2Fb/send-as/x%40y.example', 'POST /api/actions']);
   expect(headers(asked[0]!.init)).toEqual({ authorization: 'Bearer abc' });
   expect(headers(asked[2]!.init)['x-email-server']).toBe('7');
+  // Only a press on a thread goes on when the page is closed.
+  expect(asked.map((x) => x.init.keepalive)).toEqual([undefined, undefined, true]);
   expect(heard).toEqual([null, null, null]);
 });
 
