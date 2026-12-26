@@ -1,6 +1,7 @@
 /** Going to Deft for a sign-in or for one more permission, and coming back. It belongs to `Mail` and works on its fields. */
 import { Trouble } from './client.ts';
 import { Copy, nameOf } from './copy.ts';
+import { door, forgetDoor } from './door.ts';
 import type { Mail } from './mail.ts';
 import type { Place } from './start.ts';
 import { secret } from './session.ts';
@@ -9,9 +10,11 @@ import { secret } from './session.ts';
 const BEFORE = { text: 'This permission was asked for before the last sign-out, so it was not kept.', fix: 'You can ask for it again at any time.' };
 /** One more permission signs nobody in. */
 const signedOut = () => new Trouble('sign-in', 'You are signed out, so this permission was not kept.', 'Sign in with Deft, then ask for it again.', 401);
+/** What the address in the log was good for is over. */
+const closed = (error: unknown): never => { if (error instanceof Trouble && error.code === 'door-closed') forgetDoor(); throw error; };
 /** Gives the address of Deft's own page. The person says yes there and comes back with a code. */
 export async function signIn(m: Mail, way: 'page' | 'frame', alsoFor?: 'files' | 'events'): Promise<string> {
-  const browser = secret(), { url } = await m.call('signInStart', { in: { way, browser, ...(alsoFor ? { alsoFor } : {}) } });
+  const browser = secret(), { url } = await m.call('signInStart', { in: { way, browser, ...(alsoFor ? { alsoFor } : {}) }, door: alsoFor ? null : door() }).catch(closed);
   let state: string | null = null;
   try { state = new URL(url).searchParams.get('state'); } catch { /* the server knows it */ }
   m.keeper.ask(state, browser, m.world.now(), alsoFor, alsoFor ? m.session?.who ?? null : null);
@@ -23,7 +26,7 @@ export async function finish(m: Mail, code: string, state: string): Promise<bool
   m.keeper.answered(state);
   const known = m.keeper.locked();
   try {
-    const { session, until } = await m.call('signInFinish', { in: { code, state, browser: asked.browser } });
+    const { session, until } = await m.call('signInFinish', { in: { code, state, browser: asked.browser } }).catch(closed);
     // One more permission is for the same person, so the copy on this device is still theirs, also when the server can not be asked right now.
     const kept = asked.alsoFor ? m.kept() : null;
     // Signed out in another page while the server was asked. It ends what it has just given, with the rest of that sign-in.

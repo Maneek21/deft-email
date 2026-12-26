@@ -30,12 +30,15 @@ const local = new Set(['localhost', '127.0.0.1', '[::1]']);
 /** An address that nobody else can open. */
 export const onThisMachine = (url: string) => local.has(new URL(url).hostname);
 
-/** https, or plain http on this machine only. Nothing but the address itself. */
-export function address(name: string, value: string | undefined): string {
+/** The name of a service in a network of Docker, over plain http: one word, which no address on the internet is. Where it leads is looked at before each question (auth/where.ts). */
+export const inDocker = (url: string) => { const { protocol, hostname } = new URL(url); return protocol === 'http:' && !local.has(hostname) && /^[a-z0-9]([a-z0-9_-]*[a-z0-9])?$/.test(hostname); };
+
+/** https, or plain http on this machine only. Nothing but the address itself. `docker`: also plain http to a service in a network of Docker on this machine. */
+export function address(name: string, value: string | undefined, { docker = false } = {}): string {
   if (!value) throw new CannotStart(`${name} is not set. Give it an address, for example https://team.example`);
   let url: URL;
   try { url = new URL(value.trim()); } catch { throw new CannotStart(`${name} is not an address: use one like https://team.example`); }
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local.has(url.hostname))) throw new CannotStart(`${name} must begin with https:// (http:// works for this machine only).`);
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local.has(url.hostname)) && !(docker && inDocker(url.href))) throw new CannotStart(`${name} must begin with https:// (http:// works for this machine only).`);
   if (url.pathname !== '/' || url.search || url.hash || url.username || url.password) throw new CannotStart(`${name} must be only the address, without a path: ${url.origin}`);
   return url.origin;
 }
@@ -43,7 +46,7 @@ export function address(name: string, value: string | undefined): string {
 export function readConfig(env: Record<string, string | undefined>): Config {
   const home = join(homedir(), '.deft-email');
   const deft = address('DEFT_URL', env.DEFT_URL);
-  const port = Number(env.DEFT_EMAIL_PORT ?? 8790);
+  const port = Number(env.DEFT_EMAIL_PORT || 8790);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new CannotStart('DEFT_EMAIL_PORT must be a number between 1 and 65535.');
   const app = (name: string) => {
     const id = env[`DEFT_EMAIL_${name}_ID`], secret = env[`DEFT_EMAIL_${name}_SECRET`];
@@ -51,14 +54,14 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     return id && secret ? { id, secret } : null;
   };
   // The number, not the name: `localhost` can lead to another place of this machine, where this server does not listen.
-  const url = address('DEFT_EMAIL_URL', env.DEFT_EMAIL_URL ?? `http://127.0.0.1:${port}`), google = app('GOOGLE'), at = env.DEFT_EMAIL_GOOGLE_AT ? address('DEFT_EMAIL_GOOGLE_AT', env.DEFT_EMAIL_GOOGLE_AT) : null;
+  const url = address('DEFT_EMAIL_URL', env.DEFT_EMAIL_URL || `http://127.0.0.1:${port}`), google = app('GOOGLE'), at = env.DEFT_EMAIL_GOOGLE_AT ? address('DEFT_EMAIL_GOOGLE_AT', env.DEFT_EMAIL_GOOGLE_AT) : null;
   // Sign-ins would go to whatever answers there. So it is for tests on one machine, and a server that others can open does not start with it.
   if (at && (!onThisMachine(at) || !onThisMachine(url) || env.NODE_ENV === 'production')) throw new CannotStart('DEFT_EMAIL_GOOGLE_AT is only for tests on this machine. Take it away.');
   return {
     url,
-    deft: { url: deft, api: env.DEFT_API_URL ? address('DEFT_API_URL', env.DEFT_API_URL) : deft },
+    deft: { url: deft, api: env.DEFT_API_URL ? address('DEFT_API_URL', env.DEFT_API_URL, { docker: true }) : deft },
     workspace: env.DEFT_EMAIL_WORKSPACE?.trim() || null,
-    host: env.DEFT_EMAIL_HOST ?? '127.0.0.1', port,
+    host: env.DEFT_EMAIL_HOST || '127.0.0.1', port,
     data: resolve(env.DEFT_EMAIL_DATA ?? join(home, 'data')),
     keyFile: resolve(env.DEFT_EMAIL_KEY_FILE ?? join(home, 'master.key')), key: env.DEFT_EMAIL_KEY || null,
     backups: env.DEFT_EMAIL_BACKUPS ? resolve(env.DEFT_EMAIL_BACKUPS) : null,

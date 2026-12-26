@@ -18,6 +18,8 @@ export type Ask<K extends Name> = {
   /** The server's number from the moment the person pressed. */
   server?: string;
   signal?: AbortSignal;
+  /** The code of the address that opens a new server. */
+  door?: string | null;
   /** Raw bytes in place of `in`, with their name. */
   file?: { name: string; bytes: Blob };
   /** How much of the file has left. */
@@ -55,6 +57,7 @@ export async function request<K extends Name>(wire: Wire, name: K, ask: Ask<K> =
   const headers: Record<string, string> = {}, session = wire.session();
   if (session) headers.authorization = `Bearer ${session}`;
   if (ask.server !== undefined && method !== 'GET') headers['x-email-server'] = ask.server;
+  if (ask.door) headers['x-email-door'] = ask.door;
   let body: BodyInit | undefined;
   if (ask.file) { headers['x-file-name'] = encodeURIComponent(ask.file.name); headers['content-type'] = 'application/octet-stream'; body = ask.file.bytes; }
   else if (ask.in !== undefined && (method === 'GET' || method === 'DELETE')) {

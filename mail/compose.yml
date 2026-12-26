@@ -1,0 +1,57 @@
+# Email for a team, beside its Deft. The steps are in README.md, under "For whoever runs it for a team".
+# Two lines in a file .env beside this one are all it needs:
+#   DEFT_URL=https://team.example               the address of your Deft
+#   DEFT_EMAIL_URL=https://email.team.example   the address for Email
+# Without a proxy of your own add COMPOSE_PROFILES=caddy.
+name: deft-email
+
+x-url: &url ${DEFT_EMAIL_URL:?write the address for Email into the file .env, for example DEFT_EMAIL_URL=https://email.team.example}
+
+services:
+  email:
+    build: .
+    image: deft-email
+    restart: unless-stopped
+    init: true
+    # A mail that is just leaving is finished first. The server ends itself after 20 seconds at the latest.
+    stop_grace_period: 30s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    # Only this machine: a proxy on it leads here from the internet.
+    ports: ['127.0.0.1:${DEFT_EMAIL_PORT:-8790}:8790']
+    volumes:
+      - data:/data
+      # Apart from the data and the backups, because it opens both.
+      - key:/key
+      # A folder on another disk takes the place of this volume: DEFT_EMAIL_BACKUPS=/mnt/disk/email
+      - ${DEFT_EMAIL_BACKUPS:-backups}:/backups
+    environment:
+      DEFT_URL: ${DEFT_URL:?write the address of your Deft into the file .env, for example DEFT_URL=https://team.example}
+      DEFT_EMAIL_URL: *url
+      DEFT_API_URL: ${DEFT_API_URL:-}
+      DEFT_EMAIL_WORKSPACE: ${DEFT_EMAIL_WORKSPACE:-}
+      DEFT_EMAIL_PRIVATE_HOSTS: ${DEFT_EMAIL_PRIVATE_HOSTS:-}
+      DEFT_EMAIL_GOOGLE_ID: ${DEFT_EMAIL_GOOGLE_ID:-}
+      DEFT_EMAIL_GOOGLE_SECRET: ${DEFT_EMAIL_GOOGLE_SECRET:-}
+
+  # Only when there is no proxy yet. It gets the certificate by itself.
+  caddy:
+    profiles: [caddy]
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    command: [caddy, reverse-proxy, --from, *url, --to, 'email:8790']
+    restart: unless-stopped
+    depends_on: [email]
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ['no-new-privileges:true']
+    ports: ['80:80', '443:443', '443:443/udp']
+    volumes: ['caddy:/data', 'caddy-config:/config']
+
+volumes:
+  data:
+  key:
+  backups:
+  caddy:
+  caddy-config:
