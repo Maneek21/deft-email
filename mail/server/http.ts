@@ -77,8 +77,8 @@ export type Part = {
   start?(deps: Deps): void | (() => void | Promise<void>);
   /** Tables of its own in the workspace file, numbered for this part alone. */
   migrations?: Migration[];
-  /** Only `agents` has it: the MCP endpoint. */
-  mcp?(request: Request, deps: Deps): Response | Promise<Response>;
+  /** Only `agents` has it: the MCP endpoint. `ask` answers a request as if it had come from outside, so what an agent does goes through every step that a page goes through. */
+  mcp?(request: Request, deps: Deps, ask: (request: Request) => Response | Promise<Response>): Response | Promise<Response>;
 };
 
 // ── Refusals ────────────────────────────────────────────────────
@@ -98,6 +98,14 @@ export const notAllowed = (text: string, fix: string | null = null) => new Refus
 
 /** After a wait, right before something is written down or sent out: the session is still good, and the person still may. */
 export const stillMay = ({ auth, access }: Pick<Deps, 'auth' | 'access'>, who: Who, right: Right, thing: Thing): void => access.must(auth.still(who), right, thing);
+
+/** Writes down where something broke, and not what was in it: a message can hold a piece of mail. Gives back the number it stands under. */
+export function whereItBroke({ log }: Pick<Deps, 'log'>, error: unknown): string {
+  const id = randomUUID().slice(0, 8);
+  const at = error instanceof Error ? `${error.name} ${(error as { code?: string }).code ?? ''} ${(error.stack ?? '').split('\n').filter((line) => line.startsWith('    at ')).slice(0, 6).map((line) => line.trim()).join(' | ')}` : typeof error;
+  log(`error ${id}: ${at}`);
+  return id;
+}
 
 const problem = (refusal: Refusal) => Response.json({ error: { code: refusal.code, text: refusal.text, fix: refusal.fix, ...(refusal.people === undefined ? {} : { people: refusal.people }) } } satisfies Problem, { status: refusal.status });
 
@@ -193,11 +201,7 @@ export function createApp(deps: Deps, options: AppOptions): Hono {
 
   const refuse = (error: unknown): Response => {
     if (error instanceof Refusal) return problem(error);
-    const id = randomUUID().slice(0, 8);
-    // Where it broke, not what was in it: a message can hold a piece of mail.
-    const at = error instanceof Error ? `${error.name} ${(error as { code?: string }).code ?? ''} ${(error.stack ?? '').split('\n').filter((line) => line.startsWith('    at ')).slice(0, 6).map((line) => line.trim()).join(' | ')}` : typeof error;
-    deps.log(`error ${id}: ${at}`);
-    return problem(new Refusal(500, 'broken', 'Something went wrong on the server.', `Try again. If it comes back, tell the owner of the server this number: ${id}.`));
+    return problem(new Refusal(500, 'broken', 'Something went wrong on the server.', `Try again. If it comes back, tell the owner of the server this number: ${whereItBroke(deps, error)}.`));
   };
   const finish = (response: Response, more: Record<string, string>): Response => {
     const answer = new Response(response.body, response);
@@ -255,9 +259,11 @@ export function createApp(deps: Deps, options: AppOptions): Hono {
     const mcp = options.parts.agents.mcp;
     try {
       if (!mcp) throw new Refusal(501, 'not-built', 'This is not built yet.');
-      return finish(await mcp(c.req.raw, deps), head.api);
+      return finish(await mcp(c.req.raw, deps, (request) => app.fetch(request)), head.api);
     } catch (error) { return finish(refuse(error), head.api); }
   });
+  // A program that looks here for another way to sign in must not get the page for an answer.
+  app.all('/.well-known/*', () => finish(problem(new Refusal(404, 'not-found', 'There is no such address on this server.')), head.api));
 
   const page = options.page ? readPage(options.page) : null;
   app.get('*', (c) => {

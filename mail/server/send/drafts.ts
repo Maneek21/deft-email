@@ -186,6 +186,12 @@ export function askToSend(deps: Deps, who: Who & { is: 'agent' }, id: string, no
   return draftOf(draftRow(deps, id)!);
 }
 
+/** The person says no to that, for now. The draft stays, and whose it is stays too. */
+export function notNow(deps: Deps, id: string): Draft {
+  if (deps.store.db.prepare('UPDATE drafts SET asked_to_send = NULL WHERE id = ? AND asked_to_send IS NOT NULL').run(id).changes) tellDraft(deps, id);
+  return draftOf(draftRow(deps, id)!);
+}
+
 // ── Files ───────────────────────────────────────────────────────
 const nameIn = (request: Request): string => { const raw = request.headers.get('x-file-name') ?? ''; try { return decodeURIComponent(raw); } catch { return raw; } };
 /** A header can only hold plain letters, so the page writes the name the way it stands in an address (`encodeURIComponent`). */

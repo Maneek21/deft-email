@@ -10,7 +10,7 @@ let one: Rig;
 afterEach(async () => { await one.stop(); });
 
 test('a part that is not built answers 501, in the form of every problem', async () => {
-  one = await rig();
+  one = await rig({ parts: { agents: {} } });
   const maya = await one.signIn('u_maya'), answer = await maya.ask('agents');
   expect(answer.status).toBe(501);
   expect(Problem.parse(answer.body)).toEqual(answer.body);

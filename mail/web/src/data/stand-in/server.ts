@@ -28,7 +28,7 @@ const changedSince = (reply: Reply, seen: number | undefined) => { if (seen !== 
 const notHere = () => new Refuse(404, 'not-found', 'This is not here.', 'It may have been moved or deleted. Go back to the list.');
 /** What was done, so that a reload brings the same state back. */
 export type Entry = { at: number } & ({ method: string; url: string; body: string | null; session: string | null } | { turn: Turn; args: unknown[] });
-export type Turn = 'offline' | 'signOutAll' | 'backup' | 'restore' | 'arrive' | 'arriveOn' | 'mailboxOut' | 'mailboxBack' | 'fillStart' | 'fillStep' | 'empty' | 'writingOn' | 'signInAs' | 'changeDraft' | 'nextSend' | 'askProvider' | 'onItsWay' | 'draftBy' | 'noMailboxes' | 'trouble' | 'plant' | 'stands' | 'may' | 'cannotSend' | 'largest' | 'refuse' | 'keepBack' | 'stopReading' | 'long' | 'join' | 'shareWith' | 'waitHere';
+export type Turn = 'offline' | 'signOutAll' | 'backup' | 'restore' | 'arrive' | 'arriveOn' | 'mailboxOut' | 'mailboxBack' | 'fillStart' | 'fillStep' | 'empty' | 'writingOn' | 'signInAs' | 'changeDraft' | 'nextSend' | 'askProvider' | 'onItsWay' | 'draftBy' | 'agentsHere' | 'noMailboxes' | 'trouble' | 'plant' | 'stands' | 'may' | 'cannotSend' | 'largest' | 'refuse' | 'keepBack' | 'stopReading' | 'long' | 'join' | 'shareWith' | 'waitHere';
 export type Options = { now?: () => number; rows?: number; slow?: number; canAskDefty?: boolean; /** Deft must first be asked for the permissions to save files and to make events. */ asks?: boolean; /** Deft can not be reached. */ away?: boolean; theme?: 'light' | 'dark'; /** Deft's address. */ deft?: string; /** Where a sign-in on Deft's page comes back to. */ home?: string; note?: (entry: Entry) => void };
 
 const TYPES = { pdf: 'application/pdf', image: 'image/jpeg', doc: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', sheet: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', zip: 'application/zip' };
@@ -107,6 +107,7 @@ export class StandIn {
   private largest: number | null = null;
   private access = new Map<string, Map<string, May>>();
   private agents: Out<'agents'>['agents'] = [];
+  private did: Out<'agentLog'>['did'] = [];
   private settings: z.infer<typeof MeSchema>['settings'] = { undoSeconds: 10, pictures: 'ask', theme: 'system', notify: 'needs' };
   /** The browsers that are told of new mail, each with the sign-in it belongs to. A test puts others beside this one. */
   devices: (Omit<Out<'addDevice'>, 'here'> & { root: string })[] = [];
@@ -177,11 +178,12 @@ export class StandIn {
     // The latest writer last. A mail that only we wrote shows who it went to.
     const theirs = held.messages.some((one) => !one.mine), ours = ({ email }: Address) => email === person(ME).email || this.boxes.some((one) => one.email === email);
     for (const one of held.messages) for (const who of theirs || !ours(one.from) ? [one.from] : [one.from, ...one.to]) { writers.delete(who.email); writers.set(who.email, who); }
-    const sending = held.messages.find((one) => one.outgoing && one.outgoing.state !== 'accepted')?.outgoing?.state ?? null, back = held.waits?.back ?? null, places = [...new Set(held.messages.map((one) => one.place))];
+    const sending = held.messages.find((one) => one.outgoing && one.outgoing.state !== 'accepted')?.outgoing?.state ?? null, back = held.waits?.back ?? null, asks = [...this.drafts.values()].findLast((one) => one.thread === held.id && one.askedToSend)?.askedToSend, places = [...new Set(held.messages.map((one) => one.place))];
     return {
       ...this.plainRow(held, last, writers, sending), places, ...(held.waits ? { waits: { since: held.waits.since, until: held.waits.until, back, automatic: held.waits.automatic } } : {}),
       // What came back stands on top, whatever stood there before.
-      ...(back !== null ? { group: 'needs' as const, why: null, due: null, places: places.includes('inbox') ? places : ['inbox' as const, ...places] } : {}),
+      ...(asks ? { asks } : {}),
+      ...(back !== null || asks ? { group: 'needs' as const, why: null, due: null, places: places.includes('inbox') ? places : ['inbox' as const, ...places] } : {}),
     };
   }
   private plainRow(held: Held, last: Mail, writers: Map<string, Address>, sending: ThreadRow['sending']): Omit<ThreadRow, 'places'> {
@@ -310,8 +312,23 @@ export class StandIn {
         if (held) { held.version++; held.messages.push({ id: this.id('mail'), thread: held.id, place: 'sent', unread: false, from: address(ME), to, cc: [], bcc: [], replyTo: [], at: this.now(), html, quoted: null, text: plain(html), files: [], invite: null, pictures: 0, unsubscribe: null, warning: null, mine: true, draftedBy: null, outgoing: out, missing: null, copies: 1, since: held.version }); this.changed([held]); }
         return;
       }
-      /** An agent wrote a draft. */
-      case 'draftBy': { const held = this.threads.get(args[0] as string)!, last = held.messages.findLast((one) => !one.mine)!, draft = this.addDraft({ mode: 'reply', mailbox: held.mailbox, thread: held.id, answers: last.id, to: [last.from], subject: `Re: ${held.subject}`, html: md(args[2] as string) }); draft.writtenBy = args[1] as string; draft.askedToSend = args[3] ? { by: args[1] as string, at: this.now(), note: args[3] as string } : null; this.noteDraft(draft, draft.id); this.tell({ is: 'draft', draft: { ...draft } }); return; }
+      /** An agent wrote a draft: an answer in this thread, or with null a new mail about `args[4]`. With a line for the person it also asks them to send it. */
+      case 'draftBy': {
+        const [thread, by, words, note, subject] = args as (string | null | undefined)[], held = thread ? this.threads.get(thread)! : null, last = held?.messages.findLast((one) => !one.mine);
+        const draft = this.addDraft(held ? { mode: 'reply', mailbox: held.mailbox, thread: held.id, answers: last!.id, to: [last!.from], subject: `Re: ${held.subject}`, html: md(words!) } : { mode: 'new', mailbox: 'ines', to: [address('felix')], subject: subject ?? 'Hello', html: md(words!) });
+        draft.writtenBy = by!; draft.askedToSend = note ? { by: by!, at: this.now(), note } : null; this.noteDraft(draft, draft.id); this.tell({ is: 'draft', draft: { ...draft } });
+        return;
+      }
+      /** Two agents have a key, and have done something. */
+      case 'agentsHere': {
+        const ago = (minutes: number) => this.now() - minutes * 60_000, on = (id: string) => ({ thread: id, subject: this.get(id).subject }), none = { thread: null, subject: null }, sorted = crypto.randomUUID(), starred = crypto.randomUUID();
+        this.agents = [{ id: 'a1', name: 'Claude Code', mailboxes: ['ines', 'hello'], may: ['read', 'file', 'draft'], madeAt: ago(9000), usedAt: ago(6) }, { id: 'a2', name: 'Codex', mailboxes: ['ines'], may: ['read'], madeAt: ago(400), usedAt: null }];
+        const did = (agent: string, what: Out<'agentLog'>['did'][number]['what'], at: number, about: { thread: string | null; subject: string | null }, action: string | null = null) => ({ id: this.id('did'), agent, what, at: ago(at), ...about, draft: null, action: action === null ? null : { id: action, until: ago(at) + 3_600_000, undone: false } });
+        const some = ['proof', 'quote', 'home', 'lead'].filter((id) => this.threads.has(id));
+        this.did = [did('Claude Code', 'ask', 6, on('proof')), did('Claude Code', 'draft', 7, on('proof')), did('Claude Code', 'star', 9, on('quote'), starred), ...some.map((id) => did('Claude Code', 'mark-read', 11, on(id), sorted)), did('Claude Code', 'read', 12, on('proof')), did('Claude Code', 'list', 13, none), did('Old helper', 'archive', 4000, on('home'), crypto.randomUUID())];
+        for (const id of [sorted, starred]) this.undos.set(id, (id === sorted ? some : ['quote']).map((name) => { const { version: _, ...back } = structuredClone(this.get(name)); return { id: name, back }; }));
+        return;
+      }
       case 'changeDraft': { const draft = this.drafts.get(args[0] as string); if (draft) { draft.html = args[1] as string; draft.revision++; draft.savedAt = this.now(); this.tell({ is: 'draft', draft: { ...draft } }); } return; }
     }
   }
@@ -401,6 +418,8 @@ export class StandIn {
   private once<T>(key: string, make: () => T): T { if (!this.done.has(key)) this.done.set(key, make()); return this.done.get(key) as T; }
 
   private readonly cameBack = new Map<string, number>();
+  /** What an agent asked about a draft, before an action took it away. */
+  private readonly askedBefore = new Map<string, NonNullable<Draft['askedToSend']>>();
   private addDraft(body: Partial<DraftBody> & Pick<DraftBody, 'mode' | 'mailbox'>, savedAt = this.now(), key = `made-${this.made + 1}`, versionOf: string | null = null): Draft {
     const draft: Draft = { from: person(ME).email, thread: null, answers: null, to: [], cc: [], bcc: [], subject: '', html: '', files: [], signature: true, quote: true, ...body, id: this.id('draft'), revision: 1, savedAt, startedAt: savedAt, writtenBy: null, edited: false, mayHaveGone: null, askedToSend: null, versionOf, lacks: [], key };
     this.drafts.set(draft.id, draft);
@@ -555,6 +574,8 @@ export class StandIn {
         // Whoever deals with what came back is done with it, and what is thrown away needs no answer.
         if (here.waits && (what.do === 'move' ? what.to === 'bin' || what.to === 'spam' || (what.to === 'archive' && here.waits.back !== null) : what.do === 'label' && what.on && here.waits.back !== null && this.labels.find((one) => one.id === what.label)?.kind === 'folder')) here.waits = null;
         if (here.waits?.back && what.do === 'snooze') { here.waits = { ...here.waits, until: what.until, back: null, automatic: false }; this.wake(what.until); }
+        // Whoever puts it away is done with what an agent asks about the draft in it.
+        if (what.do === 'move' || what.do === 'snooze' ? !('to' in what) || what.to !== 'inbox' : what.do === 'group' ? what.group !== 'needs' : what.do === 'label' && what.on && this.labels.find((one) => one.id === what.label)?.kind === 'folder') for (const draft of this.drafts.values()) if (draft.thread === here.id && draft.askedToSend) { this.askedBefore.set(`${id} ${draft.id}`, draft.askedToSend); draft.askedToSend = null; this.tell({ is: 'draft', draft: { ...draft } }); }
         here.version++;
       }
       this.changed(held.map((one) => one.here));
@@ -564,6 +585,7 @@ export class StandIn {
     undo: ({ id }) => this.once(`undo ${id}`, () => {
       const backs = this.undos.get(id!);
       if (!backs) throw new Refuse(404, 'gone', 'There is nothing to undo.');
+      for (const draft of this.drafts.values()) { const asked = this.askedBefore.get(`${id} ${draft.id}`); if (asked && !draft.askedToSend) { draft.askedToSend = asked; this.tell({ is: 'draft', draft: { ...draft } }); } }
       return this.doneWith(id!, this.putBack(backs), [], null);
     }),
     blocked: ({ id }) => ({ blocked: [...this.blocked.get(id!) ?? []] }),
@@ -621,6 +643,13 @@ export class StandIn {
       this.patch(draft, body as Partial<Draft>); draft.revision++; draft.savedAt = this.now(); draft.edited = true;
       this.tell({ is: 'draft', draft: { ...draft } });
       return { draft: { ...draft }, also };
+    },
+    notNow: ({ id }) => {
+      const draft = this.drafts.get(id!);
+      this.notSent((one) => one.id === id);
+      if (!draft) throw notHere();
+      if (draft.askedToSend) { draft.askedToSend = null; this.tell({ is: 'draft', draft: { ...draft } }); this.noteDraft(draft, draft.id); }
+      return { ...draft };
     },
     dropDraft: ({ id }) => { const draft = this.drafts.get(id!); if (draft) { this.drafts.delete(id!); this.noteDraft(draft, null); this.tell({ is: 'draft-gone', id: id! }); } return { ok: true }; },
     // A key that is known is answered before anybody looks at the draft.
@@ -767,9 +796,9 @@ export class StandIn {
     dropReply: ({ id }, given) => { const reply = this.replies.find((one) => one.id === id); if (reply) changedSince(reply, given?.seen as number | undefined); this.replies = this.replies.filter((one) => one.id !== id); this.tell({ is: 'replies' }); return { ok: true }; },
 
     agents: () => ({ agents: this.agents }),
-    newAgent: (_, one) => { const agent = { ...one, id: this.id('agent'), madeAt: this.now(), usedAt: null }; this.agents.push(agent); return { agent, key: 'made-up-key', address: 'https://email.example/mcp' }; },
+    newAgent: (_, one) => { const agent = { ...one, id: this.id('agent'), madeAt: this.now(), usedAt: null }; this.agents.push(agent); return { agent, key: 'ea_made-up-key-that-opens-nothing-0123456789a', address: 'https://email.example/mcp' }; },
     dropAgent: ({ id }) => { this.agents = this.agents.filter((one) => one.id !== id); return { ok: true }; },
-    agentLog: () => ({ did: [], cursor: null }),
+    agentLog: (_, given) => { const from = Number(given?.cursor ?? 0); return { did: this.did.slice(from, from + 50).map((one) => ({ ...one, action: one.action && { ...one.action, undone: this.done.has(`undo ${one.action.id}`) } })), cursor: from + 50 < this.did.length ? String(from + 50) : null }; },
     events: () => { throw new Refuse(400, 'wrong', 'The stream is opened another way.'); },
   };
   private listOf(mailbox: string) { return [...JSON.stringify([...this.access.get(mailbox) ?? []].sort())].reduce((n, one) => (n * 31 + one.charCodeAt(0)) >>> 0, 7).toString(36); }

@@ -9,6 +9,7 @@
  * - sync and threads: `readOptionsFor` (into the store), `messageFor`, `wholeMessage`, `whyMissing` (out of it).
  * - send: `messageIdFor`, `needsUtf8`, `subjectFor`, `quoteBlock`, `checkFile`, `rawOf`, `toAnswer`, `filePart`, `filesToPassOn` with `ORIGINAL`; for lists `pressOut`; for invitations `inviteAnswer`; `plainDraft` for both.
  * - replies: `cleanReplyApart`.
+ * - agents: `seenWordsApart`, `withoutSigns`.
  * - the page of one message: `shared/message-page.ts`. It needs nothing of the server.
  */
 import type { SignedThing } from '../auth/index.ts';
@@ -21,7 +22,7 @@ import { downloadHeaders, SHOWN } from './files.ts';
 import { Pictures, Refused } from './outside.ts';
 import { rawOf, wholeMessage } from './serve.ts';
 
-export { buildMailApart, cleanReplyApart, mailInviteApart, mailWayOutApart, originalFilesApart, readFileApart, readForQuoteApart, readForStoreApart, readMailApart, readWholeApart } from './apart.ts';
+export { buildMailApart, cleanReplyApart, mailInviteApart, mailWayOutApart, originalFilesApart, readFileApart, readForQuoteApart, readForStoreApart, readMailApart, readWholeApart, seenWordsApart } from './apart.ts';
 export { CannotBuild, messageIdFor, needsUtf8, plainDraft, quoteBlock, referencesFor, type BuiltMail, type FileBytes, type MailToBuild } from './build.ts';
 export { checkFile, downloadHeaders, realType, safeName, SHOWN, typeOf, type FileCheck } from './files.ts';
 export { inviteAnswer, readInvite, type Answer, type ReadInvite } from './invite.ts';
@@ -32,6 +33,7 @@ export { FORM, type View } from './kept.ts';
 export { messageFor, NoText, rawOf, readOptionsFor, toAnswer, wholeMessage, whyMissing } from './serve.ts';
 export { bareSubject, subjectFor, tidySubject } from './subject.ts';
 export { snippet, textToHtml } from './text.ts';
+export { withoutSigns, type SeenWords, type Unseen } from './unseen.ts';
 
 /** The `part` of a signed address for a file of a message or of a draft. */
 export const filePart = (id: string, how: 'show' | 'save'): string => `${how}:${id}`;

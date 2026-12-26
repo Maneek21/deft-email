@@ -3,8 +3,9 @@ import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { buildMail, CannotBuild } from './build.ts';
 import { cleanReply } from './reply.ts';
 import { mailInvite, mailWayOut, originalFiles, readFile, readForQuote, readMail, unreadable } from './read.ts';
+import { seenWords } from './unseen.ts';
 
-export const JOBS = { read: readMail, head: unreadable, file: readFile, files: originalFiles, invite: mailInvite, out: mailWayOut, quote: readForQuote, build: buildMail, reply: cleanReply };
+export const JOBS = { read: readMail, head: unreadable, file: readFile, files: originalFiles, invite: mailInvite, out: mailWayOut, quote: readForQuote, build: buildMail, reply: cleanReply, seen: seenWords };
 export type Jobs = typeof JOBS;
 export type Job = { [K in keyof Jobs]: { name: K; given: Parameters<Jobs[K]> } }[keyof Jobs];
 /** `cannot`: words for a person. Without them something broke. */

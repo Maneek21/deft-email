@@ -7,7 +7,7 @@ import { startNotices, timeIn } from './notices.ts';
 import { fitsBrowser } from './seal.ts';
 
 export { migrations } from './devices.ts';
-export { arrived, cameBack, type Back } from './notices.ts';
+export { arrived, asked, cameBack, type Back } from './notices.ts';
 export const start = startNotices;
 
 /** A zone that nobody knows has no hours. */

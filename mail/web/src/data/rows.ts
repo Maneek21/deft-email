@@ -10,8 +10,9 @@ export type Do = Strip<Whole>;
 export type Seen = { id: string; seen: number; at: number };
 export type Query = { where: Where; mailbox?: string; label?: string; group?: Group };
 
-/** Whoever is done with a thread that came back because nobody has answered is done with that too. `until`: not yet, it comes once more. */
-const seen = ({ waits, ...row }: ThreadRow, until?: number): ThreadRow => (!waits?.back ? { ...row, ...(waits ? { waits } : {}) } : until === undefined ? row : { ...row, waits: { ...waits, until, back: null } });
+/** Whoever is done with a thread that came back because nobody has answered is done with that too, and with what an agent asks about a draft in it. `until`: not yet, it comes once more. */
+const seen = ({ waits, asks: _, ...row }: ThreadRow, until?: number): ThreadRow => (!waits?.back ? { ...row, ...(waits ? { waits } : {}) } : until === undefined ? row : { ...row, waits: { ...waits, until, back: null } });
+const unasked = ({ asks: _, ...row }: ThreadRow): ThreadRow => row;
 const over = ({ waits: _, ...row }: ThreadRow): ThreadRow => row;
 const withSent = (row: ThreadRow, place: Place): Place[] => (row.places.includes('sent') ? [place, 'sent'] : [place]);
 
@@ -19,12 +20,12 @@ const withSent = (row: ThreadRow, place: Place): Place[] => (row.places.includes
 export function pressed(row: ThreadRow, one: Do, sawAt: number, labels: ReadonlyMap<string, Label>): ThreadRow {
   const newer = row.at > sawAt;
   switch (one.do) {
-    case 'move': return newer ? row : { ...(one.to === 'inbox' ? row : one.to === 'archive' ? seen(row) : over(row)), places: one.to === 'bin' ? ['bin'] : withSent(row, one.to), snoozedUntil: null };
+    case 'move': return newer ? row : { ...(one.to === 'inbox' ? row : one.to === 'archive' ? seen(row) : unasked(over(row))), places: one.to === 'bin' ? ['bin'] : withSent(row, one.to), snoozedUntil: null };
     case 'remind': return one.at === null ? over(row) : { ...row, waits: { since: row.waits?.since ?? sawAt, until: one.at, back: null, automatic: false } };
     case 'snooze': return newer ? row : { ...seen(row, one.until), places: withSent(row, 'snoozed'), snoozedUntil: one.until };
     case 'read': return !one.read || !newer ? { ...row, unread: !one.read } : row;
     case 'star': return { ...row, starred: one.star };
-    case 'group': return { ...row, group: one.group, why: one.group === 'rest' ? null : one.group === row.group ? row.why : one.group === 'needs' ? 'You moved it here' : 'You are waiting for an answer' };
+    case 'group': return { ...(one.group === 'needs' ? row : unasked(row)), group: one.group, why: one.group === 'rest' ? null : one.group === row.group ? row.why : one.group === 'needs' ? 'You moved it here' : 'You are waiting for an answer' };
     case 'own': return { ...row, owner: one.person };
     case 'label': {
       if (labels.get(one.label)?.kind !== 'folder') return { ...row, labels: one.on ? [...row.labels.filter((id) => id !== one.label), one.label] : row.labels.filter((id) => id !== one.label) };
@@ -51,11 +52,11 @@ export function belongs(row: ThreadRow, q: Query): boolean {
   }
 }
 export const keyOf = (q: Query) => [q.where, q.mailbox ?? '', q.label ?? '', q.group ?? ''].join('|');
+/** Where a row stands in a list. What came back because nobody has answered stands in the inbox at the time it came, what an agent asks about at the time it asked, and both in every other list at that of its last mail. */
+export const standsAt = (row: ThreadRow, { where }: Pick<Query, 'where'>): number => (where === 'inbox' ? Math.max(row.at, row.waits?.back ?? 0, row.asks?.at ?? 0) : row.at);
 /** Newest first. The id settles a tie, so that two rows never swap places. */
-/** Where a row stands in a list. What came back because nobody has answered stands in the inbox at the time it came, and in every other list at that of its last mail. */
-export const standsAt = (row: ThreadRow, { where }: Pick<Query, 'where'>): number => (where === 'inbox' ? Math.max(row.at, row.waits?.back ?? 0) : row.at);
 export const newest = (q: Pick<Query, 'where'>) => (a: ThreadRow, b: ThreadRow): number => standsAt(b, q) - standsAt(a, q) || (a.id < b.id ? 1 : -1);
 
 /** What an undo puts back: only what an action can change. */
-export type Before = Pick<ThreadRow, 'places' | 'group' | 'why' | 'unread' | 'starred' | 'labels' | 'owner' | 'snoozedUntil'> & { waits: ThreadRow['waits'] | undefined };
-export const before = ({ places, group, why, unread, starred, labels, owner, snoozedUntil, waits }: ThreadRow): Before => ({ places, group, why, unread, starred, labels, owner, snoozedUntil, waits });
+export type Before = Pick<ThreadRow, 'places' | 'group' | 'why' | 'unread' | 'starred' | 'labels' | 'owner' | 'snoozedUntil'> & { waits: ThreadRow['waits'] | undefined; asks: ThreadRow['asks'] | undefined };
+export const before = ({ places, group, why, unread, starred, labels, owner, snoozedUntil, waits, asks }: ThreadRow): Before => ({ places, group, why, unread, starred, labels, owner, snoozedUntil, waits, asks });

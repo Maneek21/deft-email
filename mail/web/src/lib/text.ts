@@ -25,9 +25,6 @@ export function gist(text: string): string {
   const line = text.replace(/\s+/g, ' ').trim(), rest = line.replace(/^((hi|hello|dear|good morning|morning|bonjour|hey)\b[^,.!?]{0,34}[,.!]\s+)+/i, '');
   return rest.length > 8 ? rest[0]!.toUpperCase() + rest.slice(1) : line;
 }
-export const size = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`);
-export type FileKind = 'image' | 'pdf' | 'sheet' | 'zip' | 'doc';
-export const fileKind = (type: string, name = ''): FileKind => (/^image\//.test(type) ? 'image' : /pdf/.test(type) ? 'pdf' : /sheet|excel|csv/.test(type) ? 'sheet' : /zip|compressed|tar/.test(type) || /\.(zip|rar|7z|gz)$/i.test(name) ? 'zip' : 'doc');
 export const capital = (text: string) => (text ? text[0]!.toUpperCase() + text.slice(1) : text);
 /** The thread that an address names, or null when it means nothing. */
 export function threadIn({ hash, pathname }: { hash: string; pathname: string }): string | null { try { const id = /^#?\/t\/([^?]+)/.exec(hash || pathname)?.[1]; return id ? decodeURIComponent(id) : null; } catch { return null; } }

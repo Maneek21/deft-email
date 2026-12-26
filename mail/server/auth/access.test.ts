@@ -88,6 +88,7 @@ const cases: { [K in keyof Api]: (it: typeof ids & { mailbox: string }) => Kind 
   drafts: () => ({ needs: 'anyone', asking: {} }),
   newDraft: ({ mailbox, thread, message }) => ({ needs: 'reply', asking: { in: { mode: 'reply', mailbox, thread, answers: message, key: uuid() } } }),
   saveDraft: ({ draft }) => ({ needs: 'reply', asking: { params: { id: draft }, in: { revision: 1 } } }),
+  notNow: ({ draft }) => ({ needs: 'reply', asking: { params: { id: draft } } }),
   dropDraft: ({ draft }) => ({ needs: 'reply', asking: { params: { id: draft } } }),
   send: ({ draft }) => ({ needs: 'reply', asking: { params: { id: draft }, in: { revision: 1, key: uuid() } } }),
   outgoing: () => ({ needs: 'anyone', asking: {} }),
@@ -126,7 +127,7 @@ const cases: { [K in keyof Api]: (it: typeof ids & { mailbox: string }) => Kind 
   events: () => ({ needs: 'anyone', asking: { in: { after: 0 } } }),
 };
 /** What belongs to one person, whoever else may use the mailbox. */
-const OWN = new Set<keyof Api>(['undo', 'saveDraft', 'dropDraft', 'send', 'addFile', 'draftFile', 'dropAgent', 'changeDevice', 'dropDevice']);
+const OWN = new Set<keyof Api>(['undo', 'saveDraft', 'dropDraft', 'notNow', 'send', 'addFile', 'draftFile', 'dropAgent', 'changeDevice', 'dropDevice']);
 /** Not walked with success, because it would end the session of the others. */
 const ENDS = new Set<keyof Api>(['signOut']);
 /** What these take away is truly gone after them. (`dropAgent` belongs here too once somebody builds it.) */

@@ -1,6 +1,7 @@
 /** Email at hand like an app: new mail while no page is open, addresses that are pressed in other programs, and how it is installed. */
 import type { Page } from '@playwright/test';
 import type { FakeMailbox } from '../../../server/providers/fake/index.ts';
+import { Assistant } from '../../help/agent.ts';
 import { BEA, expect, IVO, OSCAR, test, until, type Way } from './hands.ts';
 import { ready, Told } from './told.ts';
 
@@ -72,6 +73,31 @@ test('in the window that is open already the thread opens beside what was there,
   await expect(way.page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
   await expect(way.row('The other one')).toBeVisible();
   await other.close();
+});
+
+test('a new mail that an assistant wants sent leads to the drafts, in the window that is open and in a new one', async ({ way }) => {
+  const told = await Told.in(way);
+  await way.page.reload();
+  await ready(way.page);
+  await switchOn(way);
+  await pick(way, 'What it says', 'Who and what about');
+  await until(() => devices(way)[0]?.says === 'who');
+  await shut(way);
+  const { address, key } = (await way.caller.ask('newAgent', { in: { name: 'Helper', mailboxes: [way.maya.id], may: ['draft'] } })).body as { address: string; key: string }, agent = new Assistant(address.replace(/\/mcp$/, ''), key);
+  const asks = async (subject: string) => { const { draft } = await agent.must('write_draft', { key: crypto.randomUUID(), kind: 'new', mailbox: way.maya.id, to: ['bea@lanternbooks.example'], subject, text: 'Here it is.' }); await agent.must('ask_to_send', { draft, note: `About ${subject}.` }); };
+  const other = await way.page.context().newPage();
+  await other.bringToFront();
+  await asks('The list for March');
+  await told.shows({ title: 'Helper asks you to send a mail', body: 'The list for March' });
+  expect(await told.press('Helper asks you to send a mail')).toBeNull();
+  await expect(way.page.locator('.row').first()).toContainText('Helper asks: About The list for March.');
+  await other.close();
+  await leave(way);
+  await asks('The list for April');
+  await told.shows({ title: 'Helper asks you to send a mail', body: 'The list for April' });
+  const path = await told.press('Helper asks you to send a mail');
+  expect(path).toBe('/#/drafts');
+  await expect((await window_(way, path!)).page.locator('.row').first()).toContainText('Helper asks: About The list for April.');
 });
 
 test('several new mails lead to the list of all mailboxes, and a window in which something was begun stays with all of its words', async ({ way }) => {
