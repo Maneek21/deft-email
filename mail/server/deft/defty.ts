@@ -83,7 +83,9 @@ export async function askDefty(deps: Deps, who: Who, thread: string, { key, mess
   /** Mail of somebody else that Defty has not read, because it came meanwhile or was not on the page yet. */
   const newer = (here: string): StoredMessage | undefined => copiesOf(store.mail(box), here).filter((copies) => !copies.some((one) => ids.includes(one.id))).map(([one]) => one!).findLast((one) => !one.mine && one.at >= since);
   let draft: Draft | null = null;
-  if (reply && !begun) draft = await newDraft(deps, who, { key, mailbox: box, thread: first.here, answers, mode: 'reply', html: htmlOf(written) }, { name: 'Defty', before() {
+  // The mail can be gone by now, and the thread be a part of another one.
+  const { here: place } = look(ids);
+  if (reply && !begun) draft = await newDraft(deps, who, { key, mailbox: box, thread: place, answers, mode: 'reply', html: htmlOf(written) }, { name: 'Defty', before() {
     const { here } = look(ids);
     if (newer(here) || db.prepare('SELECT 1 FROM drafts WHERE thread = ? AND person = ? AND sent_at IS NULL').get(here, me)) throw new NoDraft();
   } }).catch((error: unknown) => { if (error instanceof NoDraft) return null; throw error; });

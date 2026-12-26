@@ -216,6 +216,22 @@ describe('no draft beside a reply of the person, and none that has not seen the 
     expect((await answer).body).toEqual({ text: 'Friday suits me.', draft: null, notes: [] });
     expect((await it.drafts()).map((draft: { html: string }) => draft.html)).toEqual(['<div>Dear Ana</div>']);
   });
+  test('a thread that becomes a part of an older one while Defty writes: the draft lies there, and no second one is made beside it', async () => {
+    const it = await begin(), [mail] = it.mail(), ask = () => it.page.ask('askDefty', { params: { id: it.thread }, in: { key: crypto.randomUUID(), messages: [mail!.id], want: 'reply', answers: mail!.id, text: '', to: 'place-1', begun: false } });
+    it.box.deliver({ from: BEN, subject: 'The room', messageId: 'room@x.example', at: it.at - 3_600_000, text: 'The room is free.' });
+    one.deps.inside.emit('check', it.id, true);
+    await until(() => one.store.mail(it.id).list({ list: 'all', limit: 50 }).length === 2, 'the older mail did not come');
+    const go = hold(), answer = ask(), now = () => one.store.mail(it.id).nowThread(it.thread);
+    await isAsked();
+    // It holds the two together, and it is older than the one that Defty answers.
+    it.box.deliver({ from: BEN, subject: 'Re: The room', messageId: 'both@x.example', at: it.at - 60_000, text: 'And the meeting?', answers: ['room@x.example', 'm0@x.example'] });
+    one.deps.inside.emit('check', it.id, true);
+    await until(() => now() !== it.thread, 'the two threads did not become one');
+    go();
+    expect((await answer).body.draft).toMatchObject({ thread: now(), answers: mail!.id });
+    expect((await ask()).body).toMatchObject({ text: 'Friday suits me.', draft: null });
+    expect(await it.drafts()).toHaveLength(1);
+  });
   test('one that is only begun on the page does too, because the page says so', async () => {
     const it = await begin();
     expect((await it.ask({ begun: true })).body).toEqual({ text: 'Friday suits me.', draft: null, notes: [] });
@@ -509,6 +525,16 @@ describe('one question, once', () => {
     await until(() => it.mail().length === 1, 'it did not go');
     go();
     expect([(await answer).status, await it.drafts()]).toEqual([404, []]);
+  });
+  test('the very mail that is answered is deleted meanwhile, and another one stays: the person hears that it is gone', async () => {
+    const it = await begin([{ text: 'Can we meet?' }, { from: BEN, text: 'Friday?' }]), go = hold(), answer = it.ask(), last = it.mail().at(-1)!;
+    await isAsked();
+    it.box.removeElsewhere(last.ref);
+    one.deps.inside.emit('check', it.id, true);
+    await until(() => it.mail().length === 1, 'it did not go');
+    go();
+    expect(await answer).toMatchObject({ status: 404, body: { error: { code: 'not-found' } } });
+    expect(await it.drafts()).toEqual([]);
   });
   test('a session that ends while Defty writes gets nothing', async () => {
     const it = await begin(), go = hold(), answer = it.ask();

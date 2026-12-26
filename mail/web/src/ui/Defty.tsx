@@ -31,13 +31,13 @@ const whose = ({ from, mine }: Message) => (mine ? 'your own' : `${firstName(fro
 /** The messages that one question names, and among them the one that a reply is for. */
 function given(messages: Message[]) {
   const here = filed(messages), answered = answeredOf(here), last = here.slice(-MOST);
-  return { here, answered, read: answered && !last.includes(answered) ? [answered, ...last.slice(1)] : last };
+  return { here, answered, last, read: answered && !last.includes(answered) ? [answered, ...last.slice(1)] : last };
 }
 /** When the line breaks nobody can say here how far the question got, and it may have cost something. */
 const LOST = 'The answer was lost, and it may have cost something. Ask again?';
-const AGAIN: Record<string, string> = { 'defty-lost': 'Ask again', 'defty-moved': 'Ask again', 'needs-defty': 'Allow in Deft' };
+const AGAIN: Record<string, string> = { 'defty-lost': 'Ask again', 'defty-moved': 'Ask again' };
 /** After these Deft offers something else than what stands here. */
-const OTHER = new Set(['needs-defty', 'defty-moved', 'defty-off', 'defty-guest', 'defty-not-you']);
+const OTHER = new Set(['defty-moved', 'defty-off', 'defty-guest', 'defty-not-you']);
 function noOf({ code, text, fix, at }: Trouble): { text: string; again: string | null } {
   if (code === 'offline' || code === 'later') return { text: LOST, again: 'Ask again' };
   return { text: `${text} ${at === null ? fix ?? '' : `You can ask again ${whenIn(at)}.`}`.trim(), again: AGAIN[code] ?? null };
@@ -45,35 +45,39 @@ function noOf({ code, text, fix, at }: Trouble): { text: string; again: string |
 
 export function Defty({ id }: { id: string }) {
   const offer = useMail((m) => (m.deft ? m.deft.defty : undefined)), messages = useMail((m) => m.threads.get(id)?.messages), up = useMail((m) => m.line.up), sends = useMail((m) => maySend(id, m)), gmail = useMail((m) => m.mailbox(m.book.row(id)?.mailbox ?? '')?.kind === 'gmail'), theirs = useMail((m) => m.drafts.ofThread(id) !== undefined);
-  const [back] = useState(() => (brought.defty?.thread === id ? brought.defty : null)), [text, setText] = useState(back?.text ?? ''), [now, setNow] = useState<Now>(back?.told ? { is: 'no', want: 'reply', words: '', text: back.told, again: null } : null), [copied, setCopied] = useState(false);
+  const [back] = useState(() => (brought.defty?.thread === id ? brought.defty : null)), [text, setText] = useState(''), [now, setNow] = useState<Now>(back?.told ? { is: 'no', want: 'reply', words: '', text: back.told, again: null } : null), [copied, setCopied] = useState(false);
   const box = useRef<HTMLElement>(null), field = useRef<HTMLTextAreaElement>(null), says = useRef<HTMLParagraphElement>(null), running = useRef<AbortController>(null), name = useId();
   usePlaces();
+  // Without the permission nothing can be typed or asked here: on the way to Deft it would be lost, or have to be written down.
+  const locked = offer?.ask === true, aim = () => ((isPhone() ? null : field.current) ?? box.current!).focus();
   // It goes with the panel: nobody would see the answer. So does the question, here and at Deft.
   useEffect(() => { brought.defty = null; return () => running.current?.abort(); }, []);
   // On a phone the keyboard would cover what stands here. The field has it as soon as it is pressed.
-  useEffect(() => { if (isPhone()) box.current!.focus(); else field.current!.focus(); }, []);
+  useEffect(aim, []);
   // A button that goes with its own press leaves the keyboard on what has come in its place. Whoever writes a reply below stays there.
-  const is = now?.is ?? null, before = useRef(is);
+  const is = now?.is ?? null, before = useRef({ is, locked });
   useEffect(() => {
-    if (is === before.current) return;
-    before.current = is;
+    const was = before.current;
+    if (is === was.is && locked === was.locked) return;
+    before.current = { is, locked };
     if (document.activeElement !== document.body && !box.current!.contains(document.activeElement)) return;
-    (is === null ? field.current! : is === 'asks' ? box.current!.querySelector<HTMLElement>('[data-stop]')! : says.current)?.focus();
-  }, [is]);
+    if (is === null || is === was.is) aim(); else (is === 'asks' ? box.current!.querySelector<HTMLElement>('[data-stop]') : says.current)?.focus();
+  }, [is, locked]);
 
-  const { here, answered, read } = given(messages ?? []), busy = is === 'asks', words = text.trim(), one = read.length === 1 && here.length === 1;
+  const { here, answered, last, read } = given(messages ?? []), busy = is === 'asks', words = text.trim(), one = read.length === 1 && here.length === 1;
   const ask = async (want: Want, what: string) => {
-    if (!offer || !answered || busy || !up) return;
-    if (offer.ask) { void allow('defty', { is: 'defty', text: what }, id); return; }
+    if (!offer || offer.ask || !answered || busy || !up) return;
     const key = crypto.randomUUID(), stop = running.current = new AbortController(), asked = { want, words: what };
     setCopied(false); setNow({ is: 'asks', ...asked });
     try {
       // The mark goes with the name that stands on this page in this moment. When the text would go somewhere else by now, Deft says so.
-      const answer = await mail.call('askDefty', { at: { id }, signal: stop.signal, in: { key, messages: read.map((it) => it.id), want, answers: want === 'reply' ? answered.id : null, text: what, to: offer.to, begun: want === 'reply' && mail.drafts.ofThread(id) !== undefined } });
+      const answer = await mail.call('askDefty', { at: { id }, signal: stop.signal, in: { key, messages: (want === 'reply' ? read : last).map((it) => it.id), want, answers: want === 'reply' ? answered.id : null, text: what, to: offer.to, begun: want === 'reply' && mail.drafts.ofThread(id) !== undefined } });
       if (!stop.signal.aborted) take(answer, key, asked);
     } catch (error) {
       if (stop.signal.aborted) return;
       if (!(error instanceof Trouble)) throw error;
+      // It was taken back in Deft. What was typed stays here while the panel asks for it once more.
+      if (error.code === 'needs-defty' && mail.deft?.defty) { mail.deft = { ...mail.deft, defty: { ...mail.deft.defty, ask: true } }; mail.changed(); setNow(null); return; }
       setNow({ is: 'no', ...asked, ...noOf(error) });
       if (OTHER.has(error.code)) void askPlaces();
     }
@@ -81,7 +85,8 @@ export function Defty({ id }: { id: string }) {
   const take = ({ text: said, draft, notes }: Out<'askDefty'>, key: string, asked: Asked) => {
     // They began a reply meanwhile, and the server could not know of it yet. Theirs stays, and this one goes.
     const begun = draft !== null && [...mail.drafts.all.values()].some((it) => it.body.thread === id && it.key !== key && it.draft?.id !== draft.id);
-    if (draft) { mail.drafts.told(draft); if (begun) mail.drafts.drop(draft.id); }
+    // Unless somebody has gone on writing in it on another device meanwhile.
+    if (draft) { mail.drafts.told(draft); if (begun && mail.drafts.all.get(draft.id)?.draft?.revision === draft.revision) mail.drafts.drop(draft.id); }
     const below = draft !== null && !begun, more = [...notes, ...(below && answered !== here.at(-1) ? [`It answers ${whose(answered!)} mail of ${whenIn(answered!.at)}. Newer mail stands below that one.`] : [])];
     if (below) openDraft(draft.id);
     // The draft itself says who has written it. Without anything more to say nothing stands in its way.
@@ -105,7 +110,7 @@ export function Defty({ id }: { id: string }) {
       <p id={`${name}-goes`}>{offer === null ? 'Defty can not be asked right now.' : !messages || offer === undefined ? 'Asking Deft whose AI would write.' : <>Defty reads {one ? 'this message' : read.length < here.length ? `the newest ${read.length} of these ${many(here.length, 'message')}` : `these ${read.length} messages`}. {one ? 'Its' : 'Their'} text goes to <strong>{offer.provider}</strong>{/your workspace/.test(offer.provider) ? '' : ', the AI provider of your workspace'}.</>}</p>
       {offer && sends && answered && answered !== here.at(-1) && <p className="quiet">A reply answers {whose(answered)} mail of {whenIn(answered.at)}. Newer mail stands below that one.</p>}
       {offer && gmail && <Terms />}
-      {now?.is === 'no' && <div className="notice defty-no" data-tone="review" role="alert"><p ref={says} tabIndex={-1}>{now.text}</p>{now.again && <button type="button" className="btn secondary small" disabled={!up || !offer} onClick={() => void ask(now.want, now.words)}>{now.again}</button>}</div>}
+      {now?.is === 'no' && <div className="notice defty-no" data-tone="review" role="alert"><p ref={says} tabIndex={-1}>{now.text}</p>{now.again && !locked && <button type="button" className="btn secondary small" disabled={!up || !offer} onClick={() => void ask(now.want, now.words)}>{now.again}</button>}</div>}
       {now?.is === 'says' && <div className="defty-says">
         {(now.want !== 'reply' || now.words) && <p className="defty-asked">{now.want === 'ask' ? now.words : `${NAMES[now.want]}${now.words ? `: ${now.words}` : ''}`}</p>}
         <p ref={says} tabIndex={-1} className={now.below ? undefined : 'defty-text'} dir="auto" role="status">{now.below ? 'Your draft is below. Nothing was sent.' : now.text}</p>
@@ -113,12 +118,13 @@ export function Defty({ id }: { id: string }) {
         {!now.below && <p className="quiet">Written by Defty. {now.want === 'reply' ? `Read it before you send it.${theirs ? ' You have a reply here already, and it stays as it is.' : ''}` : 'Check it in the mail.'}</p>}
         {!now.below && now.want === 'reply' && <div className="defty-asks"><button type="button" className="btn primary small" onClick={() => put(now.text)}><CornerDownLeft size={14} aria-hidden="true" />Put it into my reply</button><button type="button" className="btn secondary small" onClick={() => void copy(now.text)}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}{copied ? 'Copied' : 'Copy'}</button></div>}
       </div>}
+      {locked && !busy ? <><p>{WHY.defty}</p><div className="defty-asks"><button type="button" className="btn primary small" disabled={!up} onClick={() => void allow('defty', { is: 'defty' }, id)}>Allow in Deft</button></div></> : <>
       <label className="defty-field" htmlFor={`${name}-field`}>What should Defty do?</label>
       <textarea ref={field} id={`${name}-field`} className="input" rows={2} maxLength={OWN_WORDS} placeholder="Say yes, and propose Friday" value={text} readOnly={busy} onChange={(event) => setText(event.target.value)} />
       {busy ? <div className="defty-asks"><p className="grow defty-busy" role="status"><span className="ring" aria-hidden="true" />Defty is reading and writing. This can take a minute.</p><button type="button" data-stop className="btn secondary small" onClick={stop}><Square size={12} aria-hidden="true" />Stop</button></div>
         : <div className="defty-asks">{(['reply', 'agreed', 'ask'] as const).filter((want) => want !== 'reply' || sends).map((want) => <button key={want} type="button" className={`btn small ${want === 'reply' ? 'primary' : 'secondary'}`} disabled={!up || !offer || !answered || (want === 'ask' && !words)} onClick={() => void ask(want, words)}>{NAMES[want]}</button>)}</div>}
+      </>}
       {!up && !busy && <p className="quiet" role="status">You are offline. Defty needs a connection.</p>}
-      {up && offer?.ask && <p className="quiet">{WHY.defty}</p>}
     </div>
   </section>;
 }

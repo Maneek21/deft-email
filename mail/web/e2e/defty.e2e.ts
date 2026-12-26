@@ -180,7 +180,7 @@ for (const [name, no] of Object.entries(NOES)) test(`a no in words: ${name}`, as
   // Nobody but the person asks again.
   await page.clock.runFor(5000);
   expect(await asked(page)).toBe(1);
-  if (name !== 'lost') { await expect(said.getByRole('button')).toHaveCount(name === 'needs' ? 1 : 0); return; }
+  if (name !== 'lost') { await expect(said.getByRole('button')).toHaveCount(0); return; }
   await said.getByRole('button', { name: 'Ask again' }).click();
   await expect(panel(page)).toContainText('Check it in the mail.');
   const [first, second] = await questions(page);
@@ -219,20 +219,79 @@ test('another provider than the one that stood there: the new name is shown, and
   expect((await questions(page)).map((one) => one.to)).toEqual(['place-1', 'place-2']);
 });
 
-test('the first press goes to Deft for the permission, and back into the same mail with the panel open', async ({ page }) => {
+test('a reply that is begun while Defty writes stays, and so does a draft of Defty that somebody has gone on with on another device', async ({ page }) => {
+  await open(page, 'defty');
+  // The draft is told before the answer to the question is here, and is changed elsewhere in between.
+  await page.evaluate(() => {
+    const here = window.standIn as unknown as { drafts: Map<string, { id: string; writtenBy: string | null }>; fetch: typeof fetch }, real = here.fetch;
+    here.fetch = async (url, init) => {
+      const answer = await real(url, init);
+      if (/\/defty$/.test(String(url))) { const one = [...here.drafts.values()].find((it) => it.writtenBy === 'Defty')!; window.standIn.turn('changeDraft', one.id, '<div>Thursday at 11, please.</div>'); await new Promise((go) => setTimeout(go, 100)); }
+      return answer;
+    };
+  });
+  await say(page, { hold: true });
+  await ask(page);
+  await button(page, 'Draft a reply').click();
+  await expect(button(page, 'Stop')).toBeVisible();
+  await page.getByRole('button', { name: 'Reply', exact: true }).click();
+  await expect(editor(page)).toBeFocused();
+  await say(page, { hold: false });
+  await expect(panel(page)).toContainText('You have a reply here already');
+  await page.clock.runFor(5000);
+  expect(await of(page)).toEqual(['<div>Thursday at 11, please.</div>']);
+});
+
+test('the permission comes first: Deft is asked for it before anything can be typed, and the panel is there again after it', async ({ page }) => {
   await open(page, 'defty&asks');
   await ask(page);
   await expect(panel(page)).toContainText('To ask Defty, Email needs one more permission from Deft.');
-  await field(page).fill('say yes');
-  await button(page, 'Draft a reply').click();
+  await expect(field(page)).toHaveCount(0);
+  await expect(button(page, 'Draft a reply')).toHaveCount(0);
+  await button(page, 'Allow in Deft').click();
   // The made-up Deft sends back at once.
   await expect(page.getByRole('heading', { name: 'Homepage, round 3' })).toBeVisible();
-  await expect(field(page)).toHaveValue('say yes');
+  await expect(field(page)).toBeVisible();
+  if (!isPhone(page)) await expect(field(page)).toBeFocused();
   await expect(panel(page)).not.toContainText('one more permission');
   // Nothing was asked by coming back.
   expect(await questions(page)).toEqual([]);
   await button(page, 'Draft a reply').click();
   await expect(composer(page)).toContainText('Written by Defty.');
+});
+
+test('taken back in Deft while the panel stands open: it is asked for once more, and what was typed is there again', async ({ page }) => {
+  await open(page, 'defty');
+  await ask(page);
+  await field(page).fill('say yes');
+  const asks = (is: boolean) => page.evaluate((is) => { (window.standIn as unknown as { options: { asks: boolean } }).options.asks = is; }, is);
+  await asks(true);
+  await button(page, 'Draft a reply').click();
+  await expect(button(page, 'Allow in Deft')).toBeVisible();
+  await expect(field(page)).toHaveCount(0);
+  await expect(panel(page)).toBeFocused();
+  // It was given in another window. That alone asks Defty nothing.
+  await asks(false);
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await expect(field(page)).toHaveValue('say yes');
+  await expect(button(page, 'Allow in Deft')).toHaveCount(0);
+  expect(await of(page)).toEqual([]);
+  await button(page, 'Draft a reply').click();
+  await expect(composer(page)).toContainText('Written by Defty.');
+});
+
+test('switched on in Deft while the page is open: it is offered at the next mail that is opened, or when the person comes back', async ({ page }) => {
+  await open(page);
+  await openRow(page, 'home');
+  const offered = page.getByRole('button', { name: 'Ask Defty' });
+  await expect(page.getByRole('button', { name: 'Show details' }).or(page.getByRole('button', { name: 'Hide details' }))).toBeVisible();
+  await expect(offered).toHaveCount(0);
+  await page.evaluate(() => { (window.standIn as unknown as { options: { defty: boolean } }).options.defty = true; });
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await expect(offered).toHaveCount(0);
+  await page.clock.runFor(61_000);
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await expect(offered).toBeVisible();
 });
 
 test('newer mail of our own below the one that is answered is named', async ({ page }) => {
@@ -262,6 +321,13 @@ test('the mail that is answered is read also when fifty of our own came after it
   await expect(composer(page)).toBeVisible();
   const { messages, answers } = (await questions(page))[0]!;
   expect([messages.length, messages[0], answers, messages.at(-1)]).toEqual([50, last, last, 'ours-51']);
+  // A question that is no reply answers nothing, and the newest fifty are the newest fifty.
+  await uncover(page);
+  await page.getByRole('button', { name: 'Ask Defty' }).click();
+  await button(page, 'What was agreed?').click();
+  await expect(panel(page)).toContainText('Check it in the mail.');
+  const { messages: newest } = (await questions(page))[1]!;
+  expect([newest.length, newest.includes(last), newest.at(-1)]).toEqual([50, false, 'ours-51']);
 });
 
 test('mail that Defty did not read: the text comes without a draft, and begins one only when it is pressed', async ({ page }) => {

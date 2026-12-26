@@ -10,10 +10,10 @@ import { remember, type Over, type Place } from './place.ts';
 export const WHY: Record<More, string> = {
   files: 'To save files, Email needs one more permission from Deft. It is used only when you press Save.',
   events: 'To put events in your calendar, Email needs one more permission from Deft. It is used only when you press Save.',
-  defty: 'To ask Defty, Email needs one more permission from Deft. It is used only when you press a button here. The first press asks Deft for it.',
+  defty: 'To ask Defty, Email needs one more permission from Deft. It is used only when you press a button here.',
 };
 /** What the panel of Defty begins with when somebody comes back from there. It is taken once. */
-export const brought: { defty: { thread: string; text: string; told: string | null } | null } = { defty: null };
+export const brought: { defty: { thread: string; told: string | null } | null } = { defty: null };
 /** Asks Deft for the permission. Deft shows its own page and sends the person back. `thread`: where it is needed, whatever is open by now. */
 export async function allow(need: More, over: Over | null, thread: string): Promise<void> {
   const url = await ask(mail.signIn(need));
@@ -38,7 +38,7 @@ export function comeBack(state: string | null, problem: { text: string; fix: str
   if (thread) show(thread, true);
   if (writing) whenHere(writing, thread);
   if (!thread || !over) return say();
-  if (over.is === 'defty') { brought.defty = { thread, text: over.text, told: told.told ?? null }; set({ asking: thread }); return; }
+  if (over.is === 'defty') { brought.defty = { thread, told: told.told ?? null }; set({ asking: thread }); return; }
   if (over.is === 'event') { set({ overlay: { kind: 'event', id: thread, kept: over.kept, ...told } }); return; }
   void mail.open(thread).then(() => {
     const message = mail.threads.get(thread)?.messages.find((one) => one.id === over.message), files = message?.files.filter((one) => !one.inline || one.id === over.file) ?? [], at = files.findIndex((one) => one.id === over.file);

@@ -22,14 +22,13 @@ export const NOES = {
   refused: { status: 409, code: 'defty-provider', text: "Your workspace's AI provider refused the question (402).", fix: 'Its credit may be used up. Tell an owner or admin of your workspace.' },
   silent: { status: 409, code: 'defty-silent', text: "Your workspace's AI took too long or could not be reached.", fix: 'Try again in a few minutes.' },
   lost: { status: 502, code: 'defty-lost', text: 'The answer was lost, and it may have cost something.', fix: 'Ask again?' },
-  needs: { status: 403, code: 'needs-defty', text: 'Deft must first allow Email to ask Defty.', fix: 'Give the permission in Deft, then try again.' },
 } as const;
 const state = (name: string, go: (page: Page) => Promise<void>, more: Partial<State> = {}): State => ({ name: `y${name}`, query: 'defty', go, ...more });
 
 export const DEFTY_STATES: State[] = [
   state('01-defty', async (page) => { await ask(page); }),
   state('02-defty-one-message', async (page) => { await ask(page, 'lead'); }),
-  state('03-defty-asks-first', async (page) => { await ask(page); await expect(panel(page)).toContainText('one more permission'); }, { query: 'defty&asks' }),
+  state('03-defty-asks-first', async (page) => { await ask(page); await expect(panel(page).getByRole('button', { name: 'Allow in Deft' })).toBeVisible(); }, { query: 'defty&asks' }),
   state('04-defty-google', async (page) => { await google(page); await ask(page); await expect(panel(page)).toContainText('From 1 February 2027'); }),
   state('05-defty-writes', async (page) => { await say(page, { hold: true }); await ask(page); await press(page, 'Draft a reply', 'Say yes, and propose Friday'); await expect(panel(page).getByRole('button', { name: 'Stop' })).toBeVisible(); }),
   state('06-defty-agreed', async (page) => { await ask(page); await press(page, 'What was agreed?'); await expect(panel(page)).toContainText('Check it in the mail.'); }),

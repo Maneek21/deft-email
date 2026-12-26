@@ -22,16 +22,16 @@ function hold(way: Way) { let go = () => {}; way.one.deft.defty.holds = new Prom
 const isAsked = (way: Way, n = 1) => until(() => questions(way).length === n && questions(way).at(-1)!.runs, 'Defty was not asked');
 const arrive = async (way: Way, mail: Parameters<Way['maya']['box']['deliver']>[0]) => { way.maya.box.deliver({ subject: `Re: ${PAPER}`, answers: ['paper-1@made-up.example'], ...mail }); way.one.deps.inside.emit('check', way.maya.id, true); };
 
-test('the first press asks Deft for the permission, the next one makes a draft, and only the person sends it', async ({ way }) => {
+test('Deft is asked for the permission first, then one press makes a draft, and only the person sends it', async ({ way }) => {
   await begin(way, false);
   await ask(way);
   await expect(panel(way)).toContainText('Defty reads this message. Its text goes to Anthropic');
   await expect(panel(way)).toContainText('Email needs one more permission from Deft.');
-  await way.fill(field(way), 'say yes, propose Friday');
-  await press(way, 'Draft a reply');
+  await expect(field(way)).toHaveCount(0);
+  await press(way, 'Allow in Deft');
   await way.allow();
-  // Back in the same mail, with the words still there. Coming back asks nothing.
-  await expect(field(way)).toHaveValue('say yes, propose Friday');
+  // Back in the same mail. Coming back asks nothing.
+  await way.fill(field(way), 'say yes, propose Friday');
   await expect(way.words('The grey one comes out a little warm.')).toBeVisible();
   expect(questions(way)).toEqual([]);
   await press(way, 'Draft a reply');
@@ -55,12 +55,10 @@ test('switched off while the person was at Deft: the panel is there again and sa
   await begin(way, false);
   way.watch.quietly(/^POST \/api\/auth\/finish 403$/);
   await ask(way);
-  await way.fill(field(way), 'say yes');
   way.one.deft.defty.givesLess = true;
-  await press(way, 'Draft a reply');
+  await press(way, 'Allow in Deft');
   await way.allow();
   await expect(panel(way).getByRole('alert')).toContainText('Deft did not allow Email to ask Defty. Perhaps it was switched off meanwhile.');
-  await expect(field(way)).toHaveValue('say yes');
   expect([questions(way), kept(way)]).toEqual([[], []]);
 });
 
