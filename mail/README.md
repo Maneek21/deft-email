@@ -77,7 +77,7 @@ What Email keeps on your computer is locked, and one small file opens it: your k
 
 ## Backup
 
-Email makes a backup every five minutes. Fetched mail is not in it, because it is still at your provider. Everything else is: drafts with their files, saved replies, notes, snoozes, reminders, links to Deft, mail that waits, and your mailboxes.
+Email makes a backup every five minutes. Fetched mail is not in it, because it is still at your provider. Everything else is: drafts with their files, saved replies, rules, notes, snoozes, reminders, links to Deft, mail that waits, and your mailboxes.
 
 - **Put it on another disk.** Connect the disk, type `b`, then the place of the disk, for example `E:\`. *Email says where the backup lies now and when the newest was made.* Two computers can use the same disk.
 - **Bring it back on a new computer.** Do steps 1 to 3 from above. When the browser asks for your Deft, go to the window instead and type `r`. Connect the disk, pull its folder into the window, press Enter, and say yes. Do the same with the copy of your key. *Email says that your mail is back, and its page opens.* Sign in again. Mail that was waiting is not sent by itself, because it may have gone out already: you decide.

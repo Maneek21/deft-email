@@ -64,6 +64,32 @@ When it comes back, the devices of that person hear it (see [below](#new-mail-wh
 
 It is one row for each person and thread, in the workspace file, so it is in the backup. The row of the thread knows all who wait there, and `rowFor` shows each only their own.
 
+## Rules
+
+A rule is one sentence, when and then: from whom, to which of the addresses, words in the subject, with a file, from a mailing list; out of the inbox, a label or a folder, a star, read, and the group it stands in. It never deletes, sends, forwards or answers.
+
+It runs here and not at the provider, so it is the same for all of them, and a page can say what was done and take it back. A mail that has come into the inbox is held against the rules in the step that stores it: the inbox never shows it, no device is told of it, and what the provider must hear waits in `wishes` like after a press. The provider is told after every 100 mails, also while more come in. All rules that fit are applied from top to bottom. Where a mail stands is one thing, and the upper rule that says something about it decides; labels, the star and "read" add up.
+
+Some mail stays in the inbox although a rule fits, because somebody waits for it or works on it: an answer that a person asked to be reminded of, an invitation that nobody has answered, a thread that somebody has taken over, writes in or has a draft in. It still gets its label and its star.
+
+**Each thing is done once.** What rules did with a mail is written down in the same step as the mail, by the name of the mail, and that name comes from its Message-ID. So a mailbox that is told twice, filled anew after a restore or a new way in, or that has the same mail in two folders does nothing twice, and what a person has put back stays. What a killed server had not told the provider it tells after the start. It is kept for 91 days, and a mail that is older than that is never new to a rule. A mailbox that is filled runs no rules; mail that came while the server was off does run them. A rule is for mail that came after it was made, changed or switched on. For what lies in the inbox already the person is asked, and that is one action with one undo.
+
+A rule names its label by id and remembers what it was called. It goes along when the label gets another name, and finds it by name when the mailbox changes its way in. When it is gone the rule does nothing at all, and says so in the settings.
+
+After somebody has filed mail of one sender in the same way by hand for the third time in two weeks, the answer to that press offers a rule, once for each sender. Nothing else suggests anything.
+
+## Out of office
+
+The provider answers, not this server, so it goes on while this server is off. Nothing of it is kept here but from when until when, which every page of the mailbox shows over the list.
+
+| | |
+| --- | --- |
+| Gmail | `users.settings.getVacation` and `updateVacation` ([Google](https://developers.google.com/workspace/gmail/api/reference/rest/v1/VacationSettings)). Reading is part of the permission that the mailbox has, changing needs `gmail.settings.basic`. One text; for everybody or for the contacts of the person. The subject, the looks of words that did not change, and "only my company" stay as Google has them |
+| Microsoft | `automaticRepliesSetting` in `me/mailboxSettings` ([Microsoft](https://learn.microsoft.com/en-us/graph/api/resources/automaticrepliessetting)), with `MailboxSettings.ReadWrite` for both. Two texts, one for the company and one for everybody else; a personal account has one |
+| A mailbox with a password | IMAP has no way for it. The page says where it is set, for the providers the setup knows |
+
+The permission is asked for when somebody first needs it, on the page of the provider, and what was written stands in the window again after that. Whoever says no there keeps the mailbox as it was. What is set somewhere else shows when the window opens, and over the list with the next sign-in to the mailbox, at the latest after an hour. When the last day is over the line goes by itself.
+
 ## Whose name others see
 
 The address on a mail belongs to the mailbox. The name beside it is chosen for a shared one: one name for the mailbox, or that of whoever presses Send (`shared/outside.ts`). It is written into the mail when Send is pressed, so a mail that waits for its hour keeps it. An answer to an invitation has the name and address that were invited. Who pressed Send is known from the row of the mail (`outgoing.person`) and is shown to the team only (`Message.sentBy`). It is in no header and no text.
