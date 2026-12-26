@@ -46,7 +46,7 @@ export async function fill(m: Mail) {
     await new Promise((go) => setTimeout(go, m.world.hurry ? 0 : 400));
     for (;;) {
       if (life !== m.life || !m.line.up || m.phase !== 'in' || !m.copy) return;
-      const { copy } = m, now = m.world.now(), missing = textsFor(copy, m.book.base.values(), now, TEXTS);
+      const { copy } = m, now = m.world.now(), missing = textsFor(copy, m.book.base.values(), now, TEXTS), known = missing.map((id) => m.book.base.get(id)!.version);
       if (!missing.length) break;
       const asked = m.book.asking(), all = m.stay((await m.call('threadsById', { in: { ids: missing } })).threads);
       if (life !== m.life) return;
@@ -54,8 +54,8 @@ export async function fill(m: Mail) {
       await copy.keepThreads(threads, now);
       if (life !== m.life) return;
       for (const thread of threads) if (m.threads.size < KEEP_IN_MEMORY || m.threads.has(thread.id)) m.put(thread);
-      // What the server does not give, or what the copy does not keep, is not asked for again and again.
-      if (missing.some((id) => (copy.texts.get(id) ?? -1) < (m.book.base.get(id)?.version ?? 0))) break;
+      // What the server does not give, or what the copy does not keep, is not asked for again and again. What came in meanwhile is.
+      if (missing.some((id, i) => (copy.texts.get(id) ?? -1) < known[i]!)) break;
       m.changed();
     }
     // The clock of the device can go back too.
