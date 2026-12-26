@@ -6,6 +6,8 @@ export function isAddress(email: string): boolean {
   const at = email.lastIndexOf('@'), name = email.slice(0, at), host = email.slice(at + 1);
   return at > 0 && email.length <= 320 && /^[^\s@,;:<>()[\]\\"]+$/.test(name) && !/^\.|\.$|\.\./.test(name) && /^(?!-)[\p{L}\p{M}\p{N}-]+(?<!-)(\.(?!-)[\p{L}\p{M}\p{N}-]+(?<!-))+$/u.test(host);
 }
+/** In a draft of an assistant the names are its own choice, and say nothing about where the mail goes. So there everybody stands with their address. */
+export const withAddress = ({ name, email }: Address) => (name && name !== email ? `${name} (${email})` : email);
 export const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 /** Those who are not in `there` yet, each once. */
 export function newOnes(people: Address[], there: Address[]): Address[] {

@@ -68,6 +68,7 @@ export async function newDraft(deps: Deps, who: Who, { key, mailbox, thread = nu
   if (there) return there;
   // Whom somebody waits for is theirs to say.
   if (who.is === 'agent') delete given.remind;
+  if (answers && given.mode !== 'new') alone(deps, who, store.mail(mailboxOf(answers)).message(answers)!.thread);
   const box = store.mailbox(mailbox)!, own = box.sendAs.length ? box.sendAs : [{ email: box.email }];
   const begun = answers ? await fromAnswered(deps, answers, given, own) : { from: own[0]!.email, thread: null };
   const again = known();
@@ -77,6 +78,9 @@ export async function newDraft(deps: Deps, who: Who, { key, mailbox, thread = nu
   const body: Body = { to: [], cc: [], bcc: [], subject: '', html: '', files: [], signature: true, quote: true, ...start, ...given };
   if (given.files) body.files = withoutTaken(deps, answers, given.files, null);
   db.transaction(() => {
+    const place = thread ?? found;
+    // Fetching the answered mail took a moment, and the person can have begun an answer in it.
+    if (place) alone(deps, who, store.mail(mailbox).nowThread(place));
     // The other version belongs to the first one, also when it was made beside a version. An agent has no two tabs.
     const other = versionOf && who.is === 'person' ? db.prepare('SELECT coalesce(version_of, id) FROM drafts WHERE id = ? AND person = ?').pluck().get(versionOf, who.person.id) as string | undefined : undefined;
     db.prepare('INSERT INTO drafts (id, person, mailbox, key, thread, answers, body, revision, saved_at, started_at, agent, written_by, version_of) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)')
@@ -85,6 +89,12 @@ export async function newDraft(deps: Deps, who: Who, { key, mailbox, thread = nu
   }).immediate();
   tellDraft(deps, id);
   return draftOf(draftRow(deps, id)!);
+}
+/** One answer of an agent for each thread, and none beside that of its person: the page shows one, and another would stand in front of what they have begun. */
+function alone({ store }: Pick<Deps, 'store'>, who: Who, thread: string): void {
+  const there = who.is === 'agent' ? store.db.prepare('SELECT agent, id FROM drafts WHERE thread = ? AND person = ? AND sent_at IS NULL').get(thread, who.person.id) as { agent: string | null; id: string } | undefined : undefined;
+  if (!there || who.is !== 'agent') return;
+  throw there.agent === who.agent ? new Refusal(409, 'has-draft', `You have a draft in this thread already: ${there.id}.`, 'Change that one.') : new Refusal(409, 'has-draft', 'There is an answer in this thread already that is not yours.', 'Leave it to the person, and tell them what you would have written.');
 }
 async function fromAnswered(deps: Deps, answers: string, { mode, files }: Pick<New, 'mode' | 'files'>, own: { email: string }[]) {
   const file = deps.store.mail(mailboxOf(answers)), message = file.message(answers)!, view = file.part<View>(answers, 'view');
@@ -156,6 +166,7 @@ export function saveDraft(deps: Deps, who: Who, id: string, { revision: named, m
     const other = two ? copyDraft(deps, id, { version: true }) : null;
     write(deps, who, id, next);
     db.prepare('UPDATE drafts SET mailbox = ?, thread = ?, answers = ?, revision = revision + 1, saved_at = ?, edited = ? WHERE id = ?').run(...place, store.now(), touched(row, who), id);
+    otherNow(deps, who, id);
     return other;
   }).immediate();
   if (also !== 'same') tellDraft(deps, id, before?.thread ?? null);
@@ -165,6 +176,8 @@ export function saveDraft(deps: Deps, who: Who, id: string, { revision: named, m
 }
 /** From the moment a person changes what an agent wrote, it is theirs, and the agent can not change it any more. */
 const touched = (row: DraftRow, who: Who): number => Number(row.edited === 1 || (row.written_by !== null && who.is === 'person'));
+/** The question to send it was about the words that stood there. When the agent changes them it is over in the same step, and the agent asks anew. */
+const otherNow = ({ store }: Pick<Deps, 'store'>, who: Who, id: string): void => { if (who.is === 'agent') store.db.prepare('UPDATE drafts SET asked_to_send = NULL WHERE id = ?').run(id); };
 
 export function dropDraft(deps: Deps, id: string): void {
   const { store, events } = deps, row = draftRow(deps, id);
@@ -223,6 +236,7 @@ export async function putFile(deps: Deps, who: Who, id: string, given: { name: s
     const draft = row(), body = bodyOf(draft), added: Attachment = { id: newId('f'), name: one.name, type: one.type, size: one.size, inline: given.inline ?? false };
     db.prepare('INSERT INTO draft_files VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, added.id, added.name, added.type, added.size, file, mark, draft.revision + 1);
     db.prepare('UPDATE drafts SET body = ?, revision = revision + 1, saved_at = ?, edited = ? WHERE id = ?').run(JSON.stringify({ ...body, files: [...body.files, added], ...(body.lacks ? { lacks: body.lacks.filter((name) => name !== added.name) } : {}) }), now(), touched(draft, who), id);
+    otherNow(deps, who, id);
     return added;
   });
   tellDraft(deps, id);

@@ -7,7 +7,7 @@ import pack from '../../package.json' with { type: 'json' };
 import type { Who } from '../auth/access.ts';
 import { readBytes, Refusal, whereItBroke, type Deps } from '../http.ts';
 import { instructionsFor } from './guide.ts';
-import { doTool, schemaOf, toolsFor } from './tools.ts';
+import { doTool, notForIt, schemaOf, toolsFor } from './tools.ts';
 
 /** The newest first. The first one says its version with each message, the others shake hands. */
 const NOW = '2026-07-28', BEFORE = ['2025-11-25', '2025-06-18'];
@@ -75,7 +75,9 @@ function versionOf(request: Request, { method, params }: Message): 'new' | 'old'
     return 'old';
   }
   if (typeof version !== 'string' || typeof meta?.[`${META}clientCapabilities`] !== 'object') throw new NotSo(400, WRONG.params, `Each message has to name "${META}protocolVersion" and "${META}clientCapabilities" in "_meta".`);
-  const mirrors: [string, string][] = [['MCP-Protocol-Version', version], ['Mcp-Method', method], ...(method === 'tools/call' ? [['Mcp-Name', String(params.name)] as [string, string]] : [])];
+  // Whatever a program sent as a name can be no word at all.
+  if (method === 'tools/call' && typeof params.name !== 'string') throw new NotSo(400, WRONG.params, 'This does not say which tool: "name" has to be a word.');
+  const mirrors: [string, string][] = [['MCP-Protocol-Version', version], ['Mcp-Method', method], ...(method === 'tools/call' ? [['Mcp-Name', params.name as string] as [string, string]] : [])];
   for (const [header, value] of mirrors) if (plain(request.headers.get(header)) !== value) throw new NotSo(400, WRONG.headers, `The header ${header} does not say the same as the message.`);
   if (version !== NOW) throw notKnown(version);
   return 'new';
@@ -121,14 +123,17 @@ async function answerTo(way: 'new' | 'old', { method, params }: Message, who: Wh
   if (way === 'old' && method === 'ping') return {};
   if (method === 'tools/call') {
     const { name, arguments: given = {} } = params;
-    if (typeof name !== 'string' || !toolsFor(who?.may ?? ['read', 'file', 'draft']).some((one) => one.name === name)) throw new NotSo(way === 'new' ? 400 : 200, WRONG.params, `There is no tool of this name for this key${typeof name === 'string' ? `: ${name.slice(0, 100)}` : ''}.`);
+    if (typeof name !== 'string' || !toolsFor(who?.may ?? ['read', 'file', 'draft']).some((one) => one.name === name)) {
+      if (who && typeof name === 'string') notForIt(deps, who, name);
+      throw new NotSo(way === 'new' ? 400 : 200, WRONG.params, `There is no tool of this name for this key${typeof name === 'string' ? `: ${name.slice(0, 100)}` : ''}.`);
+    }
     return doTool(deps, who, held, route, name, given);
   }
   // Without the person nobody knows what this key may do.
   if (!who) throw held!;
   if (way === 'new' && method === 'server/discover') return { supportedVersions: KNOWN, capabilities, instructions: instructionsFor(who), ...kept };
   // Who asks for a version that is not known here gets the newest that can be shaken hands on, and decides.
-  if (way === 'old' && method === 'initialize') return { protocolVersion: BEFORE.includes(String(params.protocolVersion)) ? params.protocolVersion : BEFORE[0], capabilities, serverInfo: SERVER, instructions: instructionsFor(who) };
+  if (way === 'old' && method === 'initialize') return { protocolVersion: BEFORE.find((one) => one === params.protocolVersion) ?? BEFORE[0], capabilities, serverInfo: SERVER, instructions: instructionsFor(who) };
   if (method === 'tools/list') return { tools: toolsFor(who.may).map(({ name, title, description, given, gives, hints }) => ({ name, title, description, inputSchema: schemaOf(given, 'input'), outputSchema: schemaOf(gives, 'output'), annotations: hints })), ...kept };
   throw new NotSo(way === 'new' ? 404 : 200, WRONG.method, `This server does not know "${method.slice(0, 100)}".`);
 }

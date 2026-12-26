@@ -81,7 +81,9 @@ export function begin(): void {
   count(); subscribe(count);
   // A notice goes when all of its mail was read or put away, or is not open to the person any more. A thread that came back was read long ago mostly: it goes when somebody has it before them, or is done with it.
   const isOver = (id: string, back: boolean) => { const row = mail.book.row(id); return row ? !(row.places.includes('inbox') && (back ? !(onScreen() === id && document.visibilityState === 'visible') : row.unread)) : mail.me !== null && !mail.me.mailboxes.some((box) => id.startsWith(`${box.id}.`)); };
-  const tidy = later(1000, () => { if (kept.get() && mail.phase === 'in') quietly(takeAway(({ threads, back }) => threads.length > 0 && threads.every((id) => isOver(id, back.includes(id))))); });
+  // A new mail that an agent asks about stands in no thread. Its notice goes when the question is over, or its draft is not there any more. Before the drafts were read nobody can say.
+  const isDone = (id: string) => mail.drafted && !mail.drafts.byDraft(id)?.draft?.askedToSend;
+  const tidy = later(1000, () => { if (kept.get() && mail.phase === 'in') quietly(takeAway(({ threads, back, drafts }) => threads.length + drafts.length > 0 && threads.every((id) => isOver(id, back.includes(id))) && drafts.every(isDone))); });
   let { phase } = mail, some = mailboxes() > 0;
   mail.subscribe(() => {
     count(); tidy();

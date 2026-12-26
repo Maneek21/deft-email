@@ -144,7 +144,7 @@ describe('one server belongs to one workspace', () => {
     const maya = await one.signIn('u_maya'), { key } = one.agent('u_maya', ['read'], [one.connect('u_maya', 'maya@studio.example').id]);
     const who = await one.deps.auth.who(new Request('http://x/', { headers: { Authorization: `Bearer ${maya.session}` } }), 'me', {});
     one.store.setMeta('workspace', 'w_harbour');
-    expect([(await maya.ask('me')).body.error.code, (await one.page(key).ask('me')).body.error.code]).toEqual(['sign-in', 'sign-in']);
+    expect([(await maya.ask('me')).body.error.code, (await one.inside(key).ask('me')).body.error.code]).toEqual(['sign-in', 'sign-in']);
     expect(one.deps.auth.alive(who!)).toBe(false);
     expect(await code(one.deps.auth.check(who!.person.id, 'work'))).toBe('sign-in');
   });
@@ -208,7 +208,7 @@ describe('Deft is asked again', () => {
     expect(await stream.next()).toMatchObject({ event: { is: 'signed-out', why: 'refused' } });
     expect(await stream.next()).toBeNull();
     expect((await maya.ask('me')).body.error.code).toBe('refused');
-    expect((await one.page(key).ask('me')).status).toBe(401);
+    expect((await one.inside(key).ask('me')).status).toBe(401);
     expect((await fetch(one.running.url + address)).status).toBe(401);
     expect(stopped).toEqual([[person, 'refused']]);
     expect(one.store.mailbox(id)).not.toBeNull();
@@ -217,7 +217,7 @@ describe('Deft is asked again', () => {
     const back = await one.signIn('u_maya');
     expect((await back.ask('me')).body.mailboxes.map((box: { id: string }) => box.id)).toEqual([id]);
     expect((await maya.ask('me')).status).toBe(401);
-    expect((await one.page(key).ask('me')).status).toBe(401);
+    expect((await one.inside(key).ask('me')).status).toBe(401);
   });
   test('without a request of the person, an open stream notices within five minutes that they were removed', async () => {
     await one.signIn('u_jonas');

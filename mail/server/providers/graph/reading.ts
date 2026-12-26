@@ -64,7 +64,7 @@ export class Reading {
   drop(): void { this.#walk = null; this.#given.clear(); this.#known.clear(); }
 
   /** We changed this one ourselves. The list from before that must not say otherwise when the filling comes by it. */
-  did(mail: Mail): void { this.#walk?.correct(mail.id, this.#folders.stateOf(mail)); }
+  did(mail: Mail): void { this.#walk?.correct(mail.id, this.#folders.stateOf(mail), mail.parentFolderId); }
 
   /** Whoever asks once more from the same point did not write the last answer down. Then it was not given, and all of it comes again. */
   #back(undo: (() => void)[]): void { for (const one of undo.reverse()) one(); }
@@ -75,9 +75,10 @@ export class Reading {
   #tellWalk(ref: Ref, state: State | null, at: number, whole: boolean): void { const back = this.#walk?.note(ref, state, at, whole); if (back) this.#undo.push(back); }
 
   #write(points: Record<string, Point> | null, at = this.#api.now(), open = 1): string { return JSON.stringify({ v: 1, by: this.#by, at: Math.floor(at), points: points ?? {}, ...(points ? {} : { open }) } satisfies Kept); }
+  #beginning(id: string): Point { return [this.#api.pathOf({ path: deltaOf(id), query: FIRST }), this.#folders.of(id)?.role ?? 'folder']; }
   /** Each folder in which something was said to lie gets a point too: its beginning, when there is no other. */
   #withInto(points: Record<string, Point>): Record<string, Point> {
-    for (const id of this.#into) points[id] ??= [this.#api.pathOf({ path: deltaOf(id), query: FIRST }), this.#folders.of(id)?.role ?? 'folder'];
+    for (const id of this.#into) points[id] ??= this.#beginning(id);
     const into = this.#into;
     this.#into = new Set(); this.#undo.push(() => { for (const id of into) this.#into.add(id); });
     return points;
@@ -123,7 +124,7 @@ export class Reading {
     const got = await several(api, this.#folders, wanted.map(({ id }) => { const item = walk.items.get(id)!; return { id, known: this.#asMail(id, item.at, item.state) }; }), 'fill', signal, (_, bytes) => isFull(bytes) || until());
     walk.passed = got.done < wanted.length ? wanted[got.done]!.at : at;
     for (const { id } of wanted.slice(0, got.done)) { const item = walk.items.get(id)!; item.told = true; this.#undo.push(() => { item.told = false; }); }
-    for (const { ref, place, labels } of got.messages) { this.#learn(ref); this.#into.add(labels[0] ?? this.#folders.shown.find((one) => one.role !== 'folder' && this.#folders.stateOf({ parentFolderId: one.id })?.place === place)!.id); }
+    for (const { ref, place, labels } of got.messages) { this.#learn(ref); const folder = labels[0] ?? this.#folders.shown.find((one) => one.role !== 'folder' && this.#folders.stateOf({ parentFolderId: one.id })?.place === place)?.id; if (folder) this.#into.add(folder); }
     const last = walk.items.get(wanted[got.done - 1]?.id ?? ''), over = walk.passed >= walk.order.length;
     if (last && (!this.#reached || isBefore(this.#reached, last))) this.#reached = { at: last.at, id: last.id };
     return { messages: got.messages, cursor: over ? null : this.#reached ? `${this.#reached.at} ${this.#reached.id}` : cursor, total: walk.items.size, later: got.later };
@@ -229,14 +230,15 @@ export class Reading {
   }
 
   async #since(kept: Kept, signal: AbortSignal): Promise<Changes> {
-    const api = this.#api, folders = this.#folders, began = api.now(), shown = await folders.now('news', signal), points: Record<string, Point> = {};
+    const api = this.#api, folders = this.#folders, began = api.now(), shown = await folders.now('news', signal), points: Record<string, Point> = {}, moved: string[] = [];
     if (this.#walk?.done && !this.#forAll && api.time.now() - this.#filledAt > 10 * MINUTE) this.#walk = null;
     for (const [id, point] of Object.entries(kept.points)) {
       const role = folders.of(id)?.role;
-      // Its mail stands elsewhere now without a word about any of them. So all of the folder is told once.
       if (role === point[1]) points[id] = point;
       // It is gone, or nobody sees it any more, and nobody says which mails were in it.
       else if (role === undefined || role === 'hidden') return this.#lost();
+      // Its mail stands elsewhere now without a word about any of them. So all of the folder is told once, from its beginning and before the others.
+      else { points[id] = this.#beginning(id); this.#counts.delete(id); moved.push(point[0]); }
     }
     const due = this.#due(shown, points), answers = await pool(due, 3, async (folder) => {
       const point = points[folder.id];
@@ -245,6 +247,10 @@ export class Reading {
     });
     // Microsoft no longer knows one of the points.
     if (answers.includes('lost')) return this.#lost();
+    // What was deleted out of such a folder before it moved is not in it any more. Only its old point tells that.
+    const out: Mail[] = [], many = (all: Mail[]) => all.length > 5 * NEW;
+    try { for (const link of moved) out.push(...await api.list<Mail>({ path: '', link, page: TOGETHER }, 'news', signal, many)); } catch (error) { if (isLost(error) || isGone(error)) return this.#lost(); throw error; }
+    if (many(out)) return this.#lost();
 
     // Whole answers are worked off, the inbox first, until there is enough for one time.
     const entries: { folder: Folder; mails: Mail[]; next: Point; more: boolean }[] = [];
@@ -252,11 +258,13 @@ export class Reading {
     for (const answer of answers) {
       if (!answer || answer === 'lost') continue;
       const { folder, page } = answer, mails = page.value ?? [], next = page['@odata.nextLink'], end = page['@odata.deltaLink'];
-      if (count && count + mails.length > NEW) { more = true; continue; }
+      // One that moved is told from its beginning the next time again, and its old point is needed until then: a mail of it can be deleted in between.
+      if (count && count + mails.length > NEW) { more = true; const old = kept.points[folder.id]; if (old) points[folder.id] = old; continue; }
       count += mails.length; more ||= next !== undefined;
       entries.push({ folder, mails, next: [api.linkTo((next ?? end)!), folder.role], more: next !== undefined });
     }
     const seen = new Map<string, Mail>(), doubt = new Set<string>();
+    for (const mail of out) if (mail['@removed']) { doubt.add(mail.id); seen.set(mail.id, mail); }
     for (const { mails } of entries) for (const mail of mails) { if (seen.has(mail.id) || mail['@removed'] || !isWhole(mail)) doubt.add(mail.id); seen.set(mail.id, mail); }
     await this.#know([...seen.values()], signal);
     const asked = await this.#ask([...doubt], signal), later = new Set(asked.later), fresh: Mail[] = [], others: [string, Mail | null][] = [];

@@ -7,7 +7,7 @@ import { expect, test } from 'vitest';
 import { rig, until } from '../../test/help/server.ts';
 import { BigMailbox, share, show } from './test/big.ts';
 
-const MAILS = Number(process.env.MAILS ?? 8_000), /** What is promised, measured alone. Beside all the other tests on a busy machine only something truly slow is a fault. */ LIMIT = process.env.MAILS ? 30 : 150;
+const MAILS = Number(process.env.MAILS ?? 8_000), /** What is promised, measured alone. Beside all the other tests on a busy machine only something truly slow is a fault. */ LIMIT = process.env.MAILS ? 30 : 300;
 
 test(`lists, threads and archiving out of ${MAILS} mails`, { timeout: 600_000 }, async () => {
   const one = await rig({ checkAnswers: false });

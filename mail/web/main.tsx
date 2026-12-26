@@ -47,7 +47,7 @@ mail.subscribe(() => { if (phase === mail.phase) return; ({ phase } = mail); if 
 // Back from Deft: to the place that was left, with what Deft had to say.
 const returned = new URLSearchParams(location.search).get('state');
 let problem: { text: string; fix: string | null } | null = null;
-const stop = mail.subscribe(() => { if (mail.phase === 'in' && mail.me) { stop(); forgetDoor(); setTimeout(() => { if (returned || problem) void fetched(() => import('./src/deft/allow.ts')).then(({ comeBack }) => comeBack(returned, problem)); if (arriving()) set({ setup: 'connect' }); else openNamed(); openLink(); followHistory(); if (!framed) setTimeout(() => idle(() => void import('./src/hand/index.ts').then(({ begin }) => begin()).catch(() => {})), 2000); }, 0); } });
+const stop = mail.subscribe(() => { if (mail.phase === 'in' && mail.me) { stop(); forgetDoor(); setTimeout(() => { if (returned || problem) void fetched(() => import('./src/deft/allow.ts')).then(({ comeBack }) => comeBack(returned, problem)); const on = arriving(); if (on) set({ setup: on.again && mail.mailbox(on.again) ? { reconnect: on.again } : 'connect' }); else openNamed(); openLink(); followHistory(); if (!framed) setTimeout(() => idle(() => void import('./src/hand/index.ts').then(({ begin }) => begin()).catch(() => {})), 2000); }, 0); } });
 
 if (framed) {
   const written = document.querySelector<HTMLMetaElement>('meta[name="deft-address"]')?.content || null;

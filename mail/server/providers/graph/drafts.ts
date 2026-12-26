@@ -6,7 +6,7 @@ import { nothingPut, SignedOut, SlowDown, type Ref } from '../provider.ts';
 import { Gone } from '../imap/words.ts';
 import { readHeaders } from '../../content/headers.ts';
 import { isGone, No, part, quoted, type Api } from './api.ts';
-import { DRAFT, OPERATION } from './compose.ts';
+import { DRAFT, HALF, OPERATION } from './compose.ts';
 import type { Folders } from './folders.ts';
 import { headBytes, LARGEST_ONE, notNow, type Mail } from './mails.ts';
 import { marked, type Outbox, type Put } from './outbox.ts';
@@ -73,22 +73,27 @@ export class Drafts {
   async find(draft: string, messageIds: string[], signal: AbortSignal, except: Ref[] = []): Promise<Ref | null> {
     if (!draft) return null;
     const not = new Set(except.map((ref) => parse(ref)?.id)), markOf = (mail: Mail, name: string) => mail.singleValueExtendedProperties?.find((one) => one.id.toLowerCase() === name.toLowerCase())?.value;
-    const list = async (query: Record<string, string | number>) => (await this.#api.ask<{ value?: Mail[] }>({ path: 'mailFolders/drafts/messages', query: { $select: FIELDS, $expand: `singleValueExtendedProperties($filter=id eq ${quoted(DRAFT)} or id eq ${quoted(OPERATION)})`, ...query } }, 'person', signal)).value ?? [];
-    // What lies there to be sent in this moment is no copy of a draft.
-    const some = (all: Mail[]) => all.filter((mail) => mail.isDraft !== false && !not.has(mail.id) && !markOf(mail, OPERATION)), newest = (all: Mail[]) => all.sort((a, b) => Date.parse(b.lastModifiedDateTime ?? '') - Date.parse(a.lastModifiedDateTime ?? ''))[0], ids = new Set(messageIds.map(bare).filter(Boolean));
+    const list = async (query: Record<string, string | number>) => (await this.#api.ask<{ value?: Mail[] }>({ path: 'mailFolders/drafts/messages', query: { $select: FIELDS, $expand: `singleValueExtendedProperties($filter=id eq ${quoted(DRAFT)} or id eq ${quoted(OPERATION)} or id eq ${quoted(HALF)})`, ...query } }, 'person', signal)).value ?? [];
+    // What lies there to be sent in this moment is no copy of a draft. One without all of its files is none either: the server ended while they were put there.
+    const halves: string[] = [], some = (all: Mail[]) => all.filter((mail) => { const is = mail.isDraft !== false && !not.has(mail.id) && !markOf(mail, OPERATION), half = is && markOf(mail, HALF) === '1'; if (half) halves.push(mail.id); return is && !half; }), newest = (all: Mail[]) => all.sort((a, b) => Date.parse(b.lastModifiedDateTime ?? '') - Date.parse(a.lastModifiedDateTime ?? ''))[0], ids = new Set(messageIds.map(bare).filter(Boolean));
     const found = (mail: Mail | undefined): Ref | null => (mail ? refOf({ id: mail.id, changeKey: mail.changeKey ?? '' }) : null);
     const fits = async (filter: string) => { try { return some(await list({ $filter: filter, $top: 20 })); } catch (error) { if (signal.aborted || !(error instanceof No) || error.status >= 500) throw error; return []; } };
-    const byMark = newest((await fits(marked(DRAFT, draft))).filter((mail) => markOf(mail, DRAFT) === draft));
-    if (byMark) return found(byMark);
-    const byId: Mail[] = [];
+    const byMark = newest((await fits(marked(DRAFT, draft))).filter((mail) => markOf(mail, DRAFT) === draft)), byId: Mail[] = [];
     for (const id of ids) byId.push(...(await fits(`internetMessageId eq ${quoted(`<${id}>`)}`)).filter((mail) => { const mark = markOf(mail, DRAFT); return mark === undefined || mark === draft; }));
-    if (byId.length) return found(newest(byId));
-    let unsaid = false;
-    for (const mail of some(await list({ $orderby: 'lastModifiedDateTime desc', $top: NEWEST }))) {
-      if (markOf(mail, DRAFT) !== undefined) continue;
-      try { const { headers } = readHeaders(Buffer.from(await headBytes(this.#api, mail.id, 'person', signal))); if (headers.get('x-deft-mail-draft')?.trim() === draft && !headers.get('x-deft-mail-operation')) return found(mail); }
+    // Nobody goes on with half of this one, and nobody shall send it from there.
+    for (const id of halves) await this.#outbox.drop(id, signal, '');
+    const there = byMark ?? newest(byId);
+    let unsaid = false, newer: Mail[] = [];
+    try { newer = await list({ $orderby: 'lastModifiedDateTime desc', $top: NEWEST }); } catch (error) { if (!there || !(error instanceof No)) throw error; }
+    // Beside the one that is there already only a half one is of interest: Microsoft can have given it another Message-ID.
+    const whole = new Set(there ? [] : some(newer));
+    for (const mail of newer) {
+      const half = markOf(mail, HALF) === '1' && mail.isDraft !== false && !not.has(mail.id) && !markOf(mail, OPERATION);
+      if (markOf(mail, DRAFT) !== undefined || !(half || whole.has(mail))) continue;
+      try { const { headers } = readHeaders(Buffer.from(await headBytes(this.#api, mail.id, 'person', signal))); if (headers.get('x-deft-mail-draft')?.trim() !== draft || headers.get('x-deft-mail-operation')) continue; if (!half) return found(mail); await this.#outbox.drop(mail.id, signal, ''); }
       catch (error) { if (isGone(error)) continue; if (signal.aborted || error instanceof SignedOut || error instanceof SlowDown || !(error instanceof No)) throw error; unsaid = true; }
     }
+    if (there) return found(there);
     if (unsaid) throw notNow();
     return null;
   }

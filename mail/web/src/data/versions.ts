@@ -24,6 +24,8 @@ export type Writing = {
   before?: number | undefined;
   /** How an answer or a passed-on mail began, before anybody wrote in it. */
   start?: Body | undefined;
+  /** The assistant that wrote it, when the page has begun it anew: the server knows only then whose names stand in it. */
+  author?: string | undefined;
   /** What each file became that went up: its place here, and its id. */
   names?: Record<string, string> | undefined;
   /** A save that has left and has no answer. The same one comes again before any other. */

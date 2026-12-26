@@ -20,9 +20,9 @@ export function worth(text: string, unit: (number: number, unit: string) => numb
 }
 
 const UNITS: Record<string, number> = { '': 1, px: 1, pt: 4 / 3, pc: 16, in: 96, cm: 37.8, mm: 3.78, q: 0.945, rem: 16, rex: 8, rch: 8, ric: 16, rcap: 11, rlh: 19 }, OF_LETTERS: Record<string, number> = { em: 1, ex: 0.5, ch: 0.5, cap: 0.7, ic: 1, lh: 1.2 };
-/** A length in pixels. `letters`: how large the letters are there. `whole`: what a part (%) is a part of. `wide`: the window. */
-export const pixels = (text: string, letters: number, whole: number, wide: number): number | null => worth(text, (number, unit) => {
-  const one = UNITS[unit] ?? (unit in OF_LETTERS ? OF_LETTERS[unit]! * letters : unit === '%' ? whole / 100 : /^[sld]?v[wi]$/.test(unit) ? wide / 100 : null);
+/** A length in pixels. `letters`: how large the letters are there. `whole`: what a part (%) is a part of. `wide`: the window. `root`: how large the letters of the page are, for `rem`. */
+export const pixels = (text: string, letters: number, whole: number, wide: number, root = 16): number | null => worth(text, (number, unit) => {
+  const one = unit in UNITS ? UNITS[unit]! * (/^r/.test(unit) ? root / 16 : 1) : (unit in OF_LETTERS ? OF_LETTERS[unit]! * letters : unit === '%' ? whole / 100 : /^[sld]?v[wi]$/.test(unit) ? wide / 100 : null);
   return one === null ? null : number * one;
 });
 
@@ -73,4 +73,4 @@ export const over = (top: Colour, under: Colour): Colour => ({ r: top.r * top.a 
 const light = ({ r, g, b }: Colour): number => { const one = (value: number) => { const part = value / 255; return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4; }; return 0.2126 * one(r) + 0.7152 * one(g) + 0.0722 * one(b); };
 /** Two colours that nobody can tell apart in a text. Black on white is 21, and what is made to be read is over 3. */
 const SAME = 1.2;
-export const same = (text: Colour, ground: Colour): boolean => { const a = light(over(text, ground)), b = light(ground); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) < SAME; };
+export const same = (text: Colour, ground: Colour, most = SAME): boolean => { const a = light(over(text, ground)), b = light(ground); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) < most; };

@@ -20,8 +20,9 @@ type Ask = (tool: 'team_list' | 'team_get', args: Record<string, unknown>) => Pr
 const LARGEST = 512_000, SIDE = 4096, TEAMS = 20, DAY = 24 * 60 * 60_000, PATIENCE = 10_000;
 const KINDS = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 
-export function createFaces({ config, store }: Pick<Deps, 'config' | 'store'>) {
-  const { db, now } = store, ours = new Set([config.deft.url, config.deft.api].map((one) => new URL(one).origin));
+/** `goesBy`: the address that the API of our Deft has for everybody. On one's own computer it is another one than that of the pages. */
+export function createFaces({ config, store }: Pick<Deps, 'config' | 'store'>, goesBy: () => Promise<string>) {
+  const { db, now } = store;
   const there = db.prepare('SELECT 1 FROM faces WHERE name = ?'), add = db.prepare('INSERT OR IGNORE INTO faces VALUES (?, ?, ?)');
   const give = db.prepare('UPDATE people SET picture = ? WHERE deft = ? AND workspace = ? AND person = ? AND picture IS NOT ?');
 
@@ -31,7 +32,7 @@ export function createFaces({ config, store }: Pick<Deps, 'config' | 'store'>) {
     const inside = /^data:image\/[a-z+]+;base64,/i.exec(said)?.[0];
     if (inside) return Buffer.from(said.slice(inside.length), 'base64');
     const at = URL.parse(said, config.deft.url);
-    if (!at || !ours.has(at.origin)) return null;
+    if (!at || (at.origin !== config.deft.url && at.origin !== await goesBy())) return null;
     const answer = await fetch(at, { redirect: 'error', signal: AbortSignal.timeout(PATIENCE) }), parts: Uint8Array[] = [];
     if (answer.status >= 500 || answer.status === 429) { await answer.body?.cancel(); throw new Error('no answer'); }
     let size = 0;

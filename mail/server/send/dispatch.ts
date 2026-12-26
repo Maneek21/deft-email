@@ -99,6 +99,8 @@ async function frozen(deps: Deps, row: OutgoingRow): Promise<FrozenMail | null> 
   return copy ? {
     operation: row.id, draft: row.draft, messageId: row.message_id, from: { name: '', email: row.sender }, to, wire: copy.subarray(row.wire_at), copy, utf8: needsUtf8([row.sender, ...to]),
     thread: { threadRef: row.thread && file.threadRef(row.thread), answers: row.answers && (file.message(row.answers)?.ref ?? null) },
+    // An answer to an invitation is a new draft each time, so there it is the message that both answer.
+    over: store.db.prepare("SELECT id FROM outgoing WHERE (draft = ? OR (kind = ? AND kind <> 'mail' AND answers = ?)) AND id <> ? AND state = 'unsure' AND closed_at IS NOT NULL").pluck().all(row.draft, row.kind, row.answers, row.id) as string[],
   } : null;
 }
 

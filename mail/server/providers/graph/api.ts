@@ -4,7 +4,7 @@
  */
 import { Trouble } from '../imap/words.ts';
 import { NotAllowed, SignedOut, SlowDown } from '../provider.ts';
-import { Broken, type Heard, type Line } from './line.ts';
+import { Broken, TooLong, type Heard, type Line } from './line.ts';
 import { pause, PATIENCE, slow, type Clock, type Meter, type Rank } from './meter.ts';
 import type { Key } from './sign-in.ts';
 
@@ -37,7 +37,7 @@ export const isTrouble = (error: unknown): boolean => error instanceof Broken ||
 /** Surely nothing was done: it was not asked, or it said no. After anything else nobody knows. */
 export const isNotDone = (error: unknown): boolean => error instanceof SignedOut || error instanceof SlowDown || (error instanceof Broken && !error.left) || (error instanceof No && error.status < 500 && error.status !== 408);
 
-const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE;
+const SECOND = 1000, MINUTE = 60 * SECOND;
 /** So often a busy Microsoft is asked again, and one that is not well. */
 const ROUNDS = 5, SICK = 3;
 
@@ -53,7 +53,7 @@ function read({ status, body, headers }: Heard): Said {
     for (let deep = 0; one && deep < 10; deep++) { if (typeof one.code === 'string') reasons.push(one.code); one = one.innerError ?? one.innererror; }
   } catch { /* Only the number then. */ }
   const after = headers['retry-after'], seconds = Number(after), at = Date.parse(after ?? '');
-  return { status, reasons, text, wait: !after ? null : Number.isFinite(seconds) ? seconds * SECOND : Number.isFinite(at) ? Math.max(SECOND, at - Date.parse(headers.date ?? '') || SECOND) : null };
+  return { status, reasons, text, wait: !after ? null : Number.isFinite(seconds) ? seconds * SECOND : Number.isFinite(at) ? Math.max(SECOND, at - (Date.parse(headers.date ?? '') || Date.now())) : null };
 }
 const isBusy = ({ status, wait }: Said) => status === 429 || status === 509 || (status === 503 && wait !== null);
 
@@ -110,6 +110,10 @@ export class Api {
   /** What Microsoft gave for the next question, without the name of the server. */
   linkTo(url: string): string { const path = this.#line.pathOf(url); if (path === null) throw odd(); return path; }
 
+  /** Whoever comes next hears of a pause before the place of this one is free. */
+  #turn(rank: Rank, signal: AbortSignal, work: () => Promise<Heard>, bytes = 0): Promise<Heard> {
+    return this.#meter.turn(rank, signal, async () => { const answer = await work(), said = answer.status < 400 ? null : read(answer); if (said && isBusy(said)) this.#meter.hold(said.wait ?? SECOND); return answer; }, bytes);
+  }
   /** One call. It is asked again when the line breaks or Microsoft is busy. */
   async bytes(call: Call, rank: Rank, signal: AbortSignal): Promise<Heard> {
     const { method = 'GET', json, mail, most, link, page, only, single = false } = call, body = mail ? Buffer.from(mail.buffer, mail.byteOffset, mail.byteLength).toString('base64') : json && JSON.stringify(json);
@@ -118,7 +122,7 @@ export class Api {
       let answer: Heard;
       try {
         const token = await this.#token(signal, not);
-        answer = await this.#meter.turn(rank, signal, () => this.#line.ask({
+        answer = await this.#turn(rank, signal, () => this.#line.ask({
           to: 'mail', method, path: link ?? address(call), ...(call.onlyHead ? { onlyHead: true } : {}), ...(body === undefined ? {} : { body }), ...(most ? { most } : {}), ms: mail || most ? 5 * MINUTE : MINUTE,
           headers: { Authorization: `Bearer ${token}`, Prefer: `IdType="ImmutableId"${page ? `, odata.maxpagesize=${page}` : ''}`, ...(body === undefined ? {} : { 'Content-Type': mail ? 'text/plain' : 'application/json' }), ...(only ? { 'If-Match': only } : {}) },
         }, signal), body === undefined ? 0 : Buffer.byteLength(body));
@@ -131,17 +135,18 @@ export class Api {
       }
       if (answer.status < 300) return answer;
       const said = read(answer);
-      if (isBusy(said)) { await this.#rest(said.wait, round, signal); continue; }
+      // With a 503 it can have been done all the same. The pause counts then too.
+      if (isBusy(said) && !(single && said.status === 503)) { await this.#rest(said.wait, round, signal); continue; }
       if (said.status >= 500 && said.status !== 507 && !single && round < SICK) { await pause(this.time, (SECOND / 2) * 2 ** round, signal); continue; }
       throw call.wide && said.status === 403 && said.reasons.some((one) => /AccessDenied/i.test(one)) ? new NotAllowed('Microsoft has to allow this server first to change your automatic reply.', 'Allow it on the page of Microsoft.') : inWords(said);
     }
   }
-  /** The one call that must not be done twice: it is tried once, on a line of its own. Only a sign-in that has run out is renewed, because then nothing was done. A line that breaks while that happens says nothing about the call: it has not left. */
+  /** The one call that must not be done twice: it is tried once, on a line of its own. Only a sign-in that has run out is renewed, because then nothing was done. A line that breaks while that happens says nothing about the call: it has not left. Once it has, every answer that can not be read is a lost one. */
   async once(path: string, signal: AbortSignal): Promise<Said> {
     let not: string | undefined;
     for (;;) {
       const token = await this.#token(signal, not).catch((error: unknown) => { throw error instanceof Broken ? new Broken(false) : error; });
-      const answer = await this.#meter.turn('person', signal, () => this.#line.ask({ to: 'mail', method: 'POST', path: address({ path }), headers: { Authorization: `Bearer ${token}`, Prefer: 'IdType="ImmutableId"' }, ms: 2 * MINUTE, own: true }, signal));
+      const answer = await this.#turn('person', signal, () => this.#line.ask({ to: 'mail', method: 'POST', path: address({ path }), headers: { Authorization: `Bearer ${token}`, Prefer: 'IdType="ImmutableId"' }, ms: 2 * MINUTE, own: true }, signal).catch((error: unknown) => { throw error instanceof TooLong ? new Broken(true) : error; }));
       this.#hears(answer);
       if (answer.status === 401 && not === undefined) { not = token; continue; }
       return read(answer);
@@ -149,7 +154,7 @@ export class Api {
   }
   /** A piece of a large file, to the address that Microsoft gave for it. That one holds a token of its own, and wants none of ours. */
   async up(upload: string, piece: Uint8Array, from: number, total: number, signal: AbortSignal): Promise<Heard> {
-    const answer = await this.#meter.turn('person', signal, () => this.#line.ask({ to: 'mail', upload, method: 'PUT', path: '', headers: { 'Content-Type': 'application/octet-stream', 'Content-Range': `bytes ${from}-${from + piece.length - 1}/${total}` }, body: piece, ms: 5 * MINUTE }, signal), piece.length);
+    const answer = await this.#turn('person', signal, () => this.#line.ask({ to: 'mail', upload, method: 'PUT', path: '', headers: { 'Content-Type': 'application/octet-stream', 'Content-Range': `bytes ${from}-${from + piece.length - 1}/${total}` }, body: piece, ms: 5 * MINUTE }, signal), piece.length);
     return answer;
   }
   /** What a no to a piece means. */
@@ -158,11 +163,11 @@ export class Api {
   busy(said: Said): SlowDown | null { if (!isBusy(said)) return null; const ms = said.wait ?? MINUTE; this.#meter.hold(ms); return slow(ms); }
 
   #hears({ headers }: Heard): void { const at = Date.parse(headers.date ?? ''); if (Number.isFinite(at)) { const ahead = at - this.time.now(); if (Math.abs(ahead - this.#ahead) > 2 * SECOND) this.#ahead = ahead; } }
-  /** Microsoft can say at the sign-in too that we ask too often. */
-  async #token(signal: AbortSignal, not?: string): Promise<string> { try { return await this.#key.token(signal, not); } catch (error) { if (error instanceof SlowDown) this.#meter.hold(error.waitMs); throw error; } }
+  /** Microsoft can say at the sign-in too that we ask too often. So a pause holds for that one as well. */
+  async #token(signal: AbortSignal, not?: string): Promise<string> { const { rests } = this.#meter; if (rests > PATIENCE) throw slow(rests); if (rests) await pause(this.time, rests, signal); try { return await this.#key.token(signal, not); } catch (error) { if (error instanceof SlowDown) this.#meter.hold(error.waitMs); throw error; } }
   /** As long as Microsoft says, and without its word pauses that grow: 1, 2, 4, 8, 16 seconds, and a little more so that not all come back together. After the last one it is whoever asked who waits. Everybody waits who asks for this mailbox. */
   async #rest(wait: number | null, round: number, signal: AbortSignal): Promise<void> {
-    const ms = Math.min(HOUR, Math.max(wait ?? 0, round >= ROUNDS ? MINUTE : SECOND * 2 ** round * (1 + Math.random() / 4)));
+    const ms = Math.max(wait ?? 0, round >= ROUNDS ? MINUTE : SECOND * 2 ** round * (1 + Math.random() / 4));
     this.#meter.hold(ms);
     if (ms > PATIENCE) throw slow(ms);
     await pause(this.time, ms, signal);

@@ -552,7 +552,7 @@ describe('in a shared mailbox', () => {
     expect(kept()).toEqual([]);
     expect((await hanne.ask('undo', { params: { id } })).status).toBe(200);
     expect(kept()).toHaveLength(1);
-    const helper = one.page(one.agent('u_maya', ['read', 'file', 'draft'], [hello.id]).key);
+    const helper = one.inside(one.agent('u_maya', ['read', 'file', 'draft'], [hello.id]).key);
     helper.server = maya.server;
     expect((await act({ do: 'remind', at: one.now() + DAY }, thread, helper)).status).toBe(403);
     const draft = (await helper.ask('newDraft', { in: { key: randomUUID(), mode: 'new', mailbox: hello.id, to: [INES], remind: { days: 1 } } })).body;
@@ -561,7 +561,7 @@ describe('in a shared mailbox', () => {
   test('an agent that files a thread which came back leaves it there: its person has not seen it yet', async () => {
     await write(); await gone();
     pass(4 * DAY);
-    const thread = (await until(async () => { const row = await rowOf('Plan'); return row?.waits?.back && row; })).id, helper = one.page(one.agent('u_maya', ['read', 'file'], [box.id]).key);
+    const thread = (await until(async () => { const row = await rowOf('Plan'); return row?.waits?.back && row; })).id, helper = one.inside(one.agent('u_maya', ['read', 'file'], [box.id]).key);
     helper.server = maya.server;
     for (const what of [{ do: 'move', to: 'archive' }, { do: 'snooze', until: one.now() + DAY }]) expect((await act(what, thread, helper)).status).toBe(200);
     expect(kept()).toMatchObject([{ back_at: expect.any(Number) }]);

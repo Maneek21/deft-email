@@ -229,12 +229,13 @@ test('while a reply is being saved nothing more is typed into it, and after a re
   await page.getByRole('button', { name: 'Change Thank you' }).click();
   await name.fill('Thanks');
   await page.evaluate(() => { Object.assign(window.standIn, { slow: 700, refuseNext: { text: 'The server is busy.', fix: null } }); });
-  // Neither a letter nor Escape does anything meanwhile.
-  await name.press('Enter'); await page.keyboard.type(' a lot'); await page.keyboard.press('Escape');
+  // Neither a letter nor Escape nor Cancel does anything meanwhile, wherever the cursor goes.
+  await name.press('Enter'); await page.keyboard.type(' a lot'); await page.keyboard.press('Tab');
+  await expect(form.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.keyboard.press('Enter'); await page.keyboard.press('Escape'); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Escape');
   await expect(form.getByRole('alert')).toHaveText('The server is busy.');
   await expect(name).toHaveValue('Thanks');
-  await expect(name).toBeFocused();
-  await page.keyboard.type('!');
+  await name.focus(); await page.keyboard.press('End'); await page.keyboard.type('!');
   await expect(name).toHaveValue('Thanks!');
 });
 test('a step back does not turn around the order that a colleague has made since', async ({ page }) => {

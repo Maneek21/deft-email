@@ -48,7 +48,7 @@ describe.each(SETS.map((may) => [may.join(' and '), may] as const))('a key that 
     expect(seen).toEqual(TOOLS.filter((tool) => tool.needs === null || may.includes(tool.needs)).map((tool) => tool.name));
     for (const [name, given] of Object.entries(asks(mine))) if (!seen.includes(name)) expect(await agent.does(name, given), name).toMatchObject({ ok: false, text: expect.stringContaining('There is no tool of this name for this key') });
     // Neither does the way of the page, with the same key.
-    const { server } = maya, key = one.page(agent.key);
+    const { server } = maya, key = one.inside(agent.key);
     for (const [name, route] of Object.entries(api) as [keyof Api, { agent?: Right; open?: true }][]) {
       if (route.open || (route.agent && may.includes(route.agent)) || name === 'events') continue;
       const { status } = await key.ask(name, { server, params: { id: threadIn(mine).id, file: 'x', email: 'x' }, in: {} });
@@ -85,6 +85,17 @@ describe.each(SETS.map((may) => [may.join(' and '), may] as const))('a key that 
   });
 });
 
+test('a key opens the address of the tools and no route: there it is no better than one that somebody made up, whatever a program writes beside it', async () => {
+  const agent = made(['read', 'file', 'draft']), before = world(), { id: thread, version } = threadIn(mine), used = () => one.store.db.prepare('SELECT max(used_at) FROM agents').pluck().get(), then = used();
+  // The question itself is a good one: from `/mcp` it is answered.
+  const asking = { server: maya.server, params: { id: thread }, in: { id: uuid(), threads: [{ id: thread, seen: version }], do: 'star', star: true, mode: 'new', mailbox: mine, key: uuid(), html: '<p style="font-size:0">x</p>', q: 'secret', where: 'inbox' } };
+  for (const [name, route] of Object.entries(api) as [keyof Api, { agent?: Right }][]) if (route.agent) {
+    const [real, none] = await Promise.all([agent.key, `ea_${'x'.repeat(43)}`].map((key) => one.page(key).ask(name, { ...asking, headers: { 'X-Email-Inside': '1', 'Mcp-Method': 'tools/call', 'Mcp-Name': 'write_draft', Forwarded: 'for=127.0.0.1', Origin: 'http://localhost:8790' } })));
+    expect([name, real!.status, real!.body]).toEqual([name, 401, none!.body]);
+  }
+  expect([world(), used()]).toEqual([before, then]);
+  expect((await one.inside(agent.key).ask('thread', { params: { id: thread } })).status).toBe(200);
+});
 test('with the right, each of these tools works here', async () => {
   const agent = made(['read', 'file', 'draft']), all = asks(mine);
   for (const name of ['mailboxes', 'list_threads', 'search', 'read_thread', 'read_file', 'file_threads', 'write_draft', 'saved_replies']) expect(await agent.does(name, all[name]), name).toMatchObject({ ok: true });
@@ -96,7 +107,7 @@ test('there is no tool for the bin, spam, sending, notes, Deft, or managing, and
   const agent = made(['read', 'file', 'draft']), before = world(), { id: thread, version } = threadIn(mine);
   for (const does of ['bin', 'spam', 'delete', 'own', 'remind', 'block', 'send']) expect((await agent.does('file_threads', { threads: [{ thread, version }], do: does })).text, does).toMatch(/This was not understood: do:/);
   for (const name of ['send', 'send_draft', 'delete_draft', 'add_note', 'make_task', 'share', 'constructor', '__proto__', '']) expect((await agent.does(name, {})).text).toMatch(/^400 -32602/);
-  const server = maya.server, key = one.page(agent.key);
+  const server = maya.server, key = one.inside(agent.key);
   // The two rights that touch mail do not reach the bin or spam by the way of the page either.
   for (const to of ['bin', 'spam']) expect((await key.ask('act', { server, in: { id: uuid(), threads: [{ id: thread, seen: version }], do: 'move', to } })).body.error.code).toBe('not-allowed');
   expect((await key.ask('act', { server, in: { id: uuid(), threads: [{ id: thread, seen: version }], do: 'remind', at: Date.now() + 1e8 } })).body.error.code).toBe('not-allowed');
@@ -144,7 +155,7 @@ describe('three rules that stand', () => {
     expect(await made(['read', 'file']).tools()).not.toContain('saved_replies');
   });
   test('a reminder can not come with a draft of an agent', async () => {
-    const agent = made(['draft']), key = one.page(agent.key), { body } = await key.ask('newDraft', { server: maya.server, in: { mode: 'new', mailbox: mine, key: uuid(), remind: { days: 3 } } });
+    const agent = made(['draft']), key = one.inside(agent.key), { body } = await key.ask('newDraft', { server: maya.server, in: { mode: 'new', mailbox: mine, key: uuid(), remind: { days: 3 } } });
     expect(body.remind ?? null).toBeNull();
   });
 });

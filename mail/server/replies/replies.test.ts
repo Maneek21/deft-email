@@ -115,7 +115,7 @@ describe('for everybody in a mailbox', () => {
 
 test('an agent with the right to draft reads them and changes none; without it, it reads none', async () => {
   await add('My own'); await add('Prices', { mailbox: hello });
-  const helper = one.page(one.agent('u_maya', ['draft'], [hello]).key), reader = one.page(one.agent('u_maya', ['read'], [hello]).key), other = one.page(one.agent('u_maya', ['draft'], []).key);
+  const helper = one.inside(one.agent('u_maya', ['draft'], [hello]).key), reader = one.inside(one.agent('u_maya', ['read'], [hello]).key), other = one.inside(one.agent('u_maya', ['draft'], []).key);
   for (const page of [helper, reader, other]) page.server = maya.server;
   expect((await all(helper)).map(({ name, mayChange }) => [name, mayChange])).toEqual([['My own', false], ['Prices', false]]);
   expect(await names(other)).toEqual(['My own']);

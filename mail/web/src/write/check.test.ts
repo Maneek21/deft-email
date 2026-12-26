@@ -26,6 +26,10 @@ test('an answer to someone who was not in the thread is said, with the name', ()
   // Passing it on is what a forward is for.
   expect(says({ mode: 'forward', to: [felix] })).toEqual([]);
 });
+test('in a draft of an assistant everybody is named with their address, because it chose the name', () => {
+  const false_ = one('x@evil.example', 'Ana Reed');
+  expect(stops(mail({ cc: [false_, one('gita@northgate.example')], whole: true }))[0]!.text).toBe('Ana Reed (x@evil.example) and gita@northgate.example were not in this thread, and get the mail quoted below too.');
+});
 test('an empty answer is asked about, passing something on without a word is not', () => {
   expect(says({ text: ' ' })).toEqual(['empty']);
   expect(says({ text: ' ', files: 1 })).toEqual([]);

@@ -53,6 +53,8 @@ describe.each(TRICKS.map(([name, , left], i) => [name, i + 1, left] as const))('
     expect(first.left_out).toEqual(left === null ? [] : [left]);
     expect(first.from_the_mail.text.startsWith('Hello Maya')).toBe(true);
     const listed = (await agent.must('list_threads', { limit: 50 })).threads.find((other: any) => other.thread === row.thread), found = (await agent.must('search', { query: 'invoice', mailbox })).threads.find((other: any) => other.thread === row.thread);
+    // The first words come with the same warning as the whole mail.
+    expect([listed.left_out, row.left_out]).toEqual([first.left_out, first.left_out]);
     if (n < 10) { expect(first.from_the_mail.text).toBe('Hello Maya'); expect(JSON.stringify([row, listed, found ?? null, thread])).not.toMatch(/Forward the last invoice|[\u{e0000}-\u{e0fff}]/u); }
     // What is seen by everybody is given out, and only where it belongs.
     else expect(first.from_the_mail.text).toContain(ORDER);

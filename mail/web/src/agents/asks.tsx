@@ -11,7 +11,9 @@ export async function notNow(draft: Draft): Promise<void> {
   const now = await ask(mail.call('notNow', { at: { id: draft.id } }));
   if (!now) return;
   mail.drafts.told(now);
-  if (get().writing) closeWriting();
+  // Another draft can have been opened by the time the answer comes. That one stays.
+  const { writing } = get();
+  if (writing !== null && mail.drafts.all.get(writing)?.draft?.id === draft.id) closeWriting();
   toast('It is not sent. The draft stays.', { ms: 4000 });
 }
 export const NotNow = ({ draft }: { draft: Draft }) => <button type="button" className="btn ghost small" onClick={() => void notNow(draft)}>Not now</button>;

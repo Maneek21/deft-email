@@ -98,6 +98,8 @@ function Form({ reply, gone, onDone }: { reply: Reply | null; gone: boolean; onD
   const form = useRef<HTMLFormElement>(null), rich = useRef<Rich>(null), cancel = useRef<HTMLButtonElement>(null), pick = useRef<HTMLInputElement>(null), phone = usePhone(), id = useId(), boxes = useManaged(), [name, setName] = useState(reply?.name ?? ''), [who, setWho] = useState<string | null>(null), [marks, setMarks] = useState(''), [link, setLink] = useState<string | null>(null), [busy, setBusy] = useState(false), [wrong, setWrong] = useState(''), [typed, setTyped] = useState(false), [seen, setSeen] = useState(reply?.version);
   const changed = typed || name !== (reply?.name ?? '');
   useUnsaved(changed);
+  // Escape would close the settings, and with them what a refusal gives back. So it waits for the answer, wherever the cursor is.
+  useEffect(() => { if (!busy) return; const hold = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); } }; addEventListener('keydown', hold, true); return () => removeEventListener('keydown', hold, true); }, [busy]);
   const add = async (files: readonly File[]) => {
     const all = await Promise.all(files.map((file) => new Promise<string>((done) => { const read = new FileReader(); read.onload = () => done(read.result as string); read.readAsDataURL(file); })));
     rich.current?.show(all.map((url, i) => ({ id: named(url), name: files[i]!.name, url })));
@@ -110,7 +112,7 @@ function Form({ reply, gone, onDone }: { reply: Reply | null; gone: boolean; onD
     if (bad) return setWrong(bad);
     if (!words || busy) return;
     const at = document.activeElement as HTMLElement | null;
-    // The keyboard waits here, so that no key closes the settings before the answer.
+    // The keyboard waits here.
     form.current!.focus();
     setBusy(true); setWrong('');
     try {
@@ -128,7 +130,7 @@ function Form({ reply, gone, onDone }: { reply: Reply | null; gone: boolean; onD
     } finally { setBusy(false); /* Where the person was, when it did not work. */ requestAnimationFrame(() => { if ([document.body, form.current].includes(document.activeElement as HTMLElement)) at?.focus(); }); }
   };
   return <form ref={form} tabIndex={-1} className="card-form kept-form" aria-label={reply ? `Change ${reply.name}` : 'New saved reply'} onSubmit={(event) => void save(event)}
-    onKeyDown={(event) => { if (busy) return event.stopPropagation(); if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); /* What was typed is not gone with one key. */ if (changed) cancel.current!.focus(); else onDone(); } }}>
+    onKeyDown={(event) => { if (busy) { event.stopPropagation(); return; } if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); /* What was typed is not gone with one key. */ if (changed) cancel.current!.focus(); else onDone(); } }}>
     {/* While it is being saved nothing more is typed: that would be gone with the form. */}
     <label inert={busy}>Name<input className="input" autoFocus value={name} maxLength={100} autoComplete="off" onChange={(event) => { setName(event.target.value); setWrong(''); }} /></label>
     {!reply && <ForWhom value={who} boxes={boxes} onChange={setWho} />}
@@ -139,5 +141,5 @@ function Form({ reply, gone, onDone }: { reply: Reply | null; gone: boolean; onD
     <p className="quiet small-text">{'{first name}'} becomes the first name of the one you write to. When it is not known, it is left out.</p>
     {gone && <p className="wrong" role="alert">Somebody has deleted this reply meanwhile. Save keeps yours as a new one.</p>}
     {wrong && <p className="wrong" role="alert">{wrong}</p>}
-    <div className="card-foot"><button ref={cancel} type="button" className="btn ghost small" onClick={onDone}>Cancel</button><button type="submit" className="btn secondary small" disabled={!name.trim() || busy} aria-busy={busy}>Save</button></div></form>;
+    <div className="card-foot"><button ref={cancel} type="button" className="btn ghost small" aria-disabled={busy} onClick={() => { if (!busy) onDone(); }}>Cancel</button><button type="submit" className="btn secondary small" disabled={!name.trim() || busy} aria-busy={busy}>Save</button></div></form>;
 }

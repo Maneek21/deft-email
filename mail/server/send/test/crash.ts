@@ -204,7 +204,7 @@ export async function run({ operations, seed, people = 24, pause = 1200, restore
         if (state === 'partly' && old) { await draftBack(); continue; }
         if (again) {
           if (chance.chance(0.8)) no.forEach((one) => outside.unknown.delete(one));
-          const key = uuid(), once = (more = key) => press('settle', { params: { id }, in: { key: more, say: 'send-again' } }, ({ body }) => { did(`send-again, ${state}`); result.presses++; if (body.outgoing.people.some((one: { email: string }) => !no.includes(one.email))) wrong(`${subject}: sent again to somebody who had no clear no`); words.set(body.outgoing.id, words.get(id) ?? ''); });
+          const key = uuid(), once = (more = key) => press('settle', { params: { id }, in: { key: more, say: 'send-again' } }, ({ body }) => { did(`send-again, ${state}`); result.presses++; if (body.outgoing.people.some((one: { email: string }) => !no.includes(one.email))) wrong(`${subject}: sent again to somebody who had no clear no`); if (words.has(id)) words.set(body.outgoing.id, words.get(id)!); });
           const ids = new Set((await Promise.all(chance.chance(0.3) ? [once(), once(chance.chance(0.5) ? key : uuid())] : [once()])).flatMap((answer) => (answer?.status === 200 ? [answer.body.outgoing.id as string] : [])));
           if (ids.size > 1) wrong(`${subject}: sent again twice`);
           continue;

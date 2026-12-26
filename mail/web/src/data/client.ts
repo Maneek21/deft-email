@@ -1,8 +1,6 @@
 /** One request to the server. What goes wrong comes back as a `Trouble`, in words for a person. */
 import { routes, type In, type Name, type Out, type Places } from './routes.ts';
 
-const lines: Partial<Record<Name, string>> = routes;
-
 export class Trouble extends Error {
   /** `offline`: nothing was reached. `later`: something is there but it does not answer as our server does. Everything else is the server's own code. */
   readonly code: string; readonly text: string; readonly fix: string | null; readonly status: number; /** With `many-people`: how many the server counts. */ readonly people: number | null;
@@ -53,7 +51,7 @@ export async function fetched<T>(part: () => Promise<T>): Promise<T> {
 export const load = <T>(part: () => Promise<T>): Promise<T> => fetched(part).catch(() => { throw new Trouble('not-loaded', 'A part of Email could not be loaded.', 'It tries again by itself.', 503); });
 
 export async function request<K extends Name>(wire: Wire, name: K, ask: Ask<K> = {}, patience: number | null = PATIENCE): Promise<Response> {
-  const [method, path] = (lines[name] ?? (await load(() => import('./seldom.ts')), lines[name]!)).split(' ') as [string, string];
+  const [method, path] = routes[name].split(' ') as [string, string];
   const places = (ask.at ?? {}) as Record<string, string>;
   let url = path.replace(/:(\w+)/g, (_, key: string) => encodeURIComponent(places[key] ?? ''));
   const headers: Record<string, string> = {}, session = wire.session();

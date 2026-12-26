@@ -104,7 +104,7 @@ export const looksText = (looks: Look[]): string => looks.map(([name, value]) =>
 // ── What a person does not see ──────────────────────────────────
 /** One thing a style says about being seen. `must`: it says `!important`. */
 type Says = { name: string; value: string; must: boolean };
-/** The looks that decide it. Two of them are another name for one, or hold it. */
+/** The looks that decide it, for the list, the search and a quote. Two of them are another name for one, or hold it. */
 const SEEING = new Map([['font', 'font-size'], ['overflow-y', 'overflow'], ...['display', 'visibility', 'opacity', 'font-size', 'height', 'max-height', 'overflow'].map((name) => [name, name] as const)]);
 
 function measure(value: string): { number: number; unit: string } | null {
@@ -132,8 +132,10 @@ function sizeInFont(value: string): string | null {
 
 const NOTHING: Says[] = [];
 type Reader = (css: string) => Says[];
-/** Reads out of the declarations of one style what they say about these looks. `any`: without one of these words there is nothing to read. `picture`: what becomes of the address of a picture. */
-function readerOf(looks: Map<string, string>, any: RegExp, picture: Picture): Reader {
+/** What one declaration says about looks, in the names that are looked at. */
+type Forms = (look: string, value: string) => [name: string, value: string][];
+/** Reads out of the declarations of one style what they say about these looks. `any`: without one of these words there is nothing to read. `picture`: what becomes of the address of a picture. What a browser takes for no value counts for nothing, so the one before it stays. */
+function readerOf(forms: Forms, any: RegExp, picture: Picture): Reader {
   const said = new Map<string, Says[]>();
   return (css) => {
     if (!any.test(css)) return NOTHING;
@@ -141,19 +143,74 @@ function readerOf(looks: Map<string, string>, any: RegExp, picture: Picture): Re
     if (out) return out;
     out = [];
     for (const [look, raw] of cleanLooks(css, picture)) {
-      const name = looks.get(look), whole = raw.toLowerCase(), must = /!\s*important$/.test(whole), plain = must ? whole.slice(0, whole.lastIndexOf('!')).trim() : whole, value = look === 'font' ? sizeInFont(plain) : plain;
-      if (name && value !== null && (name !== 'font-size' || sizeOf(value) !== null)) out.push({ name, value, must });
+      const whole = raw.toLowerCase(), must = /!\s*important$/.test(whole), plain = must ? whole.slice(0, whole.lastIndexOf('!')).trim() : whole;
+      for (const [name, value] of forms(look, plain)) if (name === 'font-size' ? sizeOf(value) !== null : VALUES[name]?.test(value) ?? true) out.push({ name, value, must });
     }
     if (said.size > 2000) said.clear();
     said.set(css, out);
     return out;
   };
 }
+const AS_ALWAYS = 'inherit|initial|unset|revert|revert-layer', ALWAYS = new RegExp(`^(${AS_ALWAYS})$`), OVERFLOW = new RegExp(`^(visible|hidden|clip|scroll|auto|overlay|${AS_ALWAYS})( (visible|hidden|clip|scroll|auto|overlay))?$`);
+/** Of these a browser knows only some words. */
+const VALUES: Record<string, RegExp> = { visibility: new RegExp(`^(visible|hidden|collapse|${AS_ALWAYS})$`), overflow: OVERFLOW, 'overflow-x': OVERFLOW, 'overflow-y': OVERFLOW, opacity: new RegExp(`^([+-]?[\\d.]+(e[+-]?\\d+)?%?|(calc|min|max|clamp)\\(.*\\)|${AS_ALWAYS})$`), direction: new RegExp(`^(ltr|rtl|${AS_ALWAYS})$`) };
 /** What the declarations of one style say about being seen. */
-const seeing = readerOf(SEEING, /display|visibility|opacity|font|height|overflow/i, () => null);
-/** The same, and what else can keep somebody from reading it: its colour and what lies under it, no room, and a place beside the page. For `unseen.ts`. */
-const reading = readerOf(new Map([...SEEING, ['background', 'background-color'], ...`color background-color background-image background-size background-repeat background-clip text-shadow text-indent letter-spacing word-spacing line-height width max-width min-width min-height
-overflow-x box-sizing padding padding-top padding-right padding-bottom padding-left margin margin-top margin-left flex flex-basis grid-template-rows grid-template-columns`.split(/\s+/).map((name) => [name, name] as const)]), /./s, () => 'picture');
+const seeing = readerOf((look, value) => { const name = SEEING.get(look), is = look === 'font' ? sizeInFont(value) : value; return name && is !== null ? [[name, is]] : []; }, /display|visibility|opacity|font|height|overflow/i, () => null);
+
+/** The parts of a value: what stands between its spaces, and brackets with all that is in them. */
+export const partsOf = (value: string): string[] => value.match(/(?:[^\s()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))+/g) ?? [];
+const SIDES = ['top', 'right', 'bottom', 'left'] as const, GRADIENT = /[a-z-]*gradient\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/g, LENGTH = /^[+-]?[\d.]+(e[+-]?\d+)?([a-z]+|%)?$|^(calc|min|max|clamp)\(/, STYLE = /^(none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset|auto)$/, THICK = /^(thin|medium|thick)$/;
+/** One, two, three or four values for the four sides. Any other number is no value. */
+const four = (all: string[], name: (side: string) => string): [string, string][] => (all.length < 1 || all.length > 4 ? [] : SIDES.map((side, i): [string, string] => [name(side), all[i] ?? all[i - 2] ?? all[0]!]));
+/** `1px solid red`, taken apart. What is left out is as in the beginning. */
+function lineOf(value: string): { width: string; style: string; colour: string } {
+  const all = partsOf(value), style = all.find((one) => STYLE.test(one)), width = all.find((one) => LENGTH.test(one) || THICK.test(one));
+  return ALWAYS.test(value) ? { width: value, style: value, colour: value } : { width: width ?? 'medium', style: style ?? 'none', colour: all.find((one) => one !== style && one !== width) ?? 'currentcolor' };
+}
+/** `#fff linear-gradient(…) no-repeat 0 0 / 10px`, taken apart. Several grounds that lie on each other are read as one: what is said of one of them counts for all. */
+function groundIn(value: string): [string, string][] {
+  if (ALWAYS.test(value)) return ['color', 'image', 'size', 'repeat', 'position', 'clip'].map((one) => [`background-${one}`, value]);
+  const pictures = value.match(new RegExp(`${GRADIENT.source}|url\\([^()]*\\)`, 'g')) ?? [], rest = partsOf(value.replace(GRADIENT, ' ').replace(/url\([^()]*\)/g, ' ').replace(/[,/]/g, ' $& ')), sizes: string[] = [], places: string[] = [], colours: string[] = [], repeats: string[] = [], boxes: string[] = [];
+  let behind = false;
+  for (const one of rest) {
+    if (one === '/' || one === ',') behind = one === '/';
+    else if (/^(no-repeat|repeat|repeat-x|repeat-y|space|round)$/.test(one)) repeats.push(one);
+    else if (/^((border|padding|content)-box|text)$/.test(one)) boxes.push(one);
+    else if (/^(scroll|fixed|local|none)$/.test(one)) continue;
+    else if (LENGTH.test(one) || /^(top|bottom|left|right|center|cover|contain|auto)$/.test(one)) (behind ? sizes : places).push(one);
+    else colours.push(one);
+  }
+  // Two colours are no value, so the one before it stays.
+  if (colours.length > 1) return [];
+  return [['background-color', colours[0] ?? 'transparent'], ['background-image', pictures.join(' ') || 'none'], ['background-size', sizes.join(' ') || 'auto'], ['background-repeat', repeats.join(' ') || 'repeat'], ['background-position', places.join(' ') || '0 0'], ['background-clip', boxes.includes('text') ? 'text' : 'border-box']];
+}
+/**
+ * What a declaration sets, in long forms alone. So a short form counts in the place where it stands: it takes back what the long forms before it said, also where it does not name it, and those behind it change it once more, as in a browser.
+ */
+function longForms(look: string, value: string): [string, string][] {
+  const same = (...names: string[]) => names.map((name): [string, string] => [name, value]), parts = partsOf(value), edge = /^border(?:-(top|right|bottom|left))?$/.exec(look);
+  if (edge) { const { width, style } = lineOf(value); return SIDES.filter((side) => !edge[1] || side === edge[1]).flatMap((side): [string, string][] => [[`border-${side}-width`, width], [`border-${side}-style`, style]]); }
+  switch (look) {
+    case 'padding': case 'margin': return four(parts, (side) => `${look}-${side}`);
+    case 'border-width': case 'border-style': return four(parts, (side) => `border-${side}-${look.slice(7)}`);
+    case 'overflow': return OVERFLOW.test(value) ? [['overflow-x', parts[0]!], ['overflow-y', parts[1] ?? parts[0]!]] : [];
+    case 'font': { const size = sizeInFont(value); return size === null ? [] : ALWAYS.test(value) ? same('font-size', 'line-height', 'font-family') : [['font-size', size], ['line-height', /\/ ?([^\s/]+)/.exec(value.replace(/\([^()]*\)/g, (all) => all.replace(/[\s/]/g, '')))?.[1] ?? 'normal']]; }
+    case 'background': return groundIn(value);
+    case 'gap': return [['row-gap', parts[0] ?? value], ['column-gap', parts[1] ?? parts[0] ?? value]];
+    case 'columns': return [['column-width', value], ['column-count', value]];
+    case 'flex': return ALWAYS.test(value) ? same('flex-basis', 'flex-grow', 'flex-shrink') : [['flex-basis', parts.find((one, i) => /[a-z%(]/.test(one) || i === 2) ?? '0%'], ['flex-grow', value === 'none' ? '0' : value === 'auto' ? '1' : /^[\d.]+$/.test(parts[0] ?? '') ? parts[0]! : '1'], ['flex-shrink', value === 'none' ? '0' : /^[\d.]+$/.test(parts[1] ?? '') ? parts[1]! : '1']];
+    case 'outline': { const { width, style, colour } = lineOf(value); return [['outline-width', width], ['outline-style', style], ['outline-color', colour]]; }
+    case 'text-decoration': return ALWAYS.test(value) ? same('text-decoration-line', 'text-decoration-thickness') : [['text-decoration-line', parts.filter((one) => /^(none|underline|overline|line-through)$/.test(one)).join(' ') || 'none'], ['text-decoration-thickness', parts.find((one) => LENGTH.test(one)) ?? 'auto']];
+    default: return READ.has(look) ? same(look) : [];
+  }
+}
+/** The looks that can keep somebody from reading: no sight, no size, the colour and what lies under it, no room, another place, and something that lies over it. */
+const READ = new Set(`display visibility opacity font-size font-family color background-color background-image background-size background-repeat background-position background-position-x background-position-y background-clip text-shadow box-shadow outline-width outline-style outline-color
+text-decoration-line text-decoration-thickness text-indent letter-spacing word-spacing line-height vertical-align white-space direction text-align width max-width min-width height max-height min-height aspect-ratio box-sizing overflow-x overflow-y table-layout
+padding-top padding-right padding-bottom padding-left margin-top margin-right margin-bottom margin-left border-top-width border-right-width border-bottom-width border-left-width border-top-style border-right-style border-bottom-style border-left-style border-spacing
+float justify-content justify-items justify-self align-items align-content align-self flex-basis flex-grow flex-shrink flex-direction row-gap column-gap grid-template-rows grid-template-columns column-count column-width`.split(/\s+/));
+/** The same as `seeing`, and everything else that can keep somebody from reading. For `unseen.ts`. */
+const reading = readerOf(longForms, /./s, () => 'picture');
 
 /** How strong a style is that stands on the element itself, and what `!important` adds. The rules of a sheet are weaker: names count more than tags, and the later one more than the one before. */
 const OWN = 1e12, MUST = 1e13;
@@ -220,15 +277,16 @@ const meantFor = (head: string): Meant[] => head.slice(6).split(',').flatMap((on
 /** Whether it is meant for a window so wide on a screen so wide. `more`: what else it asks for is so. */
 const isFor = (meant: Meant[], width: number, screen: number, more: boolean): boolean => meant.some((one) => width >= one.window[0] && width <= one.window[1] && screen >= one.screen[0] && screen <= one.screen[1] && (more || !one.more));
 /**
- * The windows in which people mostly read: a phone, beside the list, and a wide one. For each the `@media …` of the sheet that are meant for it, out of those that say anything about what `reading` looks at.
+ * The windows in which people mostly read: a phone, beside the list, and a wide one. For each the `@media …` of the sheet that are meant for it, out of those that say anything about what `reading` looks at. Windows with the same rules stand together with all of their widths (`wides`):
+ * the rules are asked once for them, and what is a part of the window, or as wide as it, is worked out for each.
  * What a question asks for besides a width nobody knows here, so there it is once so and once not.
  */
-export function usualWindows(css: string): { wide: number; rules: Set<string> }[] {
-  const heads = new Map<string, Meant[]>(), out = new Map<string, { wide: number; rules: Set<string> }>();
+export function usualWindows(css: string): { wides: number[]; rules: Set<string> }[] {
+  const heads = new Map<string, Meant[]>(), out = new Map<string, { wides: number[]; rules: Set<string> }>();
   for (const [head, inside] of rulesIn(css)) if (/^@media\b/i.test(head) && !heads.has(head) && [...rulesIn(inside)].some(([, looks]) => reading(looks).length)) heads.set(head, meantFor(head));
   for (const [wide, screen] of [[1200, 2560], [700, 1440], [390, 390]] as const) for (const more of [false, true]) {
-    const some = [...heads].filter(([, meant]) => isFor(meant, wide, screen, more)).map(([head]) => head), key = some.join('\n');
-    if (!out.has(key)) out.set(key, { wide, rules: new Set(some) });
+    const some = [...heads].filter(([, meant]) => isFor(meant, wide, screen, more)).map(([head]) => head), key = some.join('\n'), there = out.get(key);
+    if (!there) out.set(key, { wides: [wide], rules: new Set(some) }); else if (!there.wides.includes(wide)) there.wides.push(wide);
   }
   return [...out.values()];
 }
@@ -247,7 +305,7 @@ export function windowsOf(css: string): Set<string>[] {
   return [...out.values()];
 }
 /** The page as we show it. Some elements are others there, and its body is an element in a body of ours (`shared/message-page.ts`), so not every rule of the sheet still fits. */
-type Ours = { /** What an element is there. Null: it is taken off, and what is in it stays. */ tag: (el: El) => string | null; /** The window it stands in: one of `windowsOf`. */ window: Set<string> };
+type Ours = { /** What an element is there. Null: it is taken off, and what is in it stays. */ tag: (el: El) => string | null; /** The window it stands in: one of `windowsOf`. */ window: Set<string>; around?: (what: Around, say: Say) => void };
 /** What is seen of one element of it: see `El`. */
 export type Here = Pick<El, 'gone' | 'quiet' | 'display'>;
 /** What a person sees of the page as we show it. Nothing in `root` is changed. */
@@ -257,21 +315,23 @@ export function seenHere(root: El, css: string, until: number, ours: Ours): Map<
   return out;
 }
 
-/** What the strongest rule says about one look of an element. */
-export type Say = (name: string) => string | undefined;
+/** What the strongest rule says about one look of an element. `must`: only when it says `!important`. */
+export type Say = (name: string, must?: boolean) => string | undefined;
+/** What the page around a mail is made of, from the outside. A rule of the mail can be meant for each of them, and what it says goes down to the words like anything else. */
+export type Around = 'html' | 'body' | '#mail';
 /**
  * What counts for each element of a cleaned page out of everything that its style and the sheet say, a parent before its children: also its colours, its room and its place. It stands in the page as we show it (`shared/message-page.ts`), in a window
- * for which the `@media …` in `rules` are meant (`usualWindows`). `blind`: its words have no sight. Nothing in `root` is changed.
+ * for which the `@media …` in `rules` are meant (`usualWindows`). `around` hears before all of them what the sheet says about the page itself. `blind`: its words have no sight. Nothing in `root` is changed.
  */
-export function readLooks(root: El, css: string, until: number, rules: Set<string>, tell: (el: El, say: Say, blind: boolean) => void): void {
-  walk(root, css, until, (el, is) => tell(el, is.look, is.blind), { tag: (el) => (el === root ? null : el.tag), window: rules }, reading);
+export function readLooks(root: El, css: string, until: number, rules: Set<string>, tell: (el: El, say: Say, blind: boolean) => void, around: (what: Around, say: Say) => void): void {
+  walk(root, css, until, (el, is) => tell(el, is.look, is.blind), { tag: (el) => (el === root ? null : el.tag), window: rules, around }, reading);
 }
 /** The rules of the sheet that nobody can read here, because their selectors have more in them than tags and names, and what each says. Those that count only while somebody points at something are none of them. */
 export function unreadRules(css: string, rules: Set<string>): Say[] {
   return [...rulesFor(css, rules)].flatMap(([head, inside]) => {
     if (head.startsWith('@') || inside.includes('{') || head.split(',').every((selector) => chainOf(selector) || (/:(hover|active|visited|focus[\w-]*)\b/i.test(selector) && !/:(not|is|where|has)\(/i.test(selector)))) return [];
-    const says = new Map(reading(inside).map(({ name, value }) => [name, value]));
-    return says.size ? [(name: string) => says.get(name)] : [];
+    const says = new Map(reading(inside).map((one) => [one.name, one]));
+    return says.size ? [(name, must) => { const one = says.get(name); return !must || one?.must ? one?.value : undefined; }] : [];
   });
 }
 
@@ -326,7 +386,14 @@ function walk(root: El, css: string, until: number, tell: (el: El, is: Seen, sho
     for (const i of at) above[i]!--;
   };
   let start = none;
-  if (ours) for (const names of [[], ['#mail']]) { start = stepsAt(names.length ? 'div' : 'body', names, start); for (const i of start) above[i]!++; }
+  if (ours) for (const what of ['html', 'body', '#mail'] as const) {
+    // A selector that goes on from `html` begins with the body here (`chainOf`), so this one stands above nothing.
+    const at = stepsAt(what === '#mail' ? 'div' : what, what === '#mail' ? ['#mail'] : [], start), its = [...at].flatMap((i) => steps[i]!.last ?? []);
+    if (its.length) ours.around?.(what, judge(root, NOTHING, its, false, false).look);
+    if (what === 'html') continue;
+    start = at;
+    for (const i of start) above[i]!++;
+  }
   visit(root, start, false, false);
   return over;
 }
@@ -334,7 +401,7 @@ function walk(root: El, css: string, until: number, tell: (el: El, is: Seen, sho
 export const byStyle = (el: El, tiny = false, blind = false): Seen => judge(el, el.attrs.style ? seeing(el.attrs.style) : NOTHING, [], tiny, blind);
 /** Does the style of this picture hide it? What a sheet hides is not hidden here, because on another screen it may show it. */
 export function hidesItself(el: El): boolean { const is = byStyle(el); return is.gone || is.blind; }
-type Seen = { gone: boolean; tiny: boolean; blind: boolean; display: string | undefined; /** What the sheet decided, as a style. */ sheet: string; /** What counts of one look. */ look: (name: string) => string | undefined };
+type Seen = { gone: boolean; tiny: boolean; blind: boolean; display: string | undefined; /** What the sheet decided, as a style. */ sheet: string; /** What counts of one look. */ look: Say };
 const silent = () => undefined;
 /** Of everything that is said about one element the strongest counts, as in a browser. `tiny` and `blind`: how it is around it. */
 function judge(el: El, own: Says[], sheet: { says: Says[]; rank: number }[], tiny: boolean, blind: boolean): Seen {
@@ -343,7 +410,7 @@ function judge(el: El, own: Says[], sheet: { says: Says[]; rank: number }[], tin
     const weight = rank + (must ? MUST : 0);
     if (weight >= (wins.get(name)?.weight ?? 0)) wins.set(name, { value, weight });
   }
-  const is = (name: string) => wins.get(name)?.value, size = is('font-size'), sight = is('visibility');
+  const is: Say = (name, must) => { const one = wins.get(name); return !must || (one?.weight ?? 0) >= MUST ? one?.value : undefined; }, size = is('font-size'), sight = is('visibility');
   const how = size !== undefined ? sizeOf(size) : el.tag === 'font' && /^\s*[+-]?\d/.test(el.attr('size')) ? 'some' : 'same';
   return {
     gone: el.attrs.hidden !== undefined || is('display') === 'none' || isNothing(is('opacity')) || (['height', 'max-height'].some((name) => isNothing(is(name)) && !is(name)!.endsWith('%')) && /hidden|clip|auto|scroll/.test(is('overflow') ?? '')),
