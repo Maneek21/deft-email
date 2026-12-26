@@ -79,10 +79,10 @@ test('one with a large file has its name only when all of it is there, and half 
   expect(await it.provider.findDraft('d1', never)).toBe(ref);
   expect(it.box.drafts()[0]!.words!.files[0]!.bytes.length).toBe(4 * MB);
 });
-test.each([['no other', false], ['the one from before', true]])('the server ended before all of its files were there: nobody takes it for the draft, it goes away, and there is %s', async (_, before) => {
+test.each([['no other', false, '<d1@studio.example>'], ['the one from before', true, '<d1@studio.example>'], ['no other, also when Microsoft has given it another Message-ID', false, '<theirs@made-up.example>']])('the server ended before all of its files were there: nobody takes it for the draft, it goes away, and there is %s', async (_, before, messageId) => {
   const whole = before ? await it.provider.saveDraft(null, await mime('One'), never) : null;
   const words = { subject: 'Paper', body: { contentType: 'html' as const, content: '<p>Two</p>' }, to: [], cc: [], bcc: [], from: null, replyTo: [], headers: [{ name: 'X-Deft-Mail-Draft', value: 'd1' }], files: [] };
-  const id = it.box.put({ folder: it.box.known('drafts'), draft: true, read: true, messageId: '<d1@studio.example>', words });
+  const id = it.box.put({ folder: it.box.known('drafts'), draft: true, read: true, messageId, words });
   it.box.must(id).marks.set('String {5f1c1c0e-6a0f-4b7e-9d3b-2e8f0c9a7d41} Name DeftMailHalf', '1');
   expect(await it.provider.findDraft('d1', never, ['<d1@studio.example>'])).toBe(whole);
   expect(it.box.drafts().some((one) => one.id === id)).toBe(false);

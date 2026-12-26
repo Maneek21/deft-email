@@ -133,7 +133,8 @@ export class Api {
       }
       if (answer.status < 300) return answer;
       const said = read(answer);
-      if (isBusy(said)) { await this.#rest(said.wait, round, signal); continue; }
+      // With a 503 it can have been done all the same. The pause counts then too.
+      if (isBusy(said) && !(single && said.status === 503)) { await this.#rest(said.wait, round, signal); continue; }
       if (said.status >= 500 && said.status !== 507 && !single && round < SICK) { await pause(this.time, (SECOND / 2) * 2 ** round, signal); continue; }
       throw inWords(said);
     }
