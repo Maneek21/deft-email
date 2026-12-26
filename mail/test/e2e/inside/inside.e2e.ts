@@ -213,6 +213,35 @@ test('a new tab that opens in another browser, as out of an app on a phone: the 
   await expect(row(own, SUBJECT)).toBeVisible();
 });
 
+test('signing out of Deft with words that never came to the server: they are locked here, nobody else sees them, and the same person has them again', async ({ place }) => {
+  test.setTimeout(60_000);
+  const context = await place.browser(), page = await place.deft(context, MAYA), email = inside(page), phone = isPhone(page), WORDS = 'Not with the server yet';
+  await enter(context, page);
+  const { session } = (await kept(email))!;
+  // From here on the server gets no draft.
+  await context.route(`${EMAIL}/api/drafts**`, (route) => (route.request().method() === 'GET' ? route.continue() : route.abort()));
+  await email.getByRole('button', { name: phone ? 'Write' : /^New/ }).first().click();
+  await email.getByRole('textbox', { name: 'Subject' }).fill('Plan');
+  await email.getByRole('textbox', { name: 'Message' }).pressSequentially(WORDS);
+  await deft(page, 'Sign out');
+  await expect(title(page, 'Sign in to Deft')).toBeVisible();
+  await until(async () => !(await lives(place, session)), 'the session goes on');
+  await context.unroute(`${EMAIL}/api/drafts**`);
+  expect(place.one.store.db.prepare('SELECT count(*) FROM drafts').pluck().get()).toBe(0);
+
+  const seen = await watch(context, new RegExp(`Maya|${WORDS}`));
+  await page.evaluate((as) => (window as unknown as { signIn(...as: string[]): void }).signIn(as, 'w_studio'), HANNE);
+  await expect(title(email, ASK)).toBeVisible();
+  await enter(context, page, 'Hanne', HERS);
+  expect(seen).toEqual([]);
+  await deft(page, 'Sign out');
+  await expect(title(page, 'Sign in to Deft')).toBeVisible();
+
+  await page.evaluate((as) => (window as unknown as { signIn(...as: string[]): void }).signIn(as, 'w_studio'), MAYA);
+  await enter(context, page);
+  await until(() => JSON.stringify(place.one.store.db.prepare('SELECT * FROM drafts').all()).includes(WORDS), 'the words did not come to the server');
+});
+
 test('one more permission out of the frame: it is given in a tab of its own, and the card in the frame knows it when the person is back', async ({ place }) => {
   const context = await place.browser(), page = await place.deft(context, MAYA), email = inside(page), phone = isPhone(page);
   await enter(context, page);
