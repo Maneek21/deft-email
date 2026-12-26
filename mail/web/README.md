@@ -23,6 +23,7 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 | `src/lib/` | State of the screen, keys (`commands.ts`), what lies over the list and how it goes away (`back.ts`), words, times, the page of one message |
 | `src/ui/` | The screens. `Part.tsx` loads what comes after the first list, and says so when a part fails |
 | `src/write/` | Writing, sending, and everything a mail of ours can become on its way |
+| `src/replies/` | Saved replies: `words.ts` what one becomes on its way into a mail and out of it, `Slash.tsx` the list beside the line, `Kept.tsx` where they are named, changed and sorted |
 | `src/deft/` | The cards for a task, a page and an event, the links, what nobody can say is there, and the way to Deft and back for one more permission |
 | `src/team/` | Who may do what in a mailbox |
 | `src/search/` | Looking for mail. `here.ts` answers from this device without a line |
@@ -30,7 +31,7 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 | `src/hand/` | Email at hand like an app. `early.ts` hears from the first moment on what comes from outside (a pressed address, a pressed notice), `index.ts` comes two seconds after the first list (the worker, the number on the icon, a newer version), `push.ts` switches the notices of this device on and off, `device.ts` knows its name and how Email is installed on it |
 | `worker.ts`, `files.ts` | The worker beside the page: it opens the page without a line and shows notices. The build gives it the list of the files |
 | `public/` | The manifest and the icons |
-| `e2e/` | Tests in a browser. `states.ts` lists every state (`write-states.ts` those of writing, search and setup, `deft-states.ts` those of Deft and of sharing, `more-states.ts` waiting, broken, empty and very full ones with the mail in `odd-mail.ts`), `hand.ts` what a hand does when it writes, `real.ts` the real server, `tabs.e2e.ts` two tabs, closed tabs and lost answers on it. `keys`, `touch`, `focus` what the hands expect, `ends` parts and mail that are not there, `words` that the sentences are true, `motion` what moves and for how long, `large` letters twice as large and a page enlarged four times, `heard` what a screen reader is told. `axe.ts` runs the rules of axe |
+| `e2e/` | Tests in a browser. `states.ts` lists every state (`write-states.ts` those of writing, search and setup, `habit-states.ts` those of waiting for an answer, saved replies and names, `device-states.ts` those of the device in the settings, `deft-states.ts` those of Deft and of sharing, `more-states.ts` waiting, broken, empty and very full ones with the mail in `odd-mail.ts`), `hand.ts` what a hand does when it writes, `real.ts` the real server, `tabs.e2e.ts` two tabs, closed tabs and lost answers on it. `keys`, `touch`, `focus` what the hands expect, `ends` parts and mail that are not there, `words` that the sentences are true, `motion` what moves and for how long, `toasts` that a message covers nothing, `large` letters twice as large and a page enlarged four times, `heard` what a screen reader is told. `axe.ts` runs the rules of axe |
 
 ## How the data works
 
@@ -63,6 +64,8 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 - **`check.ts`** decides what stands in the way of sending, one thing after the other. Only some of it can be passed with "Send anyway".
 - **A press waits** in `mail.waiting` with its own key until the server answers. `mail.unsend(draft)` and `mail.stop(one)` take it away only while nothing can have left (`Waiting.left`). The press holds what the person saw (`what.saw`): when the draft is another mail by the time it is its turn, or warns of something that was not on the screen, nothing goes and the person is asked. A mail goes only after the first list of drafts is here. `mail.inDoubt(one)`: it has left, and nobody can say yet what became of it. "Not sent" is said only when the server said so.
 - **`ui/Sending.tsx`** has the words and the buttons for each `SendState` and `hold`. What nobody can say was sent never gets a button that sends it again.
+- **In the text Ctrl K makes a link of marked words**, and changes the one the cursor is in. Otherwise it opens the commands, and what the editor offers (`editor.commands` in `lib/back.ts`) stands first there: a link, a reminder, the saved replies.
+- **A saved reply goes into the text and nowhere else** (`Rich.insert`). It is cleaned like what is pasted, and each picture in it becomes a file of the draft.
 - Mark every field that takes keys for itself with `data-editor`, so that the shortcuts rest there.
 
 ## Keys, and the way back
@@ -84,6 +87,7 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 - **Letters, line heights and what depends on them are in `rem`, and the widths at which the page changes are in `em`.** So whoever sets larger letters in the browser gets the layout that has room for them. The heights of the rows are worked out in `List.tsx` and follow `lib/letters.ts`. Gaps and icons stay in pixels.
 - **What is looked for first comes first in a row**: who, what about, what they want. Names of labels give their room to the subject and leave their mark.
 - **Nothing moves longer than 200 ms**, nothing moves the text that is being read, and with less motion nothing moves. The row that leaves is closed by `close()` in `List.tsx`. Mail that arrives by itself is just there.
+- **A message at the foot lies over nothing.** `--toasts` is how high the messages are, and what stands under them gives way: the list, the words above the tools of a phone, a window. `e2e/toasts.e2e.ts` looks at every width.
 - What waits keeps the place of what comes. A picture that was not asked for has a box with its description.
 
 ## Search and setup
@@ -96,13 +100,13 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 - **Nothing comes up by itself.** That the browser could install Email is kept until somebody presses "Install Email" in the settings, and it is asked for notices only after a press.
 - **`worker.ts` keeps the files of the page and nothing else.** Where a browser can go past a worker (`addRoutes`) it does so for everything but the page, and only there the browser may ask for the page ahead: otherwise it would ask for every other address twice.
 - **`kept` in `hand/early.ts`** is what was chosen for this device: for whom, and at which address of the push service. `upkeep` compares it with the server once for each visit. While it is on, the page shows no notices of its own (`lib/notify.ts`).
-- **A new version**: the worker of the new page is there as soon as it has all of its files, and `renew` loads the page anew when nobody looks and nothing can be lost. Whatever a person can have open belongs into `rests`.
+- **A new version**: the worker of the new page is there as soon as it has all of its files, and `renew` loads the page anew when nobody looks and nothing can be lost. Whatever a person can have open belongs into `rests`: also a message at the foot whose Undo is the only way back.
 - An address of another program comes as `#mailto=…`, so no server ever sees it. It waits for this tab over the way to Deft and back.
 - The dev server and the stand-in have no worker. `e2e/device-states.ts` has made-up browsers for the settings.
 
 ## The stand-in
 
-`standIn.turn(name, …)` in the console of `stand-in.html` changes the made-up world: `offline`, `arrive`, `restore`, `nextSend` (how the next mail ends), `onItsWay` (a mail in any state), `draftBy` (a draft of an agent), `changeDraft` (the same draft from another device), `askProvider` (the provider is still looking), `refuse` (it does not do the last thing that was done to a thread), `keepBack` (it does not hand over the text of a mail), `stopReading` (a mail could not be read in time), `long` (a mail is too long to stand whole in one that passes it on), `join` (two threads become one), `may` (what the person may do in a mailbox), `cannotSend`, `largest`, `shareWith` (somebody changes who sees a mailbox), `stands` (how a thing stands in Deft, or `gone`). Fields: `refuseNext`, `refuseFile`, `fileMs`, `backup`, `devices` (the browsers that are told of new mail), `loseDeft` (the next answer of Deft is lost), `moreProjects`. Addresses at `gmail.example`, `outlook.example`, `own.example` and `found.example` show the other ways to connect; the password `wrong` is refused.
+`standIn.turn(name, …)` in the console of `stand-in.html` changes the made-up world: `offline`, `arrive`, `restore`, `nextSend` (how the next mail ends), `onItsWay` (a mail in any state), `draftBy` (a draft of an agent), `changeDraft` (the same draft from another device), `askProvider` (the provider is still looking), `refuse` (it does not do the last thing that was done to a thread), `keepBack` (it does not hand over the text of a mail), `stopReading` (a mail could not be read in time), `waitHere` (somebody waits for an answer in this thread, or was just told), `long` (a mail is too long to stand whole in one that passes it on), `join` (two threads become one), `may` (what the person may do in a mailbox), `cannotSend`, `largest`, `shareWith` (somebody changes who sees a mailbox), `stands` (how a thing stands in Deft, or `gone`). Fields: `refuseNext`, `refuseFile`, `fileMs`, `backup`, `devices` (the browsers that are told of new mail), `loseDeft` (the next answer of Deft is lost), `moreProjects`. Addresses at `gmail.example`, `outlook.example`, `own.example` and `found.example` show the other ways to connect; the password `wrong` is refused.
 
 `stand-in/browser.ts` is for tests without a browser: several tabs over one store, a clock, tabs that die (`kill`, `reload`), answers that get lost (`lose`) or come late (`hold`).
 

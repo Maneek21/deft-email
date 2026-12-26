@@ -1,4 +1,5 @@
 import type { Address, ThreadRow } from '../../../shared/types.ts';
+import { sinceDay } from './time.ts';
 
 export const many = (n: number, one: string, more = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : more}`;
 export const nameOf = (who: Address) => who.name || who.email;
@@ -17,6 +18,8 @@ export function names(row: ThreadRow): string {
   const [first, ...rest] = outside.length ? [...outside, ...people.filter((one) => !outside.includes(one))] : people;
   return [first!.me ? 'Me' : nameOf(first!), ...rest.map((one) => (one.me ? 'me' : firstName(one)))].join(', ');
 }
+/** Why a thread came back, for the one who waits. */
+export const unanswered = (waits: NonNullable<ThreadRow['waits']>): string => `${waits.automatic ? 'Only an automatic reply' : 'Nobody has answered'} since ${sinceDay(waits.since)}`;
 /** The first words that say something: a list has no room for "Hi Ines,". */
 export function gist(text: string): string {
   const line = text.replace(/\s+/g, ' ').trim(), rest = line.replace(/^((hi|hello|dear|good morning|morning|bonjour|hey)\b[^,.!?]{0,34}[,.!]\s+)+/i, '');

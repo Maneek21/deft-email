@@ -25,6 +25,8 @@ export function whenFull(t: number): string {
 }
 /** The same inside a sentence: "today, 9:12 AM". */
 export const whenIn = (t: number) => whenFull(t).replace(/^(Today|Yesterday|Tomorrow)/, (word) => word.toLowerCase());
+/** The day on which something was begun: "today", "Tuesday", "Nov 24". */
+export function sinceDay(t: number): string { const d = dayDiff(t); return d === 0 ? 'today' : d === -1 ? 'yesterday' : d > -7 && d < 0 ? LONG.format(t) : thisYear(t) ? DATE.format(t) : YEAR.format(t); }
 export function dueWord(t: number): string {
   const d = dayDiff(t);
   return d === 0 ? 'Today' : d === 1 ? 'Tomorrow' : d === -1 ? 'Yesterday' : d > 1 && d < 7 ? SHORT.format(t) : DATE.format(t);

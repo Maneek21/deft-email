@@ -16,6 +16,8 @@ export type Who =
   | { is: 'agent'; person: Person; agent: string; name: string; may: AgentRight[] };
 export type Right = May;
 export type Thing = { mailbox: string } | { thread: string } | { message: string } | { label: string } | { draft: string } | { outgoing: string } | { action: string } | { agent: string } | { device: string }
+  /** A saved reply: whoever may call it reads it, and whoever may change it has `manage`. */
+  | { reply: string }
   /** The mail that one press of Send made, by the key of that press and the draft it was for. */
   | { pressed: string; of: string };
 /** What a draft names: where it is written, and the thread and the mail it answers. */
@@ -77,8 +79,8 @@ export const guards: { [K in keyof Api]: 'open' | Check<K> } = {
     if (asked.in.ids.length === 0) throw notFound();
   },
   act: (asked, access, who) => {
-    if (who.is === 'agent' && ((asked.in.do === 'move' && (asked.in.to === 'bin' || asked.in.to === 'spam')) || asked.in.do === 'own')) throw notAllowed('An agent may not do that.', 'Ask the person to do it.');
-    asked.missing = asked.in.threads.map((one) => one.id).filter((thread) => !access.may(who, 'sort', { thread }));
+    if (who.is === 'agent' && ((asked.in.do === 'move' && (asked.in.to === 'bin' || asked.in.to === 'spam')) || asked.in.do === 'own' || asked.in.do === 'remind')) throw notAllowed('An agent may not do that.', 'Ask the person to do it.');
+    asked.missing = asked.in.threads.map((one) => one.id).filter((thread) => !access.may(who, asked.in.do === 'remind' ? 'read' : 'sort', { thread }));
     asked.in.threads = asked.in.threads.filter((one) => !asked.missing.includes(one.id));
     if (asked.in.threads.length === 0) throw notFound();
     if (asked.in.do === 'label') access.must(who, 'sort', { label: asked.in.label });
@@ -105,6 +107,10 @@ export const guards: { [K in keyof Api]: 'open' | Check<K> } = {
   takeBack: ({ params }, access, who) => access.must(who, 'reply', { outgoing: params.id }),
   hour: ({ params }, access, who) => access.must(who, 'reply', { outgoing: params.id }),
   settle: ({ params }, access, who) => access.must(who, 'reply', { outgoing: params.id }),
+  replies: nothing,
+  newReply: ({ in: { mailbox } }, access, who) => { if (mailbox) access.must(who, 'manage', { mailbox }); },
+  changeReply: ({ params }, access, who) => access.must(who, 'manage', { reply: params.id }),
+  dropReply: ({ params }, access, who) => access.must(who, 'manage', { reply: params.id }),
   addFile: ({ params }, access, who) => { if (access.went(who, params.id)) throw goneOut(); access.must(who, 'reply', { draft: params.id }); },
   draftFile: ({ params }, access, who) => access.must(who, 'read', { draft: params.id }),
 
@@ -171,7 +177,7 @@ export function createAccess(store: Store): Access {
   const outgoingRow = db.prepare<[string], { person: string; mailbox: string }>('SELECT person, mailbox FROM outgoing WHERE id = ?');
   const pressedRow = db.prepare<[string, string], { mailbox: string; draft: string }>('SELECT mailbox, draft FROM outgoing WHERE person = ? AND key = ?');
   const namesRow = db.prepare<[string], Names>('SELECT mailbox, thread, answers FROM drafts WHERE id = ?');
-  const actionRow = db.prepare<[string], { person: string; agent: string | null }>('SELECT person, agent FROM actions WHERE id = ?');
+  const actionRow = db.prepare<[string], { person: string; agent: string | null; did: string }>("SELECT person, agent, what ->> 'do' AS did FROM actions WHERE id = ?");
   const actionMailboxes = db.prepare<[string], { mailbox: string }>('SELECT DISTINCT mailbox FROM action_messages WHERE action = ?');
   const agentRow = db.prepare<[string], { person: string }>('SELECT person FROM agents WHERE id = ? AND ended_at IS NULL');
 
@@ -213,6 +219,11 @@ export function createAccess(store: Store): Access {
         if (who.is === 'agent' && right !== 'read' && draft.edited) throw new Refusal(409, 'person-has-it', 'The person has changed this draft, so an agent can not change it any more.', 'Write a new draft.');
         return true;
       }
+      if ('reply' in thing) {
+        const reply = db.prepare('SELECT person, mailbox FROM replies WHERE id = ?').get(thing.reply) as { person: string; mailbox: string | null } | undefined;
+        if (!reply) return false;
+        return reply.mailbox === null ? reply.person === who.person.id && (who.is === 'person' || (right !== 'manage' && who.may.includes('draft'))) : mailbox(who, right === 'manage' ? 'manage' : 'reply', reply.mailbox);
+      }
       if ('outgoing' in thing) {
         const out = outgoingRow.get(thing.outgoing);
         if (!out || who.is === 'agent') return false;
@@ -227,7 +238,8 @@ export function createAccess(store: Store): Access {
       if ('action' in thing) {
         const action = actionRow.get(thing.action);
         if (!action || action.person !== who.person.id || (who.is === 'agent' && action.agent !== who.agent)) return false;
-        return actionMailboxes.all(thing.action).every((one) => mailbox(who, 'sort', one.mailbox));
+        // Whom somebody waits for touches no mail.
+        return actionMailboxes.all(thing.action).every((one) => mailbox(who, action.did === 'remind' ? 'read' : 'sort', one.mailbox));
       }
       // Asked for when it is needed: the table belongs to a part of its own.
       if ('device' in thing) return who.is === 'person' && db.prepare('SELECT person FROM push_devices WHERE id = ?').pluck().get(thing.device) === who.person.id;
