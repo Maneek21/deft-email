@@ -4,15 +4,15 @@ import type { Deps } from '../http.ts';
 /** Whose AI writes for somebody, as Deft says it to them. `to` is Deft's mark for the exact place, and nobody can read an address out of it. */
 export type Offer = { provider: string; to: string } | null;
 type Known = { at: number; offer: Offer; asking: Promise<Offer> | null };
-/** A switch that was turned on is seen after so long, and Deft is not asked more often for one person. */
-const FRESH = 60_000;
+/** So long what Deft said counts, and Deft is not asked more often for one person. That there is nothing counts for seconds only: whoever has just turned it on comes back and looks for it. */
+const FRESH = 60_000, NOTHING = 5000;
 const known = new WeakMap<object, Map<string, Known>>();
 /** What Deft said last, and asks it again when that is a minute ago, or `now`. Null: Defty is not there for this person. */
 export function offerFor({ store, auth }: Pick<Deps, 'store' | 'auth'>, person: string, now = false): { last: Offer | undefined; offer: Promise<Offer> } {
   const all = known.get(store) ?? new Map<string, Known>(), had = all.get(person);
   known.set(store, all);
   if (had?.asking && !now) return { last: had.offer, offer: had.asking };
-  if (had && !now && Math.abs(store.now() - had.at) < FRESH) return { last: had.offer, offer: Promise.resolve(had.offer) };
+  if (had && !now && Math.abs(store.now() - had.at) < (had.offer ? FRESH : NOTHING)) return { last: had.offer, offer: Promise.resolve(had.offer) };
   const one: Known = { at: store.now(), offer: had?.offer ?? null, asking: null };
   one.asking = (auth.call(person, 'platform_context', {}) as Promise<{ defty_writing?: { provider?: unknown; to?: unknown } }>).then(({ defty_writing: said }) => {
     one.offer = typeof said?.provider === 'string' && typeof said.to === 'string' ? { provider: said.provider.slice(0, 200), to: said.to } : null;

@@ -52,7 +52,9 @@ describe('whether Defty is offered', () => {
     one.clock.ahead += 61_000;
     expect([await it.places(), asked()]).toEqual([null, before + 1]);
     one.deft.defty.on = true;
-    one.clock.ahead += 61_000;
+    expect([await it.places(), asked()]).toEqual([null, before + 1]);
+    // Whoever has turned it on comes back right after it.
+    one.clock.ahead += 6000;
     expect(await it.places()).toMatchObject({ ask: true });
     one.deft.defty.place = null;
     one.clock.ahead += 61_000;
