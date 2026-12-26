@@ -52,7 +52,9 @@ describe('whether Defty is offered', () => {
     one.clock.ahead += 61_000;
     expect([await it.places(), asked()]).toEqual([null, before + 1]);
     one.deft.defty.on = true;
-    one.clock.ahead += 61_000;
+    expect([await it.places(), asked()]).toEqual([null, before + 1]);
+    // Whoever has turned it on comes back right after it.
+    one.clock.ahead += 6000;
     expect(await it.places()).toMatchObject({ ask: true });
     one.deft.defty.place = null;
     one.clock.ahead += 61_000;
@@ -137,14 +139,14 @@ describe('the permission', () => {
   test('a guest who was a member when they agreed hears that guests can not, and is not sent to Deft', async () => {
     const it = await begin();
     // It is known here, and good for a minute.
-    expect(await it.places()).toMatchObject({ ask: false });
+    expect(await it.places()).toMatchObject({ provider: 'Anthropic', ask: false });
     one.deft.people.find((person) => person.id === 'u_maya')!.role = 'guest';
     expect((await it.ask()).body.error).toEqual({ code: 'defty-guest', text: 'Guests can not ask Defty.', fix: 'Ask a member of the workspace to do it.' });
-    expect((await it.page.ask('signInStart', { in: { way: 'page', browser: it.page.browser, alsoFor: 'defty' } })).body.error.code).toBe('defty-guest');
-    // At once, not when Deft is asked again.
-    expect([await it.places(), questions()]).toEqual([null, []]);
-    one.clock.ahead += 61_000;
+    // From then on nothing of it is offered, without waiting for a minute.
     expect(await it.places()).toBeNull();
+    expect((await it.page.ask('signInStart', { in: { way: 'page', browser: it.page.browser, alsoFor: 'defty' } })).body.error.code).toBe('defty-guest');
+    one.clock.ahead += 61_000;
+    expect([await it.places(), questions()]).toEqual([null, []]);
     // A member again, they need not agree once more.
     one.deft.people.find((person) => person.id === 'u_maya')!.role = 'member';
     one.clock.ahead += 6 * 60_000;

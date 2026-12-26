@@ -3,12 +3,13 @@ import { expect, type Page } from '@playwright/test';
 import { newTask } from './deft-states.ts';
 import { ask, asked, NOES, panel, say } from './defty-states.ts';
 import { composer, editor, reply, saved, toasts } from './hand.ts';
-import { drafts, heard, isPhone, open, openRow, put, row, test, turn } from './page.ts';
+import { drafts, heard, isPhone, lines, open, openRow, put, row, test, turn } from './page.ts';
 
 const field = (page: Page) => panel(page).getByLabel('What should Defty do?'), button = (page: Page, name: string) => panel(page).getByRole('button', { name, exact: true });
 /** What went to the server with each question. */
 const questions = async (page: Page) => (await heard(page)).filter((one) => one.line.endsWith('/defty')).map((one) => one.body as { key: string; messages: string[]; want: string; answers: string | null; text: string; to: string; begun: boolean });
 const of = async (page: Page, thread = 'home') => (await drafts(page)).filter((one) => one.thread === thread).map((one) => one.html);
+const openNext = async (page: Page) => { if (isPhone(page)) await page.getByRole('button', { name: 'Next thread' }).click(); else await row(page, 'lead').locator('[data-main]').click(); await expect(page.locator('.thread')).toBeVisible(); };
 /** The editor covers a phone. It is put away to get to what is under it. */
 const uncover = async (page: Page) => { if (isPhone(page)) await page.getByRole('button', { name: 'Close, keep as draft' }).click(); };
 
@@ -37,6 +38,34 @@ test('nothing is asked before a press, and the press names what is read and wher
   expect([await asked(page), await drafts(page)]).toEqual([1, before]);
 });
 
+test('turned on in Deft while the mail is open: whoever comes back finds the button, and may be asked again', async ({ page }) => {
+  await open(page);
+  await openRow(page, 'home');
+  const button = page.getByRole('button', { name: 'Ask Defty' }), places = async () => (await lines(page)).filter((one) => /^GET .*\/deft\/places/.test(one.line)).length, before = await places();
+  await expect(button).toHaveCount(0);
+  expect(before).toBeGreaterThan(0);
+  await page.evaluate(() => { (window.standIn as unknown as { options: { defty: boolean } }).options.defty = true; });
+  // To go from mail to mail is no reason to ask Deft each time.
+  await openNext(page);
+  expect(await places()).toBe(before);
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await expect(button).toBeVisible();
+  // From now on only the panel asks.
+  const then = await places();
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await page.clock.runFor(1000);
+  expect(await places()).toBe(then);
+});
+
+test('somebody else turned it on: a minute later the next mail has the button', async ({ page }) => {
+  await open(page);
+  await openRow(page, 'home');
+  await page.evaluate(() => { (window.standIn as unknown as { options: { defty: boolean } }).options.defty = true; });
+  await page.clock.runFor(61_000);
+  await openNext(page);
+  await expect(page.getByRole('button', { name: 'Ask Defty' })).toBeVisible();
+});
+
 test('one message is called one, and of more than fifty the newest are read', async ({ page }) => {
   await open(page, 'defty');
   await expect(await ask(page, 'lead')).toContainText('Defty reads this message. Its text goes to Anthropic');
@@ -53,6 +82,32 @@ test('one message is called one, and of more than fifty the newest are read', as
   await expect(box).toContainText('Check it in the mail.');
   const { messages } = (await questions(page))[0]!;
   expect([messages.length, messages[0]]).toEqual([50, 'older-10']);
+});
+
+test('the end of the mail stays in sight above the panel, also when an answer makes it higher', async ({ page }) => {
+  await open(page, 'defty');
+  await page.evaluate(() => { window.standIn.turn('plant', 'home', `<p>${'One more line of the mail.<br>'.repeat(40)}The very last line.</p>`); });
+  await ask(page);
+  const mails = page.locator('[data-thread-scroll]'), last = page.locator('.mail-frame').last().contentFrame().getByText('The very last line.'), left = () => mails.evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight));
+  const inSight = async () => { await expect.poll(left).toBeLessThan(8); const [line, box] = [(await last.boundingBox())!, (await panel(page).boundingBox())!]; expect(line.y + line.height).toBeLessThanOrEqual(box.y); };
+  await inSight();
+  const { height } = (await panel(page).boundingBox())!;
+  await say(page, { says: 'One line.\nTwo lines.\nThree lines.\nFour lines.' });
+  await button(page, 'What was agreed?').click();
+  await expect(panel(page)).toContainText('Four lines.');
+  expect((await panel(page).boundingBox())!.height).toBeGreaterThan(height);
+  await inSight();
+  // Whoever reads further up is left there, also when the panel was small for a while and there was less to scroll.
+  await mails.evaluate((el) => { el.scrollTop -= 60; });
+  await expect.poll(left).toBeGreaterThan(50);
+  const top = await mails.evaluate((el) => el.scrollTop);
+  await say(page, { hold: true, says: Array.from({ length: 9 }, (_, i) => `Line ${i + 1}.`).join('\n') });
+  await button(page, 'What was agreed?').click();
+  await expect(button(page, 'Stop')).toBeVisible();
+  await mails.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); }));
+  await say(page, { hold: false });
+  await expect(panel(page)).toContainText('Line 9.');
+  expect(await mails.evaluate((el) => el.scrollTop)).toBe(top);
 });
 
 test('a draft stands in the editor and says who wrote it, and nothing is sent', async ({ page }) => {
@@ -113,6 +168,30 @@ test('a reply that is begun and not saved stays as it is, and the text goes in w
   await put(page, { slow: 0 });
   await saved(page);
   expect(await of(page)).toHaveLength(1);
+});
+
+test('what was agreed can go into a reply that is begun, and begins one where there is none', async ({ page }) => {
+  await open(page, 'defty');
+  await reply(page, 'home');
+  await page.keyboard.type('Dear Amara, this is what we have: ');
+  await saved(page);
+  if (isPhone(page)) await uncover(page);
+  await page.getByRole('button', { name: 'Ask Defty' }).click();
+  await button(page, 'What was agreed?').click();
+  // Nothing goes there by itself.
+  await expect(panel(page)).toContainText('They agreed on Thursday at 10.');
+  if (!isPhone(page)) await expect(editor(page)).toHaveText('Dear Amara, this is what we have:');
+  await button(page, 'Put it into my reply').click();
+  await expect(panel(page)).toHaveCount(0);
+  await expect(editor(page)).toHaveText(/^Dear Amara, this is what we have:\s*They agreed on Thursday at 10\. The price is still open\.$/);
+  await saved(page);
+  expect(await of(page)).toHaveLength(1);
+  if (isPhone(page)) { await uncover(page); await page.getByRole('button', { name: 'Back to the list' }).click(); }
+  await ask(page, 'lead');
+  await field(page).fill('When do they meet?');
+  await button(page, 'Ask').click();
+  await button(page, 'Put it into my reply').click();
+  await expect(editor(page)).toHaveText('They agreed on Thursday at 10. The price is still open.');
 });
 
 test('a reply that is begun while Defty writes stays, and the draft of Defty goes', async ({ page }) => {
@@ -324,20 +403,6 @@ test('taken back in Deft while the panel stands open: it is asked for once more,
   await expect(composer(page)).toContainText('Written by Defty.');
 });
 
-test('switched on in Deft while the page is open: it is offered at the next mail that is opened, or when the person comes back', async ({ page }) => {
-  await open(page);
-  await openRow(page, 'home');
-  const offered = page.getByRole('button', { name: 'Ask Defty' });
-  await expect(page.getByRole('button', { name: 'Show details' }).or(page.getByRole('button', { name: 'Hide details' }))).toBeVisible();
-  await expect(offered).toHaveCount(0);
-  await page.evaluate(() => { (window.standIn as unknown as { options: { defty: boolean } }).options.defty = true; });
-  await page.evaluate(() => dispatchEvent(new Event('focus')));
-  await expect(offered).toHaveCount(0);
-  await page.clock.runFor(61_000);
-  await page.evaluate(() => dispatchEvent(new Event('focus')));
-  await expect(offered).toBeVisible();
-});
-
 test('newer mail of our own below the one that is answered is named', async ({ page }) => {
   await open(page, 'defty');
   await page.evaluate(() => {
@@ -405,6 +470,9 @@ test('who may only read a mailbox asks what was agreed, and is offered no reply'
   await ask(page);
   await expect(button(page, 'What was agreed?')).toBeEnabled();
   await expect(button(page, 'Draft a reply')).toHaveCount(0);
+  await button(page, 'What was agreed?').click();
+  await expect(panel(page)).toContainText('Check it in the mail.');
+  await expect(button(page, 'Put it into my reply')).toHaveCount(0);
 });
 
 test('D opens it, Escape closes it, and Tab and Enter ask', async ({ page }) => {

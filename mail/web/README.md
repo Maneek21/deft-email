@@ -76,7 +76,7 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 - `asking` in the store is the thread whose panel is open. It stands above whatever is written there, and on a phone in the same screen as the editor. Opening it closes nothing, and opening a reply does not close it.
 - **The answer lives in the panel and goes with it.** So does the question: when the panel goes, by whatever way, its request ends (`AbortController`), and what comes later is not looked at. It is no `Waiting`, so nothing of it is kept over a reload.
 - **The permission comes first.** Without it the panel has one button, which goes to Deft for it, and no field. What is typed there is written down nowhere, so it would be gone on that way. When the permission was taken back after something was typed, Deft gets a tab of its own.
-- Whether Defty is offered is looked at again when a thread opens and when the person comes back to the window, at most once a minute, as long as it is not (`useOffer` in `ui/Thread.tsx`).
+- As long as Defty is not offered it is looked at again when the person comes back to the window, and once a minute when a thread opens (`lookForDefty` in `deft/allow.ts`).
 - Each press makes a new key. A line that breaks counts as a lost answer, because nobody can say here how far the question got.
 - `editor.put` in `lib/back.ts` puts plain words where the cursor stood last, as when they are pasted.
 

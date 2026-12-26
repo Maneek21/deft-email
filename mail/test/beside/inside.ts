@@ -3,150 +3,17 @@
  * DEFT_IMAGE=<that image> DEFT_FOLDER=<the source it was built from> node test/beside/inside.ts
  * It needs what walk.ts needs. The pictures, the three films and summary.json go to test-results/inside-deft.
  */
-import { AxeBuilder } from '@axe-core/playwright';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect as plain, type Browser, type BrowserContext, type FrameLocator, type Locator, type Page } from '@playwright/test';
-import { Film } from './film.ts';
-import { connectMailbox, invite, join as joinDeft, PASSWORD, signUp } from './people.ts';
-import { DEFT, EMAIL, MAIL, PEOPLE, sleep, Town, until } from './town.ts';
+import type { Page } from '@playwright/test';
+import { connectMailbox, invite, join as joinDeft, signUp } from './people.ts';
+import { DEFT, EMAIL, MAIL, PEOPLE, sleep, until } from './town.ts';
+import { allow, atLast, away, broke, calm, CARD, card, commits, desk, end, enter, expect, faults, film, filmed, FRAME, goesTo, ground, HOLD, IMAGE, inEmail, isBack, kept, looksLike, menu, more, openMail, opens, person, phone, picture, row, see, seeInDeft, show, signIn, signInToDeft, signOutOfDeft, step, steps, toCard, town, WINDOW, without, write, wrong } from './walking.ts';
 
-const OUT = join(MAIL, 'test-results/inside-deft'), IMAGE = process.env.DEFT_IMAGE ?? '', FOLDER = process.env.DEFT_FOLDER ?? '', began = Date.now(), HOLD = 1500;
 /** A name on another site than Deft's, and one where something else answers. */
 const ELSEWHERE = 'https://mails.example', SHOP = 'https://shop.team.example';
-const expect = plain.configure({ timeout: 15_000 });
-if (!IMAGE || !FOLDER) throw new Error('DEFT_IMAGE names the image of Deft that was built on this machine, and DEFT_FOLDER the source it was built from.');
-rmSync(OUT, { recursive: true, force: true });
-mkdirSync(OUT, { recursive: true });
-
-// ── What is written down ────────────────────────────────────────
-type Check = { check: string; ok: boolean; why?: string; /** A fault on Deft's side that is known and does not stop the walk. */ inDeft?: string };
-type Step = { step: string; part: string; ok: boolean; seconds: number; pictures: string[]; checks: Check[]; why?: string };
-const steps: Step[] = [], films: { film: string; seconds: number; megabytes: number; steps: number }[] = [], town = new Town();
-const seconds = (since = began) => Math.round((Date.now() - since) / 1000), said = (error: unknown) => String((error as Error)?.stack ?? error).replace(/\u001b\[\d+m/g, '').slice(0, 1500);
-let now: Step = { step: '', part: '', ok: true, seconds: 0, pictures: [], checks: [] }, part = 'Before', film: Film | null = null, here: Page, pictures = 0;
-
-/** One thing that must be so. When it is not, the step ends there and the run fails. */
-const see = async (check: string, look: () => unknown): Promise<void> => { try { await look(); now.checks.push({ check, ok: true }); } catch (error) { now.checks.push({ check, ok: false, why: said(error) }); throw error; } };
-/** The same for something that is wrong in the Deft of today. It is said, and the walk goes on. */
-const seeInDeft = async (check: string, file: string, look: () => unknown): Promise<void> => { try { await look(); now.checks.push({ check, ok: true }); } catch (error) { now.checks.push({ check, ok: false, why: said(error).slice(0, 300), inDeft: file }); console.log(`in Deft       ${check} (${file})`); } };
-const show = async (page: Page): Promise<void> => { here = page; await film?.show(page); };
-const picture = async (name: string, page = here): Promise<void> => { const file = `${String(++pictures).padStart(2, '0')}-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').replace(/^(.{70}[^-]*)-.*$/, '$1')}.png`; await page.screenshot({ path: join(OUT, file) }).then(() => now.pictures.push(file), () => { pictures--; }); };
-/** Nothing turns any more, and nothing is on its way into its place. */
-const calm = (page: Page): Promise<unknown> => until(async () => (await Promise.all(page.frames().map(async (frame) => {
-  for (let one = frame; one.parentFrame(); one = one.parentFrame()!) if (!await one.frameElement().then((el) => el.isVisible(), () => false)) return true;
-  return frame.evaluate(() => ![...document.querySelectorAll('[aria-busy="true"], .animate-spin, .ring')].some((el) => el.checkVisibility({ visibilityProperty: true })) && !document.getAnimations().some((one) => one.playState === 'running' && one.effect?.getComputedTiming().iterations !== Infinity)).catch(() => false);
-}))).every(Boolean), 'something still turns or moves');
-const step = async (name: string, page: Page | undefined, work: () => Promise<void>): Promise<void> => {
-  const at = Date.now();
-  now = { step: name, part, ok: true, seconds: 0, pictures: [], checks: [] };
-  film?.step(name);
-  try {
-    if (!page) throw new Error('the page that this step begins with was never opened');
-    await show(page);
-    // Time to read the words, before anything moves.
-    if (film) await sleep(HOLD / 3);
-    await work();
-    await calm(here);
-  } catch (error) { now.ok = false; now.why = said(error); }
-  if (film) await sleep(HOLD);
-  await picture(now.ok ? name : `FAILED ${name}`);
-  now.seconds = seconds(at);
-  steps.push(now);
-  console.log(`${now.ok ? 'ok    ' : 'NOT SO'} ${String(seconds()).padStart(5)} s  ${name}${now.why ? `\n${now.why}` : ''}`);
-};
-/** A film of what is done in `work`, with one line of words for each step. */
-const filmed = async (file: string, screen: ConstructorParameters<typeof Film>[1], work: () => Promise<void>): Promise<void> => {
-  const count = steps.length;
-  film = new Film(OUT, screen);
-  part = file;
-  try { await work(); } finally {
-    const done = film, path = join(OUT, `${file}.webm`);
-    film = null;
-    now = { step: `${file} can be watched`, part: file, ok: true, seconds: 0, pictures: [], checks: [] };
-    try {
-      await done.save(path);
-      const long = Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path], { encoding: 'utf8' })), large = statSync(path).size / 1e6;
-      films.push({ film: `${file}.webm`, seconds: Math.round(long), megabytes: Math.round(large * 100) / 100, steps: steps.length - count });
-      await see('it has 30 to 150 seconds', () => { if (!(long >= 30 && long <= 150)) throw new Error(`it has ${long} seconds`); });
-      await see('it has less than 10 MB', () => { if (large >= 10) throw new Error(`it has ${large} MB`); });
-    } catch (error) { now.ok = false; now.why = said(error); console.error(now.why); }
-    steps.push(now);
-    part = 'More';
-  }
-};
-
-// ── People, and what the browser says about them ────────────────
-const wrong: string[] = [], /** What was said about a server that does not run, and about what is only the doing of this walk. */ leftOut: string[] = [];
-let /** Email does not run, or it starts just now. */ stopped = false, /** The one who looks for faults puts a script into every frame, also into the one of a mail, which lets none in. */ looking = false;
-const desk = { viewport: { width: 1440, height: 960 }, colorScheme: 'light' } as const, phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, colorScheme: 'light' } as const;
-type Person = { name: string; context: BrowserContext; page: Page };
-const person = async (name: string, browser: Browser = town.browser, screen: Parameters<Browser['newContext']>[0] = desk): Promise<Person> => {
-  const context = await browser.newContext(screen);
-  context.setDefaultTimeout(15_000);
-  context.on('weberror', (error) => { wrong.push(`${name}, ${now.step}: ${said(error.error()).slice(0, 400)}`); });
-  context.on('console', (line) => {
-    if (line.type() !== 'error') return;
-    const text = `${line.text()} ${line.location().url}`;
-    // A container that starts or stops changes the networks of this machine, a moment later too, and the browser breaks off what it is loading just then.
-    const ours = (stopped && /Failed to load resource|net::ERR_|WebSocket connection/.test(text)) || /ERR_NETWORK_CHANGED/.test(text) || (looking && /Blocked script execution in '[^']*' because the document's frame is sandboxed/.test(text));
-    (ours ? leftOut : wrong).push(`${name}, ${now.step}: ${text.slice(0, 400)}`);
-  });
-  const page = await context.newPage(), go = page.goto.bind(page);
-  page.goto = (to, how) => go(to, how).catch((error: unknown) => { if (!/ERR_NETWORK_CHANGED/.test(String(error))) throw error; return go(to, how); });
-  return { name, context, page };
-};
-/** While Email stops, starts or is away. */
-const without = async <T>(work: () => Promise<T>): Promise<T> => { stopped = true; try { return await work(); } finally { stopped = false; } };
-
-const inEmail = (page: Page): FrameLocator => page.frameLocator('iframe[title="Email"]').frameLocator('iframe');
-const row = (at: Page | FrameLocator, subject: string): Locator => at.locator('.row[data-row]', { hasText: subject });
-const menu = (page: Page, name: string): Locator => page.locator('aside').getByRole('link', { name, exact: true });
-const card = (page: Page): Locator => page.getByRole('region', { name: 'Runs on your own server' });
-/** The card lies at the end of a long page. */
-const toCard = (page: Page): Promise<void> => card(page).evaluate((el) => el.scrollIntoView({ block: 'end' }));
-const press = (page: Page, one: Locator): Promise<void> => (page.viewportSize()!.width < 720 ? one.tap() : one.click());
-/** What a press opens in a tab of its own. */
-const opens = async (page: Page, one: Locator): Promise<Page> => (await Promise.all([page.context().waitForEvent('page'), press(page, one)]))[0];
-const more = async (page: Page, item: string): Promise<void> => { await page.getByRole('button', { name: 'More options' }).last().click(); await page.getByRole('menuitem', { name: item }).click(); };
-const signInToDeft = async (page: Page, email: string): Promise<void> => { await page.locator('#login-email').fill(email); await page.locator('#login-password').fill(PASSWORD); await page.getByRole('button', { name: 'Sign in', exact: true }).click(); await page.waitForURL((url) => !url.pathname.startsWith('/login')); };
-const signOutOfDeft = async (page: Page): Promise<void> => { await more(page, 'Log out'); await page.waitForURL('**/login**'); };
-const signIn = (page: Page): Locator => inEmail(page).getByRole('link', { name: 'Sign in' });
-const allow = async (tab: Page): Promise<void> => {
-  const yes = tab.getByRole('button', { name: 'Allow access' });
-  // It lies at the end of the page of Deft.
-  await yes.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'smooth' }));
-  await expect(yes).toBeInViewport({ ratio: 1 });
-  if (film) await sleep(HOLD / 2);
-  await press(tab, yes);
-};
-/** From the way in that stands in the frame to the mail, over the tab in which Deft asks. */
-const enter = async (page: Page): Promise<void> => { const tab = await opens(page, signIn(page)); await allow(tab); await expect(tab.getByRole('heading', { name: 'You are signed in' })).toBeVisible(); await tab.close(); };
-const openMail = async (page: Page, subject: string): Promise<void> => { await press(page, row(inEmail(page), subject).locator('[data-main]')); await expect(inEmail(page).locator('.mail-frame').first()).toBeVisible(); };
-const write = (page: Page, words: string): Promise<void> => inEmail(page).getByRole('textbox', { name: 'Message' }).pressSequentially(words, { delay: 35 });
-/** A browser tells a page that the person is back from another tab. Playwright keeps every page as if they had never left it. */
-const isBack = (page: Page): Promise<void> => inEmail(page).locator('html').evaluate(() => { dispatchEvent(new Event('focus')); });
-/** The sign-in that Email keeps in this browser. */
-const kept = (at: Page | FrameLocator): Promise<string | null> => at.locator('html').evaluate(() => (JSON.parse(localStorage.getItem('deft-email:session') ?? 'null') as { session: string } | null)?.session ?? null);
-const ground = (at: Locator): Promise<string> => at.evaluate((el) => { for (let one: Element | null = el; one; one = one.parentElement) { const color = getComputedStyle(one).backgroundColor; if (color !== 'rgba(0, 0, 0, 0)') return color; } return ''; });
-const looksLike = async (page: Page, look: 'light' | 'dark'): Promise<void> => { await more(page, look === 'dark' ? 'Dark mode' : 'Light mode'); await expect(page.locator('html')).toHaveClass(look === 'dark' ? /dark/ : /^(?!.*dark)/); };
-
-/** What axe finds in one of the three places that are looked at here. What else it finds in Deft is only counted. */
-const elsewhere = new Set<string>();
-const faults = async (page: Page, within: string): Promise<string[]> => {
-  looking = true;
-  try {
-    const { violations } = await new AxeBuilder({ page: page as never }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze(), found: string[] = [];
-    for (const { id, nodes } of violations) for (const { target } of nodes) {
-      const at = target.map(String), name = `${id}: ${at.join(' ')}`;
-      if (at.length > 1 || await page.locator(at[0]!).first().evaluate((el, within) => el.closest(within) !== null, within).catch(() => false)) found.push(name); else elsewhere.add(name);
-    }
-    return found;
-  } finally { looking = false; }
-};
-const CARD = 'section[aria-labelledby="address-apps-title"]', WINDOW = '[role="dialog"]', FRAME = '[data-address-app]';
-const NAMES = 'apps/web/src/components/apps/home/address-apps-section.tsx: the button says "Change address" and is called "Change the address of Email"';
+goesTo('inside-deft');
 
 // ── The mail ────────────────────────────────────────────────────
 const HOUR = 3_600_000, bea = { name: 'Bea Oduya', email: 'bea@lanternbooks.example' }, oscar = { name: 'Oscar Lind', email: 'oscar@harbourprint.example' }, ines = { name: 'Ines Duarte', email: 'ines@northwind.example' }, tomas = { name: 'Tomás Reyes', email: 'tomas@papermill.example' };
@@ -156,8 +23,6 @@ const older: [string, string, string, string][] = [['Ines Duarte', ines.email, '
 const cover = async (): Promise<Buffer> => { const page = await town.browser.newPage({ viewport: { width: 640, height: 860 } }); try { await page.setContent('<body style="margin:0;height:100vh;background:#d9e2dc;font-family:Georgia,serif;color:#22342c;display:grid;grid-template-rows:1fr auto;padding:72px 56px;box-sizing:border-box"><div><div style="font-size:74px;line-height:1.02">The Tide<br>Table</div><div style="margin-top:22px;font-size:24px">Poems for a harbour</div><div style="margin-top:70px;height:230px;border-radius:50%;background:radial-gradient(circle at 34% 32%,#f7efdc,#e0b56c 58%,#b9793a)"></div></div><div style="font-size:20px">Lantern Books, spring</div>'); return await page.screenshot(); } finally { await page.close(); } };
 const withCover = (to: string, picture: Buffer): Buffer => Buffer.from(['Message-ID: <proof@made-up.example>', `From: ${oscar.name} <${oscar.email}>`, `To: ${to}`, `Subject: ${PROOF}`, `Date: ${new Date(Date.now() - 2 * HOUR).toUTCString()}`, 'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="b"', '', '--b', 'Content-Type: text/plain; charset=utf-8', '', 'Hi Hanne,', '', 'Here is the proof of the cover. Is the title where you want it?', '', 'Oscar', '--b', 'Content-Type: image/png; name="Cover.png"', 'Content-Disposition: attachment; filename="Cover.png"', 'Content-Transfer-Encoding: base64', '', picture.toString('base64').replace(/.{76}/g, '$&\r\n'), '--b--', ''].join('\r\n'));
 
-const git = (folder: string): string => execFileSync('git', ['-c', 'safe.directory=*', '-C', folder, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-const commits = { email: git(MAIL), deft: git(FOLDER) };
 try {
   await town.begin(Object.values(PEOPLE), { slowMo: 300, sites: { [ELSEWHERE]: 'reverse_proxy 127.0.0.1:8790', [SHOP]: 'header Content-Type "text/html; charset=utf-8"\n  respond `<!doctype html><title>The shop</title><h1>The shop opens at nine</h1>`' } });
   const box = town.house.box(PEOPLE.hanne, { folders: ['Sent', 'Archive'], sent: true }), hers = town.house.box(PEOPLE.maya, { folders: ['Sent'] });
@@ -230,8 +95,7 @@ try {
     await step('Email is in the menu of Deft', page, async () => {
       await dialog.getByRole('button', { name: 'Done' }).click();
       await see('the card says that it is added, and where', async () => { await expect(card(page)).toContainText('Added'); await expect(card(page)).toContainText(new URL(EMAIL).host); });
-      await seeInDeft('the card is still in sight', 'apps/web/src/components/apps/home/address-apps-section.tsx: after "Done" the page is at its top, because the button that opened the window is gone', () => expect(card(page)).toBeInViewport({ timeout: 2000 }));
-      // Whoever wants to see it goes down again.
+      await see('the card is still in sight', () => expect(card(page)).toBeInViewport({ timeout: 2000 }));
       await card(page).evaluate((el) => el.scrollIntoView({ block: 'end', behavior: 'smooth' }));
       await calm(page);
       await picture('The card says that Email is added');
@@ -480,7 +344,7 @@ try {
     await expect(row(email, SAMPLES)).toBeVisible();
     await expect(email.getByText('Open the first')).toBeVisible();
     await page.keyboard.press('j');
-    await seeInDeft('J opens the first mail, as Email says', 'apps/web/src/components/address-app-shell.tsx: the keyboard stays in the menu until somebody presses into the frame, and Email may not take it by itself', () => expect(email.locator('.mail-frame').first()).toBeVisible({ timeout: 2000 }));
+    await see('J opens the first mail, as Email says', () => expect(email.locator('.mail-frame').first()).toBeVisible({ timeout: 2000 }));
     await row(email, SAMPLES).locator('[data-main]').click();
     await expect(email.locator('.thread')).toContainText(SAMPLES);
     await page.keyboard.press('j');
@@ -507,11 +371,9 @@ try {
       await page.goto(`${DEFT}/settings/apps`);
       await toCard(page);
       await calm(page);
-      const found = await faults(page, CARD), name = 'label-content-name-mismatch';
-      await see('no fault in the card but the one that is known', () => expect(found.filter((one) => !one.startsWith(name))).toEqual([]));
-      await seeInDeft('each button is called what it says', NAMES, () => expect(found.filter((one) => one.startsWith(name))).toEqual([]));
+      await see('no fault in the card, and each button is called what it says', async () => expect(await faults(page, CARD)).toEqual([]));
     });
-    await step(`The window, ${look}`, page, async () => { await card(page).getByRole('button', { name: 'Change the address of Email' }).click(); await expect(dialog).toBeVisible(); await calm(page); await see('no fault in the window', async () => expect(await faults(page, WINDOW)).toEqual([])); });
+    await step(`The window, ${look}`, page, async () => { await card(page).getByRole('button', { name: 'Change address of Email' }).click(); await expect(dialog).toBeVisible(); await calm(page); await see('no fault in the window', async () => expect(await faults(page, WINDOW)).toEqual([])); });
     await step(`The phone, ${look}`, hand, async () => {
       await hand.goto(`${DEFT}/apps/at/email`);
       await expect(row(small3, TABLE)).toBeVisible();
@@ -532,19 +394,19 @@ try {
   await page.getByRole('link', { name: 'Back to workspace' }).click();
   await menu(page, 'Email').click();
   await expect(row(email, SAMPLES)).toBeVisible();
-  stopped = true;
+  away(true);
   await step('Email is stopped while it is open: it says so, and the list stays', page, async () => { town.email('stop'); await see('it says that it does not answer', () => expect(email.getByText('Email does not answer.')).toBeVisible({ timeout: 60_000 })); await see('the list is still there', () => expect(row(email, SAMPLES)).toBeVisible()); });
   await step('Whoever opens it now reads that nothing answers', page, async () => { await page.goto(`${DEFT}/apps/at/email`); await see('Deft says it after ten seconds, with what to do', async () => { await expect(page.getByRole('heading', { name: `Nothing answers at ${new URL(EMAIL).host}.` })).toBeVisible({ timeout: 20_000 }); await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible(); }); await see('nothing of the page that the proxy shows is to be seen', () => expect(page.locator('iframe[title="Email"]')).toBeHidden()); });
   await step('Email runs again, and "Try again" brings it back', page, async () => { town.email('start'); await town.answers(); await page.getByRole('button', { name: 'Try again' }).click(); await see('her mail is there', () => expect(row(email, SAMPLES)).toBeVisible()); });
   await expect(small3.getByText('Email does not answer.')).toHaveCount(0, { timeout: 90_000 });
-  stopped = false;
+  away(false);
   await step('An address where another page answers: the check finds no Email', page, async () => {
     await page.goto(`${DEFT}/settings/apps`);
-    await card(page).getByRole('button', { name: 'Change the address of Email' }).click();
+    await card(page).getByRole('button', { name: 'Change address of Email' }).click();
     await dialog.getByLabel('Where will Email be?').fill(SHOP);
     await see('for another address there are lines of their own, which leave the other settings as they are', async () => expect(await typed()).toEqual(['cd deft-email/mail', `echo DEFT_EMAIL_URL=${SHOP} >> .env`, 'docker compose up -d --wait']));
     await dialog.getByRole('button', { name: 'Check' }).click();
-    await seeInDeft('one ring turns while it looks', 'apps/web/src/components/apps/address-app-setup.tsx: the button has a ring of its own beside the one that every busy button gets', () => expect(dialog.getByRole('button', { name: 'Checking…' }).locator('svg')).toHaveCount(0, { timeout: 1000 }));
+    await see('one ring turns while it looks', () => expect(dialog.getByRole('button', { name: 'Checking…' }).locator('svg')).toHaveCount(0, { timeout: 1000 }));
     await see('it says so after ten seconds', () => expect(dialog.getByText(`Nothing answers at ${new URL(SHOP).host}. Either it is not running, or it belongs to another Deft.`)).toBeVisible({ timeout: 20_000 }));
   });
   await step('Saved all the same, Deft shows nothing of that other page', page, async () => {
@@ -557,7 +419,7 @@ try {
   });
   /** The window with another address in it, up to the answer of the check. */
   const change = async (to: string, open: string) => { await page.goto(`${DEFT}/settings/apps`); await card(page).getByRole('button', { name: open }).click(); await dialog.getByLabel('Where will Email be?').fill(to); };
-  await change(EMAIL, 'Change the address of Email');
+  await change(EMAIL, 'Change address of Email');
   await dialog.getByRole('button', { name: 'Check' }).click();
   await dialog.getByRole('button', { name: 'Save the address' }).click();
   await expect(dialog).toHaveCount(0);
@@ -592,22 +454,5 @@ try {
     await allow(tab);
     await see('her mail is there, at that name', async () => { await expect(row(tab, SAMPLES)).toBeVisible(); expect(new URL(tab.url()).origin).toBe(ELSEWHERE); });
   });
-  part = 'All of it';
-  now = { step: 'The console of the browser', part, ok: true, seconds: 0, pictures: [], checks: [] };
-  try { await see('no error but those that the browser writes about a stopped server', () => expect(wrong).toEqual([])); } catch (error) { now.ok = false; now.why = said(error); console.error(now.why); }
-  steps.push(now);
-} catch (error) {
-  steps.push({ step: 'The whole walk', part, ok: false, seconds: seconds(), pictures: [], checks: [], why: said(error) });
-  console.error(error);
-} finally {
-  for (const [name, log] of [['email', () => town.email('logs', '--no-color')], ['deft', () => town.deft('logs', '--no-color', '--tail', '400', 'deft')]] as const) try { writeFileSync(join(OUT, `${name}.log`), log().replace(/(#\/door\/)\S+/g, '$1…')); } catch { /* it did not get that far */ }
-  await town.end();
-  /** On GitHub it stands on the page of the run as well, for whoever does not fetch the pictures. */
-  const tell = (how: 'error' | 'notice', title: string, text: string) => { if (process.env.CI) console.log(`::${how} title=${title.replace(/[%\r\n:,]/g, ' ')}::${text.slice(0, 3000).replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`); };
-  const failed = steps.filter((one) => !one.ok), checks = steps.flatMap((one) => one.checks), inDeft = checks.filter((one) => one.inDeft);
-  writeFileSync(join(OUT, 'summary.json'), `${JSON.stringify({ commits, passed: failed.length === 0, seconds: seconds(), steps: steps.length, checks: checks.length, checksPassed: checks.filter((one) => one.ok).length, knownInDeft: [...new Set(inDeft.map((one) => one.inDeft))], axeElsewhereInDeft: elsewhere.size, consoleLeftOut: leftOut, films, pictures, walk: steps }, null, 2)}\n`);
-  console.log(`${steps.length - failed.length} steps are so, ${failed.length} are not, with ${checks.length} checks, ${pictures} pictures and ${films.length} films, after ${seconds()} seconds. ${inDeft.length} checks show something on Deft's side.`);
-  for (const one of failed.slice(0, 9)) tell('error', one.step, one.why ?? '');
-  tell('notice', 'Email inside of Deft', `${steps.length} steps, ${checks.length} checks of which ${checks.filter((one) => one.ok).length} passed, ${pictures} pictures, ${seconds()} seconds.\n${films.map((one) => `${one.film}: ${one.seconds} seconds, ${one.megabytes} MB, ${one.steps} steps`).join('\n')}\nEmail ${commits.email}, Deft ${commits.deft}.\nOn Deft's side:\n${[...new Set(inDeft.map((one) => `${one.check}: ${one.inDeft}`))].join('\n')}`);
-  process.exit(failed.length ? 1 : 0);
-}
+  await atLast('The console of the browser', 'no error but those that the browser writes about a stopped server', () => expect(wrong).toEqual([]));
+} catch (error) { broke(error); } finally { await end('Email inside of Deft'); }

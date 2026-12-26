@@ -55,6 +55,16 @@ export function Defty({ id }: { id: string }) {
   useEffect(() => { brought.defty = null; return () => running.current?.abort(); }, []);
   // On a phone the keyboard would cover what stands here. The field has it as soon as it is pressed.
   useEffect(aim, []);
+  // The panel takes its room from the end of the mail, when it opens and again when an answer makes it higher. What stood there moves up with it. Whoever has scrolled up to read stays where they are.
+  useEffect(() => {
+    const mails = box.current!.closest('.thread')!.querySelector<HTMLElement>('[data-thread-scroll]')!;
+    let low = true, top = 0, high = 0, put = 0;
+    // The browser scrolls too, when there is less to scroll than before. That says nothing about where somebody wants to be.
+    const look = () => { if (mails.clientHeight !== high || mails.scrollTop === put) return; top = put = mails.scrollTop; low = mails.scrollHeight - top - high < 8; };
+    const room = new ResizeObserver(() => { high = mails.clientHeight; mails.scrollTop = low ? mails.scrollHeight : top; put = mails.scrollTop; });
+    mails.addEventListener('scroll', look); room.observe(mails);
+    return () => { mails.removeEventListener('scroll', look); room.disconnect(); };
+  }, []);
   // A button that goes with its own press leaves the keyboard on what has come in its place. Whoever writes a reply below stays there.
   const is = now?.is ?? null, before = useRef({ is, locked });
   useEffect(() => {
@@ -120,7 +130,7 @@ export function Defty({ id }: { id: string }) {
         <p ref={says} tabIndex={-1} className={now.below ? undefined : 'defty-text'} dir="auto" role="status">{now.below ? 'Your draft is below. Nothing was sent.' : now.text}</p>
         {now.notes.length > 0 && <ul className="defty-notes">{now.notes.map((note) => <li key={note}>{note}</li>)}</ul>}
         {!now.below && <p className="quiet">Written by Defty. {now.want === 'reply' ? `Read it before you send it.${theirs ? ' You have a reply here already, and it stays as it is.' : ''}` : 'Check it in the mail.'}</p>}
-        {!now.below && now.want === 'reply' && <div className="defty-asks"><button type="button" className="btn primary small" onClick={() => put(now.text)}><CornerDownLeft size={14} aria-hidden="true" />Put it into my reply</button><button type="button" className="btn secondary small" onClick={() => void copy(now.text)}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}{copied ? 'Copied' : 'Copy'}</button></div>}
+        {!now.below && sends && <div className="defty-asks"><button type="button" className={`btn ${now.want === 'reply' ? 'primary' : 'secondary'} small`} onClick={() => put(now.text)}><CornerDownLeft size={14} aria-hidden="true" />Put it into my reply</button><button type="button" className="btn secondary small" onClick={() => void copy(now.text)}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}{copied ? 'Copied' : 'Copy'}</button></div>}
       </div>}
       {locked && !busy ? <><p>{WHY.defty}</p><div className="defty-asks"><button type="button" className="btn primary small" disabled={!up} onClick={() => void allow('defty', { is: 'defty' }, id, words !== '')}>Allow in Deft</button></div></> : <>
       <label className="defty-field" htmlFor={`${name}-field`}>What should Defty do?</label>

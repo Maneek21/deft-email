@@ -13,13 +13,13 @@ import { fileKind, size } from '../lib/files.ts';
 import { firstName, gist, many, nameOf, unanswered } from '../lib/text.ts';
 import { answerInvite, compose, openDraft, stopPress } from '../write/index.tsx';
 import { Asks } from '../agents/asks.tsx';
-import { askPlaces } from '../deft/allow.ts';
 import { LinkChips } from '../deft/links.tsx';
 import { RuledLine } from '../rules/Line.tsx';
 import { Writing } from '../write/Writing.tsx';
 import { WaitsLine } from '../write/Underway.tsx';
 import { Avatar, IconButton, Kbd, usePhone } from './bits.tsx';
 import { DeftyMark, KindIcon } from './Dialog.tsx';
+import { fetched } from '../data/client.ts';
 import { iconOf } from './icons.ts';
 import { fills } from './List.tsx';
 import { MessageFrame, showsFrom } from './MessageFrame.tsx';
@@ -28,16 +28,6 @@ import { Sending } from './Sending.tsx';
 import { LabelMark } from './Shell.tsx';
 
 const Defty = part(() => import('./Defty.tsx'), (it) => it.Defty);
-/** Somebody turned Defty on in Deft while this page was open, or Deft was slow when it was asked first. It is looked at when a thread opens and when the person comes back to this window, at most once a minute. */
-let looked = -Infinity;
-function useOffer(none: boolean): void {
-  useEffect(() => {
-    if (!none) return;
-    const look = () => { if (Date.now() - looked < 60_000) return; looked = Date.now(); void askPlaces(); };
-    look(); addEventListener('focus', look);
-    return () => removeEventListener('focus', look);
-  }, [none]);
-}
 
 /** "me", the first name, or the mailbox: enough to know who it went to. */
 function useShort() {
@@ -132,8 +122,13 @@ function OneThread({ row, thread }: { row: ThreadRow; thread: ThreadType | undef
   // On a phone the list is not beside it, so the way to the next one stands here.
   const before = useMail(() => phone && hasStep(-1)), after = useMail(() => phone && hasStep(1));
   const last = thread?.messages.at(-1), everyone = last ? new Set([...last.to, ...last.cc, last.from].map((one) => one.email)).size > 2 : false;
-  useEffect(() => { if (asking) scroll.current?.scrollTo({ top: 1e6 }); }, [asking]);
-  useOffer(useMail((m) => m.deft !== null && !m.deft.defty));
+  // As long as there is no button it is looked whether there can be one by now. Once it is there, its panel looks for whatever else has changed.
+  useEffect(() => {
+    if (canAsk) return;
+    const look = (back: boolean) => void fetched(() => import('../deft/allow.ts')).then(({ lookForDefty }) => lookForDefty(back), () => {}), back = () => look(true);
+    look(false); addEventListener('focus', back);
+    return () => removeEventListener('focus', back);
+  }, [canAsk]);
   useLayoutEffect(() => { if (into.thread === id) { into.thread = null; scroll.current!.focus({ preventScroll: true }); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <article className="thread" ref={bar} aria-label={row.subject}>
