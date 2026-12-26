@@ -4,6 +4,7 @@ import './src/styles/tokens.css';
 import './src/styles/controls.css';
 import './src/styles/mail.css';
 import { fetched, Trouble } from './src/data/client.ts';
+import { forgetDoor, takeDoor } from './src/data/door.ts';
 import { SESSION } from './src/data/session.ts';
 import { addressOf, start, startInFrame } from './src/data/start.ts';
 import { kept, pressedLink, takeLink, whenPressed } from './src/hand/early.ts';
@@ -16,6 +17,7 @@ import { arriving, comesBack } from './src/setup/arrive.ts';
 import { leaveMailbox } from './src/team/gone.ts';
 import { App } from './src/ui/App.tsx';
 
+takeDoor();
 document.documentElement.className = get().dark ? 'dark' : 'light';
 createRoot(document.getElementById('root')!).render(<App />);
 
@@ -37,7 +39,7 @@ const openNamed = (at: Pick<URL, 'pathname' | 'hash'> = location) => {
 /** An address that was pressed in another program. */
 const openLink = () => { const link = mail.phase === 'in' ? pressedLink() : null; if (link) void fetched(() => import('./src/hand/link.ts')).then((it) => it.openLink(link)).catch(() => {}); };
 // What the event says: by now the browser can stand somewhere else again.
-addEventListener('hashchange', (event) => { if (takeLink()) openLink(); else openNamed(new URL(event.newURL)); });
+addEventListener('hashchange', (event) => { if (takeDoor()) location.reload(); else if (takeLink()) openLink(); else openNamed(new URL(event.newURL)); });
 /** Several threads are new: the list of all of them. What the person has begun here is not taken from them. */
 const toNew = () => { const { writing, overlay, setup } = get(), go = () => goTo('inbox', { box: null }); if (writing === null && overlay === null && setup === null) go(); else toast('New mail is in the inbox.', { action: { label: 'Open', run: go } }); };
 // Before anybody is signed in the thread waits in the address.
@@ -47,7 +49,7 @@ mail.subscribe(() => { if (phase === mail.phase) return; ({ phase } = mail); if 
 // Back from Deft: to the place that was left, with what Deft had to say.
 const returned = new URLSearchParams(location.search).get('state');
 let problem: { text: string; fix: string | null } | null = null;
-const stop = mail.subscribe(() => { if (mail.phase === 'in' && mail.me) { stop(); setTimeout(() => { if (returned || problem) void fetched(() => import('./src/deft/allow.ts')).then(({ comeBack }) => comeBack(returned, problem)); if (arriving()) set({ setup: 'connect' }); else openNamed(); openLink(); followHistory(); if (!framed) setTimeout(() => idle(() => void import('./src/hand/index.ts').then(({ begin }) => begin()).catch(() => {})), 2000); }, 0); } });
+const stop = mail.subscribe(() => { if (mail.phase === 'in' && mail.me) { stop(); forgetDoor(); setTimeout(() => { if (returned || problem) void fetched(() => import('./src/deft/allow.ts')).then(({ comeBack }) => comeBack(returned, problem)); if (arriving()) set({ setup: 'connect' }); else openNamed(); openLink(); followHistory(); if (!framed) setTimeout(() => idle(() => void import('./src/hand/index.ts').then(({ begin }) => begin()).catch(() => {})), 2000); }, 0); } });
 
 if (framed) {
   const written = document.querySelector<HTMLMetaElement>('meta[name="deft-address"]')?.content || null;

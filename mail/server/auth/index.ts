@@ -84,6 +84,7 @@ const refused = () => new Refusal(401, 'refused', 'Deft no longer lets you in.',
 const again = () => new Refusal(401, 'sign-in-again', 'Your sign-in at Deft has ended. Reading, new mail and scheduled mail wait until you sign in again.', 'Sign in with Deft again. Nothing is lost.');
 const over = () => new Refusal(400, 'sign-in-over', 'Deft did not accept this sign-in.', 'Begin again from the start.');
 const elsewhere = () => new Refusal(403, 'another-workspace', 'This Email belongs to another workspace of Deft.', 'Open the Email of your own workspace, or sign in to Deft with your account there.');
+const closed = () => new Refusal(403, 'door-closed', 'This address has run out, or it was used already.', 'Whoever runs this server starts it again. Then a new address stands in its log.');
 const hash = (value: string) => sha256(value).toString('hex');
 /** Changing requests that only read. They go on while Deft cannot be reached. */
 const READS = new Set<keyof Api>(['threadsById', 'addresses']);
@@ -94,18 +95,32 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
   const redirect = `${config.url}/signed-in`, faces = createFaces({ config, store });
 
   // ── The one workspace of this server ──────────────────────────
-  const HOME = 'workspace', kept = store.meta(HOME);
+  // `OPENED` is beside it when somebody opened the address in the log for it. A workspace that only the setting named, or the first sign-in on one's own computer, opens nothing to others by itself.
+  const HOME = 'workspace', OPENED = 'opened', kept = store.meta(HOME);
   if (config.workspace && kept && config.workspace !== kept) throw new CannotStart(`This data belongs to the workspace ${kept} of Deft, but DEFT_EMAIL_WORKSPACE says ${config.workspace}. Set it to ${kept}, or give the other workspace a server with a folder of its own (DEFT_EMAIL_DATA).`);
   if (config.workspace && !kept) store.setMeta(HOME, config.workspace);
   /** Only a server that nobody else can open may take the first workspace that comes: its address leads to this machine, and it listens on this machine alone. */
   const mayTake = onThisMachine(config.url) && ['127.0.0.1', '::1', 'localhost'].includes(config.host);
-  if (!config.workspace && !mayTake) log('DEFT_EMAIL_WORKSPACE is not set, so nobody can sign in. Set it to the id Deft has for your workspace. Whoever tries to sign in is told the id.');
-  const home = () => config.workspace ?? (mayTake ? store.meta(HOME) : null);
-  /** Lets this workspace in, or says why not. Asked before anything about the person is kept, and once more in the step that keeps it. */
-  const atHome = (workspace: string) => {
+  const home = () => config.workspace ?? (mayTake || store.meta(OPENED) !== null ? store.meta(HOME) : null);
+  const noHome = () => home() === null && !mayTake;
+  /** The code in the address that stands in the log. Only what it is known by is here, and only in memory: each start makes another one. */
+  let door: { mark: string; until: number } | null = null;
+  /** What a code is known by, while it counts. Wrong, used, run out or from an earlier start: nobody is told which. */
+  const markOf = (code: string) => { const mark = hash(code); if (!door || door.until <= now() || !timingSafeEqual(Buffer.from(mark), Buffer.from(door.mark))) throw closed(); return mark; };
+  const stillOpen = (mark: string) => door !== null && door.until > now() && door.mark === mark;
+  /** The address that opens the server for the workspace of whoever signs in there. What stands behind # is sent to nobody: the page takes it out of the address and gives it to this server alone. */
+  const makeDoor = (): string | null => {
+    if (!noHome()) return null;
+    const code = secret();
+    door = { mark: hash(code), until: now() + HOUR };
+    return `This Email does not belong to a workspace yet. An owner or admin of yours opens this address within an hour and signs in: ${config.url}/#/door/${code}`;
+  };
+  /** Lets this workspace in, or says why not. Asked before anything about the person is kept, and once more in the step that keeps it. `mark`: they came by the address in the log. */
+  const atHome = (workspace: string, mark: string | null) => {
     const ours = home() ?? store.meta(HOME);
     if (ours && ours !== workspace) throw elsewhere();
-    if (!config.workspace && !mayTake) throw new Refusal(403, 'workspace-not-set', 'This Email does not know yet which workspace it belongs to.', `Ask the owner of the server to set DEFT_EMAIL_WORKSPACE to ${workspace} and to start it again.`);
+    if (!noHome() || (mark && stillOpen(mark))) return;
+    throw mark ? closed() : new Refusal(403, 'workspace-not-set', 'This Email does not know yet which workspace it belongs to.', `Whoever runs this server opens the address that stands in its log, or sets DEFT_EMAIL_WORKSPACE to ${workspace}.`);
   };
 
   // ── People ────────────────────────────────────────────────────
@@ -424,20 +439,27 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
   const gone = () => new Refusal(404, 'not-found', 'This address has run out.', 'Open the mail again.');
   const thingOf = (thing: Exclude<SignedThing, { face: string }>): Thing => ('message' in thing ? { message: thing.message } : { draft: thing.draft });
 
-  /** Keeps the person, the grant and a new session, all in one step. Before it nothing of them is written down. `root`: the sign-in that one more permission was asked from. */
-  const letIn = async (kind: GrantKind, held: Tokens, client: string, asked: string | null, root: string | null): Promise<{ person: string; session: string; until: number }> => {
+  /** Keeps the person, the grant and a new session, all in one step. Before it nothing of them is written down. `root`: the sign-in that one more permission was asked from. `mark`: of the address in the log. */
+  const letIn = async (kind: GrantKind, held: Tokens, client: string, asked: string | null, root: string | null, mark: string | null): Promise<{ person: string; session: string; until: number }> => {
     if (SCOPES[kind].some((scope) => scope !== 'offline_access' && !held.scopes.includes(scope))) throw new Refusal(403, 'permission-missing', 'Deft did not give Email all it needs.', 'Sign in again and leave the permissions as they are.');
     const at = now();
     const says = await deft.ping(held.access).catch((error: unknown) => { throw notAMember(error) ? refused() : error instanceof DeftSaysNo ? over() : error; });
-    if (kind === 'basic') atHome(says.workspace);
+    if (kind === 'basic') atHome(says.workspace, mark);
     const context = kind === 'basic' ? await deft.call(held.access, 'platform_context', {}) as Context : null;
     if (context && (context.org?.id !== says.workspace || context.user?.id !== says.person)) throw new Refusal(502, 'deft-away', 'Deft gave two different answers about who you are.', 'Try again.');
     const done = db.transaction(() => {
       let person: PersonRow | undefined;
       if (context) {
         // Somebody of another workspace may have been the first while we asked.
-        atHome(says.workspace);
-        if (home() === null) { store.setMeta(HOME, says.workspace); log(`This server now belongs to the workspace ${says.workspace} of Deft. Nobody of another one can sign in.`); }
+        atHome(says.workspace, mark);
+        if (home() === null) {
+          if (!mayTake) {
+            if (!['owner', 'admin'].includes(context.user!.role)) throw new Refusal(403, 'not-an-admin', 'Only an owner or admin of your workspace can open this Email for it.', 'Ask one of them to open the same address.');
+            store.setMeta(OPENED, String(at));
+          }
+          store.setMeta(HOME, says.workspace);
+          log(`This server now belongs to the workspace ${says.workspace} of Deft. Nobody of another one can sign in.`);
+        }
         person = save(context.org!, context.user!, at);
       } else {
         // One more permission signs nobody in: they may have signed out while they were at Deft.
@@ -451,6 +473,7 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
       if (kind === 'basic') db.prepare("UPDATE people SET standing = 'in', refused_at = NULL, checked_at = ? WHERE id = ?").run(at, id);
       return { person: id, old, ...newSession(id, root) };
     }).immediate();
+    if (!noHome()) door = null;
     if (done.old) void deft.drop(done.old);
     return done;
   };
@@ -542,10 +565,12 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
     due,
     settings: (id) => ({ ...DEFAULTS, ...JSON.parse(byId.get(id)?.settings ?? '{}') as Partial<Settings> }),
 
-    look: () => deft.look(),
+    look: () => deft.look(), makeDoor,
     signInParts: {
-      async start({ browser, alsoFor }, who) {
+      async start({ browser, alsoFor }, who, code) {
         if (alsoFor && who?.is !== 'person') throw signIn();
+        // Once the server has its workspace, a code says nothing any more.
+        const mark = code && !alsoFor && noHome() ? markOf(code) : null;
         const known = store.meta('deft client'), { goesBy } = await deft.where();
         let client = known ? JSON.parse(known) as { api: string; redirect: string; id: string } : null;
         if (!client || client.api !== goesBy || client.redirect !== redirect) {
@@ -553,16 +578,16 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
           store.setMeta('deft client', JSON.stringify(client));
         }
         const kind: GrantKind = alsoFor ?? 'basic', verifier = secret();
-        const state = auth.begin({ purpose: 'deft', browser, person: alsoFor ? who!.person.id : null, data: { kind, verifier, client: client.id, root: alsoFor && who?.is === 'person' ? rootOf(who.session) ?? null : null } });
+        const state = auth.begin({ purpose: 'deft', browser, person: alsoFor ? who!.person.id : null, data: { kind, verifier, client: client.id, root: alsoFor && who?.is === 'person' ? rootOf(who.session) ?? null : null, mark } });
         return { url: await deft.consent({ client: client.id, redirect, kind, state, verifier }) };
       },
       async finish({ code, state, browser }) {
-        const { person: asked, data: { kind, verifier, client, root = null } } = auth.end<{ kind: GrantKind; verifier: string; client: string; root?: string | null }>({ purpose: 'deft', state, browser });
+        const { person: asked, data: { kind, verifier, client, root = null, mark = null } } = auth.end<{ kind: GrantKind; verifier: string; client: string; root?: string | null; mark?: string | null }>({ purpose: 'deft', state, browser });
         let held: Tokens;
         try { held = await deft.trade({ client, redirect, code, verifier }); }
         catch (error) { throw error instanceof DeftSaysNo ? over() : error; }
         // Whatever goes wrong from here on, nobody needs these tokens any more.
-        const session = await letIn(kind, held, client, asked, root).catch((error: unknown) => { void deft.drop(held); throw error; });
+        const session = await letIn(kind, held, client, asked, root, mark).catch((error: unknown) => { void deft.drop(held); throw error; });
         if (kind === 'basic') {
           await learn(byId.get(session.person)!, held.access).catch(() => {});
           inside.emit('allowed', session.person);
@@ -576,26 +601,30 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
 }
 
 /** What only this folder uses. */
-type Inner = { signInParts: SignInParts; due(): Promise<string[]>; look(): Promise<string> };
+type Inner = { signInParts: SignInParts; due(): Promise<string[]>; look(): Promise<string>; makeDoor(): string | null };
 type SignInParts = {
-  start(it: { browser: string; alsoFor?: 'files' | 'events' }, who: Who | null): Promise<{ url: string }>;
+  /** `code`: from the address in the log. */
+  start(it: { browser: string; alsoFor?: 'files' | 'events' }, who: Who | null, code: string | null): Promise<{ url: string }>;
   finish(it: { code: string; state: string; browser: string }): Promise<{ session: string; until: number }>;
   out(who: Who): void;
 };
 
 const DEFAULTS: Settings = { undoSeconds: 10, pictures: 'ask', theme: 'system', notify: 'needs' };
 
-/** At the start the log says how it stands with Deft. What is kept for people who are gone is looked at once a day, and at the start. */
-export const start = (deps: Deps) => { const { look, due } = deps.auth as Auth & Inner; void look().then((words) => { if (!deps.stopping.aborted) deps.log(words); }).catch(() => {}); return tidying(deps, due); };
+/** The page gives the code of the address in the log here, and nowhere else. */
+const DOOR = 'x-email-door';
+
+/** At the start the log says how it stands with Deft, and gives the address that opens the server when it has no workspace yet. What is kept for people who are gone is looked at once a day, and at the start. */
+export const start = (deps: Deps) => { const { look, due, makeDoor } = deps.auth as Auth & Inner, address = makeDoor(); if (address) deps.log(address); void look().then((words) => { if (!deps.stopping.aborted) deps.log(words); }).catch(() => {}); return tidying(deps, due); };
 
 export const routes = (deps: Deps): Routes<'auth'> => {
   const { config, store, access, events, backup } = deps;
   const { signInParts } = deps.auth as Auth & Inner;
   const row = store.db.prepare<[string], { person: string; picture: string | null; workspace_name: string }>('SELECT person, picture, workspace_name FROM people WHERE id = ?');
   return {
-    signInStart({ in: given, who }) {
+    signInStart({ in: given, who, request }) {
       if (given.way === 'frame') throw new Refusal(409, 'not-yet', 'Deft can not sign you in inside its own page yet.', 'Open Email in its own tab to sign in.');
-      return signInParts.start(given, who);
+      return signInParts.start(given, who, request.headers.get(DOOR));
     },
     signInFinish: ({ in: given }) => signInParts.finish(given),
     signOut({ who }) { signInParts.out(who); return { ok: true }; },
