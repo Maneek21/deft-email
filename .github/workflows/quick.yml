@@ -1,0 +1,55 @@
+name: Quick
+on:
+  push:
+    branches: ['check/quick-old']
+permissions:
+  contents: read
+concurrency:
+  group: check/quick-old
+  cancel-in-progress: true
+defaults:
+  run:
+    working-directory: mail
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ['1/1']
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --ipc=host --init
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npx playwright test -c web/playwright.config.ts --project=desk --project=phone habits --reporter=line --shard=${{ matrix.part }}
+  types:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check
+  quick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        what: ["server/threads server/replies", "web/src/lib/html.test.ts"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - run: npm ci --no-audit --no-fund
+      - run: npx vitest run --reporter=dot ${{ matrix.what }}

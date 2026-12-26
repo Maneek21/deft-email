@@ -238,6 +238,8 @@ test('a thread that comes back by itself is told too, and its notice stands unti
   await way.choose(/^Tomorrow/);
   await expect(way.toasts).toContainText('Undo');
   await expect(way.row(subject)).toHaveCount(0);
+  // The row goes at once, and the press reaches the server a moment later.
+  await until(() => way.one.store.db.prepare('SELECT 1 FROM snoozes').get(), 'the server has not heard of it');
   await leave(way);
   await told.nothingMore(0);
   way.later(2 * DAY);
