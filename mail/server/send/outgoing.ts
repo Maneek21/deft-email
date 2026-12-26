@@ -48,7 +48,7 @@ export const COPY_SHUT = 'Its copy lies in a mailbox that can not be opened now,
 export const MAY_HAVE_GONE = 'This may have gone out already. Look in Sent before you send it.';
 /** Said on a draft whose mail was found in Sent, and on a mail of which nobody knows which of its people have it. */
 export const LIES_IN_SENT = 'This has gone out already: it lies in Sent. Sending it again sends a second one.';
-export const NOT_TO_WHOM = 'This has gone out: it lies in Sent. Whether each of its people got it, nobody can say.';
+export const NOT_TO_WHOM = 'This has gone out: it lies in Sent. Whether each of its people got it, nobody can say.', ASK_THEM = 'Ask them if it matters. Then say that it was sent.';
 const warning = (row: Pick<OutgoingRow, 'text'>) => (row.text === NOT_TO_WHOM ? LIES_IN_SENT : MAY_HAVE_GONE);
 
 export const outgoingTables = `
