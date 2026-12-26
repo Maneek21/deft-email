@@ -1,12 +1,13 @@
 name: Mail client beside a whole Deft
 
 # Email from mail/compose.yml beside a Deft from its published image, walked in a browser by three people from the first sign-up to a backup that is brought back. The pictures and the film are kept.
+# It takes twenty minutes, so it runs when a part has changed that it is there for: the image, its files, how Deft is asked, the backup. Everything else is walked in mail.yml with the small Deft of the tests.
 on:
   push:
     branches: ['claude/email-*']
-    paths: ['mail/**', '.github/workflows/mail-beside.yml']
+    paths: &paths ['mail/Dockerfile', 'mail/.dockerignore', 'mail/compose*.yml', 'mail/package-lock.json', 'mail/server/main.ts', 'mail/server/config.ts', 'mail/server/auth/**', 'mail/server/deft/**', 'mail/server/store/**', 'mail/test/beside/**', '.github/workflows/mail-beside.yml']
   pull_request:
-    paths: ['mail/**', '.github/workflows/mail-beside.yml']
+    paths: *paths
   workflow_dispatch:
 
 permissions:
