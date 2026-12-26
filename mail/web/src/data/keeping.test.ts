@@ -900,6 +900,17 @@ test('thrown away in one page and taken back, while the other one goes on with i
   const both = ['Here it is, with a word more.', 'Here it is.'];
   expect([texts(one), texts(two), plans().map((x) => x.html).sort()]).toEqual([both, both, both.map((x) => `<div>${x}</div>`)]);
 });
+test('a second page that hears of the first save before the first page has written it down goes on showing the draft', async () => {
+  const one = await it.open(), id = write(one);
+  one.mail.drafts.notSoon(id);
+  await settle();
+  const two = await it.open(), { writing } = await it.store(two);
+  void one.mail.drafts.save(id);
+  await until(() => two.mail.drafts.byDraft(plans()[0]?.id ?? ''));
+  // It began to read before that, and has the answer now.
+  two.mail.drafts.look(writing);
+  expect(texts(two)).toEqual(['Here it is.']);
+});
 test.each(['first', 'second'])('begun without a line and typed on in a second page: the newer words stay, also when the %s page is the later one to have a line again', async (late) => {
   let cut = false;
   const page = (name: string) => it.open({ fetch: async (url, init) => { if (cut && name === late) throw new TypeError('no line'); return it.server.fetch(url, init); } });

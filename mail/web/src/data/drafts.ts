@@ -233,9 +233,9 @@ export class Drafts {
       this.all.set(one.id, one); this.saw.set(one.id, one.mark);
       if (one.key !== one.id) this.all.names.set(one.key, one.id);
     }
-    const names = new Set(there.map((one) => one.id));
-    // Written in another tab, and gone from there: it was sent or thrown away.
-    for (const one of [...this.all.values()]) if (one.unsaved && !this.own(one) && !names.has(one.id) && !this.loose.has(one.id) && !this.keeping.has(one.id)) this.leave(one.id);
+    const names = new Set(there.flatMap((one) => [one.id, one.key]));
+    // Written in another tab, and gone from there: it was sent or thrown away. The server can have told its id here before that tab has written it down.
+    for (const one of [...this.all.values()]) if (one.unsaved && !this.own(one) && !names.has(one.id) && !names.has(one.key) && !this.loose.has(one.id) && !this.keeping.has(one.id)) this.leave(one.id);
     this.host.changed();
   }
 
