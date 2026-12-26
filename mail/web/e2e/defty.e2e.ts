@@ -56,6 +56,24 @@ test('turned on in Deft while the mail is open: whoever comes back finds the but
   expect(await places()).toBe(then);
 });
 
+test('what comes under a pointer that rests after a press says nothing by itself', async ({ page }) => {
+  test.skip(isPhone(page), 'A finger does not rest.');
+  await open(page, 'defty');
+  await openRow(page, 'home');
+  // A draft of Defty opens where the button of the panel was, with buttons of its own. Here one comes where nothing was.
+  const here = (await page.locator('.place-title').first().boundingBox())!, x = Math.round(here.x + 30), y = Math.round(here.y + here.height / 2), tip = page.locator('.tooltip');
+  await page.mouse.click(x, y);
+  await page.evaluate(([x, y]) => { const one = document.createElement('button'); one.dataset.tip = 'Leave it out'; one.setAttribute('style', `position:fixed;z-index:99;left:${x! - 20}px;top:${y! - 20}px;width:40px;height:40px`); document.body.append(one); }, [x, y]);
+  await expect.poll(() => page.evaluate(() => document.querySelector('[data-tip="Leave it out"]')!.matches(':hover'))).toBe(true);
+  await page.clock.runFor(2000);
+  await expect(tip).toHaveCount(0);
+  // Whoever points at it reads what it does.
+  await page.mouse.move(x, y + 90);
+  await page.mouse.move(x, y + 3);
+  await page.clock.runFor(2000);
+  await expect(tip).toHaveText('Leave it out');
+});
+
 test('somebody else turned it on: a minute later the next mail has the button', async ({ page }) => {
   await open(page);
   await openRow(page, 'home');
