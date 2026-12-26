@@ -880,6 +880,22 @@ test.each(['lacks', 'has'])('two more saves on another device, on a server from 
   const all = [...(what === 'lacks' ? ['Typed at home'] : []), 'Typed on the train, and in the tunnel'];
   expect([texts(one), plans().map((x) => x.html).sort()]).toEqual([all, all.map((x) => `<div>${x}</div>`)]);
 });
+test('thrown away in one page and taken back, while the other one goes on with it and saves it for the first time: no word is lost', async () => {
+  let go = () => {};
+  const line = new Promise<void>((done) => { go = done; }), one = await it.open({ fetch: async (url, init) => { if (init?.method === 'POST' && String(url).endsWith('/api/drafts')) await line; return it.server.fetch(url, init); } }), id = write(one);
+  // Nothing has left yet when the second page opens.
+  one.mail.drafts.notSoon(id);
+  await settle();
+  const two = await it.open();
+  expect([texts(two), plans()]).toEqual([['Here it is.'], []]);
+  one.mail.drafts.write(id, { html: '<div>Here it is, with a word more.</div>' });
+  const back = two.mail.drafts.drop(id, 60_000);
+  go();
+  await until(() => [...two.mail.drafts.thrown.values()][0]?.one.draft);
+  expect(back()).toBe(true);
+  await settle(200);
+  expect([texts(one), texts(two), plans().map((x) => x.html)]).toEqual([['Here it is, with a word more.'], ['Here it is, with a word more.'], ['<div>Here it is, with a word more.</div>']]);
+});
 test('a file that was taken out after the backup does not come back with it', async () => {
   const one = await it.open(), id = write(one), before = one.mail.me!.server;
   await until(() => one.mail.drafts.state(id) === 'saved');
