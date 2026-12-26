@@ -90,15 +90,18 @@ export async function town(browser: Browser, page: string, look: Parameters<Brow
   };
 }
 
-/** Now and then Playwright does not hear from Firefox that a page has come, while all of it stands there. Some addresses work only once, so it is asked for again only when it is truly not there. */
+/** Now and then Playwright does not hear from Firefox that a page has come, while all of it stands there, and from then on it waits for it in every line of the test. So it is opened again, but for an address that works only once: that one only when it is truly not there. */
 export async function visit(page: Page, url: string): Promise<void> {
   const go = () => page.goto(url).then(() => true, (error: Error) => { if (!/interrupted by another navigation/.test(error.message)) throw error; return false; });
   if (page.context().browser()?.browserType().name() !== 'firefox') { await go(); return; }
-  await page.evaluate(() => { (window as unknown as { before: boolean }).before = true; });
-  const load = go();
-  load.catch(() => {});
-  if (await Promise.race([load, new Promise<false>((done) => { setTimeout(done, 5000, false); })])) return;
-  if (await page.evaluate(() => (window as unknown as { before?: boolean }).before === true)) await page.goto(url);
+  const once = /\/signed-in\?|#/.test(url);
+  for (let left = 2; ; left--) {
+    await page.evaluate(() => { (window as unknown as { before: boolean }).before = true; });
+    const load = go();
+    load.catch(() => {});
+    if (await Promise.race([load, new Promise<false>((done) => { setTimeout(done, 5000, false); })])) return;
+    if (!left || (once && !(await page.evaluate(() => (window as unknown as { before?: boolean }).before === true)))) return;
+  }
 }
 /** Email in the frame inside of the frame. */
 export const inside = (page: Page): FrameLocator => page.frameLocator('iframe[title="Email"]').frameLocator('iframe[title="Email"]');
