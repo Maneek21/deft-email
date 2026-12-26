@@ -55,8 +55,10 @@ export function Defty({ id }: { id: string }) {
   // The panel takes its room from the end of the mail, when it opens and again when an answer makes it higher. What stood there moves up with it. Whoever has scrolled up to read stays where they are.
   useEffect(() => {
     const mails = box.current!.closest('.thread')!.querySelector<HTMLElement>('[data-thread-scroll]')!;
-    let low = true;
-    const look = () => { low = mails.scrollHeight - mails.scrollTop - mails.clientHeight < 8; }, room = new ResizeObserver(() => { if (low) mails.scrollTop = mails.scrollHeight; });
+    let low = true, top = 0, high = 0, put = 0;
+    // The browser scrolls too, when there is less to scroll than before. That says nothing about where somebody wants to be.
+    const look = () => { if (mails.clientHeight !== high || mails.scrollTop === put) return; top = put = mails.scrollTop; low = mails.scrollHeight - top - high < 8; };
+    const room = new ResizeObserver(() => { high = mails.clientHeight; mails.scrollTop = low ? mails.scrollHeight : top; put = mails.scrollTop; });
     mails.addEventListener('scroll', look); room.observe(mails);
     return () => { mails.removeEventListener('scroll', look); room.disconnect(); };
   }, []);
