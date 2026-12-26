@@ -16,6 +16,20 @@ export async function showMail(page: Page, where: string, raw: Uint8Array): Prom
   await page.setContent(`${LOOKS}<main><header><b>${safe(where)}</b>Read from the disk of the mail server, without Email</header><section><dl><dt>From</dt><dd>${people(mail.from ? [mail.from] : [])}</dd><dt>To</dt><dd>${people(mail.to)}</dd>${mail.cc?.length ? `<dt>Cc</dt><dd>${people(mail.cc)}</dd>` : ''}<dt>Subject</dt><dd><b>${safe(mail.subject ?? '')}</b></dd></dl></section>
     ${files.length ? `<section><div>${files.map((one) => `<span class="file">${safe(one.name)} · ${one.bytes.length.toLocaleString('en-US')} bytes${one.inline ? ' · in the text' : ''}</span>`).join('')}</div>${files.map((one) => (one.type.startsWith('image/') ? `<img alt="${safe(one.name)}" src="data:${one.type};base64,${one.bytes.toString('base64')}">` : '')).join('')}</section>` : ''}<section class="body">${safe((mail.text ?? '').trim())}</section></main>`);
 }
+/** Everything that was sent, as it lies on the mail server, line by line. `mark`: the words that this is about. */
+export async function showSource(page: Page, where: string, raw: Uint8Array, mark: string): Promise<void> {
+  await page.setContent(`${LOOKS}<style>pre{margin:0;font:15px/1.5 'Liberation Mono',monospace;white-space:pre-wrap;overflow-wrap:anywhere}mark{background:#ffd7a8}</style><main><header><b>${safe(where)}</b>Read from the disk of the mail server, without Email. All of it, as the sender made it.</header><section><pre>${marked(Buffer.from(raw).toString('utf8').replace(/\r/g, '').trim(), [mark])}</pre></section></main>`);
+}
+/** The log of a server, word for word. */
+export async function showLog(page: Page, where: string, lines: string[], mark: string): Promise<void> {
+  await page.setContent(`${LOOKS}<style>body{background:#c9d1da}main{max-width:1100px;border:0;border-radius:10px;background:#17181c;color:#e8e6df}header{background:#33353c;color:#c9c7c0}section{border-color:#33353c;font:18px/1.6 'Liberation Mono',monospace;overflow-wrap:anywhere}mark{background:#4d4420;color:#ffe9a3}</style><main><header><b>${safe(where)}</b>Its log, word for word</header>${lines.map((one) => `<section>${marked(one, [mark])}</section>`).join('')}</main>`);
+}
+type Lies = { from: string; subject: string; unread: boolean };
+/** A mailbox at the made-up Microsoft, as Microsoft has it. */
+export async function showMicrosoft(page: Page, email: string, folders: { name: string; mails: Lies[] }[], sent: { to: string; text: string } | null): Promise<void> {
+  await page.setContent(`${LOOKS}<style>main{max-width:1240px}.in{display:grid;grid-template-columns:repeat(${folders.length},1fr);gap:28px;font-size:15px}.in div div{margin-top:10px}.in span{color:#5b6675}</style><main><header><b>The mailbox ${safe(email)} at Microsoft</b>A made-up Microsoft on this machine, asked without Email</header>
+    <section class="in">${folders.map(({ name, mails }) => `<div><b>${safe(name)} · ${mails.length}</b>${mails.map((one) => `<div>${safe(one.subject)}<br><span>${safe(one.from)}${one.unread ? ' · unread' : ''}</span></div>`).join('') || '<div><span>Nothing</span></div>'}</div>`).join('')}</section>${sent ? `<section><b>What it has sent, to ${safe(sent.to)}</b><div class="body" style="margin-top:8px">${safe(sent.text)}</div></section>` : ''}</main>`);
+}
 /** Several mails of a mailbox, as they lie on the mail server. */
 export async function showMails(page: Page, where: string, raws: Uint8Array[]): Promise<void> {
   const mails = await Promise.all(raws.map((raw) => PostalMime.parse(raw)));
@@ -60,4 +74,14 @@ export async function showStore(page: Page, files: { path: string; bytes: number
   const row = (name: string, about: string) => `<div style="display:flex;justify-content:space-between;gap:16px"><span style="overflow-wrap:anywhere">${safe(name)}</span><span style="color:#5b6675;white-space:nowrap">${safe(about)}</span></div>`;
   await page.setContent(`${LOOKS}<style>body{font-size:15px}</style><main><header><b>The store for the files of the page</b>${files.length} files, read from the browser. ${built} of them are files of the page as it was built, to the last byte.</header>
     <section><b>Words of her mail in these files</b>${words.map((one) => row(one.words, one.found ? 'found' : 'not there')).join('')}</section><section><b>All of them</b>${files.map((one) => row(one.path, `${one.bytes.toLocaleString('en-US')} bytes`)).join('')}</section></main>`);
+}
+/** Words in which some stand out. Nothing is left out or put in between. */
+const marked = (text: string, marks: string[]) => { const all = marks.filter(Boolean).map((one) => one.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')); return all.length ? text.split(new RegExp(`(${all.join('|')})`)).map((one, i) => (i % 2 ? `<mark>${safe(one)}</mark>` : safe(one))).join('') : safe(text); };
+/** What a program asks and what it is told, word for word. `note`: what our tool says about how it is shown. The answer is set as small as it must be to stand there as a whole, and never smaller than can be read. */
+export async function showProgram(page: Page, { name, about, before, title, asks, told }: { name: string; about: string; before: string[]; title: string; asks: string; told: { words: string; ok: boolean; marks: string[]; note?: string } | null }): Promise<void> {
+  await page.setContent(`<meta charset="utf-8"><style>*{box-sizing:border-box}body{margin:0;height:100vh;padding:20px 24px;display:flex;flex-direction:column;gap:14px;background:#17181c;color:#e8e6df;font:16px/1.45 'Liberation Sans',Arial,sans-serif}header b{display:block;font-size:20px}header,.before,.note{color:#a9a69c;font-size:14px}h2{margin:0;font-size:22px;color:#fff}h3{margin:0 0 6px;font-size:14px;font-weight:600;color:#a9a69c}pre{margin:0;padding:12px 14px;border-radius:8px;background:#23252b;font:14px/1.5 'Liberation Mono',monospace;white-space:pre-wrap;overflow-wrap:anywhere}.asks pre{color:#8fd18f}.told pre{color:#b9b6ab}.told.no pre{color:#ffd2c9;background:#3a2320}mark{background:#4d4420;color:#ffe9a3;border-radius:3px}</style>
+    <header><b style="color:#e8e6df">${safe(name)}</b>${safe(about)}</header>${before.length ? `<div class="before">${before.map((one) => safe(one)).join('<br>')}</div>` : ''}<h2>${safe(title)}</h2>
+    ${asks ? `<section class="asks"><h3>It asks</h3><pre>${safe(asks)}</pre></section>` : ''}${told ? `<section class="told${told.ok ? '' : ' no'}"><h3>${told.ok ? 'It is told' : 'It is refused'}</h3><pre>${marked(told.words, told.marks)}</pre>${told.note ? `<p class="note" style="margin:6px 0 0">${safe(told.note)}</p>` : ''}</section>` : ''}`);
+  const fits = await page.evaluate(`(() => { const pre = document.querySelector('.told pre'); for (let size = 14; size >= 11; size -= 0.5) { if (pre) pre.style.fontSize = size + 'px'; if (document.documentElement.scrollHeight <= innerHeight && document.body.scrollHeight <= innerHeight) return true; } return false; })()`);
+  if (!fits) throw new Error(`the answer to “${title}” is too long to be shown`);
 }

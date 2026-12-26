@@ -69,15 +69,20 @@ export class Hand {
     await expect(this.title('Settings')).toBeVisible();
   }
   /** The settings, as far down as "This device". */
-  async thisDevice(): Promise<void> {
-    await this.settings();
-    const part = this.page.getByRole('region', { name: 'This device' });
+  async thisDevice(): Promise<void> { await this.settings(); await this.down('This device'); }
+  /** The settings, as far down as "Agents". */
+  async agents(): Promise<void> { await this.settings(); await this.down('Agents', 12); }
+  /** So far down in the settings that this part stands at the top, with so much room above it. */
+  async down(name: string, room = 40): Promise<void> {
+    const part = this.page.getByRole('region', { name, exact: true });
+    // What stands above it may still come, and would move it.
+    if (name === 'Agents') await expect(this.button('Add an agent', part)).toBeVisible();
     if (this.touch) { await part.evaluate((one: { scrollIntoView(how: object): void }) => one.scrollIntoView({ behavior: 'smooth', block: 'start' })); await this.page.waitForTimeout(700); return; }
     const top = (await this.title('Settings').boundingBox())!, { x, y } = { x: top.x + 300, y: top.y + 300 };
     await this.screen?.point(x, y);
     await this.page.mouse.move(x, y);
-    await this.page.mouse.wheel(0, (await part.boundingBox())!.y - top.y - top.height - 40);
-    await expect(part.getByRole('heading', { name: 'This device' })).toBeInViewport();
+    await this.page.mouse.wheel(0, (await part.boundingBox())!.y - top.y - top.height - room);
+    await expect(part.getByRole('heading', { name, exact: true })).toBeInViewport();
   }
   async undo(): Promise<void> { await this.press(this.toasts.getByRole('button', { name: 'Undo' }).last()); }
 
@@ -90,6 +95,25 @@ export class Hand {
     await expect(this.editor).toBeFocused();
   }
   async say(...lines: string[]): Promise<void> { for (const [i, line] of lines.entries()) { if (i) await this.page.keyboard.press('Enter'); await this.type(line); } }
+  /** Marks one word of what is written, with two quick presses on it. What is typed next takes its place. */
+  async word(word: string): Promise<void> {
+    const box = await this.editor.evaluate((field, word) => {
+      const { document, NodeFilter } = globalThis as any, walk = document.createTreeWalker(field, NodeFilter.SHOW_TEXT), whole = new RegExp(`\\b${word}\\b`);
+      for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+        const at = node.textContent.search(whole);
+        if (at < 0) continue;
+        const range = document.createRange();
+        range.setStart(node, at); range.setEnd(node, at + word.length);
+        const { x, y, width, height } = range.getBoundingClientRect();
+        return { x: x + width / 2, y: y + height / 2 };
+      }
+      return null;
+    }, word) as { x: number; y: number } | null;
+    if (!box) throw new Error(`“${word}” is not written there`);
+    await this.screen?.point(box.x, box.y);
+    await this.page.mouse.dblclick(box.x, box.y);
+    await expect.poll(() => this.page.evaluate('getSelection().toString().trim()')).toBe(word);
+  }
   /** The server has every word. */
   async saved(): Promise<void> { await expect(this.page.locator('.saved').first()).toHaveText(/^Saved (?!on this device)/); }
   async send(): Promise<void> { await this.press(this.button('Send', this.composer)); }

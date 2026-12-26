@@ -158,7 +158,7 @@ export class Film extends Part {
   /** One bar for each step. */
   async #bars(width: number): Promise<Frame[]> {
     const small = width < 700, safe = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-    const files = await this.#draw(this.#steps.map(({ name, aside }, i) => ({ name: `bar-${i}`, width, height: BAR, html: `<div style="height:${BAR}px;box-sizing:border-box;padding:0 24px;display:flex;align-items:center;justify-content:space-between;background:#26242e;color:#fff;font:600 ${small ? 21 : 24}px 'Liberation Sans',Arial,sans-serif;white-space:nowrap"><span>${safe(name)}</span>${small ? '' : `<span style="font-weight:400;font-size:18px;color:#b9b4cc">${safe(aside)}</span>`}</div>` })));
+    const files = await this.#draw(this.#steps.map(({ name, aside }, i) => ({ name: `bar-${i}`, width, height: BAR, html: `<div style="height:${BAR}px;box-sizing:border-box;padding:0 24px;display:flex;align-items:center;justify-content:space-between;background:#26242e;color:#fff;font:600 ${small ? 21 : 24}px 'Liberation Sans',Arial,sans-serif;white-space:nowrap"><span>${safe(name)}</span>${small ? '' : `<span style="margin-left:32px;font-weight:400;font-size:18px;color:#b9b4cc">${safe(aside)}</span>`}</div>` })));
     return this.#steps.map(({ at }, i) => ({ at: i ? this.#begin + at * 1000 : this.#begin, file: files[i]! }));
   }
   /** Small pictures for the film, drawn by the same browser in a page of their own. */
@@ -168,6 +168,7 @@ export class Film extends Part {
       const path = join(this.dir, 'frames', `${name}.png`);
       await page.setViewportSize({ width, height });
       await page.setContent(`<body style="margin:0;background:transparent">${html}</body>`);
+      if (await page.evaluate('document.documentElement.scrollWidth > innerWidth')) this.say('The film', `the words under it have room (${name})`, false, 'they are longer than the bar');
       await page.screenshot({ path, omitBackground: true });
       files.push(path);
     }

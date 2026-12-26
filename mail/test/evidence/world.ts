@@ -18,6 +18,8 @@ const ahead = ((10 - new Date().getUTCHours() + 36) % 24) - 12;
 export const ZONE = `Etc/GMT${ahead > 0 ? '-' : '+'}${Math.abs(ahead)}`;
 export const DESK: BrowserContextOptions = { viewport: { width: 1440, height: 960 }, deviceScaleFactor: 2, timezoneId: ZONE, locale: 'en-US', colorScheme: 'light' };
 export const PHONE: BrowserContextOptions = { ...DESK, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+/** The four ways in which a state is shown: on a desk and on a phone, by day and in the dark, each picture exactly as large as the window. */
+export const LOOKS = ([['desk', 'light', DESK], ['desk', 'dark', DESK], ['phone', 'light', PHONE], ['phone', 'dark', PHONE]] as const).map(([size, theme, options]) => ({ size, theme, on: `${size}, ${theme}`, name: `${size}-${theme}`, options: { ...options, deviceScaleFactor: 1, colorScheme: theme } satisfies BrowserContextOptions }));
 
 /** Waits until a full minute is so many seconds away. */
 export const beforeMinute = (seconds: number) => new Promise<void>((go) => setTimeout(go, ((60 - seconds) * 1000 - Date.now() % 60_000 + 60_000) % 60_000));
