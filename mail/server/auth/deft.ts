@@ -1,0 +1,138 @@
+/**
+ * Everything this server says to Deft, and nothing else says anything to it. It speaks only to the one configured address and follows no redirect.
+ * The names, permissions and answers are those of Deft's own code: its OAuth server and its tools for people (`/api/mcp/v1`).
+ */
+import { createHash } from 'node:crypto';
+import type { Config } from '../config.ts';
+import { Refusal } from '../http.ts';
+
+/** What a grant is for. The basic one is asked for at sign-in, the others only when they are first needed. */
+export type GrantKind = 'basic' | 'files' | 'events';
+export const SCOPES: Record<GrantKind, string[]> = {
+  basic: ['read:workspace', 'read:tasks', 'read:wiki', 'write:tasks', 'write:wiki', 'offline_access'],
+  files: ['write:workspace', 'offline_access'],
+  events: ['write:calendar', 'offline_access'],
+};
+/** The only tools this server ever calls, and the grant each one needs. Deft's tools for approvals are not here and must never be. */
+export const TOOLS = {
+  platform_context: 'basic', project_list: 'basic', member_list: 'basic', member_get: 'basic', task_create: 'basic', task_get: 'basic', wiki_upsert: 'basic', drive_list: 'basic',
+  // Only reading: to look for a thing when Deft's answer was lost, to see how it stands now, and in whose drive a page lies. They need no more than the first grant.
+  task_query: 'basic', search: 'basic', fetch: 'basic', document_get: 'basic',
+  // The teams say where the pictures of their members lie.
+  team_list: 'basic', team_get: 'basic',
+  drive_upload_prepare: 'files', drive_upload_finalize: 'files', document_create: 'files', calendar_event_create: 'events',
+} as const satisfies Record<string, GrantKind>;
+export type Tool = keyof typeof TOOLS;
+
+/** Deft gave no usable answer. `sent` is false only when it is certain that Deft never got the question. */
+export class DeftAway extends Refusal {
+  readonly sent: boolean;
+  constructor(sent: boolean) { super(503, 'deft-away', 'Deft can not be reached right now.', 'What is already here can be read. Try the rest again in a moment.'); this.sent = sent; }
+}
+/** Deft understood and said no. `why` is Deft's own code, `said` its own sentence. */
+export class DeftSaysNo extends Refusal {
+  readonly answered: number; readonly why: string; readonly said: string;
+  constructor(answered: number, why: string, said: string) { super(409, 'deft-said-no', `Deft did not do it${said ? `: ${said.slice(0, 300)}` : '.'}`); this.answered = answered; this.why = why; this.said = said; }
+}
+/** The token is good, but Deft goes by another address than the one this server has for it. A setting is wrong, and nothing is said about the person. */
+export class WrongAddress extends Refusal {
+  constructor() { super(503, 'wrong-setting', 'Deft goes by another address than the one this server has for it.', 'Ask the owner of the server to look at DEFT_URL and DEFT_API_URL.'); }
+}
+/** Deft's words for somebody who is not in the workspace any more. Deft uses 403 for other things too, and those say nothing of the kind. */
+export const notAMember = (error: unknown): boolean => error instanceof DeftSaysNo && error.answered === 403 && /not an active .*member/i.test(error.said);
+/** What `member_get` says about somebody who is not in the workspace. */
+export const notFoundThere = (error: unknown): boolean => error instanceof DeftSaysNo && error.answered === 200 && /member not found/i.test(error.said);
+export type Tokens = { access: string; refresh: string; until: number; scopes: string[] };
+
+// The question did not leave this machine.
+const NOT_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT']);
+const causes = (error: unknown): string[] => {
+  const cause = (error as { cause?: { code?: string; errors?: { code?: string }[] } }).cause;
+  return [cause?.code, ...(cause?.errors ?? []).map((one) => one.code)].filter((code) => code !== undefined);
+};
+
+export type Deft = ReturnType<typeof createDeft>;
+export function createDeft(config: Config, now: () => number) {
+  const { url, api } = config.deft;
+  const resource = `${api}/api/mcp/v1`;
+
+  const ask = async (address: string, init: RequestInit, waitMs = 15_000): Promise<{ status: number; body: Record<string, unknown> }> => {
+    let answer: Response;
+    try { answer = await fetch(address, { ...init, redirect: 'error', signal: AbortSignal.timeout(waitMs) }); }
+    catch (error) {
+      const codes = causes(error);
+      throw new DeftAway(!(codes.length > 0 && codes.every((code) => NOT_SENT.has(code))));
+    }
+    // Too many questions: this one was turned away at the door, whoever stands there and whatever they say.
+    if (answer.status === 429) throw new DeftAway(false);
+    let body: unknown;
+    try { body = await answer.json(); } catch { throw new DeftAway(true); }
+    if (answer.status >= 500) throw new DeftAway(true);
+    return { status: answer.status, body: typeof body === 'object' && body !== null ? body as Record<string, unknown> : {} };
+  };
+  const json = (body: unknown, token?: string): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
+  /** `{ error: 'code', error_description }` from the OAuth pages, `{ error: { code, message } }` from the tools. */
+  const no = (status: number, body: Record<string, unknown>) => {
+    const error = body.error as string | { code?: string; message?: string } | undefined;
+    const [code, said] = typeof error === 'object' ? [error.code ?? 'unknown', error.message ?? ''] : [error ?? 'unknown', String(body.error_description ?? '')];
+    return code === 'invalid_target' || (status === 403 && /audience/i.test(said)) ? new WrongAddress() : new DeftSaysNo(status, code, said);
+  };
+  const tokens = async (form: Record<string, string>): Promise<Tokens> => {
+    const { status, body } = await ask(`${api}/oauth/token`, json({ ...form, resource }));
+    if (status !== 200) throw no(status, body);
+    if (typeof body.access_token !== 'string' || typeof body.refresh_token !== 'string') throw new DeftAway(true);
+    return { access: body.access_token, refresh: body.refresh_token, until: now() + Number(body.expires_in ?? 3600) * 1000, scopes: String(body.scope ?? '').split(' ').filter(Boolean) };
+  };
+
+  return {
+    resource,
+    /** Makes this server known to Deft, once. */
+    async register(redirect: string): Promise<string> {
+      const { status, body } = await ask(`${api}/oauth/register`, json({
+        client_name: 'Email', application_type: 'web', redirect_uris: [redirect], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none',
+        scope: [...new Set(Object.values(SCOPES).flat())].join(' '), ...(config.url.startsWith('https:') ? { client_uri: config.url } : {}),
+      }));
+      if (status !== 201 || typeof body.client_id !== 'string') throw no(status, body);
+      return body.client_id;
+    },
+    /** The page of Deft where the person agrees. */
+    consent(it: { client: string; redirect: string; kind: GrantKind; state: string; verifier: string }): string {
+      const page = new URL('/oauth/authorize', url);
+      page.search = new URLSearchParams({
+        response_type: 'code', client_id: it.client, redirect_uri: it.redirect, scope: SCOPES[it.kind].join(' '), state: it.state,
+        code_challenge: createHash('sha256').update(it.verifier).digest('base64url'), code_challenge_method: 'S256', resource,
+      }).toString();
+      return page.href;
+    },
+    trade: (it: { client: string; redirect: string; code: string; verifier: string }) => tokens({ grant_type: 'authorization_code', client_id: it.client, code: it.code, redirect_uri: it.redirect, code_verifier: it.verifier }),
+    refresh: (client: string, refresh: string) => tokens({ grant_type: 'refresh_token', client_id: client, refresh_token: refresh }),
+    /** Tells Deft that tokens are no longer used. It does not matter when it fails. */
+    async drop(held: Tokens): Promise<void> { for (const token of [held.access, held.refresh]) await ask(`${api}/oauth/revoke`, json({ token })).catch(() => {}); },
+    /** Who a token belongs to, said by Deft itself. */
+    async ping(access: string): Promise<{ workspace: string; person: string }> {
+      const { status, body } = await ask(`${resource}/ping`, json({}, access), 6_000);
+      if (status !== 200) throw no(status, body);
+      if (body.ok !== true || body.principal_kind !== 'human' || typeof body.org_id !== 'string' || typeof body.user_id !== 'string') throw new DeftSaysNo(403, 'not-a-person', '');
+      return { workspace: body.org_id, person: body.user_id };
+    },
+    async call(access: string, tool: Tool, args: Record<string, unknown>): Promise<unknown> {
+      if (!Object.hasOwn(TOOLS, tool)) throw new Error('this tool is not on the list');
+      const { status, body } = await ask(`${resource}/tools/call`, json({ name: tool, arguments: args }, access));
+      if (status !== 200) throw no(status, body);
+      const text = (body.content as { text?: string }[] | undefined)?.[0]?.text ?? '';
+      if (body.isError) {
+        // Some refusals are a sentence, some are { error, code }.
+        let said = text, code = text.startsWith('in_progress') ? 'in_progress' : 'tool';
+        try { const refusal = JSON.parse(text) as { error?: string; code?: string }; said = refusal.error ?? text; code = refusal.code ?? code; } catch { /* a sentence */ }
+        throw new DeftSaysNo(200, code, said);
+      }
+      try { return JSON.parse(text); } catch { throw new DeftAway(true); }
+    },
+    /** The bytes of a file, to the address `drive_upload_prepare` gave. Only an address of this Deft is taken. */
+    async upload(prepared: { upload_url: string; headers: Record<string, string> }, bytes: Uint8Array<ArrayBuffer>): Promise<void> {
+      if (!prepared.upload_url.startsWith(`${api}/api/mcp-drive-upload/`)) throw new Error('the address for the file is not one of this Deft');
+      const { status, body } = await ask(prepared.upload_url, { method: 'PUT', headers: { 'X-Deft-Upload-Token': prepared.headers['X-Deft-Upload-Token'] ?? '', 'Content-Type': prepared.headers['Content-Type'] ?? 'application/octet-stream' }, body: bytes }, 120_000);
+      if (status !== 200) throw new DeftSaysNo(status, String(body.code ?? 'upload'), String(body.error ?? ''));
+    },
+  };
+}
