@@ -1,0 +1,109 @@
+/** What the screen shows right now. The mail itself is in `data/`. */
+import { useSyncExternalStore } from 'react';
+import type { Attachment, Group, Invite, Mailbox, Where } from '../../../shared/types.ts';
+import { fetched } from '../data/client.ts';
+import { Mail } from '../data/mail.ts';
+import { placeOf } from '../data/session.ts';
+import { tabsOf } from '../data/tabs.ts';
+import type { EventDraft, PageDraft, TaskDraft } from '../deft/drafts.ts';
+
+export type Overlay = Shown & { /** What stood there before this was opened over it. It comes back as it was. */ under?: Overlay };
+type Shown =
+  | { kind: 'palette' } | { kind: 'help' } | { kind: 'details' } | { kind: 'menu' } | { kind: 'boxes' } | { kind: 'sign-out' }
+  | { kind: 'snooze' | 'move' | 'label' | 'more'; ids: string[] }
+  /** The labels and folders themselves, of one mailbox or of all. `chosen`: a new one is for these threads. */
+  | { kind: 'labels'; box?: string; chosen?: string[] }
+  | { kind: 'files'; files: Attachment[]; at: number; message: string; thread: string; /** What Deft had to say, when the person comes back from there. */ told?: string }
+  | { kind: 'leave-list'; message: string; thread: string; way: 'press' | 'mail' | 'page'; to: string; from: string }
+  /** `kept`: what stood in the card before, when it is opened again. */
+  | { kind: 'task'; id: string; kept?: TaskDraft } | { kind: 'save'; id: string; picked?: { text: string; message: string | null }; kept?: PageDraft } | { kind: 'event'; id: string; invite?: Invite; kept?: EventDraft; told?: string }
+  /** A time for a mail to go out. */
+  | { kind: 'later'; title: string; verb: string; anchor: DOMRect | null; run: (at: number) => void };
+export type Toast = { id: number; text: string; fix?: string | null | undefined; undo?: (() => void) | undefined; action?: { label: string; run: () => void } | undefined; /** The actions it speaks of. When one is refused, the message goes. */ acts?: string[]; /** Counts down to this moment behind the text. */ until?: number };
+
+export type State = {
+  where: Where; box: string | null; label: string | null;
+  current: string | null; /** On a phone the thread takes the whole screen. */ opened: boolean;
+  /** The draft in the editor, by its id in `mail.drafts`. `alone`: it does not stand under a thread, as it is a new message or its thread is not here. */
+  writing: string | null; alone: boolean;
+  selected: ReadonlySet<string>; anchor: string | null; collapsed: Record<Group, boolean>;
+  search: string | null; /** The threads a search found and still shows, in their order, each with the message where the words stand. `text` and `box`: what they answer and where it was looked for, which can be an older question than the one in the field. */ found: { text: string; box: string | null; hits: ReadonlyMap<string, string> } | null; overlay: Overlay | null; toasts: Toast[]; asking: string | null;
+  rail: boolean; /** The menu with names, not only pictures. */ wide: boolean; dark: boolean;
+  /** Settings, or connecting a mailbox. */
+  setup: 'settings' | 'connect' | { reconnect: string; /** Opened from the settings, and goes back to them. */ from?: 'settings' } | null;
+  /** Mail that came in above what is seen. */
+  above: number; checking: boolean;
+  /** Something the person must know, until they say so. */
+  news: { title: string; text: string } | null;
+};
+
+const KEY = 'deft-email:look';
+type Look = Pick<State, 'rail' | 'wide' | 'collapsed'> & { theme: 'system' | 'light' | 'dark' };
+const look: Look = { rail: true, wide: false, collapsed: { needs: false, waiting: false, rest: false }, theme: 'system', ...(() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Look>; } catch { return {}; } })() };
+const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(look)); } catch { /* this browser keeps nothing */ } };
+const system = matchMedia('(prefers-color-scheme: dark)');
+const isDark = () => (look.theme === 'system' ? system.matches : look.theme === 'dark');
+
+let state: State = {
+  where: 'inbox', box: null, label: null, current: null, opened: false, writing: null, alone: false, selected: new Set(), anchor: null, collapsed: look.collapsed,
+  search: null, found: null, overlay: null, toasts: [], asking: null, rail: look.rail, wide: look.wide, dark: isDark(), setup: null, above: 0, checking: false, news: null,
+};
+const listeners = new Set<() => void>();
+export const get = () => state;
+export function set(patch: Partial<State> | ((s: State) => Partial<State>)) {
+  const before = state;
+  state = { ...state, ...(typeof patch === 'function' ? patch(state) : patch) };
+  // What was chosen belongs to the list it was chosen in.
+  if (state.writing !== before.writing) state.alone = state.writing !== null && !mail.drafts.all.get(state.writing)?.body.thread;
+  if (state.selected.size && (state.where !== before.where || state.box !== before.box || state.label !== before.label || (state.search === null) !== (before.search === null))) Object.assign(state, { selected: new Set<string>(), anchor: null });
+  if (state.rail !== before.rail || state.wide !== before.wide || state.collapsed !== before.collapsed) { Object.assign(look, { rail: state.rail, wide: state.wide, collapsed: state.collapsed }); keep(); }
+  listeners.forEach((listener) => listener());
+}
+export const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+/** One value out of the state. The selector must give the same thing back while nothing it reads has changed. */
+export const useApp = <T>(select: (s: State) => T): T => useSyncExternalStore(subscribe, () => select(state));
+
+/** The colours at once from this device, then from the person's settings. The page has them before anybody hears of it: a mail that is open takes its own from there. */
+export function theme(next: Look['theme']) { if (look.theme !== next) { look.theme = next; keep(); } if (state.dark !== isDark()) { document.documentElement.className = isDark() ? 'dark' : 'light'; set({ dark: isDark() }); } }
+system.addEventListener('change', () => theme(look.theme));
+
+export const mail = new Mail({
+  // Looked up at each call: the stand-in puts itself in the way.
+  fetch: (...args) => window.fetch(...args), upload: async (...args) => (await fetched(() => import('../data/upload.ts'))).upload(...args),
+  // A browser can refuse each of these, in a frame or by a setting.
+  storage: placeOf(() => window.localStorage), second: placeOf(() => window.sessionStorage), indexedDB: placeOf(() => window.indexedDB), tabs: tabsOf(placeOf(() => navigator.locks) ?? undefined), now: () => Date.now(), online: () => navigator.onLine,
+});
+/** One value out of the mail, under the same rule. */
+export const useMail = <T>(select: (m: Mail) => T): T => useSyncExternalStore(mail.subscribe, () => select(mail));
+
+/** In a mailbox of others somebody may only read, or only read and sort. */
+export const sends = (box: Mailbox | undefined) => box?.may !== 'read' && box?.may !== 'sort';
+/** Whether the person may answer in the mailbox of this thread, and whether they may sort it. What the server would refuse is not offered. */
+export const maySend = (id: string | null | undefined, m: Mail = mail) => { const row = id ? m.book.row(id) : undefined; return !row || sends(m.mailbox(row.mailbox)); };
+export const maySort = (id: string | null | undefined, m: Mail = mail) => { const row = id ? m.book.row(id) : undefined; return !row || m.mailbox(row.mailbox)?.may !== 'read'; };
+
+let toastId = 1;
+const clocks = new Map<number, ReturnType<typeof setTimeout>>();
+export function toast(text: string, more: Omit<Toast, 'id' | 'text'> & { ms?: number } = {}): number {
+  const id = toastId++, { ms = more.undo || more.action || more.fix ? 8000 : 5000, ...rest } = more;
+  // Two at most: the newest thing and the one before it.
+  set((s) => ({ toasts: [...s.toasts.slice(-1), { id, text, ...rest }] }));
+  clocks.set(id, setTimeout(() => dismiss(id), ms));
+  return id;
+}
+export const dismiss = (id: number) => { clearTimeout(clocks.get(id)); clocks.delete(id); if (state.toasts.some((one) => one.id === id)) set((s) => ({ toasts: s.toasts.filter((one) => one.id !== id) })); };
+/** What was said about these actions is not true any more. */
+export const unsay = (acts: string[]) => state.toasts.filter((one) => one.acts?.some((id) => acts.includes(id))).forEach((one) => dismiss(one.id));
+/** A message stays while a person is on it. */
+export const holdToasts = (on: boolean) => { for (const { id } of state.toasts) { clearTimeout(clocks.get(id)); if (!on) clocks.set(id, setTimeout(() => dismiss(id), 4000)); } };
+
+/** When the browser has nothing else to do. Safari does not know the word. */
+export const idle = (run: () => void) => { if ('requestIdleCallback' in window) window.requestIdleCallback(run, { timeout: 400 }); else setTimeout(run, 150); };
+/** Room is counted in letters, not in points: whoever has larger letters has less of it, as if the page was enlarged. 720 and 1180 px with letters as they come. */
+export const PHONE = '(max-width: 45em)', WIDE = '(min-width: 73.8125em)';
+export const isPhone = () => matchMedia(PHONE).matches;
+/** One window less: the one that was under it is there again. */
+export const closeOverlay = () => set((s) => ({ overlay: s.overlay?.under ?? null }));
+export const framed = window.parent !== window;
+/** The first name of a thread that got another one while it was open. What stands on the screen, and what is being written in it, stays as it is. */
+export const calledBefore = new Map<string, string>();

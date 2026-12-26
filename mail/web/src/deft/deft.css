@@ -1,0 +1,21 @@
+/* What goes to Deft: the text itself, as it goes. */
+.goes { display: grid; gap: 8px; }
+.goes-text { font-size: .75rem; line-height: 1.0625rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.card-form .goes-text { color: var(--on-surface-variant); }
+.goes-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: .75rem; font-weight: 500; line-height: 1rem; }
+.card-form .goes-head > span { color: var(--on-surface-variant); }
+.card-form label.check:not(.sr-only) { display: inline-flex; align-items: center; gap: 7px; min-height: 24px; color: var(--on-surface); cursor: pointer; }
+.check input { width: 15px; height: 15px; margin: 0; accent-color: var(--primary); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .two .input { min-width: 0; padding: 0 8px; font-size: .8125rem; }
+.card-form .notice { margin: 0; }
+.files-foot + .notice, .files-foot .file-to { margin: 0; } .file-to { font-size: .75rem; color: var(--on-surface-variant); }
+.files-ask { margin: 0; border-radius: 0; }
+.gone-chip { border-style: dashed; } .gone-word { flex: none; color: var(--on-surface-variant); font-weight: 400; } .gone-word::before { content: "· "; }
+.rail-row[data-gone] { cursor: default; } .rail-row[data-gone]:hover { background: none; } .rail-row[data-gone] > .grow { text-decoration: line-through; text-decoration-thickness: 1px; color: var(--on-surface-variant); }
+.invite .invite-keep { flex-basis: 100%; margin: -6px 0 -4px -11px; }
+/* Nobody knows whether it is there: above the mail, with what can be done. */
+.unsure { flex: 1 1 100%; align-items: flex-start; margin: 4px 0 0; } .unsure > svg { margin-top: 1px; } .unsure-do { display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; padding-left: 26px; }
+.find-project .small-text { font-weight: 400; }
+@media (max-width: 45em) { .card-form label.check:not(.sr-only) { min-height: 44px; } .two { grid-template-columns: 1fr; } .files-foot .file-to { flex-basis: 100%; } .unsure-do { row-gap: 12px; } }
+/* Private notes are never on paper, also when the page itself is printed. */
+@media print { .notes, .note-chip { display: none !important; } }

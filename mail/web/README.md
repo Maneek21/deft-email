@@ -1,0 +1,114 @@
+# The web client
+
+React, no other library for the screen. The server is spoken to only through `src/data/`.
+
+```sh
+npm run dev                                                   # with a small Deft and a real server: http://localhost:5190
+                                                              # made-up mail and no server: http://localhost:5190/stand-in.html
+npx vitest run web                                            # the data, without a browser
+npx playwright test -c web/playwright.config.ts               # journeys, the frame, accessibility, then speed alone
+npx playwright test -c web/playwright.config.ts journeys      # one of them
+npx playwright test -c web/playwright.config.ts --project=real-desk --project=real-phone   # the same journeys on the real server
+PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every state, light and dark, into test-results/pictures
+```
+
+`test-results/pictures/index.html` shows them side by side. `PICTURES=2` makes them twice as sharp. The workflow `mail-pictures.yml` does the same on GitHub when somebody starts it by hand, and keeps them for 14 days.
+
+`npm run e2e` runs the same journeys, and the whole way through the real server (`test/e2e`). It leaves out the speed test, which is measured alone.
+
+| Folder | What is in it |
+| --- | --- |
+| `src/data/` | The mail as the page knows it. `mail.ts` holds it together, `book.ts` rows and lists, `rows.ts` what a press does to a row, `drafts.ts` what is written, `versions.ts` when two versions of a draft are one, `uploads.ts` the files that go up, `waiting.ts` what waits, `copy.ts` the local copy, `stream.ts` the events, `session.ts` who is signed in, `tabs.ts` which tabs are open, `start.ts` and `frame.ts` the two homes. Loaded right after the first picture: `out.ts` what was pressed goes out, `saving.ts`, `upload.ts`, `reading.ts`, `signing.ts`, `tidy.ts`, `restored.ts`, `framed.ts` |
+| `src/data/stand-in/` | A made-up server inside the page that answers the whole contract. Not in the built client |
+| `src/lib/` | State of the screen, keys (`commands.ts`), what lies over the list and how it goes away (`back.ts`), words, times, the page of one message |
+| `src/ui/` | The screens. `Part.tsx` loads what comes after the first list, and says so when a part fails |
+| `src/write/` | Writing, sending, and everything a mail of ours can become on its way |
+| `src/deft/` | The cards for a task, a page and an event, the links, what nobody can say is there, and the way to Deft and back for one more permission |
+| `src/team/` | Who may do what in a mailbox |
+| `src/search/` | Looking for mail. `here.ts` answers from this device without a line |
+| `src/setup/` | The first run, connecting and signing in again, the settings |
+| `e2e/` | Tests in a browser. `states.ts` lists every state (`write-states.ts` those of writing, search and setup, `deft-states.ts` those of Deft and of sharing, `more-states.ts` waiting, broken, empty and very full ones with the mail in `odd-mail.ts`), `hand.ts` what a hand does when it writes, `real.ts` the real server, `tabs.e2e.ts` two tabs, closed tabs and lost answers on it. `keys`, `touch`, `focus` what the hands expect, `ends` parts and mail that are not there, `words` that the sentences are true, `motion` what moves and for how long, `large` letters twice as large and a page enlarged four times, `heard` what a screen reader is told. `axe.ts` runs the rules of axe |
+
+## How the data works
+
+- **What the server said and what the person pressed are kept apart.** `book.base` is the server's. Presses that wait lie over it, in order. A refusal only takes the press away.
+- **Every press keeps the server's number of its moment** (`Waiting.server`), also over a reload and a new sign-in. Email's server refuses what was pressed before a restore.
+- **The local copy** is one IndexedDB database for each Deft address, workspace and person: the inbox and opened threads of 30 days, 1,000 threads at most. After 30 days without an answer of the server it is thrown away; unsent writing stays.
+- **A row with a lower `version` never replaces a newer one.** Only after a restore everything starts again.
+- **Several tabs are one person.** Before every try a tab takes the waiting thing in one step in the browser's store, or finds that it was stopped or done elsewhere. Without a line nothing is taken, so everything can still be stopped in every tab.
+- **A draft of the server is one record** in the browser's store, whichever tab began it or heard of it. Its first name is a key made here; the step to the server's id takes the waiting press, the files and the other version along in one transaction, and `mail.drafts.all` leads whoever still holds the key to the id.
+- **Each record says which tab wrote it (`by`) and which words these are (`mark`).** A tab writes over words it has seen, and over its own. Words of another tab that it has not seen stay, and its own are kept beside them with a key and files of their own (`of`). `onParted` tells the editor which of the two it goes on with.
+- **A save or a send that left and has no answer is repeated word for word** (`Writing.going`, `Waiting.what.request`) before anything newer is said.
+- **What the browser does not keep** stays in memory and is tried again. `mail.atRisk()` counts it, for the one warning before the page is left. The other tabs hear of it through a lock of the browser with the number in its name.
+- **A session of somebody else** in the store ends this tab, and this tab never ends that session (`mail.foreign`). `mail.call` gives no answer any more when the session it was asked with is over; whoever waits for something else looks at `mail.life` afterwards.
+- **While there is no line** the page asks by itself with growing pauses, and begins the stream again after a sleep or a minute out of sight (`mail.seen`).
+- **Rows that the page fetched by itself** go in with `book.show`, which changes no number. `book.tell` is for what the server tells of its own accord.
+- **`mail.unsure`** holds what was meant for Deft and of which nobody knows whether it was made. It goes out no more by itself: `mail.tryAgainFor(one)` or `mail.settled(one)`. Where `open.anew` stands, trying again never helps: the person looks in Deft, and the card that went along with the press opens again with another key.
+- **A mailbox that was taken away** leaves with its threads, notes, links and panels (`mail.disconnected`, `mail.onGone`), and an answer that was on its way does not bring it back.
+- The screen reads with `useMail(select)` and `useApp(select)`. A selector must give the same thing back while nothing it reads has changed: pick a value, do not build an object.
+- `mail.act(ids, what)` for threads, `mail.later({ name, at, in }, thread)` for the rest that may wait, `mail.call(name, …)` for questions.
+
+## A message on the screen
+
+`src/lib/html.ts` cleans the server's HTML once more and writes it into a frame that runs no script and loads nothing from outside. The page inside the frame, the settings of the second cleaning and the measuring are in `shared/message-page.ts`, where the server's tests send hostile mail at them too. It is measured in the same moment, so the text is there with the first paint. A mail without colours of its own takes ours, also in the dark. Everything else stands on white paper, as its sender expects.
+
+## Writing
+
+- **`src/write/index.tsx`** is what the rest of the page calls: `compose(mode, { to, subject, text })`, `openDraft(id)`, `sendDraft(id, { sure, goAt, people })`, `stopSending(id)`, `takeBack(out)`, `changeTime(out, at)`, `discard(id)`, `answerInvite(…)`, `leaveList(…)`. What an answer begins with is in `answer.ts`, and what happens from Send on in `going.ts`. The editor (`Writing.tsx`) comes with the thread and is not part of the first load. It is shown when `writing` in the store is the id of a draft in `mail.drafts`: at the foot of its thread, in place of a thread for a new message, over the whole page on a phone.
+- **`RichText.tsx`** is the field, on Squire. What is pasted or dropped is built anew by `clean.ts`: words, bold, italic, lists, links, quotes, tables and pictures that came with it, nothing else, whatever the clipboard says of itself. `forEditor` is for words that were saved elsewhere and are shown in the page itself: their looks stay, but no styles, names or addresses that this page would follow. The address of a picture from outside waits in `data-away` and goes back with the words. A saved draft keeps the looks it has. A picture in the text is an upload whose place is `mail-file:<id>`, as the contract says.
+- **`mail.drafts.write(id, change)`** keeps every change on the device at once and saves it a moment later, and each second while a person types on. `mail.drafts.state(id)` is what the small word beside Send says: `saved`, `saving`, `here` (on this device only) or `not`. `mail.drafts.twins(id)` are other versions of the same draft (`versionOf`): both are shown and the person chooses.
+- **`check.ts`** decides what stands in the way of sending, one thing after the other. Only some of it can be passed with "Send anyway".
+- **A press waits** in `mail.waiting` with its own key until the server answers. `mail.unsend(draft)` and `mail.stop(one)` take it away only while nothing can have left (`Waiting.left`). The press holds what the person saw (`what.saw`): when the draft is another mail by the time it is its turn, or warns of something that was not on the screen, nothing goes and the person is asked. A mail goes only after the first list of drafts is here. `mail.inDoubt(one)`: it has left, and nobody can say yet what became of it. "Not sent" is said only when the server said so.
+- **`ui/Sending.tsx`** has the words and the buttons for each `SendState` and `hold`. What nobody can say was sent never gets a button that sends it again.
+- Mark every field that takes keys for itself with `data-editor`, so that the shortcuts rest there.
+
+## Keys, and the way back
+
+- **What a key does is decided by what is on the screen** (`onKey` in `lib/commands.ts`), never by where the focus is. Keys for threads work only while the list or the thread has the page. Escape, `?` and Ctrl K work everywhere. A control keeps its own keys. The frame of a mail hands its keys on, so they follow the same rules.
+- **An action is only for what is seen:** the open thread, or rows that are chosen and in the list (`targets`, `seen` in `lib/actions.ts`). What was chosen goes with the list it was chosen in.
+- **`lib/back.ts` holds the order in which things close**, for Escape and for the way back of a phone. The state of the screen gives the layers; a menu or a window puts itself on top with `useWindow`, and `useFocusInside` does that for them. Each open thing is one step in the history of the browser on a phone. When the browser does not answer within half a second, the steps are counted anew.
+- **The focus is set in a layout effect**, together with what opens. A thread that was asked for with `intoThread(id)` takes it when it is drawn, and no other one does.
+
+## Parts
+
+- The first load holds the list and what keeps the mail safe. Everything else is a `part(…)`: `ahead()` fetches it when the page rests, the settings and connecting once the first list stands. A part that is here is drawn at once.
+- A part that breaks or does not come shows a sentence and "Try again" in its place. When the server answers and the file is still not there, the page is loaded anew: it is from before an update.
+- `styles/later.css` holds the looks of all parts and is loaded before each. `mail.css` and `controls.css` hold those of the list.
+- The visible height of the page is kept on the root (`--view-height`, `--view-top`, `--under`), so windows and messages stay above the keyboard of a phone.
+
+## Sizes and movement
+
+- **Letters, line heights and what depends on them are in `rem`, and the widths at which the page changes are in `em`.** So whoever sets larger letters in the browser gets the layout that has room for them. The heights of the rows are worked out in `List.tsx` and follow `lib/letters.ts`. Gaps and icons stay in pixels.
+- **What is looked for first comes first in a row**: who, what about, what they want. Names of labels give their room to the subject and leave their mark.
+- **Nothing moves longer than 200 ms**, nothing moves the text that is being read, and with less motion nothing moves. The row that leaves is closed by `close()` in `List.tsx`. Mail that arrives by itself is just there.
+- What waits keeps the place of what comes. A picture that was not asked for has a box with its description.
+
+## Search and setup
+
+- `<Results text />` stands in place of the list while `search` in the store is not null. `found` in the store maps each hit to the message where the words stand. While the server answers `more: 'asking'` it is asked again by itself.
+- `<Setup what />` is for `'settings'`, `'connect'` (also shown by itself when there is no mailbox) and `{ reconnect: id }`. A sign-in at Google or Microsoft comes back with a `code` and a `state` that this browser did not ask Deft for: `going.ts` keeps the other half for an hour, `arrive.ts` sees who comes back, and both halves are handed in.
+
+## The stand-in
+
+`standIn.turn(name, …)` in the console of `stand-in.html` changes the made-up world: `offline`, `arrive`, `restore`, `nextSend` (how the next mail ends), `onItsWay` (a mail in any state), `draftBy` (a draft of an agent), `changeDraft` (the same draft from another device), `askProvider` (the provider is still looking), `refuse` (it does not do the last thing that was done to a thread), `keepBack` (it does not hand over the text of a mail), `stopReading` (a mail could not be read in time), `long` (a mail is too long to stand whole in one that passes it on), `join` (two threads become one), `may` (what the person may do in a mailbox), `cannotSend`, `largest`, `shareWith` (somebody changes who sees a mailbox), `stands` (how a thing stands in Deft, or `gone`). Fields: `refuseNext`, `refuseFile`, `fileMs`, `backup`, `loseDeft` (the next answer of Deft is lost), `moreProjects`. Addresses at `gmail.example`, `outlook.example`, `own.example` and `found.example` show the other ways to connect; the password `wrong` is refused.
+
+`stand-in/browser.ts` is for tests without a browser: several tabs over one store, a clock, tabs that die (`kill`, `reload`), answers that get lost (`lose`) or come late (`hold`).
+
+`e2e/real.ts` gives the real server the same mail and turns these switches into what they stand for. A journey that uses one without a counterpart there is left out on the real server, and says so.
+
+## What the page needs from the server
+
+- The page policy must allow styles in tags and pictures from `blob:` and `data:`; the frames of the mails inherit it.
+- The pictures of people come from the server itself, under signed addresses. It fetches them from Deft (`server/auth/faces.ts`).
+- Deft sends the browser back to `/signed-in?code=…&state=…`.
+- `/t/<thread id>` and `/#/t/<thread id>` open one thread. `?press=` behind it is for the server alone, and goes from the address.
+
+## How it looks
+
+![The inbox in three groups](docs/inbox.webp)
+![A thread, dark, with what Deft knows beside it](docs/thread-dark.webp)
+![An answer with a list and a file](docs/writing.webp)
+
+More in [docs/](docs/): [search](docs/search.webp), [connecting a mailbox](docs/connect.webp), the [settings](docs/settings-dark.webp), an [invitation](docs/invitation.webp), a [mail with looks of its own](docs/mail-with-looks.webp), [many chosen](docs/chosen.webp), the [keyboard map](docs/keys.webp), the [wide menu](docs/menu-wide.webp), [offline](docs/offline.webp), the [end of a session](docs/session-ended.webp), and on a phone the [inbox](docs/phone-inbox.webp), a [thread](docs/phone-thread-dark.webp), the [editor](docs/phone-writing.webp) and the [places](docs/phone-places.webp). All people and mail in them are made up.
+
+The design is the clickable prototype on the branch `claude/email-screens`. Colours, pictures of the made-up colleagues and the logo come from [Deft](https://github.com/Maneek21/Deft), AGPL-3.0-only. Fonts: Instrument Sans, Literata and JetBrains Mono, SIL Open Font License 1.1. Icons: Lucide, ISC. DOMPurify: Apache-2.0 or MPL-2.0. React and Squire: MIT.
