@@ -27,8 +27,7 @@ export function sentence({ when, then }: Words, label: Named): Piece[] {
   else if (then.place) does.push(then.place === 'out' ? [{ text: 'leaves the inbox', part: 'place' }] : [{ text: 'stands under ' }, { text: then.place === 'needs' ? NEEDS : REST, part: 'place' }]);
   if (then.star) does.push([{ text: 'gets ' }, { text: 'a star', part: 'star' }]);
   if (then.read) does.push([{ text: 'is marked ' }, { text: 'read', part: 'read' }]);
-  if (!does.length) does.push([{ text: 'does what?', part: 'place' }]);
-  return [...all, { text: ' ' }, ...and(does), { text: '.' }];
+  return [...all, { text: ' ' }, ...(does.length ? [...and(does), { text: '.' }] : [{ text: 'does what?', part: 'place' as const }])];
 }
 export const inOne = (all: Piece[]): string => all.map((one) => one.text).join('');
 export const namedIn = (labels: Label[], rule: Rule): Named => labels.find((one) => one.id === rule.then.label) ?? (rule.labelName === null ? null : { name: rule.labelName, kind: 'label' });
