@@ -64,8 +64,8 @@ export const hanging = ({ store }: Pick<Deps, 'store'>): string[] => store.db.pr
 const AWAY = /^(?:automatic reply|auto[- ]?reply|autoreply|out of (?:the )?office|automatische antwort|abwesenheits\w*|réponse automatique|respuesta automática|risposta automatica|resposta automática|autosvar|automatisch antwoord)\b/i, MACHINE = /^(?:mailer-daemon|postmaster|(?:do-?)?no(?:t-?)?-?reply)(?=[@+._-])/i;
 export const isAutomatic = ({ from, subject }: Pick<StoredMessage, 'from' | 'subject'>, view: Pick<View, 'automatic'> | null): boolean => (view?.automatic ?? false) || !from.email.trim() || MACHINE.test(from.email.trim()) || AWAY.test(subject.trim());
 
-/** A colleague who has written on out of the same mailbox is somebody else too. */
-const BY_OTHERS = "SELECT 1 FROM outgoing WHERE thread = ? AND person <> ? AND kind = 'mail' AND again_of IS NULL AND state IN ('accepted', 'partly') AND settled_at > ? LIMIT 1";
+/** A colleague who has written on out of the same mailbox is somebody else too. Their mail counts from the same moment as one's own (`follow`): that it went can have become known much later. */
+const BY_OTHERS = "SELECT 1 FROM outgoing WHERE thread = ? AND person <> ? AND kind = 'mail' AND again_of IS NULL AND state IN ('accepted', 'partly') AND min(settled_at, coalesce(started_at, goes_at)) > ? LIMIT 1";
 /** What came in this thread since that mail went. A mail that lies in spam answers nothing. What lay there before our mail went answers nothing either, also when that had an earlier hour in its head. The mail server can have another clock than we, so one that names our mail is an answer, whatever its time says. */
 function cameSince(deps: Pick<Deps, 'store'>, file: MailFile, { thread, since, outgoing, person }: Pick<Row, 'thread' | 'since' | 'outgoing' | 'person'>, came: Came[] = []): 'answer' | 'automatic' | null {
   if (deps.store.db.prepare(BY_OTHERS).get(thread, person, since)) return 'answer';
