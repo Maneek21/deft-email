@@ -32,7 +32,7 @@ export async function finish(m: Mail, code: string, state: string): Promise<bool
     // Signed out in another page while the server was asked. It ends what it has just given, with the rest of that sign-in.
     if (asked.alsoFor && !kept) throw signedOut();
     const same = kept?.who && (!asked.who || nameOf(kept.who) === nameOf(asked.who)) ? kept : null;
-    m.keeper.begin(session, until, m.world.now(), same?.who ?? null, same?.name ?? '', state, same?.server);
+    m.keeper.begin(session, until, m.world.now(), same?.who ?? null, same?.name ?? '', state);
     return true;
   } catch (error) {
     m.out = { why: known ? 'ended' : 'new', locked: known, problem: error instanceof Trouble ? error : null };

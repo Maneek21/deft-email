@@ -72,9 +72,9 @@ export function startInFrame(mail: Mail, { deft, apart, windows, lookLike, visib
     const kept = mail.kept(), first: Promise<unknown>[] = [];
     // It ends like a session that ran out: what is not with the server yet stays here, locked.
     if (kept?.who && fits(kept.who)) {
-      const server = mail.me?.server ?? kept.server, ending = endAtServer(mail, kept.session, server);
+      const ending = endAtServer(mail, kept.session, mail.me?.server);
       // A server whose number is not known yet is asked for it before.
-      if (!server) first.push(ending); else void ending.catch(() => {});
+      if (!mail.me) first.push(ending); else void ending.catch(() => {});
       if (mail.session) mail.leave('ended'); else { mail.keeper.lock({ who: kept.who, name: kept.name, unsent: 0 }); mail.keeper.forget(); }
       first.push(silent());
     }

@@ -30,15 +30,10 @@ export const offer: { now: Offer | null; changed: () => void } = { now: null, ch
 addEventListener('beforeinstallprompt', (event) => { event.preventDefault(); offer.now = event as Offer; offer.changed(); });
 addEventListener('appinstalled', () => { offer.now = null; offer.changed(); });
 
-/** A notice was pressed: `open` gets its thread, or null for the list, which is that of the drafts when only those wait. The worker waits for a word that somebody is there. A window at `/for`, where somebody has to sign in first, takes none, and says so when it is asked. */
+/** A notice was pressed: `open` gets its thread, or null for the list, which is that of the drafts when only those wait. The worker waits for a word that somebody is there. */
 export function whenPressed(open: (thread: string | null, where?: 'drafts') => void): void {
   if (window.parent !== window || !('serviceWorker' in navigator)) return;
-  navigator.serviceWorker.addEventListener('message', ({ data, ports }) => {
-    const { is, thread = null, where } = (data ?? {}) as { is?: string; thread?: string | null; where?: 'drafts' }, waits = location.pathname === '/for';
-    if (is === 'waits') ports[0]?.postMessage(waits);
-    if (is !== 'open' || waits) return;
-    ports[0]?.postMessage(true); open(thread, where);
-  });
+  navigator.serviceWorker.addEventListener('message', ({ data, ports }) => { if ((data as { is?: unknown } | null)?.is !== 'open') return; ports[0]?.postMessage(true); const { thread, where } = data as { thread: string | null; where?: 'drafts' }; open(thread, where); });
   navigator.serviceWorker.startMessages();
 }
 
