@@ -16,7 +16,7 @@ import { tellNumbers, tellPages, together } from '../sync/changes.ts';
 import { isFilling, whole } from '../sync/file.ts';
 import { wish } from '../sync/index.ts';
 import { after, labelRefs } from '../sync/wishes.ts';
-import { answeredSince, lastOfOurs, rowsOf, type Running } from './remind.ts';
+import { answered, answeredSince, lastOfOurs, rowsOf, type Running } from './remind.ts';
 import { sort } from './sort.ts';
 
 type Done = Answer<Extract<keyof Api, 'act'>>;
@@ -171,7 +171,12 @@ function show(deps: Deps, action: string, { mailbox, steps, threads }: Shown): v
   if (rest.length) all.push(file.refresh(rest));
   // Mail in the bin or in spam asks for nothing any more, and does again when it is taken out.
   const hidden = told.filter(({ message, change }) => [message.remotePlace, after({ place: message.remotePlace, labels: [], unread: false, starred: false }, change, labels).place].some((place) => place === 'spam' || place === 'bin')).map((one) => file.message(one.message.id)?.thread ?? one.message.thread);
-  if (hidden.length) all.push(sort(deps, mailbox, hidden));
+  if (hidden.length) {
+    // An answer can have lain in spam until now.
+    const over = answered(deps, mailbox, hidden.map((thread) => ({ thread, name: '', names: [] })));
+    if (over.length) all.push(file.refresh(over));
+    all.push(sort(deps, mailbox, hidden));
+  }
   tellPages(deps, mailbox, together(all));
   tellNumbers(deps, mailbox);
 }

@@ -169,6 +169,64 @@ test('what a colleague has changed meanwhile is not written over without a word,
   await expect(toasts(page).filter({ hasText: 'Somebody has changed this reply meanwhile.' })).toBeVisible();
   await expect(line).toContainText('Theirs once more.');
 });
+const colleague = (page: Page, what: 'deletes' | 'moves', id: string) => page.evaluate(([what, id]) => { const one = window.standIn as unknown as { replies: { id: string }[]; tell: (event: object) => void }, reply = one.replies.find((x) => x.id === id)!, rest = one.replies.filter((x) => x !== reply); one.replies = what === 'moves' ? [reply, ...rest] : rest; one.tell({ is: 'replies' }); }, [what, id]);
+test('what is typed in a reply that somebody deletes meanwhile stays where it is, and is kept as a new one', async ({ page }) => {
+  await open(page); await openSettings(page);
+  const form = page.getByRole('form', { name: 'Change Thank you' }), text = form.getByRole('textbox', { name: 'Text' });
+  await page.getByRole('button', { name: 'Change Thank you' }).click();
+  await text.click(); await page.keyboard.type('Mine. ');
+  await colleague(page, 'deletes', 'reply-thanks');
+  await expect(form.getByRole('alert')).toHaveText('Somebody has deleted this reply meanwhile. Save keeps yours as a new one.');
+  await expect(text).toContainText('Mine.');
+  await expect(text).toBeFocused();
+  // For the others it is not there any more.
+  await expect(page.getByRole('button', { name: 'Move A time to meet up' })).toBeDisabled();
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(toasts(page).filter({ hasText: 'Saved as “Thank you”.' })).toBeVisible();
+  await expect(page.locator('.kept-reply', { hasText: 'Thank you' })).toContainText('Mine.');
+  await expect(page.locator('.kept-reply')).toHaveCount(3);
+  // One that is put away without saving goes.
+  const id = await page.locator('[data-reply]', { hasText: 'Thank you' }).getAttribute('data-reply');
+  await page.getByRole('button', { name: 'Change Thank you' }).click();
+  await colleague(page, 'deletes', id!);
+  await form.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.locator('.kept-reply')).toHaveCount(2);
+});
+test('a link is put into a reply without saving the reply', async ({ page }) => {
+  await open(page); await openSettings(page);
+  const form = page.getByRole('form', { name: 'Change Thank you' });
+  await page.getByRole('button', { name: 'Change Thank you' }).click();
+  await form.getByRole('textbox', { name: 'Text' }).click(); await page.keyboard.press('Control+a');
+  await form.getByRole('button', { name: /^Link/ }).click();
+  await page.keyboard.type('saltmarsh.example/thanks'); await page.keyboard.press('Enter');
+  await expect(form.getByRole('textbox', { name: 'Text' }).locator('a')).toHaveAttribute('href', 'https://saltmarsh.example/thanks');
+  await expect(form).toBeVisible();
+  await expect(toasts(page)).toHaveCount(0);
+});
+test('while a reply is being saved nothing more is typed into it, and after a refusal one goes on where one was', async ({ page }) => {
+  await open(page); await openSettings(page);
+  const form = page.getByRole('form', { name: 'Change Thank you' }), name = form.getByRole('textbox', { name: 'Name', exact: true, includeHidden: true });
+  await page.getByRole('button', { name: 'Change Thank you' }).click();
+  await name.fill('Thanks');
+  await page.evaluate(() => { Object.assign(window.standIn, { slow: 700, refuseNext: { text: 'The server is busy.', fix: null } }); });
+  await name.press('Enter'); await page.keyboard.type(' a lot');
+  await expect(form.getByRole('alert')).toHaveText('The server is busy.');
+  await expect(name).toHaveValue('Thanks');
+  await expect(name).toBeFocused();
+  await page.keyboard.type('!');
+  await expect(name).toHaveValue('Thanks!');
+});
+test('a step back does not turn around the order that a colleague has made since', async ({ page }) => {
+  await open(page); await openSettings(page);
+  const names = () => page.locator('.kept-reply strong').allTextContents();
+  await page.getByRole('button', { name: 'Move Thank you down' }).click();
+  await expect.poll(names).toEqual(['A time to meet', 'Thank you', 'Opening hours']);
+  await colleague(page, 'moves', 'reply-thanks');
+  await expect.poll(names).toEqual(['Thank you', 'A time to meet', 'Opening hours']);
+  await toasts(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(toasts(page).filter({ hasText: 'Somebody has changed the order since.' })).toBeVisible();
+  expect(await names()).toEqual(['Thank you', 'A time to meet', 'Opening hours']);
+});
 test('without a line the replies are here, and what can not be saved says so', async ({ page }) => {
   await open(page); await reply(page);
   await page.keyboard.type('/op'); await expect(option(page)).toHaveCount(1);
