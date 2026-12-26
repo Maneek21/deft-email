@@ -1,6 +1,6 @@
 /** Waiting for an answer, saved replies, and whose name others see: what the hands feel. The whole way through the server is walked in test/e2e/ways/habits.e2e.ts. */
 import { expect, type Page } from '@playwright/test';
-import { composer, editor, fresh, goTo, html, openSettings, paste, reply, saved, send, toasts } from './hand.ts';
+import { command, composer, editor, fresh, goTo, html, openSettings, paste, reply, saved, send, toasts } from './hand.ts';
 import { openReplies, pickRemind } from './habit-states.ts';
 import { drafts, isPhone, open, openRow, row, test, turn } from './page.ts';
 
@@ -169,6 +169,24 @@ test('the wish stands over Send, is changed there, and goes with one press', asy
   await expect(line).toHaveCount(0);
   await expect(page.getByRole('button', { name: REMIND })).toHaveAttribute('aria-pressed', 'false');
   await expect.poll(async () => (await there(page)).find((one) => one.thread === 'lead')).toMatchObject({ remind: null });
+});
+test('on a thread the same choice stands in Ctrl K, and only where the last word is mine', async ({ page }) => {
+  test.skip(isPhone(page));
+  await open(page); await openRow(page, 'ravi');
+  await command(page, 'nobody answers');
+  await expect(option(page)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  // Neither does the key do anything there.
+  await page.keyboard.press('w');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await openRow(page, 'quote');
+  await command(page, 'nobody answers');
+  await expect(option(page)).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await page.getByRole('dialog', { name: REMIND }).getByRole('button', { name: /Tomorrow morning/ }).click();
+  await expect(page.locator('.wait-chip')).toContainText('Reminds you tomorrow, 8:00 AM');
+  await page.keyboard.press('g'); await page.keyboard.press('w');
+  await expect(row(page, 'quote')).toBeVisible();
 });
 test('a thread comes back on top of the inbox by itself, and nothing is said when it was answered', async ({ page }) => {
   await open(page);

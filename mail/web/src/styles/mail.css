@@ -22,7 +22,7 @@
 /* ── The list ── */
 .list { position: relative; display: flex; flex: none; flex-direction: column; width: clamp(20rem, 31vw, 24.5rem); min-height: 0; border-right: 1px solid var(--ghost-border); }
 .list-top { display: flex; flex: none; align-items: center; gap: 8px; min-height: 4.25rem; padding: 6px 12px 0 18px; }
-.list-top .btn .long-word { margin-left: -2px; } .title-button { position: relative; display: flex; align-items: center; gap: 4px; border-radius: 8px; } .title-button > svg { color: var(--outline); }
+.list-top .btn .long-word { margin-left: -2px; } .list-top .place-title { padding-bottom: 4px; margin-bottom: -4px; } .title-button { position: relative; display: flex; align-items: center; gap: 4px; border-radius: 8px; } .title-button > svg { color: var(--outline); }
 .list-note { display: flex; align-items: center; gap: 5px; min-height: 1.25rem; font-size: .75rem; line-height: 1rem; color: var(--outline); } .list-note .keep { flex: 0 0 auto; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .list-note .tiny { width: 20px; height: 20px; }
 @media (min-width: 45.0625em) and (max-width: 62.5em) { .list-note [data-all], .list-note [data-all] + span { display: none; } }
 .chosen-bar { gap: 2px; padding-left: 10px; font-size: .8125rem; } .chosen-bar p { padding-left: 4px; }
