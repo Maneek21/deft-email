@@ -25,7 +25,7 @@ import { DeftyMark } from './Dialog.tsx';
 const MOST = 50;
 const NAMES: Record<Want, string> = { reply: 'Draft a reply', agreed: 'What was agreed?', ask: 'Ask' };
 type Asked = { want: Want; words: string };
-type Now = null | Asked & ({ is: 'asks' } | { is: 'says'; text: string; notes: string[]; /** It lies in the editor below as a draft. */ below: boolean } | { is: 'no'; text: string; /** What is pressed to ask the same once more. */ again: string | null });
+type Now = null | Asked & ({ is: 'asks' } | { is: 'says'; text: string; notes: string[]; /** It lies in the editor below as a draft. */ below: boolean } | { is: 'no'; text: string; /** What is pressed to ask the same once more. */ again: string | null; why?: string });
 
 const whose = ({ from, mine }: Message) => (mine ? 'your own' : `${firstName(from)}'s`);
 /** The messages that one question names, and among them the one that a reply is for. */
@@ -38,9 +38,11 @@ const LOST = 'The answer was lost, and it may have cost something. Ask again?';
 const AGAIN: Record<string, string> = { 'defty-lost': 'Ask again', 'defty-moved': 'Ask again', 'needs-defty': 'Allow in Deft' };
 /** After these Deft offers something else than what stands here. */
 const OTHER = new Set(['needs-defty', 'defty-moved', 'defty-off', 'defty-guest', 'defty-not-you']);
-function noOf({ code, text, fix, at }: Trouble): { text: string; again: string | null } {
+/** After these there is nothing to ask, until somebody changes that in Deft. */
+const NONE = new Set(['defty-off', 'defty-guest', 'defty-not-you']);
+function noOf({ code, text, fix, at }: Trouble): { text: string; again: string | null; why?: string } {
   if (code === 'offline' || code === 'later') return { text: LOST, again: 'Ask again' };
-  return { text: `${text} ${at === null ? fix ?? '' : `You can ask again ${whenIn(at)}.`}`.trim(), again: AGAIN[code] ?? null };
+  return { text: `${text} ${at === null ? fix ?? '' : `You can ask again ${whenIn(at)}.`}`.trim(), again: AGAIN[code] ?? null, why: code };
 }
 
 export function Defty({ id }: { id: string }) {
@@ -50,6 +52,9 @@ export function Defty({ id }: { id: string }) {
   usePlaces();
   // It goes with the panel: nobody would see the answer. So does the question, here and at Deft.
   useEffect(() => { brought.defty = null; return () => running.current?.abort(); }, []);
+  // What was said when nothing was offered is not true any more as soon as something is.
+  const none = offer === null;
+  useEffect(() => { if (!none) setNow((old) => (old?.is === 'no' && NONE.has(old.why ?? '') ? null : old)); }, [none]);
   // On a phone the keyboard would cover what stands here. The field has it as soon as it is pressed.
   useEffect(() => { if (isPhone()) box.current!.focus(); else field.current!.focus(); }, []);
   // The panel takes its room from the end of the mail, when it opens and again when an answer makes it higher. What stood there moves up with it. Whoever has scrolled up to read stays where they are.

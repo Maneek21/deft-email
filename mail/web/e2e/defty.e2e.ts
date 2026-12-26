@@ -56,6 +56,27 @@ test('turned on in Deft while the mail is open: whoever comes back finds the but
   expect(await places()).toBe(then);
 });
 
+test('turned off and on again while the panel is open: what it said is gone when it is offered again', async ({ page }) => {
+  const turn = (on: boolean) => page.evaluate((on) => { (window.standIn as unknown as { options: { defty: boolean } }).options.defty = on; }, on), look = () => page.evaluate(() => dispatchEvent(new Event('focus')));
+  await open(page, 'defty');
+  await ask(page);
+  await turn(false);
+  await say(page, { no: { ...NOES.off } });
+  await button(page, 'What was agreed?').click();
+  await expect(panel(page)).toContainText('Defty can not be asked right now.');
+  await expect(panel(page).getByRole('alert')).toContainText(NOES.off.text);
+  await turn(true); await look();
+  await expect(panel(page)).toContainText('text goes to Anthropic');
+  await expect(panel(page).getByRole('alert')).toHaveCount(0);
+  // Any other no stays until the next press.
+  await say(page, { no: { ...NOES.refused } });
+  await button(page, 'What was agreed?').click();
+  await expect(panel(page).getByRole('alert')).toContainText(NOES.refused.text);
+  await look();
+  await page.clock.runFor(1000);
+  await expect(panel(page).getByRole('alert')).toContainText(NOES.refused.text);
+});
+
 test('what comes under a pointer that rests after a press says nothing by itself', async ({ page }) => {
   test.skip(isPhone(page), 'A finger does not rest.');
   await open(page, 'defty');
