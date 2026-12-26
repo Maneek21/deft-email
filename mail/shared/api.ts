@@ -3,7 +3,7 @@
  * A route here is served by exactly one folder under `server/` (its `by`), and that folder is the only one that changes it.
  * All routes want `Authorization: Bearer <session>`, except where `open` is true. There are no cookies.
  * What a browser fetches by itself (a picture, a download) has a signed address: made for one thing and one session, valid for minutes.
- * Every route is for signed-in people only, unless `agent` names the right that an agent's key needs for it. Then it works only for the mailboxes of that key.
+ * Every route is for signed-in people only, unless `agent` names the right that an agent's key needs for it. Then `/mcp` can ask it for that agent, and it works only for the mailboxes of that key. Sent to a route itself, the key opens nothing.
  * No route that sends, that puts something in Deft, or that writes a note has `agent`. With `file`, an agent can archive, bring back, snooze,
  * star, label, group and mark as read. It cannot use the bin, spam, `own`, `remind` or `block`, and it sees and changes only drafts it made itself.
  * Every request that changes something carries `X-Email-Server: <number>`: the number the page had from `me` WHEN THE PERSON PRESSED. Waiting work keeps

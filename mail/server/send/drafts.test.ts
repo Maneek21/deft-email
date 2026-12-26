@@ -305,7 +305,7 @@ describe('a mail that is passed on and too long for the text', () => {
 describe('an agent', () => {
   test('changes only its own drafts, only until the person has touched them, and sends nothing', async () => {
     it = await start();
-    const { id: agentId, key } = it.one.agent('u_maya', ['read', 'draft'], [it.mailbox]), helper = it.one.page(key);
+    const { id: agentId, key } = it.one.agent('u_maya', ['read', 'draft'], [it.mailbox]), helper = it.one.inside(key);
     helper.server = it.maya.server;
     const mine = await it.draft(), secret = (await it.maya.ask('newDraft', { in: { mode: 'new', mailbox: it.mailbox, key: '3f0a2f0e-2f3a-4a52-9d6f-0b1a7f3f1c11', html: 'Mine alone.' } })).body;
     expect((await it.save(mine, { html: 'x' }, helper)).status).toBe(404);

@@ -62,6 +62,16 @@ describe('the version of today: each message by itself', () => {
     const told = await agent.say('notifications/cancelled', {}, { id: null });
     expect([told.status, told.body]).toEqual([202, null]);
   });
+  test('a name or a version that is no word is refused like any other wrong one, and nothing breaks', async () => {
+    const odd = { toString: 1, valueOf: null }, lines = one.lines.length, meta = { [`${META}protocolVersion`]: VERSION, [`${META}clientCapabilities`]: {} };
+    const call = (params: object, headers: Record<string, string> = {}, method = 'tools/call') => agent.raw({ headers, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+    for (const name of [odd, null, 7, ['mailboxes'], undefined]) {
+      expect(code(await call({ name, _meta: meta }, { 'MCP-Protocol-Version': VERSION, 'Mcp-Method': 'tools/call', 'Mcp-Name': 'mailboxes' })), JSON.stringify(name)).toEqual([400, -32602]);
+      expect(code(await call({ name })), JSON.stringify(name)).toEqual([200, -32602]);
+    }
+    expect((await call({ protocolVersion: odd }, {}, 'initialize')).body.result.protocolVersion).toBe('2025-11-25');
+    expect(one.lines.slice(lines)).toEqual([]);
+  });
   test('wrong words to a tool come back as words, not as an error', async () => {
     const wrong = await agent.does('list_threads', { where: 'under the bed', limit: 9999 });
     expect(wrong.ok).toBe(false);

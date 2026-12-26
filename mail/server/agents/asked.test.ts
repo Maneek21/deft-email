@@ -42,7 +42,7 @@ describe('the thread', () => {
     await agent.must('change_draft', { draft, revision: body.revision, text: 'Yes, at two' });
     await agent.must('ask_to_send', { draft, note: 'Now with the time.' });
     expect((await list(maya)).threads[0].asks.note).toBe('Now with the time.');
-    expect((await one.page(agent.key).ask('notNow', { server: maya.server, params: { id: draft } })).status).toBe(403);
+    expect((await one.inside(agent.key).ask('notNow', { server: maya.server, params: { id: draft } })).status).toBe(403);
   });
   test.each([['archive', { do: 'move', to: 'archive' }], ['bin', { do: 'move', to: 'bin' }], ['snooze', { do: 'snooze', until: Date.now() + 9e7 }], ['the rest', { do: 'group', group: 'rest' }]])('whoever puts it away (%s) is done with the question, and an undo brings it back', async (_, what) => {
     const { maya, thread, draft } = await drafted('Please', 'inbox'), done = await act(maya, thread, what), asked = async () => (await maya.ask('drafts')).body.drafts.find((one_: any) => one_.id === draft).askedToSend?.note ?? null;

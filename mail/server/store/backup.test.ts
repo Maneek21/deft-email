@@ -103,7 +103,7 @@ describe('the drill', () => {
     // The old page and the agent are out. After a new sign-in the page still sends the number it had when the person pressed.
     const back = one!.page(old.session);
     expect((await back.ask('me')).body.error.code).toBe('sign-in');
-    expect((await one!.page(agentKey).ask('me')).body.error.code).toBe('sign-in');
+    expect((await one!.inside(agentKey).ask('me')).body.error.code).toBe('sign-in');
     // The refresh token in the backup was used since. That means "sign in again" and nothing worse.
     expect(await one!.deps.auth.check(one!.person('u_maya'), 'read').then(() => 'fine', (error: Refusal) => error.code)).toBe('sign-in-again');
     await one!.signIn('u_maya', back);

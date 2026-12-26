@@ -77,7 +77,7 @@ export type Part = {
   start?(deps: Deps): void | (() => void | Promise<void>);
   /** Tables of its own in the workspace file, numbered for this part alone. */
   migrations?: Migration[];
-  /** Only `agents` has it: the MCP endpoint. `ask` answers a request as if it had come from outside, so what an agent does goes through every step that a page goes through. */
+  /** Only `agents` has it: the MCP endpoint. `ask` answers a request as if it had come from outside, so what an agent does goes through every step that a page goes through. It is the only way on which a route takes the key of an agent. */
   mcp?(request: Request, deps: Deps, ask: (request: Request) => Response | Promise<Response>): Response | Promise<Response>;
 };
 
@@ -191,6 +191,8 @@ export type AppOptions = {
 export function createApp(deps: Deps, options: AppOptions): Hono {
   const app = new Hono();
   const head = headers(deps.config);
+  /** The questions that `/mcp` puts to the routes for an agent. Each is known by being this very object, and by nothing in it: no request that comes in over a line can be one of them. */
+  const ours = new WeakSet<Request>(), ask = (request: Request) => { ours.add(request); return app.fetch(request); };
   const handlers = new Map<string, Handler<never>>();
   for (const [folder, part] of Object.entries(options.parts)) {
     for (const [name, handler] of Object.entries(part.routes?.(deps) ?? {})) {
@@ -216,7 +218,7 @@ export function createApp(deps: Deps, options: AppOptions): Hono {
       const request = c.req.raw;
       try {
         const params: Record<string, string> = c.req.param();
-        let who = await deps.auth.who(request, name, params);
+        let who = await deps.auth.who(request, name, params, ours.has(request));
         // Everything but reading must come from a page that knows this server: after a restore, what waited in an old page must not be done.
         if (route.method !== 'GET' && !('open' in route) && request.headers.get('x-email-server') !== deps.store.server()) {
           throw new Refusal(409, 'server-restored', 'The server was set back to an earlier copy since you did this, so it was not done.', 'Look at what is here now, then do it again if it is still needed.');
@@ -259,7 +261,7 @@ export function createApp(deps: Deps, options: AppOptions): Hono {
     const mcp = options.parts.agents.mcp;
     try {
       if (!mcp) throw new Refusal(501, 'not-built', 'This is not built yet.');
-      return finish(await mcp(c.req.raw, deps, (request) => app.fetch(request)), head.api);
+      return finish(await mcp(c.req.raw, deps, ask), head.api);
     } catch (error) { return finish(refuse(error), head.api); }
   });
   // A program that looks here for another way to sign in must not get the page for an answer.

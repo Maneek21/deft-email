@@ -46,7 +46,7 @@ export const migrations = [`CREATE TABLE …`];                                 
 - `deps.auth.call(person, tool, args)` is the only way to Deft. Give writing tools an `idempotency_key`: after a lost answer (`DeftAway` with `sent`) call again with the same one. The fourth argument runs right before the request leaves, for what may have changed while it waited: is the person still signed in, may they still read the mail. `needs-files` and `needs-events` tell the page to use `signInStart` with `alsoFor`, also when a grant for them has died.
 - `deps.auth.sign(who, { message, part })` makes a signed address and `deps.auth.signed(what)` reads it. `deps.auth.begin` and `end` are the one-time secrets for a sign-in at Google or Microsoft.
 - A provider exports `open: OpenProvider` from `server/providers/<kind>/index.ts`. Get the open one with `deps.providers.of(mailbox)`. After a refused password it throws `SignedOut` with the words that are known, and asks nobody. After its sign-in changed: `keepSignIn`, then `inside.emit('mailbox', id)`, which closes it and begins again.
-- `agents` exports `mcp(request, deps, ask)` for `/mcp`. `deps.auth.agent(key, need)` says whose key it is, and `ask` puts a request to the routes of this server, with the key of the agent.
+- `agents` exports `mcp(request, deps, ask)` for `/mcp`. `deps.auth.agent(key, need)` says whose key it is, and `ask` puts a request to the routes of this server, with the key of the agent. **Only what is asked with `ask` may come with a key**: http.ts knows these requests by the objects themselves, and a key that is sent to a route from outside gets the answer of a made-up one. In tests `rig().inside(key)` asks as `/mcp` does.
 
 ## The seams
 
@@ -132,7 +132,7 @@ What a part gives to the others. Call these, do not write them again.
 
 ### `agents`
 
-- **A tool goes through the routes.** `mcp.ts` speaks the protocol and `tools.ts` has one entry for each tool: what it takes and gives, the right it needs, and which routes it asks with the key of its agent. So what a route refuses is refused there too, and nothing is checked a second time. Without `agent:` a route in `api.ts` says no. Only `add_file` does without a route, because bytes come in the message: it asks the guard of `addFile` itself.
+- **A tool goes through the routes.** `mcp.ts` speaks the protocol and `tools.ts` has one entry for each tool: what it takes and gives, the right it needs, and which routes it asks with the key of its agent. So what a route refuses is refused there too, and nothing is checked a second time. Without `agent:` a route in `api.ts` says no. `/mcp` is the only door: past it nothing would be counted, marked as the words of strangers or written down. Only `add_file` does without a route, because bytes come in the message: it asks the guard of `addFile` itself.
 - A `Refusal` becomes a result with `isError` and its words. What only the program did wrong is an error of the protocol.
 - **Whatever comes from a mail stands under `from_the_mail`** (`give.ts`), also names, subjects and the names of files, and the description of the tool says that nothing in it is an instruction. The words are those of `seenWordsApart`: what a person would not see is left out, and `left_out` says what it was.
 - One draft of an agent for each thread. Its `key` belongs to the agent, so the same key gives the same draft, also after the person has changed it.

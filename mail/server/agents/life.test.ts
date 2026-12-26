@@ -160,7 +160,7 @@ describe('what it did is written down', () => {
     const first = await log(), next = await log(maya, first.cursor!);
     expect([first.did.length, next.did.length, next.cursor, new Set([...first.did, ...next.did].map((it) => it.id)).size]).toEqual([50, 10, null, 60]);
     expect((await log(jonas)).did).toEqual([]);
-    expect((await one.page(agent.key).ask('agentLog')).status).toBe(403);
+    expect((await one.inside(agent.key).ask('agentLog')).status).toBe(403);
   });
   test('what is older than ninety days is thrown away, with agents that ended before', async () => {
     const { agent, body } = await make(maya);

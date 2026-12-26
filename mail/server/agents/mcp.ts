@@ -75,7 +75,9 @@ function versionOf(request: Request, { method, params }: Message): 'new' | 'old'
     return 'old';
   }
   if (typeof version !== 'string' || typeof meta?.[`${META}clientCapabilities`] !== 'object') throw new NotSo(400, WRONG.params, `Each message has to name "${META}protocolVersion" and "${META}clientCapabilities" in "_meta".`);
-  const mirrors: [string, string][] = [['MCP-Protocol-Version', version], ['Mcp-Method', method], ...(method === 'tools/call' ? [['Mcp-Name', String(params.name)] as [string, string]] : [])];
+  // Whatever a program sent as a name can be no word at all.
+  if (method === 'tools/call' && typeof params.name !== 'string') throw new NotSo(400, WRONG.params, 'This does not say which tool: "name" has to be a word.');
+  const mirrors: [string, string][] = [['MCP-Protocol-Version', version], ['Mcp-Method', method], ...(method === 'tools/call' ? [['Mcp-Name', params.name as string] as [string, string]] : [])];
   for (const [header, value] of mirrors) if (plain(request.headers.get(header)) !== value) throw new NotSo(400, WRONG.headers, `The header ${header} does not say the same as the message.`);
   if (version !== NOW) throw notKnown(version);
   return 'new';
@@ -128,7 +130,7 @@ async function answerTo(way: 'new' | 'old', { method, params }: Message, who: Wh
   if (!who) throw held!;
   if (way === 'new' && method === 'server/discover') return { supportedVersions: KNOWN, capabilities, instructions: instructionsFor(who), ...kept };
   // Who asks for a version that is not known here gets the newest that can be shaken hands on, and decides.
-  if (way === 'old' && method === 'initialize') return { protocolVersion: BEFORE.includes(String(params.protocolVersion)) ? params.protocolVersion : BEFORE[0], capabilities, serverInfo: SERVER, instructions: instructionsFor(who) };
+  if (way === 'old' && method === 'initialize') return { protocolVersion: BEFORE.find((one) => one === params.protocolVersion) ?? BEFORE[0], capabilities, serverInfo: SERVER, instructions: instructionsFor(who) };
   if (method === 'tools/list') return { tools: toolsFor(who.may).map(({ name, title, description, given, gives, hints }) => ({ name, title, description, inputSchema: schemaOf(given, 'input'), outputSchema: schemaOf(gives, 'output'), annotations: hints })), ...kept };
   throw new NotSo(way === 'new' ? 404 : 200, WRONG.method, `This server does not know "${method.slice(0, 100)}".`);
 }
