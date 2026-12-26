@@ -47,14 +47,16 @@ export class Told {
   /** Long enough for one that should not come. */
   async nothingMore(n: number): Promise<void> { await new Promise((go) => setTimeout(go, 1200)); expect(this.got.filter((one) => one.said.title).length).toBe(n); }
   /**
-   * Presses a notice. A browser lets a worker come to the front or open a window only for a true press, which no test can make: so the test does those two for it.
+   * Presses a notice. A browser lets a worker come to the front or open a window only for a true press, which no test can make: so the test does those two for it, and one of them once, as a browser allows it.
    * Gives back the address of a new window, or null when one that was open has taken it.
    */
   async press(title: string): Promise<string | null> {
     return (await this.worker()).evaluate(async (title) => {
       const { registration, clients } = self as unknown as ServiceWorkerGlobalScope, notification = (await registration.getNotifications()).find((one) => one.title === title)!;
-      let opened: string | null = null, work: Promise<unknown> = Promise.resolve();
-      Object.defineProperty(clients, 'openWindow', { configurable: true, value: async (url: string) => { opened = url; return null; } });
+      let opened: string | null = null, work: Promise<unknown> = Promise.resolve(), used = false;
+      const once = () => { if (used) throw new DOMException('One press, one window.', 'InvalidAccessError'); used = true; };
+      Object.defineProperty(clients, 'openWindow', { configurable: true, value: async (url: string) => { once(); opened = url; return null; } });
+      Object.defineProperty((self as unknown as { WindowClient: { prototype: object } }).WindowClient.prototype, 'focus', { configurable: true, value: async function (this: unknown) { once(); return this; } });
       const event = new NotificationEvent('notificationclick', { notification });
       Object.defineProperty(event, 'waitUntil', { value: (one: Promise<unknown>) => { work = one; } });
       self.dispatchEvent(event);
