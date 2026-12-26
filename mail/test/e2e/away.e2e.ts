@@ -58,18 +58,21 @@ test('at Microsoft: it can not be read before it is allowed, and then what was s
   box.deliver({ from: bea, subject: 'Paper samples', text: 'The grey one.' });
   const { one } = await begin(page, site, port, { way: 'microsoft', config: microsoft.config, agree: (goTo) => microsoft.agree(goTo, EMAIL), stop: microsoft.stop });
   try {
-    Object.assign(box.replies, { status: 'alwaysEnabled', externalAudience: 'all', internalReplyMessage: '<p>Ask Jonas.</p>', externalReplyMessage: '<p>I am away.</p>' });
+    Object.assign(box.replies, { status: 'alwaysEnabled', externalAudience: 'contactsOnly', internalReplyMessage: '<p>Ask Jonas.</p>', externalReplyMessage: '<p>I am away.</p>' });
     await openIt(page);
     await expect(dialog(page)).toContainText('Microsoft has to allow this first.');
+    // What is typed before that lies over what Outlook has, and all the rest is as it is there.
+    await words(page, 'To people in your company').fill('Ask Ines.');
     await button(page, 'Go to Microsoft').click();
     await page.getByRole('link', { name: `Accept as ${EMAIL}`, exact: true }).click();
-    await expect(words(page, 'To people in your company')).toHaveValue('Ask Jonas.');
+    await expect(words(page, 'To people in your company')).toHaveValue('Ask Ines.');
     await expect(words(page, 'To everybody else')).toHaveValue('I am away.');
+    await expect(page.getByRole('radio', { name: 'Only people I know' })).toBeChecked();
     await expect(line(page)).toContainText('until it is switched off');
     await words(page, 'To everybody else').fill('Back on Monday.');
     await button(page, 'Save').click();
     await expect(dialog(page)).toHaveCount(0);
-    expect(box.replies.externalReplyMessage).toContain('Back on Monday.');
+    expect(box.replies).toMatchObject({ status: 'alwaysEnabled', externalAudience: 'contactsOnly', internalReplyMessage: expect.stringContaining('Ask Ines.'), externalReplyMessage: expect.stringContaining('Back on Monday.') });
     await openIt(page);
     await dialog(page).getByRole('button', { name: 'Switch it off' }).click();
     await expect(line(page)).toHaveCount(0);

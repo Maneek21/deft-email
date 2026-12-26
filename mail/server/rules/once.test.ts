@@ -5,12 +5,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { until } from '../../test/help/server.ts';
+import { moveOver } from '../mailboxes/away.ts';
 import type { MailProvider } from '../providers/provider.ts';
 import { timeOf } from '../store/backup.ts';
 import { mailboxFolder } from '../store/index.ts';
 import { restore } from '../store/restore.ts';
 import { PAUSE } from '../sync/keep.ts';
 import { UNDO_MS } from '../threads/actions.ts';
+import { allOf, keepRules, labelsMoved } from './kept.ts';
 import { BEA, INES, world, type World } from './test/world.ts';
 
 const soon = PAUSE.ms, DAY = 86_400_000;
@@ -199,6 +201,58 @@ describe('putting back', () => {
     expect((await it.undo(again.body.did.id)).body.error.code).toBe('too-late');
   });
 
+  test('one of many that one press has filed is put back, and the others stay what they were: with their line, in the count, and with the undo of that press', async () => {
+    for (const n of [1, 2, 3]) await it.comes({ subject: `Mail ${n}` });
+    const action = randomUUID(), { rule, did } = await it.make({ from: BEA }, { ...OUT, label: it.label('Studio').id }, { now: action });
+    expect(did).toMatchObject({ id: action, filed: 3 });
+    // The same press once more is the same.
+    expect((await it.maya.ask('newRule', { params: { id: it.id }, in: { key: rule.key, when: rule.when, then: rule.then, now: action } })).body.did).toMatchObject({ id: action, filed: 3 });
+    const put = randomUUID();
+    await it.putBack('Mail 2', undefined, put);
+    const lines = () => Promise.all([1, 2, 3].map(async (n) => Boolean((await it.thread(`Mail ${n}`)).ruled))), stands = () => [1, 2, 3].map((n) => it.stands(`Mail ${n}`)), filed = async () => (await it.rules())[0]!.filed;
+    expect([await lines(), stands(), await filed()]).toEqual([[true, false, true], ['archive Studio', 'inbox', 'archive Studio'], 2]);
+    await it.undo(put);
+    expect([await lines(), await filed()]).toEqual([[true, true, true], 3]);
+    // Somebody has starred one since and moved another one: that one stays, and it is named.
+    await it.putBack('Mail 2'); await it.act('Mail 1', { do: 'move', to: 'bin' });
+    const { body } = await it.undo(action);
+    expect([stands(), body.threads.filter((one: { ok: boolean }) => !one.ok).map((one: { id: string }) => one.id)]).toEqual([[expect.stringContaining('bin'), 'inbox', 'inbox'], [it.row('Mail 1')!.id]]);
+  });
+
+  test('two mails of one thread that a rule has put under "Needs you" are put back with one press, and a label that somebody has touched since stays', async () => {
+    await it.make({ from: BEA }, { place: 'needs', label: it.label('Studio').id });
+    await it.comes({ subject: 'Plan', text: 'For your files.', messageId: 'plan@x.example' }); await it.comes({ subject: 'Re: Plan', text: 'Once more, for your files.', answers: ['plan@x.example'] });
+    expect([it.row('Plan')!.id === it.row('Re: Plan')!.id, it.row('Plan')!.why]).toEqual([true, 'A rule moved it here']);
+    await it.putBack('Plan');
+    expect([it.row('Plan')!.why, (await it.thread('Plan')).ruled, it.stands('Plan'), it.stands('Re: Plan')]).toEqual([expect.not.stringContaining('rule'), undefined, 'inbox', 'inbox']);
+    await it.comes({ subject: 'List' });
+    for (const on of [false, true]) await it.act('List', { do: 'label', label: it.label('Studio').id, on });
+    await it.putBack('List');
+    expect(it.stands('List')).toBe('inbox Studio');
+  });
+
+  test('while many are filed the rule can go, and then the rest stays where it is', async () => {
+    for (let n = 0; n < 130; n++) it.box.deliver({ from: BEA, subject: `Mail ${n}`, at: it.one.now() - n * 1000 });
+    await until(() => it.file().refs().length === 130, 'they did not come');
+    const { deps } = it.one, say = deps.events.say.bind(deps.events);
+    let gone = false;
+    // As soon as the first of them are told.
+    deps.events.say = (...all) => { if (all[0].is === 'threads' && !gone) { gone = true; queueMicrotask(() => keepRules(deps, it.id, allOf(deps, it.id).map((one) => ({ ...one, dropped: it.one.now() })))); } return say(...all); };
+    const { did } = await it.make({ from: BEA }, OUT, { now: randomUUID() });
+    expect(did).toMatchObject({ filed: 100 });
+    expect(it.file().db.prepare("SELECT count(*) FROM messages WHERE place = 'inbox'").pluck().get()).toBe(30);
+  });
+
+  test('a label that gets another id takes its rules along, also when its old name goes to another one, and with another way into the mailbox', async () => {
+    const [studio, clients] = [it.label('Studio'), it.label('Clients')], { deps } = it.one;
+    await it.make({ from: BEA }, { label: studio.id }); await it.make({ from: INES }, { label: clients.id });
+    const all = async () => (await it.rules()).map((one) => [one.then.label, one.labelName, one.gone]).sort();
+    labelsMoved(deps, it.id, new Map([[studio.id, { id: clients.id, name: 'Clients' }], [clients.id, { id: studio.id, name: 'Studio' }]]));
+    expect((allOf(deps, it.id)).map((one) => [one.when.from, one.then.label])).toEqual([[INES, studio.id], [BEA, clients.id]]);
+    moveOver(deps, it.id, { kind: 'fake', point: '', refs: new Map(), labels: [{ ref: 'one', name: 'studio', color: null }, { ref: 'two', name: 'CLIENTS', color: null }] });
+    expect(await all()).toEqual([[it.label('studio').id, 'studio', false], [it.label('CLIENTS').id, 'CLIENTS', false]]);
+  });
+
   test('the counts of a month, and an undo of "remove" that brings the rule back with them', async () => {
     const key = randomUUID(), when = { from: BEA }, { rule } = await it.make(when, OUT, { key }), below = (await it.make({ from: INES }, OUT, { before: null })).rule;
     await it.comes({ subject: 'One' }); await it.comes({ subject: 'Two' }); await it.comes({ subject: 'Held', from: INES });
@@ -267,6 +321,10 @@ describe('who may', () => {
     it = await world('labels');
     for (let n = 0; n < 200; n++) await it.make({ subject: `Word${n}` }, OUT);
     await expect(it.make({ subject: 'One more' }, OUT)).rejects.toThrow('too-many');
+    // Nor by way of one that was removed and comes back.
+    const [first] = await it.rules();
+    await it.maya.ask('dropRule', { params: { id: first!.id }, in: { seen: first!.version } }); await it.make({ subject: 'One more' }, OUT);
+    await expect(it.make(first!.when, OUT, { key: first!.key })).rejects.toThrow('too-many');
   });
 });
 

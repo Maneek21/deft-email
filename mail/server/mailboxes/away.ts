@@ -9,7 +9,6 @@ import type { MailProvider, Ref } from '../providers/provider.ts';
 import { secret } from '../store/cipher.ts';
 import type { MailFile } from '../store/mailbox.ts';
 import { labelName } from '../store/names.ts';
-import { labelsMoved } from '../rules/kept.ts';
 import { fileOf, keepNames } from '../sync/file.ts';
 import { accountOf, nextWay, wayOf } from './way.ts';
 
@@ -26,7 +25,7 @@ export type House = {
   needs: string[]; lacks?: string;
   /** `alsoFor`: one more permission, for the automatic reply. Without a yes to that one the mailbox works as before. */
   page(it: { back: string; state: string; challenge: string; email: string | null; alsoFor?: 'away' }): string;
-  trade(it: { back: string; code: string; verifier: string; alsoFor?: 'away' }, signal: AbortSignal): Promise<Tokens>;
+  trade(it: { back: string; code: string; verifier: string }, signal: AbortSignal): Promise<Tokens>;
   /** What it means when the house sends the person back with a no: its word, and what it says about it. */
   refused?(error: string, said: string): Refusal;
   /** What of the sign-in is written down. */
@@ -35,7 +34,7 @@ export type House = {
   giveBack?(token: unknown): Promise<unknown>;
 };
 /** `way`: the way in the mailbox had when it was begun. */
-type Begun = { house: string; verifier: string; mailbox: string | null; way: number; alsoFor?: 'away' };
+type Begun = { house: string; verifier: string; mailbox: string | null; way: number };
 const PURPOSE = 'mailbox';
 /** A no stands in the place of the code (web/src/setup/arrive.ts). No house gives a code that begins like this. */
 export const NO = 'error=';
@@ -46,7 +45,7 @@ export const backTo = (url: string): string => `${url}/signed-in`;
 /** The address of the page where the person signs in. `mailbox`: one that is here already and gets a new way in. */
 export async function goThere({ auth, config, store }: Pick<Deps, 'auth' | 'config' | 'store'>, key: string, house: House, it: { browser: string; person: string; mailbox: string | null; email: string | null; alsoFor?: 'away' }): Promise<{ goTo: string }> {
   await given(store);
-  const verifier = secret(), state = auth.begin({ purpose: PURPOSE, browser: it.browser, person: it.person, data: { house: key, verifier, mailbox: it.mailbox, way: it.mailbox === null ? 0 : wayOf(store, it.mailbox), ...(it.alsoFor ? { alsoFor: it.alsoFor } : {}) } satisfies Begun });
+  const verifier = secret(), state = auth.begin({ purpose: PURPOSE, browser: it.browser, person: it.person, data: { house: key, verifier, mailbox: it.mailbox, way: it.mailbox === null ? 0 : wayOf(store, it.mailbox) } satisfies Begun });
   return { goTo: house.page({ back: backTo(config.url), state, challenge: createHash('sha256').update(verifier).digest('base64url'), email: it.email, ...(it.alsoFor ? { alsoFor: it.alsoFor } : {}) }) };
 }
 
@@ -57,7 +56,7 @@ export async function comeBack(deps: Pick<Deps, 'auth' | 'config' | 'store' | 'l
   if (person !== it.person || !house) throw new Refusal(400, 'sign-in-over', 'This sign-in was begun by somebody else.', 'Begin again from the start.');
   if (it.code.startsWith(NO)) { const said = new URLSearchParams(it.code); throw house.refused?.(said.get('error') ?? '', said.get('error_description') ?? '') ?? new Refusal(403, 'said-no', `${house.name} did not let us in.`, 'Try again, or use another way to sign in.'); }
   await given(deps.store);
-  const tokens = await house.trade({ back: backTo(config.url), code: it.code, verifier: data.verifier, ...(data.alsoFor ? { alsoFor: data.alsoFor } : {}) }, signal);
+  const tokens = await house.trade({ back: backTo(config.url), code: it.code, verifier: data.verifier }, signal);
   const no = house.needs.some((one) => !tokens.scopes.includes(one)) ? new Refusal(403, 'permission-missing', `${house.name} did not give us all we need for your mail.`, house.lacks ?? `Sign in again and leave every box on the page of ${house.name} ticked.`)
     : !tokens.signIn ? new Refusal(502, 'no-way-back', `${house.name} let us in only for an hour, so nothing was kept.`, `Take the access of this app away in your ${house.name} account, then sign in again.`) : null;
   if (no) { giveBack(deps, house, tokens, tokens.access); throw no; }
@@ -122,7 +121,6 @@ export function moveOver(deps: Pick<Deps, 'store'>, mailbox: string, { kind, poi
   const colour = db.prepare('UPDATE label_colors SET label = ? WHERE label = ?'), over = db.prepare('DELETE FROM label_colors WHERE label = ?'), ids = [...now].map(([from, to]) => [labelName(mailbox, from), labelName(mailbox, to)] as const);
   for (const [from, to] of ids) colour.run(MOVING + to, from);
   for (const [, to] of ids) { over.run(to); colour.run(to, MOVING + to); }
-  labelsMoved(deps, mailbox, new Map([...now].map(([from, to]) => [labelName(mailbox, from), { id: labelName(mailbox, to), name: labels.find((one) => one.ref === to)!.name }])));
   // What the provider was not told yet, and what an undo would put back, name labels in the old way.
   const swap = (it: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(it).map(([name, one]) => [name, Array.isArray(one) && /labels$/i.test(name) ? renamed(one as string[]) : one && typeof one === 'object' && !Array.isArray(one) ? swap(one as Record<string, unknown>) : one]));
   for (const [table, column, key] of [['wishes', 'change', 'id'], ['action_messages', 'before', 'action']] as const) {

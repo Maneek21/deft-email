@@ -1,7 +1,7 @@
 /** What a person wrote and pressed stays, whatever the browser does with its store, whoever else signs in here, and however long it takes. */
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { Copy } from './copy.ts';
+import { answer, Copy, nameOf } from './copy.ts';
 import type { Mail } from './mail.ts';
 import { LOCKED, SESSION, type Session } from './session.ts';
 import { Browser, file, inside, settle, texts, until, write, type Tab } from './stand-in/browser.ts';
@@ -28,6 +28,23 @@ async function signIn({ mail }: Tab): Promise<void> {
 }
 /** Nothing of the mail is on the screen or in memory. */
 const nothing = (mail: Mail) => expect([mail.book.base.size, mail.book.lists.size, mail.threads.size, mail.outgoing.size, mail.defty.size, mail.notes.size, mail.links.size, mail.drafts.list().length]).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+
+// ── A store of an earlier page ──────────────────────────────────
+test('texts that an earlier page has kept come again, because they do not say what a new one asks of them, and what the person wrote stays', async () => {
+  const factory = new IDBFactory(), who = { deft: 'https://deft.example', workspace: 'w', person: 'p' }, ask = factory.open(nameOf(who), 3);
+  ask.onupgradeneeded = () => {
+    for (const [name, key] of [['rows', 'id'], ['threads', 'id'], ['pictures', 'key'], ['waiting', 'n'], ['writing', 'id'], ['files', 'id']] as const) ask.result.createObjectStore(name, { keyPath: key });
+    ask.transaction!.objectStore('pictures').createIndex('thread', 'thread'); ask.transaction!.objectStore('writing').createIndex('key', 'key');
+    const about = ask.result.createObjectStore('about');
+    about.put({ t1: 4 }, 'texts'); about.put(7, 'event');
+    for (const [name, one] of [['threads', { id: 't1' }], ['pictures', { key: 'x', thread: 't1' }], ['rows', { id: 't1' }], ['writing', { id: 'd1', key: 'k' }], ['waiting', { n: 1 }]] as const) ask.transaction!.objectStore(name).put(one);
+  };
+  (await answer(ask)).close();
+  const copy = await Copy.open(who, factory), all = ['about', 'rows', 'threads', 'pictures', 'waiting', 'writing', 'files'] as const;
+  const there = await copy.in(all, 'readonly', async (store) => Object.fromEntries(await Promise.all(all.map(async (name) => [name, (await answer(store(name).getAllKeys())).map(String)] as const))));
+  expect(there).toEqual({ about: ['event'], rows: ['t1'], threads: [], pictures: [], waiting: ['1'], writing: ['d1'], files: [] });
+  copy.close();
+});
 
 // ── A store that does not take it ───────────────────────────────
 test('a browser that gives no place at all: the person signs in and stays signed in until the page is closed', async () => {

@@ -179,8 +179,6 @@ export function refuse(here: Pick<Here, 'deps' | 'mailbox' | 'file'> & { way?: n
       if (!kept) continue;
       const answer = JSON.parse(kept) as { threads: { id: string; ok: boolean; text: string | null }[] }, texts = new Map(some.map((one) => [(noted.get(action, one.message) as string | undefined) ?? one.mail.thread, one.text]));
       write.run(JSON.stringify({ ...answer, threads: answer.threads.map((one) => (texts.has(one.id) ? { ...one, ok: false, text: texts.get(one.id)! } : one)) }), action);
-      // What was not put back stands there because of a rule as before, and can be put back once more.
-      for (const one of some) db.prepare("DELETE FROM action_messages WHERE action = ? AND message = ? AND EXISTS (SELECT 1 FROM actions WHERE id = action AND what ->> 'do' = 'put-back')").run(action, one.message);
     }
     const threads = no.map((one) => one.mail.thread).filter((thread) => file.hasThread(thread));
     const now = together([first, lay(deps, mailbox)]);

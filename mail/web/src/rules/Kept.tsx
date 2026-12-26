@@ -12,13 +12,13 @@ import { inOne, namedIn, sentence } from './words.ts';
 
 const BOXES: Mailbox[] = [], NONE: Label[] = [];
 export function Rules() {
-  const boxes = useMail((m) => m.me?.mailboxes) ?? BOXES, ids = boxes.map((one) => one.id).join(' '), ruled = useMail((m) => m.ruled), up = useMail((m) => m.line.up), server = useMail((m) => m.me?.server), names = useMail((m) => m.me?.labels.map((one) => `${one.id} ${one.name}`).join('\n')), turn = useRef(0), top = useRef<HTMLHeadingElement>(null);
+  const boxes = useMail((m) => m.me?.mailboxes) ?? BOXES, ids = boxes.map((one) => one.id).join(' '), ruled = useMail((m) => m.ruled), up = useMail((m) => m.line.up), server = useMail((m) => m.me?.server), turn = useRef(0), top = useRef<HTMLHeadingElement>(null);
   const [all, setAll] = useState<Record<string, Rule[]>>({}), [wrong, setWrong] = useState('');
   const look = async () => {
     const mine = ++turn.current;
     try { const some = await Promise.all((mail.me?.mailboxes ?? []).map(async ({ id }) => [id, await rulesOf(id)] as const)); if (mine === turn.current) { setAll(Object.fromEntries(some)); setWrong(''); } } catch (error) { if (mine === turn.current) setWrong(why(error)); }
   };
-  useEffect(() => { void look(); return () => { turn.current++; }; }, [ids, ruled, up, server, names]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void look(); return () => { turn.current++; }; }, [ids, ruled, up, server]); // eslint-disable-line react-hooks/exhaustive-deps
   const shown = boxes.filter((one) => all[one.id]?.length), manages = boxes.some((one) => one.may === 'manage'), known = Object.keys(all).length > 0;
   if (!manages && !shown.length) return null;
   return <section aria-labelledby="set-rules"><h2 id="set-rules" ref={top} tabIndex={-1}>Rules</h2><p className="quiet small-text">Mail that files itself when it comes in. Of two rules that want different things the upper one wins.</p>

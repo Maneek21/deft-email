@@ -8,7 +8,7 @@ export const low = (email: string): string => email.trim().toLowerCase();
 export const domainOf = (email: string): string => low(email).slice(low(email).lastIndexOf('@') + 1);
 /** A domain with all that lies under it: `northwind.example` has `mail.northwind.example` too. */
 export const isUnder = (email: string, domain: string): boolean => { const its = domainOf(email), all = low(domain).replace(/^@/, ''); return its === all || its.endsWith(`.${all}`); };
-/** Of a mail this large whose text is not here the largest part is a file. Rules wait for the text, where it comes at all (`waits` in run.ts). */
+/** Of a mail this large whose text is not here the largest part is a file. */
 const LARGE = 1024 * 1024;
 
 /** The words of a subject between blanks, so that one looked for begins where a word begins. */

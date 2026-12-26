@@ -52,7 +52,7 @@ export class Copy {
   private async connect(): Promise<IDBDatabase | null> {
     if (this.db || this.over || !this.factory) return this.db;
     try {
-      const ask = this.factory.open(nameOf(this.who), 4);
+      const ask = this.factory.open(nameOf(this.who), 3);
       ask.onupgradeneeded = ({ oldVersion }) => {
         const db = ask.result, run = ask.transaction!;
         if (!oldVersion) {
@@ -61,9 +61,7 @@ export class Copy {
           run.objectStore('pictures').createIndex('thread', 'thread');
         }
         if (oldVersion < 2) db.createObjectStore('files', { keyPath: 'id' });
-        if (oldVersion < 3) run.objectStore('writing').createIndex('key', 'key');
-        // The threads of an earlier page do not say which mail came over a list, and an answer would go to the whole list. They come again.
-        if (oldVersion && oldVersion < 4) { for (const name of ['threads', 'pictures']) run.objectStore(name).clear(); run.objectStore('about').delete('texts'); }
+        run.objectStore('writing').createIndex('key', 'key');
       };
       const db = await answer(ask);
       if (this.over) { db.close(); return null; }
