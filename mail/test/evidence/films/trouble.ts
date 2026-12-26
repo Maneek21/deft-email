@@ -25,12 +25,12 @@ test('when things go wrong', ({ browser }) => make(new Film('5-when-things-go-wr
     await film.step('The right one', async (see) => {
       await hand.fill(password, it.house.password);
       await hand.press(hand.button('Connect'));
-      await see('her mail is there', () => expect(hand.row(PAPER)).toBeVisible({ timeout: 30_000 }));
+      await see('her mail is there', () => expect(hand.row(PAPER)).toBeInViewport({ timeout: 30_000 }));
       await kept(page, 8);
     }, 'right-password');
     await film.step('The line is gone', async (see) => {
       await context.setOffline(true);
-      await see('the page says so, and the mail stays', async () => { await expect(notice.filter({ hasText: 'You are offline.' })).toBeVisible(); await expect(hand.row(PAPER)).toBeVisible(); });
+      await see('the page says so, and the mail stays', async () => { await expect(notice.filter({ hasText: 'You are offline.' })).toBeVisible(); await expect(hand.row(PAPER)).toBeInViewport(); });
     }, 'offline');
     await film.step('She reads, archives and answers all the same', async (see) => {
       await hand.open(LUNCH);
@@ -68,7 +68,7 @@ test('when things go wrong', ({ browser }) => make(new Film('5-when-things-go-wr
       await hand.press(notice.getByRole('button', { name: 'Sign in again' }));
       await hand.fill(password, 'a new one');
       await hand.press(hand.button('Sign in'));
-      await see('it is connected again, and nothing is missing', async () => { await expect(hand.toasts).toContainText('is connected again.', { timeout: 20_000 }); await expect(notice.filter({ hasText: 'is signed out.' })).toHaveCount(0); await expect(hand.row(PAPER)).toBeVisible(); expect(await inbox()).toBe(before); });
+      await see('it is connected again, and nothing is missing', async () => { await expect(hand.toasts).toContainText('is connected again.', { timeout: 20_000 }); await expect(notice.filter({ hasText: 'is signed out.' })).toHaveCount(0); await expect(hand.row(PAPER)).toBeInViewport(); expect(await inbox()).toBe(before); });
     }, 'signed-in-again');
     let back = () => {}, started = Promise.resolve();
     await film.step('The server stops in the middle of a sentence', async (see) => {

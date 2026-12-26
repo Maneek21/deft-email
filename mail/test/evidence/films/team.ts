@@ -58,7 +58,7 @@ test('with the team', ({ browser }) => make(new Film('4-with-the-team', 'With th
       await see('Hanne is in the list, with what she may do', async () => { await expect(list.getByRole('status').filter({ hasText: 'sees this mailbox now.' })).toBeVisible(); await expect(list.getByLabel(/^What Hanne .* may do$/)).toHaveValue('reply'); });
     }, 'shared');
     await film.step('Hanne has its mail at once', async (see) => {
-      await see('the mail of the studio stands beside her own, without a press', async () => { await expect(hanne.row(PARCEL)).toBeVisible(); await expect(hanne.row('The shelves for the shop')).toBeVisible(); });
+      await see('the mail of the studio stands beside her own, without a press', async () => { await expect(hanne.row(PARCEL)).toBeInViewport(); await expect(hanne.row('The shelves for the shop')).toBeInViewport(); });
       await hanne.open(PARCEL);
       await see('she sees the task and the page too', () => expect(hers.locator('.links a.chip')).toHaveCount(2));
     }, 'hanne-sees-it', () => hers);
@@ -81,7 +81,7 @@ test('with the team', ({ browser }) => make(new Film('4-with-the-team', 'With th
       await maya.press(page.getByRole('button', { name: 'Change', exact: true }));
       await maya.press(page.getByRole('button', { name: /^Take Hanne/ }));
       await see('it is gone from the page of Hanne at once, and she is told', async () => { await expect(hanne.toasts).toContainText(/You do not see Studio any more/); await expect(hanne.row(PARCEL)).toHaveCount(0); await expect(hers.getByText(PARCEL)).toHaveCount(0); });
-      await see('her own mail is still there', () => expect(hanne.row('The shelves for the shop')).toBeVisible());
+      await see('her own mail is still there', () => expect(hanne.row('The shelves for the shop')).toBeInViewport());
     }, 'taken-away-again', () => hers);
     await film.finish();
     for (const one of [page, hers]) await one.context().close();

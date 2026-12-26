@@ -11,7 +11,7 @@ test('who sees what', ({ browser }) => make(new Part('9-who-sees-what', 'Who see
     const her = await it.hanne(), page = part.page = await enter(browser, it.url, 'Hanne'), hand = new Hand(page), { threads } = await it.ask('threads', { in: { where: 'inbox', mailbox: it.id.hello, limit: 200 } }) as { threads: { id: string; subject: string }[] }, parcel = threads.find((one) => one.subject === PARCEL)!.id;
     part.hear(page);
     await part.step('A colleague without the right', async (see) => {
-      await see('Hanne has her own mail', () => expect(hand.row(SHELVES)).toBeVisible());
+      await see('Hanne has her own mail', () => expect(hand.row(SHELVES)).toBeInViewport());
       await see('of the mailboxes of Maya there is no trace', async () => { await expect(hand.rows).toHaveCount(3); expect(await page.content()).not.toMatch(new RegExp(`${PARCEL}|${MAYA.email}`)); });
       await see('the server gives her nothing of it either', async () => (await her.ask('threads', { in: { where: 'inbox', limit: 200 } })).body.threads.length === 3);
     }, 'colleague-without-the-right');

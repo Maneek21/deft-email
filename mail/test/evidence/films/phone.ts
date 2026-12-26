@@ -54,12 +54,12 @@ test('on a phone', ({ browser }) => make(new Film('6-on-a-phone', 'On a phone', 
     await film.step('Search', async (see) => {
       await hand.press(hand.button('Search'));
       await hand.type('grey');
-      await see('the hits are there, with the words marked', async () => { await expect(page.locator('.search-line')).toContainText(/\d+ threads? found/); await expect(page.locator('.rows mark').first()).toBeVisible(); await expect(hand.row('Cooler grey, 120 g')).toBeVisible(); });
+      await see('the hits are there, with the words marked', async () => { await expect(page.locator('.search-line')).toContainText(/\d+ threads? found/); await expect(page.locator('.rows mark').first()).toBeVisible(); await expect(hand.row('Cooler grey, 120 g')).toBeInViewport(); });
     }, 'phone-search');
     await film.step('The answer has gone meanwhile', async (see) => {
       await hand.press(hand.button('Close search'));
       await hand.goTo('Sent');
-      await see('it stands in Sent', () => expect(hand.row(MOVE)).toBeVisible());
+      await see('it stands in Sent', () => expect(hand.row(MOVE)).toBeInViewport());
       await see('the mail server of Ines took it once', () => until(() => it.house.went().filter((one) => one.to.includes(INES.email)).length === 1, 'it did not go', 20_000));
     }, 'phone-sent-list');
     await film.finish();

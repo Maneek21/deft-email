@@ -53,7 +53,7 @@ test('first run', ({ browser }) => make(new Film('1-first-run', 'First run', bro
     }, 'connect-a-mailbox');
     await film.step('Connect: the list fills', async (see) => {
       await hand.press(hand.button('Connect'));
-      await see('the newest mail is there, in its groups', async () => { await expect(hand.row(PAPER)).toBeVisible({ timeout: 30_000 }); await expect(page.getByRole('button', { name: /^Needs you/ })).toBeVisible(); });
+      await see('the newest mail is there, in its groups', async () => { await expect(hand.row(PAPER)).toBeInViewport({ timeout: 30_000 }); await expect(page.getByRole('button', { name: /^Needs you/ })).toBeVisible(); });
       await see('as many threads are in it as in the inbox on the mail server', async () => {
         const there = new Set(studio().filter((one) => one.folder === 'INBOX' || !one.folder).map((one) => one.subject.replace(/^Re: /, ''))).size;
         await expect(page.getByText(/^Checked \d/)).toBeVisible();

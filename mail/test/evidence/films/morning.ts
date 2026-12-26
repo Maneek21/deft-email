@@ -35,11 +35,15 @@ test('a morning of mail', ({ browser }) => make(new Film('2-a-morning', 'A morni
       await page.getByLabel('Another time').fill(it.field(back));
       await hand.press(page.locator('.menu').getByRole('button', { name: 'Snooze', exact: true }));
       await see('it is gone from the inbox until then', async () => { await expect(hand.row(LUNCH)).toHaveCount(0); await expect(hand.toasts).toContainText(/Snoozed until today, \d+:\d\d AM/); });
+      await hand.goTo('Snoozed');
+      await see('it waits in Snoozed, and says until when', () => expect(hand.row(LUNCH)).toContainText(/Back today, \d+:\d\d AM/));
       await see('the server knows the minute', () => until(() => it.row<{ until: number }>('SELECT until FROM snoozes')?.until === back, 'it does not', 10_000));
-      came = hand.row(LUNCH).waitFor({ timeout: 110_000 }).then(() => Date.now());
-      came.catch(() => {});
     }, 'snoozed');
     await film.step('Star one', async (see) => {
+      await hand.goTo('Inbox');
+      await expect(hand.row(LUNCH)).toHaveCount(0);
+      came = hand.row(LUNCH).waitFor({ timeout: 110_000 }).then(() => Date.now());
+      came.catch(() => {});
       await hand.open(PAPER);
       await hand.press(hand.button('Star', hand.bar));
       await see('it has its star', () => expect(hand.row(PAPER).getByRole('img', { name: 'Starred' })).toBeVisible());
@@ -60,8 +64,11 @@ test('a morning of mail', ({ browser }) => make(new Film('2-a-morning', 'A morni
       await hand.choose('Clients');
       await see('it is gone from the inbox', async () => { await expect(hand.toasts).toContainText('Moved to Clients.'); await expect(hand.row(TABLE)).toHaveCount(0); });
       await see('it lies in that folder on the mail server', () => until(() => String(lies('fair-1')?.labels) === 'Clients', `it lies in ${lies('fair-1')?.labels}`, 15_000));
+      await hand.goTo('Clients');
+      await see('it stands in the list of that folder', () => expect(hand.row(TABLE)).toBeInViewport());
     }, 'moved');
     await film.step('Many at once', async (see) => {
+      await hand.goTo('Inbox');
       const chosen: Locator = page.locator('.chosen-bar');
       for (const one of MANY) { await hand.row(one).scrollIntoViewIfNeeded(); await hand.row(one).hover(); await hand.press(hand.row(one).getByRole('checkbox')); }
       await expect(chosen).toContainText('3');
@@ -71,13 +78,13 @@ test('a morning of mail', ({ browser }) => make(new Film('2-a-morning', 'A morni
     }, 'many-at-once');
     await film.step('Undo', async (see) => {
       await hand.undo();
-      await see('all three are back with one press', async () => { for (const one of MANY) await expect(hand.row(one)).toHaveCount(1); });
+      await see('all three are back with one press', async () => { for (const one of MANY) await expect(hand.row(one)).toBeInViewport(); });
       await see('on the mail server too', async () => { for (const id of ['sheet-1', 'trip-1', 'parcel-1']) await at(id, 'inbox'); });
     }, 'undone');
     await film.step('Search', async (see) => {
       await hand.press(page.getByRole('searchbox', { name: 'Search mail' }));
       await hand.type('from:tomás grey');
-      await see('the mail with these words is found, also in the archive', async () => { await expect(page.locator('.search-line')).toContainText(/\d+ threads? found/); await expect(hand.row('Cooler grey, 120 g')).toBeVisible(); await expect(hand.row(PAPER)).toHaveCount(0); });
+      await see('the mail with these words is found, also in the archive', async () => { await expect(page.locator('.search-line')).toContainText(/\d+ threads? found/); await expect(hand.row('Cooler grey, 120 g')).toBeInViewport(); await expect(hand.row(PAPER)).toHaveCount(0); });
       await see('the words are marked', () => expect(page.locator('.rows mark').first()).toBeVisible());
     }, 'search');
     await film.step('Next by key: J, J, J', async (see) => {
@@ -88,7 +95,9 @@ test('a morning of mail', ({ browser }) => make(new Film('2-a-morning', 'A morni
       await see('each press opens the next mail, with its text', () => { expect(new Set(seen).size).toBe(3); expect(seen).not.toContain(PAPER); });
     }, 'next-by-key');
     await film.step('The snoozed mail is back by itself', async (see) => {
-      await see('it stands in the inbox again at its minute, and not before', async () => { expect(await came).toBeGreaterThanOrEqual(back); await expect(hand.row(LUNCH)).toBeVisible(); });
+      await see('it stands in the inbox again at its minute, and not before', async () => { expect(await came).toBeGreaterThanOrEqual(back); });
+      await hand.open(LUNCH);
+      await see('it stands at the top, and is there to be answered', async () => { await expect(hand.row(LUNCH)).toBeInViewport(); await expect(hand.words('Would noon suit you?')).toBeVisible(); });
     }, 'back-from-snooze');
     await film.finish();
     await page.context().close();

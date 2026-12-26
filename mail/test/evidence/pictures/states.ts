@@ -45,7 +45,7 @@ test('empty, filling, offline and off', ({ browser }) => make(new Part('10-other
       for (let i = 0; i < 6000; i++) all.deliver({ from: from[i % 5]!, to: [HELLO], subject: `${what[i % 5]}, no. ${6000 - i}`, text: 'Hello,\n\nthis one is from before. It can be read as soon as it is here.', messageId: `old-${i}@made-up.example`, at: Date.now() - (i + 10) * 1_800_000, unread: false });
       await it.ask('connect', { in: { kind: 'password', email: HELLO.email, password: it.house.password, servers: it.house.servers, name: 'Studio' } });
       await hand.goTo('Inbox');
-      await see('the newest mail is there already, and the page says how far it is', async () => { await expect(hand.row('An order, no. 6000')).toBeVisible({ timeout: 20_000 }); await expect(page.getByText(/[\d,]+ .*Newest first/)).toBeVisible(); });
+      await see('the newest mail is there already, and the page says how far it is', async () => { await expect(hand.row('An order, no. 6000')).toBeInViewport({ timeout: 20_000 }); await expect(page.getByText(/[\d,]+ .*Newest first/)).toBeVisible(); });
       await see('it has not come to its end yet', () => it.row<{ health: string }>('SELECT health FROM mailboxes WHERE email = ?', HELLO.email)!.health.includes('filling'));
     }, 'filling');
     await part.step('An error: the mail server does not answer', async (see) => {
