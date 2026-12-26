@@ -23,8 +23,8 @@ export const routes = (deps: Deps): Routes<'replies'> => {
   /** The ones that stand in one list: a person's own, or those of a mailbox. */
   const beside = ({ person, mailbox }: Pick<Row, 'person' | 'mailbox'>) => (mailbox === null ? db.prepare(`SELECT ${COLUMNS} FROM replies WHERE mailbox IS NULL AND person = ? ORDER BY place, id`).all(person) : db.prepare(`SELECT ${COLUMNS} FROM replies WHERE mailbox = ? ORDER BY place, id`).all(mailbox)) as Row[];
   const shown = (who: Who, { id, name, html, mailbox, at }: Row): Reply => ({ id, name, html, mailbox, mayChange: access.may(who, 'manage', { reply: id }), version: at });
-  /** Somebody else can have changed one for everybody while this person looked at it. Their words are not written over, and not thrown away. */
-  const same = (row: Row, seen: number | undefined) => { if (seen !== undefined && seen !== row.at) throw new Refusal(409, 'changed-since', 'Somebody has changed this reply meanwhile.'); };
+  /** Somebody else can have changed one for everybody while this person looked at it. Their words are not written over, and not thrown away. Whoever does not say which one they saw has not seen it. */
+  const same = (row: Row, seen: number | undefined) => { if (seen !== row.at) throw new Refusal(409, 'changed-since', 'Somebody has changed this reply meanwhile.'); };
   const tell = ({ person, mailbox }: Pick<Row, 'person' | 'mailbox'>) => events.say({ is: 'replies' }, mailbox === null ? { person } : { mailbox });
   /** Puts it in front of another one of its list, or behind all of them. */
   const put = (row: Pick<Row, 'id' | 'person' | 'mailbox'>, before: string | null) => {
