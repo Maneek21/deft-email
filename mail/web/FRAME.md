@@ -1,7 +1,7 @@
 # Email inside a frame in Deft
 
 Email has its own address. Deft can also show it inside one of its pages, in a frame. This file says what the two pages tell each other, and how somebody signs in.
-The code on Email's side is `src/data/frame.ts` (the words), `src/data/framed.ts` (the start in a frame), `src/data/names.ts` and `src/data/for.ts` (the window that Deft opens). A stand-in for Deft's side is `../test/e2e/inside`.
+The code on Email's side is `src/data/frame.ts` (the words), `src/data/framed.ts` (the start in a frame), `src/data/names.ts` and `src/data/for.ts` (the window that Deft opens). A stand-in for Deft's side is `../test/e2e/inside`, and `../test/beside/inside.ts` walks through both pages as they are.
 
 ## The rules
 

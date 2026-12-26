@@ -59,7 +59,7 @@ jobs:
         run: sudo env "PATH=$PATH" npx playwright install --with-deps chromium
       - name: Walk the whole way
         working-directory: mail
-        run: sudo env "PATH=$PATH" REAL_SERVERS=1 DEFT_IMAGE=deft:together DEFT_FOLDER="$GITHUB_WORKSPACE/deft" node test/beside/inside.ts
+        run: sudo env "PATH=$PATH" CI=true REAL_SERVERS=1 DEFT_IMAGE=deft:together DEFT_FOLDER="$GITHUB_WORKSPACE/deft" node test/beside/inside.ts
       - name: Keep the pictures, the films and what was found for 14 days
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
