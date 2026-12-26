@@ -81,7 +81,7 @@ export class Drafts {
     const byMark = newest((await fits(marked(DRAFT, draft))).filter((mail) => markOf(mail, DRAFT) === draft)), byId: Mail[] = [];
     for (const id of ids) byId.push(...(await fits(`internetMessageId eq ${quoted(`<${id}>`)}`)).filter((mail) => { const mark = markOf(mail, DRAFT); return mark === undefined || mark === draft; }));
     // Nobody goes on with half of this one, and nobody shall send it from there.
-    for (const id of halves) await this.#outbox.drop(id, signal);
+    for (const id of halves) await this.#outbox.drop(id, signal, '');
     const there = byMark ?? newest(byId);
     let unsaid = false, newer: Mail[] = [];
     try { newer = await list({ $orderby: 'lastModifiedDateTime desc', $top: NEWEST }); } catch (error) { if (!there || !(error instanceof No)) throw error; }
@@ -90,7 +90,7 @@ export class Drafts {
     for (const mail of newer) {
       const half = markOf(mail, HALF) === '1' && mail.isDraft !== false && !not.has(mail.id) && !markOf(mail, OPERATION);
       if (markOf(mail, DRAFT) !== undefined || !(half || whole.has(mail))) continue;
-      try { const { headers } = readHeaders(Buffer.from(await headBytes(this.#api, mail.id, 'person', signal))); if (headers.get('x-deft-mail-draft')?.trim() !== draft || headers.get('x-deft-mail-operation')) continue; if (!half) return found(mail); await this.#outbox.drop(mail.id, signal); }
+      try { const { headers } = readHeaders(Buffer.from(await headBytes(this.#api, mail.id, 'person', signal))); if (headers.get('x-deft-mail-draft')?.trim() !== draft || headers.get('x-deft-mail-operation')) continue; if (!half) return found(mail); await this.#outbox.drop(mail.id, signal, ''); }
       catch (error) { if (isGone(error)) continue; if (signal.aborted || error instanceof SignedOut || error instanceof SlowDown || !(error instanceof No)) throw error; unsaid = true; }
     }
     if (there) return found(there);
