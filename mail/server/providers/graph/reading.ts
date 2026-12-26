@@ -230,7 +230,7 @@ export class Reading {
   }
 
   async #since(kept: Kept, signal: AbortSignal): Promise<Changes> {
-    const api = this.#api, folders = this.#folders, began = api.now(), shown = await folders.now('news', signal), points: Record<string, Point> = {};
+    const api = this.#api, folders = this.#folders, began = api.now(), shown = await folders.now('news', signal), points: Record<string, Point> = {}, moved: string[] = [];
     if (this.#walk?.done && !this.#forAll && api.time.now() - this.#filledAt > 10 * MINUTE) this.#walk = null;
     for (const [id, point] of Object.entries(kept.points)) {
       const role = folders.of(id)?.role;
@@ -238,7 +238,7 @@ export class Reading {
       // It is gone, or nobody sees it any more, and nobody says which mails were in it.
       else if (role === undefined || role === 'hidden') return this.#lost();
       // Its mail stands elsewhere now without a word about any of them. So all of the folder is told once, from its beginning and before the others.
-      else { points[id] = this.#beginning(id); this.#counts.delete(id); }
+      else { points[id] = this.#beginning(id); this.#counts.delete(id); moved.push(point[0]); }
     }
     const due = this.#due(shown, points), answers = await pool(due, 3, async (folder) => {
       const point = points[folder.id];
@@ -247,6 +247,10 @@ export class Reading {
     });
     // Microsoft no longer knows one of the points.
     if (answers.includes('lost')) return this.#lost();
+    // What was deleted out of such a folder before it moved is not in it any more. Only its old point tells that.
+    const out: Mail[] = [], many = (all: Mail[]) => all.length > 5 * NEW;
+    try { for (const link of moved) out.push(...await api.list<Mail>({ path: '', link, page: TOGETHER }, 'news', signal, many)); } catch (error) { if (isLost(error) || isGone(error)) return this.#lost(); throw error; }
+    if (many(out)) return this.#lost();
 
     // Whole answers are worked off, the inbox first, until there is enough for one time.
     const entries: { folder: Folder; mails: Mail[]; next: Point; more: boolean }[] = [];
@@ -254,11 +258,13 @@ export class Reading {
     for (const answer of answers) {
       if (!answer || answer === 'lost') continue;
       const { folder, page } = answer, mails = page.value ?? [], next = page['@odata.nextLink'], end = page['@odata.deltaLink'];
-      if (count && count + mails.length > NEW) { more = true; continue; }
+      // One that moved is told from its beginning the next time again, and its old point is needed until then: a mail of it can be deleted in between.
+      if (count && count + mails.length > NEW) { more = true; const old = kept.points[folder.id]; if (old) points[folder.id] = old; continue; }
       count += mails.length; more ||= next !== undefined;
       entries.push({ folder, mails, next: [api.linkTo((next ?? end)!), folder.role], more: next !== undefined });
     }
     const seen = new Map<string, Mail>(), doubt = new Set<string>();
+    for (const mail of out) if (mail['@removed']) { doubt.add(mail.id); seen.set(mail.id, mail); }
     for (const { mails } of entries) for (const mail of mails) { if (seen.has(mail.id) || mail['@removed'] || !isWhole(mail)) doubt.add(mail.id); seen.set(mail.id, mail); }
     await this.#know([...seen.values()], signal);
     const asked = await this.#ask([...doubt], signal), later = new Set(asked.later), fresh: Mail[] = [], others: [string, Mail | null][] = [];

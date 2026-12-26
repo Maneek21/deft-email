@@ -207,7 +207,7 @@ docker compose run --rm email node dist/server/store/restore.js &&
 docker compose up -d --wait
 ```
 
-*It says `Restored from` and the name of the backup.* When it says anything else, put that right first. On a new server, Email that is started before that begins without your data. Where your data was already, nothing was changed, and you can start Email again as it was. Everybody signs in again, and their mail is fetched anew. Mail that was waiting is not sent by itself, because it may have gone out already: each person decides. For another backup than the newest, write its name behind `restore.js`, for example `/backups/email-2026-01-31T10-00-00-000Z.backup`.
+*It says `Restored from` and the name of the backup.* When it says anything else, put that right and run the second command once more before you start Email: on a new server it would begin without your data. Only when it says that nothing was changed you can also start Email as it was. After a restore everybody signs in again, and their mail is fetched anew. Mail that was waiting is not sent by itself, because it may have gone out already: each person decides. For another backup than the newest, write its name behind `restore.js`, for example `/backups/email-2026-01-31T10-00-00-000Z.backup`.
 
 **On a new server** do steps 1 to 4 from above first, connect the disk, and name its folder in `.env`. Then give Email the key that you copied, before you bring the backup back as above. The first command takes a few minutes. After the second one paste the key, press Enter, and then Ctrl and D together:
 

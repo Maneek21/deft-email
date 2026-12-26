@@ -202,7 +202,7 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
     /** Everything gets a 5xx. */
     away: false,
     /** Runs before a call is answered: so somebody can change the mailbox between two pages of a list. */
-    meanwhile: null as ((name: string, query: URLSearchParams) => void) | null,
+    meanwhile: null as ((name: string, query: URLSearchParams) => void | Promise<void>) | null,
     /** This call is done, and its answer never comes: the line stays open for as long as somebody waits. */
     hold: null as { on: RegExp; then(): void } | null,
     counts: true,
@@ -266,7 +266,7 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
     const { words, raw } = one, iso = (at: number) => new Date(at).toISOString().replace(/\.\d+Z$/, 'Z'), line = (name: string) => header(raw!, name);
     return {
       id: one.id, changeKey: `CQAAABYA${one.version}`, parentFolderId: one.folder, isRead: one.read, isDraft: one.draft, flag: { flagStatus: one.flag }, receivedDateTime: iso(one.received), createdDateTime: iso(one.created), lastModifiedDateTime: iso(one.modified), sentDateTime: iso(one.received), internetMessageId: one.messageId,
-      subject: words ? words.subject : line('Subject') ?? '', from: words ? words.from : people(line('From'))[0], toRecipients: words ? words.to : people(line('To')), ccRecipients: words ? words.cc : people(line('Cc')), bccRecipients: words?.bcc ?? [], replyTo: words?.replyTo ?? [], hasAttachments: words ? words.files.some((file) => !file.inline) : /content-disposition:\s*attachment/i.test(Buffer.from(raw!).toString('latin1')),
+      subject: words ? words.subject : line('Subject') ?? '', ...(words ? { body: words.body } : {}), from: words ? words.from : people(line('From'))[0], toRecipients: words ? words.to : people(line('To')), ccRecipients: words ? words.cc : people(line('Cc')), bccRecipients: words?.bcc ?? [], replyTo: words?.replyTo ?? [], hasAttachments: words ? words.files.some((file) => !file.inline) : /content-disposition:\s*attachment/i.test(Buffer.from(raw!).toString('latin1')),
       // Of our own mail there are no lines of its way.
       ...(raw && !one.draft && one.folder !== null ? { internetMessageHeaders: lines(raw) } : {}),
     };
@@ -395,6 +395,7 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
         try { fits(box, one); } catch (error) { box.destroy(one.id); throw error; }
         return ok(chosen(one, query), 201);
       } };
+      case 'GET messages/:id/attachments': return { name: 'attachments.list', run: () => ok({ value: (mail().words?.files ?? []).map(({ name }) => ({ id: randomUUID(), name })) }) };
       case 'POST messages/:id/attachments': return { name: 'attachments.create', run: () => { const one = draft(); one.words!.files.push(fileOf(json())); try { fits(box, one); } catch (error) { one.words!.files.pop(); throw error; } box.change(one, {}); return ok({ id: randomUUID() }, 201); } };
       case 'POST messages/:id/attachments/createUploadSession': return { name: 'attachments.session', run: () => {
         const one = draft(), { AttachmentItem: it } = json(), key = secret('upload');
@@ -419,7 +420,7 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
   const call = async (asked: Asked): Promise<Answer> => {
     try {
       const { name, run } = route(asked), at = now();
-      behaviour.meanwhile?.(name, asked.query);
+      await behaviour.meanwhile?.(name, asked.query);
       if (!/IdType="ImmutableId"/.test(String(asked.headers.prefer ?? '')) && name !== 'me') throw new Error(`${name} was asked without names that stay`);
       if (behaviour.away) throw new No(503, 'ServiceUnavailable', 'The service is not available.');
       if (!asked.box.hasMailbox && name !== 'me') throw new No(404, 'MailboxNotEnabledForRESTAPI', 'The mailbox is either inactive, soft-deleted, or is hosted on-premise.');

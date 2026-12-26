@@ -91,7 +91,9 @@ const READS = new Set<keyof Api>(['threadsById', 'addresses']);
 
 export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'config' | 'store' | 'access' | 'inside' | 'log'>): Auth & Inner {
   const { db, vault, now } = store;
-  const deft = createDeft(config, now);
+  /** How this server is known to Deft, once somebody has begun to sign in. */
+  const clientNow = () => JSON.parse(store.meta('deft client') ?? 'null') as { api: string; redirect: string; id: string } | null;
+  const deft = createDeft(config, now, () => clientNow()?.api ?? null);
   const redirect = `${config.url}/signed-in`, faces = createFaces({ config, store }, async () => (await deft.where()).goesBy);
 
   // ── The one workspace of this server ──────────────────────────
@@ -575,8 +577,8 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
         if (alsoFor && who?.is !== 'person') throw signIn();
         // Once the server has its workspace, a code says nothing any more.
         const mark = code && !alsoFor && noHome() ? markOf(code) : null;
-        const known = store.meta('deft client'), { goesBy } = await deft.where();
-        let client = known ? JSON.parse(known) as { api: string; redirect: string; id: string } : null;
+        const { goesBy } = await deft.where();
+        let client = clientNow();
         if (!client || client.api !== goesBy || client.redirect !== redirect) {
           client = { api: goesBy, redirect, id: await deft.register(redirect) };
           store.setMeta('deft client', JSON.stringify(client));
