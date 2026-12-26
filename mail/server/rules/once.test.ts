@@ -155,15 +155,12 @@ test('a mail that the provider names and gives later has its turn when it comes,
 describe('putting back', () => {
   beforeEach(async () => { it = await world('labels', { config: { backups } }); await it.live(); });
 
-  test('a thread that still lies in the inbox, because another mail in it does, is not said to be out of it', async () => {
+  test('one that was put back and then archived by hand is the work of a person, also after a month', async () => {
     await it.make({ from: BEA }, OUT);
-    await it.comes({ from: INES, subject: 'Plan', messageId: 'plan@made-up.example' }); await it.comes({ subject: 'Re: Plan', answers: ['plan@made-up.example'] });
-    expect([it.stands('Plan'), it.stands('Re: Plan'), it.row('Plan')!.places, (await it.thread('Plan')).ruled]).toEqual(['inbox', 'archive', ['inbox', 'archive'], undefined]);
-    // What else it did with the mail is still said, and out it is when the other one has left too.
-    await it.make({ from: BEA }, { star: true }); await it.comes({ subject: 'Re: Re: Plan', answers: ['plan@made-up.example'] });
-    expect((await it.thread('Plan')).ruled?.did).toEqual({ star: true });
-    await it.act('Plan', { do: 'move', to: 'archive' });
-    expect((await it.thread('Plan')).ruled?.did).toEqual({ place: 'out', star: true });
+    await it.comes({ subject: 'Plan' }); await it.putBack('Plan'); await it.act('Plan', { do: 'move', to: 'archive' }); await it.settled();
+    expect([it.stands('Plan'), (await it.thread('Plan')).ruled]).toEqual(['archive', undefined]);
+    it.one.clock.ahead += 40 * DAY; await it.restart(); await it.signIn();
+    expect([it.stands('Plan'), (await it.thread('Plan')).ruled]).toEqual(['archive', undefined]);
   });
   test('the thread says what a rule did as long as it stands like that, and "Put it back" can be undone', async () => {
     const { rule } = await it.make({ from: BEA }, { ...OUT, label: it.label('Studio').id, star: true });
@@ -232,6 +229,16 @@ describe('putting back', () => {
     expect(stands()).toEqual([expect.stringContaining('bin'), 'inbox', 'inbox']);
   });
 
+  test('a press that comes once more files nothing by words that somebody has given the rule since', async () => {
+    await it.comes({ subject: 'Hers' }); await it.comes({ subject: 'His', from: { name: 'Cem', email: 'cem@northwind.example' } });
+    const press = { key: randomUUID(), when: { from: BEA }, then: OUT, now: randomUUID() }, once = () => it.maya.ask('newRule', { params: { id: it.id }, in: press }), { rule, did } = (await once()).body;
+    expect([did.filed, it.stands('Hers'), it.stands('His')]).toEqual([1, 'archive', 'inbox']);
+    expect((await it.maya.ask('changeRule', { params: { id: rule.id }, in: { seen: rule.version, when: { from: { domain: 'northwind.example' } } } })).status).toBe(200);
+    // Its answer was lost. It still says what it did, and the wider words were nobody's press.
+    expect((await once()).body.did).toMatchObject({ id: press.now, filed: 1 });
+    expect([it.stands('Hers'), it.stands('His')]).toEqual(['archive', 'inbox']);
+  });
+
   test('one that somebody takes over while the others are filed stays with them', async () => {
     for (const n of [1, 2, 3]) await it.comes({ subject: `Mail ${n}` });
     const file = it.file(), real = file.message.bind(file), first = it.here('Mail 1')!, last = it.here('Mail 3')!;
@@ -288,6 +295,17 @@ describe('putting back', () => {
     await it.make(when, OUT, { key });
     await it.comes({ subject: 'Four' });
     expect([(await it.rules()).map((one) => one.id), await filed(0), it.stands('Three'), it.stands('Four')]).toEqual([[rule.id, below.id], [3, 1], 'inbox', 'archive']);
+  });
+
+  test('a thread that a rule has only put under a heading, and that was put back, counts no more', async () => {
+    await it.make({ from: BEA }, { place: 'rest' });
+    await it.comes({ subject: 'One' }); await it.comes({ subject: 'Two' });
+    const filed = async () => (await it.rules())[0]!.filed, put = randomUUID();
+    expect(await filed()).toBe(2);
+    expect((await it.putBack('One', undefined, put)).status).toBe(200);
+    expect(await filed()).toBe(1);
+    await it.undo(put);
+    expect(await filed()).toBe(2);
   });
 
   test('what the provider does not do stands in the inbox again, and the person hears that it was a rule', async () => {
