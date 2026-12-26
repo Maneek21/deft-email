@@ -265,3 +265,22 @@ describe('who may', () => {
     await expect(it.make({ subject: 'One more' }, OUT)).rejects.toThrow('too-many');
   });
 });
+
+test('a store that was written before there were rules opens with everything in it, and rules begin there', async () => {
+  it = await world('labels');
+  for (const subject of ['First', 'Second', 'Third']) it.box.deliver({ from: BEA, subject });
+  await it.live();
+  await it.act('First', { do: 'move', to: 'archive' }); await it.act('Second', { do: 'snooze', until: it.one.now() + DAY });
+  await it.maya.ask('newReply', { in: { key: randomUUID(), name: 'Thanks', html: '<p>Thanks</p>', mailbox: null } });
+  await it.settled();
+  const { db } = it.one.store, tables = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('events', 'meta', 'mailboxes')").pluck().all() as string[];
+  const all = () => tables.map((name) => [name, it.one.store.db.prepare(`SELECT count(*) FROM "${name}"`).pluck().get()]), before = all();
+  // As the version before has left it.
+  db.exec("DROP INDEX actions_ruled; DROP INDEX actions_of; ALTER TABLE mailboxes DROP COLUMN rules; ALTER TABLE mailboxes DROP COLUMN rules_offered; DELETE FROM meta WHERE key = 'form of rules'");
+  await it.restart();
+  expect(all()).toEqual(before);
+  expect([it.stands('First'), it.here('Second')!.place, it.stands('Third'), await it.rules()]).toEqual(['archive', 'snoozed', 'inbox', []]);
+  await it.make({ from: BEA }, OUT);
+  await it.comes({ subject: 'Fourth' });
+  expect([it.stands('Third'), it.stands('Fourth')]).toEqual(['inbox', 'archive']);
+});
