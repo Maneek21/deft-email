@@ -1,0 +1,70 @@
+name: Email inside of Deft
+
+# Both as they are: a whole Deft, built from one commit of its branch for apps at their own address, and Email from this one, walked in a browser from the window that sets Email up to the day it is taken out again.
+# The pictures, the three films and what was looked at are kept.
+on:
+  push:
+    branches: [evidence/inside]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The one place where the commit of Deft stands (branch claude/apps-at-their-own-address).
+  DEFT_COMMIT: 25661eb7dd767094168d3d9b795fdc4bba1087fc
+
+concurrency:
+  group: mail-inside-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  inside:
+    # The test servers are written for the Dovecot of this one, as in mail-beside.yml.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: Maneek21/Deft
+          ref: ${{ env.DEFT_COMMIT }}
+          path: deft
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # With the two parts that its published image has switched on. The layers are kept, so the next run takes them from there.
+      - name: Build the image of Deft from that commit
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: deft
+          load: true
+          tags: deft:together
+          cache-from: type=gha,scope=deft-together
+          cache-to: type=gha,scope=deft-together,mode=max,ignore-error=true
+          build-args: |
+            NEXT_PUBLIC_FEATURE_HUDDLES=true
+            NEXT_PUBLIC_FEATURE_WEB_APP_INSTALL=true
+            VCS_REF=${{ env.DEFT_COMMIT }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - name: Install exactly what is in the lock file
+        working-directory: mail
+        run: npm ci --no-audit --no-fund
+      - name: Install the mail servers of the tests, and what the browser and the films need
+        run: sudo apt-get update -q && sudo DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends dovecot-core dovecot-imapd dovecot-lmtpd postfix openssl libnss3-tools ffmpeg fonts-dejavu-core
+      # Ours run in folders of their own. Those of the system would stand in their way.
+      - run: sudo systemctl stop postfix dovecot || true
+      - name: Install the browser
+        working-directory: mail
+        run: sudo env "PATH=$PATH" npx playwright install --with-deps chromium
+      - name: Walk the whole way
+        working-directory: mail
+        run: sudo env "PATH=$PATH" CI=true REAL_SERVERS=1 DEFT_IMAGE=deft:together DEFT_FOLDER="$GITHUB_WORKSPACE/deft" node test/beside/inside.ts
+      - name: Keep the pictures, the films and what was found for 14 days
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: email-inside-deft-evidence
+          path: mail/test-results/inside-deft
+          retention-days: 14
+          if-no-files-found: error
