@@ -141,28 +141,57 @@ describe('what stays in the inbox although a rule fits', () => {
     expect([it.stands('Lunch'), it.stands('Dinner')]).toEqual(['inbox star', 'archive read star']);
   });
 
-  test('one whose text comes after its head waits for it: only the text says that it is an invitation, or that it has a file', async () => {
-    it = await world('labels');
-    let held = true;
+  /** New mail comes with its head alone, until `held` is false and somebody asks once more. */
+  const headsFirst = async (before: () => void = () => {}) => {
+    it = await world('labels'); before();
+    const gate = { held: true, open: async (...subjects: string[]) => { gate.held = false; it.one.clock.ahead += 61 * 60_000; for (const subject of subjects) await until(() => { it.one.deps.inside.emit('check', it.id); return it.here(subject)!.whole; }, `the text of ${subject} did not come`); } };
     const open = it.box.open.bind(it.box), head = (mail: RemoteMessage): RemoteMessage => { const raw = Buffer.from(mail.raw!); return { ...mail, raw: null, headers: raw.subarray(0, raw.indexOf('\r\n\r\n') + 4) }; };
-    it.box.open = () => { const real = open(); return { ...real, changes: async (...all) => { const next = await real.changes(...all); return { ...next, changes: next.changes.map((one) => (one.is === 'new' ? { ...one, message: head(one.message) } : one)) }; }, get: async (...all) => (await real.get(...all)).map((mail) => (held ? { ...head(mail), notNow: { text: 'Not now.', fix: 'Later.' } } : mail)) }; };
+    it.box.open = () => { const real = open(); return { ...real, changes: async (...all) => { const next = await real.changes(...all); return { ...next, changes: next.changes.map((one) => (one.is === 'new' ? { ...one, message: head(one.message) } : one)) }; }, get: async (...all) => (await real.get(...all)).map((mail) => (gate.held ? { ...head(mail), notNow: { text: 'Not now.', fix: 'Later.' } } : mail)) }; };
     await it.live();
+    return gate;
+  };
+  test('one whose text comes after its head waits for it: only the text says that it is an invitation, or that it has a file', async () => {
+    const gate = await headsFirst();
     await it.make({ from: BEA }, { ...OUT, star: true }); await it.make({ from: INES, file: true }, { label: it.label('Studio').id }); await it.make({ from: INES }, { star: true });
     await it.comes({ subject: 'Lunch', raw: invitation('Lunch', 'REQUEST') }); await it.comes({ subject: 'Letter' });
     await it.comes({ subject: 'Plain', from: INES });
     expect([it.stands('Lunch'), it.stands('Letter'), it.here('Letter')!.whole]).toEqual(['inbox', 'inbox', false]);
     // Also after a stop.
-    held = false; await it.restart(); it.one.clock.ahead += 61 * 60_000; await it.live();
-    for (const subject of ['Lunch', 'Letter', 'Plain']) await until(() => { it.one.deps.inside.emit('check', it.id); return it.here(subject)!.whole; }, `the text of ${subject} did not come`);
+    gate.held = false; await it.restart(); await it.live(); await gate.open('Lunch', 'Letter', 'Plain');
     expect([it.stands('Lunch'), it.stands('Letter'), it.stands('Plain')]).toEqual(['inbox star', 'archive star', 'inbox star']);
     await it.looked();
     expect([it.stands('Lunch'), it.file().state('rules-wait')]).toEqual(['inbox star', []]);
   });
 
+  test('while one waits for its text nobody is told of it, and what somebody waited for when its head came stays', async () => {
+    const gate = await headsFirst(() => it.box.deliver({ from: INES, subject: 'Plan', messageId: 'plan@x.example', at: it.one.now() - 3_600_000 }));
+    await it.make({ from: BEA }, OUT);
+    const events = await it.maya.listen(it.one.deps.events.newest()), told = () => events.heard.flatMap(({ event }) => (event.is === 'threads' ? event.arrived : []));
+    it.one.store.db.prepare('INSERT INTO reminders (person, mailbox, thread, since, until) VALUES (?, ?, ?, ?, ?)').run(it.one.person('u_maya'), it.id, it.here('Plan')!.thread, it.one.now() - 60_000, it.one.now() + 86_400_000);
+    await answer(); await it.comes({ subject: 'Letter' }); await it.comes({ subject: 'Other', from: INES });
+    await until(() => told().length > 0, 'nobody was told of the one that no rule is for');
+    expect([told(), it.stands('Re: Plan'), it.stands('Letter')]).toEqual([[it.here('Other')!.thread], 'inbox', 'inbox']);
+    await gate.open('Re: Plan', 'Letter');
+    await until(() => told().length > 1, 'nobody was told of the one that stays');
+    expect([told().slice(1), it.stands('Re: Plan'), it.stands('Letter')]).toEqual([[it.here('Re: Plan')!.thread], 'inbox', 'archive']);
+    await events.stop();
+  });
+  test('whoever opens one that waits for its text brings the text, and the rule has its turn then', async () => {
+    const gate = await headsFirst();
+    await it.make({ from: BEA }, OUT);
+    await it.comes({ subject: 'Letter' });
+    expect(it.stands('Letter')).toBe('inbox');
+    gate.held = false;
+    expect((await it.thread('Letter')).messages[0]!.missing).toBeNull();
+    expect([it.here('Letter')!.whole, it.stands('Letter'), it.file().state('rules-wait')]).toEqual([true, 'archive', []]);
+    await it.settled();
+    expect(it.there('Letter')).toBe('archive');
+  });
+
   test('an answer to a mail of which nobody has found the copy in Sent yet', async () => {
     await setup(OUT);
     const { db } = it.one.store, now = it.one.now(), maya = it.one.person('u_maya');
-    db.prepare("INSERT INTO outgoing (id, person, mailbox, key, draft, revision, kind, state, subject, goes_at, made_at, message_id, sender) VALUES ('o_1', ?, ?, 'k', 'd', 1, 'mail', 'accepted', 'Colours', ?, ?, 'colours@studio.example', 'maya@studio.example')").run(maya, it.id, now, now);
+    db.prepare("INSERT INTO outgoing (id, person, mailbox, key, draft, revision, kind, state, subject, goes_at, made_at, message_id, sender) VALUES ('o_1', ?, ?, 'k', 'd', 1, 'mail', 'accepted', 'Colours', ?, ?, '<colours@studio.example>', 'maya@studio.example')").run(maya, it.id, now, now);
     db.prepare('INSERT INTO reminders (person, mailbox, outgoing, since, until) VALUES (?, ?, ?, ?, ?)').run(maya, it.id, 'o_1', now - 60_000, now + 86_400_000);
     await it.comes({ subject: 'Re: Colours', answers: ['colours@studio.example'] });
     expect(it.stands('Re: Colours')).toBe('inbox');
