@@ -39,8 +39,9 @@ function holder(ask: IncomingMessage, say: ServerResponse): void {
 }
 const POLICY = { 'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'", 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'Cross-Origin-Opener-Policy': 'same-origin', 'Strict-Transport-Security': 'max-age=31536000' };
 
+export type Names = { deft?: string; email?: string };
 export type Town = {
-  one: Rig; email: string; boxes: { maya: ReturnType<Rig['connect']>; hanne: ReturnType<Rig['connect']> };
+  one: Rig; names: Names; email: string; boxes: { maya: ReturnType<Rig['connect']>; hanne: ReturnType<Rig['connect']> };
   /** What Email's server was asked for, and with which session. */
   asked: { path: string; session: string | null }[];
   /** An empty browser. */
@@ -48,7 +49,6 @@ export type Town = {
   /** Opens Deft, with this person signed in to it, at Email. */
   deft(context: BrowserContext, person: string): Promise<Page>;
 };
-export type Names = { deft?: string; email?: string };
 export async function town(browser: Browser, page: string, look: Parameters<Browser['newContext']>[0], { deft = DEFT, email = EMAIL }: Names = {}): Promise<Town & { stop(): Promise<void> }> {
   // On one computer: http, a door for each, and no names that somebody would have to find.
   const own = deft.startsWith('http:');
@@ -82,13 +82,19 @@ export async function town(browser: Browser, page: string, look: Parameters<Brow
   await new Promise<void>((done) => front.listen(own ? Number(new URL(deft).port) : 0, own ? 'localhost' : '127.0.0.1', done));
   await new Promise<void>((done) => door.listen(0, '127.0.0.1', done));
   return {
-    one, email, boxes: { maya, hanne }, asked,
+    one, names: { deft, email }, email, boxes: { maya, hanne }, asked,
     async browser(options = {}) { const context = await browser.newContext({ ...look, ...options, ignoreHTTPSErrors: true, ...(own ? {} : { proxy: { server: `http://127.0.0.1:${(door.address() as AddressInfo).port}` } }) }); open.push(context); return context; },
-    async deft(context, person) { const it = await context.newPage(); await it.goto(deft); await it.evaluate((as) => (window as unknown as { signIn(...as: string[]): void }).signIn(as, 'w_studio'), person); return it; },
+    async deft(context, person) { const it = await context.newPage(); await visit(it, deft); await it.evaluate((as) => (window as unknown as { signIn(...as: string[]): void }).signIn(as, 'w_studio'), person); return it; },
     async stop() { for (const context of open) await context.close(); for (const line of lines) line.destroy(); front.closeAllConnections(); front.close(); door.close(); await one.stop(); await small.stop(); },
   };
 }
 
+/** Now and then Playwright does not hear from Firefox that a page has come, while all of it stands there. So it is asked for once more. */
+export async function visit(page: Page, url: string): Promise<void> {
+  const load = page.goto(url).then(() => true, (error: Error) => { if (!/interrupted by another navigation/.test(error.message)) throw error; return false; });
+  if (page.context().browser()?.browserType().name() !== 'firefox') { await load; return; }
+  if (!await Promise.race([load, new Promise<false>((go) => { setTimeout(go, 5000, false); })])) await page.goto(url);
+}
 /** Email in the frame inside of the frame. */
 export const inside = (page: Page): FrameLocator => page.frameLocator('iframe[title="Email"]').frameLocator('iframe[title="Email"]');
 export const row = (at: Page | FrameLocator, subject: string) => at.locator('.row[data-row]', { hasText: subject });

@@ -136,6 +136,19 @@ test('when Deft names another person, the mail is gone at once, and the sign-in 
   await isIn(mail);
 });
 
+test('words that nobody had yet when Deft names another person are there again for the one who wrote them', async () => {
+  it.kill(await signIn());
+  const { deft, mail, tab } = open();
+  await isIn(mail);
+  await it.offline();
+  mail.field(() => { write(tab, { html: '<div>Typed just now.</div>' }); });
+  deft.say(now(TOMAS));
+  await until(() => mail.gate?.is === 'sign-in');
+  nothing(mail);
+  deft.say(now());
+  await until(() => texts(tab).includes('Typed just now.'));
+});
+
 test('a session that ran out locks what was written, and the same person has it again after a sign-in', async () => {
   await signIn().then((tab) => it.kill(tab));
   const { deft, mail, tab } = open();

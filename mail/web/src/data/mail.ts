@@ -424,7 +424,7 @@ export class Mail {
   leave(why: Out_['why'], problem: Out_['problem'] = null) {
     // Signed out by hand in another tab: nothing of this person stays here, and nothing is put here any more.
     if (why === 'ended' && this.keeper.isLeaving()) why = 'by-hand';
-    if (why === 'ended') { this.fields.forEach((take) => take()); this.leaveWords(); }
+    if (why === 'ended') this.lastWords();
     const { session, copy } = this, who = session?.who ?? null, theirs = this.foreign();
     const locked = why === 'ended' && who ? { who, name: session!.name, unsent: this.unsent() } : this.keeper.locked();
     // What other tabs wrote is locked with it, and lies in the store.
@@ -451,8 +451,11 @@ export class Mail {
     this.changed();
     this.onLocked();
   }
-  /** In a frame: nothing of the mail on the screen while it is not clear who is there. The session stays. */
+  /** What no other place has yet goes to the one who wrote it, right before nothing of theirs is here any more. */
+  private lastWords() { this.fields.forEach((take) => take()); this.leaveWords(); }
+  /** Nothing of the mail on the screen while it is not clear who is there. The session stays. */
   hide(text = '', fix: string | null = null) {
+    this.lastWords();
     this.life++; this.visit++;
     this.copy?.close(); this.copy = null;
     this.clear();

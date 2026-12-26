@@ -2,7 +2,7 @@
 import { AxeBuilder } from '@axe-core/playwright';
 import type { BrowserContext, FrameLocator, Page } from '@playwright/test';
 import { until } from '../../help/server.ts';
-import { DEFT, ELSEWHERE, EMAIL, expect, HANNE, HERS, inside, isPhone, MAYA, row, SUBJECT, test, type Town } from './town.ts';
+import { DEFT, ELSEWHERE, EMAIL, expect, HANNE, HERS, inside, isPhone, MAYA, row, SUBJECT, test, visit, type Town } from './town.ts';
 
 const signIn = (email: FrameLocator) => email.getByRole('link', { name: 'Sign in' }), title = (at: Page | FrameLocator, name: string) => at.getByRole('heading', { name, exact: true });
 const ASK = 'Sign in to Email with your Deft account', AGAIN = 'Sign in to Email', APART = 'This browser keeps Email apart inside of Deft';
@@ -25,10 +25,11 @@ const kept = async (at: Page | FrameLocator): Promise<Kept> => JSON.parse(await 
 const lives = async ({ one }: Town, session: string) => (await one.page(session).ask('me')).status === 200;
 const quietly = async (at: Page) => { const { violations } = await new AxeBuilder({ page: at as never }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze(); return violations.filter((one) => one.nodes.some((node) => node.target.length > 1 || at.url().startsWith(EMAIL))).map((one) => `${one.id}: ${one.nodes.map((node) => node.target.join(' ')).join(', ')}`); };
 
-test('the whole way: sign in in the new tab, answer, begin another mail, go to Tasks and come back, make a task and open it, sign out', async ({ place, quiet }) => {
+test('the whole way: sign in in the new tab, answer, begin another mail, go to Tasks and come back, make a task and open it, sign out', async ({ place, quiet, browserName }) => {
   test.setTimeout(60_000);
   const { one, boxes, asked } = place, context = await place.browser(), page = await place.deft(context, MAYA), email = inside(page), phone = isPhone(page);
-  quiet(page);
+  // The others complain about words that are not for them.
+  if (browserName === 'chromium') quiet(page);
   await expect(title(email, ASK)).toBeVisible();
   await expect(email.getByText('Once in 30 days.')).toBeVisible();
   // Before that nobody asks the server for anything but the page.
@@ -56,7 +57,7 @@ test('the whole way: sign in in the new tab, answer, begin another mail, go to T
   await email.getByRole('textbox', { name: 'Message' }).fill('Half a thought');
   await deft(page, 'Tasks');
   await expect(title(page, 'tasks')).toBeVisible();
-  await expect(email.getByRole('textbox', { name: 'Message' })).toBeHidden();
+  await expect(page.locator('#around')).toBeHidden();
   await deft(page, 'Email');
   await expect(email.getByRole('textbox', { name: 'Message' })).toHaveText('Half a thought');
   // The frame was never loaded anew.
@@ -82,7 +83,7 @@ test('the whole way: sign in in the new tab, answer, begin another mail, go to T
   await expect(title(page, 'Sign in to Deft')).toBeVisible();
   await until(async () => !(await lives(place, session)), 'the session goes on');
   const own = await context.newPage();
-  await own.goto(EMAIL);
+  await visit(own, EMAIL);
   expect(await kept(own)).toBeNull();
   await expect(row(own, SUBJECT)).toHaveCount(0);
   await own.close();
@@ -90,7 +91,7 @@ test('the whole way: sign in in the new tab, answer, begin another mail, go to T
 
 test('the page as it arrives: its Deft stands in it, nobody keeps it, and it says by what it differs', async ({ place }) => {
   const context = await place.browser(), page = await context.newPage(), came = page.waitForResponse((answer) => answer.url() === `${EMAIL}/`);
-  await page.goto(DEFT);
+  await visit(page, DEFT);
   await page.evaluate((as) => (window as unknown as { signIn(...as: string[]): void }).signIn(as, 'w_studio'), MAYA);
   const answer = await came, headers = await answer.allHeaders();
   expect([headers['cache-control'], headers.vary, headers['content-security-policy']!.split('; ').at(-1)]).toEqual(['no-store', 'Accept-Encoding, Sec-Fetch-Site, Sec-Fetch-Dest', `frame-ancestors ${DEFT}`]);
@@ -99,14 +100,14 @@ test('the page as it arrives: its Deft stands in it, nobody keeps it, and it say
 });
 
 /** Notes whatever the pages of Email have ever shown of this. */
-async function watch(context: BrowserContext, what: RegExp): Promise<string[]> {
+async function watch(context: BrowserContext, what: RegExp, email = EMAIL): Promise<string[]> {
   const seen: string[] = [];
   await context.exposeBinding('saw', (_, text: string) => { seen.push(text); });
   await context.addInitScript(([host, source]) => {
     if (location.origin !== host) return;
     const what = new RegExp(source!), look = () => { const text = `${document.title} ${document.body?.innerText ?? ''} ${[...document.querySelectorAll('input, textarea')].map((one) => (one as HTMLInputElement).value).join(' ')}`; if (what.test(text)) (window as unknown as { saw(text: string): void }).saw(text.slice(0, 300)); };
     new MutationObserver(look).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
-  }, [EMAIL, what.source]);
+  }, [email, what.source]);
   return seen;
 }
 
@@ -127,7 +128,7 @@ test('another person in the same browser, while the first one is still signed in
     // Straight on to Deft, which says no.
     await tab.waitForURL(/\/oauth\/authorize/);
     const state = () => new URL(tab.url()).searchParams.get('state')!, no = state();
-    await tab.goto(`${EMAIL}/signed-in?error=access_denied&state=${no}`);
+    await visit(tab, `${EMAIL}/signed-in?error=access_denied&state=${no}`);
     await expect(title(tab, AGAIN)).toBeVisible();
     await expect(tab.getByRole('alert')).toContainText('Deft did not sign you in.');
     await hers(tab);
@@ -136,13 +137,13 @@ test('another person in the same browser, while the first one is still signed in
     await hers(tab);
     // The answer to the no, once more, and one that nobody asked for.
     for (const to of [`/signed-in?code=made-up&state=${no}`, '/signed-in?code=made-up&state=made-up', '/signed-in']) {
-      await tab.goto(EMAIL + to);
+      await visit(tab, EMAIL + to);
       await expect(title(tab, AGAIN)).toBeVisible();
       await expect(tab).toHaveURL(`${EMAIL}/`);
       await hers(tab);
     }
     // A thread in the address changes nothing about that.
-    await tab.goto(`${EMAIL}/t/mb_1.t1`);
+    await visit(tab, `${EMAIL}/t/mb_1.t1`);
     await expect(title(tab, AGAIN)).toBeVisible();
     // Back from Deft by the button of the browser.
     await tab.getByRole('button', { name: /Try again|Sign in with Deft/ }).click();
@@ -170,7 +171,10 @@ test('another person in the same browser, while the first one is still signed in
   await tab.getByRole('link', { name: 'open Email here' }).click();
   await expect(row(tab, HERS)).toBeVisible();
   expect(seen).toEqual([]);
-  // The names are gone from this tab with the sign-in. What the first one had here waits for her.
+  // Whoever would have shown it would have been seen.
+  await tab.evaluate(() => { document.title = 'Maya'; });
+  await expect.poll(() => seen.length).toBeGreaterThan(0);
+  // The names are gone from this tab with the sign-in.
   expect(await tab.evaluate(() => sessionStorage.length)).toBe(0);
   await tab.close();
 });
@@ -195,7 +199,7 @@ test('a new tab that opens in another browser, as out of an app on a phone: the 
   const tab = await opens(app, () => signIn(email).click());
   await tab.close();
   const own = await phone.newPage();
-  await own.goto(`${EMAIL}/for#${MAYA}.w_studio.back`);
+  await visit(own, `${EMAIL}/for#${MAYA}.w_studio.back`);
   await allow(own, 'Maya');
   await expect(title(own, 'You are signed in')).toBeVisible();
   await expect(title(email, ASK)).toBeVisible();
@@ -205,8 +209,27 @@ test('a new tab that opens in another browser, as out of an app on a phone: the 
   await email.getByRole('button', { name: 'Look again' }).click();
   await expect(title(email, ASK)).toBeVisible();
   // There the page is signed in, and opens the inbox.
-  await own.goto(`${EMAIL}/for#${MAYA}.w_studio`);
+  await visit(own, `${EMAIL}/for#${MAYA}.w_studio`);
   await expect(row(own, SUBJECT)).toBeVisible();
+});
+
+test('one more permission out of the frame: it is given in a tab of its own, and the card in the frame knows it when the person is back', async ({ place }) => {
+  const context = await place.browser(), page = await place.deft(context, MAYA), email = inside(page), phone = isPhone(page);
+  await enter(context, page);
+  await row(email, SUBJECT).locator('[data-main]').click();
+  await (phone ? email.getByRole('navigation', { name: 'This thread' }) : email.locator('.thread-bar')).getByRole('button', { name: 'More', exact: true }).click();
+  await email.getByRole('menuitem', { name: 'Make an event' }).click();
+  await email.locator('#event-title').fill('Look at the samples together');
+  const card = email.getByRole('dialog', { name: 'New event' }), tab = await opens(context, () => card.getByRole('button', { name: 'Allow in Deft' }).click());
+  await allow(tab, 'Maya');
+  // Its own window has the card too, with all that was typed.
+  await expect(tab.locator('#event-title')).toHaveValue('Look at the samples together');
+  await tab.close();
+  await email.locator('html').evaluate(() => { dispatchEvent(new Event('focus')); });
+  await card.getByRole('button', { name: /^Save/ }).click();
+  await until(() => place.one.deft.events.length === 1, 'the event did not come to Deft');
+  await email.getByRole('button', { name: 'Open calendar' }).click();
+  await expect(page).toHaveURL(`${DEFT}/calendar?event=${place.one.deft.events[0]!.id as string}`);
 });
 
 test('only the page of Deft at the top is heard', async ({ place }) => {
@@ -238,7 +261,7 @@ test('it has the colours of Deft, also where the person chose others for its own
   await expect(email.locator('html')).toHaveClass('light');
   const own = await context.newPage();
   await own.emulateMedia({ colorScheme: 'dark' });
-  await own.goto(EMAIL);
+  await visit(own, EMAIL);
   await expect(row(own, SUBJECT)).toBeVisible();
   await expect(own.locator('html')).toHaveClass('dark');
   await expect(email.locator('html')).toHaveClass('light');
@@ -291,7 +314,7 @@ test('what stands in place of the mail reads well, light and dark, and has room 
   await email.locator('html').evaluate(() => { dispatchEvent(new Event('focus')); });
   await expect(title(email, APART)).toBeVisible({ timeout: 10_000 });
   await look('apart-dark');
-  await tab.goto(`${EMAIL}/signed-in?error=access_denied&state=${new URL(tab.url()).searchParams.get('state')!}`);
+  await visit(tab, `${EMAIL}/signed-in?error=access_denied&state=${new URL(tab.url()).searchParams.get('state')!}`);
   await expect(title(tab, AGAIN)).toBeVisible();
   await look('again-light', tab);
   await tab.getByRole('button', { name: 'Try again' }).click();
@@ -306,7 +329,7 @@ test.describe('two names that are two sites', () => {
   test.use({ names: { email: ELSEWHERE } });
   test('Email says that it needs a window of its own, and works there from the first moment', async ({ place }) => {
     const context = await place.browser(), page = await context.newPage();
-    await page.goto(DEFT);
+    await visit(page, DEFT);
     await page.evaluate((as) => (window as unknown as { signIn(...as: string[]): void }).signIn(as, 'w_studio'), MAYA);
     await expect(title(page, 'Email opens in its own window.')).toBeVisible();
     expect(await heard(page)).toEqual([{ is: 'deft-app', v: 1, say: 'own' }]);
@@ -314,5 +337,24 @@ test.describe('two names that are two sites', () => {
     await allow(tab, 'Maya');
     await expect(row(tab, SUBJECT)).toBeVisible();
     expect(new URL(tab.url()).origin).toBe(ELSEWHERE);
+  });
+});
+
+test.describe('both on one computer', () => {
+  test.use({ names: async ({}, use, { parallelIndex }) => { await use({ deft: `http://localhost:${5760 + parallelIndex}`, email: `http://127.0.0.1:${5770 + parallelIndex}` }); } }); // eslint-disable-line no-empty-pattern
+  test('they are two sites to a browser: a window of its own, which begins empty and ends in the inbox', async ({ place }) => {
+    const context = await place.browser(), page = await context.newPage();
+    await visit(page, place.names.deft!);
+    await page.evaluate((as) => (window as unknown as { signIn(...as: string[]): void }).signIn(as, 'w_studio'), MAYA);
+    await expect(title(page, 'Email opens in its own window.')).toBeVisible();
+    const tab = await opens(context, () => page.getByRole('link', { name: 'Open Email' }).click());
+    await allow(tab, 'Maya');
+    await expect(row(tab, SUBJECT)).toBeVisible();
+    // Somebody else opens it in the same browser.
+    const seen = await watch(context, /Maya|Lindqvist|Paper samples/, place.email), hanne = await context.newPage();
+    await visit(hanne, `${place.email}/for#${HANNE}.w_studio`);
+    await allow(hanne, 'Hanne');
+    await expect(row(hanne, HERS)).toBeVisible();
+    expect(seen).toEqual([]);
   });
 });

@@ -21,10 +21,11 @@ const uuid = () => crypto.randomUUID();
 const DATE = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 /** The last line of everything that goes to Deft. It opens the thread for whoever may read the mail, and for nobody else, and it carries the mark of this press. */
 const lastLine = (thread: string, key: string) => `Mail: ${backTo(location.origin, thread, key)}`;
-/** Why nothing can be chosen: there is no line, Deft is away, or it has no project for this person. Whoever goes to Deft for one finds it here when they come back. */
+/** What Deft offers, as it is when a card opens. Whoever goes to Deft for a project or a permission finds it here when they come back. */
+const usePlaces = () => useEffect(() => { const look = () => void askPlaces(); look(); addEventListener('focus', look); return () => removeEventListener('focus', look); }, []);
+/** Why nothing can be chosen: there is no line, Deft is away, or it has no project for this person. */
 function NoDeft() {
   const up = useMail((m) => m.line.up), away = useMail((m) => m.deft?.away ?? true), guest = useMail((m) => m.me?.role === 'guest'), deft = useMail((m) => m.me?.workspace.url), none = up && !away;
-  useEffect(() => { const look = () => void askPlaces(); addEventListener('focus', look); return () => removeEventListener('focus', look); }, []);
   return <div className="notice" data-tone="review" role="alert"><p>{!up ? 'You are offline, so the projects are not here yet.' : away ? 'Deft cannot be reached right now.' : guest ? 'A task needs a project, and none is open to you yet. Ask somebody of the team to let you into one.' : 'A task needs a project, and there is none in Deft yet. Make one there, then come back.'}</p>
     {none && !guest && deft && <a className="btn secondary small" {...linkTo(new URL('/tasks', deft).href, 'task')}>Open Deft</a>}
     <button type="button" className="btn secondary small" onClick={() => void askPlaces()}>Ask again</button></div>;
@@ -53,7 +54,7 @@ export function TaskCard({ id, kept }: { id: string; kept?: TaskDraft }) {
   const [guess] = useState(() => (row && me ? guessTask({ row, messages, me: me.id, people: places?.people ?? [], projects: places?.projects ?? [], labels: row.labels.flatMap((one) => mail.book.labels.get(one)?.name ?? []), now: now() }) : null));
   const [it, setIt] = useState<TaskDraft>(() => kept ?? { key: uuid(), title: guess?.title ?? '', who: guess?.who ?? me?.id ?? '', due: guess?.due ? toField(guess.due.day).slice(0, 10) : '', project: guess?.project ?? '', text: '', quote: false, found: [] });
   const change = (more: Partial<TaskDraft>) => setIt((old) => ({ ...old, ...more })), choice = useProjects(it.found), project = choice.all.find((one) => one.id === it.project) ?? places?.projects[0], mine = lastFrom(messages), link = lastLine(id, it.key);
-  useEffect(() => { void askPlaces(); }, []);
+  usePlaces();
   const people = places?.people.some((one) => one.id === me?.id) || !me ? places?.people ?? [] : [me, ...places?.people ?? []];
   // What is shown is what is sent. Somebody who is not in the list can not be chosen, and is not sent without a word either.
   const who = people.find((one) => one.id === it.who) ?? people.find((one) => one.id === me?.id);
@@ -99,7 +100,7 @@ export function SaveCard({ id, picked, kept }: { id: string; picked?: { text: st
   // What is shown is what is sent. Before Deft has said what there is, a page that was meant for the team still says so. Where Deft has no such choice for this person, it is for them alone.
   const choices = pages ?? [{ audience: 'me' as const, seenBy: 'Only you' }, ...(it.audience === 'team' ? [{ audience: 'team' as const, seenBy: `Everyone in ${workspace ?? 'your workspace'}, but no guests` }] : [])];
   const { audience, seenBy } = choices.find((one) => one.audience === it.audience) ?? choices[0]!;
-  useEffect(() => { void askPlaces(); }, []);
+  usePlaces();
   return <Dialog title="Save to Knowledge" onClose={close} width={500} first="#save-title">
     <form className="card-form" onSubmit={(event) => { event.preventDefault(); save(); }}>
       <label className="sr-only" htmlFor="save-title">Title</label><input id="save-title" className="input big-input" value={it.title} maxLength={500} onChange={(event) => change({ title: event.target.value })} onFocus={(event) => event.target.select()} />
@@ -121,7 +122,7 @@ export function EventCard({ id, invite, kept, told }: { id: string; invite?: Inv
   const start = fromField(it.start), end = fromField(it.end), wrong = !(end > start), ready = it.title.trim() !== '' && !wrong;
   // The end goes along when the beginning is moved.
   const change = (more: Partial<EventDraft>) => setIt((old) => ({ ...old, ...more, ...(more.start && fromField(more.start) && fromField(old.end) > fromField(old.start) ? { end: toField(fromField(more.start) + fromField(old.end) - fromField(old.start)) } : {}) }));
-  useEffect(() => { void askPlaces(); }, []);
+  usePlaces();
   const save = () => {
     if (!ready) return;
     if (asks) { void allow('events', { is: 'event', kept: it }, id); return; }
@@ -147,7 +148,7 @@ export function useKeepFile(thread: string, message: string, file: { id: string;
   const asks = useMail((m) => m.deft?.filesAsk ?? said !== undefined), first = useMail((m) => m.deft?.firstFile ?? false), kept = useMail((m) => m.links.get(thread)?.some((one) => same(one.from) && !one.gone) ?? false);
   const waits = useMail((m) => m.waitingFor(thread, 'keepFile').some((one) => same(wishOf(one)))), open = useMail((m) => m.unsureFor(thread).find((one) => same(wishOf(one)))?.n);
   const [told, setTold] = useState(said), [asking, setAsking] = useState(said !== undefined), shown = useRef(file.id);
-  useEffect(() => { void askPlaces(); }, []);
+  usePlaces();
   // Another file is looked at now: what was said was about the one before.
   useEffect(() => { if (shown.current !== file.id) { shown.current = file.id; setAsking(false); } }, [file.id]);
   const keep = () => {

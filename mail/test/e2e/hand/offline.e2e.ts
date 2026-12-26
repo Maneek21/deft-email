@@ -266,7 +266,7 @@ test.describe('a worker that is broken or missing', () => {
 async function around(world: World, context: BrowserContext) {
   world.deft.how.says = { what: /^\/around/, status: 200, text: `<!doctype html><title>Deft</title><iframe src="${world.url}/" style="width:900px;height:600px"></iframe><script>
     const frame = document.querySelector('iframe');
-    addEventListener('message', ({ data, source }) => { if (source === frame.contentWindow && data.is === 'who') frame.contentWindow.postMessage({ app: 'deft-email', v: 1, is: 'now', person: 'u_maya', workspace: 'w_studio' }, '${world.url}'); });</script>` };
+    addEventListener('message', ({ data, source }) => { if (source === frame.contentWindow && data.say === 'ready') frame.contentWindow.postMessage({ is: 'deft', v: 1, say: 'now', person: 'u_maya', workspace: 'w_studio', look: 'light', shown: true }, '${world.url}'); });</script>` };
   const page = await context.newPage(), { session } = await world.one.signIn('u_maya'), deft = world.one.config.deft.url;
   await page.addInitScript(([kept, at]) => { if (location.origin === at && !localStorage.getItem('deft-email:session')) localStorage.setItem('deft-email:session', kept!); }, [JSON.stringify({ session, until: Date.now() + 86_400_000, who: { deft, person: 'u_maya', workspace: 'w_studio' }, name: 'Maya' }), world.url]);
   await visit(page, `${deft}/around`, world.deft);
