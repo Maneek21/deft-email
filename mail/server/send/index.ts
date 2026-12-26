@@ -22,7 +22,7 @@ export function start(deps: Deps): () => Promise<void> {
 }
 
 export const routes = (deps: Deps): Routes<'send'> => ({
-  drafts: ({ who }) => ({ drafts: drafts(deps, who) }),
+  drafts: ({ who }) => ({ drafts: drafts(deps, who), server: deps.store.server() }),
   newDraft: ({ who, in: given }) => newDraft(deps, who, given),
   saveDraft: ({ who, params, in: given }) => saveDraft(deps, who, params.id, given),
   dropDraft({ params }) { dropDraft(deps, params.id); return { ok: true }; },

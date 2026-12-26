@@ -9,7 +9,7 @@ import type { Draft } from '../../../shared/types.ts';
 import { load, Trouble, type Ask } from './client.ts';
 import type { Put } from './copy.ts';
 import type { Name, Out } from './routes.ts';
-import { firstOf, hear, named, nobodys, same, type Body, type Writing } from './versions.ts';
+import { firstOf, hear, named, nobodys, rev, same, type Body, type Writing } from './versions.ts';
 
 export type { Body, Writing } from './versions.ts';
 export type DraftHost = {
@@ -165,7 +165,7 @@ export class Drafts {
     if (this.loose.delete(now.id)) this.host.changed();
     // Another tab has sent it or thrown it away, and nobody has written in it here since.
     if (put.is === 'gone') { if (still || !this.own(now)) this.leave(now.id); return; }
-    if (put.is === 'two') { if (!this.all.has(put.other.id)) this.part(now, { ...(still ? put.other : { ...now, id: put.other.id, key: put.other.key, asked: false, draft: null, going: undefined, of: put.other.of }) }, put.one); return; }
+    if (put.is === 'two') { if (!this.all.has(put.other.id)) this.part(now, { ...(still ? put.other : { ...now, id: put.other.id, key: put.other.key, asked: false, draft: null, going: undefined, of: put.other.of }) }, put.one, put.other.mark); return; }
     // Something newer lies there. What was typed meanwhile has not seen it, and says so with its next write.
     if (put.is === 'taken' && !still && this.own(now)) return;
     this.saw.set(now.id, put.one.mark);
@@ -173,11 +173,11 @@ export class Drafts {
     const { id } = put.one;
     if (put.is === 'taken') { this.all.set(id, put.one); this.host.changed(); return; }
     // The server has heard more of it by now than this tab knew.
-    if ((put.one.draft?.revision ?? 0) > (now.draft?.revision ?? 0)) { this.all.set(id, { ...now, id, asked: true, draft: put.one.draft, ...(still ? { body: put.one.body } : {}) }); this.host.changed(); }
+    if (rev(put.one) > rev(now)) { this.all.set(id, { ...now, id, asked: true, draft: put.one.draft, ...(still ? { body: put.one.body } : {}) }); this.host.changed(); }
     else if (id !== now.id) this.all.set(id, { ...now, id });
   }
-  /** The words of this tab go on as `other`, and the draft they were in is `first` again. */
-  private part(mine: Writing, other: Writing, first: Writing | null) {
+  /** The words of this tab go on as `other`, and the draft they were in is `first` again. `saw`: the mark of what this tab knows to lie in the store where `other` goes. */
+  private part(mine: Writing, other: Writing, first: Writing | null, saw?: string) {
     const { id } = mine;
     this.asides.delete(id);
     this.seats.set(other.id, this.seat(id)); this.seats.set(id, crypto.randomUUID());
@@ -185,7 +185,7 @@ export class Drafts {
     this.notSoon(id); this.troubled.delete(id);
     if (this.found.delete(id)) this.found.add(other.id);
     if (first) { if (first.id !== id) this.rename(id, first.id); this.all.set(first.id, first); this.saw.set(first.id, first.mark); } else this.all.delete(id);
-    this.all.set(other.id, other); this.saw.set(other.id, other.mark);
+    this.all.set(other.id, other); this.saw.set(other.id, saw);
     void this.keep(other);
     this.host.parted(first?.id ?? id, other.id);
     this.soon(other.id);
@@ -216,7 +216,7 @@ export class Drafts {
     const there = this.all.get(one.id) ?? this.all.get(one.key);
     if ((there && (there.mark === one.mark || nobodys(one) || (there.by === one.by && there.at >= one.at))) || this.leaving.has(one.key)) return Promise.resolve();
     const now = there?.draft ? hear(one, there.draft, one.server) : one;
-    if (there && ((there.unsaved && there.by !== one.by) || (now.draft?.revision ?? 0) < (there.draft?.revision ?? 0))) { const key = crypto.randomUUID(), { draft: _, going: __, ...words } = one; this.found.add(key); return this.put({ ...words, id: key, key, asked: false, draft: null, of: firstOf(there) }); }
+    if (there && ((there.unsaved && there.by !== one.by) || rev(now) < rev(there))) { const key = crypto.randomUUID(), { draft: _, going: __, ...words } = one; this.found.add(key); return this.put({ ...words, id: key, key, asked: false, draft: null, of: firstOf(there) }); }
     this.found.add(there?.id ?? one.id);
     // The server gave the draft its id in the last moment of that tab, and the store does not know it yet: it lies there under its old name, and these are its words.
     return this.put(there?.draft ? { ...now, id: there.id } : one, there?.id);
@@ -227,8 +227,8 @@ export class Drafts {
       const here = this.all.get(one.id) ?? this.all.get(one.key);
       if (this.thrown.has(one.id) || (one.draft && this.leaving.has(one.draft.id)) || (here && this.own(here))) continue;
       if (one.thrown !== undefined) { if (here && !this.back.has(here.id)) this.leave(here.id); continue; }
-      if (here && here.mark === one.mark && here.unsaved === one.unsaved && (here.draft?.revision ?? 0) >= (one.draft?.revision ?? 0)) continue;
-      if (here && (here.draft?.revision ?? 0) > (one.draft?.revision ?? 0) && !one.unsaved) continue;
+      if (here && here.mark === one.mark && here.unsaved === one.unsaved && rev(here) >= rev(one)) continue;
+      if (here && rev(here) > rev(one) && !one.unsaved) continue;
       if (here && here.id !== one.id) this.rename(here.id, one.id);
       this.all.set(one.id, one); this.saw.set(one.id, one.mark);
       if (one.key !== one.id) this.all.names.set(one.key, one.id);
@@ -358,7 +358,8 @@ export class Drafts {
     if (this.leaving.has(draft.id)) return;
     // It was thrown away before its first save had an answer, so nobody could say which one it is.
     if (this.leaving.has(key)) { this.leaving.add(draft.id); void this.host.call('dropDraft', { at: { id: draft.id }, server }).catch(() => {}); return; }
-    const mine = this.byDraft(draft.id) ?? this.all.get(key);
+    // After a restore its old name can lead to a draft that was begun anew here, and that is another one as soon as the server has given it an id.
+    const led = this.all.get(key), apart = led?.draft && led.draft.id !== draft.id, mine = this.byDraft(draft.id) ?? (apart ? undefined : led);
     if (!mine && draft.versionOf && this.isHere(draft)) return;
     const now = hear(mine, draft, server);
     if (mine && now.draft!.revision < draft.revision) this.news.set(draft.id, draft); else this.news.delete(draft.id);
@@ -367,15 +368,17 @@ export class Drafts {
     if (now !== mine) {
       if (mine) this.found.delete(mine.id);
       if (mine && mine.id !== now.id) this.rename(mine.id, now.id);
+      // Whoever knows the one begun anew by the name that this one has stays with it.
+      if (apart) this.host.parted(led.id, led.id);
       this.all.set(now.id, now); this.saw.set(now.id, now.mark);
-      if (now.key !== now.id) this.all.names.set(now.key, now.id);
+      if (now.key !== now.id && !apart) this.all.names.set(now.key, now.id);
       this.host.changed();
     }
     // In the store it is laid under what somebody wrote there.
     const { life } = this;
     void this.host.hear(draft).then((there) => {
       const here = there && life === this.life ? this.all.get(there.id) : undefined;
-      if (!here || here.id !== there!.id || this.own(here) || (here.draft?.revision ?? 0) > (there!.draft?.revision ?? 0) || (here.mark === there!.mark && here.unsaved === there!.unsaved)) return;
+      if (!here || here.id !== there!.id || this.own(here) || rev(here) > rev(there) || (here.mark === there!.mark && here.unsaved === there!.unsaved)) return;
       this.all.set(here.id, there!); this.saw.set(here.id, there!.mark); this.host.changed();
       // Another tab is about to save it. How it stands then is looked at a little later.
       if (there!.unsaved) this.soon(here.id, this.host.gap * 4);
