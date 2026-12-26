@@ -36,13 +36,14 @@ export async function places(deps: Deps, who: Who, { project: words, person: nam
     const asked = ask().then((all) => { db.prepare(`INSERT INTO ${table} VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET ${column} = excluded.${column}, at = excluded.at`).run(person.id, JSON.stringify(all), now()); return { all, away: false }; }).catch(() => old);
     return kept ? soon(asked, old) : asked;
   };
-  const query = words?.trim(), wanted = name?.trim(), offered = offerFor(deps, person.id);
+  const query = words?.trim(), wanted = name?.trim(), offered = person.role === 'guest' ? null : offerFor(deps, person.id);
   const [listed, , found, defty] = await Promise.all([
     query ? list(query).then((all) => ({ all, away: false }), () => ({ all: [], away: true })) : known<Project[]>('deft_projects', 'projects', [], () => list()),
     person.role === 'guest' ? known<string[]>('deft_shown', 'people', [], async () => (await auth.call(person.id, 'member_list', { include_agents: false, limit: 200 }) as { id: string }[]).map((one) => one.id)) : null,
     // Whoever is found is known from then on, also to the list below.
     wanted ? (auth.call(person.id, 'member_list', { query: wanted, include_agents: false, limit: 20 }) as Promise<{ id: string }[]>).then((all) => new Set(all.map((one) => one.id)), () => null) : null,
-    soon(offered.offer, offered.last ?? null),
+    // What was offered to a member is not for the guest they are now.
+    offered && soon(offered.offer, offered.last ?? null),
   ]);
   // The project of the last task from a mail comes first: it is the one that is chosen when nothing else says which.
   const [last] = linksWhere(deps, "l.person = ? AND l.kind = 'task' AND l.state = 'made' ORDER BY l.at DESC LIMIT 1", person.id), used = last && (JSON.parse(last.asked) as Partial<Wish>).project;

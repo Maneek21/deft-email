@@ -139,8 +139,10 @@ describe('the permission', () => {
     one.deft.people.find((person) => person.id === 'u_maya')!.role = 'guest';
     expect((await it.ask()).body.error).toEqual({ code: 'defty-guest', text: 'Guests can not ask Defty.', fix: 'Ask a member of the workspace to do it.' });
     expect((await it.page.ask('signInStart', { in: { way: 'page', browser: it.page.browser, alsoFor: 'defty' } })).body.error.code).toBe('defty-guest');
-    one.clock.ahead += 61_000;
+    // At once, not when Deft is asked again.
     expect([await it.places(), questions()]).toEqual([null, []]);
+    one.clock.ahead += 61_000;
+    expect(await it.places()).toBeNull();
     // A member again, they need not agree once more.
     one.deft.people.find((person) => person.id === 'u_maya')!.role = 'member';
     one.clock.ahead += 6 * 60_000;
@@ -359,11 +361,14 @@ describe('what Defty gets to read', () => {
     const hers = one.connect('u_hanne', 'hanne@mail.example');
     hers.box.deliver({ subject: 'Hers', text: 'Not for Maya.' });
     await one.live(hers.id);
+    const second = one.connect('u_maya', 'second@mail.example');
+    second.box.deliver({ subject: 'In the other mailbox', text: 'Maya may read it, but it is not in this thread.' });
+    await one.live(second.id);
     one.deps.inside.emit('check', it.id, true);
     const all = (id: string) => one.store.mail(id).list({ list: 'all', limit: 50 }).flatMap((row) => one.store.mail(id).messages(row.id));
     await until(() => all(it.id).length === 2, 'the mail did not come');
-    const [own] = it.mail(), other = all(it.id).find((mail) => mail.thread !== it.thread)!, [theirs] = all(hers.id);
-    for (const [messages, answers] of [[[own!.id, other.id], own!.id], [[other.id], other.id], [[own!.id, theirs!.id], own!.id]] as const) expect((await it.ask({ messages, answers })).status).toBe(404);
+    const [own] = it.mail(), other = all(it.id).find((mail) => mail.thread !== it.thread)!, [theirs] = all(hers.id), [apart] = all(second.id);
+    for (const [messages, answers] of [[[own!.id, other.id], own!.id], [[other.id], other.id], [[own!.id, theirs!.id], own!.id], [[own!.id, apart!.id], own!.id]] as const) expect((await it.ask({ messages, answers })).status).toBe(404);
     // What is answered must be among those that are read.
     expect((await it.ask({ answers: other.id })).body.error.code).toBe('not-understood');
     expect((await it.ask({ answers: null })).status).toBe(400);

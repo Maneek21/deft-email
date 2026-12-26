@@ -85,7 +85,7 @@ export function Defty({ id }: { id: string }) {
   };
   const take = ({ text: said, draft, notes }: Out<'askDefty'>, key: string, asked: Asked) => {
     // They began a reply meanwhile, and the server could not know of it yet. Theirs stays, and this one goes.
-    const begun = draft !== null && [...mail.drafts.all.values()].some((it) => it.body.thread === id && it.key !== key && it.draft?.id !== draft.id);
+    const begun = draft !== null && [...mail.drafts.all.values()].some((it) => (it.body.thread === draft.thread || it.body.thread === id) && it.key !== key && it.draft?.id !== draft.id);
     // Unless somebody has gone on writing in it on another device meanwhile.
     if (draft) { mail.drafts.told(draft); if (begun && mail.drafts.all.get(draft.id)?.draft?.revision === draft.revision) mail.drafts.drop(draft.id); }
     const below = draft !== null && !begun, more = [...notes, ...(below && answered !== here.at(-1) ? [`It answers ${whose(answered!)} mail of ${whenIn(answered!.at)}. Newer mail stands below that one.`] : [])];

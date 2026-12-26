@@ -60,7 +60,7 @@ export async function askDefty(deps: Deps, who: Who, thread: string, { key, mess
     access.must(who, reply ? 'reply' : 'read', { mailbox: box });
     const file = store.mail(box), here = file.nowThread(thread);
     access.must(who, 'read', { thread: here });
-    return { here, mails: ids.map((message) => { access.must(who, 'read', { message }); const one = file.message(message)!; if (one.thread !== here) throw notFound(); return one; }) };
+    return { here, mails: ids.map((message) => { access.must(who, 'read', { message }); const one = file.message(message); if (one?.thread !== here) throw notFound(); return one; }) };
   };
   const named = [...new Set(messages)], first = look(named), wish = wishFor(want, text), given = await giveDefty(deps, me, store.mail(box), first.here, first.mails, { answers: reply ? answers : null, wish, mark: key.slice(0, 8), go });
   let left = false;
