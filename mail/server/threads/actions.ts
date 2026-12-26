@@ -197,9 +197,9 @@ export function act(deps: Deps, who: Who, action: z.output<typeof Action>, missi
     if (kept.has(thread)) continue;
     const mailbox = mailboxOf(thread);
     try {
-      // Mail that came after the person looked stays where it is. A group is one for the whole thread, so there it stops all that an agent does.
+      // Mail that came after the person looked stays where it is. A group is one for the whole thread, so there it stops all of it.
       const mails = store.mail(mailbox).messages(thread), here = mails.filter((one) => one.since <= seen);
-      if (what.do === 'group' && who.is === 'agent' && mails.some((one) => one.since > seen && !one.mine)) throw new Refusal(409, 'newer-mail', 'New mail has come in this thread since.', 'Look at it first, then choose the group.');
+      if (what.do === 'group' && mails.some((one) => one.since > seen && !one.mine)) throw new Refusal(409, 'newer-mail', 'New mail has come in this thread since.', 'Look at it first, then choose the group.');
       const planned = plan(action, mailbox, here, { ...need, labels: store.mailbox(mailbox)!.can.labels });
       // What a person waits for is theirs to end: an agent that files the thread leaves it.
       const wait = who.is === 'person' ? planned.wait : undefined, was = wait ? waits.of(thread, who.person.id) : null, left = wait ? waitAfter(deps, mailbox, thread, who.person.id, was, wait, action, seen) : null;

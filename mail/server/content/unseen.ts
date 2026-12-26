@@ -31,8 +31,8 @@ type Look = {
   line: number; times: boolean; indent: number; letters: number; words: number; nowrap: boolean; rtl: boolean; side: 'start' | 'left' | 'middle' | 'right';
   x: number; end: number; from: number; to: number; clip: number; cut: boolean; tall: number | null; flex: 'start' | 'middle' | 'end' | null; piles: 'wraps' | 'column' | null; squeezed: boolean; pad: number; gap: number; fixed: number | null;
 };
-/** What only counts for the element itself. `top` and `under`: the room it takes above and below what is in it. `high`: how high it is at the least. `keeps`: the height that it keeps, whatever is in it: what goes past that is cut off, lies over something else, or stands under the end of the page. `room`: so high it can be at the most, because it gives way to the column around it. `beside`: it can stand beside another one. `clears`: not beside one that hangs before it. `cell`: it stands in the row of a table. `raised`: how far its line stands from the others. `covers`: it can lie over words that are not in it. */
-type Box = { inline: boolean; top: number; under: number; high: number; keeps: number | null; room: number | null; scrolls: boolean; cuts: boolean; floats: boolean; holds: boolean; beside: boolean; clears: boolean; cell: boolean; raised: number; covers: boolean };
+/** What only counts for the element itself. `top` and `under`: the room it takes above and below what is in it. `high`: how high it is at the least. `keeps`: the height that it keeps, whatever is in it: what goes past that is cut off, lies over something else, or stands under the end of the page. `beside`: it can stand beside another one. `clears`: not beside one that hangs before it. `cell`: it stands in the row of a table. `raised`: how far its line stands from the others. `covers`: it can lie over words that are not in it. */
+type Box = { inline: boolean; top: number; under: number; high: number; keeps: number | null; scrolls: boolean; cuts: boolean; floats: boolean; holds: boolean; beside: boolean; clears: boolean; cell: boolean; raised: number; covers: boolean };
 const START: Look = {
   colour: INK, ground: [PAPER], on: null, shadow: false, size: 14, root: 16, opacity: 1, gone: false, blind: false, odd: false, signs: false, line: 1.5, times: true, indent: 0, letters: 0, words: 0, nowrap: false, rtl: false, side: 'start',
   x: 0, end: 1200, from: 0, to: Infinity, clip: Infinity, cut: false, tall: null, flex: null, piles: null, squeezed: false, pad: 0, gap: 0, fixed: null,
@@ -72,7 +72,7 @@ function lookOf(was: Look, say: Say, el: El | null, wide: number, blind = false)
 
   // What kind of box it is.
   const display = say('display') ?? '', grows = display ? /^(inline-)?table/.test(display) : GROWS.has(tag), cell = tag === 'td' || tag === 'th', aligned = tag === 'table' ? attr('align') : '', drift = say('float') ?? '', floats = /^(left|right)$/.test(drift) || (!drift && /^(left|right)$/.test(aligned)), boxed = floats || was.flex !== null;
-  const none = display === 'contents', inline = none || (!boxed && tag !== 'img' && (display ? display === 'inline' : !BLOCKS.has(tag) && !GROWS.has(tag))), beside = was.flex !== null ? !was.piles : floats || /^inline-/.test(display) || tag === 'img', clears = /left|right|both|inline/.test(say('clear') ?? ''), inRow = !boxed && (display ? display === 'table-cell' : cell);
+  const none = display === 'contents', inline = none || (!boxed && tag !== 'img' && (display ? display === 'inline' : !BLOCKS.has(tag) && !GROWS.has(tag))), beside = floats || /^inline-/.test(display) || tag === 'img' || (was.flex !== null && !was.piles), clears = /left|right|both|inline/.test(say('clear') ?? ''), inRow = !boxed && (display ? display === 'table-cell' : cell);
   const loose = wide <= NARROW && LOOSE.has(tag) && !none, small = loose && tag !== 'table';
 
   // How its lines run.
@@ -97,8 +97,8 @@ function lookOf(was: Look, say: Say, el: El | null, wide: number, blind = false)
   };
   // What is only a line has no width and no height of its own.
   const above = pad('top') + edge('top'), below = low + edge('bottom'), asks = was.flex === null ? null : long(say('flex-basis'), was.piles === 'column' ? was.tall ?? 0 : whole, size), wants = inline ? null : inner('width', whole, left + right);
-  // In a row its basis counts more than its width. One that grows takes what is left, and no more than it may.
-  const most = long(say('max-width'), whole, size) ?? Infinity, own = asks === null || was.piles === 'column' ? wants : Number(say('flex-grow') ?? 0) > 0 && asks <= whole ? (most < whole ? most : null) : Math.min(asks, most), shrinks = was.flex !== null && was.piles !== 'column' && say('flex-shrink') !== '0', width = own !== null && (shrinks || grows) ? Math.min(own, Math.max(0, whole - left - right)) : own;
+  // In a row its basis counts more than its width. One that grows takes what is left.
+  const own = asks === null || was.piles === 'column' ? wants : Number(say('flex-grow') ?? 0) > 0 && asks <= whole ? null : Math.min(asks, long(say('max-width'), whole, size) ?? Infinity), shrinks = was.flex !== null && was.piles !== 'column' && say('flex-shrink') !== '0', width = own !== null && (shrinks || grows) ? Math.min(own, Math.max(0, whole - left - right)) : own;
   let height = inline ? null : inner('height', was.tall, above + below);
   const over_ = `${say('overflow-x') ?? ''} ${say('overflow-y') ?? ''}`, cuts = !inline && /hidden|clip|auto|scroll|overlay/.test(over_), scrolls = cuts && !/hidden|clip/.test(over_), wider = width !== null && width + left + right > whole + 1, place = was.flex ?? (was.rtl || drift === 'right' || (!drift && aligned === 'right') ? 'end' : 'start');
   let x = was.x + (inline ? 0 : margin('left')) + left, end = inline ? was.end : was.end - margin('right') - right;
@@ -163,7 +163,7 @@ function lookOf(was: Look, say: Say, el: El | null, wide: number, blind = false)
     fixed: tag === 'table' ? (say('table-layout') === 'fixed' && wide > NARROW && own !== null ? own : null) : was.fixed,
   };
   return {
-    ...look, odd, inline, top: inline ? 0 : above + margin('top') + (tag === 'table' ? 2 * look.gap : 0), under: inline ? 0 : below + margin('bottom'), high: Math.max(grows ? height ?? 0 : 0, long(say('min-height'), 0, size) ?? 0, was.piles === 'column' ? asks ?? 0 : 0), keeps: grows ? null : height, room: cuts && !scrolls && !grows && height === null && was.piles === 'column' && say('flex-shrink') !== '0' ? was.tall : null, scrolls, cuts: cuts && !grows,
+    ...look, odd, inline, top: inline ? 0 : above + margin('top') + (tag === 'table' ? 2 * look.gap : 0), under: inline ? 0 : below + margin('bottom'), high: Math.max(grows ? height ?? 0 : 0, long(say('min-height'), 0, size) ?? 0, was.piles === 'column' ? asks ?? 0 : 0), keeps: grows ? null : height, scrolls, cuts: cuts && !grows,
     floats, holds: grows || cuts || floats || /^(inline-|flow-root|flex|grid)/.test(display), beside, clears, cell: inRow, raised, covers,
   };
 }
@@ -251,7 +251,6 @@ function measure(root: El, looks: Looks): { high: Map<El, number>; full: Set<El>
       const one = room(kid), its = looks.get(kid);
       if (its?.gone) continue;
       // A picture stands in the line, and is as high as it says.
-      if (kid.tag === 'img' && look?.piles) { close(); high += its?.keeps ?? 0; continue; }
       if (kid.tag === 'img') { line = Math.max(line, its?.keeps ?? 0); run += its && its.end > its.x && its.keeps !== null ? its.end - its.x : 0; continue; }
       if (its?.inline ?? true) { high += one.high; run += one.run; if (one.run) line = Math.max(line, one.line); }
       else if (its!.cell) side = Math.max(side, one.high);
@@ -262,7 +261,7 @@ function measure(root: El, looks: Looks): { high: Map<El, number>; full: Set<El>
     close();
     high += side;
     highs.set(el, high);
-    if (!look!.scrolls && high > (look!.keeps ?? look!.room ?? Infinity) + size) full.add(el);
+    if (look!.keeps !== null && !look!.scrolls && high > look!.keeps + size) full.add(el);
     return { high: look!.top + (look!.keeps ?? Math.max(high, look!.high)) + look!.under, run: 0, line: 0 };
   };
   room(root);
