@@ -206,7 +206,8 @@ export function RichText({ start, label, placeholder, api, ...host }: { start: s
       own(() => one.insertHTML(html, true));
       show(); fill();
     },
-    put(text) { own(() => squire.current.insertPlainText(text, true)); squire.current.focus(); },
+    // Squire does not tell of it when the editor was filled in this same moment. It is written all the same, and must be saved.
+    put(text) { own(() => squire.current.insertPlainText(text, true)); show(); asked.current.onType(); squire.current.focus(); },
     takeOut(picture) { box.current!.querySelectorAll(`img[data-file="${picture}"]`).forEach((img) => img.remove()); },
   }), []); // eslint-disable-line react-hooks/exhaustive-deps
 

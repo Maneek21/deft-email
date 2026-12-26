@@ -183,14 +183,15 @@ test('what was agreed can go into a reply that is begun, and begins one where th
   await button(page, 'Put it into my reply').click();
   await expect(panel(page)).toHaveCount(0);
   await expect(editor(page)).toHaveText(/^Dear Amara, this is what we have:\s*They agreed on Thursday at 10\. The price is still open\.$/);
-  await saved(page);
-  expect(await of(page)).toHaveLength(1);
+  // What stands there is what is saved, and what would go out. On a phone the editor is opened in the same moment in which the text goes in.
+  await expect.poll(() => of(page)).toEqual([expect.stringMatching(/this is what we have:.*They agreed on Thursday at 10\. The price is still open\./)]);
   if (isPhone(page)) { await uncover(page); await page.getByRole('button', { name: 'Back to the list' }).click(); }
   await ask(page, 'lead');
   await field(page).fill('When do they meet?');
   await button(page, 'Ask').click();
   await button(page, 'Put it into my reply').click();
   await expect(editor(page)).toHaveText('They agreed on Thursday at 10. The price is still open.');
+  await expect.poll(() => of(page, 'lead')).toEqual([expect.stringContaining('They agreed on Thursday at 10. The price is still open.')]);
 });
 
 test('a reply that is begun while Defty writes stays, and the draft of Defty goes', async ({ page }) => {
