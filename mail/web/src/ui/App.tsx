@@ -4,7 +4,7 @@ import { fetched } from '../data/client.ts';
 import { archive, archiveWord, goTo } from '../lib/actions.ts';
 import { leaveThread } from '../lib/back.ts';
 import { focusSearch, onKey, runCommand } from '../lib/commands.ts';
-import { calledBefore, closeOverlay, framed, get, idle, isPhone, mail, maySend, maySort, set, theme, toast, unsay, useApp, useMail, useToday, WIDE } from '../lib/store.ts';
+import { calledBefore, closeOverlay, framed, get, idle, isPhone, mail, mainName, maySend, maySort, set, theme, toast, unsay, useApp, useMail, useToday, WIDE } from '../lib/store.ts';
 import { isRead } from '../lib/lists.ts';
 import { many, names } from '../lib/text.ts';
 import { compose, openDraft } from '../write/index.tsx';
@@ -91,7 +91,7 @@ function Home() {
   return (
     <div className="app" data-phone={phone || undefined} data-frame={framed || undefined}>
       {!phone && !framed && <Fence><Sidebar /></Fence>}
-      <main className="panel">
+      <main className="panel" aria-label={mainName}>
         {setup && (phone || empty) ? <Setup what={setup} /> : <>
           {(!phone || !opened) && <Fence><List /></Fence>}
           {(!phone || opened) && <div className="reader">{setup ? <Setup what={setup} /> : <Thread on={`${current} ${writing}`} />}</div>}

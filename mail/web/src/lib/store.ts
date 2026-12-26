@@ -125,5 +125,7 @@ export const isPhone = () => matchMedia(PHONE).matches;
 /** One window less: the one that was under it is there again. */
 export const closeOverlay = () => set((s) => ({ overlay: s.overlay?.under ?? null }));
 export const framed = window.parent !== window;
+/** Deft has a main part too, and this one lies in it. By its name a screen reader tells them apart. */
+export const mainName = framed ? 'Email' : undefined;
 /** The first name of a thread that got another one while it was open. What stands on the screen, and what is being written in it, stays as it is. */
 export const calledBefore = new Map<string, string>();
