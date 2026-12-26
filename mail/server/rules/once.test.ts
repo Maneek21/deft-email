@@ -247,7 +247,7 @@ describe('putting back', () => {
     expect([it.stands('One'), it.stands('Two')]).toEqual(['archive', 'inbox']);
   });
   test('a press that has come to its end does nothing more when it comes once more, and one that broke off goes on', async () => {
-    await it.comes({ subject: 'One' });
+    const one = await it.comes({ subject: 'One' });
     const { rule } = await it.make({ from: BEA }, OUT), action = randomUUID(), { db } = it.one.store;
     await it.comes({ subject: 'Two' });
     const press = async () => (await it.maya.ask('changeRule', { params: { id: rule.id }, in: { now: action } })).body.did;
@@ -255,11 +255,22 @@ describe('putting back', () => {
     // Its answer was lost. Two is put into the inbox by hand before it comes again.
     await it.act('Two', { do: 'move', to: 'inbox' });
     expect([(await press()).filed, it.stands('One'), it.stands('Two')]).toEqual([1, 'archive', 'inbox']);
-    // As if the server had stopped before the turn of Two.
+    // As if the server had stopped before the turn of One. Two has been moved by hand since the press.
+    await it.settled(); it.box.elsewhere(one, { place: 'inbox' }); await it.looked();
+    db.prepare('DELETE FROM action_messages WHERE action = ? AND message = ?').run(action, it.here('One')!.id);
     db.prepare("UPDATE actions SET what = json_remove(what, '$.ended') WHERE id = ?").run(action);
-    expect([(await press()).filed, it.stands('Two')]).toEqual([2, 'archive']);
+    expect([it.stands('One'), (await press()).filed, it.stands('One'), it.stands('Two')]).toEqual(['inbox', 1, 'archive', 'inbox']);
     expect((await it.undo(action)).status).toBe(200);
     expect([it.stands('One'), it.stands('Two')]).toEqual(['inbox', 'inbox']);
+  });
+  test('a press that found nothing to do any more finds nothing when it comes once more', async () => {
+    await it.comes({ subject: 'One' });
+    const moved = randomUUID(), press = { key: randomUUID(), when: { from: BEA }, then: OUT, now: randomUUID() }, once = async () => (await it.maya.ask('newRule', { params: { id: it.id }, in: press })).body.did;
+    // The window of the rule still says that one lies in the inbox.
+    await it.act('One', { id: moved, do: 'move', to: 'archive' });
+    expect(await once()).toBe(null);
+    await it.undo(moved);
+    expect([await once(), it.stands('One')]).toEqual([null, 'inbox']);
   });
 
   test('one that somebody takes over while the others are filed stays with them', async () => {
@@ -336,6 +347,14 @@ describe('putting back', () => {
     expect(await counts()).toEqual([1, 3]);
     await it.putBack('Re: Two');
     expect(await counts()).toEqual([0, 3]);
+  });
+  test('two rules want a thread under the same heading: what is put back counts for neither', async () => {
+    await it.make({ from: BEA }, { place: 'needs' }); await it.make({ from: INES }, { place: 'needs' });
+    await it.comes({ subject: 'One', messageId: 'one@x.example' }); await it.comes({ subject: 'Re: One', from: INES, answers: ['one@x.example'] });
+    const counts = async () => (await it.rules()).map((one) => one.filed);
+    expect(await counts()).toEqual([1, 1]);
+    await it.putBack('One');
+    expect(await counts()).toEqual([0, 0]);
   });
 
   test('what the provider does not do stands in the inbox again, and the person hears that it was a rule', async () => {
