@@ -12,7 +12,8 @@ import { Trouble } from '../data/client.ts';
 import type { Out } from '../data/routes.ts';
 import { allow, askPlaces, brought, WHY } from '../deft/allow.ts';
 import { usePlaces } from '../deft/look.ts';
-import { editor } from '../lib/back.ts';
+import { editor, windowOpen } from '../lib/back.ts';
+import { isTyping } from '../lib/commands.ts';
 import { get, isPhone, mail, maySend, set, toast, useMail } from '../lib/store.ts';
 import { firstName, many } from '../lib/text.ts';
 import { whenIn } from '../lib/time.ts';
@@ -88,9 +89,11 @@ export function Defty({ id }: { id: string }) {
     // Unless somebody has gone on writing in it on another device meanwhile.
     if (draft) { mail.drafts.told(draft); if (begun && mail.drafts.all.get(draft.id)?.draft?.revision === draft.revision) mail.drafts.drop(draft.id); }
     const below = draft !== null && !begun, more = [...notes, ...(below && answered !== here.at(-1) ? [`It answers ${whose(answered!)} mail of ${whenIn(answered!.at)}. Newer mail stands below that one.`] : [])];
-    if (below) openDraft(draft.id);
+    // Meanwhile they can have opened a card, or have begun a note. Nothing is closed over them, and what they type goes on where it was.
+    const at = document.activeElement, opens = below && !get().overlay && !get().setup && !windowOpen() && (box.current!.contains(at) || !isTyping(at));
+    if (opens) openDraft(draft.id);
     // The draft itself says who has written it. Without anything more to say nothing stands in its way.
-    if (below && !more.length) set({ asking: null }); else setNow({ is: 'says', ...asked, text: said, notes: more, below });
+    if (opens && !more.length) set({ asking: null }); else setNow({ is: 'says', ...asked, text: said, notes: more, below });
   };
   const stop = () => { running.current?.abort(); setNow(null); };
   const close = () => { set({ asking: null }); document.querySelector<HTMLElement>(get().writing ? '[data-editor]' : '[data-thread-scroll]')?.focus(); };

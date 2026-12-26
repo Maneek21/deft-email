@@ -1,5 +1,6 @@
 /** Asking Defty: nothing is asked without a press, one press is one question, and what a person has written stays as it is. */
 import { expect, type Page } from '@playwright/test';
+import { newTask } from './deft-states.ts';
 import { ask, asked, NOES, panel, say } from './defty-states.ts';
 import { composer, editor, reply, saved, toasts } from './hand.ts';
 import { drafts, heard, isPhone, open, openRow, put, row, test, turn } from './page.ts';
@@ -129,6 +130,44 @@ test('a reply that is begun while Defty writes stays, and the draft of Defty goe
   await expect(editor(page)).toHaveText('');
   await expect(composer(page)).not.toContainText('Written by Defty');
   await expect.poll(() => of(page)).toEqual([]);
+});
+
+test('an answer that comes while the person has a card open closes nothing', async ({ page }) => {
+  await open(page, 'defty');
+  await say(page, { hold: true });
+  await ask(page);
+  await button(page, 'Draft a reply').click();
+  await expect(button(page, 'Stop')).toBeVisible();
+  await newTask(page);
+  const title = page.getByRole('dialog').getByRole('textbox').first();
+  await title.fill('Call the printer');
+  await say(page, { hold: false });
+  await expect.poll(() => of(page)).toHaveLength(1);
+  await page.waitForTimeout(300);
+  await expect(title).toHaveValue('Call the printer');
+  await expect(title).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(panel(page)).toContainText('Your draft is below. Nothing was sent.');
+  await expect(composer(page)).toHaveCount(0);
+  await page.getByRole('button', { name: isPhone(page) ? 'Go on' : 'Go on with your reply' }).click();
+  await expect(editor(page)).toHaveText('Yes, that works for us. Shall we say Thursday at 10?');
+});
+
+test('an answer that comes while the person writes a note leaves the note its keyboard', async ({ page }) => {
+  test.skip(isPhone(page), 'the note is on a page of its own there');
+  await open(page, 'defty');
+  await say(page, { hold: true });
+  await ask(page);
+  await button(page, 'Draft a reply').click();
+  await expect(button(page, 'Stop')).toBeVisible();
+  const note = page.getByRole('textbox', { name: 'Private note' });
+  await note.click();
+  await page.keyboard.type('He always');
+  await say(page, { hold: false });
+  await expect(panel(page)).toContainText('Your draft is below. Nothing was sent.');
+  await page.keyboard.type(' pays late.');
+  await expect(note).toHaveValue('He always pays late.');
+  await expect(composer(page)).toHaveCount(0);
 });
 
 test('Stop, closing the panel and going to another mail end the question, and nothing comes of it', async ({ page }) => {
