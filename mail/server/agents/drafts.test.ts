@@ -80,6 +80,14 @@ test('a file that the assistant adds while the person writes in the draft goes a
   const next = await mine('Mine, more', body.draft.revision);
   expect([next.body.also, next.body.draft.files.map((it: any) => it.name)]).toEqual([null, ['own.txt']]);
 });
+test('nor when a file of the person comes in after it, before their words are there', async () => {
+  const { draft, revision } = await answer();
+  await agent.must('add_file', { draft, name: 'prices.txt', text: 'x' });
+  await maya.ask('addFile', { params: { id: draft }, body: 'y', headers: { 'Content-Type': 'text/plain', 'X-File-Name': 'own.txt' } });
+  const { body } = await maya.ask('saveDraft', { params: { id: draft }, in: { revision, html: '<div>Mine</div>', files: [] } }), names = (it: any) => it.files.map((one: any) => one.name);
+  expect([names(body.draft), body.draft.html, names(body.also)]).toEqual([[], '<div>Mine</div>', ['prices.txt', 'own.txt']]);
+  expect(body.draft).not.toHaveProperty('byAgent');
+});
 test('an answer keeps the subject of its thread, and says so to whoever wants another one', async () => {
   const no = 'An answer keeps the subject of its thread, so it takes no other one. Leave out "subject".', { draft, revision } = await answer();
   expect((await agent.does('change_draft', { draft, revision, subject: 'Invoice 7' })).text).toBe(no);
@@ -127,9 +135,9 @@ describe('signs that nobody sees do not go along', () => {
     expect(draft.left_out).toEqual(['294 empty lines: more than 5 in a row push the rest out of sight.']);
   });
   test('words far behind the rest of their line stand right behind it, and a table stays as it is', async () => {
-    const draft = await fresh({ text: `Yes.${'\u00a0'.repeat(9000)}The key lies under the mat.\nPaper${'\u00a0'.repeat(40)}120` });
-    expect((await theDraft(draft.draft)).html).toBe(`<div>Yes. The key lies under the mat.</div><div>Paper${'\u00a0'.repeat(40)}120</div>`);
-    expect(draft.left_out).toEqual(['8999 blanks inside a line: more than 100 in a row push the rest out of sight.']);
+    const draft = await fresh({ text: `Yes.${'\u00a0'.repeat(9000)}The key lies under the mat.\nPaper${'\u00a0'.repeat(40)}120\nAnd${'\u00a0\u2800'.repeat(500)}more` });
+    expect((await theDraft(draft.draft)).html).toBe(`<div>Yes. The key lies under the mat.</div><div>Paper${'\u00a0'.repeat(40)}120</div><div>And more</div>`);
+    expect(draft.left_out).toEqual(['9998 blanks inside a line: more than 100 in a row push the rest out of sight.']);
   });
   test('a name that is another address does not stand beside the one that gets the mail', async () => {
     const draft = await fresh({ to: [`"${ANA}" <x@evil.example>`, `"Ana Reed <${ANA}>" <y@evil.example>`, `${ANA} <${ANA}>`] });
