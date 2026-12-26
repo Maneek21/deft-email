@@ -1,0 +1,19 @@
+From: Pat Doe <pat@a.example>
+To: Sam Roe <sam@b.example>
+Date: Thu, 03 Dec 2026 10:15:00 +0530
+Message-ID: <body-inline-named@a.example>
+MIME-Version: 1.0
+Subject: Notes
+Content-Type: multipart/mixed; boundary=b
+
+--b
+Content-Type: text/plain; charset=utf-8; name="notes.txt"
+Content-Disposition: inline; filename="notes.txt"
+
+The words are in a named part.
+--b
+Content-Type: application/pdf; name="plan.pdf"
+Content-Disposition: attachment; filename="plan.pdf"
+
+%PDF-1.4
+--b--

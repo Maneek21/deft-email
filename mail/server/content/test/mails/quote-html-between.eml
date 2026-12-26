@@ -1,0 +1,9 @@
+From: Pat Doe <pat@a.example>
+To: Sam Roe <sam@b.example>
+Date: Thu, 03 Dec 2026 10:15:00 +0530
+Message-ID: <quote-html-between@a.example>
+MIME-Version: 1.0
+Subject: Re: Plans
+Content-Type: text/html; charset=utf-8
+
+<div>On 2 Dec 2026, Sam Roe wrote:</div><blockquote type="cite">Which day?</blockquote><div>Friday.</div><blockquote type="cite">Which place?</blockquote><div>The usual one.</div>

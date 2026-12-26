@@ -1,0 +1,21 @@
+From: Pat Doe <pat@a.example>
+To: Sam Roe <sam@b.example>
+Date: Thu, 03 Dec 2026 10:15:00 +0530
+Message-ID: <broken-boundary-inside-boundary@a.example>
+MIME-Version: 1.0
+Subject: Almost the same
+Content-Type: multipart/mixed; boundary="x"
+
+--x
+Content-Type: multipart/alternative; boundary="x1"
+
+--x1
+Content-Type: text/plain; charset=utf-8
+
+Inner words.
+--x1--
+--x
+Content-Type: text/plain; charset=utf-8
+
+Outer words.
+--x--
