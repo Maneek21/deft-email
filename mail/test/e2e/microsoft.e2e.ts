@@ -36,7 +36,7 @@ test('every no of Microsoft is said in words, then the mailbox comes in, is sign
   quiet(page, /status of 4\d\d/);
   for (let i = 1; i <= 12; i++) box.deliver({ from: bea, subject: `Paper samples ${i}`, text: `The grey one, sample ${i}.`, at: Date.now() - i * 3_600_000 });
   microsoft.account(NONE, 'Nobody').hasMailbox = false;
-  const no = page.getByRole('alert');
+  const no = page.locator('.first-box').getByRole('alert');
   await signIn(page, one.config.url, 'Maya');
 
   await over(page, 'Cancel');
@@ -72,6 +72,11 @@ test('every no of Microsoft is said in words, then the mailbox comes in, is sign
   await fits(page);
   box.deliver({ from: bea, subject: 'After the change', text: 'Here again.' });
   await page.getByRole('button', { name: 'Back', exact: true }).click();
+  // The same one is not brought in a second time.
+  await page.getByRole('button', { name: 'Connect a mailbox' }).click();
+  await over(page, `Accept as ${EMAIL}`);
+  await expect(no).toContainText('This mailbox is here already.');
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
   if (isPhone(page)) await page.getByRole('button', { name: 'Back to your mail' }).click();
   await notice.getByRole('button', { name: 'Sign in again' }).click();
   await go(page);
@@ -80,7 +85,6 @@ test('every no of Microsoft is said in words, then the mailbox comes in, is sign
   await expect(page.locator('.row', { hasText: 'After the change' })).toBeVisible({ timeout: 20_000 });
   await expect(notice).toHaveCount(0);
 
-  // The same one once more is no second mailbox.
   await page.goto('about:blank');
   expect(one.store.db.prepare('SELECT count(*) FROM mailboxes').pluck().get()).toBe(1);
 });
