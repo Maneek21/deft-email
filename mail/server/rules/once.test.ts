@@ -266,6 +266,16 @@ describe('who may', () => {
   });
 });
 
+test('a rule is for mail that came after it was made, changed or switched on: an older mail that shows up in the inbox later stays there', async () => {
+  it = await world('labels'); await it.live();
+  const { rule } = await it.make({ from: BEA }, OUT);
+  await it.comes({ subject: 'Old', at: it.one.now() - DAY }); await it.comes({ subject: 'New' });
+  expect([it.stands('Old'), it.stands('New')]).toEqual(['inbox', 'archive']);
+  const turn = async (on: boolean) => expect((await it.maya.ask('changeRule', { params: { id: rule.id }, in: { on } })).status).toBe(200);
+  await turn(false); it.one.clock.ahead += DAY; await turn(true);
+  await it.comes({ subject: 'Between', at: it.one.now() - DAY / 2 });
+  expect(it.stands('Between')).toBe('inbox');
+});
 test('a store that was written before there were rules opens with everything in it, and rules begin there', async () => {
   it = await world('labels');
   for (const subject of ['First', 'Second', 'Third']) it.box.deliver({ from: BEA, subject });
