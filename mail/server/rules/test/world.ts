@@ -18,7 +18,7 @@ export async function world(style: FakeOptions['style'] = 'labels', options: Par
     async signIn() { maya = await one.signIn('u_maya'); },
     label: (name: string): Label => file().labels().find((label) => label.name === name)!,
     rules: async (as?: Page): Promise<Rule[]> => (await page(as).ask('rules', { params: { id }, in: { since: 0 } })).body.rules,
-    make: async (when: RuleWhen, then: RuleThen, given: object = {}, as?: Page) => { const { status, body } = await page(as).ask('newRule', { params: { id }, in: { key: randomUUID(), when, then, ...given } }); if (status !== 200) throw new Error(JSON.stringify(body)); return body as { rule: Rule; did: { id: string; rows: ThreadRow[]; undoUntil: number } | null }; },
+    make: async (when: RuleWhen, then: RuleThen, given: object = {}, as?: Page) => { const { status, body } = await page(as).ask('newRule', { params: { id }, in: { key: randomUUID(), when, then, ...given } }); if (status !== 200) throw new Error(JSON.stringify(body)); return body as { rule: Rule; did: { id: string; rows: ThreadRow[]; undoUntil: number; filed: number } | null }; },
     /** The provider has a new mail, and it is here. */
     async comes(mail: FakeMail & { subject: string }) { const ref = box.deliver({ from: BEA, ...mail }); await until(() => it.here(mail.subject), `${mail.subject} did not come`); return ref; },
     here: (subject: string) => { const name = file().db.prepare("SELECT name FROM messages WHERE head ->> '$.subject' = ? ORDER BY id DESC").pluck().get(subject) as string | undefined; return name === undefined ? null : file().message(name); },

@@ -126,19 +126,20 @@ test('whoever wanted it for what lies here meant those mails: with other words t
 });
 
 test('an undo without a line can be pressed again, and then the rule and the mail are as before', async ({ page }) => {
-  await open(page); await fromThread(page, 'crumb'); await tried(page);
+  await open(page); await fromThread(page, 'lena'); await tried(page);
   await page.getByRole('checkbox', { name: /in the inbox now/ }).check(); await always(page);
   await expect(toasts(page)).toContainText('filed, and new mail like this from now on.');
   await settled(page); await inbox(page);
+  await expect(row(page, 'lena')).toHaveCount(0);
   await turn(page, 'offline', true);
   const undo = page.locator('.toast').last().getByRole('button', { name: /^Undo/ });
   await press(page, undo);
   await expect(page.locator('.toast').last()).toContainText('Try it again.');
   // Neither of the two is half taken back.
-  await expect(row(page, 'crumb')).toHaveCount(0);
+  await expect(row(page, 'lena')).toHaveCount(0);
   await turn(page, 'offline', false);
   await press(page, undo);
-  await expect(row(page, 'crumb')).toBeVisible();
+  await expect(row(page, 'lena')).toBeVisible();
   await inRules(page);
   await expect(page.locator('.rules-none')).toBeVisible();
 });
