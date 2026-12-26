@@ -79,12 +79,33 @@ describe('a Deft on this computer as it is installed, its pages at one address a
     const other = new URL((await noah.ask('signInStart', { in: { way: 'page', browser: noah.browser } })).body.url);
     expect([other.origin, other.searchParams.get('resource')]).toEqual([url, `${api}/api/mcp/v1`]);
   });
+  test('one address that people have signed in with before goes on as it was, when only that question has no answer', async () => {
+    const deft = await deftOf(), one = await start(deft, deft.url), begin = () => { const maya = one.page(); return maya.ask('signInStart', { in: { way: 'page', browser: maya.browser } }); };
+    deft.behaviour.saysNothing = true;
+    expect((await begin()).body.error.code).toBe('deft-away');
+    deft.behaviour.saysNothing = false;
+    await one.signIn('u_maya');
+    await one.restart(() => { deft.behaviour.saysNothing = true; });
+    expect(new URL((await begin()).body.url).searchParams.get('resource')).toBe(`${deft.url}/api/mcp/v1`);
+  });
   test('while its own API is away, nobody is sent to another Deft of this computer that its pages name', async () => {
     const [other, deft] = [await deftOf(), await deftOf()], url = await site((path) => [path === '/' ? 200 : 404, '', { 'Content-Security-Policy': `connect-src 'self' ${other.url} ${deft.url}` }]);
     Object.assign(deft.behaviour, { pages: url, status: 503 });
     const one = await start(deft, url), maya = one.page();
     expect(await said(one)).toContain(`Deft does not answer at ${deft.url}. `);
     expect((await maya.ask('signInStart', { in: { way: 'page', browser: maya.browser } })).body.error.code).toBe('deft-away');
+  });
+  test('its pages are asked for by another name of this computer, and something else that they name is away: the log says the right name', async () => {
+    const deft = await deftOf(), url = await site((path) => [path === '/' ? 200 : 404, '', { 'Content-Security-Policy': `connect-src 'self' http://127.0.0.1:1 ${deft.url}` }]), pages = url.replace('127.0.0.1', 'localhost');
+    deft.behaviour.pages = pages;
+    expect(await said(await start(deft, url))).toBe(`Deft at ${url} says that people open it at ${pages}. Set DEFT_URL to that, and start Email again.`);
+  });
+  test('both are one address that does not say what it goes by, and something else that its pages name is away: what was set counts', async () => {
+    const deft = await deftOf(), url = await site((path) => [path === '/' ? 200 : path === '/oauth/register' ? 201 : 404, path === '/oauth/register' ? '{"client_id":"c_1"}' : '', { 'Content-Type': 'application/json', 'Content-Security-Policy': "connect-src 'self' http://127.0.0.1:1" }]);
+    const one = await rig({ deft, config: { deft: { url, api: url, named: true } } }), maya = one.page();
+    open.push(one);
+    const consent = new URL((await maya.ask('signInStart', { in: { way: 'page', browser: maya.browser } })).body.url);
+    expect([consent.origin, consent.searchParams.get('resource')]).toEqual([url, `${url}/api/mcp/v1`]);
   });
   test('the address of its API in place of that of its pages: the log names the right one', async () => {
     const deft = await deftOf(), url = await pagesOf(deft.url);

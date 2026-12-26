@@ -36,7 +36,7 @@ const originOf = (address: unknown) => (typeof address === 'string' ? URL.parse(
 export const asSet = ({ deft: { url, api } }: Pick<Config, 'deft'>): Where => ({ api, goesBy: inDocker(api) ? url : api, known: false });
 /** Asks Deft what it goes by. It throws `Nowhere`. */
 export async function findDeft(config: Config): Promise<Where> {
-  const { url, api } = config.deft;
+  const { url, api, named } = config.deft;
   const get = async (base: string, path: string): Promise<Response> => {
     let code = '', busy = false;
     try {
@@ -63,8 +63,8 @@ export async function findDeft(config: Config): Promise<Where> {
     if (other.pages === url) { at = one; its = other; break; }
     stranger ??= { at: one, its: other };
   }
-  // One that is away may be ours. So nobody is told to take the other one.
-  if (!its && away) throw away;
+  // One that is away may be ours. So nobody is told to take the other one, unless its pages are at the same door: then it is ours under another name of this computer. And where somebody said where the API is, that counts.
+  if (!its && away && !named && !(stranger && new URL(stranger.its.pages).port === new URL(url).port)) throw away;
   if (!its && stranger) ({ at, its } = stranger);
   // A proxy may keep that to itself. Then the address counts that was set.
   if (!its) return asSet(config);
