@@ -138,7 +138,7 @@ export async function tell(here: Here, complete: boolean, asked: Asked): Promise
       for (const one of some) if (!not.includes(one)) drop.run(one.id);
       if (moved.length) shown(here, [keepNames(deps, file, moved.flatMap((one) => [one.ref, one.newRef]), () => file.moved(moved))]);
       // Nothing may be told of it any more: what this mail went through can have been told while the wish still lay over it.
-      const other = answers.flatMap(({ ref, newRef, ok, place }) => (ok && place ? [{ ref: newRef ?? ref, place }] : []));
+      const other = answers.flatMap(({ ref, newRef, ok, place, labels }) => (ok && place ? [{ ref: newRef ?? ref, place, ...(labels ? { labels } : {}) }] : []));
       if (other.length) shown(here, [file.change(other), lay(deps, mailbox)]);
     });
     if (!not.length) continue;

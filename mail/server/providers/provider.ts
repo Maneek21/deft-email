@@ -57,8 +57,8 @@ export type SendResult =
 
 /** `place: 'sent'` only brings our own mail back to where it lay, for an undo. */
 export type Change = { place?: Exclude<Place, 'snoozed'>; unread?: boolean; starred?: boolean; addLabels?: string[]; removeLabels?: string[] };
-/** `place`: where it lies now, when that is another place than the one that was asked for. At Google our own mail that leaves the inbox lies in Sent. */
-export type ChangeResult = { ref: Ref; newRef: Ref | null; ok: boolean; text: string | null; place?: Exclude<Place, 'snoozed'> };
+/** `place`: where it lies now, when that is another place than the one that was asked for. At Google our own mail that leaves the inbox lies in Sent. `labels` goes with it where a folder holds the mail. */
+export type ChangeResult = { ref: Ref; newRef: Ref | null; ok: boolean; text: string | null; place?: Exclude<Place, 'snoozed'>; labels?: string[] };
 
 /** The person has to sign in again. Every other error may pass by itself. */
 export class SignedOut extends Error {

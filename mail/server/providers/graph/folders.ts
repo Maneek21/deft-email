@@ -73,11 +73,13 @@ export class Folders {
   async known(rank: Rank, signal: AbortSignal): Promise<Folder[]> { return this.#read ? this.shown : this.now(rank, signal); }
   of(id: string | undefined): Folder | undefined { return id === undefined ? undefined : this.#all.get(id); }
   /** What a person calls a folder: each that they made, with its path. */
-  #labels(): Label[] { return this.shown.filter((one) => one.role === 'folder').map((one) => ({ ref: one.id, name: one.name, color: null })).sort((a, b) => (a.ref < b.ref ? -1 : 1)); }
+  #labels(): Label[] { return this.shown.filter((one) => one.role === 'folder').map((one) => ({ ref: one.id, name: one.name, color: null })); }
+  /** Microsoft may give them in another order each time. That is no news. */
+  #seen(all = this.#labels()): string { return JSON.stringify(all.map(({ ref, name }) => [ref, name]).sort()); }
   /** The same for whoever shows them, and remembered: from now on they know these. */
-  give(): Label[] { const all = this.#labels(); this.#given = JSON.stringify(all); return all; }
+  give(): Label[] { const all = this.#labels(); this.#given = this.#seen(all); return all; }
   /** Somebody made, renamed, moved or deleted one since they were given. A folder can also have been in the bin for just that moment. */
-  get areOthers(): boolean { return this.#read && this.#given !== JSON.stringify(this.#labels()); }
+  get areOthers(): boolean { return this.#read && this.#given !== this.#seen(); }
 
   /** Where a mail is and how it looks, or null when it is not ours to show: a draft, or mail that lies nowhere a person sees. */
   stateOf({ parentFolderId, isDraft, isRead, flag }: { parentFolderId?: string; isDraft?: boolean; isRead?: boolean; flag?: { flagStatus?: string } }): State | null {

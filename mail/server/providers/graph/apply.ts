@@ -2,6 +2,7 @@
  * Changing mails: read, the flag, and the folder. Only the mails that are named. Doing it twice is harmless.
  * https://learn.microsoft.com/en-us/graph/api/message-update and https://learn.microsoft.com/en-us/graph/api/message-move. A mail keeps its name when it is moved.
  */
+import type { Place } from '../../../shared/types.ts';
 import { Gone, Trouble } from '../imap/words.ts';
 import type { Change, ChangeResult, Ref } from '../provider.ts';
 import { isGone, isTrouble, No, part, pool, type Api } from './api.ts';
@@ -48,7 +49,10 @@ export async function apply(api: Api, folders: Folders, refs: Ref[], change: Cha
       catch (error) { if (tries >= TRIES || !isTrouble(error) || signal.aborted) throw error; mail = null; }
     }
     if (mail) did(mail);
-    done.set(ref, { ref, newRef: mail && mail.id !== ref && isId(mail.id) ? mail.id : null, ok: true, text: null });
+    // One that lies in a folder of its own stays there when it is archived, or taken out of another one. Whoever asked thinks that it lies elsewhere now, so they hear it with the answer: nothing has changed that a later look could tell.
+    const lies = moves && mail ? folders.stateOf(mail) : null, asked = place ? { place, labels: [] } : folder === undefined ? { place: 'inbox', labels: [] } : { place: 'archive', labels: [folder] };
+    const other = lies && (lies.place !== asked.place || lies.labels[0] !== asked.labels[0]) ? { place: lies.place as Exclude<Place, 'snoozed'>, labels: lies.labels } : {};
+    done.set(ref, { ref, newRef: mail && mail.id !== ref && isId(mail.id) ? mail.id : null, ok: true, text: null, ...other });
   };
   await pool(all, AT_ONCE + 1, async (ref) => {
     try { await one(ref); }

@@ -281,9 +281,10 @@ describe('how much is asked', () => {
 describe('what a person does', () => {
   test('mail in a folder is out of the inbox already; out of its folder it goes into the inbox', async () => {
     const work = it.box.makeFolder('Work'), ref = it.box.deliver({ folder: work }), now = () => it.box.mails()[0]!;
-    expect(await it.provider.apply([ref], { place: 'archive' }, never)).toEqual([{ ref, newRef: null, ok: true, text: null }]);
+    expect(await it.provider.apply([ref], { place: 'archive' }, never)).toEqual([{ ref, newRef: null, ok: true, text: null, place: 'archive', labels: [work] }]);
+    expect(await it.provider.apply([ref], { removeLabels: ['another folder='] }, never)).toEqual([{ ref, newRef: null, ok: true, text: null, place: 'archive', labels: [work] }]);
     expect(now()).toMatchObject({ labels: [work] });
-    await it.provider.apply([ref], { removeLabels: [work] }, never);
+    expect(await it.provider.apply([ref], { removeLabels: [work] }, never)).toEqual([{ ref, newRef: null, ok: true, text: null }]);
     expect(now()).toMatchObject({ place: 'inbox', labels: [] });
     await it.provider.apply([ref], { addLabels: [work], starred: true, unread: false }, never);
     expect(now()).toMatchObject({ place: 'archive', labels: [work], starred: true, unread: false });

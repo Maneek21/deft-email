@@ -97,6 +97,27 @@ test('a lost answer is unsure for a moment, and what lies in Sent says that it w
   expect(box.went).toHaveLength(1);
 });
 
+test('an archived mail is put into a folder and taken back: it lies in the archive again, here and at Microsoft', async () => {
+  const ref = box.deliver({ subject: 'Which paper?', place: 'archive' }), { id } = await signIn(), at = () => box.mails().find((it) => it.ref === ref);
+  await live(id);
+  const row = (await by('archive', 'Which paper?'))!, { id: press } = await ask('act', { in: { id: crypto.randomUUID(), threads: [{ id: row.id, seen: row.version }], do: 'label', label: one.store.labels(id).find((label) => label.name === 'Suppliers')!.id, on: true } });
+  await until(() => at()!.labels[0] === suppliers, 'Microsoft did not hear it');
+  await ask('undo', { params: { id: press } });
+  await until(() => at()!.labels.length === 0, 'the undo was not told');
+  expect(at()).toMatchObject({ place: 'archive', labels: [] });
+});
+test('a mail that lies in a folder already is not taken out of it by Archive, and is shown where it lies', async () => {
+  const ref = box.deliver({ subject: 'Filed', folder: suppliers }), { id } = await signIn(), file = () => one.store.mail(id), label = () => one.store.labels(id).find((it) => it.name === 'Suppliers')!.id;
+  await live(id);
+  // The first list is told to its end. Then nobody here has heard of the folder.
+  await new Promise((done) => setTimeout(done, 500));
+  file().change([{ ref, place: 'inbox', labels: [], unread: true, starred: false }]);
+  await act('inbox', 'Filed', { do: 'move', to: 'archive' });
+  await until(() => (one.store.db.prepare('SELECT count(*) FROM wishes').pluck().get() as number) === 0, 'it was not told');
+  expect(box.mails().find((it) => it.ref === ref)).toMatchObject({ labels: [suppliers] });
+  expect(file().byRef(ref)).toMatchObject({ place: 'archive', labels: [label()] });
+});
+
 test('a folder that gets another name in Outlook has it here with the next look', async () => {
   const { id } = await signIn();
   await live(id);
