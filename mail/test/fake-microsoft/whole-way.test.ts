@@ -134,7 +134,7 @@ const held = (on: RegExp) => new Promise<void>((then) => { microsoft.behaviour.h
 /** The first look in Sent can fall together with the start of the mailbox. Then it is looked for again five minutes later. */
 const lookAgain = async (id: string) => { await live(id); await new Promise((done) => setTimeout(done, 200)); one.clock.ahead += 6 * MINUTE; one.deps.inside.emit('check', id); };
 
-test.each(STEPS)('the server is stopped while %s: the mail goes once, and the page says so', async (_, on) => {
+test.each(STEPS)('the server is stopped while %s: the mail goes once, and the page says so', { repeats: 19, timeout: 30_000 }, async (_, on) => {
   GRACE.ms = 50;
   const { id } = await signIn();
   await live(id);
@@ -145,7 +145,7 @@ test.each(STEPS)('the server is stopped while %s: the mail goes once, and the pa
   await ended;
   await one.restart();
   await lookAgain(id);
-  await until(() => state() === 'accepted', 'nobody says that it went');
+  await until(() => state() === 'accepted', 'nobody says that it went').catch((error) => { console.log('STUCK', JSON.stringify({ now: Date.now(), ahead: one.clock.ahead, rows: one.store.db.prepare('SELECT * FROM outgoing').all(), health: one.store.mailbox(id)!.health, drafts: box.drafts().length, went: box.went.length, calls: box.calls.slice(-25).map((call) => call.name) }, (_key, value) => (Buffer.isBuffer(value) || value?.type === 'Buffer' ? 'bytes' : typeof value === 'string' && value.length > 200 ? value.slice(0, 200) : value))); throw error; });
   await until(() => box.drafts().length === 0, 'something is left in Drafts');
   expect(box.went).toHaveLength(1);
   expect(box.mails('sent')).toHaveLength(1);
