@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Keep your key safe</title>
+    <style nonce="{{nonce}}">
+      :root { color-scheme: light dark; --ground: light-dark(#fbfaf8, #0f0e0d); --words: light-dark(#1b1a18, #eeeae3); --quiet: light-dark(#5d584f, #b4aea4); --box: light-dark(#f1eee8, #1a1916); --press: #6f60dc; }
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--ground); color: var(--words); font: 16px/1.5 "Instrument Sans", system-ui, sans-serif; }
+      main { width: min(32rem, calc(100vw - 3rem)); padding: 2rem 0; }
+      h1 { font-size: 1.75rem; line-height: 1.2; margin: 0 0 .5rem; font-weight: 600; }
+      p { margin: .75rem 0; }
+      .quiet { color: var(--quiet); }
+      .where { background: var(--box); border-radius: 10px; padding: .6rem .75rem; font: 14px/1.4 ui-monospace, monospace; overflow-wrap: anywhere; }
+      button { box-sizing: border-box; display: block; width: 100%; min-height: 44px; margin-top: 1rem; padding: .6rem; font: inherit; font-weight: 600; text-align: center; border-radius: 10px; cursor: pointer; color: #fff; background: var(--press); border: 1px solid var(--press); }
+      button.go { color: inherit; background: transparent; border-color: var(--quiet); }
+      button[disabled] { opacity: .7; cursor: default; }
+      .wrong { color: light-dark(#a3341f, #ee8a73); }
+      :focus-visible { outline: 3px solid var(--press); outline-offset: 2px; }
+      [hidden] { display: none; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section id="about" hidden>
+        <h1>Keep a copy of your key</h1>
+        <p>Your mailbox is connected. One thing remains.</p>
+        <p>What Email keeps on this computer is locked: your drafts, your notes, and the passwords of your mailboxes. One small file opens all of it. That is your key.</p>
+        <p>If this computer breaks, you bring everything back with a backup <strong>and</strong> the key. Without the key nobody can open the backup, you neither.</p>
+        <p>The key lies here:</p>
+        <p class="where" id="path"></p>
+        <button id="copy">Save a copy of the key</button>
+        <div id="saved" role="status" hidden>
+          <p>The copy lies here:</p>
+          <p class="where" id="lies"></p>
+          <p>Move it to a USB stick in a drawer, or into your password manager. Do not keep it beside the backup: whoever has both can read everything.</p>
+        </div>
+        <p id="wrong" class="wrong" role="alert"></p>
+        <button id="go" class="go">Go to my mail</button>
+        <p class="quiet">Later you type k in the window of Email: it says where the key lies, and gives you a copy.</p>
+      </section>
+      <section id="over" role="alert" hidden>
+        <h1>This page cannot go on</h1>
+        <p id="why"></p>
+      </section>
+      <noscript><p>This page needs JavaScript.</p></noscript>
+    </main>
+    <script nonce="{{nonce}}">
+{{enter}}
+      const wrong = (error) => { at('wrong').textContent = words(error); };
+      at('copy').onclick = async () => {
+        at('copy').disabled = true; at('wrong').textContent = '';
+        try { at('lies').textContent = (await ask('copy')).path; at('saved').hidden = false; at('copy').hidden = true; } catch (error) { wrong(error); at('copy').disabled = false; }
+      };
+      at('go').onclick = async () => {
+        at('go').disabled = true;
+        try {
+          const { url } = await ask('go');
+          if (url) return location.replace(url);
+          at('wrong').textContent = 'Email is just starting. One moment.';
+          setTimeout(() => at('go').onclick(), 1000);
+        } catch (error) { wrong(error); at('go').disabled = false; }
+      };
+      enter().then(() => ask('about')).then(({ path }) => { at('path').textContent = path; show('about'); }).catch(over);
+    </script>
+  </body>
+</html>
