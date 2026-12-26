@@ -295,6 +295,20 @@ test('notes that were being typed when "out" came are there again for the one wh
   expect([[...(await signIn()).mail.begun()], [...it.kept].filter(([key, value]) => /notes/.test(key) && value !== 'null')]).toEqual([[], []]);
 });
 
+test('a note is still theirs when another person signs in of whom nobody knows at first who it is', async () => {
+  const own = await signIn();
+  noting(own.mail, 'proof', 'Ask Bea about');
+  it.server.turn('signInAs', 'tomas');
+  const other = it.page(), { searchParams } = new URL(await other.mail.signIn());
+  await other.mail.finish(searchParams.get('code')!, searchParams.get('state')!);
+  await until(() => !own.mail.session);
+  void other.mail.enter();
+  await until(() => other.mail.phase === 'in' && own.mail.phase === 'signed-out');
+  expect([...other.mail.begun()]).toEqual([]);
+  it.kill(own); it.kill(other);
+  expect([...(await signIn()).mail.begun()]).toEqual([['proof', 'Ask Bea about']]);
+});
+
 test('"out" as the first word of Deft: it is asked no more, and that stays what the page says', async () => {
   const { deft, mail } = open(around({ answers: null }));
   deft.say({ is: 'deft', v: 1, say: 'out' });

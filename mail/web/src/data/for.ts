@@ -54,7 +54,7 @@ export async function startFor(mail: Mail, names: For, place: Place): Promise<vo
       if (!fits(who)) { void endAtServer(mail, session, me.server).catch(() => {}); return OTHER; }
       mail.keeper.begin(session, until, mail.world.now(), who, me.person.name, state, me.server);
       // A browser keeps one sign-in. Nobody could end the one before from here any more, and notices would come for it.
-      if (before && !(before.who && fits(before.who))) ending = Promise.allSettled([endAtServer(mail, before.session, before.server), other?.()]);
+      if (before && !(before.who && fits(before.who))) ending = Promise.allSettled([endAtServer(mail, before.session, me.server), other?.()]);
       return null;
     } catch (error) { return reason(error); }
   };

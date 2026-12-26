@@ -430,17 +430,7 @@ export class Mail {
     // Signed out by hand in another tab: nothing of this person stays here, and nothing is put here any more.
     if (why === 'ended' && this.keeper.isLeaving()) why = 'by-hand';
     // `new`: somebody else has signed in, in another page. What was written here is still the one's who wrote it.
-    if (why === 'ended' || (why === 'new' && this.session)) {
-      // Before the last words: whoever hears of those can ask for the notes, and by then the sign-in is another one's.
-      const one = this.session, { session, texts } = this.begun_;
-      if (one?.who && session === one.session) {
-        // Another window can have left its own words for the same thread.
-        const name = nameOf(one.who), left = { ...this.keeper.notes(name) };
-        for (const [id, text] of texts) { const was = left[id]; left[id] = was && was !== text ? `${was}\n${text}` : text; }
-        this.keeper.keepNotes(name, left);
-      }
-      this.lastWords();
-    }
+    if (why === 'ended' || (why === 'new' && this.session)) this.lastWords();
     const { session, copy } = this, who = session?.who ?? null, theirs = this.foreign();
     const locked = why === 'ended' && who ? { who, name: session!.name, unsent: this.unsent() } : this.keeper.locked();
     // What other tabs wrote is locked with it, and lies in the store.
@@ -468,7 +458,17 @@ export class Mail {
     this.onLocked();
   }
   /** What no other place has yet goes to the one who wrote it, right before nothing of theirs is here any more. */
-  private lastWords() { this.fields.forEach((take) => take()); this.leaveWords(); }
+  private lastWords() {
+    const one = this.session, { session, texts } = this.begun_;
+    // The notes first: whoever hears of the other words can ask for them, and by then the sign-in is another one's.
+    if (one?.who && session === one.session && texts.size) {
+      const name = nameOf(one.who), left = { ...this.keeper.notes(name) };
+      // Another window can have left its own words for the same thread.
+      for (const [id, text] of texts) { const was = left[id]; left[id] = was && was !== text ? `${was}\n${text}` : text; }
+      this.keeper.keepNotes(name, left);
+    }
+    this.fields.forEach((take) => take()); this.leaveWords();
+  }
   /** Nothing of the mail on the screen while it is not clear who is there. The session stays. */
   hide(text = '', fix: string | null = null) {
     this.lastWords();
