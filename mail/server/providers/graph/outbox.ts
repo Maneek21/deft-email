@@ -77,8 +77,14 @@ export class Outbox {
     if (!rest.length && !other && !marked.operation) return keyOf(made, made.id);
     // Now it is whole. When Microsoft gave it another Message-ID it gets ours, which is possible as long as it is a draft.
     const whole = await this.#api.ask<Mail>({ method: 'PATCH', path, json: { ...(other ? { internetMessageId: wanted.internetMessageId } : {}), singleValueExtendedProperties: [...finished(marked), ...(rest.length ? [{ id: HALF, value: '0' }] : [])] } }, 'person', signal);
-    // When somebody has written in it since it was made, this version is theirs, and a send that is taken back must not delete it for good.
-    return !marked.operation || wordsOf(whole) === wordsOf(made) ? keyOf(whole, made.id) : { id: made.id, changeKey: '' };
+    // When somebody has written in it since it was made, or put a file there, this version is theirs, and a send that is taken back must not delete it for good. The files are looked at after it was read: whatever is changed later makes another version.
+    const ours = !marked.operation || (wordsOf(whole) === wordsOf(made) && (!rest.length || await this.#hasOnly(parts.files, path, signal)));
+    return ours ? keyOf(whole, made.id) : { id: made.id, changeKey: '' };
+  }
+  /** Whether the files there are the ones that we have put there. When Microsoft does not say it now, nobody knows it. */
+  async #hasOnly(files: readonly File[], path: string, signal: AbortSignal): Promise<boolean> {
+    const names = (some: readonly { name?: string }[]) => JSON.stringify(some.map((one) => one.name).sort());
+    try { const { value } = await this.#api.ask<{ value?: { name?: string }[] }>({ path: `${path}/attachments`, query: { $select: 'name' } }, 'person', signal); return names(value ?? []) === names(files); } catch { return false; }
   }
   /** Piece by piece, in their order. After a break Microsoft says which piece it waits for, and with a 201 that it has all of them. */
   async #large(path: string, file: File, signal: AbortSignal): Promise<void> {
@@ -138,7 +144,7 @@ export class Outbox {
 }
 const finished = (marked: Marked) => [...propertiesOf(marked), ...(marked.operation ? [{ id: LEAVES, value: '1' }] : [])];
 /** What a person can change in it, as Microsoft writes it in its answers. */
-const wordsOf = (mail: Mail) => { const { subject, body, toRecipients, ccRecipients, bccRecipients } = mail as Record<string, unknown>; return JSON.stringify([subject, body, toRecipients, ccRecipients, bccRecipients]); };
+const wordsOf = (mail: Mail) => { const { subject, body, toRecipients, ccRecipients, bccRecipients, replyTo, importance } = mail as Record<string, unknown>; return JSON.stringify([subject, body, toRecipients, ccRecipients, bccRecipients, replyTo, importance]); };
 const keyOf = ({ changeKey }: Mail, id: string): Put => { if (!id) throw new No('odd-answer', 'We could not read what Microsoft answered.', 'It is tried again by itself.', 502); return { id, changeKey: changeKey ?? '' }; };
 /** Mail that carries this mark of ours: https://learn.microsoft.com/en-us/graph/api/singlevaluelegacyextendedproperty-get */
 export const marked = (id: string, value: string): string => `singleValueExtendedProperties/any(ep: ep/id eq ${quoted(id)} and ep/value eq ${quoted(value)})`;
