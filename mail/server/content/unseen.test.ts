@@ -131,6 +131,8 @@ test('what a person sees stays', () => {
     '<table><tr><td style="height:1px;overflow:hidden">Hello</td></tr></table>', '<table><tr><td style="width:1px;overflow:hidden;white-space:nowrap">Hello</td></tr></table>', '<table><tr><td style="max-width:0;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Hello</td></tr></table>',
     '<div style="height:0;min-height:40px;overflow:hidden">Hello</div>', '<style>@media print { p { display: none } }</style><p>Hello</p>', '<style>body { color: #fff }</style><p>Hello</p>',
   ]) expect(seen(html), html).toEqual({ text: 'Hello', left: [] });
+  // One that keeps its height in a low grid or a low column stands out of it.
+  for (const html of ['<div style="display:grid;height:5px"><div style="height:40px;overflow:hidden">Hello</div></div>', '<div style="display:flex;flex-direction:column;height:5px"><div style="min-height:40px;overflow:hidden">Hello</div></div>', '<div style="display:flex;flex-direction:column;height:5px"><div style="flex-shrink:0;overflow:hidden">Hello</div></div>']) expect(seen(html).text, html).toBe('Hello');
   const plain = readMail(Buffer.from('From: a@b.example\n\nHello\n\n> older\n'));
   expect(seenWords(plain.html).text).toBe('Hello');
 });
