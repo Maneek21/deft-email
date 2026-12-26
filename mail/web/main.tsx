@@ -41,7 +41,8 @@ const openNamed = (at: Pick<URL, 'pathname' | 'hash'> = location) => {
 /** An address that was pressed in another program. */
 const openLink = () => { const link = mail.phase === 'in' ? pressedLink() : null; if (link) void fetched(() => import('./src/hand/link.ts')).then((it) => it.openLink(link)).catch(() => {}); };
 // What the event says: by now the browser can stand somewhere else again.
-addEventListener('hashchange', (event) => { if (takeDoor()) location.reload(); else if (takeLink()) openLink(); else openNamed(new URL(event.newURL)); });
+// Names that come to a window which stands at `/for` already load nothing by themselves.
+addEventListener('hashchange', (event) => { if (takeDoor() || (location.pathname === '/for' && takeNames())) location.reload(); else if (takeLink()) openLink(); else openNamed(new URL(event.newURL)); });
 // Before anybody is signed in the thread waits in the address.
 whenPressed((thread, where) => { if (thread || mail.phase === 'in') toNew(thread, where); });
 /** The notices of whoever was signed in here end on this device. `again`: they come back with the same person. */
