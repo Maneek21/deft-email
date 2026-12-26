@@ -11,6 +11,9 @@ const NO: Why = { text: 'Deft did not sign you in.', fix: 'Try again, or ask an 
 const UNASKED: Why = { text: 'This sign-in was not begun here, or it took too long.', fix: 'Nobody was signed in.' };
 const OTHER: Why = { text: 'You are signed in to Deft as somebody else here.', fix: 'Sign in there as the person who opened Email, then try again.' };
 
+/** The button beside it is how it is tried again. */
+const reason = (error: unknown): Why => { if (!(error instanceof Trouble)) throw error; return { text: error.text, fix: error.fix?.replace(/ ?It tries again by itself\./, '') ?? null }; };
+
 export async function startFor(mail: Mail, names: For, place: Place): Promise<void> {
   const { search, clean, go } = place;
   const fits = (who: Who) => same(who, names), keep = (change: Partial<For>) => { names = { ...names, ...change }; keepNames(names); };
@@ -33,7 +36,7 @@ export async function startFor(mail: Mail, names: For, place: Place): Promise<vo
     keep({ went: true, why: null });
     if (await open()) return;
     mail.gate = { is: 'going' }; mail.hide();
-    try { go(await mail.signIn()); } catch (error) { if (!(error instanceof Trouble)) throw error; stop({ text: error.text, fix: 'Then try again.' }); }
+    try { go(await mail.signIn()); } catch (error) { stop(reason(error)); }
   };
   /** Trades the code of Deft for a session, which is kept nowhere until the server has said whose it is. Gives the reason when it is not kept. */
   const take = async (code: string, state: string, browser: string): Promise<Why | null> => {
@@ -42,7 +45,7 @@ export async function startFor(mail: Mail, names: For, place: Place): Promise<vo
       if (!fits(who)) { void endAtServer(mail, session, me.server).catch(() => {}); return OTHER; }
       mail.keeper.begin(session, until, mail.world.now(), who, me.person.name, state);
       return null;
-    } catch (error) { if (!(error instanceof Trouble)) throw error; return { text: error.text, fix: error.fix?.replace(/ ?It tries again by itself\./, '') ?? null }; }
+    } catch (error) { return reason(error); }
   };
 
   mail.hide();
@@ -56,8 +59,7 @@ export async function startFor(mail: Mail, names: For, place: Place): Promise<vo
     if (asked) mail.keeper.answered(state);
     const why = !asked || asked.over || asked.alsoFor ? UNASKED : code === null ? NO : await take(code, state, asked.browser);
     if (why) return stop(why);
-    over();
-    if (names.back) { mail.gate = { is: 'done' }; mail.changed(); } else await mail.enter();
+    if (names.back) { over(); mail.gate = { is: 'done' }; mail.changed(); } else if (!await open()) stop(null);
     return;
   }
   clean();

@@ -2,7 +2,7 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import { expect, isPhone, loads, looks, row, stored, test, visit, type World } from './world.ts';
 
-test('without a line the page opens with the mail that is kept on this device, at the list and at a thread', async ({ world, context }) => {
+test('without a line the page opens with the mail that is kept on this device, at the list, at a thread and out of Deft', async ({ world, context }) => {
   const page = await world.enter(context);
   await row(page, 'Paper samples').locator('[data-main]').click();
   await expect(page.locator('.mail-frame').last().contentFrame().getByText('The three samples')).toBeVisible();
@@ -16,6 +16,14 @@ test('without a line the page opens with the mail that is kept on this device, a
   const tab = await context.newPage();
   await tab.goto(`${world.url}/t/${encodeURIComponent(thread)}`);
   await expect(tab.locator('.mail-frame').last().contentFrame().getByText('The three samples')).toBeVisible();
+  // Out of Deft into a window of its own: for the person whose mail is here, and for nobody else.
+  for (const [person, there] of [['u_maya', true], ['u_hanne', false]] as const) {
+    const own = await context.newPage();
+    await own.goto(`${world.url}/for#${person}.w_studio`);
+    if (there) await expect(row(own, 'Paper samples')).toBeVisible(); else await expect(own.getByRole('alert')).toContainText('Email could not be reached.');
+    if (!there) await expect(own.locator('.row')).toHaveCount(0);
+    await own.close();
+  }
   // What was not on the screen before is here too: every part of the page.
   if (isPhone(tab)) { await tab.getByRole('button', { name: 'Back to the list' }).click(); await tab.getByRole('button', { name: 'Places' }).click(); await tab.getByRole('button', { name: 'More options' }).click(); } else await tab.getByRole('button', { name: /more options/ }).click();
   await tab.getByRole('menuitem', { name: 'Settings' }).click();

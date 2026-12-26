@@ -18,7 +18,7 @@ export function startInFrame(mail: Mail, { deft, apart, windows, lookLike, visib
   // A sign-in would not hold here.
   if (apart) { frame.say({ say: 'own' }); words('Email opens in its own window.', 'Deft and Email have addresses that a browser takes for two sites.'); return frame; }
 
-  let now: Now | null = null, /** Goes up with everybody who comes and goes. */ turn = 0, entering = false, /** A sign-in that turned out to be somebody else's. */ stranger = '', pressed = false;
+  let now: Now | null = null, answered = false, /** Goes up with everybody who comes and goes. */ turn = 0, entering = false, /** A sign-in that turned out to be somebody else's. */ stranger = '', pressed = false;
   let clock: ReturnType<typeof setInterval> | undefined, until = 0, soon: ReturnType<typeof setTimeout> | undefined;
   const fits = (who: Who) => now !== null && same(who, now);
   const rest = () => { clearInterval(clock); clearTimeout(soon); clock = undefined; pressed = false; };
@@ -54,6 +54,7 @@ export function startInFrame(mail: Mail, { deft, apart, windows, lookLike, visib
 
   frame.onNow = (next) => {
     const was = now;
+    answered = true;
     lookLike(next.look === 'dark');
     if (!was || was.person !== next.person || was.workspace !== next.workspace) { another(next); mail.gate = null; mail.hide(); void look(); } else now = next;
     if ((was?.shown ?? true) === next.shown) return;
@@ -75,7 +76,7 @@ export function startInFrame(mail: Mail, { deft, apart, windows, lookLike, visib
 
   // Deft may have begun to listen after this page was there.
   const begun = Date.now(), again = setInterval(() => {
-    if (now || Date.now() - begun >= patience) { clearInterval(again); if (!now) words('Deft does not answer.', 'Open Email from the menu in Deft.'); return; }
+    if (answered || Date.now() - begun >= patience) { clearInterval(again); if (!answered) words('Deft does not answer.', 'Open Email from the menu in Deft.'); return; }
     frame.say({ say: 'ready' });
   }, ask);
   frame.say({ say: 'ready' });

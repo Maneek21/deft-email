@@ -214,6 +214,14 @@ test('the server has ended the session after "out", also when it was never asked
   expect(answer.status).toBe(401);
 });
 
+test('once Deft has answered it is asked no more, also when it says "out" right after that', async () => {
+  const { deft, mail } = open(around({ pace: { ask: 30 } }));
+  await until(() => mail.gate?.is === 'sign-in');
+  deft.say({ is: 'deft', v: 1, say: 'out' });
+  await settle(80);
+  expect([deft.said(), mail.gate!.said!.text]).toEqual([['ready', 'gone'], 'You are signed out of Deft.']);
+});
+
 test('"out" leaves the sign-in of somebody else alone', async () => {
   it.kill(await signIn('tomas'));
   const { deft, mail } = open(), before = kept(), heard = asked();

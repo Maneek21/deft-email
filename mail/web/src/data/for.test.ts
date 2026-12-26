@@ -200,6 +200,16 @@ test('a sign-in of which nobody knows yet whose it is stays when it is somebody 
   expect([kept(), tab.mail.phase]).toEqual([before, 'asking']);
 });
 
+test('Email can not be reached on the way to Deft: it says so, and is tried again with a press', async () => {
+  await it.offline();
+  const tab = load(MINE);
+  await is(tab, 'again');
+  expect([tab.mail.gate!.said, tab.went]).toEqual([{ text: 'Email could not be reached.', fix: 'Check your connection.' }, []]);
+  it.server.turn('offline', false);
+  tab.mail.gate!.again!();
+  await until(() => tab.went.length);
+});
+
 test('a sign-in of that person that has ended goes on to Deft, and one that Deft refuses says so', async () => {
   await signedIn('ines');
   it.server.turn('signOutAll', 'ended');
