@@ -232,7 +232,7 @@ textarea.input { display: block; padding-block: 7px; resize: none; }
   .defty { max-height: 62vh; margin-bottom: 0; font-size: .875rem; line-height: 1.3125rem; }
   .defty-head h3 { font-size: .9375rem; }
   .defty .btn { min-height: 44px; }
-  .defty .icon-button { width: 44px; height: 44px; margin: -4px; }
+  .defty .icon-button { width: 44px; height: 44px; margin: -4px -4px -2px; }
   .defty textarea { font-size: 1rem; }
   /* The editor has the whole screen of a phone. The panel stands in it, over the words. */
   .thread-foot:has(> .defty):has(> .composer) { position: fixed; inset: var(--view-top, 0px) 0 auto; z-index: 20; display: flex; flex-direction: column; height: var(--view-height, 100dvh); padding: 8px 0 0; background: var(--surface); }

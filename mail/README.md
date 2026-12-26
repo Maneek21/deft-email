@@ -71,6 +71,7 @@ In Email itself you may not find these at once:
 - **Mail that files itself.** After you have archived or labelled mail of the same sender three times, Email asks whether it should always do so. You can also begin yourself: **Always do this with such mail** in the menu of a thread, or **Rules** in the settings. You see what a rule does before you keep it, and a line in the thread says when one has moved a mail.
 - **Out of office.** Under **Settings** you write once what people are told while you are away. Your provider sends it, also when Email is not running. With an app password the settings lead you to the page of your provider instead.
 - **An assistant.** Claude Code, Codex or another program can read, sort and write drafts for you, with a key that you make under **Agents** in the settings. Only you send. [How it works](docs/agents.md).
+- **Defty.** When your workspace has turned it on, **Ask Defty** stands above an open mail (key `D`). Defty, the assistant of your Deft, drafts a reply or tells you what was agreed. The panel says first what it reads and which AI provider gets the text. A draft never goes by itself: read it, then press **Send**.
 - **This device.** There, also in the settings, you see how Email becomes an app with a window of its own. It can tell you about new mail, and about a mail that comes back, while its page is closed. It can also open the email addresses you press on other pages.
 
 ## Your key
@@ -172,6 +173,8 @@ You need the server of your Deft or another one, with Docker, 1 GB of free memor
    *You see one line of letters and signs.* Copy it into your password manager.
 
 You can also show Email inside of your Deft, beside its own menu: see [below](#email-inside-deft).
+
+**Ask Defty** is off until an owner or admin of your Deft turns on **Writing for connected apps** there, under **Settings > AI**. It uses the AI provider of your workspace, and its key.
 
 **When something is not right:** the log says what to do (`docker compose logs email`). When you have changed `.env`, type `docker compose up -d --wait` again.
 

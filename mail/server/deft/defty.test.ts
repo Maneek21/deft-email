@@ -67,6 +67,9 @@ describe('whether Defty is offered', () => {
     await one.deft.reachable();
     const gil = await one.signIn('u_gil');
     expect(await it.places(gil)).toBeNull();
+    // They have never allowed it, and are not told to: it would not help.
+    one.share(it.id, 'u_gil', 'reply');
+    expect((await it.ask({}, gil)).body.error.code).toBe('defty-guest');
   });
 });
 
@@ -220,6 +223,17 @@ describe('no draft beside a reply of the person, and none that has not seen the 
     const { body } = await it.ask();
     expect([body.draft !== null, body.notes]).toEqual([true, []]);
   });
+  test('of a mail that lies there twice the page shows one, and the other is none that Defty did not read', async () => {
+    const it = await begin(), [first] = it.mail();
+    it.box.copy(first!.ref, 'inbox');
+    one.deps.inside.emit('check', it.id, true);
+    await until(() => it.mail().length === 2, 'the copy did not come');
+    for (const { id } of it.mail()) {
+      const { body } = await it.ask({ messages: [id], answers: id });
+      expect([body.draft?.answers, body.notes]).toEqual([id, []]);
+      await it.page.ask('dropDraft', { params: { id: body.draft.id } });
+    }
+  });
   test('mail of our own that came meanwhile, and a copy of the one that was read, do not stop the draft', async () => {
     const it = await begin(), go = hold(), answer = it.ask();
     await isAsked();
@@ -284,6 +298,11 @@ describe('what Defty gets to read', () => {
     expect(anas).not.toContain('agree to pay');
     expect(bens).toMatch(/only in some windows[^]*Friday\?[^]*Or Monday\./);
     expect(body.notes).toEqual(["Some words in Ben's mail may be hidden from you. Defty read them too."]);
+  });
+  test('somebody whose name is an address has no name there', async () => {
+    const it = await begin([{ from: { name: 'secret@else.example', email: 'secret@else.example' } }, { from: { name: 'Mo\u202e\u200bre  than', email: 'more@else.example' } }]);
+    await it.ask();
+    expect(parts(questions()[0]!.text).map((part) => part.split('\n')[0])).toEqual(['From: More than', 'From: somebody without a name']);
   });
   test('what is quoted goes along only where it stands in no other mail of the thread', async () => {
     const quote = (words: string, of: string) => `${words}\n\nOn Mon, 2 Mar 2026 at 10:00, Kim <kim@else.example> wrote:\n> ${of}`;
@@ -438,9 +457,34 @@ describe('one question, once', () => {
     go();
     expect(await answer).toMatchObject({ status: 404, body: { error: { code: 'not-found' } } });
     expect(one.store.db.prepare('SELECT count(*) FROM drafts').pluck().get()).toBe(0);
+    // The same for an answer that is no draft.
+    one.share(it.id, 'u_jonas', 'read');
+    const next = hold(), agreed = it.ask({ want: 'agreed' }, jonas);
+    await isAsked(2);
+    one.store.db.prepare('DELETE FROM access WHERE mailbox = ?').run(it.id);
+    next();
+    expect(await agreed).toMatchObject({ status: 404, body: { error: { code: 'not-found' } } });
     // Who may only read gets an answer, and no reply.
     one.share(it.id, 'u_jonas', 'read');
     expect([(await it.ask({}, jonas)).status, (await it.ask({ want: 'agreed' }, jonas)).status]).toEqual([404, 200]);
+  });
+  test('a mailbox that is taken away right before the question leaves: it does not leave', async () => {
+    const it = await begin();
+    one.share(it.id, 'u_jonas', 'reply');
+    const jonas = await one.signIn('u_jonas', await one.signIn('u_jonas'), 'defty');
+    // The token has run out, so a new one is fetched first.
+    one.deft.expireAccess('u_jonas');
+    one.deft.behaviour.meanwhile = (what) => { if (what === 'refresh') one.store.db.prepare('DELETE FROM access WHERE mailbox = ?').run(it.id); };
+    expect([(await it.ask({}, jonas)).status, questions()]).toEqual([404, []]);
+  });
+  test('a mail that Defty was given and that is deleted meanwhile: nothing becomes of it', async () => {
+    const it = await begin([{ text: 'Can we meet?' }, { from: BEN, text: 'Friday?' }]), go = hold(), answer = it.ask(), [first] = it.mail();
+    await isAsked();
+    it.box.removeElsewhere(first!.ref);
+    one.deps.inside.emit('check', it.id, true);
+    await until(() => it.mail().length === 1, 'it did not go');
+    go();
+    expect([(await answer).status, await it.drafts()]).toEqual([404, []]);
   });
   test('a session that ends while Defty writes gets nothing', async () => {
     const it = await begin(), go = hold(), answer = it.ask();

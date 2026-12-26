@@ -15,6 +15,8 @@ rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 mkdirSync(join(path, 'backups'), { recursive: true });
 
 const deft = await startFakeDeft({ port: DEFT, emailUrl: url });
+// Its AI is made up too, and always writes the same.
+deft.defty.knows = true;
 const one = await rig({ path, deft, config: { url, port: SERVER, backups: join(path, 'backups') }, log: (line) => console.log(line) });
 // Mailboxes belong to people the server knows, so each of them signs in once.
 for (const person of ['u_maya', 'u_jonas', 'u_hanne']) await one.signIn(person);
