@@ -48,8 +48,8 @@ export async function send({ api, folders, outbox, sendAs, largest }: { api: Api
 
   let id: Ref;
   try { ({ id } = await outbox.put(mail.copy, { operation: mail.operation, draft: mail.draft }, mail.to.filter((email) => !never.has(email)), signal)); } catch (error) {
-    // It lies in Sent, and to whom somebody has sent it from there, we do not know. So it is looked at like any other that nobody is sure about.
-    if (error instanceof Went) return { is: 'answered', ref: error.id, people: people('unsure') };
+    // Somebody has sent it from there by hand, and to whom, we have not heard. So nobody is named here.
+    if (error instanceof Went) return { is: 'answered', ref: error.id, people: [] };
     return early(error, signal, largest);
   }
   /** Certainly nothing went. The mail in Drafts goes away again, so that nobody sends it from there. */
@@ -136,6 +136,6 @@ export async function findSent(api: Api, outbox: Outbox, what: Wanted, since: nu
     } catch (error) { if (isGone(error)) continue; if (!(error instanceof No)) throw error; unsaid = true; }
   }
   // One that was never told to go still lies in Drafts, and nobody may send it from there by mistake.
-  if (operation) await outbox.sweep(operation, false, signal).catch((error: unknown) => { if (error instanceof SignedOut || error instanceof SlowDown || signal.aborted) throw error; });
+  if (operation) await outbox.sweep(operation, false, signal, id ? `<${id}>` : undefined).catch((error: unknown) => { if (error instanceof SignedOut || error instanceof SlowDown || signal.aborted) throw error; });
   return { is: unsaid || (some.length > LOOKED && timeOf(some[LOOKED - 1]!) >= since - HOUR) ? 'cannot-tell' : 'absent' };
 }
