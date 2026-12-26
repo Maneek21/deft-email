@@ -1,0 +1,27 @@
+From: Pat Doe <pat@a.example>
+To: Sam Roe <sam@b.example>
+Date: Thu, 03 Dec 2026 10:15:00 +0530
+Message-ID: <file-winmail@a.example>
+MIME-Version: 1.0
+Subject: Plan
+Content-Type: multipart/mixed; boundary=b
+
+--b
+Content-Type: text/plain; charset=utf-8
+
+
+--b
+Content-Transfer-Encoding: base64
+Content-Type: application/ms-tnef; name="winmail.dat"
+Content-Disposition: attachment; filename="winmail.dat"
+
+eJ8+IgEAAQaQCAAEAAAAAAABAAEAAQeQBgAIAAAA5AQAAAAAAADoAAEDkAYA3AAAAAEAAAACAQkQ
+AQAAAMkAAADFAAAAuQAAAE1FTEEAAAAAe1xydGYxXGFuc2lcYW5zaWNwZzEyNTJcZnJvbWh0bWwx
+IFxkZWZmMHtcZm9udHRibHtcZjBcZnN3aXNzIEFyaWFsO319e1wqXGh0bWx0YWc2NCA8cD59XGh0
+bWxydGYge1xodG1scnRmMCBUaGUgcGxhbiBpcyBpbiB0aGUgcGFja2V0LCBjYWZcJ2U5LlxodG1s
+cnRmXHBhcn1caHRtbHJ0ZjAge1wqXGh0bWx0YWc3MiA8L3A+fX0AAAAoRwICkAYADgAAAAAAAAAA
+AAAAAAAAAAAAAAACEIABAA0AAABQTEFORlJ+MS5QREYAegMCD4AGAEUAAAAlUERGLTEuNAoxIDAg
+b2JqPDwvVHlwZS9DYXRhbG9nPj5lbmRvYmoKdHJhaWxlcjw8L1Jvb3QgMSAwIFI+PgolJUVPRgrV
+EwIFkAYAUAAAAAIAAAAfAAc3AQAAACIAAABQAGwAYQBuACAAZgD8AHIAIABNAGEAaQAuAHAAZABm
+AAAAAAAeAA43AQAAABAAAABhcHBsaWNhdGlvbi9wZGYAEQ0=
+--b--

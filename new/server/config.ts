@@ -1,0 +1,66 @@
+/** Everything the owner of the server can set, read once at the start. Nothing here can be changed over the web. */
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+import type { Net } from './providers/imap/net.ts';
+
+export type Config = {
+  /** Where people open this server, without a slash at the end. */
+  url: string;
+  /** The one Deft this server belongs to: where its pages are, and where its API is (the same address, except on a developer's machine). */
+  deft: { url: string; api: string };
+  /** The one workspace of that Deft this server belongs to, by Deft's id. Null: not said. Then a server on this machine takes the first that signs in, and every other lets nobody in. */
+  workspace: string | null;
+  host: string; port: number;
+  /** The folder with the data, the file with the master key, and the folder for backups. */
+  data: string; keyFile: string; key: string | null; backups: string | null;
+  /** Our own app at Google and Microsoft. Without it that way of connecting is not offered. `at`: a made-up Google on this machine, for tests only. */
+  google: { id: string; secret: string; at?: string } | null;
+  microsoft: { id: string; secret: string } | null;
+  /** Mail servers in a private network that may be used, by name. Every other one must have a public address. Tests also bring their own names and authority here. */
+  net: Net;
+};
+
+/** The start stops with these words. They are for the owner of the server. */
+export class CannotStart extends Error {}
+
+const local = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** An address that nobody else can open. */
+export const onThisMachine = (url: string) => local.has(new URL(url).hostname);
+
+/** https, or plain http on this machine only. Nothing but the address itself. */
+export function address(name: string, value: string | undefined): string {
+  if (!value) throw new CannotStart(`${name} is not set. Give it an address, for example https://team.example`);
+  let url: URL;
+  try { url = new URL(value.trim()); } catch { throw new CannotStart(`${name} is not an address: use one like https://team.example`); }
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local.has(url.hostname))) throw new CannotStart(`${name} must begin with https:// (http:// works for this machine only).`);
+  if (url.pathname !== '/' || url.search || url.hash || url.username || url.password) throw new CannotStart(`${name} must be only the address, without a path: ${url.origin}`);
+  return url.origin;
+}
+
+export function readConfig(env: Record<string, string | undefined>): Config {
+  const home = join(homedir(), '.deft-email');
+  const deft = address('DEFT_URL', env.DEFT_URL);
+  const port = Number(env.DEFT_EMAIL_PORT ?? 8790);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new CannotStart('DEFT_EMAIL_PORT must be a number between 1 and 65535.');
+  const app = (name: string) => {
+    const id = env[`DEFT_EMAIL_${name}_ID`], secret = env[`DEFT_EMAIL_${name}_SECRET`];
+    if (!id !== !secret) throw new CannotStart(`DEFT_EMAIL_${name}_ID and DEFT_EMAIL_${name}_SECRET belong together. Set both, or neither.`);
+    return id && secret ? { id, secret } : null;
+  };
+  // The number, not the name: `localhost` can lead to another place of this machine, where this server does not listen.
+  const url = address('DEFT_EMAIL_URL', env.DEFT_EMAIL_URL ?? `http://127.0.0.1:${port}`), google = app('GOOGLE'), at = env.DEFT_EMAIL_GOOGLE_AT ? address('DEFT_EMAIL_GOOGLE_AT', env.DEFT_EMAIL_GOOGLE_AT) : null;
+  // Sign-ins would go to whatever answers there. So it is for tests on one machine, and a server that others can open does not start with it.
+  if (at && (!onThisMachine(at) || !onThisMachine(url) || env.NODE_ENV === 'production')) throw new CannotStart('DEFT_EMAIL_GOOGLE_AT is only for tests on this machine. Take it away.');
+  return {
+    url,
+    deft: { url: deft, api: env.DEFT_API_URL ? address('DEFT_API_URL', env.DEFT_API_URL) : deft },
+    workspace: env.DEFT_EMAIL_WORKSPACE?.trim() || null,
+    host: env.DEFT_EMAIL_HOST ?? '127.0.0.1', port,
+    data: resolve(env.DEFT_EMAIL_DATA ?? join(home, 'data')),
+    keyFile: resolve(env.DEFT_EMAIL_KEY_FILE ?? join(home, 'master.key')), key: env.DEFT_EMAIL_KEY || null,
+    backups: env.DEFT_EMAIL_BACKUPS ? resolve(env.DEFT_EMAIL_BACKUPS) : null,
+    google: google && at ? { ...google, at } : google, microsoft: app('MICROSOFT'),
+    net: { allowPrivate: (env.DEFT_EMAIL_PRIVATE_HOSTS ?? '').split(',').map((one) => one.trim()).filter(Boolean) },
+  };
+}

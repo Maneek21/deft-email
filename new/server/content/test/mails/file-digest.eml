@@ -1,0 +1,32 @@
+From: Pat Doe <pat@a.example>
+To: Sam Roe <sam@b.example>
+Date: Thu, 03 Dec 2026 10:15:00 +0530
+Message-ID: <file-digest@a.example>
+MIME-Version: 1.0
+Subject: Digest
+Content-Type: multipart/mixed; boundary=b
+
+--b
+Content-Type: text/plain; charset=utf-8
+
+Two mails today.
+--b
+Content-Type: multipart/digest; boundary=d
+
+--d
+
+From: Kim Lee <kim@c.example>
+To: pat@a.example
+Subject: =?utf-8?Q?Pl=C3=A4ne?=
+Content-Type: text/plain; charset=utf-8
+
+The plans are ready.
+
+--d
+
+From: Lou <lou@d.example>
+Subject: Second
+
+Hello.
+--d--
+--b--

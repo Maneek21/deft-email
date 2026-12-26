@@ -1,0 +1,32 @@
+name: Repeat
+on:
+  push:
+    branches: ['check/repeat']
+permissions:
+  contents: read
+concurrency:
+  group: repeat
+  cancel-in-progress: true
+jobs:
+  repeat:
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --ipc=host --init
+    defaults:
+      run:
+        working-directory: ${{ matrix.what }}
+    strategy:
+      fail-fast: false
+      matrix:
+        what: ['new']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npx playwright test -c web/playwright.config.ts --repeat-each=15 -g "nobody is told that nothing needs them|is not cleaned again|not saved is said|in the last second|closed right after" --reporter=line

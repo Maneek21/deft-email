@@ -1,0 +1,9 @@
+From: Pat Doe <pat@a.example>
+To: Sam Roe <sam@b.example>
+Date: Thu, 03 Dec 2026 10:15:00 +0530
+Message-ID: <hm@a.example>
+MIME-Version: 1.0
+Subject: Letters
+Content-Type: text/html
+
+<html><head><meta http-equiv="Content-Type" content="text/html; charset=windows-1251"></head><body><p>Привет, Сэм</p></body></html>

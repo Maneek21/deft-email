@@ -1,0 +1,9 @@
+From: Pat Doe <pat@a.example>
+To: Sam Roe <sam@b.example>
+Date: Thu, 03 Dec 2026 10:15:00 +0530
+Message-ID: <look-dark-text@a.example>
+MIME-Version: 1.0
+Subject: Colours
+Content-Type: text/html; charset=utf-8
+
+<p style="color:black">On nothing</p><p style="color:windowtext">Word</p><font color="#000000">Font</font><table bgcolor="#ffee00"><tr><td style="color:#000">On yellow</td></tr></table><p style="color:#c00">Red</p>
