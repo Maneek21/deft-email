@@ -61,9 +61,10 @@ export const routes = (deps: Deps): Routes<'away'> => {
     },
     async setAway({ who, params: { id }, in: given, request }) {
       const { on, from, until, text } = given, now = store.now();
-      if (on && !text.trim() && !given.outside?.trim()) throw new Refusal(400, 'no-text', 'There are no words to answer with.', 'Write some first.');
+      const noText = (two: boolean) => { if (on && !text.trim() && !(two && given.outside?.trim())) throw new Refusal(400, 'no-text', 'There are no words to answer with.', 'Write some first.'); };
+      noText(true);
       if (on && until !== null && until <= Math.max(now, from ?? 0)) throw new Refusal(400, 'no-days', from !== null && until <= from ? 'It would end before it begins.' : 'This end has passed already.', 'Choose a later day.');
-      const signal = patience(request), done = await ask(id, async (away, two) => { stillMay(deps, who, 'manage', { mailbox: id }); return away.set({ ...given, outside: two ? given.outside : null }, signal, two); }, true);
+      const signal = patience(request), done = await ask(id, async (away, two) => { noText(two); stillMay(deps, who, 'manage', { mailbox: id }); return away.set({ ...given, outside: two ? given.outside : null }, signal, two); }, true);
       if (done.needs) throw new Refusal(409, 'needs-away', `${done.provider} has to allow this server first to change your automatic reply.`, `Allow it on the page of ${done.provider}. What you wrote stays here.`);
       if (done.at === 'there') throw new Refusal(409, 'not-there', 'This provider does not let us set an automatic reply.', 'Set it on the site of your mail provider.');
       return done;

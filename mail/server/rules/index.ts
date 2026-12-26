@@ -55,16 +55,18 @@ export const routes = (deps: Deps): Routes<'rules'> => {
    * The same with the mail that lies in the inbox now: one action, however much it is, so one press takes all of it back. It is done in pieces. When it breaks off, the same press goes on with what is left. `rule` null: nothing more is done, and this only says what was.
    */
   const now = async (who: Who, mailbox: string, rule: Kept | null, id: string): Promise<Did> => {
-    const begun = () => db.prepare('SELECT person, undo_until AS until, undone_at AS undone FROM actions WHERE id = ?').get(id) as { person: string; until: number; undone: number | null } | undefined, had = db.prepare('SELECT 1 FROM action_messages WHERE action = ? AND message = ?').pluck();
-    const done = begun(), undoUntil = done?.until ?? store.now() + UNDO_MS, some: StoredMessage[] = [], threads = new Set<string>();
+    const begun = () => db.prepare('SELECT person, at, undo_until AS until, undone_at AS undone FROM actions WHERE id = ?').get(id) as { person: string; at: number; until: number; undone: number | null } | undefined;
+    const done = begun(), since = done?.at ?? store.now(), undoUntil = done?.until ?? store.now() + UNDO_MS, some: StoredMessage[] = [], threads = new Set<string>();
     if (done && done.person !== who.person.id) throw new Refusal(409, 'not-allowed', 'This was done by somebody else.');
+    /** It had its turn in this press, or a rule or a "Put it back" had it since: it came after the press, or it stands as somebody wants it. */
+    const had = db.prepare("SELECT 1 FROM action_messages n JOIN actions a ON a.id = n.action WHERE n.message = ? AND (a.id = ? OR (a.at > ? AND a.what ->> 'do' IN ('rule', 'put-back')))").pluck();
     /** False: this rule is not there any more as it was when somebody pressed, or they have taken it back. What was filed by then stays filed. */
     const put = (rule: Kept): boolean => {
       stillMay(deps, who, 'manage', { mailbox });
       const is = ruleBy(deps, rule.id), all = labels(mailbox), file = store.mail(mailbox);
       if (!is || is.dropped !== undefined || is.version !== rule.version || isGone(all, rule) || (begun()?.undone ?? null) !== null) return false;
-      // As they are now: somebody can have done something with one meanwhile. One that had its turn in this press was put back since.
-      const deeds = some.splice(0).flatMap(({ id: name }) => { const mail = file.message(name); return mail?.place === 'inbox' && had.get(id, name) === undefined ? byHand(deps, file, mail, { rule, label: labelFor(all, rule) }, id) ?? [] : []; });
+      // As they are now: somebody can have done something with one meanwhile.
+      const deeds = some.splice(0).flatMap(({ id: name }) => { const mail = file.message(name); return mail?.place === 'inbox' && had.get(name, id, since) === undefined ? byHand(deps, file, mail, { rule, label: labelFor(all, rule) }, id) ?? [] : []; });
       if (!deeds.length) return true;
       for (const { message } of deeds) threads.add(message.thread);
       whole(deps, [mailbox], () => { tellPages(deps, mailbox, byRules(deps, mailbox, who.person.id, deeds, undoUntil)); tellNumbers(deps, mailbox); });

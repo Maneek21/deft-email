@@ -186,6 +186,33 @@ describe('what stays in the inbox although a rule fits', () => {
     expect([it.here('Letter')!.whole, it.stands('Letter'), it.file().state('rules-wait')]).toEqual([true, 'archive', []]);
     await it.settled();
     expect(it.there('Letter')).toBe('archive');
+    // What is given to the page is how it stands after that.
+    gate.held = true;
+    await it.make({ from: INES }, { read: true });
+    await it.comes({ subject: 'Card', from: INES });
+    gate.held = false;
+    expect([(await it.thread('Card')).messages[0]!.unread, it.stands('Card')]).toEqual([false, 'inbox read']);
+  });
+  test('one that waited and stays is told to pages and devices, and wakes what sleeps in its thread: also when a page was first to bring its text', async () => {
+    const gate = await headsFirst(() => it.box.deliver({ from: INES, subject: 'Plan', messageId: 'plan@x.example', at: it.one.now() - 3_600_000 })), { db } = it.one.store;
+    db.prepare("INSERT INTO push_devices (id, person, root, mark, sealed, name, says, which, clears, made_at) VALUES ('v', ?, (SELECT coalesce(root, id) FROM sessions LIMIT 1), 'm', x'00', 'x', 'that', 'all', 0, 1)").run(it.one.person('u_maya'));
+    // That a sleeping thread was woken is written down beside it, and is not told.
+    const pushed = db.prepare("SELECT mail FROM push_mail WHERE state <> 'over' OR back IS NULL").pluck();
+    await it.make({ from: BEA, file: true }, OUT);
+    const events = await it.maya.listen(it.one.deps.events.newest()), told = () => events.heard.flatMap(({ event }) => (event.is === 'threads' ? event.arrived : []));
+    await it.act('Plan', { do: 'snooze', until: it.one.now() + 86_400_000 });
+    await answer(); await it.looked();
+    expect([it.row('Plan')!.places, told(), pushed.all()]).toEqual([['inbox', 'snoozed'], [], []]);
+    gate.held = false;
+    const row = it.row('Plan')!;
+    expect((await it.maya.ask('threadsById', { in: { ids: [row.id] } })).body.threads[0].messages).toHaveLength(2);
+    expect([it.row('Plan')!.places, it.stands('Re: Plan'), pushed.all()]).toEqual([['inbox'], 'inbox', [it.here('Re: Plan')!.id]]);
+    await until(() => told().length > 0, 'the page was not told');
+    expect(told()).toEqual([row.id]);
+    // The sync brings nothing new after that.
+    await it.looked();
+    expect([told(), pushed.all()]).toEqual([[row.id], [it.here('Re: Plan')!.id]]);
+    await events.stop();
   });
 
   test('an answer to a mail of which nobody has found the copy in Sent yet', async () => {
