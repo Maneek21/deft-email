@@ -31,7 +31,7 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 | `src/hand/` | Email at hand like an app. `early.ts` hears from the first moment on what comes from outside (a pressed address, a pressed notice), `index.ts` comes two seconds after the first list (the worker, the number on the icon, a newer version), `push.ts` switches the notices of this device on and off, `device.ts` knows its name and how Email is installed on it |
 | `worker.ts`, `files.ts` | The worker beside the page: it opens the page without a line and shows notices. The build gives it the list of the files |
 | `public/` | The manifest and the icons |
-| `e2e/` | Tests in a browser. `states.ts` lists every state (`write-states.ts` those of writing, search and setup, `habit-states.ts` those of waiting for an answer, saved replies and names, `device-states.ts` those of the device in the settings, `deft-states.ts` those of Deft and of sharing, `more-states.ts` waiting, broken, empty and very full ones with the mail in `odd-mail.ts`), `hand.ts` what a hand does when it writes, `real.ts` the real server, `tabs.e2e.ts` two tabs, closed tabs and lost answers on it. `keys`, `touch`, `focus` what the hands expect, `ends` parts and mail that are not there, `words` that the sentences are true, `motion` what moves and for how long, `large` letters twice as large and a page enlarged four times, `heard` what a screen reader is told. `axe.ts` runs the rules of axe |
+| `e2e/` | Tests in a browser. `states.ts` lists every state (`write-states.ts` those of writing, search and setup, `habit-states.ts` those of waiting for an answer, saved replies and names, `device-states.ts` those of the device in the settings, `deft-states.ts` those of Deft and of sharing, `more-states.ts` waiting, broken, empty and very full ones with the mail in `odd-mail.ts`), `hand.ts` what a hand does when it writes, `real.ts` the real server, `tabs.e2e.ts` two tabs, closed tabs and lost answers on it. `keys`, `touch`, `focus` what the hands expect, `ends` parts and mail that are not there, `words` that the sentences are true, `motion` what moves and for how long, `toasts` that a message covers nothing, `large` letters twice as large and a page enlarged four times, `heard` what a screen reader is told. `axe.ts` runs the rules of axe |
 
 ## How the data works
 
@@ -87,6 +87,7 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 - **Letters, line heights and what depends on them are in `rem`, and the widths at which the page changes are in `em`.** So whoever sets larger letters in the browser gets the layout that has room for them. The heights of the rows are worked out in `List.tsx` and follow `lib/letters.ts`. Gaps and icons stay in pixels.
 - **What is looked for first comes first in a row**: who, what about, what they want. Names of labels give their room to the subject and leave their mark.
 - **Nothing moves longer than 200 ms**, nothing moves the text that is being read, and with less motion nothing moves. The row that leaves is closed by `close()` in `List.tsx`. Mail that arrives by itself is just there.
+- **A message at the foot lies over nothing.** `--toasts` is how high the messages are, and what stands under them gives way: the list, the words above the tools of a phone, a window. `e2e/toasts.e2e.ts` looks at every width.
 - What waits keeps the place of what comes. A picture that was not asked for has a box with its description.
 
 ## Search and setup
@@ -99,7 +100,7 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 - **Nothing comes up by itself.** That the browser could install Email is kept until somebody presses "Install Email" in the settings, and it is asked for notices only after a press.
 - **`worker.ts` keeps the files of the page and nothing else.** Where a browser can go past a worker (`addRoutes`) it does so for everything but the page, and only there the browser may ask for the page ahead: otherwise it would ask for every other address twice.
 - **`kept` in `hand/early.ts`** is what was chosen for this device: for whom, and at which address of the push service. `upkeep` compares it with the server once for each visit. While it is on, the page shows no notices of its own (`lib/notify.ts`).
-- **A new version**: the worker of the new page is there as soon as it has all of its files, and `renew` loads the page anew when nobody looks and nothing can be lost. Whatever a person can have open belongs into `rests`.
+- **A new version**: the worker of the new page is there as soon as it has all of its files, and `renew` loads the page anew when nobody looks and nothing can be lost. Whatever a person can have open belongs into `rests`: also a message at the foot whose Undo is the only way back.
 - An address of another program comes as `#mailto=…`, so no server ever sees it. It waits for this tab over the way to Deft and back.
 - The dev server and the stand-in have no worker. `e2e/device-states.ts` has made-up browsers for the settings.
 

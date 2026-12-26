@@ -62,8 +62,12 @@ The window you started stays open while you use Email. It takes one letter at a 
 
 New mail comes only while Email runs, and a mail you planned for later goes out only then. After your computer has slept, new mail is there within a minute.
 
-The bell beside **Send** reminds you if nobody answers: the mail then comes back to the top of your inbox, and until then it stands under **Waiting**. A text you often write can be kept as a saved reply: type `/` at the beginning of an empty line to call it, and change yours in the settings. When you share a mailbox, you choose in its settings whose name others see on its mail.
-In the settings of Email, under **This device**, you see how Email becomes an app with a window of its own. There you can also have it tell you about new mail while its page is closed, and open the email addresses you press on other pages.
+In Email itself you may not find these at once:
+
+- **A reminder.** The bell beside **Send** reminds you if nobody answers: the mail then comes back to the top of your inbox, and until then it stands under **Waiting**.
+- **Saved replies.** A text you often write can be kept. Type `/` at the beginning of an empty line to call it, and change yours in the settings.
+- **A mailbox you share.** In its settings you choose whose name others see on its mail.
+- **This device.** There, also in the settings, you see how Email becomes an app with a window of its own. It can tell you about new mail, and about a mail that comes back, while its page is closed. It can also open the email addresses you press on other pages.
 
 ## Your key
 
@@ -133,7 +137,7 @@ email.team.example {
 }
 ```
 
-**On people's devices.** Everybody can install Email from their browser, also on a phone, and choose in the settings whether a device tells them about new mail while Email is closed. For that the server must be able to open https addresses on the internet: it sends each notice, closed for that one browser, to the push service of the browser's maker. Nobody needs an account for it.
+**On people's devices.** Everybody can install Email from their browser, also on a phone, and choose in the settings whether a device tells them about new mail, and about mail that comes back, while Email is closed. For that the server must be able to open https addresses on the internet: it sends each notice, closed for that one browser, to the push service of the browser's maker. Nobody needs an account for it.
 
 **Backup.** Copy the main key once to a place away from the backups. To restore, stop the server, run `npm run restore -- <file>` with the same settings (`node --env-file=… dist/server/store/restore.js <file>`), and start it. Everybody signs in again, and mail that was waiting is on hold.
 

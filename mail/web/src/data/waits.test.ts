@@ -136,3 +136,17 @@ test('an older answer does not bring back what was deleted since', async () => {
   held.go(); await first; await settle();
   expect(mail.replies!.map((one) => one.id)).toEqual(['reply-thanks', 'reply-hours']);
 });
+
+test('after a restore the saved replies are those that the backup has', async () => {
+  const { mail } = tab;
+  await mail.askReplies();
+  const [first] = mail.replies!;
+  await mail.call('dropReply', { at: { id: first!.id } });
+  await until(() => mail.replies!.length === 2);
+  browser.server.turn('restore');
+  // What was here before is not shown any more, and whoever asks gets them as they are now.
+  await until(() => mail.replies === null);
+  await until(() => mail.phase === 'in');
+  await mail.askReplies();
+  expect(mail.replies!.map((one) => one.name)).toEqual(['Thank you', 'A time to meet', 'Opening hours']);
+});

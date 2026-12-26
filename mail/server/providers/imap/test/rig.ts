@@ -121,6 +121,12 @@ service imap-login {
 service imap { 
   process_limit = 100
 }
+# Whoever gives a wrong password waits longer each time, and all of a test come from one address.
+service anvil { 
+  unix_listener anvil-auth-penalty { 
+    mode = 0
+  }
+}
 service lmtp { 
   unix_listener lmtp { 
     mode = 0666

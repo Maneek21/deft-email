@@ -58,6 +58,8 @@ There is one clock, the one that wakes what was snoozed. But only a look at the 
 
 An answer is any mail in the thread that is not ours, does not lie in spam and was written by somebody. So is one that a colleague sent out of the same shared mailbox since then (`outgoing.person`): they have seen to it. What lay in the thread before the mail had gone is none. Out of office, a bounce and a receipt are none (`isAutomatic`): the reader of mail knows them by their headers, and the few servers that say it only in the subject are known by that.
 
+When it comes back, the devices of that person hear it (see [below](#new-mail-while-no-page-is-open)).
+
 It is one row for each person and thread, in the workspace file, so it is in the backup. The row of the thread knows all who wait there, and `rowFor` shows each only their own.
 
 ## Whose name others see
@@ -124,7 +126,7 @@ After a refused password it is silent: some providers lock a mailbox after a few
 
 A mail that cannot be stored, though nothing is wrong with the files or the disk, is left out after the second try, with a line in the log. It is tried again once a day. So one mail never stops a mailbox.
 
-What a person does is written down first, together with how each mail stood before. The page shows it at once, the provider hears it in the next round, and until then it lies over everything the provider says. So nothing jumps back. What the provider refuses goes back to how it is there, and the person who did it is told in its words. An undo is the same thing the other way round, for an hour.
+What a person does is written down first, together with how each mail stood before. The page shows it at once, the provider hears it in the next round, and until then it lies over everything the provider says. So nothing jumps back. What the provider refuses goes back to how it is there, and the person who did it is told in its words. An undo is the same thing the other way round, for an hour. Once it is done, a mail stands here where the provider says that it lies: our own mail that is archived at Google lies in Sent, because that label never goes.
 
 Two threads can turn out to be one. The name that goes leads to the one that stays, so an open page, a draft and an action go on.
 
@@ -153,7 +155,7 @@ One press of Send makes one row, frozen: the bytes, the people, the time. A seco
 
 A mail that waits has no copy in the Drafts of the provider, because somebody could send it there too. The copy stays only for the seconds in which a send can be taken back. When it has gone by itself, it is looked for in Sent before the mail goes. When it lies there, or nobody can tell, the mail is held and the person says what is true.
 
-The copy in Sent comes after that. A copy that is missing never means that the mail did not go. When a copy of the provider names no Bcc people, the one who sent the mail still sees them, from the row.
+The copy in Sent comes after that. A copy that is missing never means that the mail did not go. So the thread leaves “Needs you” in the moment in which the mail has gone, and what we asked in it says whether it stands under those we wait for. When the mail did not go, or nobody knows, it stays where it is. When a copy of the provider names no Bcc people, the one who sent the mail still sees them, from the row.
 
 An address with other than plain letters before the @ goes only to a server that knows them (SMTPUTF8). Otherwise it is refused before anything leaves.
 
@@ -167,7 +169,9 @@ Somebody switches it on for one device, in the settings there. The browser then 
 
 Mail that comes is written down for each device in the step that stores it, by a name that is the same for every copy of that mail. So one mail makes one notice, whatever comes in twice. Two seconds after the last one, and at the latest after fifteen, everything that waits goes out as one notice, if it still lies unread in the inbox and is of the kind the person chose. In quiet hours it waits for their end.
 
-Before that Deft is asked whether the person is still let in, as for any work. Then the address is looked up again: only https, only a name, and every address behind it a public one. When the line is there, and before the first byte leaves, the server looks once more whether the sign-in is good and the person may read these mailboxes. That a notice goes is on the disk before it leaves. After a lost answer it is not sent again, and after a clear "later" it is, together with what came since.
+A thread that comes back by itself is told in the same way, when its snooze is over or when nobody has answered. It is written down in the step that brings it back, under the hour for which that was chosen: so each time makes one notice, also when the server was off or the mailbox is filled anew. It goes out if the thread is still back by then, also if it was read long ago, and to a device that hears only of what needs the person, because they asked for it. A snooze says from whom and what about, a reminder “Nobody has answered yet” and what about. A thread that wakes because somebody answered is told by that answer alone.
+
+Before anything leaves Deft is asked whether the person is still let in, as for any work. Then the address is looked up again: only https, only a name, and every address behind it a public one. When the line is there, and before the first byte leaves, the server looks once more whether the sign-in is good and the person may read these mailboxes. That a notice goes is on the disk before it leaves. After a lost answer it is not sent again, and after a clear "later" it is, together with what came since.
 
 | | What becomes of the address |
 | --- | --- |
@@ -175,7 +179,7 @@ Before that Deft is asked whether the person is still let in, as for any work. T
 | The push service says that it is gone, or it leads into a private network | Thrown away. |
 | Three clear noes in a row | Thrown away. |
 
-A notice goes when its mail was read or moved, anywhere. An open page takes its own away. Where none is open the server sends a word for it, to browsers that let a push do that, and only a few a day, because they show a line of their own when it happens too often. Safari and Firefox do not let it: there a notice stays until the page is opened.
+A notice goes when its mail was read or moved, anywhere, and that of a thread that came back when somebody has it open or is done with it. An open page takes its own away. Where none is open the server sends a word for it, to browsers that let a push do that, and only a few a day, because they show a line of their own when it happens too often. Safari and Firefox do not let it: there a notice stays until the page is opened.
 
 The push service holds a notice for four hours for a device that is off.
 
@@ -199,7 +203,9 @@ A backup is a picture of an earlier moment, and nobody knows what went out since
 
 - every mail that was waiting is on hold and can never be let go. The person says that it went, or takes it back as a draft;
 - every unsent draft warns that it may have gone;
-- all sessions and agent keys have ended, and Deft is asked before anything is done for anyone;
+- all sessions and agent keys have ended, and Deft is asked before anything is done for anyone. The devices that were told of new mail belong to a sign-in, so their addresses are thrown away at the start, and each is switched on again when its person is back;
+- snoozes and reminders go on. What was over before the restore comes back into the list, and no device is told of it once more;
+- saved replies are as they were then;
 - the thirty days of somebody who was refused begin again;
 - the server has a new number. What an old page still had waiting is refused;
 - the mail is fetched again.
