@@ -6,7 +6,7 @@ import type { Mail } from './mail.ts';
 import { LOCKED, SESSION, type Session } from './session.ts';
 import { Browser, file, inside, settle, texts, until, write, type Tab } from './stand-in/browser.ts';
 
-const DAY = 86_400_000;
+const DAY = 86_400_000, WORDS = 'deft-email:words';
 let it: Browser;
 beforeEach(() => { it = new Browser(); });
 afterEach(() => { vi.restoreAllMocks(); it.close(); });
@@ -228,7 +228,7 @@ test('a clock that is wrong by weeks keeps nobody from signing in, or from stayi
 
 // ── The page is closed in the middle of a word ──────────────────
 test('words that the store had not taken when the page was closed are there in the next one, once, and nothing of them stays after a sign-out', async () => {
-  const WORDS = 'deft-email:words', leave = (one: Tab) => { inside(one.mail).copy!.keepWriting = () => new Promise(() => {}); };
+  const leave = (one: Tab) => { inside(one.mail).copy!.keepWriting = () => new Promise(() => {}); };
   let one = await it.open();
   const id = write(one);
   await until(() => !one.mail.drafts.all.get(id)!.unsaved);
@@ -264,6 +264,121 @@ test('words that the store had not taken when the page was closed are there in t
   three.mail.leaveWords();
   await three.mail.signOut();
   expect(it.kept.has(WORDS)).toBe(false);
+});
+test('the tab is closed at any step of a save, the first one or a later one: every letter is there in the next one, and on the server, once', async () => {
+  for (const known of [false, true]) for (let steps = 0; steps < 26; steps += 2) {
+    let one = await it.open();
+    const id = write(one, { html: '' });
+    if (known) { await until(() => one.mail.drafts.state(id) === 'saved'); await settle(); one.mail.drafts.write(id, { html: '<div>Every</div>' }); }
+    const { cut } = it.cuts(one);
+    void one.mail.drafts.save(id).catch(() => {});
+    for (let n = 0; n < steps; n++) await new Promise((go) => setImmediate(go));
+    one.mail.drafts.write(id, { html: '<div>Every letter</div>' });
+    one.mail.leaveWords();
+    cut();
+    one = await it.open();
+    await settle(60);
+    expect([known, steps, texts(one), plans().map((x) => x.html), it.kept.has(WORDS)]).toEqual([known, steps, ['Every letter'], ['<div>Every letter</div>'], false]);
+    it.close(); it = new Browser();
+  }
+});
+test('words that another tab leaves while a new page takes up those of a closed one stay until somebody has them', async () => {
+  const one = await it.open(), two = await it.open(), left = () => Object.values(JSON.parse(it.kept.get(WORDS) ?? '{}') as Record<string, { all: { body: { subject: string } }[] }>).flatMap((x) => x.all.map((y) => y.body.subject));
+  await it.offline();
+  for (const { mail } of [one, two]) inside(mail).copy!.keepWriting = () => new Promise(() => {});
+  write(one, { subject: 'Of the closed one' });
+  one.mail.leaveWords();
+  it.kill(one);
+  const three = it.page(), { drafts } = three.mail, late = drafts.late.bind(drafts);
+  drafts.late = (words) => { write(two, { subject: 'Of the other one' }); two.mail.leaveWords(); return late(words); };
+  void three.mail.enter();
+  await until(() => !left().includes('Of the closed one'));
+  await settle();
+  expect([texts(three, 'Of the closed one').length, left()]).toEqual([1, ['Of the other one']]);
+});
+test('drafts are asked for when somebody is in, and not in the moment before', async () => {
+  it.signedIn();
+  it.server.turn('offline', true);
+  const { mail } = it.page();
+  void mail.enter();
+  await until(() => !mail.line.up);
+  it.server.turn('offline', false);
+  await until(() => mail.phase === 'in');
+  await mail.draftsHere();
+  await settle();
+  expect(it.asked(/GET .*\/drafts/).length).toBe(1);
+});
+test('signed out by hand in another tab while words are on their way into the store: none of them is left on this device', async () => {
+  const one = await it.open(), two = await it.open();
+  inside(two.mail).copy!.keepWriting = () => new Promise(() => {});
+  write(two);
+  // The other tab has cleaned up already, and this one hears of it only now.
+  it.kept.set('deft-email:leaving', 'true');
+  two.mail.leave('ended');
+  expect([two.mail.out.why, it.kept.has(WORDS)]).toEqual(['by-hand', false]);
+  one.mail.leave('by-hand');
+});
+test('words that were left when the page was put away do not come back over what was written after them, with a line and without one', async () => {
+  for (const line of [true, false]) {
+    let one = await it.open();
+    if (!line) await it.offline();
+    const id = write(one, { html: '<div>A</div>' });
+    one.mail.leaveWords();
+    expect(it.kept.has(WORDS)).toBe(true);
+    // The store has them, and the page lives on.
+    await until(() => !it.kept.has(WORDS));
+    // Once more, and this time the page can not take them away.
+    one.mail.drafts.write(id, { html: '<div>A b</div>' });
+    one.mail.leaveWords();
+    const older = it.kept.get(WORDS)!;
+    one.mail.drafts.write(id, { html: '<div>A b, and more.</div>' });
+    await settle();
+    expect(it.kept.has(WORDS)).toBe(false);
+    it.kept.set(WORDS, older);
+    it.kill(one);
+    one = await it.open();
+    await settle();
+    expect([line, texts(one)]).toEqual([line, ['A b, and more.']]);
+    it.close(); it = new Browser();
+  }
+});
+test('words that the store refuses are left however often the page is put away, and go as soon as the store has them', async () => {
+  let one = await it.open();
+  await it.offline();
+  let room = full('writing');
+  const id = write(one);
+  await until(() => one.mail.atRisk() === 1);
+  one.mail.leaveWords();
+  one.mail.leaveWords();
+  room();
+  // It comes back, and there is room again.
+  await until(() => one.mail.atRisk() === 0);
+  expect(it.kept.has(WORDS)).toBe(false);
+  room = full('writing');
+  one.mail.drafts.write(id, { html: '<div>Written later.</div>' });
+  await until(() => one.mail.atRisk() === 1);
+  one.mail.leaveWords();
+  one.mail.leaveWords();
+  it.kill(one);
+  room();
+  one = await it.open();
+  await settle();
+  expect(texts(one)).toEqual(['Written later.']);
+});
+test('of two drafts that were left only the one that the store does not have stays', async () => {
+  const one = await it.open(), copy = inside(one.mail).copy!, real = copy.keepWriting.bind(copy);
+  await it.offline();
+  write(one, { subject: 'Kept' });
+  const id = write(one), go = new Promise(() => {});
+  await until(async () => (await it.store(one)).writing.filter((x) => x.unsaved).length === 2);
+  copy.keepWriting = ((...given: Parameters<typeof real>) => (given[0].id === id ? go : real(...given))) as typeof real;
+  one.mail.drafts.write(one.mail.drafts.list().find((x) => x.body.subject === 'Kept')!.id, { html: '<div>Taken.</div>' });
+  one.mail.drafts.write(id, { html: '<div>Not taken.</div>' });
+  one.mail.leaveWords();
+  const left = () => (Object.values(JSON.parse(it.kept.get(WORDS) ?? '{}')) as { all: { body: { html: string } }[] }[]).flatMap((x) => x.all.map((y) => y.body.html));
+  expect(left().sort()).toEqual(['<div>Not taken.</div>', '<div>Taken.</div>']);
+  await until(() => left().length === 1);
+  expect(left()).toEqual(['<div>Not taken.</div>']);
 });
 test('in the moment in which the session is gone another tab can see that this device is locked', async () => {
   const one = await it.open(), gone = it.kept.delete.bind(it.kept);

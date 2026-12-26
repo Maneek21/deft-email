@@ -7,7 +7,7 @@ import type { MailboxHealth } from '../../shared/types.ts';
 import { DeftAway } from '../auth/deft.ts';
 import { Refusal, type Deps } from '../http.ts';
 import { wayOf } from '../mailboxes/way.ts';
-import { NotNow, SignedOut, SlowDown, type MailProvider } from '../providers/provider.ts';
+import { NotNow, SignedOut, SlowDown, type MailProvider, type Ref } from '../providers/provider.ts';
 import type { MailboxRow } from '../store/index.ts';
 import { FORM } from '../threads/signs.ts';
 import { nextToWake, wakeDue } from '../threads/snooze.ts';
@@ -234,13 +234,14 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     const { file } = here, next = file.db.prepare(`SELECT ref, size FROM messages WHERE whole = 0 AND size <= ${LARGE} AND ref NOT IN (SELECT value FROM json_each(?)) ORDER BY at DESC LIMIT 50`);
     for (;;) {
       const refs: string[] = [];
+      const withheld = new Set<Ref>();
       let size = 0, said = true;
       const left = [...tooLong, ...[...unsaid].flatMap(([ref, until]) => (until > store.now() ? [ref] : []))];
       for (const one of next.all(JSON.stringify(left)) as { ref: string; size: number }[]) { if (refs.length && size + one.size > ROOM) break; refs.push(one.ref); size += one.size; }
       if (!refs.length || signal.aborted) return;
       // What did not come whole now is fetched when somebody opens it.
-      try { await fetchAll(here, refs, { old: true }); } catch (error) { if (!(error instanceof NotNow)) throw error; said = false; }
-      for (const ref of refs) { unsaid.delete(ref); if (file.byRef(ref)?.whole === false) { if (said) tooLong.add(ref); else unsaid.set(ref, store.now() + 60 * MINUTE); } }
+      try { await fetchAll(here, refs, { old: true, withheld }); } catch (error) { if (!(error instanceof NotNow)) throw error; said = false; }
+      for (const ref of refs) { unsaid.delete(ref); if (file.byRef(ref)?.whole === false) { if (said && !withheld.has(ref)) tooLong.add(ref); else unsaid.set(ref, store.now() + 60 * MINUTE); } }
       slow = 0;
       await between(here);
     }
@@ -306,7 +307,8 @@ export function keep(deps: Deps, mailbox: string): Keeper {
   /** Until the next look, or sooner when something is to be told once more. */
   const pauseNow = (): number => {
     const clock = watching ? CLOCK : LOOK.ms;
-    const next = store.db.prepare('SELECT min(next_at) FROM wishes WHERE mailbox = ?').pluck().get(mailbox) as number | null;
+    // Of what was done to one mail only the first is due. The others come after it.
+    const next = store.db.prepare('SELECT min(next_at) FROM wishes AS w WHERE mailbox = ? AND NOT EXISTS (SELECT 1 FROM wishes WHERE mailbox = w.mailbox AND message = w.message AND id < w.id)').pluck().get(mailbox) as number | null;
     return Math.min(clock, next === null ? clock : Math.max(PAUSE.ms, next - store.now()), mustCompare(fileOf(deps, mailbox)) ? Math.max(PAUSE.ms, rests - Date.now()) : clock);
   };
   /** What went wrong, said once in words, and how long to wait. */

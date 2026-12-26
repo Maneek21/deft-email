@@ -418,6 +418,52 @@ test('a draft that has gone out from another place is not saved over, and what i
   expect([kept!.body.html, kept!.mayHaveGone]).toEqual(['<div>Written on.</div>', 'This has gone out already, from another place. Look in Sent before you send it.']);
 });
 
+test('a list that was asked for before the line was cut comes last or first: what the newer one says stands', async () => {
+  for (const order of [[0, 1], [1, 0]]) {
+    const one = await it.open(), id = write(one);
+    await saved(one, id);
+    const real = it.server.fetch, answers: (() => void)[] = [];
+    it.server.fetch = async (url, init) => { const answer = await real(url, init); if (/drafts$/.test(String(url)) && (init?.method ?? 'GET') === 'GET') await new Promise<void>((go) => { answers.push(go); }); return answer; };
+    void (one.mail as unknown as { readDrafts: () => Promise<void> }).readDrafts();
+    await until(() => answers.length === 1);
+    await it.offline();
+    // On another device, and the news of it is lost.
+    Object.assign(plans()[0]!, { html: '<div>Changed elsewhere.</div>', revision: plans()[0]!.revision + 1 });
+    await it.offline(false);
+    await until(() => answers.length === 2);
+    for (const at of order) { answers[at]!(); await settle(); }
+    await until(() => texts(one)[0] === 'Changed elsewhere.');
+    it.close(); it = new Browser();
+  }
+});
+test('a draft that has gone is kept for a file that was added in this tab, and not for one of another tab', async () => {
+  const one = await it.open(), id = write(one);
+  await saved(one, id);
+  const two = await it.open(), draft = plans()[0]!.id, slow = it.hold(/\/files$/);
+  one.mail.uploads.add(id, [file('one.pdf')]);
+  await until(() => slow.held);
+  await two.mail.catchUp();
+  expect(two.mail.uploads.of(draft)).toHaveLength(1);
+  for (const { mail } of [one, two]) mail.drafts.gone(draft);
+  await until(() => texts(two).length === 0);
+  expect(texts(one).length).toBe(1);
+  slow.go();
+});
+test('a draft that has gone is kept for a file of a tab that is closed: nobody else brings it up', async () => {
+  const one = await it.open(), id = write(one);
+  await saved(one, id);
+  const two = await it.open(), draft = plans()[0]!.id;
+  await until(() => texts(two).length === 1);
+  await it.offline();
+  one.mail.uploads.add(id, [file('one.pdf')]);
+  await until(async () => (await it.store(two)).files.length === 1);
+  await two.mail.catchUp();
+  it.kill(one);
+  two.mail.drafts.gone(draft);
+  await settle();
+  expect([texts(two), (await it.store(two)).files.map((x) => x.name)]).toEqual([['Here it is.'], ['one.pdf']]);
+});
+
 test('a file that waits belongs to the tab it was added in: the other one brings it up only when that tab is closed, and never again', async () => {
   const one = await it.open(), id = write(one);
   await saved(one, id);

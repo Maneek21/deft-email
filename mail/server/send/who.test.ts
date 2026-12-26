@@ -396,6 +396,49 @@ test('a server that is told to stop while a copy is being put into Sent ends', a
   expect([it.row(id).state, it.row(id).copy]).toEqual(['accepted', 'waiting']);
 });
 
+test('another hour for a mail that waits, or none: it stays the same mail word for word, only its date is another one, and it goes once', async () => {
+  it = await start();
+  const day = 24 * HOUR, soon = it.one.now() + day, draft = await it.draft({ bcc: people('bea') }), first = (await it.send(draft, { at: soon })).body as Outgoing;
+  const hour = (id: string, given: { at?: number } = {}, page: Page = it.maya) => page.ask('hour', { params: { id }, in: given }), wire = () => Buffer.from(it.box.went.at(-1)!.wire).toString(), next = Math.floor((soon + 2 * day) / 1000) * 1000;
+  expect((await hour(first.id, { at: next })).body).toMatchObject({ id: first.id, state: 'scheduled', goesAt: next });
+  it.go(day + MINUTE);
+  await quiet();
+  expect([it.box.went.length, it.row(first.id).state]).toEqual([0, 'scheduled']);
+  it.go(2 * day);
+  await it.state(first.id, 'accepted');
+  expect(it.box.went.length).toBe(1);
+  expect(wire()).toContain(`\r\nDate: ${new Date(next).toUTCString().replace('GMT', '+0000')}\r\n`);
+  expect(wire()).not.toContain('bea@');
+  expect(it.box.went[0]!.to.length).toBe(2);
+  // Now: with the time to take it back. The same word twice does no harm, and what was taken back or has gone hears no other hour.
+  const other = (await it.send(await it.draft({ subject: 'Second' }), { at: it.one.now() + day })).body as Outgoing, now = (await hour(other.id)).body as Outgoing;
+  expect([now.state, now.id, now.goesAt - it.one.now() <= 30_000, (await hour(other.id)).body.goesAt]).toEqual(['held', other.id, true, now.goesAt]);
+  expect((await hour(other.id, { at: it.one.now() + day })).body.error.code).toBe('too-late');
+  expect((await it.takeBack(other.id)).body.draft.subject).toBe('Second');
+  expect((await hour(other.id)).body.error.code).toBe('taken-back');
+  it.go();
+  await quiet();
+  expect(it.box.went.length).toBe(1);
+  // An hour that is over by now means now.
+  const third = (await it.send(await it.draft({ subject: 'Third' }), { at: it.one.now() + day })).body as Outgoing;
+  expect((await hour(third.id, { at: it.one.now() - day })).body.state).toBe('held');
+  it.go(MINUTE);
+  await it.state(third.id, 'accepted');
+  expect(Math.abs(Date.parse(/^Date: (.*)$/m.exec(wire())![1]!) - it.one.now())).toBeLessThan(2 * MINUTE);
+});
+
+test('whoever may see to a mailbox sends the mail of somebody else at once: it goes, and no draft comes back', async () => {
+  it = await start();
+  it.one.share(it.mailbox, 'u_jonas', 'manage');
+  it.one.share(it.mailbox, 'u_hanne', 'reply');
+  const jonas = await it.one.signIn('u_jonas'), hanne = await it.one.signIn('u_hanne'), out = (await it.send(await it.draft(), { at: it.one.now() + HOUR })).body as Outgoing, now = (page: Page) => page.ask('hour', { params: { id: out.id }, in: {} });
+  expect((await now(hanne)).status).toBe(404);
+  expect((await now(jonas)).body).toMatchObject({ id: out.id, state: 'held' });
+  it.go(MINUTE);
+  await it.state(out.id, 'accepted');
+  expect([it.box.went.length, await it.drafts()]).toEqual([1, []]);
+});
+
 test('a mail goes back to the one who wrote it, and whoever takes it back is told who that is', async () => {
   it = await start();
   it.one.share(it.mailbox, 'u_jonas', 'manage');

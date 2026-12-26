@@ -18,7 +18,7 @@ export type Call = {
   most?: number;
   /** Doing it twice would make two. When its answer is lost, it is not asked again. */
   single?: boolean;
-  /** It writes over what was looked at right before. When it can not go at once it does not go later by itself, and it is not asked again: whoever asked looks first. */
+  /** It writes over what was looked at right before. When it can not go at once, for whatever reason, it does not go later by itself: whoever asked looks first. */
   fresh?: boolean;
 };
 /** A clear no of Google, in words. Everything Google wrote is in `said`, for this person only. */
@@ -78,6 +78,7 @@ export class Api {
   readonly #line: Line; readonly #key: Key; readonly #meter: Meter;
   constructor(line: Line, key: Key, meter: Meter) { this.#line = line; this.#key = key; this.#meter = meter; }
   get time(): Clock { return this.#meter.time; }
+  get rests(): number { return this.#meter.rests; }
 
   /** One call. It is asked again when the line breaks or Google is busy. */
   async ask<T>(call: Call, rank: Rank, signal: AbortSignal): Promise<T> {
@@ -159,22 +160,21 @@ export class Api {
     await pause(this.time, ms, signal);
   }
   async #again(units: number, rank: Rank, signal: AbortSignal, work: (token: string) => Promise<Heard>, { single = false, fresh = false }: Pick<Call, 'single' | 'fresh'>, /** A sign-in that Google did not take. */ not?: string): Promise<Heard> {
-    const twice = !single && !fresh;
+    const twice = !single && !fresh, from = this.time.now();
     for (let round = 0; ; round++) {
-      const from = this.time.now();
       await this.#meter.turn(units, rank, signal);
-      if (fresh && this.time.now() - from > SECOND) throw slow(SECOND);
       const token = await this.#token(signal, not);
+      if (fresh && this.time.now() - from > SECOND) throw slow(SECOND);
       let answer: Heard;
       try { answer = await work(token); } catch (error) {
-        if (!(error instanceof Broken) || (error.left && !twice) || signal.aborted || round >= 2) throw error;
+        if (!(error instanceof Broken) || (error.left && !twice) || fresh || signal.aborted || round >= 2) throw error;
         await pause(this.time, (SECOND / 4) * 2 ** round, signal);
         continue;
       }
       const said = answer.status >= 300 ? this.#read(answer) : null;
       if (!said) return answer;
       // It has run out, or was taken back. A new one says which.
-      if (said.status === 401 && not === undefined) { not = token; continue; }
+      if (said.status === 401 && not === undefined) { not = token; if (!fresh) continue; await this.#token(signal, not); throw slow(SECOND); }
       if (isBusy(said)) { await this.#rest(pauseOf(said), round, signal, !fresh); continue; }
       if (said.status >= 500 && twice && round < SICK) { await pause(this.time, (SECOND / 2) * 2 ** round, signal); continue; }
       return answer;

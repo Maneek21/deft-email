@@ -224,6 +224,12 @@ test('the groups come on the screen from the top: none says that there is nothin
   rest.go();
   await until(() => mail.book.list({ where: 'inbox', group: 'rest' }).read);
   expect(itemsOf(mail, view, open)).toEqual([]);
+  // Without a line it does not come: then what is here can be read, and the rest says so.
+  mail.network(false);
+  expect(itemsOf(mail, view, open).filter((one) => one.kind !== 'thread').slice(0, 2)).toMatchObject([{ id: 'head-needs' }, { id: 'none-needs', away: true }]);
+  expect(itemsOf(mail, view, open).some((one) => one.kind === 'thread')).toBe(true);
+  mail.network(true);
+  await until(() => mail.line.up);
   needs.go();
   await until(() => mail.book.list(NEEDS).read);
   expect(seen().slice(0, 3)).toEqual(['head-needs', 'head-waiting', 'head-rest']);

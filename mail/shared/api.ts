@@ -117,6 +117,8 @@ export const api = {
   outgoing: route({ method: 'GET', path: '/api/outgoing', by: 'send', out: z.object({ outgoing: z.array(Outgoing) }) }),
   /** `draft` is null for an answer to an invitation and for a mail to a list: nobody wrote those. It is null too when somebody else wrote it: then the draft is back with them, and `writer` is their name. The same with `settle`. */
   takeBack: route({ method: 'POST', path: '/api/outgoing/:id/take-back', by: 'send', out: z.object({ draft: Draft.nullable(), writer: z.string().optional() }) }),
+  /** Another hour for a mail that is `scheduled`. Without `at` it goes now, with the time to take it back. It stays the same mail, word for word, whoever wrote it. */
+  hour: route({ method: 'POST', path: '/api/outgoing/:id/hour', by: 'send', in: z.object({ at: Time.optional() }), out: Outgoing }),
   /**
    * For `unsure`, `partly` and `on-hold`: the person looked and says what is true, or wants more done.
    * `send-again` makes a new operation for the people whose answer was a clear `refused`, and for nobody else. A mail from before a restore (`hold` is `restored`) is not sent again.

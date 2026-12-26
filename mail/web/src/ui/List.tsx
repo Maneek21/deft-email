@@ -185,7 +185,7 @@ export function Rows({ items, flat, marks }: { items: Item[]; flat: boolean; mar
   for (const i of [...heads.filter((one) => one < range.from), ...Array.from({ length: Math.max(0, to - range.from) }, (_, n) => range.from + n), ...heads.filter((one) => one >= to)]) {
     const item = items[i]!, top = tops[i]!, height = heights[i]!;
     if (item.kind === 'head') shown.push(<Head key={item.id} group={item.group} count={item.count} unread={item.unread} top={top} height={height} />);
-    else if (item.kind === 'none') shown.push(<p key={item.id} role="listitem" className="group-none" data-at={item.id} style={{ transform: `translateY(${top}px)`, height }}>{filling ? 'Nothing here yet.' : GROUPS.find((one) => one.id === item.group)!.none}</p>);
+    else if (item.kind === 'none') shown.push(<p key={item.id} role="listitem" className="group-none" data-at={item.id} style={{ transform: `translateY(${top}px)`, height }}>{item.away ? 'This mail comes when you are back online.' : filling ? 'Nothing here yet.' : GROUPS.find((one) => one.id === item.group)!.none}</p>);
     else if (item.kind === 'more') shown.push(<More key={item.id} top={top} rows={item.rows} row={size.small} scroll={scroll} />);
     else if (item.kind === 'draft') shown.push(<DraftRow key={item.id} draft={item.draft} top={top} height={height} current={writing === item.id} />);
     else if (item.kind === 'out') shown.push(<OutRow key={item.id} out={item.out} top={top} height={height} current={(current === item.out.thread && current !== null) || writing === item.id} />);

@@ -51,7 +51,7 @@ export const step = <T>(here: Here, work: () => T): T => whole(here.deps, [here.
 // ── Mail comes in ───────────────────────────────────────────────
 type Come = { remote: RemoteMessage; marks: Marks; plain: string };
 type Ready = Come & { /** Null: it is here already and only how it stands is news. */ read: NewMail['read'] | null; /** The same mail under the ref it had before. */ was: Ref | null };
-export type Coming = { /** Mail that is not new to the person. */ old?: boolean; /** Refs that are not there any more. A mail that comes under a new one takes the place of its old self. */ gone?: Set<Ref> };
+export type Coming = { /** Mail that is not new to the person. */ old?: boolean; /** Refs that are not there any more. A mail that comes under a new one takes the place of its old self. */ gone?: Set<Ref>; /** Takes the mail of which only the text does not come now, and not because of the mail. */ withheld?: Set<Ref> };
 
 /**
  * Puts mail in and tells the pages. Each piece is one change: the mail, its thread and group, what people did with it, and the event.
@@ -324,6 +324,7 @@ export async function fetchAll(here: Here, refs: Ref[], coming: Coming, which: W
       watchLabels(here, some);
       all.push(await put(here, some, coming));
       unsaid ||= not.size > 0;
+      for (const one of some) if (one.notNow) coming.withheld?.add(one.ref);
       if (later) {
         for (const ref of not) later.add(ref);
         const came = new Set(some.map((one) => one.ref)), gone = asked.filter((ref) => !came.has(ref) && !not.has(ref) && file.byRef(ref) !== null);

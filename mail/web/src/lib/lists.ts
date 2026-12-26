@@ -6,7 +6,7 @@ import type { State } from './store.ts';
 
 export type Item =
   | { kind: 'head'; id: string; group: Group; count: number; unread: number } | { kind: 'thread'; id: string; row: ThreadRow; /** The words a search found, marked. */ found?: string } | { kind: 'draft'; id: string; draft: Writing } | { kind: 'out'; id: string; out: Outgoing }
-  | { kind: 'none'; id: string; group: Group } | { kind: 'more'; id: string; q: Query; rows: number; /** How more is read, when it is not a list of the server. */ run?: () => void };
+  | { kind: 'none'; id: string; group: Group; /** There is some, and it is not on this device. */ away?: true } | { kind: 'more'; id: string; q: Query; rows: number; /** How more is read, when it is not a list of the server. */ run?: () => void };
 export const GROUPS: { id: Group; name: string; none: string }[] = [
   { id: 'needs', name: 'Needs you', none: 'Nothing needs you right now.' },
   { id: 'waiting', name: 'Waiting on others', none: 'You are not waiting for anyone.' },
@@ -54,11 +54,13 @@ export function itemsOf(mail: Mail, view: View, collapsed: State['collapsed']): 
     const rows = mail.book.rows(q), { count, unread } = mail.book.total(q), list = mail.book.list(q), { group } = q;
     all += count;
     // The numbers of all groups come with the first one that is read. While the mail of this one is still on its way nobody says that there is none, and nothing stands below that would move, and be pressed by mistake, when it comes.
-    if (group && count && !rows.length && !list.read && !collapsed[group]) break;
+    const waits = group && count && !rows.length && !list.read;
+    if (waits && !collapsed[group] && mail.line.up) break;
     if (group) { items.push({ kind: 'head', id: `head-${group}`, group, count, unread }); if (collapsed[group]) continue; }
     for (const row of rows) items.push({ kind: 'thread', id: row.id, row });
     if (list.cursor) items.push({ kind: 'more', id: `more-${group ?? ''}`, q, rows: Math.max(1, Math.min(AHEAD, count - rows.length)) });
-    else if (group && !rows.length) items.push({ kind: 'none', id: `none-${group}`, group });
+    // Without a line it does not come, and nobody waits for it.
+    else if (group && !rows.length) items.push({ kind: 'none', id: `none-${group}`, group, ...(waits ? { away: true } : {}) });
   }
   return all || items.some((one) => one.kind === 'thread') ? items : [];
 }

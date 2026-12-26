@@ -69,7 +69,8 @@ export class SignedOut extends Error {
 /** The provider asked us to slow down. */
 export class SlowDown extends Error {
   readonly waitMs: number;
-  constructor(waitMs: number) { super(`wait ${waitMs} ms`); this.waitMs = waitMs; }
+  /** In whole milliseconds: it is counted on to a time that is written down. */
+  constructor(waitMs: number) { super(`wait ${waitMs} ms`); this.waitMs = Math.ceil(waitMs); }
 }
 /**
  * The provider has this mail and says nothing about it right now, though it may answer about others. It is not gone: whoever asked keeps what is here, and asks again later. `text` and `fix` are for whoever wanted to see it.
@@ -119,6 +120,7 @@ export interface MailProvider {
    * Looks in Sent for a send of ours. `absent` never proves that nothing went out, and it is only said when the provider showed all that could be the one.
    * `elsewhere`: only a mail that another program sent out of the copy in Drafts. That one has the name of the draft, and no mark of an operation.
    */
+  // `since`: it was not sent before that. Each looks somewhat further back by itself, because the clocks differ.
   findSent(what: { operation: string; messageId: string } | { draft: string; elsewhere?: true }, since: number, signal: AbortSignal): Promise<{ is: 'found'; ref: Ref } | { is: 'absent' } | { is: 'cannot-tell' }>;
   /**
    * Keeps a copy of a draft in the provider's own Drafts. Returns its place. A place of a draft names one version: when somebody goes on with it, that one has another place, also where the provider keeps it under the same name.
@@ -145,6 +147,8 @@ export interface MailProvider {
   close(): Promise<void>;
   /** The labels or folders as they are now, over a line that is open. Without a new sign-in, unlike `check`. */
   labels?(signal: AbortSignal): Promise<{ ref: string; name: string; color: string | null }[]>;
+  /** How long this provider still wants to be left alone with everything, also with sending, in whole milliseconds. Left out where reading and sending go by two ways. */
+  readonly rests?: number;
   /** The largest finished mail it takes, in bytes, as far as it has said so by now. */
   readonly largest?: number | null;
 }

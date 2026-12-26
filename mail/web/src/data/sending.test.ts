@@ -461,6 +461,56 @@ test('a send that waited since the last visit goes out only after the first list
   list.go();
   await until(() => out(two).length === 1);
   expect(sent()).toHaveLength(1);
+  // The same in a page that was open all the time, once its line is back.
+  it.close(); it = new Browser();
+  const open = await written();
+  await it.offline();
+  void open.one.mail.send(open.id);
+  await settle();
+  const again = it.hold(/^GET \/api\/drafts$/);
+  await it.offline(false);
+  await until(() => again.held);
+  await settle(80);
+  expect(sent()).toEqual([]);
+  again.go();
+  await until(() => out(open.one).length === 1);
+  // A list that was asked for before the line was cut says nothing about what came since.
+  it.close(); it = new Browser();
+  const slow = await written(), plain = it.server.fetch, answers: (() => void)[] = [];
+  it.server.fetch = async (url, init) => { const answer = await plain(url, init); if (/drafts$/.test(String(url)) && (init?.method ?? 'GET') === 'GET') await new Promise<void>((go) => { answers.push(go); }); return answer; };
+  void (slow.one.mail as unknown as { readDrafts: () => Promise<void> }).readDrafts();
+  await until(() => answers.length === 1);
+  await it.offline();
+  void slow.one.mail.send(slow.id);
+  await settle();
+  await it.offline(false);
+  await until(() => answers.length === 2);
+  answers[0]!();
+  await settle(80);
+  expect(sent()).toEqual([]);
+  answers[1]!();
+  await until(() => { answers.forEach((go) => go()); return out(slow.one).length === 1; });
+  // Also for a mail that waits for that very list already.
+  it.close(); it = new Browser();
+  const before = await written();
+  await it.offline();
+  void before.one.mail.send(before.id);
+  await settle();
+  it.kill(before.one);
+  it.server.offline = false;
+  const all = it.server.fetch, lists: (() => void)[] = [];
+  it.server.fetch = async (url, init) => { const answer = await all(url, init); if (/drafts$/.test(String(url)) && (init?.method ?? 'GET') === 'GET') await new Promise<void>((go) => { lists.push(go); }); return answer; };
+  const there = it.page();
+  void there.mail.enter();
+  await until(() => lists.length === 1 && there.mail.line.up);
+  await settle();
+  await it.offline();
+  await it.offline(false);
+  lists[0]!();
+  await until(() => lists.length > 1);
+  await settle(80);
+  expect(sent()).toEqual([]);
+  await until(() => { lists.forEach((go) => go()); return out(there).length === 1; });
   // When that list can not be had it is asked for again, and the mail goes then.
   it.close(); it = new Browser();
   const next = await written();

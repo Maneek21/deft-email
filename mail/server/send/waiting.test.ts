@@ -1,7 +1,7 @@
 /** A mail that waits has no copy in Drafts that somebody could send too, and one that has left from there is never sent again. */
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { until } from '../../test/help/server.ts';
 import { filesIn, folder } from '../../test/help/store.ts';
 import { readMail } from '../content/read.ts';
@@ -9,6 +9,7 @@ import { mime } from '../providers/fake/index.ts';
 import { restore } from '../store/restore.ts';
 import { QUIET } from './copies.ts';
 import { GRACE } from './dispatch.ts';
+import { SlowDown } from '../providers/provider.ts';
 import { copyInSent } from './ours.ts';
 import type { OutgoingRow } from './outgoing.ts';
 import { newest, quiet, start, type It } from './test/start.ts';
@@ -225,6 +226,86 @@ test('a mail whose copy lies in another mailbox that is signed out waits until s
   it.one.deps.inside.emit('outgoing', other.id);
   await it.state(outs[0].id, 'on-hold');
   expect(other.box.went).toHaveLength(1);
+});
+
+test('a mail that is sent at once does not go while its copy lies in another mailbox that does not answer', async () => {
+  it = await start('labels');
+  const other = it.one.connect('u_maya', 'maya@second.example', { style: 'labels' }), provider = it.one.deps.providers.of(it.mailbox), silent = (_: string, signal: AbortSignal) => new Promise<never>((_done, fail) => { signal.addEventListener('abort', () => { fail(signal.reason as Error); }, { once: true }); }), broken = async () => { throw new Error('the line was cut'); }, real = AbortSignal.timeout.bind(AbortSignal);
+  await it.one.live(other.id);
+  const all = [await copied({ subject: 'Silent' }), await copied({ subject: 'Broken' })];
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => real(ms === 10_000 ? 50 : ms));
+  for (const [i, draft] of all.entries()) {
+    provider.readDraft = provider.findDraft = provider.dropDraft = i ? broken : silent;
+    const out = (await it.send((await it.save(draft, { mailbox: other.id, from: 'maya@second.example' })).body.draft)).body;
+    it.one.clock.ahead += 11_000;
+    it.one.deps.inside.emit('outgoing', other.id);
+    expect((await it.state(out.id, 'refused')).text).toContain('A copy of this lies in the Drafts of maya@studio.example, which can not be opened now');
+  }
+  expect(other.box.went).toEqual([]);
+  vi.restoreAllMocks();
+});
+
+test('a mail that is sent at once waits when its provider asks for a pause, also when it says so without a word, and its copy is looked at before it goes', async () => {
+  const real = AbortSignal.timeout.bind(AbortSignal);
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => real(ms === 10_000 ? 50 : ms));
+  for (const quietly of [false, true]) {
+    if (quietly) await it.one.stop();
+    it = await start('labels');
+    const draft = await copied(), provider = it.one.deps.providers.of(it.mailbox), { dropDraft } = provider;
+    provider.dropDraft = quietly ? (_ref, signal) => new Promise<never>((_done, fail) => { signal.addEventListener('abort', () => { fail(signal.reason as Error); }, { once: true }); }) : async () => { throw new SlowDown(15_000.4); };
+    Object.assign(provider, { rests: 15_000 });
+    const out = (await it.send(draft)).body;
+    it.go();
+    expect(await it.state(out.id, 'queued')).toMatchObject({ text: expect.stringContaining('Drafts') });
+    // In this pause somebody sends the copy from there.
+    sendThere();
+    Object.assign(provider, { dropDraft, rests: 0 });
+    it.go(16_000);
+    await it.state(out.id, 'on-hold');
+    expect(it.box.went).toEqual([]);
+  }
+  vi.restoreAllMocks();
+});
+
+test('a pause is counted in whole milliseconds, because the time after it is written down so: a mail whose hour has come waits for it and goes', async () => {
+  it = await start('labels');
+  const draft = await copied(), provider = it.one.deps.providers.of(it.mailbox), { dropDraft, readDraft } = provider;
+  provider.dropDraft = provider.readDraft = async () => { throw new SlowDown(15_000.4); };
+  const out = (await it.send(draft, later())).body;
+  it.one.clock.ahead += 3 * HOUR;
+  it.one.deps.inside.emit('outgoing', it.mailbox);
+  await it.state(out.id, 'queued');
+  Object.assign(provider, { dropDraft, readDraft });
+  it.go(16_000);
+  await it.state(out.id, 'accepted');
+});
+
+test('a mail that is sent at once goes although its provider asks for a pause with reading alone, as with IMAP beside SMTP', async () => {
+  it = await start('folders');
+  const draft = await copied(), provider = it.one.deps.providers.of(it.mailbox);
+  provider.dropDraft = provider.readDraft = async () => { throw new SlowDown(10 * 60_000); };
+  const out = (await it.send(draft)).body;
+  it.go();
+  await it.state(out.id, 'accepted');
+  expect(it.box.went).toHaveLength(1);
+});
+
+test('a mail whose hour has come waits for its provider, and the person gives it another hour meanwhile: it stands there with that hour', async () => {
+  it = await start('labels');
+  const draft = await copied(), provider = it.one.deps.providers.of(it.mailbox);
+  provider.dropDraft = provider.readDraft = async () => { throw new Error('the line was cut'); };
+  const out = (await it.send(draft, later())).body, at = it.one.now() + 24 * HOUR;
+  const { db } = it.one.store, said: string[] = [];
+  db.function('said', (state) => { said.push(String(state)); return null; });
+  db.exec('CREATE TEMP TRIGGER hears AFTER UPDATE OF state ON main.outgoing BEGIN SELECT said(NEW.state); END');
+  let asked = false;
+  provider.dropDraft = provider.readDraft = async () => { if (!asked) { asked = true; await it.maya.ask('hour', { params: { id: out.id }, in: { at } }); } throw new Error('the line was cut'); };
+  it.one.clock.ahead += 3 * HOUR;
+  it.one.deps.inside.emit('outgoing', it.mailbox);
+  await until(() => asked, 'nobody looked at the copy');
+  await quiet();
+  expect(await it.out(out.id)).toMatchObject({ state: 'scheduled', goesAt: at });
+  expect(said).not.toContain('queued');
 });
 
 test('a mailbox is disconnected while nobody can look at the copies in it: what goes on in another one waits for the person, and says why', async () => {

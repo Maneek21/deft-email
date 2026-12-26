@@ -9,7 +9,7 @@ import { SignedOut, SlowDown, type FrozenMail, type MailProvider, type SendResul
 import { readKept, sweepFiles } from '../store/files.ts';
 import { wayOf } from '../mailboxes/way.ts';
 import { showAnswer } from './answers.ts';
-import { clearToSend, hasCopies, NotAskedThere } from './copies.ts';
+import { clearToSend, copyElsewhere, hasCopies, NotAskedThere } from './copies.ts';
 import { bringBack, tellDraft } from './drafts.ts';
 import { BY_WORD, startLooking } from './look.ts';
 import { copyInSent } from './ours.ts';
@@ -44,7 +44,8 @@ export function start(deps: Deps): () => Promise<void> {
 
   /** The clock of the machine was set back: what was counted from the old one would wait for as long as the difference. A mail for a later hour keeps its hour. */
   const setBack = [
-    db.prepare("UPDATE outgoing SET goes_at = goes_at - made_at + @now, made_at = @now WHERE state = 'held' AND closed_at IS NULL AND made_at > @now + 1000"),
+    // One that was made long ago and was then told to go now has the time to take it back once more, and no longer than that.
+    db.prepare(`UPDATE outgoing SET goes_at = min(goes_at - made_at, ${UNDO}) + @now, made_at = @now WHERE state = 'held' AND closed_at IS NULL AND (made_at > @now + 1000 OR goes_at > @now + ${UNDO} + 1000)`),
     db.prepare('UPDATE outgoing SET next_at = NULL, waits_since = NULL WHERE next_at IS NOT NULL AND waits_since > @now + 1000'),
     // Its time had come already. One for a chosen hour waits for that hour once more, any other goes now.
     db.prepare(`UPDATE outgoing SET state = 'scheduled' WHERE state = 'queued' AND closed_at IS NULL AND goes_at > @now + 1000 AND goes_at > made_at + ${UNDO}`),
@@ -102,7 +103,7 @@ async function frozen(deps: Deps, row: OutgoingRow): Promise<FrozenMail | null> 
 const WAITS: OutgoingRow['state'][] = ['held', 'scheduled', 'queued'];
 async function dispatch(deps: Deps, row: OutgoingRow, signal: AbortSignal, pause: (ms: number) => Promise<void>, rests: Rests): Promise<void> {
   const { store, auth, access } = deps, { db, now } = store;
-  const wait = (ms: number, text: string, fix: string) => { if (db.prepare("UPDATE outgoing SET state = 'queued', next_at = ?, waits_since = ?, text = ?, fix = ? WHERE id = ? AND closed_at IS NULL AND state IN ('held', 'scheduled', 'queued')").run(now() + ms, now(), text, fix, row.id).changes) tellOutgoing(deps, row.id); };
+  const wait = (ms: number, text: string, fix: string) => { if (db.prepare("UPDATE outgoing SET state = 'queued', next_at = ?, waits_since = ?, text = ?, fix = ? WHERE id = ? AND closed_at IS NULL AND state IN ('held', 'scheduled', 'queued') AND goes_at <= ?").run(now() + ms, now(), text, fix, row.id, now()).changes) tellOutgoing(deps, row.id); };
   if (row.kind === 'mail' && !await cleared(deps, row, signal, wait)) return;
   // Read first, so that nothing takes time between the yes of Deft, the look at the rights and the mail.
   const mail = await frozen(deps, row);
@@ -166,29 +167,33 @@ async function dispatch(deps: Deps, row: OutgoingRow, signal: AbortSignal, pause
 
 /**
  * A copy of the draft may still lie in Drafts, and somebody may have sent it from there. So it is taken away before the mail goes, or it is known what became of it. When that can not be asked, a mail that has waited waits on.
- * One that was sent a moment ago goes: in these seconds the copy may lie there. Not when it lies in another mailbox that is closed: nobody could look there since then, so its draft comes back and warns, unless the person was told so and is sure. After a day nothing goes any more, so nothing has to be looked at, and the steps after this one say so to the person.
+ * One that was sent a moment ago goes: in these seconds the copy may lie there. One that has waited for an hour of its own and is told to go now is not that, and neither is one whose provider asks us to wait. Not when it lies in another mailbox that does not answer: it may have been sent from there long ago, so its draft comes back and warns, unless the person was told so and is sure. After a day nothing goes any more, so nothing has to be looked at, and the steps after this one say so to the person.
  */
 async function cleared(deps: Deps, row: OutgoingRow, signal: AbortSignal, wait: (ms: number, text: string, fix: string) => void): Promise<boolean> {
   const late = deps.store.now() - row.goes_at;
   if (late > PATIENCE || !hasCopies(deps, row.draft)) return true;
-  const just = row.state === 'held' && late < JUST, stop = AbortSignal.any([signal, ...(just ? [AbortSignal.timeout(QUICK)] : [])]);
+  const just = row.state === 'held' && late < JUST && row.goes_at - row.made_at <= UNDO, stop = AbortSignal.any([signal, ...(just ? [AbortSignal.timeout(QUICK)] : [])]);
   try {
     return await Promise.race([clearToSend(deps, row.draft, row.mailbox, stop), new Promise<never>((_, fail) => { stop.addEventListener('abort', () => fail(stop.reason as Error), { once: true }); })]);
   } catch (error) {
     // The server stops. The mail is as it was, and goes after the next start.
     if (signal.aborted) return false;
     // What is wrong with the person or the sign-in of its own mailbox is said by the steps after this one. They know nothing of another mailbox, where its copy may have been sent long ago.
-    const { db } = deps.store, there = error instanceof NotAskedThere ? error : null, why = there ? there.why : error, closed = there && (why instanceof SignedOut || why instanceof Refusal), warn = db.prepare('UPDATE drafts SET may_have_gone = ? WHERE id = ?');
-    if (closed && db.prepare('SELECT 1 FROM drafts WHERE id = ? AND may_have_gone IS NOT NULL').get(row.draft)) return true;
-    if (closed && just) {
-      refuse(deps, row.id, `A copy of this lies in the Drafts of ${there.email}, which can not be opened now, and nobody can say whether it was sent from there. So this did not go.`, 'Look in Sent of that mailbox. If it was not sent, send it again.', ['held'], () => { warn.run(MAY_HAVE_GONE, row.draft); });
+    const { db } = deps.store, email = error instanceof NotAskedThere ? error.email : stop.aborted ? copyElsewhere(deps, row.draft, row.mailbox) : null, why = error instanceof NotAskedThere ? error.why : error, closed = email !== null && (why instanceof SignedOut || why instanceof Refusal), warn = db.prepare('UPDATE drafts SET may_have_gone = ? WHERE id = ?');
+    if (email !== null && db.prepare('SELECT 1 FROM drafts WHERE id = ? AND may_have_gone IS NOT NULL').get(row.draft)) return true;
+    if (email !== null && just) {
+      refuse(deps, row.id, `A copy of this lies in the Drafts of ${email}, which can not be opened now, and nobody can say whether it was sent from there. So this did not go.`, 'Look in Sent of that mailbox. If it was not sent, send it again.', ['held'], () => { warn.run(MAY_HAVE_GONE, row.draft); });
       return false;
     }
-    if (just || error instanceof Refusal || error instanceof DeftAway || error instanceof SignedOut) return true;
-    wait(why instanceof SlowDown ? why.waitMs : closed ? 5 * MINUTE : MINUTE / 2, closed ? COPY_SHUT : COPY_WAITS, closed ? `It lies in ${there.email}. Sign in there again. Or look in Sent of that mailbox, press “Stop and edit” and send it once more.` : 'It goes out by itself when your mail provider answers.');
+    // Where one brake is for reading and sending, this mail would not be taken now either, so its copy is looked at first after all.
+    const rests = just ? restsOf(deps, row.mailbox) : 0;
+    if ((just && !rests) || error instanceof Refusal || error instanceof DeftAway || error instanceof SignedOut) return true;
+    wait(rests || (why instanceof SlowDown ? why.waitMs : closed ? 5 * MINUTE : MINUTE / 2), closed ? COPY_SHUT : COPY_WAITS, closed ? `It lies in ${email}. Sign in there again. Or look in Sent of that mailbox, press “Stop and edit” and send it once more.` : 'It goes out by itself when your mail provider answers.');
     return false;
   }
 }
+
+const restsOf = (deps: Deps, mailbox: string): number => { try { return deps.providers.of(mailbox).rests ?? 0; } catch { return 0; } };
 
 /** Writes down what the provider said, all of it at once. */
 function write(deps: Deps, id: string, provider: MailProvider, result: SendResult, { size, waitMs, heard, way }: { size: number; waitMs: number; heard: boolean; way: number }, rests: Rests): void {

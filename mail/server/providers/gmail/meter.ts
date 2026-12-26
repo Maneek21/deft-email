@@ -52,6 +52,8 @@ export class Meter {
   hold(ms: number): void { this.#until = Math.max(this.#until, this.#now() + Math.min(DAY, ms)); this.#look(); }
   /** The same for sending alone: Google has a limit for that too, and everything else goes on. */
   holdSending(ms: number): void { this.#sending = Math.max(this.#sending, this.#now() + Math.min(DAY, ms)); }
+  /** How long nothing may be asked, in whole milliseconds. */
+  get rests(): number { return Math.ceil(Math.max(0, this.#until - this.#now())); }
   /** How long nothing may be sent, in milliseconds. */
   get noSending(): number { return Math.max(0, this.#sending - this.#now()); }
 

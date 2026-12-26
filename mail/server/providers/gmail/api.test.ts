@@ -228,7 +228,9 @@ describe('what one person may use', () => {
     const time = { at: 1_000_000_000, waits: [] as { at: number; work: () => void }[] }, meter = new Meter({ now: () => time.at, after: (ms, work) => { const one = { at: time.at + ms, work }; time.waits.push(one); return () => { time.waits.splice(time.waits.indexOf(one), 1); }; } }), went: number[] = [];
     const ring = (ms: number) => { time.at += ms; for (const one of time.waits.filter((it) => it.at <= time.at)) { time.waits.splice(time.waits.indexOf(one), 1); one.work(); } };
     await meter.turn(LIMIT, 'person', never);
-    meter.hold(10_000);
+    meter.hold(9_999.4);
+    // Whoever asks how long that is writes it down, in whole milliseconds.
+    expect(meter.rests).toBe(10_000);
     time.at -= 60 * MINUTE;
     void meter.turn(1, 'person', never).then(() => went.push(time.at));
     for (let i = 0; i < 9; i++) ring(1000);

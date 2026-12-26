@@ -45,12 +45,18 @@ describe('while everything is compared', () => {
     await comparing(it, () => { it.box.elsewhere(it.at('Stays@x.example').ref, { place: 'inbox' }); });
     expect([dropped, it.mail('Stays@x.example')?.id, it.row('Stays').group]).toEqual([[], id, 'needs']);
   });
-  test('the text of a mail that the provider could not give for a moment comes later, and is not asked for again and again', async () => {
+  test.each(['nothing of it', 'only its head'])('the text of a mail that the provider could not give for a moment comes later, and is not asked for again and again: %s came', async (what) => {
     const it = await begin('folders'), ref = it.box.deliver({ subject: 'Sick', messageId: 'sick@x.example', text: 'the thimble' });
     let sick = true, asked = 0, looks = 0;
     bend(it, (real) => ({
       page: async (...all) => { const page = await real.page(...all); return { ...page, messages: page.messages.map(headOnly) }; },
-      get: async (refs, signal, later) => { if (refs.includes(ref)) { asked++; if (sick) { later?.add(ref); return []; } } return real.get(refs, signal, later); },
+      get: async (refs, signal, later) => {
+        if (refs.includes(ref)) asked++;
+        if (!sick || !refs.includes(ref)) return real.get(refs, signal, later);
+        if (what !== 'nothing of it') return (await real.get(refs, signal, later)).map((mail) => ({ ...headOnly(mail), notNow: { text: 'Not now.', fix: 'Later.' } }));
+        later?.add(ref);
+        return [];
+      },
       changes: async (...all) => { looks++; return real.changes(...all); },
     }));
     await one.live(it.id);
@@ -298,18 +304,18 @@ describe('what a person did', () => {
       get: async (refs, signal, later) => { if (sick && refs.includes(ref)) later?.add(ref); return real.get(refs.filter((other) => !sick || other !== ref), signal, later); },
       changes: async (...all) => { looks++; return real.changes(...all); },
     }));
-    one.store.db.prepare("INSERT INTO wishes (mailbox, message, change, at, next_at) VALUES (?, ?, '{\"starred\":true}', 1, 1)").run(it.id, id);
+    for (const change of [{ starred: true }, { place: 'archive' }]) one.store.db.prepare('INSERT INTO wishes (mailbox, message, change, at, next_at) VALUES (?, ?, ?, 1, 1)').run(it.id, id, JSON.stringify(change));
     it.file().refresh([thread]);
     filling(it);
     await until(() => noted() === 1 && it.file().state<{ over: boolean }>('fill')?.over, 'it was not filled');
     for (const began = looks; looks < began + 4;) { check(); await new Promise((done) => setTimeout(done, 30)); }
-    expect([wishes(), it.at('sick@x.example').starred]).toEqual([1, false]);
+    expect([wishes(), it.at('sick@x.example').starred]).toEqual([2, false]);
     // Nobody asks again and again meanwhile.
     const before = looks;
     await new Promise((done) => setTimeout(done, 15 * PAUSE.ms));
     expect(looks - before).toBeLessThan(4);
     sick = false;
-    await until(() => { one.clock.ahead += MINUTE; check(); return wishes() === 0 && it.at('sick@x.example').starred && it.mail('sick@x.example')?.starred; }, 'it was never told');
+    await until(() => { one.clock.ahead += MINUTE; check(); return wishes() === 0 && it.at('sick@x.example').starred && it.at('sick@x.example').place === 'archive' && it.mail('sick@x.example')?.starred; }, 'it was never told');
   });
   test('waits also when the provider does not know its place any more, while there is mail that it can not give: that can be the very one', async () => {
     const it = await begin('folders'), sick = it.box.deliver({ subject: 'Sick' }), ref = it.box.deliver({ subject: 'Other', messageId: 'other@x.example' }), check = () => { one.deps.inside.emit('check', it.id); };

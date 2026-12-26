@@ -467,10 +467,11 @@ describe('our own mail in Sent', () => {
     one.box.deliver({ place: 'sent' });
     await expect(one.provider.findSent({ draft: 'another' }, since, never)).rejects.toMatchObject({ code: 'google-away' });
   });
-  it('says that it can not tell when there is too much to look through', async () => {
+  it('says that it can not tell when there is too much to look through, unless what it looked at reaches back to the time from which it could be sent', async () => {
     one.google.behaviour.counts = false;
-    for (let i = 0; i < 205; i++) one.box.deliver({ place: 'sent' });
-    expect(await one.provider.findSent({ draft: 'd' }, Date.now() - DAY, never)).toEqual({ is: 'cannot-tell' });
+    const now = Date.now();
+    for (let i = 0; i < 205; i++) one.box.deliver({ place: 'sent', at: now - i * MINUTE });
+    for (const [ago, is] of [[24 * 60, 'cannot-tell'], [3 * 60, 'cannot-tell'], [2 * 60, 'absent'], [0, 'absent']] as const) expect([ago, await one.provider.findSent({ draft: 'd' }, now - ago * MINUTE, never)]).toEqual([ago, { is }]);
   });
 });
 
@@ -567,15 +568,25 @@ describe('drafts', () => {
     await expect(one.provider.saveDraft(ref, write('mine too'), never)).rejects.toBeInstanceOf(SlowDown);
     one.box.editDraft(draft!, (text) => text.replace('mine', 'theirs'));
     await expect(one.provider.saveDraft(ref, write('mine too'), never)).rejects.toMatchObject({ code: 'gone' });
+    // To be taken away it is looked at again first, each time.
     const [now] = await read(ref);
     busy(/drafts\.delete/);
-    await expect(one.provider.dropDraft(now!, never)).rejects.toBeInstanceOf(SlowDown);
-    expect(there()).toEqual(['theirs']);
+    one.google.behaviour.meanwhile = (name) => { if (name !== 'drafts.delete') return; one.google.behaviour.meanwhile = null; one.box.editDraft(draft!, (text) => text.replace('theirs', 'theirs too')); };
+    expect([await one.provider.dropDraft(now!, never), there()]).toEqual(['changed', ['theirs too']]);
+    const [last] = await read(ref);
+    busy(/drafts\.delete/);
+    expect([await one.provider.dropDraft(last!, never), there()]).toEqual(['dropped', []]);
+  });
+  it('is not taken away after a new sign-in when somebody has gone on with it in that time', async () => {
+    const ref = await one.provider.saveDraft(null, write('mine'), never), [draft] = [...one.box.drafts.keys()];
+    one.google.behaviour.slowRenewMs = 80;
+    one.google.behaviour.meanwhile = (name) => { if (name !== 'drafts.get') return; one.google.behaviour.meanwhile = null; one.google.old(); setTimeout(() => { one.box.editDraft(draft!, (text) => text.replace('mine', 'theirs')); }, 30); };
+    expect([await one.provider.dropDraft(ref, never), there()]).toEqual(['changed', ['theirs']]);
   });
   it('that Google does not take is surely not there. After a lost answer, or when Google was not well, nobody knows', async () => {
     const put = () => one.provider.saveDraft(null, write('one'), never).then(() => 'put', isNothingPut), said: unknown[] = [];
-    for (const status of [400, 503]) { one.google.behaviour.say.push({ status, on: /drafts\.create/ }); said.push(await put()); }
-    expect([said, there()]).toEqual([[true, false], []]);
+    for (const status of [400, 408, 503]) { one.google.behaviour.say.push({ status, on: /drafts\.create/ }); said.push(await put()); }
+    expect([said, there()]).toEqual([[true, false, false], []]);
     one.google.behaviour.cut.push({ how: 'after', on: /^POST .*\/drafts$/ });
     expect([await put(), there()]).toEqual([false, ['one']]);
   });
