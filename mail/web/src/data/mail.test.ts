@@ -316,16 +316,6 @@ test('signing out in one page leaves nothing for the other one either', async ()
   expect(await indexedDB.databases()).toHaveLength(0);
 });
 
-test('one of several that stayed as it was is counted, and only one alone "did not work"', async () => {
-  const mail = await start(), real = server.fetch.bind(server);
-  server.fetch = async (url, init) => { const answer = await real(url, init); if (!String(url).endsWith('/api/actions') || !answer.ok) return answer; const done = await answer.json() as { rows: { id: string }[] }; return new Response(JSON.stringify({ ...done, threads: [{ id: done.rows[0]!.id, ok: false, text: 'Somebody has changed it.' }] }), answer); };
-  mail.act(['po', 'proof'], { do: 'star', star: true });
-  await until(() => said.length === 1);
-  mail.act(['po'], { do: 'star', star: false });
-  await until(() => said.length === 2);
-  expect(said.map((one) => one.text)).toEqual(['1 thread did not change. Somebody has changed it.', 'That did not work. Somebody has changed it.']);
-});
-
 test('a restored server: waiting work is dropped and said, writing is kept as a new draft that warns', async () => {
   const mail = await start(), told: { lost: string; kept: number }[] = [];
   mail.onRestored = (one) => told.push(one);

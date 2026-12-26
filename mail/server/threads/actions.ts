@@ -281,9 +281,9 @@ export function undo(deps: Deps, who: Who, id: string): Done {
       show(deps, id, shown);
     }
     if (stays.size) {
-      // What a rule did names no threads in its answer. Those that stay are told all the same.
-      const text = 'Somebody has changed this since, so that stays as it is now.', others = [...stays].filter((one) => !kept.threads.some((it) => it.id === one)).slice(0, 100);
-      kept = { ...kept, threads: [...kept.threads.map((one) => (stays.has(one.id) ? { ...one, ok: false, text } : one)), ...others.map((one) => ({ id: one, ok: false, text }))] };
+      // What a rule did names no threads in its answer. When some stay all are named, those first.
+      const text = 'Somebody has changed this since, so that stays as it is now.', named = new Set(kept.threads.map((one) => one.id)), others = [...new Set([...stays, ...noted.map((one) => one.thread)])].filter((one) => !named.has(one)).slice(0, 100);
+      kept = { ...kept, threads: [...kept.threads, ...others.map((one) => ({ id: one, ok: true, text: null }))].map((one) => (stays.has(one.id) ? { ...one, ok: false, text } : one)) };
       db.prepare('UPDATE actions SET answer = ? WHERE id = ?').run(JSON.stringify(kept), id);
     }
   });
@@ -350,7 +350,9 @@ export function putBack(deps: Deps, who: Who, id: string, thread: string): Done 
   whole(deps, [mailbox], () => {
     const file = store.mail(mailbox), { labels } = store.mailbox(mailbox)!.can, all = leftByRules(deps, mailbox, thread), row = rows(deps), shown: Shown = { mailbox, steps: [], threads: new Set() }, note = db.prepare('INSERT OR IGNORE INTO action_messages (action, message, mailbox, thread, before) VALUES (?, ?, ?, ?, ?)');
     if (!all.length) throw new Refusal(409, 'nothing-left', 'Somebody has changed this since, so there is nothing to put back.', 'Move it by hand.');
-    const of = [...new Set(all.map((one) => one.action))];
+    // Of several mails under one heading only the first has put it there. The others had their turn for it too.
+    const same = all.some((one) => one.was.group !== undefined) ? db.prepare("SELECT a.id FROM action_messages n JOIN actions a ON a.id = n.action WHERE n.thread = ? AND n.before = '{}' AND a.what ->> 'do' = 'rule' AND a.undone_at IS NULL").pluck().all(thread) as string[] : [];
+    const of = [...new Set([...all.map((one) => one.action), ...same])];
     db.prepare('INSERT INTO actions (id, person, what, answer, at, undo_until) VALUES (?, ?, ?, ?, ?, ?)').run(id, who.person.id, JSON.stringify({ do: 'put-back', of } satisfies ByRule), JSON.stringify(done), at, done.undoUntil);
     for (const [, some] of Map.groupBy(all, (one) => one.message)) {
       const { message, mail } = some[0]!, was = Object.assign({}, ...some.map((one) => one.was)) as Stood;

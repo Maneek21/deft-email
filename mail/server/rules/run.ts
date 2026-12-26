@@ -74,10 +74,10 @@ export function onArrival(deps: Has, mailbox: string, mails: { mail: StoredMessa
     return [{ id: randomUUID(), message: mail, presses: presses(done), rules: done.rules }];
   });
 }
-/** The turn of a mail that waits for its text, where somebody has opened it and so was first to bring that. Call it inside `whole`, and `byRules` after it. */
-export function lateTurn(deps: Has, mailbox: string, mail: StoredMessage): Deed[] {
+/** The turn of a mail that waits for its text, where whoever opened it was first to bring that. Null: it waits for nothing. Call it inside `whole`, and `byRules` after it. */
+export function lateTurn(deps: Has, mailbox: string, mail: StoredMessage): Deed[] | null {
   const file = deps.store.mail(mailbox), later = waiting(file), plain = plainName(mail.id);
-  if (!later.has(plain)) return [];
+  if (!later.has(plain)) return null;
   const deeds = mail.place === 'inbox' ? onArrival(deps, mailbox, [{ mail, names: [] }], new Set(), later) : [];
   later.delete(plain); keepWaiting(file, later);
   return deeds;
