@@ -126,7 +126,9 @@ export function RichText({ start, label, placeholder, api, ...host }: { start: s
     let called = false;
     const ask = () => { if (!asked.current.onSlash) return; const range = slash(); if (range || called) asked.current.onSlash(range && { word: range.toString().replace(/\u200b/g, '').slice(1), at: range.getBoundingClientRect() }); called = range !== null; };
     one.addEventListener('beforeinput', () => { for (const tag of off) if (one.getSelection().collapsed && one.hasFormat(tag)) one.changeFormat(null, { tag }); off = []; });
-    one.addEventListener('pathChange', look); one.addEventListener('select', look); one.addEventListener('pathChange', ask); one.addEventListener('select', ask); one.addEventListener('cursor', ask);
+    one.addEventListener('pathChange', look); one.addEventListener('select', look); one.addEventListener('pathChange', ask); one.addEventListener('select', ask); one.addEventListener('cursor', ask); one.addEventListener('focus', ask);
+    // Whoever writes somewhere else now calls for nothing here.
+    one.addEventListener('blur', () => { if (called) asked.current.onSlash?.(null); called = false; });
     one.addEventListener('input', () => { show(); asked.current.onType(); ask(); });
     show(); fill();
     return () => one.destroy();

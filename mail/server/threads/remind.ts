@@ -46,6 +46,8 @@ export function follow(deps: Pick<Deps, 'store'>, outgoing: string): void {
   const since = mail.settled_at ?? now(), thread = mail.thread ?? copyInSent(deps, mail)?.thread ?? null;
   // Whoever writes once more has seen to what came back. A new wish takes the place of the one before.
   if (thread) db.prepare('DELETE FROM reminders WHERE thread = ? AND person = ? AND since IS NOT NULL AND since < ? AND (? OR back_at <= ?)').run(thread, mail.person, since, Number(one !== undefined), since);
+  // Whoever waited here for an answer to an older mail has a colleague who sees to it now.
+  if (thread) db.prepare('DELETE FROM reminders WHERE thread = ? AND person <> ? AND since < ?').run(thread, mail.person, since);
   if (one) db.prepare('UPDATE OR REPLACE reminders SET thread = ?, since = ?, until = ? WHERE id = ?').run(thread, since, untilOf(JSON.parse(one.wish) as Parameters<typeof untilOf>[0], since), one.id);
 }
 /** At the start: the server may have stopped between what became of a mail and this. */
@@ -56,14 +58,17 @@ export function catchUp(deps: Pick<Deps, 'store'>): void { for (const id of deps
 const AWAY = /^(?:automatic reply|auto[- ]?reply|autoreply|out of (?:the )?office|automatische antwort|abwesenheits\w*|réponse automatique|respuesta automática|risposta automatica|resposta automática|autosvar|automatisch antwoord)\b/i, MACHINE = /^(?:mailer-daemon|postmaster|(?:do-?)?no(?:t-?)?-?reply)(?=[@+._-])/i;
 export const isAutomatic = ({ from, subject }: Pick<StoredMessage, 'from' | 'subject'>, view: Pick<View, 'automatic'> | null): boolean => (view?.automatic ?? false) || !from.email.trim() || MACHINE.test(from.email.trim()) || AWAY.test(subject.trim());
 
+/** A colleague who has written on out of the same mailbox is somebody else too. */
+const BY_OTHERS = "SELECT 1 FROM outgoing WHERE thread = ? AND person <> ? AND kind = 'mail' AND state IN ('accepted', 'partly') AND settled_at > ? LIMIT 1";
 /** What came in this thread since that mail went. A mail that lies in spam answers nothing. The mail server can have another clock than we, so one that names our mail is an answer, whatever its time says. */
-function cameSince(deps: Pick<Deps, 'store'>, file: MailFile, { thread, since, outgoing }: Pick<Row, 'thread' | 'since' | 'outgoing'>): 'answer' | 'automatic' | null {
+function cameSince(deps: Pick<Deps, 'store'>, file: MailFile, { thread, since, outgoing, person }: Pick<Row, 'thread' | 'since' | 'outgoing' | 'person'>): 'answer' | 'automatic' | null {
+  if (deps.store.db.prepare(BY_OTHERS).get(thread, person, since)) return 'answer';
   const mail = outgoing === null ? undefined : deps.store.db.prepare('SELECT * FROM outgoing WHERE id = ?').get(outgoing) as OutgoingRow | undefined, copy = mail && copyInSent(deps, mail), own = mail?.message_id.replace(/[<>]/g, '') ?? '';
   const some = sql(file, "SELECT name FROM messages m WHERE thread = ? AND mine = 0 AND remote_place <> 'spam' AND (at > ? OR EXISTS (SELECT 1 FROM names n WHERE n.message = m.id AND n.id = ?)) ORDER BY at DESC LIMIT 200").pluck().all(thread, Math.min(since, copy?.at ?? since), own) as string[];
   return !some.length ? null : some.every((name) => isAutomatic(file.message(name)!, file.part<View>(name, 'view'))) ? 'automatic' : 'answer';
 }
-/** Whether a person has written in this thread since then. */
-export const answeredSince = (deps: Pick<Deps, 'store'>, mailbox: string, thread: string, one: Pick<Running, 'since' | 'outgoing'>): boolean => cameSince(deps, deps.store.mail(mailbox), { ...one, thread }) === 'answer';
+/** Whether anybody but this person has written in this thread since then. */
+export const answeredSince = (deps: Pick<Deps, 'store'>, mailbox: string, thread: string, person: string, one: Pick<Running, 'since' | 'outgoing'>): boolean => cameSince(deps, deps.store.mail(mailbox), { ...one, thread, person }) === 'answer';
 
 /** Mail has come in: whoever waited for an answer in these threads has one, and is not told. Call it inside `whole`. Gives back the threads whose rows are others now. */
 export function answered(deps: Pick<Deps, 'store'>, mailbox: string, threads: Iterable<string>): string[] {
@@ -112,10 +117,10 @@ export const rowsOf = (db: Db) => ({
   },
 });
 /** The last mail of ours in this thread, when nobody has answered it yet: when it went, and which one it is. Null when there is none, or when it is not known yet that it went. */
-export function lastOfOurs(deps: Pick<Deps, 'store'>, mailbox: string, thread: string): Pick<Running, 'since' | 'outgoing'> | null {
+export function lastOfOurs(deps: Pick<Deps, 'store'>, mailbox: string, thread: string, person: string): Pick<Running, 'since' | 'outgoing'> | null {
   const file = deps.store.mail(mailbox), at = sql(file, 'SELECT max(at) FROM messages WHERE thread = ? AND mine = 1').pluck().get(thread) as number | null;
   // Its copy may not lie in Sent yet.
   const mail = deps.store.db.prepare("SELECT id, settled_at FROM outgoing WHERE thread = ? AND kind = 'mail' AND state IN ('accepted', 'partly') ORDER BY settled_at DESC LIMIT 1").get(thread) as { id: string; settled_at: number | null } | undefined;
   const one = mail && (at === null || (mail.settled_at ?? 0) > at) ? { since: mail.settled_at ?? 0, outgoing: mail.id } : at === null ? null : { since: at, outgoing: null };
-  return one && !answeredSince(deps, mailbox, thread, one) ? one : null;
+  return one && !answeredSince(deps, mailbox, thread, person, one) ? one : null;
 }

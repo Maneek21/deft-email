@@ -79,10 +79,10 @@ type OwnerRow = { person: string; at: number };
 type Stood = Change & { labels?: string[]; sleep?: SnoozeRow | null; group?: GroupRow | null; owner?: OwnerRow | null; wait?: Running | null };
 type Before = Stood & { left?: Stood };
 /** How somebody waits for an answer after what they did now. */
-function waitAfter(deps: Deps, mailbox: string, thread: string, was: Running | null, wait: NonNullable<Plan['wait']>, action: Action): Running | null {
+function waitAfter(deps: Deps, mailbox: string, thread: string, person: string, was: Running | null, wait: NonNullable<Plan['wait']>, action: Action): Running | null {
   if (wait === 'over') return null;
   if (wait === 'seen') return !was || was.back_at === null ? was : action.do === 'snooze' ? { ...was, until: action.until, back_at: null, automatic: 0 } : null;
-  const mail = was ?? lastOfOurs(deps, mailbox, thread);
+  const mail = was ?? lastOfOurs(deps, mailbox, thread, person);
   if (!mail) throw new Refusal(409, 'not-waiting', 'There is no mail of yours in this thread that still waits for an answer.', 'Write one first.');
   return { outgoing: mail.outgoing, since: mail.since, until: wait.at, back_at: null, automatic: 0 };
 }
@@ -187,7 +187,7 @@ export function act(deps: Deps, who: Who, action: z.output<typeof Action>, missi
     try {
       // Mail that came after the person looked stays where it is.
       const planned = plan(action, mailbox, store.mail(mailbox).messages(thread).filter((one) => one.since <= seen), { ...need, labels: store.mailbox(mailbox)!.can.labels }), was = planned.wait ? waits.of(thread, who.person.id) : null;
-      const left = planned.wait ? waitAfter(deps, mailbox, thread, was, planned.wait, action) : null;
+      const left = planned.wait ? waitAfter(deps, mailbox, thread, who.person.id, was, planned.wait, action) : null;
       plans.push({ thread, mailbox, plan: planned, ...(sameWait(was, left) ? {} : { wait: { was, left } }) });
       kept.set(thread, { id: thread, ok: true, text: null });
     } catch (error) { if (!(error instanceof Refusal)) throw error; kept.set(thread, { id: thread, ok: false, text: [error.text, error.fix].filter(Boolean).join(' ') }); }
@@ -240,7 +240,7 @@ export function undo(deps: Deps, who: Who, id: string): Done {
         if (was.owner !== undefined) { if (other(put.owner(thread), left?.owner, 'person', 'at')) stays.add(thread); else put.putOwner(mailbox, thread, was.owner); if (file.hasThread(thread)) shown.threads.add(thread); }
         // An answer that came meanwhile ends it all the same.
         if (was.wait !== undefined) {
-          const now = waits.of(thread, who.person.id), back = was.wait && answeredSince(deps, mailbox, thread, was.wait) ? null : was.wait;
+          const now = waits.of(thread, who.person.id), back = was.wait && answeredSince(deps, mailbox, thread, who.person.id, was.wait) ? null : was.wait;
           if (sameWait(now, left?.wait ?? null)) waits.put(mailbox, thread, who.person.id, back); else if (!sameWait(now, back)) stays.add(thread);
           if (file.hasThread(thread)) shown.threads.add(thread);
         }

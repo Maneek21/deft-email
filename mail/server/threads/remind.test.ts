@@ -329,6 +329,24 @@ describe('in a shared mailbox', () => {
     const counts = (await hanne.ask('threads', { in: { where: 'inbox' } })).body;
     expect([counts.total, counts.groups.needs.count]).toEqual([1, 1]);
   });
+  test('a colleague who writes on is somebody else: nobody is told any more, and only a reminder on the newer mail runs', async () => {
+    await write({ page: hanne, mailbox: hello.id }); await gone(1, hello);
+    await until(() => kept()[0]?.thread && kept()[0]?.since);
+    const thread = kept()[0]!.thread!, ended = randomUUID();
+    // Ended by hand first, so that an undo has something to bring back.
+    await act({ do: 'remind', at: null }, thread, hanne, ended);
+    await write({ mailbox: hello.id, remind: null });
+    one.clock.ahead += 31_000; one.deps.inside.emit('outgoing', hello.id);
+    await until(() => hello.box.went.length === 2);
+    await hanne.ask('undo', { params: { id: ended } });
+    expect(kept()).toEqual([]);
+    expect((await act({ do: 'remind', at: one.now() + DAY }, thread, hanne)).body.threads[0].ok).toBe(true);
+    await write({ mailbox: hello.id, remind: { days: 1 } });
+    one.clock.ahead += 31_000; one.deps.inside.emit('outgoing', hello.id);
+    await until(() => hello.box.went.length === 3 && kept().every((row) => row.since));
+    expect(kept().map((row) => row.person)).toEqual([one.person('u_maya')]);
+    expect((await rowsIn('waiting', hanne)).length).toBe(0);
+  });
   test('it ends when I may not read the mailbox any more, or when it goes', async () => {
     await write({ page: hanne, mailbox: hello.id }); one.clock.ahead += 31_000; one.deps.inside.emit('outgoing', hello.id);
     await until(() => kept()[0]?.since);

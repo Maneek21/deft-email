@@ -48,6 +48,15 @@ test('a slash that was put away stays away, and Escape after it closes the edito
   await page.keyboard.type('an');
   await expect(list(page)).toHaveCount(0);
   await expect(editor(page)).toHaveText('/than');
+  // It is only there while one writes in the text.
+  await page.keyboard.press('Control+a'); await page.keyboard.type('/th');
+  await expect(option(page)).toHaveCount(1);
+  await page.getByRole('button', { name: 'Bold', exact: true }).focus();
+  await expect(list(page)).toHaveCount(0);
+  await editor(page).focus();
+  await page.keyboard.press('End');
+  await expect(option(page)).toHaveCount(1);
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await expect(composer(page)).toHaveCount(0);
 });

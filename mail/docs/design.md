@@ -56,7 +56,7 @@ A mail says what a person sees of it, and only that goes into the list, the sear
 
 There is one clock, the one that wakes what was snoozed. But only a look at the provider can say that nobody has answered. So when the time has come the provider is asked first, and at the end of that look each reminder is settled: somebody has written since, and it is gone, or nobody has, and the thread stands on top of the inbox of whoever waited. A server that was off, a computer that slept and a mailbox that is filled anew all begin with such a look, so it comes once and never too early. A provider that cannot be asked keeps it waiting.
 
-An answer is any mail in the thread that is not ours, does not lie in spam and was written by somebody. Out of office, a bounce and a receipt are none (`isAutomatic`): the reader of mail knows them by their headers, and the few servers that say it only in the subject are known by that.
+An answer is any mail in the thread that is not ours, does not lie in spam and was written by somebody. So is one that a colleague sent out of the same shared mailbox since then (`outgoing.person`): they have seen to it. Out of office, a bounce and a receipt are none (`isAutomatic`): the reader of mail knows them by their headers, and the few servers that say it only in the subject are known by that.
 
 It is one row for each person and thread, in the workspace file, so it is in the backup. The row of the thread knows all who wait there, and `rowFor` shows each only their own.
 
