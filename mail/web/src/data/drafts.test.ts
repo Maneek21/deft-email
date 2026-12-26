@@ -444,8 +444,15 @@ test('its sending is taken back afterwards: both are there, each for itself, and
       await settle();
       expect([first, texts(one).sort()]).toEqual([first, ['Here it is.', 'Written on.']]);
     }
+    // One is sent, and the server tells of it before it answers: the other one stays.
+    const late = it.hold(/\/send$/), done = one.mail.send(draft.id);
+    await until(() => late.held && !one.mail.drafts.byDraft(draft.id));
+    late.go();
+    await done;
+    await settle();
+    expect([first, texts(one), texts(two)]).toEqual([first, ['Written on.'], ['Written on.']]);
     for (const tab of [one, two]) it.kill(tab);
-    for (const x of [draft.id, anew]) await it.server.fetch(`/api/drafts/${x}`, { ...ask, method: 'DELETE' });
+    await it.server.fetch(`/api/drafts/${anew}`, { ...ask, method: 'DELETE' });
   }
 });
 
