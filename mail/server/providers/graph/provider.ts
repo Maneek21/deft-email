@@ -24,7 +24,7 @@ export class GraphProvider implements MailProvider {
   readonly kind = 'graph' as const;
   readonly can = { labels: false, searchAll: true };
   readonly filesSent = true;
-  readonly away: MailProvider['away'] = { read: (signal) => away.read(this.#api, signal), set: (one, signal) => away.set(this.#api, one, signal) };
+  readonly away: MailProvider['away'] = { read: (signal, two) => away.read(this.#api, signal, two), set: (one, signal, two) => away.set(this.#api, one, signal, two) };
   /** Known after `check`, when Microsoft says it. */
   largest: number | null = null;
   readonly #email: string; readonly #line: Line; readonly #key: Key; readonly #api: Api; readonly #folders: Folders; readonly #reading: Reading; readonly #outbox: Outbox; readonly #drafts: Drafts;

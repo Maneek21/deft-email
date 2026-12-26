@@ -278,6 +278,23 @@ test('out of office is set in one window, says so over the list, and one press e
   await expect(page.getByRole('radio', { name: 'Only people I know' })).toBeChecked();
   await page.keyboard.press('Escape');
 });
+test('words that are only for people outside the company stay like that, and the others are not asked for', async ({ page }) => {
+  await open(page); standInOnly(page, 'a mailbox of a company at Microsoft');
+  const window_ = page.getByRole('dialog', { name: 'Out of office' }), hello = async () => { await openAway(page); await page.getByRole('combobox', { name: 'Mailbox' }).selectOption({ label: 'Hello' }); };
+  await turn(page, 'answers', 'hello', { text: '', outside: 'Back soon.' });
+  await hello(); await page.getByRole('textbox', { name: 'To everybody else' }).fill('We are back on Monday.'); await button(page, 'Save').click();
+  await expect(window_).toHaveCount(0);
+  await expect(toasts(page)).toContainText('The automatic reply is changed.');
+  await hello();
+  const ours = page.getByRole('textbox', { name: 'To people in your company' });
+  await expect(ours).toHaveValue('');
+  await expect(page.getByRole('textbox', { name: 'To everybody else' })).toHaveValue('We are back on Monday.');
+  await ours.fill('Ask Tomás until Monday.'); await button(page, 'Save').click();
+  await expect(window_).toHaveCount(0);
+  // Whoever has words for both and takes one away is asked for it.
+  await hello(); await expect(ours).toHaveValue('Ask Tomás until Monday.'); await ours.fill(''); await button(page, 'Save').click();
+  await expect(window_).toContainText('Write some words first.');
+});
 test('when its last day is over the line goes by itself, also when it was set somewhere else', async ({ page }) => {
   await open(page);
   await turn(page, 'answers', 'ines', { until: Date.parse('2026-12-08T11:00:00+01:00') });

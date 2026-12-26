@@ -52,14 +52,14 @@ export const routes = (deps: Deps): Routes<'rules'> => {
   };
   const changed = () => new Refusal(409, 'changed-since', 'Somebody has changed this rule meanwhile.', 'Look at it as it is now.');
   /**
-   * The same with the mail that lies in the inbox now: one action, however much it is, so one press takes all of it back. It is done in pieces. When it breaks off, the same press goes on with what is left.
+   * The same with the mail that lies in the inbox now: one action, however much it is, so one press takes all of it back. It is done in pieces. When it breaks off, the same press goes on with what is left. `rule` null: nothing more is done, and this only says what was.
    */
-  const now = async (who: Who, mailbox: string, rule: Kept, id: string): Promise<Did> => {
+  const now = async (who: Who, mailbox: string, rule: Kept | null, id: string): Promise<Did> => {
     const begun = () => db.prepare('SELECT person, undo_until AS until, undone_at AS undone FROM actions WHERE id = ?').get(id) as { person: string; until: number; undone: number | null } | undefined, had = db.prepare('SELECT 1 FROM action_messages WHERE action = ? AND message = ?').pluck();
     const done = begun(), undoUntil = done?.until ?? store.now() + UNDO_MS, some: StoredMessage[] = [], threads = new Set<string>();
     if (done && done.person !== who.person.id) throw new Refusal(409, 'not-allowed', 'This was done by somebody else.');
     /** False: this rule is not there any more as it was when somebody pressed, or they have taken it back. What was filed by then stays filed. */
-    const put = (): boolean => {
+    const put = (rule: Kept): boolean => {
       stillMay(deps, who, 'manage', { mailbox });
       const is = ruleBy(deps, rule.id), all = labels(mailbox), file = store.mail(mailbox);
       if (!is || is.dropped !== undefined || is.version !== rule.version || isGone(all, rule) || (begun()?.undone ?? null) !== null) return false;
@@ -70,8 +70,7 @@ export const routes = (deps: Deps): Routes<'rules'> => {
       whole(deps, [mailbox], () => { tellPages(deps, mailbox, byRules(deps, mailbox, who.person.id, deeds, undoUntil)); tellNumbers(deps, mailbox); });
       return true;
     };
-    for await (const { message } of inInbox(deps, mailbox, rule, labelFor(labels(mailbox), rule), id)) { some.push(message); if (some.length === PIECE && !put()) break; }
-    if (some.length) put();
+    if (rule) { for await (const { message } of inInbox(deps, mailbox, rule, labelFor(labels(mailbox), rule), id)) { some.push(message); if (some.length === PIECE && !put(rule)) break; } if (some.length) put(rule); }
     if (!threads.size && !done) return null;
     deps.inside.emit('wishes', mailbox);
     // Of very many the page hears by the events.
@@ -98,7 +97,9 @@ export const routes = (deps: Deps): Routes<'rules'> => {
         tell(mailbox);
         return made;
       }).immediate();
-      return { rule: shown(mailbox, rule), did: action === undefined ? null : await now(who, mailbox, rule, action) };
+      // Somebody has given it other words since this press was sent: nobody has pressed for those.
+      const same = JSON.stringify([rule.when, rule.then]) === JSON.stringify([words.when, words.then]);
+      return { rule: shown(mailbox, rule), did: action === undefined ? null : await now(who, mailbox, same ? rule : null, action) };
     },
     async changeRule({ who, params: { id }, in: { on, before, seen, now: action, ...given } }) {
       const mailbox = mailboxOf(id), rule = db.transaction(() => {
