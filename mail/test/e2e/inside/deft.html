@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Made-up Deft</title>
+<style>
+  html, body { height: 100%; margin: 0; } body { display: grid; grid-template: auto 1fr / 180px 1fr; font: 14px/1.5 system-ui; background: #ece8e0; color: #1c1b1a; }
+  .dark body { background: #0f0e0d; color: #eee; } nav { grid-row: 1 / 3; display: grid; gap: 4px; align-content: start; padding: 12px; } nav button { min-height: 44px; text-align: left; } header { display: flex; gap: 12px; align-items: center; min-height: 44px; padding: 0 12px; }
+  main { position: relative; } #place { padding: 24px; } #around, #around iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; } [hidden] { display: none !important; }
+  @media (max-width: 720px) { body { grid-template: auto auto 1fr / 1fr; } nav { grid-row: auto; grid-auto-flow: column; overflow-x: auto; } }
+</style></head>
+<body>
+<nav aria-label="Deft"><button data-go="/tasks">Tasks</button><button data-go="/apps/at/email">Email</button><button id="look">Dark</button><button id="out">Sign out</button></nav>
+<header id="head" hidden><strong>Email</strong><span id="address"></span><a id="own" target="_blank" rel="noopener">Open in its own window</a></header>
+<main><div id="place"></div><div id="around" hidden></div></main>
+<script>
+/** What the page of Deft does around the frame, as mail/web/FRAME.md says. It is written anew here, so that it can not agree with Email by accident. Who is signed in to Deft stands in its own store (`as`). */
+const EMAIL = '__EMAIL__', by = (id) => document.getElementById(id), HOME = '/apps/at/email', FRAME = '/app-holder?at=' + encodeURIComponent(EMAIL);
+const PATHS = { task: ['/tasks', '?task='], page: ['/knowledge', '?slug='], event: ['/calendar', '?event='] };
+window.heard = [];
+let me = JSON.parse(localStorage.getItem('as') || 'null'), look = 'light', ready = false, told = '', clock, gone = () => {};
+/** The window of Email is looked up each time. */
+const inside = () => by('around').querySelector('iframe')?.contentWindow?.frames[0];
+const shown = () => location.pathname === HOME && !by('around').hidden;
+const say = (words) => inside()?.postMessage({ is: 'deft', v: 1, ...words }, EMAIL);
+const tell = () => { const now = { say: 'now', person: me.person, workspace: me.workspace, look, shown: shown() }, text = JSON.stringify(now); if (ready && text !== told) { told = text; say(now); } };
+const words = (title, more = '') => { by('place').innerHTML = `<h1>${title}</h1>${more}`; by('around').hidden = true; };
+const ownWindow = () => `${EMAIL}/for#${me.person}.${me.workspace}`;
+const begin = () => {
+  const frame = document.createElement('iframe');
+  frame.title = 'Email'; frame.allow = 'clipboard-write'; frame.src = FRAME;
+  frame.onload = () => { if (!frame.contentDocument?.querySelector('iframe')) words('Email opens in its own window.', `<a href="${ownWindow()}" target="_blank" rel="noopener">Open Email</a>`); };
+  by('around').replaceChildren(frame);
+  clock = setTimeout(() => { if (!ready) words('Nothing answers at Email.'); }, 10_000);
+};
+const end = () => { clearTimeout(clock); by('around').replaceChildren(); ready = false; told = ''; };
+function draw() {
+  document.documentElement.className = look; by('look').textContent = look === 'dark' ? 'Light' : 'Dark';
+  const here = me && location.pathname === HOME;
+  by('head').hidden = !here; by('around').hidden = !here; by('around').inert = !here;
+  if (!me) { words('Sign in to Deft'); return; }
+  by('address').textContent = new URL(EMAIL).host; by('own').href = ownWindow();
+  by('place').innerHTML = here ? '' : `<h1>${location.pathname.slice(1)}</h1><p id="named"></p>`;
+  if (!here) by('named').textContent = location.search;
+  if (here && !by('around').firstChild) begin();
+  tell();
+}
+const go = (path) => { history.pushState(null, '', path); draw(); };
+addEventListener('popstate', draw);
+document.querySelectorAll('[data-go]').forEach((one) => { one.onclick = () => go(one.dataset.go); });
+by('look').onclick = () => { look = look === 'dark' ? 'light' : 'dark'; draw(); };
+by('out').onclick = async () => {
+  localStorage.removeItem('as');
+  by('around').hidden = true;
+  const heard = new Promise((done) => { gone = done; });
+  say({ say: 'out' });
+  await Promise.race([heard, new Promise((done) => setTimeout(done, 1000))]);
+  end(); me = null; go('/login');
+};
+addEventListener('message', ({ origin, source, data }) => {
+  if (origin !== EMAIL || source !== inside() || data?.is !== 'deft-app' || data.v !== 1) return;
+  window.heard.push(data);
+  if (data.say === 'ready') { ready = true; told = ''; if (location.pathname === HOME) { by('place').textContent = ''; by('around').hidden = false; } tell(); }
+  if (data.say === 'own') { end(); words('Email opens in its own window.', `<a href="${ownWindow()}" target="_blank" rel="noopener">Open Email</a>`); }
+  if (data.say === 'gone') gone();
+  if (data.say === 'open') { const at = PATHS[data.what]; go(at ? at[0] + (data.id === undefined ? '' : at[1] + encodeURIComponent(data.id)) : data.what === 'file' && data.id ? `/f/${encodeURIComponent(data.id)}` : '/drive'); }
+});
+/** Somebody else signs in to Deft in this browser. */
+window.signIn = (person, workspace) => { me = { person, workspace }; localStorage.setItem('as', JSON.stringify(me)); end(); go(HOME); };
+draw();
+</script>
+</body>
+</html>

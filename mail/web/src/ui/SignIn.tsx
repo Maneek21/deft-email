@@ -46,9 +46,9 @@ export function Gate() {
     : is === 'apart' ? ['This browser keeps Email apart inside of Deft', 'If you have signed in just now, only Email’s own window knows it.']
       : is === 'done' ? ['You are signed in', 'Go back to Deft; this tab can be closed.']
         : is === 'sign-in' ? ['Sign in to Email with your Deft account', 'Once in 30 days.'] : ['Sign in to Email', why ? '' : 'With your Deft account. Once in 30 days.'];
-  return <main className="sign-in"><div className="first-box">
+  return <main className="sign-in"><div className="first-box" role={is === 'sign-in' || is === 'again' ? undefined : 'status'}>
     <img src={dark ? LOGO.dark : LOGO.light} alt="Deft" height={30} width={99} />
-    <div className="first-words" role={is === 'done' || is === 'apart' || is === 'said' ? 'status' : undefined}><h1 className="page-title">{title}</h1>{text && <p className="lede">{text}</p>}</div>
+    <h1 className="page-title">{title}</h1>{text && <p className="lede">{text}</p>}
     {is !== 'said' && why}
     {is === 'sign-in' && <a className="btn primary wide" {...forThem(names!, '.back')} onClick={pressed}>Sign in</a>}
     {is === 'apart' && <><a className="btn primary wide" {...forThem(names!)}>Open Email in its own window</a><button type="button" className="btn secondary wide" onClick={again}>Look again</button></>}
