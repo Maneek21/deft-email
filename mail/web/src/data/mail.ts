@@ -295,7 +295,7 @@ export class Mail {
     this.shows = new Set(kept.shows);
     this.drafts.recall(kept.writing);
     const whose = nameOf(copy.who), late = this.keeper.words<Writing>(whose);
-    if (late.length) void Promise.all(late.map((one) => this.drafts.late(one))).then(() => { if (life === this.life) this.keeper.forgetWords(whose); });
+    if (late.length) void Promise.all(late.flatMap(([, all]) => all.map((one) => this.drafts.late(one)))).then(() => { if (life === this.life) this.keeper.forgetWords(whose, late); });
     for (const one of kept.writing) for (const [up, file] of Object.entries(one.names ?? {})) this.uploads.names.set(up, file);
     const written = new Set(kept.writing.map((one) => one.id));
     this.uploads.recall(kept.files.filter((one) => written.has(one.draft) || this.drafts.all.has(one.draft)));
@@ -541,7 +541,7 @@ export class Mail {
     if (down) { this.stale = true; this.beat_(); }
     // The thread on the screen was opened without a line: what stands beside it is asked for now.
     // Meanwhile somebody can have made another version of a draft that waits to be sent: the list is read anew before it goes.
-    else { this.drafted = false; this.drafting = null; clearTimeout(this.pulse); this.pulses = 0; this.stream?.now(); const { life } = this; queueMicrotask(() => { if (life !== this.life) return; void this.readDrafts().catch(() => {}); void this.run(); this.drafts.saveAll(); this.uploads.run(); if (this.current && this.unasked.has(this.current)) void this.beside(this.current); if (this.current && this.missing.get(this.current)?.silent) this.tryAgain(this.current); }); }
+    else { this.drafted = false; this.drafting = null; clearTimeout(this.pulse); this.pulses = 0; this.stream?.now(); const { life } = this; queueMicrotask(() => { if (life !== this.life) return; if (this.phase === 'in') void this.readDrafts().catch(() => {}); void this.run(); this.drafts.saveAll(); this.uploads.run(); if (this.current && this.unasked.has(this.current)) void this.beside(this.current); if (this.current && this.missing.get(this.current)?.silent) this.tryAgain(this.current); }); }
     this.changed();
   }
   /** One request that was slow or failed says little. So the page asks by itself until there is an answer. */

@@ -267,6 +267,19 @@ test('a mail that is sent at once waits when its provider asks for a pause, also
   vi.restoreAllMocks();
 });
 
+test('a pause is counted in whole milliseconds, because the time after it is written down so: a mail whose hour has come waits for it and goes', async () => {
+  it = await start('labels');
+  const draft = await copied(), provider = it.one.deps.providers.of(it.mailbox), { dropDraft, readDraft } = provider;
+  provider.dropDraft = provider.readDraft = async () => { throw new SlowDown(15_000.4); };
+  const out = (await it.send(draft, later())).body;
+  it.one.clock.ahead += 3 * HOUR;
+  it.one.deps.inside.emit('outgoing', it.mailbox);
+  await it.state(out.id, 'queued');
+  Object.assign(provider, { dropDraft, readDraft });
+  it.go(16_000);
+  await it.state(out.id, 'accepted');
+});
+
 test('a mail that is sent at once goes although its provider asks for a pause with reading alone, as with IMAP beside SMTP', async () => {
   it = await start('folders');
   const draft = await copied(), provider = it.one.deps.providers.of(it.mailbox);
