@@ -31,7 +31,8 @@ export const test = base.extend<{ world: World }>({
 });
 /** The first load of a new page. Now and then Firefox does not begin with it: nobody is asked for anything, and it waits for ever. Then it is begun once more. A server that was asked has to answer. */
 export async function visit(page: Page, url: string, line: Line): Promise<void> {
-  const before = line.asked.length, load = page.goto(url).then(() => true);
+  // Now and then the empty page of a new tab comes to its end late, and Firefox takes that for a way to another page.
+  const before = line.asked.length, late = (error: Error) => { if (!/interrupted by another navigation to "about:blank"/.test(error.message)) throw error; return page.goto(url); }, load = page.goto(url).catch(late).then(() => true);
   load.catch(() => {});
   const asked = async () => { for (let n = 0; n < 50 && line.asked.length === before; n++) await new Promise((go) => setTimeout(go, 100)); return line.asked.length > before; };
   if (await Promise.race([load, asked()])) { await load; return; }
