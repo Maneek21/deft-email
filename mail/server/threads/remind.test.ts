@@ -517,6 +517,8 @@ describe('in a shared mailbox', () => {
     one.share(hello.id, 'u_hanne', 'reply');
     expect((await act({ do: 'remind', at: one.now() + 90 * DAY }, (await rowsIn('all', hanne, { mailbox: hello.id }))[0]!.id, hanne)).body.threads[0].ok).toBe(true);
     one.deft.remove('u_hanne');
+    // The server has heard of it, and that was long ago.
+    await one.deps.auth.check(one.person('u_hanne'), 'send').catch(() => {});
     one.store.db.prepare("UPDATE people SET standing = 'refused', refused_at = ? WHERE id = ?").run(one.now() - KEPT - 1000, one.person('u_hanne'));
     await restart();
     await until(() => kept().length === 0, 'it outlived what is kept for them');

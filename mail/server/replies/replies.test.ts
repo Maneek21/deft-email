@@ -101,6 +101,8 @@ describe('for everybody in a mailbox', () => {
     await add('Prices', { mailbox: hello }, hanne);
     const id = one.person('u_hanne');
     one.deft.remove('u_hanne');
+    // The server has heard of it, and that was long ago.
+    await one.deps.auth.check(id, 'send').catch(() => {});
     one.store.db.prepare("UPDATE people SET standing = 'refused', refused_at = ? WHERE id = ?").run(one.now() - KEPT - 1000, id);
     const { session, server } = maya;
     await one.restart(); maya = one.page(session); maya.server = server;
