@@ -60,10 +60,6 @@ describe('signing in with Deft', () => {
     expect(() => auth.end({ purpose: 'x', browser: 'first', state: first })).toThrow();
     expect(auth.end({ purpose: 'x', browser: 'last', state: begin('last') })).toEqual({ person: null, data: 1 });
   });
-  test('inside Deft’s own page it says that this is not possible yet', async () => {
-    const page = one.page();
-    expect((await page.ask('signInStart', { in: { way: 'frame', browser: page.browser } })).body.error.code).toBe('not-yet');
-  });
   test('a member knows everybody in the workspace, a guest only themselves', async () => {
     await one.signIn('u_maya');
     const people = (deftPerson: string) => one.deps.auth.colleagues(one.deps.auth.person(one.person(deftPerson))!).map((person) => person.deftPerson).sort();

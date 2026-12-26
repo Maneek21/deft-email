@@ -4,7 +4,7 @@ import { begins, compose } from '../write/index.tsx';
 import { archive, archiveWord, checkMail, chooseBy, goTo, listShown, markRead, moveTo, seen, setTheme, show, step, sortable, targets, toggleSelect, toggleStar, undoLast, visible, waitsFor } from './actions.ts';
 import { closeTop, editor, windowOpen } from './back.ts';
 import { WHERE } from './lists.ts';
-import { get, isPhone, mail, maySend, sends, set, WIDE, type State } from './store.ts';
+import { framed, get, isPhone, mail, maySend, sends, set, WIDE, type State } from './store.ts';
 
 export const isMac = /mac|iphone|ipad/i.test(navigator.platform);
 export const MOD = isMac ? '⌘' : 'Ctrl';
@@ -87,7 +87,7 @@ export const COMMANDS: Command[] = [
   place('inbox', 'Inbox', ['g i']), place('starred', 'Starred', ['g s']), place('snoozed', 'Snoozed', ['g b']), place('waiting', 'Waiting', ['g w']), place('drafts', 'Drafts', ['g d']), place('sent', 'Sent', ['g t']), place('all', 'All mail', ['g a']),
   ...WHERE.filter((one) => ['scheduled', 'archive', 'spam', 'bin'].includes(one.id)).map((one) => place(one.id, one.id === 'archive' ? 'Go to the archive' : one.name)),
   { id: 'check', name: 'Check for new mail', keys: [], group: 'Go to', run: () => void checkMail() },
-  { id: 'dark', name: 'Light or dark', keys: [], group: 'Go to', run: setTheme },
+  { id: 'dark', name: 'Light or dark', keys: [], group: 'Go to', run: setTheme, hidden: framed },
   { id: 'settings', name: 'Settings', keys: [], group: 'Go to', run: () => set({ setup: 'settings' }) },
   { id: 'help', name: 'Keyboard shortcuts', keys: ['?'], group: 'Go to', run: () => openOver('help') },
 ];

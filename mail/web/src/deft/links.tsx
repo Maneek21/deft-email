@@ -4,7 +4,7 @@ import { BookOpen, CalendarDays, CircleHelp, FileText, Lock, SquareCheck } from 
 import type { DeftLink } from '../../../shared/types.ts';
 import type { Became, Mail } from '../data/mail.ts';
 import { makes, type Making, type Waiting } from '../data/waiting.ts';
-import { openInDeft } from '../lib/actions.ts';
+import { around, type What } from '../data/frame.ts';
 import { framed, mail, set, toast, useMail, type Overlay } from '../lib/store.ts';
 import './deft.css';
 
@@ -12,7 +12,10 @@ export const GONE = 'Gone from Deft';
 export const isDone = (one: DeftLink) => /^(done|cancelled)$/i.test(one.status ?? '');
 /** The day of a task has no hour. It is kept as noon in Greenwich, and is the same day here. */
 export const localDay = (due: number) => { const d = new Date(due); return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 12).getTime(); };
-export const linkTarget = framed ? { target: '_top' } : { target: '_blank', rel: 'noopener' };
+/** In a frame Deft opens it around this page, by its kind and its id. Everywhere else it opens beside this page. */
+export const openInDeft = (url: string, what: What, id?: string): void => { if (framed) around.frame?.say({ say: 'open', what, ...(id === undefined ? {} : { id }) }); else window.open(url, '_blank', 'noopener'); };
+/** For a link to it. Pressed with a key that means a new tab, it opens in one everywhere. */
+export const linkTo = (url: string, what: What, id?: string) => ({ href: url, target: '_blank', rel: 'noopener', ...(framed ? { onClick: (event: React.MouseEvent) => { if (event.ctrlKey || event.metaKey || event.shiftKey) return; event.preventDefault(); openInDeft(url, what, id); } } : {}) });
 const ICON = { task: SquareCheck, page: BookOpen, file: FileText, event: CalendarDays };
 
 let last = { id: '', at: 0, session: '' };
@@ -41,24 +44,24 @@ export function LinkChips({ id }: { id: string }) {
   return <>
     {links?.map((one) => { const Icon = ICON[one.kind], inside = <><Icon size={12} aria-hidden="true" /><span className="ellipsis">{one.title}</span></>;
       return one.gone ? <span key={one.id} className="chip gone-chip" title={goneTip}>{inside}<span className="gone-word">{GONE}</span></span>
-        : <a key={one.id} className="chip" href={one.url} {...linkTarget} title={`${one.status ? `${one.status}. ` : ''}Seen by: ${one.seenBy}`}>{inside}{one.seenBy === 'Only you' && <Lock size={11} role="img" aria-label="Only you see it" />}</a>; })}
+        : <a key={one.id} className="chip" {...linkTo(one.url, one.kind, one.ref)} title={`${one.status ? `${one.status}. ` : ''}Seen by: ${one.seenBy}`}>{inside}{one.seenBy === 'Only you' && <Lock size={11} role="img" aria-label="Only you see it" />}</a>; })}
     {waits && <span className="chip" role="status"><span className="ring" aria-hidden="true" />Saving in Deft</span>}
     {unsure && mail.unsureFor(id).map((one) => <Unsure key={one.n} id={id} one={one} />)}
   </>;
 }
 export const goneTip = 'It was deleted in Deft, or you may not see it there any more.';
 
-const THERE = { makeTask: '/tasks', makePage: '/knowledge', keepFile: '/drive', makeEvent: '/calendar' };
+const THERE = { makeTask: ['/tasks', 'task'], makePage: ['/knowledge', 'page'], keepFile: ['/drive', 'drive'], makeEvent: ['/calendar', 'event'] } as const;
 const KIND = { makeTask: 'task', makePage: 'save', makeEvent: 'event' } as const;
 /** Deft's answer was lost. The person looks there, or wants the same again: the server looks for it before it asks Deft. Where the server can not find it any more, the person looks, and makes it anew when it is missing. */
 export function Unsure({ id, one }: { id: string; one: Waiting }) {
-  const ask = makes(one)!, title = titleOf(mail, id, ask), there = new URL(THERE[ask.name], mail.me?.workspace.url ?? location.origin).href, card = one.what.is === 'ask' ? one.what.card : undefined;
+  const ask = makes(one)!, title = titleOf(mail, id, ask), [path, what] = THERE[ask.name], there = new URL(path, mail.me?.workspace.url ?? location.origin).href, card = one.what.is === 'ask' ? one.what.card : undefined;
   const again = () => void became(mail.tryAgainFor(one), id, title, 'Saved in Deft.', 'Open', card && (() => set({ overlay: { ...card, id } })));
   /** Another press, so another key. The old one is seen to when this one is saved. */
   const anew = () => { if (ask.name !== 'keepFile') set({ overlay: card ? { ...card, id, kept: { ...card.kept, key: crypto.randomUUID(), instead: ask.in.key } } as Overlay : { kind: KIND[ask.name], id } }); };
   const [words, name, run] = ask.name === 'keepFile' ? ['Look in your drive. If it is missing, save it once more.', 'Save it once more', again] : one.open?.anew ? [`${one.open.text} ${one.open.fix ?? ''}`, 'It is missing, make it anew', anew] : ['Look there, or try the same again. What is there already is not made twice.', 'Try again', again];
   return <div className="notice unsure" data-tone="review" role="alert"><CircleHelp size={16} strokeWidth={1.5} aria-hidden="true" /><p><strong>Nobody knows whether “{title}” was saved in Deft.</strong> {words}</p>
-    <span className="unsure-do"><button type="button" className="btn ghost small" onClick={() => mail.settled(one)}>Leave it</button><button type="button" className="btn ghost small" onClick={() => openInDeft(there)}>Look in Deft</button><button type="button" className="btn secondary small" onClick={run}>{name}</button></span></div>;
+    <span className="unsure-do"><button type="button" className="btn ghost small" onClick={() => mail.settled(one)}>Leave it</button><button type="button" className="btn ghost small" onClick={() => openInDeft(there, what)}>Look in Deft</button><button type="button" className="btn secondary small" onClick={run}>{name}</button></span></div>;
 }
 
 /** Says what became of something for Deft. `again` opens the card with everything that was typed, when it is certain that nothing was saved. */
@@ -66,7 +69,7 @@ export async function became(work: Promise<Became>, thread: string, title: strin
   if (!mail.line.up) toast('You are offline. This goes to Deft when you are back.');
   const it = await work;
   if (mail.phase !== 'in') return it;
-  if (it.is === 'made') toast(it.link.earlier ? `“${it.link.title}” was saved already, as you first wanted it.` : done, { ...(it.link.earlier ? { fix: `Who sees it: ${it.link.seenBy}.` } : {}), action: { label: open, run: () => openInDeft(it.link.url) } });
+  if (it.is === 'made') toast(it.link.earlier ? `“${it.link.title}” was saved already, as you first wanted it.` : done, { ...(it.link.earlier ? { fix: `Who sees it: ${it.link.seenBy}.` } : {}), action: { label: open, run: () => openInDeft(it.link.url, it.link.kind, it.link.ref) } });
   // Why not was said already.
   if (it.is === 'not' && again) toast('It was not saved in Deft.', { action: { label: 'Open it again', run: again } });
   // Above the open mail it is said already, and it comes into view there.

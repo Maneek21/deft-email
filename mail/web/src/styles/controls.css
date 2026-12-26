@@ -3,6 +3,8 @@
 .dark { color-scheme: dark; } .light { color-scheme: light; }
 html, body, #root { height: 100%; margin: 0; }
 body { background: var(--surface-lowest); color: var(--on-surface); font: 400 .875rem/1.5 var(--font-sans); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; overflow: hidden; -webkit-tap-highlight-color: transparent; }
+/* Around the frame is the page of Deft, and it has the ground of the mail, not the one of a window. */
+:root[data-framed] body { background: var(--surface); }
 button, input, select, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
 button { background: none; border: 0; padding: 0; cursor: pointer; text-align: start; }
 h1, h2, h3, p, ul, ol, dl, dd, blockquote, fieldset { margin: 0; padding: 0; border: 0; }

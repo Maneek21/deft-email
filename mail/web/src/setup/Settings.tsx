@@ -45,7 +45,7 @@ export function Settings({ at }: { at: string | null }) {
       <section aria-labelledby="set-ways"><h2 id="set-ways">Preferences</h2>
         <Choice legend="Time to undo a send" value={settings.undoSeconds} options={[...new Set([5, 10, 20, 30, settings.undoSeconds])].sort((a, b) => a - b).map((n): [number, string] => [n, `${n} s`])} onChange={(undoSeconds) => put({ undoSeconds })} />
         <Choice legend="Pictures from outside" note="They tell the sender that you opened the mail." value={settings.pictures} options={[['ask', 'Ask me'], ['show', 'Always show']]} onChange={(pictures) => put({ pictures })} />
-        <Choice legend="Colours" value={settings.theme} options={[['system', 'Same as the device'], ['light', 'Light'], ['dark', 'Dark']]} onChange={(theme) => put({ theme })} />
+        <Choice legend="Colours" {...(framed ? { note: 'Inside of Deft Email has the colours of Deft.' } : {})} value={settings.theme} options={[['system', 'Same as the device'], ['light', 'Light'], ['dark', 'Dark']]} onChange={(theme) => put({ theme })} />
         <Notifications value={settings.notify} onChange={(notify) => put({ notify })} /></section>
       <AwaySet />
       <Rules />
@@ -54,7 +54,7 @@ export function Settings({ at }: { at: string | null }) {
       {!framed && <ThisDevice />}
       {(me.role === 'owner' || me.role === 'admin') && <Server />}
       <section aria-labelledby="set-you"><h2 id="set-you">You</h2><p>{me.person.name}, {me.person.email}, in {me.workspace.name}.</p>
-        {framed ? <p className="quiet">You are signed in here as long as you are signed in to Deft.</p> : <button type="button" className="btn secondary" onClick={() => set({ overlay: { kind: 'sign-out' } })}>Sign out</button>}<p className="quiet small-text set-far">{FAR}</p></section>
+        <button type="button" className="btn secondary" onClick={() => set({ overlay: { kind: 'sign-out' } })}>Sign out</button><p className="quiet small-text set-far">{FAR}</p></section>
     </div></section>;
 }
 
@@ -63,7 +63,7 @@ function Notifications({ value, onChange }: { value: Choices['notify']; onChange
   // Where the server tells the device, that choice counts, and this one is for the others.
   const told = useMail(() => !framed && kept.on());
   return <><Choice legend="Tell me about new mail" value={value} options={[['needs', 'When it needs me'], ['all', 'Always'], ['none', 'Never']]} onChange={pick} />
-    {told ? <p className="set-note">On this device the choice under “This device” counts.</p> : value !== 'none' && may !== 'granted' && <p className="set-note" role="status">{!canNotify() ? (framed ? 'This does not work inside of Deft. Open Email in its own tab.' : 'This browser cannot do that.') : may === 'denied' ? 'Your browser does not allow it. Change that beside the address of this page.' : <>Your browser has to allow it first. <button type="button" className="text-link" onClick={() => void askToNotify().then(setMay)}>Allow it</button></>}</p>}</>;
+    {told ? <p className="set-note">On this device the choice under “This device” counts.</p> : value !== 'none' && may !== 'granted' && <p className="set-note" role="status">{!canNotify() ? (framed ? 'This does not work inside of Deft. Open Email in its own window.' : 'This browser cannot do that.') : may === 'denied' ? 'Your browser does not allow it. Change that beside the address of this page.' : <>Your browser has to allow it first. <button type="button" className="text-link" onClick={() => void askToNotify().then(setMay)}>Allow it</button></>}</p>}</>;
 }
 
 const HEALTH = (box: Mailbox): { text: string; tone?: 'review' } => (box.health.state === 'signed-out' ? { text: 'Signed out', tone: 'review' } : box.health.state === 'trouble' ? { text: box.health.text, tone: 'review' } : box.health.state === 'filling' ? { text: 'Your mail is coming in' } : { text: `Checked ${whenIn(box.health.checkedAt)}` });

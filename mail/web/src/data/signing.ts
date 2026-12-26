@@ -1,6 +1,6 @@
 /** Going to Deft for a sign-in or for one more permission, and coming back. It belongs to `Mail` and works on its fields. */
-import { Trouble } from './client.ts';
-import { Copy, nameOf } from './copy.ts';
+import { call, Trouble } from './client.ts';
+import { Copy, nameOf, type Me } from './copy.ts';
 import { door, forgetDoor } from './door.ts';
 import type { Mail } from './mail.ts';
 import type { Place } from './start.ts';
@@ -11,10 +11,10 @@ const BEFORE = { text: 'This permission was asked for before the last sign-out, 
 /** One more permission signs nobody in. */
 const signedOut = () => new Trouble('sign-in', 'You are signed out, so this permission was not kept.', 'Sign in with Deft, then ask for it again.', 401);
 /** What the address in the log was good for is over. */
-const closed = (error: unknown): never => { if (error instanceof Trouble && error.code === 'door-closed') forgetDoor(); throw error; };
+export const closed = (error: unknown): never => { if (error instanceof Trouble && error.code === 'door-closed') forgetDoor(); throw error; };
 /** Gives the address of Deft's own page. The person says yes there and comes back with a code. */
-export async function signIn(m: Mail, way: 'page' | 'frame', alsoFor?: 'files' | 'events'): Promise<string> {
-  const browser = secret(), { url } = await m.call('signInStart', { in: { way, browser, ...(alsoFor ? { alsoFor } : {}) }, door: alsoFor ? null : door() }).catch(closed);
+export async function signIn(m: Mail, alsoFor?: 'files' | 'events'): Promise<string> {
+  const browser = secret(), { url } = await m.call('signInStart', { in: { way: 'page', browser, ...(alsoFor ? { alsoFor } : {}) }, door: alsoFor ? null : door() }).catch(closed);
   let state: string | null = null;
   try { state = new URL(url).searchParams.get('state'); } catch { /* the server knows it */ }
   m.keeper.ask(state, browser, m.world.now(), alsoFor, alsoFor ? m.session?.who ?? null : null);
@@ -42,6 +42,12 @@ export async function finish(m: Mail, code: string, state: string): Promise<bool
     return false;
   }
 }
+
+/** Asks with a session that is not the one of this page. */
+const beside = (m: Mail, session: string) => ({ fetch: (...args: Parameters<typeof fetch>) => m.world.fetch(...args), session: () => session, heard: () => {} });
+export const whose = (m: Mail, session: string): Promise<Me> => call(beside(m, session), 'me');
+/** Ends a session at the server and waits for nobody: the page can go in this moment. `server`: the number it goes by, where that is known. */
+export async function endAtServer(m: Mail, session: string, server?: string): Promise<void> { await call(beside(m, session), 'signOut', { server: server ?? (await whose(m, session)).server }); }
 
 export async function signOut(m: Mail) {
   m.outElsewhere();

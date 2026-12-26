@@ -20,8 +20,9 @@ export default defineConfig<{ real: boolean; hand: 'mouse' | 'keys' | 'touch' }>
     ...(['mouse', 'keys', 'touch'] as const).map((hand) => ({ name: `servers-${hand}`, use: { ...(hand === 'touch' ? phone : large), ...quick, hand, real: true }, testMatch: /test\/e2e\/ways\/(first|read|write|habits|rules)\.e2e\.ts/ })),
     // Alone: a busy machine would be measured, and not the page.
     { name: 'speed', use: large, testMatch: speed },
-    // Whether the page opens without a line is asked of the other two browsers as well, where they are installed.
-    ...(process.env.ALL_BROWSERS ? (['firefox', 'webkit'] as const) : []).map((browserName) => ({ name: browserName, use: { browserName, viewport: desk.viewport }, testMatch: /hand\/offline\.e2e\.ts$/ })),
+    // Whether the page opens without a line, and how it goes inside of Deft, is asked of the other two browsers as well, where they are installed.
+    // Firefox gets a second try: about once in thirty walks Playwright does not hear from it that a page has come (see `visit` in test/e2e/inside/town.ts).
+    ...(process.env.ALL_BROWSERS ? (['firefox', 'webkit'] as const) : []).map((browserName) => ({ name: browserName, retries: browserName === 'firefox' ? 1 : 0, use: { browserName, viewport: desk.viewport }, testMatch: /e2e\/(hand\/offline|inside\/.*)\.e2e\.ts$/ })),
     // The journeys of the page once more, on the real server.
     ...web.projects!.filter(({ name }) => name!.startsWith('real')).map((one) => ({ ...one, testIgnore: ways })),
   ],

@@ -67,8 +67,8 @@ export async function request<K extends Name>(wire: Wire, name: K, ask: Ask<K> =
   } else if (ask.in !== undefined) { headers['content-type'] = 'application/json'; body = JSON.stringify(ask.in); }
   const signals = [ask.signal, patience === null ? undefined : AbortSignal.timeout(patience)].filter((one) => one !== undefined);
   let answer: Response;
-  // A press on a thread arrives also when the page is closed right after it. A browser lets only little go out like that.
-  const init: RequestInit = { method, headers, body, signal: signals.length ? AbortSignal.any(signals) : undefined, cache: 'no-store', ...((name === 'act' || name === 'undo') && (typeof body !== 'string' || body.length < 20_000) ? { keepalive: true } : {}) };
+  // A press on a thread arrives also when the page is closed right after it, and so does a sign-out. A browser lets only little go out like that.
+  const init: RequestInit = { method, headers, body, signal: signals.length ? AbortSignal.any(signals) : undefined, cache: 'no-store', ...(/^(act|undo|signOut)$/.test(name) && (typeof body !== 'string' || body.length < 20_000) ? { keepalive: true } : {}) };
   try { answer = await (ask.file && wire.upload ? wire.upload(url, init, ask.sent ?? (() => {})) : wire.fetch(url, init)); }
   catch (error) {
     if (ask.signal?.aborted) throw error;

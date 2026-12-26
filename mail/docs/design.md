@@ -264,6 +264,12 @@ An open page looks for a newer version when it is put away, and once an hour. It
 
 In a frame of Deft no worker is made, and the page comes from the server as ever.
 
+## Inside of Deft
+
+Deft can show the page in a frame ([FRAME.md](../web/FRAME.md)). Only the one Deft of this server may (`frame-ancestors`), and its address stands in the page from the start of the server on, so the two pages can speak before anybody has signed in. A browser says how it came to load the page (`Sec-Fetch-Dest`, `Sec-Fetch-Site`). When it is a frame on another site, the page says so to Deft, because a sign-in would not hold there. So the page is not the same for everybody: it names both headers in `Vary`, and no browser keeps it.
+
+Nobody signs in through the frame. The page of Deft, where one agrees, opens in a tab of its own, and the frame waits until the sign-in lies in the store of the browser that both share. Deft says who is looking, and that opens nothing: it only decides whether the sign-in that is there may be used. Two people can use one browser, so a window that Deft opens has in its address whom it is for (`/for#…`, behind the `#`, where no server sees it), and it shows, asks and ends nothing of anybody else.
+
 ## Backup and restore
 
 Every five minutes a whole, encrypted copy of the workspace file goes to `DEFT_EMAIL_BACKUPS`: all of the last two hours, one an hour for two days, one a day for a month. The files it names go into the folder `files` there, each once, and stay as long as a copy names them. A restore brings them back and names those that are missing. `GET /api/server` tells owners and admins when it fails or lies on the same disk. The master key is not in it. **Keep a copy of the key in another place: without it a backup cannot be opened.**

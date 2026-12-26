@@ -201,6 +201,4 @@ export async function checkMail() {
   if (!over()) toast('This takes longer than usual.', { fix: 'New mail shows up by itself.' });
   else if (live.length === boxes.length && live.every(({ id }) => looked(id) !== null) && mail.news === news) toast('No new mail.', { ms: 2500 });
 }
-/** Deft opens where it is: around the frame, or beside this page. */
-export const openInDeft = (url: string) => { if (window.parent !== window) window.open(url, '_top'); else window.open(url, '_blank', 'noopener'); };
 export function setTheme() { void mail.setting({ theme: get().dark ? 'light' : 'dark' }); }

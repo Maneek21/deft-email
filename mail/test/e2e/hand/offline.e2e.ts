@@ -2,7 +2,7 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import { expect, isPhone, loads, looks, row, stored, test, visit, type World } from './world.ts';
 
-test('without a line the page opens with the mail that is kept on this device, at the list and at a thread', async ({ world, context }) => {
+test('without a line the page opens with the mail that is kept on this device, at the list, at a thread and out of Deft', async ({ world, context }) => {
   const page = await world.enter(context);
   await row(page, 'Paper samples').locator('[data-main]').click();
   await expect(page.locator('.mail-frame').last().contentFrame().getByText('The three samples')).toBeVisible();
@@ -16,6 +16,14 @@ test('without a line the page opens with the mail that is kept on this device, a
   const tab = await context.newPage();
   await tab.goto(`${world.url}/t/${encodeURIComponent(thread)}`);
   await expect(tab.locator('.mail-frame').last().contentFrame().getByText('The three samples')).toBeVisible();
+  // Out of Deft into a window of its own: for the person whose mail is here, and for nobody else.
+  for (const [person, there] of [['u_maya', true], ['u_hanne', false]] as const) {
+    const own = await context.newPage();
+    await own.goto(`${world.url}/for#${person}.w_studio`);
+    if (there) await expect(row(own, 'Paper samples')).toBeVisible(); else await expect(own.getByRole('alert')).toContainText('Email could not be reached.');
+    if (!there) await expect(own.locator('.row')).toHaveCount(0);
+    await own.close();
+  }
   // What was not on the screen before is here too: every part of the page.
   if (isPhone(tab)) { await tab.getByRole('button', { name: 'Back to the list' }).click(); await tab.getByRole('button', { name: 'Places' }).click(); await tab.getByRole('button', { name: 'More options' }).click(); } else await tab.getByRole('button', { name: /more options/ }).click();
   await tab.getByRole('menuitem', { name: 'Settings' }).click();
@@ -266,7 +274,7 @@ test.describe('a worker that is broken or missing', () => {
 async function around(world: World, context: BrowserContext) {
   world.deft.how.says = { what: /^\/around/, status: 200, text: `<!doctype html><title>Deft</title><iframe src="${world.url}/" style="width:900px;height:600px"></iframe><script>
     const frame = document.querySelector('iframe');
-    addEventListener('message', ({ data, source }) => { if (source === frame.contentWindow && data.is === 'who') frame.contentWindow.postMessage({ app: 'deft-email', v: 1, is: 'now', person: 'u_maya', workspace: 'w_studio' }, '${world.url}'); });</script>` };
+    addEventListener('message', ({ data, source }) => { if (source === frame.contentWindow && data.say === 'ready') frame.contentWindow.postMessage({ is: 'deft', v: 1, say: 'now', person: 'u_maya', workspace: 'w_studio', look: 'light', shown: true }, '${world.url}'); });</script>` };
   const page = await context.newPage(), { session } = await world.one.signIn('u_maya'), deft = world.one.config.deft.url;
   await page.addInitScript(([kept, at]) => { if (location.origin === at && !localStorage.getItem('deft-email:session')) localStorage.setItem('deft-email:session', kept!); }, [JSON.stringify({ session, until: Date.now() + 86_400_000, who: { deft, person: 'u_maya', workspace: 'w_studio' }, name: 'Maya' }), world.url]);
   await visit(page, `${deft}/around`, world.deft);
