@@ -16,8 +16,8 @@ type Right = 'read' | 'file' | 'draft';
 test('agents, in every state', ({ browser }) => make(new Part('22-agents-in-every-state', 'Agents, in every state', browser), async (part) => {
   const it = await world(5919, { boxes: ['studio', 'hello'], letters: [...studio(), HIDES] }), service = await startPush(it.one);
   try {
-    /** Every state is shown on these four pages of the same person. */
-    const four = async (name: string) => Promise.all(LOOKS.map(async (look) => { const page = await enter(browser, it.url, name, look.options); part.hear(page); return { look, page, hand: new Hand(page, look.size === 'phone') }; }));
+    /** Every state is shown on these four pages of the same person. Each has its mail before it is used: a page that is opened anew in the middle of a sign-in begins again. */
+    const four = async (name: string) => Promise.all(LOOKS.map(async (look) => { const page = await enter(browser, it.url, name, look.options); part.hear(page); await expect(page.locator('.row[data-row]').first()).toBeVisible(); return { look, page, hand: new Hand(page, look.size === 'phone') }; }));
     const each = async (pages: Awaited<ReturnType<typeof four>>, what: string, picture: string, go: (hand: Hand) => Promise<void>, says: string, look: (hand: Hand) => unknown) => {
       for (const { look: { on, name, theme }, page, hand } of pages) {
         part.page = page;

@@ -100,6 +100,7 @@ test('an agent helps', ({ browser }) => make(new Film('18-an-agent-helps', 'An a
       await film.front(other);
       await see('with the word that she has changed', async () => { await expect(other.getByText('I book a table for three.')).toBeVisible(); await expect(other.getByText(`${MAYA.name} <${MAYA.email}>`)).toBeVisible(); });
       await see('it lies there once', () => it.house.lies(IVO.email).length === 1);
+      await other.waitForTimeout(1500);
     }, 'the-mail-at-ivo');
     film.aside = FIXED;
     await film.step('It tries to delete, and to read the other mailbox', async (see) => {
