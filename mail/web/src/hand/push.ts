@@ -1,4 +1,4 @@
-/** New mail while no page is open, on this device: switching it on and off, and seeing that it stays as it was chosen. */
+/** What is told while no page is open, on this device: switching it on and off, and seeing that it stays as it was chosen. */
 import type { Notices, Device } from '../../../shared/api.ts';
 import { Trouble } from '../data/client.ts';
 import { nameOf } from '../data/copy.ts';
@@ -45,9 +45,11 @@ export async function forget(): Promise<void> {
   if (kept.get()) { kept.set(null); mail.changed(); }
   await (await mine())?.unsubscribe().catch(() => {});
 }
+/** What a notice speaks of. `back`: those of the threads that came back by themselves, and can have been read long ago. */
+export type Told = { threads: string[]; back: string[] };
 /** Notices of ours that still stand on this device go away. `these`: only those it says yes to. */
-export async function takeAway(these: (threads: string[]) => boolean = () => true): Promise<void> {
-  for (const one of await (await worker())?.getNotifications().catch(() => []) ?? []) if (these((one.data as { threads?: string[] } | null)?.threads ?? [])) one.close();
+export async function takeAway(these: (told: Told) => boolean = () => true): Promise<void> {
+  for (const one of await (await worker())?.getNotifications().catch(() => []) ?? []) { const { threads = [], back = [] } = one.data as Partial<Told> | null ?? {}; if (these({ threads, back })) one.close(); }
 }
 
 /** Once for each visit: is it still as it was chosen here? */

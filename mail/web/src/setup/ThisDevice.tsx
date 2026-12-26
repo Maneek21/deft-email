@@ -1,4 +1,4 @@
-/** What Email can do on this device: be an app of its own, open the addresses of other programs, and say that new mail has come while it is closed. */
+/** What Email can do on this device: be an app of its own, open the addresses of other programs, and say that new mail has come, or that a thread is back, while it is closed. */
 import { useEffect, useId, useRef, useState } from 'react';
 import type { Device, Notices } from '../../../shared/api.ts';
 import { Trouble } from '../data/client.ts';
@@ -60,7 +60,7 @@ function WhileClosed() {
     {busy && !on && <p className="set-note" role="status">Asking your browser</p>}
     {wrong && <p className="wrong" role="alert">{wrong.text} {wrong.fix}</p>}
     {on && <><Choice legend="What it says" note="It can stand on a locked screen." value={is.says} options={[['that', 'Only that there is mail'], ['who', 'Who and what about']]} onChange={(says) => void change({ says })} />
-      <Choice legend="Which mail" value={is.which} options={[['needs', 'What needs me'], ['all', 'All in the inbox']]} onChange={(which) => void change({ which })} />
+      <Choice legend="Which mail" note="A thread that comes back by itself is told too: a snooze that is over, or no answer." value={is.which} options={[['needs', 'What needs me'], ['all', 'All in the inbox']]} onChange={(which) => void change({ which })} />
       <Choice legend="Quiet hours" note="Mail that comes meanwhile is told in one notice afterwards." value={is.quiet ? 'on' : 'off'} options={[['off', 'None'], ['on', 'Every day']]} onChange={(next) => void change({ quiet: next === 'on' ? { ...NIGHT, zone: Intl.DateTimeFormat().resolvedOptions().timeZone } : null })} />
       {is.quiet && <Hours key={`${is.quiet.from} ${is.quiet.to}`} from={is.quiet.from} to={is.quiet.to} onChange={(hours) => void change({ quiet: { ...hours, zone: Intl.DateTimeFormat().resolvedOptions().timeZone } })} />}</>}
     {all && all.length > 0 && <div role="group" aria-label="Devices that hear of new mail"><p className="set-label set-devices" ref={top} tabIndex={-1}>Devices that hear of new mail</p><ul className="set-addresses">{all.map((one) => <li key={one.id}><span className="grow">{one.name}{one.here && <span className="quiet"> This device</span>}<span className="quiet small-text set-heard">{heard(one)}</span></span>

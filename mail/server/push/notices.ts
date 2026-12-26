@@ -1,13 +1,15 @@
 /**
- * What is said to a device, and when. Mail that comes is written down for each device in the step that stores it (`arrived`). A moment later, when no more comes, all of it goes out as one notice.
- * One mail makes one notice for each device, or none: that it goes is written down before it leaves, and what nobody knows the end of is not sent again.
+ * What is said to a device, and when. Mail that comes is written down for each device in the step that stores it (`arrived`), and so is a thread that comes back by itself (`cameBack`). A moment later, when no more comes, all of it goes out as one notice.
+ * One mail makes one notice for each device, or none, and so does each time a thread comes back: that it goes is written down before it leaves, and what nobody knows the end of is not sent again.
  */
 import type { Notices } from '../../shared/api.ts';
 import type { Address } from '../../shared/types.ts';
 import type { Who } from '../auth/access.ts';
 import { Refusal, type Deps } from '../http.ts';
 import { digest, newId } from '../store/cipher.ts';
-import { messageName, type Marks } from '../store/names.ts';
+import { listPage, overInbox, rowFor } from '../store/lists.ts';
+import { isBack } from '../store/mailbox.ts';
+import { messageName, plainName, type Marks } from '../store/names.ts';
 import { isFilling, sql } from '../sync/file.ts';
 import { deviceBy, devicesOf, drop, ownKeys, personOf, sweep, wayTo, type DeviceRow } from './devices.ts';
 import { push } from './door.ts';
@@ -29,15 +31,28 @@ const THREADS = 40, TITLE = 120, BODY = 240;
 /** For whoever runs a push service, when this server has no address of its own on the internet. */
 const HOME = 'https://github.com/Maneek21/deft-email';
 
-/** What goes to the browser. `needs`: how many threads need the person now, for the icon. */
-export type Notice = { tag: string; title: string; body: string; threads: string[]; needs: number } | { clear: string[]; needs: number };
-type Row = { device: string; same: string; mail: string; mailbox: string; at: number; state: 'waits' | 'going' | 'told'; notice: string | null };
+/** What goes to the browser. `needs`: how many threads need the person now, for the icon. `back`: those of the threads that came back by themselves. They can have been read long ago. */
+export type Notice = { tag: string; title: string; body: string; threads: string[]; back?: string[]; needs: number } | { clear: string[]; needs: number };
+type Row = { device: string; same: string; mail: string; mailbox: string; at: number; state: 'waits' | 'going' | 'told'; notice: string | null; back: 'snooze' | 'nobody' | null };
 
 /** Mail that has just come into an inbox. Call it in the step that stores it. */
 export function arrived({ store, access }: Pick<Deps, 'store' | 'access'>, mailbox: string, mails: Marks[]): void {
   if (!mails.length) return;
   const put = store.db.prepare('INSERT OR IGNORE INTO push_mail (device, same, mail, mailbox, at) VALUES (?, ?, ?, ?, ?)');
   for (const { id, person } of devicesOf({ store })) if (access.right(person, mailbox)) for (const marks of mails) put.run(id, digest(marks.messageId ?? '', marks.mark), messageName(mailbox, marks), mailbox, store.now());
+}
+
+/** A thread that came back: its mail that slept, or that nobody has answered, and when it was to come. `person`: the one who asked for it. */
+export type Back = { thread: string; message: string; until: number; person: string };
+/**
+ * Threads that have just come back by themselves. Call it in the step that brings them back. A snooze is told to whoever may read the mailbox, as mail is, and a reminder to the one who waited.
+ * `silent`: an answer has woken them, and that is what is told. After a restore nothing is said of what was over before: it was said then.
+ */
+export function cameBack({ store, access }: Pick<Deps, 'store' | 'access'>, mailbox: string, why: 'snooze' | 'nobody', all: Back[], silent = false): void {
+  const since = Number(store.meta('restored at') ?? 0), some = all.filter((one) => one.until > since);
+  if (!some.length) return;
+  const put = store.db.prepare('INSERT OR IGNORE INTO push_mail (device, same, mail, mailbox, at, state, back) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  for (const { id, person } of devicesOf({ store })) if (access.right(person, mailbox)) for (const one of some) if (why === 'snooze' || one.person === person) put.run(id, digest('back', why, one.thread, String(one.until)), plainName(one.message), mailbox, store.now(), silent ? 'over' : 'waits', why);
 }
 
 const clockIn = new Map<string, Intl.DateTimeFormat>();
@@ -60,15 +75,19 @@ export function isQuiet(quiet: Notices['quiet'], at: number): boolean {
 const line = (text: string, most: number): string => { const all = [...text.replace(/\s+/g, ' ').trim()]; return all.length > most ? `${all.slice(0, most - 1).join('')}…` : all.join(''); };
 const nameOf = ({ name, email }: Address): string => name || email;
 
-const NOWHERE = { open: false, thread: '', at: 0, from: { name: '', email: '' }, subject: '' };
-/** How a mail stands for the person: still unread in the inbox, or not. Null: it is not here now, because its mailbox is being filled. */
-function stands({ store }: Pick<Deps, 'store'>, { mail, mailbox }: Row): { open: boolean; thread: string; at: number; from: Address; subject: string } | null {
-  const file = store.mail(mailbox), one = sql(file, "SELECT thread, at, unread = 1 AND place = 'inbox' AS open, head FROM messages WHERE plain = ? ORDER BY open DESC, id LIMIT 1").get(mail) as { thread: string; at: number; open: number; head: string } | undefined;
+type Stands = { open: boolean; thread: string; /** When it came, or came back. `own`: the time of the mail itself. */ at: number; own: number; from: Address; subject: string; /** They asked for it themselves. */ asked: boolean };
+const NOWHERE: Stands = { open: false, thread: '', at: 0, own: 0, from: { name: '', email: '' }, subject: '', asked: false }, NOBODY = 'Nobody has answered yet';
+/** How it stands for this person: a mail is still unread in the inbox, and what came back is still back. Null: it is not here now, because its mailbox is being filled. */
+function stands({ store }: Pick<Deps, 'store'>, { mail, mailbox, back, at: told }: Row, person: string): Stands | null {
+  const file = store.mail(mailbox), one = sql(file, "SELECT name, thread, at, place = 'inbox' AND (unread = 1 OR ?) AS open, head FROM messages WHERE plain = ? ORDER BY open DESC, id LIMIT 1").get(Number(back !== null), mail) as { name: string; thread: string; at: number; open: number; head: string } | undefined;
   if (!one) return isFilling(store, mailbox) ? null : NOWHERE;
-  const { from, subject } = JSON.parse(one.head) as { from: Address; subject: string };
-  return { open: one.open === 1, thread: one.thread, at: one.at, from, subject };
+  const { from, subject } = JSON.parse(one.head) as { from: Address; subject: string }, mine = { thread: one.thread, own: one.at, from, subject };
+  if (back === null) return { ...mine, open: one.open === 1, at: one.at, asked: false };
+  const row = file.row(one.thread);
+  if (back === 'nobody') return { ...mine, open: row !== null && isBack(row.waits?.[person], row.places), at: told, asked: true };
+  return { ...mine, open: one.open === 1, at: told, asked: store.db.prepare('SELECT person FROM snoozes WHERE message = ?').pluck().get(one.name) === person };
 }
-const needsNow = ({ store, access }: Pick<Deps, 'store' | 'access'>, who: Who): number => access.mailboxes(who).reduce((sum, id) => sum + store.mail(id).counts('inbox').needs.count, 0);
+const needsNow = ({ store, access }: Pick<Deps, 'store' | 'access'>, who: Who): number => listPage(store, { mailboxes: access.mailboxes(who), list: 'inbox', over: overInbox(who.person.id), group: 'needs', limit: 1 }).total;
 
 export function startNotices(deps: Deps): () => Promise<void> {
   const { store, auth, access, events, inside, config, stopping } = deps, { db, now } = store;
@@ -105,25 +124,30 @@ export function startNotices(deps: Deps): () => Promise<void> {
     try { await auth.check(one.person, 'work'); } catch (error) { if (error instanceof Refusal) sweep(deps); return; }
     const who = personOf(deps, one), waits = rowsOf.all('waits', one.id);
     if (!who || !waits.length) return;
-    const open: ({ row: Row } & NonNullable<ReturnType<typeof stands>>)[] = [], not: Row[] = [];
+    const open: ({ row: Row } & Stands)[] = [], not: Row[] = [], mustSee = (mailbox: string, thread: string) => { const row = store.mail(mailbox).row(thread); return row !== null && rowFor(row, one.person, new Set()).group === 'needs'; };
     for (const row of waits) {
-      const it = access.may(who, 'read', { mailbox: row.mailbox }) ? stands(deps, row) : NOWHERE;
+      const it = access.may(who, 'read', { mailbox: row.mailbox }) ? stands(deps, row, one.person) : NOWHERE;
       // It comes with the rest of its mailbox, or its time is over.
       if (!it) { if (now() - row.at > DAY) not.push(row); continue; }
-      if (it.open && (one.which === 'all' || store.mail(row.mailbox).row(it.thread)?.group === 'needs')) open.push({ row, ...it }); else not.push(row);
+      if (it.open && (one.which === 'all' || it.asked || mustSee(row.mailbox, it.thread))) open.push({ row, ...it }); else not.push(row);
     }
     turn(not, 'over', null);
     if (!open.length) return;
-    // The newest last, by its own time.
-    open.sort((a, b) => a.at - b.at);
-    const rows = open.map((it) => it.row), threads = [...new Set(open.map((it) => it.thread).reverse())], newest = open.at(-1)!, needs = needsNow(deps, who);
+    // The newest last, by its own time, and what came back at that of its coming.
+    open.sort((a, b) => a.at - b.at || Number(a.row.back === 'nobody') - Number(b.row.back === 'nobody') || a.own - b.own);
+    const rows = open.map((it) => it.row), newest = open.at(-1)!, needs = needsNow(deps, who), name = ({ row, from }: { row: Row; from: Address }) => (row.back === 'nobody' ? NOBODY : nameOf(from));
+    const of = (all: (Stands & { row: Row })[]) => { const threads = [...new Set(all.map((it) => it.thread).reverse())].slice(0, THREADS), back = threads.filter((thread) => all.every((it) => it.thread !== thread || it.row.back !== null)); return { threads, ...(back.length ? { back } : {}), needs }; };
+    const { threads, ...more } = of(open), only = open.every((it) => it.row.back !== null);
     let notice: Extract<Notice, { tag: string }>;
     if (one.says === 'that') {
       // One notice stands for all of them, and the next takes its place.
-      const before = rowsOf.all('told', one.id).filter((row) => row.notice === 'mail').flatMap((row) => { const it = stands(deps, row); return it?.open ? [it.thread] : []; });
-      notice = { tag: 'mail', title: 'New mail', body: 'Open Email to read it.', threads: [...new Set([...threads, ...before.reverse()])].slice(0, THREADS), needs };
-    } else if (threads.length === 1) notice = { tag: threads[0]!, title: line(nameOf(newest.from), TITLE), body: line(newest.subject, BODY) || '(no subject)', threads, needs };
-    else notice = { tag: newId('n'), title: `${threads.length.toLocaleString('en-US')} new threads`, body: line([...new Set(open.map((it) => nameOf(it.from)).reverse())].slice(0, 3).join(', '), BODY), threads: threads.slice(0, THREADS), needs };
+      const before = rowsOf.all('told', one.id).filter((row) => row.notice === 'mail').flatMap((row) => { const it = stands(deps, row, one.person); return it?.open ? [{ row, ...it }] : []; }), all = [...before, ...open];
+      notice = { tag: 'mail', title: all.every((it) => it.row.back !== null) ? 'Mail is back' : 'New mail', body: 'Open Email to read it.', ...of(all) };
+    } else if (threads.length === 1) notice = { tag: threads[0]!, title: line(name(newest), TITLE), body: line(newest.subject, BODY) || '(no subject)', threads, ...more };
+    else {
+      const count = new Set(open.map((it) => it.thread)).size.toLocaleString('en-US'), names = [...new Set(open.map(name).reverse())].slice(0, 3);
+      notice = { tag: newId('n'), title: `${count} ${only ? 'threads are back' : more.back ? 'threads in your inbox' : 'new threads'}`, body: line(names.join(', '), BODY), threads, ...more };
+    }
     // Written down before it leaves. When the server stops in between, nobody knows, and it is not said again.
     turn(rows, 'going', notice.tag);
     let state: 'told' | 'waits' | 'over' = 'waits';
@@ -133,7 +157,7 @@ export function startNotices(deps: Deps): () => Promise<void> {
   /** Notices whose mail was read or moved since, on any device, go from this one too, where its browser lets a push do that. */
   const takeAway = async (one: DeviceRow): Promise<void> => {
     if (!one.clears) return;
-    const told = rowsOf.all('told', one.id).slice(-200), all = Map.groupBy(told, (row) => row.notice), done = [...all].filter(([, rows]) => rows.every((row) => stands(deps, row)?.open === false)), who = personOf(deps, one);
+    const told = rowsOf.all('told', one.id).slice(-200), all = Map.groupBy(told, (row) => row.notice), done = [...all].filter(([, rows]) => rows.every((row) => stands(deps, row, one.person)?.open === false)), who = personOf(deps, one);
     if (!done.length || !who) return;
     turn(done.flatMap(([, rows]) => rows), 'over');
     // A page that is open there hears it too, and does it itself.

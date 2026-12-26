@@ -2,6 +2,7 @@
  * Email at hand like an app: the worker that opens the page without a line, the number on the icon, the colour of the window, and notices that go when their mail was read.
  * It comes after the first list. Without any of it everything goes on as it is.
  */
+import { seen as onScreen } from '../lib/actions.ts';
 import { get, idle, isPhone, mail, PHONE, subscribe } from '../lib/store.ts';
 import { kept } from './early.ts';
 import { forget, takeAway, upkeep, worker } from './push.ts';
@@ -38,7 +39,7 @@ let newer: string | null = null;
 /** Nobody looks, nothing is open that somebody would miss, and everything that was written or pressed is with the server. */
 function rests(): boolean {
   const s = get(), row = s.current ? mail.book.row(s.current) : undefined;
-  return document.visibilityState === 'hidden' && mail.phase === 'in' && mail.line.up && mail.atRisk() === 0 && mail.unsent() === 0 && s.writing === null && s.overlay === null && s.setup === null && s.search === null && s.asking === null && s.news === null && s.selected.size === 0
+  return document.visibilityState === 'hidden' && mail.phase === 'in' && mail.line.up && mail.atRisk() === 0 && mail.unsent() === 0 && s.writing === null && s.overlay === null && s.setup === null && s.search === null && s.asking === null && s.news === null && s.selected.size === 0 && !s.toasts.some((one) => one.undo)
     && s.where === 'inbox' && s.box === null && s.label === null && !row?.unread;
 }
 /** The server has another page by now. It is loaded once, while nobody looks. Whatever comes of that, none that was here is loaded a second time by itself, also when two servers answer by turns. */
@@ -60,8 +61,9 @@ export function begin(): void {
 
   const count = later(1000, () => quietly(number()));
   count(); subscribe(count);
-  // A notice goes when all of its mail was read or put away.
-  const tidy = later(1000, () => { if (kept.get() && mail.phase === 'in') quietly(takeAway((threads) => threads.length > 0 && threads.every((id) => { const row = mail.book.row(id); return row !== undefined && !(row.unread && row.places.includes('inbox')); }))); });
+  // A notice goes when all of its mail was read or put away. A thread that came back was read long ago mostly: it goes when somebody has it before them, or is done with it.
+  const over = (id: string, back: boolean) => { const row = mail.book.row(id); return row !== undefined && !(row.places.includes('inbox') && (back ? !(onScreen() === id && document.visibilityState === 'visible') : row.unread)); };
+  const tidy = later(1000, () => { if (kept.get() && mail.phase === 'in') quietly(takeAway(({ threads, back }) => threads.length > 0 && threads.every((id) => over(id, back.includes(id))))); });
   let { phase } = mail;
   mail.subscribe(() => {
     count(); tidy();

@@ -113,6 +113,40 @@ test('whoever looks at the page gets no notice, and reading a mail anywhere take
   await page.goto('about:blank'); await there.close();
 });
 
+test('a thread that comes back by itself is told too, and its notice stands until somebody has it before them', async ({ way }) => {
+  const told = await Told.in(way), DAY = 86_400_000, subject = 'Colours of the walls';
+  await way.page.reload();
+  await ready(way.page);
+  await switchOn(way);
+  await pick(way, 'What it says', 'Who and what about');
+  await until(() => devices(way)[0]?.says === 'who');
+  await shut(way);
+  // It was read long ago, and it needs nobody.
+  await way.open(subject);
+  await way.menu('Snooze');
+  await way.choose(/^Tomorrow/);
+  await expect(way.toasts).toContainText('Undo');
+  await expect(way.row(subject)).toHaveCount(0);
+  await leave(way);
+  await told.nothingMore(0);
+  way.later(2 * DAY);
+  await told.shows({ title: 'Bea Oduya', body: subject });
+  await told.nothingMore(1);
+  // A page that is open and that nobody looks at leaves it where it is.
+  const other = await way.page.context().newPage();
+  await way.page.goto(way.url);
+  await expect(way.row(subject)).toBeVisible();
+  await other.bringToFront();
+  // Longer than it takes until the page looks at what stands there.
+  await ready(way.page);
+  await way.page.waitForTimeout(4000);
+  await told.shows({ title: 'Bea Oduya' });
+  await way.page.bringToFront();
+  await way.open(subject);
+  await told.shows();
+  await other.close();
+});
+
 test('a person sees their devices and can end each one. Signing out ends this one, and takes away what stands on its screen', async ({ way }) => {
   const told = await Told.in(way), far = await way.one.signIn('u_maya', way.one.page()), iphone = told.service.browser('Safari on iPhone');
   await far.ask('addDevice', { in: { name: iphone.name, endpoint: iphone.endpoint, keys: iphone.keys, clears: false, says: 'who', which: 'all', quiet: { from: '22:00', to: '07:00', zone: 'Europe/Berlin' } } });

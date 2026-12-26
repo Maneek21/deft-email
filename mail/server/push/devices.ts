@@ -36,6 +36,9 @@ CREATE TABLE push_mail (
 ) WITHOUT ROWID, STRICT;
 CREATE INDEX push_mail_open ON push_mail (state, device) WHERE state <> 'over';
 CREATE INDEX push_mail_in ON push_mail (mailbox);
+`, `
+-- A thread that came back by itself, because its snooze was over ('snooze') or because nobody has answered ('nobody'). \`same\` is then a mark of that moment, and \`mail\` the one it is about. Null: mail that has come.
+ALTER TABLE push_mail ADD COLUMN back TEXT CHECK (back IN ('snooze', 'nobody'));
 `];
 
 /** So many devices one person can have. */
