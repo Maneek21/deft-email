@@ -130,35 +130,43 @@ function sizeInFont(value: string): string | null {
   return at === -1 || at === pieces.length - 1 ? null : pieces[at]!;
 }
 
-const NOTHING: Says[] = [], said = new Map<string, Says[]>();
-/** What the declarations of one style say about being seen. */
-function seeing(css: string): Says[] {
-  if (!/display|visibility|opacity|font|height|overflow/i.test(css)) return NOTHING;
-  let out = said.get(css);
-  if (out) return out;
-  out = [];
-  for (const [look, raw] of cleanLooks(css, () => null)) {
-    const name = SEEING.get(look), whole = raw.toLowerCase(), must = /!\s*important$/.test(whole), plain = must ? whole.slice(0, whole.lastIndexOf('!')).trim() : whole, value = look === 'font' ? sizeInFont(plain) : plain;
-    if (name && value !== null && (name !== 'font-size' || sizeOf(value) !== null)) out.push({ name, value, must });
-  }
-  if (said.size > 2000) said.clear();
-  said.set(css, out);
-  return out;
+const NOTHING: Says[] = [];
+type Reader = (css: string) => Says[];
+/** Reads out of the declarations of one style what they say about these looks. `any`: without one of these words there is nothing to read. `picture`: what becomes of the address of a picture. */
+function readerOf(looks: Map<string, string>, any: RegExp, picture: Picture): Reader {
+  const said = new Map<string, Says[]>();
+  return (css) => {
+    if (!any.test(css)) return NOTHING;
+    let out = said.get(css);
+    if (out) return out;
+    out = [];
+    for (const [look, raw] of cleanLooks(css, picture)) {
+      const name = looks.get(look), whole = raw.toLowerCase(), must = /!\s*important$/.test(whole), plain = must ? whole.slice(0, whole.lastIndexOf('!')).trim() : whole, value = look === 'font' ? sizeInFont(plain) : plain;
+      if (name && value !== null && (name !== 'font-size' || sizeOf(value) !== null)) out.push({ name, value, must });
+    }
+    if (said.size > 2000) said.clear();
+    said.set(css, out);
+    return out;
+  };
 }
+/** What the declarations of one style say about being seen. */
+const seeing = readerOf(SEEING, /display|visibility|opacity|font|height|overflow/i, () => null);
+/** The same, and what else can keep somebody from reading it: its colour and what lies under it, no room, and a place beside the page. For `unseen.ts`. */
+const reading = readerOf(new Map([...SEEING, ['background', 'background-color'], ...`color background-color background-image background-size background-repeat background-clip text-shadow text-indent letter-spacing word-spacing line-height width max-width min-width min-height
+overflow-x box-sizing padding padding-top padding-right padding-bottom padding-left margin margin-top margin-left flex flex-basis grid-template-rows grid-template-columns`.split(/\s+/).map((name) => [name, name] as const)]), /./s, () => 'picture');
 
 /** How strong a style is that stands on the element itself, and what `!important` adds. The rules of a sheet are weaker: names count more than tags, and the later one more than the one before. */
 const OWN = 1e12, MUST = 1e13;
 /** `div#x > p.a`, taken apart: one step for each element. `last` stands on the element that the rule is for. */
 type Step = { first: boolean; child: boolean; tag: string; names: string[]; last: { says: Says[]; rank: number } | null };
-/** The rules of a sheet that say something about being seen, found by a name or a tag of each step. Rules for special windows count only for the questions in `yes` (see `windowsOf`), and selectors with more in them than tags, names, spaces and `>` never do. */
-function stepsOf(css: string, yes?: Set<string>): { steps: Step[]; byKey: Map<string, number[]> } {
+/** The rules of a sheet that say something about being seen (`read`), found by a name or a tag of each step. Rules for special windows count only for the questions in `yes` (see `windowsOf`), and selectors with more in them than tags, names, spaces and `>` never do. */
+function stepsOf(css: string, yes?: Set<string>, read: Reader = seeing): { steps: Step[]; byKey: Map<string, number[]> } {
   const steps: Step[] = [], byKey = new Map<string, number[]>();
   if (!css) return { steps, byKey };
   let order = 0;
-  const rules = function* (text: string): Generator<[head: string, inside: string]> { for (const rule of rulesIn(text)) if (yes?.has(rule[0])) yield* rules(rule[1]); else yield rule; };
-  for (const [head, inside] of rules(css)) {
+  for (const [head, inside] of rulesFor(css, yes)) {
     if (head.startsWith('@') || inside.includes('{')) continue;
-    const says = seeing(inside);
+    const says = read(inside);
     if (!says.length) continue;
     order++;
     for (const selector of head.split(',')) {
@@ -174,6 +182,8 @@ function stepsOf(css: string, yes?: Set<string>): { steps: Step[]; byKey: Map<st
   }
   return { steps, byKey };
 }
+/** The rules of a sheet, and in their place those that stand behind one of the questions in `yes`. */
+function* rulesFor(css: string, yes?: Set<string>): Generator<[head: string, inside: string]> { for (const rule of rulesIn(css)) if (yes?.has(rule[0])) yield* rulesFor(rule[1], yes); else yield rule; }
 function chainOf(selector: string): Pick<Step, 'child' | 'tag' | 'names'>[] | null {
   if (selector.length > 500) return null;
   const out: Pick<Step, 'child' | 'tag' | 'names'>[] = [];
@@ -207,6 +217,21 @@ const meantFor = (head: string): Meant[] => head.slice(6).split(',').flatMap((on
   }).replace(/\b(only|screen|all|and)\b|\s/gi, '');
   return /^print/i.test(rest) ? [] : [{ ...out, more: rest !== '' }];
 });
+/** Whether it is meant for a window so wide on a screen so wide. `more`: what else it asks for is so. */
+const isFor = (meant: Meant[], width: number, screen: number, more: boolean): boolean => meant.some((one) => width >= one.window[0] && width <= one.window[1] && screen >= one.screen[0] && screen <= one.screen[1] && (more || !one.more));
+/**
+ * The windows in which people mostly read: a phone, beside the list, and a wide one. For each the `@media …` of the sheet that are meant for it, out of those that say anything about what `reading` looks at.
+ * What a question asks for besides a width nobody knows here, so there it is once so and once not.
+ */
+export function usualWindows(css: string): { wide: number; rules: Set<string> }[] {
+  const heads = new Map<string, Meant[]>(), out = new Map<string, { wide: number; rules: Set<string> }>();
+  for (const [head, inside] of rulesIn(css)) if (/^@media\b/i.test(head) && !heads.has(head) && [...rulesIn(inside)].some(([, looks]) => reading(looks).length)) heads.set(head, meantFor(head));
+  for (const [wide, screen] of [[1200, 2560], [700, 1440], [390, 390]] as const) for (const more of [false, true]) {
+    const some = [...heads].filter(([, meant]) => isFor(meant, wide, screen, more)).map(([head]) => head), key = some.join('\n');
+    if (!out.has(key)) out.set(key, { wide, rules: new Set(some) });
+  }
+  return [...out.values()];
+}
 /** The windows in which a sheet says different things about being seen: of each one the `@media …` that are meant for it. Two that are never true together are in no window together. More than these nobody has a use for. */
 export function windowsOf(css: string): Set<string>[] {
   const says = [...rulesIn(css)].flatMap(([head, inside]) => /^@media\b/i.test(head) && [...rulesIn(inside)].some(([, looks]) => seeing(looks).length) ? [head] : []);
@@ -216,7 +241,7 @@ export function windowsOf(css: string): Set<string>[] {
   const windows = widths(40, [390, 1200], 'window'), screens = widths(20, [Math.max(2560, ...windows), 390], 'screen');
   for (const [width, screen] of [[390, 390], [1200, 2560], ...screens.flatMap((screen) => [...windows.filter((width) => width < screen), screen].map((width) => [width, screen]))] as [number, number][]) for (const more of [false, true]) {
     if (out.size === 12) return [...out.values()];
-    const some = heads.filter(({ meant }) => meant.some((one) => width >= one.window[0] && width <= one.window[1] && screen >= one.screen[0] && screen <= one.screen[1] && (more || !one.more))).map(({ head }) => head);
+    const some = heads.filter(({ meant }) => isFor(meant, width, screen, more)).map(({ head }) => head);
     out.set(some.join('\n'), new Set(some));
   }
   return [...out.values()];
@@ -232,9 +257,27 @@ export function seenHere(root: El, css: string, until: number, ours: Ours): Map<
   return out;
 }
 
+/** What the strongest rule says about one look of an element. */
+export type Say = (name: string) => string | undefined;
+/**
+ * What counts for each element of a cleaned page out of everything that its style and the sheet say, a parent before its children: also its colours, its room and its place. It stands in the page as we show it (`shared/message-page.ts`), in a window
+ * for which the `@media …` in `rules` are meant (`usualWindows`). `blind`: its words have no sight. Nothing in `root` is changed.
+ */
+export function readLooks(root: El, css: string, until: number, rules: Set<string>, tell: (el: El, say: Say, blind: boolean) => void): void {
+  walk(root, css, until, (el, is) => tell(el, is.look, is.blind), { tag: (el) => (el === root ? null : el.tag), window: rules }, reading);
+}
+/** The rules of the sheet that nobody can read here, because their selectors have more in them than tags and names, and what each says. Those that count only while somebody points at something are none of them. */
+export function unreadRules(css: string, rules: Set<string>): Say[] {
+  return [...rulesFor(css, rules)].flatMap(([head, inside]) => {
+    if (head.startsWith('@') || inside.includes('{') || head.split(',').every((selector) => chainOf(selector) || (/:(hover|active|visited|focus[\w-]*)\b/i.test(selector) && !/:(not|is|where|has)\(/i.test(selector)))) return [];
+    const says = new Map(reading(inside).map(({ name, value }) => [name, value]));
+    return says.size ? [(name: string) => says.get(name)] : [];
+  });
+}
+
 /** Goes through a page and tells of each element what is seen of it. `shows`: the looks out of the sheet without which it would not be seen. */
-function walk(root: El, css: string, until: number, tell: (el: El, is: Seen, shows: string) => void, ours?: Ours): boolean {
-  const { steps, byKey } = stepsOf(css, ours?.window), above = new Uint32Array(steps.length), none = new Set<number>();
+function walk(root: El, css: string, until: number, tell: (el: El, is: Seen, shows: string) => void, ours?: Ours, read: Reader = seeing): boolean {
+  const { steps, byKey } = stepsOf(css, ours?.window, read), above = new Uint32Array(steps.length), none = new Set<number>();
   let work = 0, over = false;
   const late = () => { if ((++work & 4095) === 0 && Date.now() > until) over = true; return over; };
   /** The steps that end at this element. `parent`: those that end at the one it stands in. */
@@ -251,17 +294,17 @@ function walk(root: El, css: string, until: number, tell: (el: El, is: Seen, sho
   const visit = (el: El, parent: Set<number>, tiny: boolean, blind: boolean): void => {
     const tag = ours ? ours.tag(el) : el.tag;
     if (tag === null) {
-      tell(el, { gone: false, tiny, blind, display: 'inline', sheet: '' }, '');
+      tell(el, { gone: false, tiny, blind, display: 'inline', sheet: '', look: silent }, '');
       for (const kid of el.kids) { if (late()) return; if (typeof kid !== 'string') visit(kid, parent, tiny, blind); }
       return;
     }
     const id = el.attrs.id, names = [...el.attrs.class ? el.classes().filter(Boolean).map((name) => `.${name}`) : [], ...id ? [`#${id}`] : []];
     // What a rule for the body shows is written on the element that we make of it (`Cleaner`).
     const style = ours && el.tag === 'body' && el.shows ? `${el.attrs.style ?? ''};${el.shows}` : el.attrs.style;
-    const at = stepsAt(tag, names, parent), own = style ? seeing(style) : NOTHING;
+    const at = stepsAt(tag, names, parent), own = style ? read(style) : NOTHING;
     const rules = (some: number[]) => some.flatMap((i) => steps[i]!.last ?? []);
     let sheet = at.size ? rules([...at]) : [];
-    let is: Seen = own.length || sheet.length || el.attrs.hidden !== undefined || el.tag === 'font' ? judge(el, own, sheet, tiny, blind) : { gone: false, tiny, blind, display: undefined, sheet: '' };
+    let is: Seen = own.length || sheet.length || el.attrs.hidden !== undefined || el.tag === 'font' ? judge(el, own, sheet, tiny, blind) : { gone: false, tiny, blind, display: undefined, sheet: '', look: silent };
     // A rule for `body` hides nothing in the page we show, so it hides nothing here.
     if (!ours && el === root && sheet.length && (is.gone || is.tiny || is.blind)) { sheet = rules([...at].filter((i) => steps[i]!.tag !== 'body')); is = judge(el, own, sheet, tiny, blind); }
     let shows = '';
@@ -291,7 +334,8 @@ function walk(root: El, css: string, until: number, tell: (el: El, is: Seen, sho
 export const byStyle = (el: El, tiny = false, blind = false): Seen => judge(el, el.attrs.style ? seeing(el.attrs.style) : NOTHING, [], tiny, blind);
 /** Does the style of this picture hide it? What a sheet hides is not hidden here, because on another screen it may show it. */
 export function hidesItself(el: El): boolean { const is = byStyle(el); return is.gone || is.blind; }
-type Seen = { gone: boolean; tiny: boolean; blind: boolean; display: string | undefined; /** What the sheet decided, as a style. */ sheet: string };
+type Seen = { gone: boolean; tiny: boolean; blind: boolean; display: string | undefined; /** What the sheet decided, as a style. */ sheet: string; /** What counts of one look. */ look: (name: string) => string | undefined };
+const silent = () => undefined;
 /** Of everything that is said about one element the strongest counts, as in a browser. `tiny` and `blind`: how it is around it. */
 function judge(el: El, own: Says[], sheet: { says: Says[]; rank: number }[], tiny: boolean, blind: boolean): Seen {
   const wins = new Map<string, { value: string; weight: number }>();
@@ -304,7 +348,7 @@ function judge(el: El, own: Says[], sheet: { says: Says[]; rank: number }[], tin
   return {
     gone: el.attrs.hidden !== undefined || is('display') === 'none' || isNothing(is('opacity')) || (['height', 'max-height'].some((name) => isNothing(is(name)) && !is(name)!.endsWith('%')) && /hidden|clip|auto|scroll/.test(is('overflow') ?? '')),
     tiny: how === 'same' ? tiny : how === 'none', blind: sight === 'hidden' || sight === 'collapse' ? true : sight === 'visible' || sight === 'initial' ? false : blind,
-    display: is('display'), sheet: [...wins].filter(([, { weight }]) => weight % MUST < OWN).map(([name, { value }]) => `${name}:${value}`).join(';'),
+    display: is('display'), sheet: [...wins].filter(([, { weight }]) => weight % MUST < OWN).map(([name, { value }]) => `${name}:${value}`).join(';'), look: is,
   };
 }
 

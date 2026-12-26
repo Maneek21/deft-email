@@ -7,7 +7,8 @@ import { notesOf, waitingNotes } from '../deft/notes.ts';
 import { addNote, show } from '../lib/actions.ts';
 import { mail, set, useApp, useMail } from '../lib/store.ts';
 import { dayDiff, dueWord, monthName, when, whenFull } from '../lib/time.ts';
-import { fileKind, many, nameOf } from '../lib/text.ts';
+import { fileKind } from '../lib/files.ts';
+import { many, nameOf } from '../lib/text.ts';
 import { Avatar, IconButton } from './bits.tsx';
 import { KindIcon } from './Dialog.tsx';
 

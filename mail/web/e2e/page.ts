@@ -112,8 +112,8 @@ export const isReal = (page: Page) => behind.has(page);
 export const agree = async (page: Page) => { if (behind.has(page)) await page.getByRole('button', { name: /Allow as Ines/ }).click(); };
 const ours = (page: Page, id: string) => behind.get(page)?.ours(id) ?? id;
 export const row = (page: Page, id: string) => page.locator(`.row[data-row="${ours(page, id)}"]`);
-/** By its row when that is in view, or else by its address: only the rows in view are in the page, and a list that was just drawn still drops some. */
-export const openRow = async (page: Page, id: string) => { const main = row(page, id).locator('[data-main]'); let done = false; while (!done && await main.count()) done = await main.click({ timeout: 2000 }).then(() => true, () => false); if (!done) await page.evaluate((one) => { location.hash = `#/t/${one}`; }, ours(page, id)); await expect(page.locator('.thread')).toBeVisible(); await expect(page.locator('.mail-frame').first()).toBeAttached(); };
+/** By its row when that is in view, or else by its address: only the rows in view are in the page, and a list that was just drawn still drops some. Then the thread before stays until this one has come. */
+export const openRow = async (page: Page, id: string) => { const main = row(page, id).locator('[data-main]'); let done = false; while (!done && await main.count()) done = await main.click({ timeout: 2000 }).then(() => true, () => false); if (!done) { await page.evaluate((one) => { location.hash = `#/t/${one}`; }, ours(page, id)); await expect(page.locator(`[data-thread-scroll="${ours(page, id)}"]`)).toBeAttached(); } await expect(page.locator('.thread')).toBeVisible(); await expect(page.locator('.mail-frame').first()).toBeAttached(); };
 const named = <T>(page: Page, what: T): T => behind.get(page)?.theirs(what) ?? what;
 export const shown = async (page: Page) => named(page, await page.$$eval('.row[data-row]', (all) => all.map((one) => (one as HTMLElement).dataset.row!)));
 export const current = async (page: Page) => named(page, await page.evaluate(() => document.querySelector<HTMLElement>('.row[data-current="true"]')?.dataset.row ?? null));

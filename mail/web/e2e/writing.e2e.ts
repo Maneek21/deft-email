@@ -571,7 +571,7 @@ test('a draft somebody else wrote says so, and only the person sends it', async 
   await open(page);
   await turn(page, 'draftBy', 'lead', 'Defty', 'Dear Mr. Stone, Thursday at 10 works.', 'He asked for a call this week.');
   await openRow(page, 'lead');
-  await page.getByRole('button', { name: isPhone(page) ? 'Go on' : 'Go on with your reply' }).click();
+  await page.getByRole('button', { name: 'Read the draft' }).click();
   await expect(composer(page)).toContainText('Written by Defty. Read it before you send it. Defty asks you to send this. “He asked for a call this week.”');
   await editor(page).click();
   await page.keyboard.press('End');

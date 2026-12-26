@@ -3,7 +3,7 @@ import { AlertCircle, RotateCw, X } from 'lucide-react';
 import type { Attachment } from '../../../shared/types.ts';
 import type { Upload } from '../data/uploads.ts';
 import { mail, useMail } from '../lib/store.ts';
-import { fileKind, size } from '../lib/text.ts';
+import { fileKind, size } from '../lib/files.ts';
 import { KindIcon } from '../ui/Dialog.tsx';
 
 export function Attached({ id, files, html, onRemove, onCancel }: { id: string; files: Attachment[]; html: string; onRemove: (file: Attachment) => void; onCancel: (one: Upload) => void }) {
