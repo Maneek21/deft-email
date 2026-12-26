@@ -66,8 +66,8 @@ const coming = (at: ServiceWorkerRegistration) => at.installing ?? at.waiting;
 /** Asks the server for a newer one. When none is on its way, the one that is here belongs to the page the server has now. It can have come before anybody here listened. */
 async function check(at: ServiceWorkerRegistration): Promise<void> { await at.update(); follow(coming(at) ?? at.active); }
 
-/** Nobody is signed in here, also when the page has only just been opened: what stands in a notice is locked with the rest, no other one comes, and the icon has no number. */
-export function lock(): void { quietly(takeAway()); quietly(silence()); quietly(number()); }
+/** Nobody is signed in here, also when the page has only just been opened: what stands in a notice is locked with the rest, no other one comes, and the icon has no number. Somebody else can be signed in in another tab by now: the address is theirs. */
+export function lock(): void { quietly(takeAway()); if (!mail.kept()) quietly(silence()); quietly(number()); }
 
 /** Called once, when the first list stands. Never in a frame of Deft. */
 export function begin(): void {
