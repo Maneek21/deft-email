@@ -141,7 +141,7 @@ function MenuFor({ overlay }: { overlay: Extract<Overlay, { ids: string[] }> }) 
   void rev;
   if (!first) return null;
   if (kind === 'snooze') return <Menu label="Snooze until" anchor={anchor} onClose={away} items={timeItems((t) => snooze(ids, t), 'Snooze')} />;
-  if (kind === 'remind') return <Menu label="Remind me if nobody answers" anchor={anchor} onClose={away} items={remindItems((when) => remind(ids, when && ('at' in when ? when.at : at(when.days, 8))), rows.map((one) => one.waits).find((one) => one && !one.back) ? { at: 0 } : null)} />;
+  if (kind === 'remind') return <Menu label="Remind me if nobody answers" anchor={anchor} onClose={away} items={remindItems((when) => remind(ids, when && ('at' in when ? when.at : at(when.days, 8))), rows.some((one) => one.waits) ? { at: 0 } : null)} />;
   if (kind === 'label') {
     const mine = labels.filter((one) => one.kind === 'label'), folders = labels.filter((one) => one.kind === 'folder');
     const items: MenuItem[] = [...mine.map((one): MenuItem => { const on = rows.every((row) => row.labels.includes(one.id)); return { label: one.name, mark: <LabelMark label={one} />, on, many: true, run: () => toggleLabel(ids, one.id, !on) }; }), ...(folders.length ? [{ heading: 'Move to a folder' }, ...folders.map((one): MenuItem => ({ label: one.name, mark: <LabelMark label={one} />, on: rows.every((row) => row.labels.includes(one.id)), run: () => putLabel(ids, one.id) }))] : [])];

@@ -236,7 +236,7 @@ export type DraftBody = z.infer<typeof DraftBody>;
 export type Draft = z.infer<typeof Draft>;
 
 /** A short text a person keeps and calls while writing. `mailbox`: it is kept for everybody who sends from this mailbox. Null: it is theirs alone. Its pictures stand in it as data. `{first name}` stands for whoever it goes to. */
-export const Reply = z.object({ id: Id, name: z.string().min(1).max(100), html: z.string(), mailbox: Id.nullable(), /** This person may change it, and nobody who only sends from the mailbox may. */ mayChange: z.boolean() });
+export const Reply = z.object({ id: Id, name: z.string().min(1).max(100), html: z.string(), mailbox: Id.nullable(), /** This person may change it, and nobody who only sends from the mailbox may. */ mayChange: z.boolean(), /** Its name and its words are of this version. It is never less than the time they are from. */ version: Time });
 export type Reply = z.infer<typeof Reply>;
 
 // ── Work in Deft ────────────────────────────────────────────────

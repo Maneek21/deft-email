@@ -90,7 +90,7 @@ export function begin(): void {
     ({ phase } = mail); some = mailboxes() > 0;
     if (phase === 'in' && some) idle(() => quietly(upkeep()));
   });
-  tidy();
+  tidy(); subscribe(tidy);
   // Only a page that was built has a worker.
   if (!('serviceWorker' in navigator) || !/^[0-9a-f]{16}$/.test(mark)) return;
 
@@ -99,6 +99,8 @@ export function begin(): void {
   let seen = Date.now();
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') { look(); renew(); return; }
+    // What came back while nobody looked lies open before them now.
+    tidy();
     // It can have been ended on another device since.
     if (Date.now() - seen > 10 * MINUTE) { seen = Date.now(); quietly(upkeep()); }
   });
