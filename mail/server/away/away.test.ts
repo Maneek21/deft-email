@@ -58,8 +58,9 @@ describe('any mailbox', () => {
     await set();
     let slow = hold();
     const old = read();
-    await slow(); await set({ on: false }); open(); await old;
-    expect(await line()).toBe(undefined);
+    await slow(); await set({ on: false }); open();
+    // The window shows what is there now, because the next press goes on from it.
+    expect([(await old).away.on, await line()]).toEqual([false, undefined]);
     slow = hold();
     const theirs = jonas.ask('away', { params: { id } });
     await slow(); one.store.db.prepare("DELETE FROM access WHERE person = (SELECT id FROM people WHERE person = 'u_jonas')").run(); open();
@@ -164,6 +165,15 @@ describe('at Microsoft', () => {
     expect((await set({ text: 'Ask Bea.', outside: null, who: 'team' })).body.away).toMatchObject({ text: 'Ask Bea.', outside: 'For later.', who: 'team' });
     expect(box.replies.externalReplyMessage).toBe('For later.');
   });
+  test('words for people outside only: those in the company get none, also after it was switched off and on again', async () => {
+    await begin(); await allow();
+    Object.assign(box.replies, { status: 'alwaysEnabled', externalAudience: 'all', internalReplyMessage: '', externalReplyMessage: 'Write to the office.' });
+    const { away } = await read();
+    expect(away).toMatchObject({ on: true, text: '', outside: 'Write to the office.' });
+    await set({ ...away, on: false });
+    expect((await set(away)).body.away).toMatchObject({ on: true, text: '', outside: 'Write to the office.' });
+    expect([wordsIn(box.replies.internalReplyMessage), wordsIn(box.replies.externalReplyMessage)]).toEqual(['', 'Write to the office.']);
+  });
   test('a personal account has no company, so it has one text', async () => {
     await begin('maya.private@outlook.example', true);
     await allow('maya.private@outlook.example');
@@ -171,6 +181,8 @@ describe('at Microsoft', () => {
     expect([wordsIn(box.replies.internalReplyMessage), wordsIn(box.replies.externalReplyMessage)]).toEqual(['Away', 'Away']);
     // Outlook has written only the one that goes out.
     Object.assign(box.replies, { internalReplyMessage: '', externalReplyMessage: 'Back soon' });
+    expect((await read()).away).toMatchObject({ text: 'Back soon', outside: null });
+    Object.assign(box.replies, { internalReplyMessage: 'From long ago', externalReplyMessage: 'Back soon' });
     expect((await read()).away).toMatchObject({ text: 'Back soon', outside: null });
   });
 });

@@ -37,9 +37,9 @@ export const isWhole = ({ when, then }: Words): boolean => Object.keys(when).len
 /** Without one of its parts. */
 export const without = <T extends object>(some: T, part: keyof T): T => { const { [part]: _, ...rest } = some; return rest as T; };
 
-/** What rules did with a mail, for the line in its thread. */
-export function didWhat({ rules, did }: Ruled, label: Named): string {
-  const done = [did.place === 'out' && 'took this out of the inbox', did.label !== undefined && (label?.kind === 'folder' ? `put it into the folder ${label.name}` : `gave it the label ${label?.name ?? ''}`.trim()), (did.place === 'needs' || did.place === 'rest') && `put it under ${did.place === 'needs' ? NEEDS : REST}`, did.star && 'gave it a star', did.read && 'marked it read'].filter((one) => one !== false && one !== undefined);
+/** What rules did with a mail, for the line in its thread. `stays`: another mail of the thread still lies in the inbox, so the thread does. */
+export function didWhat({ rules, did }: Ruled, label: Named, stays = false): string {
+  const done = [did.place === 'out' && (stays ? 'took a mail of this out of the inbox' : 'took this out of the inbox'), did.label !== undefined && (label?.kind === 'folder' ? `put it into the folder ${label.name}` : `gave it the label ${label?.name ?? ''}`.trim()), (did.place === 'needs' || did.place === 'rest') && `put it under ${did.place === 'needs' ? NEEDS : REST}`, did.star && 'gave it a star', did.read && 'marked it read'].filter((one) => one !== false && one !== undefined);
   const [first = 'did something with this', ...rest] = done, says = [did.place === 'out' ? first : first.replace(/\bit\b/, 'this'), ...rest];
   return `${rules.length > 1 ? 'Rules' : 'A rule'} ${says.length > 1 ? `${says.slice(0, -1).join(', ')} and ${says.at(-1)}` : says[0]}.`;
 }
