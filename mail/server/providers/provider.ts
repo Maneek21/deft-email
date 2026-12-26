@@ -97,8 +97,8 @@ export interface MailProvider {
    * When the provider answers about no mail at all, nothing is given and it throws.
    */
   page(cursor: string | null, limit: number, signal: AbortSignal): Promise<{ messages: RemoteMessage[]; cursor: string | null; total: number | null; later?: Ref[] }>;
-  /** Everything that changed since `state`, in its order: the last word about a ref is how it is now, so a place that is filled again is not `gone`. The same can be told twice. `lost` means the provider no longer knows that point: compare with `all` again, drop nothing before that is done. */
-  changes(state: string | null, signal: AbortSignal): Promise<{ changes: RemoteChange[]; state: string; more: boolean; lost: boolean; later?: Ref[] }>;
+  /** Everything that changed since `state`, in its order: the last word about a ref is how it is now, so a place that is filled again is not `gone`. The same can be told twice. `lost` means the provider no longer knows that point: compare with `all` again, drop nothing before that is done. `labels`: the folders are others than those that `check` or `labels` gave last, so they are asked for again. */
+  changes(state: string | null, signal: AbortSignal): Promise<{ changes: RemoteChange[]; state: string; more: boolean; lost: boolean; later?: Ref[]; labels?: true }>;
   /** Calls back when something may have changed. Without it the server asks on a clock. */
   watch?(wake: () => void, signal: AbortSignal): Promise<void>;
   /** Everything that exists now with its state but without its text, for finding what a gap has hidden. The newest come first; where mail lies in folders, one folder after the other, the inbox before the others, and the newest first in each. */

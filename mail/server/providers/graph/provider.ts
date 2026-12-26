@@ -43,7 +43,7 @@ export class GraphProvider implements MailProvider {
     const sendAs = await this.#sendAs(signal);
     await this.#folders.now('person', signal);
     this.largest = await this.#limit(sendAs[0]!.email, signal);
-    return { email: sendAs[0]!.email, sendAs, labels: this.#folders.labels };
+    return { email: sendAs[0]!.email, sendAs, labels: this.#folders.give() };
   }
   /** The main address first, then the others of the mailbox: https://learn.microsoft.com/en-us/graph/api/resources/user. Personal accounts have no list of them there. */
   async #sendAs(signal: AbortSignal): Promise<Address[]> {
@@ -64,7 +64,7 @@ export class GraphProvider implements MailProvider {
     } catch (error) { if (signal.aborted) throw error; return this.largest; }
   }
   /** Over the line that is open. */
-  async labels(signal: AbortSignal) { await this.#folders.now('person', signal); return this.#folders.labels; }
+  async labels(signal: AbortSignal) { await this.#folders.now('person', signal); return this.#folders.give(); }
 
   /** The server asks on its clock. `watch` is left out: Microsoft calls only a public address with a certificate (https://learn.microsoft.com/en-us/graph/change-notifications-delivery-webhooks), and most of these servers have none. */
   changes(state: string | null, signal: AbortSignal) { return this.#reading.changes(state, signal); }

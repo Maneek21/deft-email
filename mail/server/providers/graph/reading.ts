@@ -29,7 +29,7 @@ const FRESH = 60 * MINUTE;
 
 /** What is written down: for each folder its point and what the folder is. `open`: they are not known yet, and `by` is the reader that is finding them. */
 type Kept = { v: 1; by: string; at: number; points: Record<string, Point>; /** How often something was told while it is open. */ open?: number };
-type Changes = { changes: RemoteChange[]; state: string; more: boolean; lost: boolean; later: Ref[] };
+type Changes = { changes: RemoteChange[]; state: string; more: boolean; lost: boolean; later: Ref[]; labels?: true };
 type Page = { messages: RemoteMessage[]; cursor: string | null; total: number | null; later: Ref[] };
 
 const parse = (state: string): Kept | null => { try { const it = JSON.parse(state) as Kept; return it.v === 1 && it.points && typeof it.points === 'object' ? it : null; } catch { return null; } };
@@ -161,7 +161,7 @@ export class Reading {
     this.#told = null;
     const { answer, undo } = await this.#remembering(() => this.#changes(state, signal));
     this.#told = { next: answer.state, undo };
-    return answer;
+    return this.#folders.areOthers ? { ...answer, labels: true } : answer;
   }
   async #changes(state: string | null, signal: AbortSignal): Promise<Changes> {
     if (state === null) {

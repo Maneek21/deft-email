@@ -97,6 +97,14 @@ test('a lost answer is unsure for a moment, and what lies in Sent says that it w
   expect(box.went).toHaveLength(1);
 });
 
+test('a folder that gets another name in Outlook has it here with the next look', async () => {
+  const { id } = await signIn();
+  await live(id);
+  box.renameFolder(suppliers, 'Printers');
+  one.deps.inside.emit('check', id, false);
+  await until(() => one.store.labels(id).map((label) => label.name).sort().join() === 'Printers,Printers/Money', 'the folders have their old names');
+});
+
 // Microsoft does what it is asked, and the server never hears of it.
 const STEPS = [['the mail is put into Drafts', /POST .*\/messages$/], ['it is made ready to go', /PATCH .*\/messages\//], ['it is told to go', /POST .*\/send$/]] as const;
 const held = (on: RegExp) => new Promise<void>((then) => { microsoft.behaviour.hold = { on, then }; });

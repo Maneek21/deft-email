@@ -23,13 +23,14 @@ const ORDER: Role[] = ['inbox', 'sent', 'archive', 'folder', 'spam', 'bin'];
 const PLACES = { inbox: 'inbox', sent: 'sent', archive: 'archive', spam: 'spam', bin: 'bin', folder: 'archive' } as const;
 const FIELDS = 'id,displayName,parentFolderId,childFolderCount,totalItemCount,unreadItemCount', MANY = 200;
 
+type Label = { ref: string; name: string; color: null };
 export type State = { place: Place; labels: string[]; unread: boolean; starred: boolean };
 
 export class Folders {
   readonly #api: Api;
   /** The ids of those that every mailbox has, by the name Microsoft gives them. They never change. */
   #own: Map<string, string> | null = null;
-  #all = new Map<string, Folder>(); #read = false;
+  #all = new Map<string, Folder>(); #read = false; #given = '';
   constructor(api: Api) { this.#api = api; }
 
   /** The folders as they are now. */
@@ -72,7 +73,11 @@ export class Folders {
   async known(rank: Rank, signal: AbortSignal): Promise<Folder[]> { return this.#read ? this.shown : this.now(rank, signal); }
   of(id: string | undefined): Folder | undefined { return id === undefined ? undefined : this.#all.get(id); }
   /** What a person calls a folder: each that they made, with its path. */
-  get labels(): { ref: string; name: string; color: null }[] { return this.shown.filter((one) => one.role === 'folder').map((one) => ({ ref: one.id, name: one.name, color: null })); }
+  #labels(): Label[] { return this.shown.filter((one) => one.role === 'folder').map((one) => ({ ref: one.id, name: one.name, color: null })).sort((a, b) => (a.ref < b.ref ? -1 : 1)); }
+  /** The same for whoever shows them, and remembered: from now on they know these. */
+  give(): Label[] { const all = this.#labels(); this.#given = JSON.stringify(all); return all; }
+  /** Somebody made, renamed, moved or deleted one since they were given. A folder can also have been in the bin for just that moment. */
+  get areOthers(): boolean { return this.#read && this.#given !== JSON.stringify(this.#labels()); }
 
   /** Where a mail is and how it looks, or null when it is not ours to show: a draft, or mail that lies nowhere a person sees. */
   stateOf({ parentFolderId, isDraft, isRead, flag }: { parentFolderId?: string; isDraft?: boolean; isRead?: boolean; flag?: { flagStatus?: string } }): State | null {

@@ -14,7 +14,7 @@ afterEach(async () => { PATIENCE.ms = 1500; await it.close(); });
 
 const subject = (one: RemoteMessage) => /^subject: *(.*)$/im.exec(Buffer.from(one.raw ?? one.headers!).toString('utf8'))?.[1]?.trim() ?? '';
 async function all(provider: GraphProvider = it.provider, limit = 50) { const got: RemoteMessage[] = [], later: string[] = []; let cursor: string | null = null, pages = 0; do { const page = await provider.page(cursor, limit, never); got.push(...page.messages); later.push(...page.later); cursor = page.cursor; pages++; } while (cursor); return { got, later, pages }; }
-async function since(state: string, provider: GraphProvider = it.provider) { const changes: RemoteChange[] = [], later: string[] = []; let lost = false; for (let more = true; more;) { const next = await provider.changes(state, never); changes.push(...next.changes); later.push(...next.later); lost ||= next.lost; ({ state, more } = next); } return { changes, state, later, lost }; }
+async function since(state: string, provider: GraphProvider = it.provider) { const changes: RemoteChange[] = [], later: string[] = []; let lost = false, labels: true | undefined; for (let more = true; more;) { const next = await provider.changes(state, never); labels = next.labels; changes.push(...next.changes); later.push(...next.later); lost ||= next.lost; ({ state, more } = next); } return { changes, state, later, lost, labels }; }
 const start = async (provider: GraphProvider = it.provider) => (await provider.changes(null, never)).state;
 const about = (changes: RemoteChange[], ref: string) => changes.filter((one) => (one.is === 'new' ? one.message.ref : one.ref) === ref);
 const count = (name: string) => it.box.calls.filter((one) => one.name === name).length;
@@ -147,6 +147,34 @@ describe('what has changed', () => {
     const two = await since(one.state);
     for (const ref of refs) expect(about(two.changes, ref)).toMatchObject([{ is: 'changed', place: 'archive', labels: [work] }]);
     expect(await it.provider.labels(never)).toEqual([{ ref: work, name: 'Works', color: null }]);
+  });
+  test.each<[string, (work: string) => void]>([
+    ['gets another name', (work) => it.box.renameFolder(work, 'Works')], ['goes into another one', (work) => it.box.moveFolder(work, it.box.makeFolder('Above'))],
+    ['is new, and empty', () => { it.box.makeFolder('New'); }], ['goes for good, and nothing was in it', (work) => it.box.dropFolder(work)],
+  ])('a folder %s: with the next look the folders are asked for again, once', async (_, change) => {
+    const work = it.box.makeFolder('Work');
+    await it.provider.labels(never);
+    let { state } = await since(await start());
+    const same = await since(state);
+    expect(same.labels).toBeUndefined();
+    change(work);
+    const one = await since(same.state);
+    // Until somebody has asked, it is said each time: the one who heard it may have ended before.
+    const two = one.lost ? one : await since(one.state);
+    expect([one.labels, two.labels]).toEqual([true, true]);
+    ({ state } = two);
+    await it.provider.labels(never);
+    if (!two.lost) expect((await since(state)).labels).toBeUndefined();
+  });
+  test('a folder lies in the bin for the moment in which the folders are asked for, and is back before the next look', async () => {
+    const work = it.box.makeFolder('Work');
+    it.box.deliver({ folder: work });
+    await it.provider.labels(never);
+    const { state } = await since(await start());
+    it.box.moveFolder(work, it.box.known('deleteditems'));
+    expect(await it.provider.labels(never)).toEqual([]);
+    it.box.moveFolder(work, it.box.root);
+    expect((await since(state)).labels).toBe(true);
   });
   test('deleted for good and brought back: it comes as a mail again, with its head', async () => {
     const ref = it.box.deliver({ subject: 'Back again', at: Date.now() - 9 * DAY }), state = await start();
