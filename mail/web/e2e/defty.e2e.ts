@@ -2,12 +2,13 @@
 import { expect, type Page } from '@playwright/test';
 import { ask, asked, NOES, panel, say } from './defty-states.ts';
 import { composer, editor, reply, saved, toasts } from './hand.ts';
-import { drafts, heard, isPhone, open, openRow, put, row, test, turn } from './page.ts';
+import { drafts, heard, isPhone, lines, open, openRow, put, row, test, turn } from './page.ts';
 
 const field = (page: Page) => panel(page).getByLabel('What should Defty do?'), button = (page: Page, name: string) => panel(page).getByRole('button', { name, exact: true });
 /** What went to the server with each question. */
 const questions = async (page: Page) => (await heard(page)).filter((one) => one.line.endsWith('/defty')).map((one) => one.body as { key: string; messages: string[]; want: string; answers: string | null; text: string; to: string; begun: boolean });
 const of = async (page: Page, thread = 'home') => (await drafts(page)).filter((one) => one.thread === thread).map((one) => one.html);
+const openNext = async (page: Page) => { if (isPhone(page)) await page.getByRole('button', { name: 'Next thread' }).click(); else await row(page, 'lead').locator('[data-main]').click(); await expect(page.locator('.thread')).toBeVisible(); };
 /** The editor covers a phone. It is put away to get to what is under it. */
 const uncover = async (page: Page) => { if (isPhone(page)) await page.getByRole('button', { name: 'Close, keep as draft' }).click(); };
 
@@ -34,6 +35,34 @@ test('nothing is asked before a press, and the press names what is read and wher
   await expect(box).not.toContainText('Thursday at 10');
   await expect(field(page)).toHaveValue('');
   expect([await asked(page), await drafts(page)]).toEqual([1, before]);
+});
+
+test('turned on in Deft while the mail is open: whoever comes back finds the button, and may be asked again', async ({ page }) => {
+  await open(page);
+  await openRow(page, 'home');
+  const button = page.getByRole('button', { name: 'Ask Defty' }), places = async () => (await lines(page)).filter((one) => /^GET .*\/deft\/places/.test(one.line)).length, before = await places();
+  await expect(button).toHaveCount(0);
+  expect(before).toBeGreaterThan(0);
+  await page.evaluate(() => { (window.standIn as unknown as { options: { defty: boolean } }).options.defty = true; });
+  // To go from mail to mail is no reason to ask Deft each time.
+  await openNext(page);
+  expect(await places()).toBe(before);
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await expect(button).toBeVisible();
+  // From now on only the panel asks.
+  const then = await places();
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await page.clock.runFor(1000);
+  expect(await places()).toBe(then);
+});
+
+test('somebody else turned it on: a minute later the next mail has the button', async ({ page }) => {
+  await open(page);
+  await openRow(page, 'home');
+  await page.evaluate(() => { (window.standIn as unknown as { options: { defty: boolean } }).options.defty = true; });
+  await page.clock.runFor(61_000);
+  await openNext(page);
+  await expect(page.getByRole('button', { name: 'Ask Defty' })).toBeVisible();
 });
 
 test('one message is called one, and of more than fifty the newest are read', async ({ page }) => {

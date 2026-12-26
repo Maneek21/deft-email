@@ -19,6 +19,7 @@ import { Writing } from '../write/Writing.tsx';
 import { WaitsLine } from '../write/Underway.tsx';
 import { Avatar, IconButton, Kbd, usePhone } from './bits.tsx';
 import { DeftyMark, KindIcon } from './Dialog.tsx';
+import { fetched } from '../data/client.ts';
 import { iconOf } from './icons.ts';
 import { fills } from './List.tsx';
 import { MessageFrame, showsFrom } from './MessageFrame.tsx';
@@ -122,6 +123,13 @@ function OneThread({ row, thread }: { row: ThreadRow; thread: ThreadType | undef
   const before = useMail(() => phone && hasStep(-1)), after = useMail(() => phone && hasStep(1));
   const last = thread?.messages.at(-1), everyone = last ? new Set([...last.to, ...last.cc, last.from].map((one) => one.email)).size > 2 : false;
   useEffect(() => { if (asking) scroll.current?.scrollTo({ top: 1e6 }); }, [asking]);
+  // As long as there is no button it is looked whether there can be one by now. Once it is there, its panel looks for whatever else has changed.
+  useEffect(() => {
+    if (canAsk) return;
+    const look = (back: boolean) => void fetched(() => import('../deft/allow.ts')).then(({ lookForDefty }) => lookForDefty(back), () => {}), back = () => look(true);
+    look(false); addEventListener('focus', back);
+    return () => removeEventListener('focus', back);
+  }, [canAsk]);
   useLayoutEffect(() => { if (into.thread === id) { into.thread = null; scroll.current!.focus({ preventScroll: true }); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <article className="thread" ref={bar} aria-label={row.subject}>
