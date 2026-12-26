@@ -132,7 +132,7 @@ You need the server of your Deft or another one, with Docker, 1 GB of free memor
 3. **Say where your Deft is, and where Email will be.** This writes both into a file `.env`:
 
    ```sh
-   echo DEFT_URL=https://team.example > .env
+   echo DEFT_URL=https://team.example >> .env
    echo DEFT_EMAIL_URL=https://email.team.example >> .env
    ```
 
@@ -193,7 +193,7 @@ Email can stand inside of Deft, with Deft's menu beside it. Your Deft has a part
    ```sh
    git clone https://github.com/Maneek21/deft-email
    cd deft-email/mail
-   echo DEFT_URL=https://team.example > .env
+   echo DEFT_URL=https://team.example >> .env
    echo DEFT_EMAIL_URL=https://email.team.example >> .env
    echo DEFT_EMAIL_WORKSPACE=the-id-of-your-workspace >> .env
    docker compose up -d --wait
