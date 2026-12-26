@@ -19,7 +19,7 @@ describe('the address of a browser', () => {
   test('is thrown away when the push service calls it gone, or leads inside by now', async () => {
     const { maya, box, id } = await begin(), other = await second(), gone = service.browser(), moved = service.browser();
     await one.live(id);
-    await on(maya, gone); await on(other, { ...moved, endpoint: moved.endpoint.replace('mail.example', 'mail.example') });
+    await on(maya, gone); await on(other, moved);
     service.forget(gone);
     box.deliver({ subject: 'Anybody there?' });
     await got(moved);

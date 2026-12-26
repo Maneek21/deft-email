@@ -30,7 +30,7 @@ export const begin = async (style: 'labels' | 'folders' = 'labels', more: Parame
 export const second = () => one.signIn('u_maya', one.page());
 export const choice = (more: Partial<Notices> = {}): Notices => ({ says: 'who', which: 'all', quiet: null, ...more });
 /** Switches it on in this browser. */
-export const on = (page: Page, browser: MadeUpBrowser, more: Partial<Notices> & { clears?: boolean } = {}) => page.ask('addDevice', { in: { name: browser.name, endpoint: browser.endpoint, keys: browser.keys, clears: false, ...choice(), ...more } });
+export const on = (page: Page, browser: MadeUpBrowser, more: Partial<Notices> & { clears?: boolean; before?: string } = {}) => page.ask('addDevice', { in: { name: browser.name, endpoint: browser.endpoint, keys: browser.keys, clears: false, ...choice(), ...more } });
 /** Long enough for a notice to come that should not. */
 export const quiet = async (ms = GATHER.most + 200) => { await new Promise((go) => setTimeout(go, ms)); };
 export const got = (browser: MadeUpBrowser, n = 1) => until(() => browser.got.length >= n && browser.got, `${n} notices did not come, only ${JSON.stringify(browser.got.map((it) => it.said))}`);

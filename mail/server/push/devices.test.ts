@@ -2,7 +2,8 @@
 import { describe, expect, test } from 'vitest';
 import { until, type Page } from '../../test/help/server.ts';
 import { DEVICES } from './devices.ts';
-import { begin, second, start, on, quiet, got, devices, world, service, one, BEA } from './test/start.ts';
+import { GATHER } from './notices.ts';
+import { begin, second, start, on, quiet, got, devices, world, service, one, BEA, MINUTE } from './test/start.ts';
 
 world();
 
@@ -36,6 +37,17 @@ describe('devices', () => {
     await got(browser);
     await quiet();
     expect(browser.got.map((it) => it.said.body)).toEqual(['For Jonas']);
+  });
+
+  test('one that was ended does not come back by itself, not with another address and not with another sign-in. Whoever switches it on brings it back', async () => {
+    const { maya } = await begin(), browser = service.browser(), fresh = service.browser(), { body } = await on(maya, browser);
+    // The browser got another address, and nobody has ended anything.
+    expect((await on(maya, fresh, { before: browser.endpoint })).body.id).toBe(body.id);
+    expect((await maya.ask('dropDevice', { params: { id: body.id } })).status).toBe(200);
+    for (const page of [maya, await second()]) expect((await on(page, service.browser(), { before: fresh.endpoint })).body.error).toMatchObject({ code: 'ended' });
+    expect(await devices(maya)).toEqual([]);
+    expect((await on(maya, fresh)).status).toBe(200);
+    expect((await on(maya, service.browser(), { before: fresh.endpoint })).status).toBe(200);
   });
 
   test('without a mailbox there is nothing to tell, and what is chosen counts for the next mail', async () => {
@@ -87,6 +99,41 @@ describe('a notice goes when its mail was read', () => {
     await quiet();
     await stream.stop();
     expect(browser.got.length).toBe(3);
+  });
+  test('not when a new one takes its place in the same moment', async () => {
+    const { maya, box, id } = await begin('folders'), browser = service.browser();
+    await one.live(id);
+    await on(maya, browser, { says: 'that', clears: true });
+    const ref = box.deliver({ from: BEA, subject: 'One' });
+    await got(browser);
+    GATHER.ms = 500;
+    const next = box.deliver({ from: BEA, subject: 'Two' });
+    box.elsewhere(ref, { unread: false });
+    await until(() => one.store.mail(id).byRef(next) && !one.store.mail(id).byRef(ref)!.unread);
+    await got(browser, 2);
+    await quiet(1200);
+    expect(browser.got.map((it) => it.said.tag)).toEqual(['mail', 'mail']);
+  });
+  test('later, when the push service wants time or there are more than fit into one push', async () => {
+    const { maya, id } = await begin(), browser = service.browser();
+    await one.live(id);
+    const { body } = await on(maya, browser, { clears: true }), put = one.store.db.prepare("INSERT INTO push_mail (device, same, mail, mailbox, at, state, notice) VALUES (?, ?, ?, ?, ?, 'told', ?)"), all = Array.from({ length: 45 }, (_, n) => `notice ${n}`);
+    for (const [n, name] of all.entries()) put.run(body.id, name, name, id, one.now() + n, name);
+    Object.assign(service.behaviour, { status: 429, more: { 'retry-after': '1' } });
+    one.deps.inside.emit('said');
+    await until(() => service.asked.length === 1);
+    await quiet();
+    // It is not asked again before its time.
+    one.deps.inside.emit('said');
+    await quiet();
+    expect(service.asked.length).toBe(1);
+    Object.assign(service.behaviour, { status: 201, more: {} });
+    one.clock.ahead += 2 * MINUTE;
+    for (const n of [1, 2]) { one.deps.inside.emit('said'); await got(browser, n); }
+    expect(browser.got.map((it) => it.said.clear.length)).toEqual([40, 5]);
+    expect(new Set(browser.got.flatMap((it) => it.said.clear as string[]))).toEqual(new Set(all));
+    // Only the last one left nothing there, and the one that was not taken does not count.
+    await until(() => (JSON.parse(one.store.db.prepare('SELECT cleared FROM push_devices').pluck().get() as string) as number[]).length === 1);
   });
   test('only a few times a day when nothing else stands there: the browser would say something of its own', async () => {
     const { maya, box, id } = await begin(), browser = service.browser();

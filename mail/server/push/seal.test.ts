@@ -1,7 +1,7 @@
 /** What goes to a browser is held to the examples of the RFCs: 8291 for the text, 8292 for who sends it. */
 import { createECDH, createPublicKey, verify } from 'node:crypto';
 import { expect, test } from 'vitest';
-import { fitsBrowser, makeKeys, pointOf, seal, signed } from './seal.ts';
+import { fitsBrowser, makeKeys, seal, signed } from './seal.ts';
 import { unseal } from './test/push-service.ts';
 
 const b = (text: string) => Buffer.from(text, 'base64url');
@@ -55,5 +55,4 @@ test('only what can be the keys of a browser is taken', () => {
   expect(fitsBrowser({ p256dh, auth })).toBe(true);
   // Not a point of the curve, a short form of one, nothing, and a secret of another length.
   for (const wrong of [{ p256dh: off.toString('base64url'), auth }, { p256dh: Buffer.concat([Buffer.of(2), point.subarray(1, 33)]).toString('base64url'), auth }, { p256dh: '', auth }, { p256dh: Buffer.alloc(65).toString('base64url'), auth }, { p256dh, auth: auth.slice(2) }, { p256dh, auth: '' }]) expect([wrong, fitsBrowser(wrong)]).toEqual([wrong, false]);
-  expect(pointOf(makeKeys()).length).toBe(65);
 });
