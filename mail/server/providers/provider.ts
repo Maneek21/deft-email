@@ -157,7 +157,7 @@ export interface MailProvider {
    * The automatic reply, where the provider answers by itself. Left out where there is no common way to set it. `read` and `set` throw `NotAllowed` when the person has to allow it first. `set` gives back what the provider has after it.
    * Words that somebody wrote there with looks stay as they are for as long as they say the same.
    */
-  away?: { read(signal: AbortSignal): Promise<Away>; set(away: Away, signal: AbortSignal): Promise<Away> };
+  away?: { read(signal: AbortSignal, two?: boolean): Promise<Away>; set(away: Away, signal: AbortSignal, two?: boolean): Promise<Away> };
   /** The labels or folders as they are now, over a line that is open. Without a new sign-in, unlike `check`. */
   labels?(signal: AbortSignal): Promise<{ ref: string; name: string; color: string | null }[]>;
   /** How long this provider still wants to be left alone with everything, also with sending, in whole milliseconds. Left out where reading and sending go by two ways. */

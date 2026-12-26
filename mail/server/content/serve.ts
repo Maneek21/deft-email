@@ -10,9 +10,11 @@ import { bccOf, lastAnswerTo, outgoingWhere, senderOf } from '../store/outgoing.
 import { copyInSent } from '../send/ours.ts';
 import { sentBy } from '../team/sender.ts';
 import type { OutgoingRow } from '../send/outgoing.ts';
+import { lateTurn } from '../rules/run.ts';
 import { tellPages, together } from '../sync/changes.ts';
 import { whole } from '../sync/file.ts';
 import { lay } from '../sync/wishes.ts';
+import { byRules } from '../threads/actions.ts';
 import { noteAgain, sort } from '../threads/sort.ts';
 import { readAnewApart, readForStoreApart } from './apart.ts';
 import { FORM, type View } from './kept.ts';
@@ -125,14 +127,25 @@ const running = new WeakMap<object, Map<string, Promise<void>>>();
  * One message as the contract has it. When only its head is here, or it was read by an older reader, or its last reading was stopped and it has rested, it is read (again) first.
  * `person`: who looks. What only the sender may know is shown to nobody else. `now`: the person asks for this one mail, so it does not rest.
  */
-export async function wholeMessage(deps: Needs & Pick<Deps, 'events'>, id: string, person?: string, now = false): Promise<Message> {
+export async function wholeMessage(deps: Needs & Pick<Deps, 'events' | 'inside'>, id: string, person?: string, now = false): Promise<Message> {
   const mailbox = mailboxOf(id), file = deps.store.mail(mailbox), message = file.message(id);
   if (!message) throw notFound();
   const view = file.part<View>(id, 'view');
   if (message.whole && view && (view.stopped ? !now && rests(view.stopped, deps.store.now()) : view.form === FORM)) return messageFor(deps, message, { view, person });
   const options = readOptionsFor(deps, mailbox);
-  /** One step for both files, as the sync does it. What is known now may move the thread to another group. */
-  const keep = (work: (file: MailFile) => Changed) => whole(deps, [mailbox], () => { const changed = work(file), now = file.byRef(message.ref); if (now) noteAgain(deps, mailbox, [now.id]); tellPages(deps, mailbox, together([changed, lay(deps, mailbox), sort(deps, mailbox, changed.threads)])); });
+  /** One step for both files, as the sync does it. What is known now may move the thread to another group, and a rule may have waited for it. */
+  const keep = (work: (file: MailFile) => Changed) => {
+    let ruled = 0;
+    whole(deps, [mailbox], () => {
+      const changed = [work(file)], now = file.byRef(message.ref), deeds = now?.whole ? lateTurn(deps, mailbox, now) : [];
+      if (now) noteAgain(deps, mailbox, [now.id]);
+      if (deeds.length) changed.push(byRules(deps, mailbox, deps.store.mailbox(mailbox)!.person, deeds));
+      const all = together(changed);
+      tellPages(deps, mailbox, together([all, lay(deps, mailbox), sort(deps, mailbox, all.threads)]));
+      ruled = deeds.length;
+    });
+    if (ruled) deps.inside.emit('wishes', mailbox);
+  };
   if (!message.whole) {
     const remote = await fromProvider(deps, message), read = await readForStoreApart(remote, options), there = file.message(id);
     if (!there) throw notFound();
