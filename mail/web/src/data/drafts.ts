@@ -55,6 +55,8 @@ class Led extends Map<string, Writing> {
   every(id: string): string[] { const all = [id]; for (let next = this.names.get(id); next !== undefined && !all.includes(next); next = this.names.get(next)) all.push(next); return all; }
   /** The one it is here under, or the last one when it is not here. */
   now(id: string): string { const all = this.every(id); return all.find((one) => super.has(one)) ?? all.at(-1)!; }
+  /** What is here leads nowhere else, also when it has gone. */
+  override set(id: string, one: Writing) { this.names.delete(id); return super.set(id, one); }
   override get(id: string) { return super.get(this.now(id)); }
   override has(id: string) { return super.has(this.now(id)); }
 }
@@ -118,6 +120,14 @@ export class Drafts {
   /** A picture that was taken out of the text again is not part of the mail. */
   tidy(id: string) { const body = this.all.get(id)?.body, files = body?.files?.filter((one) => !one.inline || body.html?.includes(`mail-file:${one.id}`)); if (files && files.length < body!.files!.length) this.write(id, { files }); }
   ofThread(thread: string) { return this.locked ? undefined : [...this.all.values()].find((one) => one.body.thread === thread); }
+  /** The one here that goes by this id or this key. An old name can lead to one that was begun anew, after a restore or because this one had gone out: when the server has a draft for each they are two, and whoever knows the new one by that name stays with it. */
+  private that(id: string, key: string, draft: Draft | null): Writing | undefined {
+    const led = this.all.get(id) ?? this.all.get(key);
+    if (!led?.draft || !draft || led.draft.id === draft.id) return led;
+    this.host.parted(led.id, led.id);
+    this.seats.set(id, crypto.randomUUID());
+    return undefined;
+  }
   byDraft(id: string) { return [...this.all.values()].find((one) => one.draft?.id === id); }
   /** Words of this tab. Those of a tab that was closed are, too, until the store has them: nobody else has them. */
   private own(one: Writing) { return one.unsaved && (one.by === this.host.tab || this.found.has(one.id)); }
@@ -224,7 +234,7 @@ export class Drafts {
   /** What the other tabs have written since. Nothing that was written in this one is replaced. */
   look(there: Writing[]) {
     for (const one of there) {
-      const here = this.all.get(one.id) ?? this.all.get(one.key);
+      const here = this.that(one.id, one.key, one.draft);
       if (this.thrown.has(one.id) || (one.draft && this.leaving.has(one.draft.id)) || (here && this.own(here))) continue;
       if (one.thrown !== undefined) { if (here && !this.back.has(here.id)) this.leave(here.id); continue; }
       if (here && here.mark === one.mark && here.unsaved === one.unsaved && rev(here) >= rev(one)) continue;
@@ -358,8 +368,7 @@ export class Drafts {
     if (this.leaving.has(draft.id)) return;
     // It was thrown away before its first save had an answer, so nobody could say which one it is.
     if (this.leaving.has(key)) { this.leaving.add(draft.id); void this.host.call('dropDraft', { at: { id: draft.id }, server }).catch(() => {}); return; }
-    // After a restore its old name can lead to a draft that was begun anew here, and that is another one as soon as the server has given it an id.
-    const led = this.all.get(key), apart = led?.draft && led.draft.id !== draft.id, mine = this.byDraft(draft.id) ?? (apart ? undefined : led);
+    const mine = this.byDraft(draft.id) ?? this.that(draft.id, key, draft);
     if (!mine && draft.versionOf && this.isHere(draft)) return;
     const now = hear(mine, draft, server);
     if (mine && now.draft!.revision < draft.revision) this.news.set(draft.id, draft); else this.news.delete(draft.id);
@@ -368,10 +377,8 @@ export class Drafts {
     if (now !== mine) {
       if (mine) this.found.delete(mine.id);
       if (mine && mine.id !== now.id) this.rename(mine.id, now.id);
-      // Whoever knows the one begun anew by the name that this one has stays with it.
-      if (apart) this.host.parted(led.id, led.id);
       this.all.set(now.id, now); this.saw.set(now.id, now.mark);
-      if (now.key !== now.id && !apart) this.all.names.set(now.key, now.id);
+      if (now.key !== now.id) this.all.names.set(now.key, now.id);
       this.host.changed();
     }
     // In the store it is laid under what somebody wrote there.
