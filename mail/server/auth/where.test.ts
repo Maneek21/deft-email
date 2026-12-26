@@ -16,7 +16,7 @@ const site = async (answer: (path: string) => [number, string, Record<string, st
 };
 const deftOf = async (): Promise<FakeDeft> => { const deft = await startFakeDeft(); open.push(deft); return deft; };
 const start = async (deft: FakeDeft, url: string, api = url): Promise<Rig> => { const one = await rig({ deft, config: { deft: { url, api } } }); open.push(one); return one; };
-const said = (one: Rig) => until(() => one.lines.find((line) => /Deft (at|answers|does)|say that it is Deft/.test(line)), 'nothing was said about Deft');
+const said = (one: Rig) => until(() => one.lines.find((line) => /Deft (at|answers|does)|say that it is Deft|^DEFT_API_URL/.test(line)), 'nothing was said about Deft');
 /** The pages of a Deft whose API has an address of its own. */
 const pagesOf = (api: string) => site((path) => [path === '/' ? 307 : 404, '', { 'Content-Security-Policy': `default-src 'self'; connect-src 'self' ${api} ${api.replace('http', 'ws')}` }]);
 
@@ -49,6 +49,53 @@ describe('a Deft on this computer as it is installed, its pages at one address a
     expect(await said(one)).toBe(`Deft at ${stranger} says that people open it at ${deft.url}. Set DEFT_URL to that, and start Email again.`);
     const maya = one.page();
     expect((await maya.ask('signInStart', { in: { way: 'page', browser: maya.browser } })).body.error.code).toBe('wrong-setting');
+  });
+});
+
+describe('beside Deft on the same machine, over a network of Docker', () => {
+  /** Deft for the internet goes by `url`. Here it is asked at the name `deft`, which leads to `address`. */
+  const beside = async (address: string | string[], more: { url?: string; pages?: string } = {}) => {
+    const deft = await deftOf(), url = more.url ?? 'https://team.example', port = new URL(deft.url).port, looked: string[] = [];
+    Object.assign(deft.behaviour, { goesBy: url, pages: more.pages ?? url });
+    const one = await rig({ deft, config: { deft: { url, api: `http://deft:${port}` }, net: { lookup: async (name) => { looked.push(name); return [address].flat().map((it) => ({ address: it, family: it.includes(':') ? 6 : 4 })); } } } });
+    open.push(one);
+    return { deft, one, url, looked };
+  };
+  test('it is asked there and goes by its own address: signing in, asking and saving a file', async () => {
+    const { deft, one, url, looked } = await beside('127.0.0.1');
+    expect(await said(one)).toBe(`Deft answers at ${url}.`);
+    const maya = one.page(), begun = await maya.ask('signInStart', { in: { way: 'page', browser: maya.browser } }), consent = new URL(begun.body.url);
+    expect([consent.origin, consent.searchParams.get('resource')]).toEqual([url, `${url}/api/mcp/v1`]);
+    const back = await deft.agree(`${deft.url}${consent.pathname}${consent.search}`, 'u_maya');
+    maya.session = (await maya.ask('signInFinish', { in: { code: back.searchParams.get('code'), state: back.searchParams.get('state'), browser: maya.browser } })).body.session;
+    expect((await maya.ask('me')).body.workspace.url).toBe(url);
+    await expect(one.deps.auth.upload({ upload_url: `${url}/api/mcp-drive-upload/none`, headers: {} }, new Uint8Array(1))).rejects.toMatchObject({ code: 'deft-said-no' });
+    expect(new Set(looked)).toEqual(new Set(['deft']));
+    expect(looked.length).toBeGreaterThan(4);
+  });
+  test('nothing is sent when the name leads anywhere but into a network this machine is in', async () => {
+    for (const address of ['93.184.215.14', '10.255.255.1', '198.51.100.7', '2001:4860:4860::8888', 'fd12:3456::1', ['127.0.0.1', '93.184.215.14']]) {
+      const { deft, one } = await beside(address);
+      expect(await said(one), String(address)).toMatch(/^DEFT_API_URL is http:\/\/deft:\d+, and deft leads out of the networks of this machine\. Without https nothing is sent there\. Does your DEFT_API_URL have the name of a service in a network of Docker that Email is in too\?$/);
+      const maya = one.page();
+      expect((await maya.ask('signInStart', { in: { way: 'page', browser: maya.browser } })).body.error.code).toBe('wrong-setting');
+      expect(deft.calls).toEqual([]);
+    }
+  });
+  test('it is looked at before each question, so a name that leads elsewhere later gets nothing either', async () => {
+    const deft = await deftOf(), url = 'https://team.example', port = new URL(deft.url).port;
+    let address = '127.0.0.1';
+    Object.assign(deft.behaviour, { goesBy: url, pages: url });
+    const one = await rig({ deft, config: { deft: { url, api: `http://deft:${port}` }, net: { lookup: async () => [{ address, family: 4 }] } } }), maya = one.page();
+    open.push(one);
+    const consent = new URL((await maya.ask('signInStart', { in: { way: 'page', browser: maya.browser } })).body.url), back = await deft.agree(`${deft.url}${consent.pathname}${consent.search}`, 'u_maya'), calls = deft.calls.length;
+    address = '93.184.215.14';
+    expect((await maya.ask('signInFinish', { in: { code: back.searchParams.get('code'), state: back.searchParams.get('state'), browser: maya.browser } })).body.error.code).toBe('wrong-setting');
+    expect(deft.calls).toHaveLength(calls);
+  });
+  test('another Deft than the one people open is not taken for it', async () => {
+    const { one } = await beside('127.0.0.1', { url: 'https://team.example', pages: 'https://other.example' });
+    expect(await said(one)).toBe('Deft at https://team.example says that people open it at https://other.example. Set DEFT_URL to that, and start Email again.');
   });
 });
 

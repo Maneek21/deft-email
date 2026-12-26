@@ -16,7 +16,7 @@ One process, one Deft, one workspace. It serves the page, `/api/*` and `/mcp`. A
 | `DEFT_EMAIL_KEY_FILE` or `DEFT_EMAIL_KEY` | The master key. Default file `.deft-email/master.key`. |
 | `DEFT_EMAIL_BACKUPS` | The folder for backups, on another disk. |
 | `DEFT_EMAIL_PRIVATE_HOSTS` | Mail servers inside your own network that may be used, by name, with commas between. Others must have a public address. |
-| `DEFT_API_URL` | Only when Deft's API has another address than its pages. On the computer of Deft itself it is found without this. |
+| `DEFT_API_URL` | Only when Deft's API has another address than its pages. On the computer of Deft itself it is found without this. With https, or `http://<service>:<port>` over a network of Docker on this machine. |
 | `DEFT_EMAIL_GOOGLE_ID`, `…_SECRET`, `DEFT_EMAIL_MICROSOFT_ID`, `…_SECRET` | Your app at Google or Microsoft. |
 
 `node --env-file=<file> dist/server/main.js` reads them from a file.
@@ -63,6 +63,8 @@ The mark that the server was opened this way (`opened`) lies beside the workspac
 A person signs in at Deft (OAuth with PKCE). The secret of the sign-in works once and only in the browser that began it. Deft says who the person is; the server keeps them as Deft address, workspace and person. The first grant reads the workspace and writes tasks and pages. Saving files and making events are asked for when they are first needed.
 
 What Deft calls its tools stands in every sign-in, and Deft takes no other name. So the server asks Deft once what it goes by (`auth/where.ts`), and at its start the log says how that went. On one's own computer the pages and the API of a Deft have two addresses, and only the API says anything about itself. The pages name it to the browser, and it counts when it names the pages in turn.
+
+Plain http leaves this machine in no case. `DEFT_API_URL` may have the name of a service in a network of Docker, one word without a dot. Before each question that name is looked up, and only an address that is not public and lies in a network this machine is in itself is asked, and exactly that one. No router passes it on, so nobody between the two hears a token. Deft still has to say that it goes by `DEFT_URL`.
 
 The page gets a session of 32 random bytes. The server keeps only its hash. It lasts 30 days from its last use. There are no cookies.
 

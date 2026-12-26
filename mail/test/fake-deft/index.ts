@@ -93,6 +93,8 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
     otherAddress: false,
     /** Its pages have an address of their own, as on a computer where it was just installed. */
     pages: null as string | null,
+    /** The address it has for everybody else, when it is asked at another one: its tokens and its files name this one. */
+    goesBy: null as string | null,
     /** The search of Deft fails for tasks, and its answer looks as if there were none. */
     searchLosesTasks: false,
     /** Every tool says that something went wrong. That is no word about anybody. */
@@ -103,7 +105,7 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
     meanwhile: null as ((what: string, user: string | null) => unknown) | null,
   };
   let url = '';
-  const resource = () => `${url}/api/mcp/v1`;
+  const own = () => behaviour.goesBy ?? url, resource = () => `${own()}/api/mcp/v1`;
   const oauthError = (c: Context, status: 400 | 401, error: string, error_description: string) => c.json({ error, error_description }, status);
   const refuse = (c: Context, status: 400 | 401 | 403, code: string, message: string) => c.json({ error: { code, message } }, status);
 
@@ -145,7 +147,7 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
   });
 
   /** What the API says about itself. Its pages, where they have an address of their own, say nothing of it. */
-  app.get('/.well-known/oauth-authorization-server', (c) => { const pages = behaviour.pages ?? url; return c.json({ issuer: url, authorization_endpoint: `${pages}/oauth/authorize`, token_endpoint: `${url}/oauth/token`, registration_endpoint: `${url}/oauth/register`, revocation_endpoint: `${url}/oauth/revoke`, scopes_supported: [...KNOWN] }); });
+  app.get('/.well-known/oauth-authorization-server', (c) => { const pages = behaviour.pages ?? own(), at = own(); return c.json({ issuer: at, authorization_endpoint: `${pages}/oauth/authorize`, token_endpoint: `${at}/oauth/token`, registration_endpoint: `${at}/oauth/register`, revocation_endpoint: `${at}/oauth/revoke`, scopes_supported: [...KNOWN] }); });
 
   // ── OAuth, as apps/api/src/routes/oauth-mcp.ts ────────────────
   const safeRedirect = (uri: string) => { try { const one = new URL(uri); return !uri.includes('#') && !one.username && (one.protocol === 'https:' || (one.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(one.hostname))); } catch { return false; } };
@@ -174,7 +176,7 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
     codes.set(sha(code), { user, client: body.client_id!, redirect: body.redirect_uri!, challenge: body.code_challenge, scopes, resource: resource(), until: now() + 5 * 60_000, used: false });
     const back = new URL(body.redirect_uri!);
     back.searchParams.set('code', code);
-    back.searchParams.set('iss', url);
+    back.searchParams.set('iss', own());
     if (body.state) back.searchParams.set('state', body.state);
     return c.json({ redirect_to: back.toString() });
   });
@@ -344,7 +346,7 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
       if (args.mode === 'new_version' && !files.some((one) => one.id === args.file_id && one.user === user.id && !one.is_deleted)) return text('File not found', true);
       const id = randomUUID(), token = `du1.${sha(id, 'base64url')}`;
       tickets.set(id, { id, token, user, args, state: 'pending', bytes: new Uint8Array(), file: null, until: now() + 600_000 });
-      return text({ upload_id: id, upload_token: token, upload_url: `${url}/api/mcp-drive-upload/${id}`, method: 'PUT', headers: { 'X-Deft-Upload-Token': token, 'Content-Type': args.mime_type, 'Content-Length': String(args.size_bytes) },
+      return text({ upload_id: id, upload_token: token, upload_url: `${own()}/api/mcp-drive-upload/${id}`, method: 'PUT', headers: { 'X-Deft-Upload-Token': token, 'Content-Type': args.mime_type, 'Content-Length': String(args.size_bytes) },
         expires_at: new Date(now() + 600_000).toISOString(), max_bytes: 52_428_800, size_bytes: args.size_bytes, mode: args.mode, auth_note: 'Upload raw binary bytes directly via HTTP PUT to upload_url with the single-use X-Deft-Upload-Token header (no web JWT required), then call drive_upload_finalize.' });
     } },
     drive_upload_finalize: { scope: 'write:workspace', run: (args, { user }) => {

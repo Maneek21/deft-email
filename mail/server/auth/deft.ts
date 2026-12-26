@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import { onThisMachine, type Config } from '../config.ts';
 import { Refusal } from '../http.ts';
-import { findDeft, Nowhere, type Where } from './where.ts';
+import { findDeft, Nowhere, wayTo, type Where } from './where.ts';
 
 /** What a grant is for. The basic one is asked for at sign-in, the others only when they are first needed. */
 export type GrantKind = 'basic' | 'files' | 'events';
@@ -65,9 +65,9 @@ export function createDeft(config: Config, now: () => number) {
   const resource = async () => `${(await where()).goesBy}${TOOLS_AT}`;
 
   const ask = async (path: string, init: RequestInit, waitMs = 15_000): Promise<{ status: number; body: Record<string, unknown> }> => {
-    const { api } = await where();
+    const base = await where().then(({ api }) => wayTo(config, api)).catch((error: unknown) => { throw error instanceof Refusal ? error : error instanceof Nowhere ? new WrongAddress() : new DeftAway(false); });
     let answer: Response;
-    try { answer = await fetch(`${api}${path}`, { ...init, redirect: 'error', signal: AbortSignal.timeout(waitMs) }); }
+    try { answer = await fetch(`${base}${path}`, { ...init, redirect: 'error', signal: AbortSignal.timeout(waitMs) }); }
     catch (error) {
       const codes = causes(error);
       throw new DeftAway(!(codes.length > 0 && codes.every((code) => NOT_SENT.has(code))));

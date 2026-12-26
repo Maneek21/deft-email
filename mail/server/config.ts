@@ -46,7 +46,7 @@ export function address(name: string, value: string | undefined, { docker = fals
 export function readConfig(env: Record<string, string | undefined>): Config {
   const home = join(homedir(), '.deft-email');
   const deft = address('DEFT_URL', env.DEFT_URL);
-  const port = Number(env.DEFT_EMAIL_PORT ?? 8790);
+  const port = Number(env.DEFT_EMAIL_PORT || 8790);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new CannotStart('DEFT_EMAIL_PORT must be a number between 1 and 65535.');
   const app = (name: string) => {
     const id = env[`DEFT_EMAIL_${name}_ID`], secret = env[`DEFT_EMAIL_${name}_SECRET`];
@@ -54,14 +54,14 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     return id && secret ? { id, secret } : null;
   };
   // The number, not the name: `localhost` can lead to another place of this machine, where this server does not listen.
-  const url = address('DEFT_EMAIL_URL', env.DEFT_EMAIL_URL ?? `http://127.0.0.1:${port}`), google = app('GOOGLE'), at = env.DEFT_EMAIL_GOOGLE_AT ? address('DEFT_EMAIL_GOOGLE_AT', env.DEFT_EMAIL_GOOGLE_AT) : null;
+  const url = address('DEFT_EMAIL_URL', env.DEFT_EMAIL_URL || `http://127.0.0.1:${port}`), google = app('GOOGLE'), at = env.DEFT_EMAIL_GOOGLE_AT ? address('DEFT_EMAIL_GOOGLE_AT', env.DEFT_EMAIL_GOOGLE_AT) : null;
   // Sign-ins would go to whatever answers there. So it is for tests on one machine, and a server that others can open does not start with it.
   if (at && (!onThisMachine(at) || !onThisMachine(url) || env.NODE_ENV === 'production')) throw new CannotStart('DEFT_EMAIL_GOOGLE_AT is only for tests on this machine. Take it away.');
   return {
     url,
     deft: { url: deft, api: env.DEFT_API_URL ? address('DEFT_API_URL', env.DEFT_API_URL, { docker: true }) : deft },
     workspace: env.DEFT_EMAIL_WORKSPACE?.trim() || null,
-    host: env.DEFT_EMAIL_HOST ?? '127.0.0.1', port,
+    host: env.DEFT_EMAIL_HOST || '127.0.0.1', port,
     data: resolve(env.DEFT_EMAIL_DATA ?? join(home, 'data')),
     keyFile: resolve(env.DEFT_EMAIL_KEY_FILE ?? join(home, 'master.key')), key: env.DEFT_EMAIL_KEY || null,
     backups: env.DEFT_EMAIL_BACKUPS ? resolve(env.DEFT_EMAIL_BACKUPS) : null,
