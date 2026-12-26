@@ -158,6 +158,10 @@ describe('what it did is written down', () => {
     for (const does of ['archive', 'star']) expect((await other.does('file_threads', { ...given, do: does })).text).toContain('Something else was done with this key already.');
     // The same thing once more is answered as before.
     expect((await agent.must('file_threads', { ...given, do: 'archive' })).action).toBe(key);
+    // After a month nobody knows what it did, and still it does nothing more.
+    one.store.db.prepare('DELETE FROM actions WHERE id = ?').run(key);
+    for (const does of ['archive', 'star']) expect(await agent.does('file_threads', { ...given, do: does })).toMatchObject({ ok: false, text: 'This key was used before. Make a new key for each thing.' });
+    expect([(await log()).did.map((it) => it.what), one.store.mail(mailbox).row(thread)!.starred]).toEqual([['archive', 'list'], false]);
   });
   test('an answer beside the one of the person, and an undo that comes too late or finds something else there, stand there too', async () => {
     const { agent } = await make(maya, ['read', 'file', 'draft']), [{ thread, version }] = (await agent.must('list_threads')).threads, file = one.store.mail(mailbox), mail = file.messages(thread)[0]!.id;
