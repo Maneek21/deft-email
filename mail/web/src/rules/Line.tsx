@@ -15,6 +15,6 @@ export function RuledLine({ thread }: { thread: Thread }) {
     if (row) mail.befores.set(action, { [id]: before(row) });
     void mail.later({ name: 'putBack', at: { id }, in: { id: action } }, id).then((done) => { if (done) toast(ruled.did.place === 'out' ? 'Back in the inbox. No rule takes it away again.' : 'Put back. No rule touches it again.', { acts: [action], undo: () => mail.takeBack(action) }); });
   };
-  return <p className="ruled"><ListFilter size={13} strokeWidth={1.5} aria-hidden="true" /><span>{didWhat(ruled, label ?? null)}</span>{may && <button type="button" className="text-link" onClick={putBack}>Put it back</button>}
-    {manages && ruled.rules.length > 0 && <button type="button" className="text-link" onClick={() => set(ruled.rules.length === 1 ? { overlay: { kind: 'rule', box: mailbox, rule: ruled.rules[0]! } } : { setup: 'rules' })}>{ruled.rules.length === 1 ? 'Change the rule' : 'Change the rules'}</button>}</p>;
+  return <p className="ruled"><ListFilter size={13} strokeWidth={1.5} aria-hidden="true" /><span>{didWhat(ruled, label ?? null)}</span><span className="ruled-do">{may && <button type="button" className="text-link" onClick={putBack}>Put it back</button>}
+    {manages && ruled.rules.length > 0 && <button type="button" className="text-link" onClick={() => set(ruled.rules.length === 1 ? { overlay: { kind: 'rule', box: mailbox, rule: ruled.rules[0]! } } : { setup: 'rules' })}>{ruled.rules.length === 1 ? 'Change the rule' : 'Change the rules'}</button>}</span></p>;
 }
