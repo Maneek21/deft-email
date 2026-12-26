@@ -261,8 +261,8 @@ export function takeTheirs(deps: Deps, who: Who, id: string, base: number | null
   const { store } = deps, { db } = store, taken = db.transaction(() => {
     const row = draftRow(deps, id);
     if (!row || row.sent_at !== null || row.may_have_gone !== null) return null;
-    // A file that was added here since is no other version of the words.
-    const old = bodyOf(row), added = base === null ? [] : filesOf(deps, id).filter((one) => one.revision > base).map((one) => one.id), beside = base === null || row.revision - base !== added.length, to = beside ? copyDraft(deps, id, { version: true }) : id;
+    // A file that a person added here since is no other version of the words. One of an assistant is: it goes along only when the person has chosen it.
+    const old = bodyOf(row), added = base === null ? [] : filesOf(deps, id).filter((one) => one.revision > base && !old.byAgent?.includes(one.id)).map((one) => one.id), beside = base === null || row.revision - base !== added.length, to = beside ? copyDraft(deps, id, { version: true }) : id;
     const put = db.prepare('INSERT INTO draft_files (draft, id, name, type, size, file, mark, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
     for (const one of files) if ('mark' in one) put.run(to, one.id, one.name, one.type, one.size, one.file, one.mark, 0);
     write(deps, who, to, { ...old, ...words, files: withoutTaken(deps, row.answers, [...files.map(({ id, name, type, size, inline }) => ({ id, name, type, size, inline })), ...(beside ? [] : old.files.filter((one) => added.includes(one.id) && !files.some((other) => other.id === one.id)))], { id, files: old.files }) });
