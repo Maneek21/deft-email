@@ -50,6 +50,22 @@ describe('any mailbox', () => {
     box.away.on = false;
     expect([(await read()).away.on, await line()]).toEqual([false, undefined]);
   });
+  test('an answer from before somebody has set it is not noted, and whoever has lost the mailbox meanwhile does not get the words', async () => {
+    one.share(id, 'u_jonas', 'manage');
+    const jonas = await one.signIn('u_jonas'), away = one.deps.providers.of(id).away!, real = away.read;
+    let open = () => {}, asked = 0;
+    const hold = () => { const gate = new Promise<void>((go) => { open = go; }), before = asked; away.read = async (signal) => { const now = await real(signal); asked++; away.read = real; await gate; return now; }; return () => until(() => asked > before, 'nobody asked'); };
+    await set();
+    let slow = hold();
+    const old = read();
+    await slow(); await set({ on: false }); open(); await old;
+    expect(await line()).toBe(undefined);
+    slow = hold();
+    const theirs = jonas.ask('away', { params: { id } });
+    await slow(); one.store.db.prepare("DELETE FROM access WHERE person = (SELECT id FROM people WHERE person = 'u_jonas')").run(); open();
+    const { status, body } = await theirs;
+    expect([status, JSON.stringify(body)]).toEqual([404, expect.not.stringContaining('Monday')]);
+  });
   test('without words, with an end before the beginning or in the past it is not set', async () => {
     const no = async (away: Partial<Away>) => (await set(away)).body.error?.code;
     expect([await no({ text: ' ' }), await no({ until: one.now() - 1 }), await no({ from: one.now() + 2 * DAY, until: one.now() + DAY }), box.calls.setAway]).toEqual(['no-text', 'no-days', 'no-days', undefined]);
@@ -133,10 +149,28 @@ describe('at Microsoft', () => {
     expect(box.replies.status).toBe('disabled');
     expect((await set({ from: one.now() + DAY, until: null })).body.error).toMatchObject({ text: 'Microsoft wants to know until when, too.' });
   });
+  test('nothing is said for people outside: it stays so, and what stands there and is not used stays there too', async () => {
+    await begin(); await allow();
+    Object.assign(box.replies, { status: 'alwaysEnabled', externalAudience: 'all', internalReplyMessage: 'Ask Jonas.', externalReplyMessage: '' });
+    const { away } = await read();
+    expect(away).toMatchObject({ on: true, text: 'Ask Jonas.', outside: '' });
+    expect((await set({ ...away, text: 'Ask Ines.' })).body.away).toMatchObject({ text: 'Ask Ines.', outside: '' });
+    expect([wordsIn(box.replies.internalReplyMessage), wordsIn(box.replies.externalReplyMessage)]).toEqual(['Ask Ines.', '']);
+    // Switched off, all of it stays as it is, whatever the page says beside that.
+    const was = { ...box.replies };
+    expect((await set({ on: false, text: 'Other words', outside: 'More of them', who: 'known' })).body.away.on).toBe(false);
+    expect(box.replies).toEqual({ ...was, status: 'disabled' });
+    Object.assign(box.replies, { externalAudience: 'none', externalReplyMessage: 'For later.' });
+    expect((await set({ text: 'Ask Bea.', outside: null, who: 'team' })).body.away).toMatchObject({ text: 'Ask Bea.', outside: 'For later.', who: 'team' });
+    expect(box.replies.externalReplyMessage).toBe('For later.');
+  });
   test('a personal account has no company, so it has one text', async () => {
     await begin('maya.private@outlook.example', true);
     await allow('maya.private@outlook.example');
     expect((await set({ text: 'Away' })).body).toMatchObject({ two: false, away: { text: 'Away', outside: null } });
     expect([wordsIn(box.replies.internalReplyMessage), wordsIn(box.replies.externalReplyMessage)]).toEqual(['Away', 'Away']);
+    // Outlook has written only the one that goes out.
+    Object.assign(box.replies, { internalReplyMessage: '', externalReplyMessage: 'Back soon' });
+    expect((await read()).away).toMatchObject({ text: 'Back soon', outside: null });
   });
 });
