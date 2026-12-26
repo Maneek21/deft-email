@@ -54,6 +54,25 @@ test('Google: over its own page and back, or with an app password and its steps'
   expect(await page.evaluate(() => localStorage.getItem('deft-email:connecting'))).toBeNull();
 });
 
+test('back from the page of Google, and the stream brings the mailbox before the answer: no form is left beside the list', async ({ page }) => {
+  standInOnly(page, 'the answer is held back in the page');
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'standIn', { configurable: true, set(one: { fetch: typeof fetch }) {
+      Object.defineProperty(window, 'standIn', { configurable: true, writable: true, value: one });
+      const real = one.fetch;
+      one.fetch = async (url, init) => { const answer = await real(url, init); if (String(url).includes('/mailboxes/finish')) await new Promise((go) => { setTimeout(go, 1500); }); return answer; };
+    } });
+  });
+  await open(page, 'state=first-run');
+  await page.getByLabel('Email address').fill('ines@gmail.example');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Continue with Google' }).click();
+  await expect.poll(() => page.evaluate(() => window.standIn.heard.some((one) => one.line.endsWith('/mailboxes/finish')))).toBe(true);
+  await page.clock.runFor(2000);
+  await expect(page.getByRole('heading', { name: /Coming back|Connect another mailbox/ })).toHaveCount(0);
+  await expect(page.locator('.row[data-row]').first()).toBeVisible();
+});
+
 test('another account was chosen on the page of Google: it says which one is connected', async ({ page }) => {
   await open(page, 'state=first-run');
   await page.getByLabel('Email address').fill('ines@gmail.example');
