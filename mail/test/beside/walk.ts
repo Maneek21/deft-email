@@ -250,8 +250,8 @@ try {
     await expect(hanne.page.getByText(/^Saved \d/)).toBeVisible();
     town.slow = 700;
     await hanne.page.getByRole('button', { name: 'Send', exact: true }).click();
-    await until(() => town.sending > 0, 'it did not begin to leave', 40_000);
-    await sleep(1500);
+    // The page says when it is truly leaving. Before that it could still be taken back.
+    await expect(hanne.page.locator('.delivery .ring')).toBeVisible({ timeout: 40_000 });
     if (box.went.length > before) throw new Error('it had left before the stop, so this shows nothing');
     const at = Date.now();
     town.email('stop');

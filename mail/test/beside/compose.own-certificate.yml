@@ -1,4 +1,5 @@
-# For test/beside: nobody gives a certificate for a made-up name, so the proxy of compose.yml makes its own. Everything else about it stays.
+# For test/beside: nobody gives a certificate for a made-up name, so the proxy of compose.yml makes its own, and only this machine can come in. Everything else about it stays.
 services:
   caddy:
     command: [caddy, reverse-proxy, --internal-certs, --from, '${DEFT_EMAIL_URL}', --to, 'email:8790']
+    ports: !override ['127.0.0.1:80:80', '127.0.0.1:443:443']

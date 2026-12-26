@@ -32,8 +32,8 @@ export async function until<T>(look: () => Promise<T> | T, why: string, ms = 30_
 export class Town {
   readonly dir = mkdtempSync(join(tmpdir(), 'deft-beside-')); house!: House; browser!: Browser;
   readonly #doors: Server[] = [];
-  /** So long each answer of the server that sends takes, in milliseconds, and how many lines to it are open. */
-  slow = 0; sending = 0;
+  /** So long each answer of the server that sends takes, in milliseconds. */
+  slow = 0;
   /** What stands in `.env` beside compose.yml. The first two lines are what a person writes. */
   settings: Record<string, string> = { DEFT_URL: DEFT, DEFT_EMAIL_URL: EMAIL, COMPOSE_FILE: ['compose.yml', 'test/beside/compose.test.yml'].join(':') };
 
@@ -63,14 +63,16 @@ export class Town {
         const far = connect(to, '127.0.0.1'), late = new Transform({ transform: (part, _, done) => { setTimeout(() => done(null, part), port === 465 ? this.slow : 0); } });
         near.pipe(far).pipe(late).pipe(near);
         for (const one of [near, far]) one.on('error', () => { near.destroy(); far.destroy(); });
-        if (port === 465) { this.sending++; near.once('close', () => { this.sending--; }); }
       });
       await new Promise<void>((done, fail) => { door.once('error', fail).listen(port, '0.0.0.0', done); });
       this.#doors.push(door);
     }
     // Deft as its own guide says for one address, and Email as ours does.
+    // It listens where the browser and the containers come from, and nowhere else: a machine can have something of its own at another address.
+    const bridge = run('docker', ['network', 'inspect', 'bridge', '--format', '{{(index .IPAM.Config 0).Gateway}}']).trim();
     writeFileSync(join(this.dir, 'Caddyfile'), `{
   admin off
+  default_bind 127.0.0.1 ${bridge}
 }
 ${DEFT} {
   tls /town/site.crt /town/site.key
@@ -90,9 +92,8 @@ ${EMAIL} {
     run('certutil', ['-A', '-n', 'made up', '-t', 'C,,', '-i', join(this.dir, 'ca.crt'), '-d', db]);
     const names = [DEFT, EMAIL].map((one) => new URL(one).hostname), near = [process.env.NO_PROXY, ...names].filter(Boolean).join(',');
     this.browser = await chromium.launch({ env: { ...process.env as Record<string, string>, HOME: home, NO_PROXY: near, no_proxy: near }, slowMo: 120, args: [`--host-resolver-rules=${names.map((one) => `MAP ${one} 127.0.0.1`).join(',')}`] });
-    for (const port of [80, 443]) if (await new Promise<boolean>((done) => { const one = createServer().once('error', () => done(true)).listen(port, '0.0.0.0', () => one.close(() => done(false))); })) throw new Error(`port ${port} is taken on this machine:\n${run('ss', ['-ltnp'])}`);
     this.proxy(true);
-    await until(() => fetch('http://127.0.0.1:80', { redirect: 'manual' }).then(() => true, () => false), `the proxy does not answer:\n${spawnSync('docker', ['logs', 'deft-beside-proxy'], { encoding: 'utf8' }).stderr}`);
+    for (const end = Date.now() + 20_000; !await fetch('http://127.0.0.1:80', { redirect: 'manual' }).then(() => true, () => false); await sleep(250)) if (Date.now() > end) throw new Error(`the proxy does not answer:\n${spawnSync('docker', ['logs', '--tail', '5', 'deft-beside-proxy'], { encoding: 'utf8' }).stderr}`);
   }
   proxy(on: boolean): void {
     if (on) run('docker', ['run', '-d', '--name', 'deft-beside-proxy', '--network', 'host', '-v', `${this.dir}:/town:ro`, CADDY, 'caddy', 'run', '--config', '/town/Caddyfile']);
