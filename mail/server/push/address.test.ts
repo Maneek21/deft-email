@@ -70,7 +70,9 @@ describe('the address of a browser', () => {
     PATIENCE.ms = 5000;
     box.deliver({ subject: 'And this?' });
     await until(() => service.asked.length === 2);
-    // The server goes down while it waits for the answer.
+    // The server goes down while it waits for the answer, and nothing is written after this.
+    one.store.db.exec('CREATE TEMP TRIGGER down BEFORE UPDATE ON push_mail BEGIN SELECT RAISE(IGNORE); END');
+    expect(one.store.db.prepare('SELECT state FROM push_mail ORDER BY at').pluck().all()).toEqual(['told', 'going']);
     await one.restart(() => { service.behaviour.silent = false; });
     await one.live(id);
     await quiet();

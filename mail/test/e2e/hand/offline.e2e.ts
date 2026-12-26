@@ -1,4 +1,6 @@
 /** The page opens without a line, from a store that holds its files and nothing else. A new version of the server brings its page at once, and where the worker is broken everything is as without it. */
+import type { BrowserContext } from '@playwright/test';
+import type { Line } from './line.ts';
 import { expect, isPhone, loads, looks, row, stored, test } from './world.ts';
 
 test('without a line the page opens with the mail that is kept on this device, at the list and at a thread', async ({ world, context }) => {
@@ -155,12 +157,14 @@ test.describe('a worker that is broken or missing', () => {
       expect([wrong, await page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active ?? null)]).toEqual([[], null]);
     });
   }
-  test('its store is empty, or the browser does not open it: the server is asked', async ({ world, context }) => {
+  test('its store is empty, or the browser does not open it: the server is asked', async ({ world, context, browserName }) => {
     const page = await world.enter(context);
     await stored(page);
     await page.evaluate(async () => { for (const name of await caches.keys()) await caches.delete(name); });
     await page.reload();
     await expect(row(page, 'Paper samples')).toBeVisible();
+    // Only in Chromium a test can reach into it.
+    if (browserName !== 'chromium') return;
     const [worker] = context.serviceWorkers();
     await worker!.evaluate(() => { for (const name of ['match', 'open', 'keys']) Object.defineProperty(caches, name, { value: () => Promise.reject(new Error('no')) }); });
     await page.reload();
@@ -180,23 +184,27 @@ test.describe('a worker that is broken or missing', () => {
   });
 });
 
-test('in a frame of Deft nothing is different: no worker is made there, and none that is there answers', async ({ world, context }) => {
-  // On the same site the frame shares everything with a tab of Email.
-  const around = `${world.one.config.deft.url}/around`;
+/** A page of Deft with Email in a frame. It lies on the same site, so the frame shares everything with a tab of Email. */
+async function around(world: { one: { config: { deft: { url: string } } }; deft: { how: Line['how'] }; url: string }, context: BrowserContext) {
   world.deft.how.says = { what: /^\/around/, status: 200, text: `<!doctype html><title>Deft</title><iframe src="${world.url}/" style="width:900px;height:600px"></iframe>` };
-  const deft = await context.newPage(), root = deft.frameLocator('iframe').locator('#root');
-  await deft.goto(around);
-  await expect(root).not.toBeEmpty();
+  const page = await context.newPage();
+  await page.goto(`${world.one.config.deft.url}/around`);
+  await expect(page.frameLocator('iframe').locator('#root')).not.toBeEmpty();
+  return page;
+}
+test('in a frame of Deft no worker is made', async ({ world, context }) => {
+  const deft = await around(world, context);
   await deft.waitForTimeout(3000);
   expect(await deft.frames()[1]!.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(0);
-  const tab = await world.enter(context);
-  await stored(tab);
+  expect(world.line.asked.filter((one) => one.path === '/worker.js')).toEqual([]);
+});
+test('in a frame of Deft no worker answers that is there from a tab', async ({ world, context, browserName }) => {
+  await stored(await world.enter(context));
   world.line.asked.length = 0;
-  await deft.reload();
-  await expect(root).not.toBeEmpty();
+  const deft = await around(world, context);
   expect(world.line.asked.filter((one) => one.path === '/').length).toBe(1);
-  // It is one that the worker could answer.
-  expect(await deft.frames()[1]!.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+  // Chromium gives the frame the worker of the tab. The others give it none.
+  if (browserName === 'chromium') expect(await deft.frames()[1]!.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
   // Without a line the frame does not open, as it always was.
   await world.line.cut();
   await deft.reload();

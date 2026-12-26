@@ -107,8 +107,9 @@ test('a mail that lies in two mailboxes of the person is one mail, and one that 
   await one.live(id); await one.live(other.id);
   await on(maya, browser);
   const ref = box.deliver({ from: BEA, subject: 'For both', messageId: 'both@x.example', at: Date.now() });
-  other.box.deliver({ raw: box.mails().find((mail) => mail.ref === ref)!.raw });
   await got(browser);
+  const twin = other.box.deliver({ raw: box.mails().find((mail) => mail.ref === ref)!.raw });
+  await until(() => one.store.mail(other.id).byRef(twin));
   await quiet();
   expect(browser.got.length).toBe(1);
   GATHER.ms = 500;
