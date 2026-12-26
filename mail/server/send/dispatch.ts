@@ -99,6 +99,7 @@ async function frozen(deps: Deps, row: OutgoingRow): Promise<FrozenMail | null> 
   return copy ? {
     operation: row.id, draft: row.draft, messageId: row.message_id, from: { name: '', email: row.sender }, to, wire: copy.subarray(row.wire_at), copy, utf8: needsUtf8([row.sender, ...to]),
     thread: { threadRef: row.thread && file.threadRef(row.thread), answers: row.answers && (file.message(row.answers)?.ref ?? null) },
+    over: store.db.prepare("SELECT id FROM outgoing WHERE draft = ? AND id <> ? AND state = 'unsure' AND closed_at IS NOT NULL").pluck().all(row.draft, row.id) as string[],
   } : null;
 }
 

@@ -43,6 +43,8 @@ export type FrozenMail = {
    */
   utf8: boolean;
   thread: { threadRef: string | null; answers: Ref | null };
+  /** Earlier sends of the same draft of which nobody was sure, until a person said that they did not go. A provider that puts a mail into Drafts before it sends it can still have them there. */
+  over?: string[];
 };
 /**
  * `nothing-went` only when it is certain that the mail went to nobody. `later` says that trying again can help. It is also the word when the mail server took nobody and every no

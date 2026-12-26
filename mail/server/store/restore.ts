@@ -137,8 +137,8 @@ export function restore(config: Pick<Config, 'data' | 'key' | 'keyFile'>, file: 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const say = (line: string) => console.log(line);
   try {
-    const config = readConfig(process.env), { backups } = config, newest = backups && existsSync(backups) ? readdirSync(backups).filter((name) => timeOf(name) !== null).sort().at(-1) : undefined, file = process.argv[2] ?? (newest && join(backups!, newest));
-    if (!file) throw new CannotStart(`${backups ? `There is no backup in ${backups}. ` : ''}Say which backup: npm run restore -- <file>`);
+    const config = readConfig(process.env), { backups } = config, named = process.argv[2], newest = !named && backups && existsSync(backups) ? readdirSync(backups).filter((name) => timeOf(name) !== null).sort().at(-1) : undefined, file = named ?? (newest && join(backups!, newest));
+    if (!file) throw new CannotStart(`${backups ? `There is no backup in ${backups}. ` : ''}${process.env.DEFT_EMAIL_IN_DOCKER === 'yes' ? 'In .env DEFT_EMAIL_BACKUPS names the folder where your backups lie.' : 'Say which backup: npm run restore -- <file>'}`);
     restore(config, file, say);
   } catch (error) {
     console.error(error instanceof CannotStart ? error.message : error);

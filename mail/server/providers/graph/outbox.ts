@@ -4,7 +4,7 @@
  */
 import { Trouble } from '../imap/words.ts';
 import { inWords, isGone, isNotDone, No, part, quoted, type Api } from './api.ts';
-import { messageOf, partsOf, propertiesOf, LEAVES, OPERATION, type File, type Marked, type Parts } from './compose.ts';
+import { messageOf, partsOf, propertiesOf, HALF, LEAVES, OPERATION, type File, type Marked, type Parts } from './compose.ts';
 import type { Mail } from './mails.ts';
 
 const MB = 1024 * 1024;
@@ -14,6 +14,8 @@ const base64 = (size: number) => Math.ceil(size / 3) * 4;
 const attached = ({ name, type, cid, inline, bytes }: File) => ({ '@odata.type': '#microsoft.graph.fileAttachment', name, contentType: type, contentBytes: bytes.toString('base64'), ...(cid ? { contentId: cid } : {}), isInline: inline });
 
 export type Put = { id: string; changeKey: string };
+/** It is not put there again: it was sent from Drafts by hand while it waited here. */
+export class Went extends Error { readonly id: string; constructor(id: string) { super('it went'); this.id = id; } }
 export class Outbox {
   readonly #api: Api;
   /** Sends that broke off and certainly did not go, whose mail may still lie in Drafts. */
@@ -24,62 +26,75 @@ export class Outbox {
 
   /** Throws when it does not lie there whole. What was begun is taken away then, and `away` on the error says whether surely nothing of it is left there. */
   async put(mail: Uint8Array, marked: Marked, to: readonly string[] | null, signal: AbortSignal): Promise<Put> {
-    const parts = partsOf(mail);
-    if (marked.operation && (this.#loose.has(marked.operation) || !(Date.parse(parts.headers.get('date') ?? '') > this.#since))) await this.sweep(marked.operation, true, signal);
+    const parts = partsOf(mail), /** Finished mail gets our marks only after it is there. Until then it is known by its Message-ID, which no copy of a draft has. */ name = parts.calendar ? parts.headers.get('message-id')?.trim() : undefined;
+    if (marked.operation && (this.#loose.has(marked.operation) || !(Date.parse(parts.headers.get('date') ?? '') > this.#since))) {
+      const went = await this.#inSent(marked.operation, signal);
+      if (went) throw new Went(went);
+      await this.sweep(marked.operation, true, signal, name);
+    }
     let id: string | null = null;
     try {
-      const made = await (parts.calendar ? this.#asItIs(mail, marked, signal) : this.#inParts(parts, marked, to, signal, (now) => { id = now; }));
+      const made = await (parts.calendar ? this.#asItIs(mail, marked, signal, (now) => { id = now; }) : this.#inParts(parts, marked, to, signal, (now) => { id = now; }));
       id = made.id;
       return made;
     } catch (error) {
       // Its answer was lost when it was made, or some of its files are missing. In both cases nobody wants it any more.
-      const over = AbortSignal.timeout(15_000), away = id === null ? isNotDone(error) || (marked.operation !== undefined && await this.sweep(marked.operation, true, over).then(() => true, () => false)) : await this.drop(id, over).then(() => true, () => false);
+      const over = AbortSignal.timeout(15_000), away = id === null ? isNotDone(error) || (marked.operation !== undefined && await this.sweep(marked.operation, true, over, name).then(() => true, () => false)) : await this.drop(id, over).then(() => true, () => false);
       if (!away && marked.operation) this.#loose.add(marked.operation);
       if (error instanceof Error) Object.assign(error, { away });
       throw error;
     }
   }
   /** As it is, for a part that only a calendar understands. Its lines name everybody it goes to. */
-  async #asItIs(mail: Uint8Array, marked: Marked, signal: AbortSignal): Promise<Put> {
+  async #asItIs(mail: Uint8Array, marked: Marked, signal: AbortSignal, begun: (id: string) => void): Promise<Put> {
     const made = await this.#api.ask<Mail>({ method: 'POST', path: 'messages', mail, single: true }, 'person', signal);
-    try { return keyOf(await this.#api.ask<Mail>({ method: 'PATCH', path: `messages/${part(made.id)}`, json: { singleValueExtendedProperties: finished(marked) } }, 'person', signal), made.id); }
-    catch (error) { await this.drop(made.id, AbortSignal.timeout(15_000)).catch(() => {}); throw error; }
+    begun(made.id);
+    return keyOf(await this.#api.ask<Mail>({ method: 'PATCH', path: `messages/${part(made.id)}`, json: { singleValueExtendedProperties: finished(marked) } }, 'person', signal), made.id);
   }
   async #inParts(parts: Parts, marked: Marked, to: readonly string[] | null, signal: AbortSignal, begun: (id: string) => void): Promise<Put> {
-    // While files are missing it goes by no name of a draft, so nobody takes half of it for the whole.
+    // While files are missing it goes by no name of a draft and says that it is not whole, so nobody takes half of it for the whole.
     const first: File[] = [], rest: File[] = [];
     let room = WITH - Buffer.byteLength(parts.html ?? parts.text);
     for (const file of parts.files) { const size = base64(file.bytes.length); if (size <= room) { room -= size; first.push(file); } else rest.push(file); }
-    const { draft: _, ...unnamed } = marked, message = { ...messageOf(parts, rest.length ? unnamed : marked, to), ...(first.length ? { attachments: first.map(attached) } : {}) };
+    const { draft: _, ...unnamed } = marked, message = { ...messageOf(parts, rest.length ? { ...unnamed, half: true } : marked, to), ...(first.length ? { attachments: first.map(attached) } : {}) };
     const made = await this.#api.ask<Mail>({ method: 'POST', path: 'messages', json: message, single: true }, 'person', signal), path = `messages/${part(made.id)}`;
     begun(made.id);
     for (const file of rest) await (file.bytes.length < SMALL ? this.#api.ask({ method: 'POST', path: `${path}/attachments`, json: attached(file), single: true }, 'person', signal) : this.#large(path, file, signal));
     const wanted = message as { internetMessageId?: string }, other = wanted.internetMessageId !== undefined && made.internetMessageId !== undefined && made.internetMessageId !== wanted.internetMessageId;
     if (!rest.length && !other && !marked.operation) return keyOf(made, made.id);
     // Now it is whole. When Microsoft gave it another Message-ID it gets ours, which is possible as long as it is a draft.
-    return keyOf(await this.#api.ask<Mail>({ method: 'PATCH', path, json: { ...(other ? { internetMessageId: wanted.internetMessageId } : {}), singleValueExtendedProperties: finished(marked) } }, 'person', signal), made.id);
+    return keyOf(await this.#api.ask<Mail>({ method: 'PATCH', path, json: { ...(other ? { internetMessageId: wanted.internetMessageId } : {}), singleValueExtendedProperties: [...finished(marked), ...(rest.length ? [{ id: HALF, value: '0' }] : [])] } }, 'person', signal), made.id);
   }
-  /** Piece by piece, in their order. After a break Microsoft says which piece it waits for. */
+  /** Piece by piece, in their order. After a break Microsoft says which piece it waits for, and with a 201 that it has all of them. */
   async #large(path: string, file: File, signal: AbortSignal): Promise<void> {
     const size = file.bytes.length, { uploadUrl } = await this.#api.ask<{ uploadUrl?: string }>({ method: 'POST', path: `${path}/attachments/createUploadSession`, json: { AttachmentItem: { attachmentType: 'file', name: file.name, size, contentType: file.type, ...(file.cid ? { contentId: file.cid } : {}), isInline: file.inline } }, single: true }, 'person', signal);
     if (!uploadUrl) throw new Trouble('odd-answer', 'We could not read what Microsoft answered.', 'It is tried again by itself.');
-    for (let at = 0; at < size;) {
+    for (let at = 0; ;) {
       const answer = await this.#api.up(uploadUrl, file.bytes.subarray(at, at + PIECE), at, size, signal);
       if (answer.status === 201) return;
       if (answer.status !== 200) { const said = this.#api.said(answer); throw this.#api.busy(said) ?? inWords(said); }
       let next = at + PIECE;
       try { const it = JSON.parse(answer.body.toString()) as Record<string, unknown>, all = it.nextExpectedRanges ?? it.NextExpectedRanges; if (Array.isArray(all) && all.length) next = Number.parseInt(String(all[0]), 10); } catch { /* In their order then. */ }
-      // It waits for what it has already, or says nothing that helps.
-      if (!Number.isInteger(next) || next <= at) throw new Trouble('odd-answer', 'A file could not be put there whole.', 'It is tried again by itself.');
+      // It waits for what it has already, or does not say that it has the end.
+      if (!Number.isInteger(next) || next <= at || next >= size) throw new Trouble('odd-answer', 'A file could not be put there whole.', 'It is tried again by itself.');
       at = next;
     }
   }
   async drop(id: string, signal: AbortSignal): Promise<void> { try { await this.#api.ask({ method: 'DELETE', path: `messages/${part(id)}` }, 'person', signal); } catch (error) { if (!isGone(error)) throw error; } }
   /** A mail that was put there to be sent, and certainly did not go. When it can not be taken away now, that is done before the next try. */
   async back(id: string, operation: string): Promise<void> { try { await this.drop(id, AbortSignal.timeout(15_000)); } catch { this.#loose.add(operation); } }
-  /** Takes away what a send that broke off has left in Drafts. `all`: it is known that none of it went. Otherwise only what was never told to go: the server ended before that, and nobody may send it from there by mistake. */
-  async sweep(operation: string, all: boolean, signal: AbortSignal): Promise<void> {
+  /** This send, when it lies in Sent. */
+  async #inSent(operation: string, signal: AbortSignal): Promise<string | null> {
+    try { return (await this.#api.ask<{ value?: Mail[] }>({ path: 'mailFolders/sentitems/messages', query: { $select: 'id,isDraft', $filter: marked(OPERATION, operation), $top: 5 } }, 'person', signal)).value?.find((one) => one.isDraft !== true)?.id ?? null; }
+    // A search it does not want to do says nothing.
+    catch (error) { if (error instanceof No && error.status < 500) return null; throw error; }
+  }
+  /** What earlier sends of the same draft have left there, of which the person said that they did not go. The draft has gone now, and nobody shall send it once more from there. It is only cleaned up, so nobody waits for long, and a no is no matter. */
+  async tidy(operations: readonly string[]): Promise<void> { for (const one of operations) await this.sweep(one, true, AbortSignal.timeout(15_000)).catch(() => {}); }
+  /** Takes away what a send that broke off has left in Drafts. `all`: it is known that none of it went. Otherwise only what was never told to go: the server ended before that, and nobody may send it from there by mistake. `name`: a Message-ID that only this send has. */
+  async sweep(operation: string, all: boolean, signal: AbortSignal, name?: string): Promise<void> {
     const { value: some = [] } = await this.#api.ask<{ value?: Mail[] }>({ path: 'mailFolders/drafts/messages', query: { $select: 'id,isDraft', $expand: `singleValueExtendedProperties($filter=id eq ${quoted(LEAVES)})`, $filter: marked(OPERATION, operation), $top: 20 } }, 'person', signal);
+    if (name) some.push(...(await this.#api.ask<{ value?: Mail[] }>({ path: 'mailFolders/drafts/messages', query: { $select: 'id,isDraft', $filter: `internetMessageId eq ${quoted(name)}`, $top: 20 } }, 'person', signal)).value ?? []);
     for (const one of some) if (one.isDraft === true && (all || !one.singleValueExtendedProperties?.length)) await this.drop(one.id, signal);
     this.#loose.delete(operation);
   }

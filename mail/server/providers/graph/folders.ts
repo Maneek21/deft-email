@@ -126,19 +126,23 @@ export class Folders {
     if (this.#taken(name, ref)) throw taken(name);
     const parts = name.split('/').map((one) => one.trim()).filter(Boolean), own = parts.pop(), above = parts.join('/'), was = old.name.slice(0, Math.max(0, old.name.length - old.own.length - 1));
     if (!own || `${above}/`.toLowerCase().startsWith(`${old.name}/`.toLowerCase())) throw new Trouble('taken', `“${name}” can not be the name of this folder.`, 'Choose another name.');
+    let named = own === old.own;
+    const call = async () => { named = true; await this.#api.ask({ method: 'PATCH', path: `mailFolders/${part(ref)}`, json: { displayName: own } }, 'person', signal); };
     try {
       if (above.toLowerCase() !== was.toLowerCase()) {
         const { there, left } = above ? this.#along(above) : { there: null, left: [] };
         if (there && there.role !== 'folder' && there.role !== 'inbox' && there.role !== 'archive' && there.role !== 'sent') throw new Trouble('taken', `A folder in ${there.name} would not be shown.`, 'Choose another place for it.');
         const destinationId = left.length ? await this.#make(left, there, signal) : there?.id ?? 'msgfolderroot';
+        // Its old name can be taken in the other place.
+        if (!named && this.#taken(above ? `${above}/${old.own}` : old.own)) await call();
         await this.#api.ask({ method: 'POST', path: `mailFolders/${part(ref)}/move`, json: { destinationId } }, 'person', signal);
       }
-      if (own !== old.own) await this.#api.ask({ method: 'PATCH', path: `mailFolders/${part(ref)}`, json: { displayName: own } }, 'person', signal);
+      if (!named) await call();
       await this.now('person', signal);
       return { ref, name: this.of(ref)?.name ?? name };
     } catch (error) { throw words(error, name); }
   }
-  /** Only an empty one goes. */
+  /** Only an empty one goes, and into the bin, as Outlook does it: a mail that comes into it in this very moment lies there too. */
   async drop(ref: string, signal: AbortSignal): Promise<{ ok: true } | { ok: false; text: string }> {
     await this.now('person', signal);
     const old = this.of(ref);
@@ -146,16 +150,22 @@ export class Folders {
     if (old.role !== 'folder') return { ok: false, text: 'This folder belongs to the mailbox and cannot be deleted.' };
     if ([...this.#all.values()].some((one) => one.parent === ref)) return { ok: false, text: 'There are other folders in this one. Move or delete them first.' };
     if (old.total) return { ok: false, text: `There ${old.total === 1 ? 'is a mail' : `are ${old.total} mails`} in this folder. Move ${old.total === 1 ? 'it' : 'them'} somewhere else first.` };
-    try { await this.#api.ask({ method: 'DELETE', path: `mailFolders/${part(ref)}` }, 'person', signal); } catch (error) { if (!isGone(error)) throw error; }
+    const path = `mailFolders/${part(ref)}`, unlessGone = (error: unknown) => { if (!isGone(error)) throw error; };
+    await this.#api.ask({ method: 'POST', path: `${path}/move`, json: { destinationId: 'deleteditems' } }, 'person', signal).catch((error: unknown) => {
+      // One of this name lies in the bin already.
+      if (isTaken(error)) return this.#api.ask({ method: 'DELETE', path }, 'person', signal).catch(unlessGone);
+      unlessGone(error);
+    });
     await this.now('person', signal);
     return { ok: true };
   }
 }
 const gone = () => new Trouble('no-folder', 'This folder is not there any more.', 'Nothing to do.');
+const isTaken = (error: unknown): boolean => error instanceof No && (error.status === 409 || error.reasons.includes('ErrorFolderExists'));
 const taken = (name: string) => new Trouble('taken', `There is a folder “${name}” already.`, 'Choose another name.');
 const words = (error: unknown, name: string): unknown => {
   if (!(error instanceof No)) return error;
-  if (error.status === 409 || error.reasons.includes('ErrorFolderExists')) return taken(name);
+  if (isTaken(error)) return taken(name);
   if (isGone(error)) return gone();
   return error.status === 400 ? new Trouble('taken', `Microsoft does not take “${name}” as the name of a folder.`, 'Choose another name.') : error;
 };
