@@ -1,0 +1,66 @@
+/** New mail while no page is open: a made-up push service on this machine, and a browser that asks it in place of the one of its maker. The worker, the notices and the server are the true ones. */
+import type { BrowserContext, CDPSession, Page, Worker } from '@playwright/test';
+import { pushService, type MadeUpBrowser, type PushService } from '../../../server/push/test/push-service.ts';
+import { GATHER } from '../../../server/push/notices.ts';
+import { expect, until, type Way } from './hands.ts';
+
+GATHER.ms = 150;
+type Shown = { title: string; body: string; tag: string };
+export class Told {
+  readonly service: PushService; readonly browser: MadeUpBrowser; readonly context: BrowserContext; readonly url: string;
+  private line!: CDPSession; private id: string | null = null; private sent = 0; private clock: ReturnType<typeof setInterval> | undefined;
+  private constructor(service: PushService, browser: MadeUpBrowser, context: BrowserContext, url: string) { this.service = service; this.browser = browser; this.context = context; this.url = url; }
+
+  /** In the browser of this way, or in another one that uses the same push service. */
+  static async in(way: Way, context = way.page.context(), service?: PushService): Promise<Told> {
+    const own = service ?? await pushService(), one = new Told(own, own.browser(), context, way.url);
+    way.one.config.push = own.config.push;
+    if (!service) way.closes.push(() => own.stop());
+    await context.addInitScript(({ endpoint, keys }) => {
+      if (!('PushManager' in window)) return;
+      type Kept = { key: number[] } | null;
+      const KEY = 'test push', read = () => JSON.parse(localStorage.getItem(KEY) ?? 'null') as Kept;
+      const made = ({ key }: NonNullable<Kept>) => ({ endpoint, options: { applicationServerKey: Uint8Array.from(key).buffer }, toJSON: () => ({ endpoint, keys }), unsubscribe: async () => { localStorage.removeItem(KEY); return true; } });
+      Object.assign(PushManager.prototype, {
+        getSubscription: async () => { const now = read(); return now && made(now); },
+        subscribe: async ({ applicationServerKey }: { applicationServerKey: Uint8Array }) => { const now = { key: [...applicationServerKey] }; localStorage.setItem(KEY, JSON.stringify(now)); return made(now); },
+      });
+    }, { endpoint: one.browser.endpoint, keys: one.browser.keys });
+    const aside = await context.newPage();
+    one.line = await context.newCDPSession(aside);
+    one.line.on('ServiceWorker.workerRegistrationUpdated', ({ registrations }) => { for (const it of registrations) if (it.scopeURL.startsWith(way.url)) one.id = it.isDeleted ? null : it.registrationId; });
+    await one.line.send('ServiceWorker.enable');
+    // A finger is not felt by a page that lies behind another one.
+    if (context === way.page.context()) await way.page.bringToFront();
+    one.clock = setInterval(() => { while (one.id !== null && one.sent < one.browser.got.length) void one.line.send('ServiceWorker.deliverPushMessage', { origin: way.url, registrationId: one.id, data: one.browser.got[one.sent++]!.text }).catch(() => {}); }, 30);
+    way.closes.unshift(async () => clearInterval(one.clock));
+    return one;
+  }
+  worker(): Promise<Worker> { return until(() => this.context.serviceWorkers().find((one) => one.url().startsWith(this.url)), 'there is no worker'); }
+  /** What stands on the screen of the device now. */
+  async notices(): Promise<Shown[]> { return (await this.worker()).evaluate(async () => { const { registration } = self as unknown as ServiceWorkerGlobalScope; return (await registration.getNotifications()).map(({ title, body, tag }) => ({ title, body, tag })); }); }
+  async shows(...all: Partial<Shown>[]): Promise<void> { await expect.poll(async () => (await this.notices()).map((one, i) => Object.fromEntries(Object.keys(all[i] ?? one).map((key) => [key, one[key as keyof Shown]]))), { timeout: 10_000 }).toEqual(all); }
+  /** Long enough for one that should not come. */
+  async nothingMore(n: number): Promise<void> { await new Promise((go) => setTimeout(go, 1200)); expect(this.browser.got.filter((one) => one.said.title).length).toBe(n); }
+  /**
+   * Presses a notice. A browser lets a worker come to the front or open a window only for a true press, which no test can make: so the test does those two for it.
+   * Gives back the address of a new window, or null when one that was open has taken it.
+   */
+  async press(title: string): Promise<string | null> {
+    return (await this.worker()).evaluate(async (title) => {
+      const { registration, clients } = self as unknown as ServiceWorkerGlobalScope, notification = (await registration.getNotifications()).find((one) => one.title === title)!;
+      let opened: string | null = null, work: Promise<unknown> = Promise.resolve();
+      Object.defineProperty(clients, 'openWindow', { configurable: true, value: async (url: string) => { opened = url; return null; } });
+      const event = new NotificationEvent('notificationclick', { notification });
+      Object.defineProperty(event, 'waitUntil', { value: (one: Promise<unknown>) => { work = one; } });
+      self.dispatchEvent(event);
+      await work;
+      return opened;
+    }, title);
+  }
+}
+interface ServiceWorkerGlobalScope { registration: ServiceWorkerRegistration; clients: object }
+declare class NotificationEvent extends Event { constructor(type: string, init: { notification: Notification }) }
+
+/** The worker is there with all of its files. */
+export const ready = async (page: Page): Promise<void> => { await expect.poll(() => page.evaluate(async () => { const at = await navigator.serviceWorker.getRegistration(); return Boolean(at?.active && !at.installing); }), { timeout: 15_000 }).toBe(true); };

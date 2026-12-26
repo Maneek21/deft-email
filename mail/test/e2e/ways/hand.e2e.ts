@@ -1,0 +1,257 @@
+/** Email at hand like an app: new mail while no page is open, addresses that are pressed in other programs, and how it is installed. */
+import type { Page } from '@playwright/test';
+import type { FakeMailbox } from '../../../server/providers/fake/index.ts';
+import { BEA, expect, IVO, OSCAR, test, until, type Way } from './hands.ts';
+import { ready, Told } from './told.ts';
+
+// The small browser of the other tests shows no notices.
+test.use({ channel: 'chromium', permissions: ['notifications'] });
+
+const group = (way: Way, name: string) => way.page.getByRole('group', { name, exact: true });
+/** One of several choices in the settings. */
+const pick = (way: Way, of: string, name: string) => way.press(way.hand === 'keys' ? group(way, of).getByRole('radio', { name }) : group(way, of).getByText(name, { exact: true }));
+const CLOSED = 'Tell me also while Email is closed';
+const devices = (way: Way) => way.one.store.db.prepare('SELECT name, says, which, quiet FROM push_devices ORDER BY made_at').all() as { name: string; says: string; which: string; quiet: string | null }[];
+/** The settings, as soon as the page is ready for keys. */
+const settings = async (way: Way) => { await expect(way.page.locator('.row[data-row]').first()).toBeVisible(); await way.page.waitForTimeout(300); await way.settings(); };
+const switchOn = async (way: Way) => { await settings(way); await pick(way, CLOSED, 'Yes'); await expect(group(way, 'What it says')).toBeVisible(); };
+/** No page of Email is open any more. */
+const leave = async (way: Way) => { await way.page.goto(`${way.url}/app/icon-192.png`); await until(() => !way.one.deps.events.hears(way.one.store.db.prepare('SELECT id FROM sessions').pluck().all() as string[]), 'its stream is still open'); };
+/** Read in another mail program. */
+const elsewhere = (way: Way, messageId: string) => { const box = way.maya.box as FakeMailbox; box.elsewhere(box.mails().find((one) => one.messageId === messageId)!.ref, { unread: false }); };
+const shut = async (way: Way) => { if (way.hand === 'keys') await way.page.keyboard.press('Escape'); else await way.press(way.button(way.touch ? 'Back to your mail' : 'Close the settings')); };
+/** A window that the browser opens. The hand goes on in it. */
+const window_ = async (way: Way, path: string): Promise<Way> => { const page = await way.page.context().newPage(); await page.goto(way.url + path); return way.in(page); };
+
+test('it is switched on in the settings, and a mail that comes while no page is open is told once. Pressing the notice opens it', async ({ way }) => {
+  const told = await Told.in(way);
+  await way.page.reload();
+  await ready(way.page);
+  await switchOn(way);
+  // At the beginning it says only that there is mail, and only when it needs the person.
+  expect(devices(way)).toMatchObject([{ says: 'that', which: 'needs', quiet: null }]);
+  await pick(way, 'What it says', 'Who and what about');
+  await pick(way, 'Which mail', 'All in the inbox');
+  await until(() => { const [one] = devices(way); return one?.says === 'who' && one.which === 'all'; });
+  await expect(group(way, 'Devices that hear of new mail')).toContainText('This device');
+  await leave(way);
+  way.maya.box.deliver({ from: BEA, subject: 'The grey paper is here', text: 'All of it, this morning.', messageId: 'grey@made-up.example' });
+  await told.shows({ title: 'Bea Oduya', body: 'The grey paper is here' });
+  await told.nothingMore(1);
+  const path = await told.press('Bea Oduya');
+  expect(path).toMatch(/^\/t\//);
+  const next = await window_(way, path!);
+  await expect(next.page.locator('.thread')).toHaveAttribute('aria-label', /The grey paper is here/);
+  await expect(next.words('All of it, this morning.')).toBeVisible();
+  await until(() => !way.at('grey@made-up.example').unread, 'it was not read');
+  await told.shows();
+});
+
+test('in the window that is open already the thread opens beside what was there, and several mails at once lead to the list', async ({ way }) => {
+  const told = await Told.in(way);
+  await way.page.reload();
+  await ready(way.page);
+  await switchOn(way);
+  await pick(way, 'What it says', 'Who and what about');
+  await pick(way, 'Which mail', 'All in the inbox');
+  await until(() => devices(way)[0]?.which === 'all');
+  await shut(way);
+  // The person looks at another tab.
+  const other = await way.page.context().newPage();
+  await other.bringToFront();
+  way.maya.box.deliver({ from: OSCAR, subject: 'One more proof', text: 'With the new blue.', messageId: 'blue@made-up.example' });
+  await told.shows({ title: 'Oscar Lind', body: 'One more proof' });
+  await told.nothingMore(1);
+  expect(await told.press('Oscar Lind')).toBeNull();
+  await expect(way.page.locator('.thread')).toHaveAttribute('aria-label', /One more proof/);
+  await expect(way.words('With the new blue.')).toBeVisible();
+  await other.bringToFront();
+  way.maya.box.deliver({ from: BEA, subject: 'First', messageId: 'first@made-up.example' }); way.maya.box.deliver({ from: IVO, subject: 'The other one', messageId: 'second@made-up.example' });
+  await told.shows({ title: '2 new threads' });
+  expect(await told.press('2 new threads')).toBeNull();
+  await expect(way.page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
+  await expect(way.row('The other one')).toBeVisible();
+  await other.close();
+});
+
+test('whoever looks at the page gets no notice, and reading a mail anywhere takes its notice away', async ({ way, browser }) => {
+  const told = await Told.in(way);
+  await way.page.reload();
+  await ready(way.page);
+  await switchOn(way);
+  await pick(way, 'Which mail', 'All in the inbox');
+  await until(() => devices(way)[0]?.which === 'all');
+  await shut(way);
+  await way.page.bringToFront();
+  way.maya.box.deliver({ from: OSCAR, subject: 'Seen at once', messageId: 'seen@made-up.example' });
+  await expect(way.row('Seen at once')).toBeVisible();
+  await until(() => told.browser.got.length === 1);
+  await told.nothingMore(1);
+  await told.shows();
+  elsewhere(way, 'seen@made-up.example');
+  await until(() => way.one.store.mail(way.maya.id).counts('inbox') && !way.one.store.mail(way.maya.id).list({ list: 'inbox', limit: 9 }).find((row) => row.subject === 'Seen at once')?.unread);
+  // Not looked at: it stands there until it is read in another mail program.
+  const other = await way.page.context().newPage();
+  await other.bringToFront();
+  way.maya.box.deliver({ from: OSCAR, subject: 'Read elsewhere', messageId: 'else@made-up.example' });
+  await told.shows({ title: 'New mail', body: 'Open Email to read it.' });
+  elsewhere(way, 'else@made-up.example');
+  await told.shows();
+  // The same with no page open: then the server says so.
+  await other.close();
+  await leave(way);
+  way.maya.box.deliver({ from: OSCAR, subject: 'Read on the way', messageId: 'way@made-up.example' });
+  await told.shows({ title: 'New mail' });
+  const there = await browser.newContext(), page = await there.newPage(), session = (await way.one.signIn('u_maya', way.one.page())).session;
+  await page.addInitScript((kept) => { if (window === top) localStorage.setItem('deft-email:session', kept); }, JSON.stringify({ session, until: Date.now() + 90 * 86_400_000, who: null, name: '' }));
+  await page.goto(way.url);
+  await page.locator('.row[data-row]', { hasText: 'Read on the way' }).locator('[data-main]').click();
+  await told.shows();
+  await page.goto('about:blank'); await there.close();
+});
+
+test('a person sees their devices and can end each one. Signing out ends this one, and takes away what stands on its screen', async ({ way }) => {
+  const told = await Told.in(way), far = await way.one.signIn('u_maya', way.one.page()), iphone = told.service.browser('Safari on iPhone');
+  await far.ask('addDevice', { in: { name: iphone.name, endpoint: iphone.endpoint, keys: iphone.keys, clears: false, says: 'who', which: 'all', quiet: { from: '22:00', to: '07:00', zone: 'Europe/Berlin' } } });
+  await way.page.reload();
+  await ready(way.page);
+  await switchOn(way);
+  await pick(way, 'Which mail', 'All in the inbox');
+  const list = group(way, 'Devices that hear of new mail');
+  await expect(list.getByRole('listitem')).toHaveCount(2);
+  await expect(list.getByRole('listitem').first()).toContainText('Who and what about, for everything in the inbox, quiet from 10:00 PM to 7:00 AM');
+  await way.press(way.button('End it on Safari on iPhone'));
+  await expect(way.toasts).toContainText('Safari on iPhone hears of new mail no more.');
+  await expect(list.getByRole('listitem')).toHaveCount(1);
+  expect((await far.ask('devices')).body.devices.map((one: { here: boolean }) => one.here)).toEqual([false]);
+  await shut(way);
+  const other = await way.page.context().newPage();
+  await other.bringToFront();
+  way.maya.box.deliver({ from: BEA, subject: 'Before the end', messageId: 'end@made-up.example' });
+  await told.shows({ title: 'New mail' });
+  await way.page.bringToFront(); await other.close();
+  // Out, through the menu of the person.
+  if (way.touch) { await way.press(way.button('Places')); await way.press(way.page.getByRole('dialog').getByRole('button', { name: 'More options' })); } else await way.press(way.button(/more options/));
+  await way.choose('Sign out');
+  await way.press(way.button('Sign out', way.page.getByRole('dialog')));
+  await expect(way.page.getByRole('heading', { name: 'You are signed out' })).toBeVisible();
+  expect(devices(way)).toEqual([]);
+  way.caller.session = far.session;
+  await told.shows();
+  way.maya.box.deliver({ from: BEA, subject: 'After the end', messageId: 'after@made-up.example' });
+  await told.nothingMore(1);
+  expect(await way.page.evaluate(() => [localStorage.getItem('test push'), localStorage.getItem('deft-email:notices')])).toEqual([null, null]);
+  // She comes back, and it stays off until she chooses it again.
+  await way.press(way.button('Sign in with Deft'));
+  await way.allow();
+  await expect(way.row('After the end')).toBeVisible();
+  await settings(way);
+  await expect(group(way, CLOSED).getByRole('radio', { name: 'No' })).toBeChecked();
+});
+
+test('a sign-in that ran out and is made again brings it back as it was. One that was ended on another device stays off', async ({ way }) => {
+  const told = await Told.in(way);
+  await way.page.reload();
+  await ready(way.page);
+  await switchOn(way);
+  await pick(way, 'What it says', 'Who and what about');
+  await pick(way, 'Quiet hours', 'Every day');
+  await until(() => devices(way)[0]?.quiet, 'no quiet hours');
+  const from = way.page.getByLabel('From', { exact: true });
+  if (way.hand === 'mouse') await from.click({ position: { x: 16, y: 16 } }); else if (way.touch) await from.tap({ position: { x: 16, y: 16 } }); else await way.reach(from);
+  await way.page.keyboard.type('1130P');
+  await way.page.keyboard.press('Enter');
+  await until(() => devices(way)[0]?.quiet === JSON.stringify({ from: '23:30', to: '07:00', zone: 'Europe/Berlin' }), 'the hours were not kept');
+  await expect.poll(() => way.page.evaluate(() => localStorage.getItem('deft-email:notices'))).toContain('23:30');
+  way.one.store.db.prepare('UPDATE sessions SET until = 1').run();
+  way.watch.quietly(/401$/);
+  await way.page.reload();
+  await expect(way.button('Sign in with Deft')).toBeVisible();
+  await until(() => way.one.store.db.prepare('SELECT count(*) FROM push_devices').pluck().get() === 0 || (way.one.deps.inside.emit('said'), false), 'the address is still here');
+  await way.press(way.button('Sign in with Deft'));
+  await way.allow();
+  await until(() => devices(way).length === 1, 'it did not come back');
+  expect(devices(way)).toMatchObject([{ says: 'who', which: 'needs', quiet: JSON.stringify({ from: '23:30', to: '07:00', zone: 'Europe/Berlin' }) }]);
+  // Ended elsewhere.
+  const far = await way.one.signIn('u_maya', way.one.page()), { devices: all } = (await far.ask('devices')).body;
+  await far.ask('dropDevice', { params: { id: all[0].id } });
+  // What the caller of this test asks for at the end goes with the session that is good now.
+  way.caller.session = far.session;
+  await way.page.reload();
+  await expect.poll(() => way.page.evaluate(() => localStorage.getItem('deft-email:notices')), { timeout: 15_000 }).toBeNull();
+  expect([devices(way), told.browser.got]).toEqual([[], []]);
+});
+
+test('an address that is pressed in another program opens a new mail with everything filled in, and nothing is sent', async ({ way }) => {
+  await way.page.addInitScript(() => { Object.defineProperty(navigator, 'registerProtocolHandler', { value: (scheme: string, url: string) => { localStorage.setItem('test handler', `${scheme} ${url}`); } }); });
+  await way.page.reload();
+  await settings(way);
+  // Only when the person says so.
+  expect(await way.page.evaluate(() => localStorage.getItem('test handler'))).toBeNull();
+  await way.press(way.button('Open them in Email'));
+  await expect(way.page.getByText('Your browser asks you once whether you agree.')).toBeVisible();
+  const said = await way.page.evaluate(() => localStorage.getItem('test handler'));
+  expect(said).toBe(`mailto ${way.url}/#mailto=%s`);
+  const address = 'mailto:Bea%20Oduya%3Cbea@lanternbooks.example%3E,ivo@coastline.example?cc=oscar@harbourprint.example&bcc=hanne@studio.example&subject=The%20grey%20paper%20%26%20more&body=Hi%20Bea,%0D%0A%0D%0A1%20%2B%201%20=%20%3Cb%3E2%3C/b%3E', next = await window_(way, said!.slice(`mailto ${way.url}`.length).replace('%s', encodeURIComponent(address)));
+  const filled = async (page: Page) => {
+    await expect(page.getByRole('textbox', { name: 'Subject' })).toHaveValue('The grey paper & more');
+    await expect(page.locator('.to-chip')).toHaveText(['Bea Oduya', IVO.email, OSCAR.email, 'hanne@studio.example'].map((name) => new RegExp(name.replace(/\./g, '\\.'))));
+    await expect(page.getByRole('textbox', { name: 'Message' })).toContainText('Hi Bea,');
+    await expect(page.getByRole('textbox', { name: 'Message' })).toContainText('1 + 1 = <b>2</b>');
+  };
+  await filled(next.page);
+  // It is not in the address any more, so that no second one is made with the next load.
+  expect(new URL(next.page.url()).hash).toBe('');
+  await next.saved();
+  await next.page.reload();
+  await expect(next.page.locator('.row[data-row]').first()).toBeVisible();
+  expect((await way.caller.ask('drafts')).body.drafts.map((one: { subject: string }) => one.subject)).toEqual(['The grey paper & more']);
+  expect(way.went).toEqual([]);
+  await next.page.close();
+});
+test.describe('somebody who is not signed in', () => {
+  test.use({ begin: { signedIn: false } });
+  test('presses an address, signs in with Deft, and finds the new mail there', async ({ way }) => {
+    await way.page.goto(`${way.url}/#mailto=${encodeURIComponent('mailto:bea@lanternbooks.example?subject=Hello')}`);
+    await way.press(way.button('Sign in with Deft'));
+    await way.allow();
+    await expect(way.page.getByRole('textbox', { name: 'Subject' })).toHaveValue('Hello');
+    expect(way.went).toEqual([]);
+  });
+});
+
+test('the settings say how Email is installed on this very device, and nothing comes up by itself', async ({ way }) => {
+  await settings(way);
+  const part = group(way, 'Email as an app');
+  await expect(part).toContainText('With an icon and a window of its own.');
+  await expect(part.getByRole('button')).toHaveCount(0);
+  // The browser says that it could: then one press is enough.
+  const kept = await way.page.evaluate(() => { const event = Object.assign(new Event('beforeinstallprompt', { cancelable: true }), { prompt: async () => { localStorage.setItem('test install', 'asked'); }, userChoice: Promise.resolve({ outcome: 'accepted' }) }); return window.dispatchEvent(event); });
+  expect(kept).toBe(false);
+  expect(await way.page.evaluate(() => localStorage.getItem('test install'))).toBeNull();
+  await way.press(part.getByRole('button', { name: 'Install Email' }));
+  await expect(part.getByRole('button')).toHaveCount(0);
+  expect(await way.page.evaluate(() => localStorage.getItem('test install'))).toBe('asked');
+  await shut(way);
+});
+
+test('the number of threads that need the person stands on the icon, also while no page is open', async ({ way }) => {
+  await way.page.context().addInitScript(() => { Object.assign(navigator, { setAppBadge: async (n: number) => { localStorage.setItem('test badge', String(n)); }, clearAppBadge: async () => { localStorage.setItem('test badge', 'none'); } }); });
+  const told = await Told.in(way), badge = () => way.page.evaluate(() => localStorage.getItem('test badge')), needs = () => [way.maya, way.hello].reduce((sum, { id }) => sum + way.one.store.mail(id).counts('inbox').needs.count, 0);
+  way.maya.box.deliver({ from: BEA, subject: 'Can you look at this today?', text: 'Hi Maya,\n\ncould you please tell me by tonight whether the grey one is right?\n\nBea', messageId: 'today@made-up.example' });
+  await until(() => way.one.store.mail(way.maya.id).list({ list: 'inbox', limit: 9 }).find((row) => row.subject === 'Can you look at this today?')?.group === 'needs', 'it needs nobody');
+  await way.page.reload();
+  await ready(way.page);
+  await expect.poll(badge).toBe(String(needs()));
+  await switchOn(way);
+  await shut(way);
+  const before = needs();
+  await way.open('Can you look at this today?');
+  await way.act('archive');
+  await until(() => needs() === before - 1);
+  await expect.poll(badge).toBe(before === 1 ? 'none' : String(before - 1));
+  await leave(way);
+  way.maya.box.deliver({ from: OSCAR, subject: 'Which blue?', text: 'Hi Maya,\n\nwhich blue shall I take? Please answer today.\n\nOscar', messageId: 'which@made-up.example' });
+  await told.shows({ title: 'New mail' });
+  expect(told.browser.got.at(-1)!.said.needs).toBe(needs());
+});
