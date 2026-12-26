@@ -1,0 +1,38 @@
+# Photos and films of the client
+
+They show what the client does, to somebody who never opens it. Nothing in them is played: the page is the built one, the server is the real one, mail goes through Dovecot and Postfix on this machine, and only Deft, the mailbox with labels (a small Google) and the push service of the browser's maker are stand-ins, on this machine too. All people, firms and addresses are made up.
+
+```sh
+npm run build                                                          # the page that is filmed
+npx playwright test -c test/evidence/playwright.config.ts films/first  # one part, as root, with dovecot, postfix and ffmpeg installed
+npx playwright test -c test/evidence/playwright.config.ts              # all fifteen, about 25 minutes
+node test/evidence/join.ts                                             # test-results/email-client-evidence, ends with 1 when a check failed
+```
+
+`CHROMIUM=<path>` takes another browser than the one Playwright brings. The workflow `email-client-evidence.yml` makes all parts side by side and keeps the result for 14 days as `email-client-evidence`.
+
+| In the artifact | |
+| --- | --- |
+| `01-….png` and on | The pictures, in the order of the story. `summary.json` says of each what was checked right before it was taken. |
+| `videos/*.webm` | One film for each journey, from its beginning to its end. The bar under it names the step. |
+| `sheets/*.png` | A still of each film every three seconds. |
+| `summary.json` | The commit, Node and the browser, the films with their length, the numbers of the speed job, and every check. Those that failed stand first. |
+
+| Here | |
+| --- | --- |
+| `films/`, `pictures/` | The fifteen parts. Each runs alone. `screens.ts` is the main screens, for the desk and the phone. |
+| `film.ts` | A step: something is done, what it says is checked, and only then a picture is taken. What fails has no picture, stays in `summary.json`, and the story goes on. A film is made of what the browser paints; bar and mouse are put in afterwards, so the page never has them. |
+| `world.ts`, `letters.ts` | The servers, the mailboxes and the mail. It is always about ten in the morning there. |
+| `hand.ts` | What a person does with the mouse or a finger. |
+| `window.ts` | Pages of our own beside Email: the window it is started in, what truly lies in a mailbox, in Deft and in the browser's store of page files, and what a device shows. |
+| `device.ts` | A device that is told of new mail: the made-up push service in place of the one of the browser's maker, and the narrow page beside Email that says what the worker has shown. |
+| `join.ts` | Numbers the pictures and writes `summary.json`. |
+
+- A step waits for its last state and holds it for 1.5 seconds. A film has 30 to 120 seconds and less than 10 MB; both are checks.
+- A check looks at the page and, where something moves, at the mail server or at Deft as well.
+- What waits for a full minute (snooze, send later) really waits for it. The film begins at a second that leaves little to wait for.
+- Defty is in none of them: the client does not offer it as long as Deft cannot run it (`canAskDefty`).
+- Pictures are twice as sharp as the window, except the main screens: those have exactly 1440x960 and 390x844 points.
+- A browser without a screen draws no notice and no icon, and nobody can press its own questions. So the page beside Email shows the notices word for word, as the browser gives them back (`getNotifications`), and the number that the browser holds for the icon. A press on a notice is told to the worker by the tool, which also opens the window that the worker asks for. The browser is told to install Email and to open addresses with it, where a person would say yes. The bar says so where it happens.
+- The browser of `films/hand.ts` has a place on the disk. Only there an app can be installed.
+- In `pictures/device.ts` an iPhone, an Android phone and a browser that cannot be told are this same Chromium with the name of the other one and without what that one lacks.
