@@ -9,6 +9,7 @@ import type { Api } from '../../shared/api.ts';
 import type { Who } from '../auth/access.ts';
 import { notFound, Refusal, type Answer, type Deps } from '../http.ts';
 import type { Change } from '../providers/provider.ts';
+import { tellDraft } from '../send/drafts.ts';
 import { rowFor, teamOf } from '../store/lists.ts';
 import type { MailFile, StoredMessage } from '../store/mailbox.ts';
 import { mailboxOf } from '../store/names.ts';
@@ -76,7 +77,7 @@ type SnoozeRow = { person: string; until: number; back_at: number | null };
 type GroupRow = { grp: Group; why: string | null; due: number | null; person: string | null; at: number; /** It is over since then, by this mail. */ ended_at?: number | null; ended_by?: string | null };
 type OwnerRow = { person: string; at: number };
 /** How something stood before. Only what the action changed is in it. `left`: how the action left the same. An undo turns around only what still stands like that. */
-type Stood = Change & { labels?: string[]; sleep?: SnoozeRow | null; group?: GroupRow | null; owner?: OwnerRow | null; wait?: Running | null };
+type Stood = Change & { labels?: string[]; sleep?: SnoozeRow | null; group?: GroupRow | null; owner?: OwnerRow | null; wait?: Running | null; /** What an agent asked about a draft in it. */ asks?: string };
 type Before = Stood & { left?: Stood };
 /** How somebody waits for an answer after what they did now. `seen`: the version of the row they were looking at. A version is never less than the time it is from, so with a lower one they had not been told yet that nobody has answered, and that stays to be seen. */
 function waitAfter(deps: Deps, mailbox: string, thread: string, person: string, was: Running | null, wait: NonNullable<Plan['wait']>, action: Action, seen: number): Running | null {
@@ -90,6 +91,10 @@ function waitAfter(deps: Deps, mailbox: string, thread: string, person: string, 
 const sameWait = (a: Running | null, b: Running | null) => a?.since === b?.since && a?.until === b?.until && (a?.back_at ?? null) === (b?.back_at ?? null);
 /** The same words as on the page, where the person sees it before the server has answered. */
 const WHY: Record<Group, string | null> = { needs: 'You moved it here', waiting: 'You are waiting for an answer', rest: null };
+/** Where an agent did it, it says so, and in a shared mailbox also for whom: everybody there reads this. */
+const whyFor = (who: Who, group: Group, shared: boolean): string | null => (who.is === 'agent' && group === 'needs' ? `${who.name}${shared ? `, for ${who.person.name},` : ''} moved it here` : WHY[group]);
+/** Whoever puts a thread away is done with what an agent asks them to send in it, as after "Not now". The draft stays. */
+const answersAgent = (action: Action, wait: Plan['wait']): boolean => (action.do === 'group' ? action.group !== 'needs' : action.do !== 'remind' && wait !== undefined);
 
 const rows = ({ store }: Deps) => {
   const { db } = store;
@@ -185,7 +190,8 @@ export function act(deps: Deps, who: Who, action: z.output<typeof Action>, missi
   const { store } = deps, { db } = store, known = db.prepare('SELECT person, answer FROM actions WHERE id = ?').get(action.id) as { person: string; answer: string } | undefined;
   // The same press once more, because the answer to the first was lost.
   if (known) { if (known.person !== who.person.id) throw new Refusal(409, 'not-allowed', 'This was done by somebody else.'); return answer(deps, who, action.id, JSON.parse(known.answer) as Kept); }
-  const { id, threads, ...what } = action, at = store.now(), all = new Map<string, Shown>(), kept = new Map<string, Kept['threads'][number]>(), plans: { thread: string; mailbox: string; plan: Plan; wait?: { was: Running | null; left: Running | null } }[] = [], waits = rowsOf(db);
+  const { id, threads, ...what } = action, at = store.now(), all = new Map<string, Shown>(), kept = new Map<string, Kept['threads'][number]>(), plans: { thread: string; mailbox: string; plan: Plan; wait?: { was: Running | null; left: Running | null }; asks: { id: string; asked: string }[] }[] = [], waits = rowsOf(db), told: string[] = [];
+  const asked = db.prepare("SELECT id, asked_to_send AS asked FROM drafts WHERE thread = ? AND person = ? AND sent_at IS NULL AND asked_to_send ->> 'at' <= ?");
   const need = what.do === 'label' ? { label: labelOf(deps, what.label), own: null } : { label: null, own: what.do === 'own' && what.person !== null ? taker(deps, who, what.person) : null };
   for (const { id: thread, seen } of threads) {
     if (kept.has(thread)) continue;
@@ -195,7 +201,8 @@ export function act(deps: Deps, who: Who, action: z.output<typeof Action>, missi
       const planned = plan(action, mailbox, store.mail(mailbox).messages(thread).filter((one) => one.since <= seen), { ...need, labels: store.mailbox(mailbox)!.can.labels });
       // What a person waits for is theirs to end: an agent that files the thread leaves it.
       const wait = who.is === 'person' ? planned.wait : undefined, was = wait ? waits.of(thread, who.person.id) : null, left = wait ? waitAfter(deps, mailbox, thread, who.person.id, was, wait, action, seen) : null;
-      plans.push({ thread, mailbox, plan: planned, ...(sameWait(was, left) ? {} : { wait: { was, left } }) });
+      const asks = who.is === 'person' && answersAgent(action, planned.wait) ? asked.all(thread, who.person.id, seen) as { id: string; asked: string }[] : [];
+      plans.push({ thread, mailbox, plan: planned, asks, ...(sameWait(was, left) ? {} : { wait: { was, left } }) });
       kept.set(thread, { id: thread, ok: true, text: null });
     } catch (error) { if (!(error instanceof Refusal)) throw error; kept.set(thread, { id: thread, ok: false, text: [error.text, error.fix].filter(Boolean).join(' ') }); }
   }
@@ -205,8 +212,8 @@ export function act(deps: Deps, who: Who, action: z.output<typeof Action>, missi
   whole(deps, plans.map((one) => one.mailbox), () => {
     db.prepare('INSERT INTO actions (id, person, agent, what, answer, at, undo_until) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, who.person.id, who.is === 'agent' ? who.agent : null, JSON.stringify(what), JSON.stringify(done), at, done.undoUntil);
     const note = db.prepare('INSERT OR IGNORE INTO action_messages (action, message, mailbox, thread, before) VALUES (?, ?, ?, ?, ?)');
-    for (const { thread, mailbox, plan: { steps, group, owner }, wait } of plans) {
-      const file = store.mail(mailbox), { labels } = store.mailbox(mailbox)!.can, shown = all.get(mailbox) ?? all.set(mailbox, { mailbox, steps: [], threads: new Set() }).get(mailbox)!;
+    for (const { thread, mailbox, plan: { steps, group, owner }, wait, asks } of plans) {
+      const file = store.mail(mailbox), { can: { labels }, shared } = store.mailbox(mailbox)!, shown = all.get(mailbox) ?? all.set(mailbox, { mailbox, steps: [], threads: new Set() }).get(mailbox)!;
       for (const step of steps) {
         const was: Before = before(file, step, labels);
         if (step.sleep !== undefined) { was.sleep = row.sleep(step.message.id); was.left!.sleep = step.sleep === null ? null : { person: who.person.id, until: step.sleep, back_at: null }; row.putSleep(mailbox, step.message.id, thread, was.left!.sleep); shown.threads.add(thread); }
@@ -215,16 +222,18 @@ export function act(deps: Deps, who: Who, action: z.output<typeof Action>, missi
       }
       // What is about the thread itself stands under the name of the thread.
       if (group !== undefined) {
-        const was = row.group(thread), now = file.row(thread), left = { grp: group, why: now?.group === group ? now.why : WHY[group], due: now?.group === group ? now.due : null, person: who.person.id, at };
+        const was = row.group(thread), now = file.row(thread), left = { grp: group, why: now?.group === group ? now.why : whyFor(who, group, shared), due: now?.group === group ? now.due : null, person: who.person.id, at };
         note.run(id, thread, mailbox, thread, JSON.stringify({ group: was, left: { group: left } } satisfies Before));
         row.putGroup(mailbox, thread, left);
         shown.threads.add(thread);
       }
       if (wait) { note.run(id, thread, mailbox, thread, JSON.stringify({ wait: wait.was, left: { wait: wait.left } } satisfies Before)); waits.put(mailbox, thread, who.person.id, wait.left); shown.threads.add(thread); }
       if (owner !== undefined) { const left = owner === null ? null : { person: owner, at }; note.run(id, thread, mailbox, thread, JSON.stringify({ owner: row.owner(thread), left: { owner: left } } satisfies Before)); row.putOwner(mailbox, thread, left); shown.threads.add(thread); }
+      for (const one of asks) { note.run(id, one.id, mailbox, thread, JSON.stringify({ asks: one.asked } satisfies Before)); db.prepare('UPDATE drafts SET asked_to_send = NULL WHERE id = ?').run(one.id); shown.threads.add(thread); told.push(one.id); }
     }
     for (const one of all.values()) show(deps, id, one);
   });
+  for (const draft of told) tellDraft(deps, draft);
   for (const mailbox of all.keys()) deps.inside.emit('wishes', mailbox);
   return answer(deps, who, id, done);
 }
@@ -235,7 +244,7 @@ export function undo(deps: Deps, who: Who, id: string): Done {
   let kept: Kept = { ...JSON.parse(row.answer) as Kept, undoUntil: null };
   if (row.undone_at !== null) return answer(deps, who, id, kept);
   if (row.undo_until === null || row.undo_until < store.now()) throw new Refusal(409, 'too-late', 'This can not be undone any more.', 'Move the mail back by hand.');
-  const noted = db.prepare('SELECT message, mailbox, thread, before FROM action_messages WHERE action = ?').all(id) as { message: string; mailbox: string; thread: string; before: string }[], put = rows(deps), waits = rowsOf(db), stays = new Set<string>();
+  const noted = db.prepare('SELECT message, mailbox, thread, before FROM action_messages WHERE action = ?').all(id) as { message: string; mailbox: string; thread: string; before: string }[], put = rows(deps), waits = rowsOf(db), stays = new Set<string>(), told: string[] = [];
   whole(deps, noted.map((one) => one.mailbox), () => {
     db.prepare('UPDATE actions SET undone_at = ? WHERE id = ?').run(store.now(), id);
     for (const [mailbox, some] of Map.groupBy(noted, (one) => one.mailbox)) {
@@ -252,6 +261,8 @@ export function undo(deps: Deps, who: Who, id: string): Done {
           if (file.hasThread(thread)) shown.threads.add(thread);
         }
         if (was.sleep !== undefined) { if (other(put.sleep(message), left?.sleep, 'person', 'until')) stays.add(thread); else put.putSleep(mailbox, message, mail?.thread ?? thread, was.sleep); if (mail) shown.threads.add(mail.thread); }
+        // Not when the draft has gone meanwhile, or the agent has asked once more.
+        if (was.asks !== undefined && db.prepare('UPDATE drafts SET asked_to_send = ? WHERE id = ? AND sent_at IS NULL AND asked_to_send IS NULL').run(was.asks, message).changes) { told.push(message); if (file.hasThread(thread)) shown.threads.add(thread); }
         const change = backTo(file, mail, was, labels);
         if (mail) shown.steps.push({ message: mail, change });
         // The mailbox is being filled again and this mail is not here yet. The word waits for it.
@@ -264,6 +275,7 @@ export function undo(deps: Deps, who: Who, id: string): Done {
       db.prepare('UPDATE actions SET answer = ? WHERE id = ?').run(JSON.stringify(kept), id);
     }
   });
+  for (const draft of told) tellDraft(deps, draft);
   for (const mailbox of new Set(noted.map((one) => one.mailbox))) deps.inside.emit('wishes', mailbox);
   return answer(deps, who, id, kept);
 }

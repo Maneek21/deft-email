@@ -2,6 +2,7 @@
 
 /** Two marks turn letters around whatever they are, so that `elpmaxe.knab` reads as an address. No language needs them. */
 export const TURNED = /[\u202d\u202e]/g;
+export const withoutTurns = (text: string): string => text.replace(TURNED, '');
 
 /** Takes these signs, and spaces, off both ends. A pattern like `x+$` begins again at every sign and takes the square of the time; this looks at each sign once. */
 export function strip(text: string, front: string, back = front): string {

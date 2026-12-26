@@ -88,6 +88,7 @@ const cases: { [K in keyof Api]: (it: typeof ids & { mailbox: string }) => Kind 
   drafts: () => ({ needs: 'anyone', asking: {} }),
   newDraft: ({ mailbox, thread, message }) => ({ needs: 'reply', asking: { in: { mode: 'reply', mailbox, thread, answers: message, key: uuid() } } }),
   saveDraft: ({ draft }) => ({ needs: 'reply', asking: { params: { id: draft }, in: { revision: 1 } } }),
+  notNow: ({ draft }) => ({ needs: 'reply', asking: { params: { id: draft } } }),
   dropDraft: ({ draft }) => ({ needs: 'reply', asking: { params: { id: draft } } }),
   send: ({ draft }) => ({ needs: 'reply', asking: { params: { id: draft }, in: { revision: 1, key: uuid() } } }),
   outgoing: () => ({ needs: 'anyone', asking: {} }),

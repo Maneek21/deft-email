@@ -170,6 +170,8 @@ export const ThreadRow = z.object({
   /** How many tasks, pages, files and events came out of it that Deft shows to this person, and how many notes they may read. */
   links: z.number().int(), notes: z.number().int(),
   waits: Waits.optional(),
+  /** An agent of this person asks them to send the draft that lies in this thread. It is theirs alone, also in a shared mailbox. The thread stands in their inbox because of it, at the time of the question. `note`: what the agent says about it. */
+  asks: z.object({ by: z.string(), at: Time, note: z.string() }).optional(),
   /** Goes up with every change, also when mail comes in. A row with a lower number is old. */
   version: z.number().int(),
 });

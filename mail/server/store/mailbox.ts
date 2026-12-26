@@ -131,11 +131,15 @@ export type StoredMessage = Head & {
   since: number; mine: boolean; whole: boolean; size: number;
 };
 /** A row as it is kept: the same for everybody who may see it. `rowFor` in lists.ts makes the one for a person out of it. */
-export type StoredRow = Omit<ThreadRow, 'draft' | 'people' | 'links' | 'notes' | 'waits'> & { drafts: { id: string; person: string }[]; people: (Address & { me: boolean })[]; links: ForEach; notes: ForEach; /** Who waits for an answer here, by our own id of the person. */ waits?: Record<string, Waiting> };
+export type StoredRow = Omit<ThreadRow, 'draft' | 'people' | 'links' | 'notes' | 'waits' | 'asks'> & { drafts: { id: string; person: string }[]; people: (Address & { me: boolean })[]; links: ForEach; notes: ForEach; /** Who waits for an answer here, by our own id of the person. */ waits?: Record<string, Waiting>; /** Whom an agent of theirs asks to send a draft that lies here. */ asks?: Record<string, Asked> };
+/** What an agent said when it asked, and when that was. */
+export type Asked = { by: string; at: number; note: string };
 /** `back`: when the person was told that nobody has answered. */
 export type Waiting = { since: number; until: number; back: number | null; automatic: boolean };
 /** Whoever was told that nobody has answered finds the thread in their inbox, wherever its mail lies, but not when it was thrown away. */
-export const isBack = (one: Waiting | undefined, places: Place[]): one is Waiting & { back: number } => one !== undefined && one.back !== null && places.some((place) => place !== 'spam' && place !== 'bin');
+export const isBack = (one: Waiting | undefined, places: Place[]): one is Waiting & { back: number } => one !== undefined && one.back !== null && isHere(places);
+/** Whether a thread lies anywhere but where things are thrown away. */
+export const isHere = (places: Place[]): boolean => places.some((place) => place !== 'spam' && place !== 'bin');
 /** A number for each person, by our own id. Under '' stands what everybody who may read the mailbox can see. */
 export type ForEach = Record<string, number>;
 export type Guess = { group: Group; why: string | null; due: number | null };
@@ -170,7 +174,7 @@ const PLACES: Place[] = ['inbox', 'snoozed', 'archive', 'sent', 'spam', 'bin'];
 /** What people did with a thread, as the workspace file has it. */
 type Ours = {
   snoozes: Map<string, { until: number; back_at: number | null }>; chosen: Guess | undefined; owner: string | null; drafts: { id: string; person: string }[];
-  sending: SendState | null; /** One of its mails waits for its hour. */ scheduled: boolean; links: ForEach; notes: ForEach; waits: Record<string, Waiting>;
+  sending: SendState | null; /** One of its mails waits for its hour. */ scheduled: boolean; links: ForEach; notes: ForEach; waits: Record<string, Waiting>; asks: Record<string, Asked>;
 };
 /** What a name rests on in the workspace file: the thread it belongs to, a mark of the text, and whether the provider has this copy in Sent. */
 type Pin = { message: string; thread: string; body: string | null; sent: number };
@@ -182,7 +186,7 @@ const fits = (pin: Pin, mail: Looks): number => {
   return text && text + Number((pin.sent === 1) === mail.sent);
 };
 const looks = (row: Row): Looks => ({ body: row.body_mark, sent: row.remote_place === 'sent' });
-const NOTHING: Ours = { snoozes: new Map(), chosen: undefined, owner: null, drafts: [], sending: null, scheduled: false, links: {}, notes: {}, waits: {} };
+const NOTHING: Ours = { snoozes: new Map(), chosen: undefined, owner: null, drafts: [], sending: null, scheduled: false, links: {}, notes: {}, waits: {}, asks: {} };
 
 const pack = (value: unknown): Buffer => {
   const bytes = value instanceof Uint8Array;
@@ -775,7 +779,7 @@ export class MailFile {
   #build(thread: string, own: Set<string>, waiting: Map<string, Place | null>, unsaid: Row[]): StoredRow {
     const ours = this.#anything(thread) ? this.#ours(thread) : NOTHING;
     this.#pin(thread, ours !== NOTHING ? this.#here('SELECT * FROM messages INDEXED BY messages_unpinned WHERE thread = ? AND pinned = 0').all(thread) as Row[] : unsaid, waiting);
-    const { snoozes, chosen, owner, drafts, sending, scheduled, links, notes, waits } = ours;
+    const { snoozes, chosen, owner, drafts, sending, scheduled, links, notes, waits, asks } = ours;
 
     const first = this.#here('SELECT * FROM messages WHERE thread = ? ORDER BY at, name LIMIT 1').get(thread) as Row, last = this.#here('SELECT * FROM messages WHERE thread = ? ORDER BY at DESC, name DESC LIMIT 1').get(thread) as Row;
     let at = last.at, snoozedUntil: number | null = null;
@@ -797,6 +801,7 @@ export class MailFile {
     if (scheduled) stand('scheduled', 0);
     // What came back for one person alone lies over the inbox in a list of their own (`listPage`), at the top of what needs them.
     const back = new Map(Object.entries(waits).flatMap(([person, one]): [string, number][] => (isBack(one, places) ? [[`back:${person}`, Math.max(at, one.back)]] : [])));
+    if (isHere(places)) for (const [person, one] of Object.entries(asks)) back.set(`back:${person}`, Math.max(back.get(`back:${person}`) ?? at, one.at));
     for (const list of back.keys()) stand(list, Number(sums.get('.mails')!.unread > 0));
     for (const [person, one] of Object.entries(waits)) if (one.back === null) stand(`waits:${person}`, 0);
     const guess = JSON.parse((this.#here('SELECT guess FROM threads WHERE id = ?').get(thread) as { guess: string | null }).guess ?? 'null') as Guess | null;
@@ -815,7 +820,7 @@ export class MailFile {
     return {
       id: thread, mailbox: this.mailbox, subject: (JSON.parse(first.head) as Head).subject, snippet: (JSON.parse(last.head) as Head).snippet, at, people, count: mails.n,
       unread: mails.unread > 0, starred: sums.has('starred'), files: sums.get('.files')?.n ?? 0, places, labels,
-      group, why, due, snoozedUntil, owner, drafts, sending, links, notes, ...(Object.keys(waits).length ? { waits } : {}), version: this.#nextVersion(thread),
+      group, why, due, snoozedUntil, owner, drafts, sending, links, notes, ...(Object.keys(waits).length ? { waits } : {}), ...(Object.keys(asks).length ? { asks } : {}), version: this.#nextVersion(thread),
     };
   }
   /** Who is in a thread, the latest writer last. Only we have written: then it says who that went to, from the newest mails. */
@@ -843,6 +848,8 @@ export class MailFile {
       links: each("SELECT person, count(*) AS n FROM (SELECT person FROM links WHERE thread = @thread AND state = 'made' UNION ALL SELECT s.person FROM links l JOIN link_seen s ON s.link = l.id AND s.may = 1 AND s.person <> l.person WHERE l.thread = @thread AND l.state = 'made') GROUP BY person"),
       notes: each("SELECT iif(own = 1, person, '') AS person, count(*) AS n FROM notes WHERE thread = @thread GROUP BY 1"),
       waits: Object.fromEntries((this.#there('SELECT person, since, until, back_at AS back, automatic FROM reminders WHERE thread = ? AND since IS NOT NULL').all(thread) as (Omit<Waiting, 'automatic'> & { person: string; automatic: number })[]).map(({ person, automatic, ...one }) => [person, { ...one, automatic: automatic === 1 }])),
+      // Of several questions in one thread the last one stands.
+      asks: Object.fromEntries((this.#there('SELECT person, asked_to_send AS asked FROM drafts WHERE thread = ? AND sent_at IS NULL AND asked_to_send IS NOT NULL ORDER BY asked_to_send ->> \'at\'').all(thread) as { person: string; asked: string }[]).map(({ person, asked }) => [person, JSON.parse(asked) as Asked])),
     };
   }
   #lies(name: string, place: Place): void { this.#there('UPDATE pins SET sent = ? WHERE message = ?').run(Number(place === 'sent'), name); }

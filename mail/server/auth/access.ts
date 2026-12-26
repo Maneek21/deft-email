@@ -100,6 +100,7 @@ export const guards: { [K in keyof Api]: 'open' | Check<K> } = {
     const was = access.names(params.id);
     named({ mailbox: mailbox ?? was.mailbox, thread: thread === undefined ? was.thread : thread, answers: answers === undefined ? was.answers : answers }, was, access, who);
   },
+  notNow: ({ params }, access, who) => { if (access.went(who, params.id)) throw goneOut(); access.must(who, 'reply', { draft: params.id }); },
   dropDraft: ({ params }, access, who) => access.must(who, 'reply', { draft: params.id }),
   // A press whose answer was lost comes again when the draft is on its way already. It gets the same answer.
   send: ({ params, in: { key } }, access, who) => { if (!access.may(who, 'reply', { pressed: key, of: params.id })) access.must(who, 'reply', { draft: params.id }); },

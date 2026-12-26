@@ -4,7 +4,7 @@ import type { Migration } from '../store/file.ts';
 import { answerInvite, answerTables, unsubscribe } from './answers.ts';
 import { copyNames, copyOwners, copySeeks, copySeen, copyTables, copyWrites, startCopies } from './copies.ts';
 import * as dispatch from './dispatch.ts';
-import { addFile, draftFile, drafts, dropDraft, newDraft, saveDraft } from './drafts.ts';
+import { addFile, draftFile, drafts, dropDraft, newDraft, notNow, saveDraft } from './drafts.ts';
 import { outgoing, outgoingTables, send, setHour, settle, takeBack } from './outgoing.ts';
 
 export { askToSend } from './drafts.ts';
@@ -26,6 +26,7 @@ export const routes = (deps: Deps): Routes<'send'> => ({
   newDraft: ({ who, in: given }) => newDraft(deps, who, given),
   saveDraft: ({ who, params, in: given }) => saveDraft(deps, who, params.id, given),
   dropDraft({ params }) { dropDraft(deps, params.id); return { ok: true }; },
+  notNow: ({ params }) => notNow(deps, params.id),
   addFile: ({ who, params, request }) => addFile(deps, who, params.id, request),
   draftFile: ({ who, params }) => draftFile(deps, who, params.id, params.file),
   send: ({ who, params, in: pressed }) => send(deps, who, params.id, pressed),
