@@ -92,7 +92,7 @@ export async function rig(options: Options & { path?: string; deft?: FakeDeft; c
   return {
     deft, config, clock, lines, page, signIn, now,
     /** The routes as `/mcp` asks them with this key, for what a route itself lets an agent do. From outside a key opens none of them: that is `page(key)`. */
-    inside: (key: string, server: string | null = null) => { const one = new Page(running.url, key, async (request) => { if (!ask) await fetch(`${running.url}/mcp`); return ask!(request); }); one.server = server; return one; },
+    inside: (key: string | null, server: string | null = null) => { const one = new Page(running.url, key, async (request) => { if (!ask) await fetch(`${running.url}/mcp`); return ask!(request); }); one.server = server; return one; },
     get running() { return running; }, get deps() { return running.deps; }, get store() { return running.deps.store; },
     /** Our own id of a person by the id Deft has for them. */
     person: (deftPerson: string) => running.deps.store.db.prepare('SELECT id FROM people WHERE person = ?').pluck().get(deftPerson) as string,
