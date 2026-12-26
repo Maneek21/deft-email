@@ -214,9 +214,9 @@ export class Mail {
   /** A field whose words nobody has yet. It is asked for them right before the sign-in ends. */
   field(take: () => void): () => void { this.fields.add(take); return () => { this.fields.delete(take); }; }
   /** The page goes in this moment, and with it what the store has not taken yet. */
-  leaveWords() {
+  leaveWords(from?: string[]) {
     const who = this.session?.who;
-    if (who) this.keeper.leaveWords(nameOf(who), this.name, this.left = this.drafts.pending());
+    if (who) this.keeper.leaveWords(nameOf(who), this.name, this.left = this.drafts.pending(), from);
   }
   /** What was left last, as long as the store does not have it. */
   private left: Writing[] = [];
@@ -294,8 +294,10 @@ export class Mail {
     this.waiting = waiting.filter((one) => !one.open); this.unsure = waiting.filter((one) => one.open);
     this.shows = new Set(kept.shows);
     this.drafts.recall(kept.writing);
-    const whose = nameOf(copy.who), late = this.keeper.words<Writing>(whose);
-    if (late.length) void Promise.all(late.flatMap(([, all]) => all.map((one) => this.drafts.late(one)))).then(() => { if (life === this.life) this.keeper.forgetWords(whose, late); });
+    const late = this.keeper.words<Writing>(nameOf(copy.who));
+    for (const [, all] of late) for (const one of all) void this.drafts.late(one);
+    // They lie there as words of this page now, until the store or the server has them.
+    if (late.length) this.leaveWords(late.map(([tab]) => tab));
     for (const one of kept.writing) for (const [up, file] of Object.entries(one.names ?? {})) this.uploads.names.set(up, file);
     const written = new Set(kept.writing.map((one) => one.id));
     this.uploads.recall(kept.files.filter((one) => written.has(one.draft) || this.drafts.all.has(one.draft)));

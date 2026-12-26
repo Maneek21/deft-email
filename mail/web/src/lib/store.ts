@@ -63,8 +63,8 @@ export const subscribe = (listener: () => void) => { listeners.add(listener); re
 /** One value out of the state. The selector must give the same thing back while nothing it reads has changed. */
 export const useApp = <T>(select: (s: State) => T): T => useSyncExternalStore(subscribe, () => select(state));
 
-/** The colours at once from this device, then from the person's settings. */
-export function theme(next: Look['theme']) { if (look.theme !== next) { look.theme = next; keep(); } if (state.dark !== isDark()) set({ dark: isDark() }); }
+/** The colours at once from this device, then from the person's settings. The page has them before anybody hears of it: a mail that is open takes its own from there. */
+export function theme(next: Look['theme']) { if (look.theme !== next) { look.theme = next; keep(); } if (state.dark !== isDark()) { document.documentElement.className = isDark() ? 'dark' : 'light'; set({ dark: isDark() }); } }
 system.addEventListener('change', () => theme(look.theme));
 
 export const mail = new Mail({

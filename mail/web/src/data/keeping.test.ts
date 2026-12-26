@@ -296,6 +296,46 @@ test('words that another tab leaves while a new page takes up those of a closed 
   await settle();
   expect([texts(three, 'Of the closed one').length, left()]).toEqual([1, ['Of the other one']]);
 });
+test('words of a closed tab that the store still refuses stay where they are, also when the page that took them up is closed too', async () => {
+  let one = await it.open();
+  await it.offline();
+  const room = full('writing');
+  write(one, { html: '<div>Only here</div>' });
+  await until(() => one.mail.atRisk() === 1);
+  one.mail.leaveWords();
+  it.kill(one);
+  for (let n = 0; n < 2; n++) {
+    one = await it.open();
+    await until(() => one.mail.atRisk() === 1);
+    await settle();
+    expect(texts(one)).toEqual(['Only here']);
+    it.kill(one);
+  }
+  room();
+  one = await it.open();
+  expect(texts(one)).toEqual(['Only here']);
+  await until(() => !it.kept.has(WORDS));
+  expect((await it.store(one)).writing.map((x) => x.body.html)).toContain('<div>Only here</div>');
+});
+test('words of a closed tab do not go over what was saved in the same draft since: they are the other version', async () => {
+  const one = await it.open(), two = await it.open(), id = write(one);
+  await until(() => plans().length === 1 && texts(two).length === 1 && !one.mail.drafts.all.get(id)!.unsaved);
+  await settle();
+  const draft = plans()[0]!.id;
+  inside(one.mail).copy!.keepWriting = () => new Promise(() => {});
+  one.mail.drafts.write(draft, { html: '<div>From the one that is closed.</div>' });
+  one.mail.leaveWords();
+  it.kill(one);
+  two.mail.drafts.write(draft, { html: '<div>From the one that stays.</div>' });
+  await until(() => two.mail.drafts.state(draft) === 'saved');
+  await settle();
+  const three = await it.open();
+  await until(() => plans().length === 2);
+  await settle();
+  const both = ['From the one that is closed.', 'From the one that stays.'];
+  expect([texts(three), plans().map((x) => x.html.replace(/<[^>]+>/g, '')).sort(), it.kept.has(WORDS)]).toEqual([both, both, false]);
+  expect(it.server.draftList().find((x) => x.id === draft)!.html).toBe('<div>From the one that stays.</div>');
+});
 test('drafts are asked for when somebody is in, and not in the moment before', async () => {
   it.signedIn();
   it.server.turn('offline', true);

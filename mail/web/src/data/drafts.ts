@@ -209,9 +209,10 @@ export class Drafts {
   late(one: Writing): Promise<void> {
     const there = this.all.get(one.id) ?? this.all.get(one.key);
     if (there?.mark === one.mark || (there?.by === one.by && there!.at >= one.at) || this.leaving.has(one.key)) return Promise.resolve();
-    if (there?.unsaved && there.by !== one.by) { const key = crypto.randomUUID(), { draft: _, going: __, ...words } = one; return this.put({ ...words, id: key, key, asked: false, draft: null, of: firstOf(there) }); }
+    const now = there?.draft ? hear(one, there.draft, one.server) : one;
+    if (there && ((there.unsaved && there.by !== one.by) || (now.draft?.revision ?? 0) < (there.draft?.revision ?? 0))) { const key = crypto.randomUUID(), { draft: _, going: __, ...words } = one; return this.put({ ...words, id: key, key, asked: false, draft: null, of: firstOf(there) }); }
     // The server gave the draft its id in the last moment of that tab, and the store does not know it yet: it lies there under its old name, and these are its words.
-    return this.put(there?.draft ? { ...hear(one, there.draft, one.server), id: there.id } : one, there?.id);
+    return this.put(there?.draft ? { ...now, id: there.id } : one, there?.id);
   }
   /** What the other tabs have written since. Nothing that was written in this one is replaced. */
   look(there: Writing[]) {
