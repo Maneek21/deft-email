@@ -57,9 +57,9 @@
   .composer-foot, .composer.fresh > .composer-foot { padding: 2px 6px calc(2px + env(safe-area-inset-bottom)); border-top: 1px solid var(--ghost-border); } .composer-foot .icon-button { width: 44px; height: 44px; } .composer .wide-tool { display: none; } .icon-button.more-tools { display: inline-flex; } .saved-foot { overflow: hidden; padding: 0 4px; text-align: end; line-height: .875rem; } .saved-foot .saved { display: block; white-space: normal; }
   .remind-line, .composer.fresh > .remind-line { padding: 0 6px 0 16px; } .remind-line .plain { min-height: 44px; }
   .split .btn { min-height: 38px; } .split .btn::after { content: ""; position: absolute; inset: -4px 0; } .split .split-more { width: 44px; padding: 0; } .stop, .composer.fresh > .stop { margin: 0 8px 8px; } .link-form { padding: 8px; } .up-failed .again { min-height: 32px; } .up-failed .again::after { inset: -9px 0 !important; } .delivery { flex-wrap: wrap; } .delivery:has(.btn + .btn) > span:not(.ring) { flex: 1 0 calc(100% - 20px); } .delivery .btn:first-of-type { margin-left: 8px; }
-  /* Messages stay off the tools and off what stands above them. */
-  .app:has(.composer) .toasts { bottom: auto; top: calc(var(--view-top, 0px) + 60px); }
+  /* Messages stand between the words and the tools. The words make room. */
+  .app:has(.composer-foot) .toasts { bottom: calc(57px + env(safe-area-inset-bottom) + var(--under, 0px)); } .app:has(.toast) { .writing { min-height: 3rem; } .composer-foot { margin-top: calc(var(--toasts) + 16px); } .composer:not(:has(.composer-foot)) { padding-bottom: calc(var(--toasts) + 18px); } }
   .underway .underway-body, .underway.fresh .underway-body { padding-inline: 16px; } .versions { grid-template-columns: 1fr; } .version-text { max-height: 30vh; }
 }
 /* The smallest phones: the word about saving has its own line, so that it is never cut. */
-@media (max-width: 22.4375em) { .composer-foot { flex-wrap: wrap; } .composer-foot .saved-foot { order: -1; flex: 0 0 100%; padding: 5px 10px 0; } .composer-foot > .icon-button:last-child { margin-inline-start: auto; } }
+@media (max-width: 22.4375em) { .app:has(.composer-foot) .toasts { bottom: calc(80px + env(safe-area-inset-bottom) + var(--under, 0px)); } .app:has(.toast) .composer-foot { margin-top: calc(var(--toasts) + 38px); } .composer-foot { flex-wrap: wrap; } .composer-foot .saved-foot { order: -1; flex: 0 0 100%; padding: 5px 10px 0; } .composer-foot > .icon-button:last-child { margin-inline-start: auto; } }

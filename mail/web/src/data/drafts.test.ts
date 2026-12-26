@@ -476,7 +476,7 @@ test('it comes back while the one that was begun anew is thrown away: undone, th
     await until(() => two.mail.drafts.byDraft(draft.id));
     await settle(60);
     await one.mail.catchUp();
-    await until(() => one.mail.drafts.byDraft(draft.id), first);
+    await until(() => one.mail.drafts.byDraft(draft.id));
     expect(back()).toBe(true);
     expect([first, one.mail.drafts.all.get(id)?.body.html, one.mail.drafts.all.get(anew.id)?.body.html]).toEqual([first, '<div>Here it is.</div>', '<div>Written on.</div>']);
     expect([one.mail.drafts.seat(anew.id), one.mail.drafts.seat(draft.id) === seat]).toEqual([seat, false]);

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Archive, Bell, CalendarClock, ChevronDown, ChevronRight, Clock, Command, FileText, Folder, Inbox, Keyboard, LogOut, Mails, Menu as MenuIcon, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Search, Send, Settings, ShieldAlert, Star, Sun, Tag, Trash2, Undo2, Users, X, type LucideIcon } from 'lucide-react';
 import type { Label, Where } from '../../../shared/types.ts';
 import { goTo, setTheme } from '../lib/actions.ts';
@@ -79,8 +79,10 @@ function Countdown({ until }: { until: number }) {
   return <span className="num" aria-live="off"> in {Math.max(1, Math.ceil(left / 1000))} s</span>;
 }
 export function Toasts() {
-  const toasts = useApp((s) => s.toasts), phone = usePhone();
-  return <div className="toasts" role="region" aria-label="What just happened" aria-live="polite" onPointerEnter={() => holdToasts(true)} onPointerLeave={() => holdToasts(false)} onFocus={() => holdToasts(true)} onBlur={() => holdToasts(false)}>{toasts.map((one, i) => <div key={one.id} className="toast"><p className="grow">{one.text}{one.until !== undefined && <Countdown until={one.until} />}{one.fix && <span className="toast-fix"> {one.fix}</span>}</p>
+  const toasts = useApp((s) => s.toasts), phone = usePhone(), all = useRef<HTMLDivElement>(null);
+  // What stands under them makes room for as much as they need.
+  useEffect(() => { const watch = new ResizeObserver(() => document.documentElement.style.setProperty('--toasts', `${all.current?.offsetHeight ?? 0}px`)); watch.observe(all.current!); return () => watch.disconnect(); }, []);
+  return <div ref={all} className="toasts" role="region" aria-label="What just happened" aria-live="polite" onPointerEnter={() => holdToasts(true)} onPointerLeave={() => holdToasts(false)} onFocus={() => holdToasts(true)} onBlur={() => holdToasts(false)}>{toasts.map((one, i) => <div key={one.id} className="toast"><p className="grow">{one.text}{one.until !== undefined && <Countdown until={one.until} />}{one.fix && <span className="toast-fix"> {one.fix}</span>}</p>
     {one.action && <button type="button" className="toast-do" onClick={() => { dismiss(one.id); one.action!.run(); }}>{one.action.label}</button>}
     {one.undo && <button type="button" className="toast-do" onClick={() => { dismiss(one.id); one.undo!(); }}><Undo2 size={14} aria-hidden="true" />Undo{!phone && i === toasts.length - 1 && <kbd>Z</kbd>}</button>}
     <IconButton icon={X} size={14} label="Close this message" className="tiny" onClick={() => dismiss(one.id)} /></div>)}</div>;
