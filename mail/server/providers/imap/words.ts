@@ -28,7 +28,7 @@ const MINUTE = 60_000;
 const CERTIFICATE = /^(CERT_|DEPTH_ZERO|SELF_SIGNED|UNABLE_TO|ERR_TLS_CERT|HOSTNAME_MISMATCH|ERR_SSL)/;
 
 /** The line broke while the two were still agreeing on how to keep it secret. That says nothing against the certificate, and nothing has gone out. */
-const CUT = /ECONNRESET|EPIPE|disconnected before secure TLS|unexpected(ly)? close|socket hang up/i;
+const CUT = /^(ECONNRESET|EPIPE)$/, CUT_SAYS = /\b(ECONNRESET|EPIPE)\b|disconnected before secure TLS|unexpected(ly)? close|socket hang up/;
 
 /** Turns whatever a mail library threw into one of ours. */
 export function inWords(error: unknown, side: Side, host: string): Error {
@@ -66,7 +66,8 @@ export function inWords(error: unknown, side: Side, host: string): Error {
     return new SignedOut(`Your mail provider did not accept this address and password ${where}.`, 'Check both. If your provider uses app passwords, make a new one and sign in with it.');
   }
 
-  if ((it.tlsFailed || it.code === 'ETLS' || CERTIFICATE.test(code) || /STARTTLS|certificate/i.test(it.message ?? '')) && !CUT.test(`${code} ${it.message ?? ''}`)) {
+  const bad = CERTIFICATE.test(code) || /certificate/i.test(it.message ?? '');
+  if (bad || ((it.tlsFailed || it.code === 'ETLS' || /STARTTLS/i.test(it.message ?? '')) && !CUT.test(code) && !CUT_SAYS.test(it.message ?? ''))) {
     return new Trouble('not-safe', `The connection to ${host} is not safe, so nothing was sent to it.`, 'Check the name of the server and its port. If both are right, ask who runs it to repair its certificate.');
   }
   if (/^(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|ETIMEDOUT|ETIMEOUT|CONNECT_TIMEOUT|GREETING_TIMEOUT|UPGRADE_TIMEOUT|EDNS)$/.test(code)) {

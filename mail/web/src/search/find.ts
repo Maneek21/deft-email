@@ -1,6 +1,6 @@
 /** Asks for hits while a person types: a moment after the last letter, one question at a time, and again while a provider is still being asked. */
 import { useEffect, useRef, useState } from 'react';
-import type { Thread } from '../../../shared/types.ts';
+import type { Thread, ThreadRow } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
 import { answer as read, type TextKept } from '../data/copy.ts';
 import type { Out } from '../data/routes.ts';
@@ -8,8 +8,7 @@ import { mail, useMail } from '../lib/store.ts';
 import { pieceOf, readTerms, searchHere } from './here.ts';
 import { marksOf } from './words.ts';
 
-/** `binned`: it was deleted while one looks, and is not in the answer any more. */
-type Hit = Out<'search'>['hits'][number] & { binned?: true };
+type Hit = Out<'search'>['hits'][number];
 export type Found = {
   /** What these hits answer. While the next question is on its way they stay on the screen. */
   text: string; box: string | null; hits: Hit[]; cursor: string | null; /** So many were read on while scrolling. */ pages: number;
@@ -27,20 +26,29 @@ const textsHere = () => (texts ??= (async () => new Map((await mail.copy?.in(['t
 /** One row for each thread, with the first place where the words were found. */
 const once = (hits: Hit[]) => { const seen = new Set<string>(); return hits.filter((one) => !seen.has(one.thread.id) && seen.add(one.thread.id)); };
 
-/** What was deleted while one looks at the hits is not in a newer answer. It stays among them, unseen, so that taking it back shows it in its place. */
-function binned({ text, box, hits }: Found): Hit[] {
+/** Went to the bin or to spam since it was found. What was found there is not meant. */
+const thrown = ({ thread }: Hit, now: ThreadRow | undefined) => now !== undefined && now.places.every((one) => one === 'bin' || one === 'spam') && String(now.places) !== String(thread.places);
+/** So it goes from the hits. */
+export const deleted = (hit: Hit) => thrown(hit, mail.book.row(hit.thread.id));
+/** An answer to what was asked then, without this hit, does not say that it is none any more: it was deleted since, or is just being taken back. */
+const older = (hit: Hit, asked: number) => { const { id } = hit.thread, { book } = mail; return deleted(hit) || thrown(hit, book.base.get(id)) || book.toldSince(id, asked); };
+/**
+ * What was deleted while one looks at the hits is not in a newer answer. It stays among them, unseen, so that taking it back shows it in its place.
+ */
+function withDeleted({ text, box, hits }: Found, asked: number): Hit[] {
   const before = last?.who === whose() && last.found.text === text && last.found.box === box ? last.found.hits : [], all = [...hits];
-  before.forEach((hit, n) => { if (!hits.some((one) => one.thread.id === hit.thread.id) && mail.book.row(hit.thread.id)?.places.every((one) => one === 'bin' || one === 'spam')) all.splice(n, 0, { ...hit, binned: true }); });
+  before.forEach((hit, n) => { if (!hits.some((one) => one.thread.id === hit.thread.id) && older(hit, asked)) all.splice(n, 0, hit); });
   return all;
 }
 
 export function useSearch(typed: string, box: string | null): { found: Found | null; busy: boolean; next: () => void; again: () => void } {
   const text = typed.trim(), up = useMail((m) => m.line.up), over = useMail((m) => m.searched), hurry = useRef<(() => void) | null>(null), same = (one: Found | undefined) => one?.text === text && one.box === box && !one.here;
   const [found, setFound] = useState<Found | null>(() => (last?.who === whose() && same(last.found) ? last.found : null)), [busy, setBusy] = useState(false), [turn, setTurn] = useState(0), reading = useRef(false);
-  /** `asked`: what was said to be gone since then does not come back with an older answer. */
-  const tell = (one: Found, asked: number) => {
+  /** `asked`: what was said to be gone since then does not come back with an older answer. `since`: the hits on the screen know what was said until then. */
+  const tell = (one: Found, asked: number, since = asked) => {
+    const hits = withDeleted(one, since);
     mail.book.show(one.hits.map((hit) => hit.thread), asked);
-    const now = { ...one, hits: binned(one).filter((hit) => mail.book.base.has(hit.thread.id)) };
+    const now = { ...one, hits: hits.filter((hit) => mail.book.base.has(hit.thread.id)) };
     last = { who: whose(), found: now };
     mail.changed();
     setFound(now);
@@ -70,14 +78,15 @@ export function useSearch(typed: string, box: string | null): { found: Found | n
         setBusy(false);
         // Pages that were read on stay where they are while the provider is asked. When it is done they are read once more, as what it found can stand in any of them.
         if (before && before.pages > 1) {
-          tell({ ...one, hits: once([...answer.hits, ...before.hits]), cursor: before.cursor, pages: before.pages }, asked);
+          tell({ ...one, hits: once([...answer.hits, ...before.hits.filter((hit) => !older(hit, asked))]), cursor: before.cursor, pages: before.pages }, asked);
+          const since = mail.book.asking();
           if (!asking) {
             reading.current = true;
             try {
               const all = [...answer.hits];
               let { cursor } = answer, pages = 1;
               while (cursor && pages < before.pages) { const next = await page(cursor); if (stop.signal.aborted || who !== whose()) return; all.push(...next.hits); ({ cursor } = next); pages++; }
-              tell({ ...one, hits: once(all), cursor, pages }, asked);
+              tell({ ...one, hits: once(all), cursor, pages }, asked, since);
             } finally { reading.current = false; }
           }
         } else tell(one, asked);

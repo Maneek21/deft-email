@@ -9,7 +9,7 @@ import type { Draft } from '../../../shared/types.ts';
 import { load, Trouble, type Ask } from './client.ts';
 import type { Put } from './copy.ts';
 import type { Name, Out } from './routes.ts';
-import { firstOf, hear, named, same, type Body, type Writing } from './versions.ts';
+import { firstOf, hear, named, nobodys, same, type Body, type Writing } from './versions.ts';
 
 export type { Body, Writing } from './versions.ts';
 export type DraftHost = {
@@ -76,7 +76,7 @@ export class Drafts {
   private found = new Set<string>();
   private again: ReturnType<typeof setTimeout> | undefined;
   /** The mark of what this tab last saw in the store, and the name a second version would get. */
-  private saw = new Map<string, string | undefined>();
+  saw = new Map<string, string | undefined>();
   private asides = new Map<string, string>();
   /** The last write of each draft that is on its way to the store. */
   keeping = new Map<string, Promise<void>>();
@@ -136,7 +136,7 @@ export class Drafts {
   private rename(from: string, to: string) {
     this.seats.set(to, this.seat(from));
     this.all.delete(from); this.all.names.set(from, to);
-    for (const all of [this.timers, this.saving, this.saw, this.keeping, this.asides] as Map<string, unknown>[]) if (all.has(from)) { all.set(to, all.get(from)); all.delete(from); }
+    for (const all of [this.timers, this.saving, this.saw, this.keeping, this.asides, this.back] as Map<string, unknown>[]) if (all.has(from)) { all.set(to, all.get(from)); all.delete(from); }
     for (const all of [this.troubled, this.loose, this.found]) if (all.delete(from)) all.add(to);
     for (const [id, one] of this.all) if (one.of === from) this.all.set(id, { ...one, of: to });
     this.host.renamed(from, to);
@@ -152,7 +152,8 @@ export class Drafts {
   }
   private kept(one: Writing, put: Put) {
     const now = this.all.get(one.id), still = now?.at === one.at;
-    if (!now) return;
+    // After a restore it was begun anew meanwhile, and that has an answer of its own.
+    if (!now || now.key !== one.key) return;
     if (put.is !== 'not' || !now.unsaved) this.found.delete(now.id);
     if (put.is === 'not') {
       // It stays in this page, and is tried again until the browser takes it.
@@ -213,7 +214,7 @@ export class Drafts {
   /** Words of a tab that was closed before the store had them. When somebody else has written there since, they are another version. What the same tab has written after them is newer. */
   late(one: Writing): Promise<void> {
     const there = this.all.get(one.id) ?? this.all.get(one.key);
-    if (there?.mark === one.mark || (there?.by === one.by && there!.at >= one.at) || this.leaving.has(one.key)) return Promise.resolve();
+    if ((there && (there.mark === one.mark || nobodys(one) || (there.by === one.by && there.at >= one.at))) || this.leaving.has(one.key)) return Promise.resolve();
     const now = there?.draft ? hear(one, there.draft, one.server) : one;
     if (there && ((there.unsaved && there.by !== one.by) || (now.draft?.revision ?? 0) < (there.draft?.revision ?? 0))) { const key = crypto.randomUUID(), { draft: _, going: __, ...words } = one; this.found.add(key); return this.put({ ...words, id: key, key, asked: false, draft: null, of: firstOf(there) }); }
     this.found.add(there?.id ?? one.id);
@@ -295,7 +296,7 @@ export class Drafts {
   // ── Throwing away ───────────────────────────────────────────────
   thrown = new Map<string, Thrown>();
   /** Taken back a moment ago. In the store they can still lie as thrown away. */
-  private back = new Set<string>();
+  private back = new Map<string, Promise<void>>();
   /** Drafts that were thrown away and that the server may still name, by id and by key. */
   readonly leaving = new Set<string>();
   /** The person throws it away. After `wait` the server hears of it; until then what is given back brings it here again, with its files. */
@@ -330,8 +331,9 @@ export class Drafts {
     this.all.set(one.id, one); this.saw.set(one.id, was.mark);
     if (one.key !== one.id) this.all.names.set(one.key, one.id);
     if (one.draft) this.last.set(one.draft.id, { at: ++this.clock, here: true });
-    this.back.add(one.id);
-    void this.host.bring(one, id).finally(() => this.back.delete(one.id));
+    const run = this.host.bring(one, id);
+    this.back.set(one.id, run);
+    void run.finally(() => { for (const [id, other] of this.back) if (other === run) this.back.delete(id); });
     if (one.unsaved) void this.keep(one);
     this.host.changed();
     if (one.unsaved) this.soon(one.id);
@@ -373,7 +375,7 @@ export class Drafts {
     const { life } = this;
     void this.host.hear(draft).then((there) => {
       const here = there && life === this.life ? this.all.get(there.id) : undefined;
-      if (!here || this.own(here) || (here.draft?.revision ?? 0) > (there!.draft?.revision ?? 0) || (here.mark === there!.mark && here.unsaved === there!.unsaved)) return;
+      if (!here || here.id !== there!.id || this.own(here) || (here.draft?.revision ?? 0) > (there!.draft?.revision ?? 0) || (here.mark === there!.mark && here.unsaved === there!.unsaved)) return;
       this.all.set(here.id, there!); this.saw.set(here.id, there!.mark); this.host.changed();
       // Another tab is about to save it. How it stands then is looked at a little later.
       if (there!.unsaved) this.soon(here.id, this.host.gap * 4);
@@ -432,7 +434,7 @@ export class Drafts {
   clear() {
     this.life++;
     this.timers.forEach((one) => clearTimeout(one.timer)); this.thrown.forEach((one) => clearTimeout(one.timer)); clearTimeout(this.again);
-    for (const one of [this.timers, this.thrown, this.all, this.all.names, this.saving, this.last, this.troubled, this.loose, this.found, this.leaving, this.saw, this.asides, this.keeping, this.news, this.seats]) one.clear();
+    for (const one of [this.timers, this.thrown, this.all, this.all.names, this.saving, this.last, this.troubled, this.loose, this.found, this.leaving, this.saw, this.asides, this.keeping, this.back, this.news, this.seats]) one.clear();
     this.partings = [];
   }
 }

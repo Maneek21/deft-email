@@ -42,10 +42,11 @@ describe('before a password leaves', () => {
     await expect(one.page(null, 1, never)).rejects.toMatchObject({ code: 'not-safe', text: expect.stringContaining('not safe') });
     expect(server.heard.join('\n')).not.toMatch(secret);
   });
-  it('turns away from a certificate of a stranger, or with another name', async () => {
+  // Letters of a name that look like a word for a broken line say nothing.
+  it.each(['other.example', 'stovepipe.example'])('turns away from a certificate of a stranger, or with another name than %s', async (host) => {
     const server = await fake();
     await expect(open(server.port, { net: { ...testNet(), ca: undefined } }).page(null, 1, never)).rejects.toMatchObject({ code: 'not-safe' });
-    await expect(open(server.port, { imap: { host: 'other.example', port: server.port, tls: 'tls' }, net: { ...testNet(), allowPrivate: ['other.example'] } }).page(null, 1, never)).rejects.toMatchObject({ code: 'not-safe' });
+    await expect(open(server.port, { imap: { host, port: server.port, tls: 'tls' }, net: { ...testNet(), allowPrivate: [host] } }).page(null, 1, never)).rejects.toMatchObject({ code: 'not-safe' });
     expect(server.heard).toEqual([]);
   });
   it.each(['tls', 'starttls'] as const)('a line that breaks before it is secret (%s) is a broken line, and no bad certificate', async (tls) => {

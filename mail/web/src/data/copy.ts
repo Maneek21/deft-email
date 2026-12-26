@@ -277,14 +277,15 @@ export class Copy {
     const put = await this.words<Put>(['writing', 'waiting', 'files'], async (store) => {
       const all = store('writing'), get = (id: string) => answer(all.get(id)) as Promise<Writing | undefined>, byKey = await answer(all.index('key').get(one.key)) as Writing | undefined;
       // A draft of its own from now on: its old name goes, unless somebody has written there what this tab has never seen. Thrown away there meanwhile, it stays so.
+      let moved = false;
       if (from !== one.id && !one.draft) {
         const old = await get(from);
         if (old?.thrown !== undefined && old.mark === one.mark) return { is: 'gone' };
-        if (old && !(old.unsaved && old.by !== tab && old.mark !== saw)) await this.rename(store, from, one.id);
+        if (old && !(old.unsaved && old.by !== tab && old.mark !== saw)) { await this.rename(store, from, one.id); moved = true; }
         from = one.id;
       }
       const there = [from === one.id ? undefined : await get(from), await get(one.id) ?? byKey].filter((x, i, some) => x !== undefined && some.findIndex((y) => y?.id === x.id) === i) as Writing[];
-      if (!there.length && one.unsaved && !own && saw !== undefined) return { is: 'gone' };
+      if (!there.length && !moved && one.unsaved && !own && saw !== undefined) return { is: 'gone' };
       let mine = one, taken = false, other: Writing | null = null;
       for (const row of there) {
         const is = meet(row, mine, tab, saw, own && !taken && mine.unsaved);
