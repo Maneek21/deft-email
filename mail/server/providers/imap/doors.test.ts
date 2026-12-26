@@ -4,6 +4,7 @@ import { ImapProvider, type Settings } from './provider.ts';
 import { fakeImap, type FakeImap } from './test/fake-imap.ts';
 import { mime } from './test/other.ts';
 import { HOST, testNet, until } from './test/rig.ts';
+import { inWords } from './words.ts';
 
 const never = new AbortController().signal;
 const settings = (port: number, more: Partial<Settings> = {}): Settings => ({ email: 'ana@home.example', name: 'Ana', user: 'ana@home.example', password: 'the secret', net: testNet(), imap: { host: HOST, port, tls: 'tls' }, smtp: { host: HOST, port: 1, tls: 'tls' }, ...more });
@@ -53,10 +54,10 @@ describe('before a password leaves', () => {
     await expect(open(server.port, { imap: { host, port: server.port, tls: 'tls' }, net: { ...testNet(), allowPrivate: [host] } }).page(null, 1, never)).rejects.toMatchObject({ code: 'not-safe' });
     expect(server.heard).toEqual([]);
   });
-  it.each(['tls', 'starttls'] as const)('a line that breaks before it is secret (%s) is a broken line, and no bad certificate', async (tls) => {
+  it.each([['tls', 'broken'], ['tls', 'closed'], ['starttls', 'broken'], ['starttls', 'closed']] as const)('a line that is lost before it is secret (%s, %s) is a lost line, and no bad certificate', async (tls, how) => {
     let hello = 0;
     const server: Server = createServer((socket) => {
-      const cut = () => { hello++; socket.resetAndDestroy(); };
+      const cut = () => { hello++; if (how === 'broken') socket.resetAndDestroy(); else socket.end(); };
       socket.on('error', () => {});
       if (tls === 'tls') { socket.once('data', cut); return; }
       socket.write('* OK ready\r\n');
@@ -73,6 +74,10 @@ describe('before a password leaves', () => {
     const { port } = server.address() as AddressInfo;
     await expect(open(port, { imap: { host: HOST, port, tls } }).page(null, 1, never)).rejects.toMatchObject({ code: 'line' });
     expect(hello).toBeGreaterThan(0);
+  });
+  it('a server that never answers while the two agree is one that does not answer', () => {
+    const late = Object.assign(new Error('Failed to upgrade connection in required time'), { code: 'UPGRADE_TIMEOUT', tlsFailed: true });
+    expect(inWords(late, 'imap', HOST)).toMatchObject({ code: 'not-reached' });
   });
   it('goes to no private address unless its name is allowed, and does not even knock', async () => {
     const server = await fake();
