@@ -279,7 +279,8 @@ test('in a shared mailbox others see the name that was chosen, and the team sees
   await way.press(page.locator('.set-box-head', { hasText: 'Hello' }));
   await way.press(others.getByRole('radio', { name: 'Hello' }));
   await expect(others).toContainText('they see “Hello”');
-  await time(way, 2 * DAY);
+  // At its hour, whatever time of the day it is now: a whole day later the person would be asked first.
+  await time(way, outgoing(way, 'Re: Opening hours in January')!.goes_at - one.now() + 60_000);
   await until(() => way.went.length === 2, 'the mail did not leave');
   expect(from(way)).toBe('Hanne Vik <hello@studio.example>');
   await her.open('A question about your workshop');
