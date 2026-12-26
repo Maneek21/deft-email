@@ -201,10 +201,11 @@ test('after a restore an open reply is there as before, and is no deleted one', 
   // The backup still has the one that is deleted now, so its line says when everything was read again. On a phone the settings lie over the notice.
   await page.locator('.kept-reply [data-do="delete"]').last().click();
   await expect(page.locator('.kept-reply')).toHaveCount(1);
+  const before = (await lines(page)).length;
   await turn(page, 'restore');
   await expect(page.locator('.kept-reply')).toHaveCount(2, { timeout: 15_000 });
-  // The deletion that was refused brings it back too, a moment earlier.
-  await expect.poll(async () => (await lines(page)).some((one) => one.line === 'GET /api/replies' && one.server === '2'), { timeout: 15_000 }).toBe(true);
+  // The page can hear of it a moment before it knows of the restored server: it asks who that is, and then for all of it.
+  await expect.poll(async () => { const asked = (await lines(page)).slice(before).map((one) => one.line), who = asked.indexOf('GET /api/me'); return who >= 0 && asked.lastIndexOf('GET /api/replies') > who; }, { timeout: 15_000 }).toBe(true);
   await expect(form.getByRole('textbox', { name: 'Text' })).toContainText('Mine.');
   await expect(form.getByRole('alert')).toHaveCount(0);
   await form.getByRole('button', { name: 'Save' }).click();
