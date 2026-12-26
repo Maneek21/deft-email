@@ -232,6 +232,20 @@ test.describe('somebody who is not signed in', () => {
   });
 });
 
+test('without a line Email opens at a press on its icon, and the mail that was here is read', async ({ way }) => {
+  way.maya.box.deliver({ from: BEA, subject: 'For the train', text: 'Read it on the way.' });
+  await way.open('For the train');
+  await expect(way.words('Read it on the way.')).toBeVisible();
+  await ready(way.page);
+  const context = way.page.context();
+  await way.page.close();
+  await context.setOffline(true);
+  const next = await window_(way, '/');
+  await next.open('For the train');
+  await expect(next.words('Read it on the way.')).toBeVisible();
+  await context.setOffline(false);
+});
+
 test('the settings say how Email is installed on this very device, and nothing comes up by itself', async ({ way }) => {
   await settings(way);
   const part = group(way, 'Email as an app');
