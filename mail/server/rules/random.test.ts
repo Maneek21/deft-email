@@ -11,6 +11,7 @@ import type { RuleThen, RuleWhen } from '../../shared/types.ts';
 import { until } from '../../test/help/server.ts';
 import { dice } from '../providers/imap/test/dice.ts';
 import { mailboxFolder } from '../store/index.ts';
+import { mustCompare } from '../sync/changes.ts';
 import { sound } from '../sync/test/same.ts';
 import { PAUSE } from '../sync/keep.ts';
 import { world, type World } from './test/world.ts';
@@ -58,7 +59,7 @@ test.each(['labels', 'folders'] as const)('everything lies where a plain model h
   };
   const path = () => join(mailboxFolder(it.one.config.data), `${it.id}.db`), kept = join(it.one.config.data, 'before.db');
   const all = () => (it.one.store.db.prepare('SELECT count(*) FROM wishes').pluck().get() as number) === 0;
-  const settle = async () => { await until(async () => { if (!all()) return false; await it.looked(); return all() && it.file().refs().length === it.box.mails().length; }, 'the two did not become alike', 40_000); it.one.clock.ahead += 20 * MINUTE; };
+  const settle = async () => { await until(async () => { if (!all()) return false; await it.looked(); return all() && !mustCompare(it.file()) && it.file().refs().length === it.box.mails().length; }, 'the two did not become alike', 40_000); it.one.clock.ahead += 20 * MINUTE; };
   const change = async () => {
     // The rules change: one more, another order, off and on, away, other words.
     const what = chance.below(6), one = rules.length ? some(rules) : null, ask = (name: 'changeRule' | 'dropRule', given: object) => it.maya.ask(name, { params: { id: one!.id }, in: given });
@@ -87,6 +88,14 @@ test.each(['labels', 'folders'] as const)('everything lies where a plain model h
     if (status === 200) for (const one of thread) { one.now = one.before!; one.before = null; } else expect(body.error.code).toBe('nothing-left');
   };
 
+  const line = ({ place, labels, unread, starred }: State) => `${place} [${[...labels].sort().join()}]${unread ? ' unread' : ''}${starred ? ' star' : ''}`;
+  /** Every mail that is not where the model has it, at the provider and here, and every one that is there twice or that nobody has sent. */
+  const wrong = () => {
+    const names = new Map(it.file().labels().map((label) => [label.id, label.name])), model = new Map(mails.map((one) => [one.id, line(one.now)])), there = it.box.mails().filter((one) => one.messageId!.startsWith('m')).map((one): [string, string] => [one.messageId!, line(one)]);
+    const here = it.file().refs().map((ref) => it.file().byRef(ref)!).filter((one) => one.messageId!.startsWith('m')).map((one): [string, string] => [one.messageId!, line({ place: one.remotePlace, labels: one.labels.map((id) => names.get(id)!), unread: one.unread, starred: one.starred })]);
+    return [['there', there], ['here', here]].flatMap(([where, all]) => { const its = new Map(all as [string, string][]); return [...(its.size === all!.length && its.size === model.size ? [] : [`${where}: ${all!.length} mails, and not ${model.size}`]), ...[...model].flatMap(([id, want]) => (its.get(id) === want ? [] : [`${id} should be ${want}, and is ${its.get(id)} ${where}`]))]; });
+  };
+
   while (rules.length < 30) await change();
   for (let round = 0; count < MAILS; round++) {
     const settled = [...mails], n = Math.min(MAILS - count, 20 + chance.below(60)), luck = chance.below(6);
@@ -100,20 +109,17 @@ test.each(['labels', 'folders'] as const)('everything lies where a plain model h
     if (luck === 1) await it.restart();
     if (luck === 2) it.box.resetFolder(some(['inbox', 'archive'] as const));
     await settle();
+    expect(wrong(), `round ${round}, ${['the power went off', 'a new start', 'a folder began anew'][luck] ?? 'as always'}`).toEqual([]);
     // What changes for the rules, and what people do about them, happens between the rounds: then the model knows its order.
     if (often(60)) await change();
     if (often(40)) { const n = chance.below(8), own = taken.has(n) ? null : 'u_maya', row = it.row(`Base ${n}`)!; if (own) taken.add(n); else taken.delete(n); await it.maya.ask('act', { in: { id: randomUUID(), threads: [{ id: row.id, seen: row.version }], do: 'own', person: own } }); }
     const filed = mails.filter((one) => one.before && one.base === null);
     if (filed.length && often(50)) await putBack(some(filed));
     await settle();
+    expect(wrong(), `round ${round}, after people`).toEqual([]);
   }
 
-  const line = ({ place, labels, unread, starred }: State) => `${place} [${[...labels].sort().join()}]${unread ? ' unread' : ''}${starred ? ' star' : ''}`;
-  const model = new Map(mails.map((one) => [one.id, line(one.now)])), there = new Map(it.box.mails().filter((one) => one.messageId!.startsWith('m')).map((one) => [one.messageId!, line(one)]));
-  const here = new Map(it.file().refs().map((ref) => it.file().byRef(ref)!).filter((one) => one.messageId!.startsWith('m')).map((one) => [one.messageId!, line({ place: one.remotePlace, labels: one.labels.map((id) => it.file().labels().find((label) => label.id === id)!.name), unread: one.unread, starred: one.starred })]));
-  const wrong = [...model].filter(([id, want]) => there.get(id) !== want || here.get(id) !== want).map(([id, want]) => `${id}: should be ${want}, is ${there.get(id)} there and ${here.get(id)} here`);
-  expect(wrong).toEqual([]);
-  expect([there.size, here.size]).toEqual([MAILS, MAILS]);
+  expect(it.box.mails().filter((one) => one.messageId!.startsWith('m')).length).toBe(MAILS);
   // One turn for each mail, and no more than one record of it.
   expect(it.one.store.db.prepare("SELECT count(*) FROM (SELECT n.message FROM action_messages n JOIN actions a ON a.id = n.action WHERE a.what ->> 'do' = 'rule' AND n.message <> n.thread GROUP BY n.message HAVING count(*) > 1)").pluck().get()).toBe(0);
   sound(it.file());
