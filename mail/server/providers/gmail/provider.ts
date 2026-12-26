@@ -4,6 +4,7 @@ import { Gone } from '../imap/words.ts';
 import type { Change, ChangeResult, FrozenMail, MailProvider, Ref, RemoteMessage, SendResult } from '../provider.ts';
 import { Api } from './api.ts';
 import { apply } from './apply.ts';
+import * as away from './away.ts';
 import { changes } from './changes.ts';
 import { Drafts, findSent, type Wanted } from './drafts.ts';
 import { Fill } from './fill.ts';
@@ -22,6 +23,7 @@ export class GmailProvider implements MailProvider {
   readonly kind = 'gmail' as const;
   readonly can = { labels: true, searchAll: true };
   readonly filesSent = true;
+  readonly away: MailProvider['away'] = { read: (signal) => away.read(this.#api, signal), set: (one, signal) => away.set(this.#api, one, signal) };
   readonly #line: Line; readonly #key: Key; readonly #api: Api; readonly #fill: Fill; readonly #heads: Heads; readonly #drafts: Drafts;
 
   constructor({ email, signIn, client, net, keep, meter = meterOf(email) }: Settings) {

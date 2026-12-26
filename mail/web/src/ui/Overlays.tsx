@@ -1,6 +1,6 @@
 import '../styles/later.css';
 import { createElement, useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, Ban, Bell, BellOff, BookmarkPlus, BookPlus, CalendarPlus, ChevronLeft, ChevronRight, Clock, CornerUpLeft, Download, FileCode, FolderPlus, Forward, Mail, MailOpen, Mails, MessageSquareText, MoveRight, Pencil, Plus, Printer, ReplyAll, Search, ShieldAlert, SquareCheck, Star, Tag, Trash2 } from 'lucide-react';
+import { Archive, Ban, Bell, BellOff, BookmarkPlus, BookPlus, CalendarPlus, ChevronLeft, ChevronRight, Clock, CornerUpLeft, Download, FileCode, FolderPlus, Forward, ListFilter, Mail, MailOpen, Mails, MessageSquareText, MoveRight, Pencil, Plus, Printer, ReplyAll, Search, ShieldAlert, SquareCheck, Star, Tag, Trash2 } from 'lucide-react';
 import type { Attachment, Remind, ThreadRow } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
 import { ask, block, download, goTo, moveTo, original, putLabel, regroup, remind, show, snooze, toggleLabel, toggleStar, toggleUnread, waitsFor } from '../lib/actions.ts';
@@ -13,6 +13,10 @@ import { fileKind, size } from '../lib/files.ts';
 import { many, nameOf, names } from '../lib/text.ts';
 import { SaveReply } from '../replies/Kept.tsx';
 import { forBox } from '../replies/words.ts';
+import { AwayWindow } from '../rules/Away.tsx';
+import { mayRule } from '../rules/do.ts';
+import '../rules/early.ts';
+import { RuleWindow } from '../rules/Window.tsx';
 import { FAR } from '../setup/words.ts';
 import { compose, leaveList } from '../write/index.tsx';
 import { IconButton, Kbd, type MenuItem } from './bits.tsx';
@@ -150,7 +154,7 @@ function MenuFor({ overlay }: { overlay: Extract<Overlay, { ids: string[] }> }) 
     const what = mail.mailbox(first.mailbox)?.can.labels === false ? 'folder' : 'label', chosen = get().selected;
     // The threads stay chosen while a new one is made for them.
     const go = (more: { chosen?: string[] }) => () => setTimeout(() => set({ overlay: { kind: 'labels', box: first.mailbox, ...more }, ...(more.chosen ? { selected: chosen } : {}) }), 0);
-    return <Menu label="Label" anchor={anchor} onClose={() => { away(); set({ selected: new Set() }); }} items={[...(items.length ? items : [{ heading: `This mailbox has no ${what}s yet.` }]), { label: `New ${what}`, icon: Plus, run: go({ chosen: ids }) }, ...(items.length ? [{ label: `Change ${what}s`, icon: Pencil, run: go({}) }] : [])]} />;
+    return <Menu label="Label" anchor={anchor} onClose={() => { away(); set({ selected: new Set() }); }} items={[...(items.length ? items : [{ heading: `This mailbox has no ${what}s yet.` }]), { label: `New ${what}`, icon: Plus, run: go({ chosen: ids }) }, ...(items.length ? [{ label: `Change ${what}s`, icon: Pencil, run: go({}) }] : []), ...always(ids)]} />;
   }
   if (kind === 'move') {
     const to = (['inbox', 'archive', 'spam', 'bin'] as const).filter((one) => !rows.every((row) => row.places.includes(one)));
@@ -162,6 +166,8 @@ function MenuFor({ overlay }: { overlay: Extract<Overlay, { ids: string[] }> }) 
   }
   return <Menu label="More" anchor={anchor} onClose={away} items={moreItems(ids, first)} />;
 }
+/** A rule for mail like this, where all of it is from one sender. */
+const always = (ids: string[]): MenuItem[] => (mayRule(ids) ? [{ label: 'Always do this with such mail', icon: ListFilter, run: () => setTimeout(() => set({ overlay: { kind: 'rule', of: ids } }), 0) }] : []);
 function moreItems(ids: string[], first: ThreadRow): MenuItem[] {
   const may = ids.some((id) => maySort(id)), box = mail.mailbox(first.mailbox);
   const phone = isPhone(), one = ids.length === 1 ? mail.threads.get(ids[0]!) : undefined, them = one && lastFrom(one.messages), over = (kind: 'move' | 'label') => () => setTimeout(() => set({ overlay: { kind, ids } }), 0);
@@ -172,6 +178,7 @@ function moreItems(ids: string[], first: ThreadRow): MenuItem[] {
     ...(phone ? [] : [{ label: first.starred ? 'Remove the star' : 'Star', icon: Star, keys: ['S'], run: () => toggleStar(ids) }]),
     { label: 'Label', icon: Tag, keys: ['L'], run: over('label') }, { label: 'Move to', icon: MoveRight, keys: ['V'], run: over('move') },
     ...(first.places.includes('inbox') ? [] : [{ label: 'Back to the inbox', icon: CornerUpLeft, run: () => moveTo(ids, 'inbox') }])] as MenuItem[] : []),
+    ...always(ids),
     ...(ids.some(waitsFor) ? [{ label: 'Remind me if nobody answers', icon: Bell, keys: ['W'], run: () => setTimeout(() => set({ overlay: { kind: 'remind', ids: ids.filter(waitsFor) } }), 0) }] : []),
     ...(one ? [{ label: 'Make an event', icon: CalendarPlus, run: () => setTimeout(() => set({ overlay: { kind: 'event', id: one.id } }), 0) }] : []),
     ...(one ? [{ label: 'Print', icon: Printer, run: () => void printThread(one) }] : []),
@@ -219,6 +226,8 @@ function Over({ overlay }: { overlay: Overlay }) {
     case 'labels': return <Labels {...(overlay.box ? { box: overlay.box } : {})} {...(overlay.chosen ? { ids: overlay.chosen } : {})} />;
     case 'leave-list': return <LeaveList overlay={overlay} />;
     case 'sign-out': return <SignOut />;
+    case 'rule': return <RuleWindow overlay={overlay} />;
+    case 'away': return <AwayWindow overlay={overlay} />;
     default: return <MenuFor key={overlay.kind + overlay.ids.join()} overlay={overlay} />;
   }
 }

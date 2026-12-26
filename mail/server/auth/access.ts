@@ -18,6 +18,8 @@ export type Right = May;
 export type Thing = { mailbox: string } | { thread: string } | { message: string } | { label: string } | { draft: string } | { outgoing: string } | { action: string } | { agent: string } | { device: string }
   /** A saved reply: whoever may call it reads it, and whoever may change it has `manage`. */
   | { reply: string }
+  /** A rule of a mailbox: whoever may read there sees it, and whoever manages it may change it. */
+  | { rule: string }
   /** The mail that one press of Send made, by the key of that press and the draft it was for. */
   | { pressed: string; of: string };
 /** What a draft names: where it is written, and the thread and the mail it answers. */
@@ -88,6 +90,15 @@ export const guards: { [K in keyof Api]: 'open' | Check<K> } = {
   undo: ({ params }, access, who) => access.must(who, 'sort', { action: params.id }),
   block: ({ params }, access, who) => access.must(who, 'manage', { mailbox: params.id }),
   blocked: ({ params }, access, who) => access.must(who, 'manage', { mailbox: params.id }),
+
+  rules: ({ params }, access, who) => access.must(who, 'read', { mailbox: params.id }),
+  tryRule: ({ params }, access, who) => access.must(who, 'manage', { mailbox: params.id }),
+  newRule: ({ params }, access, who) => access.must(who, 'manage', { mailbox: params.id }),
+  changeRule: ({ params }, access, who) => access.must(who, 'manage', { rule: params.id }),
+  dropRule: ({ params }, access, who) => access.must(who, 'manage', { rule: params.id }),
+  putBack: ({ params }, access, who) => access.must(who, 'sort', { thread: params.id }),
+  away: ({ params }, access, who) => access.must(who, 'manage', { mailbox: params.id }),
+  setAway: ({ params }, access, who) => access.must(who, 'manage', { mailbox: params.id }),
 
   search: (asked, access, who) => { if (asked.in.mailbox) access.must(who, 'read', { mailbox: asked.in.mailbox }); },
   people: nothing,
@@ -225,6 +236,7 @@ export function createAccess(store: Store): Access {
         if (!reply) return false;
         return reply.mailbox === null ? reply.person === who.person.id && (who.is === 'person' || (right !== 'manage' && who.may.includes('draft'))) : mailbox(who, right === 'manage' ? 'manage' : 'reply', reply.mailbox);
       }
+      if ('rule' in thing) return mailbox(who, right, mailboxOf(thing.rule)) && db.prepare("SELECT 1 FROM mailboxes m, json_each(m.rules) r WHERE m.id = ? AND r.value ->> 'id' = ?").get(mailboxOf(thing.rule), thing.rule) !== undefined;
       if ('outgoing' in thing) {
         const out = outgoingRow.get(thing.outgoing);
         if (!out || who.is === 'agent') return false;

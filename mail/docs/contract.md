@@ -14,6 +14,8 @@ The contract is `shared/types.ts`, `shared/api.ts`, `shared/events.ts` and `serv
 | `server/providers` | what a provider can do, for each kind: `imap`, `gmail`, `graph`, and `fake` for tests. `gmail` and `graph` belong to whoever has `mailboxes`: signing in there and changing the way in are one thing |
 | `server/{deft,team}` | tasks, pages, files, events, the panel, notes, who shares a mailbox |
 | `server/replies` | saved replies: a person's own, and those for everybody who sends from a shared mailbox |
+| `server/rules` | mail that files itself: the rules of a mailbox, what one would do with the mail that is here, and the one time that a rule is offered |
+| `server/away` | the automatic reply of a mailbox, as its provider has it |
 | `server/push` | the devices of a person, and telling them while no page is open that new mail has come or that a thread is back |
 | `server/agents` | the assistants of a person: their keys, the address `/mcp` with its tools, and what they did. For people: [agents.md](agents.md) |
 | `web/` | the page, see [web/README.md](../web/README.md) |
@@ -60,6 +62,9 @@ What a part gives to the others. Call these, do not write them again.
 | `threads/sort.ts` | `sort`: the groups of these threads, by their mail and by what has gone from here and has no copy yet. `gone`: a mail of ours has gone, so its thread needs the person no longer |
 | `sync/file.ts` | `whole(deps, [mailboxes], work)`: one step for the workspace file and the files of mailboxes. Change mail and what people did only in it, and call `tellPages` in it |
 | `threads/remind.ts` | whom somebody waits for, in the table `reminders`. `wishFor` in the step that makes a mail that goes out, `follow` after every change to it, `answered` and `found` when mail comes in, `remindDue` at the end of a look at the provider. The clock is the one of `snooze.ts`, and both tell the devices with `cameBack`. `isAutomatic` says whether a mail was written by nobody |
+| `rules/run.ts` | `onArrival`: what the rules do with a mail that has just come into the inbox, for the step that stores it (`store` in `sync/changes.ts`). `rules/said.ts`: `ruledIn`, what a thread says of them |
+| `threads/actions.ts` | `byRules`: files mail for rules, as an action that `undo` takes back like any other. `putBack` turns around what rules did and still stands (`leftByRules`) |
+| `away/index.ts` | `lookAway`: asks the provider for the automatic reply, in the round of the keeper. `noteAway` writes down from when until when it is on, and tells the pages |
 | `threads/index.ts` | `wholeThread(deps, person, id)`: a thread as the page gets it. What cannot be fetched now has `missing` and the thread an older version, so the page asks again |
 | `send/index.ts` | `onTheirWay(deps, thread)`: our own mail that no copy in Sent stands for yet |
 | `shared/pictures.ts` | `picturesIn(html)`: the files that a draft shows as pictures in its text. The page and `content/build.ts` both ask it, so nothing is attached that the person was not shown |
@@ -150,6 +155,20 @@ What a part gives to the others. Call these, do not write them again.
 - A thread that is read in parts has one version, the one of its first part: it stands in the cursor, is given with each part and is what is written down. What came between two parts is new at the next look, and filing by that version leaves it where it is.
 - What agents do to the drafts of one person goes one after the other (`inTurn` in `tools.ts`): a tool looks first and writes then, and Deft can be asked between the two.
 
+### `rules`
+
+- **Whoever adds a way for mail to come in lets the rules see it in the step that stores it**, before `tellPages` and before `arrived`, so that nobody sees it in the inbox first and no device is told of what they take away. They touch mail that is new here, lies in the inbox, comes from somebody else and is younger than the rule (`store` in `sync/changes.ts`, `beginsAt` in `rules/kept.ts`).
+- **What rules did stands in `actions` and `action_messages`**, like what people did: `what` is `{ do: 'rule', rules }`, and the names of its mails are kept for 91 days. A mail that stands there, or that a person has put back, is touched by no rule again, whatever a mailbox tells twice.
+- `fit.ts` has no state and knows no thread: `fits` holds one mail against one rule, `decide` puts together what all that fit want. Something new that a rule can look at or do begins there, with a line in `RuleWhen` or `RuleThen`.
+- The rules of a mailbox are one list in `mailboxes.rules`, in their order. A removed one lies there for a day, so that the same press (`Rule.key`) brings it back to its place.
+- `newRule` and `changeRule` with `now` do the same with what lies in the inbox, as one action with that id: `undo` takes it back. It is done in pieces, and the same press goes on where it broke off.
+- Only whoever manages the mailbox makes or changes one, and whoever reads it sees them. No route of `rules` has `agent`, so no tool can.
+
+### `away`
+
+- A provider that can do it has `away` with `read` and `set` (`providers/provider.ts`). `NotAllowed` from it means that the person has to allow it there first: the page hears `needs-away` and asks for `reconnect` with `alsoFor: 'away'`. The mailbox goes on meanwhile.
+- `set` gives back what the provider has then, and only that is shown. Whoever adds a provider keeps what this page does not know, such as a subject.
+
 ## The store
 
 - `store.mail(mailbox)` is one mailbox file: `put`, `renew`, `change`, `moved`, `drop`, `list`, `messages`, `message`, `part`, `find`, `state`, `threadRef`, `copies`, `nowThread`. `renew` is for a mail that is read once more by a newer reader. `put` takes the `RemoteMessage` and what the reader of mail made of it; everything in `parts` is kept packed under its name. `change` takes only what changed.
@@ -184,7 +203,7 @@ What a part gives to the others. Call these, do not write them again.
 - Every request with a body in our schema says `Content-Type: application/json`, or it is answered with 415. Raw bytes (`addFile`) say what they are.
 - Every request that is not GET and not `open` needs `X-Email-Server`, also `threadsById`, `addresses` and `guess`, which only read. One rule is easier to keep than a list.
 - The page Deft sends the browser back to is `/signed-in?code=…&state=…`.
-- Codes a page must know: `sign-in`, `sign-in-again` (Deft's grant ended), `refused` (wipe everything), `server-restored`, `deft-away`, `needs-files`, `needs-events`, `not-found`, `not-allowed`, `not-understood`, `not-built`, `newer-draft` and `may-have-gone` (from `send`), `gone-out` (from `newDraft`, `saveDraft` and `addFile`: this draft has gone out), `other-signature` (from `send`: the mailbox has another signature than the one `send` names), `many-people` (with `people`, how many) and `mail-too-big` (from `send`), `too-late` (from `takeBack` and `undo`), `person-has-it` (an agent and a draft the person changed), `not-known`, `cannot-find`, `other-press` and `list-changed` (see `deft`). At the end of a sign-in also `another-workspace`, `workspace-not-set` and `not-an-admin`; `door-closed`, at its beginning too, when the address from the log counts no more; and `wrong-setting`, when Deft goes by another address than this server has for it. From the routes of `push`: `no-mailbox`, `bad-address`, `not-now` (the push service was not found), `many-devices`, `no-hours` and `ended`.
+- Codes a page must know: `sign-in`, `sign-in-again` (Deft's grant ended), `refused` (wipe everything), `server-restored`, `deft-away`, `needs-files`, `needs-events`, `needs-away` (the provider has to allow the automatic reply first), `not-found`, `not-allowed`, `not-understood`, `not-built`, `newer-draft` and `may-have-gone` (from `send`), `gone-out` (from `newDraft`, `saveDraft` and `addFile`: this draft has gone out), `other-signature` (from `send`: the mailbox has another signature than the one `send` names), `many-people` (with `people`, how many) and `mail-too-big` (from `send`), `too-late` (from `takeBack` and `undo`), `person-has-it` (an agent and a draft the person changed), `not-known`, `cannot-find`, `other-press` and `list-changed` (see `deft`). At the end of a sign-in also `another-workspace`, `workspace-not-set` and `not-an-admin`; `door-closed`, at its beginning too, when the address from the log counts no more; and `wrong-setting`, when Deft goes by another address than this server has for it. From the routes of `push`: `no-mailbox`, `bad-address`, `not-now` (the push service was not found), `many-devices`, `no-hours` and `ended`.
 - `deft-away` as the answer to a press or a save means that nothing was done: the server cannot ask whether this person still may. The page says it once, keeps what was written and pressed, and goes on by itself when Deft is back (`waitsForDeft` in `web/src/data/mail.ts`).
 - Ids of threads, messages and labels begin with the id of their mailbox and a dot.
 - A changed draft is looked at as it will be: mailbox, thread and answered mail belong together. Whether they are there is asked only for what changes, so writing can be saved when the answered mail is gone.
@@ -198,6 +217,8 @@ What a part gives to the others. Call these, do not write them again.
 - `ThreadRow.draft`, `ThreadRow.waits` and `ThreadRow.asks` differ from person to person in a shared mailbox, and with `waits.back` or `asks` so do `group` and `places`: the thread stands on top of the inbox of whoever waited or is asked, and of nobody else. `at` stays that of its last mail: only in the inbox a row stands at `waits.back` or `asks.at` (`listPage` in `store/lists.ts`, `standsAt` in `web/src/data/rows.ts`). The server takes care of it; a page must not share rows between people.
 - `remind` in `act` asks only for the right to read, and an agent may not do it. An agent with the right to read sees what its person waits for, and nothing it files ends that. An answer that is taken out of spam does, whoever takes it out. A draft an agent writes has no `remind`.
 - The event `replies` says only that they are others now: ask again. An agent reads them with the right to `draft` and changes none. Whoever changes the words of one or drops one names the `version` they were looking at in `seen`: with `changed-since` nothing is done, and the page asks again.
+- The event `rules` says only that those of this mailbox are others now: ask again. Whoever changes the words of one or removes one names the `version` they were looking at in `seen`, as with replies. `half-a-rule` (400) says what is missing in one, `no-label` (409) that its label is not there, `too-many` (409) that there are 200, `nothing-left` (409, from `putBack`) that the mail stands otherwise by now.
+- `Done.offer` comes with the answer to `act`, once for each sender and mailbox. The page asks, and the server never offers it again, whatever the person says.
 - `Mailbox.names` is `address` for a mailbox that was shared before anybody could choose. Sharing it for the first time sets it. `Message.sentBy` comes for every mail that this server knows of; the page shows it in a shared mailbox.
 - An agent's key: a person needs `manage` to open a mailbox to an agent. It is shown once, by `newAgent`; the server keeps its hash.
 - In a shared mailbox colleagues see what an agent did to a thread (`why`, `draftedBy`), with its name beside that of its person. Its key, its log, its drafts and its questions are for its person alone.

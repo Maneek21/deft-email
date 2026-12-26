@@ -9,7 +9,7 @@ export const LIMIT = 6000, MINUTE = 60_000;
 /** What is left for a person while a mailbox fills, and what filling may use at once before it goes evenly. */
 const KEPT = 300, START = 3000;
 export const UNITS = {
-  profile: 1, history: 2, list: 5, minimal: 20, raw: 60, modify: 5, batchModify: 50, trash: 20, untrash: 5, send: 100, drafts: 5, newDraft: 10, changeDraft: 15, dropDraft: 10, labels: 1, label: 1, changeLabel: 5, sendAs: 1,
+  profile: 1, history: 2, list: 5, minimal: 20, raw: 60, modify: 5, batchModify: 50, trash: 20, untrash: 5, send: 100, drafts: 5, newDraft: 10, changeDraft: 15, dropDraft: 10, labels: 1, label: 1, changeLabel: 5, sendAs: 1, vacation: 1, changeVacation: 5,
 } as const;
 /** `person`: somebody waits for it. `news`: what has changed. `fill`: everything else. */
 export type Rank = 'person' | 'news' | 'fill';

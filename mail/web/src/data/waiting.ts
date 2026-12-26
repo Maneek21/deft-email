@@ -5,7 +5,7 @@ import type { Body } from './versions.ts';
 import type { Card } from '../deft/drafts.ts';
 
 /** What may wait besides changes to threads and sending. Each carries its own key, so that twice is once. */
-export type Later = 'addNote' | 'block' | 'answerInvite' | 'unsubscribe' | 'makeTask' | 'makePage' | 'keepFile' | 'makeEvent' | 'askDefty' | 'settle';
+export type Later = 'addNote' | 'block' | 'putBack' | 'answerInvite' | 'unsubscribe' | 'makeTask' | 'makePage' | 'keepFile' | 'makeEvent' | 'askDefty' | 'settle';
 export type LaterAsk = { [K in Later]: { name: K; at: Places<K>; in: In<K> } }[Later];
 export type Pressed =
   /** `back`: how the rows were, so that it can be taken back after a reload too. */

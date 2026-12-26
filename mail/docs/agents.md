@@ -4,7 +4,7 @@ An agent is a program that helps you with your mail: Claude Code, Codex, Cursor,
 
 **It can,** if you let it: read and search your mail, sort it (archive, snooze, star, label), and write drafts.
 
-**It can never** send, delete, move to spam, share a mailbox, write a note, put something into Deft, or change your settings. When a mail is ready it asks you. You read it and press **Send**.
+**It can never** send, delete, move to spam, share a mailbox, write a note, put something into Deft, or change your rules or settings. When a mail is ready it asks you. You read it and press **Send**.
 
 ## Add one
 

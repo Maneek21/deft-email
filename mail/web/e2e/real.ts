@@ -261,6 +261,14 @@ export class RealSite {
         this.names.set(name, thread.thread);
         return true;
       }
+      case 'mailFrom': {
+        const [name, from, subject, text = 'Hi Ines, more about this tomorrow.'] = args as string[], known = seeds(this.at).find((x) => x.m[0]![0] === from), { id, box: world } = box(known?.box ?? 'ines'), messageId = `${name}-1@made-up.example`;
+        world.deliver({ from: { name: person(from!).name, email: person(from!).email }, to: [{ name: '', email: BOXES.find((x) => x.id === (known?.box ?? 'ines'))!.email }], subject: subject!, text, messageId, at: one.now(), unread: true });
+        const mail = await until(() => sql(one.store.mail(id), 'SELECT thread FROM messages WHERE message_id = ?').get(messageId) as { thread: string } | undefined, 'the mail did not come in');
+        this.names.set(name!, mail.thread);
+        return true;
+      }
+      case 'answers': { const { id, box: world } = box(args[0]); world.away = { on: args[1] !== null, from: null, until: null, text: 'I am away and answer when I am back.', outside: null, who: 'everybody', ...args[1] as object }; await this.look(id); return true; }
       case 'may': {
         const { id } = box(args[0]);
         one.store.changeMailbox(id, { person: one.person('s_tomas') });

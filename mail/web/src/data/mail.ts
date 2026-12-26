@@ -77,8 +77,8 @@ export class Mail {
   /** The first list of drafts is here. Before that nobody can say what became of one in another place, and no mail goes. */
   /** The list of drafts is here. */
   drafted = false; private drafting: Promise<void> | null = null;
-  /** How often a search at a provider came to its end. */
-  searched = 0;
+  /** How often a search at a provider came to its end, and how often the rules of a mailbox have changed. */
+  searched = 0; ruled = 0;
   /** How many people the server counts for a draft it asked about. */
   readonly counted = new Map<string, number>();
   /** Senders whose pictures from outside are shown without a question, by their address. This device knows them. */
@@ -88,6 +88,8 @@ export class Mail {
   rev = 0;
   onSay: (one: Say) => void = () => {};
   onArrived: (rows: ThreadRow[]) => void = () => {};
+  /** The server offers a rule for what this action did. */
+  declare onOffer?: (offer: NonNullable<Out<'act'>['offer']>, action: string) => void;
   /** The session is over. */
   onLocked: () => void = () => {};
   /** A mailbox is not here any more, and neither is anything of it. `told`: somebody else has taken it away. */
@@ -615,6 +617,7 @@ export class Mail {
       case 'refused': this.onSay({ text: event.text, fix: event.fix, ...(event.action ? { not: [event.action] } : {}) }); break;
       case 'searched': this.searched++; break;
       case 'replies': this.repliesAgain(); break;
+      case 'rules': this.ruled++; break;
       case 'signed-out': if (n < this.began) break; if (event.why === 'refused') void this.wipe('refused'); else this.leave('ended'); return;
     }
     if (event.is !== 'threads') save(this.me && ['mailbox', 'mailbox-gone', 'labels'].includes(event.is) ? { me: this.me } : {});
@@ -860,7 +863,8 @@ export class Mail {
     }
     return { acts, undo: () => [...acts].reverse().forEach((id) => this.takeBack(id)) };
   }
-  private takeBack(id: string) {
+  /** Takes back an action of this person, by its id. */
+  takeBack(id: string) {
     const line = this.waiting.filter((one) => laneOf(one) === 'mail'), n = line.findIndex((one) => one.what.is === 'act' && one.what.id === id), mine = line[n], back = this.befores.get(id) ?? (mine?.what.is === 'act' ? mine.what.back : undefined) ?? {}, undo = () => { this.wait_({ is: 'undo', id, back }); };
     if (!mine || (n === 0 && this.running.has('mail'))) return undo();
     // Not sent yet, so it was never done. When it may have left, here or from another page, it goes first and is taken back at the server after it.

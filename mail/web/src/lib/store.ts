@@ -1,6 +1,6 @@
 /** What the screen shows right now. The mail itself is in `data/`. */
 import { useSyncExternalStore } from 'react';
-import type { Attachment, Group, Invite, Mailbox, Remind, Reply, Where } from '../../../shared/types.ts';
+import type { Attachment, Away, Group, Invite, Mailbox, Remind, Reply, Rule, RuleThen, RuleWhen, Where } from '../../../shared/types.ts';
 import { fetched } from '../data/client.ts';
 import { Mail } from '../data/mail.ts';
 import { placeOf } from '../data/session.ts';
@@ -24,8 +24,12 @@ type Shown =
   | { kind: 'if-nobody'; anchor: DOMRect | null; on: Remind | null; run: (when: Remind | null) => void }
   /** The saved replies that can be called from this mailbox. */
   | { kind: 'replies'; anchor: DOMRect | null; box: string; run: (reply: Reply) => void; keep: () => void }
-  | { kind: 'save-reply'; html: string; lost: number; box: string };
-export type Toast = { id: number; text: string; fix?: string | null | undefined; undo?: (() => void) | undefined; action?: { label: string; run: () => void } | undefined; /** The actions it speaks of. When one is refused, the message goes. */ acts?: string[]; /** Counts down to this moment behind the text. */ until?: number };
+  | { kind: 'save-reply'; html: string; lost: number; box: string }
+  /** A rule. `of`: for mail like these threads, and with none for what was just done. `rule`: this one is changed. `when` and `then`: what it begins with. */
+  | { kind: 'rule'; box?: string; of?: string[]; rule?: string | Rule; when?: RuleWhen; then?: RuleThen }
+  /** The automatic reply. `kept`: what stood there before the way to the provider. */
+  | { kind: 'away'; box?: string; kept?: Away };
+export type Toast = { id: number; text: string; fix?: string | null | undefined; undo?: (() => void) | undefined; action?: { label: string; run: () => void } | undefined; /** The actions it speaks of. When one is refused, the message goes. */ acts?: string[]; /** Counts down to this moment behind the text. */ until?: number; /** It asks something, and this is the no. */ no?: true };
 
 export type State = {
   where: Where; box: string | null; label: string | null;
@@ -36,7 +40,7 @@ export type State = {
   search: string | null; /** The threads a search found and still shows, in their order, each with the message where the words stand. `text` and `box`: what they answer and where it was looked for, which can be an older question than the one in the field. */ found: { text: string; box: string | null; hits: ReadonlyMap<string, string> } | null; overlay: Overlay | null; toasts: Toast[]; asking: string | null;
   rail: boolean; /** The menu with names, not only pictures. */ wide: boolean; dark: boolean;
   /** Settings, or connecting a mailbox. */
-  setup: 'settings' | /** The same, at the saved replies. */ 'replies' | 'connect' | { reconnect: string; /** Opened from the settings, and goes back to them. */ from?: 'settings' } | null;
+  setup: 'settings' | /** The same, at the saved replies, or at the rules. */ 'replies' | 'rules' | 'connect' | { reconnect: string; /** Opened from the settings, and goes back to them. */ from?: 'settings' } | null;
   /** So many things in the settings, signatures and saved replies, were changed and are not saved. */
   unsaved: number;
   /** Mail that came in above what is seen. */

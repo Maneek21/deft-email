@@ -124,7 +124,7 @@ jobs:
         run: apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends dovecot-core dovecot-imapd dovecot-lmtpd postfix openssl
       - name: Test IMAP, SMTP and sending with real servers
         if: matrix.part.name == 'whole way'
-        run: npx vitest run server/providers server/mailboxes server/send
+        run: npx vitest run server/providers server/mailboxes server/send server/rules/servers.test.ts
         env:
           REAL_SERVERS: 1
       - name: Show hostile mail in the frame, in every browser

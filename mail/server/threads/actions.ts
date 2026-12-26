@@ -10,8 +10,9 @@ import type { Who } from '../auth/access.ts';
 import { notFound, Refusal, type Answer, type Deps } from '../http.ts';
 import type { Change } from '../providers/provider.ts';
 import { tellDraft } from '../send/drafts.ts';
+import { offerFor } from '../rules/offer.ts';
 import { rowFor, teamOf } from '../store/lists.ts';
-import type { MailFile, StoredMessage } from '../store/mailbox.ts';
+import type { Changed, MailFile, StoredMessage } from '../store/mailbox.ts';
 import { mailboxOf } from '../store/names.ts';
 import { tellNumbers, tellPages, together } from '../sync/changes.ts';
 import { isFilling, whole } from '../sync/file.ts';
@@ -25,8 +26,8 @@ type Kept = Pick<Done, 'threads' | 'undoUntil'>;
 /** How long something can be taken back. The page may have been away for a while. */
 export const UNDO_MS = 60 * 60_000;
 
-/** One mail and what changes about it. `sleep`: until when it sleeps, or null when it does not sleep any more. */
-type Step = { message: StoredMessage; change: Change; sleep?: number | null };
+/** One mail and what changes about it. `sleep`: until when it sleeps, or null when it does not sleep any more. `by`: the action it belongs to, where several are shown together. */
+type Step = { message: StoredMessage; change: Change; sleep?: number | null; by?: string };
 type Plan = { steps: Step[]; group?: Group; owner?: string | null; /** What becomes of the wait of whoever does it: `over` when they are done with the thread. `seen`: they have dealt with what came back. */ wait?: { at: number } | 'over' | 'seen' };
 /** What a plan may need to know: the label that is meant, and the person who takes a thread. */
 type Known = { label: { ref: string; mailbox: string } | null; labels: boolean; own: { person: string; can: (mailbox: string) => boolean } | null };
@@ -96,7 +97,7 @@ const whyFor = (who: Who, group: Group, shared: boolean): string | null => (who.
 /** Whoever puts a thread away is done with what an agent asks them to send in it, as after "Not now". The draft stays. */
 const answersAgent = (action: Action, wait: Plan['wait']): boolean => (action.do === 'group' ? action.group !== 'needs' : action.do !== 'remind' && wait !== undefined);
 
-const rows = ({ store }: Deps) => {
+const rows = ({ store }: Pick<Deps, 'store'>) => {
   const { db } = store;
   return {
     sleep: (message: string) => (db.prepare('SELECT person, until, back_at FROM snoozes WHERE message = ?').get(message) as SnoozeRow | undefined) ?? null,
@@ -164,9 +165,14 @@ function untouched(file: MailFile, mail: StoredMessage | null, { left, ...was }:
 // ── Doing it ────────────────────────────────────────────────────
 type Shown = { mailbox: string; steps: Step[]; threads: Set<string> };
 /** Shows it here at once and leaves word for the provider. Called inside `whole`, after the rows of the workspace were written. */
-function show(deps: Deps, action: string, { mailbox, steps, threads }: Shown): void {
+function show(deps: Deps, action: string, shown: Shown): void {
+  tellPages(deps, shown.mailbox, lying(deps, action, shown));
+  tellNumbers(deps, shown.mailbox);
+}
+/** The same, and whoever calls tells the pages. */
+function lying(deps: Pick<Deps, 'store'>, action: string | null, { mailbox, steps, threads }: Shown): Changed {
   const file = deps.store.mail(mailbox), { labels } = deps.store.mailbox(mailbox)!.can, told = steps.filter((one) => !isNothing(one.change));
-  wish(deps, mailbox, told.map(({ message, change }) => ({ message: message.id, change, action })));
+  wish(deps, mailbox, told.map(({ message, change, by }) => ({ message: message.id, change, action: by ?? action })));
   const all = [file.change(told.map(({ message, change }) => {
     const now = { place: message.remotePlace, labels: labelRefs(file, message), unread: message.unread, starred: message.starred }, next = after(now, change, labels);
     return { ref: message.ref, place: next.place, unread: next.unread, starred: next.starred, ...(JSON.stringify(next.labels) === JSON.stringify(now.labels) ? {} : { labels: next.labels }) };
@@ -182,8 +188,7 @@ function show(deps: Deps, action: string, { mailbox, steps, threads }: Shown): v
     if (over.length) all.push(file.refresh(over));
     all.push(sort(deps, mailbox, hidden));
   }
-  tellPages(deps, mailbox, together(all));
-  tellNumbers(deps, mailbox);
+  return together(all);
 }
 
 export function act(deps: Deps, who: Who, action: z.output<typeof Action>, missing: string[]): Done {
@@ -237,7 +242,8 @@ export function act(deps: Deps, who: Who, action: z.output<typeof Action>, missi
   });
   for (const draft of told) tellDraft(deps, draft);
   for (const mailbox of all.keys()) deps.inside.emit('wishes', mailbox);
-  return answer(deps, who, id, done);
+  const offer = offerFor(deps, who, id, what as Pressed);
+  return { ...answer(deps, who, id, done), ...(offer ? { offer } : {}) };
 }
 
 /** Turns around what an action did, where it still stands as the action left it. What somebody changed since stays, and the answer says so for its thread. */
@@ -249,6 +255,7 @@ export function undo(deps: Deps, who: Who, id: string): Done {
   const noted = db.prepare('SELECT message, mailbox, thread, before FROM action_messages WHERE action = ?').all(id) as { message: string; mailbox: string; thread: string; before: string }[], put = rows(deps), waits = rowsOf(db), stays = new Set<string>(), told: string[] = [];
   whole(deps, noted.map((one) => one.mailbox), () => {
     db.prepare('UPDATE actions SET undone_at = ? WHERE id = ?').run(store.now(), id);
+    ruledAgain(db, id);
     for (const [mailbox, some] of Map.groupBy(noted, (one) => one.mailbox)) {
       const file = store.mail(mailbox), { labels } = store.mailbox(mailbox)!.can, shown: Shown = { mailbox, steps: [], threads: new Set() };
       for (const { message, thread, before: json } of some) {
@@ -282,7 +289,89 @@ export function undo(deps: Deps, who: Who, id: string): Done {
   return answer(deps, who, id, kept);
 }
 
-const labelOf = ({ store }: Deps, label: string): Known['label'] => { const mailbox = mailboxOf(label), ref = store.mail(mailbox).labelRef(label); if (!ref) throw notFound(); return { ref, mailbox }; };
+// ── What rules do ───────────────────────────────────────────────
+export type Pressed<A = Action> = A extends unknown ? Omit<A, 'id' | 'threads'> : never;
+/** What rules want of one mail: things that a person could press, and whose rules they are. Nothing at all is written down too: this mail had its turn. `id`: the action. Several mails can have the same one. */
+export type Deed = { id: string; message: StoredMessage; presses: Pressed[]; rules: string[] };
+/** What stands in `actions.what` for it, and for putting it back. */
+type ByRule = { do: 'rule'; rules: string[] } | { do: 'put-back'; of: string[] };
+const BY_RULE = 'A rule moved it here';
+/** The changes to one mail as one, so that the provider hears of them once. */
+const joined = (all: Change[]): Change => { const add = all.flatMap((one) => one.addLabels ?? []); return { ...Object.assign({}, ...all) as Change, ...(add.length ? { addLabels: add } : {}) }; };
+/** Writes down what rules do and shows it, with the same steps as the press of a person. For these mails alone, not for their threads. Call it inside `whole`, and tell the pages what comes back. `undoUntil`: null where nobody has pressed. */
+export function byRules(deps: Pick<Deps, 'store'>, mailbox: string, person: string, deeds: Deed[], undoUntil: number | null = null): Changed {
+  const { db, now } = deps.store, file = deps.store.mail(mailbox), { labels } = deps.store.mailbox(mailbox)!.can, at = now(), row = rows(deps), shown: Shown = { mailbox, steps: [], threads: new Set() };
+  const begin = db.prepare('INSERT OR IGNORE INTO actions (id, person, what, answer, at, undo_until) VALUES (?, ?, ?, ?, ?, ?)'), note = db.prepare('INSERT OR IGNORE INTO action_messages (action, message, mailbox, thread, before) VALUES (?, ?, ?, ?, ?)');
+  for (const { id, message, presses, rules } of deeds) {
+    begin.run(id, person, JSON.stringify({ do: 'rule', rules } satisfies ByRule), JSON.stringify({ threads: [], undoUntil } satisfies Kept), at, undoUntil);
+    const plans = presses.map((press) => plan({ ...press, id, threads: [] } as Action, mailbox, [message], { label: press.do === 'label' ? labelOf(deps, press.label) : null, labels, own: null })), changes = plans.flatMap((one) => one.steps.map((step) => step.change)), { thread } = message;
+    if (changes.length) { const step: Step = { message, change: joined(changes), by: id }; note.run(id, message.id, mailbox, thread, JSON.stringify(before(file, step, labels))); shown.steps.push(step); } else note.run(id, message.id, mailbox, thread, '{}');
+    const group = plans.find((one) => one.group)?.group, was = group ? row.group(thread) : null;
+    // What a person chose for the thread holds until it is over.
+    if (!group || (was?.person && !was.ended_at)) continue;
+    const left = { grp: group, why: BY_RULE, due: null, person: null, at };
+    note.run(id, thread, mailbox, thread, JSON.stringify({ group: was, left: { group: left } } satisfies Before));
+    row.putGroup(mailbox, thread, left);
+    shown.threads.add(thread);
+  }
+  return shown.steps.length || shown.threads.size ? lying(deps, null, shown) : { threads: [], gone: [], arrived: [] };
+}
+
+type Left = { action: string; rules: string[]; message: string; /** Null: this is about the thread, or its mail is not here. */ mail: StoredMessage | null; /** How it stood before, where it still stands as the rule left it. */ was: Stood };
+/** What rules did in a thread, as far as it still stands like that and nobody has done something else with it since. The newest first. */
+export function leftByRules({ store }: Pick<Deps, 'store'>, mailbox: string, thread: string): Left[] {
+  const { db } = store, file = store.mail(mailbox), { labels } = store.mailbox(mailbox)!.can, now = rows({ store }).group(thread);
+  const all = db.prepare("SELECT a.id, a.what, a.at, n.message, n.before FROM action_messages n JOIN actions a ON a.id = n.action WHERE n.thread = ? AND n.before <> '{}' AND a.what ->> 'do' = 'rule' AND a.undone_at IS NULL ORDER BY a.at DESC, a.id").all(thread) as { id: string; what: string; at: number; message: string; before: string }[];
+  const since = db.prepare("SELECT n.before FROM action_messages n JOIN actions a ON a.id = n.action WHERE n.message = ? AND a.at >= ? AND a.id <> ? AND a.undone_at IS NULL AND a.what ->> 'do' <> 'rule'").pluck();
+  return all.flatMap(({ id, what, at, message, before: json }): Left[] => {
+    const noted = JSON.parse(json) as Before, mail = message === thread ? null : file.message(message), { rules } = JSON.parse(what) as Extract<ByRule, { do: 'rule' }>, left: Left = { action: id, rules, message, mail, was: {} };
+    if (noted.group !== undefined) return now?.grp === noted.left?.group?.grp && now?.at === noted.left?.group?.at && !now?.ended_at ? [{ ...left, was: { group: noted.group } }] : [];
+    if (!mail) return [];
+    const { was } = untouched(file, mail, noted, labels), here = labelRefs(file, mail), on = was.removeLabels?.filter((ref) => here.includes(ref)) ?? [], after = (since.all(message, at, id) as string[]).map((text) => JSON.parse(text) as Before);
+    // Whoever pressed something about it since has it from then on.
+    if (after.some((one) => one.place !== undefined || one.sleep !== undefined)) { delete was.place; delete was.labels; }
+    if (after.some((one) => one.starred !== undefined)) delete was.starred;
+    if (after.some((one) => one.unread !== undefined)) delete was.unread;
+    const { removeLabels: _, ...rest } = was, stands: Stood = { ...rest, ...(on.length ? { removeLabels: on } : {}) };
+    return Object.keys(stands).length ? [{ ...left, was: stands }] : [];
+  });
+}
+
+/** Turns around what rules did in a thread. It is the press of this person, so it can be undone like any other. That a rule had its turn with this mail stays written down. */
+export function putBack(deps: Deps, who: Who, id: string, thread: string): Done {
+  const { store } = deps, { db } = store, known = db.prepare('SELECT person, answer FROM actions WHERE id = ?').get(id) as { person: string; answer: string } | undefined, mailbox = mailboxOf(thread);
+  if (known) { if (known.person !== who.person.id) throw new Refusal(409, 'not-allowed', 'This was done by somebody else.'); return answer(deps, who, id, JSON.parse(known.answer) as Kept); }
+  const at = store.now(), done: Kept = { threads: [{ id: thread, ok: true, text: null }], undoUntil: at + UNDO_MS };
+  whole(deps, [mailbox], () => {
+    const file = store.mail(mailbox), { labels } = store.mailbox(mailbox)!.can, all = leftByRules(deps, mailbox, thread), row = rows(deps), shown: Shown = { mailbox, steps: [], threads: new Set() }, note = db.prepare('INSERT OR IGNORE INTO action_messages (action, message, mailbox, thread, before) VALUES (?, ?, ?, ?, ?)');
+    if (!all.length) throw new Refusal(409, 'nothing-left', 'Somebody has changed this since, so there is nothing to put back.', 'Move it by hand.');
+    const of = [...new Set(all.map((one) => one.action))];
+    db.prepare('INSERT INTO actions (id, person, what, answer, at, undo_until) VALUES (?, ?, ?, ?, ?, ?)').run(id, who.person.id, JSON.stringify({ do: 'put-back', of } satisfies ByRule), JSON.stringify(done), at, done.undoUntil);
+    for (const [, some] of Map.groupBy(all, (one) => one.message)) {
+      const { message, mail } = some[0]!, was = Object.assign({}, ...some.map((one) => one.was)) as Stood;
+      if (was.group !== undefined) {
+        const now = row.group(thread);
+        note.run(id, thread, mailbox, thread, JSON.stringify({ group: now, left: { group: was.group } } satisfies Before));
+        row.putGroup(mailbox, thread, was.group);
+        shown.threads.add(thread);
+      }
+      if (!mail) continue;
+      // Of several rules one after the other each has put its own label on.
+      const step: Step = { message: mail, change: backTo(file, mail, { ...was, ...(some.some((one) => one.was.removeLabels) ? { removeLabels: some.flatMap((one) => one.was.removeLabels ?? []) } : {}) }, labels) };
+      note.run(id, message, mailbox, thread, JSON.stringify(before(file, step, labels)));
+      shown.steps.push(step);
+    }
+    // From now on nothing in it stands there because of a rule.
+    for (const one of of) db.prepare('UPDATE actions SET undone_at = ? WHERE id = ?').run(at, one);
+    show(deps, id, shown);
+  });
+  deps.inside.emit('wishes', mailbox);
+  return answer(deps, who, id, done);
+}
+/** Whoever takes back that it was put back has it as the rule left it, and the thread says so again. */
+const ruledAgain = (db: Deps['store']['db'], id: string): void => { db.prepare("UPDATE actions SET undone_at = NULL WHERE id IN (SELECT o.value FROM actions a, json_each(a.what, '$.of') o WHERE a.id = ? AND a.what ->> 'do' = 'put-back')").run(id); };
+
+const labelOf = ({ store }: Pick<Deps, 'store'>, label: string): Known['label'] => { const mailbox = mailboxOf(label), ref = store.mail(mailbox).labelRef(label); if (!ref) throw notFound(); return { ref, mailbox }; };
 /** Whoever takes a thread must be a colleague, and must be able to open its mailbox. */
 function taker({ auth, access }: Deps, who: Who, deftPerson: string): Known['own'] {
   const person = auth.colleague(who.person, deftPerson);
@@ -291,7 +380,7 @@ function taker({ auth, access }: Deps, who: Who, deftPerson: string): Known['own
 }
 
 /** The answer is kept, the rows in it are always as they are now. */
-function answer({ store, access }: Deps, who: Who, id: string, kept: Kept): Done {
+export function answer({ store, access }: Deps, who: Who, id: string, kept: Kept): Done {
   const team = teamOf(store, who.person);
   // Asked for each one, also when this is an old answer once more: somebody may not open the mailbox any more.
   return { id, ...kept, rows: kept.threads.flatMap((one) => { const row = access.may(who, 'read', { thread: one.id }) ? store.mail(mailboxOf(one.id)).row(one.id) : null; return row ? [rowFor(row, who.person.id, team)] : []; }) };

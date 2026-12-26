@@ -1,6 +1,6 @@
 /**
  * A large mailbox, and a mail server that takes 50 ms longer for every answer. How long a page waits for a list, a thread, an archive and a search, measured over HTTP on this machine,
- * so with a little more than the server's own time. Nobody waits for the mail server, also while new mail comes in and while the mailbox still fills.
+ * so with a little more than the server's own time. Nobody waits for the mail server, also while new mail comes in and while the mailbox still fills. The mailbox has 200 rules.
  * `MAILS=100000 npx vitest run server/sync/speed.test.ts` is the whole measurement and takes about three minutes. Without it a smaller mailbox watches that nothing gets slow.
  */
 import { expect, test } from 'vitest';
@@ -14,6 +14,8 @@ test(`lists, threads and archiving out of ${MAILS} mails`, { timeout: 600_000 },
   try {
     const maya = await one.signIn('u_maya'), box = new BigMailbox('maya@big.example', MAILS, { delay: 50 }).hang(), { store } = one;
     const id = store.addMailbox({ person: one.person('u_maya'), kind: 'fake', name: 'Big', email: box.email, signIn: { box: box.email }, can: { labels: true, searchAll: true } });
+    // As many rules as a mailbox can have. One in ten of them has something to do with the mail that comes.
+    for (let n = 0; n < 200; n++) expect((await maya.ask('newRule', { params: { id }, in: { key: crypto.randomUUID(), when: n % 10 ? { from: { domain: `house${n}.example` }, subject: `word${n}` } : { from: { domain: 'northwind.example' }, subject: 'New' }, then: { place: 'out', star: true } } })).status).toBe(200);
     const took: Record<string, number[]> = {};
     const time = async (name: string, work: () => Promise<{ status: number; body: any }>) => { const at = performance.now(), answer = await work(); (took[name] ??= []).push(performance.now() - at); expect(answer.status, JSON.stringify(answer.body).slice(0, 300)).toBe(200); return answer.body; };
     const lists = ['inbox', 'archive', 'sent', 'all', 'starred'], words = ['contract', 'invoice price', '"paper colour"', 'from:person12', 'is:unread quote', 'has:file', 'subject:studio before:2027', 'zebra', 'thanks -order', 'in:sent proof is:starred'];
