@@ -53,7 +53,8 @@ const causes = (error: unknown): string[] => {
 };
 
 export type Deft = ReturnType<typeof createDeft>;
-export function createDeft(config: Config, now: () => number) {
+/** `before`: what Deft went by when somebody last began to sign in here. */
+export function createDeft(config: Config, now: () => number, before: () => string | null = () => null) {
   const TOOLS_AT = '/api/mcp/v1';
   let found: Where | null = null, looking: Promise<Where> | null = null;
   /** Asked once, and again when Deft calls itself something else than before. */
@@ -62,8 +63,8 @@ export function createDeft(config: Config, now: () => number) {
     catch (error) {
       if (!(error instanceof Nowhere)) throw error;
       // A proxy can have no answer to this one question and pass on all others. Then what was set counts, until the next question.
-      // Only of a Deft on this computer nobody may have said where its API is. And by its name in Docker nobody knows what it goes by there.
-      const { url, api, named } = config.deft, unsure = onThisMachine(url) && (inDocker(api) || (api === url && !named));
+      // Only of a Deft on this computer nobody may have said where its API is, unless people signed in with this address before. And by its name in Docker nobody knows what it goes by there.
+      const { url, api, named } = config.deft, unsure = onThisMachine(url) && (inDocker(api) || (api === url && !named && before() !== api));
       if (error.busy && !unsure) return asSet(config);
       throw error.wrong ? new WrongAddress() : new DeftAway(false);
     }
