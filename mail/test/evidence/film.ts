@@ -104,7 +104,9 @@ class Screen {
 }
 
 export class Film extends Part {
-  readonly screens: Screen[] = []; readonly #steps: { name: string; at: number }[] = []; #begin = 0; #end = 0;
+  /** What stands at the right of the bar from the next step on. */
+  aside = this.title;
+  readonly screens: Screen[] = []; readonly #steps: { name: string; at: number; aside: string }[] = []; #begin = 0; #end = 0;
   /** One page, or two beside each other. */
   async open(...hands: Hand[]): Promise<void> {
     this.page = hands[0]!.page;
@@ -120,7 +122,7 @@ export class Film extends Part {
   async front(page: Page, screen = 0): Promise<void> { if (screen === 0) this.page = page; await this.screens[screen]!.show(page); }
   /** The film ends here, a moment after its last step. */
   async finish(): Promise<void> { await this.holds(); this.#end = Date.now(); for (const screen of this.screens) await screen.stop(); }
-  protected override begins(name: string): void { this.#steps.push({ name: `${this.#steps.length + 1}. ${name}`, at: (Date.now() - this.#begin) / 1000 }); }
+  protected override begins(name: string): void { this.#steps.push({ name: `${this.#steps.length + 1}. ${name}`, at: (Date.now() - this.#begin) / 1000, aside: this.aside }); }
   protected override async holds(): Promise<void> { await new Promise((go) => setTimeout(go, HOLD)); }
   protected override async join(): Promise<PartFile['film']> {
     if (!this.screens.length) return null;
@@ -151,12 +153,12 @@ export class Film extends Part {
     this.say('The film', `it is smaller than ${LIMITS.bytes / 1e6} MB`, bytes < LIMITS.bytes, `it has ${(bytes / 1e6).toFixed(1)} MB`);
     const across = wide < 700 ? 8 : wide > 1500 ? 4 : 5, down = Math.ceil(Math.ceil(seconds / EVERY) / across), sheet = `${this.name}.png`;
     await run('ffmpeg', ['-y', '-loglevel', 'error', '-i', path, '-vf', `select='isnan(prev_selected_t)+gte(t-prev_selected_t,${EVERY})',scale=${Math.floor(2400 / across / 2) * 2}:-2,tile=${across}x${down}:padding=8:margin=8:color=white`, '-frames:v', '1', join(this.dir, 'sheets', sheet)]);
-    return { file, sheet, seconds: Math.round(seconds * 10) / 10, bytes, steps: this.#steps.map((one) => ({ ...one, at: Math.round(one.at * 10) / 10 })) };
+    return { file, sheet, seconds: Math.round(seconds * 10) / 10, bytes, steps: this.#steps.map(({ name, at }) => ({ name, at: Math.round(at * 10) / 10 })) };
   }
   /** One bar for each step. */
   async #bars(width: number): Promise<Frame[]> {
     const small = width < 700, safe = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-    const files = await this.#draw(this.#steps.map(({ name }, i) => ({ name: `bar-${i}`, width, height: BAR, html: `<div style="height:${BAR}px;box-sizing:border-box;padding:0 24px;display:flex;align-items:center;justify-content:space-between;background:#26242e;color:#fff;font:600 ${small ? 21 : 24}px 'Liberation Sans',Arial,sans-serif;white-space:nowrap"><span>${safe(name)}</span>${small ? '' : `<span style="font-weight:400;font-size:18px;color:#b9b4cc">${safe(this.title)}</span>`}</div>` })));
+    const files = await this.#draw(this.#steps.map(({ name, aside }, i) => ({ name: `bar-${i}`, width, height: BAR, html: `<div style="height:${BAR}px;box-sizing:border-box;padding:0 24px;display:flex;align-items:center;justify-content:space-between;background:#26242e;color:#fff;font:600 ${small ? 21 : 24}px 'Liberation Sans',Arial,sans-serif;white-space:nowrap"><span>${safe(name)}</span>${small ? '' : `<span style="font-weight:400;font-size:18px;color:#b9b4cc">${safe(aside)}</span>`}</div>` })));
     return this.#steps.map(({ at }, i) => ({ at: i ? this.#begin + at * 1000 : this.#begin, file: files[i]! }));
   }
   /** Small pictures for the film, drawn by the same browser in a page of their own. */

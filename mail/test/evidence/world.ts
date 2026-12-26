@@ -100,8 +100,8 @@ export async function kept(page: Page, threads: number): Promise<void> {
   })()`) as number >= threads, 'the texts did not come to this device', 20_000);
 }
 /** A browser of its own for one person, who signs in as a person does. */
-export async function enter(browser: Browser, url: string, name: string, options: BrowserContextOptions = DESK): Promise<Page> {
-  const page = await (await browser.newContext(options)).newPage();
+export const enter = async (browser: Browser, url: string, name: string, options: BrowserContextOptions = DESK): Promise<Page> => signIn(await (await browser.newContext(options)).newPage(), url, name);
+export async function signIn(page: Page, url: string, name: string): Promise<Page> {
   await page.goto(url);
   await page.getByRole('button', { name: 'Sign in with Deft' }).click();
   await page.getByRole('button', { name: new RegExp(`Allow as ${name}`) }).click();

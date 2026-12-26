@@ -68,6 +68,17 @@ export class Hand {
     await this.choose('Settings');
     await expect(this.title('Settings')).toBeVisible();
   }
+  /** The settings, as far down as "This device". */
+  async thisDevice(): Promise<void> {
+    await this.settings();
+    const part = this.page.getByRole('region', { name: 'This device' });
+    if (this.touch) { await part.evaluate((one: { scrollIntoView(how: object): void }) => one.scrollIntoView({ behavior: 'smooth', block: 'start' })); await this.page.waitForTimeout(700); return; }
+    const top = (await this.title('Settings').boundingBox())!, { x, y } = { x: top.x + 300, y: top.y + 300 };
+    await this.screen?.point(x, y);
+    await this.page.mouse.move(x, y);
+    await this.page.mouse.wheel(0, (await part.boundingBox())!.y - top.y - top.height - 40);
+    await expect(part.getByRole('heading', { name: 'This device' })).toBeInViewport();
+  }
   async undo(): Promise<void> { await this.press(this.toasts.getByRole('button', { name: 'Undo' }).last()); }
 
   // ── Writing ─────────────────────────────────────────────────────
