@@ -150,7 +150,7 @@ test('another person in the same browser, while the first one is still signed in
     for (const to of [`/signed-in?code=made-up&state=${no}`, '/signed-in?code=made-up&state=made-up', '/signed-in']) {
       await visit(tab, EMAIL + to);
       await expect(title(tab, AGAIN)).toBeVisible();
-      await expect(tab).toHaveURL(`${EMAIL}/`);
+      await expect(tab).toHaveURL(`${EMAIL}/for`);
       await hers(tab);
     }
     // A thread in the address changes nothing about that.
