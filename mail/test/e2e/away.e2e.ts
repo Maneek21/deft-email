@@ -48,7 +48,7 @@ test('at Google: a no there takes nothing away, a yes brings the words back, and
     await line(page).getByRole('button').click();
     await expect(line(page)).toHaveCount(0);
     expect(box.vacation.enableAutoReply ?? false).toBe(false);
-  } finally { await page.goto('about:blank'); await one.stop(); await google.stop(); }
+  } finally { /* On a phone the page can be on its way one step back. */ await page.goto('about:blank').catch(() => {}); await one.stop(); await google.stop(); }
 });
 
 test('at Microsoft: it can not be read before it is allowed, and then what was set in Outlook stands in the window, with its two texts', async ({ page, site, quiet }, info) => {
@@ -74,5 +74,5 @@ test('at Microsoft: it can not be read before it is allowed, and then what was s
     await dialog(page).getByRole('button', { name: 'Switch it off' }).click();
     await expect(line(page)).toHaveCount(0);
     expect(box.replies.status).toBe('disabled');
-  } finally { await page.goto('about:blank'); await one.stop(); await microsoft.stop(); }
+  } finally { /* On a phone the page can be on its way one step back. */ await page.goto('about:blank').catch(() => {}); await one.stop(); await microsoft.stop(); }
 });
