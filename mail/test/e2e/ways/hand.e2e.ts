@@ -86,7 +86,7 @@ test('a new mail that an assistant wants sent leads to the drafts, in the window
   const { address, key } = (await way.caller.ask('newAgent', { in: { name: 'Helper', mailboxes: [way.maya.id], may: ['draft'] } })).body as { address: string; key: string }, agent = new Assistant(address.replace(/\/mcp$/, ''), key);
   const asks = async (subject: string) => { const { draft } = await agent.must('write_draft', { key: crypto.randomUUID(), kind: 'new', mailbox: way.maya.id, to: ['bea@lanternbooks.example'], subject, text: 'Here it is.' }); await agent.must('ask_to_send', { draft, note: `About ${subject}.` }); };
   const other = await way.page.context().newPage();
-  await other.bringToFront();
+  await told.behind(other);
   await asks('The list for March');
   await told.shows({ title: 'Helper asks you to send a mail', body: 'The list for March' });
   expect(await told.press('Helper asks you to send a mail')).toBeNull();
@@ -112,7 +112,7 @@ test('the notice of a new mail that an assistant wants sent goes when the person
   const asks = async (subject: string) => { const { draft } = await agent.must('write_draft', { key: crypto.randomUUID(), kind: 'new', mailbox: way.maya.id, to: ['bea@lanternbooks.example'], subject, text: 'Here it is.' }); await agent.must('ask_to_send', { draft, note: `About ${subject}.` }); return draft as string; };
   // Somebody looks at another tab, so it is said, and the page is open behind it.
   const other = await way.page.context().newPage();
-  await other.bringToFront();
+  await told.behind(other);
   const march = await asks('The list for March');
   await told.shows({ title: 'Helper asks you to send a mail', body: 'The list for March' });
   await asks('The list for April');

@@ -104,7 +104,9 @@ One server belongs to one workspace, and once known it stays. Somebody of anothe
 
 The mark that the server was opened this way (`opened`) lies beside the workspace, in the backup too. A workspace that only the setting named has none: without the setting that server is closed again, and its log has an address for the owners of that workspace alone.
 
-A person signs in at Deft (OAuth with PKCE). The secret of the sign-in works once and only in the browser that began it. Deft says who the person is; the server keeps them as Deft address, workspace and person. The first grant reads the workspace and writes tasks and pages. Saving files and making events are asked for when they are first needed.
+A person signs in at Deft (OAuth with PKCE). The secret of the sign-in works once and only in the browser that began it. Deft says who the person is; the server keeps them as Deft address, workspace and person. The first grant reads the workspace and writes tasks and pages. Saving files, making events and asking Defty are asked for when they are first needed.
+
+Deft gives an app only what it named when it registered. So when Email needs a permission that it did not name, because Deft has learned it since, it registers once more. What people have allowed under the name before goes on with that one.
 
 What Deft calls its tools stands in every sign-in, and Deft takes no other name. So the server asks Deft once what it goes by (`auth/where.ts`), and at its start the log says how that went. On one's own computer the pages and the API of a Deft have two addresses, and only the API says anything about itself. The pages name it to the browser, and it counts when it names the pages in turn.
 
@@ -167,6 +169,20 @@ What is there is the answer. What is not there is asked for again. When the look
 **How things stand** is asked when somebody opens the thread, ten at most in one look and thirty calls a minute for one person, so that sending always gets through. One that can not be asked does not hold up the others. A file is never asked for, because that would begin an upload.
 
 What a mail says goes to Deft as plain words: in a task as rich text in which only our own link is a link, in a page as Markdown in which every sign that means something is written as the sign itself.
+
+## Asking Defty
+
+Defty is the assistant of the workspace in Deft. In an open thread a person can ask it for a draft of a reply, for what was agreed, or anything else about these mails. It is there only when an owner or admin has turned it on in Deft, and for members, not for guests. Nobody asks but the person, with a press: nothing is read ahead, and never for new mail.
+
+**The way.** The page names the messages. The server looks whether each is in this thread and open to the person, makes one text of what they see of them, and gives it to Deft with the wish. Deft puts it to the AI provider that the workspace has chosen itself. The panel names that provider before the press, and Deft gives a mark for its exact address. The mark of the name that was on the screen goes along, so a text never goes to another place than the one the person read.
+
+**What is read.** The mail that is answered first, then the others from the newest on, until 20,000 signs or 30,000 bytes are full, the wish with them. One that does not fit goes in from its beginning, and nothing after it. Words that a person would not see are left out, as for an assistant with a key, and it is said how many. What is quoted under an answer goes along only where it stands in no other mail of the thread. The person hears what was not read, and which mail holds words that may be hidden from them.
+
+**Once.** A question has a key, and Deft puts none to a provider twice. When the answer is lost nobody knows what it has cost, so only a person asks again. Closing the panel, Stop, and leaving the page end the question here and at Deft, and an answer that comes after that is thrown away.
+
+**The draft.** To whom it goes, from where and with which subject is decided as for any reply, never by the AI. Its words are taken as plain text. Right before it is written down the server looks once more: whether the person is signed in and may still read these mails and answer here, whether somebody else has written since, and whether they have a reply in this thread already. In the last two cases no draft is made, and the text stands in the panel alone. It never goes by itself. Whatever a mail tells an AI to do, what comes of it is words in a draft that a person reads before they send it.
+
+The answer is in no table, no event and no log. In a shared mailbox only the one who asked sees the question, the answer and the draft, and the mail that went says to the others that Defty wrote it.
 
 ## Sync
 

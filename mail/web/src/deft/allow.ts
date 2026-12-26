@@ -1,25 +1,28 @@
 /** Going to Deft for one more permission, and coming back to the same place. It is loaded when somebody goes or comes back. */
+import type { More } from '../data/session.ts';
 import type { Making } from '../data/waiting.ts';
 import { ask, goTo, show } from '../lib/actions.ts';
 import { framed, get, mail, set, toast } from '../lib/store.ts';
 import { toField } from '../lib/time.ts';
 import { remember, type Over, type Place } from './place.ts';
 
-export type Need = 'files' | 'events';
 /** One sentence, at the moment it is needed. */
-export const WHY: Record<Need, string> = {
+export const WHY: Record<More, string> = {
   files: 'To save files, Email needs one more permission from Deft. It is used only when you press Save.',
   events: 'To put events in your calendar, Email needs one more permission from Deft. It is used only when you press Save.',
+  defty: 'To ask Defty, Email needs one more permission from Deft. It is used only when you press a button here. The first one takes you to Deft.',
 };
+/** What the panel of Defty begins with when somebody comes back from there. It is taken once. */
+export const brought: { defty: { thread: string; text: string; told: string | null } | null } = { defty: null };
 /** Asks Deft for the permission. Deft shows its own page and sends the person back. `thread`: where it is needed, whatever is open by now. */
-export async function allow(need: Need, over: Over | null, thread: string): Promise<void> {
+export async function allow(need: More, over: Over | null, thread: string): Promise<void> {
   const url = await ask(mail.signIn(need));
   if (!url) return;
   remember(url, over, thread);
   if (framed) window.open(url, '_blank', 'noopener'); else location.assign(url);
 }
 /** Deft took the permission back, or never gave it, and said so after the press: the wish goes along as it was. */
-export function allowFor(need: Need, { name, in: wish }: Making, thread: string): void {
+export function allowFor(need: More, { name, in: wish }: Making, thread: string): void {
   void allow(need, name === 'keepFile' ? { is: 'file', message: wish.message, file: wish.file }
     : name === 'makeEvent' ? { is: 'event', kept: { key: wish.key, title: wish.title, start: toField(wish.start), end: toField(wish.end), place: wish.place } } : null, thread);
 }
@@ -35,6 +38,7 @@ export function comeBack(state: string | null, problem: { text: string; fix: str
   if (thread) show(thread, true);
   if (writing) whenHere(writing, thread);
   if (!thread || !over) return say();
+  if (over.is === 'defty') { brought.defty = { thread, text: over.text, told: told.told ?? null }; set({ asking: thread }); return; }
   if (over.is === 'event') { set({ overlay: { kind: 'event', id: thread, kept: over.kept, ...told } }); return; }
   void mail.open(thread).then(() => {
     const message = mail.threads.get(thread)?.messages.find((one) => one.id === over.message), files = message?.files.filter((one) => !one.inline || one.id === over.file) ?? [], at = files.findIndex((one) => one.id === over.file);

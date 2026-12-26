@@ -55,8 +55,11 @@ export function drafts({ store, access }: Deps, who: Who): Draft[] {
 
 // ── New ─────────────────────────────────────────────────────────
 type New = Partial<DraftBody> & Pick<DraftBody, 'mode' | 'mailbox'> & { key: string; versionOf?: string };
-/** The same key makes one draft, however often it is asked for. What the page leaves out of an answer (its people, its subject, the files of a forwarded mail) is filled in here. */
-export async function newDraft(deps: Deps, who: Who, { key, mailbox, thread = null, answers = null, versionOf, ...given }: New): Promise<Draft> {
+/**
+ * The same key makes one draft, however often it is asked for. What the page leaves out of an answer (its people, its subject, the files of a forwarded mail) is filled in here.
+ * `by`: who has written it for this person, when that is no agent with a key. Its `before` runs in the step that writes, and nothing is written when it throws.
+ */
+export async function newDraft(deps: Deps, who: Who, { key, mailbox, thread = null, answers = null, versionOf, ...given }: New, by?: { name: string; before(): void }): Promise<Draft> {
   const { store, access } = deps, { db } = store;
   const known = () => {
     const row = db.prepare('SELECT * FROM drafts WHERE person = ? AND key = ?').get(who.person.id, key) as DraftRow | undefined;
@@ -79,13 +82,14 @@ export async function newDraft(deps: Deps, who: Who, { key, mailbox, thread = nu
   const body: Body = { to: [], cc: [], bcc: [], subject: '', html: '', files: [], signature: true, quote: true, ...start, ...given };
   if (given.files) body.files = withoutTaken(deps, answers, given.files, null);
   db.transaction(() => {
+    by?.before();
     const place = thread ?? found;
     // Fetching the answered mail took a moment, and the person can have begun an answer in it.
     if (place) alone(deps, who, store.mail(mailbox).nowThread(place));
     // The other version belongs to the first one, also when it was made beside a version. An agent has no two tabs.
     const other = versionOf && who.is === 'person' ? db.prepare('SELECT coalesce(version_of, id) FROM drafts WHERE id = ? AND person = ?').pluck().get(versionOf, who.person.id) as string | undefined : undefined;
     db.prepare('INSERT INTO drafts (id, person, mailbox, key, thread, answers, body, revision, saved_at, started_at, agent, written_by, version_of) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)')
-      .run(id, who.person.id, mailbox, key, thread ?? found, answers, '{}', at, at, who.is === 'agent' ? who.agent : null, who.is === 'agent' ? who.name : null, other ?? null);
+      .run(id, who.person.id, mailbox, key, thread ?? found, answers, '{}', at, at, who.is === 'agent' ? who.agent : null, who.is === 'agent' ? who.name : by?.name ?? null, other ?? null);
     write(deps, who, id, body);
   }).immediate();
   tellDraft(deps, id);

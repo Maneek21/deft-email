@@ -3,6 +3,10 @@ import { useEffect, useState } from 'react';
 import { Trouble } from '../data/client.ts';
 import type { In, Out } from '../data/routes.ts';
 import { mail, useMail } from '../lib/store.ts';
+import { askPlaces } from './allow.ts';
+
+/** What Deft offers, as it is when a card or the panel of Defty opens. Whoever goes to Deft for a project or a permission finds it here when they come back. */
+export const usePlaces = () => useEffect(() => { const look = () => void askPlaces(); look(); addEventListener('focus', look); return () => removeEventListener('focus', look); }, []);
 
 /** While Deft or the line is away it is asked again after so long, until there is an answer. */
 const AGAIN = 3000;

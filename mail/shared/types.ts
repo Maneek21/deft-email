@@ -320,5 +320,5 @@ export type PersonPanel = z.infer<typeof PersonPanel>;
 
 // ── Problems ────────────────────────────────────────────────────
 /** Every failed answer looks like this. `text` says what happened and `fix` what to do, in words for a person. */
-export const Problem = z.object({ error: z.object({ code: z.string(), text: z.string(), fix: z.string().nullable(), /** With `many-people`: how many. `send` gives it back as the yes. */ people: z.number().int().optional() }) });
+export const Problem = z.object({ error: z.object({ code: z.string(), text: z.string(), fix: z.string().nullable(), /** With `many-people`: how many. `send` gives it back as the yes. */ people: z.number().int().optional(), /** With `defty-day`: when a new day begins in the workspace. */ at: Time.optional() }) });
 export type Problem = z.infer<typeof Problem>;

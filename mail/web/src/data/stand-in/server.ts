@@ -22,15 +22,15 @@ import { esc, md, plain } from './text.ts';
 const faces = import.meta.glob<string>('./faces/*.webp', { eager: true, import: 'default' });
 type Mail = Message & { /** The version of the thread when it came. */ since: number };
 type Held = { id: string; mailbox: string; subject: string; group: Group; why: string | null; due: number | null; starred: boolean; labels: string[]; snoozedUntil: number | null; owner: string | null; draft: string | null; version: number; client: string; hidden: boolean; messages: Mail[]; /** Until when the person waits for an answer here. `back`: when they were told. */ waits?: { since: number; until: number; back: number | null; automatic: boolean } | null; /** What rules did here, as long as it stands. */ ruled?: Ruled | null };
-type No = { status: number; code: string; text: string; fix: string | null; people?: number };
-class Refuse extends Error { readonly no: No; constructor(status: number, code: string, text: string, fix: string | null = null, people?: number) { super(text); this.no = { status, code, text, fix, ...(people === undefined ? {} : { people }) }; } }
+type No = { status: number; code: string; text: string; fix: string | null; people?: number; at?: number };
+class Refuse extends Error { readonly no: No; constructor(status: number, code: string, text: string, fix: string | null = null, people?: number, at?: number) { super(text); this.no = { status, code, text, fix, ...(people === undefined ? {} : { people }), ...(at === undefined ? {} : { at }) }; } }
 /** The same words as the real server, for what is not there and for what is somebody else's. */
 const changedSince = (reply: Reply, seen: number | undefined) => { if (seen !== reply.version) throw new Refuse(409, 'changed-since', 'Somebody has changed this reply meanwhile.', null); };
 const notHere = () => new Refuse(404, 'not-found', 'This is not here.', 'It may have been moved or deleted. Go back to the list.');
 /** What was done, so that a reload brings the same state back. */
 export type Entry = { at: number } & ({ method: string; url: string; body: string | null; session: string | null } | { turn: Turn; args: unknown[] });
 export type Turn = 'offline' | 'signOutAll' | 'backup' | 'restore' | 'arrive' | 'arriveOn' | 'mailboxOut' | 'mailboxBack' | 'fillStart' | 'fillStep' | 'empty' | 'writingOn' | 'signInAs' | 'changeDraft' | 'nextSend' | 'askProvider' | 'onItsWay' | 'draftBy' | 'agentChanges' | 'agentsHere' | 'noMailboxes' | 'trouble' | 'plant' | 'stands' | 'may' | 'cannotSend' | 'largest' | 'refuse' | 'keepBack' | 'stopReading' | 'long' | 'join' | 'shareWith' | 'waitHere' | 'rulesHere' | 'answers' | 'mailFrom';
-export type Options = { now?: () => number; rows?: number; slow?: number; canAskDefty?: boolean; /** Deft must first be asked for the permissions to save files and to make events. */ asks?: boolean; /** Deft can not be reached. */ away?: boolean; theme?: 'light' | 'dark'; /** Deft's address. */ deft?: string; /** Where a sign-in on Deft's page comes back to. */ home?: string; note?: (entry: Entry) => void };
+export type Options = { now?: () => number; rows?: number; slow?: number; /** This Deft has Defty for apps. */ defty?: boolean; /** Deft must first be asked for the permissions to save files, to make events and to ask Defty. */ asks?: boolean; /** Deft can not be reached. */ away?: boolean; theme?: 'light' | 'dark'; /** Deft's address. */ deft?: string; /** Where a sign-in on Deft's page comes back to. */ home?: string; note?: (entry: Entry) => void };
 
 const TYPES = { pdf: 'application/pdf', image: 'image/jpeg', doc: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', sheet: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', zip: 'application/zip' };
 const TOTAL = 4310;
@@ -120,6 +120,8 @@ export class StandIn {
   private done = new Map<string, unknown>();
   private undos = new Map<string, { id: string; back: Omit<Held, 'version'> }[]>();
   private sessions = new Map<string, { person: string; over: 'ended' | 'grant' | 'refused' | null; /** The sign-in it came from. */ root: string }>();
+  /** Defty in the made-up Deft: whose AI writes, what (null: something that fits), how long it takes, and `hold` keeps it writing. `no`: the next question is refused. `newer`: somebody of this name has written since, and Defty has not read it. `asked`: how many there were, and `cut` how many of them were stopped. */
+  defty = { place: { provider: 'Anthropic', to: 'place-1' }, says: null as string | null, notes: [] as string[], no: null as No | null, newer: null as string | null, hold: false, ms: 250, asked: 0, cut: 0 };
   private codes = new Map<string, { person: string; browser: string; state: string; alsoFor?: string; root?: string }>();
   private deftPerson = ME;
   /** The permissions that were given on top of the first. */
@@ -229,6 +231,8 @@ export class StandIn {
   private deft(kind: DeftLink['kind'], id: string) { return `${this.options.deft ?? 'https://deft.example'}/${kind}/${id}`; }
 
   // ── Telling the page ────────────────────────────────────────────
+  /** A page listens. What is said before is not heard by one that has only begun. */
+  get listening(): boolean { return this.streams.size > 0; }
   tell(event: Event) { const one = { n: ++this.n, event }; this.log.push(one); this.streams.forEach((stream) => stream.send(one)); }
   private changed(held: Held[], arrived: string[] = []) {
     if (!held.length) return;
@@ -379,6 +383,12 @@ export class StandIn {
     const headers = new Headers(init.headers), session = headers.get('authorization')?.replace('Bearer ', '') ?? null, server = headers.get('x-email-server'), method = init.method ?? 'GET';
     const file = init.body instanceof Blob ? init.body : null, body = typeof init.body === 'string' ? init.body : file ? JSON.stringify({ size: file.size, type: file.type, name: decodeURIComponent(headers.get('x-file-name') ?? 'file'), ...(file.type.startsWith('image/') && file.size < 400_000 ? { data: `data:${file.type};base64,${btoa(Array.from(new Uint8Array(await file.arrayBuffer()), (byte) => String.fromCharCode(byte)).join(''))}` } : {}) }) : null;
     this.heard.push({ line: `${method} ${url}`, server, body: body && JSON.parse(body) as unknown });
+    // Defty takes its time, and whoever hangs up hears nothing more.
+    if (method === 'POST' && /\/defty$/.test(url)) {
+      this.defty.asked++;
+      for (const until = Date.now() + this.defty.ms; this.defty.hold || Date.now() < until;) { await new Promise((go) => setTimeout(go, 20)); if (signal?.aborted) this.defty.cut++; aborted(); }
+      if (this.offline) throw new TypeError('Failed to fetch');
+    }
     try {
       const name = this.check(method, url, session, server);
       if (name === 'events') return this.open(Number(new URL(url, 'http://x').searchParams.get('after')), signal);
@@ -784,7 +794,7 @@ export class StandIn {
 
     places: (_, { person: name, project }) => (this.options.away && this.away(), {
       projects: [['studio', 'Studio'], ['brightwell', 'Brightwell Dental'], ['kestrel', 'Kestrel Housing'], ...(this.moreProjects && project ? [['harbour', 'Harbour office']] : [])].filter((one) => !project || (!this.deftAway && one[1]!.toLowerCase().includes(project.toLowerCase()))).map(([id, name]) => ({ id: id!, name: name!, seenBy: 'Everyone in Saltmarsh Studio, and guests of the project' })), people: TEAM.filter((one) => !name || one.name.toLowerCase().includes(name.toLowerCase())).map((one) => ({ id: one.id, name: one.name, email: one.email, picture: faces[`./faces/${one.id}.webp`] ?? null })),
-      pages: [{ audience: 'me', seenBy: 'Only you' }, { audience: 'team', seenBy: 'Everyone in Saltmarsh Studio, but no guests' }], canAskDefty: this.options.canAskDefty ?? false, filesAsk: this.asks('files'), eventsAsk: this.asks('events'), away: this.deftAway && Boolean(name || project), moreProjects: this.moreProjects, firstFile: !this.links.some((one) => one.kind === 'file'),
+      pages: [{ audience: 'me', seenBy: 'Only you' }, { audience: 'team', seenBy: 'Everyone in Saltmarsh Studio, but no guests' }], defty: this.options.defty ? { ...this.defty.place, ask: this.asks('defty') } : null, filesAsk: this.asks('files'), eventsAsk: this.asks('events'), away: this.deftAway && Boolean(name || project), moreProjects: this.moreProjects, firstFile: !this.links.some((one) => one.kind === 'file'),
     }),
     makeTask: ({ id }, { key, title, who, due }) => this.inDeft(`task ${key}`, () => this.link('task', id!, key, title, `Everyone in Saltmarsh Studio, ${who ? `guests of the project, and ${person(who).name}` : 'and guests of the project'}`, who && person(who).name, due && new Date(due).setUTCHours(12, 0, 0, 0))),
     makePage: ({ id }, { key, title, audience }) => this.inDeft(`page ${key}`, () => this.link('page', id!, key, title, audience === 'me' ? 'Only you' : 'Everyone in Saltmarsh Studio, but no guests')),
@@ -798,10 +808,16 @@ export class StandIn {
       const mine = [...this.links.filter((one) => one.thread === id).reverse(), ...known];
       return { address: them, team: team ? { id: team.id, name: team.name, email: team.email, picture: faces[`./faces/${team.id}.webp`] ?? null } : null, firstAt: times.length ? Math.min(...times) : null, lastAt: times.length ? Math.max(...times) : null, count: times.length, threads: all.filter((one) => one.id !== id).map((one) => this.row(one)).sort((a, b) => b.at - a.at).slice(0, 5), tasks: mine.filter((one) => one.kind === 'task'), pages: mine.filter((one) => one.kind === 'page'), files: mine.filter((one) => one.kind === 'file'), teamKnown: !held.messages.some((one) => !one.mine && one.from.email === them.email && one.warning) };
     },
-    askDefty: ({ id }, { key, messages, text }) => {
-      this.tell({ is: 'defty', thread: id!, key, state: 'working', draft: null, text: null, from: [], problem: null });
-      if (!this.clock) setTimeout(() => this.tell({ is: 'defty', thread: id!, key, state: 'done', draft: null, text: `You asked: ${text || 'a summary'}. ${this.get(id!).messages.at(-1)!.text.split(/(?<=[.?!])\s/).slice(0, 2).join(' ')}`, from: messages.slice(-1), problem: null }), 600);
-      return { ok: true };
+    askDefty: ({ id }, { key, want, answers, to, begun }) => {
+      this.need('defty');
+      const { no, place, newer } = this.defty, notes = [...this.defty.notes, ...(newer ? [`Defty did not read ${newer}'s latest mail. Look at it before you use this.`] : [])], held = this.get(id!), answered = held.messages.find((one) => one.id === answers);
+      this.defty.no = null;
+      if (no) throw new Refuse(no.status, no.code, no.text, no.fix, undefined, no.at);
+      if (to !== place.to) throw new Refuse(409, 'defty-moved', 'Your workspace has changed its AI provider, so nothing was sent to it.', 'Look where the text goes now, then ask again.');
+      const text = this.defty.says ?? (want === 'reply' ? 'Yes, that works for us. Shall we say Thursday at 10?' : 'They agreed on Thursday at 10. The price is still open.');
+      const draft = answered && !begun && !newer && ![...this.drafts.values()].some((one) => one.thread === id) ? this.addDraft({ mode: 'reply', mailbox: held.mailbox, thread: held.id, answers: answered.id, to: [answered.from], subject: `Re: ${held.subject}`, html: text.split('\n').map((line) => `<div>${line || '<br>'}</div>`).join('') }) : null;
+      if (draft) { draft.writtenBy = 'Defty'; draft.key = key; this.noteDraft(draft, draft.id); this.tell({ is: 'draft', draft: { ...draft } }); }
+      return { text, draft: draft && { ...draft }, notes };
     },
 
     notes: ({ id }) => ({ notes: this.notes.filter((one) => one.thread === id) }),
@@ -920,8 +936,8 @@ export class StandIn {
     return this.once(key, make);
   }
   private away() { if (this.options.away || this.deftAway) throw new Refuse(503, 'deft-away', 'Deft can not be reached right now.', 'What is already here can be read. Try the rest again in a moment.'); }
-  private asks(what: 'files' | 'events') { return (this.options.asks ?? false) && !this.allowed.has(what); }
-  private need(what: 'files' | 'events') { if (this.asks(what)) throw new Refuse(403, `needs-${what}`, what === 'files' ? 'Deft must first allow Email to save files.' : 'Deft must first allow Email to make events.', 'Give the permission in Deft, then try again.'); }
+  private asks(what: 'files' | 'events' | 'defty') { return (this.options.asks ?? false) && !this.allowed.has(what); }
+  private need(what: 'files' | 'events' | 'defty') { if (this.asks(what)) throw new Refuse(403, `needs-${what}`, `Deft must first allow Email to ${what === 'files' ? 'save files' : what === 'events' ? 'make events' : 'ask Defty'}.`, 'Give the permission in Deft, then try again.'); }
   private tellLabels(mailbox: string) { this.tell({ is: 'labels', mailbox, labels: this.labels.filter((one) => one.mailbox === mailbox).map((one) => this.label(one)) }); }
   private noteDraft(draft: Draft, id: string | null) { const held = draft.thread ? this.threads.get(draft.thread) : undefined; if (held && held.draft !== id) { held.draft = id; held.version++; this.changed([held]); } }
   /** Threads as they stood before, as far as one press changed them. */

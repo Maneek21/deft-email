@@ -100,7 +100,7 @@ export function look({ store }: Pick<Deps, 'store'>, html: string, quick = false
 const wordsIn = (deps: Pick<Deps, 'store'>, mail: string): Promise<SeenWords> => look(deps, deps.store.mail(mailboxOf(mail)).part<View>(mail, 'view')?.html ?? '', true).catch(() => ({ text: '', left: [] }));
 /** The first words of a mail as a person sees them. The ones in a row of the page can hold words that are only hidden by their colour. */
 const beginsOf = ({ text }: SeenWords): string => words(snippet(text));
-const said = (left: Unseen[]): string[] => left.map(({ why, letters }) => WHY[why](letters));
+export const said = (left: Unseen[]): string[] => left.map(({ why, letters }) => WHY[why](letters));
 /** One after the other: so an assistant has one mail in the line of everybody and not fifty. */
 export async function listed(deps: Pick<Deps, 'store'>, who: Agent, rows: ThreadRow[]): Promise<z.input<typeof ListedShape>[]> {
   const out: z.input<typeof ListedShape>[] = [];
@@ -146,7 +146,7 @@ export async function wholeOf(deps: Deps, who: Agent, thread: Thread, point: Poi
   return { ...rowOf(deps, who, thread), version, from_the_mail: headOf(thread), asks: deps.store.db.prepare("SELECT asked_to_send ->> 'note' FROM drafts WHERE thread = ? AND agent = ? AND sent_at IS NULL AND asked_to_send IS NOT NULL").pluck().get(thread.id, who.agent) as string | undefined ?? null, mails_newest_first: out, more: more && Buffer.from(JSON.stringify([more.mail, more.at, more.before, more.version])).toString('base64url') };
 }
 /** What a person sees of a mail. The older mail that is quoted under the first one of a thread stands nowhere else, so there it is given too, with a ">" before each line. */
-async function wordsOf(deps: Pick<Deps, 'store'>, { html, quoted, missing }: Message, first: boolean): Promise<SeenWords> {
+export async function wordsOf(deps: Pick<Deps, 'store'>, { html, quoted, missing }: Message, first: boolean): Promise<SeenWords> {
   if (missing !== null) return { text: '', left: [] };
   const own = await look(deps, html), older = first && quoted ? await look(deps, quoted) : null;
   if (!older?.text) return own;

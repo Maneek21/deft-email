@@ -22,11 +22,6 @@ export const Event = z.discriminatedUnion('is', [
   z.object({ is: z.literal('link'), link: DeftLink }),
   z.object({ is: z.literal('note'), note: Note }),
   z.object({ is: z.literal('writing'), thread: Id, who: Id, on: z.boolean() }),
-  z.object({
-    is: z.literal('defty'), thread: Id, key: z.uuid(), state: z.enum(['working', 'done', 'failed']),
-    /** For a reply: a draft that waits in the editor. For the rest: text, with the messages it rests on. */
-    draft: Id.nullable(), text: z.string().nullable(), from: z.array(Id), problem: z.string().nullable(),
-  }),
   /** `ended`: the session or Deft's grant ran out: the page locks its copy and keeps unsent writing for the same person. `refused`: Deft no longer lets this person in: the page wipes everything. */
   z.object({ is: z.literal('signed-out'), why: z.enum(['ended', 'refused']) }),
   /** The mail provider did not do what somebody did here. It is shown as it is at the provider again. Told to the one who did it. `action` is null when the server did it by itself. */

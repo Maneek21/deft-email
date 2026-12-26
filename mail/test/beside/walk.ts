@@ -132,7 +132,8 @@ try {
   await step('She makes one in Deft, and the card has it when she comes back', hanne.page, async () => {
     const [deft] = await Promise.all([hanne.context.waitForEvent('page'), hanne.page.getByRole('link', { name: 'Open Deft' }).click()]);
     await film.show(deft);
-    await deft.getByRole('button', { name: 'Create project' }).click();
+    // The one beside the list of projects. An empty page of tasks has one of the same name.
+    await deft.getByTitle('Create project').click();
     await deft.getByPlaceholder('e.g. Mobile App').fill('Website');
     await deft.getByRole('dialog').getByRole('button', { name: 'Create project' }).click();
     await deft.waitForURL(/project=/);

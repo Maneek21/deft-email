@@ -27,7 +27,7 @@ async function signIn({ mail }: Tab): Promise<void> {
   void mail.enter();
 }
 /** Nothing of the mail is on the screen or in memory. */
-const nothing = (mail: Mail) => expect([mail.book.base.size, mail.book.lists.size, mail.threads.size, mail.outgoing.size, mail.defty.size, mail.notes.size, mail.links.size, mail.drafts.list().length]).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+const nothing = (mail: Mail) => expect([mail.book.base.size, mail.book.lists.size, mail.threads.size, mail.outgoing.size, mail.notes.size, mail.links.size, mail.drafts.list().length]).toEqual([0, 0, 0, 0, 0, 0, 0]);
 
 // ── A store of an earlier page ──────────────────────────────────
 test('texts that an earlier page has kept come again, because they do not say what a new one asks of them, and what the person wrote stays', async () => {

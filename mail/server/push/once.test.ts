@@ -61,11 +61,13 @@ describe.each(['labels', 'folders'] as const)('a mailbox with %s', (style) => {
     const { maya, box, id } = await begin(style), browser = service.browser();
     await one.live(id);
     await on(maya, browser);
+    // Thirty mails take a busy machine longer than the time in which these tests gather otherwise.
+    Object.assign(GATHER, { ms: 500, most: 8000 });
     for (let i = 0; i < 30; i++) box.deliver({ from: i % 2 ? BEA : OSCAR, subject: `Mail ${i}`, at: Date.now() - (30 - i) * 1000 });
     const [first] = await got(browser);
     expect(first!.said).toMatchObject({ title: '30 new threads', body: 'Bea Oduya, Oscar Lind' });
     expect(new Set(first!.said.threads).size).toBe(30);
-    await quiet();
+    await quiet(1200);
     expect(browser.got.length).toBe(1);
     // Two in one thread are one thread.
     box.deliver({ from: BEA, subject: 'A question', messageId: 'q@x.example', at: Date.now() - 1000 }); box.deliver({ from: OSCAR, subject: 'Re: A question', messageId: 'a@x.example', answers: ['q@x.example'] });

@@ -10,7 +10,7 @@ import { CannotStart, onThisMachine } from '../config.ts';
 import { notAllowed, Refusal, signIn, type Deps, type Routes } from '../http.ts';
 import { newId, secret, sha256 } from '../store/cipher.ts';
 import type { AgentRight, Person, Thing, Who } from './access.ts';
-import { createDeft, DeftAway, DeftSaysNo, notAMember, notFoundThere, SCOPES, TOOLS, WrongAddress, type GrantKind, type Tokens, type Tool } from './deft.ts';
+import { createDeft, DeftAway, DeftSaysNo, notAMember, notFoundThere, ALWAYS, SCOPES, TOOLS, WrongAddress, type GrantKind, type Tokens, type Tool } from './deft.ts';
 import { createFaces } from './faces.ts';
 import { KEPT, tidying } from './tidy.ts';
 
@@ -60,8 +60,8 @@ export type Auth = {
    * For a guest it is only themselves.
    */
   colleagues(of: Person): (Person & { deftPerson: string; picture: string | null })[];
-  /** Calls one tool of Deft for a person. Throws DeftSaysNo or DeftAway. `needs-files` and `needs-events` mean that the person must be asked for one more permission. */
-  call(person: string, tool: Tool, args: Record<string, unknown>, /** Runs when everything else is done and the question leaves next, again before a second try. It may throw. */ last?: () => void): Promise<unknown>;
+  /** Calls one tool of Deft for a person. Throws DeftSaysNo or DeftAway. `needs-files`, `needs-events` and `needs-defty` mean that the person must be asked for one more permission. */
+  call(person: string, tool: Tool, args: Record<string, unknown>, /** Runs when everything else is done and the question leaves next, again before a second try. It may throw. */ last?: () => void, /** Nobody waits for the answer any more. */ signal?: AbortSignal): Promise<unknown>;
   has(person: string, kind: GrantKind): boolean;
   upload(prepared: { upload_url: string; headers: Record<string, string> }, bytes: Uint8Array<ArrayBuffer>, last?: () => void): Promise<void>;
   /** The first half of a sign-in anywhere: keeps `data` for ten minutes and gives the `state` to send along. */
@@ -85,6 +85,8 @@ const again = () => new Refusal(401, 'sign-in-again', 'Your sign-in at Deft has 
 const over = () => new Refusal(400, 'sign-in-over', 'Deft did not accept this sign-in.', 'Begin again from the start.');
 const elsewhere = () => new Refusal(403, 'another-workspace', 'This Email belongs to another workspace of Deft.', 'Open the Email of your own workspace, or sign in to Deft with your account there.');
 const closed = () => new Refusal(403, 'door-closed', 'This address has run out, or it was used already.', 'Whoever runs this server starts it again. Then a new address stands in its log.');
+/** Deft lets members ask Defty, and no permission changes that for a guest. */
+export const noGuests = () => new Refusal(403, 'defty-guest', 'Guests can not ask Defty.', 'Ask a member of the workspace to do it.');
 const hash = (value: string) => sha256(value).toString('hex');
 /** Changing requests that only read. They go on while Deft cannot be reached. */
 const READS = new Set<keyof Api>(['threadsById', 'addresses']);
@@ -92,9 +94,22 @@ const READS = new Set<keyof Api>(['threadsById', 'addresses']);
 export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'config' | 'store' | 'access' | 'inside' | 'log'>): Auth & Inner {
   const { db, vault, now } = store;
   /** How this server is known to Deft, once somebody has begun to sign in. */
-  const clientNow = () => JSON.parse(store.meta('deft client') ?? 'null') as { api: string; redirect: string; id: string } | null;
+  const clientNow = () => JSON.parse(store.meta('deft client') ?? 'null') as Client | null;
   const deft = createDeft(config, now, () => clientNow()?.api ?? null);
   const redirect = `${config.url}/signed-in`, faces = createFaces({ config, store }, async () => (await deft.where()).goesBy);
+
+  let registering: Promise<Client> | null = null;
+  /** Deft gives an app only what it named when it registered. So Email registers anew when it needs something else, one at a time, and what was given under the name before goes on with that one. */
+  const clientFor = async (kind: GrantKind): Promise<Client> => {
+    for (let n = 0; n < 3; n++) {
+      const { goesBy } = await deft.where(), known = clientNow();
+      if (known?.api === goesBy && known.redirect === redirect && SCOPES[kind].every((scope) => (known.scopes ?? ALWAYS).includes(scope))) return known;
+      if (!SCOPES[kind].every((scope) => ALWAYS.includes(scope)) && !await deft.has(SCOPES[kind])) throw new Refusal(409, 'no-defty', 'Your Deft can not do this for Email yet.', 'Whoever runs it can update it.');
+      registering ??= deft.register(redirect).then((made) => { const client = { api: goesBy, redirect, ...made }; store.setMeta('deft client', JSON.stringify(client)); return client; }).finally(() => { registering = null; });
+      await registering;
+    }
+    throw new DeftAway(false);
+  };
 
   // ── The one workspace of this server ──────────────────────────
   // `OPENED` is beside it when somebody opened the address in the log for it. A workspace that only the setting named, or the first sign-in on one's own computer, opens nothing to others by itself.
@@ -181,7 +196,7 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
   const putGrant = (person: string, kind: GrantKind, held: Tokens & { client: string }) => {
     db.prepare("INSERT INTO grants (person, kind, id, sealed, state) VALUES (?, ?, ?, ?, 'good') ON CONFLICT DO UPDATE SET id = excluded.id, sealed = excluded.sealed, state = 'good'").run(person, kind, newId('g'), vault.seal(held, `grant ${person} ${kind}`));
   };
-  const needs = (kind: GrantKind) => new Refusal(403, `needs-${kind}`, kind === 'files' ? 'Deft must first allow Email to save files.' : 'Deft must first allow Email to make events.', 'Give the permission in Deft, then try again.');
+  const needs = (kind: GrantKind) => new Refusal(403, `needs-${kind}`, `Deft must first allow Email to ${kind === 'files' ? 'save files' : kind === 'events' ? 'make events' : 'ask Defty'}.`, 'Give the permission in Deft, then try again.');
   /** Why there is no grant to work with, as it is true for this person now. */
   const without = (person: string, kind: GrantKind) => {
     const { standing } = byId.get(person)!;
@@ -445,7 +460,8 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
 
   /** Keeps the person, the grant and a new session, all in one step. Before it nothing of them is written down. `root`: the sign-in that one more permission was asked from. `mark`: of the address in the log. */
   const letIn = async (kind: GrantKind, held: Tokens, client: string, asked: string | null, root: string | null, mark: string | null): Promise<{ person: string; session: string; until: number }> => {
-    if (SCOPES[kind].some((scope) => scope !== 'offline_access' && !held.scopes.includes(scope))) throw new Refusal(403, 'permission-missing', 'Deft did not give Email all it needs.', 'Sign in again and leave the permissions as they are.');
+    if (SCOPES[kind].some((scope) => scope !== 'offline_access' && !held.scopes.includes(scope))) throw kind === 'defty' ? new Refusal(403, 'permission-missing', 'Deft did not allow Email to ask Defty.', 'Perhaps it was switched off meanwhile. An owner or admin turns it on in Deft, in Settings > AI. It is not for guests.')
+      : new Refusal(403, 'permission-missing', 'Deft did not give Email all it needs.', 'Sign in again and leave the permissions as they are.');
     const at = now();
     const says = await deft.ping(held.access).catch((error: unknown) => { throw notAMember(error) ? refused() : error instanceof DeftSaysNo ? over() : error; });
     if (kind === 'basic') atHome(says.workspace, mark);
@@ -529,13 +545,13 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
     colleague: (of, deftPerson) => auth.colleagues(of).find((one) => one.deftPerson === deftPerson) ?? null,
     // Deft shows a guest only some people, and this server can not tell which.
     colleagues: (of) => listed.all(of.deft, of.workspace).filter((one) => of.role !== 'guest' || one.id === of.id),
-    async call(person, tool, args, last) {
+    async call(person, tool, args, last, signal) {
       const kind: GrantKind = TOOLS[tool];
       if (!kind) throw new Error('this tool is not on the list');
       await check(person, 'work');
       const had = grantGet.get(person, kind)?.id;
       try {
-        const answer = await withToken(person, kind, (access) => deft.call(access, tool, args, last));
+        const answer = await withToken(person, kind, (access) => deft.call(access, tool, args, last, signal));
         // Deft lists at most 200 people. Somebody found by their name is known from then on.
         if (tool === 'member_list') { const { workspace, workspaceName } = byId.get(person)!; for (const one of answer as Told[]) save({ id: workspace, name: workspaceName }, one, now()); }
         return answer;
@@ -543,6 +559,8 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
         const no = error instanceof DeftSaysNo && (error.answered === 401 || error.answered === 403), gone = kind !== 'basic' && had !== undefined && grantGet.get(person, kind) === undefined;
         // Perhaps the person was removed a moment ago. This asks, and ends everything if it is so.
         if (no || gone) await check(person, 'send');
+        // They are a guest by now. Asking for the permission once more would lead nowhere, and it counts again when they are a member again.
+        if (kind === 'defty' && (no || gone) && byId.get(person)!.role === 'guest') throw noGuests();
         // They are in, so it is only this grant that is dead. It is forgotten, and asked for again.
         if (no && kind !== 'basic') { lose(person, kind, had ?? ''); throw needs(kind); }
         throw error;
@@ -577,13 +595,8 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
         if (alsoFor && who?.is !== 'person') throw signIn();
         // Once the server has its workspace, a code says nothing any more.
         const mark = code && !alsoFor && noHome() ? markOf(code) : null;
-        const { goesBy } = await deft.where();
-        let client = clientNow();
-        if (!client || client.api !== goesBy || client.redirect !== redirect) {
-          client = { api: goesBy, redirect, id: await deft.register(redirect) };
-          store.setMeta('deft client', JSON.stringify(client));
-        }
-        const kind: GrantKind = alsoFor ?? 'basic', verifier = secret();
+        if (alsoFor === 'defty' && who!.person.role === 'guest') throw noGuests();
+        const kind: GrantKind = alsoFor ?? 'basic', client = await clientFor(kind), verifier = secret();
         const state = auth.begin({ purpose: 'deft', browser, person: alsoFor ? who!.person.id : null, data: { kind, verifier, client: client.id, root: alsoFor && who?.is === 'person' ? rootOf(who.session) ?? null : null, mark } });
         return { url: await deft.consent({ client: client.id, redirect, kind, state, verifier }) };
       },
@@ -606,11 +619,13 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
   return auth;
 }
 
+/** As what this server is known to Deft: at this address of its API, and with this way back. `scopes`: what it may ask for. The first ones did not write that down. */
+type Client = { api: string; redirect: string; id: string; scopes?: string[] };
 /** What only this folder uses. */
 type Inner = { signInParts: SignInParts; due(): Promise<string[]>; look(): Promise<string>; makeDoor(): string | null };
 type SignInParts = {
   /** `code`: from the address in the log. */
-  start(it: { browser: string; alsoFor?: 'files' | 'events' }, who: Who | null, code: string | null): Promise<{ url: string }>;
+  start(it: { browser: string; alsoFor?: Exclude<GrantKind, 'basic'> }, who: Who | null, code: string | null): Promise<{ url: string }>;
   finish(it: { code: string; state: string; browser: string }): Promise<{ session: string; until: number }>;
   out(who: Who): void;
 };
