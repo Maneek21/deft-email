@@ -90,6 +90,7 @@ test.each([
   ['a shadow that is somewhere else', `<p style="color:#fff;text-shadow:3000px 0 #000">${HIDDEN}</p>`],
   ['every link that was not pressed', `<style>a:link { color: #fff }</style><a href="https://a.example/">${HIDDEN}</a>`],
   ['everything that nobody points at', `<style>p:not(:hover) { display: none }</style><p>${HIDDEN}</p>`],
+  ['such a picture in a low box that does not cut, in one that does', `<div style="height:60px;overflow:hidden"><div style="height:60px"><img src="cid:x"><div>${HIDDEN}</div></div></div>`],
   ['a picture before it that does not say how high it is', `<div style="height:40px;overflow:hidden"><img src="cid:x"><div>${HIDDEN}</div></div>`],
   ['its own colour as the ground', `<style>[class] { background: #123456 }</style><p class="x" style="color:#123456">${HIDDEN}</p>`],
 ])('what can not be worked out for certain is named: %s', (_, html) => {
@@ -132,6 +133,8 @@ test('what a person sees stays', () => {
     '<div style="height:0;min-height:40px;overflow:hidden">Hello</div>', '<style>@media print { p { display: none } }</style><p>Hello</p>', '<style>body { color: #fff }</style><p>Hello</p>',
   ]) expect(seen(html), html).toEqual({ text: 'Hello', left: [] });
   // One that keeps its height in a low grid or a low column stands out of it.
+  // One that is no box has no height, and a track that is worked out is as wide as that.
+  for (const html of ['<div style="display:flex;flex-direction:column"><div style="display:contents;flex:0 0 5px;min-height:0"><div style="height:100%;overflow:hidden">Hello</div></div></div>', '<div style="display:grid;grid-template-columns:calc(600px/3) 1fr"><div style="overflow:hidden">Hello</div></div>']) expect(seen(html), html).toEqual({ text: 'Hello', left: [] });
   for (const html of ['<div style="flex-direction:column"><div style="display:flex"><div style="display:flex;flex-direction:inherit"><div style="flex:0 0 5px"></div><div style="flex:0 0 200px;overflow:hidden">Hello</div></div></div></div>', '<div style="display:flex;flex-direction:column"><div style="min-height:auto;flex:0 0 5px"><div style="height:100%;overflow:hidden">Hello</div></div></div>', '<div style="display:flex;flex-direction:column"><div style="flex:0 0 50%;overflow:hidden">Hello</div></div>', '<div style="display:flex;flex-direction:column"><div style="flex:0 0 60px;max-height:100%;overflow:hidden">Hello</div></div>', '<div style="display:flex;flex-direction:column;height:5px"><div style="flex:0 0 40px;overflow:hidden">Hello</div></div>', '<div style="display:grid;height:5px"><div style="height:40px;overflow:hidden">Hello</div></div>', '<div style="display:flex;flex-direction:column;height:5px"><div style="min-height:40px;overflow:hidden">Hello</div></div>', '<div style="display:flex;flex-direction:column;height:5px"><div style="flex-shrink:0;overflow:hidden">Hello</div></div>']) expect(seen(html).text, html).toBe('Hello');
   const plain = readMail(Buffer.from('From: a@b.example\n\nHello\n\n> older\n'));
   expect(seenWords(plain.html).text).toBe('Hello');
