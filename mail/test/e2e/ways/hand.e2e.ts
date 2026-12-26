@@ -269,6 +269,8 @@ test('whoever looks at the page gets no notice, and reading a mail anywhere take
   way.maya.box.deliver({ from: OSCAR, subject: 'Pressed beside it', messageId: 'beside@made-up.example' });
   await told.shows({ title: 'New mail' });
   expect(await told.press('New mail')).toMatch(/^\/t\//);
+  elsewhere(way, 'beside@made-up.example');
+  await until(() => !way.one.store.mail(way.maya.id).list({ list: 'inbox', limit: 9 }).find((row) => row.subject === 'Pressed beside it')?.unread);
   // The same with no page open: then the server says so.
   await other.close();
   way.maya.box.deliver({ from: OSCAR, subject: 'Read on the way', messageId: 'way@made-up.example' });
