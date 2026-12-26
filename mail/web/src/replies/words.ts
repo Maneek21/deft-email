@@ -1,6 +1,5 @@
 /** What a saved reply is on its way into a mail and out of one. It only ever becomes words in the text: nothing here sends, and nothing here changes who is written to. */
 import type { Address, Reply } from '../../../shared/types.ts';
-import { firstName } from '../lib/text.ts';
 import { cleanPaste } from '../write/clean.ts';
 
 /** A page of its own that shows and loads nothing. */
@@ -17,10 +16,11 @@ export function matching(all: Reply[], letters: string): Reply[] {
 /** Its first words, for a list. */
 export const glance = ({ html }: Reply): string => pageOf(html.replace(/<(?:br|\/(?:div|p|li|td|h\d))\b[^>]*>/gi, '$& ')).textContent!.replace(/\s+/g, ' ').trim() || 'A picture';
 
-/** What the first one of the To line is called, or nothing when no name is known. "Reyes, Tomás" is Tomás. */
+const TITLE = /^(?:dr|prof|mr|mrs|ms|mx|herr|frau)\.?$/i;
+/** The first name of the first one of the To line, or nothing when it is not known. "Reyes, Tomás" is Tomás, and of "Dr. Quist" nobody knows it. */
 export function calledBy(to: Address[]): string {
-  const { name = '', email = '' } = to[0] ?? {}, whole = name.trim(), turned = /^[^,]+,\s*(\S.*)$/.exec(whole)?.[1] ?? whole;
-  return !whole || whole.includes('@') ? '' : firstName({ name: turned, email });
+  const whole = to[0]?.name.trim() ?? '', parts = (/^[^,]+,\s*(\S.*)$/.exec(whole)?.[1] ?? whole).split(/\s+/), at = parts.findIndex((one) => !TITLE.test(one));
+  return !whole || whole.includes('@') || at === -1 || (at > 0 && at === parts.length - 1) ? '' : parts[at]!;
 }
 /** `{first name}` becomes the name. When it is not known it goes, and the space before it goes along. */
 function named(page: HTMLElement, name: string): void {

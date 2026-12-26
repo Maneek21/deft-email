@@ -12,11 +12,11 @@ const reply = (name: string, more: Partial<Reply> = {}): Reply => ({ id: name, n
 test('{first name} becomes the first name of the one written to', () => {
   expect(put('<div>Hi {first name},</div><div>thank you.</div>')).toBe('<div>Hi Tomás,</div><div>thank you.</div>');
   expect(put('<div><b>{First name}</b>, a word: {first&nbsp;name}!</div>')).toBe('<b>Tomás</b>, a word: Tomás!');
-  expect([calledBy(to('Dr. Lena Quist')), calledBy(to('Reyes, Tomás')), calledBy([...to('Ana Ruiz'), ...to('Ben Ott')])]).toEqual(['Dr. Quist', 'Tomás', 'Ana']);
+  expect([calledBy(to('Prof. Dr. Lena Quist')), calledBy(to('Reyes, Tomás')), calledBy(to('Lena')), calledBy([...to('Ana Ruiz'), ...to('Ben Ott')])]).toEqual(['Lena', 'Tomás', 'Lena', 'Ana']);
 });
 test('when the name is not known, it goes with the space before it', () => {
   expect(put('<div>Hi {first name},</div><div>{first name} and all</div>', '')).toBe('<div>Hi,</div><div> and all</div>');
-  expect([calledBy(to('')), calledBy(to('tomas@reyes.example')), calledBy([])]).toEqual(['', '', '']);
+  expect([calledBy(to('')), calledBy(to('tomas@reyes.example')), calledBy(to('Dr. Quist')), calledBy(to('Dr.')), calledBy([])]).toEqual(['', '', '', '', '']);
 });
 test('a name is words, whatever stands in it', () => { expect(put('<div>Hi {first name}</div>', '<img/src=x> Reyes')).toBe('Hi &lt;img/src=x&gt;'); });
 test('looks and links stay, and nothing else comes along', () => {
