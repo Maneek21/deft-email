@@ -296,6 +296,8 @@ test('removing a mailbox gives the permission back, once, and never waits for it
 });
 
 test('Google is offered only when this server has an app there', async () => {
+  one.store.addMailbox({ person: one.person('u_maya'), kind: 'gmail', name: 'Studio', email: 'maya@behind-a-filter.example', signIn: {} });
+  expect((await ask(maya, 'guess', { in: { email: 'maya@behind-a-filter.example' } })).body, 'one that is here signs in where it came from').toMatchObject({ way: 'google', alsoPassword: false });
   const known = async () => (await ask(maya, 'guess', { in: { email: 'somebody@gmail.com' } })).body;
   expect(await known()).toMatchObject({ way: 'google', alsoPassword: true, steps: expect.any(Array) });
   const other = await rig(), page = await other.signIn('u_maya');

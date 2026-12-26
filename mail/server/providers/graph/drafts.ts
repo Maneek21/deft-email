@@ -84,9 +84,11 @@ export class Drafts {
     for (const id of halves) await this.#outbox.drop(id, signal);
     if (byMark ?? byId.length) return found(byMark ?? newest(byId));
     let unsaid = false;
-    for (const mail of some(await list({ $orderby: 'lastModifiedDateTime desc', $top: NEWEST }))) {
-      if (markOf(mail, DRAFT) !== undefined) continue;
-      try { const { headers } = readHeaders(Buffer.from(await headBytes(this.#api, mail.id, 'person', signal))); if (headers.get('x-deft-mail-draft')?.trim() === draft && !headers.get('x-deft-mail-operation')) return found(mail); }
+    const newer = await list({ $orderby: 'lastModifiedDateTime desc', $top: NEWEST }), whole = new Set(some(newer));
+    for (const mail of newer) {
+      const half = markOf(mail, HALF) === '1' && mail.isDraft !== false && !not.has(mail.id) && !markOf(mail, OPERATION);
+      if (markOf(mail, DRAFT) !== undefined || !(half || whole.has(mail))) continue;
+      try { const { headers } = readHeaders(Buffer.from(await headBytes(this.#api, mail.id, 'person', signal))); if (headers.get('x-deft-mail-draft')?.trim() !== draft || headers.get('x-deft-mail-operation')) continue; if (!half) return found(mail); await this.#outbox.drop(mail.id, signal); }
       catch (error) { if (isGone(error)) continue; if (signal.aborted || error instanceof SignedOut || error instanceof SlowDown || !(error instanceof No)) throw error; unsaid = true; }
     }
     if (unsaid) throw notNow();

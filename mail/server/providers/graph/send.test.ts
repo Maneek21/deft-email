@@ -123,7 +123,7 @@ describe('a no is certain', () => {
     expect(it.box.went).toHaveLength(1);
     expect(it.box.drafts(), 'somebody could send it from there').toEqual([]);
   });
-  test('one that a person sends out of Drafts while it has to wait does not go once more', async () => {
+  test.each([['', false], [' when they have put it into the archive since', true]])('one that a person sends out of Drafts while it has to wait does not go once more%s', async (_, archived) => {
     await it.close();
     const other = await quick(); it = other;
     it.microsoft.behaviour.say.push({ status: 429, code: 'ApplicationThrottled', headers: { 'Retry-After': '90' }, on: /messages\.send/ });
@@ -131,10 +131,31 @@ describe('a no is certain', () => {
     await it.provider.send(mail, never).catch(() => {});
     const { id } = it.box.drafts()[0]!;
     await it.box.sendElsewhere(id);
+    if (archived) it.box.move(it.box.must(id), it.box.known('archive'));
     other.time.at += 100_000;
-    expect(await it.provider.send(mail, never)).toMatchObject({ ...unsure, ref: id });
+    expect(await it.provider.send(mail, never), 'to whom it went, only the person knows').toEqual({ is: 'answered', ref: id, people: [] });
     expect(it.box.went).toHaveLength(1);
-    expect(await it.provider.findSent({ operation: mail.operation, messageId: mail.messageId }, Date.now() - HOUR, never)).toEqual({ is: 'found', ref: id });
+    if (!archived) expect(await it.provider.findSent({ operation: mail.operation, messageId: mail.messageId }, Date.now() - HOUR, never)).toEqual({ is: 'found', ref: id });
+  });
+  test.each([['', ['messages.send']], [', also when it was about to be taken away', ['messages.send', 'messages.delete']]])('one that a person sends out of Drafts in a pause of a second stays in Sent and does not go once more%s', async (_, busy) => {
+    for (const name of busy) it.microsoft.behaviour.say.push({ status: 429, code: 'ApplicationThrottled', headers: { 'Retry-After': '1' }, on: new RegExp(name.replace('.', '\\.')) });
+    const mail = await made({ at: Date.now() + 5000 }), first = it.provider.send(mail, never).catch((error: unknown) => error);
+    await expect.poll(() => it.box.calls.at(-1)?.name, { timeout: 5000 }).toBe(busy.at(-1));
+    const { id } = it.box.drafts()[0]!;
+    await it.box.sendElsewhere(id);
+    expect(await first).toBeInstanceOf(SlowDown);
+    expect(await it.provider.send(mail, never)).toEqual({ is: 'answered', ref: id, people: [] });
+    expect(it.box.went).toHaveLength(1);
+    expect(it.box.mails('sent').map((one) => one.ref)).toEqual([id]);
+  });
+  test.each([['a file', /attachments\.create/], ['the mail itself', /messages\.create/]])('Microsoft has %s and says that it is busy: nothing goes twice', async (_, on) => {
+    await it.close();
+    const other = await quick(); it = other;
+    it.microsoft.behaviour.say.push({ status: 503, code: 'ServiceUnavailable', headers: { 'Retry-After': '1' }, on, done: true });
+    const mail = await made({ files: [{ name: 'a.pdf', size: 2_900_000 }] });
+    for (let tries = 0; tries < 3 && !it.box.went.length; tries++) { await it.provider.send(mail, never).catch(() => {}); other.time.at += 10_000; }
+    expect(it.box.went.map((one) => one.files.map((file) => file.name))).toEqual([['a.pdf']]);
+    expect(it.box.drafts(), 'something lies in Drafts still').toEqual([]);
   });
   test('it says that it has all of a file, or the mail does not go', async () => {
     it.microsoft.behaviour.neverWhole = true;
@@ -234,6 +255,12 @@ describe('nobody knows', () => {
     it.box.must(id).marks.set('String {5f1c1c0e-6a0f-4b7e-9d3b-2e8f0c9a7d41} Name DeftMailOperation', operation);
     expect(await it.provider.findSent({ operation, messageId: `<${operation}@studio.example>` }, Date.now() - HOUR, never)).toEqual({ is: 'absent' });
     expect(it.box.drafts()).toEqual([]);
+  });
+  test('the server ended before an invitation had our marks: it goes away too', async () => {
+    const mail = await made({ calendar: 'BEGIN:VCALENDAR\r\nMETHOD:REPLY\r\nEND:VCALENDAR\r\n' });
+    it.box.put({ raw: mail.copy, folder: it.box.known('drafts'), read: true, draft: true });
+    expect(await it.provider.findSent({ operation: mail.operation, messageId: mail.messageId }, Date.now() - HOUR, never)).toEqual({ is: 'absent' });
+    expect(it.box.drafts(), 'somebody could send it from there').toEqual([]);
   });
   test('Microsoft says nothing about a mail in Sent that could be the one', async () => {
     const other = it.box.deliver({ place: 'sent', subject: 'Another program' });

@@ -16,13 +16,13 @@ const TRIES = 3;
 export async function apply(api: Api, folders: Folders, refs: Ref[], change: Change, signal: AbortSignal, did: (mail: Mail) => void = () => {}): Promise<ChangeResult[]> {
   const { place, unread, starred, addLabels = [], removeLabels = [] } = change, all = [...new Set(refs)], done = new Map<Ref, ChangeResult>(), folder = addLabels.at(-1);
   const patch = { ...(unread === undefined ? {} : { isRead: !unread }), ...(starred === undefined ? {} : { flag: { flagStatus: starred ? 'flagged' : 'notFlagged' } }) };
-  await folders.known('person', signal);
+  // Somebody may have thrown the folder away in Outlook a moment ago, and mail that is put into it would lie in the bin.
+  await (folder === undefined ? folders.known('person', signal) : folders.now('person', signal));
   /** Where a mail must go, or null when it can stay. A mail that lies in a folder is out of the inbox already. */
   const goal = async (now: Folder | undefined): Promise<Folder | null> => {
     const leaves = now?.role === 'folder' && removeLabels.includes(now.id), to = async (role: Parameters<Folders['forRole']>[0]) => { const there = await folders.forRole(role, signal); return there.id === now?.id ? null : there; };
     if (place === 'bin' || place === 'spam') return now?.role === place ? null : to(place);
     if (folder !== undefined) {
-      if (!folders.of(folder)) await folders.now('person', signal);
       const there = folders.of(folder);
       // One that was thrown away takes no mail with it.
       if (there?.role !== 'folder') throw new Trouble('no-folder', 'This folder is not there any more.', 'Choose another folder.');
