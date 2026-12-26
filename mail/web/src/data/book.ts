@@ -58,6 +58,8 @@ export class Book {
   show(rows: ThreadRow[], asked = this.clock) { this.tell(this.still(rows, asked), [], false); }
   /** Those that nobody has said to be gone since this was asked. */
   still<T extends { id: string }>(rows: T[], asked: number): T[] { return rows.filter(({ id }) => this.base.has(id) || (this.told.get(id) ?? 0) <= asked); }
+  /** Whether the server has said something of it since this was asked. */
+  toldSince(id: string, asked: number): boolean { return (this.told.get(id) ?? 0) > asked; }
   /** Rows the server told, whoever changed them. A lower version never replaces a newer one. True when a count may be wrong now. */
   tell(rows: ThreadRow[], gone: string[] = [], fresh = true): boolean {
     let unsure = false;

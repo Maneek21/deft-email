@@ -7,7 +7,7 @@ import { get, isPhone, mail, set, useApp, useMail } from '../lib/store.ts';
 import { many, nameOf } from '../lib/text.ts';
 import { Empty, Rows, Skeleton } from '../ui/List.tsx';
 import { enter, leave } from './enter.ts';
-import { useSearch } from './find.ts';
+import { deleted, useSearch } from './find.ts';
 import { usePeople } from './people.ts';
 import { HELP, lastWord, marksOf, swapLast } from './words.ts';
 import './search.css';
@@ -26,8 +26,8 @@ export function Results({ text }: { text: string }) {
   // The rows are the ones of the mail itself, so what is done to them shows here too.
   const items = useMemo<Item[]>(() => {
     if (!found) return [];
-    // What was deleted while one looks at the hits goes from them, unless one searches just there.
-    const open = /(^|\s)in:/i.test(found.text), all: Item[] = found.hits.flatMap(({ thread, text: words }): Item[] => { const row = mail.book.row(thread.id); return row && (open || !row.places.every((one) => one === 'bin' || one === 'spam')) ? [{ kind: 'thread', id: thread.id, row, found: words }] : []; });
+    // What was deleted while one looks at the hits goes from them.
+    const all: Item[] = found.hits.flatMap((hit): Item[] => { const { id } = hit.thread, row = mail.book.row(id); return row && !deleted(hit) ? [{ kind: 'thread', id, row, found: hit.text }] : []; });
     if (found.cursor) all.push({ kind: 'more', id: 'more-search', q: { where: 'all' }, rows: 3, run: next });
     return all;
   }, [found, rev]); // eslint-disable-line react-hooks/exhaustive-deps

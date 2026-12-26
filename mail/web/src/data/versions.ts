@@ -14,7 +14,7 @@ export type Writing = {
   draft: Draft | null; body: Body; unsaved: boolean; server: string; at: number;
   /** Words that say it may have gone out already. The person must agree before it is sent. */
   mayHaveGone: string | null;
-  /** The tab these words were written in. Not set for what was only heard from the server. */
+  /** The tab these words were written in. Not set for what was only heard from the server. When that is not saved, a server that came back from a backup lacks it, and it gives way to anything that lies there already. */
   by?: string | undefined;
   /** The name of exactly these words. Other words have another one. Whoever writes over them must have seen them. */
   mark?: string | undefined;
@@ -44,6 +44,8 @@ export function filesNow(began: readonly Attachment[], there: readonly Attachmen
   const has = (all: readonly Attachment[], one: Attachment) => all.some((x) => x.id === one.id);
   return [...here.filter((one) => has(there, one) || !has(began, one)), ...there.filter((one) => !has(began, one) && !has(here, one))];
 }
+/** Not saved, and nobody wrote it: what a page still had of a draft that the server does not have any more. */
+export const nobodys = (one: Writing): boolean => one.unsaved && one.by === undefined;
 const newer = (a: Draft | null, b: Draft | null) => (a && b ? (b.revision > a.revision ? b : a) : a ?? b);
 /** The first of all versions of a draft, by its id. */
 export const firstOf = (one: Writing): string => one.of ?? one.draft?.versionOf ?? one.draft?.id ?? one.id;
@@ -55,6 +57,7 @@ export const firstOf = (one: Writing): string => one.of ?? one.draft?.versionOf 
 export function hear(one: Writing | undefined, draft: Draft, server: string): Writing {
   const mark = `${draft.id} ${draft.revision}`;
   if (!one) return { id: draft.id, key: draft.key ?? draft.id, asked: true, draft, body: bodyOf(draft), unsaved: false, server, at: draft.savedAt, mayHaveGone: draft.mayHaveGone, mark };
+  if (!one.draft && nobodys(one)) return { ...hear(undefined, draft, server), mayHaveGone: draft.mayHaveGone ?? one.mayHaveGone };
   // Begun here, and the answer to its first save is not here: its words were the first revision, whoever has changed them since.
   if (!one.draft) return hear({ ...one, id: draft.id, asked: true, draft: draft.revision === 1 ? draft : { ...draft, ...(one.going?.body ?? one.body), revision: 1 } }, draft, server);
   const known = one.draft, { revision } = known;
@@ -76,6 +79,8 @@ export function hear(one: Writing | undefined, draft: Draft, server: string): Wr
   return same(now.body, draft) ? { ...now, unsaved: false, going: undefined } : now;
 }
 
+/** Thrown away and taken back, they are still these words. */
+export const plain = (mark: string): string => mark.replace(/( back)+$/, '');
 /**
  * This tab wants to write down what it holds, and something lies there. `saw`: the mark of what this tab last saw there.
  * `own`: nobody else has what it holds. `take`: what lies there is newer, and nothing of this tab is lost by it. `two`: both are words that somebody wrote.
@@ -83,9 +88,12 @@ export function hear(one: Writing | undefined, draft: Draft, server: string): Wr
 export function meet(there: Writing, mine: Writing, tab: string, saw: string | undefined, own: boolean): { put: Writing } | { take: true } | { two: true } {
   // Thrown away by somebody who had seen these very words. Only what was written since brings it back.
   if (there.thrown !== undefined) return own && there.mark !== mine.mark ? { put: mine } : { take: true };
+  if (nobodys(there)) return { put: { ...mine, draft: newer(mine.draft, there.draft) } };
+  if (nobodys(mine)) return { take: true };
   // Of two things that the same tab wrote the later one counts. The earlier one can have waited until there was room.
   if (there.unsaved && there.by !== undefined && there.by === mine.by && there.at > mine.at) return { take: true };
-  if ((there.by === tab && there.by !== undefined) || (there.mark !== undefined && there.mark === saw)) return { put: { ...mine, draft: newer(mine.draft, there.draft) } };
+  // Thrown away in another tab and taken back there, once or more, they are the words that this one has seen.
+  if ((there.by === tab && there.by !== undefined) || (there.mark !== undefined && saw !== undefined && plain(there.mark) === plain(saw))) return { put: { ...mine, draft: newer(mine.draft, there.draft) } };
   if (!there.unsaved) {
     if ((there.draft?.revision ?? 0) <= (mine.draft?.revision ?? 0)) return { put: mine };
     const now = hear(mine, there.draft!, mine.server);
