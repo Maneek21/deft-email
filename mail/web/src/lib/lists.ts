@@ -17,6 +17,7 @@ export const WHERE: { id: Where; name: string; none: string; empty: string }[] =
   { id: 'inbox', name: 'Inbox', none: 'Your inbox is empty', empty: 'New mail shows up here by itself.' },
   { id: 'starred', name: 'Starred', none: 'Nothing in Starred', empty: 'Star a thread to find it here.' },
   { id: 'snoozed', name: 'Snoozed', none: 'Nothing in Snoozed', empty: 'A thread you snooze waits here until its time.' },
+  { id: 'waiting', name: 'Waiting', none: 'You are not waiting for an answer', empty: 'Choose “Remind me if nobody answers” when you write, and the thread waits here until then.' },
   { id: 'drafts', name: 'Drafts', none: 'No drafts', empty: 'What you write is kept here until you send it.' },
   { id: 'scheduled', name: 'Scheduled', none: 'Nothing in Scheduled', empty: 'Mail you send later waits here.' },
   { id: 'sent', name: 'Sent', none: 'Nothing sent yet', empty: '' },

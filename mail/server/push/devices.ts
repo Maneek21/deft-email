@@ -40,6 +40,9 @@ CREATE INDEX push_mail_same ON push_mail (device, same);
 CREATE INDEX push_mail_in ON push_mail (mailbox);
 -- Browsers that a person has ended, by the mark of their address. One whose address has changed since does not come back by itself.
 CREATE TABLE push_ended (mark TEXT PRIMARY KEY, person TEXT NOT NULL REFERENCES people ON DELETE CASCADE, at INTEGER NOT NULL) WITHOUT ROWID, STRICT;
+`, `
+-- A thread that came back by itself, because its snooze was over ('snooze') or because nobody has answered ('nobody'). \`same\` is then a mark of that moment, and \`mail\` the one it is about, with the moment behind it. Null: mail that has come.
+ALTER TABLE push_mail ADD COLUMN back TEXT CHECK (back IN ('snooze', 'nobody'));
 `];
 
 /** So many devices one person can have. */

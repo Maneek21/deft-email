@@ -3,6 +3,7 @@
  * Ours is the true one: when the copy can not be written, nothing is lost and it is tried again. What somebody changed in the copy comes back as a revision.
  * Nobody else sees what a person is writing, so what is written in a mailbox of somebody else has no copy there.
  */
+import { nameOutside } from '../../shared/outside.ts';
 import type { Draft } from '../../shared/types.ts';
 import type { Who } from '../auth/access.ts';
 import { looksLikeEmail } from '../content/addresses.ts';
@@ -333,13 +334,13 @@ async function put(at: At, id: string): Promise<void> {
 async function asMail(deps: Deps, row: DraftRow): Promise<Buffer> {
   const { store } = deps, body = bodyOf(row), box = store.mailbox(row.mailbox)!, right = (all: Draft['to']) => all.filter((one) => looksLikeEmail(one.email.trim()));
   const people = { to: right(body.to), cc: right(body.cc), bcc: right(body.bcc) }, nobody = !people.to.length && !people.cc.length && !people.bcc.length;
-  const from = box.sendAs.find((one) => one.email.toLowerCase() === body.from.toLowerCase()) ?? { name: box.name, email: box.email }, answered = row.answers ? store.mail(mailboxOf(row.answers)).message(row.answers) : null;
+  const from = box.sendAs.find((one) => one.email.toLowerCase() === body.from.toLowerCase()) ?? { name: box.name, email: box.email }, writer = store.db.prepare('SELECT name FROM people WHERE id = ?').pluck().get(row.person) as string, answered = row.answers ? store.mail(mailboxOf(row.answers)).message(row.answers) : null;
   const own = filesOf(deps, row.id), files = (await Promise.all(own.map(async ({ id, name, type, file }) => { const bytes = await readKept(deps, file); return bytes && { id, name, type, bytes }; }))).filter((one) => one !== null);
   const lost = new Set(own.filter((one) => !files.some((file) => file.id === one.id)).map((one) => one.id));
   // The mail it answers may have no words to show. The copy goes without them.
   const old = answered && body.mode !== 'new' ? await toAnswer(deps, answered, false) : null;
   const { copy } = await buildMailApart({
-    draft: { ...body, ...people, quote: body.quote && (old?.quote ?? true), ...(nobody ? { to: [{ name: '', email: 'nobody@mail.invalid' }] } : {}), files: body.files.filter((one) => !lost.has(one.id)) }, from, messageId: messageIdFor(row.id, from.email), operation: 'none', draftId: row.id, date: row.saved_at,
+    draft: { ...body, ...people, quote: body.quote && (old?.quote ?? true), ...(nobody ? { to: [{ name: '', email: 'nobody@mail.invalid' }] } : {}), files: body.files.filter((one) => !lost.has(one.id)) }, from: { name: nameOutside(box, from.name, writer), email: from.email }, messageId: messageIdFor(row.id, from.email), operation: 'none', draftId: row.id, date: row.saved_at,
     signature: box.signature, answers: old?.raw ?? null, files,
   });
   // It is no send of ours, so it carries no mark of one.

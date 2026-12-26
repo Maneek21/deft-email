@@ -6,12 +6,13 @@
  */
 import { useLayoutEffect, useRef } from 'react';
 import { closeWriting } from '../write/index.tsx';
+import type { Command } from './commands.ts';
 import { closeOverlay, get, isPhone, mail, PHONE, set, subscribe, type State } from './store.ts';
 
 /** The settings, or a mailbox that is being connected. What was opened out of the settings goes back to them. Without any mailbox there is nothing under it. */
 export const leaveSetup = () => set(({ setup }) => ({ setup: (typeof setup === 'object' ? setup?.from : setup === 'connect' && mail.me?.mailboxes.length ? 'settings' : null) ?? null }));
 /** The editor puts itself away when it is there: it takes in what stands in its fields. */
-export const editor: { close: (() => void) | null } = { close: null };
+export const editor: { close: (() => void) | null; /** What can be done with what is written. Ctrl K shows it first. */ commands: (() => Command[]) | null } = { close: null, commands: null };
 /** On a phone: back to the list, whatever stands under the thread. */
 export const leaveThread = () => { mail.current = null; set({ opened: false, writing: null, asking: null }); };
 /** From the bottom to the top. The windows come over all of them. */

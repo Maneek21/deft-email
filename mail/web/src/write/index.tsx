@@ -83,7 +83,8 @@ export function discard(id: string): void {
   const blank = isBlank(one), back = mail.drafts.drop(id, blank ? 0 : 8000), lost = get().alone && one.body.thread !== null;
   if (lost) mail.current = null;
   set({ writing: null, ...(lost ? { current: null, opened: false } : fromList && isPhone() ? { opened: false } : {}) });
-  if (!blank) toast('Draft deleted.', { ms: 8000, undo: () => { if (back()) openDraft(id); } });
+  // By its own name: the one it was opened by can belong to the draft it was begun anew from, and that can be back by then.
+  if (!blank) toast('Draft deleted.', { ms: 8000, undo: () => { if (back()) openDraft(one.id); } });
 }
 
 // ── Sending, for screens that are there before the editor ────────

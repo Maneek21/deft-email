@@ -134,7 +134,7 @@ const waits = async (page: Page): Promise<number> => page.url() === 'about:blank
 /** Nothing waits any more. What can not go now, without a line for instance, is not waited for long. */
 export const settled = async (page: Page) => { await page.waitForTimeout(250); for (let i = 0; i < 25 && await waits(page); i++) await page.waitForTimeout(100); };
 /** Everything a finger could press that is smaller than 44 px. */
-export const small = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('button, a[href], input, textarea, select')].filter((el) => el.checkVisibility() && el.closest('main, .dialog, .menu, .toasts')).flatMap((el) => {
+export const small = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('button, a[href], input, textarea, select')].filter((el) => el.checkVisibility() && el.closest('main, .dialog, .menu, .toasts') && /* A link in the text one writes is words. */ !el.closest('[data-editor]')).flatMap((el) => {
   const box = el.getBoundingClientRect(); if (!box.width || !box.height) return [];
   // A target may reach further than it looks: what counts is where a finger still hits it.
   const x = box.left + box.width / 2, y = box.top + box.height / 2, hits = (dx: number, dy: number) => { const at = document.elementFromPoint(x + dx, y + dy); return Boolean(at && (at === el || el.contains(at) || at.closest('label')?.contains(el))); };

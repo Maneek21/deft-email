@@ -1,15 +1,17 @@
 import '../styles/later.css';
 import { createElement, useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, Ban, BookPlus, CalendarPlus, ChevronLeft, ChevronRight, Clock, CornerUpLeft, Download, FileCode, FolderPlus, Forward, Mail, MailOpen, Mails, MoveRight, Pencil, Plus, Printer, ReplyAll, Search, ShieldAlert, SquareCheck, Star, Tag, Trash2 } from 'lucide-react';
-import type { Attachment, ThreadRow } from '../../../shared/types.ts';
+import { Archive, Ban, Bell, BellOff, BookmarkPlus, BookPlus, CalendarPlus, ChevronLeft, ChevronRight, Clock, CornerUpLeft, Download, FileCode, FolderPlus, Forward, Mail, MailOpen, Mails, MessageSquareText, MoveRight, Pencil, Plus, Printer, ReplyAll, Search, ShieldAlert, SquareCheck, Star, Tag, Trash2 } from 'lucide-react';
+import type { Attachment, Remind, ThreadRow } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
-import { ask, block, download, goTo, moveTo, original, putLabel, regroup, show, snooze, toggleLabel, toggleStar, toggleUnread } from '../lib/actions.ts';
-import { boxCommands, caps, COMMANDS, labelCommands, type Command, type CommandGroup } from '../lib/commands.ts';
+import { ask, block, download, goTo, moveTo, original, putLabel, regroup, remind, show, snooze, toggleLabel, toggleStar, toggleUnread, waitsFor } from '../lib/actions.ts';
+import { boxCommands, caps, COMMANDS, labelCommands, writingCommands, type Command, type CommandGroup } from '../lib/commands.ts';
 import { GROUPS, placeOf } from '../lib/lists.ts';
 import { printThread } from '../lib/print.ts';
 import { closeOverlay, get, isPhone, mail, maySend, maySort, set, useApp, useMail, type Overlay } from '../lib/store.ts';
 import { at, clockFor, fromField, now, toField, twice, whenFull } from '../lib/time.ts';
 import { fileKind, many, nameOf, names, size } from '../lib/text.ts';
+import { SaveReply } from '../replies/Kept.tsx';
+import { forBox } from '../replies/words.ts';
 import { FAR } from '../setup/words.ts';
 import { compose, leaveList } from '../write/index.tsx';
 import { IconButton, Kbd, type MenuItem } from './bits.tsx';
@@ -27,7 +29,7 @@ const failed = (error: unknown) => (error instanceof Trouble ? `${error.text} ${
 
 // ── A time later on ─────────────────────────────────────────────
 function PickTime({ verb, run }: { verb: string; run: (at: number) => void }) {
-  const [value, setValue] = useState(() => toField(at(1, 9))), t = fromField(value), past = !(t > now()), what = verb === 'Snooze' ? 'It comes back' : 'It goes out';
+  const [value, setValue] = useState(() => toField(at(1, 9))), t = fromField(value), past = !(t > now()), what = verb === 'Snooze' ? 'It comes back' : verb === 'Send' ? 'It goes out' : 'You are reminded';
   // The clocks change: the hour that was chosen is not there that night, or it is there twice.
   const real = past ? '' : toField(t) !== value.slice(0, 16) ? `The clocks go forward then, and this hour is left out. ${what} at ${clockFor(t)}.` : twice(t) ? `The clocks go back then, and this hour comes twice. ${what} the first time, at ${clockFor(t)}.` : '';
   return <form className="pick-time" onSubmit={(event) => { event.preventDefault(); if (!past) run(t); }}><label htmlFor="pick-time">Another time</label><div><input id="pick-time" type="datetime-local" className="input" value={value} min={toField(now())} onChange={(event) => setValue(event.target.value)} /><button type="submit" className="btn secondary small" disabled={past}>{verb}</button></div><p className="small-text" role="status">{real}</p></form>;
@@ -38,6 +40,13 @@ export function timeItems(run: (at: number) => void, verb: string): MenuItem[] {
   // On a Sunday, Monday is tomorrow.
   const options: [string, number][] = [...(today.getHours() < 14 ? [['Later today', at(0, 15)] as [string, number]] : []), ['Tomorrow morning', at(1, 8)], ...(monday > 1 ? [['Monday morning', at(monday, 8)] as [string, number]] : [])];
   return [...options.map(([label, t]) => ({ label, note: whenFull(t).replace(/^(Today|Tomorrow|Mon), /, ''), icon: Clock, run: () => run(t) })), { custom: <PickTime verb={verb} run={(t) => { close(); run(t); }} /> }];
+}
+
+/** When to say that nobody has answered. What was chosen before is marked, and can be taken away. `run` gets days, counted from when the mail goes, or a time of one's own. */
+function remindItems(run: (when: Remind | null) => void, on: Remind | null): MenuItem[] {
+  const days: [string, number][] = [['Tomorrow morning', 1], ['In three days', 3], ['Next week', 7]];
+  return [...days.map(([label, n]): MenuItem => ({ label, note: whenFull(at(n, 8)).replace(/^Tomorrow, /, ''), icon: Clock, on: on !== null && 'days' in on && on.days === n, run: () => run({ days: n }) })),
+    ...(on ? [{ label: 'Do not remind me', icon: BellOff, run: () => run(null) }] : []), { custom: <PickTime verb="Remind me" run={(t) => { close(); run({ at: t }); }} /> }];
 }
 
 // ── A file, large ───────────────────────────────────────────────
@@ -67,8 +76,8 @@ const FIRST: CommandGroup[] = ['Sort', 'Write', 'With Deft', 'Go to', 'Choose', 
 function Palette() {
   const [text, setText] = useState(''), [here, setHere] = useState(0), list = useRef<HTMLDivElement>(null), q = text.trim().toLowerCase();
   // What can be done now is worked out once, for the thread that was open when this opened.
-  const ready = useMemo(() => { const all = [...COMMANDS, ...boxCommands(), ...labelCommands()].filter((one) => !one.hidden && (!one.ready || one.ready())), order = all.some((one) => one.id === 'archive') ? FIRST : ALONE; return all.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group)); }, []);
-  const low = (one: Command) => nameOfCommand(one).toLowerCase(), found = ready.filter((one) => !q || low(one).includes(q) || one.name.toLowerCase().includes(q)).sort((a, b) => Number(low(b).startsWith(q)) - Number(low(a).startsWith(q)));
+  const ready = useMemo(() => { const mine = writingCommands(), all = [...mine, ...COMMANDS, ...boxCommands(), ...labelCommands()].filter((one) => !one.hidden && (!one.ready || one.ready())), order = !mine.length && all.some((one) => one.id === 'archive') ? FIRST : ALONE; return all.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group)); }, []);
+  const low = (one: Command) => nameOfCommand(one).toLowerCase(), found = ready.filter((one) => !q || low(one).includes(q) || one.name.toLowerCase().includes(q) || one.note?.toLowerCase().includes(q)).sort((a, b) => Number(low(b).startsWith(q)) - Number(low(a).startsWith(q)));
   const commands = q ? found.slice(0, 7) : ready;
   // Only rows that are here already. The whole mail is searched with "/".
   const rows = useMemo(() => { const words = q.split(/\s+/); return q.length < 2 ? [] : [...mail.book.base.values()].filter((row) => { const all = `${row.subject} ${row.people.map((one) => `${one.name} ${one.email}`).join(' ')}`.toLowerCase(); return words.every((word) => all.includes(word)); }).sort((a, b) => b.at - a.at).slice(0, 5); }, [q]);
@@ -82,7 +91,7 @@ function Palette() {
   };
   useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [here]);
   const option = (i: number, key: string, inside: React.ReactNode) => <div key={key} id={`palette-${i}`} role="option" aria-selected={i === here} className="palette-row" onPointerMove={() => { if (here !== i) setHere(i); }} onClick={() => run(i)}>{inside}</div>;
-  const line = (one: Command, i: number) => option(i, one.id, <>{createElement(iconOf(one.id), { size: 16, strokeWidth: 1.5, 'aria-hidden': true })}<span className="grow">{nameOfCommand(one)}</span>{one.keys[0] && <Kbd keys={caps(one.keys[0])} />}</>);
+  const line = (one: Command, i: number) => option(i, one.id, <>{createElement(iconOf(one.id), { size: 16, strokeWidth: 1.5, 'aria-hidden': true })}<span className={one.note ? 'grow ellipsis' : 'grow'}>{nameOfCommand(one)}</span>{one.note && <span className="quiet small-text">{one.note}</span>}{one.keys[0] && <Kbd keys={caps(one.keys[0])} />}</>);
   const heads = q ? [] : [...new Set(commands.map((one) => one.group))];
   return <Dialog title="Commands" hideTitle onClose={close} width={560} className="palette" first="input">
     <div className="palette-field"><Search size={16} strokeWidth={1.5} aria-hidden="true" /><input role="combobox" aria-expanded="true" aria-controls="palette-list" aria-activedescendant={total ? `palette-${here}` : undefined} aria-label="Search commands and mail" placeholder="Do something, or find a thread" autoComplete="off" spellCheck={false} value={text} onChange={(event) => { setText(event.target.value); setHere(0); }}
@@ -123,13 +132,16 @@ function SignOut() {
 function MenuFor({ overlay }: { overlay: Extract<Overlay, { ids: string[] }> }) {
   const { ids, kind } = overlay, rev = useMail((m) => (kind === 'label' ? m.rev : 0)), away = () => set((s) => (s.overlay === overlay ? { overlay: null } : {}));
   const anchor = useMemo(() => {
-    const names_ = { snooze: ['Snooze'], label: ['Label', 'More'], move: ['Move to', 'More'], more: ['More'] }[kind], bar = document.querySelector(get().selected.size ? '.chosen-bar' : '.thread-bar');
+    const chip = kind === 'remind' && !get().selected.size ? document.querySelector('.thread .wait-chip') : null;
+    if (chip) return chip.getBoundingClientRect();
+    const names_ = { snooze: ['Snooze'], label: ['Label', 'More'], move: ['Move to', 'More'], more: ['More'], remind: ['Remind me if nobody answers', 'More'] }[kind], bar = document.querySelector(get().selected.size ? '.chosen-bar' : '.thread-bar');
     return names_.map((name) => bar?.querySelector(`[aria-label="${name}"]`)).find(Boolean)?.getBoundingClientRect() ?? null;
   }, [kind]);
   const rows = ids.flatMap((id) => mail.book.row(id) ?? []), [first] = rows, boxes = new Set(rows.map((one) => one.mailbox)), labels = (mail.me?.labels ?? []).filter((one) => boxes.size === 1 && boxes.has(one.mailbox));
   void rev;
   if (!first) return null;
   if (kind === 'snooze') return <Menu label="Snooze until" anchor={anchor} onClose={away} items={timeItems((t) => snooze(ids, t), 'Snooze')} />;
+  if (kind === 'remind') return <Menu label="Remind me if nobody answers" anchor={anchor} onClose={away} items={remindItems((when) => remind(ids, when && ('at' in when ? when.at : at(when.days, 8))), rows.map((one) => one.waits).find((one) => one && !one.back) ? { at: 0 } : null)} />;
   if (kind === 'label') {
     const mine = labels.filter((one) => one.kind === 'label'), folders = labels.filter((one) => one.kind === 'folder');
     const items: MenuItem[] = [...mine.map((one): MenuItem => { const on = rows.every((row) => row.labels.includes(one.id)); return { label: one.name, mark: <LabelMark label={one} />, on, many: true, run: () => toggleLabel(ids, one.id, !on) }; }), ...(folders.length ? [{ heading: 'Move to a folder' }, ...folders.map((one): MenuItem => ({ label: one.name, mark: <LabelMark label={one} />, on: rows.every((row) => row.labels.includes(one.id)), run: () => putLabel(ids, one.id) }))] : [])];
@@ -159,6 +171,7 @@ function moreItems(ids: string[], first: ThreadRow): MenuItem[] {
     ...(phone ? [] : [{ label: first.starred ? 'Remove the star' : 'Star', icon: Star, keys: ['S'], run: () => toggleStar(ids) }]),
     { label: 'Label', icon: Tag, keys: ['L'], run: over('label') }, { label: 'Move to', icon: MoveRight, keys: ['V'], run: over('move') },
     ...(first.places.includes('inbox') ? [] : [{ label: 'Back to the inbox', icon: CornerUpLeft, run: () => moveTo(ids, 'inbox') }])] as MenuItem[] : []),
+    ...(ids.some(waitsFor) ? [{ label: 'Remind me if nobody answers', icon: Bell, keys: ['W'], run: () => setTimeout(() => set({ overlay: { kind: 'remind', ids: ids.filter(waitsFor) } }), 0) }] : []),
     ...(one ? [{ label: 'Make an event', icon: CalendarPlus, run: () => setTimeout(() => set({ overlay: { kind: 'event', id: one.id } }), 0) }] : []),
     ...(one ? [{ label: 'Print', icon: Printer, run: () => void printThread(one) }] : []),
     ...(them ? [{ label: 'Save the original', icon: FileCode, run: () => void original(them.id) }] : []),
@@ -172,6 +185,15 @@ function Boxes() {
   return <Menu label="Mailbox" onClose={close} items={[{ label: 'All mailboxes', icon: Mails, on: !box, run: () => goTo(where, { box: null }) }, ...boxes.map((one): MenuItem => ({ label: one.name, note: one.shared ? 'Shared' : 'Only you', mark: <BoxMark id={one.id} name={one.name} />, on: box === one.id, run: () => goTo(where, { box: one.id }) }))]} />;
 }
 
+/** Those of the person first, then the ones for everybody who sends from this mailbox. */
+function RepliesMenu({ overlay }: { overlay: Extract<Overlay, { kind: 'replies' }> }) {
+  const all = forBox(useMail((m) => m.replies), overlay.box), box = useMail((m) => m.mailbox(overlay.box)), line = (one: (typeof all)[number]): MenuItem => ({ label: one.name, icon: MessageSquareText, run: () => overlay.run(one) });
+  const mine = all.filter((one) => one.mailbox === null), theirs = all.filter((one) => one.mailbox !== null);
+  return <Menu label="Saved replies" anchor={overlay.anchor} onClose={() => set((s) => (s.overlay === overlay ? { overlay: null } : {}))} items={[
+    ...(all.length ? mine.map(line) : [{ heading: 'You have no saved replies yet.' }]), ...(theirs.length ? [{ heading: `Everybody who sends from ${box?.name ?? 'here'}` }, ...theirs.map(line), { heading: 'More' }] : []),
+    { label: 'Save as reply', icon: BookmarkPlus, run: overlay.keep }, { label: 'Change saved replies', icon: Pencil, run: () => set({ setup: 'replies' }) }]} />;
+}
+
 /** What was opened last lies on top. What it was opened over stays as it is. */
 export function Overlays() {
   const all: Overlay[] = [];
@@ -183,6 +205,9 @@ function Over({ overlay }: { overlay: Overlay }) {
     case 'palette': return <Palette />;
     case 'help': return <Help />;
     case 'later': return <Menu label={overlay.title} anchor={overlay.anchor} align="end" onClose={() => set((s) => (s.overlay === overlay ? { overlay: null } : {}))} items={timeItems(overlay.run, overlay.verb)} />;
+    case 'if-nobody': return <Menu label="Remind me if nobody answers" anchor={overlay.anchor} align="end" onClose={() => set((s) => (s.overlay === overlay ? { overlay: null } : {}))} items={remindItems(overlay.run, overlay.on)} />;
+    case 'replies': return <RepliesMenu overlay={overlay} />;
+    case 'save-reply': return <SaveReply html={overlay.html} lost={overlay.lost} box={overlay.box} />;
     case 'task': return <TaskCard id={overlay.id} {...(overlay.kept ? { kept: overlay.kept } : {})} />;
     case 'save': return <SaveCard id={overlay.id} {...(overlay.picked ? { picked: overlay.picked } : {})} {...(overlay.kept ? { kept: overlay.kept } : {})} />;
     case 'event': return <EventCard id={overlay.id} {...(overlay.invite ? { invite: overlay.invite } : {})} {...(overlay.kept ? { kept: overlay.kept } : {})} {...(overlay.told ? { told: overlay.told } : {})} />;
