@@ -43,7 +43,8 @@ export function AwayWindow({ overlay }: { overlay: Extract<Overlay, { kind: 'awa
 const WHO: [Away['who'], string][] = [['everybody', 'Everybody'], ['known', 'Only people I know'], ['team', 'Only my company']];
 /** `kept`: what somebody has typed here before their provider allowed it. It lies over what the provider has, which nobody could know until then. */
 function Form({ box, answers, kept }: { box: Mailbox; answers: Answers; kept: Partial<Away> | null }) {
-  const was = answers.away, over = !was?.on || (was.until !== null && was.until <= Date.now());
+  // Who has set it elsewhere can have words for the others alone. That stays allowed.
+  const was = answers.away, onlyOthers = answers.two && was !== null && !was.text.trim() && Boolean(was.outside?.trim()), over = !was?.on || (was.until !== null && was.until <= Date.now());
   // What was set there last time and is over gives its words, and not its days.
   const [first] = useState<Away>(() => ({ ...(was ?? { text: '', outside: null, who: 'everybody' as const }), on: !over, ...(over ? { from: fromField(toField(Date.now())), until: at(7, 9) } : { from: was!.from, until: was!.until }) })), [own, setOwn] = useState(kept ?? {}), it: Away = { ...first, ...own }, [busy, setBusy] = useState(false), [wrong, setWrong] = useState(''), [needs, setNeeds] = useState(answers.needs), words = useRef<HTMLTextAreaElement>(null);
   const change = (more: Partial<Away>) => { setOwn((old) => ({ ...old, ...more })); setWrong(''); }, field = (time: number | null) => (time === null ? '' : toField(time)), typed = (text: string) => (text ? fromField(text) : null);
@@ -51,7 +52,7 @@ function Form({ box, answers, kept }: { box: Mailbox; answers: Answers; kept: Pa
   const save = (event: React.FormEvent) => {
     event.preventDefault();
     if (busy) return;
-    if (!it.text.trim()) { setWrong('Write some words first.'); words.current!.focus(); return; }
+    if (!it.text.trim() && !(onlyOthers && it.outside?.trim())) { setWrong('Write some words first.'); words.current!.focus(); return; }
     void run(async () => { unsaid(); const { away } = await write(box.id, { ...it, on: true }); say(over ? `${box.name} answers by itself${away!.from !== null && away!.from > Date.now() ? ` from ${whenIn(away!.from)}` : ''} ${until(away!)}.` : 'The automatic reply is changed.', back(() => write(box.id, was && !over ? was : { ...away!, on: false }))); });
   };
   const allow = () => void run(async () => {
@@ -64,7 +65,7 @@ function Form({ box, answers, kept }: { box: Mailbox; answers: Answers; kept: Pa
   return <form className="card-form" onSubmit={save} noValidate>
     <div className="away-days"><label>From<input type="datetime-local" className="input" value={field(it.from)} aria-describedby="away-empty" onChange={(event) => change({ from: typed(event.target.value) })} /></label><label>Until<input type="datetime-local" className="input" value={field(it.until)} aria-describedby="away-empty" onChange={(event) => change({ until: typed(event.target.value) })} /></label></div>
     <p id="away-empty" className="quiet small-text away-empty">{[it.from === null && over && 'It begins at once.', it.until === null && 'It goes on until you switch it off.'].filter(Boolean).join(' ')}</p>
-    <label>{answers.two ? 'To people in your company' : 'Your words'}<textarea ref={words} className="input" rows={answers.two ? 4 : 6} value={it.text} maxLength={20_000} placeholder="I am away until Monday and answer then." onChange={(event) => change({ text: event.target.value })} /></label>
+    <label>{answers.two ? 'To people in your company' : 'Your words'}<textarea ref={words} className="input" rows={answers.two ? 4 : 6} value={it.text} maxLength={20_000} placeholder={onlyOthers ? 'Empty: there are no words for them' : 'I am away until Monday and answer then.'} onChange={(event) => change({ text: event.target.value })} /></label>
     {answers.two && <label>To everybody else<textarea className="input" rows={4} value={it.outside ?? ''} maxLength={20_000} placeholder={it.outside === '' ? 'Empty: there are no words for them' : 'Empty: the same words'} onChange={(event) => change({ outside: event.target.value || null })} /></label>}
     <Choice legend="Who gets it" {...(it.who === 'known' ? { note: `Those are the people in your contacts at ${name}.` } : {})} value={it.who} options={WHO.filter(([one]) => one !== 'team' || was?.who === 'team')} onChange={(who) => change({ who })} />
     {needs ? <div className="notice" data-tone="progress" role="alert"><p>{name} has to allow this first. You come back here, and what you wrote stays.</p><button type="button" className="btn primary small" disabled={busy} aria-busy={busy} onClick={allow}>Go to {name}</button></div> : wrong && <p className="wrong" role="alert">{wrong}</p>}

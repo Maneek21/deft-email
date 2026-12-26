@@ -49,8 +49,8 @@ export function forPage(mailbox: string, rule: Kept, labels: Label[], filed: num
   const { id, key, on, when, then, version } = rule, label = labelFor(labels, rule);
   return { id, key, mailbox, on, when, then: label ? { ...then, label: label.id } : then, labelName: label?.name ?? rule.labelName, gone: isGone(labels, rule), filed, version };
 }
-/** SQL. `a`: an action of a rule, `n`: what is noted of one mail in it. Nobody has put this mail back since. It is asked of each mail: one action can have taken many of them, and the others stay as they are. */
-export const STANDS = "NOT EXISTS (SELECT 1 FROM action_messages p JOIN actions b ON b.id = p.action WHERE p.message = n.message AND b.what ->> 'do' = 'put-back' AND b.undone_at IS NULL AND EXISTS (SELECT 1 FROM json_each(b.what, '$.of') o WHERE o.value = a.id))";
+/** SQL. `a`: an action of a rule, `n`: what is noted of one mail in it. Nobody has put this mail back since. It is asked of each mail: one action can have taken many of them, and the others stay as they are. Where a rule has done nothing but put the thread under a heading, the thread is what was put back. */
+export const STANDS = "NOT EXISTS (SELECT 1 FROM action_messages p JOIN actions b ON b.id = p.action WHERE p.message IN (n.message, CASE WHEN n.before = '{}' THEN n.thread END) AND b.what ->> 'do' = 'put-back' AND b.undone_at IS NULL AND EXISTS (SELECT 1 FROM json_each(b.what, '$.of') o WHERE o.value = a.id))";
 /** How many mails each rule has done something with since then. */
 export const filedSince = ({ store }: Has, mailbox: string, since: number): Map<string, number> => new Map((store.db.prepare(`SELECT r.value AS id, count(DISTINCT n.message) AS n FROM actions a INDEXED BY actions_ruled JOIN action_messages n ON n.action = a.id AND n.message <> n.thread, json_each(a.what, '$.rules') r
   WHERE a.what ->> 'do' = 'rule' AND a.at >= ? AND a.undone_at IS NULL AND n.mailbox = ? AND ${STANDS} GROUP BY r.value`).all(since, mailbox) as { id: string; n: number }[]).map((one) => [one.id, one.n]));

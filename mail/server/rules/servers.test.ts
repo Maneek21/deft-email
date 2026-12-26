@@ -32,7 +32,7 @@ const again = () => { const { session, server } = maya; maya = one.page(session)
 describe.skipIf(!realServers)('Dovecot', () => {
   let mail: Mail, other: Awaited<ReturnType<typeof otherClient>>;
   /** While mail moves, the server can tell of a row without what is in it. Then it is asked once more. */
-  const read = async (): ReturnType<typeof truth> => { for (let tries = 0; ; tries++) try { return await truth(other); } catch (error) { if (tries === 20) throw error; await new Promise((done) => setTimeout(done, 50)); } };
+  const read = async (): ReturnType<typeof truth> => { for (let tries = 0; ; tries++) try { const all = await truth(other); if (all.has(undefined!)) throw new Error('a mail without its name'); return all; } catch (error) { if (tries === 20) throw error; await new Promise((done) => setTimeout(done, 50)); } };
   const here = async () => new Map([...await read()].map(([name, { place, labels, unread, starred }]) => [name.replace(/^<|@[^ ]*/g, ''), [place, labels, unread ? '' : 'read', starred ? 'star' : ''].filter(Boolean).join(' ')]));
   const send = (name: string, subject: string, folder = 'INBOX') => other.append(folder, mime(name, { subject }), [], new Date());
   beforeEach(async () => {

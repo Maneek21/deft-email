@@ -52,12 +52,18 @@ export const routes = (deps: Deps): Routes<'away'> => {
   };
   return {
     // The provider can take a while. Whoever has lost the mailbox meanwhile does not get the words.
-    async away({ who, params: { id }, request }) { const now = await ask(id, (away) => away.read(patience(request))); stillMay(deps, who, 'manage', { mailbox: id }); return now; },
+    async away({ who, params: { id }, request }) {
+      let before = countOf(deps, id), now = await ask(id, (away, two) => away.read(patience(request), two));
+      // Somebody has set it meanwhile. What is shown is what the next press goes on from, so it is read once more.
+      for (let n = 0; n < 2 && countOf(deps, id) !== before; n++) { before = countOf(deps, id); now = await ask(id, (away, two) => away.read(patience(request), two)); }
+      stillMay(deps, who, 'manage', { mailbox: id });
+      return now;
+    },
     async setAway({ who, params: { id }, in: given, request }) {
       const { on, from, until, text } = given, now = store.now();
-      if (on && !text.trim()) throw new Refusal(400, 'no-text', 'There are no words to answer with.', 'Write some first.');
+      if (on && !text.trim() && !given.outside?.trim()) throw new Refusal(400, 'no-text', 'There are no words to answer with.', 'Write some first.');
       if (on && until !== null && until <= Math.max(now, from ?? 0)) throw new Refusal(400, 'no-days', from !== null && until <= from ? 'It would end before it begins.' : 'This end has passed already.', 'Choose a later day.');
-      const signal = patience(request), done = await ask(id, async (away, two) => { stillMay(deps, who, 'manage', { mailbox: id }); return away.set({ ...given, outside: two ? given.outside : null }, signal); }, true);
+      const signal = patience(request), done = await ask(id, async (away, two) => { stillMay(deps, who, 'manage', { mailbox: id }); return away.set({ ...given, outside: two ? given.outside : null }, signal, two); }, true);
       if (done.needs) throw new Refusal(409, 'needs-away', `${done.provider} has to allow this server first to change your automatic reply.`, `Allow it on the page of ${done.provider}. What you wrote stays here.`);
       if (done.at === 'there') throw new Refusal(409, 'not-there', 'This provider does not let us set an automatic reply.', 'Set it on the site of your mail provider.');
       return done;
