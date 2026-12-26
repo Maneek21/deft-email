@@ -21,22 +21,23 @@ function moment(it: Moment | null | undefined): number | null {
 const at = (time: number): Moment => ({ dateTime: new Date(time).toISOString().replace('Z', '0000'), timeZone: 'UTC' });
 
 const now = (api: Api, signal: AbortSignal) => api.ask<Replies>({ path: PATH, wide: true }, 'person', signal);
-function inOurs(it: Replies): Away {
+/** `two`: a company mailbox, whose people can get other words than everybody else. A personal account has one text, and that is the one that goes out. */
+function inOurs(it: Replies, two: boolean): Away {
   const set = it.status === 'scheduled', inside = wordsIn(it.internalReplyMessage ?? ''), outside = wordsIn(it.externalReplyMessage ?? '');
   // Two texts that are not the same stay two, also when there are no words for those outside. Where nobody outside gets one there is nothing to say about that.
-  return { on: it.status === 'scheduled' || it.status === 'alwaysEnabled', from: set ? moment(it.scheduledStartDateTime) : null, until: set ? moment(it.scheduledEndDateTime) : null, text: inside || outside, outside: outside === inside || !inside || (!outside && it.externalAudience === 'none') ? null : outside, who: WHO[it.externalAudience as keyof typeof WHO] ?? 'everybody' };
+  return { on: it.status === 'scheduled' || it.status === 'alwaysEnabled', from: set ? moment(it.scheduledStartDateTime) : null, until: set ? moment(it.scheduledEndDateTime) : null, text: two ? inside : outside || inside, outside: !two || outside === inside || (!outside && it.externalAudience === 'none') ? null : outside, who: WHO[it.externalAudience as keyof typeof WHO] ?? 'everybody' };
 }
-export const read = async (api: Api, signal: AbortSignal): Promise<Away> => inOurs(await now(api, signal));
+export const read = async (api: Api, signal: AbortSignal, two = true): Promise<Away> => inOurs(await now(api, signal), two);
 /** `outside` null: the same words, where somebody outside gets them. Switched off, all the rest stays as it was. */
-export async function set(api: Api, { on, from, until, text, outside, who }: Away, signal: AbortSignal): Promise<Away> {
+export async function set(api: Api, { on, from, until, text, outside, who }: Away, signal: AbortSignal, two = true): Promise<Away> {
   if (on && until === null && from !== null && from > api.now()) throw new No('no-end', 'Microsoft wants to know until when, too.', 'Choose a last day.', 400);
   const say = (it: object) => api.ask({ method: 'PATCH', path: 'mailboxSettings', wide: true, json: { automaticRepliesSetting: it } }, 'person', signal);
-  if (!on) { await say({ status: 'disabled' }); return inOurs(await now(api, signal)); }
+  if (!on) { await say({ status: 'disabled' }); return inOurs(await now(api, signal), two); }
   // Words that say the same keep the looks they were given there.
   const was = await now(api, signal), words = (next: string, old = '') => (next.trim() === wordsIn(old) ? old : asHtml(next.trim()));
   await say({
     status: until === null ? 'alwaysEnabled' : 'scheduled', externalAudience: AUDIENCE[who], internalReplyMessage: words(text, was.internalReplyMessage), ...(outside === null && who === 'team' ? {} : { externalReplyMessage: words(outside ?? text, was.externalReplyMessage) }),
     ...(until === null ? {} : { scheduledStartDateTime: at(from ?? api.now()), scheduledEndDateTime: at(until) }),
   });
-  return inOurs(await now(api, signal));
+  return inOurs(await now(api, signal), two);
 }

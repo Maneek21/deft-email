@@ -16,11 +16,10 @@ export function ruledIn(deps: Pick<Deps, 'store'>, mailbox: string, thread: stri
     if (!mail) continue;
     // In a folder it stands by the name of the folder. Labels lie on a mail beside its place.
     const label = was.removeLabels?.[0] ?? (was.labels ? labelRefs(file, mail)[0] : undefined);
-    // Another mail in it can still lie in the inbox. Then the thread is not out of it, and says no such thing.
-    if (was.place !== undefined && !row?.places.includes('inbox')) did.place = 'out';
+    if (was.place !== undefined) did.place = 'out';
     if (label !== undefined) did.label ??= labelName(mailbox, label);
     if (was.starred === false) did.star = true;
     if (was.unread) did.read = true;
   }
-  return Object.keys(did).length === 0 ? null : { rules: rulesOf(deps, mailbox).map((one) => one.id).filter((id) => known.has(id)), did };
+  return { rules: rulesOf(deps, mailbox).map((one) => one.id).filter((id) => known.has(id)), did };
 }

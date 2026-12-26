@@ -212,7 +212,7 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
   if (states.length) all.push(file.change(states));
 
   // Mail that rules could not judge without its text.
-  const later = waiting(file), waits = later.size;
+  const later = waiting(file), waits = JSON.stringify([...later]);
   const seen = new Set<string>(), fresh = some.flatMap(({ remote, marks, plain, read, was }) => {
     if (!read) return [];
     const sender = read.from.email.trim().toLowerCase(), mine = remote.place === 'sent' || own.has(sender), id = marks.messageId === null ? plain : `<${marks.messageId}>`;
@@ -221,8 +221,9 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
     // The same mail once more, or one that lay somewhere for long, did not arrive just now. A blocked sender is known by the mail itself: a Message-ID is easily written once more.
     const news = !old && !known, just = news && remote.at > now() - DAY, shut = !old && !here && !mine && remote.place === 'inbox' && blocked.has(sender);
     // Without its head there is nothing to say of it, and that comes when somebody opens the thread.
-    const tells = just && !shut && !mine && remote.unread && remote.place === 'inbox' && !marks.headless;
-    return [{ remote, read, plain, names: marks.names, mine, news, just, shut, ruled: ((!old && was === null) || later.has(plain)) && !mine && !shut && remote.place === 'inbox' && !marks.headless, told: tells ? marks : null, ends: news && remote.place !== 'spam' && remote.place !== 'bin' && (mine || !blocked.has(sender)) }];
+    // It was told of nobody while it waited, so that is made up for now.
+    const late = remote.raw !== null && later.has(plain), tells = (just || (late && remote.at > now() - DAY)) && !shut && !mine && remote.unread && remote.place === 'inbox' && !marks.headless;
+    return [{ remote, read, plain, names: marks.names, mine, news, just, shut, late, ruled: ((!old && was === null) || later.has(plain)) && !mine && !shut && remote.place === 'inbox' && !marks.headless, told: tells ? marks : null, ends: news && remote.place !== 'spam' && remote.place !== 'bin' && (mine || !blocked.has(sender)) }];
   });
   if (fresh.length) all.push(file.put(fresh.map(({ remote, read, news, just, shut }): NewMail => ({ remote, read, filling: !news, quiet: !just || shut }))));
   if (awake.length) all.push(file.refresh(awake.filter((thread) => file.hasThread(thread))));
@@ -240,15 +241,18 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
   // Our own mail may be the one that somebody waits for an answer to.
   const sent = fresh.length ? found(deps, mailbox) : [];
   // What the rules of the mailbox do, before anybody hears of the mail.
-  const turns = fresh.flatMap(({ ruled, remote, names }) => { const mail = ruled ? isNew(file, remote.ref) : null; return mail ? [{ mail, names }] : []; }), had = fresh.filter((one) => one.remote.raw !== null && later.delete(one.plain)).length;
+  const turns = fresh.flatMap(({ ruled, remote, names }) => { const mail = ruled ? isNew(file, remote.ref) : null; return mail ? [{ mail, names }] : []; });
   const deeds = onArrival(deps, mailbox, turns, here.ruled ??= new Set(), later);
-  if (had || later.size !== waits) keepWaiting(file, later);
+  for (const { late, plain } of fresh) if (late) later.delete(plain);
+  if (JSON.stringify([...later]) !== waits) keepWaiting(file, later);
   if (deeds.length) all.push(byRules(deps, mailbox, deps.store.mailbox(mailbox)!.person, deeds));
   all.push(lay(deps, mailbox));
-  // What has left the inbox by then wakes nobody and is told to nobody, and neither is what counts as read.
-  const come = fresh.map((one) => ({ ...one, at: row.get(one.remote.ref) as At })), loud = come.filter(({ at }) => at.stays && at.unread), quiet = new Set(come.filter((one) => !loud.includes(one)).map(({ at }) => at.thread));
+  // What has left the inbox by then wakes nobody and is told to nobody, and neither is what counts as read. One that a rule may still take away is told when its text is here.
+  const come = fresh.map((one) => ({ ...one, at: row.get(one.remote.ref) as At })), loud = come.filter(({ at, plain }) => at.stays && at.unread && !later.has(plain)), quiet = new Set(come.filter((one) => !loud.includes(one)).map(({ at }) => at.thread));
   for (const { at } of loud) quiet.delete(at.thread);
   if (quiet.size) for (const [i, one] of all.entries()) if (one.arrived.some((thread) => quiet.has(thread))) all[i] = { ...one, arrived: one.arrived.filter((thread) => !quiet.has(thread)) };
+  const made = loud.filter((one) => one.late && one.told).map(({ at }) => at.thread);
+  if (made.length) all.push({ threads: made, gone: [], arrived: made });
   arrived(deps, mailbox, loud.flatMap((one) => one.told ?? []));
   const answers = new Set(come.flatMap(({ news, mine, shut, remote, at }) => (news && !mine && !shut && remote.place === 'inbox' && at.stays ? [at.thread] : [])));
   // Somebody answered: what sleeps in that thread wakes up. And a mail that should have woken while the mailbox was filled wakes now that it is here.
