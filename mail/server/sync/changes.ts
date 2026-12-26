@@ -8,6 +8,8 @@ import { total, type Changed, type MailFile, type NewMail, type RemoteState } fr
 import { isHeadless, marksOf, messageName, type Marks } from '../store/names.ts';
 import { answered, found } from '../threads/remind.ts';
 import { wake } from '../threads/snooze.ts';
+import { isNew, onArrival } from '../rules/run.ts';
+import { byRules } from '../threads/actions.ts';
 import { calledOf, note, ownOf, saidBy, sort, wentAt } from '../threads/sort.ts';
 import { door, type Which } from './gate.ts';
 import { fileOf, isNoFaultOfMail, keepNames, sql, whole } from './file.ts';
@@ -31,6 +33,8 @@ export type Here = {
   looks: number;
   /** While everything is compared: places that were empty when the provider listed them. They are cleared at the end, so that a mail that moves meanwhile finds its old self. */
   gone?: Set<Ref>;
+  /** The mails that had their turn with the rules of this mailbox in this look, by their names without a number. */
+  ruled?: Set<string>;
 };
 
 const MINUTE = 60_000, DAY = 86_400_000;
@@ -84,8 +88,10 @@ export async function put(here: Here, messages: RemoteMessage[], coming: Coming 
       await Promise.all(missing.map(async ({ remote }) => { reads.set(remote, await readForStoreApart(remote, options)); }));
       samePlace(here);
     }
-    const began = performance.now(), ready = now.map(({ kept, ...one }): Ready => { if (one.was) coming.gone!.delete(one.was); return { ...one, read: kept ? null : reads.get(one.remote)! }; });
+    const began = performance.now(), ready = now.map(({ kept, ...one }): Ready => { if (one.was) coming.gone!.delete(one.was); return { ...one, read: kept ? null : reads.get(one.remote)! }; }), ruled = here.ruled?.size ?? 0;
     all.push(...storeAll(here, ready, coming.old ?? false));
+    // The provider hears of it at once, as of the press of a person.
+    if ((here.ruled?.size ?? 0) > ruled) deps.inside.emit('wishes', mailbox);
     const took = performance.now() - began;
     // Fewer than were asked for say something only when they were slow.
     if (some.length === most || took > 3 * PIECE_MS) size = nextSize(some.length, took);
@@ -190,7 +196,7 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
   const { deps, mailbox, file } = here, { db, now } = deps.store, own = ownOf(deps, mailbox), called = calledOf(deps, mailbox), all: Changed[] = [];
   // Only for mail that is new. When a file is filled again, somebody may have taken a mail of theirs out of the bin before.
   const blocked = new Set(db.prepare('SELECT email FROM blocked WHERE mailbox = ?').pluck().all(mailbox) as string[]);
-  const same = sql(file, 'SELECT 1 FROM messages WHERE plain = ?'), sameId = sql(file, 'SELECT 1 FROM messages WHERE message_id = ?'), row = sql(file, 'SELECT id, name, thread, mine FROM messages WHERE ref = ?');
+  const same = sql(file, 'SELECT 1 FROM messages WHERE plain = ?'), sameId = sql(file, 'SELECT 1 FROM messages WHERE message_id = ?'), row = sql(file, "SELECT id, name, thread, mine, place = 'inbox' AS stays, unread FROM messages WHERE ref = ?");
 
   const moved = some.flatMap(({ was, remote }) => (was ? [{ ref: was, newRef: remote.ref }] : []));
   // Also what is known by this very place: its new state can come with the mail, when the provider had none to give at first.
@@ -208,30 +214,40 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
     const news = !old && !known, just = news && remote.at > now() - DAY, shut = !old && !here && !mine && remote.place === 'inbox' && blocked.has(sender);
     // Without its head there is nothing to say of it, and that comes when somebody opens the thread.
     const tells = just && !shut && !mine && remote.unread && remote.place === 'inbox' && !marks.headless;
-    return [{ remote, read, names: marks.names, mine, news, just, shut, told: tells ? marks : null, ends: news && remote.place !== 'spam' && remote.place !== 'bin' && (mine || !blocked.has(sender)) }];
+    return [{ remote, read, names: marks.names, mine, news, just, shut, ruled: !old && was === null && !shut && remote.place === 'inbox' && !marks.headless, told: tells ? marks : null, ends: news && remote.place !== 'spam' && remote.place !== 'bin' && (mine || !blocked.has(sender)) }];
   });
   if (fresh.length) all.push(file.put(fresh.map(({ remote, read, news, just, shut }): NewMail => ({ remote, read, filling: !news, quiet: !just || shut }))));
   if (awake.length) all.push(file.refresh(awake.filter((thread) => file.hasThread(thread))));
-  const answers = new Set<string>(), ended = new Set<string>(), over = db.prepare("UPDATE groups SET ended_at = ?, ended_by = ? WHERE thread = ? AND ended_at IS NULL AND (grp = 'needs') = ? AND at < ?"), named = db.prepare('UPDATE groups SET ended_by = ? WHERE thread = ? AND ended_at IS NOT NULL AND ended_by IS NULL');
-  for (const { remote, read, mine, news, shut, ends } of fresh) {
-    const at = row.get(remote.ref) as { id: number; name: string; thread: string; mine: number }, said = saidBy({ from: read.from, at: remote.at, mine: at.mine === 1, whole: remote.raw !== null }, read.parts.view as Parameters<typeof saidBy>[1], called);
+  const ended = new Set<string>(), over = db.prepare("UPDATE groups SET ended_at = ?, ended_by = ? WHERE thread = ? AND ended_at IS NULL AND (grp = 'needs') = ? AND at < ?"), named = db.prepare('UPDATE groups SET ended_by = ? WHERE thread = ? AND ended_at IS NOT NULL AND ended_by IS NULL');
+  type At = { id: number; name: string; thread: string; mine: number; stays: number; unread: number };
+  for (const { remote, read, mine, shut, ends } of fresh) {
+    const at = row.get(remote.ref) as At, said = saidBy({ from: read.from, at: remote.at, mine: at.mine === 1, whole: remote.raw !== null }, read.parts.view as Parameters<typeof saidBy>[1], called);
     note(file, at.id, said);
     if (shut) wish(deps, mailbox, [{ message: at.name, change: { place: 'bin' }, action: null }]);
-    else if (news && !mine && remote.place === 'inbox') answers.add(at.thread);
     // What a person chose holds until the other side has moved: "needs you" until we write, the others until a person writes to us. It ends once, and the rules go on from this mail.
     // One that went from here has ended it in that moment (`gone`), and what a person chose since then stays.
     if (ends && (mine || !said.robot) && over.run(now(), at.name, at.thread, Number(mine), (mine ? wentAt(deps, at.thread, at.name) : null) ?? Number.MAX_SAFE_INTEGER).changes) ended.add(at.thread);
     if (ends && mine) named.run(at.name, at.thread);
   }
-  arrived(deps, mailbox, fresh.flatMap((one) => one.told ?? []));
+  // Our own mail may be the one that somebody waits for an answer to.
+  const sent = fresh.length ? found(deps, mailbox) : [];
+  // What the rules of the mailbox do, before anybody hears of the mail.
+  const deeds = onArrival(deps, mailbox, fresh.flatMap((one) => (one.ruled ? isNew(file, one.remote.ref) ?? [] : [])), here.ruled ??= new Set());
+  if (deeds.length) all.push(byRules(deps, mailbox, deps.store.mailbox(mailbox)!.person, deeds));
+  all.push(lay(deps, mailbox));
+  // What has left the inbox by then wakes nobody and is told to nobody, and neither is what counts as read.
+  const come = fresh.map((one) => ({ ...one, at: row.get(one.remote.ref) as At })), loud = come.filter(({ at }) => at.stays && at.unread), quiet = new Set(come.filter((one) => !loud.includes(one)).map(({ at }) => at.thread));
+  for (const { at } of loud) quiet.delete(at.thread);
+  if (quiet.size) for (const [i, one] of all.entries()) if (one.arrived.some((thread) => quiet.has(thread))) all[i] = { ...one, arrived: one.arrived.filter((thread) => !quiet.has(thread)) };
+  arrived(deps, mailbox, loud.flatMap((one) => one.told ?? []));
+  const answers = new Set(come.flatMap(({ news, mine, shut, remote, at }) => (news && !mine && !shut && remote.place === 'inbox' && at.stays ? [at.thread] : [])));
   // Somebody answered: what sleeps in that thread wakes up. And a mail that should have woken while the mailbox was filled wakes now that it is here.
   if (ended.size) all.push(file.refresh([...ended]));
   if (answers.size) all.push(wake(deps, mailbox, [...answers]));
-  // Our own mail may be the one that somebody waits for an answer to, and theirs may be the answer. Where the mailbox fills nothing is said of who has not answered.
-  const waited = fresh.length ? [...found(deps, mailbox), ...answered(deps, mailbox, fresh.flatMap(({ remote, names, mine }) => (mine ? [] : [{ ...row.get(remote.ref) as { thread: string; name: string }, names }])))] : [];
+  // And theirs may be the answer. Where the mailbox fills nothing is said of who has not answered.
+  const waited = fresh.length ? [...sent, ...answered(deps, mailbox, fresh.flatMap(({ remote, names, mine }) => (mine ? [] : [{ ...row.get(remote.ref) as At, names }])))] : [];
   if (waited.length) all.push(file.refresh(waited));
   if (old) all.push(wake(deps, mailbox));
-  all.push(lay(deps, mailbox));
   return told(here, all);
 }
 
@@ -289,6 +305,7 @@ const watchLabels = (here: Here, some: { labels: string[] }[]): void => {
 /** Everything that happened since the last look. False when nothing did. When the provider has lost the thread, that is written down, and `compare` has work. */
 export async function look(here: Here): Promise<boolean> {
   const { provider, signal, file, deps } = here, all: Changed[] = [];
+  here.ruled = new Set();
   for (;;) {
     await here.may();
     const end = await door(deps.store, 'look').turn(signal);

@@ -12,7 +12,7 @@ let one: Rig;
 let pages: Record<'maya' | 'jonas' | 'reader' | 'sorter' | 'replier' | 'manager' | 'hanne' | 'priya', Page>;
 let personal: string, shared: string, elsewhere: string;
 const uuid = () => crypto.randomUUID();
-const ids = { reply: '', thread: '', message: '', label: '', draft: '', outgoing: '', action: '', agent: '', device: '' };
+const ids = { reply: '', thread: '', message: '', label: '', draft: '', outgoing: '', action: '', agent: '', device: '', rule: '' };
 
 /** Things of the mailbox `personal`, which is Maya's alone. */
 beforeAll(async () => {
@@ -45,9 +45,11 @@ function furnish(mailbox: string, deftPerson: string): typeof ids {
   db.prepare("INSERT INTO action_messages (action, message, mailbox, thread, before) VALUES (?, ?, ?, ?, '{}')").run(action, message, mailbox, thread);
   const reply = `w_${uuid()}`;
   db.prepare("INSERT INTO replies (id, person, mailbox, key, name, html, place, at) VALUES (?, ?, ?, ?, 'Hours', '<p>Nine to five.</p>', 0, 1)").run(reply, person, mailbox, uuid());
+  const rule = `${mailbox}.r_${uuid()}`;
+  db.prepare('UPDATE mailboxes SET rules = ? WHERE id = ?').run(JSON.stringify([{ id: rule, key: uuid(), on: true, when: { list: true }, then: { star: true }, labelName: null, since: 1, version: 1 }]), mailbox);
   const device = `dv_${uuid()}`, root = db.prepare('SELECT id FROM sessions WHERE person = ? ORDER BY made_at LIMIT 1').pluck().get(person) ?? '';
   db.prepare("INSERT INTO push_devices (id, person, root, mark, sealed, name, says, which, clears, made_at) VALUES (?, ?, ?, ?, x'00', 'x', 'that', 'needs', 0, 1)").run(device, person, root, device);
-  return { reply, thread, message, label: file.labels()[0]!.id, draft, outgoing, action, agent: one.agent(deftPerson, ['read'], [mailbox]).id, device };
+  return { reply, thread, message, label: file.labels()[0]!.id, draft, outgoing, action, agent: one.agent(deftPerson, ['read'], [mailbox]).id, device, rule };
 }
 
 /** One request for each route, about the things in `it`. `needs` is what a person must have in the mailbox. */
@@ -88,6 +90,12 @@ const cases: { [K in keyof Api]: (it: typeof ids & { mailbox: string }) => Kind 
   drafts: () => ({ needs: 'anyone', asking: {} }),
   newDraft: ({ mailbox, thread, message }) => ({ needs: 'reply', asking: { in: { mode: 'reply', mailbox, thread, answers: message, key: uuid() } } }),
   saveDraft: ({ draft }) => ({ needs: 'reply', asking: { params: { id: draft }, in: { revision: 1 } } }),
+  rules: ({ mailbox }) => ({ needs: 'read', asking: { params: { id: mailbox }, in: { since: 0 } } }),
+  tryRule: ({ mailbox }) => ({ needs: 'manage', asking: { params: { id: mailbox }, in: { when: { list: true }, then: { star: true } } } }),
+  newRule: ({ mailbox }) => ({ needs: 'manage', asking: { params: { id: mailbox }, in: { key: uuid(), when: { list: true }, then: { star: true } } } }),
+  changeRule: ({ rule }) => ({ needs: 'manage', asking: { params: { id: rule }, in: { on: true } } }),
+  dropRule: ({ rule }) => ({ needs: 'manage', asking: { params: { id: rule }, in: { seen: 1 } } }),
+  putBack: ({ thread }) => ({ needs: 'sort', asking: { params: { id: thread }, in: { id: uuid() } } }),
   notNow: ({ draft }) => ({ needs: 'reply', asking: { params: { id: draft } } }),
   dropDraft: ({ draft }) => ({ needs: 'reply', asking: { params: { id: draft } } }),
   send: ({ draft }) => ({ needs: 'reply', asking: { params: { id: draft }, in: { revision: 1, key: uuid() } } }),
@@ -156,7 +164,7 @@ const stranger = (name: keyof Api, asking: Asking) => {
   catch (error) { return `not here: ${(error as Refusal).text}`; }
 };
 /** An id that has never been, in the form of a real one. */
-const nowhere = () => ({ reply: `w_${uuid()}`, mailbox: 'mb_nowhere', thread: `${personal}.tnowhere`, message: `${personal}.mnowhere`, label: `${personal}.lnowhere`, draft: 'd_nowhere', outgoing: 'o_nowhere', action: uuid(), agent: 'a_nowhere', device: 'dv_nowhere' });
+const nowhere = () => ({ reply: `w_${uuid()}`, mailbox: 'mb_nowhere', thread: `${personal}.tnowhere`, message: `${personal}.mnowhere`, label: `${personal}.lnowhere`, draft: 'd_nowhere', outgoing: 'o_nowhere', action: uuid(), agent: 'a_nowhere', device: 'dv_nowhere', rule: `${personal}.rnowhere` });
 
 test('every route of the contract has its guard and its case', () => {
   expect(Object.keys(guards).sort()).toEqual([...names].sort());
