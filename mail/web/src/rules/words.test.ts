@@ -38,6 +38,7 @@ test('it begins with what was done to the thread, and else with what the thread 
 });
 test('a thread says what rules did with it', () => {
   expect(didWhat({ rules: ['r'], did: { place: 'out', label: STUDIO.id, read: true } }, STUDIO)).toBe('A rule took this out of the inbox, gave it the label Studio and marked it read.');
+  expect(didWhat({ rules: ['r'], did: { place: 'out', star: true } }, null, true)).toBe('A rule took a mail of this out of the inbox and gave it a star.');
   expect(didWhat({ rules: ['r', 's'], did: { star: true, place: 'needs' } }, null)).toBe('Rules put this under Needs you and gave it a star.');
   expect(didWhat({ rules: [], did: { read: true } }, null)).toBe('A rule marked this read.');
 });

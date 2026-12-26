@@ -24,16 +24,17 @@ const ready = (deps: Has, mailbox: string, labels: Label[], rules = rulesOf(deps
 const waits = (mail: StoredMessage, { when, then }: Pick<Kept, 'when' | 'then'>, label: Label | null): boolean =>
   !mail.whole && mail.size <= LARGE && Boolean(when.file || when.list || then.read || then.place === 'out' || then.place === 'rest' || label?.kind === 'folder');
 const WAITING = 'rules-wait', MOST_WAITING = 2000;
-/** The mails that wait for their text, by their names without a number. Whoever stores their text gives them their turn. */
-export const waiting = (file: MailFile): Set<string> => new Set(file.state<string[]>(WAITING) ?? []);
-export const keepWaiting = (file: MailFile, names: Set<string>): void => file.setState(WAITING, [...names].slice(-MOST_WAITING));
+/** The mails that wait for their text, by their names without a number, each with whether somebody had to do with it when it came: the mail itself ends what says so, such as a reminder. Whoever stores their text gives them their turn. */
+export type Waiting = Map<string, boolean>;
+export const waiting = (file: MailFile): Waiting => new Map(file.state<[string, boolean][]>(WAITING) ?? []);
+export const keepWaiting = (file: MailFile, names: Waiting): void => file.setState(WAITING, [...names].slice(-MOST_WAITING));
 
 /** Who still has something to do with this mail: then it stays in the inbox, whatever a rule says. `names`: the mails that it answers. */
 export function isHeld({ store }: Has, mail: StoredMessage, view: Pick<View, 'automatic' | 'invite'> | null, names: string[] = []): boolean {
   const { db } = store, { thread } = mail, there = (query: string) => db.prepare(`SELECT 1 FROM ${query} LIMIT 1`).get(thread) !== undefined;
   // Somebody waits for an answer here. Out of office is none.
   // Where our own mail has not been found in Sent yet, its reminder knows no thread. The answer names it.
-  if ((there('reminders WHERE thread = ? AND since IS NOT NULL') || (names.length > 0 && db.prepare('SELECT 1 FROM reminders r JOIN outgoing o ON o.id = r.outgoing WHERE r.mailbox = ? AND r.thread IS NULL AND r.since IS NOT NULL AND o.message_id IN (SELECT value FROM json_each(?)) LIMIT 1').get(mailboxOf(thread), JSON.stringify(names)) !== undefined)) && !isAutomatic(mail, view)) return true;
+  if ((there('reminders WHERE thread = ? AND since IS NOT NULL') || (names.length > 0 && db.prepare("SELECT 1 FROM reminders r JOIN outgoing o ON o.id = r.outgoing WHERE r.mailbox = ? AND r.thread IS NULL AND r.since IS NOT NULL AND trim(o.message_id, '<>') IN (SELECT value FROM json_each(?)) LIMIT 1").get(mailboxOf(thread), JSON.stringify(names)) !== undefined)) && !isAutomatic(mail, view)) return true;
   if (view?.invite?.method === 'request' && view.invite.answer === null && lastAnswerTo(store, mail.id) === null) return true;
   // Somebody has taken it over, or is writing in it. An answer that waits for its hour can still be changed.
   return there('owners WHERE thread = ?') || there('drafts WHERE thread = ? AND sent_at IS NULL') || there("outgoing WHERE thread = ? AND closed_at IS NULL AND state IN ('held', 'scheduled', 'queued', 'on-hold')") || isWriting({ store }, thread);
@@ -58,20 +59,28 @@ const hadItsTurn = ({ store }: Has, name: string): boolean => {
  * What the rules of a mailbox do with mail that has just come into its inbox. Each mail has one turn, also when nothing comes of it because somebody waits for it. `now`: true copies that come in one look are one mail, and each of them has the turn of the first.
  * One that waits for its text goes on the list of those (`later`) and has its turn when it is here. Read before anybody hears of the mail; call it inside `whole`, and `byRules` after it.
  */
-export function onArrival(deps: Has, mailbox: string, mails: { mail: StoredMessage; names: string[] }[], now: Set<string>, later: Set<string>): Deed[] {
+export function onArrival(deps: Has, mailbox: string, mails: { mail: StoredMessage; names: string[] }[], now: Set<string>, later: Waiting): Deed[] {
   if (!mails.length || !rulesOf(deps, mailbox).length) return [];
   const { store } = deps, file = store.mail(mailbox), all = ready(deps, mailbox, file.labels()), at = store.now();
   return mails.flatMap(({ mail, names }): Deed[] => {
     let view: View | null | undefined;
     const look = () => (view === undefined ? view = viewOf(file, mail) : view), its = all.filter(({ rule }) => mail.at >= beginsAt(rule, at));
     // All that its head can say fits, and the rest is not here yet.
-    if (its.some(({ rule, label }) => { const { file: _, list: _list, ...head } = rule.when; return waits(mail, rule, label) && fits(head, mail, () => false); })) { later.add(plainName(mail.id)); return []; }
+    if (its.some(({ rule, label }) => { const { file: _, list: _list, ...head } = rule.when; return waits(mail, rule, label) && fits(head, mail, () => false); })) { const plain = plainName(mail.id); later.set(plain, later.get(plain) === true || isHeld(deps, mail, look(), names)); return []; }
     const fit = its.filter(({ rule }) => fits(rule.when, mail, () => look()?.list ?? false));
     if (!fit.length || (!now.has(plainName(mail.id)) && hadItsTurn(deps, mail.id))) return [];
     now.add(plainName(mail.id));
-    const done = decide(fit.map(({ rule, label }) => ({ id: rule.id, then: rule.then, label })), isHeld(deps, mail, look(), names));
+    const done = decide(fit.map(({ rule, label }) => ({ id: rule.id, then: rule.then, label })), later.get(plainName(mail.id)) === true || isHeld(deps, mail, look(), names));
     return [{ id: randomUUID(), message: mail, presses: presses(done), rules: done.rules }];
   });
+}
+/** The turn of a mail that waits for its text, where somebody has opened it and so was first to bring that. Call it inside `whole`, and `byRules` after it. */
+export function lateTurn(deps: Has, mailbox: string, mail: StoredMessage): Deed[] {
+  const file = deps.store.mail(mailbox), later = waiting(file), plain = plainName(mail.id);
+  if (!later.has(plain)) return [];
+  const deeds = mail.place === 'inbox' ? onArrival(deps, mailbox, [{ mail, names: [] }], new Set(), later) : [];
+  later.delete(plain); keepWaiting(file, later);
+  return deeds;
 }
 /** What one rule would do with a mail that lies here already. Null: nothing. One whose text is still on its way stays where it is. */
 export function byHand(deps: Has, file: MailFile, mail: StoredMessage, { rule, label }: { rule: Pick<Kept, 'id' | 'when' | 'then'>; label: Label | null }, id: string): Deed | null {
