@@ -35,11 +35,15 @@ export type Here = {
   gone?: Set<Ref>;
   /** The mails that had their turn with the rules of this mailbox in this look, by their names without a number. */
   ruled?: Set<string>;
+  /** Tells the provider what waits. A pile of mail that rules file does not wait for the end of the look: each step goes through all that waits. */
+  hear?: () => Promise<void>;
 };
 
 const MINUTE = 60_000, DAY = 86_400_000;
 /** The server does nothing else while mail is read and stored, so it is done in small pieces: about this long, then others have their turn. How many mails that are is learned on the way. */
 const PIECE_MS = 20, PIECE = 40, FEW = 5;
+/** So many mails are filed by rules before the provider is told in between. */
+const PILE = 100;
 let size = 20;
 /** How many mails go together after so many took so long. A part of the time is the same for one mail and for ten: the disk, and what people did that still waits. So a few go together, also when that takes somewhat longer, unless they are slow themselves. */
 export const nextSize = (size: number, ms: number): number => (ms <= PIECE_MS ? Math.min(PIECE, size + 1 + (size >> 2))
@@ -91,7 +95,9 @@ export async function put(here: Here, messages: RemoteMessage[], coming: Coming 
     const began = performance.now(), ready = now.map(({ kept, ...one }): Ready => { if (one.was) coming.gone!.delete(one.was); return { ...one, read: kept ? null : reads.get(one.remote)! }; }), ruled = here.ruled?.size ?? 0;
     all.push(...storeAll(here, ready, coming.old ?? false));
     // The provider hears of it at once, as of the press of a person.
-    if ((here.ruled?.size ?? 0) > ruled) deps.inside.emit('wishes', mailbox);
+    const done = here.ruled?.size ?? 0;
+    if (done > ruled) deps.inside.emit('wishes', mailbox);
+    if (Math.floor(done / PILE) > Math.floor(ruled / PILE)) await here.hear?.();
     const took = performance.now() - began;
     // Fewer than were asked for say something only when they were slow.
     if (some.length === most || took > 3 * PIECE_MS) size = nextSize(some.length, took);

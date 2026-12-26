@@ -4,7 +4,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { Trouble } from '../imap/words.ts';
-import { SignedOut, SlowDown } from '../provider.ts';
+import { NotAllowed, SignedOut, SlowDown } from '../provider.ts';
 import { Broken, type Heard, type Line } from './line.ts';
 import { pause, PATIENCE, slow, UNITS, type Clock, type Meter, type Rank } from './meter.ts';
 import type { Key } from './sign-in.ts';
@@ -20,6 +20,8 @@ export type Call = {
   single?: boolean;
   /** It writes over what was looked at right before. When it can not go at once, for whatever reason, it does not go later by itself: whoever asked looks first. */
   fresh?: boolean;
+  /** It takes a permission that the sign-in may not have. A no says so, and nobody is signed out for it. */
+  wide?: boolean;
 };
 /** A clear no of Google, in words. Everything Google wrote is in `said`, for this person only. */
 export class No extends Trouble {
@@ -50,11 +52,13 @@ const isBusy = ({ status, reason }: Said) => status === 429 || (status === 403 &
 /** How long Google wants us to wait, when it says so. The limit of a day is not over in a minute. */
 const pauseOf = ({ wait, reason }: Said): number | null => wait ?? (reason === 'dailyLimitExceeded' ? HOUR : null);
 
-function inWords({ status, reason, text }: Said): Error {
+const lacks = ({ status, reason }: Said) => status === 403 && /^(insufficientPermissions|ACCESS_TOKEN_SCOPE_INSUFFICIENT)$/.test(reason);
+function inWords(said: Said): Error {
+  const { status, reason, text } = said;
   if (status === 401) return new Trouble('google-away', 'Google does not take our sign-in right now.', 'It is tried again by itself.');
   if (status === 404) return new No('gone', 'This message is no longer there.', 'It was moved or deleted somewhere else. Nothing to do.', status, reason, text);
   if (status === 403 && /^(domainPolicy|admin_?policy)/i.test(reason)) return new SignedOut('Your company does not let this app into your mail.', 'Ask the person who runs your company’s Google account to allow it.');
-  if (status === 403 && /^(insufficientPermissions|ACCESS_TOKEN_SCOPE_INSUFFICIENT)$/.test(reason)) return new SignedOut('Google did not give us all we need for this mailbox.', 'Sign in with Google again and leave the permissions ticked.');
+  if (lacks(said)) return new SignedOut('Google did not give us all we need for this mailbox.', 'Sign in with Google again and leave the permissions ticked.');
   if (status === 403 && /^(accessNotConfigured|SERVICE_DISABLED)$/.test(reason)) return new Trouble('google-app', 'The Gmail API is not switched on for the app of this server.', 'Ask the person who runs this server to switch it on in Google’s console.');
   if (status === 400 && /mail service not enabled/i.test(text)) return new SignedOut('This Google account has no Gmail mailbox.', 'Sign in with the account your mail is in.');
   if (status >= 500) return new No('google-away', 'Google could not do this right now.', 'It is tried again by itself.', status, reason, text);
@@ -87,7 +91,7 @@ export class Api {
     const answer = await this.#again(UNITS[call.is], rank, signal, (token) => this.#line.ask({
       to: 'mail', method, path: sent.path, headers: { Authorization: `Bearer ${token}`, ...(sent.body === undefined ? {} : { 'Content-Type': sent.type }) }, ...(sent.body === undefined ? {} : { body: sent.body }), ...(most ? { most } : {}), ms: mail || most ? 5 * MINUTE : MINUTE,
     }, signal), call);
-    if (answer.status >= 300) throw inWords(this.#read(answer));
+    if (answer.status >= 300) { const said = this.#read(answer); throw call.wide && lacks(said) ? new NotAllowed('Google has to allow this server first to change your automatic reply.', 'Allow it on the page of Google.') : inWords(said); }
     return parse<T>(answer.body);
   }
 

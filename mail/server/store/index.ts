@@ -191,7 +191,8 @@ function storeOver(db: Db, keys: Vault, data: string, now: () => number, say: (l
       const row = store.mailbox(id);
       if (!row) return null;
       const { workspace: _, person: __, madeAt: ___, largestAt: ____, ...shown } = row;
-      return { ...shown, ...store.standsTo(person, id), unread: total(mail(id).counts('inbox')).unread };
+      const away = mail(id).state<NonNullable<Mailbox['away']>>('away');
+      return { ...shown, ...store.standsTo(person, id), unread: total(mail(id).counts('inbox')).unread, ...(away ? { away } : {}) };
     },
     standsTo(person, id) { const mine = store.mailbox(id)?.person === person; return { mine, may: mine ? 'manage' : mayGet.get(id, person)?.may ?? 'read' }; },
     labels: (mailbox) => mail(mailbox).labels(),

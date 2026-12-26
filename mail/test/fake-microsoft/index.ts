@@ -13,6 +13,8 @@ import type { Change } from '../../server/providers/provider.ts';
 
 export const CLIENT = { id: '11112222-bbbb-3333-cccc-4444dddd5555', secret: 'made~up~secret~of~the~client' };
 export const SCOPES = ['Mail.ReadWrite', 'Mail.Send', 'User.Read'];
+/** What is asked for only when a person wants to change the automatic reply. */
+export const SETTINGS = 'MailboxSettings.ReadWrite';
 /** The directory of all personal accounts. */
 const PERSONAL = '9188040d-6c67-4c5b-b112-36a304b66dad', MB = 1024 * 1024, MINUTE = 60_000;
 export const LIMIT = 10_000, AT_ONCE = 4;
@@ -59,6 +61,8 @@ export class MicrosoftMailbox {
   readonly folders = new Map<string, Folder>(); readonly root = `ROOT${randomBytes(6).toString('hex')}=`; readonly hidden = `RECOVER${randomBytes(6).toString('hex')}=`;
   /** Every mail that truly left, with the people it reached. */
   readonly went: { id: string; operation: string | null; draft: string | null; messageId: string; to: string[]; wire: Uint8Array; files: File[] }[] = [];
+  /** The automatic replies, as Microsoft gives them back: in the zone that somebody set them in, by its Windows name. */
+  replies = { status: 'disabled', externalAudience: 'all', internalReplyMessage: '', externalReplyMessage: '', scheduledStartDateTime: { dateTime: '2026-12-26T08:00:00.0000000', timeZone: 'UTC' }, scheduledEndDateTime: { dateTime: '2026-12-27T08:00:00.0000000', timeZone: 'UTC' } };
   /** What was asked. */
   readonly calls: { name: string; at: number }[] = [];
   readonly #mails = new Map<string, Kept>(); readonly #log = new Map<string, Note[]>();
@@ -158,13 +162,13 @@ export class MicrosoftMailbox {
 }
 
 type Grant = { box: MicrosoftMailbox; scopes: string[]; refresh: string; before?: string | undefined; over: number | null };
-type Asked = { method: string; path: string; query: URLSearchParams; type: string; headers: IncomingMessage['headers']; body: Buffer; box: MicrosoftMailbox };
+type Asked = { method: string; path: string; query: URLSearchParams; type: string; headers: IncomingMessage['headers']; body: Buffer; box: MicrosoftMailbox; scopes?: string[] };
 type Answer = { status: number; body?: object | null; raw?: Uint8Array; headers?: Record<string, string> };
 export type FakeMicrosoft = Awaited<ReturnType<typeof startFakeMicrosoft>>;
 
 export async function startFakeMicrosoft(options: { now?: () => number; back?: string; /** An app for one's own computer, which has no secret. */ isPublic?: boolean } = {}) {
   const now = options.now ?? Date.now, back = options.back ?? 'http://localhost:8790/signed-in', isPublic = options.isPublic ?? false;
-  const boxes = new Map<string, MicrosoftMailbox>(), grants: Grant[] = [], access = new Map<string, { grant: Grant; until: number }>(), uploads = new Map<string, { box: MicrosoftMailbox; id: string; file: File; size: number; got: Buffer[] }>();
+  const boxes = new Map<string, MicrosoftMailbox>(), grants: Grant[] = [], access = new Map<string, { grant: Grant; until: number; /** What was asked for with this one. It holds nothing else. */ scopes: string[] }>(), uploads = new Map<string, { box: MicrosoftMailbox; id: string; file: File; size: number; got: Buffer[] }>();
   const codes = new Map<string, { box: MicrosoftMailbox; scopes: string[]; challenge: string; offline: boolean; until: number }>();
   /** Everything secret it ever gave out or knows, for the search through logs and answers. */
   const secrets = new Set<string>([CLIENT.secret]), secret = (kind: string) => { const one = `${kind}${randomBytes(24).toString('base64url')}`; secrets.add(one); return one; };
@@ -234,7 +238,8 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
     if (!isPublic && !form.has('client_secret')) throw no(401, 'invalid_client', 7000218);
     if (!isPublic && form.get('client_secret') !== CLIENT.secret) throw no(401, 'invalid_client', 7000215);
     // Microsoft names the permissions in capitals of its own, some with the address before them.
-    const give = (grant: Grant, more: object) => { const one = secret('eyJ0'); access.set(one, { grant, until: now() + 3599_000 }); return { token_type: 'Bearer', scope: grant.scopes.filter((it) => it !== 'offline_access').map((it) => (it === 'Mail.Send' ? `https://graph.microsoft.com/${it}` : it)).join(' '), expires_in: 3599, ext_expires_in: 3599, access_token: one, ...(grant.scopes.includes('offline_access') && !behaviour.noRefresh ? { refresh_token: grant.refresh } : {}), ...more }; };
+    const wants = (form.get('scope') ?? '').split(' ').map((one) => one.replace('https://graph.microsoft.com/', '')).filter(Boolean);
+    const give = (grant: Grant, more: object) => { const one = secret('eyJ0'); access.set(one, { grant, until: now() + 3599_000, scopes: form.get('grant_type') === 'refresh_token' ? grant.scopes.filter((it) => wants.includes(it)) : grant.scopes }); return { token_type: 'Bearer', scope: grant.scopes.filter((it) => it !== 'offline_access').map((it) => (it === 'Mail.Send' ? `https://graph.microsoft.com/${it}` : it)).join(' '), expires_in: 3599, ext_expires_in: 3599, access_token: one, ...(grant.scopes.includes('offline_access') && !behaviour.noRefresh ? { refresh_token: grant.refresh } : {}), ...more }; };
     if (form.get('grant_type') === 'authorization_code') {
       const code = codes.get(form.get('code') ?? '');
       codes.delete(form.get('code') ?? '');
@@ -251,6 +256,8 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
     const given = form.get('refresh_token'), grant = grants.find((one) => one.refresh === given || (given && one.before === given));
     if (!grant) throw no(400, 'invalid_grant', 9002313);
     if (grant.over !== null) throw no(400, 'invalid_grant', grant.over);
+    // Nobody has agreed to one of these.
+    if (wants.some((one) => !grant.scopes.includes(one))) throw no(400, 'invalid_grant', 65001);
     // Each renewal brings a new one. The old one is worth nothing any more once the new one was used: before that the answer may have been lost.
     if (grant.refresh === given) { grant.before = given; grant.refresh = secret('0.AR'); }
     return give(grant, {});
@@ -346,7 +353,7 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
   const route = (asked: Asked): { name: string; run(): Answer | Promise<Answer> } => {
     // Links that Microsoft gives have the folder in brackets.
     const { method, query, box } = asked, parts = asked.path.replace('/v1.0/me', '').replace(/mailFolders\('([^']*)'\)/, 'mailFolders/$1').split('/').filter(Boolean).map(decodeURIComponent), [what = '', id, deed, more, last] = parts, json = () => JSON.parse(asked.body.toString() || '{}') as Record<string, any>;
-    const ok = (body: object, status = 200): Answer => ({ status, body }), on = `${method} ${[what, id === undefined ? '' : ':id', deed, more, last].filter(Boolean).join('/')}`, mail = () => box.must(id!), draft = () => { const one = mail(); if (!one.draft) throw new No(400, 'ErrorInvalidPropertySet', 'This can only be done to a draft.'); return one; };
+    const ok = (body: object, status = 200): Answer => ({ status, body }), on = `${method} ${[what, id === undefined ? '' : ':id', deed, more, last].filter(Boolean).join('/')}`, mail = () => box.must(id!), allowed = () => { if (!asked.scopes?.includes(SETTINGS)) throw new No(403, 'ErrorAccessDenied', 'Access is denied. Check credentials and try again.'); }, draft = () => { const one = mail(); if (!one.draft) throw new No(400, 'ErrorInvalidPropertySet', 'This can only be done to a draft.'); return one; };
     const seen = (one: Kept) => { const sick = behaviour.sick.get(one.id); if (behaviour.mailsAway || sick === 'always') throw new No(500, 'ErrorInternalServerError', 'An internal server error occurred.'); return sick; };
     const folderSaid = (one: Folder) => ({ id: one.id, displayName: one.name, parentFolderId: one.parent, childFolderCount: [...box.folders.values()].filter((it) => it.parent === one.id).length, totalItemCount: box.newest().filter((it) => it.folder === one.id).length, unreadItemCount: box.newest().filter((it) => it.folder === one.id && !it.read).length, isHidden: false });
     const childrenOf = (parent: string) => { const some = [...box.folders.values()].filter((one) => one.parent === parent), size = Math.min(behaviour.page, Number(query.get('$top') ?? 10)), from = Number(query.get('$skip') ?? 0), next = new URLSearchParams(query); next.set('$skip', String(from + size)); return { value: some.slice(from, from + size).map(folderSaid), ...(from + size < some.length ? { '@odata.nextLink': `${at}${asked.path}?${next.toString()}` } : {}) }; };
@@ -354,6 +361,15 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
     switch (on) {
       case 'GET ': return { name: 'me', run: () => { const names = query.get('$select')?.split(',') ?? []; if (names.includes('proxyAddresses') && box.tenant === PERSONAL) throw new No(400, 'BadRequest', "Property 'proxyAddresses' is not supported for this account."); const it: Record<string, unknown> = { id: box.oid, displayName: box.name, mail: box.email, userPrincipalName: box.email, proxyAddresses: [...box.aliases.map((one) => `smtp:${one}`), `SMTP:${box.email}`] }; return ok(Object.fromEntries(names.map((name) => [name, it[name]]))); } };
       case 'POST getMailTips': return { name: 'getMailTips', run: () => { if (!box.saysLargest) throw new No(400, 'BadRequest', 'Not here.'); return ok({ value: [{ emailAddress: { address: json().EmailAddresses[0] }, maxMessageSize: box.largest }] }); } };
+      case 'GET mailboxSettings/:id': return { name: 'settings.get', run: () => { allowed(); return ok({ ...box.replies }); } };
+      case 'PATCH mailboxSettings': return { name: 'settings.update', run: () => {
+        allowed();
+        const { automaticRepliesSetting: next } = json() as { automaticRepliesSetting: Partial<typeof box.replies> }, start = Date.parse(`${(next.scheduledStartDateTime ?? box.replies.scheduledStartDateTime).dateTime.slice(0, 19)}Z`), end = Date.parse(`${(next.scheduledEndDateTime ?? box.replies.scheduledEndDateTime).dateTime.slice(0, 19)}Z`);
+        if (next.status === 'scheduled' && !(end > start)) throw new No(400, 'ErrorInvalidArgument', 'The end time must be after the start time.');
+        // It writes the words anew.
+        Object.assign(box.replies, next, ...(['internalReplyMessage', 'externalReplyMessage'] as const).flatMap((name) => (next[name] ? [{ [name]: next[name].replace(/^<html><body>/, '<html>\n<body>\n').replace(/<\/body><\/html>$/, '\n</body>\n</html>\n') }] : [])));
+        return ok({ automaticRepliesSetting: { ...box.replies } });
+      } };
       case 'GET mailFolders': return { name: 'folders.list', run: () => ok(childrenOf(box.root)) };
       case 'GET mailFolders/:id': return { name: 'folders.get', run: () => { const its = folderOf(box, id!); return ok(folderSaid(box.folders.get(its) ?? { id: its, name: 'Oberste Ebene', parent: '' })); } };
       case 'GET mailFolders/:id/childFolders': return { name: 'folders.children', run: () => ok(childrenOf(folderOf(box, id!))) };
@@ -462,12 +478,12 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
     heard.push({ method, path });
     const piece = /^\/api\/v2\.0\/AttachmentSessions\('([^']+)'\)$/.exec(path)?.[1], held = access.get(/^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1] ?? '');
     if (!piece && (!held || held.until < now() || held.grant.over !== null)) return json(401, { error: { code: 'InvalidAuthenticationToken', message: 'Lifetime validation failed, the token is expired.', innerError: {} } });
-    if (!piece && !SCOPES.every((one) => held!.grant.scopes.includes(one))) return json(403, { error: { code: 'ErrorAccessDenied', message: 'Access is denied. Check credentials and try again.' } });
+    if (!piece && !SCOPES.every((one) => held!.scopes.includes(one))) return json(403, { error: { code: 'ErrorAccessDenied', message: 'Access is denied. Check credentials and try again.' } });
     if (++running > AT_ONCE && behaviour.counts) { running--; most.refused++; return json(429, { error: { code: 'ApplicationThrottled', message: 'Application is over its MailboxConcurrency limit.' } }, { 'Retry-After': '1' }); }
     most.atOnce = Math.max(most.atOnce, running);
     try {
       if (behaviour.slowMs) await new Promise((done) => setTimeout(done, behaviour.slowMs));
-      const lose = behaviour.loseSendAnswer && /\/send$/.test(path), answer = piece ? upload(request, piece, body) : await call({ method, path, query: url.searchParams, type: request.headers['content-type'] ?? '', headers: request.headers, body, box: held!.grant.box });
+      const lose = behaviour.loseSendAnswer && /\/send$/.test(path), answer = piece ? upload(request, piece, body) : await call({ method, path, query: url.searchParams, type: request.headers['content-type'] ?? '', headers: request.headers, body, box: held!.grant.box, scopes: held!.scopes });
       if (cut === 'after' || lose) { if (lose) behaviour.loseSendAnswer = false; request.socket.destroy(); return; }
       if (behaviour.hold?.on.test(`${method} ${path}`)) { const { then } = behaviour.hold; behaviour.hold = null; then(); return; }
       const text = answer.raw ? Buffer.from(answer.raw) : Buffer.from(answer.body ? JSON.stringify(answer.body) : ''), type = answer.raw ? 'text/plain' : 'application/json';

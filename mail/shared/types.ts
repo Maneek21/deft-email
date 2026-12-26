@@ -179,6 +179,14 @@ export const ThreadRow = z.object({
 });
 export type ThreadRow = z.infer<typeof ThreadRow>;
 
+// ── Out of office ───────────────────────────────────────────────
+/**
+ * What the provider answers by itself. `from` null: from now on. `until` null: until somebody switches it off. `outside`: other words for people outside of the company, where the provider has two texts.
+ * `who`: everybody, only people the person knows, or only the people of their company. The last one can only have been chosen at the provider.
+ */
+export const Away = z.object({ on: z.boolean(), from: Time.nullable(), until: Time.nullable(), text: z.string().max(20_000), outside: z.string().max(20_000).nullable(), who: z.enum(['everybody', 'known', 'team']) });
+export type Away = z.infer<typeof Away>;
+
 // ── Rules ───────────────────────────────────────────────────────
 /**
  * When a rule fits: all that is named here must be so. `from`: one address, or everything of a domain and what lies under it. `to`: one of the addresses of the mailbox. `subject`: these words stand in it, one after the other,

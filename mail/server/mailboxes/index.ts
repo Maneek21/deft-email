@@ -180,7 +180,7 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
         const house = houses[given.kind];
         if (!house) throw notYet(given.kind);
         if (!(given.kind === 'google' ? atGoogle : mailbox.kind === 'graph')) throw new Refusal(409, 'other-way', `This mailbox is not at ${house.name}.`, 'Sign in the same way as the first time.');
-        return goThere(deps, given.kind, house, { browser: given.browser, person: who.person.id, mailbox: id, email: mailbox.email });
+        return goThere(deps, given.kind, house, { browser: given.browser, person: who.person.id, mailbox: id, email: mailbox.email, ...(given.alsoFor ? { alsoFor: given.alsoFor } : {}) });
       }
       if (!sameBox(given.email, mailbox.email)) throw another(mailbox, given.email.trim());
       if (mailbox.kind === 'fake') { const signIn = store.signIn(id); return letBack(who, id, from, signIn, await attempt('fake', mailbox.email, signIn, signal)); }

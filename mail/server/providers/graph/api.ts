@@ -3,7 +3,7 @@
  * https://learn.microsoft.com/en-us/graph/errors and https://learn.microsoft.com/en-us/graph/throttling. Batches are left out: Microsoft runs four calls of a batch at once and counts each of them, so they save nothing for one mailbox.
  */
 import { Trouble } from '../imap/words.ts';
-import { SignedOut, SlowDown } from '../provider.ts';
+import { NotAllowed, SignedOut, SlowDown } from '../provider.ts';
 import { Broken, type Heard, type Line } from './line.ts';
 import { pause, PATIENCE, slow, type Clock, type Meter, type Rank } from './meter.ts';
 import type { Key } from './sign-in.ts';
@@ -21,6 +21,8 @@ export type Call = {
   most?: number; onlyHead?: boolean;
   /** Doing it twice would make two. When its answer is lost, it is not asked again. */
   single?: boolean;
+  /** It takes a permission that the sign-in may not have. A no says so, and nobody is signed out for it. */
+  wide?: boolean;
 };
 /** A clear no of Microsoft, in words. Its own words are in `said`, for this person only. */
 export class No extends Trouble {
@@ -131,7 +133,7 @@ export class Api {
       const said = read(answer);
       if (isBusy(said)) { await this.#rest(said.wait, round, signal); continue; }
       if (said.status >= 500 && said.status !== 507 && !single && round < SICK) { await pause(this.time, (SECOND / 2) * 2 ** round, signal); continue; }
-      throw inWords(said);
+      throw call.wide && said.status === 403 && said.reasons.some((one) => /AccessDenied/i.test(one)) ? new NotAllowed('Microsoft has to allow this server first to change your automatic reply.', 'Allow it on the page of Microsoft.') : inWords(said);
     }
   }
   /** The one call that must not be done twice: it is tried once, on a line of its own. Only a sign-in that has run out is renewed, because then nothing was done. A line that breaks while that happens says nothing about the call: it has not left. */

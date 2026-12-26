@@ -97,6 +97,8 @@ export const guards: { [K in keyof Api]: 'open' | Check<K> } = {
   changeRule: ({ params }, access, who) => access.must(who, 'manage', { rule: params.id }),
   dropRule: ({ params }, access, who) => access.must(who, 'manage', { rule: params.id }),
   putBack: ({ params }, access, who) => access.must(who, 'sort', { thread: params.id }),
+  away: ({ params }, access, who) => access.must(who, 'manage', { mailbox: params.id }),
+  setAway: ({ params }, access, who) => access.must(who, 'manage', { mailbox: params.id }),
 
   search: (asked, access, who) => { if (asked.in.mailbox) access.must(who, 'read', { mailbox: asked.in.mailbox }); },
   people: nothing,

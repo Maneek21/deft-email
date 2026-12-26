@@ -16,10 +16,12 @@ import { Line, PAGE, type Heard } from './line.ts';
  * `offline_access` gives the refresh token, `openid` and `profile` the number of the account.
  */
 const NEEDS = ['Mail.ReadWrite', 'Mail.Send', 'User.Read'], SCOPE = `openid profile offline_access ${NEEDS.map((one) => `https://graph.microsoft.com/${one}`).join(' ')}`;
+/** Reads and changes the automatic reply, also for personal accounts. It is asked for when a person first wants that: https://learn.microsoft.com/en-us/graph/api/user-update-mailboxsettings */
+const AWAY = 'MailboxSettings.ReadWrite', WIDE = `${SCOPE} https://graph.microsoft.com/${AWAY}`;
 /** `common`: personal accounts and those of every company, https://learn.microsoft.com/en-us/entra/identity-platform/v2-protocols#endpoints */
 const COMMON = '/common/oauth2/v2.0';
 /** What is kept to get in again. It is only ever stored sealed. */
-export type SignIn = { refresh: string; /** Only right after the sign-in, for the first try. Never stored. */ access?: Access };
+export type SignIn = { refresh: string; /** They have allowed one more thing. A new token has only what is asked for, so it is asked for with this too. */ away?: true; /** Only right after the sign-in, for the first try. Never stored. */ access?: Access };
 export type Access = { token: string; until: number };
 /** Without a secret it is a public client: https://learn.microsoft.com/en-us/entra/identity-platform/msal-client-applications */
 export type Client = { id: string; secret: string | null; at?: string };
@@ -77,8 +79,9 @@ const closed = () => new Trouble('closed', 'This mailbox was closed.', 'Nothing 
 /** The access token of one mailbox. It is only in memory. */
 export class Key {
   readonly #line: Line; readonly #client: Client; readonly #keep: (signIn: SignIn) => void; readonly #now: () => number; readonly #stop = new AbortController();
+  readonly #away: boolean;
   #refresh: string; #access: Access | null; #renewing: Promise<string> | null = null; #over = false;
-  constructor(line: Line, client: Client, { refresh, access }: SignIn, keep: (signIn: SignIn) => void, now: () => number) { this.#line = line; this.#client = client; this.#refresh = refresh; this.#access = access ?? null; this.#keep = keep; this.#now = now; }
+  constructor(line: Line, client: Client, { refresh, access, away }: SignIn, keep: (signIn: SignIn) => void, now: () => number) { this.#away = away === true; this.#line = line; this.#client = client; this.#refresh = refresh; this.#access = access ?? null; this.#keep = keep; this.#now = now; }
 
   /** One that is good for some minutes more. `not`: one that Microsoft did not take. */
   async token(signal: AbortSignal, not?: string): Promise<string> {
@@ -96,9 +99,9 @@ export class Key {
   }
   /** Every renewal brings a new refresh token, and the old one is to be thrown away then: https://learn.microsoft.com/en-us/entra/identity-platform/refresh-tokens */
   async #renew(): Promise<string> {
-    const { access, refresh } = await ask(this.#line, this.#client, { grant_type: 'refresh_token', refresh_token: this.#refresh }, this.#now, this.#stop.signal);
+    const { access, refresh } = await ask(this.#line, this.#client, { grant_type: 'refresh_token', refresh_token: this.#refresh, ...(this.#away ? { scope: WIDE } : {}) }, this.#now, this.#stop.signal);
     // Written down before anything is done with it.
-    if (refresh && refresh !== this.#refresh) { this.#keep({ refresh }); this.#refresh = refresh; }
+    if (refresh && refresh !== this.#refresh) { this.#keep({ refresh, ...(this.#away ? { away: true } : {}) }); this.#refresh = refresh; }
     this.#access = access;
     return access.token;
   }
@@ -130,14 +133,15 @@ export function microsoft({ microsoft: client, net }: { microsoft: Client | null
   return {
     name: 'Microsoft', kind: 'graph', needs: NEEDS.map(plain), lacks: 'Sign in again and agree to everything the page of Microsoft asks for.',
     // Whoever typed an address goes on with it. Without one the person chooses, also when only one account is signed in there. A forced agreement is not asked for: it would stop everybody whose admin has agreed for them.
-    page: ({ back, state, challenge, email }) => `${client.at ?? PAGE}${COMMON}/authorize?${new URLSearchParams({
-      client_id: client.id, redirect_uri: back, response_type: 'code', response_mode: 'query', scope: SCOPE, state, code_challenge: challenge, code_challenge_method: 'S256', ...(email ? { login_hint: email } : { prompt: 'select_account' }),
+    page: ({ back, state, challenge, email, alsoFor }) => `${client.at ?? PAGE}${COMMON}/authorize?${new URLSearchParams({
+      client_id: client.id, redirect_uri: back, response_type: 'code', response_mode: 'query', scope: alsoFor ? WIDE : SCOPE, state, code_challenge: challenge, code_challenge_method: 'S256', ...(email ? { login_hint: email } : { prompt: 'select_account' }),
     }).toString()}`,
     trade: ({ back, code, verifier }, signal): Promise<Tokens> => once(async (line) => {
       const { access, refresh, said } = await ask(line, client, { grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: back }, Date.now, signal);
-      return { email: null, account: accountIn(said.id_token, client.id, Date.now()), scopes: (text(said.scope) ?? '').split(' ').map(plain), signIn: refresh ? { refresh, access } satisfies SignIn : null, access: access.token };
+      const scopes = (text(said.scope) ?? '').split(' ').map(plain);
+      return { email: null, account: accountIn(said.id_token, client.id, Date.now()), scopes, signIn: refresh ? { refresh, access, ...(scopes.includes(plain(AWAY)) ? { away: true } : {}) } satisfies SignIn : null, access: access.token };
     }),
-    keeps: (signIn) => ({ refresh: (signIn as SignIn).refresh } satisfies SignIn),
+    keeps: (signIn) => { const { refresh, away } = signIn as SignIn; return { refresh, ...(away ? { away } : {}) } satisfies SignIn; },
     // https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow#error-codes-for-authorization-endpoint-errors. Whoever only may ask their admin comes back with the same word as somebody who pressed Cancel.
     refused(error, said) {
       const number = Number(/AADSTS(\d+)/.exec(said)?.[1]);

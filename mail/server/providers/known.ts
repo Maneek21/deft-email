@@ -157,6 +157,17 @@ function byServer(host: string): Known | null {
   return ({ 'imap.mail.me.com': icloud(true), 'imap.fastmail.com': fastmail, 'imap.mail.yahoo.com': yahoo } as Record<string, Known>)[host] ?? null;
 }
 
+/**
+ * Where a person sets the automatic reply at a provider that we reach with a password only. The pages of help were seen in a web search on 2026-12-26: Google 25922, Apple mm6b1a04d1, Yahoo SLN36698, Fastmail 360060591233.
+ * Zoho: under Settings, “Vacation Reply” (seen in its community), so it is the address of the mail itself.
+ */
+export function answersAt(host: string): { provider: string; url: string | null } {
+  const one = byServer(host) ?? (/^imap(?:pro)?\.zoho\./.test(host) ? zoho(host.replace(/^imap(?:pro)?\.zoho\./, ''), false) : null);
+  if (!one) return { provider: '', url: null };
+  const url = { iCloud: 'https://support.apple.com/guide/icloud/mm6b1a04d1/icloud', Fastmail: 'https://www.fastmail.help/hc/en-us/articles/360060591233', Yahoo: 'https://help.yahoo.com/kb/SLN36698.html', 'Zoho Mail': `https://mail.zoho.${host.replace(/^imap(?:pro)?\.zoho\./, '')}` }[one.provider];
+  return isGoogle(host) ? { provider: 'Gmail', url: 'https://support.google.com/mail/answer/25922' } : { provider: one.provider, url: url ?? null };
+}
+
 /** The ways to the outside. Tests put their own in place. */
 export type Outside = {
   mx(domain: string): Promise<{ exchange: string; priority: number }[]>;

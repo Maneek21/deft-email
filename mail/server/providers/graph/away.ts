@@ -1,0 +1,38 @@
+/**
+ * Automatic replies: `automaticRepliesSetting` of `me/mailboxSettings`. Read on 26 December 2026 in Microsoft's own description of the API (the package @microsoft/microsoft-graph-types 2.43.1): one text for the people of the company and
+ * one for everybody else, both in HTML; `none`, `contactsOnly` or `all` says who of the others gets it; the two times count only when it is `scheduled`. Both reading and changing it take `MailboxSettings.ReadWrite` here.
+ */
+import type { Away } from '../../../shared/types.ts';
+import { asHtml, wordsIn } from '../../away/words.ts';
+import { asUtc, momentIn, zoneName } from '../../content/zones.ts';
+import { No, type Api } from './api.ts';
+
+type Moment = { dateTime?: string; timeZone?: string | null };
+type Replies = { status?: string; externalAudience?: string; internalReplyMessage?: string; externalReplyMessage?: string; scheduledStartDateTime?: Moment | null; scheduledEndDateTime?: Moment | null };
+const PATH = 'mailboxSettings/automaticRepliesSetting', WHO = { all: 'everybody', contactsOnly: 'known', none: 'team' } as const, AUDIENCE = { everybody: 'all', known: 'contactsOnly', team: 'none' } as const;
+
+/** The clock on the wall of a zone, which Microsoft calls by the names of Windows. */
+function moment(it: Moment | null | undefined): number | null {
+  const [, year, month, day, hour, minute, second] = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)/.exec(it?.dateTime ?? '') ?? [];
+  if (!year) return null;
+  const clock = { year: Number(year), month: Number(month), day: Number(day), hour: Number(hour), minute: Number(minute), second: Number(second) }, zone = it!.timeZone && !/^utc$/i.test(it!.timeZone) ? zoneName(it!.timeZone) : null;
+  return zone ? momentIn(clock, zone) : asUtc(clock);
+}
+const at = (time: number): Moment => ({ dateTime: new Date(time).toISOString().replace('Z', '0000'), timeZone: 'UTC' });
+
+const now = (api: Api, signal: AbortSignal) => api.ask<Replies>({ path: PATH, wide: true }, 'person', signal);
+function inOurs(it: Replies): Away {
+  const set = it.status === 'scheduled', inside = wordsIn(it.internalReplyMessage ?? ''), outside = wordsIn(it.externalReplyMessage ?? '');
+  return { on: it.status === 'scheduled' || it.status === 'alwaysEnabled', from: set ? moment(it.scheduledStartDateTime) : null, until: set ? moment(it.scheduledEndDateTime) : null, text: inside || outside, outside: outside === inside ? null : outside, who: WHO[it.externalAudience as keyof typeof WHO] ?? 'everybody' };
+}
+export const read = async (api: Api, signal: AbortSignal): Promise<Away> => inOurs(await now(api, signal));
+export async function set(api: Api, { on, from, until, text, outside, who }: Away, signal: AbortSignal): Promise<Away> {
+  if (on && until === null && from !== null && from > api.now()) throw new No('no-end', 'Microsoft wants to know until when, too.', 'Choose a last day.', 400);
+  // Words that say the same keep the looks they were given there.
+  const was = await now(api, signal), words = (next: string, old = '') => (next.trim() === wordsIn(old) ? old : asHtml(next.trim()));
+  await api.ask({ method: 'PATCH', path: 'mailboxSettings', wide: true, json: { automaticRepliesSetting: {
+    status: !on ? 'disabled' : until === null ? 'alwaysEnabled' : 'scheduled', externalAudience: AUDIENCE[who], internalReplyMessage: words(text, was.internalReplyMessage), externalReplyMessage: words(outside ?? text, was.externalReplyMessage),
+    ...(until === null ? {} : { scheduledStartDateTime: at(from ?? api.now()), scheduledEndDateTime: at(until) }),
+  } } }, 'person', signal);
+  return inOurs(await now(api, signal));
+}
