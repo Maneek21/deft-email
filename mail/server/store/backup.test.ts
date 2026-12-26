@@ -17,7 +17,7 @@ import { vault } from './cipher.ts';
 import { openFile } from './file.ts';
 import { filesFolder, keepFile } from './files.ts';
 import { workspaceKey, workspacePath } from './index.ts';
-import { MAY_HAVE_GONE, restore } from './restore.ts';
+import { MAY_HAVE_GONE, restore, settleAfterRestore } from './restore.ts';
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 let place: ReturnType<typeof folder>, backups: string, deft: FakeDeft, one: Rig | undefined;
@@ -170,6 +170,10 @@ describe('the drill', () => {
     expect(after.prepare('SELECT state, hold FROM outgoing ORDER BY rowid').raw().all()).toEqual([...Array.from({ length: 6 }, () => ['on-hold', 'restored']), ['unsure', null], ['partly', null], ['refused', null], ['accepted', null]]);
     expect(after.prepare('SELECT count(*) FROM drafts WHERE may_have_gone IS NOT NULL').pluck().get()).toBe(9);
     expect(after.prepare("SELECT may_have_gone FROM drafts WHERE id = 'd9'").pluck().get()).toBeNull();
+    // A page can tell by it which of its drafts the backup lacks. Set back once more, a draft keeps the first number: nobody knows which of the two a page has seen.
+    after.exec("UPDATE drafts SET revision = 7 WHERE id = 'd0'; UPDATE drafts SET revision = 3, restored = NULL WHERE id = 'd1'");
+    settleAfterRestore(after, Date.now());
+    expect(after.prepare("SELECT revision, restored FROM drafts WHERE id IN ('d0', 'd1', 'd2') ORDER BY id").raw().all()).toEqual([[7, 1], [3, 3], [1, 1]]);
     expect(after.prepare('SELECT (SELECT count(*) FROM sessions) + (SELECT count(*) FROM people WHERE checked_at IS NOT NULL)').pluck().get()).toBe(0);
     // Thirty days after a refusal things are thrown away. They begin again, because nobody knows what Deft has said since.
     expect(after.prepare("SELECT refused_at FROM people WHERE id = 'p_out'").pluck().get()).toBeGreaterThan(5);

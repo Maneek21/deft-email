@@ -19,7 +19,7 @@ import { startOf } from './people.ts';
 export type Body = Omit<DraftBody, 'mailbox' | 'thread' | 'answers'> & Partial<Pick<Draft, 'lacks'>>;
 export type DraftRow = {
   id: string; person: string; mailbox: string; key: string; thread: string | null; answers: string | null; body: string; revision: number; saved_at: number; started_at: number;
-  agent: string | null; written_by: string | null; edited: number; may_have_gone: string | null; asked_to_send: string | null; sent_at: number | null; version_of: string | null; back: number | null;
+  agent: string | null; written_by: string | null; edited: number; may_have_gone: string | null; asked_to_send: string | null; sent_at: number | null; version_of: string | null; back: number | null; restored: number | null;
 };
 type Needs = Pick<Deps, 'store' | 'events'>;
 type FileRow = { id: string; name: string; type: string; size: number; file: string; mark: string; revision: number };
@@ -30,7 +30,7 @@ export const filesOf = ({ store }: Pick<Deps, 'store'>, draft: string) => store.
 export function draftOf(row: DraftRow): Draft {
   return {
     lacks: [], ...bodyOf(row), id: row.id, mailbox: row.mailbox, thread: row.thread, answers: row.answers, revision: row.revision, savedAt: row.saved_at, startedAt: row.started_at,
-    writtenBy: row.written_by, edited: row.edited === 1, mayHaveGone: row.may_have_gone, askedToSend: row.asked_to_send === null ? null : JSON.parse(row.asked_to_send), versionOf: row.version_of, key: row.key,
+    writtenBy: row.written_by, edited: row.edited === 1, mayHaveGone: row.may_have_gone, askedToSend: row.asked_to_send === null ? null : JSON.parse(row.asked_to_send), versionOf: row.version_of, restored: row.restored, key: row.key,
   };
 }
 

@@ -65,8 +65,8 @@ export class Drafts {
   readonly host: DraftHost;
   private timers = new Map<string, { due: number; timer: ReturnType<typeof setTimeout> }>();
   saving = new Map<string, Promise<'saved' | 'two' | 'gone'>>();
-  /** When each draft of the server was last told or left, counted in steps of `clock`, and whether it was there. `told`: the server said so, in these words. */
-  private last = new Map<string, { at: number; here: boolean; told?: Draft }>();
+  /** When each draft of the server was last told or left, counted in steps of `clock`, and whether it was there. */
+  private last = new Map<string, { at: number; here: boolean }>();
   private clock = 0;
   /** The server did not take the last save, and why. */
   troubled = new Set<string>();
@@ -354,7 +354,12 @@ export class Drafts {
   /** The server says how a draft is now. What is written here and not saved yet is never replaced. */
   told(draft: Draft) {
     const server = this.host.server(), key = draft.key ?? draft.id, thrown = [...this.thrown.values()].find((x) => x.one.draft?.id === draft.id || x.one.key === key);
-    if (thrown) { if (!thrown.one.draft) { thrown.one = hear(thrown.one, draft, server); this.leaving.add(draft.id); } return; }
+    if (thrown) {
+      const { one } = thrown;
+      // Another page wrote it, and has gone on with it before it was saved for the first time. The words here are its older ones.
+      if (!one.draft) { thrown.one = hear(one.by === this.host.tab || one.going || same(one.body, draft, false) ? one : undefined, draft, server); this.leaving.add(draft.id); }
+      return;
+    }
     if (this.leaving.has(draft.id)) return;
     // It was thrown away before its first save had an answer, so nobody could say which one it is.
     if (this.leaving.has(key)) { this.leaving.add(draft.id); void this.host.call('dropDraft', { at: { id: draft.id }, server }).catch(() => {}); return; }
@@ -362,7 +367,7 @@ export class Drafts {
     if (!mine && draft.versionOf && this.isHere(draft)) return;
     const now = hear(mine, draft, server);
     if (mine && now.draft!.revision < draft.revision) this.news.set(draft.id, draft); else this.news.delete(draft.id);
-    this.last.set(draft.id, { at: ++this.clock, here: true, told: draft });
+    this.last.set(draft.id, { at: ++this.clock, here: true });
     if (now.unsaved && mine && this.own(mine)) { if (now !== mine) void this.put(now, mine.id); return; }
     if (now !== mine) {
       if (mine) this.found.delete(mine.id);
@@ -406,8 +411,6 @@ export class Drafts {
   asking() { return this.clock; }
   /** Whether the server has given it back since then. */
   isBack(draft: string, asked: number) { const last = this.last.get(draft); return last !== undefined && last.here && last.at > asked; }
-  /** What the server itself has said of it since then. */
-  heard(draft: string, asked: number): Draft | undefined { const last = this.last.get(draft); return last && last.at > asked ? last.told : undefined; }
   toldAll(drafts: Draft[], asked: number) {
     const here = new Set(drafts.map((one) => one.id)), newer = (id: string) => (this.last.get(id)?.at ?? 0) > asked;
     for (const one of [...this.all.values()]) if (one.draft && !one.unsaved && !here.has(one.draft.id) && !newer(one.draft.id)) this.gone(one.draft.id);

@@ -20,6 +20,8 @@ export type Writing = {
   mark?: string | undefined;
   /** The draft that this one is another version of, while the server does not know it. */
   of?: string | undefined;
+  /** Begun anew after a restore: the revision that it had on the server as it was. */
+  before?: number | undefined;
   /** How an answer or a passed-on mail began, before anybody wrote in it. */
   start?: Body | undefined;
   /** What each file became that went up: its place here, and its id. */
@@ -59,9 +61,11 @@ export function hear(one: Writing | undefined, draft: Draft, server: string): Wr
   if (!one) return { id: draft.id, key: draft.key ?? draft.id, asked: true, draft, body: bodyOf(draft), unsaved: false, server, at: draft.savedAt, mayHaveGone: draft.mayHaveGone, mark };
   // Another key: the page has begun it anew after a restore, and this is what the backup has of it. The words here go on from that.
   const other = !one.draft && draft.key !== one.key;
+  // Nobody has touched it there since the backup, and what is here was saved after that: then it is what these words were written over.
+  const under = other && draft.revision === draft.restored && draft.revision <= (one.before ?? 0);
   if (!one.draft && nobodys(one) && !other) return { ...hear(undefined, draft, server), mayHaveGone: draft.mayHaveGone ?? one.mayHaveGone };
   // Begun here, and the answer to its first save is not here: its words were the first revision, whoever has changed them since.
-  if (!one.draft) return hear({ ...one, id: draft.id, asked: true, going: other ? undefined : one.going, draft: draft.revision === 1 ? draft : { ...draft, ...(one.going?.body ?? one.body), revision: 1 } }, draft, server);
+  if (!one.draft) return hear({ ...one, id: draft.id, asked: true, going: other ? undefined : one.going, draft: draft.revision === 1 || under ? draft : { ...draft, ...(one.going?.body ?? one.body), revision: 1 } }, draft, server);
   const known = one.draft, { revision } = known;
   if (revision > draft.revision) return one;
   const mayHaveGone = draft.mayHaveGone ?? one.mayHaveGone;
