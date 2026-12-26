@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Copy } from './copy.ts';
 import { PACE, startInFrame, type Around } from './framed.ts';
 import { noting } from '../deft/notes.ts';
+import { noteBack } from './out.ts';
 import type { Mail } from './mail.ts';
 import { LOCKED, SESSION, type Session } from './session.ts';
 import { Browser, settle, texts, until, write, type Tab } from './stand-in/browser.ts';
@@ -301,9 +302,24 @@ test('notes that were being typed when "out" came are there again for the one wh
   it.kill(back); it.kill(second);
   const next = await it.open();
   expect([...next.mail.begun()]).toEqual([['flat', 'Two']]);
+  // Changed and changed back, or said and not taken by the server: it reads as before, and is still theirs.
+  noting(next.mail, 'flat', 'Two!'); noting(next.mail, 'flat', 'Two');
+  next.mail.hide(); it.kill(next);
+  const third = await it.open();
+  expect([...third.mail.begun()]).toEqual([['flat', 'Two']]);
+  const refused = (tab: Tab, text: string) => noteBack(tab.mail, { what: { is: 'ask', thread: 'flat', ask: { name: 'addNote', in: { text } } } } as never);
+  noting(third.mail, 'flat', ''); refused(third, 'Two');
+  third.mail.hide(); it.kill(third);
+  const fourth = await it.open();
+  expect([...fourth.mail.begun()]).toEqual([['flat', 'Two']]);
+  // One that waited since before comes back beside it.
+  refused(fourth, 'One');
+  fourth.mail.hide(); it.kill(fourth);
+  const last = await it.open();
+  expect([...last.mail.begun()]).toEqual([['flat', 'One\nTwo']]);
   // Whoever signs out by hand leaves nothing.
-  await next.mail.signOut();
-  it.kill(next);
+  await last.mail.signOut();
+  it.kill(last);
   expect([[...(await signIn()).mail.begun()], [...it.kept].filter(([key, value]) => /notes/.test(key) && value !== 'null')]).toEqual([[], []]);
 });
 

@@ -9,6 +9,8 @@ export const notesOf = ({ notes, came }: Pick<Mail, 'notes' | 'came'>, id: strin
 export function noting(m: Mail, id: string, text: string): void {
   const all = m.begun(), who = m.kept()?.who;
   if (text.trim()) all.set(id, text); else all.delete(id);
+  // This window has to keep it from now on, also when it reads as it did before.
+  delete m.begun_.left[id];
   if (!who) return;
   const { [id]: was, ...others } = m.keeper.notes(nameOf(who));
   if (was !== undefined) m.keeper.keepNotes(nameOf(who), others);
