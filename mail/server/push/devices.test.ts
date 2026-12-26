@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { until, type Page } from '../../test/help/server.ts';
 import { DEVICES } from './devices.ts';
 import { GATHER } from './notices.ts';
-import { begin, second, start, on, quiet, got, devices, world, service, one, BEA, MINUTE } from './test/start.ts';
+import { begin, second, start, on, quiet, got, devices, world, service, one, BEA, OSCAR, MINUTE } from './test/start.ts';
 
 world();
 
@@ -48,6 +48,12 @@ describe('devices', () => {
     expect(await devices(maya)).toEqual([]);
     expect((await on(maya, fresh)).status).toBe(200);
     expect((await on(maya, service.browser(), { before: fresh.endpoint })).status).toBe(200);
+  });
+
+  test('one that comes back with another sign-in and another address is still the same', async () => {
+    const { maya } = await begin(), browser = service.browser(), { body } = await on(maya, browser), again = await second();
+    expect((await on(again, service.browser(), { before: browser.endpoint })).body.id).toBe(body.id);
+    expect((await devices(again)).map((it) => it.here)).toEqual([true]);
   });
 
   test('one that is ended while the server still looks at its new address stays ended', async () => {
@@ -148,6 +154,18 @@ describe('a notice goes when its mail was read', () => {
     expect(new Set(browser.got.flatMap((it) => it.said.clear as string[]))).toEqual(new Set(all));
     // Only the last one left nothing there, and the one that was not taken does not count.
     await until(() => (JSON.parse(one.store.db.prepare('SELECT cleared FROM push_devices').pluck().get() as string) as number[]).length === 1);
+  });
+  test('also when more than two hundred mails that came after it are still unread', async () => {
+    const { maya, box, id } = await begin('folders'), browser = service.browser();
+    await one.live(id);
+    await on(maya, browser, { clears: true });
+    const ref = box.deliver({ from: BEA, subject: 'The first' }), [first] = await got(browser);
+    Object.assign(GATHER, { ms: 500, most: 8000 });
+    for (let n = 1; n <= 205; n++) box.deliver({ from: OSCAR, subject: `No. ${n}`, messageId: `no-${n}@made-up.example` });
+    expect((await got(browser, 2))[1]!.said.title).toBe('205 new threads');
+    Object.assign(GATHER, { ms: 60, most: 400 });
+    box.elsewhere(ref, { unread: false });
+    expect((await got(browser, 3))[2]!.said.clear).toEqual([first!.said.tag]);
   });
   test('only a few times a day when nothing else stands there: the browser would say something of its own', async () => {
     const { maya, box, id } = await begin(), browser = service.browser();

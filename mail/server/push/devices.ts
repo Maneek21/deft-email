@@ -81,13 +81,13 @@ export function end({ store }: Pick<Deps, 'store'>, id: string): void {
 export const wasEnded = ({ store }: Pick<Deps, 'store'>, person: string, endpoint: string): boolean => store.db.prepare('SELECT 1 FROM push_ended WHERE mark = ? AND person = ?').get(markOf(endpoint), person) !== undefined;
 
 /** Null when this person has as many as they can have. A browser that is known already, by its address or by its sign-in, stays the same device: so no mail is told to it twice. */
-export function add({ store }: Pick<Deps, 'store'>, person: string, root: string, way: Way, { name, says, which, quiet, clears }: Pick<DeviceRow, 'name' | 'says' | 'which'> & { quiet: Notices['quiet']; clears: boolean }): DeviceRow | null {
+export function add({ store }: Pick<Deps, 'store'>, person: string, root: string, way: Way, { name, says, which, quiet, clears }: Pick<DeviceRow, 'name' | 'says' | 'which'> & { quiet: Notices['quiet']; clears: boolean }, /** The address it had. */ before = way.endpoint): DeviceRow | null {
   const { db, now, vault } = store, mark = markOf(way.endpoint);
   return db.transaction(() => {
     // Somebody else was signed in here before. A browser speaks to one person.
     db.prepare('DELETE FROM push_devices WHERE mark = ? AND person <> ?').run(mark, person);
     db.prepare('DELETE FROM push_ended WHERE mark = ?').run(mark);
-    const known = db.prepare('SELECT id FROM push_devices WHERE person = ? AND (mark = ? OR root = ?) ORDER BY mark <> ?').pluck().all(person, mark, root, mark) as string[], id = known[0] ?? newId('dv');
+    const known = db.prepare('SELECT id FROM push_devices WHERE person = ? AND (mark IN (?, ?) OR root = ?) ORDER BY mark <> ?').pluck().all(person, mark, markOf(before), root, mark) as string[], id = known[0] ?? newId('dv');
     for (const other of known.slice(1)) drop({ store }, other);
     if (!known.length && devicesOf({ store }, person).length >= DEVICES) return null;
     db.prepare(`INSERT INTO push_devices (id, person, root, mark, sealed, name, says, which, quiet, clears, made_at) VALUES (@id, @person, @root, @mark, @sealed, @name, @says, @which, @quiet, @clears, @at)
