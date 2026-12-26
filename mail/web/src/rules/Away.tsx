@@ -44,7 +44,7 @@ const WHO: [Away['who'], string][] = [['everybody', 'Everybody'], ['known', 'Onl
 function Form({ box, answers, kept }: { box: Mailbox; answers: Answers; kept: Away | null }) {
   const was = answers.away, over = !was?.on || (was.until !== null && was.until <= Date.now());
   // What was set there last time and is over gives its words, and not its days.
-  const [it, setIt] = useState<Away>(() => kept ?? { ...(was ?? { text: '', outside: null, who: 'everybody' as const }), on: !over, ...(over ? { from: fromField(toField(Date.now())), until: at(7, 9) } : { from: was!.from, until: was!.until }) }), [busy, setBusy] = useState(false), [wrong, setWrong] = useState(''), [needs, setNeeds] = useState(answers.needs), words = useRef<HTMLTextAreaElement>(null);
+  const [it, setIt] = useState<Away>(() => (kept?.text ? kept : null) ?? { ...(was ?? { text: '', outside: null, who: 'everybody' as const }), on: !over, ...(over ? { from: fromField(toField(Date.now())), until: at(7, 9) } : { from: was!.from, until: was!.until }) }), [busy, setBusy] = useState(false), [wrong, setWrong] = useState(''), [needs, setNeeds] = useState(answers.needs), words = useRef<HTMLTextAreaElement>(null);
   const change = (more: Partial<Away>) => { setIt((old) => ({ ...old, ...more })); setWrong(''); }, field = (time: number | null) => (time === null ? '' : toField(time)), typed = (text: string) => (text ? fromField(text) : null);
   const run = async (what: () => Promise<unknown>) => { setBusy(true); setWrong(''); try { await what(); closeOverlay(); } catch (error) { setBusy(false); if (error instanceof Trouble && error.code === 'needs-away') setNeeds(true); else setWrong(why(error)); } };
   const save = (event: React.FormEvent) => {
