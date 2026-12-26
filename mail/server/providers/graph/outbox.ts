@@ -32,8 +32,7 @@ export class Outbox {
     try {
       const made = await (parts.calendar ? this.#asItIs(mail, marked, signal, (now, version) => { id = now; ours = version; }) : this.#inParts(parts, marked, to, signal, (now, version) => { id = now; ours = version; }));
       id = made.id;
-      // The version of a draft is for whoever keeps the copies. Here it says what may be deleted for good, and while files were put there somebody can have written in it.
-      return marked.operation && ours === '' ? { id, changeKey: '' } : made;
+      return made;
     } catch (error) {
       // Its answer was lost when it was made, or some of its files are missing. In both cases nobody wants it any more.
       const over = AbortSignal.timeout(15_000), done = async (work: Promise<void>) => { try { await work; return true; } catch (why) { if (why instanceof Went && marked.operation) throw why; return false; } };
@@ -47,7 +46,7 @@ export class Outbox {
   async #clear(operation: string, signal: AbortSignal, name?: string): Promise<void> {
     const left = this.#loose.get(operation), not = await this.sweep(operation, true, signal, name).then(() => null, (why: unknown) => ({ why }));
     if (not?.why instanceof Went) throw not.why;
-    const went = left && (await this.#now(left.id, signal))?.isDraft === false ? left.id : await this.#inSent(operation, signal);
+    const went = left && (await this.#now(left.id, signal))?.isDraft === false ? left.id : await this.#inSent(operation, signal, name);
     if (went) throw new Went(went);
     if (not) throw not.why;
     this.#loose.delete(operation);
@@ -67,13 +66,19 @@ export class Outbox {
     const made = await this.#api.ask<Mail>({ method: 'POST', path: 'messages', json: message, single: true }, 'person', signal), path = `messages/${part(made.id)}`;
     // Each file that follows makes another version of it.
     begun(made.id, rest.length ? undefined : made.changeKey);
-    for (const file of rest) await (file.bytes.length < SMALL ? this.#api.ask({ method: 'POST', path: `${path}/attachments`, json: attached(file), single: true }, 'person', signal) : this.#large(path, file, signal));
+    for (const file of rest) {
+      try { await (file.bytes.length < SMALL ? this.#api.ask({ method: 'POST', path: `${path}/attachments`, json: attached(file), single: true }, 'person', signal) : this.#large(path, file, signal)); }
+      // The last one may be there all the same, and then all of it is there.
+      catch (error) { if (file === rest.at(-1) && !isNotDone(error)) begun(made.id, ''); throw error; }
+    }
     // All of it is there, so somebody can have written in it for good, and which version is ours nobody has said.
     if (rest.length) begun(made.id, '');
     const wanted = message as { internetMessageId?: string }, other = wanted.internetMessageId !== undefined && made.internetMessageId !== undefined && made.internetMessageId !== wanted.internetMessageId;
     if (!rest.length && !other && !marked.operation) return keyOf(made, made.id);
     // Now it is whole. When Microsoft gave it another Message-ID it gets ours, which is possible as long as it is a draft.
-    return keyOf(await this.#api.ask<Mail>({ method: 'PATCH', path, json: { ...(other ? { internetMessageId: wanted.internetMessageId } : {}), singleValueExtendedProperties: [...finished(marked), ...(rest.length ? [{ id: HALF, value: '0' }] : [])] } }, 'person', signal), made.id);
+    const whole = await this.#api.ask<Mail>({ method: 'PATCH', path, json: { ...(other ? { internetMessageId: wanted.internetMessageId } : {}), singleValueExtendedProperties: [...finished(marked), ...(rest.length ? [{ id: HALF, value: '0' }] : [])] } }, 'person', signal);
+    // When somebody has written in it since it was made, this version is theirs, and a send that is taken back must not delete it for good.
+    return !marked.operation || wordsOf(whole) === wordsOf(made) ? keyOf(whole, made.id) : { id: made.id, changeKey: '' };
   }
   /** Piece by piece, in their order. After a break Microsoft says which piece it waits for, and with a 201 that it has all of them. */
   async #large(path: string, file: File, signal: AbortSignal): Promise<void> {
@@ -113,10 +118,10 @@ export class Outbox {
   async #now(id: string, signal: AbortSignal): Promise<Mail | null> {
     try { return await this.#api.ask<Mail>({ path: `messages/${part(id)}`, query: { $select: 'id,isDraft,changeKey' } }, 'person', signal); } catch (error) { if (isGone(error)) return null; throw error; }
   }
-  /** This send, when it went: in Sent, or wherever somebody has put it since. */
-  async #inSent(operation: string, signal: AbortSignal): Promise<string | null> {
-    for (const path of ['mailFolders/sentitems/messages', 'messages']) {
-      try { const one = (await this.#api.ask<{ value?: Mail[] }>({ path, query: { $select: 'id,isDraft', $filter: marked(OPERATION, operation), $top: 5 } }, 'person', signal)).value?.find((it) => it.isDraft !== true); if (one) return one.id; }
+  /** This send, when it went: in Sent, or wherever somebody has put it since. `name`: a Message-ID that only this send has, for one that went before it had our mark. */
+  async #inSent(operation: string, signal: AbortSignal, name?: string): Promise<string | null> {
+    for (const path of ['mailFolders/sentitems/messages', 'messages']) for (const filter of [marked(OPERATION, operation), ...(name ? [`internetMessageId eq ${quoted(name)}`] : [])]) {
+      try { const one = (await this.#api.ask<{ value?: Mail[] }>({ path, query: { $select: 'id,isDraft', $filter: filter, $top: 5 } }, 'person', signal)).value?.find((it) => it.isDraft !== true); if (one) return one.id; }
       // A search it does not want to do says nothing.
       catch (error) { if (!(error instanceof No) || error.status >= 500) throw error; }
     }
@@ -132,6 +137,8 @@ export class Outbox {
   }
 }
 const finished = (marked: Marked) => [...propertiesOf(marked), ...(marked.operation ? [{ id: LEAVES, value: '1' }] : [])];
+/** What a person can change in it, as Microsoft writes it in its answers. */
+const wordsOf = (mail: Mail) => { const { subject, body, toRecipients, ccRecipients, bccRecipients } = mail as Record<string, unknown>; return JSON.stringify([subject, body, toRecipients, ccRecipients, bccRecipients]); };
 const keyOf = ({ changeKey }: Mail, id: string): Put => { if (!id) throw new No('odd-answer', 'We could not read what Microsoft answered.', 'It is tried again by itself.', 502); return { id, changeKey: changeKey ?? '' }; };
 /** Mail that carries this mark of ours: https://learn.microsoft.com/en-us/graph/api/singlevaluelegacyextendedproperty-get */
 export const marked = (id: string, value: string): string => `singleValueExtendedProperties/any(ep: ep/id eq ${quoted(id)} and ep/value eq ${quoted(value)})`;
